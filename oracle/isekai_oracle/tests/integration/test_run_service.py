@@ -15,6 +15,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -43,14 +44,14 @@ from isekai_oracle.floors.service import (
     register_persona_job_scheduler,
     seed_for_world,
 )
-from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
+from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.motifs.run_summary import render_record
 from isekai_oracle.services import generation_job_service, run_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention import GatedClient, generation_jobs_for, jobs_of_kind
+from isekai_oracle.tests.helpers.invention import GatedClient, generation_jobs_of_kind
 from isekai_oracle.tests.helpers.logs import (
     capture_logs,
     logged_extra_fields,
@@ -618,10 +619,6 @@ class TestADeathCloseTurnsTheWheel:
         assert row.document["rotation"] == 1
 
 
-async def _account_jobs(session: AsyncSession) -> list[GenerationJob]:
-    return jobs_of_kind(await generation_jobs_for(session, WORLD), GenerationJobKind.ACCOUNT)
-
-
 class TestADeathCloseEnqueuesTheAccount:
     """RFC 0010 A4, AC1: a death close queues exactly one account job, with the gate on (``ORACLE_MODEL_MODE=live``).
 
@@ -638,7 +635,7 @@ class TestADeathCloseEnqueuesTheAccount:
         outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
 
         assert outcome.rotation == 1
-        [job] = await _account_jobs(session)
+        [job] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
         assert (job.status, job.rotation, job.floor) == (JobStatus.QUEUED, 1, None)
         assert job.subject == f"account:{WORLD}:r1:{RUN_A}"
 
@@ -656,7 +653,9 @@ class TestADeathCloseEnqueuesTheAccount:
         again = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
 
         assert (again.closed, again.rotation) == (False, None)
-        assert len(await _account_jobs(session)) == (1 if prior == "death" else 0)
+        assert len(await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)) == (
+            1 if prior == "death" else 0
+        )
         assert await _rotation(session_maker) == (1 if prior == "death" else None)
 
     async def test_a_returned_close_queues_none(self, session: AsyncSession) -> None:
@@ -664,7 +663,7 @@ class TestADeathCloseEnqueuesTheAccount:
 
         await run_service.close_run(session, WORLD, run_ended_payload(RUN_A, reason="returned"))
 
-        assert await _account_jobs(session) == []
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT) == []
 
     async def test_a_hello_that_records_an_abandoned_candidate_queues_none(
         self, session: AsyncSession, actor_factory: Callable[[], str]
@@ -674,7 +673,7 @@ class TestADeathCloseEnqueuesTheAccount:
 
         await run_service.bind_run(session, WORLD, RUN_B, [player])
 
-        assert await _account_jobs(session) == []
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT) == []
 
     async def test_two_runs_dying_at_once_queue_one_job_each_for_rotations_one_and_two(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
@@ -688,7 +687,7 @@ class TestADeathCloseEnqueuesTheAccount:
 
         await asyncio.gather(close(RUN_A), close(RUN_B))
 
-        jobs = await _account_jobs(session)
+        jobs = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
         assert sorted(job.rotation for job in jobs) == [1, 2]
         turned_by: set[str] = set()
         for job in jobs:
@@ -709,7 +708,7 @@ class TestADeathCloseEnqueuesTheAccount:
         outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
 
         assert outcome.rotation == 1
-        assert await _account_jobs(session) == []
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT) == []
         assert await turn.served_account(session, WORLD) == Account(rotation=0, text=turn.SHIPPED_ACCOUNT)
 
     async def test_the_job_is_scheduled_once_after_the_commit(self, session: AsyncSession) -> None:
@@ -724,7 +723,7 @@ class TestADeathCloseEnqueuesTheAccount:
 
         await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
 
-        [job] = await _account_jobs(session)
+        [job] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
         carrying = [index for index, (ids, _) in enumerate(calls) if job.id in ids]
         assert len(carrying) == 1
         [index] = carrying
@@ -757,7 +756,9 @@ class TestADeathCloseEnqueuesTheAccount:
         assert logged_number(failed, "rotation") == 1
         assert logged_number(failed, "job_count") == 1
         assert logged_text(failed, "error_type") == "RuntimeError"
-        assert {job.status for job in await _account_jobs(session)} == {JobStatus.QUEUED}
+        assert {job.status for job in await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)} == {
+            JobStatus.QUEUED
+        }
         assert await _rotation(session_maker) == 1
 
     async def test_a_model_that_never_answers_does_not_hold_the_close(
@@ -780,9 +781,48 @@ class TestADeathCloseEnqueuesTheAccount:
 
         assert await turn.served_account(session, WORLD) == Account(rotation=1, text=PARAGRAPH)
 
+    async def test_with_the_rotation_grammar_on_a_model_that_never_answers_does_not_hold_the_close(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """RFC 0010 A5: both turn jobs are asked after the commit; neither model's silence holds the close (D-LLM)."""
+        monkeypatch.setattr(settings, "rotation_moves", True)
+        lines = GatedClient(persona_response(PARAGRAPH))
+        moves = GatedClient(json.dumps({"moves": []}))
+        monkeypatch.setattr(generation_job_service, "default_model_client", lambda: lines)
+        monkeypatch.setattr(generation_job_service, "default_rotation_model_client", lambda: moves)
+        register_persona_job_scheduler(generation_job_service.schedule_jobs)
+        await seed_run(session, RUN_A, [KILLER])
+
+        try:
+            outcome = await asyncio.wait_for(
+                run_service.close_run(session, WORLD, run_ended_payload(RUN_A)), CLOSE_BOUND_S
+            )
+            assert outcome.rotation == 1
+            # The persona and account calls share the model-call slots; let them through first.
+            lines.release()
+            await asyncio.wait_for(moves.entered.wait(), CLOSE_BOUND_S)
+        finally:
+            lines.release()
+            moves.release()
+            await generation_job_service.drain_jobs()
+
+        assert await turn.stored_moves(session, WORLD, 1) == ()
+
+
+@dataclass(frozen=True, slots=True)
+class _TurnProducer:
+    """One of the turn hook's producers: the job kind it enqueues and the event its failure logs."""
+
+    kind: GenerationJobKind
+    failed_event: str
+
+
+ACCOUNT_PRODUCER = _TurnProducer(GenerationJobKind.ACCOUNT, "account_job_enqueue_failed")
+ROTATION_PRODUCER = _TurnProducer(GenerationJobKind.ROTATION, "rotation_job_enqueue_failed")
+
 
 class TestAFailingEnqueueNeverBlocksTheClose:
-    """R1: an account enqueue that fails costs the player nothing; the wipe commits whole."""
+    """R1: a turn job's enqueue that fails costs the player nothing; the wipe commits whole."""
 
     @pytest.fixture(autouse=True)
     def gate_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -794,7 +834,9 @@ class TestAFailingEnqueueNeverBlocksTheClose:
         session_maker: async_sessionmaker[AsyncSession],
         outcome: run_service.CloseOutcome,
         failed: list[logging.LogRecord],
+        producer: _TurnProducer = ACCOUNT_PRODUCER,
     ) -> logging.LogRecord:
+        """The close and the turn committed whole, with no job of the producer's kind, its event logged once."""
         assert (outcome.closed, outcome.rotation) == (True, 1)
         world_row = await world_record_row(session_maker, WORLD)
         assert world_row is not None
@@ -803,11 +845,29 @@ class TestAFailingEnqueueNeverBlocksTheClose:
         assert row.ended_at is not None
         assert row.reason == RunReason.DEATH
         assert await turn.previous_run(session, WORLD, 1) is not None
-        assert await _account_jobs(session) == []
-        [record] = logged_named(failed, "account_job_enqueue_failed")
+        assert await generation_jobs_of_kind(session, WORLD, producer.kind) == []
+        [record] = logged_named(failed, producer.failed_event)
         assert record.levelno == logging.ERROR
         assert record.exc_info is not None
         return record
+
+    async def test_a_failing_rotation_insert_still_commits_the_close_and_the_account_job(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """RFC 0010 A5 (R1): with the rotation grammar on, its failed enqueue costs the close nothing."""
+        monkeypatch.setattr(settings, "rotation_moves", True)
+        monkeypatch.setattr(turn, "_insert_rotation_job", _poisoning_insert)
+        await seed_run(session, RUN_A, [KILLER])
+
+        with capture_logs(logging.getLogger(TURN_LOGGER_NAME)) as failed:
+            outcome = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
+
+        record = await self._assert_the_turn_committed_without_a_job(
+            session, session_maker, outcome, failed, ROTATION_PRODUCER
+        )
+        assert record.exc_info is not None
+        assert isinstance(record.exc_info[1], DBAPIError)
+        assert len(await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)) == 1
 
     async def test_a_failing_insert_still_commits_rotation_one_and_clears_the_flag(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch

@@ -284,6 +284,26 @@ class TestAnAccountCallNamesItsGenerationJob:
             )
 
 
+class TestARotationCallNamesItsGenerationJob:
+    """RFC 0010 A5 (#533): the rotation grammar is the fourth kind on the shared ``generation_job`` table."""
+
+    def test_the_rotation_kind_hangs_off_the_generation_job_column(self) -> None:
+        assert model_calls._KIND_COLUMNS[ModelCallKind.ROTATION] == "generation_job_id"
+        assert ModelCallKind.ROTATION.value == "rotation"
+
+    def test_a_rotation_call_names_its_generation_job(self) -> None:
+        provenance = CallProvenance(
+            kind=ModelCallKind.ROTATION,
+            generation_job_id=uuid4(),
+            client_kind=ModelCallClientKind.STUB,
+            motif_id=None,
+            event_ids=("rotation:1",),
+            prompt_hash=PROMPT_HASH,
+        )
+
+        assert provenance.job_ref == ("generation_job_id", provenance.generation_job_id)
+
+
 class TestRetryPolicyIsDocumented:
     def test_the_malformed_round_is_one_extra_pass(self) -> None:
         assert model_calls.MALFORMED_RETRY_ROUNDS == 1

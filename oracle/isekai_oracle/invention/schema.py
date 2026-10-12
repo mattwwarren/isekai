@@ -3,6 +3,8 @@
 Generation excludes pipeline-owned facts and operations the validator forbids.
 The ordinary validator still checks cross-field clamps and the power budget;
 constrained decoding is not a substitute for those checks (D-GEN, D-BUDGET).
+The rotation grammar's reply (RFC 0010 A5) is derived the same way, and its
+validator is just as authoritative.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from typing import Any, cast
 
 from isekai_oracle.contract.common import TARGET_PATHS, EffectOp
 from isekai_oracle.contract.event import EventCtx
+from isekai_oracle.contract.rotation import Rotation
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.skills import clamps
 
@@ -39,6 +42,25 @@ def skill_output_schema() -> dict[str, Any]:
     _range(definitions["AuraEffect"]["properties"]["radius"], clamps.AURA_RADIUS_CLAMP)
     _range(definitions["AuraEffect"]["properties"]["disposition_delta"], clamps.AURA_DISPOSITION_DELTA_CLAMP)
     return cast("dict[str, Any]", _without_annotations(schema))
+
+
+def rotation_output_schema(max_moves: int) -> dict[str, Any]:
+    """The request-side schema for the rotation grammar's reply (RFC 0010 A5), fresh on every call.
+
+    Derived from the contract's ``Rotation`` (D-SCHEMA): the discriminated
+    ``oneOf`` becomes a plain ``anyOf`` (each op is a ``const``, so exactly
+    one branch can match) and ``maxItems`` carries the budget, which the
+    contract leaves out. It narrows what a model may return and replaces no
+    check: ``floors.rotation_moves.validate_reply`` stays authoritative.
+    """
+    schema = cast("dict[str, Any]", _without_annotations(Rotation.model_json_schema()))
+    moves = schema["properties"]["moves"]
+    schema["properties"]["moves"] = {
+        "type": moves["type"],
+        "items": {"anyOf": moves["items"]["oneOf"]},
+        "maxItems": max_moves,
+    }
+    return schema
 
 
 def _simple_effect_schema(base: dict[str, Any]) -> dict[str, Any]:

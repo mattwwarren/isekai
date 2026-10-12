@@ -17,9 +17,10 @@ from collections.abc import (
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from types import ModuleType, TracebackType
 from typing import Any, Self, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -32,6 +33,7 @@ from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
+from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import FloorEventKind, RoomKind, Verb
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
@@ -40,6 +42,7 @@ from isekai_oracle.db.session import get_session
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.domain.run_record import Fact, PersonaKilled, RunRecord, VerbUsed
 from isekai_oracle.floors import turn
+from isekai_oracle.floors.rotation_moves import StoredMoves, dump_moves
 from isekai_oracle.floors.service import (
     GenerationOptions,
     generate_floor,
@@ -54,8 +57,9 @@ from isekai_oracle.models.actor_event_window import ActorEventWindow
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.body import Body
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.ingested_event import IngestedEvent
-from isekai_oracle.models.invention_job import InventionJob
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.run import Run, RunReason
@@ -66,6 +70,7 @@ from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.run_summary import record_section
 from isekai_oracle.services import body_service, generation_job_service, link_service, run_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.effects import make_skill
@@ -75,6 +80,8 @@ from isekai_oracle.tests.helpers.invention import (
     StubClient,
     _run_one,
     _serve,
+    generation_jobs_for,
+    jobs_of_kind,
     make_crossing,
     valid_response,
     verdict,
@@ -722,6 +729,51 @@ async def touched_record(
     return outcome.rotation
 
 
+def unique_world(prefix: str) -> str:
+    """A world id no other test uses, so a suite's turns and rows never meet another's."""
+    return f"{prefix}-{uuid4().hex[:8]}"
+
+
+MARA = "Mara"
+"""The persona ``turn_and_queue``'s record shows killed, by ``TOUCHED_KILLER``."""
+
+
+async def turn_and_queue(
+    session: AsyncSession, world: str, kind: GenerationJobKind, *floors: int, killed: str | None = MARA
+) -> UUID:
+    """Turn ``world``'s wheel by a death whose record touched ``floors``; return the ``kind`` job that turn queued.
+
+    For the turn's own jobs (RFC 0010 A4's account, A5's rotation), so the
+    caller's gate must be on. With no floors the record is empty and nobody
+    is killed.
+    """
+    rotation = await touched_record(session, *floors, world=world, killed=killed if floors else None)
+    jobs = jobs_of_kind(await generation_jobs_for(session, world), kind)
+    [job] = [job for job in jobs if job.rotation == rotation]
+    assert job.status == JobStatus.QUEUED
+    return job.id
+
+
+async def stair_section(session: AsyncSession, world: str, rotation: int) -> str:
+    """The whole previous run's record body a turn job's prompt carries for ``rotation``, asserted present."""
+    section = record_section(await turn.previous_run(session, world, rotation))
+    assert section is not None
+    return section
+
+
+ROTATION_REPLIES = Path(__file__).resolve().parents[1] / "fixtures" / "rotation" / "replies"
+
+
+def rotation_reply(name: str) -> str:
+    """An authored rotation-grammar reply (RFC 0010 A5), its ``_`` annotations dropped, as the JSON a model sends.
+
+    Every file under ``fixtures/rotation/replies/`` is labelled ``_provenance``
+    "authored for #533, not a model capture": a live capture is the operator's.
+    """
+    document = validate.strip_underscore_keys(json.loads((ROTATION_REPLIES / f"{name}.json").read_text()))
+    return json.dumps(document)
+
+
 async def world_record_row(session_maker: async_sessionmaker[AsyncSession], world: str) -> WorldRecord | None:
     """``world``'s wheel as committed, read through a session of its own, the way ``run_row`` reads a run."""
     async with session_maker() as fresh:
@@ -729,13 +781,14 @@ async def world_record_row(session_maker: async_sessionmaker[AsyncSession], worl
         return row
 
 
-async def commit_world_record(
+async def commit_world_record(  # noqa: PLR0913
     session_maker: async_sessionmaker[AsyncSession],
     world: str,
     *,
     rotation: int,
     turning: bool = False,
     account: Account | str | None = None,
+    moves: StoredMoves | str | None = None,
 ) -> None:
     """Upsert ``world``'s wheel and commit it in a session of its own.
 
@@ -747,10 +800,22 @@ async def commit_world_record(
     keeps whatever paragraph the row holds. An ``Account`` is stored as the
     account job stores it (``model_dump_json``); a ``str`` is stored raw, for
     the unreadable values ``served_account`` must degrade over.
+
+    ``moves`` is written only when given, so a caller that leaves it out keeps
+    whatever rotation reply the row holds. A ``StoredMoves`` is serialized
+    through ``dump_moves``; a ``str`` is stored raw for unreadable values.
     """
     values: dict[str, object] = {"rotation": rotation, "turning": turning}
     if account is not None:
         values["account"] = account if isinstance(account, str) else account.model_dump_json()
+    if moves is not None:
+        values["moves"] = moves if isinstance(moves, str) else dump_moves(moves.rotation, moves.moves)
+    await _upsert_world_record(session_maker, world, values)
+
+
+async def _upsert_world_record(
+    session_maker: async_sessionmaker[AsyncSession], world: str, values: dict[str, object]
+) -> None:
     statement = pg_insert(WorldRecord).values(world=world, **values)
     async with session_maker() as writer:
         await writer.execute(statement.on_conflict_do_update(index_elements=["world"], set_=values))

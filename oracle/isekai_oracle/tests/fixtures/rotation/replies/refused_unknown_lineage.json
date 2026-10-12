@@ -1,0 +1,18 @@
+{
+  "_provenance": {
+    "source": "authored for #533, not a model capture"
+  },
+  "_reason": "An add_standing kin to Oreni, whom the record never shows killed on floor 3: the whole reply is refused",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3,
+      "shift": 0.1
+    },
+    {
+      "op": "add_standing",
+      "floor": 3,
+      "lineage": "Oreni"
+    }
+  ]
+}

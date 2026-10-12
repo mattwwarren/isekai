@@ -19,6 +19,15 @@ only by ``floors.turn.apply_account`` when an account job lands, or cleared to
 at, which trails this row's ``rotation`` while the job for the newest turn is
 still pending; ``NULL`` is the shipped paragraph (``floors.turn.served_account``).
 
+``moves`` is the rotation grammar's moves (RFC 0010 A5), stored as JSON
+``{"rotation": N, "moves": [...]}`` (``floors.rotation_moves.dump_moves``) and
+written only by ``floors.turn.apply_moves`` when a rotation job lands, with the
+same compare-and-set on the rotation the account uses, or cleared to ``NULL``
+by ``reset_world``. Its inner ``rotation`` tags the turn the moves are for, so
+moves for an earlier turn are never read for a later one; ``NULL`` means none.
+Storage only, not wire contract: the moves inside it are the contract's
+``RotationMove``, and the envelope is this row's.
+
 ``world_record`` is rank 8 in ``db/LOCK_ORDER.md``, taken after ``run``.
 """
 
@@ -35,3 +44,4 @@ class WorldRecord(SQLModel, table=True):
     rotation: int = Field(default=0, nullable=False, sa_column_kwargs={"server_default": "0"})
     turning: bool = Field(default=False, nullable=False, sa_column_kwargs={"server_default": sa.false()})
     account: str | None = Field(default=None, sa_type=sa.Text, nullable=True)
+    moves: str | None = Field(default=None, sa_type=sa.Text, nullable=True)

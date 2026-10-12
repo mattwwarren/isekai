@@ -96,6 +96,8 @@ class ModelCallKind(enum.StrEnum):
     """A floor's name (RFC 0010 A3), asked by a ``generation_job`` of kind ``floor_name``."""
     ACCOUNT = "account"
     """The account from above (RFC 0010 A4), asked by a ``generation_job`` of kind ``account``."""
+    ROTATION = "rotation"
+    """The rotation grammar's moves (RFC 0010 A5), asked by a ``generation_job`` of kind ``rotation``."""
 
 
 class ModelCallBase(SQLModel):

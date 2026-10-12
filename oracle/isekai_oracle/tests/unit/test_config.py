@@ -50,6 +50,20 @@ class TestModelConfiguration:
         with pytest.raises(ValidationError):
             Settings()
 
+    def test_rotation_moves_default_off(self, test_settings_factory: Callable[..., Settings]) -> None:
+        """RFC 0010 A5: the rotation grammar's producer stays off until the operator turns it on."""
+        settings = test_settings_factory()
+
+        assert settings.rotation_moves is False
+
+    @pytest.mark.parametrize(("raw", "expected"), [("true", True), ("1", True), ("false", False)])
+    def test_rotation_moves_is_read_from_its_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+    ) -> None:
+        monkeypatch.setenv("ISEKAI_ROTATION_MOVES", raw)
+
+        assert Settings().rotation_moves is expected
+
 
 class TestJwtAlgorithmValidator:
     """Tests for JWT algorithm validation."""

@@ -195,6 +195,16 @@ def jobs_of_kind(jobs: list[GenerationJob], kind: GenerationJobKind) -> list[Gen
     return [job for job in jobs if job.kind == kind]
 
 
+async def generation_jobs_of_kind(session: AsyncSession, world: str, kind: GenerationJobKind) -> list[GenerationJob]:
+    """One world's generation-job rows of one kind, re-read from the table, in subject order.
+
+    ``generation_jobs_for`` and ``jobs_of_kind`` in one call: the turn's two
+    kinds (``account``, ``rotation``) are asked for this way by every suite
+    that turns a wheel.
+    """
+    return jobs_of_kind(await generation_jobs_for(session, world), kind)
+
+
 def floor_name_jobs(jobs: list[GenerationJob]) -> list[GenerationJob]:
     """Return the floor-name jobs from a world's shared generation-job rows."""
     return jobs_of_kind(jobs, GenerationJobKind.FLOOR_NAME)
@@ -247,6 +257,8 @@ SYSTEM_MARKER = "=== system ===\n"
 USER_MARKER = "\n=== user ===\n"
 FORMAT_SENTENCE_START = 'Return exactly one JSON object with one key, "text"'
 """How a one-key ``text`` prompt's format sentence opens: the persona, replacement, taunt and floor-name prompts'."""
+ROTATION_FORMAT_SENTENCE_START = 'Return exactly one JSON object with one key, "moves"'
+"""How the rotation prompt's format sentence opens (RFC 0010 A5): one key, ``moves``, not ``text``."""
 
 
 def read_prompt_snapshot(path: Path) -> tuple[str, str]:

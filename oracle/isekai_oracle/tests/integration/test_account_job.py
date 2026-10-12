@@ -15,7 +15,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 import pytest
@@ -30,13 +30,11 @@ from isekai_oracle.invention.prompt import STAIR_RECORD_HEADING, AccountPromptIn
 from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind
-from isekai_oracle.motifs.run_summary import record_section
 from isekai_oracle.services import generation_job_service, run_service
 from isekai_oracle.tests.helpers.invention import (
     GatedClient,
     StubClient,
-    generation_jobs_for,
-    jobs_of_kind,
+    generation_jobs_of_kind,
     model_calls_for,
     prompt_system_and_user,
     reload_generation_job,
@@ -51,19 +49,21 @@ from isekai_oracle.tests.helpers.logs import (
 )
 from isekai_oracle.tests.integration.conftest import (
     KILLER,
+    MARA,
     PARAGRAPH,
     commit_world_record,
     die,
     persona_response,
     run_ended_payload,
     seed_run,
-    touched_record,
+    stair_section,
     turn_and_commit,
+    turn_and_queue,
+    unique_world,
     world_record_row,
 )
 
 FLOOR = 3
-MARA = "Mara"
 SECOND_PARAGRAPH = "We say two have gone down now, and floor 3 still keeps what it takes."
 POLL_BOUND_S = 5.0
 
@@ -77,28 +77,23 @@ def gate_on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _world() -> str:
-    return f"account-world-{uuid4().hex[:8]}"
+    return unique_world("account-world")
 
 
 async def _account_job_ids(session: AsyncSession, world: str) -> list[UUID]:
     """The world's account jobs, in rotation order."""
-    jobs = jobs_of_kind(await generation_jobs_for(session, world), GenerationJobKind.ACCOUNT)
+    jobs = await generation_jobs_of_kind(session, world, GenerationJobKind.ACCOUNT)
     return [job.id for job in sorted(jobs, key=lambda job: job.rotation)]
 
 
 async def _turn_and_queue(session: AsyncSession, world: str, *floors: int, killed: str | None = MARA) -> UUID:
     """Turn ``world``'s wheel by a death whose record touched ``floors``; return the account job that turn queued."""
-    rotation = await touched_record(session, *floors, world=world, killed=killed if floors else None)
-    jobs = jobs_of_kind(await generation_jobs_for(session, world), GenerationJobKind.ACCOUNT)
-    [job] = [job for job in jobs if job.rotation == rotation]
-    assert job.status == JobStatus.QUEUED
-    return job.id
+    return await turn_and_queue(session, world, GenerationJobKind.ACCOUNT, *floors, killed=killed)
 
 
 async def _expected_prompt(session: AsyncSession, world: str, rotation: int, previous: str) -> str:
     """The prompt the handler builds for ``rotation``'s job, from the same builder and the same record."""
-    section = record_section(await turn.previous_run(session, world, rotation))
-    assert section is not None
+    section = await stair_section(session, world, rotation)
     return build_account_prompt(
         AccountPromptInput(world_flavor=settings.world_flavor, previous=previous, stair_record=section)
     )

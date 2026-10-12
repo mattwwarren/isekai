@@ -119,6 +119,7 @@ _KIND_COLUMNS: dict[ModelCallKind, str] = {
     ModelCallKind.PERSONA: "generation_job_id",
     ModelCallKind.FLOOR_NAME: "generation_job_id",
     ModelCallKind.ACCOUNT: "generation_job_id",
+    ModelCallKind.ROTATION: "generation_job_id",
 }
 """Which foreign key each kind hangs off. Four kinds share ``job_id`` because
 they share ``invention_job``: the table is one state machine, and the pipelines

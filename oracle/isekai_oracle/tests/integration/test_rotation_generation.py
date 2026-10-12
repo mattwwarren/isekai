@@ -1,0 +1,342 @@
+"""The rotation grammar's stored moves reach a floor as it is generated (RFC 0010 A5, #533).
+
+``generate_floor`` reads ``world_record.moves`` on a miss from rotation one,
+rechecks them against the previous run's record (budget and lineage, failing
+closed) and builds the floor with them; any error in applying them builds the
+floor without them, and the serve never fails over it. Every move here is
+stored directly with ``commit_world_record(moves=...)``, so the setting is left off: a
+stored move applies whatever ``ISEKAI_ROTATION_MOVES`` says, because the
+setting gates only the producer.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from types import ModuleType
+from typing import NoReturn
+
+import pytest
+from pydantic import JsonValue
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from isekai_oracle.contract.common import ActorKind
+from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.rotation import Rotation
+from isekai_oracle.core.config import settings
+from isekai_oracle.floors import personas, roster, turn
+from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
+from isekai_oracle.floors.rotation_moves import StoredMoves
+from isekai_oracle.floors.service import (
+    default_persona_source,
+    generate_floor,
+    seed_for_rotation,
+    seed_for_world,
+)
+from isekai_oracle.models.generation_job import GenerationJobKind
+from isekai_oracle.tests.helpers.invention import generation_jobs_of_kind
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_events,
+    logged_extra_fields,
+    logged_named,
+    logged_number,
+    logged_text,
+)
+from isekai_oracle.tests.integration.conftest import (
+    commit_world_record,
+    floor_row,
+    touched_record,
+    turn_and_commit,
+    unique_world,
+    world_record_row,
+)
+
+FLOOR = 3
+MARA = "Mara"
+SENTINEL = "SENTINEL-rotation-application"
+
+ROSTER: dict[str, JsonValue] = {"op": "roster_mix", "floor": FLOOR, "shift": 0.2}
+STANDING: dict[str, JsonValue] = {"op": "add_standing", "floor": FLOOR, "lineage": MARA}
+
+APPLIED_FIELDS = {"world", "floor", "rotation", "shift", "extra_personas"}
+UNAPPLIED_FIELDS = {"world", "floor", "rotation", "reason", "move_count", "error_type"}
+
+
+def _stored(rotation: int, *moves: dict[str, JsonValue]) -> StoredMoves:
+    return StoredMoves(rotation=rotation, moves=Rotation.model_validate({"moves": list(moves)}).moves)
+
+
+async def _turned(session: AsyncSession, prefix: str) -> str:
+    """A world turned to rotation one by a death whose record shows Mara killed on floor 3."""
+    world = unique_world(prefix)
+    assert await touched_record(session, FLOOR, world=world, killed=MARA) == 1
+    return world
+
+
+async def _plain(session: AsyncSession, world: str, rotation: int = 1) -> Floor:
+    """The floor ``generate_floor`` builds with no moves at all, from the same builder and the same record."""
+    previous = await turn.previous_run(session, world, rotation)
+    return build_remembered_floor_document(
+        personas.MintContext(FLOOR, seed_for_rotation(seed_for_world(world), rotation), rotation),
+        world,
+        default_persona_source(),
+        previous,
+    )
+
+
+async def _generate(session: AsyncSession, world: str) -> Floor:
+    return await generate_floor(session, world, FLOOR, seed_for_world(world))
+
+
+def _hostile_total(document: Floor) -> int:
+    return sum(spawn.count for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE)
+
+
+def _round_half_up(value: float) -> int:
+    return int(value + 0.5)
+
+
+def _assert_unapplied(records: list[logging.LogRecord], reason: str, move_count: int) -> logging.LogRecord:
+    [unapplied] = logged_named(records, "rotation_moves_unapplied")
+    assert unapplied.levelno == logging.WARNING
+    assert logged_extra_fields(unapplied) == UNAPPLIED_FIELDS
+    assert logged_text(unapplied, "reason") == reason
+    assert logged_number(unapplied, "move_count") == move_count
+    assert logged_number(unapplied, "floor") == FLOOR
+    assert logged_number(unapplied, "rotation") == 1
+    assert logged_named(records, "rotation_moves_applied") == []
+    return unapplied
+
+
+class TestStoredMovesApply:
+    async def test_a_roster_mix_and_an_add_standing_reach_the_floor(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "grown")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, STANDING))
+        plain = await _plain(session, world)
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            grown = await _generate(session, world)
+
+        assert _hostile_total(grown) == _round_half_up(_hostile_total(plain) * 1.2)
+        assert len(grown.personas) == len(plain.personas) + 1
+        extra = grown.personas[-1]
+        assert extra.lineage == MARA
+        assert extra.id == f"persona:r1:{FLOOR}:{len(plain.personas)}"
+        assert extra.name != MARA
+        assert extra.name not in {persona.name for persona in plain.personas}
+        assert grown.personas[: len(plain.personas)] == plain.personas
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert applied.levelno == logging.INFO
+        assert logged_extra_fields(applied) == APPLIED_FIELDS
+        assert logged_text(applied, "world") == world
+        assert logged_number(applied, "floor") == FLOOR
+        assert logged_number(applied, "rotation") == 1
+        assert logged_number(applied, "shift") == pytest.approx(0.2)
+        assert logged_number(applied, "extra_personas") == 1
+        assert "rotation_moves_unapplied" not in logged_events(records)
+
+    async def test_the_stored_floor_carries_the_moves_and_a_second_read_serves_it(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "grown-stored")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+
+        first = await _generate(session, world)
+        again = await _generate(session, world)
+
+        assert again == first
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+        assert Floor.model_validate(row.document) == first
+        assert first.personas[-1].lineage == MARA
+
+    async def test_with_the_setting_off_a_stored_move_applies_and_a_turn_enqueues_no_rotation_job(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        assert settings.rotation_moves is False
+        world = await _turned(session, "setting-off")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+
+        grown = await _generate(session, world)
+
+        assert grown.personas[-1].lineage == MARA
+        assert await generation_jobs_of_kind(session, world, GenerationJobKind.ROTATION) == []
+
+    async def test_persona_jobs_enqueue_for_the_extra_persona_under_the_live_gate(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        world = await _turned(session, "grown-jobs")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+
+        grown = await _generate(session, world)
+
+        jobs = await generation_jobs_of_kind(session, world, GenerationJobKind.PERSONA)
+        extra = grown.personas[-1]
+        assert extra.lineage == MARA
+        assert {job.subject for job in jobs} == {persona.id for persona in grown.personas}
+        assert extra.id in {job.subject for job in jobs}
+
+
+class TestStoredMovesFailClosed:
+    async def test_an_unknown_lineage_applies_none_of_the_list(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "stranger")
+        stranger = {**STANDING, "lineage": "Oreni"}
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, stranger))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _plain(session, world)
+        unapplied = _assert_unapplied(records, "unknown_lineage", 2)
+        assert unapplied.__dict__["error_type"] is None
+
+    async def test_a_stored_list_over_the_budget_applies_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """R6a: the stored shape holds any number of moves; the recheck enforces the budget."""
+        world = await _turned(session, "over-budget")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, ROSTER, STANDING))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _plain(session, world)
+        _assert_unapplied(records, "over_budget", 3)
+
+    async def test_a_rotation_with_no_previous_run_applies_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """R6b: a command turn names no run, so there is no record to recheck against."""
+        world = unique_world("no-previous")
+        await turn_and_commit(session_maker, world)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _plain(session, world)
+        _assert_unapplied(records, "no_previous_run", 1)
+
+    @pytest.mark.parametrize("stored", ["the stair grew", json.dumps({"rotation": 1, "moves": None})])
+    async def test_unreadable_moves_apply_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], stored: str
+    ) -> None:
+        world = await _turned(session, "unreadable")
+        await commit_world_record(session_maker, world, rotation=1, moves=stored)
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _plain(session, world)
+        assert records == []
+
+    async def test_moves_tagged_with_another_rotation_apply_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "stale")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(0, ROSTER, STANDING))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _plain(session, world)
+        assert records == []
+
+    async def test_a_move_naming_an_already_stored_floor_leaves_it_untouched(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "already-stored")
+        before = await _generate(session, world)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, STANDING))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            after = await _generate(session, world)
+
+        assert after == before
+        assert records == []
+
+    async def test_rotation_zero_never_reads_moves(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = unique_world("rotation-zero")
+        await commit_world_record(session_maker, world, rotation=0, moves=_stored(0, ROSTER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        seed = seed_for_world(world)
+        assert document == build_floor_document(world, FLOOR, seed, default_persona_source(), 0)
+        assert records == []
+
+
+def _raise(*_args: object, **_kwargs: object) -> NoReturn:
+    raise ValueError(SENTINEL)
+
+
+@dataclass(frozen=True, slots=True)
+class _Breakage:
+    """A stored move and the function its application reaches, replaced by one that raises."""
+
+    move: dict[str, JsonValue]
+    module: ModuleType
+    function: str
+
+
+class TestAnApplicationErrorNeverFailsTheServe:
+    """R5: any error in applying stored moves builds the floor without them, logged with its class only."""
+
+    @pytest.mark.parametrize(
+        "breakage",
+        [
+            _Breakage(ROSTER, roster, "apply_roster_shift"),
+            # Reached only for an extra persona on floor 3: no miniboss there names a bravest.
+            _Breakage(STANDING, personas, "unused_persona_name"),
+        ],
+        ids=["roster-shift", "extra-persona"],
+    )
+    async def test_the_floor_is_served_without_the_moves(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        breakage: _Breakage,
+    ) -> None:
+        world = await _turned(session, "application-error")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, breakage.move))
+        plain = await _plain(session, world)
+        monkeypatch.setattr(breakage.module, breakage.function, _raise)
+
+        with (
+            capture_logs(floor_service.LOGGER, logging.INFO) as records,
+            capture_logs(turn.LOGGER, logging.INFO) as turn_records,
+        ):
+            document = await _generate(session, world)
+
+        assert document.model_dump(mode="json") == plain.model_dump(mode="json")
+        unapplied = _assert_unapplied(records, "application_error", 1)
+        assert logged_text(unapplied, "error_type") == "ValueError"
+        assert unapplied.exc_info is None
+        for record in records + turn_records:
+            assert SENTINEL not in record.getMessage()
+            assert SENTINEL not in repr(record.__dict__)
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+        assert SENTINEL not in json.dumps(row.document)
+        world_row = await world_record_row(session_maker, world)
+        assert world_row is not None
+        assert SENTINEL not in (world_row.moves or "")

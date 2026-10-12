@@ -44,10 +44,10 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row; `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md entry pending #538); `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row; `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4)
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -98,7 +98,8 @@ backfill.
 
 Adding a `GenerationJobKind` is a rolling-deployment boundary. Drain workers
 that predate the kind before enabling the producer gate; before rolling back,
-check that `generation_job` has no row with `kind IN ('floor_name', 'account')`.
+check that `generation_job` has no row with
+`kind IN ('floor_name', 'account', 'rotation')`.
 Once such a row exists, rollback to a worker that cannot decode the kind is
 forbidden.
 
@@ -131,6 +132,42 @@ paragraph.
   one of the two shared model-call slots (`MAX_INVENTION_JOBS_IN_FLIGHT`, no
   priority), so an account call can sit ahead of player-facing persona and
   invention calls for up to that bound.
+
+The rotation grammar (RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md entry
+pending #538)) is what the stair grows between rotations, in the contract's
+grammar (`contract/schema/rotation.json`): `roster_mix` shifts one floor's
+hostile head-count within +/-0.25, and `add_standing` adds one persona on a
+floor, kin to somebody the previous run's record shows killed there. With
+`ISEKAI_ROTATION_MOVES` on (default off) and under the live-mode gate, a
+turn's hook enqueues one `rotation` generation job beside the account job,
+each behind a savepoint and a failure event of its own
+(`account_job_enqueue_failed`, `rotation_job_enqueue_failed`), so neither
+costs the other its job and neither blocks the turn. The job asks from
+`world_flavor` and the whole previous run's record, and
+`floors.rotation_moves.validate_reply` judges the reply whole: one refusal
+(`unreadable`, `over_budget`, `op_outside_enum`, `extra_property`,
+`parameter_outside_clamp`, `malformed_move`, `unknown_lineage`) refuses every
+move, the job ends `rejected` with the primary code as its `error` and every
+refusal in `response_json`, and nothing asks again. At most two moves
+(`MOVE_BUDGET`) ride one rotation. Accepted moves are stored in
+`world_record.moves` as `{"rotation": N, "moves": [...]}` by a compare-and-set
+on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
+
+- Moves reach players only through floors generated after they land:
+  `generate_floor`, on a miss from rotation one, reads the moves tagged with
+  its rotation, rechecks them against the previous run's record (the budget,
+  and every lineage; no previous run applies none) and builds the floor with
+  its own share. A stored floor is never edited, so a move for floor 0 (built
+  by the close) or any floor already generated is inert, and with the live
+  gate on whether floor N carries moves depends on when the job lands.
+- Applying a move never fails a serve: moves that fail the recheck or raise
+  while applying build the floor without them and log
+  `rotation_moves_unapplied` (a reason and an error class, never model text);
+  a floor built with them logs `rotation_moves_applied`.
+- The setting gates only the producer: moves already stored still apply with
+  it off. Adding the `rotation` kind is the rolling-deployment boundary above;
+  `world_record.moves` is migration `b7d2e4f19a83`, a hard cutover (migrate,
+  then route traffic).
 
 Floors turn with the world (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
 pending #538)). A row is keyed `(world, rotation, floor)`; a run that closes
@@ -230,7 +267,9 @@ to tell, and the job is rejected without a model call. `--reset` clears the
 world's paragraph, so `hello` serves the shipped one again; a later turn by a
 different run enqueues a fresh account job, but a command re-turn to the same
 rotation reuses its job's key (`account:<world>:r<N>:command`) and enqueues
-none.
+none. With `ISEKAI_ROTATION_MOVES` on too, a command turn queues a rotation
+job the same way (RFC 0010 A5), rejected without a call for the same reason,
+and `--reset` clears the world's stored moves with its paragraph.
 
 RFC 0010's `run` table (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry
 pending #538)) is outside this command entirely: `run` rows are never pruned.

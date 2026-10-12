@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import random
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
@@ -108,7 +108,9 @@ def next_persona_id(floor: int, existing: Sequence[Persona], rotation: int) -> s
     return persona_id(rotation, floor, index)
 
 
-def unused_persona_name(seed: int, floor: int, persona_id: str, existing: Sequence[Persona]) -> str:
+def unused_persona_name(
+    seed: int, floor: int, persona_id: str, existing: Sequence[Persona], *, also_taken: Collection[str] = ()
+) -> str:
     """A name from the shared pool that nobody on this floor is using.
 
     Drawn from the persona's own key rather than a shared stream, the same rule
@@ -116,9 +118,11 @@ def unused_persona_name(seed: int, floor: int, persona_id: str, existing: Sequen
     generation order would change if the floor were ever rebuilt in a different
     order. Falls back to the keyed pick when every name is taken -- a floor with
     more personas than names has a duplicate name, which is cosmetic, where
-    having no name at all would be a contract violation.
+    having no name at all would be a contract violation. ``also_taken`` is
+    names to avoid that nobody on the floor carries: a kin persona's lineage
+    (RFC 0010 A5), so kin never shares the dead one's name.
     """
-    taken = {persona.name for persona in existing}
+    taken = {persona.name for persona in existing} | set(also_taken)
     rng = keyed_random(seed, floor, "backfill-name", persona_id)
     pool = list(rumors.NAMES)
     rng.shuffle(pool)
@@ -181,6 +185,7 @@ def generate_personas(
     rooms: Sequence[Room],
     persona_source: PersonaSource,
     rumor_pool: Sequence[Rumor],
+    lineages: Sequence[str] = (),
 ) -> tuple[list[Persona], list[Spawn]]:
     """Build the floor's personas, with ids in the document's rotation, and the neutral spawns that place them.
 
@@ -188,6 +193,14 @@ def generate_personas(
     exactly what it built before the wheel. A rotation-N persona's keyed draws
     (disposition, rumor assignment) are keyed on its own id, so it draws from
     a stream of its own by construction.
+
+    ``lineages`` adds one persona per entry after the floor's own, kin to the
+    one named (an ``add_standing`` move, RFC 0010 A5). They are drawn after
+    every base draw on the same stream, at ids past the base count, and their
+    rumor draws come after the base ones, so the base personas are byte for
+    byte what a call with no lineage builds. A kin persona's name is the
+    keyed unused name (``unused_persona_name``), never the lineage itself; it
+    carries ``lineage``, which a base persona omits.
     """
     floor, seed = context.floor, context.seed
     rng = random.Random(seed ^ floor ^ PERSONA_SALT)
@@ -197,19 +210,15 @@ def generate_personas(
     habitable = [room for room in rooms if room.kind is not RoomKind.BOSS]
     count = curves.persona_count(floor)
     names = rng.sample(rumors.NAMES, count)
-    persona_ids = [persona_id(context.rotation, floor, index) for index in range(count)]
+    persona_ids = [persona_id(context.rotation, floor, index) for index in range(count + len(lineages))]
     held = rumors.assign_persona_rumors(seed, persona_ids, rumor_pool)
+    hints = tuple(rumor.text for rumor in rumor_pool)
 
     personas: list[Persona] = []
-    for index, minted in enumerate(persona_ids):
+    for index, minted in enumerate(persona_ids[:count]):
         room = rng.choice(habitable)
         archetype = rng.choice(PERSONA_ARCHETYPES)
-        flavor = PersonaFlavor(
-            floor=floor,
-            room_kind=room.kind.value,
-            archetype=archetype,
-            rumor_hints=tuple(rumor.text for rumor in rumor_pool),
-        )
+        flavor = PersonaFlavor(floor=floor, room_kind=room.kind.value, archetype=archetype, rumor_hints=hints)
         personas.append(
             Persona(
                 id=minted,
@@ -221,6 +230,24 @@ def generate_personas(
                 disposition=persona_disposition(seed, floor, minted, archetype),
                 will_max=curves.persona_will_max(floor),
                 hp_max=curves.persona_hp_max(floor),
+            )
+        )
+    for index, (minted, lineage) in enumerate(zip(persona_ids[count:], lineages, strict=True), start=count):
+        room = rng.choice(habitable)
+        archetype = rng.choice(PERSONA_ARCHETYPES)
+        flavor = PersonaFlavor(floor=floor, room_kind=room.kind.value, archetype=archetype, rumor_hints=hints)
+        personas.append(
+            Persona(
+                id=minted,
+                name=unused_persona_name(seed, floor, minted, personas, also_taken={lineage}),
+                room=room.id,
+                archetype=archetype,
+                text=persona_source.personas(seed=seed ^ index, count=1, flavor=flavor)[0],
+                rumors=held[minted],
+                disposition=persona_disposition(seed, floor, minted, archetype),
+                will_max=curves.persona_will_max(floor),
+                hp_max=curves.persona_hp_max(floor),
+                lineage=lineage,
             )
         )
 

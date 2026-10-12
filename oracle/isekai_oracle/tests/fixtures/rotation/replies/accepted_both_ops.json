@@ -1,0 +1,18 @@
+{
+  "_provenance": {
+    "source": "authored for #533, not a model capture"
+  },
+  "_reason": "One roster_mix inside the clamp and one add_standing kin to Mara, whom the record shows killed on floor 3",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3,
+      "shift": 0.2
+    },
+    {
+      "op": "add_standing",
+      "floor": 3,
+      "lineage": "Mara"
+    }
+  ]
+}

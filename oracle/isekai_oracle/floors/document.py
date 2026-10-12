@@ -8,6 +8,7 @@ from isekai_oracle.contract.floor import Boss, Floor
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import PersonaSource
+from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves
 
 
 class _BossField(TypedDict, total=False):
@@ -37,7 +38,12 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
 
 
 def build_remembered_floor_document(
-    context: personas.MintContext, world: str, persona_source: PersonaSource, previous: PreviousRun | None
+    context: personas.MintContext,
+    world: str,
+    persona_source: PersonaSource,
+    previous: PreviousRun | None,
+    *,
+    moves: FloorMoves = NO_MOVES,
 ) -> Floor:
     """Build ``context.floor``'s document in ``context.rotation``, remembering ``previous``'s record.
 
@@ -45,6 +51,13 @@ def build_remembered_floor_document(
     (``floors.turn.previous_run``; RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md
     entry pending #538)), or ``None``. With none, or with a record that holds
     no fact, this is exactly ``build_floor_document``.
+
+    ``moves`` is this floor's view of the rotation grammar's moves (RFC 0010
+    A5, ``rotation_moves.floor_moves``), already checked by the caller: its
+    shift scales the hostile roster (``roster.apply_roster_shift``) and each
+    lineage adds a kin persona after the floor's own, before the bravest is
+    named. ``NO_MOVES`` builds exactly what this built before the grammar.
+    Nothing here logs: a candidate built here may lose its insert race.
 
     The rumor pool is built before the personas because a persona holds rumor
     ids drawn from its own floor's pool -- there is nothing else for it to hold.
@@ -55,6 +68,8 @@ def build_remembered_floor_document(
     floor, seed, rotation = context.floor, context.seed, context.rotation
     graph = layout.generate_layout(floor, seed)
     hostiles, boss = roster.generate_roster(floor, seed, graph)
+    if moves.shift:
+        hostiles = roster.apply_roster_shift(hostiles, moves.shift)
     # The descent ends at the farthest chamber either way; a boss floor just
     # has a boss standing in it (D-CADENCE).
     stairs_room = boss.room if boss is not None else graph.boss_room
@@ -67,7 +82,9 @@ def build_remembered_floor_document(
         floor, seed, boss.archetype if boss is not None else None, graph.rooms, boss_below=boss_below
     )
     pool = rumors.mint_record_rumors(pool, floor, seed, previous)
-    people, persona_spawns = personas.generate_personas(context, graph.rooms, persona_source, pool)
+    people, persona_spawns = personas.generate_personas(
+        context, graph.rooms, persona_source, pool, lineages=moves.lineages
+    )
     floor_events = events.generate_events(floor, seed, graph, stairs_room)
     floor_events = events.name_the_bravest(seed, floor, floor_events, people)
     bravest_names = [event.name for event in floor_events if event.name is not None]

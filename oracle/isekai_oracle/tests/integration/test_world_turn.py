@@ -27,20 +27,22 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN, Account, DeathPayload
+from isekai_oracle.contract.rotation import Rotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
+from isekai_oracle.floors.rotation_moves import StoredMoves, dump_moves
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
-from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
+from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run, RunTransition
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.services import link_service, run_service, taunt_service, teaching_service
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
-from isekai_oracle.tests.helpers.invention import StubClient, generation_jobs_for, jobs_of_kind
+from isekai_oracle.tests.helpers.invention import StubClient, generation_jobs_of_kind
 from isekai_oracle.tests.helpers.logs import (
     capture_logs,
     logged_events,
@@ -588,10 +590,6 @@ OTHER_RUN = "run:another"
 FIRST_PARAGRAPH = "We say somebody went down past floor 3 and did not come up."
 
 
-async def _account_jobs(session: AsyncSession, world: str = WORLD) -> list[GenerationJob]:
-    return jobs_of_kind(await generation_jobs_for(session, world), GenerationJobKind.ACCOUNT)
-
-
 async def _run_turn(session: AsyncSession, run: str = ACCOUNT_RUN) -> turn.TurnOutcome:
     """Turn ``WORLD``'s wheel in ``run``'s name, as a death close does, and commit."""
     outcome = await turn.turn_world(session, WORLD, source=turn.SOURCE_RUN_ENDED, run=run)
@@ -619,7 +617,7 @@ class TestTheAccountHook:
     async def test_a_run_turn_enqueues_one_job_and_names_it_on_the_outcome(self, session: AsyncSession) -> None:
         outcome = await _run_turn(session)
 
-        [job] = await _account_jobs(session)
+        [job] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
         assert outcome.run == ACCOUNT_RUN
         assert outcome.jobs == (job.id,)
         assert (job.status, job.rotation, job.floor, job.attempts) == (JobStatus.QUEUED, 1, None, 0)
@@ -630,7 +628,7 @@ class TestTheAccountHook:
     ) -> None:
         await turn_and_commit(session_maker, WORLD)
 
-        [job] = await _account_jobs(session)
+        [job] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
         assert job.subject == f"account:{WORLD}:r1:command"
 
     async def test_a_second_hook_call_for_the_same_turn_enqueues_none(self, session: AsyncSession) -> None:
@@ -640,7 +638,7 @@ class TestTheAccountHook:
         await session.commit()
 
         assert again == ()
-        assert len(await _account_jobs(session)) == 1
+        assert len(await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)) == 1
 
     async def test_a_re_turn_by_another_run_after_a_reset_enqueues_a_new_job(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
@@ -650,7 +648,7 @@ class TestTheAccountHook:
 
         outcome = await _run_turn(session, OTHER_RUN)
 
-        jobs = await _account_jobs(session)
+        jobs = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
         assert {job.subject for job in jobs} == {
             f"account:{WORLD}:r1:{ACCOUNT_RUN}",
             f"account:{WORLD}:r1:{OTHER_RUN}",
@@ -667,7 +665,7 @@ class TestTheAccountHook:
 
         await turn_and_commit(session_maker, WORLD)
 
-        assert len(await _account_jobs(session)) == 1
+        assert len(await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)) == 1
         assert await _rotation(session_maker) == 1
 
     async def test_the_committed_flag_is_clear(
@@ -687,7 +685,7 @@ class TestTheAccountHook:
         outcome = await _run_turn(session)
 
         assert outcome.jobs == ()
-        assert await _account_jobs(session) == []
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT) == []
 
     async def test_a_failing_insert_is_absorbed_the_turn_commits_and_the_failure_is_logged(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
@@ -706,7 +704,7 @@ class TestTheAccountHook:
         row = await world_record_row(session_maker, WORLD)
         assert row is not None
         assert (row.rotation, row.turning) == (1, False)
-        assert await _account_jobs(session) == []
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT) == []
         [failed] = logged_named(records, "account_job_enqueue_failed")
         assert failed.levelno == logging.ERROR
         assert logged_extra_fields(failed) == {"world", "rotation", "run", "error_type"}
@@ -729,7 +727,7 @@ class TestApplyAccount:
         with capture_logs(TURN_LOGGER, logging.INFO) as records:
             outcome = await turn.apply_account(session, WORLD, 1, PARAGRAPH)
 
-        assert outcome is turn.AccountOutcome.APPLIED
+        assert outcome is turn.WriteOutcome.APPLIED
         row = await world_record_row(session_maker, WORLD)
         assert row is not None
         assert row.account == Account(rotation=1, text=PARAGRAPH).model_dump_json()
@@ -749,7 +747,7 @@ class TestApplyAccount:
         with capture_logs(TURN_LOGGER, logging.INFO) as records:
             outcome = await turn.apply_account(session, WORLD, 1, PARAGRAPH)
 
-        assert outcome is turn.AccountOutcome.SUPERSEDED
+        assert outcome is turn.WriteOutcome.SUPERSEDED
         row = await world_record_row(session_maker, WORLD)
         assert row is not None
         assert row.account == theirs.model_dump_json()
@@ -758,7 +756,7 @@ class TestApplyAccount:
     async def test_a_world_with_no_row_is_superseded_and_gets_none(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
-        assert await turn.apply_account(session, WORLD, 1, PARAGRAPH) is turn.AccountOutcome.SUPERSEDED
+        assert await turn.apply_account(session, WORLD, 1, PARAGRAPH) is turn.WriteOutcome.SUPERSEDED
 
         assert await world_record_row(session_maker, WORLD) is None
 
@@ -841,3 +839,279 @@ class TestServedAccount:
         assert logged_extra_fields(unreadable) == {"world", "error_count"}
         assert logged_text(unreadable, "world") == WORLD
         assert logged_number(unreadable, "error_count") >= 1
+
+
+ENQUEUE_FAILED_FIELDS = {"world", "rotation", "run", "error_type"}
+
+
+async def _poisoning_insert(work: turn.TurnWorkSession, _outcome: turn.TurnOutcome) -> tuple[()]:
+    """A real DBAPIError from Postgres, which poisons the transaction the savepoint has to absorb."""
+    await work.execute(sa.text("SELECT 1/0"))
+    return ()
+
+
+def _assert_enqueue_failed(records: list[logging.LogRecord], event: str) -> None:
+    [failed] = logged_named(records, event)
+    assert failed.levelno == logging.ERROR
+    assert logged_extra_fields(failed) == ENQUEUE_FAILED_FIELDS
+    assert logged_text(failed, "world") == WORLD
+    assert logged_number(failed, "rotation") == 1
+    assert logged_text(failed, "run") == ACCOUNT_RUN
+    assert failed.exc_info is not None
+
+
+class TestTheRotationHook:
+    """RFC 0010 A5 (R1): the rotation job is a second producer on the turn's hook, behind a savepoint of its own."""
+
+    @pytest.fixture(autouse=True)
+    def gate_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+
+    @pytest.fixture
+    def moves_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "rotation_moves", True)
+
+    async def test_with_the_setting_off_a_death_turn_enqueues_no_rotation_job(self, session: AsyncSession) -> None:
+        outcome = await _run_turn(session)
+
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ROTATION) == []
+        [account] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
+        assert outcome.jobs == (account.id,)
+
+    @pytest.mark.usefixtures("moves_on")
+    async def test_with_the_setting_on_a_turn_enqueues_one_rotation_job_beside_the_account(
+        self, session: AsyncSession
+    ) -> None:
+        outcome = await _run_turn(session)
+
+        [rotation] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ROTATION)
+        [account] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
+        assert (rotation.status, rotation.rotation, rotation.floor, rotation.attempts) == (
+            JobStatus.QUEUED,
+            1,
+            None,
+            0,
+        )
+        assert rotation.subject == f"rotation:{WORLD}:r1:{ACCOUNT_RUN}"
+        assert outcome.jobs == (account.id, rotation.id)
+
+    @pytest.mark.usefixtures("moves_on")
+    async def test_a_command_turn_names_the_command(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await turn_and_commit(session_maker, WORLD)
+
+        [rotation] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ROTATION)
+        assert rotation.subject == f"rotation:{WORLD}:r1:command"
+
+    @pytest.mark.usefixtures("moves_on")
+    async def test_a_second_hook_call_for_the_same_turn_enqueues_none(self, session: AsyncSession) -> None:
+        outcome = await _run_turn(session)
+
+        again = await turn.enqueue_turn_work(turn.TurnWorkSession(session.execute, session.begin_nested), outcome)
+        await session.commit()
+
+        assert again == ()
+        assert len(await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ROTATION)) == 1
+
+    @pytest.mark.usefixtures("moves_on")
+    async def test_the_setting_on_in_recorded_mode_enqueues_none(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+
+        outcome = await _run_turn(session)
+
+        assert outcome.jobs == ()
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ROTATION) == []
+
+    @pytest.mark.usefixtures("moves_on")
+    async def test_a_failing_account_insert_still_enqueues_the_rotation_job(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R1, direction A: the account's savepoint rolls back alone, and the rotation job lands."""
+        monkeypatch.setattr(turn, "_insert_account_job", _poisoning_insert)
+
+        with capture_logs(TURN_LOGGER) as records:
+            outcome = await _run_turn(session)
+
+        [rotation] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ROTATION)
+        assert outcome.jobs == (rotation.id,)
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT) == []
+        _assert_enqueue_failed(records, "account_job_enqueue_failed")
+        assert logged_named(records, "rotation_job_enqueue_failed") == []
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert (row.rotation, row.turning) == (1, False)
+
+    @pytest.mark.usefixtures("moves_on")
+    async def test_a_failing_rotation_insert_still_enqueues_the_account_job(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R1, direction B: the rotation's savepoint rolls back alone, and the account job lands."""
+        monkeypatch.setattr(turn, "_insert_rotation_job", _poisoning_insert)
+
+        with capture_logs(TURN_LOGGER) as records:
+            outcome = await _run_turn(session)
+
+        [account] = await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ACCOUNT)
+        assert outcome.jobs == (account.id,)
+        assert await generation_jobs_of_kind(session, WORLD, GenerationJobKind.ROTATION) == []
+        _assert_enqueue_failed(records, "rotation_job_enqueue_failed")
+        [failed] = logged_named(records, "rotation_job_enqueue_failed")
+        assert failed.exc_info is not None
+        assert isinstance(failed.exc_info[1], DBAPIError)
+        assert logged_text(failed, "error_type") == type(failed.exc_info[1]).__name__
+        assert logged_named(records, "account_job_enqueue_failed") == []
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert (row.rotation, row.turning) == (1, False)
+
+    @pytest.mark.usefixtures("moves_on")
+    async def test_a_raising_gate_is_absorbed_for_both_producers(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def raising() -> bool:
+            message = "the gate could not be read"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(turn, "model_jobs_on", raising)
+
+        with capture_logs(TURN_LOGGER) as records:
+            outcome = await _run_turn(session)
+
+        assert outcome.jobs == ()
+        _assert_enqueue_failed(records, "account_job_enqueue_failed")
+        _assert_enqueue_failed(records, "rotation_job_enqueue_failed")
+        assert await _rotation(session_maker) == 1
+
+    async def test_a_raising_gate_with_the_setting_off_is_logged_once(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The setting is read first, so the rotation producer never reaches a gate that raises."""
+
+        def raising() -> bool:
+            message = "the gate could not be read"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(turn, "model_jobs_on", raising)
+
+        with capture_logs(TURN_LOGGER) as records:
+            await _run_turn(session)
+
+        _assert_enqueue_failed(records, "account_job_enqueue_failed")
+        assert logged_named(records, "rotation_job_enqueue_failed") == []
+
+
+MOVES = Rotation.model_validate(
+    {"moves": [{"op": "roster_mix", "floor": 3, "shift": 0.2}, {"op": "add_standing", "floor": 3, "lineage": "Mara"}]}
+).moves
+
+
+class TestApplyMoves:
+    """RFC 0010 A5: the moves land only while the world is still at their job's rotation, tagged with it."""
+
+    async def test_it_applies_at_the_jobs_rotation_and_stores_the_tagged_moves(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1)
+
+        with capture_logs(TURN_LOGGER, logging.INFO) as records:
+            outcome = await turn.apply_moves(session, WORLD, 1, MOVES)
+
+        assert outcome is turn.WriteOutcome.APPLIED
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert row.moves is not None
+        assert json.loads(row.moves) == {"rotation": 1, "moves": [move.model_dump(mode="json") for move in MOVES]}
+        [stored] = logged_named(records, "rotation_moves_stored")
+        assert stored.levelno == logging.INFO
+        assert logged_extra_fields(stored) == {"world", "rotation", "move_count"}
+        assert logged_text(stored, "world") == WORLD
+        assert logged_number(stored, "rotation") == 1
+        assert logged_number(stored, "move_count") == len(MOVES)
+
+    async def test_a_world_at_another_rotation_is_superseded_and_writes_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=2)
+
+        with capture_logs(TURN_LOGGER, logging.INFO) as records:
+            outcome = await turn.apply_moves(session, WORLD, 1, MOVES)
+
+        assert outcome is turn.WriteOutcome.SUPERSEDED
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert row.moves is None
+        assert logged_named(records, "rotation_moves_stored") == []
+
+    async def test_a_world_with_no_row_is_superseded_and_gets_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        assert await turn.apply_moves(session, WORLD, 1, MOVES) is turn.WriteOutcome.SUPERSEDED
+
+        assert await world_record_row(session_maker, WORLD) is None
+
+    async def test_stored_moves_reads_back_what_was_applied(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1)
+        await turn.apply_moves(session, WORLD, 1, MOVES)
+
+        assert await turn.stored_moves(session, WORLD, 1) == tuple(MOVES)
+
+    async def test_no_row_or_no_moves_is_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        assert await turn.stored_moves(session, WORLD, 1) is None
+        await commit_world_record(session_maker, WORLD, rotation=1)
+
+        assert await turn.stored_moves(session, WORLD, 1) is None
+
+    async def test_moves_tagged_with_another_rotation_are_none_and_silent(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=2, moves=StoredMoves(rotation=1, moves=MOVES))
+
+        with capture_logs(TURN_LOGGER, logging.DEBUG) as records:
+            assert await turn.stored_moves(session, WORLD, 2) is None
+
+        assert records == []
+
+    async def test_a_stored_empty_reply_reads_back_as_no_moves_not_none(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=StoredMoves(rotation=1, moves=[]))
+
+        assert await turn.stored_moves(session, WORLD, 1) == ()
+
+    @pytest.mark.parametrize(
+        "stored",
+        ["the stair grew", json.dumps({"rotation": 1, "moves": None}), json.dumps({"moves": []})],
+        ids=["plain-string", "null-moves", "no-rotation"],
+    )
+    async def test_an_unreadable_value_is_none_and_logs_counts_only(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], stored: str
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=stored)
+
+        with capture_logs(TURN_LOGGER) as records:
+            assert await turn.stored_moves(session, WORLD, 1) is None
+
+        [unreadable] = logged_named(records, "rotation_moves_unreadable")
+        assert unreadable.levelno == logging.WARNING
+        assert logged_extra_fields(unreadable) == {"world", "rotation", "error_count"}
+        assert logged_text(unreadable, "world") == WORLD
+        assert logged_number(unreadable, "rotation") == 1
+        assert logged_number(unreadable, "error_count") >= 1
+
+    async def test_reset_clears_the_moves(self, session_maker: async_sessionmaker[AsyncSession]) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=dump_moves(1, MOVES))
+
+        async with session_maker() as resetter:
+            await turn.reset_world(resetter, WORLD)
+            await resetter.commit()
+
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert (row.rotation, row.moves) == (0, None)
