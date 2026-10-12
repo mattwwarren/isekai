@@ -84,6 +84,14 @@ class Settings(BaseSettings):
             "once it holds a model-call slot; past it the job fails and the recorded text stays"
         ),
     )
+    rotation_moves: bool = Field(
+        default=False,
+        alias="ISEKAI_ROTATION_MOVES",
+        description=(
+            "Ask the model, after each turn of the wheel, what the stair grew (RFC 0010 A5, the rotation grammar); "
+            "only in live model mode. Off, no rotation job is queued; moves already stored still apply"
+        ),
+    )
     oracle_model_temperature: float = Field(default=0.7, ge=0, alias="ORACLE_MODEL_TEMPERATURE")
     oracle_demo_mode: bool = Field(
         default=False,

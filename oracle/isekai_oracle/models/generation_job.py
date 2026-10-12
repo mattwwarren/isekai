@@ -14,8 +14,9 @@ widening migration (``c2d7f6a1e904`` is that migration for ``model_call.kind``).
 ``subject`` is what one job writes: the persona id for a persona job, the
 floor document's id for a floor-name job, and for an account job (RFC 0010
 A4) ``account:<world>:r<rotation>:<run or "command">``, the turn that asked for
-it; an account job's ``floor`` is ``None``, since it belongs to a rotation, not
-a floor. The unique key ``(world, rotation,
+it, as a rotation job (A5) is ``rotation:<world>:r<rotation>:<run or
+"command">``; an account or rotation job's ``floor`` is ``None``, since it
+belongs to a rotation, not a floor. The unique key ``(world, rotation,
 kind, subject)`` is the ``ON CONFLICT DO NOTHING`` target, so one subject of
 one rotation is asked for at most once.
 
@@ -23,7 +24,7 @@ Adding a kind is a rolling-deployment boundary. Workers that predate the kind
 must be drained before the producer gate is enabled, and a rollback to such a
 worker is forbidden once a row of the new kind exists: its enum reader cannot
 decode that value. The deployment check is the durable-row check
-``generation_job.kind IN ('floor_name', 'account')`` before rollback.
+``generation_job.kind IN ('floor_name', 'account', 'rotation')`` before rollback.
 
 Reuses ``JobStatus`` from ``models.invention_job``, because the state machine
 is the same one; ``granted`` names text this job wrote, or text it found
@@ -59,6 +60,8 @@ class GenerationJobKind(enum.StrEnum):
     FLOOR_NAME = "floor_name"
     ACCOUNT = "account"
     """The account from above (RFC 0010 A4): one per turn, enqueued by the turn's own hook."""
+    ROTATION = "rotation"
+    """The rotation grammar's moves (RFC 0010 A5): one per turn, enqueued beside the account by the same hook."""
 
 
 def lowercase_enum_values(enum_cls: type[enum.Enum]) -> list[str]:
