@@ -11,7 +11,7 @@ import re
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlmodel import SQLModel
 
 from isekai_oracle.models import generation_job
@@ -51,7 +51,9 @@ def test_table_names_match_the_models() -> None:
 
 
 def test_known_kind_clause_is_a_string_comparison() -> None:
-    sql = str(known_kind_clause(GENERATION_JOB_BOUNDARY).compile(dialect=postgresql.dialect()))
+    # The app's own driver, built without connecting: ``postgresql.dialect()`` is untyped under ``mypy --strict``.
+    dialect = create_async_engine("postgresql+asyncpg://").sync_engine.dialect
+    sql = str(known_kind_clause(GENERATION_JOB_BOUNDARY).compile(dialect=dialect))
     assert "CAST(generation_job.kind AS VARCHAR) IN" in sql
 
 
