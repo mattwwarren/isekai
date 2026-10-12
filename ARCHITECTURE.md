@@ -13,8 +13,9 @@ A decision reaches this file one of two ways, and each entry names which.
   [RFC 0003](docs/rfcs/0003-origin-and-the-first-loan.md),
   [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md),
   [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md),
-  [RFC 0007](docs/rfcs/0007-the-price-of-standing.md), and
-  [RFC 0009](docs/rfcs/0009-the-clock.md).
+  [RFC 0007](docs/rfcs/0007-the-price-of-standing.md),
+  [RFC 0009](docs/rfcs/0009-the-clock.md), and
+  [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -73,6 +74,50 @@ range like a player does, offering invented skills on a social success. A
 killed NPC is backfilled by the oracle with a persona derived from the
 provenance of what happened on that floor.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+
+### D-RUN — The oracle knows a run
+A run is a row on the oracle keyed by the id the game mints at `start_run` from
+its link epoch and run seed. `hello` names it, and `run_ended` closes it with a
+reason (`death` or `returned`), the deepest floor, and the bodies. A run is
+closed at most once, and a replayed `run_ended` changes nothing on the run or
+the wheel. A `hello` that names a new run for a body whose earlier run is still
+open does not close the earlier one: it records an `abandoned` candidate in the
+transition audit, and that run stays open and keeps folding until its own
+`run_ended` arrives. A run a dead game process left open therefore wedges
+nothing, because a turn consults no other run (D-WHEEL). The run row holds the
+record (D-MEMORY), folded at ingest and complete the moment the run closes; the
+audit and the generation jobs that name a run do so for provenance, and hold no
+record.
+See [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions).
+Recorded directly, 2026-10-06: abandonment shipped as a candidate only, in #527
+(PR #558), where the RFC said a new `hello` closes the old run as abandoned.
+The standing note on
+[#538](https://github.com/mattwwarren/isekai/issues/538#issuecomment-6019856637)
+carries the revisit trigger: once #503 and #499 settle player identity.
+
+### D-WHEEL — The world turns when a run ends in a wipe
+Closing a run with reason `death` raises the world's rotation ordinal by one and
+turns its seed by keyed RNG of `(world seed, rotation)`. The oracle takes the
+reason from the frame: the game sends `death` only when every body is dead and
+none came back up, and `returned` when any did, so a run walked out of turns
+nothing. A replayed close, an abandoned candidate, and a server reset turn
+nothing either, and a management command turns or resets a world for testing.
+A world is the oracle instance's one world, so a rotation is the server's; the
+offline mirror keeps a small wheel of its own that only a death turns. From
+rotation one on a persona's id carries its rotation
+(`persona:r{rotation}:{floor}:{index}`), so nothing the oracle keys on a persona
+crosses a turn; rotation zero's ids, the floor id, and event ids are unchanged.
+No stored floor document is ever edited by a turn. The next rotation's floors
+are generated on demand, one ahead (D-FLOOR unchanged), floor 0 right after the
+turn commits (a failed build is logged and never fails the close), each
+carrying its `rotation` and built from that rotation's seed and the record of
+the run that turned it. A floor read that meets a turn in progress waits a
+bounded time and then serves the previous rotation with a logged line (D-AUTH);
+a turn commits in one transaction, so no reader meets one today and the bound is
+a guard. Rotation zero has no record and is generated exactly as before the
+wheel. Backfill (D-NPC) is unchanged and is the same principle applied within a
+rotation.
+See [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions).
 
 ### D-PREDICT — The authority may approximate an oracle-owned algorithm, never own it
 Where a decision must resolve inside one verb resolution — a skill trigger
@@ -208,6 +253,44 @@ See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 Reworded by [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions) (#422):
 a backlash counts the body's own turns only; the wall-clock fallback is removed.
 
+### D-MEMORY — A turn reads a bounded record, never a transcript, and never a build
+The record is counts and named facts folded at ingest and cut at a character
+limit, rendered as one sorted, deterministic prompt section appended after
+`world_flavor` (D-LORE: extends, never replaces).
+It names Rites and personas; it carries no effect, proficiency, or skill
+document, and it is never shown to the invention prompt, so a Rite is named for
+what this body did and never for what the last one did. No raw event is
+archived and a turn replays none. Rumors read it as templates at generation;
+persona text, floor names, a conversation, the account, and the rotation grammar
+read it through model calls, all but a conversation riding the backfill job's
+shape. Tests answer every such call from recorded fixtures (D-LLM), and a stair
+that never runs live serves the shipped account and no moves (D-ACCOUNT,
+D-GROW). The offline mirror keeps a record of its own, smaller and never deeper
+than floor ten, that feeds the same rumor templates and nothing else.
+See [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions).
+
+### D-GROW — The world grows only inside the rotation grammar
+A turn may ask the model what the stair should grow, and the answer is
+validated against `contract/schema/rotation.json` with the discipline D-GEN
+gives effects: enumerated ops, clamped parameters, and a whole-reply refusal
+for anything outside the grammar, so one refused move refuses every move, the
+raw reply is kept as provenance, and nothing retries. A per-rotation budget on
+moves, two today and tuning rather than contract, is a count and not D-BUDGET's
+scaling: a reply over it is refused, never scaled down. Two ops ship,
+`roster_mix`, which shifts a floor's hostile head-count within a clamp, and
+`add_standing`, one extra standing whose `lineage` must name a persona the
+record shows killed on that floor; every other candidate (extra rooms, a
+changed respawn timer, a new floor event, a second stair, a named boss lineage)
+is listed as refused until a later RFC adds to the list. Validated moves are
+stored against the rotation and the generator applies them to each floor of it
+as that floor is generated, so a move lands on floors generated after it does;
+floor 0 is built right after the turn commits and in practice carries none, and
+nothing is ever applied to a stored floor. The ask sits behind a setting,
+`ISEKAI_ROTATION_MOVES`, that defaults off and works only in live mode; stored
+moves apply either way. This extends D-GEN and D-BACKLASH and mints no verb,
+and D-GEN is unchanged: this is a third grammar under it, not a widening.
+See [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions).
+
 ## World and voice
 
 ### D-TRUTH — The one truth is the verb set
@@ -272,6 +355,22 @@ sentence: a war between good and evil that nobody wins, the player as one more
 entrant, and the dungeon naming what you do as the only way anyone has
 mattered. It mints no new cosmology and, like all lore, gates nothing (D-LORE).
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-ACCOUNT — The account above is written by the world and shown on a screen
+At each turn one model call writes one paragraph in the surface's voice from
+the record and the previous paragraph, stored on the world row against its
+rotation. `hello` always carries one: the stored paragraph, else the shipped
+one, the same string the offline game holds; the write is a model call in live
+mode only, so a stair that has never run live serves the shipped paragraph. The
+game shows it in the hub on a screen in the plain register as something people
+say, once per rotation to each body, per process today and not persisted. It is
+never a card (D-CARD unchanged) and gates nothing (D-LORE unchanged), and a
+paragraph wrong about the run is kept, as a Rite's name is: the record is the
+truth and the text is what people say. It reads the record of the run that
+turned the wheel, so a wipe by any party on the stair moves it, and a run that
+walked out moves nothing. RFC 0008's per-body record (D-RETURN) is untouched,
+and is what a body's own rumors read once it ships.
+See [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions).
 
 ## Testing
 
