@@ -208,6 +208,40 @@ async def generation_jobs_for(session: AsyncSession, world: str) -> list[Generat
     return list(result.scalars().all())
 
 
+async def insert_raw_generation_job(
+    session: AsyncSession, *, kind: str, world: str, subject: str, status: str = "queued"
+) -> UUID:
+    """A ``generation_job`` row written raw, so its ``kind`` can be one ``GenerationJobKind`` does not define (#597).
+
+    Raw SQL is the only way to store a value the enum cannot encode. Such a row
+    cannot be read back as an entity: ``generation_jobs_for`` (and any entity
+    read) raises ``LookupError`` on it, so seed it in a world no entity read
+    asks about and read it only through ``raw_generation_job_row``.
+    """
+    result = await session.execute(
+        text(
+            "INSERT INTO generation_job (kind, world, subject, status, attempts)"
+            " VALUES (:kind, :world, :subject, :status, 0) RETURNING id"
+        ),
+        {"kind": kind, "world": world, "subject": subject, "status": status},
+    )
+    job_id: UUID = result.scalar_one()
+    await session.commit()
+    return job_id
+
+
+async def raw_generation_job_row(session: AsyncSession, job_id: UUID) -> str:
+    """One ``generation_job`` row as its whole-row text image, never decoded as an entity.
+
+    Comparing the image before and after is how a test proves a row was left
+    untouched: every column is in it, and ``updated_at`` alone has no
+    ``onupdate`` to prove anything.
+    """
+    result = await session.execute(text("SELECT g::text FROM generation_job AS g WHERE g.id = :id"), {"id": job_id})
+    row: str = result.scalar_one()
+    return row
+
+
 def jobs_of_kind(jobs: list[GenerationJob], kind: GenerationJobKind) -> list[GenerationJob]:
     """The rows of one kind among a world's shared generation-job rows, in the order given.
 
