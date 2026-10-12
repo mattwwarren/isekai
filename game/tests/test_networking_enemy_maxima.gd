@@ -4,20 +4,20 @@ extends GdUnitTestSuite
 # returns (the floor document's boss, miniboss and per-spawn toughness), so they
 # reach a remote client only if `EnemySquare`'s replication config lists them
 # (D-AUTH, D-VITALS). Kept apart from `test_networking_authority.gd`, which is at
-# gdlint's file-length ceiling. The loopback is the same `TestSupport.NetLoopback`.
+# gdlint's file-length ceiling. The loopback is the same `NetLoopback`.
 
 const VITALS_EPSILON := 0.001
 # `Actor.hp_max` / `Actor.will_max` default: what a client reads for a maximum the
 # server never replicated, so no expected value in these tests may equal it.
 const ACTOR_DEFAULT_POOL := 100.0
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

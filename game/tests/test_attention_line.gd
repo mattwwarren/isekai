@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 # tell apart. Never baked into `player_actor.tscn`, or every peer's mirror of
 # every player would draw everyone else's reveal.
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 var _arena: Arena
 var _player: PlayerActor
 var _watcher: EnemySquare
@@ -27,7 +27,7 @@ func after_test() -> void:
 
 
 func test_attention_line_exists_only_on_the_locally_controlled_players_own_client() -> void:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var client_actor := await _net.spawn_client_owned_player()
 	(
 		assert_object(client_actor)

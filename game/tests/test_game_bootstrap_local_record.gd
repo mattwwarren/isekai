@@ -9,7 +9,7 @@ extends GdUnitTestSuite
 
 const _PLAIN := LocalRecord.DEFAULT_PATH
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 var _bootstrap: GameBootstrap
 var _dir := ""
 var _path := ""
@@ -20,7 +20,7 @@ func before_test() -> void:
 	GameBootstrap.fresh_record_applied = false
 	_dir = create_temp_dir("local_record_boot")
 	_path = _dir.path_join("record.json")
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

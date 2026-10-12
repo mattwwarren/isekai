@@ -13,7 +13,7 @@ const SEED := 20261006
 
 var _arena: Arena
 var _player: PlayerActor
-var _net: TestSupport.NetLoopback = null
+var _net: NetLoopback = null
 
 
 func before_test() -> void:
@@ -105,7 +105,7 @@ func test_a_cleared_entry_hides_both_lines_again() -> void:
 ## Two peers over a real ENet loopback: the authority stores each body's slots
 ## and syncs them, and each screen shows its own body's, never the other's.
 func test_each_peer_shows_its_own_bodys_slots_and_never_the_others() -> void:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var client_body := await _net.spawn_client_owned_player() as PlayerActor
 	assert_object(client_body).override_failure_message("the client never spawned").is_not_null()
 	if client_body == null:
@@ -142,7 +142,7 @@ func test_each_peer_shows_its_own_bodys_slots_and_never_the_others() -> void:
 ## A peer joining after the authority stored its body's slots reads them from
 ## its first run snapshot (D-JOIN): nothing waits for the oracle to repeat them.
 func test_a_joiner_reads_slots_stored_before_it_arrived() -> void:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	if port <= 0:

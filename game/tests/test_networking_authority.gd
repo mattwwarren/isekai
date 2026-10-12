@@ -1,19 +1,19 @@
 extends GdUnitTestSuite
 
-# The two-peer ENet loopback lives in `TestSupport.NetLoopback` — a real
+# The two-peer ENet loopback lives in `NetLoopback` — a real
 # loopback, not a mock, so CI exercises the same replication path a second
 # Godot instance would (D-AUTH).
 
 const POSITION_EPSILON := 0.5
 const VITALS_EPSILON := 0.001
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

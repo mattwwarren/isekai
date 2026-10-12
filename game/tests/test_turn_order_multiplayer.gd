@@ -360,7 +360,7 @@ func test_a_call_out_left_open_does_not_carry_into_the_next_downing() -> void:
 ## host's call-out come in as genuine RPCs, so the server resolves each sender
 ## from the network rather than from a locally-assumed peer id.
 func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	# The remote body's position is its own client's to predict (D-AUTH).
 	var fight := await net.spawn_two_body_fight()
 	assert_bool(fight.is_empty()).is_false()
@@ -437,7 +437,7 @@ func test_two_players_across_a_real_loopback_agree_on_the_order_and_its_effects(
 ## `RunState.downing_counts` between floor transitions — it is stamped where
 ## `is_downed` is, in the same authority-only write.
 func test_a_downed_players_downing_ordinal_replicates_to_every_peer() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var port := await net.connect_peers()
 	assert_int(port).is_greater(0)
 	if port <= 0:
@@ -466,7 +466,7 @@ func test_a_downed_players_downing_ordinal_replicates_to_every_peer() -> void:
 ## stamped. A client whose clock stayed at zero would hold every one of those
 ## open forever.
 func test_the_run_clock_advanced_on_the_authority_reaches_every_peer() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var port := await net.connect_peers()
 	assert_int(port).is_greater(0)
 	if port <= 0:
@@ -493,7 +493,7 @@ func test_the_run_clock_advanced_on_the_authority_reaches_every_peer() -> void:
 ## not only on the authority's next commit — its first frame counts down the
 ## same deadlines everyone else does.
 func test_a_late_joining_peer_receives_the_run_clock_already_advanced() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var joined_at := 4200
 	net.server_arena.turn_controller.current_tick = joined_at
 
@@ -589,7 +589,7 @@ func test_a_disconnecting_player_is_removed_from_the_queue_and_the_battle_contin
 ## from the leaving peer), and only the leaving peer's slot drops out of the
 ## queue the host is still in.
 func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving_player() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var fight := await net.spawn_two_body_fight()
 	assert_bool(fight.is_empty()).is_false()
 	if fight.is_empty():
@@ -636,7 +636,7 @@ func test_two_players_disconnect_across_a_real_loopback_removes_only_the_leaving
 ## Deliberately does *not* pre-join `server_remote` the way the other
 ## real-loopback tests here do, so this reproduces the gap directly.
 func test_a_remote_players_first_combat_action_being_a_move_joins_the_turn_queue() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var spawned := await net.spawn_client_owned_player()
 	var client_remote := spawned as PlayerActor
 	assert_object(client_remote).is_not_null()
@@ -693,7 +693,7 @@ func test_a_remote_players_first_combat_action_being_a_move_joins_the_turn_queue
 ## directly with no `_begin_or_join_battle` in between. Deliberately does *not*
 ## pre-join `server_remote`, so this reproduces the gap directly.
 func test_a_remote_players_first_combat_action_being_a_pass_joins_the_turn_queue() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var spawned := await net.spawn_client_owned_player()
 	var client_remote := spawned as PlayerActor
 	assert_object(client_remote).is_not_null()

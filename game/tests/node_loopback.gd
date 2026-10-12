@@ -56,7 +56,7 @@ func _init(
 
 
 ## The bound port, or -1 on failure — the caller asserts, for the same
-## reason `TestSupport.NetLoopback` leaves that to its caller.
+## reason `NetLoopback` leaves that to its caller.
 func connect_peers() -> int:
 	server_peer = ENetMultiplayerPeer.new()
 	if server_peer.create_server(0, 4) != OK:

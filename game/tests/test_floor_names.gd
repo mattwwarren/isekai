@@ -14,7 +14,7 @@ const SEED := 20261011
 
 var _arena: Arena
 var _player: PlayerActor
-var _net: TestSupport.NetLoopback = null
+var _net: NetLoopback = null
 
 
 func before_test() -> void:
@@ -155,7 +155,7 @@ func test_a_generated_floor_has_no_name_and_shows_the_index_alone() -> void:
 ## A joining peer builds the floor from the document the authority sends it
 ## (D-JOIN), so its surfaces read the same name.
 func test_a_client_that_received_the_floor_document_reads_the_same_name() -> void:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var port := await _net.connect_peers()
 	assert_int(port).is_greater(0)
 	if port <= 0:

@@ -1,11 +1,11 @@
 extends GdUnitTestSuite
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
 	_clear_movement_input()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

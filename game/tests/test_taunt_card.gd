@@ -22,7 +22,7 @@ const SEED := 20260929
 
 var _arena: Arena
 var _player: PlayerActor
-var _net: TestSupport.NetLoopback = null
+var _net: NetLoopback = null
 var _client_body: PlayerActor = null
 var _guest: PlayerActor = null
 
@@ -435,7 +435,7 @@ func test_a_booted_launch_sets_card_suppressed_from_its_arguments() -> void:
 		[PackedStringArray([]), false],
 	]
 	for entry: Array in cases:
-		var net := TestSupport.NetLoopback.new(get_tree())
+		var net := NetLoopback.new(get_tree())
 		var bootstrap := TestSupport.boot_game(self, net.server_root, 0, entry[0])
 		(
 			assert_bool(bootstrap.arena.run_taunt.card_suppressed)
@@ -697,7 +697,7 @@ func _ask_bottom(screen: BottomScreen) -> void:
 ## floors standing and the authority's run begun. False (after failing the
 ## test) if the pair never came up.
 func _open_net() -> bool:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	_client_body = await _net.spawn_client_owned_player() as PlayerActor
 	assert_object(_client_body).override_failure_message("the client never spawned").is_not_null()
 	if _client_body == null:

@@ -14,12 +14,12 @@ const _STEP := Vector2(32.0, 0.0)
 const _REMOTE_AT := Vector2(2000.0, 0.0)
 const _NEAR := Vector2(TestSupport.POSITION_EPSILON, TestSupport.POSITION_EPSILON)
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:

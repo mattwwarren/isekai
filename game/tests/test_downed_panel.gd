@@ -486,7 +486,7 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 ## request tests, so the server resolves the sender from the network, not from
 ## a locally-assumed peer id.
 func test_call_out_ember_decrement_replicates_to_every_peer() -> void:
-	var net := TestSupport.NetLoopback.new(get_tree())
+	var net := NetLoopback.new(get_tree())
 	var client_body := await net.spawn_client_owned_player()
 	assert_bool(client_body != null).is_true()
 	if client_body == null:

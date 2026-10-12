@@ -25,7 +25,7 @@ const _MAX_CLOCK_POLL_FRAMES := 600
 
 var _player: PlayerActor
 var _enemy: EnemySquare
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
@@ -143,7 +143,7 @@ func test_actor_style_bars_reads_the_mana_flash_the_same_way_it_reads_the_will_f
 ## drives a listen-server player, where those two processes happen to be the same
 ## one — this is the case where they are not.
 func test_a_non_authority_peer_sees_the_mana_gate_flash_the_authority_armed() -> void:
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 	var client_actor := await _net.spawn_client_owned_player()
 	(
 		assert_object(client_actor)

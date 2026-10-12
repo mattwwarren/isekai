@@ -11,12 +11,12 @@ extends GdUnitTestSuite
 # OS-chosen port rather than `DEFAULT_PORT`'s 7777, which a running game server
 # holds (#244).
 
-var _net: TestSupport.NetLoopback
+var _net: NetLoopback
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_net = TestSupport.NetLoopback.new(get_tree())
+	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:
