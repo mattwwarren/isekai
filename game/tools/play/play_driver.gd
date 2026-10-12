@@ -274,6 +274,13 @@ var _horde_spawned: bool = false
 var _taunt_frame: int = -1
 ## Whether `_show_taunt_card()` has already made its one call.
 var _taunt_shown: bool = false
+## Frame from which to ask for the account screen (RFC 0010 B2), or -1. Opt-in,
+## like `--taunt-frame=`, and asked each frame from there until it has been once.
+var _account_frame: int = -1
+## Whether `_show_account()` has made its one ask.
+var _account_shown: bool = false
+## `--floor-name=`'s name for the loaded offline floor, or empty for none.
+var _floor_name: String = ""
 ## The floor whose meditation `--bot-meditate-floor=` (#337) has this capture wait
 ## for, or -1 for the ordinary tail. Opt-in, and only ever set for a bot that
 ## walks to the checkpoint: without it a spend capture quits ~45 frames after the
@@ -304,6 +311,10 @@ func _ready() -> void:
 			requested_meditate_floor = meditate_floor_from_argument(argument)
 		elif taunt_frame_from_argument(argument) >= 0:
 			_taunt_frame = taunt_frame_from_argument(argument)
+		elif account_frame_from_argument(argument) >= 0:
+			_account_frame = account_frame_from_argument(argument)
+		elif argument.begins_with("--floor-name="):
+			_floor_name = floor_name_from_argument(argument)
 	# After the loop: `--bot=` may come on either side of the flag.
 	_meditate_floor = meditate_floor_for_bot(requested_meditate_floor, _bot_name)
 	if requested_meditate_floor >= 0 and _meditate_floor < 0:
@@ -350,6 +361,23 @@ static func taunt_frame_from_argument(argument: String) -> int:
 	if not argument.begins_with("--taunt-frame="):
 		return -1
 	return argument.trim_prefix("--taunt-frame=").to_int()
+
+
+## The frame `--account-frame=N` names, or -1 for any other argument. Pure, for
+## `taunt_frame_from_argument`'s reason.
+static func account_frame_from_argument(argument: String) -> int:
+	if not argument.begins_with("--account-frame="):
+		return -1
+	return argument.trim_prefix("--account-frame=").to_int()
+
+
+## The name `--floor-name=<text>` gives, or empty for any other argument. Pure,
+## for the same reason. `--floor=` is a different flag: the prefixes differ at
+## the `-`.
+static func floor_name_from_argument(argument: String) -> String:
+	if not argument.begins_with("--floor-name="):
+		return ""
+	return argument.trim_prefix("--floor-name=").strip_edges()
 
 
 ## The downing count `--downings=N` names, or 1 for any other argument or a
@@ -402,6 +430,11 @@ func _process(_delta: float) -> void:
 		_kill_enemy()
 	if _frame == _taunt_frame:
 		_show_taunt_card()
+	# From the frame on, not on it: the body may not exist yet on that frame.
+	if _account_frame >= 0 and _frame >= _account_frame and not _account_shown:
+		_show_account()
+	if not _floor_name.is_empty():
+		_apply_floor_name()
 	if _frame == _report_frame():
 		if _death_frame >= 0 and _death_resolved_at_frame < 0:
 			push_warning(
@@ -620,6 +653,52 @@ func _show_taunt_card() -> void:
 	_taunt_shown = true
 	arena.run_taunt.card_suppressed = false
 	arena.run_taunt.show_taunt_for(player.actor_id, _TAUNT_FIXTURE_BOSS_NAME, _TAUNT_FIXTURE_TEXT)
+
+
+## `--account-frame=` (RFC 0010 B2): asks for the shipped paragraph to be offered
+## to the driven body, offline only for `--hold-skill`'s reason. The capture is a
+## suppressed launch, which auto-dismisses and so holds nothing at boot (R5): the
+## ask lifts the auto-dismissal and is the first offer, and the screen opens on
+## the authority's next tick if the body stands in the hub. A body that does not
+## is warned about, so a capture that cannot show the screen fails loud rather
+## than blank. Retried each frame until there is a body to ask for.
+func _show_account() -> void:
+	if _account_frame < 0 or _account_shown or OracleLink.is_active():
+		return
+	var player := _driven_player()
+	if player == null:
+		return
+	var arena := Arena.containing(player)
+	if arena == null:
+		return
+	_account_shown = true
+	arena.run_account.auto_dismiss = false
+	arena.run_account.hold_shipped()
+	if arena.is_floor_loaded() and not arena.floor_transitions.is_in_the_hub(player):
+		push_warning(
+			(
+				"play: --account-frame=%d: the body is not in the hub, so no screen opens"
+				% _account_frame
+			)
+		)
+
+
+## `--floor-name=` (RFC 0010 B2): names the loaded offline floor, for a capture of
+## the named surfaces. Re-applied every frame, so a floor rebuilt between the
+## death beat and the game-over screen is named again; a document that already
+## carries a name is never overwritten. It writes the loaded document only, never
+## the oracle's, and never online.
+func _apply_floor_name() -> void:
+	if _floor_name.is_empty() or OracleLink.is_active():
+		return
+	var player := _driven_player()
+	if player == null:
+		return
+	var arena := Arena.containing(player)
+	if arena == null or not arena.is_floor_loaded():
+		return
+	if not arena.floor_state.floor_doc.has("name"):
+		arena.floor_state.floor_doc["name"] = _floor_name
 
 
 static func _option_schedule_for(name: String) -> Dictionary:
