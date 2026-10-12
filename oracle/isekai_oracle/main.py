@@ -60,6 +60,7 @@ from isekai_oracle.services import (
     actor_window_service,
     backfill_service,
     generation_job_service,
+    kind_boundary,
     link_service,
     mining_service,
     taunt_service,
@@ -67,6 +68,59 @@ from isekai_oracle.services import (
 from isekai_oracle.services.motif_tracker_service import load_all
 
 logger = logging.getLogger(__name__)
+
+ROW_KIND_CHECK_TIMEOUT_SECONDS = 5.0
+"""How long the boot-time kind count may run before it is abandoned and logged as failed.
+
+``model_call`` has no index on ``kind``, so the count is a heap scan of a table that stores
+prompts and responses, and a diagnostic must never be what holds readiness back. Five seconds
+is the shutdown drain's bound (``Settings.shutdown_drain_timeout_s``) and half the liveness
+probe's ``initialDelaySeconds`` (``devspace.yaml:244``).
+"""
+
+
+async def _unknown_row_kinds(app: FastAPI) -> dict[str, dict[str, int]]:
+    async with app.state.async_session_maker() as session:
+        return await kind_boundary.unknown_kind_counts(session)
+
+
+async def _check_row_kinds(app: FastAPI) -> None:
+    """Log, never refuse, when a stored kind is one this build cannot decode (#597).
+
+    Bounded by ``ROW_KIND_CHECK_TIMEOUT_SECONDS`` and non-fatal for the reason the redrives are: a
+    diagnostic that cannot finish is a log line, not a reason to hold the service down.
+    """
+    try:
+        unknown = await asyncio.wait_for(_unknown_row_kinds(app), timeout=ROW_KIND_CHECK_TIMEOUT_SECONDS)
+    except TimeoutError:
+        logger.error(
+            "row_kind_check_failed reason=timeout timeout_seconds=%s: the stored kinds were not checked; "
+            "run python -m isekai_oracle.services.kind_boundary_cli",
+            ROW_KIND_CHECK_TIMEOUT_SECONDS,
+            extra={"reason": "timeout", "timeout_seconds": ROW_KIND_CHECK_TIMEOUT_SECONDS},
+            exc_info=True,
+        )
+        return
+    except Exception:
+        logger.exception(
+            "row_kind_check_failed reason=error: the stored kinds were not checked; "
+            "run python -m isekai_oracle.services.kind_boundary_cli",
+            extra={"reason": "error"},
+        )
+        return
+    if any(unknown.values()):
+        logger.error(
+            "unknown_row_kinds_present generation_job=%s model_call=%s: this build cannot decode these stored "
+            "kinds, so generation_job rows of them are left for a newer worker and model_call provenance reads "
+            "(api/skills.py, invention/record.py) raise LookupError, which the skill provenance route answers "
+            "as 500; run python -m isekai_oracle.services.kind_boundary_cli for the full counts",
+            unknown["generation_job"],
+            unknown["model_call"],
+            extra={
+                "generation_job_kinds": unknown["generation_job"],
+                "model_call_kinds": unknown["model_call"],
+            },
+        )
 
 
 async def _redrive_unfinished_jobs(app: FastAPI) -> None:
@@ -194,6 +248,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         error_msg = f"Failed to reload motif tracker state on startup: {exc}. Check DATABASE_URL={db_url}"
         raise RuntimeError(error_msg) from exc
 
+    await _check_row_kinds(app)
     await _redrive_unfinished_jobs(app)
 
     # A floor generated from here on starts its persona and floor-name jobs after
