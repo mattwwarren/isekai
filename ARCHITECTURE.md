@@ -646,12 +646,8 @@ Open, 2026-10-05, awaiting an RFC: floor five's bravest is also intended as a
 gate that unlocks buying skill slots with skill points at rising cost, where
 "skill points" and "buying skill slots" are a new currency, still undecided, and
 not the existing upgrade points (D-LOAN, D-RETURN); no skill slot or skill point
-exists yet; also open: the intended reveal that the descent below floor ten is
-the full version, played online, belongs at the floor-ten boss's death
-(D-BOTTOM's screen), not at floor five, where D-TAUNT's taunt is only the lure;
-also open: the claim re-arming at a nothing-left death is not built, and today's
-code pays once per actor. D-BOTTOM's line "A later version may reserve the full
-descent for online play; this one does not" stands as written.
+exists yet; also open: the claim re-arming at a nothing-left death is not built,
+and today's code pays once per actor.
 See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
 Recorded directly, 2026-10-05: the operator's decision, relayed on
 [#471](https://github.com/mattwwarren/isekai/issues/471#issuecomment-5986226943) and
@@ -671,8 +667,9 @@ of floor ten's own document; asking a floor off D-CADENCE's boss cadence is an
 error, not an absent value. The taunt fires once per body per run, on floor
 five only, when that floor's bravest are bested by D-BRAVEST's one definition:
 one model-written line in the persona register, served offline from a recorded
-fixture, stored against the actor (the oracle has no run; the taunt re-arms
-when the body's run ends by a `death` or `returned` frame), and shown once on a
+fixture, stored against the actor (D-RUN's run is not its key: the taunt
+re-arms per body, on that body's `death` or `returned` frame, and `run_ended`
+re-arms nothing), and shown once on a
 card (D-CARD) that is skippable from its first frame, never as a rumor. No
 deeper bravest triggers one. A scripted, `--skip-intro`, or bot body is never
 shown the card. D-CADENCE is unchanged.
@@ -746,18 +743,33 @@ seconds; the rule is otherwise unchanged.
 ### D-BOTTOM — The first boss floor is the false bottom
 When floor ten's boss dies and the floor clears, the authority asks each living
 body, once per run, on a screen in the plain register (D-CARD), whether to go
-back up or go on, offline and online alike. A body that arrives after the clear
-is asked at its first touch of floor ten's stairs; those stairs stay shut to a
-body until it has answered, and open only to one that went on. Going on is the
-descent without end on D-CADENCE's cadence: the oracle's under `--oracle`, the
-local mirror's otherwise, and nothing cuts the mirror off at ten. No deeper
-boss asks again. A remote body's wait for the reply is bounded (D-AUTH): its
-screen re-arms with a notice after 300 of its own physics ticks and never
-resends on its own; the 300 is tuning, not contract. A bot is asked and answers
-through the real screen; a scripted or `--skip-intro` body is answered "go on"
-for it. A later version may reserve the full descent for online play; this one
-does not. D-FLOOR and D-CADENCE are unchanged.
+back up or go on. A body that arrives after the clear is asked at its first
+touch of floor ten's stairs; those stairs stay shut to a body until it has
+answered, and open only to one that went on. Going on is the oracle's descent
+without end on D-CADENCE's cadence, so it exists only under `--oracle`. Offline
+(no `--oracle`) the descent ends at ten: each living body is first shown one
+card in the world's voice (D-CARD) saying the depths know no bounds, then the
+bottom screen with only "go back", which says in the plain register that the
+full descent is played online; floor ten's stairs stay shut and the local
+mirror generates no floor past ten. That card and note are the reveal that the
+full version is online, and they sit at the floor-ten boss's death, not at
+floor five, where D-TAUNT's taunt is only the lure. No deeper boss asks again.
+A remote body's wait for the reply is bounded (D-AUTH): its screen re-arms with
+a notice after 300 of its own physics ticks and never resends on its own; the
+300 is tuning, not contract. A bot is asked and answers through the real
+screen, "go on" online and "go back" offline, where it stops; a scripted or
+`--skip-intro` body is answered for it the same way, "go on" online and "go
+back" offline. The climb home and the run's end are D-RETURN's, unchanged:
+going back offline ends the run `returned`, and no new end reason exists.
+D-FLOOR and D-CADENCE are unchanged.
 See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
+Reworded by [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions)
+(#538): offline, the descent ends at ten, and the online reveal D-BRAVEST had
+left open is this screen's. Replaces "offline and online alike", "the local
+mirror's otherwise" and "nothing cuts the mirror off at ten" (going on now means
+only the oracle's descent), "a scripted or `--skip-intro` body is answered "go
+on" for it" (now online only), and "A later version may reserve the full descent
+for online play; this one does not."
 
 ### D-RETURN — A body that walks back up out of the Descent ends its run alive and keeps what it holds
 A body that answers "go back" (D-BOTTOM) walks up one floor at a time
@@ -817,9 +829,19 @@ See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 ### D-SCOPE — Out of scope for v0.1.0
 Excluded from this milestone: items and inventory beyond carried currency,
 crafting, art, audio, save slots, player-declared skills, sliding, and shared
-world between players. Rumor objects are persisted now because they are the
-seam for a future shared world, but nothing travels between players yet. RFC
-0002 is reserved for that shared world and is not yet written;
-`docs/lore/0001-the-one-truth.md` carries a `## Reserved ground` section stating
-what such an RFC may assume without committing this milestone to any of it.
+world between players. Rumor objects are persisted because they are the seam
+for a shared world. One thing now travels, and it is not that world: the memory
+of a run that ended in a wipe travels to the next run on the same stair through
+the run record (D-MEMORY), whoever plays it, and it is the first thing to
+travel; a rumor `about: player` is minted from it, naming what the last run did
+and never who.
+What a living descender may hand another — a Rite, a loan stamped with a real
+player's name — is still excluded. RFC 0002 is reserved for that shared world
+and is not yet written; `docs/lore/0001-the-one-truth.md` carries a
+`## Reserved ground` section stating what such an RFC may assume without
+committing this milestone to any of it.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+Reworded by [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions)
+(#538): replaces "Rumor objects are persisted now because they are the seam for
+a future shared world, but nothing travels between players yet." "Shared world
+between players" stays excluded and RFC 0002 stays reserved for it.
