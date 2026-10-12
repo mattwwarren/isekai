@@ -17,9 +17,10 @@ from collections.abc import (
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from types import ModuleType, TracebackType
 from typing import Any, Self, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -32,6 +33,7 @@ from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
+from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import FloorEventKind, RoomKind, Verb
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
@@ -55,8 +57,9 @@ from isekai_oracle.models.actor_event_window import ActorEventWindow
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.body import Body
 from isekai_oracle.models.floor import FloorRecord
+from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.ingested_event import IngestedEvent
-from isekai_oracle.models.invention_job import InventionJob
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.membership import Membership
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.run import Run, RunReason
@@ -67,6 +70,7 @@ from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
 from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.run_summary import record_section
 from isekai_oracle.services import body_service, generation_job_service, link_service, run_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.effects import make_skill
@@ -76,6 +80,8 @@ from isekai_oracle.tests.helpers.invention import (
     StubClient,
     _run_one,
     _serve,
+    generation_jobs_for,
+    jobs_of_kind,
     make_crossing,
     valid_response,
     verdict,
@@ -726,6 +732,46 @@ async def touched_record(
 def unique_world(prefix: str) -> str:
     """A world id no other test uses, so a suite's turns and rows never meet another's."""
     return f"{prefix}-{uuid4().hex[:8]}"
+
+
+MARA = "Mara"
+"""The persona ``turn_and_queue``'s record shows killed, by ``TOUCHED_KILLER``."""
+
+
+async def turn_and_queue(
+    session: AsyncSession, world: str, kind: GenerationJobKind, *floors: int, killed: str | None = MARA
+) -> UUID:
+    """Turn ``world``'s wheel by a death whose record touched ``floors``; return the ``kind`` job that turn queued.
+
+    For the turn's own jobs (RFC 0010 A4's account, A5's rotation), so the
+    caller's gate must be on. With no floors the record is empty and nobody
+    is killed.
+    """
+    rotation = await touched_record(session, *floors, world=world, killed=killed if floors else None)
+    jobs = jobs_of_kind(await generation_jobs_for(session, world), kind)
+    [job] = [job for job in jobs if job.rotation == rotation]
+    assert job.status == JobStatus.QUEUED
+    return job.id
+
+
+async def stair_section(session: AsyncSession, world: str, rotation: int) -> str:
+    """The whole previous run's record body a turn job's prompt carries for ``rotation``, asserted present."""
+    section = record_section(await turn.previous_run(session, world, rotation))
+    assert section is not None
+    return section
+
+
+ROTATION_REPLIES = Path(__file__).resolve().parents[1] / "fixtures" / "rotation" / "replies"
+
+
+def rotation_reply(name: str) -> str:
+    """An authored rotation-grammar reply (RFC 0010 A5), its ``_`` annotations dropped, as the JSON a model sends.
+
+    Every file under ``fixtures/rotation/replies/`` is labelled ``_provenance``
+    "authored for #533, not a model capture": a live capture is the operator's.
+    """
+    document = validate.strip_underscore_keys(json.loads((ROTATION_REPLIES / f"{name}.json").read_text()))
+    return json.dumps(document)
 
 
 async def world_record_row(session_maker: async_sessionmaker[AsyncSession], world: str) -> WorldRecord | None:

@@ -11,9 +11,14 @@ is asked with that floor's slice of the record too. The third is the account
 from above (RFC 0010 A4): ``floors.turn``'s hook enqueues one in a death
 close's own transaction, ``run_service.close_run`` hands it to the same
 registered scheduler after the commit, and ``_account_job`` writes the
-paragraph back to the world through ``turn.apply_account``. RFC 0010 A5 adds a
-``GenerationJobKind`` member and an entry in ``_HANDLERS`` here, and needs no
-change to ``main.py``.
+paragraph back to the world through ``turn.apply_account``. The fourth is the
+rotation grammar (RFC 0010 A5): with ``ISEKAI_ROTATION_MOVES`` on, the same
+hook enqueues one ``rotation`` job beside the account, and ``_rotation_job``
+asks for the moves the stair grew, judges the reply whole
+(``floors.rotation_moves``) and stores the accepted moves through
+``turn.apply_moves`` for that rotation's floors to read. Its reply is not the
+one-key text line the other kinds share, so it has its own client factory
+(``default_rotation_model_client``) and its own malformed check.
 
 The lifecycle is ``backfill_service``'s, on the shared ``job_runner``
 primitives: claim a ``queued`` row into ``running``, ask the model through
@@ -26,15 +31,17 @@ named, or the world's account already written for the job's rotation), and
 finishes without asking again.
 
 Whatever goes wrong, the stored document keeps what it had -- the recorded
-text, no name, or the world's previous paragraph: a failed or rejected job
-logs ``persona_job_fallback``, ``floor_name_job_fallback`` or
-``account_job_fallback`` and ends, and nothing retries it.
+text, no name, the world's previous paragraph, or no moves: a failed or
+rejected job logs ``persona_job_fallback``, ``floor_name_job_fallback``,
+``account_job_fallback`` or ``rotation_job_fallback`` and ends, and nothing
+retries it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
@@ -49,19 +56,22 @@ from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_message import Account
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.domain.run_record import PreviousRun
+from isekai_oracle.floors import rotation_moves, turn
 from isekai_oracle.floors import service as floor_service
-from isekai_oracle.floors import turn
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, ModelClient
+from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, ModelClient, rotation_model_options
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
-from isekai_oracle.invention.parse import parse_line_reply, parse_text_reply
+from isekai_oracle.invention.parse import parse_line_reply, parse_text_reply, strip_wrapper
 from isekai_oracle.invention.prompt import (
     AccountPromptInput,
     FloorNamePromptInput,
     PersonaPromptInput,
+    RotationPromptInput,
     build_account_prompt,
     build_floor_name_prompt,
     build_persona_prompt,
+    build_rotation_prompt,
 )
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
@@ -81,6 +91,9 @@ FLOOR_ALREADY_NAMED = "the floor was already named"
 ACCOUNT_SUPERSEDED = "the wheel has turned past this account's rotation"
 ACCOUNT_NO_RECORD = "the turn has no record to tell"
 ACCOUNT_ALREADY_APPLIED = "the account for this rotation was already written"
+ROTATION_SUPERSEDED = "the wheel has turned past this rotation's moves"
+ROTATION_NO_RECORD = "the turn has no record to grow from"
+ROTATION_ALREADY_APPLIED = "the moves for this rotation were already written"
 
 
 def default_model_client() -> ModelClient:
@@ -88,13 +101,25 @@ def default_model_client() -> ModelClient:
 
     Zero-argument and module-level, as ``backfill_service.default_model_client``
     is, so a test can replace this service's client without answering another
-    service's prompts. One client for every kind: a floor-name or account call
-    is labelled with the persona line's ``persona_line`` schema, which asks for
-    the same one-key ``{"text": ...}`` reply but carries neither the
+    service's prompts. One client for every one-key ``{"text": ...}`` kind: a
+    floor-name or account call is labelled with the persona line's
+    ``persona_line`` schema, which asks for that reply but carries neither the
     40-character name bound nor the 600-character account bound; each is
-    checked after the call (``PersonaName``, ``Account``), never cut.
+    checked after the call (``PersonaName``, ``Account``), never cut. The
+    rotation grammar asks for a different reply and has its own factory,
+    ``default_rotation_model_client``.
     """
     return invention_service.default_model_client(request_options=PERSONA_MODEL_OPTIONS)
+
+
+def default_rotation_model_client() -> ModelClient:
+    """The rotation grammar's client (RFC 0010 A5), labelled with the derived ``rotation_moves`` schema.
+
+    Zero-argument and module-level like ``default_model_client``, and apart
+    from it, so a test that replaces the one-key text client never answers a
+    rotation prompt, and the other way round.
+    """
+    return invention_service.default_model_client(request_options=rotation_model_options(rotation_moves.MOVE_BUDGET))
 
 
 def schedule_jobs(job_ids: Sequence[UUID]) -> None:
@@ -278,6 +303,46 @@ async def _account_job(session: AsyncSession, key: _JobKey, model_client: ModelC
     return await _apply_account(session, key, raw, attempts)
 
 
+async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: ModelClient | None) -> _Outcome:
+    """Ask what the stair grew after the turn's run, and store it as the rotation's moves (RFC 0010 A5).
+
+    In order, each check before any call: moves already stored for this
+    rotation finish ``granted`` (a redrive whose write landed, even after the
+    wheel moved on); a world no longer at this rotation is ``rejected`` as
+    superseded; a turn with no record to grow from (a command turn, a run row
+    gone or unreadable, an empty record at depth zero) is ``rejected``. A reply
+    is judged whole by ``rotation_moves.validate_reply`` against that record,
+    and a refused one is never asked again: ``_ask`` retries transport only.
+    No ``mark_refresh_due``: moves reach players only through floors generated
+    after they land.
+    """
+    if await turn.stored_moves(session, key.world, key.rotation) is not None:
+        # A redrive of a job whose world write already landed: finished, with no second call.
+        return _Outcome(
+            _Terminal(key.job_id, JobStatus.GRANTED), _context(key, 0) | {"reason": ROTATION_ALREADY_APPLIED}
+        )
+    if (await turn.peek_rotation(session, key.world)).rotation != key.rotation:
+        return _fallback(
+            key, _Terminal(key.job_id, JobStatus.REJECTED, error=ROTATION_SUPERSEDED), ROTATION_SUPERSEDED
+        )
+    previous = await turn.previous_run(session, key.world, key.rotation)
+    section = run_summary.record_section(previous)
+    if previous is None or section is None:
+        return _fallback(key, _Terminal(key.job_id, JobStatus.REJECTED, error=ROTATION_NO_RECORD), ROTATION_NO_RECORD)
+
+    prompt = build_rotation_prompt(
+        RotationPromptInput(
+            world_flavor=settings.world_flavor, stair_record=section, max_moves=rotation_moves.MOVE_BUDGET
+        )
+    )
+    recorder = await _recorder(session, key, prompt, model_client)
+    raw, attempts, error = await _ask(recorder, prompt)
+    if raw is None:
+        reason = error or "the model gave no reply"
+        return _fallback(key, _Terminal(key.job_id, JobStatus.FAILED, attempts=attempts, error=reason), reason)
+    return await _apply_moves(session, key, _MovesReply(raw, attempts, previous))
+
+
 async def _read_document(session: AsyncSession, key: _JobKey) -> Floor | None:
     if key.floor is None:
         return None
@@ -298,7 +363,7 @@ async def _recorder(
         update(GenerationJob).where(col(GenerationJob.id) == key.job_id).values(prompt_hash=prompt_hash)
     )
     await session.commit()
-    client = model_client or default_model_client()
+    client = model_client or _default_client(key.kind)
     return RecordingModelClient(
         client,
         CallProvenance(
@@ -311,30 +376,62 @@ async def _recorder(
             model=settings.oracle_model_name,
             base_url=settings.oracle_model_base_url,
         ),
-        # The same one-key ``{"text": ...}`` reply a replacement line is, so the
-        # same classifier; referenced rather than copied a third time.
-        malformed_check=backfill_service._backfill_is_malformed,
+        malformed_check=_MALFORMED_CHECKS.get(key.kind, backfill_service._backfill_is_malformed),
     )
+
+
+def _default_client(kind: GenerationJobKind) -> ModelClient:
+    """The client a kind is asked through when the caller gave none, looked up by name when the call is made.
+
+    Looked up at call time, so a test that replaces ``default_model_client``
+    or ``default_rotation_model_client`` reaches only the kinds that use it.
+    """
+    if kind is GenerationJobKind.ROTATION:
+        return default_rotation_model_client()
+    return default_model_client()
+
+
+def _rotation_is_malformed(raw: str) -> bool:
+    """Whether ``raw`` holds no JSON object at all, the rotation grammar's ``MALFORMED`` (RFC 0010 A5).
+
+    Deliberately not ``validate_reply``: a reply the grammar refuses is still a
+    well-formed answer, recorded ``OK``, and its refusal is the job's to keep.
+    Only a reply with no object in it is evidence about the model.
+    """
+    try:
+        document = json.loads(strip_wrapper(raw))
+    except ValueError:  # JSONDecodeError is one of these
+        return True
+    return not isinstance(document, dict)
+
+
+_MALFORMED_CHECKS: dict[GenerationJobKind, Callable[[str], bool]] = {
+    GenerationJobKind.ROTATION: _rotation_is_malformed,
+}
+"""A kind's own ``MALFORMED`` classifier; any other kind's reply is the one-key ``{"text": ...}`` a
+replacement line is, so it shares ``backfill_service``'s, referenced rather than copied."""
 
 
 _CALL_KINDS: dict[GenerationJobKind, ModelCallKind] = {
     GenerationJobKind.PERSONA: ModelCallKind.PERSONA,
     GenerationJobKind.FLOOR_NAME: ModelCallKind.FLOOR_NAME,
     GenerationJobKind.ACCOUNT: ModelCallKind.ACCOUNT,
+    GenerationJobKind.ROTATION: ModelCallKind.ROTATION,
 }
 """The ``model_call.kind`` each job kind's call is recorded under."""
 
 
 def _event_ids(key: _JobKey) -> list[str]:
-    """A call's provenance window: the persona and its floor, a floor name's floor, or an account's rotation.
+    """A call's provenance window: the persona and its floor, a floor name's floor, or a turn job's rotation.
 
     A floor-name job's subject is the floor document's id, so repeating it
-    beside ``floor:<n>`` would add nothing. An account belongs to a turn, not a
-    floor (its ``floor`` is ``None``); the job's subject names the turn's run.
+    beside ``floor:<n>`` would add nothing. An account or a rotation job
+    belongs to a turn, not a floor (its ``floor`` is ``None``); the job's
+    subject names the turn's run.
     """
     if key.kind is GenerationJobKind.FLOOR_NAME:
         return [f"floor:{key.floor}"]
-    if key.kind is GenerationJobKind.ACCOUNT:
+    if key.kind in (GenerationJobKind.ACCOUNT, GenerationJobKind.ROTATION):
         return [f"rotation:{key.rotation}"]
     return [key.subject, f"floor:{key.floor}"]
 
@@ -482,12 +579,62 @@ async def _apply_account(session: AsyncSession, key: _JobKey, raw: str, attempts
     return _fallback(key, terminal, ACCOUNT_SUPERSEDED)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class _MovesReply:
+    """A rotation reply in hand, with the previous run whose record its lineages are checked against."""
+
+    raw: str
+    attempts: int
+    previous: PreviousRun
+
+
+async def _apply_moves(session: AsyncSession, key: _JobKey, reply: _MovesReply) -> _Outcome:
+    """Judge the reply whole against the grammar, the budget and the record, store its moves, and end the job.
+
+    A refused reply ends ``rejected`` with its primary refusal's code as the
+    job's ``error`` and every refusal kept beside the raw reply; nothing is
+    stored, and nothing asks again.
+    """
+    verdict = rotation_moves.validate_reply(reply.raw, lineages=rotation_moves.record_lineages(reply.previous.record))
+    if verdict.accepted is None:
+        primary = verdict.refusals[0].code.value
+        terminal = _Terminal(
+            key.job_id,
+            JobStatus.REJECTED,
+            attempts=reply.attempts,
+            error=primary,
+            response_json={"raw": reply.raw, "refusals": [refusal.as_json() for refusal in verdict.refusals]},
+        )
+        return _fallback(key, terminal, primary)
+
+    moves = verdict.accepted.moves
+    outcome = await turn.apply_moves(session, key.world, key.rotation, moves)
+    if outcome is turn.WriteOutcome.APPLIED:
+        terminal = _Terminal(
+            key.job_id,
+            JobStatus.GRANTED,
+            attempts=reply.attempts,
+            response_json={"raw": reply.raw, "moves": [move.model_dump(mode="json") for move in moves]},
+        )
+        return _Outcome(terminal, _context(key, reply.attempts))
+    # The wheel turned while this job was asking: the late moves are dropped, never written over a newer turn.
+    terminal = _Terminal(
+        key.job_id,
+        JobStatus.REJECTED,
+        attempts=reply.attempts,
+        error=ROTATION_SUPERSEDED,
+        response_json={"raw": reply.raw},
+    )
+    return _fallback(key, terminal, ROTATION_SUPERSEDED)
+
+
 def _fallback(key: _JobKey, terminal: _Terminal, reason: str) -> _Outcome:
     """Log that the document keeps what it had, and end the job with ``reason``.
 
     ``persona_job_fallback`` for a persona's line, ``floor_name_job_fallback``
-    for a floor's name, ``account_job_fallback`` for the account from above:
-    the event is named by the job's kind.
+    for a floor's name, ``account_job_fallback`` for the account from above,
+    ``rotation_job_fallback`` for the rotation grammar's moves: the event is
+    named by the job's kind.
     """
     context = _context(key, terminal.attempts) | {"reason": reason}
     LOGGER.warning(f"{key.kind.value}_job_fallback", extra=context | {"status": terminal.status.value})
@@ -512,5 +659,7 @@ _HANDLERS: dict[GenerationJobKind, Handler] = {
     GenerationJobKind.PERSONA: _persona_job,
     GenerationJobKind.FLOOR_NAME: _floor_name_job,
     GenerationJobKind.ACCOUNT: _account_job,
+    GenerationJobKind.ROTATION: _rotation_job,
 }
-"""One handler per kind. RFC 0010 A3, A4 and A5 each add a member and an entry, and nothing else here."""
+"""One handler per kind. S3, A3, A4 and A5 each add a member and an entry; a kind whose reply is not a one-key
+text line also brings its own client factory and malformed check."""

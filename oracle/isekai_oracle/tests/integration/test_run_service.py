@@ -781,6 +781,33 @@ class TestADeathCloseEnqueuesTheAccount:
 
         assert await turn.served_account(session, WORLD) == Account(rotation=1, text=PARAGRAPH)
 
+    async def test_with_the_rotation_grammar_on_a_model_that_never_answers_does_not_hold_the_close(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """RFC 0010 A5: both turn jobs are asked after the commit; neither model's silence holds the close (D-LLM)."""
+        monkeypatch.setattr(settings, "rotation_moves", True)
+        lines = GatedClient(persona_response(PARAGRAPH))
+        moves = GatedClient(json.dumps({"moves": []}))
+        monkeypatch.setattr(generation_job_service, "default_model_client", lambda: lines)
+        monkeypatch.setattr(generation_job_service, "default_rotation_model_client", lambda: moves)
+        register_persona_job_scheduler(generation_job_service.schedule_jobs)
+        await seed_run(session, RUN_A, [KILLER])
+
+        try:
+            outcome = await asyncio.wait_for(
+                run_service.close_run(session, WORLD, run_ended_payload(RUN_A)), CLOSE_BOUND_S
+            )
+            assert outcome.rotation == 1
+            # The persona and account calls share the model-call slots; let them through first.
+            lines.release()
+            await asyncio.wait_for(moves.entered.wait(), CLOSE_BOUND_S)
+        finally:
+            lines.release()
+            moves.release()
+            await generation_job_service.drain_jobs()
+
+        assert await turn.stored_moves(session, WORLD, 1) == ()
+
 
 @dataclass(frozen=True, slots=True)
 class _TurnProducer:
