@@ -1035,10 +1035,8 @@ def persona_jobs_scheduled() -> None:
 def quiet_refresh_state() -> Iterator[None]:
     """``link_service.mark_refresh_due`` writes process-lifetime state; every integration test needs a clean one.
 
-    Promoted here for the persona jobs (#528). Four private copies predate it and
-    are left in place as follow-up debt: ``test_backfill_service.py`` and
-    ``test_taunt_service.py`` (``quiet_refresh_state``), ``test_offer_service.py``
-    (``clean_link_state``) and ``test_link_service.py`` (``fresh_link_state``).
+    This is the one reset of that state, before and after each test; a module
+    must not redefine it (``test_link_state_isolation.py`` fails on a fixture that does).
     """
     link_service.reset()
     yield
@@ -1054,9 +1052,8 @@ _STANDARD_LOG_RECORD_FIELDS = set(logging.LogRecord("", logging.INFO, "", 0, "",
 def extra_log_fields(record: logging.LogRecord) -> set[str]:
     """Every ``extra`` key a log line carried, ``get_logging_context()``'s included.
 
-    For asserting a line's field set exactly. ``test_body_service.py`` and
-    ``test_skill_service.py`` each keep a private copy that also drops the
-    context keys; those are left as they are.
+    For asserting a line's field set exactly. ``helpers/logs.py``'s
+    ``logged_extra_fields`` is the variant that also drops the context keys.
     """
     return set(record.__dict__) - _STANDARD_LOG_RECORD_FIELDS
 
@@ -1122,6 +1119,7 @@ async def link_app(engine: AsyncEngine, session_maker: async_sessionmaker[AsyncS
     Mirrors the ``client`` fixture's app.state/dependency plumbing; the HTTP
     middleware it also installs is irrelevant here because every one of them is
     a ``BaseHTTPMiddleware``, which passes a non-http scope straight through.
+    Link state is cleared by the autouse ``quiet_refresh_state``.
     """
 
     async def get_session_override() -> AsyncGenerator[AsyncSession]:
@@ -1132,9 +1130,7 @@ async def link_app(engine: AsyncEngine, session_maker: async_sessionmaker[AsyncS
     app.state.async_session_maker = session_maker
     app.dependency_overrides[get_session] = get_session_override
     link_service.configure(MotifEngine(load_shipped_motifs()))
-    link_service.reset()
     yield app
-    link_service.reset()
     app.dependency_overrides.clear()
 
 
