@@ -25,7 +25,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.floors.service import generate_floor, seed_for_world
-from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.services import credit_service
 from isekai_oracle.tests.helpers.contract_fixtures import (
     DEATH_TO_REFRESH_SCENARIOS,
@@ -40,6 +39,7 @@ from isekai_oracle.tests.integration.conftest import (
     GrantSkillFactory,
     LinkSocket,
     _held,
+    _seed_actor_progress,
     _seed_vitals,
     body_rows,
     damage_frame,
@@ -204,8 +204,9 @@ class TestGoldenDeathToRefresh:
         for skill_id, proficiency in scenario.skills.items():
             await grant_skill(actor, id=skill_id, proficiency=proficiency)
         await seed_body(session, actor, slots=scenario.slots, stamps=BESTED if scenario.unlocked else OPEN)
-        session.add(ActorProgress(actor=actor, last_seen_floor=scenario.last_seen_floor, updated_at=datetime.now(UTC)))
-        await session.commit()
+        await _seed_actor_progress(
+            session, actor, updated_at=datetime.now(UTC), last_seen_floor=scenario.last_seen_floor
+        )
         before = await _held(session_maker, actor)
 
         async with open_link() as socket:
