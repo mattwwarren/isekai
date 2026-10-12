@@ -24,6 +24,7 @@ from isekai_oracle.domain.run_record import (
 )
 from isekai_oracle.motifs import run_summary
 from isekai_oracle.motifs.run_summary import HEADING, RECORD_LIMIT_CHARS, SLICE_LIMIT_CHARS, render_record
+from isekai_oracle.tests.helpers.run_records import fold_facts
 
 WORKED_FACTS: tuple[Fact, ...] = (
     VerbUsed(floor=1, verb=Verb.STRIKE, break_state=None),
@@ -70,19 +71,12 @@ strike: 2"""
 INVENTION_PACKAGE = Path(__file__).resolve().parents[3] / "invention"
 
 
-def _folded(facts: tuple[Fact, ...] | list[Fact]) -> RunRecord:
-    record = run_record.empty_record()
-    for fact in facts:
-        run_record.apply(record, fact)
-    return record
-
-
 def test_the_worked_example_renders_exactly() -> None:
-    assert render_record(_folded(WORKED_FACTS), deepest_floor=2) == WORKED_RENDER
+    assert render_record(fold_facts(WORKED_FACTS), deepest_floor=2) == WORKED_RENDER
 
 
 def test_the_worked_example_slices_exactly() -> None:
-    assert render_record(_folded(WORKED_FACTS), deepest_floor=2, floor=1) == WORKED_SLICE
+    assert render_record(fold_facts(WORKED_FACTS), deepest_floor=2, floor=1) == WORKED_SLICE
 
 
 def test_the_limits_are_the_named_defaults() -> None:
@@ -91,14 +85,14 @@ def test_the_limits_are_the_named_defaults() -> None:
 
 
 def test_the_same_record_built_in_any_order_renders_byte_identically() -> None:
-    expected = render_record(_folded(WORKED_FACTS), deepest_floor=2)
+    expected = render_record(fold_facts(WORKED_FACTS), deepest_floor=2)
 
     for permutation in itertools.permutations(WORKED_FACTS):
-        assert render_record(_folded(list(permutation)), deepest_floor=2) == expected
+        assert render_record(fold_facts(list(permutation)), deepest_floor=2) == expected
 
 
 def test_a_json_round_trip_renders_byte_identically() -> None:
-    record = _folded(WORKED_FACTS)
+    record = fold_facts(WORKED_FACTS)
 
     assert render_record(json.loads(json.dumps(record)), deepest_floor=2) == render_record(record, deepest_floor=2)
 
@@ -109,7 +103,7 @@ def _large_record() -> RunRecord:
         facts += [VerbUsed(floor=floor, verb=verb, break_state=None) for verb in Verb]
         facts.append(PersonaKilled(floor=floor, persona_id=f"persona:{floor}:0", name="A" * 40, killer="player"))
     facts += [RiteGranted(skill_id=f"skill:{index}", name="R" * 40, motif="m" * 40) for index in range(40)]
-    return _folded(facts)
+    return fold_facts(facts)
 
 
 def test_the_whole_section_is_cut_at_its_limit() -> None:
@@ -125,7 +119,7 @@ def test_a_slice_is_cut_at_its_own_limit() -> None:
         for index in range(run_record.MAX_KILLED_PER_FLOOR)
     ]
 
-    assert len(render_record(_folded(facts), floor=3)) == SLICE_LIMIT_CHARS
+    assert len(render_record(fold_facts(facts), floor=3)) == SLICE_LIMIT_CHARS
 
 
 def test_an_explicit_limit_wins() -> None:
@@ -133,7 +127,7 @@ def test_an_explicit_limit_wins() -> None:
 
 
 def test_a_slice_holds_only_its_own_floor() -> None:
-    rendered = render_record(_folded(WORKED_FACTS), deepest_floor=2, floor=2)
+    rendered = render_record(fold_facts(WORKED_FACTS), deepest_floor=2, floor=2)
 
     assert rendered.startswith(f"{HEADING}\nfloor 2 (the deepest yet)\n")
     assert "Mara (by player)" in rendered
@@ -145,11 +139,11 @@ def test_a_slice_holds_only_its_own_floor() -> None:
 
 
 def test_a_slice_of_a_floor_never_entered_says_so() -> None:
-    assert render_record(_folded(WORKED_FACTS), floor=7) == f"{HEADING}\nfloor 7 (not entered)"
+    assert render_record(fold_facts(WORKED_FACTS), floor=7) == f"{HEADING}\nfloor 7 (not entered)"
 
 
 def test_the_section_never_carries_a_build() -> None:
-    rendered = render_record(_folded(WORKED_FACTS), deepest_floor=2)
+    rendered = render_record(fold_facts(WORKED_FACTS), deepest_floor=2)
 
     for forbidden in ("effect", "proficiency", "skill_json"):
         assert forbidden not in rendered
@@ -161,7 +155,7 @@ def test_an_empty_record_renders_the_heading_only() -> None:
 
 
 def test_unnamed_bodies_are_rendered_without_an_id() -> None:
-    record = _folded(
+    record = fold_facts(
         [
             PersonaKilled(floor=1, persona_id="persona:1:0", name=None, killer="enemy"),
             BravestBested(floor=1, event_id="event:1:0", name=None, path="death"),
@@ -177,7 +171,7 @@ def test_unnamed_bodies_are_rendered_without_an_id() -> None:
 
 
 def test_the_deepest_floor_is_the_deeper_of_the_row_and_the_record() -> None:
-    record = _folded([VerbUsed(floor=3, verb=Verb.DODGE, break_state=None)])
+    record = fold_facts([VerbUsed(floor=3, verb=Verb.DODGE, break_state=None)])
 
     assert "deepest floor: 3" in render_record(record, deepest_floor=1)
     assert "deepest floor: 6" in render_record(record, deepest_floor=6)
