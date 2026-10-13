@@ -353,9 +353,12 @@ func _set_stairs_clear_marker(cleared: bool) -> void:
 
 ## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
 ## per entry, not per floor, so a document that asks for two bodies gets two.
-## Non-entry bodies stand in a row centred on their room a tile apart. Entry
-## bodies use the safe candidate row below so they cannot overlap the arriving
-## player; both rules are fixed, so peers agree without exchanging positions.
+## Non-entry bodies stand in a row centred on their room a tile apart, and step
+## to the first clear spot when another body already stands there (#611). Entry
+## bodies use the safe candidate row so they cannot overlap the arriving player.
+## Positions are decided here, on the authority, from the document, the
+## dead-spawn record and the bodies already placed, and travel in the spawn
+## payload, which is how peers agree.
 ##
 ## Placement itself is `spawn_position_for`'s. A floor refilled by its leave
 ## timer (D-ASCENT) re-enters through this same path rather than standing bodies
@@ -370,7 +373,6 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 		var spawn: Dictionary = spawns[entry]
 		var room_id := String(spawn["room"])
 		for index in int(spawn["count"]):
-			var at := _spawn_position_for(spawn, index, entry_room_id)
 			var hostile := String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND
 			var full_id := floor_spawner.spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
@@ -378,6 +380,7 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 			# same fight again.
 			if floor_state.is_spawn_dead(floor_index, full_id):
 				continue
+			var at := _spawn_position_for(spawn, index, entry_room_id, full_id)
 			if hostile:
 				var enemy := floor_spawner.spawn_enemy(
 					at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"])
@@ -439,8 +442,9 @@ func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
 	var actor_id := FloorSpawner.miniboss_actor_id(event_id)
 	if floor_state.is_spawn_dead(floor_index, actor_id):
 		return null
+	var room_id := String(event.get("room", ""))
 	var enemy := floor_spawner.spawn_enemy(
-		at + Vector2(52.0, 0.0),
+		_first_clear_position(at + Vector2(52.0, 0.0), room_id, true, actor_id),
 		mini(floor_index / 3 + 1, 6),
 		actor_id,
 		ContractVocabulary.BRAVEST_ARCHETYPE
@@ -774,7 +778,7 @@ func apply_refresh(doc: Dictionary) -> void:
 		var center: Vector2 = floor_state.room_centers.get(String(spawn["room"]), Vector2.ZERO)
 		var room_id := String(spawn["room"])
 		floor_spawner._spawn_npc(
-			_spawn_position_for_room(room_id, center),
+			_spawn_position_for_room(room_id, center, full_id, true),
 			personas.get(persona_id, {}),
 			full_id,
 			rumor_pool
@@ -792,34 +796,68 @@ func _entry_room_id(doc: Dictionary) -> String:
 ## argument rather than a re-derive-per-call: `_dispatch_spawns` calls this once
 ## per body in a loop, and `_entry_room_id` is an O(rooms) scan over the floor
 ## document.
-func _spawn_position_for(spawn: Dictionary, index: int, entry_room_id: String) -> Vector2:
+func _spawn_position_for(
+	spawn: Dictionary, index: int, entry_room_id: String, actor_id: String
+) -> Vector2:
 	var room_id := String(spawn["room"])
 	var center: Vector2 = floor_state.room_centers.get(room_id, Vector2.ZERO)
 	if room_id == entry_room_id:
-		return _spawn_position_for_room(room_id, center)
+		return _spawn_position_for_room(room_id, center, actor_id)
 	var count := int(spawn["count"])
-	return center + Vector2((index - (count - 1) / 2.0) * TILE_PX, 0.0)
+	var row_position := center + Vector2((index - (count - 1) / 2.0) * TILE_PX, 0.0)
+	return _first_clear_position(row_position, room_id, true, actor_id)
 
 
-## Entry placement is a safe-room concern rather than the generic centred row:
-## the player arrives at the centre, and CharacterBody2D collision resolution
-## moves an overlapping player even when its input and velocity are both zero.
-## Pick deterministic tile-spaced candidates so multiple social spawns in the
-## same entry room stay separate from the player and from one another.
-func _spawn_position_for_room(room_id: String, center: Vector2) -> Vector2:
+## A room's stand-point for a body that has no row of its own. The entry room is
+## a safe-room concern rather than the generic centred row: the player arrives at
+## the centre, and CharacterBody2D collision resolution moves an overlapping
+## player even when its input and velocity are both zero, so entry candidates
+## stay tile-spaced from the player and from one another. Elsewhere the centre is
+## the answer, unless `avoid_standing_bodies` asks for the first clear spot from
+## it. The boss leaves it false: it stands at its room's centre by design.
+func _spawn_position_for_room(
+	room_id: String, center: Vector2, actor_id := "", avoid_standing_bodies := false
+) -> Vector2:
 	var entry_room_id := _entry_room_id(floor_state.floor_doc)
-	if room_id != entry_room_id:
-		return center
+	if room_id == entry_room_id:
+		return _first_clear_position(center, room_id, false, actor_id)
+	if avoid_standing_bodies:
+		return _first_clear_position(center, room_id, true, actor_id)
+	return center
+
+
+## The #153 rule, as a predicate: no body stands within a tile of `spot`.
+func _is_spot_clear(spot: Vector2) -> bool:
+	for child in actors.get_children():
+		if child is Actor and (child as Actor).global_position.distance_to(spot) < TILE_PX:
+			return false
+	return true
+
+
+## The first candidate from `origin` that no body stands within a tile of, tried
+## in `FloorSpawner.ENTRY_SPAWN_OFFSETS` order. `include_origin` is the mode: true
+## tries `origin` itself first and keeps every candidate inside its room (any
+## room); false is the entry room's rule, where `origin` is the arrival point and
+## is never a candidate. The warning names a spot that ran out of candidates; the
+## body is still placed, never dropped.
+func _first_clear_position(
+	origin: Vector2, room_id: String, include_origin: bool, actor_id: String
+) -> Vector2:
+	if include_origin and _is_spot_clear(origin):
+		return origin
+	var rect: Rect2 = floor_state.room_rects.get(room_id, Rect2())
+	var bounded := include_origin and rect.has_area()
+	var bounds := rect.grow(-TILE_PX * 0.5)
 	for offset: Vector2 in FloorSpawner.ENTRY_SPAWN_OFFSETS:
-		var candidate := center + offset
-		var clear := true
-		for child in actors.get_children():
-			if child is Actor and (child as Actor).global_position.distance_to(candidate) < TILE_PX:
-				clear = false
-				break
-		if clear:
+		var candidate := origin + offset
+		if bounded and not bounds.has_point(candidate):
+			continue
+		if _is_spot_clear(candidate):
 			return candidate
-	return center + FloorSpawner.ENTRY_SPAWN_OFFSETS[0]
+	push_warning("arena: no clear spot in %s for %s" % [room_id, actor_id])
+	if include_origin:
+		return origin
+	return origin + FloorSpawner.ENTRY_SPAWN_OFFSETS[0]
 
 
 ## Which NPC bodies are on the floor right now, read off the tree rather than

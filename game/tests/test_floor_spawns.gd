@@ -8,6 +8,10 @@ extends GdUnitTestSuite
 
 const BOSS_BODY_HALF_EXTENT_PX := 18.0
 const MINIBOSS_EVENT_ID := "event:5:0"
+const HOSTILE_ROOM_ID := "room:1"
+const TWO_HOSTILE_ROOM_ID := "room:2"
+const MINIBOSS_ROOM_ID := "room:6"
+const BOSS_ROOM_ID := "room:3"
 
 var _arena: Arena
 
@@ -193,6 +197,113 @@ func test_two_entry_room_spawns_still_stay_a_tile_apart_from_each_other_and_the_
 		assert_float(entry_npcs[0].global_position.distance_to(entry_npcs[1].global_position))
 		. is_greater_equal(Arena.TILE_PX)
 	)
+
+
+## #611: the oracle puts personas in hostile chambers, and a non-entry room
+## used to give every cross-entry spawn the same stand-point, its centre. The
+## persona (drawn grey, `COLOR_NEUTRAL`) landed exactly on the red husk, so one
+## grey square covered the other.
+func test_a_persona_never_spawns_on_a_hostile_sharing_its_room() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	_arena.build_floor(doc)
+
+	var centers: Dictionary = _arena.floor_state.room_centers
+	var hostiles := _enemies_in_room(doc, HOSTILE_ROOM_ID)
+	assert_int(hostiles.size()).is_equal(1)
+	assert_vector(hostiles[0].global_position).is_equal_approx(
+		centers[HOSTILE_ROOM_ID], Vector2.ONE * 0.001
+	)
+	_assert_no_two_bodies_within_a_tile()
+
+
+## The row keeps its documented offsets; it is the later persona that steps
+## aside, so a hostile roster stands exactly where the document puts it.
+func test_personas_in_a_two_hostile_room_stand_clear_and_the_row_keeps_its_offsets() -> void:
+	var doc := _fixture("05_miniboss_bravest.json")
+	_arena.build_floor(doc)
+
+	var center: Vector2 = _arena.floor_state.room_centers[TWO_HOSTILE_ROOM_ID]
+	var hostiles := _enemies_in_room(doc, TWO_HOSTILE_ROOM_ID)
+	assert_int(hostiles.size()).is_equal(2)
+	var half_tile := Arena.TILE_PX * 0.5
+	var seen := [hostiles[0].global_position.x, hostiles[1].global_position.x]
+	seen.sort()
+	assert_float(seen[0]).is_equal_approx(center.x - half_tile, 0.001)
+	assert_float(seen[1]).is_equal_approx(center.x + half_tile, 0.001)
+	assert_float(hostiles[0].global_position.y).is_equal_approx(center.y, 0.001)
+	assert_float(hostiles[1].global_position.y).is_equal_approx(center.y, 0.001)
+	_assert_no_two_bodies_within_a_tile()
+
+
+## A refresh stands a backfill replacement up in the dead persona's room. That
+## room's centre is where a hostile already stands, so the replacement has to
+## step off it rather than land on it.
+func test_a_backfill_replacement_does_not_land_on_a_standing_body() -> void:
+	var doc := TestSupport.make_two_room_floor_doc(2)
+	_arena.build_floor(doc)
+	var hostiles := _enemies_in_room(doc, HOSTILE_ROOM_ID)
+	assert_int(hostiles.size()).is_equal(1)
+
+	var refreshed := doc.duplicate(true)
+	var persona := TestSupport.make_persona("persona:2:0", "Oreni")
+	persona["room"] = HOSTILE_ROOM_ID
+	refreshed["personas"].append(persona)
+	var spawn := _entry_neutral_spawn()
+	spawn["room"] = HOSTILE_ROOM_ID
+	spawn["persona_id"] = "persona:2:0"
+	refreshed["spawns"].append(spawn)
+	_arena.apply_refresh(refreshed)
+
+	var replacement := _first_npc()
+	assert_bool(replacement != null).override_failure_message("no replacement spawned").is_true()
+	if replacement == null:
+		return
+	(
+		assert_float(replacement.global_position.distance_to(hostiles[0].global_position))
+		. is_greater_equal(Arena.TILE_PX)
+	)
+
+
+## The miniboss stands 52 px east of its room's centre. At four members a row
+## member stands 48 px east, so the fixed offset put the two four pixels apart.
+func test_a_miniboss_does_not_stand_on_a_row_member() -> void:
+	var doc := _fixture("05_miniboss_bravest.json")
+	for spawn: Dictionary in doc["spawns"]:
+		if String(spawn["room"]) == MINIBOSS_ROOM_ID and String(spawn["actor_kind"]) == "hostile":
+			spawn["count"] = 4
+	_arena.build_floor(doc)
+
+	var miniboss := _enemy_with_id(FloorSpawner.miniboss_actor_id(MINIBOSS_EVENT_ID))
+	assert_bool(miniboss != null).override_failure_message("no miniboss was spawned").is_true()
+	assert_int(_enemies_in_room(doc, MINIBOSS_ROOM_ID).size()).is_equal(4)
+	_assert_no_two_bodies_within_a_tile()
+
+
+## The boss is placed outside the occupancy rule on purpose: a regression that
+## routes it through the rule would move it off its room's centre. Generated
+## documents never share the boss room, so the document is built to.
+func test_the_boss_stands_at_its_room_centre_whatever_else_shares_the_room() -> void:
+	var doc := _fixture("03_with_personas_and_rumors.json")
+	doc["spawns"][1]["room"] = BOSS_ROOM_ID
+	doc["personas"][0]["room"] = BOSS_ROOM_ID
+	_arena.build_floor(doc)
+
+	var boss := _enemy_with_id(FloorSpawner.BOSS_ACTOR_ID)
+	assert_bool(boss != null).override_failure_message("no boss was spawned").is_true()
+	if boss == null:
+		return
+	var centers: Dictionary = _arena.floor_state.room_centers
+	assert_vector(boss.global_position).is_equal_approx(centers[BOSS_ROOM_ID], Vector2.ONE * 0.001)
+
+
+## The offline generator mirrors the oracle's roster, and it appends a neutral
+## social spawn that can land in a hostile chamber. Guard, not a repro: it may
+## pass before the fix.
+func test_local_floors_never_stand_two_bodies_within_a_tile() -> void:
+	for floor: int in [0, 4, 5, 9, 15]:
+		_arena.build_floor(LocalFloorGenerator.build("world-1", floor, 4242))
+		await get_tree().process_frame
+		_assert_no_two_bodies_within_a_tile()
 
 
 ## One tier above the floor's own hostiles, and a visibly bigger body — the
@@ -581,6 +692,37 @@ func _build_floor_with_player_at(pos: Vector2, spawns: Array) -> PlayerActor:
 	_arena.actors.add_child(player, true)
 	_arena.build_floor(doc)
 	return player
+
+
+## Every pair of bodies on the floor stands at least a tile apart, the #153
+## entry rule applied to the whole floor. Read straight after a build or a
+## refresh, before any physics frame can have pushed a body.
+func _assert_no_two_bodies_within_a_tile() -> void:
+	var bodies: Array[Actor] = []
+	for child in _arena.actors.get_children():
+		if child is Actor:
+			bodies.append(child as Actor)
+	for left_index in bodies.size():
+		for right_index in range(left_index + 1, bodies.size()):
+			var left := bodies[left_index]
+			var right := bodies[right_index]
+			var apart := left.global_position.distance_to(right.global_position)
+			(
+				assert_float(apart)
+				. override_failure_message(
+					(
+						"%s and %s stand %s px apart at %s and %s"
+						% [
+							left.actor_id,
+							right.actor_id,
+							apart,
+							left.global_position,
+							right.global_position
+						]
+					)
+				)
+				. is_greater_equal(Arena.TILE_PX)
+			)
 
 
 func _entry_neutral_spawn() -> Dictionary:
