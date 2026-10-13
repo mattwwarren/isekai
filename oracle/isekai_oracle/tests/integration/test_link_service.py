@@ -47,8 +47,9 @@ from isekai_oracle.services import (
     teaching_service,
 )
 from isekai_oracle.services.body_service import BodyState
+from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
@@ -1183,6 +1184,85 @@ class TestActorGrowthDueSet:
 
         assert link_service.take_actor_growth() == []
         assert link_service.take_refreshes() == []
+
+
+class TestReadyOffersAreOwned:
+    """A ready level-up offer belongs to the actor that requested it (#613).
+
+    The queue used to be one global list that any connection's drain emptied, so
+    a second socket could carry (and lose) an offer a first socket's game was
+    waiting for. A drain now names the actors its socket hosts, as the taunt
+    drain does, and an offer nobody has claimed waits for its owner.
+    """
+
+    def test_a_drain_claims_only_the_offers_of_the_actors_it_names(self) -> None:
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+        link_service.mark_offer_ready("offer:b:1", [], actor="player:b", exhausted=True)
+
+        first = link_service.take_ready_offers(["player:a"])
+        second = link_service.take_ready_offers(["player:b"])
+
+        assert [ready.offer_id for ready in first] == ["offer:a:1"]
+        assert [ready.offer_id for ready in second] == ["offer:b:1"]
+
+    def test_an_offer_for_an_actor_nobody_named_is_held_for_its_owner(self) -> None:
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+
+        assert link_service.take_ready_offers(["player:b"]) == []
+        assert link_service.take_ready_offers([]) == []
+        owned = link_service.take_ready_offers(["player:a"])
+
+        assert [(ready.offer_id, ready.actor) for ready in owned] == [("offer:a:1", "player:a")]
+
+    def test_a_claimed_offer_is_claimed_once(self) -> None:
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+
+        assert len(link_service.take_ready_offers(["player:a"])) == 1
+        assert link_service.take_ready_offers(["player:a"]) == []
+
+    def test_marking_an_offer_again_replaces_it_rather_than_duplicating_it(self) -> None:
+        """A replayed ``offer_request`` re-collects the same id and marks it a second time."""
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+        link_service.mark_offer_ready(
+            "offer:a:1", [make_skill(None, id="skill:later")], actor="player:a", exhausted=False
+        )
+
+        (ready,) = link_service.take_ready_offers(["player:a"])
+
+        assert [skill.id for skill in ready.candidates] == ["skill:later"]
+        assert ready.exhausted is False
+
+    def test_a_drain_hands_over_an_actors_offers_oldest_first(self) -> None:
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+        link_service.mark_offer_ready("offer:b:1", [], actor="player:b", exhausted=True)
+        link_service.mark_offer_ready("offer:a:2", [], actor="player:a", exhausted=True)
+
+        ready = link_service.take_ready_offers(["player:a", "player:b"])
+
+        assert [offer.offer_id for offer in ready] == ["offer:a:1", "offer:b:1", "offer:a:2"]
+
+    def test_the_held_queue_is_bounded_and_drops_the_oldest_loudly(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(link_service, "MAX_PENDING_OFFERS", 2)
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as records:
+            link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+            link_service.mark_offer_ready("offer:b:1", [], actor="player:b", exhausted=True)
+            link_service.mark_offer_ready("offer:c:1", [], actor="player:c", exhausted=True)
+
+        ready = link_service.take_ready_offers(["player:a", "player:b", "player:c"])
+        assert [offer.offer_id for offer in ready] == ["offer:b:1", "offer:c:1"]
+        (dropped,) = logged_named(records, "link_offer_dropped")
+        assert dropped.levelno == logging.WARNING
+        assert logged_text(dropped, "reason") == "capacity"
+        assert logged_text(dropped, "offer_id") == "offer:a:1"
+        assert logged_text(dropped, "actor") == "player:a"
+
+    def test_reset_empties_the_queue(self) -> None:
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+
+        link_service.reset()
+
+        assert link_service.take_ready_offers(["player:a"]) == []
 
 
 class TestIngestMarksActorGrowth:

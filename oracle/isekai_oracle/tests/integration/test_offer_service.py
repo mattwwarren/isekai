@@ -101,8 +101,9 @@ async def _settle() -> None:
     await offer_service.drain_offers()
 
 
-def _delivered() -> list[link_service.OfferReady]:
-    return link_service.take_ready_offers()
+def _delivered(actor: str) -> list[link_service.OfferReady]:
+    """What the link would hand ``actor``'s socket: an offer is claimed only by its requester (#613)."""
+    return link_service.take_ready_offers([actor])
 
 
 async def _offer_two(
@@ -219,7 +220,7 @@ class TestCandidateSelection:
             await _settle()
 
         assert await _jobs(session, "offer:none") == []
-        delivered = _delivered()
+        delivered = _delivered(actor)
         assert [(ready.offer_id, ready.candidates, ready.exhausted) for ready in delivered] == [
             ("offer:none", (), True)
         ]
@@ -242,8 +243,11 @@ class TestDelivery:
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:two", prefetch=False)
         await _settle()
 
-        (ready,) = _delivered()
+        # Held for its requester only: the actor `_collect` marks the offer with is what a socket claims by.
+        assert link_service.take_ready_offers([actor_factory()]) == []
+        (ready,) = _delivered(actor)
         assert ready.offer_id == "offer:two"
+        assert ready.actor == actor
         assert ready.exhausted is False
         assert len(ready.candidates) == 2
         assert await _skill_count(session, actor) == 0
@@ -260,7 +264,7 @@ class TestDelivery:
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:slow", prefetch=False)
         await offer_service.drain_offers()
 
-        (ready,) = _delivered()
+        (ready,) = _delivered(actor)
         assert len(ready.candidates) == 1
         assert ready.exhausted is False
         assert (await _jobs(session, "offer:slow"))[1].status == JobStatus.RUNNING
@@ -277,7 +281,7 @@ class TestDelivery:
             await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:stuck", prefetch=False)
             await offer_service.drain_offers()
 
-        (ready,) = _delivered()
+        (ready,) = _delivered(actor)
         assert ready.candidates == ()
         assert ready.exhausted is True
         assert "offer_exhausted" in logged_events(records)
@@ -297,13 +301,13 @@ class TestDelivery:
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:again", prefetch=True)
         await _settle()
         first = await _jobs(session, "offer:again")
-        _delivered()
+        _delivered(actor)
 
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:again", prefetch=False)
         await _settle()
 
         assert [job.id for job in await _jobs(session, "offer:again")] == [job.id for job in first]
-        assert len(_delivered()) == 1
+        assert len(_delivered(actor)) == 1
 
 
 class TestChoice:
@@ -382,12 +386,12 @@ class TestChoice:
         await offer_service.resolve_offer_choice(
             session, offer_id="offer:closed", skill_id=chosen.skill_id, declined=False
         )
-        _delivered()
+        _delivered(actor)
 
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:closed", prefetch=False)
         await _settle()
 
-        assert _delivered() == []
+        assert _delivered(actor) == []
         by_id = {job.id: job for job in await _jobs(session, "offer:closed")}
         assert by_id[chosen.id].status == JobStatus.GRANTED
         assert by_id[other.id].status == JobStatus.DECLINED
@@ -589,7 +593,7 @@ class TestStragglerAfterTheDecline:
 
         release.set()
         await _settle()
-        _delivered()
+        _delivered(actor)
 
         (straggler,) = await _jobs(session, "offer:straggle")
         assert straggler.status == JobStatus.DECLINED
@@ -622,10 +626,10 @@ class TestStragglerAfterTheDecline:
         await offer_service.resolve_offer_choice(session, offer_id="offer:reopen", skill_id=None, declined=True)
         release.set()
         await _settle()
-        _delivered()
+        _delivered(actor)
 
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:reopen", prefetch=False)
         await _settle()
 
-        assert _delivered() == []
+        assert _delivered(actor) == []
         assert [job.status for job in await _jobs(session, "offer:reopen")] == [JobStatus.DECLINED]

@@ -13,7 +13,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any, ClassVar
@@ -1617,6 +1617,32 @@ class TestGrantsReachTheViewer:
         ]
 
 
+def _spy_on_offer_drains(monkeypatch: pytest.MonkeyPatch) -> list[None]:
+    """Record every offer drain the link makes, so a test can wait out one it must not race (#609).
+
+    A hello's reply is followed by its own drain, and an offer marked ready
+    before that drain finishes rides the hello rather than the frame under test.
+    Left to the caller: the real drain still runs, so the spy changes nothing it
+    observes.
+    """
+    drains: list[None] = []
+    take_ready_offers = link_service.take_ready_offers
+
+    def spy(actors: Iterable[str]) -> list[link_service.OfferReady]:
+        drains.append(None)
+        return take_ready_offers(actors)
+
+    monkeypatch.setattr(link_service, "take_ready_offers", spy)
+    return drains
+
+
+async def _await_drains(drains: list[None], count: int) -> None:
+    """Spin until the link has drained offers ``count`` times (see ``_spy_on_offer_drains``)."""
+    async with asyncio.timeout(5):
+        while len(drains) < count:
+            await asyncio.sleep(0)
+
+
 class TestOfferFrames:
     """The level-up trio over the socket (#141).
 
@@ -1655,7 +1681,7 @@ class TestOfferFrames:
 
     async def test_a_ready_offer_rides_the_next_frame(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         skill = make_skill_doc(None)
-        link_service.mark_offer_ready("offer:link-2", [Skill.model_validate(skill)], exhausted=False)
+        link_service.mark_offer_ready("offer:link-2", [Skill.model_validate(skill)], actor=actor, exhausted=False)
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -1668,30 +1694,21 @@ class TestOfferFrames:
         assert offers[0]["payload"]["exhausted"] is False
 
     async def test_a_ready_offer_is_delivered_on_an_ack_the_game_sends_while_idle(
-        self, open_link: Callable[..., LinkSocket], monkeypatch: pytest.MonkeyPatch
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The poll (#609): a menu that is listening sends nothing else, so an ack is the way in."""
         skill = make_skill_doc(None)
-        drains: list[None] = []
-        take_ready_offers = link_service.take_ready_offers
-
-        def spy() -> list[link_service.OfferReady]:
-            drains.append(None)
-            return take_ready_offers()
-
-        monkeypatch.setattr(link_service, "take_ready_offers", spy)
+        drains = _spy_on_offer_drains(monkeypatch)
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(hello_frame(1))
+            await socket.send(hello_frame(1, actors=[actor]))
             hello = await socket.receive_json()
             assert hello["type"] == "hello"
             # The hello's own reply is followed by its drain, so wait for that to finish
             # before the offer is ready: otherwise it rides the hello, not the ack.
-            async with asyncio.timeout(5):
-                while not drains:
-                    await asyncio.sleep(0)
-            link_service.mark_offer_ready("offer:link-8", [Skill.model_validate(skill)], exhausted=False)
+            await _await_drains(drains, 1)
+            link_service.mark_offer_ready("offer:link-8", [Skill.model_validate(skill)], actor=actor, exhausted=False)
             await socket.send({"type": "ack", "seq": 2, "payload": {"seq": hello["seq"]}})
             reply = await socket.receive_json()
 
@@ -1713,15 +1730,20 @@ class TestOfferFrames:
         assert reply["payload"]["seq"] == 2
 
     async def test_an_offer_drained_by_an_ack_is_not_delivered_again(
-        self, open_link: Callable[..., LinkSocket], actor: str
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        link_service.mark_offer_ready("offer:link-9", [], exhausted=True)
+        drains = _spy_on_offer_drains(monkeypatch)
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send({"type": "ack", "seq": 1, "payload": {"seq": 1}})
+            await socket.send(hello_frame(1, actors=[actor]))
+            hello = await socket.receive_json()
+            assert hello["type"] == "hello"
+            await _await_drains(drains, 1)
+            link_service.mark_offer_ready("offer:link-9", [], actor=actor, exhausted=True)
+            await socket.send({"type": "ack", "seq": 2, "payload": {"seq": hello["seq"]}})
             first = await socket.receive_json()
-            await socket.send(_event_frame(2, actor))
+            await socket.send(_event_frame(3, actor))
             second = await socket.receive_json()
 
         assert first["type"] == "offer"
@@ -1764,11 +1786,11 @@ class TestOfferFrames:
 
     async def test_an_exhausted_offer_is_delivered_too(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         """An empty offer is an answer, so the game's canned fallback knows to run."""
-        link_service.mark_offer_ready("offer:link-3", [], exhausted=True)
+        link_service.mark_offer_ready("offer:link-3", [], actor=actor, exhausted=True)
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(hello_frame(1))
+            await socket.send(hello_frame(1, actors=[actor]))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         offers = [frame for frame in frames if frame["type"] == "offer"]
@@ -1778,7 +1800,7 @@ class TestOfferFrames:
     async def test_a_ready_offer_is_not_delivered_twice(
         self, open_link: Callable[..., LinkSocket], actor: str
     ) -> None:
-        link_service.mark_offer_ready("offer:link-4", [], exhausted=True)
+        link_service.mark_offer_ready("offer:link-4", [], actor=actor, exhausted=True)
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -1789,6 +1811,78 @@ class TestOfferFrames:
             second = await socket.receive_json()
 
         assert second["type"] == "ack"
+
+    async def test_a_hello_drain_claims_only_its_own_actors_offers(
+        self, open_link: Callable[..., LinkSocket], actor_factory: Callable[[], str]
+    ) -> None:
+        """A second player's offer must not be carried, and lost, by the first player's socket (#613)."""
+        mine, theirs = actor_factory(), actor_factory()
+        link_service.mark_offer_ready("offer:link-11", [], actor=mine, exhausted=True)
+        link_service.mark_offer_ready("offer:link-12", [], actor=theirs, exhausted=True)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[mine]))
+            frames = [await socket.receive_json(), await socket.receive_json()]
+            await socket.send(_event_frame(2, mine))
+            frames.append(await socket.receive_json())
+            await socket.send(_event_frame(3, mine, t_ticks=1000))
+            frames.append(await socket.receive_json())
+
+        assert [frame["type"] for frame in frames] == ["hello", "offer", "ack", "ack"]
+        assert frames[1]["payload"]["offer_id"] == "offer:link-11"
+        assert [ready.offer_id for ready in link_service.take_ready_offers([theirs])] == ["offer:link-12"]
+
+    async def test_an_offer_for_an_actor_nobody_declared_waits_for_that_actors_hello(
+        self, open_link: Callable[..., LinkSocket], actor_factory: Callable[[], str]
+    ) -> None:
+        """The incident shape: the owner's socket is not the one that happens to be talking."""
+        stranger, owner = actor_factory(), actor_factory()
+        link_service.mark_offer_ready("offer:link-13", [], actor=owner, exhausted=True)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[stranger]))
+            first = [await socket.receive_json()]
+            await socket.send(_event_frame(2, stranger))
+            first.append(await socket.receive_json())
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[owner]))
+            second = [await socket.receive_json(), await socket.receive_json()]
+
+        assert [frame["type"] for frame in first] == ["hello", "ack"]
+        assert [frame["type"] for frame in second] == ["hello", "offer"]
+        assert second[1]["payload"]["offer_id"] == "offer:link-13"
+
+    async def test_an_offer_request_makes_its_actor_this_sockets_to_claim(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A hello that named nobody must not strand the answer to the socket's own request (#613)."""
+
+        async def collects_later(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        monkeypatch.setattr(offer_service, "request_offer", collects_later)
+        drains = _spy_on_offer_drains(monkeypatch)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1))
+            hello = await socket.receive_json()
+            assert hello["type"] == "hello"
+            await _await_drains(drains, 1)
+            await socket.send(self._request_frame(2, actor, "offer:link-14"))
+            assert (await socket.receive_json())["type"] == "ack"
+            # The request's own drain ran before the offer existed; the answer rides the next ack.
+            await _await_drains(drains, 2)
+            link_service.mark_offer_ready("offer:link-14", [], actor=actor, exhausted=True)
+            await socket.send({"type": "ack", "seq": 3, "payload": {"seq": hello["seq"]}})
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "offer"
+        assert reply["payload"]["offer_id"] == "offer:link-14"
 
     @pytest.mark.parametrize(
         "payload",
