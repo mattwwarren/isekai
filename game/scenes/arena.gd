@@ -810,16 +810,41 @@ func _spawn_position_for_room(room_id: String, center: Vector2) -> Vector2:
 	var entry_room_id := _entry_room_id(floor_state.floor_doc)
 	if room_id != entry_room_id:
 		return center
+	return _first_clear_position(center, room_id, false, "")
+
+
+## The #153 rule, as a predicate: no body stands within a tile of `spot`.
+func _is_spot_clear(spot: Vector2) -> bool:
+	for child in actors.get_children():
+		if child is Actor and (child as Actor).global_position.distance_to(spot) < TILE_PX:
+			return false
+	return true
+
+
+## The first candidate from `origin` that no body stands within a tile of, tried
+## in `FloorSpawner.ENTRY_SPAWN_OFFSETS` order. `include_origin` is the mode: true
+## tries `origin` itself first and keeps every candidate inside its room (any
+## room); false is the entry room's rule, where `origin` is the arrival point and
+## is never a candidate. The warning names a spot that ran out of candidates; the
+## body is still placed, never dropped.
+func _first_clear_position(
+	origin: Vector2, room_id: String, include_origin: bool, actor_id: String
+) -> Vector2:
+	if include_origin and _is_spot_clear(origin):
+		return origin
+	var rect: Rect2 = floor_state.room_rects.get(room_id, Rect2())
+	var bounded := include_origin and rect.has_area()
+	var bounds := rect.grow(-TILE_PX * 0.5)
 	for offset: Vector2 in FloorSpawner.ENTRY_SPAWN_OFFSETS:
-		var candidate := center + offset
-		var clear := true
-		for child in actors.get_children():
-			if child is Actor and (child as Actor).global_position.distance_to(candidate) < TILE_PX:
-				clear = false
-				break
-		if clear:
+		var candidate := origin + offset
+		if bounded and not bounds.has_point(candidate):
+			continue
+		if _is_spot_clear(candidate):
 			return candidate
-	return center + FloorSpawner.ENTRY_SPAWN_OFFSETS[0]
+	push_warning("arena: no clear spot in %s for %s" % [room_id, actor_id])
+	if include_origin:
+		return origin
+	return origin + FloorSpawner.ENTRY_SPAWN_OFFSETS[0]
 
 
 ## Which NPC bodies are on the floor right now, read off the tree rather than
