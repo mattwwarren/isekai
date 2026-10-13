@@ -143,7 +143,9 @@ func test_restart_does_not_wait_offline() -> void:
 func test_ack_frames_alone_never_hold_the_wait() -> void:
 	_end_run_on_link()
 	# A hello's `last_ack` covers the run_ended, and receiving it enqueues the game's
-	# own ack, which the oracle never answers.
+	# own ack. The oracle sends no ack in reply to an ack, though it does answer one
+	# with a ready offer (#609); this stub delivers only what the test hands it, so
+	# the buffer holds the game's ack alone.
 	var hello := TestSupport.make_hello_frame(1)
 	hello["payload"]["last_ack"] = _highest_pending_seq()
 	_peer.deliver(hello)
