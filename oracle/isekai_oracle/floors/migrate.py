@@ -13,7 +13,11 @@ import asyncio
 import json
 
 from isekai_oracle.db import session as db_session
-from isekai_oracle.floors.document_migration import MigrationOptions, migrate_all_floor_documents
+from isekai_oracle.floors.document_migration import (
+    DEFAULT_MIGRATION_REASON,
+    MigrationOptions,
+    migrate_all_floor_documents,
+)
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -21,7 +25,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--world", required=True, help="world whose floors should be migrated")
     parser.add_argument("--dry-run", action="store_true", help="report rewrites without changing stored floors")
     parser.add_argument("--initiator", default="operator", help="audit identity for the migration")
-    parser.add_argument("--reason", default="RFC 0009 B3 floor document migration", help="audit reason")
+    parser.add_argument("--reason", default=DEFAULT_MIGRATION_REASON, help="audit reason")
     return parser.parse_args(argv)
 
 
