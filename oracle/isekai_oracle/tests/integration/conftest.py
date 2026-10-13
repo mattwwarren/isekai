@@ -46,7 +46,7 @@ from isekai_oracle.floors.rotation_moves import StoredMoves, dump_moves
 from isekai_oracle.floors.service import (
     GenerationOptions,
     generate_floor,
-    register_persona_job_scheduler,
+    register_generation_job_scheduler,
     seed_for_world,
 )
 from isekai_oracle.invention import service as invention_service
@@ -1018,26 +1018,26 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def no_persona_job_scheduler() -> Iterator[None]:
-    """No persona-job scheduler is registered unless a test asks for one (RFC 0010 S3).
+def no_generation_job_scheduler() -> Iterator[None]:
+    """No generation-job scheduler is registered unless a test asks for one (the post-commit seam, RFC 0010 S3, A4).
 
-    ``register_persona_job_scheduler`` is process-global: a scheduler a test
+    ``register_generation_job_scheduler`` is process-global: a scheduler a test
     registered, or one a unit test's ``main.lifespan`` left behind, would
     otherwise start jobs in a later test on the same worker, and a test that
     expects its rows to stay ``queued`` would flake.
     """
-    register_persona_job_scheduler(None)
+    register_generation_job_scheduler(None)
     yield
-    register_persona_job_scheduler(None)
+    register_generation_job_scheduler(None)
 
 
 @pytest.fixture
-def persona_jobs_scheduled() -> None:
-    """Start persona jobs through the production post-commit seam, as ``main.lifespan`` does.
+def generation_jobs_scheduled() -> None:
+    """Start generation jobs through the production post-commit seam, as ``main.lifespan`` does.
 
-    Teardown is ``no_persona_job_scheduler``'s reset, which runs after this.
+    Teardown is ``no_generation_job_scheduler``'s reset, which runs after this.
     """
-    register_persona_job_scheduler(generation_job_service.schedule_jobs)
+    register_generation_job_scheduler(generation_job_service.schedule_jobs)
 
 
 @pytest.fixture(autouse=True)
