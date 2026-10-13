@@ -27,11 +27,18 @@ const PREFETCH_PERCENT := 75.0
 ## How long an open menu shows the listening panel before giving up on this
 ## level-up and showing the canned upgrades instead. Live model calls currently
 ## average about 19 seconds, so 20 seconds made a healthy Oracle look like the
-## offline fallback. Prefetching still hides this wait in most level-ups.
+## offline fallback. Prefetching still hides this wait in most level-ups. The
+## answer does not arrive on its own: the menu polls for it every
+## `OFFER_POLL_INTERVAL_MS` below, because a paused game sends the oracle nothing.
 ## Wall time on purpose, like the two below (D-AUTH): each bounds a round trip to
 ## the oracle rather than deciding anything in play, and on a clock that moves
 ## only on decisions a player waiting at the menu would wait forever.
 const LISTENING_DEADLINE_MS := 60_000
+## How often a listening menu asks the oracle for a finished offer (#609). The
+## oracle only replies to a frame it is sent, and a paused menu sends none, so
+## without this the answer waits for `LISTENING_DEADLINE_MS`. A ready offer
+## reaches the menu within this plus one round trip.
+const OFFER_POLL_INTERVAL_MS := 2_000
 ## How long an unanswered request holds an actor's one offer slot. This must
 ## outlive the Oracle's five-minute default model timeout so a slow valid answer
 ## can still be cached for the actor's next level-up.
@@ -53,6 +60,8 @@ var _offer_state: Dictionary = {}
 # `actor_id -> {skill_id, requested_at_ms}` between sending an `offer_choice`
 # and the grant landing.
 var _awaiting_oracle_grant: Dictionary = {}
+# Wall-clock stamp (D-AUTH) the next listening poll is due at. 0 is due now.
+var _next_offer_poll_ms := 0
 
 
 func _ready() -> void:
@@ -83,6 +92,29 @@ func _physics_process(_delta: float) -> void:
 		_poll_offer_deadlines(actor_id, now)
 	for actor_id: String in _awaiting_oracle_grant.keys():
 		_poll_grant_deadline(actor_id, now)
+	_poll_oracle_for_offers(now)
+
+
+## While any menu is listening, nudges the oracle on `OFFER_POLL_INTERVAL_MS` so
+## an offer that finished while the game was paused is delivered (#609). Runs
+## after the deadline loop, so a menu that just gave up listening is not polled
+## for. One nudge covers every listening actor: the oracle hands over whatever
+## is ready, and `_on_offer_received` routes each by its `offer_id`.
+func _poll_oracle_for_offers(now: int) -> void:
+	if now < _next_offer_poll_ms or not _any_listening():
+		return
+	OracleLink.request_ready_offers()
+	_next_offer_poll_ms = now + OFFER_POLL_INTERVAL_MS
+
+
+func _any_listening() -> bool:
+	for state: Dictionary in _offer_state.values():
+		if (
+			int(state.get("listening_until_ms", 0)) > 0
+			and not String(state.get("offer_id", "")).is_empty()
+		):
+			return true
+	return false
 
 
 func _poll_offer_deadlines(actor_id: String, now: int) -> void:
