@@ -34,7 +34,7 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import FloorEventKind, RoomKind, Verb
+from isekai_oracle.contract.common import FloorEventKind, RoomKind, SocialBreakState, Verb
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
@@ -1175,6 +1175,25 @@ VITALS_FLOOR = 2
 def damage_frame(seq: int, actor: str, hp_pct: float, t_ticks: int) -> dict[str, Any]:
     """An event whose only interesting field is the actor's own remaining HP."""
     ev = make_event(actor=actor, verb=Verb.DODGE, t_ticks=t_ticks, ctx=make_ctx(hp_pct=hp_pct, floor=VITALS_FLOOR))
+    return {"type": "event", "seq": seq, "payload": ev.model_dump(mode="json", by_alias=True)}
+
+
+def bravest_besting_frame(
+    seq: int,
+    actor: str,
+    state: SocialBreakState,
+    *,
+    floor: int = BRAVEST_FLOOR,
+    t_ticks: int = 0,
+    hp_pct: float | None = None,
+) -> dict[str, Any]:
+    """A persuasion whose ``social_break`` is ``state``, aimed at ``BRAVEST_ACTOR``."""
+    ctx = (
+        make_ctx(floor=floor, social_break=state)
+        if hp_pct is None
+        else make_ctx(floor=floor, social_break=state, hp_pct=hp_pct)
+    )
+    ev = make_event(actor=actor, target=BRAVEST_ACTOR, verb=Verb.PERSUADE, t_ticks=t_ticks, ctx=ctx)
     return {"type": "event", "seq": seq, "payload": ev.model_dump(mode="json", by_alias=True)}
 
 
