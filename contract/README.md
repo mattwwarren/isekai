@@ -159,6 +159,16 @@ that the directory holds exactly those two. A retune of `SLOT_PRICE_*`, a change
 to `decide_keep`'s refusal rule, or a change to `SkillLedger.trim_keep` updates
 this directory in the same change.
 
+This pair is the one slot-price golden: its refreshes carry `next_price` as
+literals (40.0 in `01_buy_refused.json`, 80.0 in `02_buy_accepted.json`) that
+`TestGoldenDeathToRefresh` holds the real link to, and
+`test_skill_keep_golden.py` pins `decide_keep`'s price to
+`slot_price(scenario.slots)` over the same scenarios.
+`fixtures/link_message/valid/54_refresh_with_slots.json` is a shape example,
+not a price golden: its 40 shows where `slots` sits in a refresh and the types
+of its keys, and nothing ties it to `slot_price`, so a retune of `SLOT_PRICE_*`
+edits this directory and does not need to edit fixture 54.
+
 ## The CI fixture matrix
 
 Both sides judge every golden fixture under a document-type directory and write
