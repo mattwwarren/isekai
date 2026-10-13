@@ -173,15 +173,19 @@ func test_build_lines_name_the_held_slots_and_the_price_only_when_shown() -> voi
 func test_the_recorded_slots_refresh_emits_slots_received_and_is_stored() -> void:
 	_connect_link()
 
-	_peer.deliver(_fixture(VALID_DIR, "54_refresh_with_slots.json"))
+	var recorded := _fixture(VALID_DIR, "54_refresh_with_slots.json")
+	_peer.deliver(recorded)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(_slots_seen).has_size(1)
 	assert_str(str(_slots_seen[0][0])).is_equal(ACTOR)
 	var slots: Dictionary = _slots_seen[0][1]
+	var recorded_slots: Dictionary = recorded["payload"]["slots"]
 	assert_int(int(slots["held"])).is_equal(2)
 	assert_bool(bool(slots["unlocked"])).is_true()
-	assert_float(float(slots["next_price"])).is_equal_approx(30.0, 0.001)
+	assert_float(float(slots["next_price"])).is_equal_approx(
+		float(recorded_slots["next_price"]), 0.001
+	)
 	(
 		assert_array(_floors_seen)
 		. override_failure_message("slots ride along with the refresh; they do not replace it")
@@ -822,9 +826,9 @@ func _deliver(frame: Dictionary) -> void:
 ## The oracle's post-death answer for one body: fixture 54's shape with `held`
 ## set, held to the contract before it goes in.
 func _deliver_slots(seq: int, actor: String, held: int) -> void:
-	var frame := _refresh_frame(
-		seq, ANSWER_FLOOR, actor, {"held": held, "unlocked": true, "next_price": 30.0}
-	)
+	var slots: Dictionary = _fixture(VALID_DIR, "54_refresh_with_slots.json")["payload"]["slots"]
+	slots["held"] = held
+	var frame := _refresh_frame(seq, ANSWER_FLOOR, actor, slots)
 	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
 	_deliver(frame)
 
