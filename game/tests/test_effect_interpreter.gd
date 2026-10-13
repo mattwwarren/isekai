@@ -12,12 +12,6 @@ extends GdUnitTestSuite
 # the verb in flight. `dodge_burst` is count: 3, so the fourth dodge is the first
 # one that resolves with the pattern already complete behind it.
 
-## Base `verb_params.dodge` columns, restated so a failure reads as "the fold
-## moved it" rather than as a mystery number. Asserted against the resource in
-## `test_the_base_dodge_columns_are_what_these_tests_assume`.
-const BASE_DODGE_COST := 22.0
-const BASE_DODGE_RANGE := 140.0
-const BASE_DODGE_COOLDOWN_TURNS := 1
 ## What `_widening_skill` adds to dodge's range: large enough that a folded range
 ## cannot be mistaken for the base one.
 const WIDENING := 240.0
@@ -70,20 +64,11 @@ func _widening_skill(overrides: Dictionary = {}) -> Dictionary:
 	return TestSupport.make_skill(base)
 
 
-## One dodge, with the cooldown and the pool cleared first so the gate cannot
-## refuse it: this suite is about what a *resolved* verb folds, and a refused
-## dodge never reaches `_apply`.
-func _dodge() -> Dictionary:
-	_player.cooldowns.clear()
-	_player.mana_component.reset()
-	return _player.verb_controller.resolve("dodge", {})
-
-
 ## The three dodges that complete `dodge_burst`'s pattern in history, leaving the
 ## next dodge as the first one that resolves with a matching trigger behind it.
 func _prime_dodge_burst() -> void:
 	for _index in 3:
-		_dodge()
+		TestSupport.resolve_dodge(_player)
 
 
 ## What the next dodge would fold to, read off `effective_spec` directly: no
@@ -99,22 +84,23 @@ func _next_dodge_spec() -> VerbSpec:
 	return interpreted["spec"]
 
 
+## Guards `TestSupport.BASE_DODGE_*`, which `test_verb_modifiers.gd` also reads.
 func test_the_base_dodge_columns_are_what_these_tests_assume() -> void:
 	var spec := _player.verb_controller.verb_params.get_spec("dodge")
 
-	assert_int(spec.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS)
-	assert_float(spec.cost).is_equal_approx(BASE_DODGE_COST, 0.001)
-	assert_float(spec.range).is_equal_approx(BASE_DODGE_RANGE, 0.001)
+	assert_int(spec.cooldown_turns).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
+	assert_float(spec.cost).is_equal_approx(TestSupport.BASE_DODGE_COST, 0.001)
+	assert_float(spec.range).is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 
 
 func test_a_granted_skills_effect_widens_dodge_range_after_its_trigger_fires() -> void:
 	assert_bool(SkillLedger.apply_grant("player:interp", _widening_skill())).is_true()
 	_prime_dodge_burst()
 
-	var event := _dodge()
+	var event := TestSupport.resolve_dodge(_player)
 
 	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
-	var widened := BASE_DODGE_RANGE + WIDENING
+	var widened := TestSupport.BASE_DODGE_RANGE + WIDENING
 	(
 		assert_float(_next_dodge_spec().range)
 		. override_failure_message("a matched dodge_burst should widen the range to %.0f" % widened)
@@ -148,7 +134,7 @@ func test_a_cooldown_turns_effect_changes_the_effective_cooldown() -> void:
 	)
 
 	var folded: VerbSpec = interpreted["spec"]
-	assert_int(folded.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS + 1)
+	assert_int(folded.cooldown_turns).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 1)
 
 
 ## B2's third acceptance, end to end rather than read off the folded spec: a
@@ -172,7 +158,7 @@ func test_a_cooldown_turns_skill_changes_how_many_turns_the_gate_refuses() -> vo
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
 	_prime_dodge_burst()
 
-	var fired := _dodge()
+	var fired := TestSupport.resolve_dodge(_player)
 	_player.mana_component.reset()
 	var next := _player.verb_controller.resolve("dodge", {})
 	_player.mana_component.reset()
@@ -213,7 +199,7 @@ func test_a_cooldown_turns_multiplier_scales_the_turn_count() -> void:
 	)
 
 	var folded: VerbSpec = interpreted["spec"]
-	assert_int(folded.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS * 3)
+	assert_int(folded.cooldown_turns).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS * 3)
 
 
 func test_a_cooldown_turns_set_is_the_turn_count_itself() -> void:
@@ -253,18 +239,18 @@ func test_an_unsupported_cooldown_operation_is_ignored() -> void:
 		)
 	)
 
-	assert_int(spec.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS)
+	assert_int(spec.cooldown_turns).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
 
 
 func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
 	_prime_dodge_burst()
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	(
 		assert_float(_next_dodge_spec().range)
 		. override_failure_message("with nothing granted the range is the base column")
-		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -273,9 +259,9 @@ func test_the_trigger_does_not_match_before_the_pattern_completes_in_history() -
 	# only completes behind the fourth.
 	SkillLedger.apply_grant("player:interp", _widening_skill())
 
-	_dodge()
-	_dodge()
-	var third := _dodge()
+	TestSupport.resolve_dodge(_player)
+	TestSupport.resolve_dodge(_player)
+	var third := TestSupport.resolve_dodge(_player)
 
 	(
 		assert_array(third["skills_fired"])
@@ -289,7 +275,7 @@ func test_a_skill_fire_stamps_the_skill_fired_breadcrumb() -> void:
 	_prime_dodge_burst()
 	assert_str(_player.last_skill_fired_id).is_empty()
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	assert_str(_player.last_skill_fired_id).is_equal("skill:test")
 	assert_int(_player.last_skill_fired_at_ms).is_greater(0)
@@ -300,7 +286,7 @@ func test_a_skill_fire_appends_the_skill_id_to_the_events_skills_fired_field() -
 	_prime_dodge_burst()
 	var before: Dictionary = EventSink.events()[-1]
 
-	var fired := _dodge()
+	var fired := TestSupport.resolve_dodge(_player)
 
 	(
 		assert_array(before["skills_fired"])
@@ -314,14 +300,14 @@ func test_an_unresolvable_trigger_never_fires_and_does_not_error() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill({"trigger": "no_such_motif"}))
 	_prime_dodge_burst()
 
-	var event := _dodge()
+	var event := TestSupport.resolve_dodge(_player)
 
 	assert_array(event["skills_fired"]).is_empty()
 	assert_str(_player.last_skill_fired_id).is_empty()
 	(
 		assert_float(_next_dodge_spec().range)
 		. override_failure_message("a trigger no catalog resolves folds nothing")
-		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -329,7 +315,7 @@ func test_another_actors_skill_is_never_folded_into_this_ones_verb() -> void:
 	SkillLedger.apply_grant("player:other", _widening_skill())
 	_prime_dodge_burst()
 
-	var event := _dodge()
+	var event := TestSupport.resolve_dodge(_player)
 
 	assert_array(event["skills_fired"]).is_empty()
 
@@ -368,7 +354,7 @@ func test_proficiency_scaling_matches_the_oracle_formula() -> void:
 	(
 		assert_float(folded.range)
 		. override_failure_message("scale at proficiency 43.5 is %f" % scale)
-		. is_equal_approx(BASE_DODGE_RANGE + 200.0 * scale, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE + 200.0 * scale, 0.001)
 	)
 
 
@@ -376,12 +362,12 @@ func test_the_base_spec_is_never_mutated_by_a_fold() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
 	_prime_dodge_burst()
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	(
 		assert_float(_player.verb_controller.verb_params.dodge.range)
 		. override_failure_message("the fold must build a copy, not edit the shared resource")
-		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -494,17 +480,17 @@ func test_the_base_spec_is_never_mutated_by_a_verb_modifier() -> void:
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 2.0, "cost": -5.0}})
 	_prime_dodge_burst()
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	(
 		assert_int(_player.verb_controller.verb_params.dodge.cooldown_turns)
 		. override_failure_message("the modifier layers onto a copy, never onto the authored spec")
-		. is_equal(BASE_DODGE_COOLDOWN_TURNS)
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
 	)
 	(
 		assert_float(_player.verb_controller.verb_params.dodge.cost)
 		. override_failure_message("a RunState or DebugLoadout write to the base must survive it")
-		. is_equal_approx(BASE_DODGE_COST, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_COST, 0.001)
 	)
 
 
@@ -526,12 +512,12 @@ func test_an_effect_aimed_at_another_verb_is_not_folded_into_this_one() -> void:
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	(
 		assert_float(_next_dodge_spec().range)
 		. override_failure_message("verb.strike.* has nothing to say about a dodge")
-		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -553,12 +539,12 @@ func test_an_effect_whose_when_condition_is_unmet_is_not_folded() -> void:
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	(
 		assert_float(_next_dodge_spec().range)
 		. override_failure_message("the player is at full hp, so `when` refuses the effect")
-		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
 
 
@@ -569,18 +555,18 @@ func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
 
-	var event := _dodge()
+	var event := TestSupport.resolve_dodge(_player)
 
 	assert_array(event["skills_fired"]).is_empty()
 	(
 		assert_float(_next_dodge_spec().range)
 		. override_failure_message("a skill that cannot be paid for folds nothing")
-		. is_equal_approx(BASE_DODGE_RANGE, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
 	(
 		assert_float(_player.mana_component.current)
 		. override_failure_message("only the verb's own cost is spent")
-		. is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
+		. is_equal_approx(100.0 - TestSupport.BASE_DODGE_COST, 0.5)
 	)
 	assert_str(_player.last_skill_mana_gate_fail_id).is_equal("skill:test")
 	assert_int(_player.last_skill_mana_gate_fail_at_ms).is_greater(0)
@@ -591,13 +577,13 @@ func test_sufficient_mana_spends_both_the_verbs_own_cost_and_the_skills_flat_cos
 	SkillLedger.apply_grant("player:interp", skill)
 	_prime_dodge_burst()
 
-	var event := _dodge()
+	var event := TestSupport.resolve_dodge(_player)
 
 	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
 	(
 		assert_float(_player.mana_component.current)
 		. override_failure_message("a fired skill costs its own mana on top of the verb's")
-		. is_equal_approx(100.0 - BASE_DODGE_COST - 10.0, 0.5)
+		. is_equal_approx(100.0 - TestSupport.BASE_DODGE_COST - 10.0, 0.5)
 	)
 	assert_str(_player.last_skill_mana_gate_fail_id).is_empty()
 
@@ -608,9 +594,11 @@ func test_a_skill_with_no_mana_cost_charges_only_the_verb() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
 	_prime_dodge_burst()
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
-	assert_float(_player.mana_component.current).is_equal_approx(100.0 - BASE_DODGE_COST, 0.5)
+	assert_float(_player.mana_component.current).is_equal_approx(
+		100.0 - TestSupport.BASE_DODGE_COST, 0.5
+	)
 
 
 func test_a_parry_carries_an_empty_skills_fired_list() -> void:
