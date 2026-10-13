@@ -370,7 +370,6 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 		var spawn: Dictionary = spawns[entry]
 		var room_id := String(spawn["room"])
 		for index in int(spawn["count"]):
-			var at := _spawn_position_for(spawn, index, entry_room_id)
 			var hostile := String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND
 			var full_id := floor_spawner.spawn_actor_id(spawn, room_id, entry, index, hostile)
 			# What was killed here stays killed. The floor document is the same
@@ -378,6 +377,7 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 			# same fight again.
 			if floor_state.is_spawn_dead(floor_index, full_id):
 				continue
+			var at := _spawn_position_for(spawn, index, entry_room_id, full_id)
 			if hostile:
 				var enemy := floor_spawner.spawn_enemy(
 					at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"])
@@ -792,13 +792,16 @@ func _entry_room_id(doc: Dictionary) -> String:
 ## argument rather than a re-derive-per-call: `_dispatch_spawns` calls this once
 ## per body in a loop, and `_entry_room_id` is an O(rooms) scan over the floor
 ## document.
-func _spawn_position_for(spawn: Dictionary, index: int, entry_room_id: String) -> Vector2:
+func _spawn_position_for(
+	spawn: Dictionary, index: int, entry_room_id: String, actor_id: String
+) -> Vector2:
 	var room_id := String(spawn["room"])
 	var center: Vector2 = floor_state.room_centers.get(room_id, Vector2.ZERO)
 	if room_id == entry_room_id:
-		return _spawn_position_for_room(room_id, center)
+		return _spawn_position_for_room(room_id, center, actor_id)
 	var count := int(spawn["count"])
-	return center + Vector2((index - (count - 1) / 2.0) * TILE_PX, 0.0)
+	var row_position := center + Vector2((index - (count - 1) / 2.0) * TILE_PX, 0.0)
+	return _first_clear_position(row_position, room_id, true, actor_id)
 
 
 ## Entry placement is a safe-room concern rather than the generic centred row:
@@ -806,11 +809,15 @@ func _spawn_position_for(spawn: Dictionary, index: int, entry_room_id: String) -
 ## moves an overlapping player even when its input and velocity are both zero.
 ## Pick deterministic tile-spaced candidates so multiple social spawns in the
 ## same entry room stay separate from the player and from one another.
-func _spawn_position_for_room(room_id: String, center: Vector2) -> Vector2:
+func _spawn_position_for_room(
+	room_id: String, center: Vector2, actor_id := "", avoid_standing_bodies := false
+) -> Vector2:
 	var entry_room_id := _entry_room_id(floor_state.floor_doc)
-	if room_id != entry_room_id:
-		return center
-	return _first_clear_position(center, room_id, false, "")
+	if room_id == entry_room_id:
+		return _first_clear_position(center, room_id, false, actor_id)
+	if avoid_standing_bodies:
+		return _first_clear_position(center, room_id, true, actor_id)
+	return center
 
 
 ## The #153 rule, as a predicate: no body stands within a tile of `spot`.
