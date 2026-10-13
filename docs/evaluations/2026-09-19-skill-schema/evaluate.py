@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import re
-import runpy
 import time
 import jsonschema
 from collections.abc import Mapping
@@ -27,10 +26,8 @@ from isekai_oracle.skills.validator import validate
 
 
 ROOT = Path(__file__).resolve().parent
-# Reuse the capture harness's shared placeholder without recording the live host here.
-HOST_PLACEHOLDER = runpy.run_path(
-    str(ROOT.parent / "2026-10-05-completion-budget" / "capture.py")
-)["HOST_PLACEHOLDER"]
+# Keep consistent with 2026-10-05-completion-budget/capture.py.
+HOST_PLACEHOLDER = "<lm-studio-host>"
 
 
 class Metrics(logging.Handler):
