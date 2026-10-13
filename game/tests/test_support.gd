@@ -45,6 +45,13 @@ const ORACLE_WORLD := "world-1"
 const LINK_TICK := 1.0 / 60.0
 ## How close a replicated or reverted position must land to count as arrived.
 const POSITION_EPSILON := 0.5
+## Base `verb_params.dodge` columns, restated so a failure reads as "the fold
+## (or the layer) moved it" rather than as a mystery number. Asserted against the
+## resource in `test_effect_interpreter.gd`'s
+## `test_the_base_dodge_columns_are_what_these_tests_assume`.
+const BASE_DODGE_COST := 22.0
+const BASE_DODGE_RANGE := 140.0
+const BASE_DODGE_COOLDOWN_TURNS := 1
 
 ## Bumped once per `add_hostile_group` call so every call mints fresh ids.
 static var _hostile_group_ordinal := 0
@@ -652,6 +659,15 @@ static func force_red_failure(actor: Actor) -> void:
 	params.steeper_odds_floor = 0.0
 	actor.exhaustion_component.current = params.steeper_odds_at + 1.0
 	actor.mana_component.current = 0.0
+
+
+## One dodge, with the cooldown and the pool cleared first so the gate cannot
+## refuse it: a refused dodge never reaches `_apply`, and what the callers
+## assert on is what a *resolved* dodge folds.
+static func resolve_dodge(player: PlayerActor) -> Dictionary:
+	player.cooldowns.clear()
+	player.mana_component.reset()
+	return player.verb_controller.resolve(VerbParams.DODGE, {})
 
 
 ## The minimal ctx the contract accepts, so a suite only states the fields it

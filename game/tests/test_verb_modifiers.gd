@@ -10,19 +10,12 @@ extends GdUnitTestSuite
 # The composition order against a granted skill's own effects lives in
 # `test_effect_interpreter.gd`, where the skills already are.
 
-## Base `verb_params.dodge` columns, restated so a failure reads as "the layer
-## moved it" rather than as a mystery number. Mirrors `test_effect_interpreter
-## .gd:18-23`; deliberately file-local rather than hoisted into `test_support.gd`,
-## which is a cleanup of its own.
-const BASE_DODGE_COOLDOWN_TURNS := 1
-const BASE_DODGE_COST := 22.0
-
 var _arena: Arena
 var _player: PlayerActor
 var _opponent: EnemySquare
 
 
-## Bare nodes, the shape `test_effect_interpreter.gd:36` uses. The opponent at
+## Bare nodes, the shape `test_effect_interpreter.gd`'s `before_test` uses. The opponent at
 ## 40px is what puts the caster in combat, and only there is a verb's cost
 ## charged at all (D-MANA). There is no `Arena` here, so `Arena.containing`
 ## returns null and the turn controller never gets a say — the three turn-based
@@ -63,15 +56,6 @@ func _arena_battle() -> void:
 	_opponent = auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:mod", Vector2(40.0, 0.0)))
 
 
-## One dodge, with the cooldown and the pool cleared first so the gate cannot
-## refuse it — the same three lines `test_effect_interpreter.gd:77` uses, and for
-## the same reason: a refused dodge never reaches `_apply`.
-func _dodge() -> Dictionary:
-	_player.cooldowns.clear()
-	_player.mana_component.reset()
-	return _player.verb_controller.resolve("dodge", {})
-
-
 func test_apply_verb_modifiers_adds_each_of_the_four_columns() -> void:
 	var base := _player.verb_controller.verb_params.get_spec("dodge")
 
@@ -94,7 +78,7 @@ func test_apply_verb_modifiers_adds_each_of_the_four_columns() -> void:
 
 	assert_float(layered.cost).is_equal_approx(17.0, 0.001)
 	assert_float(layered.range).is_equal_approx(152.5, 0.001)
-	assert_int(layered.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS + 2)
+	assert_int(layered.cooldown_turns).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 2)
 	assert_float(layered.power).is_equal_approx(3.0, 0.001)
 
 
@@ -111,7 +95,7 @@ func test_a_cooldown_turns_modifier_changes_the_effective_cooldown() -> void:
 
 	var layered := _player.verb_controller.modified_spec(VerbParams.DODGE)
 
-	assert_int(layered.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS + 1)
+	assert_int(layered.cooldown_turns).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 1)
 
 
 func test_integer_columns_round_rather_than_truncate() -> void:
@@ -151,8 +135,8 @@ func test_an_empty_or_unnamed_verb_layers_nothing_and_never_aliases() -> void:
 		. override_failure_message("the layer always returns a duplicate, never the live spec")
 		. is_not_same(base)
 	)
-	assert_int(empty.cooldown_turns).is_equal(BASE_DODGE_COOLDOWN_TURNS)
-	assert_float(empty.cost).is_equal_approx(BASE_DODGE_COST, 0.001)
+	assert_int(empty.cooldown_turns).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
+	assert_float(empty.cost).is_equal_approx(TestSupport.BASE_DODGE_COST, 0.001)
 	(
 		assert_float(other.power)
 		. override_failure_message("another verb's offset has nothing to say about a dodge")
@@ -162,7 +146,7 @@ func test_an_empty_or_unnamed_verb_layers_nothing_and_never_aliases() -> void:
 	(
 		assert_int(base.cooldown_turns)
 		. override_failure_message("editing the returned copy must not reach the base spec")
-		. is_equal(BASE_DODGE_COOLDOWN_TURNS)
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
 	)
 
 
@@ -191,7 +175,7 @@ func test_a_second_frame_replaces_rather_than_accumulates() -> void:
 	(
 		assert_float(controller.modified_spec(VerbParams.DODGE).cost)
 		. override_failure_message("a verb the new frame does not name is back at its base")
-		. is_equal_approx(BASE_DODGE_COST, 0.001)
+		. is_equal_approx(TestSupport.BASE_DODGE_COST, 0.001)
 	)
 
 	controller.apply_verb_modifiers({"strike": {"power": 2.0}})
@@ -211,7 +195,7 @@ func test_a_frame_with_an_empty_verbs_object_clears_the_layer() -> void:
 
 	assert_dict(controller.verb_modifiers).is_empty()
 	assert_float(controller.modified_spec(VerbParams.DODGE).cost).is_equal_approx(
-		BASE_DODGE_COST, 0.001
+		TestSupport.BASE_DODGE_COST, 0.001
 	)
 
 
@@ -220,7 +204,7 @@ func test_a_frame_with_an_empty_verbs_object_clears_the_layer() -> void:
 func test_realtime_resolve_reads_the_modified_cooldown_and_cost() -> void:
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 1.0, "cost": -5.0}})
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	(
 		assert_int(_player.verb_controller.cooldown_remaining_turns("dodge"))
@@ -230,7 +214,7 @@ func test_realtime_resolve_reads_the_modified_cooldown_and_cost() -> void:
 	(
 		assert_float(_player.mana_component.current)
 		. override_failure_message("the press is charged the modified cost")
-		. is_equal_approx(100.0 - (BASE_DODGE_COST - 5.0), 0.5)
+		. is_equal_approx(100.0 - (TestSupport.BASE_DODGE_COST - 5.0), 0.5)
 	)
 
 
@@ -239,7 +223,7 @@ func test_turn_based_resolve_reads_the_modified_cooldown_and_cost() -> void:
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 1.0, "cost": -5.0}})
 	_arena.turn_controller.begin_battle(_player)
 
-	_dodge()
+	TestSupport.resolve_dodge(_player)
 
 	(
 		assert_int(_player.verb_controller.cooldown_remaining_turns("dodge"))
@@ -251,7 +235,7 @@ func test_turn_based_resolve_reads_the_modified_cooldown_and_cost() -> void:
 	(
 		assert_float(_player.mana_component.current)
 		. override_failure_message("the turn-based press is charged the modified cost too")
-		. is_equal_approx(100.0 - (BASE_DODGE_COST - 5.0), 0.5)
+		. is_equal_approx(100.0 - (TestSupport.BASE_DODGE_COST - 5.0), 0.5)
 	)
 
 
