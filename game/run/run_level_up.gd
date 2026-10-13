@@ -785,6 +785,14 @@ func _spend_pending(actor_id: String) -> bool:
 	return owed > 0
 
 
+func _release_offers(state: Dictionary) -> void:
+	var late_offer: Dictionary = state.get("late_offer", {})
+	var offer_ids := [String(state.get("offer_id", "")), String(late_offer.get("offer_id", ""))]
+	for offer_id: String in offer_ids:
+		if not offer_id.is_empty():
+			OracleLink.release_offer(offer_id)
+
+
 ## A departing body takes its own level-up state with it (R3): its owed picks,
 ## its window and marker, its offer slot (releasing both of its ids in
 ## `OracleLink`) and its grant wait, so a rejoin under the same id inherits none.
@@ -796,12 +804,7 @@ func _forget_body(actor_id: String) -> void:
 	_pick_window_frames_left.erase(actor_id)
 	_presented_menu.erase(actor_id)
 	_awaiting_oracle_grant.erase(actor_id)
-	var state: Dictionary = _offer_state.get(actor_id, {})
-	var late_offer: Dictionary = state.get("late_offer", {})
-	var offer_ids := [String(state.get("offer_id", "")), String(late_offer.get("offer_id", ""))]
-	for offer_id: String in offer_ids:
-		if not offer_id.is_empty():
-			OracleLink.release_offer(offer_id)
+	_release_offers(_offer_state.get(actor_id, {}))
 	_offer_state.erase(actor_id)
 
 
@@ -811,11 +814,7 @@ func _forget_body(actor_id: String) -> void:
 func reset_for_new_run() -> void:
 	var arena := _arena()
 	for state: Dictionary in _offer_state.values():
-		var late_offer: Dictionary = state.get("late_offer", {})
-		var offer_ids := [String(state.get("offer_id", "")), String(late_offer.get("offer_id", ""))]
-		for offer_id: String in offer_ids:
-			if not offer_id.is_empty():
-				OracleLink.release_offer(offer_id)
+		_release_offers(state)
 	_offer_state.clear()
 	_awaiting_oracle_grant.clear()
 	_next_offer_poll_ms = 0
