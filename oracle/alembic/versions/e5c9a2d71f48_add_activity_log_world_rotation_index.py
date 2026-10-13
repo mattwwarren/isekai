@@ -55,11 +55,13 @@ down_revision = "b7d2e4f19a83"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+ACTIVITY_LOG_WORLD_ROTATION_INDEX = "ix_activity_log_world_rotation"
+
 
 def upgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '5s'")
     op.create_index(
-        "ix_activity_log_world_rotation",
+        ACTIVITY_LOG_WORLD_ROTATION_INDEX,
         "activity_log",
         [
             sa.text("(details ->> 'world')"),
@@ -74,7 +76,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index(
-        "ix_activity_log_world_rotation",
+        ACTIVITY_LOG_WORLD_ROTATION_INDEX,
         table_name="activity_log",
         postgresql_where=sa.text("resource_type = 'world_rotation'"),
     )
