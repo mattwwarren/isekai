@@ -15,9 +15,6 @@ const ACTOR := "player:taunted"
 const OTHER := "player:other"
 const BOSS := "Ossery"
 const LINE := "So the bravest fell to you. Keep walking down; I have a longer memory than they did."
-const ORACLE_URL := "http://oracle.invalid:8000"
-const WORLD := "world-1"
-const TICK := 1.0 / 60.0
 const SEED := 20260929
 
 var _arena: Arena
@@ -401,7 +398,7 @@ func test_a_scripted_or_bot_body_never_opens_the_card() -> void:
 	assert_bool(_arena.run_state._has_shown_taunt(ACTOR)).is_true()
 	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
 	_player.velocity = Vector2(120.0, 0.0)
-	_player._physics_process(TICK)
+	_player._physics_process(TestSupport.LINK_TICK)
 	(
 		assert_vector(_player.velocity)
 		. override_failure_message("a suppressed card froze the body anyway")
@@ -487,12 +484,12 @@ func test_any_input_on_the_cards_first_frame_dismisses_it_and_clears_the_input_f
 func test_the_open_card_freezes_movement_input() -> void:
 	# Control first: with nothing open the body keeps what it was carrying.
 	_player.velocity = Vector2(120.0, 0.0)
-	_player._physics_process(TICK)
+	_player._physics_process(TestSupport.LINK_TICK)
 	assert_vector(_player.velocity).is_equal(Vector2(120.0, 0.0))
 
 	assert_bool(_arena.run_taunt.show_taunt_for(ACTOR, BOSS, LINE)).is_true()
 	_player.movement_component.input_direction = Vector2.RIGHT
-	_player._physics_process(TICK)
+	_player._physics_process(TestSupport.LINK_TICK)
 
 	assert_vector(_player.movement_component.input_direction).is_equal(Vector2.ZERO)
 	assert_vector(_player.velocity).is_equal(Vector2.ZERO)
@@ -635,19 +632,18 @@ func test_a_long_line_wraps_inside_the_frame() -> void:
 func test_a_fixture_taunt_frame_opens_the_card_and_a_hello_resend_shows_nothing() -> void:
 	var peer := TestSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
-	OracleLink.configure(ORACLE_URL, WORLD, "")
-	OracleLink.poll(TICK)
+	TestSupport.connect_oracle_link()
 	var taunt := TestSupport.make_taunt(ACTOR, 5, BOSS, LINE)
 
 	peer.deliver(TestSupport.make_taunt_refresh_frame(18, 5, [taunt]))
-	OracleLink.poll(TICK)
+	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_bool(_player._is_taunt_card_open()).is_true()
 	assert_array(_player._taunt_card().cards).is_equal(["%s\n\n%s" % [BOSS, LINE]])
 	_player._taunt_card().skip()
 
 	peer.deliver(TestSupport.make_hello_frame(19, [taunt]))
-	OracleLink.poll(TICK)
+	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(_arena.run_taunt._held.is_empty()).is_true()
@@ -687,7 +683,7 @@ func _assert_held_then_shown(label: String, open: Callable, close: Callable) -> 
 ## Online, so the ask records `offline: false`: offline the ask's own card would
 ## hold the screen first (RFC 0010 B4). Nothing loads after, so no request goes.
 func _ask_bottom(screen: BottomScreen) -> void:
-	_arena.floor_loader.configure(ORACLE_URL, WORLD, "")
+	_arena.floor_loader.configure(TestSupport.ORACLE_URL, TestSupport.ORACLE_WORLD, "")
 	_arena.run_bottom.on_floor_clear(RunBottom.BOTTOM_FLOOR, {"boss": {}})
 	screen.reconcile()
 	assert_bool(screen.is_open()).override_failure_message("the bottom screen").is_true()
