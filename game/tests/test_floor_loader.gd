@@ -17,34 +17,16 @@ const UNREACHABLE_ORACLE := "http://127.0.0.1:1"
 var _loader: FloorLoader
 var _loaded: Array = []
 var _failed: Array = []
-# A host that accepts a connection and never answers (#498). Private to this
-# suite: the only test that needs one is the stalled-oracle case.
-var _stall_server: TCPServer = null
-var _stall_peers: Array[StreamPeerTCP] = []
+# A host that accepts a connection and never answers (#498); the helper is
+# shared with the conversation suite (#510).
+var _stalled: StalledServer = null
 
 
 func after_test() -> void:
-	for peer in _stall_peers:
-		peer.disconnect_from_host()
-	_stall_peers.clear()
-	if _stall_server != null:
-		_stall_server.stop()
-	_stall_server = null
+	if _stalled != null:
+		_stalled.close()
+	_stalled = null
 	TestSupport.assert_input_flag_clear(self)
-
-
-## Listens on a port the OS chose and returns it. Nothing ever answers.
-func _listen_stalled() -> int:
-	_stall_server = TCPServer.new()
-	assert_int(_stall_server.listen(0, "127.0.0.1")).is_equal(OK)
-	return _stall_server.get_local_port()
-
-
-## Takes every connection waiting in the backlog and holds it open and unanswered.
-## Without `take_connection()` the server never counts a connection at all.
-func _drain_stalled() -> void:
-	while _stall_server.is_connection_available():
-		_stall_peers.append(_stall_server.take_connection())
 
 
 func before_test() -> void:
@@ -194,20 +176,22 @@ func test_the_refresh_and_entered_requests_carry_a_timeout() -> void:
 ## cap, then fails on screen. The timeout is shortened through the public seam;
 ## the retry gap is collapsed by feeding `_process` its own delay.
 func test_a_stalled_oracle_is_retried_five_times_then_fails_visibly() -> void:
-	var port := _listen_stalled()
+	_stalled = StalledServer.new()
+	var port := _stalled.listen()
+	assert_int(port).is_greater(0)
 	_loader.configure("http://127.0.0.1:%d" % port, GameBootstrap.DEFAULT_WORLD_ID, "")
 	_loader.request_timeout_s = 0.2
 
 	_loader.load_floor(0)
 	for _i in 100:
-		_drain_stalled()
+		_stalled.drain()
 		_loader._process(FloorLoader.ORACLE_LOAD_RETRY_DELAY_S)
 		await get_tree().create_timer(0.05).timeout
 		if not _failed.is_empty():
 			break
-	_drain_stalled()
+	_stalled.drain()
 
-	assert_int(_stall_peers.size()).is_equal(FloorLoader.ORACLE_LOAD_RETRY_COUNT)
+	assert_int(_stalled.connection_count()).is_equal(FloorLoader.ORACLE_LOAD_RETRY_COUNT)
 	assert_array(_loaded).is_empty()
 	assert_int(_failed.size()).is_equal(1)
 	assert_str(_failed[0]).contains("did not answer")
