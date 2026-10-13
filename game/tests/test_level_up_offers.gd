@@ -195,6 +195,43 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 	)
 
 
+## The oracle answers an `offer_choice` with the grant it just created (#614), so
+## the game sends nothing while it waits: the grant frame alone closes the menu.
+func test_a_grant_frame_closes_the_menu_with_no_event_sent_in_between() -> void:
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:pick-idle")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	var candidate := TestSupport.make_skill({"id": "skill:taken"})
+	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
+	var screen := _screen(player)
+
+	assert_bool(screen.choose("skill:taken")).is_true()
+	OracleLink.poll(TICK)
+	var events_before := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_EVENT).size()
+	assert_bool(screen.is_open()).is_true()
+
+	(
+		_peer
+		. deliver(
+			{
+				"type": ContractLinkChecks.TYPE_GRANT,
+				"seq": _peer.sent.size() + 1,
+				"payload": {"actor": player.actor_id, "skill": candidate},
+			}
+		)
+	)
+	OracleLink.poll(TICK)
+
+	assert_bool(screen.is_open()).is_false()
+	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	(
+		assert_int(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_EVENT).size())
+		. override_failure_message("the grant closed the menu with no event sent in between")
+		. is_equal(events_before)
+	)
+
+
 func test_offline_shows_canned_upgrades() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:offline")
 	player.hp = 5.0
