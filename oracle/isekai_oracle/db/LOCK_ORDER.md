@@ -102,8 +102,7 @@ check; any other batch touch of `invention_job` still needs a rank in the
 list above (or the same treatment, argued fresh for whatever new caller wants
 it).
 
-`run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN
-(proposed; ARCHITECTURE.md entry pending #538)) are ranked after every
+`run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN) are ranked after every
 per-actor table except `body` (rank 9, below), so that only `world_record` (rank 8, below) is ever taken
 after them; `body` ranks higher still, but no transaction holds it with `run`. Two writers hold them on the host
 session the link hands them, and both commit before returning, so
@@ -114,15 +113,15 @@ every other open run in the world in `run_id` order (`ORDER BY run_id` beneath
 `run_service.close_run` is a single upsert on one row and records each trusted
 close in that transaction (and, for a `death` close, turns the wheel in it
 too -- see `world_record` below). The third
-writer is the fold of the run's record (D-MEMORY, proposed), and it runs in a
+writer is the fold of the run's record (D-MEMORY), and it runs in a
 short-lived transaction of its own (`run_service._fold`, R9): it reads floor
 documents and the world's open runs without locking, then takes exactly one
 `run` row lock and commits. Holding nothing else, it cannot wait while holding
 ranks 1-6, so it cannot be half of a cycle with the transaction it rides on —
 which is also why it is never folded into that transaction as a SAVEPOINT.
 
-`world_record` (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending
-#538)) is ranked eighth, after `run` (and before `body`, rank 9, which no transaction holds with it), because the one transaction that holds
+`world_record` (RFC 0010 D-WHEEL)
+is ranked eighth, after `run` (and before `body`, rank 9, which no transaction holds with it), because the one transaction that holds
 both takes them in that order: `run_service.close_run` locks the run row
 (the prior `FOR UPDATE` and the upsert) and then, for a `death` close,
 `floors.turn.turn_world` takes the world's row through its

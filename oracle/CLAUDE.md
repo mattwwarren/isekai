@@ -44,11 +44,11 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
-- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md entry pending #538); `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
+- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -138,8 +138,8 @@ paragraph.
   priority), so an account call can sit ahead of player-facing persona and
   invention calls for up to that bound.
 
-The rotation grammar (RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md entry
-pending #538)) is what the stair grows between rotations, in the contract's
+The rotation grammar (RFC 0010 A5, D-GROW)
+is what the stair grows between rotations, in the contract's
 grammar (`contract/schema/rotation.json`): `roster_mix` shifts one floor's
 hostile head-count within +/-0.25, and `add_standing` adds one persona on a
 floor, kin to somebody the previous run's record shows killed there. With
@@ -174,8 +174,8 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   `world_record.moves` is migration `b7d2e4f19a83`, a hard cutover (migrate,
   then route traffic).
 
-Floors turn with the world (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
-pending #538)). A row is keyed `(world, rotation, floor)`; a run that closes
+Floors turn with the world (RFC 0010 D-WHEEL).
+A row is keyed `(world, rotation, floor)`; a run that closes
 with reason `death` raises the world's rotation in `world_record` by one
 (`floors/turn.py`, inside `run_service.close_run`'s transaction) and builds the
 new rotation's floor 0 after the commit; every later floor is generated one
@@ -285,8 +285,8 @@ provenance route answers 500). Every row counts, terminal ones included, because
 Y cannot decode those either.
 
 `uv run python -m isekai_oracle.floors.turn <world>` turns a world's wheel by
-one without a run, and `--reset` returns it to rotation 0 (RFC 0010 D-WHEEL
-(proposed; ARCHITECTURE.md entry pending #538)). It is a TESTING TOOL for
+one without a run, and `--reset` returns it to rotation 0 (RFC 0010 D-WHEEL).
+It is a TESTING TOOL for
 disposable worlds: it creates no run, logs `world_turned` / `world_reset`, and
 a turn builds no floor -- it prints the
 `python -m isekai_oracle.demo.seed_floor --world <world>` command that builds
@@ -306,10 +306,10 @@ none. With `ISEKAI_ROTATION_MOVES` on too, a command turn queues a rotation
 job the same way (RFC 0010 A5), rejected without a call for the same reason,
 and `--reset` clears the world's stored moves with its paragraph.
 
-RFC 0010's `run` table (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry
-pending #538)) is outside this command entirely: `run` rows are never pruned.
+RFC 0010's `run` table (RFC 0010 D-RUN)
+is outside this command entirely: `run` rows are never pruned.
 A row names its bodies' ids in `actors` but holds no per-actor credit, and its
-`record` (D-MEMORY, proposed) holds no player actor id and no build, bounded
+`record` (D-MEMORY) holds no player actor id and no build, bounded
 by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`).
 
 RFC 0011's `body` table (RFC 0011 (proposed) A1, #545) is outside this command
