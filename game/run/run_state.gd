@@ -42,6 +42,7 @@ const SCAR_FLOOR_HP := 20.0
 const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 const BODY_SLOTS_KEY := "body_slots"
+const LEVEL_UPS_PENDING_KEY := "level_ups_pending"
 
 const UPGRADE_DEFS := [
 	{
@@ -168,6 +169,8 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	experience = 0
 	total_experience = 0
 	level_ups_pending = {}
+	if get_parent() is Arena:
+		(get_parent() as Arena).run_level_up.reset_for_new_run()
 	# A first ember and point make the first death/event a choice instead of a
 	# soft-lock. Deeper floors replenish both, so dying remains an inconvenience
 	# without making the run consequence-free.
@@ -653,7 +656,7 @@ func snapshot() -> Dictionary:
 		"level": level,
 		"experience": experience,
 		"total_experience": total_experience,
-		"level_ups_pending": level_ups_pending.duplicate(true),
+		LEVEL_UPS_PENDING_KEY: level_ups_pending.duplicate(true),
 		"embers": embers,
 		"upgrade_points": upgrade_points,
 		"rebirths": rebirths,
@@ -684,7 +687,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	level = maxi(START_LEVEL, int(state.get("level", level)))
 	experience = maxi(0, int(state.get("experience", experience)))
 	total_experience = maxi(0, int(state.get("total_experience", total_experience)))
-	level_ups_pending = _adopt_dictionary(state, "level_ups_pending", level_ups_pending)
+	level_ups_pending = _adopt_dictionary(state, LEVEL_UPS_PENDING_KEY, level_ups_pending)
 	embers = int(state.get("embers", embers))
 	upgrade_points = int(state.get("upgrade_points", upgrade_points))
 	rebirths = int(state.get("rebirths", rebirths))

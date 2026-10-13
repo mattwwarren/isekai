@@ -805,6 +805,29 @@ func _forget_body(actor_id: String) -> void:
 	_offer_state.erase(actor_id)
 
 
+## Clears authority-local level-up state when the run is replaced. Outstanding
+## offers belong to the old run, so release their correlations before dropping
+## the offer table; any local menu is reconciled after the pending counts reset.
+func reset_for_new_run() -> void:
+	var arena := _arena()
+	for state: Dictionary in _offer_state.values():
+		var late_offer: Dictionary = state.get("late_offer", {})
+		var offer_ids := [String(state.get("offer_id", "")), String(late_offer.get("offer_id", ""))]
+		for offer_id: String in offer_ids:
+			if not offer_id.is_empty():
+				OracleLink.release_offer(offer_id)
+	_offer_state.clear()
+	_awaiting_oracle_grant.clear()
+	_next_offer_poll_ms = 0
+	_pick_window_frames_left.clear()
+	_presented_menu.clear()
+	if arena == null:
+		return
+	for child in arena.actors.get_children():
+		if child is PlayerActor:
+			_reconcile_level_up_screen(child as PlayerActor)
+
+
 ## How many authority physics frames an owed pick waits on its player before it
 ## is spent for them (R18): `LISTENING_DEADLINE_MS`, counted in frames rather
 ## than read off the wall clock. A frame bound can only stretch under load.
