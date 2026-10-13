@@ -49,6 +49,16 @@ from isekai_oracle.services import credit_service, mining_service, run_service, 
 
 LOGGER = logging.getLogger(__name__)
 
+MAX_PENDING_OFFERS = 32
+"""The most ready offers held for a connection that has not claimed them yet (#613).
+
+A hello declares at most eight actors and the game keeps one live offer per
+actor, so this is four times what a well-behaved game can have outstanding. It
+exists because the owner of a held offer may never come back (a
+``player:<peer_id>`` churns), and the oracle does not mint the ids it holds.
+Eviction is oldest-first and logged, never silent.
+"""
+
 
 @dataclass(slots=True)
 class ActorDelivery:
@@ -67,9 +77,14 @@ class ActorDelivery:
 
 @dataclass(frozen=True, slots=True)
 class OfferReady:
-    """One level-up offer the oracle has finished collecting and nothing has carried yet."""
+    """One level-up offer the oracle has finished collecting and nothing has carried yet.
+
+    Owned by ``actor``, the one whose ``offer_request`` asked for it: only a
+    connection that hosts that actor may carry it (#613).
+    """
 
     offer_id: str
+    actor: str
     candidates: tuple[Skill, ...]
     exhausted: bool
 
@@ -86,11 +101,12 @@ class _LinkState:
     carried yet (C4). A set of floors rather than a per-actor map: a floor is a
     place, not a possession, and everyone standing on it needs the same news.
     """
-    pending_offers: list[OfferReady] = field(default_factory=list)
-    """Level-up offers collected but not yet carried (#141). A flat list rather
-    than a per-actor map, for the reason ``pending_refresh`` is one: the
-    ``offer`` frame carries no actor, only the ``offer_id`` the game minted, and
-    the game already knows whose level-up that was.
+    pending_offers: dict[str, OfferReady] = field(default_factory=dict)
+    """Level-up offers collected but not yet carried (#141), by ``offer_id`` and
+    oldest first. The ``offer`` frame still names no actor, only the ``offer_id``
+    the game minted, but an offer is owned by the actor that requested it and is
+    claimed only by a connection hosting that actor (#613): unlike a floor, a
+    level-up is a possession. Bounded by ``MAX_PENDING_OFFERS``.
     """
     pending_actor_growth: set[str] = field(default_factory=set)
     """Actors whose vitals moved and whose growth frame no connection has carried
@@ -229,28 +245,53 @@ def take_actor_taunt_due(actors: Iterable[str] | None = None) -> list[str]:
     return due
 
 
-def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, exhausted: bool) -> None:
-    """Note that ``offer_id``'s collection finished and the game should be told (#141).
+def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, actor: str, exhausted: bool) -> None:
+    """Note that ``offer_id``'s collection finished and ``actor``'s game should be told (#141).
 
     Recorded rather than pushed, the same way a refresh is: collection ends in a
     background task, and the link only ever replies to an inbound frame. An
     offer whose candidates landed while nobody was connected therefore reaches
-    the next connection instead of being lost. While a game idles in a level-up
-    menu the frame it replies to is the ``ack`` the game polls with (#609).
+    the next connection that hosts ``actor`` instead of being lost. While a game
+    idles in a level-up menu the frame it replies to is the ``ack`` the game
+    polls with (#609).
+
+    Marking an id again replaces the held offer, since a replayed request
+    re-collects the same rows; the newer answer wins and goes to the back.
     """
-    _STATE.pending_offers.append(OfferReady(offer_id=offer_id, candidates=tuple(candidates), exhausted=exhausted))
+    _STATE.pending_offers.pop(offer_id, None)
+    _STATE.pending_offers[offer_id] = OfferReady(
+        offer_id=offer_id, actor=actor, candidates=tuple(candidates), exhausted=exhausted
+    )
+    while len(_STATE.pending_offers) > MAX_PENDING_OFFERS:
+        evicted = _STATE.pending_offers.pop(next(iter(_STATE.pending_offers)))
+        LOGGER.warning(
+            "link_offer_dropped",
+            extra={
+                **get_logging_context(),
+                "actor": evicted.actor,
+                "offer_id": evicted.offer_id,
+                "reason": "capacity",
+                "held": len(_STATE.pending_offers),
+            },
+        )
 
 
-def take_ready_offers() -> list[OfferReady]:
-    """Every collected offer, claimed by the caller about to send them.
+def take_ready_offers(actors: Iterable[str]) -> list[OfferReady]:
+    """The collected offers owned by ``actors``, claimed by the caller about to send them.
+
+    Only the offers whose requester the caller hosts are claimed; the rest wait
+    for their own connection rather than riding whichever socket spoke next
+    (#613). ``actors`` is required: an unscoped drain is the bug this replaced.
 
     Cleared on read rather than on acknowledgement, like a refresh and unlike a
     grant: an offer the player never saw is one they re-request, and the
     candidate rows it names are still there to re-collect from. Read by the
     reply to an event, a hello, an offer frame or a polling ``ack`` (#609).
     """
-    ready = list(_STATE.pending_offers)
-    _STATE.pending_offers.clear()
+    owned = frozenset(actors)
+    ready = [offer for offer in _STATE.pending_offers.values() if offer.actor in owned]
+    for offer in ready:
+        del _STATE.pending_offers[offer.offer_id]
     return ready
 
 
