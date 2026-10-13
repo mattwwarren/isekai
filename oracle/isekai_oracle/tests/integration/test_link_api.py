@@ -1739,7 +1739,7 @@ class TestOfferFrames:
         monkeypatch.setattr(
             service,
             "default_model_client",
-            lambda *_a, **_kw: StubClient(json.dumps(make_skill_doc(None, id="skill:idle-offer"))),
+            lambda *_a, **_kw: StubClient(json.dumps(make_skill_doc(None, name="Idle Offer Step"))),
         )
         session.add(MotifTrackerState(actor=actor, motif_id=DODGE_THEN_STRIKE, score=9.0, last_hit_t=1, crossed=False))
         await session.commit()
@@ -1759,7 +1759,7 @@ class TestOfferFrames:
 
         assert reply["type"] == "offer"
         assert reply["payload"]["offer_id"] == "offer:link-10"
-        assert [candidate["id"] for candidate in reply["payload"]["candidates"]] == ["skill:idle-offer"]
+        assert [candidate["name"] for candidate in reply["payload"]["candidates"]] == ["Idle Offer Step"]
         assert reply["payload"]["exhausted"] is False
 
     async def test_an_exhausted_offer_is_delivered_too(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
