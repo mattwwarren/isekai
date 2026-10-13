@@ -14,8 +14,9 @@ A decision reaches this file one of two ways, and each entry names which.
   [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md),
   [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md),
   [RFC 0007](docs/rfcs/0007-the-price-of-standing.md),
-  [RFC 0009](docs/rfcs/0009-the-clock.md), and
-  [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md).
+  [RFC 0009](docs/rfcs/0009-the-clock.md),
+  [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md), and
+  [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -600,17 +601,18 @@ HP reaching zero enters the downed state (D-DOWNED) rather than ending the
 run. A downed body dies when it lets go, when D-SACRIFICE can no longer
 pay for any remaining option — the ceiling too small, no skill above zero,
 no room for another scar — or when its will empties and D-RATCHET's roll
-comes up death. Letting go names one skill from those it holds, at
-whatever proficiency that skill has, zero included: a skill worn all the way
-down is still the body's to keep, even though it could no longer pay with it.
-That skill starts the body's next run at the proficiency it held. A body that
-dies with nothing left keeps no skill, and is reborn from its origin instead
-(D-LOAN). Either way, everything else the body held — every other skill, all
+comes up death. Letting go names up to as many skills as the body has slots
+(D-KEEP), not one, from those it holds, each at whatever proficiency it has,
+zero included: a skill worn all the way down is still the body's to keep, even
+though it could no longer pay with it. Each kept skill starts the body's next
+run at the proficiency it held. A body that dies with nothing left keeps no
+skill, and is reborn from its origin instead (D-LOAN); the body ends there too
+(D-KEEP). Either way, everything else the body held — every other skill, all
 run state — is lost. Vitals still decay at D-VITALS's unchanged half rate
 through either door.
 
 How far a death reaches depends on who else is standing. Solo, it ends the
-run, and the next run starts from the top, holding the kept skill or only the
+run, and the next run starts from the top, holding the kept skills or only the
 origin. In co-op, a death ends only the dying body's run: that player is
 reborn and rejoins the party's current descent, and the shared descent ends
 only when no living player remains — the same reach applies to the
@@ -623,6 +625,13 @@ available answer.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
+Reworded by [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions)
+(#550): replaces "Letting go names one skill from those it holds, at whatever
+proficiency that skill has", "That skill starts the body's next run at the
+proficiency it held" and, in the solo reach, "holding the kept skill or only
+the origin": a let-go now names up to as many skills as the body has slots,
+each kept at the proficiency it held. The nothing-left door now also ends the
+body (D-KEEP). Everything else is unchanged.
 
 ### D-RATCHET — Each downing makes the next harder to leave
 A run counts how many times each body has been downed. Struggle's success
@@ -648,6 +657,39 @@ Settle-on-review reading 6, on
 and the follow state on
 [#376](https://github.com/mattwwarren/isekai/issues/376#issuecomment-5824085545);
 shipped in #376 (PR #380).
+
+### D-KEEP — A body keeps through death as many skills as it has slots
+A body starts with one slot. Once the body has bested floor five's bravest
+(D-BRAVEST), its let-go panel may buy one more, paid in proficiency out of the
+skills it is not keeping, at a price that rises per slot up to a soft maximum,
+both tuning. A bought slot belongs to the body until the body ends, and later
+deaths keep that many without paying again. No kept skill loses proficiency to
+a purchase. A body ends at a death that keeps nothing, by any door (a let-go
+naming none, the can't-pay fallthrough, or D-RATCHET's death roll), and its
+slots end with it. Offline nothing owns proficiency, so a body keeps one. A bot
+or scripted body never buys. Grants within a run are unchanged: nothing caps
+what a body holds or what fires.
+
+D-DOWNED, D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, D-SCOPE,
+D-AUTH, and D-ASK are unchanged. Let go still costs nothing (D-DOWNED): a bare
+let-go is free, and the slot purchase is an optional extra on it, paid only from
+skills the death prunes anyway. Everything a body held beyond what it keeps is
+still lost (D-DEATH). Proficiency is now also spent at death, on a slot, beside
+the downed panel's sacrifices (D-SACRIFICE); D-CREDIT's credit is untouched.
+The loan stays per body (D-BODY), and so do slots: a joining peer shows its own
+body's, never another's. A return still prunes nothing (D-RETURN). Embers stay
+call-out only (D-EMBER). Nothing here is an item (D-SCOPE). The let-go panel
+reads only the slots state the body already holds and never waits on the oracle
+(D-AUTH); a bot or scripted body is never offered a slot (D-ASK).
+See [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions).
+Recorded directly, 2026-10-13: shipped in #545 (PR #572), #546 (PR #575), #547
+(PR #568), #566 (PR #574) and #548 (PR #565). The price constants are named
+placeholders in `skill_progress.py`, which
+[the 2026-10-07 slot-price evaluation](docs/evaluations/2026-10-07-slot-price.md)
+reports on (#549); the maximum is mirrored by the `kept_skills` schema's
+`maxItems`, so raising it also changes the contract. A body is keyed on
+`player:<peer_id>`, so a bought slot is only as durable as that id, until #499
+and #503 settle player identity.
 
 ### D-EMBER — An ember is what the dead spend to answer a call-out
 D-CHORUS already defines an ember as one of the dead paying a death for you,
@@ -738,18 +780,14 @@ The reward is floor five's bravest only: the oracle pays it there and nowhere
 else (`BRAVEST_FLOOR = 5`). Later fives still have a bravest (D-CADENCE) that is
 named and can be bested, and D-TAUNT's rule that no deeper bravest triggers a
 taunt is unchanged, but besting a deeper bravest teaches nothing. The reward is
-paid once per body ever (per world, body, and bravest), so a body that goes
-back up and re-bests floor five's bravest is paid nothing. A body ends at a
-death that keeps nothing (D-DEATH's nothing-left door), after which the player
-is reborn from its origin (D-LOAN). A body that keeps any skill through a
-death, a full wipe of the party, or a return (D-RETURN) is the same body and
-is not paid again.
-Open, 2026-10-05, awaiting an RFC: floor five's bravest is also intended as a
-gate that unlocks buying skill slots with skill points at rising cost, where
-"skill points" and "buying skill slots" are a new currency, still undecided, and
-not the existing upgrade points (D-LOAN, D-RETURN); no skill slot or skill point
-exists yet; also open: the claim re-arming at a nothing-left death is not built,
-and today's code pays once per actor.
+paid once per body, keyed on the oracle's body ordinal (with the world and the
+bravest), so a body that goes back up and re-bests floor five's bravest is paid
+nothing. A body ends at a death that keeps nothing (D-KEEP), after which the
+player is reborn from its origin (D-LOAN) and the next body is paid once more.
+A body that keeps any skill through a death, a full wipe of the party, or a
+return (D-RETURN) is the same body and is not paid again. Besting floor five's
+bravest also unlocks buying slots for that body (D-KEEP), in proficiency rather
+than any new currency.
 See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
 Recorded directly, 2026-10-05: the operator's decision, relayed on
 [#471](https://github.com/mattwwarren/isekai/issues/471#issuecomment-5986226943) and
@@ -761,6 +799,15 @@ evidence is `BRAVEST_FLOOR = 5` and the claim key in `teaching_service.py`. It
 supersedes RFC 0008 A3's same-run limit ("A second best of the same bravest in
 the same run enqueues nothing") and its reach to every five, which the See line
 above still cites.
+See [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions).
+Reworded by [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions)
+(#550): replaces "paid once per body ever (per world, body, and bravest)" and
+"(D-DEATH's nothing-left door)": the reward is paid once per body, keyed on the
+oracle's body ordinal, and a body ends at a death that keeps nothing, by any
+door (D-KEEP). Deletes the Open paragraph, whose two remaining clauses (buying
+skill slots with skill points, and the claim's re-arm not being built, "today's
+code pays once per actor") D-KEEP and the ordinal close. RFC 0010 had closed
+its third, the reveal.
 
 ### D-TAUNT — A boss floor's boss is a pure function of the seed, and the first boss taunts when floor five's bravest fall
 A boss's name and archetype derive from `(seed, floor)` with the keyed RNG, so
