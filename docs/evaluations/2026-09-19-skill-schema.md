@@ -23,8 +23,10 @@ old requests are in [the earlier evaluation](2026-09-19-llm.md).
 | Median completion tokens | 248 | 308 |
 | Reasoning tokens, total | 0 | 0 |
 
-Models were `qwen3.8-27b@q3_k_xl` at `192.168.4.32:1234` and
-`google/gemma-4-12b-qat` at `192.168.4.24:1234`. Each request used temperature 0.7,
+Models were `qwen3.8-27b@q3_k_xl` at `<lm-studio-host>:1234` and
+`google/gemma-4-12b-qat` at `<lm-studio-host>:1234`. `<lm-studio-host>` stands
+for two different LM Studio hosts, one serving Qwen and one serving Gemma; the
+final batch ran them concurrently. Each request used temperature 0.7,
 `reasoning_effort: "none"`, and a 512-token completion cap. Requests were sequential
 on each host; the final batch ran the two hosts concurrently. No weights were
 trained and no model/server defaults were changed.
@@ -129,8 +131,12 @@ The manual harness is deliberately outside pytest. From the repository root:
 ```bash
 PYTHONPATH=oracle oracle/.venv/bin/python docs/evaluations/2026-09-19-skill-schema/prepare.py
 PYTHONPATH=oracle oracle/.venv/bin/python docs/evaluations/2026-09-19-skill-schema/evaluate.py \
-  new-gemma-run http://192.168.4.24:1234/v1 google/gemma-4-12b-qat cases-current.json
+  new-gemma-run http://<lm-studio-host>:1234/v1 google/gemma-4-12b-qat cases-current.json
 ```
+
+Replace `<lm-studio-host>` with the current address of the host serving the model
+being run (the Gemma host in this example); LM Studio hosts are on DHCP and move,
+so confirm the address before a live run.
 
 `prepare.py` writes `cases-current.json` from the current implementation, and
 `evaluate.py` takes the cases file as a required fourth argument

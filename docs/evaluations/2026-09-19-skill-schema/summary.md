@@ -23,8 +23,8 @@ used earlier prompt revisions; their inputs (`cases.json`, `cases-final.json`) a
 captures (`*-schema-initial.jsonl`, `*-schema-final.jsonl`) were removed in #496
 and remain in git history at commit `a5b2fa0`. Model availability was
 checked with `GET /v1/models` immediately before inference: Qwen advertised
-`qwen3.8-27b@q3_k_xl` at `192.168.4.32:1234`; Gemma advertised
-`google/gemma-4-12b-qat` at `192.168.4.24:1234`.
+`qwen3.8-27b@q3_k_xl` at `<lm-studio-host>:1234`; Gemma advertised
+`google/gemma-4-12b-qat` at `<lm-studio-host>:1234`.
 
 LM Studio's [structured output documentation](https://beta.lmstudio.ai/docs/developer/openai-compat/structured-output)
 documents `response_format.json_schema` on `/v1/chat/completions` and the
@@ -147,11 +147,13 @@ optimization loop was run; the final comparison therefore uses the authorized
 
 ## Artifact hashes
 
-| Artifact | SHA-256 |
-| --- | --- |
-| [`cases-typed.json`](cases-typed.json) | `0bdf2e7f8c2cd8f7b2e0eac06309aab5f58dd040876e305cde8207f154c64fdd` |
-| [`qwen-schema-typed.jsonl`](qwen-schema-typed.jsonl) | `91e4714909a376bdbeb8ec5d23645935cf998e42e260f9732ee7fc0a09fc14fa` |
-| [`gemma-schema-typed.jsonl`](gemma-schema-typed.jsonl) | `6608b1c1f45681f77f6683ac560b9a6372b0d284771b23868aecb89e5569e04f` |
+| Artifact | SHA-256 as captured | SHA-256 as committed (address scrubbed, #515) |
+| --- | --- | --- |
+| [`cases-typed.json`](cases-typed.json) | `0bdf2e7f8c2cd8f7b2e0eac06309aab5f58dd040876e305cde8207f154c64fdd` | `0bdf2e7f8c2cd8f7b2e0eac06309aab5f58dd040876e305cde8207f154c64fdd` |
+| [`qwen-schema-typed.jsonl`](qwen-schema-typed.jsonl) | `91e4714909a376bdbeb8ec5d23645935cf998e42e260f9732ee7fc0a09fc14fa` | `5d1974c368c9d7e2b1461a58fab215d84249db80ba0acb31f5af455e823ee886` |
+| [`gemma-schema-typed.jsonl`](gemma-schema-typed.jsonl) | `6608b1c1f45681f77f6683ac560b9a6372b0d284771b23868aecb89e5569e04f` | `d18ea454c5d3e61f2c343b22b81e0fb79ae6262a8e808bc42fc8e5b02d2ec016` |
+
+Scrub note (#515): in the two `.jsonl` captures the LM Studio host in every `base_url` is replaced by `<lm-studio-host>`; nothing else changed, and `cases-typed.json` holds no host, so its hash is unchanged. The two files carry different hosts: every row of `qwen-schema-typed.jsonl` (model `qwen3.8-27b@q3_k_xl`) was served by the Qwen host and every row of `gemma-schema-typed.jsonl` (model `google/gemma-4-12b-qat`) by the Gemma host. Replacing `<lm-studio-host>` in each file with the address its host had at capture reproduces the as-captured hash in the first column.
 
 The removed `cases.json`, `cases-final.json` and the initial and final `.jsonl`
 captures are recoverable at `a5b2fa0`.

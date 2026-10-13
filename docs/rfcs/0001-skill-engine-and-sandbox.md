@@ -38,7 +38,7 @@ trees (Diablo, Path of Exile) are deep but the depth is designed once and
 explored by everyone. Nothing in either lineage produces a tree that is unique
 to a player because it was derived from that player's behavior. Local models
 capable of doing that derivation now run on a home LAN: LM Studio at
-`192.168.4.32` serves qwen3.8-27b, and the operator has ComfyUI on the same box
+`<lm-studio-host>` serves qwen3.8-27b, and the operator has ComfyUI on the same box
 for assets later.
 
 The risk of a generative skill system is that it stops being a game: effects
