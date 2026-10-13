@@ -1,8 +1,7 @@
 class_name RecordRumors
 extends RefCounted
 
-## The offline mirror's record rumors (RFC 0010 D-MEMORY (proposed;
-## ARCHITECTURE.md entry pending #538), B3): the previous wiped run, as
+## The offline mirror's record rumors (RFC 0010 D-MEMORY, B3): the previous wiped run, as
 ## `LocalRecord` remembers it, appended to a floor's pool as `about: player`
 ## rumors. The twin of the oracle's `mint_record_rumors`
 ## (`oracle/isekai_oracle/floors/rumors.py`): the same strings under the same

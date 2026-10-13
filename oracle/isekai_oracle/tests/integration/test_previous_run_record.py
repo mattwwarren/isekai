@@ -1,6 +1,6 @@
 """The previous rotation's run, read back through the wheel's audit row, against Postgres.
 
-RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538).
+RFC 0010 D-MEMORY.
 ``turn.previous_run(session, world, rotation)`` finds the ``world_rotation``
 audit row of the turn that raised ``world`` to ``rotation`` and reads the run
 it names. It never infers the run from the newest ``death``: a command turn

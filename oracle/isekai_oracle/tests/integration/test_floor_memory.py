@@ -1,6 +1,6 @@
 """A rotation's floors remember the run that turned the wheel to it, against Postgres.
 
-RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). From
+RFC 0010 D-MEMORY. From
 rotation one, ``generate_floor`` reads the previous run through
 ``turn.previous_run`` on a cache miss and mints the record's rumors into the
 pool; rotation zero never reads it. Every case goes through the real close: a

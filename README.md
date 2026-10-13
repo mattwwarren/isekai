@@ -158,7 +158,7 @@ floor with what kind of thing killed it, and the names of the skills kept on a
 let go. It never leaves the machine. The next launch reads it into its floors
 as rumors about the last descender. A run that ends with everyone back up
 changes nothing, and a launch with `--oracle=<url>` neither reads nor writes
-the file (RFC 0010 D-MEMORY, proposed; the oracle keeps the online record).
+the file (RFC 0010 D-MEMORY; the oracle keeps the online record).
 
 So a run is a function of its seed and the record: after a death, the same
 `--seed=` builds floors that remember it. To keep a repeatable run, point the

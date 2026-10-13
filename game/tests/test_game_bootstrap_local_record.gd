@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-## Which launch remembers (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry
-## pending #538), B3): `GameBootstrap` arms a `LocalRecord` only on a real
+## Which launch remembers (RFC 0010 D-MEMORY, B3):
+## `GameBootstrap` arms a `LocalRecord` only on a real
 ## offline listen-server launch, or wherever `--local-record=<path>` names a file
 ## offline, and `--fresh-record` clears a valid record once per process. Every
 ## booted case here names its own file under gdUnit4's `user://tmp`, so the real

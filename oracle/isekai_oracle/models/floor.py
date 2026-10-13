@@ -6,7 +6,7 @@ floor race to insert, one loses, and the loser reads the winner's document
 rather than generating a second, different floor under the same id.
 
 ``rotation`` is the world's place on the wheel when the floor was generated
-(RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)). A turn
+(RFC 0010 D-WHEEL). A turn
 writes the next rotation's floors beside the old ones and never edits a stored
 row; every row that predates the wheel is rotation 0 through the default.
 """

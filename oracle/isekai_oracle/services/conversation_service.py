@@ -93,8 +93,8 @@ async def converse(
     if not clean_message or len(clean_message) > MAX_MESSAGE_LENGTH:
         raise ConversationInputError
 
-    # The persona id names its rotation (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
-    # pending #538)), so a conversation reads its own rotation's floor and never waits on a turn.
+    # The persona id names its rotation (RFC 0010 D-WHEEL),
+    # so a conversation reads its own rotation's floor and never waits on a turn.
     document = await floor_fill.read_floor(
         session, request.world, request.floor, rotation=personas.persona_rotation(request.persona_id)
     )

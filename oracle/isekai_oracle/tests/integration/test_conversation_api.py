@@ -132,7 +132,7 @@ async def test_a_conversation_never_crosses_a_turn(
 ) -> None:
     """AC6: the rotation-one persona at the same floor and index reads no turn of rotation zero's.
 
-    RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). History
+    RFC 0010 D-WHEEL. History
     is keyed on the persona id, and from rotation one the id carries its rotation.
     """
     actor = "player:wheel"

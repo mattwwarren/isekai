@@ -10,8 +10,7 @@ Idempotent by construction: ``generate_floor`` returns the stored document when
 one exists rather than rerolling it, because the player may already be standing
 in those rooms.
 
-It builds the world's CURRENT rotation's floor (RFC 0010 D-WHEEL (proposed;
-ARCHITECTURE.md entry pending #538)), so after a turn it is also the recovery
+It builds the world's CURRENT rotation's floor (RFC 0010 D-WHEEL), so after a turn it is also the recovery
 for a missing floor 0: a ``death`` close builds the new rotation's floor 0 itself
 and logs ``world_floor_zero_failed`` if it cannot, and re-running this is the fix.
 """

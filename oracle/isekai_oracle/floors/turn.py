@@ -1,6 +1,6 @@
 """The wheel: a world's rotation, the turn that raises it, and who may wait on it.
 
-RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). A run that
+RFC 0010 D-WHEEL. A run that
 closes with reason ``death`` turns its world's wheel: ``turn_world`` raises the
 rotation in ``world_record`` by one inside ``run_service.close_run``'s own
 transaction (it never commits), and floor generation keys the next rotation's
@@ -31,8 +31,7 @@ contract's ``Account``: its ``rotation`` is the turn the paragraph was written
 at, and no row or no paragraph is the shipped one (``SHIPPED_ACCOUNT``,
 rotation 0).
 
-**The rotation grammar** (RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md
-entry pending #538)). With ``ISEKAI_ROTATION_MOVES`` on, under the same
+**The rotation grammar** (RFC 0010 A5, D-GROW). With ``ISEKAI_ROTATION_MOVES`` on, under the same
 live-mode gate, the hook enqueues a second job, of kind ``rotation``, beside
 the account: each behind a savepoint of its own and logged by its own event
 (``_enqueue_turn_job``), so neither costs the other its job and neither blocks
@@ -57,8 +56,7 @@ clears them with the account.
   written from outside it is ever waited on.
 
 **The previous run's record.** ``previous_run(session, world, rotation)`` reads
-back the run that turned the wheel to ``rotation`` (RFC 0010 D-MEMORY
-(proposed; ARCHITECTURE.md entry pending #538)). It finds the newest
+back the run that turned the wheel to ``rotation`` (RFC 0010 D-MEMORY). It finds the newest
 ``world_rotation`` audit row this module stages for a turn to ``rotation`` --
 ``run`` and ``rotation`` sit in its ``details`` -- and loads that run's record.
 It never infers the run from ``Run.reason``: a command turn names no run and
@@ -333,7 +331,7 @@ async def serving_rotation(session: AsyncSession, world: str) -> int:
 async def previous_run(session: AsyncSession, world: str, rotation: int) -> run_record.PreviousRun | None:
     """The run that turned ``world``'s wheel to ``rotation``, with its record, or ``None``. No lock, no commit.
 
-    RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). Read from
+    RFC 0010 D-MEMORY. Read from
     the newest ``world_rotation`` audit row whose ``operation`` is a turn to
     ``rotation`` (A1's row, staged in the close's own transaction, so it is
     visible once the close commits) -- never inferred from the newest run with

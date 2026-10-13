@@ -5,8 +5,7 @@ recorded depth increases, and the floor-entered endpoint. They key on
 different facts -- progress increasing versus the floor's row existing -- so a
 generation the ingest path drops is still recoverable through the endpoint.
 
-A floor is keyed ``(world, rotation, floor)`` (RFC 0010 D-WHEEL (proposed;
-ARCHITECTURE.md entry pending #538)). ``generate_floor`` and
+A floor is keyed ``(world, rotation, floor)`` (RFC 0010 D-WHEEL). ``generate_floor`` and
 ``floors.fill.read_floor`` serve the world's current rotation unless told one,
 through ``floors.turn.current_rotation``, which never waits; the one read that
 may wait on a turn is the GET route, which resolves
@@ -16,8 +15,7 @@ identity at rotation zero, so rotation zero generates exactly what it generated
 before the wheel. From rotation one, a floor generated on a miss reads the run
 that turned the wheel to its rotation (``floors.turn.previous_run``) and
 carries that record's rumors whenever the record is non-empty, for every world;
-rotation zero never reads the record (RFC 0010 D-MEMORY (proposed;
-ARCHITECTURE.md entry pending #538)). On the same miss it reads the rotation
+rotation zero never reads the record (RFC 0010 D-MEMORY). On the same miss it reads the rotation
 grammar's stored moves for its rotation (``floors.turn.stored_moves``, RFC 0010
 A5), rechecks them against that record and builds the floor with them; moves
 that fail the recheck, or fail to apply, build it without them, and never fail

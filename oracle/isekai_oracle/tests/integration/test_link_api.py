@@ -2893,7 +2893,7 @@ class TestRunBinding:
     ) -> None:
         """R12: floor 0 is built inline before the ack, so the next run's ``GET floors/0`` finds it.
 
-        RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538).
+        RFC 0010 D-WHEEL.
         """
         async with open_link() as socket:
             assert await socket.accepted()
@@ -2962,7 +2962,7 @@ def _types(frames: list[dict[str, Any]]) -> list[str]:
 class TestMeditateBoundPerRun:
     """#283: the once-per-floor calm bound is per ``(world, run, actor, floor)``, so it survives a reconnect.
 
-    RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538). A ``meditate``
+    RFC 0010 D-RUN. A ``meditate``
     frame names no run, so the run is found by actor; with none open the
     per-socket set stays as the fail-open fallback. A credited meditation
     replies ``ack`` then ``refresh``; a refused one replies ``ack`` alone, and

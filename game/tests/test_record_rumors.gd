@@ -1,7 +1,6 @@
 extends GdUnitTestSuite
 
-## The offline mirror's record rumors (RFC 0010 D-MEMORY (proposed;
-## ARCHITECTURE.md entry pending #538), B3): `RecordRumors.overlay` appends the
+## The offline mirror's record rumors (RFC 0010 D-MEMORY, B3): `RecordRumors.overlay` appends the
 ## previous wiped run's record to a floor's pool as `about: player` rumors, in
 ## the oracle's slot order and wording (`rumors.py` `mint_record_rumors`), and
 ## leaves a rotation-zero document byte for byte as it was. The wording is the

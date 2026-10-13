@@ -1,4 +1,4 @@
-"""The run's record as one bounded prompt section (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)).
+"""The run's record as one bounded prompt section (RFC 0010 D-MEMORY).
 
 The first case is the grammar: one small record and the exact text it
 renders to. Everything after it is a property of that grammar -- sorted, cut,

@@ -1,6 +1,6 @@
 """The oracle's run: bound on hello, closed once, and the record folded into it.
 
-RFC 0010 D-RUN and D-MEMORY (proposed; ARCHITECTURE.md entry pending #538).
+RFC 0010 D-RUN and D-MEMORY.
 The game names a run on ``hello.run`` and ends it with ``run_ended``; between
 the two, what happens on the stair is folded into the run's ``record``
 (``domain/run_record.py``).
@@ -22,8 +22,7 @@ call (``db/LOCK_ORDER.md``, rank 7). The rules, in one place:
   hello ever named it. Every transition candidate is retained in the
   append-only ``run_transition`` audit table.
 
-**A death close turns the wheel** (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md
-entry pending #538)). The first close with reason ``death`` -- whatever
+**A death close turns the wheel** (RFC 0010 D-WHEEL). The first close with reason ``death`` -- whatever
 candidate rows exist, since the game's ``death`` frame is the trusted wipe
 signal -- raises the world's rotation by one through ``floors.turn.turn_world``
 in the close's own transaction, taking ``world_record`` (rank 8) after ``run``
@@ -332,7 +331,7 @@ async def get_run(session: AsyncSession, world: str, run_id: str) -> Run | None:
 async def open_run_for_actor(session: AsyncSession, world: str, actor: str) -> str | None:
     """The open run ``actor``'s body is in, or ``None`` when that cannot be said (#283).
 
-    RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538). For a frame
+    RFC 0010 D-RUN. For a frame
     that names no run -- ``meditate`` carries none -- so the caller can key
     something on one. Found by world and actor only, never by connection: a
     replayed frame lands ahead of its reconnect's hello, when a connection

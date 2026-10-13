@@ -1,4 +1,4 @@
-"""One run of the stair, as the oracle keeps it (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)).
+"""One run of the stair, as the oracle keeps it (RFC 0010 D-RUN).
 
 The game names a run on ``hello.run`` and closes it with ``run_ended``; this
 row is the oracle's side of both. ``run_id`` is the game's own id, so it is
@@ -14,8 +14,7 @@ oracle records an ``abandoned`` candidate in ``run_transition`` while leaving
 the run open to continue folding. An open run is ``ended_at IS NULL``, which
 the partial index serves.
 
-``record`` is the run's memory (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md
-entry pending #538)), shaped and bounded by ``domain/run_record.py``. It never
+``record`` is the run's memory (RFC 0010 D-MEMORY), shaped and bounded by ``domain/run_record.py``. It never
 holds a skill document, an effect, a proficiency or a player's actor id.
 
 No ``updated_at``, after ``GrantedSkill`` and ``ActorEventWindow``: the row's

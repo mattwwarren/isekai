@@ -382,7 +382,7 @@ class TestRedrive:
 class TestBackfillAcrossATurn:
     """A backfill completes against the rotation its dead persona's id names (AC6, AC7).
 
-    RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). The job
+    RFC 0010 D-WHEEL. The job
     carries no rotation: it reads it off the dead persona's id, resolves that
     rotation's document, and mints the replacement in the document's own
     rotation from that rotation's seed.

@@ -135,7 +135,7 @@ var _client_status: Label = null
 ## alone also sees the two opening cards.
 ##
 ## The offline mirror remembers the last run that ended in death (RFC 0010
-## D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)); `local_record_path`
+## D-MEMORY); `local_record_path`
 ## decides which launch does. `--local-record=<path>` is a developer's switch:
 ## it names the record file for an offline launch, any offline launch, and is
 ## ignored under `--oracle` or `--connect`. `--fresh-record` starts from rotation
@@ -302,7 +302,7 @@ static func account_auto_dismissed(parsed: Dictionary, suppressed: bool) -> bool
 
 
 ## Where this launch keeps the offline record, or empty for a launch that
-## remembers nothing (D-MEMORY, proposed). Never with an oracle, which keeps the
+## remembers nothing (D-MEMORY). Never with an oracle, which keeps the
 ## record itself, and never on a remote client, whose floors are the host's. An
 ## explicit `--local-record=<path>` wins on any other launch. Otherwise only a
 ## real listen-server launch with a player at the keys remembers, in

@@ -1,8 +1,7 @@
 class_name LocalRecord
 extends RefCounted
 
-## The offline mirror's memory of the last wiped run (RFC 0010 D-MEMORY
-## (proposed; ARCHITECTURE.md entry pending #538), B3): the game's first
+## The offline mirror's memory of the last wiped run (RFC 0010 D-MEMORY, B3): the game's first
 ## `user://` file. Online the oracle keeps the run's record and turns the wheel
 ## (D-SPLIT); offline there is no oracle, so the mirror (D-FLOOR) keeps a small
 ## copy of its own here and `RecordRumors` reads it into the next launch's

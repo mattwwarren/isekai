@@ -144,7 +144,7 @@ async def test_get_rejects_a_missing_or_mismatched_token_when_oracle_token_is_se
 async def test_get_after_a_turn_serves_the_new_rotation_and_rotation_zero_carries_no_key(
     client: AsyncClient, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    """RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538): floors read after a turn carry it."""
+    """RFC 0010 D-WHEEL: floors read after a turn carry it."""
     world = settings.world_id
     await client.post(f"/worlds/{world}/floors/3/entered")
     before = await client.get(f"/worlds/{world}/floors/4")

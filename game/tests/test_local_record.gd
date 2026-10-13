@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-## The offline mirror's memory (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md
-## entry pending #538), B3): `LocalRecord` keeps the last wiped run in one
+## The offline mirror's memory (RFC 0010 D-MEMORY, B3):
+## `LocalRecord` keeps the last wiped run in one
 ## `user://` file, folded the way the oracle's `run_record` folds it. Every file
 ## here lives under gdUnit4's `user://tmp`; the real `user://local_record.json`
 ## is only ever looked at, never written.

@@ -1,4 +1,4 @@
-"""A run's record as one bounded prompt section (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)).
+"""A run's record as one bounded prompt section (RFC 0010 D-MEMORY).
 
 The section the account of the stair is written from (A3 appends it after
 "The world"): what happened on this stair, never what anybody carries. It

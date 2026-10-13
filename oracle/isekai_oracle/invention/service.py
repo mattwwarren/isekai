@@ -824,7 +824,7 @@ async def _grant(
     )
     await session.commit()
 
-    # A Rite of the run (RFC 0010 D-MEMORY, proposed): this is the one writer
+    # A Rite of the run (RFC 0010 D-MEMORY): this is the one writer
     # of a GrantedSkill, so every grant path -- the pipeline's own and a
     # chosen level-up candidate -- folds here, once, after the commit that
     # made it a grant. In a session of its own: on the offer path this

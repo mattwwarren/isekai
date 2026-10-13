@@ -376,7 +376,7 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
         if credited_id_counts.get(event.id, 0) > 0:
             credited_events.append(event)
             credited_id_counts[event.id] -= 1
-    # The run's record (RFC 0010 D-MEMORY, proposed), folded from exactly the
+    # The run's record (RFC 0010 D-MEMORY), folded from exactly the
     # events this call newly claimed -- the ledger is what keeps a replay from
     # counting twice. Here, before the engine, teaching and fires, because the
     # claim is already committed: a later step failing must not lose a fold

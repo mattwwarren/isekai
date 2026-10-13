@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-## The account from above (RFC 0010 B2, #535; D-ACCOUNT proposed, ARCHITECTURE.md
-## entry pending #538): one paragraph per world, shown once per rotation per body,
+## The account from above (RFC 0010 B2, #535; D-ACCOUNT):
+## one paragraph per world, shown once per rotation per body,
 ## in the hub. `RunAccount` holds the latest paragraph — the hello's, or offline
 ## the shipped one — and on the authority offers it to every live body standing in
 ## floor zero's entry room (D-HUB) whose highest seen rotation is lower. The offer

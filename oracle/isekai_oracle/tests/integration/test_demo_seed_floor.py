@@ -228,7 +228,7 @@ async def test_it_refuses_to_edit_a_floor_nobody_stored(session: AsyncSession) -
 async def test_after_a_turn_it_builds_the_current_rotations_floor(
     session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    """The recovery path for a missing floor 0 (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538))."""
+    """The recovery path for a missing floor 0 (RFC 0010 D-WHEEL)."""
     await seed_floor.seed(settings.world_id, DEMO_FLOOR)
     await turn_and_commit(session_maker, settings.world_id)
 

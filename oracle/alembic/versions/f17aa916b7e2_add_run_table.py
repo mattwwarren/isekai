@@ -1,9 +1,8 @@
 """add run table
 
-RFC 0010 S2 (#527). The oracle's run (D-RUN, proposed; ARCHITECTURE.md entry
-pending #538): one row per run the game names on ``hello.run``, closed once by
+RFC 0010 S2 (#527). The oracle's run (D-RUN): one row per run the game names on ``hello.run``, closed once by
 ``run_ended`` and carrying the run's
-bounded record (D-MEMORY, proposed). ``run_id`` is the game's own id and the
+bounded record (D-MEMORY). ``run_id`` is the game's own id and the
 natural key, as ``skills.id`` is.
 
 A pure ``create_table`` for ``run`` plus its append-only transition audit table

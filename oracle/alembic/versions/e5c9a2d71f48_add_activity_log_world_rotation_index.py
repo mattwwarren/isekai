@@ -1,6 +1,6 @@
 """add activity_log world_rotation index
 
-RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538), #596.
+RFC 0010 D-MEMORY, #596.
 ``floors.turn.previous_run`` finds the run that turned a world's wheel to a
 rotation from that turn's ``world_rotation`` audit row in ``activity_log``, a
 table every other audited write shares. Until now only

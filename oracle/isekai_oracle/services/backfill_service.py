@@ -169,7 +169,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     dead_persona_id, killer, dead_actor = job.dead_persona_id, job.killer, job.dead_actor
 
     # The job carries no rotation: the dead persona's id names the document it
-    # stood on (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)),
+    # stood on (RFC 0010 D-WHEEL),
     # so a job queued before a turn completes against the floor it was queued for.
     document = await floor_fill.read_floor(
         session, world, floor, rotation=persona_builder.persona_rotation(dead_persona_id)
