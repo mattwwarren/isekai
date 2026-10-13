@@ -9,6 +9,19 @@ signal conversation_completed(request_id: String, document: Dictionary, reason: 
 
 const CONTENT_TYPE_HEADER := "Content-Type: application/json"
 
+## The longest one conversation request may wait for an answer (D-AUTH, D-WALL).
+## A turn is a model call, not a database read: measured turns run 1-36 s
+## (`docs/evaluations/2026-09-19-llm.md`), the model-call slots are shared with
+## invention jobs, and the oracle states no bound of its own, so without this a
+## stalled host would hold the panel forever. A timed-out request completes with
+## `RESULT_TIMEOUT` and a reason on screen. Tuning, not contract.
+## wall-clock: round-trip (D-AUTH)
+const ORACLE_CONVERSATION_TIMEOUT_S := 60.0
+const TIMEOUT_REASON_FORMAT := "Oracle did not answer within %d seconds. Try again."
+
+## Applied to every request this node makes. Public only so a test can shorten it.
+var request_timeout_s := ORACLE_CONVERSATION_TIMEOUT_S
+
 var _oracle_base_url := ""
 var _world_id := ""
 var _oracle_token := ""
@@ -36,6 +49,8 @@ func request(request_id: String, payload: Dictionary) -> bool:
 		func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
 			_on_request_completed(request_id, http, result, code, headers, body)
 	)
+	# wall-clock: round-trip (D-AUTH)
+	http.timeout = request_timeout_s
 	var error := http.request(
 		conversation_url(_oracle_base_url, _world_id),
 		_json_headers(_oracle_token),
@@ -87,7 +102,11 @@ func _on_request_completed(
 	_pending.erase(request_id)
 	http.queue_free()
 	if result != HTTPRequest.RESULT_SUCCESS:
-		conversation_completed.emit(request_id, {}, "Oracle unreachable (%d)" % result)
+		var reason := "Oracle unreachable (%d)" % result
+		if result == HTTPRequest.RESULT_TIMEOUT:
+			# `ceili` so a shortened test timeout never reads "0 seconds".
+			reason = TIMEOUT_REASON_FORMAT % ceili(request_timeout_s)
+		conversation_completed.emit(request_id, {}, reason)
 		return
 	if code != OracleHttp.HTTP_OK:
 		var parsed_error: Variant = JSON.parse_string(body.get_string_from_utf8())
