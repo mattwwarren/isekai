@@ -15,12 +15,12 @@ extends GdUnitTestSuite
 ## so an `offer` frame for an id this process never minted is expected: it is a
 ## quiet, counted drop (#613), not an error.
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 
@@ -31,8 +31,8 @@ func after_test() -> void:
 
 
 func test_request_ready_offers_enqueues_an_ack_carrying_the_inbound_watermark() -> void:
-	TestSupport.connect_oracle_link()
-	_peer.deliver(TestSupport.make_hello_frame(5))
+	LinkSupport.connect_oracle_link()
+	_peer.deliver(LinkSupport.make_hello_frame(5))
 	OracleLink.poll(TestSupport.LINK_TICK)
 	_peer.sent.clear()
 
@@ -40,7 +40,7 @@ func test_request_ready_offers_enqueues_an_ack_carrying_the_inbound_watermark() 
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_bool(queued).override_failure_message("a greeted link with a watermark queues").is_true()
-	var acks := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)
+	var acks := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)
 	assert_array(acks).has_size(1)
 	if acks.size() != 1:
 		return
@@ -52,14 +52,14 @@ func test_request_ready_offers_enqueues_an_ack_carrying_the_inbound_watermark() 
 ## The contract refuses an ack below seq 1 and the oracle closes the socket with
 ## 1008 on an invalid frame, so a link that has heard nothing has nothing to say.
 func test_request_ready_offers_sends_nothing_before_any_frame_was_received() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_peer.sent.clear()
 
 	var queued: bool = OracleLink.request_ready_offers()
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_bool(queued).is_false()
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)).is_empty()
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)).is_empty()
 
 
 func test_request_ready_offers_is_a_no_op_offline_and_with_the_socket_down() -> void:
@@ -68,19 +68,19 @@ func test_request_ready_offers_is_a_no_op_offline_and_with_the_socket_down() -> 
 
 	TestSupport.reset_oracle_link()
 	OracleLink.peer_factory = func() -> Variant: return _peer
-	TestSupport.connect_oracle_link()
-	_peer.deliver(TestSupport.make_hello_frame(1))
+	LinkSupport.connect_oracle_link()
+	_peer.deliver(LinkSupport.make_hello_frame(1))
 	OracleLink.poll(TestSupport.LINK_TICK)
-	TestSupport.drop_link(_peer)
+	LinkSupport.drop_link(_peer)
 	_peer.sent.clear()
 
 	assert_bool(OracleLink.request_ready_offers()).is_false()
 	OracleLink.poll(TestSupport.LINK_TICK)
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)).is_empty()
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)).is_empty()
 
 
 func test_an_offer_for_an_id_this_process_never_requested_is_a_quiet_counted_drop() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.offer_received.connect(
 		func(id: String, _actor: String, _candidates: Array, _exhausted: bool) -> void:
@@ -118,5 +118,5 @@ func _offer_frame(seq: int, offer_id: String) -> Dictionary:
 	return {
 		"type": "offer",
 		"seq": seq,
-		"payload": TestSupport.make_offer_frame({"offer_id": offer_id}),
+		"payload": LinkSupport.make_offer_frame({"offer_id": offer_id}),
 	}

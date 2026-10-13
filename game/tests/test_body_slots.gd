@@ -30,7 +30,7 @@ const ANSWER_FLOOR := 3
 
 var _arena: Arena
 var _player: PlayerActor
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 var _panel_frames: Array = []
 var _deaths: Array = []
 var _slots_seen: Array = []
@@ -52,7 +52,7 @@ func before_test() -> void:
 	OracleLink.slots_received.connect(_record_slots)
 	OracleLink.slots_received.connect(_record_ledger_at_slots)
 	OracleLink.refresh_requested.connect(_record_floor)
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.run_state.start_run(SEED)
@@ -619,14 +619,14 @@ func test_a_refresh_the_death_is_not_acked_for_forgets_nothing() -> void:
 	_deliver_slots(3, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 
-	var short_hello := TestSupport.make_hello_frame(4)
+	var short_hello := LinkSupport.make_hello_frame(4)
 	short_hello["payload"]["last_ack"] = death_seq - 1
 	_deliver(short_hello)
 	_deliver_slots(5, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
 
-	var covering_hello := TestSupport.make_hello_frame(6)
+	var covering_hello := LinkSupport.make_hello_frame(6)
 	covering_hello["payload"]["last_ack"] = death_seq
 	_deliver(covering_hello)
 	_deliver_slots(7, ACTOR, 1)
@@ -671,7 +671,7 @@ func test_a_death_replayed_after_a_dropped_socket_reconciles_once() -> void:
 	_grant_pair(ACTOR)
 	var death_seq := _send_bought_death()
 
-	_peer = TestSupport.reconnect_link(_peer)
+	_peer = LinkSupport.reconnect_link(_peer)
 
 	assert_int(_sent_seq(ContractLinkChecks.TYPE_DEATH)).is_equal(death_seq)
 	_deliver(_ack_frame(1, death_seq))
@@ -713,7 +713,7 @@ func test_reconfiguring_the_link_clears_the_pending_record() -> void:
 	_grant_pair(ACTOR)
 	_send_bought_death()
 
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	_connect_link()
 
 	assert_dict(OracleLink._bought_keeps).is_empty()
@@ -761,11 +761,11 @@ func test_the_answer_still_reconciles_after_the_beat_settled_and_the_arena_is_go
 
 func _connect_link() -> void:
 	OracleLink.peer_factory = func() -> Variant: return _peer
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 
 ## A refresh shaped like `54_refresh_with_slots.json`, with `actor` and `slots`
-## only when given: `TestSupport.make_taunt_refresh_frame` carries neither.
+## only when given: `LinkSupport.make_taunt_refresh_frame` carries neither.
 func _refresh_frame(seq: int, floor: int, actor := "", slots := {}) -> Dictionary:
 	var payload := {"floor": floor}
 	if not actor.is_empty():
@@ -853,7 +853,7 @@ func _send_bought_death(actor := ACTOR, named: Array = BOUGHT_NAMES) -> int:
 ## The seq of the last frame of `type_name` sent on the current peer. Only the
 ## seq: the sent frame is the link's stamped copy, not what the game reported.
 func _sent_seq(type_name: String) -> int:
-	var frames := TestSupport.sent_of_type(_peer, type_name)
+	var frames := LinkSupport.sent_of_type(_peer, type_name)
 	assert_array(frames).override_failure_message("no %s was sent" % type_name).is_not_empty()
 	return int(frames[-1]["seq"]) if not frames.is_empty() else -1
 

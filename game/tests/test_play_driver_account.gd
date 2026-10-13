@@ -61,9 +61,9 @@ func test_show_account_is_a_no_op_online_and_without_the_flag() -> void:
 	_hub_with_player()
 	_arena.run_account.auto_dismiss = true
 	var driver := _driver()
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	driver._show_account()
 
@@ -129,9 +129,9 @@ func test_the_floor_name_hook_names_an_unnamed_offline_floor_only() -> void:
 	assert_str(_arena.floor_state.floor_name()).is_equal("Already Named")
 
 	_arena.floor_state.floor_doc.erase("name")
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	driver._apply_floor_name()
 	assert_str(_arena.floor_state.floor_name()).is_empty()
 	TestSupport.reset_oracle_link()

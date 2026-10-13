@@ -40,7 +40,7 @@ if [ "$#" -eq 0 ]; then
   while read -r suite; do
     set -- "$@" -a "${suite}"
   done < <(
-    git -C "${REPO_ROOT}" ls-files -- 'game/tests/*.gd' ':!game/tests/test_support.gd' ':!game/tests/paced_event.gd' ':!game/tests/node_loopback.gd' ':!game/tests/net_loopback.gd' ':!game/tests/stalled_server.gd' |
+    git -C "${REPO_ROOT}" ls-files -- 'game/tests/*.gd' ':!game/tests/test_support.gd' ':!game/tests/paced_event.gd' ':!game/tests/node_loopback.gd' ':!game/tests/net_loopback.gd' ':!game/tests/link_support.gd' ':!game/tests/stalled_server.gd' |
       sed 's#^game/##' |
       if [ "${REVERSE}" -eq 1 ]; then tac; else cat; fi
   )

@@ -8,12 +8,12 @@ extends GdUnitTestSuite
 # and epoch stamping `test_oracle_link_death.gd`. Every test here drives it
 # through the peer-factory seam against a stub socket: no test opens a real one (R9).
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 
@@ -62,7 +62,7 @@ func test_configuring_an_oracle_opens_the_socket_with_the_shared_secret() -> voi
 
 
 func test_a_hello_is_sent_on_connect_carrying_the_current_last_ack() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	var hello: Dictionary = _peer.sent[0]
 	assert_str(hello["type"]).is_equal("hello")
@@ -74,9 +74,9 @@ func test_a_hello_is_sent_on_connect_carrying_the_current_last_ack() -> void:
 
 
 func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	OracleLink.receive_frame(_ack_frame(3, 1))
-	_peer = TestSupport.reconnect_link(_peer)
+	_peer = LinkSupport.reconnect_link(_peer)
 
 	# Not sent[0]: the ack `receive_frame` now emits for the hand-fed ack above
 	# is itself unacked and replays ahead of the fresh hello on reconnect.
@@ -97,7 +97,7 @@ func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void
 
 
 func test_a_submitted_event_reaches_the_link_buffer() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	assert_bool(EventSink.submit(TestSupport.make_event({"id": "event-wired"}))).is_true()
 
@@ -113,7 +113,7 @@ func test_a_submitted_event_reaches_the_link_buffer() -> void:
 
 
 func test_a_submitted_meditation_reaches_the_link_buffer() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	var meditation := {
 		"actor": "player:1",
@@ -139,7 +139,7 @@ func test_a_submitted_meditation_reaches_the_link_buffer() -> void:
 
 
 func test_a_submitted_panel_resolution_reaches_the_link_buffer() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	var resolution := {
 		"actor": "player:1",
@@ -167,7 +167,7 @@ func test_a_submitted_panel_resolution_reaches_the_link_buffer() -> void:
 
 
 func test_a_buffered_event_is_transmitted_once_per_connection() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	EventSink.submit(TestSupport.make_event({"id": "event-once"}))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
@@ -177,12 +177,12 @@ func test_a_buffered_event_is_transmitted_once_per_connection() -> void:
 
 
 func test_a_drop_mid_stream_loses_no_event_and_replays_it_after_reconnect() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	EventSink.submit(TestSupport.make_event({"id": "event-a"}))
 	OracleLink.poll(TestSupport.LINK_TICK)
 	EventSink.submit(TestSupport.make_event({"id": "event-b"}))
 
-	_peer = TestSupport.reconnect_link(_peer)
+	_peer = LinkSupport.reconnect_link(_peer)
 
 	(
 		assert_int(_sent_event_count("event-a"))
@@ -197,18 +197,18 @@ func test_a_drop_mid_stream_loses_no_event_and_replays_it_after_reconnect() -> v
 
 
 func test_an_ack_prunes_the_replay_after_a_drop() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	EventSink.submit(TestSupport.make_event({"id": "event-acked"}))
 	OracleLink.poll(TestSupport.LINK_TICK)
 	OracleLink.receive_frame(_ack_frame(1, OracleLink.buffer().pending()[-1]["seq"]))
 
-	_peer = TestSupport.reconnect_link(_peer)
+	_peer = LinkSupport.reconnect_link(_peer)
 
 	assert_int(_sent_event_count("event-acked")).is_equal(0)
 
 
 func test_receiving_an_ack_frame_never_queues_an_ack_in_reply() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	# Watermark 1 covers the connect hello, so anything still buffered after this
 	# is something `receive_frame` itself queued.
@@ -227,7 +227,7 @@ func test_receiving_an_ack_frame_never_queues_an_ack_in_reply() -> void:
 
 
 func test_a_grant_frame_reaches_the_skill_ledger() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	# Delivered through the socket rather than handed straight to the handler,
 	# so the packet-read path is exercised too.
@@ -247,7 +247,7 @@ func test_a_grant_frame_reaches_the_skill_ledger() -> void:
 
 
 func test_an_off_contract_frame_is_dropped_rather_than_applied() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	OracleLink.receive_frame({"type": "grant", "seq": 1, "payload": {"actor": "player:1"}})
 
@@ -260,7 +260,7 @@ func test_an_off_contract_frame_is_dropped_rather_than_applied() -> void:
 ## validation, match nothing, and still be acked — refused silently is not
 ## refused. Payloads verbatim from the valid fixtures 23 and 25.
 func test_an_inbound_downed_frame_is_refused_by_the_direction_guard() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var frame := {
 		"type": "downed",
 		"seq": 1,
@@ -281,7 +281,7 @@ func test_an_inbound_downed_frame_is_refused_by_the_direction_guard() -> void:
 
 
 func test_an_inbound_panel_resolved_frame_is_refused_by_the_direction_guard() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var frame := {
 		"type": "panel_resolved",
 		"seq": 1,
@@ -304,7 +304,7 @@ func test_an_inbound_panel_resolved_frame_is_refused_by_the_direction_guard() ->
 
 
 func test_processing_an_inbound_frame_sends_an_ack_back_with_its_watermark() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	# Delivered through the socket, not handed straight to receive_frame(), so
 	# this exercises the producing side rather than the already-covered
@@ -326,7 +326,7 @@ func test_processing_an_inbound_frame_sends_an_ack_back_with_its_watermark() -> 
 
 
 func test_an_ack_covering_an_event_settles_its_round_trip() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	EventSink.submit(TestSupport.make_event({"id": "event-rtt"}))
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var sent_seq: int = OracleLink.buffer().pending()[-1]["seq"]
@@ -350,7 +350,7 @@ func test_median_round_trip_averages_the_two_middle_values_on_an_even_sample_cou
 func test_hello_carries_hosted_actors_once_registered() -> void:
 	OracleLink.add_hosted_actor("player:1")
 
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
 	(
@@ -361,7 +361,7 @@ func test_hello_carries_hosted_actors_once_registered() -> void:
 
 
 func test_no_hosted_actors_omits_the_actors_key() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
 	(
@@ -372,7 +372,7 @@ func test_no_hosted_actors_omits_the_actors_key() -> void:
 
 
 func test_adding_a_hosted_actor_after_greeting_sends_a_fresh_hello() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	OracleLink.add_hosted_actor("player:1")
 	OracleLink.poll(TestSupport.LINK_TICK)
@@ -403,14 +403,14 @@ func test_hosted_actors_are_capped_at_the_contract_maximum() -> void:
 ## This node relays each one, unconditionally and without dedup — whether a
 ## taunt should show is `RunTaunt`'s question, not the socket's.
 func test_a_hello_carrying_taunts_emits_taunt_received_once_per_actor() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.taunt_received.connect(
 		func(actor_id: String, taunt: Dictionary) -> void: seen.append([actor_id, taunt])
 	)
-	var taunt := TestSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down.")
+	var taunt := LinkSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down.")
 
-	_peer.deliver(TestSupport.make_hello_frame(17, [taunt]))
+	_peer.deliver(LinkSupport.make_hello_frame(17, [taunt]))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(seen).has_size(1)
@@ -422,13 +422,13 @@ func test_a_hello_carrying_taunts_emits_taunt_received_once_per_actor() -> void:
 
 
 func test_a_hello_without_taunts_emits_nothing() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.taunt_received.connect(
 		func(_actor_id: String, _taunt: Dictionary) -> void: seen.append(true)
 	)
 
-	_peer.deliver(TestSupport.make_hello_frame(1))
+	_peer.deliver(LinkSupport.make_hello_frame(1))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	(
@@ -439,17 +439,17 @@ func test_a_hello_without_taunts_emits_nothing() -> void:
 
 
 func test_a_hello_with_two_taunts_for_two_actors_emits_twice() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.taunt_received.connect(
 		func(actor_id: String, _taunt: Dictionary) -> void: seen.append(actor_id)
 	)
 	var taunts := [
-		TestSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down."),
-		TestSupport.make_taunt("player:2", 5, "Ossery", "You too, then."),
+		LinkSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down."),
+		LinkSupport.make_taunt("player:2", 5, "Ossery", "You too, then."),
 	]
 
-	_peer.deliver(TestSupport.make_hello_frame(17, taunts))
+	_peer.deliver(LinkSupport.make_hello_frame(17, taunts))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(seen).is_equal(["player:1", "player:2"])
@@ -457,7 +457,7 @@ func test_a_hello_with_two_taunts_for_two_actors_emits_twice() -> void:
 
 func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
 	OracleLink.add_hosted_actor("player:1")
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	assert_array(_first_of_type(_peer.sent, "hello")["payload"]["actors"]).is_equal(["player:1"])
 
 	OracleLink.remove_hosted_actor("player:1")

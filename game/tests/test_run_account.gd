@@ -311,11 +311,11 @@ func test_the_entries_round_trip_through_the_run_snapshot() -> void:
 ## A connected launch's paragraph is the hello's: delivered through the stub
 ## socket, held, and offered on the next tick.
 func test_a_hello_account_from_the_link_is_held_and_offered() -> void:
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
-	peer.deliver(TestSupport.make_hello_frame(1, [], {"rotation": 5, "text": SECOND}))
+	peer.deliver(LinkSupport.make_hello_frame(1, [], {"rotation": 5, "text": SECOND}))
 	OracleLink.poll(TestSupport.LINK_TICK)
 	_tick()
 

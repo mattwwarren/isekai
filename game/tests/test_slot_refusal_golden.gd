@@ -17,7 +17,7 @@ const ACCEPTED := "02_buy_accepted.json"
 const SCENARIO_DIR := "%s/fixtures/death_to_refresh"
 const RETUNE := "retune: update contract/fixtures/death_to_refresh/"
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 var _slots_seen: Array = []
 
 
@@ -26,9 +26,9 @@ func before_test() -> void:
 	SkillLedger.clear()
 	_slots_seen = []
 	OracleLink.slots_received.connect(_record_slots)
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 
 ## `OracleLink` is an autoload that outlives the suite, so the recording handler
@@ -241,7 +241,7 @@ func _deliver(frame: Dictionary) -> void:
 
 ## The seq the link sent the death under: the link's own, not the scenario's.
 func _sent_death_seq() -> int:
-	var frames := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_DEATH)
+	var frames := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_DEATH)
 	assert_array(frames).override_failure_message("no death was sent").is_not_empty()
 	return int(frames[-1]["seq"]) if not frames.is_empty() else -1
 

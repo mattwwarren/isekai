@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 
 # RFC 0010 B1: the game names the run on its hello, closes it with one `run_ended`
 # frame, and reads the floor's rotation and name. Every test drives the stub link
-# (`TestSupport.StubPeer`), so none touches a model or a socket.
+# (`LinkSupport.StubPeer`), so none touches a model or a socket.
 
 const _SEED := 4242
 const _KILLER_ID := "enemy:closer"
@@ -12,7 +12,7 @@ const _FLOOR_NO_ROTATION := "%s/fixtures/floor/valid/01_basic.json"
 const _FLOOR_ROTATION_ONE := "%s/fixtures/floor/valid/07_rotation_one_persona_ids.json"
 
 var _arena: Arena
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 ## Every payload `EventSink` accepted as a run end, as the game reported it (before
 ## the link stamps its epoch): what the log line is asserted against.
 var _ended: Array = []
@@ -40,7 +40,7 @@ func after_test() -> void:
 
 
 func test_start_run_names_the_run_on_a_hello_carrying_the_link_epoch_and_seed() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_arena.run_state.start_run(_SEED)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
@@ -52,22 +52,22 @@ func test_start_run_names_the_run_on_a_hello_carrying_the_link_epoch_and_seed() 
 
 
 func test_naming_a_run_after_the_link_greeted_sends_one_more_hello() -> void:
-	TestSupport.connect_oracle_link()
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).has_size(1)
+	LinkSupport.connect_oracle_link()
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).has_size(1)
 	assert_bool((_last_hello()["payload"] as Dictionary).has("run")).is_false()
 
 	_arena.run_state.start_run(_SEED)
 	OracleLink.poll(TestSupport.LINK_TICK)
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).has_size(2)
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).has_size(2)
 	assert_str(String(_last_hello()["payload"]["run"])).is_equal(_arena.run_state.run_id)
 
 	assert_str(OracleLink.name_run(_SEED)).is_equal(_arena.run_state.run_id)
 	OracleLink.poll(TestSupport.LINK_TICK)
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).has_size(2)
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).has_size(2)
 
 
 func test_two_launches_and_two_seeds_never_share_a_run_id() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_arena.run_state.start_run(_SEED)
 	var first_launch: String = _arena.run_state.run_id
 	_arena.run_state.start_run(_SEED + 1)
@@ -75,7 +75,7 @@ func test_two_launches_and_two_seeds_never_share_a_run_id() -> void:
 
 	TestSupport.reset_oracle_link()
 	_install_peer()
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_arena.run_state.start_run(_SEED)
 
 	assert_str(_arena.run_state.run_id).is_not_empty()
@@ -83,12 +83,12 @@ func test_two_launches_and_two_seeds_never_share_a_run_id() -> void:
 
 
 func test_a_reconnect_hello_carries_the_same_run_id() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_arena.run_state.start_run(_SEED)
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var run_id: String = _arena.run_state.run_id
 
-	_peer = TestSupport.reconnect_link(_peer)
+	_peer = LinkSupport.reconnect_link(_peer)
 
 	assert_str(String(_last_hello()["payload"]["run"])).is_equal(run_id)
 
@@ -100,7 +100,7 @@ func test_offline_start_run_names_nothing_and_opens_no_peer() -> void:
 
 	assert_str(_arena.run_state.run_id).is_empty()
 	assert_str(_peer.url).is_empty()
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).is_empty()
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)).is_empty()
 
 
 # --- the run_ended frame -----------------------------------------------------
@@ -117,7 +117,7 @@ func test_a_death_run_sends_one_run_ended_frame_and_logs_it() -> void:
 	await TestSupport.finish_death(self, _arena)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var frames := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)
+	var frames := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)
 	assert_array(frames).has_size(1)
 	var frame: Dictionary = frames[0]
 	var payload: Dictionary = frame["payload"]
@@ -168,7 +168,7 @@ func test_the_run_ends_once_however_often_the_game_is_ended() -> void:
 	_arena.game_over.end_game(player)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)).has_size(1)
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)).has_size(1)
 	assert_array(_ended).has_size(1)
 
 
@@ -180,7 +180,7 @@ func test_a_body_that_is_not_the_authority_never_sends_a_run_end() -> void:
 	_arena.game_over.end_game(player)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)).is_empty()
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)).is_empty()
 	assert_bool(_arena.run_state.is_active()).is_true()
 
 
@@ -201,9 +201,9 @@ func test_an_unacked_run_end_is_resent_identically_after_a_reconnect() -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var first: Dictionary = _only_run_ended_frame()
 
-	_peer = TestSupport.reconnect_link(_peer)
+	_peer = LinkSupport.reconnect_link(_peer)
 
-	var replayed := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)
+	var replayed := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)
 	assert_array(replayed).has_size(1)
 	assert_dict(replayed[0]).is_equal(first)
 	var types: Array = _peer.sent.map(func(frame: Dictionary) -> String: return frame["type"])
@@ -309,14 +309,14 @@ func _record_ended(payload: Dictionary) -> void:
 
 
 func _install_peer() -> void:
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 
 ## The link up and greeted, then the run started on it. Returns the run id as the
 ## hello carried it, so a test reads the id off the wire rather than off the game.
 func _start_linked_run() -> String:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_arena.run_state.start_run(_SEED)
 	OracleLink.poll(TestSupport.LINK_TICK)
 	return String(_last_hello()["payload"]["run"])
@@ -327,11 +327,11 @@ func _body(actor_id: String) -> PlayerActor:
 
 
 func _last_hello() -> Dictionary:
-	return TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)[-1]
+	return LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)[-1]
 
 
 func _only_run_ended_frame() -> Dictionary:
-	var frames := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)
+	var frames := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)
 	assert_array(frames).has_size(1)
 	return frames[0]
 

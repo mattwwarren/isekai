@@ -630,19 +630,19 @@ func test_a_long_line_wraps_inside_the_frame() -> void:
 ## naming the boss, and the reconnect resend of the same still-armed taunt shows
 ## nothing — the reason the gate exists.
 func test_a_fixture_taunt_frame_opens_the_card_and_a_hello_resend_shows_nothing() -> void:
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
-	TestSupport.connect_oracle_link()
-	var taunt := TestSupport.make_taunt(ACTOR, 5, BOSS, LINE)
+	LinkSupport.connect_oracle_link()
+	var taunt := LinkSupport.make_taunt(ACTOR, 5, BOSS, LINE)
 
-	peer.deliver(TestSupport.make_taunt_refresh_frame(18, 5, [taunt]))
+	peer.deliver(LinkSupport.make_taunt_refresh_frame(18, 5, [taunt]))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_bool(_player._is_taunt_card_open()).is_true()
 	assert_array(_player._taunt_card().cards).is_equal(["%s\n\n%s" % [BOSS, LINE]])
 	_player._taunt_card().skip()
 
-	peer.deliver(TestSupport.make_hello_frame(19, [taunt]))
+	peer.deliver(LinkSupport.make_hello_frame(19, [taunt]))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_bool(_player._is_taunt_card_open()).is_false()

@@ -115,7 +115,7 @@ func test_a_suppressed_boot_then_the_drivers_ask_opens_the_screen() -> void:
 ## A connected launch holds nothing until a hello brings an account, then holds
 ## exactly the one delivered.
 func test_an_oracle_launch_holds_the_account_its_hello_brings() -> void:
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
 	_bootstrap = TestSupport.boot_game(
 		self, _net.server_root, 0, PackedStringArray(["--oracle=%s" % UNREACHABLE_ORACLE])
@@ -126,7 +126,7 @@ func test_an_oracle_launch_holds_the_account_its_hello_brings() -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var delivered := {"rotation": 2, "text": "The stair went on without them."}
 
-	peer.deliver(TestSupport.make_hello_frame(1, [], delivered))
+	peer.deliver(LinkSupport.make_hello_frame(1, [], delivered))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_dict(account.account).is_equal(delivered)

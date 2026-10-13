@@ -34,7 +34,7 @@ func test_assert_input_flag_clear_is_a_noop_when_already_clean() -> void:
 ## Reset inside the case: the delegated guard runs in this file's own
 ## `after_test`, so a link left live here would fail this suite's teardown.
 func test_reset_oracle_link_reports_and_clears_a_live_link() -> void:
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
 	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
 	assert_bool(OracleLink.is_active()).is_true()
