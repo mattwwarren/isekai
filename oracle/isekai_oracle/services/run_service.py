@@ -97,6 +97,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record, social
 from isekai_oracle.domain.run_record import BravestBested, Fact, PersonaKilled, RiteGranted
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import personas as floor_personas
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
@@ -493,8 +494,8 @@ def _name_key(fact: Fact, current: int) -> tuple[int, int] | None:
 async def _read_floor(session: AsyncSession, world: str, floor: int, rotation: int) -> Floor | None:
     """A floor's document for naming only: one that needs migrating names nothing, rather than failing the fold."""
     try:
-        return await floor_service.read_floor(session, world, floor, rotation=rotation)
-    except floor_service.FloorMigrationRequiredError:
+        return await floor_fill.read_floor(session, world, floor, rotation=rotation)
+    except floor_fill.FloorMigrationRequiredError:
         return None
 
 

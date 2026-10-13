@@ -45,6 +45,7 @@ from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import curves, personas, turn
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
+from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaSource
 from isekai_oracle.floors.service import (
     FloorNameOutcome,
@@ -54,7 +55,6 @@ from isekai_oracle.floors.service import (
     apply_floor_name,
     apply_persona_text,
     generate_floor,
-    read_floor,
     register_generation_job_scheduler,
     seed_for_world,
 )

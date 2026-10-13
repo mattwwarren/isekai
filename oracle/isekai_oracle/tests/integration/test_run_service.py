@@ -36,6 +36,7 @@ from isekai_oracle.db import session as db_session
 from isekai_oracle.demo import seed_floor
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import (
@@ -496,7 +497,7 @@ class TestADeathCloseTurnsTheWheel:
         assert sorted(rotation for rotation in raised if rotation is not None) == [1, 2]
         assert replayed is None
         assert await _rotation(session_maker) == 2
-        document = await floor_service.read_floor(session, WORLD, 0, rotation=2)
+        document = await floor_fill.read_floor(session, WORLD, 0, rotation=2)
         assert document is not None
         assert document.rotation == 2
 
@@ -523,7 +524,7 @@ class TestADeathCloseTurnsTheWheel:
 
         await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
 
-        document = await floor_service.read_floor(session, WORLD, 0, rotation=1)
+        document = await floor_fill.read_floor(session, WORLD, 0, rotation=1)
         assert document is not None
         assert document.rotation == 1
         row = await floor_row(session, WORLD, 0, 1)
@@ -591,7 +592,7 @@ class TestADeathCloseTurnsTheWheel:
         assert (again.closed, again.rotation) == (False, None)
         assert await _rotation(session_maker) == 1
         assert logged_named(records, "link_run_ended_ignored")
-        assert await floor_service.read_floor(session, WORLD, 0, rotation=1) is not None
+        assert await floor_fill.read_floor(session, WORLD, 0, rotation=1) is not None
 
     async def test_a_returned_replay_builds_no_floor(self, session: AsyncSession) -> None:
         await seed_run(session, RUN_A, [KILLER])

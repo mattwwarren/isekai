@@ -35,7 +35,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
 from isekai_oracle.floors import curves, personas
-from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
 from isekai_oracle.services import body_service, credit_service
@@ -80,7 +80,7 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
 
     # Resolved by persona id, whose rotation names the document the teacher stands on
     # (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)); never a wait.
-    document = await floor_service.read_floor(
+    document = await floor_fill.read_floor(
         session, settings.world_id, event.ctx.floor, rotation=personas.persona_rotation(teacher_persona_id)
     )
     teacher = None if document is None else document.persona(teacher_persona_id)
@@ -179,7 +179,7 @@ async def _enqueue_bravest_teaching(
 
 async def _bravest(session: AsyncSession, world: str, floor: int, event_id: str) -> FloorEvent | None:
     """The floor event a bravest stands for, or ``None`` if the floor does not name it."""
-    document = await floor_service.read_floor(session, world, floor)
+    document = await floor_fill.read_floor(session, world, floor)
     return None if document is None else document.event(event_id)
 
 

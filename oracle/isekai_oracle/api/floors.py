@@ -16,7 +16,8 @@ from isekai_oracle.core.auth import IsekaiTokenDep
 from isekai_oracle.core.worlds import require_known_world
 from isekai_oracle.db.session import SessionDep
 from isekai_oracle.floors import turn
-from isekai_oracle.floors.service import on_floor_entered, read_floor
+from isekai_oracle.floors.fill import read_floor
+from isekai_oracle.floors.service import on_floor_entered
 
 router = APIRouter(prefix="/worlds/{world}/floors", tags=["floors"])
 

@@ -13,13 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
-from isekai_oracle.floors import curves, events, layout, service
+from isekai_oracle.floors import curves, events, fill, layout, service
+from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.floors.service import (
     GenerationOptions,
     generate_floor,
     on_floor_entered,
-    read_floor,
     seed_for_world,
 )
 from isekai_oracle.tests.helpers import capture_logs, logged_events
@@ -207,7 +207,7 @@ class TestReadFloor:
             session, WORLD, 3, seed_for_world(WORLD), GenerationOptions(persona_source=CountingPersonaSource())
         )
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
 
         assert read == generated
@@ -220,7 +220,7 @@ class TestReadFloor:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
         before = await _stored_document(session, WORLD, 3)
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
 
         assert read is not None
@@ -266,7 +266,7 @@ class TestReadFloor:
             stairs_room="room:1",
         )
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 7)
 
         assert read is not None
@@ -302,7 +302,7 @@ class TestReadFloor:
             ],
         )
 
-        with pytest.raises(service.FloorMigrationRequiredError, match="requires the explicit floor migration"):
+        with pytest.raises(fill.FloorMigrationRequiredError, match="requires the explicit floor migration"):
             await read_floor(session, WORLD, 8)
 
     @pytest.mark.asyncio
@@ -393,7 +393,7 @@ class TestReadFloor:
         await _migrate_floor(session, WORLD, 3)
         await read_floor(session, WORLD, 3)
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
 
         assert read is not None

@@ -38,6 +38,7 @@ from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
@@ -169,7 +170,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     # The job carries no rotation: the dead persona's id names the document it
     # stood on (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)),
     # so a job queued before a turn completes against the floor it was queued for.
-    document = await floor_service.read_floor(
+    document = await floor_fill.read_floor(
         session, world, floor, rotation=persona_builder.persona_rotation(dead_persona_id)
     )
     dead = None if document is None else document.persona(dead_persona_id)

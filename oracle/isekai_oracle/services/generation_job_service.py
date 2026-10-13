@@ -57,6 +57,7 @@ from isekai_oracle.contract.link_message import Account
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import rotation_moves, turn
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
@@ -355,7 +356,7 @@ async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: Model
 async def _read_document(session: AsyncSession, key: _JobKey) -> Floor | None:
     if key.floor is None:
         return None
-    return await floor_service.read_floor(session, key.world, key.floor, rotation=key.rotation)
+    return await floor_fill.read_floor(session, key.world, key.floor, rotation=key.rotation)
 
 
 async def _recorder(

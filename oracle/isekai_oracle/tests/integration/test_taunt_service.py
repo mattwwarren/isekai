@@ -24,8 +24,8 @@ from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.link_message import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import roster
-from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
@@ -551,7 +551,7 @@ class TestTerminalLogging:
             msg = "the floor store is gone"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr(floor_service, "read_floor", boom)
+        monkeypatch.setattr(floor_fill, "read_floor", boom)
         with capture_logs(taunt_service.LOGGER, level=logging.INFO) as records:
             await taunt_service.run_taunt_job(job_id)
 

@@ -20,7 +20,7 @@ from isekai_oracle.contract.common import ActorKind
 from isekai_oracle.core.config import settings
 from isekai_oracle.demo import seed_floor
 from isekai_oracle.demo.seed_floor import RECORDED_LOOP_FIXTURE_INITIATOR, RECORDED_LOOP_FIXTURE_SPAWN_RESOURCE_TYPE
-from isekai_oracle.floors.service import read_floor
+from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.integration.conftest import floor_row, turn_and_commit

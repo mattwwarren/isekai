@@ -37,7 +37,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
 from isekai_oracle.floors import curves, roster
-from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import TAUNT_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
@@ -257,7 +257,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
 
     identity = _taunt_job_context(job_id, world, floor, actor, bravest_actor)
     context = identity | {"attempts": 0}
-    document = await floor_service.read_floor(session, world, floor)
+    document = await floor_fill.read_floor(session, world, floor)
     bravest = None if document is None else document.event(bravest_event_id)
     boss_floor = curves.boss_floor_below(floor)
     if document is None or bravest is None or bravest.name is None or boss_floor is None:
