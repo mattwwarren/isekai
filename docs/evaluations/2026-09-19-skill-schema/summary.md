@@ -23,8 +23,8 @@ used earlier prompt revisions; their inputs (`cases.json`, `cases-final.json`) a
 captures (`*-schema-initial.jsonl`, `*-schema-final.jsonl`) were removed in #496
 and remain in git history at commit `a5b2fa0`. Model availability was
 checked with `GET /v1/models` immediately before inference: Qwen advertised
-`qwen3.8-27b@q3_k_xl` at `192.168.4.32:1234`; Gemma advertised
-`google/gemma-4-12b-qat` at `192.168.4.24:1234`.
+`qwen3.8-27b@q3_k_xl` at `<lm-studio-host>:1234`; Gemma advertised
+`google/gemma-4-12b-qat` at `<lm-studio-host>:1234`.
 
 LM Studio's [structured output documentation](https://beta.lmstudio.ai/docs/developer/openai-compat/structured-output)
 documents `response_format.json_schema` on `/v1/chat/completions` and the

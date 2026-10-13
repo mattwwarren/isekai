@@ -81,7 +81,7 @@ LM Studio requires the exact model identifier shown by its `/v1/models` endpoint
 for example, this machine's quantized model has used:
 
 ```bash
-ORACLE_MODEL_NAME=qwen3.8-27b@q3_k_xl scripts/demo.sh http://192.168.4.32:1234/v1
+ORACLE_MODEL_NAME=qwen3.8-27b@q3_k_xl scripts/demo.sh http://<lm-studio-host>:1234/v1
 ```
 
 An offline floor still shows the regular combat/social sandbox but has no
