@@ -66,8 +66,7 @@ func test_request_ready_offers_is_a_no_op_offline_and_with_the_socket_down() -> 
 	TestSupport.connect_oracle_link()
 	_peer.deliver(TestSupport.make_hello_frame(1))
 	OracleLink.poll(TestSupport.LINK_TICK)
-	_peer.drop()
-	OracleLink.poll(TestSupport.LINK_TICK)
+	TestSupport.drop_link(_peer)
 	_peer.sent.clear()
 
 	assert_bool(OracleLink.request_ready_offers()).is_false()
