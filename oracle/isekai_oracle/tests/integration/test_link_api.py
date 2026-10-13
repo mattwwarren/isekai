@@ -1643,6 +1643,40 @@ async def _await_drains(drains: list[None], count: int) -> None:
             await asyncio.sleep(0)
 
 
+async def _grant_frame_for(socket: LinkSocket, skill_id: str, *, within: int = 4) -> dict[str, Any]:
+    """The ``grant`` frame naming ``skill_id`` among the next ``within`` frames (#614).
+
+    Selected by payload rather than by position: the drain that answers an
+    ``offer_choice`` also carries any other undispatched grant owed to a hosted
+    actor, ordered by row id, so "ack then grant" is not a safe assumption.
+    Fails naming the frame types it saw, rather than a bare timeout.
+    """
+    seen: list[str] = []
+    try:
+        for _ in range(within):
+            frame = await socket.receive_json()
+            if frame["type"] == "grant" and frame["payload"]["skill"]["id"] == skill_id:
+                return frame
+            seen.append(frame["type"])
+    except TimeoutError:
+        pass
+    pytest.fail(f"no grant frame for {skill_id!r} in the next {within} frames; saw {seen}")
+
+
+def _grant_when_resolved(
+    monkeypatch: pytest.MonkeyPatch, grant_skill: GrantSkillFactory, owner: str, picked: str
+) -> None:
+    """Make ``resolve_offer_choice`` commit a ``GrantedSkill`` for ``owner``, as a real pick does, with no model."""
+
+    async def resolve(*_args: object, **_kwargs: object) -> None:
+        await grant_skill(owner, id=picked, motif_id="crowd_intimidate")
+
+    monkeypatch.setattr(offer_service, "resolve_offer_choice", resolve)
+
+
+IDLE_OFFER_NAME = "Idle Offer Step"
+
+
 class TestOfferFrames:
     """The level-up trio over the socket (#141).
 
@@ -1659,6 +1693,16 @@ class TestOfferFrames:
             "seq": seq,
             "payload": {"actor": actor, "level": 3, "offer_id": offer_id, "prefetch": prefetch},
         }
+
+    @staticmethod
+    def _choice_frame(seq: int, offer_id: str, skill_id: str | None = None) -> dict[str, Any]:
+        """An ``offer_choice``: the named skill, or a decline when ``skill_id`` is ``None``."""
+        payload: dict[str, Any] = {"offer_id": offer_id}
+        if skill_id is None:
+            payload["declined"] = True
+        else:
+            payload["skill_id"] = skill_id
+        return {"type": "offer_choice", "seq": seq, "payload": payload}
 
     async def test_an_offer_request_is_acked_without_waiting_for_the_invention(
         self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
@@ -1749,6 +1793,41 @@ class TestOfferFrames:
         assert first["type"] == "offer"
         assert second["type"] == "ack"
 
+    async def _offer_ready_while_idle(
+        self,
+        socket: LinkSocket,
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        offer_id: str,
+    ) -> dict[str, Any]:
+        """Request an offer on an accepted ``socket`` and let its collection finish with the game idle.
+
+        The real collection path, model stubbed to invent ``IDLE_OFFER_NAME``. Sends ``offer_request`` (seq 1)
+        and a barrier ``event`` (seq 2), then drains the invention jobs and the
+        offer collection; returns the barrier's ``ack``, which a poll ``ack``
+        names to claim the offer.
+        """
+        patch_accepting_balance(monkeypatch)
+        monkeypatch.setattr(
+            service,
+            "default_model_client",
+            lambda *_a, **_kw: StubClient(json.dumps(make_skill_doc(None, name=IDLE_OFFER_NAME))),
+        )
+        session.add(MotifTrackerState(actor=actor, motif_id=DODGE_THEN_STRIKE, score=9.0, last_hit_t=1, crossed=False))
+        await session.commit()
+
+        await socket.send(self._request_frame(1, actor, offer_id))
+        assert (await socket.receive_json())["type"] == "ack"
+        # The handler is serial, so this ack proves request_offer returned and the collection exists.
+        await socket.send(_event_frame(2, actor))
+        barrier = await socket.receive_json()
+        assert barrier["type"] == "ack"
+        await service.drain_jobs()
+        await offer_service.drain_offers()
+        return barrier
+
     async def test_an_offer_whose_collection_finishes_while_idle_rides_the_next_ack(
         self,
         open_link: Callable[..., LinkSocket],
@@ -1757,31 +1836,15 @@ class TestOfferFrames:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The real collection path, model stubbed: nothing pushes, so the game's poll ack carries the offer."""
-        patch_accepting_balance(monkeypatch)
-        monkeypatch.setattr(
-            service,
-            "default_model_client",
-            lambda *_a, **_kw: StubClient(json.dumps(make_skill_doc(None, name="Idle Offer Step"))),
-        )
-        session.add(MotifTrackerState(actor=actor, motif_id=DODGE_THEN_STRIKE, score=9.0, last_hit_t=1, crossed=False))
-        await session.commit()
-
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._request_frame(1, actor, "offer:link-10"))
-            assert (await socket.receive_json())["type"] == "ack"
-            # The handler is serial, so this ack proves request_offer returned and the collection exists.
-            await socket.send(_event_frame(2, actor))
-            barrier = await socket.receive_json()
-            assert barrier["type"] == "ack"
-            await service.drain_jobs()
-            await offer_service.drain_offers()
+            barrier = await self._offer_ready_while_idle(socket, session, actor, monkeypatch, offer_id="offer:link-10")
             await socket.send({"type": "ack", "seq": 3, "payload": {"seq": barrier["seq"]}})
             reply = await socket.receive_json()
 
         assert reply["type"] == "offer"
         assert reply["payload"]["offer_id"] == "offer:link-10"
-        assert [candidate["name"] for candidate in reply["payload"]["candidates"]] == ["Idle Offer Step"]
+        assert [candidate["name"] for candidate in reply["payload"]["candidates"]] == [IDLE_OFFER_NAME]
         assert reply["payload"]["exhausted"] is False
 
     async def test_an_exhausted_offer_is_delivered_too(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
@@ -1918,6 +1981,151 @@ class TestOfferFrames:
                 "declined": payload.get("declined", False),
             }
         ]
+
+    async def test_an_offer_choice_is_answered_with_the_grant_it_just_created(
+        self,
+        open_link: Callable[..., LinkSocket],
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The pick's grant rides the reply to the pick (#614): the menu waits on it and the game sends nothing."""
+        broadcasts: list[tuple[str, str, dict[str, Any]]] = []
+        monkeypatch.setattr(
+            stream_service,
+            "broadcast",
+            lambda name, event, payload: broadcasts.append((name, event, payload)),
+        )
+        _grant_when_resolved(monkeypatch, grant_skill, actor, "skill:picked")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[actor]))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(self._choice_frame(2, "offer:link-15", "skill:picked"))
+            frame = await _grant_frame_for(socket, "skill:picked")
+
+        assert frame["payload"]["actor"] == actor
+        # The tree viewer sees the pick at pick time, not at the player's next event.
+        assert [(name, event, payload["skill"]["id"]) for name, event, payload in broadcasts] == [
+            (actor, "grant", "skill:picked")
+        ]
+
+    async def test_a_picked_offer_is_granted_while_the_game_sends_no_event(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The whole path, model stubbed: offer ready while idle, taken, and granted on the pick's own reply (#614)."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            barrier = await self._offer_ready_while_idle(socket, session, actor, monkeypatch, offer_id="offer:link-16")
+            await socket.send({"type": "ack", "seq": 3, "payload": {"seq": barrier["seq"]}})
+            offer = await socket.receive_json()
+            assert offer["type"] == "offer"
+            picked = offer["payload"]["candidates"][0]["id"]
+            # Nothing is sent between the offer and the choice: no event while the grant is awaited.
+            await socket.send(self._choice_frame(4, "offer:link-16", picked))
+            frame = await _grant_frame_for(socket, picked)
+
+        assert frame["payload"]["skill"]["name"] == IDLE_OFFER_NAME
+
+    async def test_a_picked_grant_is_not_marked_delivered_at_dispatch_and_not_sent_twice(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _grant_when_resolved(monkeypatch, grant_skill, actor, "skill:picked")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[actor]))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(self._choice_frame(2, "offer:link-17", "skill:picked"))
+            await _grant_frame_for(socket, "skill:picked")
+
+            # Dispatched, not delivered: only an ack that covers its seq confirms it.
+            assert await link_service.undelivered_grants(session, [actor]) != []
+
+            await socket.send(_event_frame(3, actor))
+            reply = await socket.receive_json()
+            assert reply["type"] == "ack"
+            assert reply["payload"]["seq"] == 3
+            # A dispatched grant is not resent by an event: only hello resends it.
+            with pytest.raises(TimeoutError):
+                await socket.receive_json()
+
+    async def test_an_offer_choice_for_an_actor_the_socket_does_not_host_leaves_its_grant_for_that_actors_hello(
+        self,
+        open_link: Callable[..., LinkSocket],
+        actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Owner scoping (#613's parity): another socket's grant is not carried, and lost, by this one."""
+        mine, theirs = actor_factory(), actor_factory()
+        _grant_when_resolved(monkeypatch, grant_skill, theirs, "skill:other")
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[mine]))
+            assert (await socket.receive_json())["type"] == "hello"
+            await socket.send(self._choice_frame(2, "offer:link-18", "skill:other"))
+            reply = await socket.receive_json()
+            assert reply["type"] == "ack"
+            with pytest.raises(TimeoutError):
+                await socket.receive_json()
+
+            await socket.send(hello_frame(3, actors=[theirs]))
+            assert (await socket.receive_json())["type"] == "hello"
+            frame = await _grant_frame_for(socket, "skill:other")
+
+        assert frame["payload"]["actor"] == theirs
+
+    async def test_a_declined_choice_still_drains_a_grant_owed_to_a_hosted_actor(
+        self,
+        open_link: Callable[..., LinkSocket],
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Deliberate (#614): the drain follows ``resolve_offer_choice`` whatever it did, declined or not."""
+        drains = _spy_on_offer_drains(monkeypatch)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[actor]))
+            assert (await socket.receive_json())["type"] == "hello"
+            # The hello's own drain finishes first, so the grant below cannot ride the hello.
+            await _await_drains(drains, 1)
+            await grant_skill(actor, id="skill:unrelated", motif_id="crowd_intimidate")
+            await socket.send(self._choice_frame(2, "offer:link-19"))
+            frame = await _grant_frame_for(socket, "skill:unrelated")
+
+        assert frame["payload"]["actor"] == actor
+
+    async def test_an_ack_drains_offers_and_nothing_else_a_due_refresh_waits_for_the_next_event(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        """Pins the left-alone decision (#614): the poll ack of #609 drains offers only."""
+        link_service.mark_refresh_due(4)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send({"type": "ack", "seq": 1, "payload": {"seq": 1}})
+            await socket.send(_event_frame(2, actor))
+            reply = await socket.receive_json()
+            refresh = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 2
+        assert refresh["type"] == "refresh"
+        assert refresh["payload"] == {"floor": 4}
 
     async def test_an_offer_choice_naming_both_outcomes_closes_the_socket(
         self, open_link: Callable[..., LinkSocket]
@@ -2446,6 +2654,35 @@ class TestTauntFrames:
         assert "taunts" not in unnamed_hello["payload"]
         assert named_hello["type"] == "hello"
         assert named_hello["payload"]["taunts"] == pushed["payload"]["taunts"]
+
+    # The bravest's death also enqueues the Chorus's reward (RFC 0008 A3);
+    # parked, so its grant frame cannot land between the frames this test counts.
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_an_ack_leaves_a_stored_taunt_for_the_next_event(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+    ) -> None:
+        """Pins the left-alone decision (#614): a late taunt is held behind any menu anyway, so no ack drains it."""
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_bravest_death_frame(1, actor))
+            death_ack = await socket.receive_json()
+            assert death_ack["type"] == "ack"
+            await taunt_service.drain_jobs()
+
+            await socket.send({"type": "ack", "seq": 2, "payload": {"seq": death_ack["seq"]}})
+            await socket.send(_event_frame(3, actor))
+            reply = await socket.receive_json()
+            pushed = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 3
+        assert pushed["type"] == "refresh"
+        assert set(pushed["payload"]) == {"floor", "taunts"}
 
 
 RUN_A = "run:a"
