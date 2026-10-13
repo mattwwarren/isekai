@@ -1,7 +1,6 @@
 """add world record and floor rotation
 
-RFC 0010 A1 (#529). The wheel (D-WHEEL, proposed; ARCHITECTURE.md entry
-pending #538): a ``world_record`` row per world holding its rotation, its
+RFC 0010 A1 (#529). The wheel (D-WHEEL): a ``world_record`` row per world holding its rotation, its
 turning flag and its account, and ``floor_record`` keyed on
 ``(world, rotation, floor)`` instead of ``(world, floor)``, so a turn writes the
 next rotation's floors beside the old ones and never edits a stored row.
