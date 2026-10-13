@@ -1,6 +1,6 @@
 """The oracle's run, and the record folded into it.
 
-RFC 0010 D-RUN and D-MEMORY (proposed; ARCHITECTURE.md entry pending #538).
+RFC 0010 D-RUN and D-MEMORY.
 Three halves. ``bind_run`` and ``close_run`` write the row on the host session
 the link hands them, and commit before returning. The folds take no host
 session at all: each runs in a short-lived session of its own (R9), so the last
@@ -394,7 +394,7 @@ class TestCloseRun:
 
 
 class TestADeathCloseTurnsTheWheel:
-    """RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538), inside ``close_run``.
+    """RFC 0010 D-WHEEL, inside ``close_run``.
 
     The first close with reason ``death`` raises the world's rotation by one in
     the close's own transaction, whatever candidate rows exist (R2); a
@@ -1413,7 +1413,7 @@ class TestTheFloorZeroNeverTouchesTheHost:
 class TestOpenRunForActor:
     """The run a frame that names none belongs to (#283).
 
-    RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538).
+    RFC 0010 D-RUN.
 
     Found by world and actor through ``_route``, with one refusal: a newer open
     run that names no bodies makes the answer ambiguous (R4), because ``_route``

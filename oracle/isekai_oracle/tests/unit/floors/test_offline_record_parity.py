@@ -1,6 +1,6 @@
 """The game's offline mirror of the record says what the oracle says.
 
-RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538), B3. The
+RFC 0010 D-MEMORY, B3. The
 offline sandbox keeps its own record (``game/run/local_record.gd``) and mints
 its own record rumors (``game/floors/record_rumors.gd``), because D-SPLIT keeps
 the two runtimes independent. Independent is not free to differ: the strings

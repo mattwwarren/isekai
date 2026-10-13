@@ -1,6 +1,6 @@
 """Floors keyed on the world's rotation, against Postgres (AC1 stored, AC2, AC6 generation).
 
-RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). A floor row is
+RFC 0010 D-WHEEL. A floor row is
 ``(world, rotation, floor)``. Rotation zero is generated and stored exactly as
 before the wheel; a ``death`` close turns the wheel, after which floors are
 generated beside the old ones from the turned seed and stamped with their

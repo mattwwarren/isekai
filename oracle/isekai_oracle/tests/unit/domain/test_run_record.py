@@ -1,4 +1,4 @@
-"""The run's record, folded from facts (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)).
+"""The run's record, folded from facts (RFC 0010 D-MEMORY).
 
 Pure: every case here builds facts, folds them into a plain record and reads it
 back. What the service does with the record -- which row, which session -- is

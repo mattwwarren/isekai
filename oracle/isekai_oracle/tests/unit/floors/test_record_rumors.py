@@ -1,6 +1,6 @@
 """The rumor pool's third category: what the previous run's record says about the last descender.
 
-RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). From rotation
+RFC 0010 D-MEMORY. From rotation
 one a floor's pool carries ``about: player`` rumors minted from the run that
 turned the wheel to it: how deep it got, a Rite the ones below named it, who
 died on this floor and who is blamed, and which bravest here was bested. The

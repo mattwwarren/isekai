@@ -1,6 +1,6 @@
 """Rotation zero builds exactly the floors it built before the wheel existed (AC1, build level).
 
-RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). The digests
+RFC 0010 D-WHEEL. The digests
 below were captured at commit ``b82814f`` -- before ``rotation`` reached any
 floor code -- from ``build_floor_document("world-1", floor, 20260905,
 RecordedPersonaSource())``, as the sha256 of the document's JSON dump with

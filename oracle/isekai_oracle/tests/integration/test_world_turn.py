@@ -1,6 +1,6 @@
 """The wheel itself: turning, resetting, and reading a world's rotation.
 
-RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). ``floors.turn``
+RFC 0010 D-WHEEL. ``floors.turn``
 owns the ``world_record`` row: the turn a ``death`` close runs, the management
 command, and the three readers -- ``peek_rotation``, ``current_rotation`` (never
 waits) and ``serving_rotation`` (the GET route's bounded wait, the one reader

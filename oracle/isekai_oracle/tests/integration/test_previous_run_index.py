@@ -1,6 +1,6 @@
 """The previous run's lookup is served by its partial expression index, against Postgres (#596).
 
-RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538).
+RFC 0010 D-MEMORY.
 ``turn.previous_run`` reads the newest ``world_rotation`` audit row of a turn
 to a rotation out of ``activity_log``, a table every other audited write
 shares. ``ix_activity_log_world_rotation`` serves that lookup only while the

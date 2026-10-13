@@ -1,6 +1,6 @@
 """A rotation's seed and the ids it mints (AC6 and the unit rules of the wheel).
 
-RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538). A rotation's
+RFC 0010 D-WHEEL. A rotation's
 seed is the world seed turned by keyed RNG, the identity at rotation zero. From
 rotation one a persona id carries its rotation (``persona:r{rotation}:{floor}:
 {index}``), so nothing keyed on a persona crosses a turn; event ids and the

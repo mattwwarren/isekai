@@ -656,7 +656,7 @@ class TestTeachingEnqueue:
         actor_factory: Callable[[], str],
         teaching_floor: Floor,
     ) -> None:
-        """The teacher is resolved by persona id, whose rotation picks the document (RFC 0010 D-WHEEL, proposed)."""
+        """The teacher is resolved by persona id, whose rotation picks the document (RFC 0010 D-WHEEL)."""
         actor = actor_factory()
         persona = teaching_floor.personas[0]
         await turn_and_commit(session_maker, settings.world_id)
