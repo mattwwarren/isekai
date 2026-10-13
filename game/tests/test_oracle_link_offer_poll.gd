@@ -7,8 +7,8 @@ extends GdUnitTestSuite
 ## it handles one, and the offer rides the reply. No new frame type: this is the
 ## frame `contract/fixtures/link_message/valid/03_ack.json` already pins.
 ## Every frame here goes through the peer-factory seam against a stub socket: no
-## test opens a real one or reaches a model (D-LLM). `test_oracle_link.gd` is at
-## its line ceiling, so these live beside it.
+## test opens a real one or reaches a model (D-LLM). The nudge is its own concern,
+## so these live beside `test_oracle_link_offers.gd` rather than inside it.
 ##
 ## The oracle holds a ready offer for the actor that requested it and cannot tell
 ## a restarted game (a listen host is always `player:1`) from the one that asked,

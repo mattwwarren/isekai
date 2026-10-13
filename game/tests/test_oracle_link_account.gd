@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ## socket's. Every frame here is a recorded fixture from
 ## `contract/fixtures/link_message/`, delivered through the peer-factory seam
 ## against a stub socket: no test opens a real one or reaches a model (D-LLM).
-## `test_oracle_link.gd` is at its line ceiling, so these live beside it.
+## The account hello is its own concern, so these live beside `test_oracle_link.gd`.
 
 const VALID_ACCOUNT_HELLO := "fixtures/link_message/valid/47_hello_with_account.json"
 const INVALID_ACCOUNT_HELLO := (

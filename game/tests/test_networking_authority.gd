@@ -798,7 +798,7 @@ func test_a_stamped_backlash_replicates_to_the_client() -> void:
 
 ## The oracle's grown vitals are the authority's to apply (D-AUTH), and every
 ## peer draws the bar they move. The wire dispatch that gets a vitals frame this
-## far is `test_oracle_link.gd`'s; this test is about what replicates once it
+## far is `test_oracle_link_refresh.gd`'s; this test is about what replicates once it
 ## lands — including the third maximum, which lives on a sub-resource of a child
 ## node rather than on the body itself.
 func test_a_refresh_carrying_vitals_raises_maximums_on_every_peer() -> void:
@@ -889,7 +889,7 @@ func test_a_lowered_refresh_after_decay_clamps_current_on_every_peer() -> void:
 
 ## The oracle's verb offsets are the authority's to apply (D-AUTH), and every
 ## peer predicts and draws against them. The wire dispatch that gets a verbs
-## frame this far is `test_oracle_link.gd`'s; this is about what replicates once
+## frame this far is `test_oracle_link_refresh.gd`'s; this is about what replicates once
 ## it lands — a Dictionary on a *child* node, which neither existing precedent
 ## (`.:active_backlash_data`, `ManaComponent:mana_params:max_mana`) covers on its
 ## own.
