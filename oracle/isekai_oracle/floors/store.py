@@ -26,7 +26,7 @@ async def read_record(session: AsyncSession, world: str, floor: int, rotation: i
 
 
 async def read_record_for_update(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
-    """``_read_record`` with the row lock a read-modify-write of the document needs.
+    """``read_record`` with the row lock a read-modify-write of the document needs.
 
     ``populate_existing`` refreshes a row already in the session's identity
     map. Sessions use ``expire_on_commit=False`` (``db/session.py``), so

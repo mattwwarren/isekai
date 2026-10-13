@@ -366,7 +366,8 @@ async def _recorder(
 
     The commit releases the pooled connection before a call that can take
     minutes; it does not expire this session's identity map, which is why
-    ``floors.service`` refreshes the floor row when it locks it to apply.
+    ``floors.store.read_record_for_update`` refreshes the floor row when a
+    writer locks it to apply.
     """
     prompt_hash = invention_service.compute_prompt_hash(prompt)
     await session.execute(

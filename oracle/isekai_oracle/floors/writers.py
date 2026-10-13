@@ -142,10 +142,11 @@ async def apply_persona_text(
     gain a field.
 
     The row is the persona's own rotation, read off its id, as
-    ``apply_backfill`` reads it. Locked through ``_read_record_for_update``,
-    which refreshes the row: a job read this floor before its model call, in
-    this same session, and without the refresh it would write over a sibling's
-    line. ``source: recorded`` is never written -- absent means recorded.
+    ``apply_backfill`` reads it. Locked through ``read_record_for_update``
+    (``floors.store``), which refreshes the row: a job read this floor before
+    its model call, in this same session, and without the refresh it would
+    write over a sibling's line. ``source: recorded`` is never written --
+    absent means recorded.
 
     ``NOT_APPLICABLE`` when the floor or the persona is gone or the persona is
     retired, ``ALREADY_MODEL`` when a concurrent or redriven job already wrote
@@ -224,10 +225,10 @@ async def apply_floor_name(
     written, so a legacy document gains nothing but its name. ``rotation`` is
     passed in, not read off an id: a floor's id carries none.
 
-    Locked through ``_read_record_for_update`` for ``apply_persona_text``'s
-    reason. ``name`` is checked against ``PersonaName`` (1 to 40 characters)
-    before the lock is taken, and raises ``ValidationError`` when it is not
-    one; it is never cut.
+    Locked through ``read_record_for_update`` (``floors.store``) for
+    ``apply_persona_text``'s reason. ``name`` is checked against
+    ``PersonaName`` (1 to 40 characters) before the lock is taken, and raises
+    ``ValidationError`` when it is not one; it is never cut.
 
     ``NOT_APPLICABLE`` when the floor is gone, ``ALREADY_NAMED`` when a
     concurrent or redriven job already named it, ``APPLIED`` otherwise. Every

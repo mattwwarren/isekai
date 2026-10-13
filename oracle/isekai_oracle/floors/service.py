@@ -6,33 +6,30 @@ different facts -- progress increasing versus the floor's row existing -- so a
 generation the ingest path drops is still recoverable through the endpoint.
 
 A floor is keyed ``(world, rotation, floor)`` (RFC 0010 D-WHEEL (proposed;
-ARCHITECTURE.md entry pending #538)). ``generate_floor`` and ``read_floor``
-serve the world's current rotation unless told one, through
-``floors.turn.current_rotation``, which never waits; the one read that may wait
-on a turn is the GET route, which resolves ``floors.turn.serving_rotation``
-itself and passes the result in. A rotation's seed is the world seed turned by
-keyed RNG (``seed_for_rotation``), the identity at rotation zero, so rotation
-zero generates exactly what it generated before the wheel. From rotation one,
-a floor generated on a miss reads the run that turned the wheel to its rotation
-(``floors.turn.previous_run``) and carries that record's rumors whenever the
-record is non-empty, for every world; rotation zero never reads the record
-(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)). On the
-same miss it reads the rotation grammar's stored moves for its rotation
-(``floors.turn.stored_moves``, RFC 0010 A5), rechecks them against that record
-and builds the floor with them; moves that fail the recheck, or fail to apply,
-build it without them, and never fail the serve. A stored floor is never
-edited by a move.
+ARCHITECTURE.md entry pending #538)). ``generate_floor`` and
+``floors.fill.read_floor`` serve the world's current rotation unless told one,
+through ``floors.turn.current_rotation``, which never waits; the one read that
+may wait on a turn is the GET route, which resolves
+``floors.turn.serving_rotation`` itself and passes the result in. A rotation's
+seed is the world seed turned by keyed RNG (``seed_for_rotation``), the
+identity at rotation zero, so rotation zero generates exactly what it generated
+before the wheel. From rotation one, a floor generated on a miss reads the run
+that turned the wheel to its rotation (``floors.turn.previous_run``) and
+carries that record's rumors whenever the record is non-empty, for every world;
+rotation zero never reads the record (RFC 0010 D-MEMORY (proposed;
+ARCHITECTURE.md entry pending #538)). On the same miss it reads the rotation
+grammar's stored moves for its rotation (``floors.turn.stored_moves``, RFC 0010
+A5), rechecks them against that record and builds the floor with them; moves
+that fail the recheck, or fail to apply, build it without them, and never fail
+the serve. A stored floor is never edited by a move.
 
-A stored document is immutable except where a writer below says otherwise:
-``apply_backfill`` moves ``personas`` and ``spawns`` after a death,
-``apply_persona_text`` (RFC 0010 S3) rewrites one persona's ``text`` and sets
-its ``source`` to ``model`` after the floor is first served, and a third
-writer, ``apply_floor_name`` (RFC 0010 A3), sets the document's ``name`` once.
-Generation itself stays sync and pure and stores the recorded text; when the
-gate is on, the winning insert enqueues one ``generation_job`` per persona, and
-from rotation one a floor-name job for a floor the previous run touched, in its
-own transaction, and a scheduler registered by ``main.lifespan`` starts them
-after the commit. This module imports no service, so it owns no model call.
+A stored document is immutable except where a writer in ``floors.writers``
+says otherwise. Generation itself stays sync and pure and stores the recorded
+text; when the gate is on, the winning insert enqueues one ``generation_job``
+per persona, and from rotation one a floor-name job for a floor the previous
+run touched, in its own transaction, and a scheduler registered by
+``main.lifespan`` starts them after the commit. This module imports no
+service, so it owns no model call.
 """
 
 from __future__ import annotations

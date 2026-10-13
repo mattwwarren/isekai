@@ -27,7 +27,8 @@ from isekai_oracle.floors.store import read_record
 LOGGER = logging.getLogger(__name__)
 
 # The seconds-valued field `respawn_after_s` was replaced (RFC 0009 B3). It is
-# read only by the explicit operator migration below.
+# read by the fill path, which `read_floor` serves in memory and
+# `floors.document_migration` persists.
 LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
 
 
@@ -155,8 +156,8 @@ def fill_missing_fields(
 ) -> tuple[dict[str, Any], bool, dict[str, Any]]:
     """Add only the contract fields a stored document predates, deriving each from its own key.
 
-    Keys already present are copied through untouched: a stored floor wins, the
-    same rule ``_cached`` applies to the seed. Presence is checked key by key
+    Keys already present are copied through untouched: a stored floor wins,
+    as ``generate_floor`` treats a stored seed. Presence is checked key by key
     rather than by catching a ``ValidationError``, so a document that is
     invalid for some unrelated reason surfaces as an error instead of being
     silently "repaired". An entity needing no fill is appended by reference,

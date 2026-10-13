@@ -98,7 +98,7 @@ def room_size(seed: int, floor: int, room_id: str, kind: RoomKind) -> tuple[int,
     Deliberately not a draw from ``generate_layout``'s shared ``rng``: a room's
     size must not change when the floor around it gains or loses rooms. That
     independence is what lets a floor stored before this field existed be
-    filled in on read (``floors.service.read_floor``) rather than regenerated.
+    filled in on read (``floors.fill.read_floor``) rather than regenerated.
     """
     fixed = _FIXED_SIZES.get(kind)
     if fixed is not None:
