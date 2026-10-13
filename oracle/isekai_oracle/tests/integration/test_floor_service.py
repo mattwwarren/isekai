@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
-from isekai_oracle.floors import curves, document_migration, events, fill, layout, service
+from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, writers
 from isekai_oracle.floors.document_migration import MigrationOptions
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
@@ -740,7 +740,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert after.rooms == before.rooms
         assert after.edges == before.edges
@@ -756,7 +756,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert len(after.personas) == len(before.personas) + 1
         assert after.personas[-1].id == persona.id
@@ -768,7 +768,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert [entry.persona_id for entry in after.spawns].count(dead.id) == 0
         assert [entry.persona_id for entry in after.spawns].count(persona.id) == 1
@@ -782,7 +782,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         retired = next(entry for entry in after.personas if entry.id == dead.id)
         assert retired.retired is True
@@ -796,7 +796,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        await service.apply_backfill(session, world, 3, dead.id, persona)
+        await writers.apply_backfill(session, world, 3, dead.id, persona)
         reread = await read_floor(session, world, 3)
 
         assert reread is not None
@@ -809,8 +809,8 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        once = await service.apply_backfill(session, world, 3, dead.id, persona)
-        twice = await service.apply_backfill(session, world, 3, dead.id, persona)
+        once = await writers.apply_backfill(session, world, 3, dead.id, persona)
+        twice = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert twice.personas == once.personas
         assert twice.spawns == once.spawns
@@ -822,7 +822,7 @@ class TestApplyBackfill:
         persona = self._replacement(document, document.personas[0].room)
 
         with pytest.raises(LookupError):
-            await service.apply_backfill(session, world, 9, "persona:9:0", persona)
+            await writers.apply_backfill(session, world, 9, "persona:9:0", persona)
 
     @pytest.mark.asyncio
     async def test_backfilling_a_legacy_floor_heals_it_first(
@@ -872,7 +872,7 @@ class TestApplyBackfill:
             hp_max=curves.persona_hp_max(3),
         )
 
-        after = await service.apply_backfill(session, world, 3, "persona:0", replacement)
+        after = await writers.apply_backfill(session, world, 3, "persona:0", replacement)
 
         assert after.heal_on_kill == curves.heal_on_kill(3)
         assert after.boss is not None

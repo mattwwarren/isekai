@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.core.config import settings
-from isekai_oracle.floors import document_migration, fill, personas, turn
+from isekai_oracle.floors import document_migration, fill, personas, turn, writers
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
@@ -255,8 +255,8 @@ class TestEveryFloorLogNamesItsRotation:
             existing=document.personas,
         )
 
-        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
-            await floor_service.apply_backfill(session, world, FLOOR, dead.id, replacement)
+        with capture_logs(writers.LOGGER, logging.INFO) as records:
+            await writers.apply_backfill(session, world, FLOOR, dead.id, replacement)
 
         assert _named(records, "floor_backfilled").__dict__["rotation"] == 1
 

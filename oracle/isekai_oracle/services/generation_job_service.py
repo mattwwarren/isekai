@@ -59,7 +59,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import rotation_moves, turn
-from isekai_oracle.floors import service as floor_service
+from isekai_oracle.floors import writers as floor_writers
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, ModelClient, rotation_model_options
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
@@ -229,7 +229,7 @@ async def _persona_job(session: AsyncSession, key: _JobKey, model_client: ModelC
     persona = None if document is None else document.persona(key.subject)
     if document is None or persona is None or persona.retired:
         return _fallback(key, _Terminal(key.job_id, JobStatus.REJECTED, error=GONE_OR_RETIRED), GONE_OR_RETIRED)
-    if persona.source == floor_service.PERSONA_TEXT_SOURCE_MODEL:
+    if persona.source == floor_writers.PERSONA_TEXT_SOURCE_MODEL:
         # A redrive of a job whose floor write already landed: finished, with no second call.
         return _Outcome(_Terminal(key.job_id, JobStatus.GRANTED), _context(key, 0) | {"reason": ALREADY_APPLIED})
 
@@ -488,9 +488,9 @@ async def _apply(session: AsyncSession, key: _JobKey, reply: _Reply) -> _Outcome
         )
         return _fallback(key, terminal, reason)
 
-    outcome = await floor_service.apply_persona_text(session, key.world, reply.floor, key.subject, text)
+    outcome = await floor_writers.apply_persona_text(session, key.world, reply.floor, key.subject, text)
     context = _context(key, reply.attempts)
-    if outcome is floor_service.PersonaTextOutcome.APPLIED:
+    if outcome is floor_writers.PersonaTextOutcome.APPLIED:
         link_service.mark_refresh_due(reply.floor)
         return _Outcome(
             _Terminal(
@@ -502,7 +502,7 @@ async def _apply(session: AsyncSession, key: _JobKey, reply: _Reply) -> _Outcome
             ),
             context,
         )
-    if outcome is floor_service.PersonaTextOutcome.ALREADY_MODEL:
+    if outcome is floor_writers.PersonaTextOutcome.ALREADY_MODEL:
         # Another run wrote this persona's line while this one was asking: not
         # a failure, and not this job's text to claim or to announce.
         terminal = _Terminal(key.job_id, JobStatus.GRANTED, attempts=reply.attempts, response_json={"raw": reply.raw})
@@ -539,9 +539,9 @@ async def _apply_name(session: AsyncSession, key: _JobKey, reply: _NameReply) ->
         return _fallback(key, terminal, reason)
 
     floor = reply.document.floor
-    outcome = await floor_service.apply_floor_name(session, key.world, floor, key.rotation, name)
+    outcome = await floor_writers.apply_floor_name(session, key.world, floor, key.rotation, name)
     context = _context(key, reply.attempts)
-    if outcome is floor_service.FloorNameOutcome.APPLIED:
+    if outcome is floor_writers.FloorNameOutcome.APPLIED:
         link_service.mark_refresh_due(floor)
         terminal = _Terminal(
             key.job_id,
@@ -551,7 +551,7 @@ async def _apply_name(session: AsyncSession, key: _JobKey, reply: _NameReply) ->
             text=name,
         )
         return _Outcome(terminal, context)
-    if outcome is floor_service.FloorNameOutcome.ALREADY_NAMED:
+    if outcome is floor_writers.FloorNameOutcome.ALREADY_NAMED:
         # Another run named this floor while this one was asking: not a failure, and not this job's name.
         terminal = _Terminal(key.job_id, JobStatus.GRANTED, attempts=reply.attempts, response_json={"raw": reply.raw})
         return _Outcome(terminal, context | {"reason": FLOOR_ALREADY_NAMED})

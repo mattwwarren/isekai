@@ -42,21 +42,23 @@ from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
-from isekai_oracle.floors import curves, document_migration, personas, turn
+from isekai_oracle.floors import curves, document_migration, personas, turn, writers
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaSource
 from isekai_oracle.floors.service import (
-    FloorNameOutcome,
     GenerationOptions,
+    generate_floor,
+    register_generation_job_scheduler,
+    seed_for_world,
+)
+from isekai_oracle.floors.writers import (
+    FloorNameOutcome,
     PersonaTextOutcome,
     apply_backfill,
     apply_floor_name,
     apply_persona_text,
-    generate_floor,
-    register_generation_job_scheduler,
-    seed_for_world,
 )
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
@@ -471,7 +473,7 @@ class TestApplyPersonaText:
         before = await _stored_document(session, world, DEEP_FLOOR)
         job = next(job for job in await generation_jobs_for(session, world) if job.subject == speaker.id)
 
-        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+        with capture_logs(writers.LOGGER, logging.INFO) as records:
             outcome = await apply_persona_text(session, world, DEEP_FLOOR, speaker.id, _line(speaker.id))
 
         assert outcome is PersonaTextOutcome.APPLIED
@@ -485,7 +487,7 @@ class TestApplyPersonaText:
         assert logged_text(applied, "persona_id") == speaker.id
         assert logged_number(applied, "rotation") == 0
         audit_result = await session.execute(
-            select(ActivityLog).where(ActivityLog.resource_type == floor_service.PERSONA_TEXT_RESOURCE)
+            select(ActivityLog).where(ActivityLog.resource_type == writers.PERSONA_TEXT_RESOURCE)
         )
         [audit] = list(audit_result.scalars())
         assert audit.details == {
@@ -820,7 +822,7 @@ class TestApplyFloorName:
         row = await floor_row(session, world, FLOOR, 1)
         assert row is not None
 
-        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+        with capture_logs(writers.LOGGER, logging.INFO) as records:
             outcome = await apply_floor_name(session, world, FLOOR, 1, NAME)
 
         assert outcome is FloorNameOutcome.APPLIED
@@ -832,7 +834,7 @@ class TestApplyFloorName:
         assert logged_number(applied, "rotation") == 1
         audit_result = await session.execute(
             select(ActivityLog).where(
-                ActivityLog.resource_type == floor_service.FLOOR_NAME_RESOURCE, ActivityLog.resource_id == row.id
+                ActivityLog.resource_type == writers.FLOOR_NAME_RESOURCE, ActivityLog.resource_id == row.id
             )
         )
         [audit] = list(audit_result.scalars())

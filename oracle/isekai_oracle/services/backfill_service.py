@@ -42,6 +42,7 @@ from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
+from isekai_oracle.floors import writers as floor_writers
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import BACKFILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
@@ -285,7 +286,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     # again (the branch above). Claiming first, the old order, could instead
     # leave a job permanently marked `GRANTED` with no floor write behind it --
     # success on record, nothing on the floor, and no retry would ever look.
-    await floor_service.apply_backfill(session, world, floor, dead_persona_id, replacement)
+    await floor_writers.apply_backfill(session, world, floor, dead_persona_id, replacement)
     link_service.mark_refresh_due(floor)
     await _finish(
         session,
