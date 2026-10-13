@@ -182,8 +182,11 @@ escalating hostile roster. Deeper floors can also contain a shop, firepit,
 social room, or miniboss. Walk into an event room and choose with `1`–`3` (or
 click): event choices buy run upgrades with points and embers, while the `B`
 panel shows those upgrades alongside skills invented by the oracle. Defeating
-hostiles and clearing floors also award XP; when the meter fills, combat pauses
-on a level-up choice with three seeded upgrade options. A cleared floor pays
+hostiles and clearing floors also award XP; when the meter fills, each player
+owes their own level-up choice (three seeded upgrade options) that only that
+player's turn waits on; a choice left unmade for a minute is taken for them as
+the first upgrade offered (never while they are downed or still choosing their
+origin). A cleared floor pays
 more resources, so a build can specialize in dodge, sneak, speed, strength,
 social power, or survival rather than taking every bonus.
 
