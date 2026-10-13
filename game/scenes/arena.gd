@@ -439,8 +439,9 @@ func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
 	var actor_id := FloorSpawner.miniboss_actor_id(event_id)
 	if floor_state.is_spawn_dead(floor_index, actor_id):
 		return null
+	var room_id := String(event.get("room", ""))
 	var enemy := floor_spawner.spawn_enemy(
-		at + Vector2(52.0, 0.0),
+		_first_clear_position(at + Vector2(52.0, 0.0), room_id, true, actor_id),
 		mini(floor_index / 3 + 1, 6),
 		actor_id,
 		ContractVocabulary.BRAVEST_ARCHETYPE
@@ -774,7 +775,7 @@ func apply_refresh(doc: Dictionary) -> void:
 		var center: Vector2 = floor_state.room_centers.get(String(spawn["room"]), Vector2.ZERO)
 		var room_id := String(spawn["room"])
 		floor_spawner._spawn_npc(
-			_spawn_position_for_room(room_id, center),
+			_spawn_position_for_room(room_id, center, full_id, true),
 			personas.get(persona_id, {}),
 			full_id,
 			rumor_pool
