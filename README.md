@@ -84,6 +84,8 @@ for example, this machine's quantized model has used:
 ORACLE_MODEL_NAME=qwen3.8-27b@q3_k_xl scripts/demo.sh http://<lm-studio-host>:1234/v1
 ```
 
+Replace `<lm-studio-host>` with your LM Studio host's current address; it is on DHCP and moves, so confirm it before a live run (see [Run the demo](#run-the-demo)).
+
 An offline floor still shows the regular combat/social sandbox but has no
 model-backed conversation.
 
