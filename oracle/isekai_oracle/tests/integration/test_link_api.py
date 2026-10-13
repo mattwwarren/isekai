@@ -1675,6 +1675,9 @@ def _grant_when_resolved(
 
 
 IDLE_OFFER_NAME = "Idle Offer Step"
+PICKED_SKILL_ID = "skill:picked"
+PICKED_OFFER_ID = "offer:link-15"
+IDLE_OFFER_ID = "offer:link-16"
 
 
 class TestOfferFrames:
@@ -1996,19 +1999,19 @@ class TestOfferFrames:
             "broadcast",
             lambda name, event, payload: broadcasts.append((name, event, payload)),
         )
-        _grant_when_resolved(monkeypatch, grant_skill, actor, "skill:picked")
+        _grant_when_resolved(monkeypatch, grant_skill, actor, PICKED_SKILL_ID)
 
         async with open_link() as socket:
             assert await socket.accepted()
             await socket.send(hello_frame(1, actors=[actor]))
             assert (await socket.receive_json())["type"] == "hello"
-            await socket.send(self._choice_frame(2, "offer:link-15", "skill:picked"))
-            frame = await _grant_frame_for(socket, "skill:picked")
+            await socket.send(self._choice_frame(2, PICKED_OFFER_ID, PICKED_SKILL_ID))
+            frame = await _grant_frame_for(socket, PICKED_SKILL_ID)
 
         assert frame["payload"]["actor"] == actor
         # The tree viewer sees the pick at pick time, not at the player's next event.
         assert [(name, event, payload["skill"]["id"]) for name, event, payload in broadcasts] == [
-            (actor, "grant", "skill:picked")
+            (actor, "grant", PICKED_SKILL_ID)
         ]
 
     async def test_a_picked_offer_is_granted_while_the_game_sends_no_event(
@@ -2021,13 +2024,13 @@ class TestOfferFrames:
         """The whole path, model stubbed: offer ready while idle, taken, and granted on the pick's own reply (#614)."""
         async with open_link() as socket:
             assert await socket.accepted()
-            barrier = await self._offer_ready_while_idle(socket, session, actor, monkeypatch, offer_id="offer:link-16")
+            barrier = await self._offer_ready_while_idle(socket, session, actor, monkeypatch, offer_id=IDLE_OFFER_ID)
             await socket.send({"type": "ack", "seq": 3, "payload": {"seq": barrier["seq"]}})
             offer = await socket.receive_json()
             assert offer["type"] == "offer"
             picked = offer["payload"]["candidates"][0]["id"]
             # Nothing is sent between the offer and the choice: no event while the grant is awaited.
-            await socket.send(self._choice_frame(4, "offer:link-16", picked))
+            await socket.send(self._choice_frame(4, IDLE_OFFER_ID, picked))
             frame = await _grant_frame_for(socket, picked)
 
         assert frame["payload"]["skill"]["name"] == IDLE_OFFER_NAME
@@ -2040,14 +2043,14 @@ class TestOfferFrames:
         grant_skill: GrantSkillFactory,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        _grant_when_resolved(monkeypatch, grant_skill, actor, "skill:picked")
+        _grant_when_resolved(monkeypatch, grant_skill, actor, PICKED_SKILL_ID)
 
         async with open_link() as socket:
             assert await socket.accepted()
             await socket.send(hello_frame(1, actors=[actor]))
             assert (await socket.receive_json())["type"] == "hello"
-            await socket.send(self._choice_frame(2, "offer:link-17", "skill:picked"))
-            await _grant_frame_for(socket, "skill:picked")
+            await socket.send(self._choice_frame(2, "offer:link-17", PICKED_SKILL_ID))
+            await _grant_frame_for(socket, PICKED_SKILL_ID)
 
             # Dispatched, not delivered: only an ack that covers its seq confirms it.
             assert await link_service.undelivered_grants(session, [actor]) != []
