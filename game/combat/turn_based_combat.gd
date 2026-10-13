@@ -553,7 +553,7 @@ func request_pass_player_turn(actor_id: String) -> void:
 	if sender_id == 0:
 		sender_id = multiplayer.get_unique_id()
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
-	if player == null or player.actor_id != actor_id:
+	if SenderGuard.refuses_claim(player, actor_id, sender_id, "request_pass_player_turn"):
 		return
 	if not _admit_non_move_decision(player):
 		return
@@ -615,7 +615,10 @@ func request_downed_action(
 	if sender_id == 0:
 		sender_id = multiplayer.get_unique_id()
 	var player := _arena.actor_for_peer(sender_id) as PlayerActor
-	if player == null or player.actor_id != actor_id or not player.is_downed:
+	if (
+		SenderGuard.refuses_claim(player, actor_id, sender_id, "request_downed_action")
+		or not player.is_downed
+	):
 		return
 	if option == DownedResolver.LET_GO:
 		_let_go(player, kept_skill_ids, bought_slot)
@@ -700,7 +703,7 @@ func request_answer_call_out(responder_id: String, target_id: String) -> void:
 	if sender_id == 0:
 		sender_id = multiplayer.get_unique_id()
 	var responder := _arena.actor_for_peer(sender_id) as PlayerActor
-	if responder == null or responder.actor_id != responder_id:
+	if SenderGuard.refuses_claim(responder, responder_id, sender_id, "request_answer_call_out"):
 		return
 	if not _admit_non_move_decision(responder):
 		return

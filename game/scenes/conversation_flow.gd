@@ -111,7 +111,7 @@ func request_conversation(
 	if sender_id <= 0:
 		return
 	var player := arena.actor_for_peer(sender_id)
-	if player == null or player.actor_id != player_actor_id:
+	if SenderGuard.refuses_claim(player, player_actor_id, sender_id, "request_conversation"):
 		return
 	var npc := arena.actor_for_id(npc_actor_id) as NPCSquare
 	begin_conversation(player, npc, message, client_request_id)

@@ -36,7 +36,7 @@ func receive_legacy_move_request(actor_id: String, sender_id: int) -> void:
 	if sender_id == 0:
 		sender_id = multiplayer.get_unique_id()
 	var player := arena.actor_for_peer(sender_id) as PlayerActor
-	if player == null or player.actor_id != actor_id:
+	if SenderGuard.refuses_claim(player, actor_id, sender_id, "request_player_move"):
 		return
 	if turns._is_audited(player) and not turns._pair_remote_move(player):
 		return
@@ -54,7 +54,7 @@ func request_remote_player_move_step(
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	var player := arena.actor_for_peer(sender_id) as PlayerActor
-	if player == null or player.actor_id != actor_id:
+	if SenderGuard.refuses_claim(player, actor_id, sender_id, "request_remote_player_move_step"):
 		return
 	player.global_position = predicted_position
 	var accepted := turns._pair_remote_move(player)
