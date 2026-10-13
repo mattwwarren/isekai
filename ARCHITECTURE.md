@@ -14,8 +14,9 @@ A decision reaches this file one of two ways, and each entry names which.
   [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md),
   [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md),
   [RFC 0007](docs/rfcs/0007-the-price-of-standing.md),
-  [RFC 0009](docs/rfcs/0009-the-clock.md), and
-  [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md).
+  [RFC 0009](docs/rfcs/0009-the-clock.md),
+  [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md), and
+  [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
