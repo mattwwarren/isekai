@@ -85,7 +85,7 @@ def _resolve_host(parser: argparse.ArgumentParser, arg: str | None) -> str:
         parser.error(
             f"no host argument and {ORACLE_MODEL_BASE_URL} is unset "
             "(the host is on DHCP; confirm it first); "
-            "expected: label model cases [--host HOST]"
+            "expected: label [host] model cases"
         )
     return host
 
@@ -105,12 +105,13 @@ async def main() -> None:
         ),
     )
     parser.add_argument("label", help="capture name; writes <label>.jsonl here")
-    parser.add_argument("model", help="model id")
-    parser.add_argument("cases", help="cases file, relative to this directory")
     parser.add_argument(
-        "--host",
+        "host",
+        nargs="?",
         help=f"OpenAI-compatible base URL; else {ORACLE_MODEL_BASE_URL}",
     )
+    parser.add_argument("model", help="model id")
+    parser.add_argument("cases", help="cases file, relative to this directory")
     args = parser.parse_args()
     label, host, model = args.label, _resolve_host(parser, args.host), args.model
     cases_path = ROOT / args.cases
