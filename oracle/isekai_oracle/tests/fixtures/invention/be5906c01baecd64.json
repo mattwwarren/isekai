@@ -4,7 +4,7 @@
   "recorded_at": "2026-09-28T08:29:07.251571+00:00",
   "_provenance": {
     "source": "live LM Studio capture for #416 (re-record against the cooldown_turns clamp add bound (-1.0, 1.0)), exact response, no edits",
-    "base_url": "http://192.168.4.32:1234/v1",
+    "base_url": "http://<lm-studio-host>:1234/v1",
     "case": "teaching-observe-persuade",
     "captured_at": "2026-09-28T08:29:07.251571+00:00",
     "temperature": 0.7,

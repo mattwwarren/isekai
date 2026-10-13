@@ -36,7 +36,7 @@
   },
   "_provenance": {
     "source": "live LM Studio capture authorized by the operator for #389, exact response, no edits",
-    "base_url": "http://192.168.4.32:1234/v1",
+    "base_url": "http://<lm-studio-host>:1234/v1",
     "case": "recorded_backfill",
     "captured_at": "2026-09-27T15:59:12.375700+00:00",
     "temperature": 0.7
