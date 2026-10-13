@@ -122,13 +122,13 @@ class GenerationOptions:
 
 _DEFAULT_OPTIONS = GenerationOptions()
 
-PersonaJobScheduler = Callable[[Sequence[UUID]], None]
+GenerationJobScheduler = Callable[[Sequence[UUID]], None]
 """Starts committed generation jobs by id. Registered by ``main.lifespan``; ``floors/`` imports no service."""
 
-_PERSONA_JOB_SCHEDULER: list[PersonaJobScheduler] = []
+_GENERATION_JOB_SCHEDULER: list[GenerationJobScheduler] = []
 
 
-def register_persona_job_scheduler(scheduler: PersonaJobScheduler | None) -> None:
+def register_generation_job_scheduler(scheduler: GenerationJobScheduler | None) -> None:
     """Install (or, with ``None``, remove) what starts any committed generation job.
 
     A floor's persona and floor-name jobs after its insert commits, and a
@@ -140,9 +140,9 @@ def register_persona_job_scheduler(scheduler: PersonaJobScheduler | None) -> Non
     an out-of-server caller of ``generate_floor`` (``demo.seed_floor``) or of
     the turn command takes.
     """
-    _PERSONA_JOB_SCHEDULER.clear()
+    _GENERATION_JOB_SCHEDULER.clear()
     if scheduler is not None:
-        _PERSONA_JOB_SCHEDULER.append(scheduler)
+        _GENERATION_JOB_SCHEDULER.append(scheduler)
 
 
 class PersonaTextOutcome(enum.StrEnum):
@@ -498,10 +498,10 @@ def schedule_turn_jobs(job_ids: Sequence[UUID], *, world: str, rotation: int) ->
 
 def _schedule_committed(job_ids: Sequence[UUID], failed_event: str, fields: dict[str, Any]) -> None:
     """The one body both schedulers share: start ``job_ids``, or log ``failed_event`` with ``fields``. Never raises."""
-    if not job_ids or not _PERSONA_JOB_SCHEDULER:
+    if not job_ids or not _GENERATION_JOB_SCHEDULER:
         return
     try:
-        _PERSONA_JOB_SCHEDULER[0](job_ids)
+        _GENERATION_JOB_SCHEDULER[0](job_ids)
     except Exception as exc:
         LOGGER.exception(
             failed_event,

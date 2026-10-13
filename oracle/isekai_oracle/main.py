@@ -52,7 +52,7 @@ from isekai_oracle.core.logging import LoggingMiddleware, configure_logging
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
-from isekai_oracle.floors.service import FloorMigrationRequiredError, register_persona_job_scheduler
+from isekai_oracle.floors.service import FloorMigrationRequiredError, register_generation_job_scheduler
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
@@ -254,11 +254,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # A floor generated from here on starts its persona and floor-name jobs after
     # its insert commits (RFC 0010 S3, A3), and a death close its turn's account
     # job after the close commits (A4); floors/ imports no service, so it is handed this.
-    register_persona_job_scheduler(generation_job_service.schedule_jobs)
+    register_generation_job_scheduler(generation_job_service.schedule_jobs)
 
     yield
 
-    register_persona_job_scheduler(None)
+    register_generation_job_scheduler(None)
 
     # Shutdown: Clean up resources
     # Drain in-flight invention jobs before the engine goes away: not
