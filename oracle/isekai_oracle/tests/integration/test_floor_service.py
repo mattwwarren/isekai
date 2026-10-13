@@ -173,7 +173,7 @@ class TestOnFloorEntered:
             msg = "the database is having a day"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr("isekai_oracle.floors.service._read_record", explode)
+        monkeypatch.setattr("isekai_oracle.floors.service.read_record", explode)
 
         with capture_logs(service.LOGGER) as records:
             await on_floor_entered(session, WORLD, 3)

@@ -65,6 +65,7 @@ from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
+from isekai_oracle.floors.store import read_record, read_record_for_update
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
@@ -185,16 +186,6 @@ def seed_for_world(world: str, rotation: int = 0) -> int:
     return seed_for_rotation(int.from_bytes(digest, "big") & SEED_MASK, rotation)
 
 
-async def _read_record(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
-    result = await session.execute(
-        select(FloorRecord).where(
-            col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor
-        )
-    )
-    record: FloorRecord | None = result.scalar_one_or_none()
-    return record
-
-
 async def generate_floor(
     session: AsyncSession,
     world: str,
@@ -231,7 +222,7 @@ async def generate_floor(
     chosen = options or _DEFAULT_OPTIONS
     served = chosen.rotation if chosen.rotation is not None else await turn.current_rotation(session, world)
     rotation_seed = seed_for_rotation(seed, served)
-    existing = await _read_record(session, world, floor, served)
+    existing = await read_record(session, world, floor, served)
     if existing is not None:
         if _persona_jobs_on(chosen):
             document = Floor.model_validate(existing.document)
@@ -277,7 +268,7 @@ async def generate_floor(
     if job_ids:
         _schedule_persona_jobs(job_ids, key)
 
-    stored = await _read_record(session, world, floor, served)
+    stored = await read_record(session, world, floor, served)
     if stored is None:  # pragma: no cover - the insert above guarantees a row
         return document
     return _cached(stored, rotation_seed)
@@ -776,7 +767,7 @@ async def read_floor(session: AsyncSession, world: str, floor: int, rotation: in
     since serving a guess there would be inventing state, not filling it.
     """
     served = rotation if rotation is not None else await turn.current_rotation(session, world)
-    record = await _read_record(session, world, floor, served)
+    record = await read_record(session, world, floor, served)
     if record is None:
         return None
     try:
@@ -854,9 +845,9 @@ async def migrate_floor_document(  # noqa: PLR0913
     transaction as the update, so the audit row is the rollback source.
     """
     record = (
-        await _read_record(session, world, floor, rotation)
+        await read_record(session, world, floor, rotation)
         if dry_run
-        else await _read_record_for_update(session, world, floor, rotation)
+        else await read_record_for_update(session, world, floor, rotation)
     )
     if record is None:
         return None
@@ -943,7 +934,7 @@ async def rollback_floor_migration(
         raise LookupError(message)
 
     details = audit.details
-    record = await _read_record_for_update(
+    record = await read_record_for_update(
         session, str(details["world"]), int(details["floor"]), int(details.get("rotation", 0))
     )
     if record is None:
@@ -1011,7 +1002,7 @@ async def apply_backfill(
     always carries the rotation of the document it stands on, so this is the
     row the backfill job read, even after the wheel has turned past it.
     """
-    record = await _read_record_for_update(session, world, floor, personas_module.persona_rotation(dead_persona_id))
+    record = await read_record_for_update(session, world, floor, personas_module.persona_rotation(dead_persona_id))
     if record is None:
         msg = f"no floor {floor} in world {world} to backfill"
         raise LookupError(msg)
@@ -1076,7 +1067,7 @@ async def apply_persona_text(
     it, ``APPLIED`` otherwise. Every return ends the transaction, so the row
     lock is released before the caller's own terminal write.
     """
-    record = await _read_record_for_update(session, world, floor, personas_module.persona_rotation(persona_id))
+    record = await read_record_for_update(session, world, floor, personas_module.persona_rotation(persona_id))
     stored = None if record is None else next((p for p in record.document["personas"] if p["id"] == persona_id), None)
     if record is None or stored is None or stored.get("retired"):
         await session.commit()
@@ -1159,7 +1150,7 @@ async def apply_floor_name(
     caller's own terminal write.
     """
     valid = _FLOOR_NAME_ADAPTER.validate_python(name)
-    record = await _read_record_for_update(session, world, floor, rotation)
+    record = await read_record_for_update(session, world, floor, rotation)
     if record is None:
         await session.commit()
         return FloorNameOutcome.NOT_APPLICABLE
@@ -1210,28 +1201,6 @@ async def apply_floor_name(
     return FloorNameOutcome.APPLIED
 
 
-async def _read_record_for_update(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
-    """``_read_record`` with the row lock a read-modify-write of the document needs.
-
-    ``populate_existing`` refreshes a row already in the session's identity
-    map. Sessions use ``expire_on_commit=False`` (``db/session.py``), so
-    ``FOR UPDATE`` alone returns the locked row's *stale* ``record.document``
-    to a session that loaded it earlier and still holds it, and that writer
-    would put its change on top of the old document, wiping whatever landed in
-    between -- a sibling persona's line, or a backfill. The identity map holds
-    a row weakly, so whether a session still has it depends on who kept a
-    reference; a lock that is only correct when nobody did is not one.
-    """
-    result = await session.execute(
-        select(FloorRecord)
-        .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    record: FloorRecord | None = result.scalar_one_or_none()
-    return record
-
-
 async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:
     """Entering floor N generates floor N+1 of the current rotation, at most once, never raising.
 
@@ -1249,7 +1218,7 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
     rotation: int | None = None
     try:
         rotation = await turn.current_rotation(session, world)
-        if await _read_record(session, world, next_floor, rotation) is not None:
+        if await read_record(session, world, next_floor, rotation) is not None:
             return
         stage = "generate"
         await generate_floor(
