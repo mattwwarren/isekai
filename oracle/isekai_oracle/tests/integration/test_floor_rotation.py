@@ -23,9 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.core.config import settings
-from isekai_oracle.floors import personas, turn
+from isekai_oracle.floors import document_migration, fill, personas, turn, writers
 from isekai_oracle.floors import service as floor_service
-from isekai_oracle.floors.service import GenerationOptions, generate_floor, read_floor, seed_for_world
+from isekai_oracle.floors.fill import read_floor
+from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers.logs import capture_logs
@@ -181,7 +182,7 @@ class TestMigrationAcrossRotations:
         await _legacy_row(session, world, 3, 0)
         await _legacy_row(session, world, 3, 1)
 
-        migrated = await floor_service.migrate_all_floor_documents(session, world)
+        migrated = await document_migration.migrate_all_floor_documents(session, world)
 
         assert [(entry["floor"], entry["rotation"]) for entry in migrated] == [(3, 0), (3, 1)]
         assert "respawn_after_s" not in await _stored_document(session, world, 3, rotation=0)
@@ -193,7 +194,7 @@ class TestMigrationAcrossRotations:
         assert audit is not None
         assert audit.details["rotation"] == 1
 
-        restored = await floor_service.rollback_floor_migration(session, migration_id)
+        restored = await document_migration.rollback_floor_migration(session, migration_id)
 
         assert restored == rotation_one["before"]
         assert await _stored_document(session, world, 3, rotation=1) == rotation_one["before"]
@@ -202,7 +203,7 @@ class TestMigrationAcrossRotations:
     async def test_an_audit_row_from_before_the_wheel_rolls_back_rotation_zero(self, session: AsyncSession) -> None:
         world = settings.world_id
         await _legacy_row(session, world, 3, 0)
-        result = await floor_service.migrate_floor_document(session, world, 3)
+        result = await document_migration.migrate_floor_document(session, world, 3)
         assert result is not None
         migration_id = result["migration_id"]
         audit = await session.get(ActivityLog, migration_id)
@@ -211,7 +212,7 @@ class TestMigrationAcrossRotations:
         session.add(audit)
         await session.commit()
 
-        restored = await floor_service.rollback_floor_migration(session, migration_id)
+        restored = await document_migration.rollback_floor_migration(session, migration_id)
 
         assert restored == result["before"]
 
@@ -232,10 +233,14 @@ class TestEveryFloorLogNamesItsRotation:
         world = settings.world_id
         await _legacy_row(session, world, 3, 1)
 
-        with capture_logs(floor_service.LOGGER) as records:
+        with (
+            capture_logs(fill.LOGGER) as filled,
+            capture_logs(document_migration.LOGGER) as migrated,
+        ):
             await read_floor(session, world, 3, rotation=1)
-            await floor_service.migrate_floor_document(session, world, 3, rotation=1)
+            await document_migration.migrate_floor_document(session, world, 3, rotation=1)
 
+        records = [*filled, *migrated]
         assert _named(records, "floor_document_filled").__dict__["rotation"] == 1
         assert _named(records, "floor_document_migrated").__dict__["rotation"] == 1
 
@@ -250,8 +255,8 @@ class TestEveryFloorLogNamesItsRotation:
             existing=document.personas,
         )
 
-        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
-            await floor_service.apply_backfill(session, world, FLOOR, dead.id, replacement)
+        with capture_logs(writers.LOGGER, logging.INFO) as records:
+            await writers.apply_backfill(session, world, FLOOR, dead.id, replacement)
 
         assert _named(records, "floor_backfilled").__dict__["rotation"] == 1
 

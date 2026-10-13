@@ -18,8 +18,8 @@ from sqlmodel import col
 
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.core.config import settings
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import personas
-from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn as floor_turn
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import (
@@ -95,7 +95,7 @@ async def converse(
 
     # The persona id names its rotation (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry
     # pending #538)), so a conversation reads its own rotation's floor and never waits on a turn.
-    document = await floor_service.read_floor(
+    document = await floor_fill.read_floor(
         session, request.world, request.floor, rotation=personas.persona_rotation(request.persona_id)
     )
     if document is None:

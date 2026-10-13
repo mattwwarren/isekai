@@ -66,7 +66,7 @@ def test_disposition_does_not_depend_on_how_many_other_personas_the_floor_has(
     between these builds. Disposition must not: it has to stay exactly what
     the public keyed function returns for that persona's own identity, which
     is only true if the draw never touched the shared stream. This is also the
-    equality ``service._fill_missing_fields`` relies on to fill a stored
+    equality ``floors.fill.fill_missing_fields`` relies on to fill a stored
     document without rebuilding it.
     """
     monkeypatch.setattr(curves, "persona_count", lambda _floor: count)

@@ -6,66 +6,56 @@ different facts -- progress increasing versus the floor's row existing -- so a
 generation the ingest path drops is still recoverable through the endpoint.
 
 A floor is keyed ``(world, rotation, floor)`` (RFC 0010 D-WHEEL (proposed;
-ARCHITECTURE.md entry pending #538)). ``generate_floor`` and ``read_floor``
-serve the world's current rotation unless told one, through
-``floors.turn.current_rotation``, which never waits; the one read that may wait
-on a turn is the GET route, which resolves ``floors.turn.serving_rotation``
-itself and passes the result in. A rotation's seed is the world seed turned by
-keyed RNG (``seed_for_rotation``), the identity at rotation zero, so rotation
-zero generates exactly what it generated before the wheel. From rotation one,
-a floor generated on a miss reads the run that turned the wheel to its rotation
-(``floors.turn.previous_run``) and carries that record's rumors whenever the
-record is non-empty, for every world; rotation zero never reads the record
-(RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)). On the
-same miss it reads the rotation grammar's stored moves for its rotation
-(``floors.turn.stored_moves``, RFC 0010 A5), rechecks them against that record
-and builds the floor with them; moves that fail the recheck, or fail to apply,
-build it without them, and never fail the serve. A stored floor is never
-edited by a move.
+ARCHITECTURE.md entry pending #538)). ``generate_floor`` and
+``floors.fill.read_floor`` serve the world's current rotation unless told one,
+through ``floors.turn.current_rotation``, which never waits; the one read that
+may wait on a turn is the GET route, which resolves
+``floors.turn.serving_rotation`` itself and passes the result in. A rotation's
+seed is the world seed turned by keyed RNG (``seed_for_rotation``), the
+identity at rotation zero, so rotation zero generates exactly what it generated
+before the wheel. From rotation one, a floor generated on a miss reads the run
+that turned the wheel to its rotation (``floors.turn.previous_run``) and
+carries that record's rumors whenever the record is non-empty, for every world;
+rotation zero never reads the record (RFC 0010 D-MEMORY (proposed;
+ARCHITECTURE.md entry pending #538)). On the same miss it reads the rotation
+grammar's stored moves for its rotation (``floors.turn.stored_moves``, RFC 0010
+A5), rechecks them against that record and builds the floor with them; moves
+that fail the recheck, or fail to apply, build it without them, and never fail
+the serve. A stored floor is never edited by a move.
 
-A stored document is immutable except where a writer below says otherwise:
-``apply_backfill`` moves ``personas`` and ``spawns`` after a death,
-``apply_persona_text`` (RFC 0010 S3) rewrites one persona's ``text`` and sets
-its ``source`` to ``model`` after the floor is first served, and a third
-writer, ``apply_floor_name`` (RFC 0010 A3), sets the document's ``name`` once.
-Generation itself stays sync and pure and stores the recorded text; when the
-gate is on, the winning insert enqueues one ``generation_job`` per persona, and
-from rotation one a floor-name job for a floor the previous run touched, in its
-own transaction, and a scheduler registered by ``main.lifespan`` starts them
-after the commit. This module imports no service, so it owns no model call.
+A stored document is immutable except where a writer in ``floors.writers``
+says otherwise. Generation itself stays sync and pure and stores the recorded
+text; when the gate is on, the winning insert enqueues one ``generation_job``
+per persona, and from rotation one a floor-name job for a floor the previous
+run touched, in its own transaction, and a scheduler registered by
+``main.lifespan`` starts them after the commit. This module imports no
+service, so it owns no model call.
 """
 
 from __future__ import annotations
 
-import enum
 import hashlib
 import logging
 from collections.abc import Callable, Sequence
-from copy import deepcopy
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from functools import cache
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from pydantic import TypeAdapter
-from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
-from isekai_oracle.contract.floor import RESPAWN_AFTER_TICKS_FIELD, Floor, Persona, PersonaName
+from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.rotation import RotationMove
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
-from isekai_oracle.floors import curves, layout, rotation_moves, turn
-from isekai_oracle.floors import events as events_module
 from isekai_oracle.floors import personas as personas_module
+from isekai_oracle.floors import rotation_moves, turn
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
-from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
+from isekai_oracle.floors.store import read_record
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
@@ -75,23 +65,6 @@ LOGGER = logging.getLogger(__name__)
 # floor_record.seed is a 32-bit signed column, so the derived seed is masked
 # into that range rather than widened -- a world seed has no need of 64 bits.
 SEED_MASK = 0x7FFFFFFF
-
-# The seconds-valued field `respawn_after_s` was replaced (RFC 0009 B3). It is
-# read only by the explicit operator migration below.
-LEGACY_RESPAWN_AFTER_S = "respawn_after_s"
-FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
-PERSONA_TEXT_RESOURCE = "floor_persona_text"
-PERSONA_TEXT_SOURCE_MODEL = "model"
-FLOOR_NAME_RESOURCE = "floor_name"
-
-_FLOOR_NAME_ADAPTER: TypeAdapter[str] = TypeAdapter(PersonaName)
-
-
-class FloorMigrationRequiredError(RuntimeError):
-    """A stored floor must be migrated before the strict contract read can serve it."""
-
-    def __init__(self, world: str, floor: int) -> None:
-        super().__init__(f"floor {floor} in world {world} requires the explicit floor migration before it can be read")
 
 
 @cache
@@ -145,22 +118,6 @@ def register_generation_job_scheduler(scheduler: GenerationJobScheduler | None) 
         _GENERATION_JOB_SCHEDULER.append(scheduler)
 
 
-class PersonaTextOutcome(enum.StrEnum):
-    """What ``apply_persona_text`` did, so a job can tell "already written" from "nobody to write for"."""
-
-    APPLIED = "applied"
-    ALREADY_MODEL = "already_model"
-    NOT_APPLICABLE = "not_applicable"
-
-
-class FloorNameOutcome(enum.StrEnum):
-    """What ``apply_floor_name`` did, so a job can tell "already named" from "no floor to name"."""
-
-    APPLIED = "applied"
-    ALREADY_NAMED = "already_named"
-    NOT_APPLICABLE = "not_applicable"
-
-
 def seed_for_rotation(world_seed: int, rotation: int) -> int:
     """A rotation's seed: the world seed turned by keyed RNG of ``(world seed, rotation)``.
 
@@ -183,16 +140,6 @@ def seed_for_world(world: str, rotation: int = 0) -> int:
     """
     digest = hashlib.blake2b(world.encode(), digest_size=4).digest()
     return seed_for_rotation(int.from_bytes(digest, "big") & SEED_MASK, rotation)
-
-
-async def _read_record(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
-    result = await session.execute(
-        select(FloorRecord).where(
-            col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor
-        )
-    )
-    record: FloorRecord | None = result.scalar_one_or_none()
-    return record
 
 
 async def generate_floor(
@@ -231,7 +178,7 @@ async def generate_floor(
     chosen = options or _DEFAULT_OPTIONS
     served = chosen.rotation if chosen.rotation is not None else await turn.current_rotation(session, world)
     rotation_seed = seed_for_rotation(seed, served)
-    existing = await _read_record(session, world, floor, served)
+    existing = await read_record(session, world, floor, served)
     if existing is not None:
         if _persona_jobs_on(chosen):
             document = Floor.model_validate(existing.document)
@@ -277,7 +224,7 @@ async def generate_floor(
     if job_ids:
         _schedule_persona_jobs(job_ids, key)
 
-    stored = await _read_record(session, world, floor, served)
+    stored = await read_record(session, world, floor, served)
     if stored is None:  # pragma: no cover - the insert above guarantees a row
         return document
     return _cached(stored, rotation_seed)
@@ -527,711 +474,6 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
     return Floor.model_validate(record.document)
 
 
-def _fill_room(stored_room: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
-    """Fill ``w``/``h`` independently -- a room stored with only one must not have it clobbered."""
-    missing_w = "w" not in stored_room
-    missing_h = "h" not in stored_room
-    if not missing_w and not missing_h:
-        return stored_room, False
-    room = dict(stored_room)
-    derived_w, derived_h = layout.room_size(seed, floor, room["id"], RoomKind(room["kind"]))
-    if missing_w:
-        room["w"] = derived_w
-    if missing_h:
-        room["h"] = derived_h
-    return room, True
-
-
-def _fill_persona(stored_persona: dict[str, Any], seed: int, floor: int) -> tuple[dict[str, Any], bool]:
-    """Fill disposition/will_max/hp_max independently, each from its own presence check."""
-    missing_disposition = "disposition" not in stored_persona
-    missing_will_max = "will_max" not in stored_persona
-    missing_hp_max = "hp_max" not in stored_persona
-    if not (missing_disposition or missing_will_max or missing_hp_max):
-        return stored_persona, False
-    persona = dict(stored_persona)
-    if missing_disposition:
-        persona["disposition"] = personas_module.persona_disposition(seed, floor, persona["id"], persona["archetype"])
-    if missing_will_max:
-        persona["will_max"] = curves.persona_will_max(floor)
-    if missing_hp_max:
-        persona["hp_max"] = curves.persona_hp_max(floor)
-    return persona, True
-
-
-def _fill_boss(stored_boss: dict[str, Any], floor: int) -> tuple[dict[str, Any], bool]:
-    """Fill hp_max/will_max independently, each from its own presence check."""
-    missing_hp = "hp_max" not in stored_boss
-    missing_will = "will_max" not in stored_boss
-    if not missing_hp and not missing_will:
-        return stored_boss, False
-    boss = dict(stored_boss)
-    if missing_hp:
-        boss["hp_max"] = curves.boss_hp_max(floor)
-    if missing_will:
-        boss["will_max"] = curves.boss_will_max(floor)
-    return boss, True
-
-
-def _fill_spawn(stored_spawn: dict[str, Any], floor: int) -> tuple[dict[str, Any], bool]:
-    """Fill hp_max/strike_power independently, each from its own presence check.
-
-    A hostile's pair comes from the floor's D-FODDER curves, which is the same
-    arithmetic ``roster.generate_roster`` runs; anything else keeps the flat
-    numbers a persona's neutral spawn is generated with. Neither depends on the
-    spawn's own key -- both are pure functions of ``floor`` -- so there is no
-    stream to draw from and nothing for generation and fill to disagree about.
-    """
-    missing_hp = "hp_max" not in stored_spawn
-    missing_strike = "strike_power" not in stored_spawn
-    if not missing_hp and not missing_strike:
-        return stored_spawn, False
-    hostile = stored_spawn.get("actor_kind") == ActorKind.HOSTILE.value
-    spawn = dict(stored_spawn)
-    if missing_hp:
-        spawn["hp_max"] = curves.hostile_hp_max(floor) if hostile else curves.HOSTILE_HP_MAX_DEFAULT
-    if missing_strike:
-        spawn["strike_power"] = curves.hostile_strike_power(floor) if hostile else curves.HOSTILE_STRIKE_POWER_DEFAULT
-    return spawn, True
-
-
-_BRAVEST_FIELDS = ("name", "will_max", "motif_id")
-
-
-def _missing_bravest_fields(stored_event: dict[str, Any]) -> list[str]:
-    """The D-BRAVEST fields a stored miniboss predates; always none for any other kind."""
-    if stored_event["kind"] != FloorEventKind.MINIBOSS.value:
-        return []
-    return [field for field in _BRAVEST_FIELDS if field not in stored_event]
-
-
-def _fill_bravest(
-    stored_event: dict[str, Any], missing: list[str], seed: int, floor: int, existing: list[Persona]
-) -> dict[str, Any]:
-    """Fill each missing field independently; the copy is rewritten only alongside a newly drawn name."""
-    derived = events_module.bravest_fields(seed, floor, stored_event["id"], existing)
-    event = dict(stored_event)
-    for field in missing:
-        event[field] = derived[field]
-    if "name" in missing:
-        event["title"] = derived["title"]
-        event["text"] = derived["text"]
-    return event
-
-
-def _fill_events(
-    stored_events: list[dict[str, Any]], people: list[dict[str, Any]], seed: int, floor: int
-) -> tuple[list[dict[str, Any]], list[str]]:
-    """Fill every stored miniboss that predates D-BRAVEST, naming each filled event's id for the audit log."""
-    floor_events = []
-    filled_ids: list[str] = []
-    # Validated lazily: only a miniboss needing a fill needs the collision check.
-    existing_personas: list[Persona] | None = None
-    for stored_event in stored_events:
-        missing = _missing_bravest_fields(stored_event)
-        if not missing:
-            floor_events.append(stored_event)
-            continue
-        if existing_personas is None:
-            existing_personas = [Persona.model_validate(persona) for persona in people]
-        floor_events.append(_fill_bravest(stored_event, missing, seed, floor, existing_personas))
-        filled_ids.append(stored_event["id"])
-    return floor_events, filled_ids
-
-
-def _fill_missing_fields(
-    document: dict[str, Any], seed: int, floor: int
-) -> tuple[dict[str, Any], bool, dict[str, Any]]:
-    """Add only the contract fields a stored document predates, deriving each from its own key.
-
-    Keys already present are copied through untouched: a stored floor wins, the
-    same rule ``_cached`` applies to the seed. Presence is checked key by key
-    rather than by catching a ``ValidationError``, so a document that is
-    invalid for some unrelated reason surfaces as an error instead of being
-    silently "repaired". An entity needing no fill is appended by reference,
-    not copied, so the steady-state (already-filled) case -- the common one on
-    this GET hot path -- does no extra per-request allocation.
-
-    The third return value names which entities were actually filled, for the
-    caller's audit log -- a bare "something changed" boolean can't tell a
-    future reader which rooms or personas gained values. Spawns are named by
-    position rather than by id, because a spawn entry has none.
-    """
-    changed = False
-    events_missing = "events" not in document
-    changed = changed or events_missing
-    filled_room_ids: list[str] = []
-    filled_persona_ids: list[str] = []
-
-    rooms = []
-    for stored_room in document["rooms"]:
-        room, room_changed = _fill_room(stored_room, seed, floor)
-        if room_changed:
-            changed = True
-            filled_room_ids.append(room["id"])
-        rooms.append(room)
-
-    people = []
-    for stored_persona in document["personas"]:
-        persona, persona_changed = _fill_persona(stored_persona, seed, floor)
-        if persona_changed:
-            changed = True
-            filled_persona_ids.append(persona["id"])
-        people.append(persona)
-
-    floor_events, filled_miniboss_event_ids = _fill_events(document.get("events", []), people, seed, floor)
-    changed = changed or bool(filled_miniboss_event_ids)
-
-    spawns = []
-    filled_spawn_indices: list[int] = []
-    for index, stored_spawn in enumerate(document["spawns"]):
-        spawn, spawn_changed = _fill_spawn(stored_spawn, floor)
-        if spawn_changed:
-            changed = True
-            filled_spawn_indices.append(index)
-        spawns.append(spawn)
-
-    # A floor off the boss cadence carries no `boss` at all (D-CADENCE), and an
-    # absent boss stays absent: there is nothing to fill and nothing to invent.
-    has_boss = "boss" in document
-    boss, boss_filled = _fill_boss(document["boss"], floor) if has_boss else ({}, False)
-    changed = changed or boss_filled
-
-    heal_on_kill_missing = "heal_on_kill" not in document
-    stairs_room_missing = "stairs_room" not in document
-    respawn_after_ticks_missing = RESPAWN_AFTER_TICKS_FIELD not in document
-    # RFC 0009 B3 renamed the field from seconds to ticks; the old key is not in
-    # the contract any more, so a document still carrying it has to lose it.
-    legacy_respawn_present = LEGACY_RESPAWN_AFTER_S in document
-    changed = (
-        changed or heal_on_kill_missing or stairs_room_missing or respawn_after_ticks_missing or legacy_respawn_present
-    )
-
-    if not changed:
-        return document, False, {}
-
-    delta = {
-        "filled_room_ids": filled_room_ids,
-        "filled_persona_ids": filled_persona_ids,
-        "filled_spawn_indices": filled_spawn_indices,
-        "boss_filled": boss_filled,
-        "events_filled": events_missing,
-        "filled_miniboss_event_ids": filled_miniboss_event_ids,
-        "heal_on_kill_filled": heal_on_kill_missing,
-        "stairs_room_filled": stairs_room_missing,
-        "respawn_after_ticks_filled": respawn_after_ticks_missing,
-        "legacy_respawn_after_s_migrated": legacy_respawn_present,
-    }
-    # The already-filled boss, so a document predating both fields still lands
-    # the stairs on a room that exists rather than on a missing key. A bossless
-    # document has no such fallback and never needs one: it is generated with a
-    # `stairs_room` from the start, so only a legacy boss floor can reach here
-    # short of one. A document with neither key is not a legacy shape at all --
-    # nothing generates or backfills into that state -- so it is named as a
-    # violation here instead of falling through to `boss["room"]`'s KeyError.
-    if stairs_room_missing and not has_boss:
-        msg = f"floor {floor} document is missing both 'boss' and 'stairs_room' -- cannot backfill stairs_room"
-        raise ValueError(msg)
-    stairs_room = boss["room"] if stairs_room_missing else document["stairs_room"]
-    filled = {
-        **document,
-        "rooms": rooms,
-        "personas": people,
-        "spawns": spawns,
-        "heal_on_kill": document.get("heal_on_kill", curves.heal_on_kill(floor)),
-        "stairs_room": stairs_room,
-        RESPAWN_AFTER_TICKS_FIELD: document.get(RESPAWN_AFTER_TICKS_FIELD, _legacy_respawn_after_ticks(document)),
-        "events": floor_events,
-    }
-    filled.pop(LEGACY_RESPAWN_AFTER_S, None)
-    if has_boss:
-        filled["boss"] = boss
-    return filled, True, delta
-
-
-def _legacy_respawn_after_ticks(document: dict[str, Any]) -> int:
-    """A document written in seconds keeps its own wait, converted; one with no wait gets the default."""
-    if LEGACY_RESPAWN_AFTER_S not in document:
-        return curves.RESPAWN_AFTER_TICKS_DEFAULT
-    return round(float(document[LEGACY_RESPAWN_AFTER_S]) * curves.TICKS_PER_LEGACY_SECOND)
-
-
-async def read_floor(session: AsyncSession, world: str, floor: int, rotation: int | None = None) -> Floor | None:
-    """Return ``(world, rotation, floor)``'s document, filling in-memory anything a legacy row predates.
-
-    ``rotation`` of ``None`` is the world's current rotation
-    (``floors.turn.current_rotation``, which never waits) -- the contract for a
-    reader that resolves by event id, which carries no rotation. A reader that
-    resolves by persona id passes the rotation the id carries. Never generates:
-    a miss is ``None``.
-
-    The fill is served, never written back here -- the player may already be
-    standing on this floor, and a read is not the place to take a row lock or
-    grow the audit log. ``migrate_floor_document``/``migrate_all_floor_documents``
-    (fronted by ``python -m isekai_oracle.floors.migrate``) are the only path
-    that persists a fill, each under its own durable before/after audit a read
-    has no reason to create. A document that is invalid for a reason the fill
-    cannot repair (missing both ``boss`` and ``stairs_room``, or otherwise not
-    shaped like a floor at all) still raises ``FloorMigrationRequiredError``,
-    since serving a guess there would be inventing state, not filling it.
-    """
-    served = rotation if rotation is not None else await turn.current_rotation(session, world)
-    record = await _read_record(session, world, floor, served)
-    if record is None:
-        return None
-    try:
-        filled, changed, delta = _fill_missing_fields(record.document, record.seed, floor)
-        if not changed:
-            return _cached(record, record.seed)
-        validated = Floor.model_validate(filled)
-    except (KeyError, TypeError, ValueError) as exc:
-        raise FloorMigrationRequiredError(world, floor) from exc
-    LOGGER.warning(
-        "floor_document_filled",
-        extra={
-            **get_logging_context(),
-            "world": world,
-            "floor": floor,
-            "rotation": record.rotation,
-            "seed": record.seed,
-            **delta,
-        },
-    )
-    return validated
-
-
-async def migrate_all_floor_documents(
-    session: AsyncSession,
-    world: str,
-    *,
-    dry_run: bool = False,
-    initiator: str = "operator",
-    reason: str = "RFC 0009 B3 floor document migration",
-) -> list[dict[str, Any]]:
-    """Migrate every stored floor in one explicitly selected world.
-
-    The command intentionally snapshots the row keys first: each individual
-    migration retains the audited transaction and lock semantics of
-    ``migrate_floor_document`` while a concurrent floor insert is left for a
-    later invocation.
-    """
-    result = await session.execute(
-        select(FloorRecord.world, FloorRecord.rotation, FloorRecord.floor)
-        .where(col(FloorRecord.world) == world)
-        .order_by(FloorRecord.world, FloorRecord.rotation, FloorRecord.floor)
-    )
-    rows = result.all()
-    migrated: list[dict[str, Any]] = []
-    for row_world, rotation, floor in rows:
-        entry = await migrate_floor_document(
-            session,
-            str(row_world),
-            int(floor),
-            rotation=int(rotation),
-            dry_run=dry_run,
-            initiator=initiator,
-            reason=reason,
-        )
-        if entry is not None:
-            migrated.append(entry)
-    return migrated
-
-
-async def migrate_floor_document(  # noqa: PLR0913
-    session: AsyncSession,
-    world: str,
-    floor: int,
-    *,
-    rotation: int = 0,
-    dry_run: bool = False,
-    initiator: str = "operator",
-    reason: str = "RFC 0009 B3 floor document migration",
-) -> dict[str, Any] | None:
-    """Migrate one stored floor of one rotation explicitly, with a durable before/after audit.
-
-    A dry run computes the exact rewrite without taking a lock or writing. A
-    real run records the complete original and rewritten documents in the same
-    transaction as the update, so the audit row is the rollback source.
-    """
-    record = (
-        await _read_record(session, world, floor, rotation)
-        if dry_run
-        else await _read_record_for_update(session, world, floor, rotation)
-    )
-    if record is None:
-        return None
-
-    before = deepcopy(record.document)
-    after, changed, delta = _fill_missing_fields(before, record.seed, floor)
-    result: dict[str, Any] = {
-        "world": world,
-        "floor": floor,
-        "rotation": rotation,
-        "changed": changed,
-        "before": before,
-        "after": after,
-        "delta": delta,
-    }
-    if dry_run or not changed:
-        return result
-
-    # The id is minted here rather than read back from the server default, so
-    # the migration id survives the commit without a flush or a refresh.
-    migration_id = uuid4()
-    audit = ActivityLog(
-        id=migration_id,
-        action=ActivityAction.UPDATE,
-        resource_type=FLOOR_MIGRATION_RESOURCE,
-        resource_id=record.id,
-        details={
-            "world": world,
-            "floor": floor,
-            "rotation": rotation,
-            "before": before,
-            "after": after,
-            "timestamp": datetime.now(UTC).isoformat(),
-            "initiator": initiator,
-            "reason": reason,
-            "delta": delta,
-        },
-    )
-    record.document = after
-    session.add(record)
-    session.add(audit)
-    await session.commit()
-    result["migration_id"] = migration_id
-    LOGGER.warning(
-        "floor_document_migrated",
-        extra={
-            **get_logging_context(),
-            "world": world,
-            "floor": floor,
-            "rotation": rotation,
-            "seed": record.seed,
-            "migration_id": str(migration_id),
-            **delta,
-        },
-    )
-    return result
-
-
-async def rollback_floor_migration(
-    session: AsyncSession,
-    migration_id: UUID,
-    *,
-    initiator: str = "operator",
-    reason: str = "rollback of RFC 0009 B3 floor document migration",
-) -> dict[str, Any]:
-    """Restore a migrated floor from its durable audit snapshot.
-
-    Rollback refuses to overwrite a subsequent change: the stored document
-    must still equal the audited ``after`` value. It returns the restored
-    document as stored, not a ``Floor``: the snapshot is the pre-migration
-    shape, which the strict contract read rejects until it is migrated again.
-    An audit row written before the wheel carries no ``rotation`` and is
-    rotation 0, which is the only rotation that existed then.
-    """
-    result = await session.execute(
-        select(ActivityLog).where(
-            ActivityLog.id == migration_id,
-            ActivityLog.resource_type == FLOOR_MIGRATION_RESOURCE,
-        )
-    )
-    audit: ActivityLog | None = result.scalar_one_or_none()
-    if audit is None:
-        message = f"floor migration {migration_id} was not found"
-        raise LookupError(message)
-
-    details = audit.details
-    record = await _read_record_for_update(
-        session, str(details["world"]), int(details["floor"]), int(details.get("rotation", 0))
-    )
-    if record is None:
-        message = f"floor {details['floor']} in world {details['world']} was not found"
-        raise LookupError(message)
-    if record.document != details["after"]:
-        message = "floor document changed after migration; refusing unsafe rollback"
-        raise RuntimeError(message)
-
-    before = deepcopy(record.document)
-    after: dict[str, Any] = deepcopy(details["before"])
-    rollback_audit = ActivityLog(
-        action=ActivityAction.UPDATE,
-        resource_type=FLOOR_MIGRATION_RESOURCE,
-        resource_id=record.id,
-        details={
-            "world": record.world,
-            "floor": record.floor,
-            "rotation": record.rotation,
-            "before": before,
-            "after": after,
-            "timestamp": datetime.now(UTC).isoformat(),
-            "initiator": initiator,
-            "reason": reason,
-            "rollback_of": str(migration_id),
-        },
-    )
-    record.document = after
-    session.add(record)
-    session.add(rollback_audit)
-    await session.commit()
-    return after
-
-
-async def apply_backfill(
-    session: AsyncSession,
-    world: str,
-    floor: int,
-    dead_persona_id: str,
-    replacement: Persona,
-) -> Floor:
-    """Retire a killed persona and put ``replacement`` on the floor in their place (C4).
-
-    The immutability rule this module exists to enforce is specific, not blanket:
-    no value already stored in ``rooms``, ``edges``, ``seed``, ``boss``,
-    ``checkpoint``, ``stairs_room``, ``heal_on_kill`` or ``rumors`` ever changes,
-    because a player may be standing in those rooms and the rumor pool is a
-    floor's own record. A document that predates a contract field first gets the
-    same fill as the explicit migration, from the same keyed functions, so a
-    missing field is added and nothing present moves. ``personas`` and ``spawns``
-    are the two lists a death legitimately moves.
-
-    The dead persona is retired in place rather than deleted. A rumor naming
-    them still has someone to name, and a game holding the old document does not
-    have an entry vanish out from under it -- what disappears is their *spawn*,
-    which is the thing that would otherwise stand them back up.
-
-    Idempotent by construction, which is what makes a redrive safe: an already
-    retired persona has no spawn left to drop, and a replacement already in the
-    list is not appended twice. Locked with ``FOR UPDATE`` because two deaths on
-    one floor would otherwise read the same document and each write their own
-    replacement over the other's.
-
-    The row is the dead persona's own rotation, read off its id: a persona id
-    always carries the rotation of the document it stands on, so this is the
-    row the backfill job read, even after the wheel has turned past it.
-    """
-    record = await _read_record_for_update(session, world, floor, personas_module.persona_rotation(dead_persona_id))
-    if record is None:
-        msg = f"no floor {floor} in world {world} to backfill"
-        raise LookupError(msg)
-
-    document: dict[str, Any] = dict(record.document)
-    document, _, _ = _fill_missing_fields(document, record.seed, floor)
-    personas: list[dict[str, Any]] = [dict(entry) for entry in document["personas"]]
-    if any(entry["id"] == replacement.id for entry in personas):
-        return Floor.model_validate(document)
-
-    retired_any = False
-    for entry in personas:
-        if entry["id"] == dead_persona_id:
-            entry["retired"] = True
-            retired_any = True
-    if not retired_any:
-        msg = f"floor {floor} in world {world} has no persona {dead_persona_id}"
-        raise LookupError(msg)
-
-    spawns = [entry for entry in document["spawns"] if entry.get("persona_id") != dead_persona_id]
-    personas.append(replacement.model_dump(mode="json"))
-    spawns.append(personas_module.spawn_for(replacement).model_dump(mode="json"))
-
-    record.document = {**document, "personas": personas, "spawns": spawns}
-    session.add(record)
-    await session.commit()
-    LOGGER.info(
-        "floor_backfilled",
-        extra={
-            **get_logging_context(),
-            "world": world,
-            "floor": floor,
-            "rotation": record.rotation,
-            "dead_persona_id": dead_persona_id,
-            "new_persona_id": replacement.id,
-        },
-    )
-    return Floor.model_validate(record.document)
-
-
-async def apply_persona_text(
-    session: AsyncSession, world: str, floor: int, persona_id: str, text: str
-) -> PersonaTextOutcome:
-    """Rewrite one persona's ``text`` and mark it ``source: model`` (RFC 0010 S3), and nothing else.
-
-    The second legitimate writer of a stored document, after ``apply_backfill``,
-    and narrower than it: one persona's ``text`` and ``source`` move, and every
-    other value -- the other personas, the count, ``rooms``, ``spawns`` -- is
-    written back exactly as stored. No missing-field fill is written either;
-    a stored persona that predates ``disposition``/``will_max``/``hp_max`` is
-    validated on a filled *copy*, so a legacy entry can neither raise here nor
-    gain a field.
-
-    The row is the persona's own rotation, read off its id, as
-    ``apply_backfill`` reads it. Locked through ``_read_record_for_update``,
-    which refreshes the row: a job read this floor before its model call, in
-    this same session, and without the refresh it would write over a sibling's
-    line. ``source: recorded`` is never written -- absent means recorded.
-
-    ``NOT_APPLICABLE`` when the floor or the persona is gone or the persona is
-    retired, ``ALREADY_MODEL`` when a concurrent or redriven job already wrote
-    it, ``APPLIED`` otherwise. Every return ends the transaction, so the row
-    lock is released before the caller's own terminal write.
-    """
-    record = await _read_record_for_update(session, world, floor, personas_module.persona_rotation(persona_id))
-    stored = None if record is None else next((p for p in record.document["personas"] if p["id"] == persona_id), None)
-    if record is None or stored is None or stored.get("retired"):
-        await session.commit()
-        return PersonaTextOutcome.NOT_APPLICABLE
-    if stored.get("source") == PERSONA_TEXT_SOURCE_MODEL:
-        await session.commit()
-        return PersonaTextOutcome.ALREADY_MODEL
-
-    rewritten = {**stored, "text": text, "source": PERSONA_TEXT_SOURCE_MODEL}
-    filled, _ = _fill_persona(rewritten, record.seed, floor)
-    Persona.model_validate(filled)
-    record.document = {
-        **record.document,
-        "personas": [rewritten if entry["id"] == persona_id else entry for entry in record.document["personas"]],
-    }
-    session.add(record)
-    generation_job_result = await session.execute(
-        select(GenerationJob.id).where(
-            GenerationJob.world == world,
-            GenerationJob.rotation == record.rotation,
-            GenerationJob.floor == floor,
-            GenerationJob.kind == GenerationJobKind.PERSONA,
-            GenerationJob.subject == persona_id,
-        )
-    )
-    generation_job = generation_job_result.scalar_one_or_none()
-    if generation_job is not None:
-        session.add(
-            ActivityLog(
-                id=uuid4(),
-                action=ActivityAction.UPDATE,
-                resource_type=PERSONA_TEXT_RESOURCE,
-                resource_id=record.id,
-                details={
-                    "world": world,
-                    "floor": floor,
-                    "rotation": record.rotation,
-                    "persona_id": persona_id,
-                    "job_id": str(generation_job),
-                    "before": {"text": stored.get("text"), "source": stored.get("source")},
-                    "after": {"text": text, "source": PERSONA_TEXT_SOURCE_MODEL},
-                    "timestamp": datetime.now(UTC).isoformat(),
-                    "reason": "live persona generation",
-                },
-            )
-        )
-    await session.commit()
-    LOGGER.info(
-        "floor_persona_text_applied",
-        extra={
-            **get_logging_context(),
-            "world": world,
-            "floor": floor,
-            "rotation": record.rotation,
-            "persona_id": persona_id,
-        },
-    )
-    return PersonaTextOutcome.APPLIED
-
-
-async def apply_floor_name(
-    session: AsyncSession, world: str, floor: int, rotation: int, name: str
-) -> FloorNameOutcome:
-    """Set the document's one ``name`` field (RFC 0010 A3), once, and nothing else.
-
-    The third legitimate writer of a stored document, after ``apply_backfill``
-    and ``apply_persona_text``, and the narrowest: ``name`` is added and every
-    other value is written back exactly as stored. No missing-field fill is
-    written, so a legacy document gains nothing but its name. ``rotation`` is
-    passed in, not read off an id: a floor's id carries none.
-
-    Locked through ``_read_record_for_update`` for ``apply_persona_text``'s
-    reason. ``name`` is checked against ``PersonaName`` (1 to 40 characters)
-    before the lock is taken, and raises ``ValidationError`` when it is not
-    one; it is never cut.
-
-    ``NOT_APPLICABLE`` when the floor is gone, ``ALREADY_NAMED`` when a
-    concurrent or redriven job already named it, ``APPLIED`` otherwise. Every
-    return ends the transaction, so the row lock is released before the
-    caller's own terminal write.
-    """
-    valid = _FLOOR_NAME_ADAPTER.validate_python(name)
-    record = await _read_record_for_update(session, world, floor, rotation)
-    if record is None:
-        await session.commit()
-        return FloorNameOutcome.NOT_APPLICABLE
-    if record.document.get("name") is not None:
-        await session.commit()
-        return FloorNameOutcome.ALREADY_NAMED
-
-    generation_job_result = await session.execute(
-        select(GenerationJob.id).where(
-            GenerationJob.world == world,
-            GenerationJob.rotation == record.rotation,
-            GenerationJob.floor == floor,
-            GenerationJob.kind == GenerationJobKind.FLOOR_NAME,
-            GenerationJob.subject == record.document["id"],
-        )
-    )
-    generation_job = generation_job_result.scalar_one_or_none()
-    record.document = {**record.document, "name": valid}
-    session.add(record)
-    audit_details: dict[str, Any] = {
-        "world": world,
-        "floor": floor,
-        "rotation": record.rotation,
-        "before": {"name": None},
-        "after": {"name": valid},
-        "timestamp": datetime.now(UTC).isoformat(),
-    }
-    if generation_job is None:
-        audit_details.update(
-            {"initiator": "floors.service.apply_floor_name", "reason": "direct floor name application"}
-        )
-    else:
-        audit_details.update({"job_id": str(generation_job), "reason": "live floor name generation"})
-    session.add(
-        ActivityLog(
-            id=uuid4(),
-            action=ActivityAction.UPDATE,
-            resource_type=FLOOR_NAME_RESOURCE,
-            resource_id=record.id,
-            details=audit_details,
-        )
-    )
-    await session.commit()
-    LOGGER.info(
-        "floor_name_applied",
-        extra={**get_logging_context(), "world": world, "floor": floor, "rotation": record.rotation},
-    )
-    return FloorNameOutcome.APPLIED
-
-
-async def _read_record_for_update(session: AsyncSession, world: str, floor: int, rotation: int) -> FloorRecord | None:
-    """``_read_record`` with the row lock a read-modify-write of the document needs.
-
-    ``populate_existing`` refreshes a row already in the session's identity
-    map. Sessions use ``expire_on_commit=False`` (``db/session.py``), so
-    ``FOR UPDATE`` alone returns the locked row's *stale* ``record.document``
-    to a session that loaded it earlier and still holds it, and that writer
-    would put its change on top of the old document, wiping whatever landed in
-    between -- a sibling persona's line, or a backfill. The identity map holds
-    a row weakly, so whether a session still has it depends on who kept a
-    reference; a lock that is only correct when nobody did is not one.
-    """
-    result = await session.execute(
-        select(FloorRecord)
-        .where(col(FloorRecord.world) == world, col(FloorRecord.rotation) == rotation, col(FloorRecord.floor) == floor)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    record: FloorRecord | None = result.scalar_one_or_none()
-    return record
-
-
 async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> None:
     """Entering floor N generates floor N+1 of the current rotation, at most once, never raising.
 
@@ -1249,7 +491,7 @@ async def on_floor_entered(session: AsyncSession, world: str, floor: int) -> Non
     rotation: int | None = None
     try:
         rotation = await turn.current_rotation(session, world)
-        if await _read_record(session, world, next_floor, rotation) is not None:
+        if await read_record(session, world, next_floor, rotation) is not None:
             return
         stage = "generate"
         await generate_floor(

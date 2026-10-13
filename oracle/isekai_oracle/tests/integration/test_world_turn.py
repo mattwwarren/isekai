@@ -30,6 +30,7 @@ from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN, Account, D
 from isekai_oracle.contract.rotation import Rotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
+from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.rotation_moves import StoredMoves, dump_moves
@@ -117,7 +118,7 @@ class TestTurnWorld:
         assert await turn.current_rotation(session, WORLD) == 0
         assert await turn.serving_rotation(session, WORLD) == 0
         await floor_service.generate_floor(session, WORLD, FLOOR, floor_service.seed_for_world(WORLD))
-        assert await floor_service.read_floor(session, WORLD, FLOOR) is not None
+        assert await floor_fill.read_floor(session, WORLD, FLOOR) is not None
 
         assert await world_record_row(session_maker, WORLD) is None
 
@@ -302,7 +303,7 @@ class TestServingRotation:
         assert logged_number(record, "served_rotation") == 0
         assert logged_number(record, "waited_s") >= 0.3
         assert logged_number(record, "bound_s") == 0.3
-        assert await floor_service.read_floor(session, WORLD, FLOOR, rotation=served) is not None
+        assert await floor_fill.read_floor(session, WORLD, FLOOR, rotation=served) is not None
 
     async def test_a_flag_that_clears_serves_the_new_rotation_before_the_bound(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
@@ -383,7 +384,7 @@ class TestNothingButTheFloorRouteWaits:
         await commit_world_record(session_maker, world, rotation=1, turning=True)
         flagged()
 
-        read = await floor_service.read_floor(session, world, FLOOR)
+        read = await floor_fill.read_floor(session, world, FLOOR)
         generated = await floor_service.generate_floor(session, world, FLOOR + 1, seed)
         await floor_service.on_floor_entered(session, world, FLOOR + 1)
 

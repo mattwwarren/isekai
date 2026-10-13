@@ -23,7 +23,8 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   logging, and job persistence in `invention/`; `floors/persona_source.py`
   ships only `RecordedPersonaSource`, and a persona's live line is a job
   (`services/generation_job_service.py`, RFC 0010 S3), not a second source
-- Floors (`floors/` — layout, roster, rumors, service, document) — D-FLOOR
+- Floors (`floors/` — layout, roster, rumors, service, store, fill, writers,
+  document_migration, document) — D-FLOOR
 - Personas (`floors/personas.py`, `floors/persona_source.py`) — D-NPC
 - Persistence (`models/`, `db/`, `alembic/`)
 
@@ -44,7 +45,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md entry pending #538); `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW (proposed; ARCHITECTURE.md entry pending #538); `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538) — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538)
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
 - `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
@@ -70,31 +71,33 @@ and enforces a 90% coverage gate (`--cov-fail-under=90` in `pyproject.toml`).
 
 A stored floor document is immutable. `floors/service.py` never regenerates
 one: `generate_floor` returns the stored row when it exists (even under a
-different seed), and `read_floor` fills in only the contract fields a stored
-document predates, leaving every field already present byte-identical. The
-player may be standing in these rooms — regenerating would move them.
+different seed), and `read_floor` (`floors/fill.py`) fills in only the
+contract fields a stored document predates, leaving every field already present
+byte-identical. The player may be standing in these rooms — regenerating would
+move them.
 
-Three writers may change a stored document after it is first served, and each
-moves only what it names. `apply_backfill` retires a killed persona and adds
-the replacement and its spawn. `apply_persona_text` (RFC 0010 S3) rewrites one
-persona's `text` and sets its `source` to `model`, never the count and never
-`source: recorded` (absent means recorded). `apply_floor_name` (RFC 0010 A3)
-sets the document's one `name` field and nothing else, once: a floor that
-already has a name is left as it is, and a floor the previous run never
-reached has none. The jobs that call these two are enqueued by
-`generate_floor`'s winning insert under the same `GenerationOptions.persona_jobs`
-gate (`None` follows `ORACLE_MODEL_MODE=live`), the floor-name job only from
-rotation one and only for a floor the previous run touched, so a floor's
-persona lines and name can change after it is first served. A read-modify-write of a floor document takes
-its row lock through `_read_record_for_update`, which refreshes the row with
+Three writers (`floors/writers.py`) may change a stored document after it is
+first served, and each moves only what it names. `apply_backfill` retires a
+killed persona and adds the replacement and its spawn. `apply_persona_text`
+(RFC 0010 S3) rewrites one persona's `text` and sets its `source` to `model`,
+never the count and never `source: recorded` (absent means recorded).
+`apply_floor_name` (RFC 0010 A3) sets the document's one `name` field and
+nothing else, once: a floor that already has a name is left as it is, and a
+floor the previous run never reached has none. The jobs that call these two are
+enqueued by `generate_floor`'s winning insert under the same
+`GenerationOptions.persona_jobs` gate (`None` follows `ORACLE_MODEL_MODE=live`),
+the floor-name job only from rotation one and only for a floor the previous run
+touched, so a floor's persona lines and name can change after it is first
+served. A read-modify-write of a floor document takes its row lock through
+`floors.store.read_record_for_update`, which refreshes the row with
 `populate_existing=True`: sessions use `expire_on_commit=False`, and `FOR
 UPDATE` alone does not refresh a row a session already holds in its identity
-map. A floor-migration rollback (`rollback_floor_migration`) refuses, with
-`RuntimeError("floor document changed after migration; refusing unsafe
-rollback")`, on any floor whose stored document no longer equals the audited
-`after` — so it is refused, failing safe, on a floor whose personas were
-rewritten or that was named after the migration, as it already was after a
-backfill.
+map. A floor-migration rollback (`rollback_floor_migration` in
+`floors/document_migration.py`) refuses, with `RuntimeError("floor document
+changed after migration; refusing unsafe rollback")`, on any floor whose stored
+document no longer equals the audited `after` — so it is refused, failing safe,
+on a floor whose personas were rewritten or that was named after the migration,
+as it already was after a backfill.
 
 Adding a `GenerationJobKind` is a rolling-deployment boundary. Drain workers
 that predate the kind before enabling the producer gate. Once a row of the new

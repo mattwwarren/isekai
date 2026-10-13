@@ -52,7 +52,8 @@ from isekai_oracle.core.logging import LoggingMiddleware, configure_logging
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
-from isekai_oracle.floors.service import FloorMigrationRequiredError, register_generation_job_scheduler
+from isekai_oracle.floors.fill import FloorMigrationRequiredError
+from isekai_oracle.floors.service import register_generation_job_scheduler
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs

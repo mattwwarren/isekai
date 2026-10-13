@@ -13,13 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
-from isekai_oracle.floors import curves, events, layout, service
+from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, writers
+from isekai_oracle.floors.document_migration import MigrationOptions
+from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.floors.service import (
     GenerationOptions,
     generate_floor,
     on_floor_entered,
-    read_floor,
     seed_for_world,
 )
 from isekai_oracle.tests.helpers import capture_logs, logged_events
@@ -47,7 +48,7 @@ class CountingPersonaSource:
 
 
 async def _migrate_floor(session: AsyncSession, world: str, floor: int) -> dict[str, object]:
-    result = await service.migrate_floor_document(session, world, floor)
+    result = await document_migration.migrate_floor_document(session, world, floor)
     assert result is not None
     return result
 
@@ -173,7 +174,7 @@ class TestOnFloorEntered:
             msg = "the database is having a day"
             raise RuntimeError(msg)
 
-        monkeypatch.setattr("isekai_oracle.floors.service._read_record", explode)
+        monkeypatch.setattr("isekai_oracle.floors.service.read_record", explode)
 
         with capture_logs(service.LOGGER) as records:
             await on_floor_entered(session, WORLD, 3)
@@ -207,7 +208,7 @@ class TestReadFloor:
             session, WORLD, 3, seed_for_world(WORLD), GenerationOptions(persona_source=CountingPersonaSource())
         )
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
 
         assert read == generated
@@ -220,7 +221,7 @@ class TestReadFloor:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
         before = await _stored_document(session, WORLD, 3)
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
 
         assert read is not None
@@ -266,7 +267,7 @@ class TestReadFloor:
             stairs_room="room:1",
         )
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 7)
 
         assert read is not None
@@ -302,7 +303,7 @@ class TestReadFloor:
             ],
         )
 
-        with pytest.raises(service.FloorMigrationRequiredError, match="requires the explicit floor migration"):
+        with pytest.raises(fill.FloorMigrationRequiredError, match="requires the explicit floor migration"):
             await read_floor(session, WORLD, 8)
 
     @pytest.mark.asyncio
@@ -332,7 +333,7 @@ class TestReadFloor:
         """RFC 0009 B3: a stored ``respawn_after_s`` keeps its wait, in ticks, and leaves the document."""
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(document_migration.LOGGER) as records:
             await _migrate_floor(session, WORLD, 3)
             read = await read_floor(session, WORLD, 3)
 
@@ -350,7 +351,9 @@ class TestReadFloor:
     ) -> None:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
 
-        result = await service.migrate_floor_document(session, WORLD, 3, dry_run=True)
+        result = await document_migration.migrate_floor_document(
+            session, WORLD, 3, options=MigrationOptions(dry_run=True)
+        )
 
         assert result is not None
         assert result["changed"] is True
@@ -374,7 +377,7 @@ class TestReadFloor:
 
         migration_id = result["migration_id"]
         assert isinstance(migration_id, UUID)
-        restored = await service.rollback_floor_migration(session, migration_id)
+        restored = await document_migration.rollback_floor_migration(session, migration_id)
 
         assert restored == result["before"]
         assert await _stored_document(session, WORLD, 3) == result["before"]
@@ -393,7 +396,7 @@ class TestReadFloor:
         await _migrate_floor(session, WORLD, 3)
         await read_floor(session, WORLD, 3)
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(fill.LOGGER) as records:
             read = await read_floor(session, WORLD, 3)
 
         assert read is not None
@@ -562,7 +565,7 @@ class TestReadFloor:
             events=[bare, already_named],
         )
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(document_migration.LOGGER) as records:
             await _migrate_floor(session, WORLD, 5)
             read = await read_floor(session, WORLD, 5)
 
@@ -698,7 +701,7 @@ class TestReadFloor:
     ) -> None:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(document_migration.LOGGER) as records:
             await _migrate_floor(session, WORLD, 3)
             first = await read_floor(session, WORLD, 3)
             second = await read_floor(session, WORLD, 3)
@@ -737,7 +740,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert after.rooms == before.rooms
         assert after.edges == before.edges
@@ -753,7 +756,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert len(after.personas) == len(before.personas) + 1
         assert after.personas[-1].id == persona.id
@@ -765,7 +768,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert [entry.persona_id for entry in after.spawns].count(dead.id) == 0
         assert [entry.persona_id for entry in after.spawns].count(persona.id) == 1
@@ -779,7 +782,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        after = await service.apply_backfill(session, world, 3, dead.id, persona)
+        after = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         retired = next(entry for entry in after.personas if entry.id == dead.id)
         assert retired.retired is True
@@ -793,7 +796,7 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        await service.apply_backfill(session, world, 3, dead.id, persona)
+        await writers.apply_backfill(session, world, 3, dead.id, persona)
         reread = await read_floor(session, world, 3)
 
         assert reread is not None
@@ -806,8 +809,8 @@ class TestApplyBackfill:
         dead = before.personas[0]
         persona = self._replacement(before, dead.room)
 
-        once = await service.apply_backfill(session, world, 3, dead.id, persona)
-        twice = await service.apply_backfill(session, world, 3, dead.id, persona)
+        once = await writers.apply_backfill(session, world, 3, dead.id, persona)
+        twice = await writers.apply_backfill(session, world, 3, dead.id, persona)
 
         assert twice.personas == once.personas
         assert twice.spawns == once.spawns
@@ -819,7 +822,7 @@ class TestApplyBackfill:
         persona = self._replacement(document, document.personas[0].room)
 
         with pytest.raises(LookupError):
-            await service.apply_backfill(session, world, 9, "persona:9:0", persona)
+            await writers.apply_backfill(session, world, 9, "persona:9:0", persona)
 
     @pytest.mark.asyncio
     async def test_backfilling_a_legacy_floor_heals_it_first(
@@ -869,7 +872,7 @@ class TestApplyBackfill:
             hp_max=curves.persona_hp_max(3),
         )
 
-        after = await service.apply_backfill(session, world, 3, "persona:0", replacement)
+        after = await writers.apply_backfill(session, world, 3, "persona:0", replacement)
 
         assert after.heal_on_kill == curves.heal_on_kill(3)
         assert after.boss is not None

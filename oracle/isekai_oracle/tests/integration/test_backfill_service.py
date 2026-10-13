@@ -25,7 +25,8 @@ from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import turn
-from isekai_oracle.floors.service import generate_floor, read_floor, seed_for_world
+from isekai_oracle.floors.fill import read_floor
+from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import STAIR_RECORD_HEADING, BackfillPromptInput, build_backfill_prompt

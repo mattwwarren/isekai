@@ -84,7 +84,7 @@ def persona_disposition(seed: int, floor: int, persona_id: str, archetype: str) 
     Drawn from the persona's own key, never from ``generate_personas``'s shared
     stream: a persona's disposition must not move when the floor gains or loses
     a neighbour, which is also what lets a stored floor be filled in on read
-    (``floors.service.read_floor``) rather than regenerated.
+    (``floors.fill.read_floor``) rather than regenerated.
     """
     anchored = DISPOSITION_BY_ARCHETYPE.get(archetype)
     if anchored is not None:
