@@ -357,6 +357,33 @@ class TestAckCoverageGatesDelivery:
 
         assert await link_service.undelivered_grants(session, [actor]) != []
 
+    async def test_undispatched_grants_skips_dispatched_and_confirmed_skills(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        """What the reply to an ``offer_choice`` or an ``event`` sends: grants no frame has carried yet (#614)."""
+        mine, theirs = actor_factory(), actor_factory()
+        await grant_skill(mine, id="skill:tide-step", motif_id=CROWD)
+        await grant_skill(theirs, id="skill:their-step", motif_id=CROWD)
+
+        before = await link_service.undispatched_grants(session, [mine])
+
+        seq = link_service.next_seq()
+        link_service.record_dispatch(mine, seq, "skill:tide-step")
+        dispatched = await link_service.undispatched_grants(session, [mine])
+        # Dispatched but unconfirmed: a hello still resends it, an event or a pick's reply does not.
+        resendable = await link_service.undelivered_grants(session, [mine])
+
+        link_service.apply_ack(seq)
+        confirmed = await link_service.undispatched_grants(session, [mine])
+
+        assert [(owner, skill.id) for owner, skill in before] == [(mine, "skill:tide-step")]
+        assert dispatched == []
+        assert [(owner, skill.id) for owner, skill in resendable] == [(mine, "skill:tide-step")]
+        assert confirmed == []
+
     async def test_the_outbound_seq_is_monotonic_across_the_process(self) -> None:
         first = link_service.next_seq()
         second = link_service.next_seq()

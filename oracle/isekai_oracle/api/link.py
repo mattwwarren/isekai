@@ -191,6 +191,20 @@ class _Connection:
             if not skill.lineage:
                 stream_service.broadcast(actor, "grant", {"actor": actor, "skill": document})
 
+    async def send_undispatched_grants(self, session: AsyncSession) -> None:
+        """Hand over the grants no frame has carried yet, for the actors this socket hosts (#614).
+
+        Why it exists: a level-up pick's ``GrantedSkill`` is committed inside
+        the ``offer_choice`` dispatch itself, and the menu waits on it while the
+        game sends nothing, so the reply to the pick is the only frame the grant
+        can ride before ``GRANT_TIMEOUT_MS`` runs out. Scoped by this socket's
+        hosted actors the way ``send_offers`` is (#613): an ``offer_choice`` names
+        no actor, and another socket's grant is left for that socket's ``hello``.
+        Goes through ``send_grants``, so it is dispatched once and confirmed only
+        by an ack, exactly like every other grant.
+        """
+        await self.send_grants(await link_service.undispatched_grants(session, self._actors))
+
     async def send_refreshes(self, session: AsyncSession) -> None:
         """Hand over every floor whose document has moved, and every body that grew.
 
@@ -736,11 +750,14 @@ async def _dispatch_offer(
             prefetch=message.payload.prefetch,
         )
     else:
-        # The chosen skill is not dispatched here: it is an ordinary
-        # `GrantedSkill` row from the moment it commits, so the next `event` or
-        # `hello` carries it through the same undelivered-grant path every other
-        # grant takes. A second dispatch route for one skill is a second place
-        # the ack bookkeeping could disagree with itself.
+        # The chosen skill is an ordinary `GrantedSkill` row, committed by the
+        # time `resolve_offer_choice` returns, and this reply carries it through
+        # the same `send_grants` and `record_dispatch` path every other grant
+        # takes, so there is still one dispatch route for a skill and one place
+        # the ack bookkeeping reads. It is carried here and not left for the
+        # next `event` or `hello` because the menu waits on this grant while
+        # the game sends nothing (#614). The drain follows the resolve whatever
+        # it did: a decline or a replay just finds nothing owed.
         await connection.send("ack", {"seq": connection.inbound_watermark})
         await offer_service.resolve_offer_choice(
             session,
@@ -748,5 +765,6 @@ async def _dispatch_offer(
             skill_id=message.payload.skill_id,
             declined=message.payload.declined,
         )
+        await connection.send_undispatched_grants(session)
     await connection.send_refreshes(session)
     await connection.send_offers()

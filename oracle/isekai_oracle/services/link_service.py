@@ -422,7 +422,7 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
         "link_events_ingested",
         extra={**get_logging_context(), "events": len(events), "crossings": len(crossings)},
     )
-    return await _grants(session, actors, include_dispatched=False)
+    return await undispatched_grants(session, actors)
 
 
 async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> list[SkillFire]:
@@ -466,6 +466,11 @@ async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> li
 async def undelivered_grants(session: AsyncSession, actors: Iterable[str]) -> list[tuple[str, Skill]]:
     """Every granted skill no ack has confirmed, dispatched or not -- what a ``hello`` resends."""
     return await _grants(session, actors, include_dispatched=True)
+
+
+async def undispatched_grants(session: AsyncSession, actors: Iterable[str]) -> list[tuple[str, Skill]]:
+    """Grants no frame has carried yet; what the reply to an ``offer_choice`` and an ``event`` send."""
+    return await _grants(session, actors, include_dispatched=False)
 
 
 async def _grants(
