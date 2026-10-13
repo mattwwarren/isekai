@@ -201,7 +201,7 @@ func buffer() -> LinkBuffer:
 ## calls `configure()`, which drops the buffer, so a screen about to reload waits
 ## on this first. It scans for the terminal types rather than asking whether the
 ## buffer is empty: `receive_frame` enqueues the game's own `ack` for every inbound
-## frame and the oracle never answers one, so on a live link the buffer is never
+## frame and the oracle never acks one, so on a live link the buffer is never
 ## empty. No socket means no ack can arrive, so there is nothing to wait for.
 func terminal_frames_unacked() -> bool:
 	if _buffer == null or _peer == null:
@@ -254,6 +254,29 @@ func send_offer_choice(offer_id: String, skill_id: String) -> void:
 ## `presented_offer_id` instead of the wire correlation.
 func release_offer(offer_id: String) -> void:
 	_offer_actors.erase(offer_id)
+
+
+## Asks the oracle to hand over any offer it has ready, by sending an `ack`
+## carrying the inbound watermark (#609). The oracle only ever replies to a frame
+## it was sent, and a level-up menu that is listening sends none, so a finished
+## offer would otherwise sit until the listening deadline. The oracle drains its
+## ready offers when it handles an `ack`; the answer arrives as an ordinary
+## `offer` frame, through `offer_received`.
+##
+## Returns whether a frame was queued. Nothing is sent offline, with the socket
+## down or not yet greeted, or before any frame has been received: the contract
+## refuses an `ack` below seq 1, and an invalid frame makes the oracle close the
+## socket. The caller owns the throttle (`RunLevelUp.OFFER_POLL_INTERVAL_MS`):
+## called every frame this would queue an `ack` per frame and make the oracle
+## drain each time.
+func request_ready_offers() -> bool:
+	if _buffer == null or _peer == null or not _greeted:
+		return false
+	var watermark := _buffer.last_ack()
+	if watermark < 1:
+		return false
+	_buffer.enqueue(ContractLinkChecks.TYPE_ACK, {"seq": watermark})
+	return true
 
 
 ## Registers a body this client plays, per RFC 0004 A2's `hello.actors`: what
@@ -341,7 +364,9 @@ func poll(delta: float) -> void:
 ## own event-ack): without it, `link_service.apply_ack` never fires
 ## mid-connection and a dispatched grant sits `pending` until the next
 ## reconnect's hello (Risk-1). Excluding `ack` mirrors the oracle's own
-## dispatch, which never replies to one — replying would ack-of-ack forever.
+## dispatch, which never acks one — acking would ack-of-ack forever. The oracle
+## does answer a game-sent `ack` with any offer it has ready (#609), and that
+## answer is an `offer`, not an `ack`.
 func receive_frame(frame: Variant) -> void:
 	if typeof(frame) != TYPE_DICTIONARY:
 		push_error("link: a frame that is not an object")
@@ -396,7 +421,7 @@ func receive_frame(frame: Variant) -> void:
 			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_OFFER:
 			_emit_offer(payload)
-	# Never ack an ack: the oracle's own dispatch never replies to one either
+	# Never ack an ack: the oracle's own dispatch never acks one either
 	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
 	if frame["type"] != ContractLinkChecks.TYPE_ACK:
 		_buffer.enqueue(ContractLinkChecks.TYPE_ACK, {"seq": _buffer.last_ack()})

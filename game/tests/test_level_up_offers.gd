@@ -565,8 +565,117 @@ func test_late_grant_after_timeout_is_reconciled() -> void:
 	)
 
 
+## #609: a menu that is listening sends no event, and the oracle only replies to
+## an inbound frame, so the game nudges it with an `ack` on an interval. The
+## hello comes first because a link that has heard nothing has no watermark to
+## report, and `request_ready_offers` sends nothing then (an `ack` below seq 1
+## is a contract violation the oracle closes the socket over).
+func test_a_listening_menu_polls_the_oracle_and_renders_oracle_mode_without_canned() -> void:
+	TestSupport.connect_oracle_link()
+	_peer.deliver(TestSupport.make_hello_frame(1))
+	OracleLink.poll(TICK)
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:poll")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	var screen := _screen(player)
+	var baseline := _ack_count()
+
+	await TestSupport.advance_one_physics_frame(self)
+	OracleLink.poll(TICK)
+
+	assert_int(_ack_count()).override_failure_message("the first poll is immediate").is_equal(
+		baseline + 1
+	)
+	var acks := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)
+	assert_int(int((acks[acks.size() - 1]["payload"] as Dictionary)["seq"])).is_equal(1)
+
+	await TestSupport.advance_one_physics_frame(self)
+	OracleLink.poll(TICK)
+
+	(
+		assert_int(_ack_count())
+		. override_failure_message("a second poll inside the interval is a flood")
+		. is_equal(baseline + 1)
+	)
+
+	_arena.run_level_up._next_offer_poll_ms = Time.get_ticks_msec() - 1
+	await TestSupport.advance_one_physics_frame(self)
+	OracleLink.poll(TICK)
+
+	assert_int(_ack_count()).override_failure_message("a due poll goes out").is_equal(baseline + 2)
+
+	(
+		TestSupport
+		. deliver_offer(
+			_peer,
+			{
+				"offer_id": offer_id,
+				"candidates":
+				[TestSupport.make_skill({"id": "skill:polled", "name": "Polled Step"})],
+			}
+		)
+	)
+
+	assert_array(screen._buttons.keys()).contains(["skill:polled"])
+	for canned_id: String in _canned_ids():
+		assert_bool(screen._buttons.has(canned_id)).is_false()
+	(
+		assert_str(String(_arena.run_level_up._offer_state[player.actor_id]["presented_offer_id"]))
+		. is_equal(offer_id)
+	)
+	(
+		assert_int(
+			int(_arena.run_level_up._offer_state[player.actor_id].get("listening_until_ms", 0))
+		)
+		. override_failure_message("the offer arrived by the poll, not by the fallback")
+		. is_equal(0)
+	)
+
+
+func test_no_poll_goes_out_without_a_listening_menu() -> void:
+	TestSupport.connect_oracle_link()
+	_peer.deliver(TestSupport.make_hello_frame(1))
+	OracleLink.poll(TICK)
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:nopoll")
+	_arena.run_state.add_experience(75)
+	OracleLink.poll(TICK)
+	assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)).is_not_empty()
+	var baseline := _ack_count()
+
+	for _frame in 3:
+		await TestSupport.advance_one_physics_frame(self)
+		OracleLink.poll(TICK)
+
+	(
+		assert_int(_ack_count())
+		. override_failure_message("a prefetch outstanding with no menu is not a reason to poll")
+		. is_equal(baseline)
+	)
+
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	_back_date_listening(player.actor_id)
+	await TestSupport.advance_one_physics_frame(self)
+	OracleLink.poll(TICK)
+	var after_fallback := _ack_count()
+
+	for _frame in 3:
+		_arena.run_level_up._next_offer_poll_ms = Time.get_ticks_msec() - 1
+		await TestSupport.advance_one_physics_frame(self)
+		OracleLink.poll(TICK)
+
+	(
+		assert_int(_ack_count())
+		. override_failure_message("a menu past its listening deadline has stopped listening")
+		. is_equal(after_fallback)
+	)
+
+
 func _screen(player: PlayerActor) -> LevelUpScreen:
 	return player._level_up_screen()
+
+
+func _ack_count() -> int:
+	return TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK).size()
 
 
 func _back_date_listening(actor_id: String) -> void:

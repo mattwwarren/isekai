@@ -49,6 +49,7 @@ from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.ingested_event import IngestedEvent
+from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.taunt_job import TauntJob
@@ -65,7 +66,7 @@ from isekai_oracle.services import (
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention import StubClient, verdict
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     BESTED,
@@ -88,6 +89,7 @@ from isekai_oracle.tests.integration.conftest import (
     floor_row,
     floor_with_bravest,
     hello_frame,
+    patch_accepting_balance,
     persona_response,
     refresh_payloads,
     run_ended_payload,
@@ -1664,6 +1666,101 @@ class TestOfferFrames:
         assert [frame["payload"]["offer_id"] for frame in offers] == ["offer:link-2"]
         assert [candidate["id"] for candidate in offers[0]["payload"]["candidates"]] == [skill["id"]]
         assert offers[0]["payload"]["exhausted"] is False
+
+    async def test_a_ready_offer_is_delivered_on_an_ack_the_game_sends_while_idle(
+        self, open_link: Callable[..., LinkSocket], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The poll (#609): a menu that is listening sends nothing else, so an ack is the way in."""
+        skill = make_skill_doc(None)
+        drains: list[None] = []
+        take_ready_offers = link_service.take_ready_offers
+
+        def spy() -> list[link_service.OfferReady]:
+            drains.append(None)
+            return take_ready_offers()
+
+        monkeypatch.setattr(link_service, "take_ready_offers", spy)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1))
+            hello = await socket.receive_json()
+            assert hello["type"] == "hello"
+            # The hello's own reply is followed by its drain, so wait for that to finish
+            # before the offer is ready: otherwise it rides the hello, not the ack.
+            async with asyncio.timeout(5):
+                while not drains:
+                    await asyncio.sleep(0)
+            link_service.mark_offer_ready("offer:link-8", [Skill.model_validate(skill)], exhausted=False)
+            await socket.send({"type": "ack", "seq": 2, "payload": {"seq": hello["seq"]}})
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "offer"
+        assert reply["payload"]["offer_id"] == "offer:link-8"
+        assert [candidate["id"] for candidate in reply["payload"]["candidates"]] == [skill["id"]]
+        assert reply["payload"]["exhausted"] is False
+
+    async def test_an_ack_with_no_offer_ready_sends_nothing(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send({"type": "ack", "seq": 1, "payload": {"seq": 1}})
+            await socket.send(_event_frame(2, actor))
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == 2
+
+    async def test_an_offer_drained_by_an_ack_is_not_delivered_again(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        link_service.mark_offer_ready("offer:link-9", [], exhausted=True)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send({"type": "ack", "seq": 1, "payload": {"seq": 1}})
+            first = await socket.receive_json()
+            await socket.send(_event_frame(2, actor))
+            second = await socket.receive_json()
+
+        assert first["type"] == "offer"
+        assert second["type"] == "ack"
+
+    async def test_an_offer_whose_collection_finishes_while_idle_rides_the_next_ack(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The real collection path, model stubbed: nothing pushes, so the game's poll ack carries the offer."""
+        patch_accepting_balance(monkeypatch)
+        monkeypatch.setattr(
+            service,
+            "default_model_client",
+            lambda *_a, **_kw: StubClient(json.dumps(make_skill_doc(None, name="Idle Offer Step"))),
+        )
+        session.add(MotifTrackerState(actor=actor, motif_id=DODGE_THEN_STRIKE, score=9.0, last_hit_t=1, crossed=False))
+        await session.commit()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._request_frame(1, actor, "offer:link-10"))
+            assert (await socket.receive_json())["type"] == "ack"
+            # The handler is serial, so this ack proves request_offer returned and the collection exists.
+            await socket.send(_event_frame(2, actor))
+            barrier = await socket.receive_json()
+            assert barrier["type"] == "ack"
+            await service.drain_jobs()
+            await offer_service.drain_offers()
+            await socket.send({"type": "ack", "seq": 3, "payload": {"seq": barrier["seq"]}})
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "offer"
+        assert reply["payload"]["offer_id"] == "offer:link-10"
+        assert [candidate["name"] for candidate in reply["payload"]["candidates"]] == ["Idle Offer Step"]
+        assert reply["payload"]["exhausted"] is False
 
     async def test_an_exhausted_offer_is_delivered_too(self, open_link: Callable[..., LinkSocket], actor: str) -> None:
         """An empty offer is an answer, so the game's canned fallback knows to run."""

@@ -294,8 +294,10 @@ class _Connection:
 
         Same shape as a refresh and for the same reason: collection ends in a
         background task, so the answer rides the next inbound frame's reply
-        rather than being pushed. Untracked for acknowledgement too -- an offer
-        the player never saw is one the game re-requests.
+        rather than being pushed. A game waiting on an offer sends no event, so
+        it polls with an ``ack`` and that ack is the frame the offer rides
+        (#609). Untracked for acknowledgement too -- an offer the player never
+        saw is one the game re-requests.
         """
         for ready in link_service.take_ready_offers():
             await self.send(
@@ -432,6 +434,9 @@ async def _dispatch(
 
     if isinstance(message, AckMessage):
         link_service.apply_ack(message.payload.seq)
+        # A game with a level-up menu listening sends nothing else, so the ack is
+        # its poll for a ready offer (#609). Only offers are drained here.
+        await connection.send_offers()
         return
 
     if isinstance(message, OfferRequestMessage | OfferChoiceMessage):

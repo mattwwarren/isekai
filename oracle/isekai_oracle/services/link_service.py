@@ -235,7 +235,8 @@ def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, exhausted: b
     Recorded rather than pushed, the same way a refresh is: collection ends in a
     background task, and the link only ever replies to an inbound frame. An
     offer whose candidates landed while nobody was connected therefore reaches
-    the next connection instead of being lost.
+    the next connection instead of being lost. While a game idles in a level-up
+    menu the frame it replies to is the ``ack`` the game polls with (#609).
     """
     _STATE.pending_offers.append(OfferReady(offer_id=offer_id, candidates=tuple(candidates), exhausted=exhausted))
 
@@ -245,7 +246,8 @@ def take_ready_offers() -> list[OfferReady]:
 
     Cleared on read rather than on acknowledgement, like a refresh and unlike a
     grant: an offer the player never saw is one they re-request, and the
-    candidate rows it names are still there to re-collect from.
+    candidate rows it names are still there to re-collect from. Read by the
+    reply to an event, a hello, an offer frame or a polling ``ack`` (#609).
     """
     ready = list(_STATE.pending_offers)
     _STATE.pending_offers.clear()
