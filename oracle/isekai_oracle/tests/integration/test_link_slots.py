@@ -378,7 +378,8 @@ class TestAfterABravestTalkedDown:
             payload = await _ack_then_refresh(socket, bravest_besting_frame(1, actor, SocialBreakState.YIELD))
 
         rows = [
-            (row.ordinal, row.slots, row.bested_bravest_at is not None) for row in await body_rows(session_maker, actor)
+            (row.ordinal, row.slots, row.bested_bravest_at is not None)
+            for row in await body_rows(session_maker, actor)
         ]
         assert rows == [(0, 1, True)]
         assert payload["slots"] == _slots(1, unlocked=True)
@@ -458,7 +459,7 @@ class TestAfterABravestTalkedDown:
     async def test_a_later_floors_bravest_sends_nothing(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
     ) -> None:
-        """The body is already unlocked, so only the floor gate holds the refresh back: no unlock lands past floor 5."""
+        """The body is already unlocked, so only the floor gate holds the refresh back: no unlock lands past 5."""
         await seed_body(session, actor, stamps=BESTED)
 
         async with open_link() as socket:
