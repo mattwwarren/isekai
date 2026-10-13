@@ -780,18 +780,14 @@ The reward is floor five's bravest only: the oracle pays it there and nowhere
 else (`BRAVEST_FLOOR = 5`). Later fives still have a bravest (D-CADENCE) that is
 named and can be bested, and D-TAUNT's rule that no deeper bravest triggers a
 taunt is unchanged, but besting a deeper bravest teaches nothing. The reward is
-paid once per body ever (per world, body, and bravest), so a body that goes
-back up and re-bests floor five's bravest is paid nothing. A body ends at a
-death that keeps nothing (D-DEATH's nothing-left door), after which the player
-is reborn from its origin (D-LOAN). A body that keeps any skill through a
-death, a full wipe of the party, or a return (D-RETURN) is the same body and
-is not paid again.
-Open, 2026-10-05, awaiting an RFC: floor five's bravest is also intended as a
-gate that unlocks buying skill slots with skill points at rising cost, where
-"skill points" and "buying skill slots" are a new currency, still undecided, and
-not the existing upgrade points (D-LOAN, D-RETURN); no skill slot or skill point
-exists yet; also open: the claim re-arming at a nothing-left death is not built,
-and today's code pays once per actor.
+paid once per body, keyed on the oracle's body ordinal (with the world and the
+bravest), so a body that goes back up and re-bests floor five's bravest is paid
+nothing. A body ends at a death that keeps nothing (D-KEEP), after which the
+player is reborn from its origin (D-LOAN) and the next body is paid once more.
+A body that keeps any skill through a death, a full wipe of the party, or a
+return (D-RETURN) is the same body and is not paid again. Besting floor five's
+bravest also unlocks buying slots for that body (D-KEEP), in proficiency rather
+than any new currency.
 See [RFC 0008](docs/rfcs/0008-the-record-and-the-false-bottom.md#resolved-decisions).
 Recorded directly, 2026-10-05: the operator's decision, relayed on
 [#471](https://github.com/mattwwarren/isekai/issues/471#issuecomment-5986226943) and
@@ -803,6 +799,15 @@ evidence is `BRAVEST_FLOOR = 5` and the claim key in `teaching_service.py`. It
 supersedes RFC 0008 A3's same-run limit ("A second best of the same bravest in
 the same run enqueues nothing") and its reach to every five, which the See line
 above still cites.
+See [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions).
+Reworded by [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions)
+(#550): replaces "paid once per body ever (per world, body, and bravest)" and
+"(D-DEATH's nothing-left door)": the reward is paid once per body, keyed on the
+oracle's body ordinal, and a body ends at a death that keeps nothing, by any
+door (D-KEEP). Deletes the Open paragraph, whose two remaining clauses (buying
+skill slots with skill points, and the claim's re-arm not being built, "today's
+code pays once per actor") D-KEEP and the ordinal close. RFC 0010 had closed
+its third, the reveal.
 
 ### D-TAUNT — A boss floor's boss is a pure function of the seed, and the first boss taunts when floor five's bravest fall
 A boss's name and archetype derive from `(seed, floor)` with the keyed RNG, so
