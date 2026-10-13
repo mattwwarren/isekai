@@ -826,6 +826,25 @@ static func connect_oracle_link() -> void:
 	OracleLink.poll(LINK_TICK)
 
 
+## Drops `peer`'s socket and polls once so the link notices and schedules its retry.
+static func drop_link(peer: StubPeer) -> void:
+	peer.drop()
+	OracleLink.poll(LINK_TICK)
+
+
+## Drops the link and lets it redial a fresh stub: `drop_link`, a new `StubPeer` installed
+## as `OracleLink.peer_factory`, one poll across `BACKOFF_START_S`, one poll to greet.
+## Returns the new peer; the caller MUST rebind its own peer variable
+## (`_peer = TestSupport.reconnect_link(_peer)`).
+static func reconnect_link(peer: StubPeer) -> StubPeer:
+	drop_link(peer)
+	var fresh := StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return fresh
+	OracleLink.poll(OracleLink.BACKOFF_START_S)
+	OracleLink.poll(LINK_TICK)
+	return fresh
+
+
 ## Adds a player body under `arena`, freed with `suite`. Takes the suite for the
 ## reason `relaunch_run` does: `auto_free()` is an instance method on it.
 static func add_player_to_arena(
