@@ -88,7 +88,7 @@ func test_a_reconnect_hello_carries_the_same_run_id() -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var run_id: String = _arena.run_state.run_id
 
-	_reconnect()
+	_peer = TestSupport.reconnect_link(_peer)
 
 	assert_str(String(_last_hello()["payload"]["run"])).is_equal(run_id)
 
@@ -201,7 +201,7 @@ func test_an_unacked_run_end_is_resent_identically_after_a_reconnect() -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var first: Dictionary = _only_run_ended_frame()
 
-	_reconnect()
+	_peer = TestSupport.reconnect_link(_peer)
 
 	var replayed := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)
 	assert_array(replayed).has_size(1)
@@ -346,12 +346,3 @@ func _hello_with_run(run_id: String, actors: Array = []) -> Dictionary:
 	if not actors.is_empty():
 		hello["actors"] = actors
 	return hello
-
-
-## Drop the socket and let the link redial a fresh stub peer, as a real reconnect.
-func _reconnect() -> void:
-	_peer.drop()
-	OracleLink.poll(TestSupport.LINK_TICK)
-	_install_peer()
-	OracleLink.poll(OracleLink.BACKOFF_START_S)
-	OracleLink.poll(TestSupport.LINK_TICK)

@@ -83,7 +83,7 @@ func test_a_hello_is_sent_on_connect_carrying_the_current_last_ack() -> void:
 func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void:
 	_connect()
 	OracleLink.receive_frame(_ack_frame(3, 1))
-	_reconnect()
+	_peer = TestSupport.reconnect_link(_peer)
 
 	# Not sent[0]: the ack `receive_frame` now emits for the hand-fed ack above
 	# is itself unacked and replays ahead of the fresh hello on reconnect.
@@ -256,7 +256,7 @@ func test_a_drop_mid_stream_loses_no_event_and_replays_it_after_reconnect() -> v
 	OracleLink.poll(TICK)
 	EventSink.submit(TestSupport.make_event({"id": "event-b"}))
 
-	_reconnect()
+	_peer = TestSupport.reconnect_link(_peer)
 
 	(
 		assert_int(_sent_event_count("event-a"))
@@ -276,7 +276,7 @@ func test_an_ack_prunes_the_replay_after_a_drop() -> void:
 	OracleLink.poll(TICK)
 	OracleLink.receive_frame(_ack_frame(1, OracleLink.buffer().pending()[-1]["seq"]))
 
-	_reconnect()
+	_peer = TestSupport.reconnect_link(_peer)
 
 	assert_int(_sent_event_count("event-acked")).is_equal(0)
 
@@ -892,15 +892,6 @@ func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
 
 func _connect() -> void:
 	OracleLink.configure(ORACLE_URL, WORLD, "")
-	OracleLink.poll(TICK)
-
-
-func _reconnect() -> void:
-	_peer.drop()
-	OracleLink.poll(TICK)
-	_peer = TestSupport.StubPeer.new()
-	OracleLink.peer_factory = func() -> Variant: return _peer
-	OracleLink.poll(OracleLink.BACKOFF_START_S)
 	OracleLink.poll(TICK)
 
 

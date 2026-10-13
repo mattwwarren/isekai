@@ -86,8 +86,7 @@ func test_a_pending_run_ended_is_terminal_until_an_ack_covers_it() -> void:
 
 func test_a_down_socket_is_not_terminal_unacked() -> void:
 	_end_run_on_link()
-	_peer.drop()
-	OracleLink.poll(TestSupport.LINK_TICK)
+	TestSupport.drop_link(_peer)
 
 	assert_array(OracleLink.buffer().pending()).is_not_empty()
 	assert_bool(OracleLink.terminal_frames_unacked()).is_false()
@@ -124,8 +123,7 @@ func test_restart_gives_up_after_the_bound_when_the_oracle_never_acks() -> void:
 
 func test_restart_does_not_wait_on_a_down_socket() -> void:
 	_end_run_on_link()
-	_peer.drop()
-	OracleLink.poll(TestSupport.LINK_TICK)
+	TestSupport.drop_link(_peer)
 
 	var ok: bool = await _screen.restart()
 
