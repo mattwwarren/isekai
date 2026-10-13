@@ -55,7 +55,7 @@ from isekai_oracle.floors.service import (
     apply_persona_text,
     generate_floor,
     read_floor,
-    register_persona_job_scheduler,
+    register_generation_job_scheduler,
     seed_for_world,
 )
 from isekai_oracle.models.activity_log import ActivityLog
@@ -389,7 +389,7 @@ class TestTheScheduler:
         def recording(job_ids: Sequence[UUID]) -> None:
             calls.append((list(job_ids), session.in_transaction()))
 
-        register_persona_job_scheduler(recording)
+        register_generation_job_scheduler(recording)
         await generate_floor(session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True))
 
         [(scheduled, in_transaction)] = calls
@@ -414,7 +414,7 @@ class TestTheScheduler:
             msg = "no loop to schedule on"
             raise RuntimeError(msg)
 
-        register_persona_job_scheduler(broken)
+        register_generation_job_scheduler(broken)
         with capture_logs(floor_service.LOGGER) as records:
             generated = await generate_floor(
                 session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True)
@@ -798,7 +798,7 @@ class TestTheFloorNameEnqueue:
     ) -> None:
         world = await _touched_world(session)
         calls: list[list[UUID]] = []
-        register_persona_job_scheduler(lambda job_ids: calls.append(list(job_ids)))
+        register_generation_job_scheduler(lambda job_ids: calls.append(list(job_ids)))
 
         await _generate(session, world)
 

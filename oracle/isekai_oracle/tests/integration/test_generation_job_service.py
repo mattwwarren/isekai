@@ -4,7 +4,7 @@ The model is never live (D-LLM): every reply is a ``StubClient`` or
 ``GatedClient`` script, or a ``RecordedModelClient`` reading a capture the test
 wrote from the same builder the handler calls. Jobs start through the real
 post-commit seam where the test is about the start path (the opt-in
-``persona_jobs_scheduled`` fixture), and are driven by hand where the test is
+``generation_jobs_scheduled`` fixture), and are driven by hand where the test is
 about one job's timing. Every failure path leaves the stored document exactly
 as generation wrote it.
 """
@@ -172,7 +172,7 @@ class TestEveryPersonaGetsALine:
     """AC1, reachable: generation starts the jobs through the post-commit seam, and every persona speaks."""
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("persona_jobs_scheduled")
+    @pytest.mark.usefixtures("generation_jobs_scheduled")
     async def test_a_generated_floor_ends_with_a_model_line_per_persona(
         self, session: AsyncSession, serve_persona: Callable[..., StubClient]
     ) -> None:
@@ -248,7 +248,7 @@ class TestTheStaleLockAtJobLevel:
     """
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("persona_jobs_scheduled")
+    @pytest.mark.usefixtures("generation_jobs_scheduled")
     async def test_jobs_that_all_read_before_any_apply_all_land(
         self, session: AsyncSession, serve_persona: Callable[..., StubClient]
     ) -> None:
@@ -426,7 +426,7 @@ class TestFailuresLeaveTheRecordedText:
         assert link_service.refreshes_due() == []
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("no_backoff", "persona_jobs_scheduled")
+    @pytest.mark.usefixtures("no_backoff", "generation_jobs_scheduled")
     async def test_generation_itself_never_raises_when_its_jobs_fail(
         self, session: AsyncSession, serve_persona: Callable[..., StubClient]
     ) -> None:
@@ -1027,7 +1027,7 @@ class TestTheFloorName:
         assert call.client_kind.value == "recorded"
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("persona_jobs_scheduled")
+    @pytest.mark.usefixtures("generation_jobs_scheduled")
     async def test_generation_through_the_post_commit_seam_names_the_floor_and_its_personas_speak(
         self, session: AsyncSession, serve_persona: Callable[..., StubClient]
     ) -> None:

@@ -382,7 +382,7 @@ class TestAFailureKeepsThePreviousParagraph:
         assert client.calls == 0
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("no_backoff", "persona_jobs_scheduled")
+    @pytest.mark.usefixtures("no_backoff", "generation_jobs_scheduled")
     async def test_a_failed_account_job_never_holds_the_turn(
         self,
         session: AsyncSession,
@@ -446,7 +446,7 @@ class TestTheRecordedFixtureAndTheKind:
 
 class TestThePostCommitSeam:
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("persona_jobs_scheduled")
+    @pytest.mark.usefixtures("generation_jobs_scheduled")
     async def test_a_death_close_through_the_post_commit_seam_writes_the_paragraph(
         self, session: AsyncSession, serve_persona: Callable[..., StubClient]
     ) -> None:

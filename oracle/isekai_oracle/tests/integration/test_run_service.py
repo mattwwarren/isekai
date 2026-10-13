@@ -41,7 +41,7 @@ from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import (
     GenerationOptions,
     generate_floor,
-    register_persona_job_scheduler,
+    register_generation_job_scheduler,
     seed_for_world,
 )
 from isekai_oracle.models.generation_job import GenerationJobKind
@@ -718,7 +718,7 @@ class TestADeathCloseEnqueuesTheAccount:
         def recording(job_ids: Sequence[UUID]) -> None:
             calls.append((list(job_ids), session.in_transaction()))
 
-        register_persona_job_scheduler(recording)
+        register_generation_job_scheduler(recording)
         await seed_run(session, RUN_A, [KILLER])
 
         await run_service.close_run(session, WORLD, run_ended_payload(RUN_A))
@@ -742,7 +742,7 @@ class TestADeathCloseEnqueuesTheAccount:
             message = "no loop to schedule on"
             raise RuntimeError(message)
 
-        register_persona_job_scheduler(broken)
+        register_generation_job_scheduler(broken)
         await seed_run(session, RUN_A, [KILLER])
 
         with capture_logs(floor_service.LOGGER) as captured:
@@ -766,7 +766,7 @@ class TestADeathCloseEnqueuesTheAccount:
     ) -> None:
         gated = GatedClient(persona_response(PARAGRAPH))
         monkeypatch.setattr(generation_job_service, "default_model_client", lambda: gated)
-        register_persona_job_scheduler(generation_job_service.schedule_jobs)
+        register_generation_job_scheduler(generation_job_service.schedule_jobs)
         await seed_run(session, RUN_A, [KILLER])
 
         try:
@@ -790,7 +790,7 @@ class TestADeathCloseEnqueuesTheAccount:
         moves = GatedClient(json.dumps({"moves": []}))
         monkeypatch.setattr(generation_job_service, "default_model_client", lambda: lines)
         monkeypatch.setattr(generation_job_service, "default_rotation_model_client", lambda: moves)
-        register_persona_job_scheduler(generation_job_service.schedule_jobs)
+        register_generation_job_scheduler(generation_job_service.schedule_jobs)
         await seed_run(session, RUN_A, [KILLER])
 
         try:
