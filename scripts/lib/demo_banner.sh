@@ -19,11 +19,21 @@ isekai_demo_print_banner() {
       --oracle=${ORACLE_URL} --oracle-token=${ORACLE_TOKEN} \
       --world=${WORLD} --turn-based
 
+  This host is a listen server: it also spawns its own player. A headless
+  dedicated host is launched with --server (after the --) and has no player.
+
   Join from this machine:
     ${GODOT} --path game -- --connect=127.0.0.1:7777
 
   Join from another machine:
     ${GODOT} --path game -- --connect=<host-ip>:7777
+
+  Join with an exported client (build it with scripts/build-desktop.sh).
+  Keep the -- before --connect: the game reads its flags only after it, and
+  without it the flag is silently ignored.
+    Linux:               ./isekai-linux.x86_64 -- --connect=<host-ip>:7777
+    Windows cmd:         isekai-windows.exe -- --connect=<host-ip>:7777
+    Windows PowerShell:  & "C:\path\to\isekai-windows.exe" -- --connect=<host-ip>:7777
 
   Controls: WASD move, Shift sprint, Space jump, Ctrl dodge, C crouch,
             Alt sneak, hold Q (or middle mouse) for the social radial and aim
