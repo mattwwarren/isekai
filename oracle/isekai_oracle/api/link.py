@@ -270,7 +270,7 @@ class _Connection:
         game acts on a refresh only when its floor is the one being played and
         D-ASCENT means deepest-ever is no longer that floor. ``None`` looks up
         the deepest-ever floor instead, which is what every event-driven,
-        hello-driven and post-death frame wants. The lookup stays behind the
+        hello-driven, post-death and bravest-kill frame wants. The lookup stays behind the
         early return, so a body with nothing to send still costs no extra floor
         query.
 
@@ -479,6 +479,10 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
     2026-09-28 and carried by D-BRAVEST. The taunt (D-TAUNT) is scheduled
     alongside that reward, not instead of it: a kill both taunts and rewards
     (operator, 2026-09-28).
+
+    A player's death is followed by its own slots refresh, and a bravest's kill
+    by its killer's: the unlock the reward commits has no other carrier in this
+    reply (#633).
     """
     connection.observe_actor(message.payload.killer)
     bravest_event_id = social.miniboss_event_id_from_actor(message.payload.actor)
@@ -539,6 +543,15 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
         # a purchase landed (RFC 0011 (proposed) A2, #567). floor=None, because
         # the death floor would make the game re-fetch a floor it is not on.
         await connection.send_actor_growth(session, message.payload.actor, None, after_death=True)
+    elif bravest_event_id is not None and body_service.has_body(message.payload.killer):
+        # A bravest's kill unlocks slots for its killer (D-BRAVEST, D-KEEP), and the
+        # unlock committed above in maybe_enqueue_chorus_reward. Nothing else
+        # carries it in this reply: the dying actor has no body and the due-set
+        # drains only on an event or hello (#633). Sent directly, as
+        # _dispatch_meditate does: the killer is named explicitly, so no due-set
+        # round trip is needed. floor=None and no after_death: the killer lives
+        # and is still on its floor.
+        await connection.send_actor_growth(session, message.payload.killer, None)
 
 
 async def _dispatch_report(

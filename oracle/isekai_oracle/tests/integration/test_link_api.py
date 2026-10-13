@@ -799,8 +799,11 @@ class TestDeathFrame:
             assert await socket.accepted()
             await socket.send(self._death_frame(1, BRAVEST_ACTOR, floor=5, t_ms=9000, killer="player:reward-2"))
             assert (await socket.receive_json())["type"] == "ack"
+            # The killer's unlocked slots follow each kill's ack (#633); the body is resent as is.
+            assert (await socket.receive_json())["type"] == "refresh"
             await socket.send(self._death_frame(2, BRAVEST_ACTOR, floor=5, t_ms=12000, killer="player:reward-2"))
             assert (await socket.receive_json())["type"] == "ack"
+            assert (await socket.receive_json())["type"] == "refresh"
 
         assert len(await _taught_jobs(session, "player:reward-2")) == 1
 
@@ -2635,6 +2638,10 @@ class TestTauntFrames:
             assert await socket.accepted()
             await socket.send(_bravest_death_frame(1, actor))
             assert (await socket.receive_json())["type"] == "ack"
+            # The bravest kill's slots refresh (#633), not the taunt push.
+            slots_refresh = await socket.receive_json()
+            assert slots_refresh["type"] == "refresh"
+            assert "slots" in slots_refresh["payload"]
             await taunt_service.drain_jobs()
 
             await socket.send(_event_frame(2, actor))
@@ -2676,6 +2683,10 @@ class TestTauntFrames:
             await socket.send(_bravest_death_frame(1, actor))
             death_ack = await socket.receive_json()
             assert death_ack["type"] == "ack"
+            # The bravest kill's slots refresh (#633), not the taunt push.
+            slots_refresh = await socket.receive_json()
+            assert slots_refresh["type"] == "refresh"
+            assert "slots" in slots_refresh["payload"]
             await taunt_service.drain_jobs()
 
             await socket.send({"type": "ack", "seq": 2, "payload": {"seq": death_ack["seq"]}})
