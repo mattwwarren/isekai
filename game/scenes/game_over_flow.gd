@@ -285,8 +285,8 @@ func _run_returned(reason: String) -> bool:
 	return returned
 
 
-## The offline mirror's half of `_report_run_ended` (RFC 0010 D-MEMORY
-## (proposed; ARCHITECTURE.md entry pending #538)): beside it rather than in it,
+## The offline mirror's half of `_report_run_ended` (RFC 0010 D-MEMORY):
+## beside it rather than in it,
 ## because offline there is no run id and that frame returns early. Every close
 ## clears what the record noted; only a death writes and turns the rotation. A
 ## failed write is the record's to warn about, and never stops the game ending.
@@ -485,8 +485,8 @@ func _report_persona_death(actor: Actor) -> void:
 	EventSink.submit_death(payload)
 
 
-## What the offline record keeps of a death (RFC 0010 D-MEMORY (proposed;
-## ARCHITECTURE.md entry pending #538)), filed under the same floor the death
+## What the offline record keeps of a death (RFC 0010 D-MEMORY),
+## filed under the same floor the death
 ## frame names: a persona's name and its killer's kind, or the names of the
 ## skills a player kept. Names are read from the ledger now, before the death
 ## settles and prunes it. Nothing when no record is armed.

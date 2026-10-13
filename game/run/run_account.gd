@@ -1,8 +1,8 @@
 class_name RunAccount
 extends Node
 
-## The account from above (RFC 0010 B2, #535; D-ACCOUNT (proposed; ARCHITECTURE.md
-## entry pending #538)): one paragraph per world from the people the Descent left
+## The account from above (RFC 0010 B2, #535; D-ACCOUNT):
+## one paragraph per world from the people the Descent left
 ## behind, shown to each body once per rotation, in the hub. It is UI that carries
 ## lore, not a card (D-CARD): plain, on the body's own screen, and it gates nothing
 ## (D-LORE).

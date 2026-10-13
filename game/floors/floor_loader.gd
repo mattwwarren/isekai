@@ -54,8 +54,7 @@ const ORACLE_LOAD_TIMEOUT_S := 5.0
 
 ## Applied to every request this node makes. Public only so a test can shorten it.
 var request_timeout_s := ORACLE_LOAD_TIMEOUT_S
-## The offline mirror's memory of the last wiped run (RFC 0010 D-MEMORY
-## (proposed; ARCHITECTURE.md entry pending #538)), read into every offline
+## The offline mirror's memory of the last wiped run (RFC 0010 D-MEMORY), read into every offline
 ## floor by `RecordRumors.overlay`. Null unless `GameBootstrap` armed one on a
 ## real offline launch; null and an unarmed record both leave floors untouched.
 var local_record: LocalRecord = null
