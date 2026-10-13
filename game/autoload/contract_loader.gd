@@ -194,12 +194,11 @@ func _resolve_contract_dir() -> String:
 		# small runtime payload under res://contract is kept byte-for-byte in
 		# sync with the canonical root contract by CI before it is packaged.
 		return BUNDLED_CONTRACT_DIR
-	push_warning(
-		(
-			"contract: %s is unset; falling back to the sibling contract directory at %s"
-			% [CONTRACT_ROOT_SETTING, fallback]
-		)
-	)
+	var message := ContractSiblingFallback.message(CONTRACT_ROOT_SETTING, fallback)
+	if ContractSiblingFallback.warns(OS.has_feature("editor"), OS.has_feature("template")):
+		push_warning(message)
+	else:
+		print_verbose(message)
 	return fallback
 
 
