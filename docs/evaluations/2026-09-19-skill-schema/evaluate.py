@@ -4,12 +4,15 @@ import dataclasses
 import hashlib
 import json
 import logging
+import os
+import re
 import time
 import jsonschema
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from isekai_oracle.balance import check
 from isekai_oracle.contract.skill import Provenance, Skill
@@ -23,6 +26,8 @@ from isekai_oracle.skills.validator import validate
 
 
 ROOT = Path(__file__).resolve().parent
+# Same token as 2026-10-05-completion-budget/capture.py: a capture never records the live host.
+HOST_PLACEHOLDER = "<lm-studio-host>"
 
 
 class Metrics(logging.Handler):
@@ -64,13 +69,30 @@ def _condition_fields(document: Any) -> list[str]:
 
 
 def _json_safe(value: Any) -> Any:
-    if dataclasses.is_dataclass(value):
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
         return dataclasses.asdict(value)
     if isinstance(value, Mapping):
         return {str(key): _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
         return [_json_safe(item) for item in value]
     return value
+
+
+def _resolve_host(parser: argparse.ArgumentParser, arg: str | None) -> str:
+    host = arg or os.environ.get("ORACLE_MODEL_BASE_URL")
+    if not host:
+        parser.error(
+            "no host argument and ORACLE_MODEL_BASE_URL is unset "
+            "(the host is on DHCP; confirm it first); "
+            "expected: label [host] model cases"
+        )
+    return host
+
+
+def _scrub(text: str, host: str) -> str:
+    # urlsplit().hostname is lowercased, so match case-insensitively.
+    live_host = urlsplit(host).hostname or host
+    return re.sub(re.escape(live_host), HOST_PLACEHOLDER, text, flags=re.IGNORECASE)
 
 
 async def main() -> None:
@@ -82,11 +104,15 @@ async def main() -> None:
         ),
     )
     parser.add_argument("label", help="capture name; writes <label>.jsonl here")
-    parser.add_argument("host", help="OpenAI-compatible base URL")
+    parser.add_argument(
+        "host",
+        nargs="?",
+        help="OpenAI-compatible base URL; else ORACLE_MODEL_BASE_URL",
+    )
     parser.add_argument("model", help="model id")
     parser.add_argument("cases", help="cases file, relative to this directory")
     args = parser.parse_args()
-    label, host, model = args.label, args.host, args.model
+    label, host, model = args.label, _resolve_host(parser, args.host), args.model
     cases_path = ROOT / args.cases
     out = ROOT / f"{label}.jsonl"
     if out.exists():
@@ -112,7 +138,7 @@ async def main() -> None:
             "kind": case["kind"],
             "group": case["group"],
             "model": model,
-            "base_url": host,
+            "base_url": _scrub(host, host),
             "motif_id": case["motif_id"],
             "motif_verbs": _motif_verbs(case["motif_id"]),
             "difficulty_tier": case["difficulty_tier"],
@@ -207,13 +233,13 @@ async def main() -> None:
         record.update(metrics.last)
         record["seconds"] = round(time.monotonic() - start, 3)
         with out.open("a") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+            handle.write(_scrub(json.dumps(record, ensure_ascii=False, default=str), host) + "\n")
         summary = {
             key: value
             for key, value in record.items()
             if key not in {"prompt", "response_format", "raw_document", "parsed_document", "response"}
         }
-        print(json.dumps(summary, ensure_ascii=False, default=str), flush=True)
+        print(_scrub(json.dumps(summary, ensure_ascii=False, default=str), host), flush=True)
 
 
 asyncio.run(main())
