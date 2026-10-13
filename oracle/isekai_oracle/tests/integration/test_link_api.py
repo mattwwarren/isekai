@@ -1678,6 +1678,7 @@ IDLE_OFFER_NAME = "Idle Offer Step"
 PICKED_SKILL_ID = "skill:picked"
 PICKED_OFFER_ID = "offer:link-15"
 IDLE_OFFER_ID = "offer:link-16"
+DISPATCHED_GRANT_OFFER_ID = "offer:link-17"
 
 
 class TestOfferFrames:
@@ -2049,7 +2050,7 @@ class TestOfferFrames:
             assert await socket.accepted()
             await socket.send(hello_frame(1, actors=[actor]))
             assert (await socket.receive_json())["type"] == "hello"
-            await socket.send(self._choice_frame(2, "offer:link-17", PICKED_SKILL_ID))
+            await socket.send(self._choice_frame(2, DISPATCHED_GRANT_OFFER_ID, PICKED_SKILL_ID))
             await _grant_frame_for(socket, PICKED_SKILL_ID)
 
             # Dispatched, not delivered: only an ack that covers its seq confirms it.
