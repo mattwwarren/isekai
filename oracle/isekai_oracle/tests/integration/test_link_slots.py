@@ -5,7 +5,9 @@ player death's ack, replays included, carrying the actor and ``slots``. A
 refused purchase is visible to it only as ``held`` not rising (#567 reconciles
 on that), so no ``kept_skills`` field and no new frame type exist for it.
 Outside a death, ``slots`` rides every growth refresh, and a hello sends it
-alone only for a body whose slots are not the default.
+alone only for a body whose slots are not the default. A bravest's kill
+follows its ack with the killer's slots too, because the unlock lands on that
+frame (#633); the bravest itself has no body and gets no refresh.
 
 Absence is proven with a follow-up frame whose reply is the very next frame:
 a ``hello`` is always answered with a ``hello``, so a refresh queued ahead of it
@@ -236,15 +238,94 @@ class TestNoRefreshForOtherDeaths:
             assert (await socket.receive_json())["type"] == "ack"
             await _next_is_hello(socket, 29)
 
-    @pytest.mark.usefixtures("parked_invention_jobs")
-    async def test_a_bravest_death_is_acked_and_nothing_follows(
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestAfterABravestKill:
+    """The bravest has no body, so its death refreshes no one of its own; its killer's unlock is the news (#633).
+
+    The Chorus reward job is parked, so no grant frame lands between the
+    frames each test counts.
+    """
+
+    async def test_the_killers_unlocked_slots_follow_the_ack(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession
     ) -> None:
         await floor_with_bravest(session, settings.world_id)
 
         async with open_link() as socket:
             assert await socket.accepted()
+            payload = await _ack_then_refresh(
+                socket, _death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
+            )
+
+        assert payload["actor"] == PLAYER
+        assert payload["actor"] != BRAVEST_ACTOR
+        assert payload["slots"] == _slots(1, unlocked=True)
+        assert payload["floor"] == await credit_service.get_last_seen_floor(session, PLAYER)
+        assert "vitals" not in payload
+        assert "verbs" not in payload
+        assert "attributes" not in payload
+
+    async def test_the_refresh_agrees_with_the_committed_body_row(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            payload = await _ack_then_refresh(
+                socket, _death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
+            )
+
+        rows = [
+            (row.ordinal, row.slots, row.bested_bravest_at is not None)
+            for row in await body_rows(session_maker, PLAYER)
+        ]
+        assert rows == [(0, 1, True)]
+        assert payload["slots"] == _slots(1, unlocked=True)
+
+    async def test_a_replayed_kill_is_refreshed_again_with_the_same_slots(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """The refresh is an absolute value, so a resend after a dropped socket is safe."""
+        await floor_with_bravest(session, settings.world_id)
+        frame = _death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            first = await _ack_then_refresh(socket, frame)
+        async with open_link() as socket:
+            assert await socket.accepted()
+            second = await _ack_then_refresh(socket, frame)
+
+        assert first["slots"] == second["slots"] == _slots(1, unlocked=True)
+
+    async def test_a_kill_with_no_bravest_in_the_floor_document_sends_nothing(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session_maker: async_sessionmaker[AsyncSession],
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
             await socket.send(_death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER))
+            assert (await socket.receive_json())["type"] == "ack"
+            await _next_is_hello(socket, 29)
+
+        assert all(row.bested_bravest_at is None for row in await body_rows(session_maker, PLAYER))
+
+    async def test_a_non_player_killer_sends_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """Vitals are seeded, so only the ``has_body`` gate on the killer keeps its growth from being sent."""
+        killer = "enemy:rival"
+        await _seed_vitals(session, killer, proficiency=40.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(_death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=killer))
             assert (await socket.receive_json())["type"] == "ack"
             await _next_is_hello(socket, 29)
 
