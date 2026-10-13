@@ -201,7 +201,7 @@ func _print_progress() -> void:
 				_arena.floor_index,
 				str(actor.global_position),
 				actor.hp,
-				_arena.run_state.pending_level_ups,
+				_arena.run_level_up.pending_for(actor.actor_id),
 				_target_rooms[_target_index] if _target_index < _target_rooms.size() else "done",
 				_route[_route_index] if _route_index < _route.size() else "done",
 			]
@@ -648,7 +648,7 @@ func _fight(enemy: EnemySquare) -> void:
 
 
 func _handle_level_up() -> bool:
-	if _arena.run_state.pending_level_ups <= 0:
+	if not _arena.run_level_up.has_pending(actor):
 		return false
 	var screen := actor._level_up_screen()
 	if screen != null and screen.is_open():

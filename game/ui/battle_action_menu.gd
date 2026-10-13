@@ -54,7 +54,7 @@ func _process(_delta: float) -> void:
 		_social_open = false
 		return
 	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
-	var level_up_paused := arena != null and arena.run_state.pending_level_ups > 0
+	var level_up_paused := arena != null and arena.run_level_up.has_pending(player)
 	var conversation_open := player != null and player.screens.is_conversation_screen_open()
 	if not active or level_up_paused or conversation_open:
 		visible = false
@@ -241,7 +241,7 @@ func _choose(verb: String) -> void:
 	if (
 		arena == null
 		or player == null
-		or arena.run_state.pending_level_ups > 0
+		or arena.run_level_up.has_pending(player)
 		or not arena.turn_controller.is_player_turn(player)
 	):
 		return

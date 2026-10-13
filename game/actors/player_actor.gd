@@ -791,7 +791,7 @@ func _can_request_battle_action(verb: String) -> bool:
 		is_dead
 		or is_downed
 		or is_game_over
-		or (arena != null and arena.run_state.pending_level_ups > 0)
+		or (arena != null and arena.run_level_up.has_pending(self))
 	):
 		return false
 	if not VerbController.TARGETED_VERBS.has(verb):
