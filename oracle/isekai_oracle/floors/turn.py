@@ -66,8 +66,12 @@ reads as none, and a rotation's run is the one that turned the wheel to it,
 not the newest to die. The audit row is therefore load-bearing: any archive or
 retention job must keep ``world_rotation`` rows (``core/background_tasks.py``
 archives nothing today). ``activity_log`` has no ``world`` column, so the world
-is matched as ``jsonb_extract_path_text(details, 'world')``; only
-``ix_activity_log_created_at`` supports the scan.
+and rotation are matched as ``details ->> 'world'`` and ``details ->>
+'rotation'``, and the lookup is served by the partial expression index
+``ix_activity_log_world_rotation`` declared on ``ActivityLog`` (#596). The
+query builds those expressions with the model's ``details_text``, the builder
+the index uses, with the key names and the resource type inlined as literals,
+so the planner can match the index's text.
 
 **The command.** ``python -m isekai_oracle.floors.turn <world> [--reset]`` is a
 testing tool for disposable worlds. A turn builds no floor (this module cannot
@@ -117,7 +121,16 @@ from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import rotation_moves
-from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
+from isekai_oracle.models.activity_log import (
+    DETAILS_OPERATION,
+    DETAILS_ROTATION,
+    DETAILS_RUN,
+    DETAILS_WORLD,
+    WORLD_ROTATION_RESOURCE_TYPE,
+    ActivityAction,
+    ActivityLog,
+    details_text,
+)
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run
@@ -142,7 +155,8 @@ SLEEP = asyncio.sleep
 
 SOURCE_RUN_ENDED = "run_ended"
 SOURCE_COMMAND = "command"
-WORLD_ROTATION_RESOURCE = "world_rotation"
+WORLD_ROTATION_RESOURCE = WORLD_ROTATION_RESOURCE_TYPE
+"""The audit row's ``resource_type``, defined beside the index whose predicate names it."""
 OPERATION_TURN = "turn"
 """The audit row's ``operation`` for a turn: written by ``turn_world``, read by ``previous_run``."""
 HOOK_TRANSACTION_ERROR = "enqueue_turn_work must not commit or roll back the session"
@@ -325,8 +339,11 @@ async def previous_run(session: AsyncSession, world: str, rotation: int) -> run_
     visible once the close commits) -- never inferred from the newest run with
     reason ``death``. Relies on that row being retained: an archive or
     retention job that removed ``world_rotation`` rows would make this return
-    ``None``. ``activity_log`` has no ``world`` column, so ``details``' keys
-    are compared as text.
+    ``None``. Served by the partial expression index
+    ``ix_activity_log_world_rotation`` (#596): ``details``' keys are read with
+    ``->>`` through ``details_text``, the builder the index is declared with,
+    and the keys and resource type are SQL literals rather than bound
+    parameters, so the planner matches the index on every plan.
 
     ``None`` at rotation 0 (without a query), for a command turn (no run), when
     the run's row is gone, or when its stored record cannot be read: a broken
@@ -338,12 +355,12 @@ async def previous_run(session: AsyncSession, world: str, rotation: int) -> run_
         return None
     details = col(ActivityLog.details)
     found = await session.execute(
-        select(sa.func.jsonb_extract_path_text(details, "run", type_=sa.String))
+        select(details_text(details, DETAILS_RUN))
         .where(
-            col(ActivityLog.resource_type) == WORLD_ROTATION_RESOURCE,
-            sa.func.jsonb_extract_path_text(details, "operation", type_=sa.String) == OPERATION_TURN,
-            sa.func.jsonb_extract_path_text(details, "world", type_=sa.String) == world,
-            sa.func.jsonb_extract_path_text(details, "rotation", type_=sa.String) == str(rotation),
+            col(ActivityLog.resource_type) == sa.literal_column(f"'{WORLD_ROTATION_RESOURCE}'"),
+            details_text(details, DETAILS_OPERATION) == OPERATION_TURN,
+            details_text(details, DETAILS_WORLD) == world,
+            details_text(details, DETAILS_ROTATION) == str(rotation),
         )
         .order_by(col(ActivityLog.created_at).desc(), col(ActivityLog.id))
         .limit(1)
