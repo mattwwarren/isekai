@@ -687,15 +687,33 @@ func test_a_level_up_paused_remote_body_is_reverted_instead_of_walked() -> void:
 		return
 	var server_remote: PlayerActor = fight["server_remote"]
 	var taken := server_remote.turns_taken
-	_net.server_arena.run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(_net.server_arena, server_remote)
 
 	await _displace(fight, _STEP)
 	await _settled_at(fight, _REMOTE_AT)
 	assert_int(server_remote.turns_taken).is_equal(taken)
 
-	_net.server_arena.run_state.pending_level_ups = 0
+	TestSupport.owe_level_up(_net.server_arena, server_remote, 0)
 	await _displace(fight, _STEP)
 	await _advance_physics_frames(1)
+	assert_int(server_remote.turns_taken).is_equal(taken + 1)
+	_assert_at(fight, _REMOTE_AT + _STEP)
+
+
+## #610: a pick is owed per body, so the host's own pick freezes no other body.
+func test_another_bodys_pending_level_up_does_not_freeze_the_remote() -> void:
+	var fight := await _fight(false)
+	if fight.is_empty():
+		return
+	var turns := _net.server_arena.turn_controller
+	var server_remote: PlayerActor = fight["server_remote"]
+	var taken := server_remote.turns_taken
+	TestSupport.owe_level_up(_net.server_arena, fight["server_host"])
+	assert_bool(turns._audit_context(server_remote)[RemoteStepAudit.CTX_FROZEN]).is_false()
+
+	await _displace(fight, _STEP)
+	await _advance_physics_frames(1)
+
 	assert_int(server_remote.turns_taken).is_equal(taken + 1)
 	_assert_at(fight, _REMOTE_AT + _STEP)
 
@@ -742,7 +760,7 @@ func test_a_floor_rebuilt_under_a_level_up_paused_remote_corrects_it_to_the_plac
 	var fight := await _fight()
 	if fight.is_empty():
 		return
-	_net.server_arena.run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(_net.server_arena, fight["server_remote"])
 	await _assert_relocated_once_to_the_placement(fight)
 
 

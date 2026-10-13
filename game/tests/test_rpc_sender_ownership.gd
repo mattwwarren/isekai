@@ -226,7 +226,8 @@ func test_a_remote_origin_and_level_up_choice_naming_another_body_is_refused() -
 	var server_host: PlayerActor = bodies["server_host"]
 	var server_remote: PlayerActor = bodies["server_remote"]
 	assert_bool(run_state._origin_pending_for(server_remote)).is_true()
-	run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(_net.server_arena, server_host)
+	TestSupport.owe_level_up(_net.server_arena, server_remote)
 	var choice := String(_net.server_arena.run_level_up.level_up_choices()[0]["id"])
 	var client_run := _net.client_arena.run_state
 
@@ -240,7 +241,9 @@ func test_a_remote_origin_and_level_up_choice_naming_another_body_is_refused() -
 		"leaning:unseen"
 	)
 	assert_array(SkillLedger.skills_for(server_host.actor_id)).is_empty()
-	assert_int(run_state.pending_level_ups).is_equal(1)
+	var level_up := _net.server_arena.run_level_up
+	assert_int(level_up.pending_for(server_host.actor_id)).is_equal(1)
+	assert_int(level_up.pending_for(server_remote.actor_id)).is_equal(1)
 
 
 ## The authority answers any request that reaches `begin_conversation` with a

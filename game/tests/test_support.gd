@@ -808,15 +808,53 @@ static func make_taunt_refresh_frame(seq: int, floor: int, taunts: Array) -> Dic
 	return {"type": "refresh", "seq": seq, "payload": {"floor": floor, "taunts": taunts}}
 
 
-## One pending level-up, presented — the same two steps
+## One pending pick for this body only, presented — the same two steps
 ## `RunState._record_hostile_defeat` performs once XP crosses a threshold. Called
 ## on the authority's `arena`, whose run must be active. Returns `player`'s own
 ## screen; a remote body has none in reach here, so it is null for one, and that
 ## body's menu opens on its own peer when `RunLevelUp`'s RPC lands.
 static func open_level_up(arena: Arena, player: PlayerActor) -> LevelUpScreen:
-	arena.run_state.pending_level_ups = 1
+	owe_level_up(arena, player)
 	arena.run_level_up._present_level_up_screens()
 	return player._level_up_screen()
+
+
+## Sets how many level-up picks `player`'s body owes (#610), erasing its key for
+## zero as `RunLevelUp` does. Presents nothing; `open_level_up` presents.
+static func owe_level_up(arena: Arena, player: PlayerActor, count := 1) -> void:
+	if count <= 0:
+		arena.run_state.level_ups_pending.erase(player.actor_id)
+	else:
+		arena.run_state.level_ups_pending[player.actor_id] = count
+
+
+## Expires `actor_id`'s listening deadline on the wall clock, so the next
+## `RunLevelUp._physics_process` falls its menu back to canned.
+static func back_date_listening(arena: Arena, actor_id: String) -> void:
+	var state: Dictionary = arena.run_level_up._offer_state[actor_id]
+	state["listening_until_ms"] = Time.get_ticks_msec() - 1
+
+
+## Expires `actor_id`'s wait for its oracle grant on the wall clock, so the next
+## `RunLevelUp._physics_process` falls its menu back to canned.
+static func back_date_grant(arena: Arena, actor_id: String) -> void:
+	var pending: Dictionary = arena.run_level_up._awaiting_oracle_grant[actor_id]
+	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+
+
+## Leaves `actor_id`'s owed-pick window `frames_left` physics frames from its end
+## (#610), creating the entry if there is none; with the default, the next
+## `_poll_pick_windows()` call settles or spends the pick.
+static func back_date_pick_window(arena: Arena, actor_id: String, frames_left := 1) -> void:
+	arena.run_level_up._pick_window_frames_left[actor_id] = frames_left
+
+
+## The ids of the canned upgrades a menu would show right now.
+static func canned_ids(arena: Arena) -> Array:
+	var ids: Array = []
+	for choice: Dictionary in arena.run_level_up.level_up_choices():
+		ids.append(String(choice["id"]))
+	return ids
 
 
 ## Points `OracleLink` at the stub address and polls once, so it is configured and

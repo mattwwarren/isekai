@@ -83,7 +83,7 @@ func test_an_open_level_up_is_answered_before_an_owed_account() -> void:
 
 	for _tick: int in _MAX_PHYSICS_TICKS:
 		await TestSupport.advance_one_physics_frame(self)
-		if _arena.run_state.pending_level_ups == 0 and not order.has("level-up"):
+		if _arena.run_level_up.pending_for(_player.actor_id) == 0 and not order.has("level-up"):
 			order.append("level-up")
 		if _arena.run_account.state_for(_player) == RunAccount.SEEN:
 			order.append("account")
