@@ -650,6 +650,39 @@ and the follow state on
 [#376](https://github.com/mattwwarren/isekai/issues/376#issuecomment-5824085545);
 shipped in #376 (PR #380).
 
+### D-KEEP — A body keeps through death as many skills as it has slots
+A body starts with one slot. Once the body has bested floor five's bravest
+(D-BRAVEST), its let-go panel may buy one more, paid in proficiency out of the
+skills it is not keeping, at a price that rises per slot up to a soft maximum,
+both tuning. A bought slot belongs to the body until the body ends, and later
+deaths keep that many without paying again. No kept skill loses proficiency to
+a purchase. A body ends at a death that keeps nothing, by any door (a let-go
+naming none, the can't-pay fallthrough, or D-RATCHET's death roll), and its
+slots end with it. Offline nothing owns proficiency, so a body keeps one. A bot
+or scripted body never buys. Grants within a run are unchanged: nothing caps
+what a body holds or what fires.
+
+D-DOWNED, D-SACRIFICE, D-CREDIT, D-BODY, D-LOAN, D-RETURN, D-EMBER, D-SCOPE,
+D-AUTH, and D-ASK are unchanged. Let go still costs nothing (D-DOWNED): a bare
+let-go is free, and the slot purchase is an optional extra on it, paid only from
+skills the death prunes anyway. Everything a body held beyond what it keeps is
+still lost (D-DEATH). Proficiency is now also spent at death, on a slot, beside
+the downed panel's sacrifices (D-SACRIFICE); D-CREDIT's credit is untouched.
+The loan stays per body (D-BODY), and so do slots: a joining peer shows its own
+body's, never another's. A return still prunes nothing (D-RETURN). Embers stay
+call-out only (D-EMBER). Nothing here is an item (D-SCOPE). The let-go panel
+reads only the slots state the body already holds and never waits on the oracle
+(D-AUTH); a bot or scripted body is never offered a slot (D-ASK).
+See [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions).
+Recorded directly, 2026-10-13: shipped in #545 (PR #572), #546 (PR #575), #547
+(PR #568), #566 (PR #574) and #548 (PR #565). The price constants are named
+placeholders in `skill_progress.py`, which
+[the 2026-10-07 slot-price evaluation](docs/evaluations/2026-10-07-slot-price.md)
+reports on (#549); the maximum is mirrored by the `kept_skills` schema's
+`maxItems`, so raising it also changes the contract. A body is keyed on
+`player:<peer_id>`, so a bought slot is only as durable as that id, until #499
+and #503 settle player identity.
+
 ### D-EMBER — An ember is what the dead spend to answer a call-out
 D-CHORUS already defines an ember as one of the dead paying a death for you,
 and the run already accrues them per floor clear and per miniboss. A call-out
