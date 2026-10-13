@@ -28,7 +28,7 @@
   },
   "_provenance": {
     "source": "live LM Studio capture for #393 (RFC 0008 A4), exact response, no edits",
-    "base_url": "http://192.168.4.32:1234/v1",
+    "base_url": "http://<lm-studio-host>:1234/v1",
     "case": "recorded_taunt",
     "captured_at": "2026-09-28T13:03:52.811681+00:00",
     "temperature": 0.7
