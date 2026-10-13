@@ -145,7 +145,7 @@ func _request_account_dismiss(actor_id: String) -> void:
 	if sender_id <= 0:
 		return
 	var player := arena.actor_for_peer(sender_id)
-	if player == null or player.actor_id != actor_id:
+	if SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_account_dismiss"):
 		return
 	dismiss(player)
 

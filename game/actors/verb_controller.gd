@@ -182,11 +182,11 @@ func _at_drain_floor() -> bool:
 	return _actor.mana_component.current <= -_actor.mana_component.mana_params.max_mana
 
 
-## The only entry point a peer can reach. `call_local` so the listen server's
-## own player takes the same path as a remote one.
+## The only entry point a peer can reach. `call_local` so the listen server's own player
+## takes the same path as a remote one. A sender who is not the body's owner is refused.
 @rpc("any_peer", "call_local", "reliable")
 func request_verb(verb: String, aim: Dictionary, dodge_prediction_id: int = 0) -> void:
-	if not is_multiplayer_authority():
+	if not is_multiplayer_authority() or SenderGuard.refuses_body(self, _actor, "request_verb"):
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	var arena := Arena.containing(_actor)
@@ -244,7 +244,7 @@ func _through_backlash(verb: String, aim: Dictionary) -> Array:
 ## thirteen), just the state a held block reverts to when the button lifts.
 @rpc("any_peer", "call_local", "reliable")
 func release_block() -> void:
-	if not is_multiplayer_authority():
+	if not is_multiplayer_authority() or SenderGuard.refuses_body(self, _actor, "release_block"):
 		return
 	_actor.blocking = false
 	_actor.block_press_is_fresh = false
@@ -254,7 +254,7 @@ func release_block() -> void:
 ## verb itself entered the stance, this is only its reversion.
 @rpc("any_peer", "call_local", "reliable")
 func release_stance(verb: String) -> void:
-	if not is_multiplayer_authority():
+	if not is_multiplayer_authority() or SenderGuard.refuses_body(self, _actor, "release_stance"):
 		return
 	match verb:
 		"sprint", "sneak":

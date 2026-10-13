@@ -434,7 +434,7 @@ func _request_level_up_choice(actor_id: String, choice_id: String) -> void:
 	if sender_id <= 0:
 		return
 	var player := arena.actor_for_peer(sender_id)
-	if player == null or player.actor_id != actor_id:
+	if SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_level_up_choice"):
 		_send_level_up_result(
 			sender_id, actor_id, false, "That level-up choice is no longer available."
 		)
@@ -567,7 +567,11 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 		arena.actor_for_peer(sender_id) if sender_id > 0 else arena.actor_for_id(actor_id)
 		as PlayerActor
 	)
-	if player == null or player.actor_id != actor_id or player.is_dead or player.is_game_over:
+	if (
+		SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_oracle_offer_choice")
+		or player.is_dead
+		or player.is_game_over
+	):
 		return
 	# Defends a stale click: the menu the player clicked must be the one whose
 	# candidates are currently on screen for that actor.

@@ -125,7 +125,7 @@ func _request_bottom_answer(actor_id: String, choice: String) -> void:
 	if sender_id <= 0:
 		return
 	var player := arena.actor_for_peer(sender_id)
-	if player == null or player.actor_id != actor_id:
+	if SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_bottom_answer"):
 		return
 	answer(player, choice)
 
