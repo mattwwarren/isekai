@@ -88,6 +88,12 @@ var _round_trips: Array = []
 # reconnect, so its answer can still arrive.
 var _offer_actors: Dictionary = {}
 var _next_offer_seq := 0
+# Offers that arrived for an id this process never minted (#613). Expected, not a
+# fault: the oracle holds a ready offer for the actor that asked and cannot tell
+# a restarted game from the one that asked (a listen host is always `player:1`),
+# and a replayed request can be answered after `release_offer`. Counted so a test
+# can see it, reset with the link's other per-link state in `shutdown`.
+var _unknown_offers_dropped := 0
 
 # One record per body whose last death bought a slot (#567):
 # `{actor_id: {"seq": int, "named": PackedStringArray, "acked": bool}}`. An
@@ -182,6 +188,7 @@ func shutdown() -> void:
 	# Cleared here but deliberately not in `_on_socket_lost`: a new link is a new
 	# world, while a dropped socket is one the replay is expected to answer over.
 	_offer_actors.clear()
+	_unknown_offers_dropped = 0
 	_bought_keeps.clear()
 	_hosted_actors.clear()
 	_run_id = ""
@@ -260,8 +267,8 @@ func release_offer(offer_id: String) -> void:
 ## carrying the inbound watermark (#609). The oracle only ever replies to a frame
 ## it was sent, and a level-up menu that is listening sends none, so a finished
 ## offer would otherwise sit until the listening deadline. The oracle drains its
-## ready offers when it handles an `ack`; the answer arrives as an ordinary
-## `offer` frame, through `offer_received`.
+## ready offers for the actors this socket hosts when it handles an `ack`; the
+## answer arrives as an ordinary `offer` frame, through `offer_received`.
 ##
 ## Returns whether a frame was queued. Nothing is sent offline, with the socket
 ## down or not yet greeted, or before any frame has been received: the contract
@@ -439,12 +446,15 @@ func _emit_taunts(payload: Dictionary) -> void:
 
 
 ## An offer for an id nothing here asked for names no actor, so there is nobody
-## to hand it to. Dropped loudly rather than guessed at, the same way an
-## off-contract frame is.
+## to hand it to. Dropped quietly and counted rather than guessed at: the oracle
+## can hand over an offer an earlier process of this game requested, which is
+## expected, unlike an off-contract frame.
 func _emit_offer(payload: Dictionary) -> void:
 	var offer_id := str(payload["offer_id"])
 	if not _offer_actors.has(offer_id):
-		push_error("link: offer %s has no known actor" % offer_id)
+		_unknown_offers_dropped += 1
+		var note := "link: dropped offer %s: no request of this process names it (%d so far)"
+		print(note % [offer_id, _unknown_offers_dropped])
 		return
 	(
 		offer_received
