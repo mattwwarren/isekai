@@ -8,12 +8,12 @@ extends GdUnitTestSuite
 ## only so `connect_oracle_link()` does not dial a real socket; these tests read
 ## the link's buffer, not what the stub was sent.
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 
@@ -28,7 +28,7 @@ func after_test() -> void:
 ## onto a duplicate: other `death_submitted` listeners see the frame exactly as
 ## the game reported it.
 func test_a_submitted_death_is_stamped_with_the_links_epoch_on_a_copy() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var death := _death_payload(9000)
 
 	assert_bool(EventSink.submit_death(death)).is_true()
@@ -44,7 +44,7 @@ func test_a_submitted_death_is_stamped_with_the_links_epoch_on_a_copy() -> void:
 
 
 func test_a_submitted_panel_resolution_is_stamped_with_the_links_epoch_on_a_copy() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var resolution := _panel_payload()
 
 	assert_bool(EventSink.submit_panel_resolved(resolution)).is_true()
@@ -60,7 +60,7 @@ func test_a_submitted_panel_resolution_is_stamped_with_the_links_epoch_on_a_copy
 
 
 func test_two_submitted_deaths_from_one_link_carry_the_same_epoch() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	EventSink.submit_death(_death_payload(9000))
 	EventSink.submit_death(_death_payload(10000))
@@ -74,7 +74,7 @@ func test_two_submitted_deaths_from_one_link_carry_the_same_epoch() -> void:
 ## The wire shape, epoch included, must pass the same mirror the oracle's frames
 ## are judged by — a stamp the contract refuses would close the socket.
 func test_a_stamped_death_envelope_is_still_a_legal_link_message() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	EventSink.submit_death(_death_payload(9000))
 
 	var envelope := _first_of_type(OracleLink.buffer().pending(), "death")
@@ -83,7 +83,7 @@ func test_a_stamped_death_envelope_is_still_a_legal_link_message() -> void:
 
 
 func test_a_stamped_panel_resolved_envelope_is_still_a_legal_link_message() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	EventSink.submit_panel_resolved(_panel_payload())
 
 	var envelope := _first_of_type(OracleLink.buffer().pending(), "panel_resolved")
@@ -96,7 +96,7 @@ func test_a_submitted_return_is_a_no_op_offline_and_a_legal_stamped_frame_online
 	OracleLink.configure("", TestSupport.ORACLE_WORLD, "")
 	assert_bool(EventSink.submit_returned({"actor": "player:1", "deepest_floor": 10})).is_true()
 	assert_object(OracleLink.buffer()).is_null()
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	EventSink.submit_returned({"actor": "player:1", "deepest_floor": 10})
 	var envelope := _first_of_type(OracleLink.buffer().pending(), "returned")
 	assert_str(str(envelope["payload"].get("epoch", ""))).is_equal(OracleLink.buffer().epoch())

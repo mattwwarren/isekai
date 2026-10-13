@@ -7,12 +7,12 @@ extends GdUnitTestSuite
 ## sends for a ready offer (#609). Every frame here goes through the peer-factory
 ## seam against a stub socket: no test opens a real one (R9).
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 
@@ -24,7 +24,7 @@ func after_test() -> void:
 
 
 func test_request_offer_enqueues_offer_request() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	var offer_id := OracleLink.request_offer("player:1", 3, true)
 	OracleLink.poll(TestSupport.LINK_TICK)
@@ -40,7 +40,7 @@ func test_request_offer_enqueues_offer_request() -> void:
 
 
 func test_send_offer_choice_enqueues_offer_choice_and_evicts_the_actor_entry() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var offer_id := OracleLink.request_offer("player:1", 1, false)
 
 	OracleLink.send_offer_choice(offer_id, "skill:chosen")
@@ -57,7 +57,7 @@ func test_send_offer_choice_enqueues_offer_choice_and_evicts_the_actor_entry() -
 
 
 func test_receive_frame_offer_emits_offer_received_with_the_correlated_actor() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var offer_id := OracleLink.request_offer("player:1", 1, true)
 	var seen: Array = []
 	OracleLink.offer_received.connect(
@@ -71,7 +71,7 @@ func test_receive_frame_offer_emits_offer_received_with_the_correlated_actor() -
 			{
 				"type": "offer",
 				"seq": 1,
-				"payload": TestSupport.make_offer_frame({"offer_id": offer_id}),
+				"payload": LinkSupport.make_offer_frame({"offer_id": offer_id}),
 			}
 		)
 	)
@@ -86,7 +86,7 @@ func test_receive_frame_offer_emits_offer_received_with_the_correlated_actor() -
 
 
 func test_receive_frame_offer_with_an_unknown_id_is_dropped_and_logged() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.offer_received.connect(
 		func(_id: String, _actor: String, _candidates: Array, _exhausted: bool) -> void:
@@ -99,7 +99,7 @@ func test_receive_frame_offer_with_an_unknown_id_is_dropped_and_logged() -> void
 			{
 				"type": "offer",
 				"seq": 1,
-				"payload": TestSupport.make_offer_frame({"offer_id": "offer:never-requested"}),
+				"payload": LinkSupport.make_offer_frame({"offer_id": "offer:never-requested"}),
 			}
 		)
 	)

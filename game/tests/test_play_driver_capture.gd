@@ -484,7 +484,7 @@ func test_show_taunt_card_is_a_no_op_while_the_oracle_link_is_active_and_without
 	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
 	add_child(driver)
 	driver._taunt_frame = 12
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
 	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
 	OracleLink.poll(1.0 / 60.0)

@@ -11,13 +11,13 @@ extends GdUnitTestSuite
 ## back-dates it with `TestSupport.back_date_pick_window`. The listening and
 ## grant deadlines stay on the wall clock (`RunLevelUp`'s
 ## `# wall-clock: round-trip (D-AUTH)` marks), so those are back-dated stamps.
-## Oracle traffic goes through `TestSupport.StubPeer`: no case reaches a model
+## Oracle traffic goes through `LinkSupport.StubPeer`: no case reaches a model
 ## (D-LLM).
 
 const TICK := 1.0 / 60.0
 
 var _arena: Arena
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 var _host: PlayerActor
 var _guest: PlayerActor
 
@@ -25,7 +25,7 @@ var _guest: PlayerActor
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
@@ -137,7 +137,7 @@ func test_a_body_owing_two_picks_gets_a_fresh_window_for_each() -> void:
 
 
 func test_a_listening_menu_is_never_auto_spent_and_is_windowed_once_it_falls_to_canned() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	TestSupport.open_level_up_on_link(self, _arena, _host)
 	assert_int(_host._level_up_screen()._mode).is_equal(LevelUpScreen.Mode.LISTENING)
 
@@ -157,11 +157,11 @@ func test_a_listening_menu_is_never_auto_spent_and_is_windowed_once_it_falls_to_
 
 
 func test_a_grant_in_flight_is_not_auto_spent_over() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	TestSupport.open_level_up_on_link(self, _arena, _host)
 	var candidate := TestSupport.make_skill({"id": "skill:inflight"})
 	(
-		TestSupport
+		LinkSupport
 		. deliver_offer(
 			_peer,
 			{
@@ -188,10 +188,10 @@ func test_a_grant_in_flight_is_not_auto_spent_over() -> void:
 ## Adopted Assumption 6: oracle candidates nobody chose from degrade to canned
 ## first, so an auto-spend only ever takes a canned upgrade.
 func test_an_unpicked_oracle_menu_degrades_to_canned_then_is_auto_spent_a_window_later() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	TestSupport.open_level_up_on_link(self, _arena, _host)
 	var level_up := _arena.run_level_up
-	TestSupport.deliver_offer(
+	LinkSupport.deliver_offer(
 		_peer, {"offer_id": TestSupport.live_offer_id(level_up, _host.actor_id)}
 	)
 	var screen := _host._level_up_screen()
@@ -297,13 +297,13 @@ func test_the_wait_never_touches_the_queue_or_the_bodys_health_before_the_spend(
 ## R13, R19: a defeat re-presents every owing body. A screen-less remote whose
 ## oracle menu is up is re-sent that menu, never re-decided.
 func test_a_screenless_remote_bodys_armed_window_survives_a_defeat() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_strip_screen(_guest)
 	var level_up := _arena.run_level_up
 	_present_after(100)
 	OracleLink.poll(TICK)
 	var guest_id := _guest.actor_id
-	TestSupport.deliver_offer(_peer, {"offer_id": TestSupport.live_offer_id(level_up, guest_id)})
+	LinkSupport.deliver_offer(_peer, {"offer_id": TestSupport.live_offer_id(level_up, guest_id)})
 	_poll()
 	var left := _window(_guest)
 	var presented := String(level_up._offer_state[guest_id]["presented_offer_id"])
@@ -332,7 +332,7 @@ func test_a_screenless_remote_bodys_armed_window_survives_a_defeat() -> void:
 
 
 func test_a_listening_screenless_remote_is_not_restamped_by_a_re_present() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_strip_screen(_guest)
 	var level_up := _arena.run_level_up
 	var guest_id := _guest.actor_id
@@ -460,7 +460,7 @@ func test_an_afk_remote_bodys_pick_is_auto_spent_and_its_peer_menu_closes() -> v
 ## R19: a downed screen-less remote has no window and no listening wait, and its
 ## marker is what keeps a re-present from flipping its canned menu to listening.
 func test_a_downed_screenless_remotes_canned_menu_is_not_re_decided_by_a_re_present() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_strip_screen(_guest)
 	var level_up := _arena.run_level_up
 	var guest_id := _guest.actor_id
@@ -499,7 +499,7 @@ func test_a_dropped_present_rpc_is_re_sent_without_re_deciding_the_offer() -> vo
 	var peer_id := net.client_api.get_unique_id()
 	net.server_arena.floor_spawner.spawn_player(1)
 	await net.pump_until(func() -> bool: return net.server_arena.actor_for_peer(1) != null)
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	net.server_arena.run_state.start_run(4242)
 	var level_up := net.server_arena.run_level_up
 	var guest := net.server_arena.actor_for_peer(peer_id)
@@ -634,7 +634,7 @@ func test_the_pick_window_is_the_listening_deadline_counted_in_authority_physics
 ## the peer itself, so the marker must survive it or the next re-present would
 ## re-decide a menu that is up.
 func test_a_canned_click_leaving_a_pick_owed_keeps_the_marker_against_a_re_decide() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_strip_screen(_guest)
 	var level_up := _arena.run_level_up
 	var guest_id := _guest.actor_id
@@ -727,4 +727,4 @@ func _upgrades_applied() -> int:
 
 
 func _offer_requests() -> int:
-	return TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST).size()
+	return LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST).size()

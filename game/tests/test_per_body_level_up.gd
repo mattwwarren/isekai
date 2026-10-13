@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ## another's.
 ##
 ## Oracle traffic goes through the peer-factory seam against
-## `TestSupport.StubPeer`, as `test_level_up_offers.gd` does: no test here opens
+## `LinkSupport.StubPeer`, as `test_level_up_offers.gd` does: no test here opens
 ## a real socket or reaches a model (D-LLM). The listening and grant deadlines
 ## stay on the wall clock (`RunLevelUp`'s `# wall-clock: round-trip (D-AUTH)`
 ## marks), so these cases back-date those stamps rather than waiting them out.
@@ -15,7 +15,7 @@ extends GdUnitTestSuite
 const TICK := 1.0 / 60.0
 
 var _arena: Arena
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 var _host: PlayerActor
 var _guest: PlayerActor
 
@@ -23,7 +23,7 @@ var _guest: PlayerActor
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
@@ -125,7 +125,7 @@ func test_an_idle_body_keeps_its_pick_while_the_other_levels_through() -> void:
 
 ## R1, R5: an oracle pick is checked, granted and spent for the picker alone.
 func test_an_oracle_pick_leaves_the_other_listening_menu_and_offer_alone() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_present_after(100)
 	OracleLink.poll(TICK)
 	var level_up := _arena.run_level_up
@@ -135,7 +135,7 @@ func test_an_oracle_pick_leaves_the_other_listening_menu_and_offer_alone() -> vo
 	assert_str(guest_offer).is_not_empty()
 	assert_str(host_offer).is_not_equal(guest_offer)
 	var skill := TestSupport.make_skill({"id": "skill:host-only"})
-	TestSupport.deliver_offer(_peer, {"offer_id": host_offer, "candidates": [skill]})
+	LinkSupport.deliver_offer(_peer, {"offer_id": host_offer, "candidates": [skill]})
 	var host_screen := _host._level_up_screen()
 	var guest_screen := _guest._level_up_screen()
 
@@ -151,7 +151,7 @@ func test_an_oracle_pick_leaves_the_other_listening_menu_and_offer_alone() -> vo
 	assert_int(_pending(_guest)).is_equal(1)
 
 	(
-		TestSupport
+		LinkSupport
 		. deliver_offer(
 			_peer,
 			{
@@ -165,7 +165,7 @@ func test_an_oracle_pick_leaves_the_other_listening_menu_and_offer_alone() -> vo
 
 
 func test_oracle_requests_and_choices_name_only_the_owing_actor() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	TestSupport.owe_level_up(_arena, _host)
 	var level_up := _arena.run_level_up
 
@@ -173,18 +173,18 @@ func test_oracle_requests_and_choices_name_only_the_owing_actor() -> void:
 	OracleLink.poll(TICK)
 
 	var requested: Array = []
-	for frame: Dictionary in TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST):
+	for frame: Dictionary in LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST):
 		requested.append(String(frame["payload"]["actor"]))
 	assert_array(requested).contains_exactly([_host.actor_id])
 	var host_offer := TestSupport.live_offer_id(level_up, _host.actor_id)
-	TestSupport.deliver_offer(
+	LinkSupport.deliver_offer(
 		_peer, {"offer_id": host_offer, "candidates": [TestSupport.make_skill({"id": "skill:h"})]}
 	)
 
 	level_up._request_oracle_offer_choice(_host.actor_id, "offer:player:guest:1", "skill:h")
 	OracleLink.poll(TICK)
 	(
-		assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE))
+		assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE))
 		. override_failure_message("a choice naming an offer this body was not shown went out")
 		. is_empty()
 	)
@@ -192,7 +192,7 @@ func test_oracle_requests_and_choices_name_only_the_owing_actor() -> void:
 	assert_bool(_host._level_up_screen().choose("skill:h")).is_true()
 	OracleLink.poll(TICK)
 
-	var choices := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)
+	var choices := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)
 	assert_array(choices).has_size(1)
 	assert_str(String(choices[0]["payload"]["offer_id"])).is_equal(host_offer)
 
@@ -200,7 +200,7 @@ func test_oracle_requests_and_choices_name_only_the_owing_actor() -> void:
 ## R6: the 60 s listening deadline is unchanged and runs per body.
 func test_the_listening_deadline_stays_sixty_seconds_and_is_per_body() -> void:
 	assert_int(RunLevelUp.LISTENING_DEADLINE_MS).is_equal(60_000)
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_present_after(100)
 	OracleLink.poll(TICK)
 
@@ -216,7 +216,7 @@ func test_the_listening_deadline_stays_sixty_seconds_and_is_per_body() -> void:
 
 
 func test_a_grant_timeout_falls_back_only_for_the_stalled_body() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_present_after(100)
 	OracleLink.poll(TICK)
 	var level_up := _arena.run_level_up
@@ -224,7 +224,7 @@ func test_a_grant_timeout_falls_back_only_for_the_stalled_body() -> void:
 	for player: PlayerActor in [_host, _guest]:
 		var skill_id := "skill:%s" % player.actor_id
 		(
-			TestSupport
+			LinkSupport
 			. deliver_offer(
 				_peer,
 				{
@@ -256,7 +256,7 @@ func test_a_grant_timeout_falls_back_only_for_the_stalled_body() -> void:
 ## R3 and playtest failure 2: a departing body takes all of its own level-up
 ## state with it, and nothing of anyone else's.
 func test_a_departing_body_drops_its_own_pick_offer_and_grant_wait() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var guest_id := _guest.actor_id
 	_guest.owner_peer_id = 7
 	_present_after(100)
@@ -427,12 +427,12 @@ func test_another_bodys_pick_does_not_close_this_bodys_battle_menu_gate() -> voi
 ## A grant that lands after its own timeout is reconciled against the granted
 ## body's count only, floored at zero, never against another body's pick.
 func test_a_late_grant_never_spends_another_bodys_pick() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	_present_after(100)
 	OracleLink.poll(TICK)
 	var candidate := TestSupport.make_skill({"id": "skill:late"})
 	(
-		TestSupport
+		LinkSupport
 		. deliver_offer(
 			_peer,
 			{

@@ -646,7 +646,7 @@ func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
 ## `apply_panel_sacrifice`), so the game sends the frame naming the skill and
 ## leaves its own ledger for the oracle's refresh to move.
 func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone() -> void:
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
 	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
 	assert_bool(OracleLink.is_active()).is_true()

@@ -14,14 +14,14 @@ const INVALID_ACCOUNT_HELLO := (
 	"fixtures/link_message/invalid/" + "62_hello_account_negative_rotation.json"
 )
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 var _seen: Array = []
 
 
 func before_test() -> void:
 	EventSink.clear()
 	_seen = []
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	OracleLink.account_received.connect(_on_account)
 
@@ -35,7 +35,7 @@ func after_test() -> void:
 
 
 func test_a_recorded_hello_with_an_account_emits_it_once_as_sent() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var frame := _fixture(VALID_ACCOUNT_HELLO)
 	var sent: Dictionary = (frame["payload"] as Dictionary)["account"]
 
@@ -51,9 +51,9 @@ func test_a_recorded_hello_with_an_account_emits_it_once_as_sent() -> void:
 
 
 func test_a_hello_without_an_account_emits_nothing() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
-	_peer.deliver(TestSupport.make_hello_frame(1))
+	_peer.deliver(LinkSupport.make_hello_frame(1))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(_seen).override_failure_message("an absent account is not an account").is_empty()
@@ -62,7 +62,7 @@ func test_a_hello_without_an_account_emits_nothing() -> void:
 ## The contract refuses a negative rotation, so the whole frame is dropped before
 ## any subscriber sees it.
 func test_a_hello_whose_account_breaks_the_contract_is_dropped_whole() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	_peer.deliver(_fixture(INVALID_ACCOUNT_HELLO))
 	OracleLink.poll(TestSupport.LINK_TICK)
@@ -73,12 +73,12 @@ func test_a_hello_whose_account_breaks_the_contract_is_dropped_whole() -> void:
 ## A reconnect's hello carries the account again, and the link relays it again:
 ## "once per rotation" is decided by `RunAccount`, never by the socket.
 func test_a_second_hello_relays_the_account_again() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var account := {"rotation": 3, "text": "The stair went on without them."}
 
-	_peer.deliver(TestSupport.make_hello_frame(1, [], account))
+	_peer.deliver(LinkSupport.make_hello_frame(1, [], account))
 	OracleLink.poll(TestSupport.LINK_TICK)
-	_peer.deliver(TestSupport.make_hello_frame(2, [], account))
+	_peer.deliver(LinkSupport.make_hello_frame(2, [], account))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(_seen).has_size(2)
@@ -91,7 +91,7 @@ func test_a_second_hello_relays_the_account_again() -> void:
 ## The account rides a hello only (A4): a refresh is the live push of growth and
 ## taunts, and never carries it.
 func test_a_refresh_never_emits_an_account() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 
 	_peer.deliver({"type": "refresh", "seq": 1, "payload": {"floor": 0}})
 	OracleLink.poll(TestSupport.LINK_TICK)

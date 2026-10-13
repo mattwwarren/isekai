@@ -14,12 +14,12 @@ const _FIXTURE_VERBS := {
 	"strike": {"power": 2.25, "cooldown_turns": -1, "range": 0.5},
 }
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 
 
@@ -31,7 +31,7 @@ func after_test() -> void:
 
 
 func test_a_refresh_carrying_vitals_emits_vitals_received() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.vitals_received.connect(
 		func(actor_id: String, vitals: Dictionary) -> void: seen.append([actor_id, vitals])
@@ -49,7 +49,7 @@ func test_a_refresh_carrying_vitals_emits_vitals_received() -> void:
 
 
 func test_a_refresh_without_vitals_does_not_emit_vitals_received() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.vitals_received.connect(
 		func(_actor_id: String, _vitals: Dictionary) -> void: seen.append(true)
@@ -66,7 +66,7 @@ func test_a_refresh_without_vitals_does_not_emit_vitals_received() -> void:
 
 
 func test_a_refresh_with_vitals_still_emits_refresh_requested_too() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var floors: Array = []
 	var vitals_seen: Array = []
 	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
@@ -89,7 +89,7 @@ func test_a_refresh_with_vitals_still_emits_refresh_requested_too() -> void:
 ## This node emits the vitals object it was handed, so the test is that calm
 ## survives the trip through `receive_frame`'s validation untouched.
 func test_a_refresh_carrying_calm_emits_it_inside_the_vitals() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.vitals_received.connect(
 		func(_actor_id: String, vitals: Dictionary) -> void: seen.append(vitals)
@@ -105,7 +105,7 @@ func test_a_refresh_carrying_calm_emits_it_inside_the_vitals() -> void:
 
 ## The old frame shape, which stays legal: the three pools and no calm at all.
 func test_a_refresh_omitting_calm_is_accepted_and_carries_no_calm_key() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.vitals_received.connect(
 		func(_actor_id: String, vitals: Dictionary) -> void: seen.append(vitals)
@@ -126,7 +126,7 @@ func test_a_refresh_omitting_calm_is_accepted_and_carries_no_calm_key() -> void:
 ## The distinction the default argument exists to keep: an explicit zero is a
 ## present key, even though it means the same depth as an absent one.
 func test_a_refresh_carrying_an_explicit_zero_calm_keeps_the_key() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.vitals_received.connect(
 		func(_actor_id: String, vitals: Dictionary) -> void: seen.append(vitals)
@@ -145,7 +145,7 @@ func test_a_refresh_carrying_an_explicit_zero_calm_keeps_the_key() -> void:
 ## 0004 B3). Emitted rather than applied here for the same reason vitals are:
 ## this node owns the socket, not what is standing on a floor.
 func test_a_refresh_carrying_verbs_emits_verbs_received() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.verbs_received.connect(
 		func(actor_id: String, verbs: Dictionary) -> void: seen.append([actor_id, verbs])
@@ -169,7 +169,7 @@ func test_a_refresh_carrying_verbs_emits_verbs_received() -> void:
 
 
 func test_a_floor_only_refresh_does_not_emit_verbs_received() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.verbs_received.connect(
 		func(_actor_id: String, _verbs: Dictionary) -> void: seen.append(true)
@@ -186,7 +186,7 @@ func test_a_floor_only_refresh_does_not_emit_verbs_received() -> void:
 
 
 func test_a_vitals_only_refresh_does_not_emit_verbs_received() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.verbs_received.connect(
 		func(_actor_id: String, _verbs: Dictionary) -> void: seen.append(true)
@@ -203,7 +203,7 @@ func test_a_vitals_only_refresh_does_not_emit_verbs_received() -> void:
 
 
 func test_fixture_15_emits_vitals_and_verbs_and_refresh_once_each() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var floors: Array = []
 	var vitals_seen: Array = []
 	var verbs_seen: Array = []
@@ -231,7 +231,7 @@ func test_fixture_15_emits_vitals_and_verbs_and_refresh_once_each() -> void:
 ## already holds the wire to it — so an off-contract verb never reaches a
 ## subscriber at all, rather than reaching one and being dropped there.
 func test_a_refresh_naming_an_unknown_verb_is_rejected_and_emits_nothing() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	var floors: Array = []
 	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
@@ -256,16 +256,16 @@ func test_a_refresh_naming_an_unknown_verb_is_rejected_and_emits_nothing() -> vo
 ## for a taunt-only refresh — the arena re-reads its floor on every refresh, and a
 ## re-read that finds nothing new is a no-op (`Arena.apply_refresh`).
 func test_a_refresh_carrying_a_taunt_emits_taunt_received() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	var floors: Array = []
 	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
 	OracleLink.taunt_received.connect(
 		func(actor_id: String, taunt: Dictionary) -> void: seen.append([actor_id, taunt])
 	)
-	var taunt := TestSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down.")
+	var taunt := LinkSupport.make_taunt("player:1", 5, "Ossery", "Keep walking down.")
 
-	_peer.deliver(TestSupport.make_taunt_refresh_frame(18, 5, [taunt]))
+	_peer.deliver(LinkSupport.make_taunt_refresh_frame(18, 5, [taunt]))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(seen).has_size(1)
@@ -275,7 +275,7 @@ func test_a_refresh_carrying_a_taunt_emits_taunt_received() -> void:
 
 
 func test_a_refresh_without_taunts_emits_nothing() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.taunt_received.connect(
 		func(_actor_id: String, _taunt: Dictionary) -> void: seen.append(true)

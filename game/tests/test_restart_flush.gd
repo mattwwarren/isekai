@@ -3,11 +3,11 @@ extends GdUnitTestSuite
 # #556: `GameOverScreen.restart()` waits, bounded, for the oracle to acknowledge a
 # frame that closes a run before it reloads the scene. `OracleLink` is an autoload
 # whose `configure()` drops its buffer, so a terminal frame still unacked at the
-# reload is lost. Every test drives the stub link (`TestSupport.StubPeer`) and the
+# reload is lost. Every test drives the stub link (`LinkSupport.StubPeer`) and the
 # screen's `reload_scene` seam, so none touches a model, a socket or the runner's
 # own scene.
 
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 var _screen: GameOverScreen
 var _reloads := 0
 ## The tree's own multiplayer peer (an offline one under gdUnit). `restart()` closes
@@ -19,7 +19,7 @@ func before_test() -> void:
 	_tree_peer = multiplayer.multiplayer_peer
 	EventSink.clear()
 	_reloads = 0
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	var layer := CanvasLayer.new()
 	add_child(auto_free(layer))
@@ -86,7 +86,7 @@ func test_a_pending_run_ended_is_terminal_until_an_ack_covers_it() -> void:
 
 func test_a_down_socket_is_not_terminal_unacked() -> void:
 	_end_run_on_link()
-	TestSupport.drop_link(_peer)
+	LinkSupport.drop_link(_peer)
 
 	assert_array(OracleLink.buffer().pending()).is_not_empty()
 	assert_bool(OracleLink.terminal_frames_unacked()).is_false()
@@ -123,7 +123,7 @@ func test_restart_gives_up_after_the_bound_when_the_oracle_never_acks() -> void:
 
 func test_restart_does_not_wait_on_a_down_socket() -> void:
 	_end_run_on_link()
-	TestSupport.drop_link(_peer)
+	LinkSupport.drop_link(_peer)
 
 	var ok: bool = await _screen.restart()
 
@@ -146,7 +146,7 @@ func test_ack_frames_alone_never_hold_the_wait() -> void:
 	# own ack. The oracle sends no ack in reply to an ack, though it does answer one
 	# with a ready offer (#609); this stub delivers only what the test hands it, so
 	# the buffer holds the game's ack alone.
-	var hello := TestSupport.make_hello_frame(1)
+	var hello := LinkSupport.make_hello_frame(1)
 	hello["payload"]["last_ack"] = _highest_pending_seq()
 	_peer.deliver(hello)
 	OracleLink.poll(TestSupport.LINK_TICK)
@@ -205,13 +205,13 @@ func test_a_closed_screen_does_not_restart() -> void:
 ## Connects the stub link and ends a run on it. The stub never acks, so the
 ## `run_ended` frame is on the wire and still pending.
 func _end_run_on_link() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var run := OracleLink.name_run(4242)
 	EventSink.submit_run_ended(
 		{"run": run, "reason": "death", "deepest_floor": 1, "actors": ["player:a"]}
 	)
 	OracleLink.poll(TestSupport.LINK_TICK)
-	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)).has_size(1)
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_RUN_ENDED)).has_size(1)
 
 
 ## The oracle's cumulative ack through `watermark`, delivered and polled in.

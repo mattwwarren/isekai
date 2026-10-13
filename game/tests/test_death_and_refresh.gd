@@ -148,9 +148,9 @@ func test_a_hostile_kill_is_credited_at_the_blow_not_two_decisions_later() -> vo
 ## the strike into the motif window independently, so neither depends on the
 ## other having arrived first.
 func test_a_killing_strikes_death_frame_is_sequenced_before_its_strike_event() -> void:
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:order"))
 	_arena.actors.add_child(player, true)
 	player.global_position = Vector2.ZERO
@@ -161,8 +161,8 @@ func test_a_killing_strikes_death_frame_is_sequenced_before_its_strike_event() -
 	player.verb_controller.resolve(VerbParams.STRIKE, {"target": npc})
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var deaths := TestSupport.sent_of_type(peer, ContractLinkChecks.TYPE_DEATH)
-	var strikes: Array = TestSupport.sent_of_type(peer, ContractLinkChecks.TYPE_EVENT).filter(
+	var deaths := LinkSupport.sent_of_type(peer, ContractLinkChecks.TYPE_DEATH)
+	var strikes: Array = LinkSupport.sent_of_type(peer, ContractLinkChecks.TYPE_EVENT).filter(
 		func(frame: Dictionary) -> bool: return str(frame["payload"]["verb"]) == VerbParams.STRIKE
 	)
 	assert_array(deaths).has_size(1)
@@ -241,7 +241,7 @@ func test_a_death_frame_missing_its_killer_is_refused() -> void:
 ## is applied against the delivery buffer, which only exists once the link has
 ## actually been opened.
 func test_an_inbound_refresh_asks_for_that_floor() -> void:
-	var peer := TestSupport.StubPeer.new()
+	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
 	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
 

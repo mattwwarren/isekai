@@ -6,19 +6,19 @@ extends GdUnitTestSuite
 ## human's click through the screen itself (#298).
 ##
 ## Every test drives `OracleLink` through the peer-factory seam against
-## `TestSupport.StubPeer`, exactly as `test_level_up_offers.gd` does: no test
+## `LinkSupport.StubPeer`, exactly as `test_level_up_offers.gd` does: no test
 ## here opens a real socket or reaches a model (D-LLM).
 
 const TICK := 1.0 / 60.0
 
 var _arena: Arena
-var _peer: TestSupport.StubPeer
+var _peer: LinkSupport.StubPeer
 
 
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
-	_peer = TestSupport.StubPeer.new()
+	_peer = LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return _peer
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
@@ -38,7 +38,7 @@ func after_test() -> void:
 
 
 func test_handle_level_up_waits_during_listening() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:listening")
 	var bot := _add_bot(player)
 	TestSupport.open_level_up_on_link(self, _arena, player)
@@ -51,7 +51,7 @@ func test_handle_level_up_waits_during_listening() -> void:
 		. is_true()
 	)
 	(
-		assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE))
+		assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE))
 		. override_failure_message("a LISTENING screen has no buttons; the bot must not guess one")
 		. is_empty()
 	)
@@ -79,19 +79,19 @@ func test_handle_level_up_still_uses_the_canned_pool_offline() -> void:
 
 
 func test_handle_level_up_accepts_the_oracles_offered_candidate() -> void:
-	TestSupport.connect_oracle_link()
+	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:accept")
 	var bot := _add_bot(player)
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var candidate := TestSupport.make_skill({"id": "skill:taken"})
-	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
+	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
 
 	var handled := bot._handle_level_up()
 	OracleLink.poll(TICK)
 
 	assert_bool(handled).is_true()
-	var choices := TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)
+	var choices := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)
 	(
 		assert_int(choices.size())
 		. override_failure_message(
