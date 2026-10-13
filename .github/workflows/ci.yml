@@ -95,6 +95,9 @@ jobs:
       - name: database guard tests
         run: bash scripts/test-db-url.sh
 
+      - name: demo banner tests
+        run: bash scripts/test-demo-banner.sh
+
   game:
     name: game
     runs-on: ubuntu-latest

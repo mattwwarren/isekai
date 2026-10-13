@@ -97,6 +97,31 @@ Join from a second desktop client with:
 godot --path game -- --connect=<host-address>:7777
 ```
 
+`--server` makes the host a headless dedicated server. A host launched without
+it is a listen server that also spawns its own player, which puts a second body
+in the world.
+
+Join from an exported client (`scripts/build-desktop.sh` writes the binaries).
+Keep the `--` before `--connect`: the game reads its flags only after it, and
+without it the flag is silently ignored.
+
+```bash
+./isekai-linux.x86_64 -- --connect=<host-address>:7777
+```
+
+Windows, from cmd:
+
+```bat
+isekai-windows.exe -- --connect=<host-address>:7777
+```
+
+Windows, from PowerShell (a quoted path followed by arguments needs the call
+operator `&`):
+
+```powershell
+& "C:\path\to\isekai-windows.exe" -- --connect=<host-address>:7777
+```
+
 The host must be reachable on the same LAN or through an already-working
 WireGuard route. Public-internet play needs an explicit route or port forward;
 the game does not provide relay or NAT traversal.
