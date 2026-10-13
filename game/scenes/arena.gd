@@ -353,9 +353,12 @@ func _set_stairs_clear_marker(cleared: bool) -> void:
 
 ## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
 ## per entry, not per floor, so a document that asks for two bodies gets two.
-## Non-entry bodies stand in a row centred on their room a tile apart. Entry
-## bodies use the safe candidate row below so they cannot overlap the arriving
-## player; both rules are fixed, so peers agree without exchanging positions.
+## Non-entry bodies stand in a row centred on their room a tile apart, and step
+## to the first clear spot when another body already stands there (#611). Entry
+## bodies use the safe candidate row so they cannot overlap the arriving player.
+## Positions are decided here, on the authority, from the document, the
+## dead-spawn record and the bodies already placed, and travel in the spawn
+## payload, which is how peers agree.
 ##
 ## Placement itself is `spawn_position_for`'s. A floor refilled by its leave
 ## timer (D-ASCENT) re-enters through this same path rather than standing bodies
@@ -805,11 +808,13 @@ func _spawn_position_for(
 	return _first_clear_position(row_position, room_id, true, actor_id)
 
 
-## Entry placement is a safe-room concern rather than the generic centred row:
-## the player arrives at the centre, and CharacterBody2D collision resolution
-## moves an overlapping player even when its input and velocity are both zero.
-## Pick deterministic tile-spaced candidates so multiple social spawns in the
-## same entry room stay separate from the player and from one another.
+## A room's stand-point for a body that has no row of its own. The entry room is
+## a safe-room concern rather than the generic centred row: the player arrives at
+## the centre, and CharacterBody2D collision resolution moves an overlapping
+## player even when its input and velocity are both zero, so entry candidates
+## stay tile-spaced from the player and from one another. Elsewhere the centre is
+## the answer, unless `avoid_standing_bodies` asks for the first clear spot from
+## it. The boss leaves it false: it stands at its room's centre by design.
 func _spawn_position_for_room(
 	room_id: String, center: Vector2, actor_id := "", avoid_standing_bodies := false
 ) -> Vector2:

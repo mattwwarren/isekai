@@ -45,12 +45,14 @@ const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## mints. Built from `ENEMY_SPAWN_KIND` so the id's kind segment and the payload
 ## kind cannot drift.
 const HOSTILE_ID_PREFIX := ENEMY_SPAWN_KIND + ":"
-## An entry room can carry neutral social spawns. Keep those bodies one tile off
-## the arrival point so the player's first physics tick does not resolve an
-## overlap and look like unsolicited movement. Beside-the-player candidates are
-## tried first so a spawn stands where it is seen on arrival; the eight
-## below-the-player candidates remain as fallback for when both sides are
-## already taken (#153).
+## The step candidates `Arena._first_clear_position` tries, in order, from any
+## spawn origin when a body already stands there. The entry room keeps its
+## neutral social spawns one tile off the arrival point so the player's first
+## physics tick does not resolve an overlap and look like unsolicited movement.
+## Beside-the-player candidates are tried first so a spawn stands where it is
+## seen on arrival; the below-the-player candidates remain as fallback for when
+## both sides are already taken (#153). Positions are decided on the authority
+## and travel in the spawn payload.
 const ENTRY_SPAWN_OFFSETS := [
 	Vector2(-Arena.TILE_PX, 0.0),
 	Vector2(Arena.TILE_PX, 0.0),
