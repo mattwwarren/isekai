@@ -601,17 +601,18 @@ HP reaching zero enters the downed state (D-DOWNED) rather than ending the
 run. A downed body dies when it lets go, when D-SACRIFICE can no longer
 pay for any remaining option — the ceiling too small, no skill above zero,
 no room for another scar — or when its will empties and D-RATCHET's roll
-comes up death. Letting go names one skill from those it holds, at
-whatever proficiency that skill has, zero included: a skill worn all the way
-down is still the body's to keep, even though it could no longer pay with it.
-That skill starts the body's next run at the proficiency it held. A body that
-dies with nothing left keeps no skill, and is reborn from its origin instead
-(D-LOAN). Either way, everything else the body held — every other skill, all
+comes up death. Letting go names up to as many skills as the body has slots
+(D-KEEP), not one, from those it holds, each at whatever proficiency it has,
+zero included: a skill worn all the way down is still the body's to keep, even
+though it could no longer pay with it. Each kept skill starts the body's next
+run at the proficiency it held. A body that dies with nothing left keeps no
+skill, and is reborn from its origin instead (D-LOAN); the body ends there too
+(D-KEEP). Either way, everything else the body held — every other skill, all
 run state — is lost. Vitals still decay at D-VITALS's unchanged half rate
 through either door.
 
 How far a death reaches depends on who else is standing. Solo, it ends the
-run, and the next run starts from the top, holding the kept skill or only the
+run, and the next run starts from the top, holding the kept skills or only the
 origin. In co-op, a death ends only the dying body's run: that player is
 reborn and rejoins the party's current descent, and the shared descent ends
 only when no living player remains — the same reach applies to the
@@ -624,6 +625,13 @@ available answer.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 See [RFC 0007](docs/rfcs/0007-the-price-of-standing.md#resolved-decisions).
+Reworded by [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md#resolved-decisions)
+(#550): replaces "Letting go names one skill from those it holds, at whatever
+proficiency that skill has", "That skill starts the body's next run at the
+proficiency it held" and, in the solo reach, "holding the kept skill or only
+the origin": a let-go now names up to as many skills as the body has slots,
+each kept at the proficiency it held. The nothing-left door now also ends the
+body (D-KEEP). Everything else is unchanged.
 
 ### D-RATCHET — Each downing makes the next harder to leave
 A run counts how many times each body has been downed. Struggle's success
