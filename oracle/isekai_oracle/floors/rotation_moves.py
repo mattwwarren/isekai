@@ -6,7 +6,7 @@ what the contract leaves out on purpose -- the budget of ``MOVE_BUDGET`` moves
 per rotation, and that an ``add_standing`` names somebody the previous run's
 record shows killed on the move's own floor -- and refuses a reply whole, as
 ``skills.validator`` refuses a skill: one bad move and none of them land. RFC
-0010 D-GROW (proposed; ARCHITECTURE.md entry pending #538).
+0010 D-GROW.
 
 Pure: no I/O, and it imports no service. Its one import outside ``floors/``
 and the contract is ``invention.parse.strip_wrapper``, a leaf, so a fenced or

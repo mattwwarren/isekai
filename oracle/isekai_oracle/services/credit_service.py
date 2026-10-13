@@ -480,7 +480,7 @@ async def credit_meditation(session: AsyncSession, payload: MeditatePayload) -> 
     nothing in ``ingested_event``, so calling this twice credits twice. The
     once-per-``(actor, floor)`` bound belongs to the link: ``api/link.py``'s
     ``_Connection.claim_meditation`` holds it per run through the ledger
-    (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), and per
+    (RFC 0010 D-RUN), and per
     socket when no run is open. This function itself still claims nothing and
     is still not idempotent; any other caller -- a backfill, a bot harness --
     has to bound itself.

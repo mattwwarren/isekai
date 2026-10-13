@@ -79,7 +79,7 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
         return None
 
     # Resolved by persona id, whose rotation names the document the teacher stands on
-    # (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)); never a wait.
+    # (RFC 0010 D-WHEEL); never a wait.
     document = await floor_fill.read_floor(
         session, settings.world_id, event.ctx.floor, rotation=personas.persona_rotation(teacher_persona_id)
     )

@@ -1,4 +1,4 @@
-"""A world's place on the wheel (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)).
+"""A world's place on the wheel (RFC 0010 D-WHEEL).
 
 One row per world, created lazily by the first turn or reset and never by a
 read or a generation: a world with no row reads as rotation 0, which is every

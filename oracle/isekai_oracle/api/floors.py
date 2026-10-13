@@ -58,8 +58,7 @@ async def get_floor(
     ``settings.oracle_token`` is unset, the same as the POST route above. A row
     the fill cannot repair (not shaped like a floor at all) returns 503.
 
-    Served from the world's current rotation (RFC 0010 D-WHEEL (proposed;
-    ARCHITECTURE.md entry pending #538)). This is the one read the player is
+    Served from the world's current rotation (RFC 0010 D-WHEEL). This is the one read the player is
     blocked on, so it is the one caller of ``turn.serving_rotation``: during a
     turn it waits at most ``turn.TURN_WAIT_BOUND_S`` -- inside the game's own
     five-second floor-load timeout -- and then serves the previous rotation.

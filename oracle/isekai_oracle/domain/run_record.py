@@ -1,6 +1,6 @@
 """A run's record: what happened on the stair, folded from facts. Pure functions, no I/O.
 
-RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). The record
+RFC 0010 D-MEMORY. The record
 is the run's memory -- floors entered, the verbs used on each and the breaks
 they caused, the personas killed and by whom, the Rites granted, the bravest
 bested and how -- and nothing of the build: never a skill document, an effect,
@@ -208,7 +208,7 @@ class RecordTotals:
 class PreviousRun:
     """The run that turned the wheel to a rotation, as that rotation reads it.
 
-    RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). Returned
+    RFC 0010 D-MEMORY. Returned
     faithfully by ``floors.turn.previous_run``, an empty record included; the
     rule that an empty record has nothing to say lives here, in ``has_facts``.
     """

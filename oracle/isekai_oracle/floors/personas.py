@@ -4,8 +4,7 @@ Every persona gets exactly one neutral spawn (D-SOCIAL: an NPC is a target for
 social verbs, not scenery), so Godot never has to infer where a persona stands.
 
 A persona's id carries the rotation of the document it stands on from
-rotation one on (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending
-#538)): ``persona:{floor}:{index}`` at rotation 0, exactly as before the wheel,
+rotation one on (RFC 0010 D-WHEEL): ``persona:{floor}:{index}`` at rotation 0, exactly as before the wheel,
 and ``persona:r{rotation}:{floor}:{index}`` after. Everything the oracle keys on
 a persona -- conversation history, backfill jobs, an NPC actor's progress --
 therefore never crosses a turn. ``persona_id`` mints the format and

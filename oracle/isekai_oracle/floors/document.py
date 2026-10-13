@@ -28,7 +28,7 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
 
     ``seed`` is the rotation's own seed (``floors.service.seed_for_rotation``);
     ``rotation`` only stamps the document and mints its persona ids
-    (RFC 0010 D-WHEEL (proposed; ARCHITECTURE.md entry pending #538)). It has
+    (RFC 0010 D-WHEEL). It has
     no default: a forgotten rotation must not silently build rotation zero.
     Rotation zero omits the key, so its documents are byte-identical to the
     ones built before the wheel. Builds with no previous run; the rumors of the
@@ -48,8 +48,7 @@ def build_remembered_floor_document(
     """Build ``context.floor``'s document in ``context.rotation``, remembering ``previous``'s record.
 
     ``previous`` is the run that turned the wheel to this rotation
-    (``floors.turn.previous_run``; RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md
-    entry pending #538)), or ``None``. With none, or with a record that holds
+    (``floors.turn.previous_run``; RFC 0010 D-MEMORY), or ``None``. With none, or with a record that holds
     no fact, this is exactly ``build_floor_document``.
 
     ``moves`` is this floor's view of the rotation grammar's moves (RFC 0010

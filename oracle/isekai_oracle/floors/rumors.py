@@ -7,8 +7,7 @@ but the object that would travel exists from the first floor.
 ``generate_rumor_pool`` mints two categories, about the floor and about a
 persona. The third, about the player (``about: player``), is the previous
 run's record as the stair remembers it, and ``mint_record_rumors`` appends it
-from rotation one (RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending
-#538)): how deep the last descender got, a Rite the ones below named them, who
+from rotation one (RFC 0010 D-MEMORY): how deep the last descender got, a Rite the ones below named them, who
 died on this floor and who is blamed, and which bravest here was bested.
 Standing D-SCOPE still says nothing travels between players yet, and the
 previous run may have been someone else's, so these rumors carry only the
@@ -154,7 +153,7 @@ _Slot = _Death | _Rite | _Depth | _Bravest
 def mint_record_rumors(pool: Sequence[Rumor], floor: int, seed: int, previous: PreviousRun | None) -> list[Rumor]:
     """``pool`` with the previous run's record rumors appended. Pure in its arguments.
 
-    RFC 0010 D-MEMORY (proposed; ARCHITECTURE.md entry pending #538). The pool
+    RFC 0010 D-MEMORY. The pool
     comes back unchanged when there is no previous run or its record holds no
     fact, so rotation zero, and a rotation turned by the command, build exactly
     the two-way pool. Otherwise the pool grows by the record's rumors up to

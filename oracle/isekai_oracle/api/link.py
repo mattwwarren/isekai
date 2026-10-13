@@ -123,8 +123,7 @@ class _Connection:
         ``RunState.record_defeat`` bounds defeat XP.
 
         Keyed on ``(world, run, actor, floor)`` in the ``ingested_event``
-        ledger, so the bound survives a reconnect (#283; RFC 0010 D-RUN
-        (proposed; ARCHITECTURE.md entry pending #538)). The ``meditate`` frame
+        ledger, so the bound survives a reconnect (#283; RFC 0010 D-RUN). The ``meditate`` frame
         names no run and the game's ``LinkBuffer`` replays an unacked frame
         ahead of the reconnect's own hello, so the run is found by actor
         (``run_service.open_run_for_actor``), never from this connection. A new
@@ -555,8 +554,7 @@ async def _dispatch_report(
     and ack. The surface record its ``deepest_floor`` names is a later
     ticket's to keep.
 
-    A run's end (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending
-    #538)) is handed straight on to :func:`_dispatch_run_ended`, which closes
+    A run's end (RFC 0010 D-RUN) is handed straight on to :func:`_dispatch_run_ended`, which closes
     the run once and acks, for the same return-count reason a meditation is.
 
     A downing and a panel resolution are still baseline world events (RFC 0006
@@ -664,7 +662,7 @@ async def _dispatch_report(
 
 
 async def _bind_run(connection: _Connection, session: SessionDep, world: str, message: HelloMessage) -> None:
-    """Bind the run a hello names (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)), or nothing.
+    """Bind the run a hello names (RFC 0010 D-RUN), or nothing.
 
     A hello with no ``run`` -- every game before the field -- binds nothing,
     and every fold then finds no open run and is skipped. ``run_service``
@@ -680,7 +678,7 @@ async def _bind_run(connection: _Connection, session: SessionDep, world: str, me
 async def _dispatch_run_ended(
     connection: _Connection, session: SessionDep, world: str, message: RunEndedMessage
 ) -> None:
-    """Close the run once, then ack (RFC 0010 D-RUN (proposed; ARCHITECTURE.md entry pending #538)).
+    """Close the run once, then ack (RFC 0010 D-RUN).
 
     Acked whether or not this frame was the one that closed it: the game
     buffers ``run_ended`` and resends the identical frame until acked, and a
