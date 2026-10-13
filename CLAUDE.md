@@ -85,8 +85,8 @@ Step 4.
   session that backgrounds it and waits for a notification hangs forever. Run
   it in the foreground with a timeout, never in the background.
   With no arguments it runs every tracked suite (`git ls-files`, minus the
-  non-suite helpers `test_support.gd`, `paced_event.gd`, `node_loopback.gd` and
-  `net_loopback.gd`) in that listed
+  non-suite helpers `test_support.gd`, `paced_event.gd`, `node_loopback.gd`,
+  `net_loopback.gd` and `stalled_server.gd`) in that listed
   order, the same list and order in CI and locally, and exits 2 if that list is
   empty rather than passing on zero suites (#232). gdUnit4 stops a suite at its first failing case; add `-c`
   with `-a` selections to see every failing case in a suite.
