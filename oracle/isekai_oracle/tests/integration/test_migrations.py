@@ -142,6 +142,18 @@ WORLD_MOVES_REVISION = "b7d2e4f19a83"
 WORLD_MOVES_PREDECESSOR = GENERATION_JOB_REVISION
 """Its ``down_revision``: the last schema whose world row holds no moves."""
 
+ACTIVITY_LOG_INDEX_REVISION = "e5c9a2d71f48"
+"""The revision that adds ``ix_activity_log_world_rotation``, the index ``turn.previous_run`` reads (#596).
+
+A partial expression index; its upgrade has no data step.
+"""
+
+ACTIVITY_LOG_INDEX_PREDECESSOR = WORLD_MOVES_REVISION
+"""Its ``down_revision``: the last schema with no such index."""
+
+ACTIVITY_LOG_WORLD_ROTATION_INDEX = "ix_activity_log_world_rotation"
+ACTIVITY_LOG_CREATED_AT_INDEX = "ix_activity_log_created_at"
+
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
     for head in alembic_runner.heads:
@@ -1117,7 +1129,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [WORLD_MOVES_REVISION]
+    assert alembic_runner.heads == [ACTIVITY_LOG_INDEX_REVISION]
 
 
 def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:
@@ -1677,5 +1689,91 @@ class TestWorldMovesMigration:
             assert json.loads(row.account) == {"rotation": 2, "text": "We say little."}
         finally:
             _delete_world_record(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+
+def _activity_log_indexes(alembic_engine: Engine) -> dict[str, str]:
+    """Every index on ``activity_log``, name to definition, as Postgres prints it."""
+    with alembic_engine.connect() as connection:
+        rows = connection.execute(
+            sa.text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'activity_log'")
+        ).all()
+    return {str(row.indexname): str(row.indexdef) for row in rows}
+
+
+def _delete_activity_log_rows(alembic_engine: Engine, world: str) -> None:
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM activity_log WHERE details ->> 'world' = :w"), {"w": world})
+
+
+class TestActivityLogWorldRotationIndexMigration:
+    """``e5c9a2d71f48``: one partial expression index on ``activity_log``, and no data step."""
+
+    def test_upgrade_creates_a_partial_expression_index(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        try:
+            alembic_runner.migrate_down_to(ACTIVITY_LOG_INDEX_PREDECESSOR)
+            assert ACTIVITY_LOG_WORLD_ROTATION_INDEX not in _activity_log_indexes(alembic_engine)
+
+            alembic_runner.migrate_up_to(ACTIVITY_LOG_INDEX_REVISION)
+
+            indexes = _activity_log_indexes(alembic_engine)
+            definition = indexes[ACTIVITY_LOG_WORLD_ROTATION_INDEX]
+            assert "details ->> 'world'" in definition
+            assert "details ->> 'rotation'" in definition
+            assert "created_at DESC" in definition
+            assert "WHERE" in definition
+            assert "'world_rotation'" in definition
+            assert ACTIVITY_LOG_CREATED_AT_INDEX in indexes
+        finally:
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_downgrade_drops_only_this_index(self, alembic_runner: MigrationContext, alembic_engine: Engine) -> None:
+        try:
+            alembic_runner.migrate_up_to(ACTIVITY_LOG_INDEX_REVISION)
+            assert ACTIVITY_LOG_WORLD_ROTATION_INDEX in _activity_log_indexes(alembic_engine)
+
+            alembic_runner.migrate_down_to(ACTIVITY_LOG_INDEX_PREDECESSOR)
+
+            indexes = _activity_log_indexes(alembic_engine)
+            assert ACTIVITY_LOG_WORLD_ROTATION_INDEX not in indexes
+            assert ACTIVITY_LOG_CREATED_AT_INDEX in indexes
+        finally:
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_a_populated_database_upgrades_with_no_data_step(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        world = f"world-{uuid4().hex[:8]}"
+        rows = {
+            "world_rotation": {"operation": "turn", "world": world, "rotation": 1, "run": "run:kept"},
+            "user": {"world": world},
+        }
+        try:
+            alembic_runner.migrate_down_to(ACTIVITY_LOG_INDEX_PREDECESSOR)
+            with alembic_engine.begin() as connection:
+                for resource_type, details in rows.items():
+                    connection.execute(
+                        sa.text(
+                            "INSERT INTO activity_log (action, resource_type, details) "
+                            "VALUES ('update', :r, CAST(:d AS JSONB))"
+                        ),
+                        {"r": resource_type, "d": json.dumps(details)},
+                    )
+
+            alembic_runner.migrate_up_to(ACTIVITY_LOG_INDEX_REVISION)
+
+            with alembic_engine.connect() as connection:
+                stored = connection.execute(
+                    sa.text("SELECT resource_type, details FROM activity_log WHERE details ->> 'world' = :w"),
+                    {"w": world},
+                ).all()
+            assert {row.resource_type: row.details for row in stored} == rows
+        finally:
+            _delete_activity_log_rows(alembic_engine, world)
             for head in alembic_runner.heads:
                 alembic_runner.migrate_up_to(head)

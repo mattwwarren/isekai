@@ -423,9 +423,13 @@ def _for_update_counter(engine: AsyncEngine, table: str | None) -> Generator[For
 
 @dataclass(slots=True)
 class _StatementLog:
-    """Every statement issued on the test engine while the capture was live."""
+    """Every statement issued on the test engine while the capture was live, with its parameters.
+
+    ``parameters[i]`` is what the driver received alongside ``statements[i]``.
+    """
 
     statements: list[str] = field(default_factory=list)
+    parameters: list[object] = field(default_factory=list)
 
     def matching(self, marker: str) -> list[str]:
         return [statement for statement in self.statements if marker in statement]
@@ -444,11 +448,12 @@ def _capture_statements(engine: AsyncEngine) -> Iterator[_StatementLog]:
         _conn: Connection,
         _cursor: object,
         statement: str,
-        _parameters: object,
+        parameters: object,
         _context: object,
         _executemany: bool,
     ) -> None:
         log.statements.append(statement)
+        log.parameters.append(parameters)
 
     event.listen(engine.sync_engine, "before_cursor_execute", _on_execute)
     try:
