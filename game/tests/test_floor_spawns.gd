@@ -8,6 +8,10 @@ extends GdUnitTestSuite
 
 const BOSS_BODY_HALF_EXTENT_PX := 18.0
 const MINIBOSS_EVENT_ID := "event:5:0"
+const HOSTILE_ROOM_ID := "room:1"
+const TWO_HOSTILE_ROOM_ID := "room:2"
+const MINIBOSS_ROOM_ID := "room:6"
+const BOSS_ROOM_ID := "room:3"
 
 var _arena: Arena
 
@@ -204,10 +208,10 @@ func test_a_persona_never_spawns_on_a_hostile_sharing_its_room() -> void:
 	_arena.build_floor(doc)
 
 	var centers: Dictionary = _arena.floor_state.room_centers
-	var hostiles := _enemies_in_room(doc, "room:1")
+	var hostiles := _enemies_in_room(doc, HOSTILE_ROOM_ID)
 	assert_int(hostiles.size()).is_equal(1)
 	assert_vector(hostiles[0].global_position).is_equal_approx(
-		centers["room:1"], Vector2.ONE * 0.001
+		centers[HOSTILE_ROOM_ID], Vector2.ONE * 0.001
 	)
 	_assert_no_two_bodies_within_a_tile()
 
@@ -218,8 +222,8 @@ func test_personas_in_a_two_hostile_room_stand_clear_and_the_row_keeps_its_offse
 	var doc := _fixture("05_miniboss_bravest.json")
 	_arena.build_floor(doc)
 
-	var center: Vector2 = _arena.floor_state.room_centers["room:2"]
-	var hostiles := _enemies_in_room(doc, "room:2")
+	var center: Vector2 = _arena.floor_state.room_centers[TWO_HOSTILE_ROOM_ID]
+	var hostiles := _enemies_in_room(doc, TWO_HOSTILE_ROOM_ID)
 	assert_int(hostiles.size()).is_equal(2)
 	var half_tile := Arena.TILE_PX * 0.5
 	var seen := [hostiles[0].global_position.x, hostiles[1].global_position.x]
@@ -237,15 +241,15 @@ func test_personas_in_a_two_hostile_room_stand_clear_and_the_row_keeps_its_offse
 func test_a_backfill_replacement_does_not_land_on_a_standing_body() -> void:
 	var doc := TestSupport.make_two_room_floor_doc(2)
 	_arena.build_floor(doc)
-	var hostiles := _enemies_in_room(doc, "room:1")
+	var hostiles := _enemies_in_room(doc, HOSTILE_ROOM_ID)
 	assert_int(hostiles.size()).is_equal(1)
 
 	var refreshed := doc.duplicate(true)
 	var persona := TestSupport.make_persona("persona:2:0", "Oreni")
-	persona["room"] = "room:1"
+	persona["room"] = HOSTILE_ROOM_ID
 	refreshed["personas"].append(persona)
 	var spawn := _entry_neutral_spawn()
-	spawn["room"] = "room:1"
+	spawn["room"] = HOSTILE_ROOM_ID
 	spawn["persona_id"] = "persona:2:0"
 	refreshed["spawns"].append(spawn)
 	_arena.apply_refresh(refreshed)
@@ -265,13 +269,13 @@ func test_a_backfill_replacement_does_not_land_on_a_standing_body() -> void:
 func test_a_miniboss_does_not_stand_on_a_row_member() -> void:
 	var doc := _fixture("05_miniboss_bravest.json")
 	for spawn: Dictionary in doc["spawns"]:
-		if String(spawn["room"]) == "room:6" and String(spawn["actor_kind"]) == "hostile":
+		if String(spawn["room"]) == MINIBOSS_ROOM_ID and String(spawn["actor_kind"]) == "hostile":
 			spawn["count"] = 4
 	_arena.build_floor(doc)
 
 	var miniboss := _enemy_with_id(FloorSpawner.miniboss_actor_id(MINIBOSS_EVENT_ID))
 	assert_bool(miniboss != null).override_failure_message("no miniboss was spawned").is_true()
-	assert_int(_enemies_in_room(doc, "room:6").size()).is_equal(4)
+	assert_int(_enemies_in_room(doc, MINIBOSS_ROOM_ID).size()).is_equal(4)
 	_assert_no_two_bodies_within_a_tile()
 
 
@@ -280,8 +284,8 @@ func test_a_miniboss_does_not_stand_on_a_row_member() -> void:
 ## documents never share the boss room, so the document is built to.
 func test_the_boss_stands_at_its_room_centre_whatever_else_shares_the_room() -> void:
 	var doc := _fixture("03_with_personas_and_rumors.json")
-	doc["spawns"][1]["room"] = "room:3"
-	doc["personas"][0]["room"] = "room:3"
+	doc["spawns"][1]["room"] = BOSS_ROOM_ID
+	doc["personas"][0]["room"] = BOSS_ROOM_ID
 	_arena.build_floor(doc)
 
 	var boss := _enemy_with_id(FloorSpawner.BOSS_ACTOR_ID)
@@ -289,7 +293,7 @@ func test_the_boss_stands_at_its_room_centre_whatever_else_shares_the_room() -> 
 	if boss == null:
 		return
 	var centers: Dictionary = _arena.floor_state.room_centers
-	assert_vector(boss.global_position).is_equal_approx(centers["room:3"], Vector2.ONE * 0.001)
+	assert_vector(boss.global_position).is_equal_approx(centers[BOSS_ROOM_ID], Vector2.ONE * 0.001)
 
 
 ## The offline generator mirrors the oracle's roster, and it appends a neutral
