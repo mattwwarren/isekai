@@ -3,7 +3,19 @@ extends Control
 
 ## A local transcript surface. It owns no game state: submitting sends the
 ## player text to Arena, and only Arena's authority response is rendered here.
+##
+## The panel states its own wait bound (`REPLY_WAIT_TICKS`): the remote leg has
+## silent drops that never reach `ConversationClient`, so the HTTP timeout alone
+## cannot free it. Esc during the wait stays blocked; once the bound passes the
+## panel is free again and Esc closes it.
 
+## D-AUTH's stated maximum wait and fallback for every leg of the panel's wait,
+## local and remote alike: 75 s at 60 Hz, which is
+## `ConversationClient.ORACLE_CONVERSATION_TIMEOUT_S` plus 15 s for the two RPC
+## legs. Counted in this screen's own physics ticks, as
+## `BottomScreen.ANSWER_REPLY_TICKS` is, never a wall clock. Tuning, not contract.
+const REPLY_WAIT_TICKS := 4500
+const NO_REPLY_TEXT := "No answer came back. Try again."
 const PANEL_SIZE := Vector2(760.0, 500.0)
 const BACKDROP := Color(0.02, 0.02, 0.04, 0.82)
 const PANEL_COLOR := Color(0.1, 0.11, 0.15, 0.98)
@@ -18,6 +30,7 @@ var _npc: NPCSquare = null
 var _history: Array[Dictionary] = []
 var _request_sequence := 0
 var _pending_request_id := ""
+var _ticks_waiting := 0
 var _panel: ColorRect = null
 var _transcript: VBoxContainer = null
 var _input: LineEdit = null
@@ -33,6 +46,19 @@ func _ready() -> void:
 	var viewport := get_viewport()
 	if viewport != null:
 		viewport.size_changed.connect(_fit_viewport)
+
+
+## The bound on a lost reply, one tick at a time.
+func _physics_process(_delta: float) -> void:
+	if not _awaiting_result():
+		return
+	_ticks_waiting += 1
+	if _ticks_waiting < REPLY_WAIT_TICKS:
+		return
+	_ticks_waiting = 0
+	_pending_request_id = ""
+	_set_controls_disabled(false)
+	_set_status(NO_REPLY_TEXT)
 
 
 func open(target: NPCSquare, owner: PlayerActor) -> bool:
@@ -52,6 +78,7 @@ func open(target: NPCSquare, owner: PlayerActor) -> bool:
 func close() -> void:
 	visible = false
 	_pending_request_id = ""
+	_ticks_waiting = 0
 	_npc = null
 	_history = []
 
@@ -69,6 +96,7 @@ func submit_text() -> bool:
 		return false
 	_request_sequence += 1
 	_pending_request_id = "player-request:%d" % _request_sequence
+	_ticks_waiting = 0
 	_set_controls_disabled(true)
 	_set_status("Waiting for %s…" % _npc.persona_name)
 	if _input != null:
@@ -112,6 +140,7 @@ func receive_result(
 	if not visible or request_id != _pending_request_id:
 		return
 	_pending_request_id = ""
+	_ticks_waiting = 0
 	_set_controls_disabled(false)
 	if not reason.is_empty():
 		_set_status(reason)
