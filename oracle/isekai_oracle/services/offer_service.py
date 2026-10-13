@@ -254,7 +254,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
                 "non_validated_count": len(job_ids),
             },
         )
-    link_service.mark_offer_ready(offer_id, candidates, exhausted=not candidates)
+    link_service.mark_offer_ready(offer_id, candidates, actor=actor, exhausted=not candidates)
 
 
 async def _candidate_jobs(session: AsyncSession, offer_id: str, status: JobStatus | None = None) -> list[InventionJob]:

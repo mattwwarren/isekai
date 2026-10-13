@@ -290,16 +290,17 @@ class _Connection:
         await self.send("refresh", payload)
 
     async def send_offers(self) -> None:
-        """Hand over every level-up offer whose collection has finished (#141).
+        """Hand over the finished level-up offers of the actors this socket hosts (#141).
 
         Same shape as a refresh and for the same reason: collection ends in a
         background task, so the answer rides the next inbound frame's reply
         rather than being pushed. A game waiting on an offer sends no event, so
         it polls with an ``ack`` and that ack is the frame the offer rides
         (#609). Untracked for acknowledgement too -- an offer the player never
-        saw is one the game re-requests.
+        saw is one the game re-requests. An offer for an actor some other socket
+        hosts is left where it is for that socket (#613).
         """
-        for ready in link_service.take_ready_offers():
+        for ready in link_service.take_ready_offers(self._actors):
             await self.send(
                 "offer",
                 {
@@ -719,6 +720,9 @@ async def _dispatch_offer(
 ) -> None:
     """The level-up pair (#141). Split off ``_dispatch`` only to keep its branch count under the gate."""
     if isinstance(message, OfferRequestMessage):
+        # The requester can always claim its own answer, even when its hello
+        # named no actors: the offer is owned by the actor the request names.
+        connection.observe_actor(message.payload.actor)
         # Acked before the candidates exist, and deliberately: inventing three
         # skills is three model calls, and this socket carries the whole fight.
         # `request_offer` only enqueues and starts a watcher; the answer rides a
