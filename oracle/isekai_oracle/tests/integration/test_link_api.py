@@ -2546,6 +2546,8 @@ class TestTauntFrames:
             assert await socket.accepted()
             await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD))
             assert (await socket.receive_json())["type"] == "ack"
+            # The talked-down bravest's slots refresh (#650).
+            assert (await socket.receive_json())["type"] == "refresh"
         await taunt_service.drain_jobs()
 
         assert [job.bravest_actor for job in await _taunt_jobs(session, actor)] == [BRAVEST_ACTOR]
