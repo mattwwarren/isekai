@@ -26,6 +26,7 @@ extends GdUnitTestSuite
 
 const NOTICE_TEXT := "has not spawned your player"
 const GIVE_UP_TEXT := "did not spawn your player"
+const RETRY_STATUS_TEXT := "Retrying in 1s"
 const PEER_ID := 4242
 
 var _net: NetLoopback
@@ -204,7 +205,7 @@ func test_a_dropped_transport_under_a_connected_client_routes_to_the_disconnect_
 		GameBootstrap.CLIENT_RECONNECT_INITIAL_DELAY_S
 	)
 	assert_str(_status_text()).contains("interrupted")
-	assert_str(_status_text()).contains("Retrying in 1s")
+	assert_str(_status_text()).contains(RETRY_STATUS_TEXT)
 	assert_str(_status_text()).not_contains(GIVE_UP_TEXT)
 	assert_bool(_bootstrap.multiplayer.has_multiplayer_peer()).is_false()
 	assert_int(_bootstrap.arena.process_mode).is_equal(Node.PROCESS_MODE_DISABLED)
@@ -321,7 +322,7 @@ func test_a_peer_that_closed_before_connecting_schedules_a_retry() -> void:
 		GameBootstrap.CLIENT_RECONNECT_INITIAL_DELAY_S
 	)
 	assert_str(_status_text()).contains("did not complete")
-	assert_str(_status_text()).contains("Retrying in 1s")
+	assert_str(_status_text()).contains(RETRY_STATUS_TEXT)
 	# The polling branch, not the disconnect handler.
 	assert_int(_bootstrap.disconnect_calls).is_equal(0)
 	assert_int(_bootstrap.begin_calls).is_equal(0)

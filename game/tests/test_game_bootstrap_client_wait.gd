@@ -29,6 +29,7 @@ extends GdUnitTestSuite
 
 const NOTICE_TEXT := "has not spawned your player"
 const GIVE_UP_TEXT := "did not spawn your player"
+const RETRY_STATUS_TEXT := "Retrying in 1s"
 const SPAWNED_PEER_ID := 4242
 
 var _net: NetLoopback
@@ -103,7 +104,7 @@ func test_the_spawn_wait_drops_the_connection_and_says_so_at_the_give_up_bound()
 	# Not "interrupted": the drop must come from the give-up, not the transport
 	# branch of `_service_remote_client`.
 	assert_str(_status_text()).contains(GIVE_UP_TEXT)
-	assert_str(_status_text()).contains("Retrying in 1s")
+	assert_str(_status_text()).contains(RETRY_STATUS_TEXT)
 	assert_str(_status_text()).not_contains("interrupted")
 
 
