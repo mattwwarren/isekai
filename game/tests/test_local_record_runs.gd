@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-## The offline mirror remembers, end to end (RFC 0010 D-MEMORY (proposed;
-## ARCHITECTURE.md entry pending #538), B3): a run that ends in death writes the
+## The offline mirror remembers, end to end (RFC 0010 D-MEMORY, B3):
+## a run that ends in death writes the
 ## record through `GameOverFlow`, and the next launch's floors carry it. A launch
 ## here is a fresh arena whose loader holds `LocalRecord.open(path)`, the way
 ## `GameBootstrap` arms it; a launch's floor documents are read off
