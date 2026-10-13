@@ -233,7 +233,12 @@ func test_a_grant_timeout_falls_back_only_for_the_stalled_body() -> void:
 				}
 			)
 		)
-		assert_bool(player._level_up_screen().choose(skill_id)).is_true()
+	assert_bool(_host._level_up_screen().choose("skill:%s" % _host.actor_id)).is_true()
+	# Both offline bodies are owned by peer 1, so the guest's own click would be
+	# resolved to the host's body; plant the wait its choice RPC leaves instead.
+	level_up._awaiting_oracle_grant[_guest.actor_id] = {
+		"skill_id": "skill:%s" % _guest.actor_id, "requested_at_ms": Time.get_ticks_msec()
+	}
 
 	TestSupport.back_date_grant(_arena, _host.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
