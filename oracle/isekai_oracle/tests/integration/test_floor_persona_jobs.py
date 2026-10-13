@@ -42,7 +42,7 @@ from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
-from isekai_oracle.floors import curves, personas, turn
+from isekai_oracle.floors import curves, document_migration, personas, turn
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.fill import read_floor
@@ -591,7 +591,7 @@ class TestApplyPersonaText:
             "rumors": [],
         }
         await legacy_floor_record(world, 3, seed_for_world(world), respawn_after_s=120.0, personas=[legacy_persona])
-        migrated = await floor_service.migrate_floor_document(session, world, 3)
+        migrated = await document_migration.migrate_floor_document(session, world, 3)
         assert migrated is not None
 
         assert await apply_persona_text(session, world, 3, persona_id, _line(persona_id)) is (
@@ -599,7 +599,7 @@ class TestApplyPersonaText:
         )
 
         with pytest.raises(RuntimeError, match="refusing unsafe rollback"):
-            await floor_service.rollback_floor_migration(session, migrated["migration_id"])
+            await document_migration.rollback_floor_migration(session, migrated["migration_id"])
 
     @pytest.mark.asyncio
     async def test_it_never_stamps_recorded(self, session: AsyncSession) -> None:
@@ -915,13 +915,13 @@ class TestApplyFloorName:
         """Fails safe: the stored document no longer equals the migration's audited ``after``."""
         world = _world()
         await legacy_floor_record(world, 3, seed_for_world(world), respawn_after_s=120.0)
-        migrated = await floor_service.migrate_floor_document(session, world, 3)
+        migrated = await document_migration.migrate_floor_document(session, world, 3)
         assert migrated is not None
 
         assert await apply_floor_name(session, world, 3, 0, NAME) is FloorNameOutcome.APPLIED
 
         with pytest.raises(RuntimeError, match="refusing unsafe rollback"):
-            await floor_service.rollback_floor_migration(session, migrated["migration_id"])
+            await document_migration.rollback_floor_migration(session, migrated["migration_id"])
 
 
 class TestStaleLockBackfillVersusName:

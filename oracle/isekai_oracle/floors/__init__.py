@@ -28,6 +28,7 @@ from isekai_oracle.floors.curves import (
     telegraph_tier,
 )
 from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.document_migration import migrate_all_floor_documents
 from isekai_oracle.floors.events import generate_events
 from isekai_oracle.floors.fill import FloorMigrationRequiredError, read_floor
 from isekai_oracle.floors.keyed_rng import keyed_random
@@ -38,7 +39,6 @@ from isekai_oracle.floors.roster import boss_identity, generate_roster
 from isekai_oracle.floors.rumors import assign_persona_rumors, generate_rumor_pool
 from isekai_oracle.floors.service import (
     generate_floor,
-    migrate_all_floor_documents,
     on_floor_entered,
     seed_for_rotation,
     seed_for_world,

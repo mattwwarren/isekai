@@ -13,7 +13,7 @@ import asyncio
 import json
 
 from isekai_oracle.db import session as db_session
-from isekai_oracle.floors.service import migrate_all_floor_documents
+from isekai_oracle.floors.document_migration import MigrationOptions, migrate_all_floor_documents
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -29,7 +29,9 @@ async def _run(args: argparse.Namespace) -> int:
     try:
         async with db_session.async_session_maker() as session:
             results = await migrate_all_floor_documents(
-                session, args.world, dry_run=args.dry_run, initiator=args.initiator, reason=args.reason
+                session,
+                args.world,
+                options=MigrationOptions(dry_run=args.dry_run, initiator=args.initiator, reason=args.reason),
             )
     finally:
         await db_session.engine.dispose()

@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
-from isekai_oracle.floors import curves, events, fill, layout, service
+from isekai_oracle.floors import curves, document_migration, events, fill, layout, service
+from isekai_oracle.floors.document_migration import MigrationOptions
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.floors.service import (
@@ -47,7 +48,7 @@ class CountingPersonaSource:
 
 
 async def _migrate_floor(session: AsyncSession, world: str, floor: int) -> dict[str, object]:
-    result = await service.migrate_floor_document(session, world, floor)
+    result = await document_migration.migrate_floor_document(session, world, floor)
     assert result is not None
     return result
 
@@ -332,7 +333,7 @@ class TestReadFloor:
         """RFC 0009 B3: a stored ``respawn_after_s`` keeps its wait, in ticks, and leaves the document."""
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(document_migration.LOGGER) as records:
             await _migrate_floor(session, WORLD, 3)
             read = await read_floor(session, WORLD, 3)
 
@@ -350,7 +351,9 @@ class TestReadFloor:
     ) -> None:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD), respawn_after_s=120.0)
 
-        result = await service.migrate_floor_document(session, WORLD, 3, dry_run=True)
+        result = await document_migration.migrate_floor_document(
+            session, WORLD, 3, options=MigrationOptions(dry_run=True)
+        )
 
         assert result is not None
         assert result["changed"] is True
@@ -374,7 +377,7 @@ class TestReadFloor:
 
         migration_id = result["migration_id"]
         assert isinstance(migration_id, UUID)
-        restored = await service.rollback_floor_migration(session, migration_id)
+        restored = await document_migration.rollback_floor_migration(session, migration_id)
 
         assert restored == result["before"]
         assert await _stored_document(session, WORLD, 3) == result["before"]
@@ -562,7 +565,7 @@ class TestReadFloor:
             events=[bare, already_named],
         )
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(document_migration.LOGGER) as records:
             await _migrate_floor(session, WORLD, 5)
             read = await read_floor(session, WORLD, 5)
 
@@ -698,7 +701,7 @@ class TestReadFloor:
     ) -> None:
         await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
 
-        with capture_logs(service.LOGGER) as records:
+        with capture_logs(document_migration.LOGGER) as records:
             await _migrate_floor(session, WORLD, 3)
             first = await read_floor(session, WORLD, 3)
             second = await read_floor(session, WORLD, 3)

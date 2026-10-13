@@ -41,7 +41,6 @@ import enum
 import hashlib
 import logging
 from collections.abc import Callable, Sequence
-from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -76,7 +75,6 @@ LOGGER = logging.getLogger(__name__)
 # into that range rather than widened -- a world seed has no need of 64 bits.
 SEED_MASK = 0x7FFFFFFF
 
-FLOOR_MIGRATION_RESOURCE = "floor_record_migration"
 PERSONA_TEXT_RESOURCE = "floor_persona_text"
 PERSONA_TEXT_SOURCE_MODEL = "model"
 FLOOR_NAME_RESOURCE = "floor_name"
@@ -505,184 +503,6 @@ def _cached(record: FloorRecord, seed: int) -> Floor:
             },
         )
     return Floor.model_validate(record.document)
-
-
-async def migrate_all_floor_documents(
-    session: AsyncSession,
-    world: str,
-    *,
-    dry_run: bool = False,
-    initiator: str = "operator",
-    reason: str = "RFC 0009 B3 floor document migration",
-) -> list[dict[str, Any]]:
-    """Migrate every stored floor in one explicitly selected world.
-
-    The command intentionally snapshots the row keys first: each individual
-    migration retains the audited transaction and lock semantics of
-    ``migrate_floor_document`` while a concurrent floor insert is left for a
-    later invocation.
-    """
-    result = await session.execute(
-        select(FloorRecord.world, FloorRecord.rotation, FloorRecord.floor)
-        .where(col(FloorRecord.world) == world)
-        .order_by(FloorRecord.world, FloorRecord.rotation, FloorRecord.floor)
-    )
-    rows = result.all()
-    migrated: list[dict[str, Any]] = []
-    for row_world, rotation, floor in rows:
-        entry = await migrate_floor_document(
-            session,
-            str(row_world),
-            int(floor),
-            rotation=int(rotation),
-            dry_run=dry_run,
-            initiator=initiator,
-            reason=reason,
-        )
-        if entry is not None:
-            migrated.append(entry)
-    return migrated
-
-
-async def migrate_floor_document(  # noqa: PLR0913
-    session: AsyncSession,
-    world: str,
-    floor: int,
-    *,
-    rotation: int = 0,
-    dry_run: bool = False,
-    initiator: str = "operator",
-    reason: str = "RFC 0009 B3 floor document migration",
-) -> dict[str, Any] | None:
-    """Migrate one stored floor of one rotation explicitly, with a durable before/after audit.
-
-    A dry run computes the exact rewrite without taking a lock or writing. A
-    real run records the complete original and rewritten documents in the same
-    transaction as the update, so the audit row is the rollback source.
-    """
-    record = (
-        await read_record(session, world, floor, rotation)
-        if dry_run
-        else await read_record_for_update(session, world, floor, rotation)
-    )
-    if record is None:
-        return None
-
-    before = deepcopy(record.document)
-    after, changed, delta = fill_missing_fields(before, record.seed, floor)
-    result: dict[str, Any] = {
-        "world": world,
-        "floor": floor,
-        "rotation": rotation,
-        "changed": changed,
-        "before": before,
-        "after": after,
-        "delta": delta,
-    }
-    if dry_run or not changed:
-        return result
-
-    # The id is minted here rather than read back from the server default, so
-    # the migration id survives the commit without a flush or a refresh.
-    migration_id = uuid4()
-    audit = ActivityLog(
-        id=migration_id,
-        action=ActivityAction.UPDATE,
-        resource_type=FLOOR_MIGRATION_RESOURCE,
-        resource_id=record.id,
-        details={
-            "world": world,
-            "floor": floor,
-            "rotation": rotation,
-            "before": before,
-            "after": after,
-            "timestamp": datetime.now(UTC).isoformat(),
-            "initiator": initiator,
-            "reason": reason,
-            "delta": delta,
-        },
-    )
-    record.document = after
-    session.add(record)
-    session.add(audit)
-    await session.commit()
-    result["migration_id"] = migration_id
-    LOGGER.warning(
-        "floor_document_migrated",
-        extra={
-            **get_logging_context(),
-            "world": world,
-            "floor": floor,
-            "rotation": rotation,
-            "seed": record.seed,
-            "migration_id": str(migration_id),
-            **delta,
-        },
-    )
-    return result
-
-
-async def rollback_floor_migration(
-    session: AsyncSession,
-    migration_id: UUID,
-    *,
-    initiator: str = "operator",
-    reason: str = "rollback of RFC 0009 B3 floor document migration",
-) -> dict[str, Any]:
-    """Restore a migrated floor from its durable audit snapshot.
-
-    Rollback refuses to overwrite a subsequent change: the stored document
-    must still equal the audited ``after`` value. It returns the restored
-    document as stored, not a ``Floor``: the snapshot is the pre-migration
-    shape, which the strict contract read rejects until it is migrated again.
-    An audit row written before the wheel carries no ``rotation`` and is
-    rotation 0, which is the only rotation that existed then.
-    """
-    result = await session.execute(
-        select(ActivityLog).where(
-            ActivityLog.id == migration_id,
-            ActivityLog.resource_type == FLOOR_MIGRATION_RESOURCE,
-        )
-    )
-    audit: ActivityLog | None = result.scalar_one_or_none()
-    if audit is None:
-        message = f"floor migration {migration_id} was not found"
-        raise LookupError(message)
-
-    details = audit.details
-    record = await read_record_for_update(
-        session, str(details["world"]), int(details["floor"]), int(details.get("rotation", 0))
-    )
-    if record is None:
-        message = f"floor {details['floor']} in world {details['world']} was not found"
-        raise LookupError(message)
-    if record.document != details["after"]:
-        message = "floor document changed after migration; refusing unsafe rollback"
-        raise RuntimeError(message)
-
-    before = deepcopy(record.document)
-    after: dict[str, Any] = deepcopy(details["before"])
-    rollback_audit = ActivityLog(
-        action=ActivityAction.UPDATE,
-        resource_type=FLOOR_MIGRATION_RESOURCE,
-        resource_id=record.id,
-        details={
-            "world": record.world,
-            "floor": record.floor,
-            "rotation": record.rotation,
-            "before": before,
-            "after": after,
-            "timestamp": datetime.now(UTC).isoformat(),
-            "initiator": initiator,
-            "reason": reason,
-            "rollback_of": str(migration_id),
-        },
-    )
-    record.document = after
-    session.add(record)
-    session.add(rollback_audit)
-    await session.commit()
-    return after
 
 
 async def apply_backfill(
