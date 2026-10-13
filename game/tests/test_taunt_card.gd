@@ -270,7 +270,7 @@ func test_a_taunt_is_held_while_a_level_up_menu_is_open_and_shown_when_it_closes
 
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	(
-		assert_int(_arena.run_state.pending_level_ups)
+		assert_int(_arena.run_level_up.pending_for(_player.actor_id))
 		. override_failure_message("the press that dismissed the card also spent a level-up")
 		. is_equal(1)
 	)
@@ -379,7 +379,7 @@ func test_a_modal_opened_over_the_card_is_covered_and_one_press_answers_only_the
 	assert_bool(_player._is_taunt_card_open()).is_false()
 	assert_bool(screen.is_open()).is_true()
 	(
-		assert_int(_arena.run_state.pending_level_ups)
+		assert_int(_arena.run_level_up.pending_for(_player.actor_id))
 		. override_failure_message("the press that dismissed the card also took a level-up choice")
 		. is_equal(1)
 	)

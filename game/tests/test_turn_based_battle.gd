@@ -281,7 +281,7 @@ func test_a_pending_level_up_freezes_enemy_motion_until_the_choice_is_made() -> 
 	_arena.turn_controller.enabled = false
 	_enemy.state = EnemySquare.State.APPROACH
 	_enemy.movement_component.input_direction = Vector2.RIGHT
-	_arena.run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(_arena, _player)
 
 	_enemy._physics_process(2.0)
 
@@ -289,12 +289,71 @@ func test_a_pending_level_up_freezes_enemy_motion_until_the_choice_is_made() -> 
 	assert_vector(_enemy.velocity).is_equal(Vector2.ZERO)
 
 
+## R11 (#610): the clock holds only standing hostiles, so a yielded or following
+## square would tick in real time while a menu is up; an owed pick holds it.
+func test_a_non_hostile_square_is_held_while_any_body_owes_a_pick() -> void:
+	var turns := _arena.turn_controller
+	_enemy.disposition = 0.5
+	_enemy.global_position = Vector2(2000.0, 0.0)
+	assert_bool(turns.should_pause_enemy(_enemy)).is_false()
+
+	TestSupport.owe_level_up(_arena, _player)
+	var before := _enemy._elapsed_ms
+	_enemy._physics_process(0.0)
+	(
+		assert_float(_enemy._elapsed_ms)
+		. override_failure_message("a non-hostile square ticked while a body owed a pick")
+		. is_equal(before)
+	)
+
+	TestSupport.owe_level_up(_arena, _player, 0)
+	_enemy._physics_process(0.0)
+	assert_float(_enemy._elapsed_ms).is_greater(before)
+
+
+## #610: a pick owed by one body blocks only that body's own decision.
+func test_another_body_that_owes_nothing_can_act() -> void:
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other, true)
+	other.global_position = Vector2(0.0, 40.0)
+	var turns := _arena.turn_controller
+	turns._begin_or_join_battle(other)
+	turns._begin_or_join_battle(_player)
+	assert_object(turns._turn_player).is_same(other)
+
+	TestSupport.owe_level_up(_arena, _player)
+
+	assert_bool(turns.can_player_act(other)).is_true()
+	assert_bool(turns._pick_owed(other)).is_false()
+	assert_bool(turns._pick_owed(_player)).is_true()
+
+
+## R16 (#610): a downed body cannot answer its menu, so its owed pick holds no
+## square; standing it back up restores the hold.
+func test_a_downed_owing_body_does_not_hold_a_non_hostile_square() -> void:
+	_enemy.disposition = 0.5
+	_enemy.global_position = Vector2(2000.0, 0.0)
+	TestSupport.owe_level_up(_arena, _player)
+	TestSupport.down_player(self, _player, 50.0)
+
+	assert_bool(_arena.run_level_up.any_pending()).is_false()
+	var before := _enemy._elapsed_ms
+	_enemy._physics_process(0.0)
+	assert_float(_enemy._elapsed_ms).is_greater(before)
+
+	_player.is_downed = false
+	assert_bool(_arena.run_level_up.any_pending()).is_true()
+	before = _enemy._elapsed_ms
+	_enemy._physics_process(0.0)
+	assert_float(_enemy._elapsed_ms).is_equal(before)
+
+
 func test_a_pending_level_up_blocks_the_action_menu_and_verb_path() -> void:
 	var menu := auto_free(BattleActionMenu.new()) as BattleActionMenu
 	menu.arena = _arena
 	menu.player = _player
 	add_child(menu)
-	_arena.run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(_arena, _player)
 
 	menu._process(0.0)
 

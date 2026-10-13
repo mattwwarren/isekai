@@ -42,6 +42,7 @@ const SCAR_FLOOR_HP := 20.0
 const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 const BODY_SLOTS_KEY := "body_slots"
+const LEVEL_UPS_PENDING_KEY := "level_ups_pending"
 
 const UPGRADE_DEFS := [
 	{
@@ -97,7 +98,9 @@ var current_floor := 0
 var level := START_LEVEL
 var experience := 0
 var total_experience := 0
-var pending_level_ups := 0
+## Level-up picks each body owes (#610): `actor_id -> int`, absent means none.
+## Authority-written and spent by `RunLevelUp`; a peer reads only its own key.
+var level_ups_pending: Dictionary = {}
 var embers := 0
 var upgrade_points := 0
 var rebirths := 0
@@ -165,7 +168,9 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	level = START_LEVEL
 	experience = 0
 	total_experience = 0
-	pending_level_ups = 0
+	level_ups_pending = {}
+	if get_parent() is Arena:
+		(get_parent() as Arena).run_level_up.reset_for_new_run()
 	# A first ember and point make the first death/event a choice instead of a
 	# soft-lock. Deeper floors replenish both, so dying remains an inconvenience
 	# without making the run consequence-free.
@@ -234,7 +239,7 @@ func on_floor_clear(floor: int, floor_doc: Dictionary = {}) -> bool:
 
 ## The sandbox's progression is usage-based rather than a fixed skill tree. A
 ## hostile defeat or a cleared floor fills this meter; crossing a threshold
-## queues one sampled upgrade choice for the player to make.
+## queues one sampled upgrade choice for each live body (`RunLevelUp`, #610).
 func add_experience(amount: int) -> int:
 	if amount <= 0:
 		return 0
@@ -244,7 +249,6 @@ func add_experience(amount: int) -> int:
 	while experience >= RunLevelUp.xp_required_for_level(level):
 		experience -= RunLevelUp.xp_required_for_level(level)
 		level += 1
-		pending_level_ups += 1
 		level_up_ready.emit(level)
 	changed.emit()
 	build_changed.emit()
@@ -652,7 +656,7 @@ func snapshot() -> Dictionary:
 		"level": level,
 		"experience": experience,
 		"total_experience": total_experience,
-		"pending_level_ups": pending_level_ups,
+		LEVEL_UPS_PENDING_KEY: level_ups_pending.duplicate(true),
 		"embers": embers,
 		"upgrade_points": upgrade_points,
 		"rebirths": rebirths,
@@ -683,7 +687,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	level = maxi(START_LEVEL, int(state.get("level", level)))
 	experience = maxi(0, int(state.get("experience", experience)))
 	total_experience = maxi(0, int(state.get("total_experience", total_experience)))
-	pending_level_ups = maxi(0, int(state.get("pending_level_ups", pending_level_ups)))
+	level_ups_pending = _adopt_dictionary(state, LEVEL_UPS_PENDING_KEY, level_ups_pending)
 	embers = int(state.get("embers", embers))
 	upgrade_points = int(state.get("upgrade_points", upgrade_points))
 	rebirths = int(state.get("rebirths", rebirths))
@@ -912,8 +916,8 @@ func build_summary(player: PlayerActor) -> Array[String]:
 	)
 	if not origin_leaning.is_empty():
 		summary.append(OriginCatalog.summary_line(origin_leaning, origin_rite))
-	if pending_level_ups > 0:
-		summary.append("Choose %d level-up reward(s)" % pending_level_ups)
+	if player != null and level_ups_pending.has(player.actor_id):
+		summary.append("Choose %d level-up reward(s)" % int(level_ups_pending[player.actor_id]))
 	for definition: Dictionary in UPGRADE_DEFS:
 		var level := int(upgrade_levels.get(String(definition["id"]), 0))
 		if level > 0:

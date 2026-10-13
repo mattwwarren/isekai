@@ -136,7 +136,7 @@ func resolve_choice(accepted: bool, message: String = "") -> void:
 	if not visible:
 		return
 	if accepted:
-		if arena != null and arena.run_state.pending_level_ups > 0:
+		if arena != null and arena.run_level_up.has_pending(player):
 			_choices_override.clear()
 			_status_override = ""
 			_awaiting_result = false
@@ -270,7 +270,7 @@ func _set_status(message: String) -> void:
 func _status_text() -> String:
 	if not _status_override.is_empty():
 		return _status_override
-	if arena == null:
+	if arena == null or player == null:
 		return ""
 	return (
 		"Level %d   •   %d/%d XP   •   %d reward(s) waiting"
@@ -278,7 +278,7 @@ func _status_text() -> String:
 			arena.run_state.level,
 			arena.run_state.experience,
 			arena.run_level_up.xp_to_next_level(),
-			arena.run_state.pending_level_ups,
+			arena.run_level_up.pending_for(player.actor_id),
 		]
 	)
 

@@ -177,7 +177,7 @@ func is_player_turn(player: PlayerActor) -> bool:
 		or player.is_dead
 		or player.is_downed
 		or player.is_game_over
-		or _level_up_paused()
+		or _pick_owed(player)
 	):
 		return false
 	if not enabled:
@@ -202,7 +202,7 @@ func can_player_act(player: PlayerActor) -> bool:
 		or player.is_dead
 		or player.is_downed
 		or player.is_game_over
-		or _level_up_paused()
+		or _pick_owed(player)
 	):
 		return false
 	if not enabled:
@@ -216,8 +216,9 @@ func can_player_act(player: PlayerActor) -> bool:
 	return is_player_turn(player)
 
 
-func _level_up_paused() -> bool:
-	return _arena != null and _arena.run_state.pending_level_ups > 0
+## This body owes a level-up pick, which only its own decision waits on (#610).
+func _pick_owed(player: PlayerActor) -> bool:
+	return _arena != null and _arena.run_level_up.has_pending(player)
 
 
 func pending_attack_count(player: PlayerActor) -> int:
@@ -563,7 +564,7 @@ func request_pass_player_turn(actor_id: String) -> void:
 
 func _finish_player_move(player: PlayerActor) -> void:
 	if (
-		_level_up_paused()
+		_pick_owed(player)
 		or not _battle_started
 		or player == null
 		or player != _turn_player
@@ -849,7 +850,7 @@ func _resolve_pending_attacks(player: PlayerActor) -> void:
 func _body_may_act(player: PlayerActor) -> bool:
 	if player == null or player.is_dead or player.is_downed or player.is_game_over:
 		return false
-	return not _level_up_paused()
+	return not _pick_owed(player)
 
 
 ## Decision and join gates without reading combat at an unaccepted position.
@@ -924,7 +925,7 @@ func _audit_context(player: PlayerActor) -> Dictionary:
 	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
 	return {
 		RemoteStepAudit.CTX_FREE_REBASE: free_rebase,
-		RemoteStepAudit.CTX_FROZEN: not free_rebase and (player.is_downed or _level_up_paused()),
+		RemoteStepAudit.CTX_FROZEN: not free_rebase and (player.is_downed or _pick_owed(player)),
 		RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR:
 		player.is_targetable() and _opponent_within_reach(player, anchor),
 		RemoteStepAudit.CTX_ENDS_IN_COMBAT: is_combat_for(player),

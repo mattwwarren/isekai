@@ -55,7 +55,7 @@ func test_handle_level_up_waits_during_listening() -> void:
 		. override_failure_message("a LISTENING screen has no buttons; the bot must not guess one")
 		. is_empty()
 	)
-	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
 	assert_int(bot._level_ups).is_equal(0)
 
 
@@ -69,7 +69,7 @@ func test_handle_level_up_still_uses_the_canned_pool_offline() -> void:
 
 	assert_bool(handled).is_true()
 	(
-		assert_int(_arena.run_state.pending_level_ups)
+		assert_int(_arena.run_level_up.pending_for(player.actor_id))
 		. override_failure_message(
 			"the offline fallback must still resolve the level-up immediately"
 		)
@@ -104,14 +104,14 @@ func test_handle_level_up_accepts_the_oracles_offered_candidate() -> void:
 		assert_str(String(payload["offer_id"])).is_equal(offer_id)
 		assert_str(String(payload["skill_id"])).is_equal("skill:taken")
 	(
-		assert_int(_arena.run_state.pending_level_ups)
+		assert_int(_arena.run_level_up.pending_for(player.actor_id))
 		. override_failure_message("the menu closes on the grant, never on the click")
 		. is_equal(1)
 	)
 
 	assert_bool(SkillLedger.apply_grant(player.actor_id, candidate)).is_true()
 
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_int(bot._level_ups).is_equal(1)
 	assert_array(bot._upgrades).contains(["skill:taken"])
 

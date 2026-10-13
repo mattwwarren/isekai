@@ -126,10 +126,10 @@ func test_offer_absent_shows_listening_then_falls_back_after_deadline() -> void:
 	)
 	assert_str(_screen_text(screen)).contains(LISTENING_PHRASE)
 
-	_back_date_listening(player.actor_id)
+	TestSupport.back_date_listening(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
 
-	assert_array(screen._buttons.keys()).contains(_canned_ids())
+	assert_array(screen._buttons.keys()).contains(TestSupport.canned_ids(_arena))
 	(
 		assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id))
 		. override_failure_message("A4: a listening deadline must not release the offer slot")
@@ -142,7 +142,7 @@ func test_offer_exhausted_falls_back_immediately() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:exhausted")
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	var canned_ids := _canned_ids()
+	var canned_ids := TestSupport.canned_ids(_arena)
 
 	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [], "exhausted": true})
 
@@ -183,12 +183,12 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 		. is_true()
 	)
 	assert_bool((screen._buttons["skill:taken"] as Button).disabled).is_true()
-	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
 
 	assert_bool(SkillLedger.apply_grant(player.actor_id, candidate)).is_true()
 
 	assert_bool(screen.is_open()).is_false()
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
 	assert_float(player.mana_component.current).is_equal_approx(
 		player.mana_component.mana_params.max_mana, 0.001
@@ -224,7 +224,7 @@ func test_a_grant_frame_closes_the_menu_with_no_event_sent_in_between() -> void:
 	OracleLink.poll(TICK)
 
 	assert_bool(screen.is_open()).is_false()
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	(
 		assert_int(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_EVENT).size())
 		. override_failure_message("the grant closed the menu with no event sent in between")
@@ -236,7 +236,7 @@ func test_offline_shows_canned_upgrades() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:offline")
 	player.hp = 5.0
 	player.mana_component.current = 0.0
-	var canned_ids := _canned_ids()
+	var canned_ids := TestSupport.canned_ids(_arena)
 
 	TestSupport.open_level_up_on_link(self, _arena, player)
 
@@ -321,9 +321,9 @@ func test_late_offer_is_cached_and_presented_at_next_level_up() -> void:
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var screen := _screen(player)
-	_back_date_listening(player.actor_id)
+	TestSupport.back_date_listening(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
-	var canned_ids := _canned_ids()
+	var canned_ids := TestSupport.canned_ids(_arena)
 	assert_array(screen._buttons.keys()).contains(canned_ids)
 
 	TestSupport.deliver_offer(
@@ -409,7 +409,8 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 		. contains([host.actor_id, guest.actor_id])
 	)
 
-	net.server_arena.run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(net.server_arena, host)
+	TestSupport.owe_level_up(net.server_arena, guest)
 	run_level_up._present_level_up_screens()
 	var guest_offer_id := TestSupport.live_offer_id(run_level_up, guest.actor_id)
 	var host_offer_id := TestSupport.live_offer_id(run_level_up, host.actor_id)
@@ -463,11 +464,10 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 	var screen := _screen(player)
 	assert_bool(screen.choose("skill:never-granted")).is_true()
 
-	var pending: Dictionary = _arena.run_level_up._awaiting_oracle_grant[player.actor_id]
-	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+	TestSupport.back_date_grant(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
 
-	var canned_ids := _canned_ids()
+	var canned_ids := TestSupport.canned_ids(_arena)
 	(
 		assert_array(screen._buttons.keys())
 		. override_failure_message("a grant that never lands must still let the player level up")
@@ -489,7 +489,7 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 
 	assert_bool(screen.choose(canned_ids[0])).is_true()
 
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
 	assert_float(player.mana_component.current).is_equal_approx(
 		player.mana_component.mana_params.max_mana, 0.001
@@ -517,8 +517,7 @@ func test_offer_grant_timeout_preserves_unrelated_prefetch() -> void:
 		(_arena.run_level_up._offer_state[player.actor_id] as Dictionary).get("offer_id", "")
 	)
 
-	var pending: Dictionary = _arena.run_level_up._awaiting_oracle_grant[player.actor_id]
-	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+	TestSupport.back_date_grant(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
 
 	assert_bool(_arena.run_level_up._awaiting_oracle_grant.has(player.actor_id)).is_false()
@@ -564,13 +563,12 @@ func test_late_grant_after_timeout_is_reconciled() -> void:
 	var screen := _screen(player)
 	assert_bool(screen.choose("skill:late-grant")).is_true()
 
-	var pending: Dictionary = _arena.run_level_up._awaiting_oracle_grant[player.actor_id]
-	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+	TestSupport.back_date_grant(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
 
-	var canned_ids := _canned_ids()
+	var canned_ids := TestSupport.canned_ids(_arena)
 	assert_bool(screen.choose(canned_ids[0])).is_true()
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 
 	monitor_signals(_arena.run_state, false)
 
@@ -586,8 +584,8 @@ func test_late_grant_after_timeout_is_reconciled() -> void:
 	)
 	await assert_signal(_arena.run_state).is_emitted("build_changed")
 	(
-		assert_int(_arena.run_state.pending_level_ups)
-		. override_failure_message("a late grant must not push pending_level_ups below zero")
+		assert_int(_arena.run_level_up.pending_for(player.actor_id))
+		. override_failure_message("a late grant must not push the body's owed picks below zero")
 		. is_equal(0)
 	)
 	(
@@ -654,7 +652,7 @@ func test_a_listening_menu_polls_the_oracle_and_renders_oracle_mode_without_cann
 	)
 
 	assert_array(screen._buttons.keys()).contains(["skill:polled"])
-	for canned_id: String in _canned_ids():
+	for canned_id: String in TestSupport.canned_ids(_arena):
 		assert_bool(screen._buttons.has(canned_id)).is_false()
 	(
 		assert_str(String(_arena.run_level_up._offer_state[player.actor_id]["presented_offer_id"]))
@@ -690,7 +688,7 @@ func test_no_poll_goes_out_without_a_listening_menu() -> void:
 	)
 
 	TestSupport.open_level_up_on_link(self, _arena, player)
-	_back_date_listening(player.actor_id)
+	TestSupport.back_date_listening(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
 	OracleLink.poll(TICK)
 	var after_fallback := _ack_count()
@@ -707,24 +705,68 @@ func test_no_poll_goes_out_without_a_listening_menu() -> void:
 	)
 
 
+## #610: a grant wait is stamped once per leg. The choice handler is `any_peer`,
+## so a repeat send of the same offer must not refresh the 20 s bound it is
+## waiting on, or a peer could hold its own pick out of the owed-pick window.
+func test_a_repeat_choice_cannot_keep_the_grant_leg_alive() -> void:
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:repeat-choice")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	var candidate := TestSupport.make_skill({"id": "skill:x"})
+	TestSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
+	var level_up := _arena.run_level_up
+
+	level_up._request_oracle_offer_choice(player.actor_id, offer_id, "skill:x")
+	OracleLink.poll(TICK)
+	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)).has_size(1)
+	TestSupport.back_date_grant(_arena, player.actor_id)
+	var stamped := int(level_up._awaiting_oracle_grant[player.actor_id]["requested_at_ms"])
+
+	level_up._request_oracle_offer_choice(player.actor_id, offer_id, "skill:x")
+	OracleLink.poll(TICK)
+
+	(
+		assert_int(int(level_up._awaiting_oracle_grant[player.actor_id]["requested_at_ms"]))
+		. override_failure_message("a repeat choice refreshed the grant wait it is bounded by")
+		. is_equal(stamped)
+	)
+	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)).has_size(1)
+
+	await TestSupport.advance_one_physics_frame(self)
+
+	assert_bool(level_up._awaiting_oracle_grant.has(player.actor_id)).is_false()
+	assert_int(_screen(player)._mode).is_equal(LevelUpScreen.Mode.CANNED)
+	assert_str(String(level_up._offer_state[player.actor_id]["presented_offer_id"])).is_empty()
+	level_up._request_oracle_offer_choice(player.actor_id, offer_id, "skill:x")
+	(
+		assert_bool(level_up._awaiting_oracle_grant.has(player.actor_id))
+		. override_failure_message("a choice of candidates no longer on screen opened a grant wait")
+		. is_false()
+	)
+
+
+## #610: an empty offer id names no presented offer, even while a listening
+## menu's own `presented_offer_id` happens to be empty too.
+func test_an_empty_offer_id_choice_is_refused() -> void:
+	TestSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:forged-choice")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	assert_int(_screen(player)._mode).is_equal(LevelUpScreen.Mode.LISTENING)
+
+	_arena.run_level_up._request_oracle_offer_choice(player.actor_id, "", "skill:forged")
+	OracleLink.poll(TICK)
+
+	assert_bool(_arena.run_level_up._awaiting_oracle_grant.has(player.actor_id)).is_false()
+	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)).is_empty()
+
+
 func _screen(player: PlayerActor) -> LevelUpScreen:
 	return player._level_up_screen()
 
 
 func _ack_count() -> int:
 	return TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK).size()
-
-
-func _back_date_listening(actor_id: String) -> void:
-	var state: Dictionary = _arena.run_level_up._offer_state[actor_id]
-	state["listening_until_ms"] = Time.get_ticks_msec() - 1
-
-
-func _canned_ids() -> Array:
-	var ids: Array = []
-	for choice: Dictionary in _arena.run_level_up.level_up_choices():
-		ids.append(String(choice["id"]))
-	return ids
 
 
 func _button_text(screen: LevelUpScreen, choice_id: String) -> String:

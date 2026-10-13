@@ -69,18 +69,18 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 
 	assert_int(_arena.run_state.record_defeat("enemy:one", 0)).is_equal(50)
 	assert_int(_arena.run_state.level).is_equal(1)
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_int(_arena.run_state.record_defeat("enemy:one", 0)).is_equal(0)
 
 	_arena.run_state.record_defeat("enemy:two", 0)
 	assert_int(_arena.run_state.level).is_equal(2)
-	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
 	assert_int(_arena.run_level_up.level_up_choices().size()).is_equal(3)
 
 	var choice: Dictionary = _arena.run_level_up.level_up_choices()[0]
 	var choice_id := String(choice["id"])
 	assert_bool(_arena.run_level_up.choose_level_up(choice_id, player)).is_true()
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_int(int(_arena.run_state.upgrade_levels[choice_id])).is_equal(1)
 
 
@@ -89,31 +89,34 @@ func test_a_maxed_level_up_can_be_cleared_and_dead_players_cannot_choose() -> vo
 	_arena.actors.add_child(player, true)
 	for definition: Dictionary in RunState.UPGRADE_DEFS:
 		_arena.run_state.upgrade_levels[String(definition["id"])] = RunState.MAX_UPGRADE_LEVEL
-	_arena.run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(_arena, player)
 
 	assert_str(String(_arena.run_level_up.level_up_choices()[0]["id"])).is_equal("rest")
 	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_true()
-	assert_int(_arena.run_state.pending_level_ups).is_equal(0)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 
-	_arena.run_state.pending_level_ups = 1
+	TestSupport.owe_level_up(_arena, player)
 	player.is_dead = true
 	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_false()
-	assert_int(_arena.run_state.pending_level_ups).is_equal(1)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
 
 
 func test_level_progression_survives_a_run_snapshot_round_trip() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:round-trip"))
+	_arena.actors.add_child(player, true)
 	_arena.run_state.add_experience(250)
 	var snapshot := _arena.run_state.snapshot()
 
 	_arena.run_state.level = 1
 	_arena.run_state.experience = 0
 	_arena.run_state.total_experience = 0
-	_arena.run_state.pending_level_ups = 0
+	_arena.run_state.level_ups_pending = {}
 	_arena.run_state.apply_snapshot(snapshot)
 
 	assert_int(_arena.run_state.level).is_equal(int(snapshot["level"]))
 	assert_int(_arena.run_state.experience).is_equal(int(snapshot["experience"]))
-	assert_int(_arena.run_state.pending_level_ups).is_equal(int(snapshot["pending_level_ups"]))
+	assert_dict(_arena.run_state.level_ups_pending).is_equal(snapshot["level_ups_pending"])
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(2)
 
 
 func test_the_sandbox_cap_still_embeds_every_generated_room() -> void:
