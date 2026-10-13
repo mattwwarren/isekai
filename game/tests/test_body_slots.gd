@@ -667,7 +667,7 @@ func test_a_death_replayed_after_a_dropped_socket_reconciles_once() -> void:
 	_grant_pair(ACTOR)
 	var death_seq := _send_bought_death()
 
-	_reconnect()
+	_peer = TestSupport.reconnect_link(_peer)
 
 	assert_int(_sent_seq(ContractLinkChecks.TYPE_DEATH)).is_equal(death_seq)
 	_deliver(_ack_frame(1, death_seq))
@@ -858,17 +858,6 @@ func _sent_seq(type_name: String) -> int:
 ## `test_let_go_keeps_many.gd` states.
 func _ack_frame(seq: int, watermark: int) -> Dictionary:
 	return {"type": "ack", "seq": seq, "payload": {"seq": watermark}}
-
-
-## Copy of `test_oracle_link.gd`'s: drops the socket, then opens a fresh stub
-## peer once the backoff has run.
-func _reconnect() -> void:
-	_peer.drop()
-	OracleLink.poll(TestSupport.LINK_TICK)
-	_peer = TestSupport.StubPeer.new()
-	OracleLink.peer_factory = func() -> Variant: return _peer
-	OracleLink.poll(OracleLink.BACKOFF_START_S)
-	OracleLink.poll(TestSupport.LINK_TICK)
 
 
 ## The real bought let go on a live link: the body holds both `BOUGHT_NAMES` and
