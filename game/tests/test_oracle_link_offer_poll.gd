@@ -9,6 +9,11 @@ extends GdUnitTestSuite
 ## Every frame here goes through the peer-factory seam against a stub socket: no
 ## test opens a real one or reaches a model (D-LLM). `test_oracle_link.gd` is at
 ## its line ceiling, so these live beside it.
+##
+## The oracle holds a ready offer for the actor that requested it and cannot tell
+## a restarted game (a listen host is always `player:1`) from the one that asked,
+## so an `offer` frame for an id this process never minted is expected: it is a
+## quiet, counted drop (#613), not an error.
 
 var _peer: TestSupport.StubPeer
 
@@ -73,3 +78,46 @@ func test_request_ready_offers_is_a_no_op_offline_and_with_the_socket_down() -> 
 	assert_bool(OracleLink.request_ready_offers()).is_false()
 	OracleLink.poll(TestSupport.LINK_TICK)
 	assert_array(TestSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK)).is_empty()
+
+
+func test_an_offer_for_an_id_this_process_never_requested_is_a_quiet_counted_drop() -> void:
+	TestSupport.connect_oracle_link()
+	var seen: Array = []
+	OracleLink.offer_received.connect(
+		func(id: String, _actor: String, _candidates: Array, _exhausted: bool) -> void:
+			seen.append(id)
+	)
+	var stranger := _offer_frame(1, "offer:player:1:9")
+
+	await assert_error(func() -> void: OracleLink.receive_frame(stranger)).is_success()
+
+	assert_array(seen).override_failure_message("nobody here asked for it").is_empty()
+	assert_int(OracleLink._unknown_offers_dropped).is_equal(1)
+
+	await (
+		assert_error(func() -> void: OracleLink.receive_frame(_offer_frame(2, "offer:player:1:10")))
+		. is_success()
+	)
+	assert_int(OracleLink._unknown_offers_dropped).is_equal(2)
+
+	var known := OracleLink.request_offer("player:1", 1, false)
+	OracleLink.receive_frame(_offer_frame(3, known))
+
+	(
+		assert_array(seen)
+		. override_failure_message("an offer this process asked for still arrives")
+		. is_equal([known])
+	)
+	(
+		assert_int(OracleLink._unknown_offers_dropped)
+		. override_failure_message("a delivered offer is not a drop")
+		. is_equal(2)
+	)
+
+
+func _offer_frame(seq: int, offer_id: String) -> Dictionary:
+	return {
+		"type": "offer",
+		"seq": seq,
+		"payload": TestSupport.make_offer_frame({"offer_id": offer_id}),
+	}
