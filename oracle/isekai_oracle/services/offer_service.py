@@ -11,10 +11,10 @@ Collection is a background task with a hard deadline, never awaited inline by
 the link. A model call takes tens of seconds and the game has one socket
 (D-SPLIT), so blocking the request's own reply on the answer would stall every
 other frame behind it. The answer rides a later frame instead, the way a
-refresh does. When the deadline answers an offer, unfinished candidates are
-retired as ``declined``: the rows remain durable for audit, but a restart
-cannot resurrect work for a menu nobody is still waiting on. Any validated
-candidate in a partial menu remains selectable.
+refresh does. What becomes of a candidate the answer did not wait for is
+deliberately non-destructive: the deadline may publish an exhausted or partial
+answer, but unfinished rows remain durable and a later request can re-collect
+them.
 """
 
 from __future__ import annotations
@@ -65,15 +65,8 @@ row to watch."""
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
 
 _RESOLVED_STATUSES = frozenset({JobStatus.GRANTED, JobStatus.DECLINED})
-"""Statuses that close an offer when no candidate remains selectable."""
-
-
-def _offer_is_closed(candidates: Sequence[InventionJob]) -> bool:
-    """Whether an offer has no remaining candidate the player can choose."""
-    return any(job.status is JobStatus.GRANTED for job in candidates) or (
-        any(job.status in _RESOLVED_STATUSES for job in candidates)
-        and not any(job.status is JobStatus.OFFERED for job in candidates)
-    )
+"""A choice already made for this ``offer_id``. Once any candidate lands here,
+the menu is closed and a repeat request has nothing left to do."""
 
 
 async def drain_offers() -> None:
@@ -89,12 +82,11 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     re-collects those rows rather than inventing a second set, which is what
     makes a prefetch followed by the real ask cost one round of model calls
     instead of two. A request for an ``offer_id`` whose choice is already
-    resolved (``GRANTED``/``DECLINED``) and has no selectable candidate,
-    including one abandoned at its deadline, is a true no-op -- the menu is
-    closed, so there is nothing left to collect or deliver.
+    resolved (``GRANTED``/``DECLINED``) is a true no-op -- the menu is closed,
+    so there is nothing left to collect or deliver.
     """
     existing = await _candidate_jobs(session, offer_id)
-    if _offer_is_closed(existing):
+    if any(job.status in _RESOLVED_STATUSES for job in existing):
         return
     if existing:
         job_ids = [job.id for job in existing]
@@ -151,7 +143,7 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
         candidates = await _candidate_jobs(session, offer_id)
         actor = candidates[0].actor if candidates else None
 
-        if _offer_is_closed(candidates):
+        if any(job.status in _RESOLVED_STATUSES for job in candidates):
             LOGGER.info(
                 "offer_choice_already_resolved",
                 extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
@@ -258,12 +250,11 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     Once the cap lapses with candidates unfinished:
 
     - Nothing delivered: the answer is ``exhausted``. The game releases an
-      offer id on ``exhausted``; the unfinished rows are retired as
-      ``declined`` after the final read.
-    - Some delivered: the delivered candidates remain selectable, while the
-      unfinished remainder is retired as ``declined``. The process-wide
-      deadline therefore abandons only the unfinished work while preserving
-      the partial menu's choice path.
+      offer id on ``exhausted``, but the durable rows remain available when the
+      offer is requested again.
+    - Some delivered: the rest remain unfinished and are likewise reachable
+      through a later collection. Only the player's explicit choice retires
+      candidates; the process-wide deadline does not.
 
     An ``exhausted`` frame lost before the game reads it -- the socket dropping
     at the send, or ``link_service.mark_offer_ready`` evicting it over
@@ -301,10 +292,9 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
 
     async with db_session.async_session_maker() as session:
         rows = await _candidate_jobs(session, offer_id)
-        offered = [job for job in rows if job.status is JobStatus.OFFERED]
-        candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
-        unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
-        retired = await invention_service.decline_offer_candidates(session, unfinished_ids) if unfinished_ids else 0
+    offered = [job for job in rows if job.status is JobStatus.OFFERED]
+    candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
+    unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
     deadline_hit = deadline_hit and bool(unfinished_ids)
 
     LOGGER.info(
@@ -317,7 +307,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
             "candidate_jobs": len(rows),
             "ready": len(candidates),
             "unfinished": len(unfinished_ids),
-            "retired": retired,
+            "retired": 0,
             "deadline_hit": deadline_hit,
             "exhausted": not candidates,
         },
