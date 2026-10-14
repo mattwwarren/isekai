@@ -7,7 +7,8 @@ on that), so no ``kept_skills`` field and no new frame type exist for it.
 Outside a death, ``slots`` rides every growth refresh, and a hello sends it
 alone only for a body whose slots are not the default. A bravest's kill
 follows its ack with the killer's slots too, because the unlock lands on that
-frame (#633); the bravest itself has no body and gets no refresh.
+frame (#633); the bravest itself has no body and gets no refresh. A bravest
+talked down follows its ack with the speaker's slots in the same way (#650).
 
 Absence is proven with a follow-up frame whose reply is the very next frame:
 a ``hello`` is always answered with a ``hello``, so a refresh queued ahead of it
@@ -24,10 +25,11 @@ import pytest
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from isekai_oracle.contract.common import SocialBreakState
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.floors.service import generate_floor, seed_for_world
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import credit_service, taunt_service
 from isekai_oracle.tests.helpers.contract_fixtures import (
     DEATH_TO_REFRESH_SCENARIOS,
     death_to_refresh_scenario,
@@ -44,6 +46,7 @@ from isekai_oracle.tests.integration.conftest import (
     _seed_actor_progress,
     _seed_vitals,
     body_rows,
+    bravest_besting_frame,
     damage_frame,
     floor_with_bravest,
     hello_frame,
@@ -328,6 +331,142 @@ class TestAfterABravestKill:
             await socket.send(_death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=killer))
             assert (await socket.receive_json())["type"] == "ack"
             await _next_is_hello(socket, 29)
+
+
+@pytest.mark.usefixtures("parked_invention_jobs")
+class TestAfterABravestTalkedDown:
+    """A bravest talked down unlocks its speaker's slots on that very frame, so the news follows the ack (#650).
+
+    The taught job is parked so no grant frame lands between the frames each
+    test counts, and the taunt job is parked for the same reason: a finished
+    taunt would push a refresh of its own.
+    """
+
+    @pytest.fixture(autouse=True)
+    def parked_taunt_jobs(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Leave every taunt job the besting schedules ``queued``: a finished job would push its own refresh."""
+        monkeypatch.setattr(taunt_service, "_schedule", lambda *_args, **_kwargs: None)
+
+    @pytest.mark.parametrize("state", [SocialBreakState.YIELD, SocialBreakState.FOLLOW])
+    async def test_the_speakers_unlocked_slots_follow_the_ack(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str, state: SocialBreakState
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            payload = await _ack_then_refresh(socket, bravest_besting_frame(1, actor, state))
+
+        assert payload["actor"] == actor
+        assert payload["actor"] != BRAVEST_ACTOR
+        assert payload["slots"] == _slots(1, unlocked=True)
+        assert payload["floor"] == await credit_service.get_last_seen_floor(session, actor)
+        assert "vitals" not in payload
+        assert "verbs" in payload
+
+    async def test_the_refresh_agrees_with_the_committed_body_row(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            payload = await _ack_then_refresh(socket, bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+
+        rows = [
+            (row.ordinal, row.slots, row.bested_bravest_at is not None)
+            for row in await body_rows(session_maker, actor)
+        ]
+        assert rows == [(0, 1, True)]
+        assert payload["slots"] == _slots(1, unlocked=True)
+
+    async def test_a_replayed_besting_is_refreshed_again_with_the_same_slots(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The refresh is an absolute value, so a resend after a dropped socket is safe."""
+        await floor_with_bravest(session, settings.world_id)
+        frame = bravest_besting_frame(1, actor, SocialBreakState.YIELD)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            first = await _ack_then_refresh(socket, frame)
+        async with open_link() as socket:
+            assert await socket.accepted()
+            second = await _ack_then_refresh(socket, frame)
+
+        assert first["slots"] == second["slots"] == _slots(1, unlocked=True)
+
+    async def test_a_speaker_already_owed_growth_gets_one_refresh_not_two(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The besting's hp drop puts the speaker in the due-set, so the drain already carries its slots."""
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            assert (await socket.receive_json())["type"] == "ack"
+            payload = await _ack_then_refresh(
+                socket, bravest_besting_frame(2, actor, SocialBreakState.YIELD, hp_pct=60.0, t_ticks=1000)
+            )
+            await _next_is_hello(socket, 3)
+
+        assert "vitals" in payload
+        assert payload["slots"] == _slots(1, unlocked=True)
+
+    async def test_a_besting_with_no_bravest_in_the_floor_document_sends_nothing(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+            assert (await socket.receive_json())["type"] == "ack"
+            await _next_is_hello(socket, 2)
+
+        assert all(row.bested_bravest_at is None for row in await body_rows(session_maker, actor))
+
+    async def test_a_non_player_speaker_sends_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """A non-player never reads as unlocked, so only the peek gate keeps its verbs row from being sent."""
+        await floor_with_bravest(session, settings.world_id)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(bravest_besting_frame(1, "enemy:rival", SocialBreakState.YIELD))
+            assert (await socket.receive_json())["type"] == "ack"
+            await _next_is_hello(socket, 2)
+
+    async def test_a_bravest_that_fled_sends_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The body is already unlocked, so only the shape gate on the besting itself holds the refresh back."""
+        await seed_body(session, actor, stamps=BESTED)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(bravest_besting_frame(1, actor, SocialBreakState.FLEE))
+            assert (await socket.receive_json())["type"] == "ack"
+            await _next_is_hello(socket, 2)
+
+    async def test_a_later_floors_bravest_sends_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The body is already unlocked, so only the floor gate holds the refresh back: no unlock lands past 5."""
+        await seed_body(session, actor, stamps=BESTED)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD, floor=15))
+            assert (await socket.receive_json())["type"] == "ack"
+            await _next_is_hello(socket, 2)
 
 
 class TestSlotsOutsideADeath:

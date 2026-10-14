@@ -204,7 +204,7 @@ class _Connection:
         """
         await self.send_grants(await link_service.undispatched_grants(session, self._actors))
 
-    async def send_refreshes(self, session: AsyncSession) -> None:
+    async def send_refreshes(self, session: AsyncSession) -> list[str]:
         """Hand over every floor whose document has moved, and every body that grew.
 
         Nothing on this link is ever pushed unsolicited -- ``_dispatch`` only
@@ -220,13 +220,18 @@ class _Connection:
         there is nothing to wait for. Losing one of these to a dying socket
         costs nothing either -- vitals are an absolute value, so the next frame
         supersedes it and the next ``hello`` reconstructs it from Postgres.
+
+        Returns the actors whose growth refresh the drain handed over, so a
+        caller that also sends a direct refresh can skip a repeat of one.
         """
         for floor in link_service.take_refreshes():
             await self.send("refresh", {"floor": floor})
-        for actor in link_service.take_actor_growth():
+        growth = link_service.take_actor_growth()
+        for actor in growth:
             await self.send_actor_growth(session, actor, None)
         for actor in link_service.take_actor_taunt_due(self._actors):
             await self.send_actor_taunt(session, actor)
+        return growth
 
     async def send_actor_taunt(self, session: AsyncSession, actor: str) -> None:
         """The one live push of a taunt just stored for ``actor`` (D-TAUNT), or nothing.
@@ -270,7 +275,7 @@ class _Connection:
         game acts on a refresh only when its floor is the one being played and
         D-ASCENT means deepest-ever is no longer that floor. ``None`` looks up
         the deepest-ever floor instead, which is what every event-driven,
-        hello-driven, post-death and bravest-kill frame wants. The lookup stays behind the
+        hello-driven, post-death, bravest-kill and talked-down-bravest frame wants. The lookup stays behind the
         early return, so a body with nothing to send still costs no extra floor
         query.
 
@@ -410,7 +415,8 @@ async def _dispatch(
         link_event_roundtrip_ms.labels(world=world).observe((time.monotonic() - received_at) * MS_PER_SECOND)
         await connection.send("ack", {"seq": connection.inbound_watermark})
         await connection.send_grants(grants)
-        await connection.send_refreshes(session)
+        refreshed = await connection.send_refreshes(session)
+        await _refresh_after_bravest_besting(connection, session, message, refreshed)
         await connection.send_offers()
         return
 
@@ -468,6 +474,36 @@ async def _dispatch(
         "link_unexpected_frame",
         extra={**get_logging_context(), "world": world, "frame_type": message.type},
     )
+
+
+async def _refresh_after_bravest_besting(
+    connection: _Connection, session: SessionDep, message: EventMessage, refreshed: list[str]
+) -> None:
+    """Push the speaker's growth refresh when a bravest talked down has just unlocked its slots (#650).
+
+    A bravest talked down (yield or follow) commits the speaker's slot unlock
+    during ingest (D-BRAVEST, D-KEEP), but the reply carries the speaker's
+    refresh only when the vital-credit due-set happens to name them. Sent
+    directly, the way #649's killer push and ``_dispatch_meditate`` are: the
+    speaker is named explicitly, so no due-set round trip is needed, and the
+    due-set is process-global, so another socket's reply may have drained a
+    mark made for this one.
+
+    The gate is "the body is unlocked now", not "this event unlocked it": a
+    later floor-5 bravest besting by the same body, or a replayed one, sends
+    the refresh again. It is an absolute value, so the resend is harmless and
+    heals a refresh a dropped socket lost. Skipped when ``refreshed`` shows the
+    drain already sent the speaker's growth in this reply, whose ``slots`` is
+    the same figure.
+    """
+    event = message.payload
+    if not social.social_bests_miniboss(event) or event.ctx.floor != teaching_service.BRAVEST_FLOOR:
+        return
+    if event.actor in refreshed:
+        return
+    if not await teaching_service.peek_body_has_bested_bravest(session, event.actor):
+        return
+    await connection.send_actor_growth(session, event.actor, None)
 
 
 async def _dispatch_death(connection: _Connection, session: SessionDep, world: str, message: DeathMessage) -> None:
