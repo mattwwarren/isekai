@@ -2,8 +2,9 @@ class_name LinkSupport
 extends RefCounted
 
 ## The stub oracle link a suite drives `OracleLink` through without a socket:
-## `StubPeer`, the steps that connect, drop and reconnect it, `sent_of_type`, and
-## the wire-frame builders a suite feeds it. Not a test suite itself;
+## `StubPeer`, the steps that connect, drop and reconnect it, `sent_of_type` and
+## the envelope-array filters `first_of_type` / `all_of_type`, and the wire-frame
+## builders a suite feeds it (`make_ack_frame` among them). Not a test suite itself;
 ## `scripts/game-tests.sh` excludes it. Lives apart from `TestSupport` so that
 ## file stays under gdlint's `max-file-lines`.
 
@@ -53,6 +54,12 @@ static func make_taunt_refresh_frame(seq: int, floor: int, taunts: Array) -> Dic
 	return {"type": "refresh", "seq": seq, "payload": {"floor": floor, "taunts": taunts}}
 
 
+## An `ack` from the oracle, shaped like `03_ack.json`: `seq` is the frame's own
+## number, `watermark` the highest seq of ours it covers.
+static func make_ack_frame(seq: int, watermark: int) -> Dictionary:
+	return {"type": "ack", "seq": seq, "payload": {"seq": watermark}}
+
+
 ## Points `OracleLink` at the stub address and polls once, so it is configured and
 ## the suite's stubbed peer is connected. The suite's teardown resets it.
 static func connect_oracle_link() -> void:
@@ -95,13 +102,26 @@ static func deliver_offer(peer: StubPeer, overrides: Dictionary) -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 
+## The first of `envelopes` whose `type` is `type_name`, or `{}` when none is.
+static func first_of_type(envelopes: Array, type_name: String) -> Dictionary:
+	for envelope in envelopes:
+		if envelope["type"] == type_name:
+			return envelope
+	return {}
+
+
+## Every one of `envelopes` whose `type` is `type_name`, in order.
+static func all_of_type(envelopes: Array, type_name: String) -> Array:
+	var matches: Array = []
+	for envelope in envelopes:
+		if envelope["type"] == type_name:
+			matches.append(envelope)
+	return matches
+
+
 ## The frames `peer` was sent whose `type` is `type_name`, in send order.
 static func sent_of_type(peer: StubPeer, type_name: String) -> Array:
-	var frames: Array = []
-	for frame: Dictionary in peer.sent:
-		if String(frame["type"]) == type_name:
-			frames.append(frame)
-	return frames
+	return all_of_type(peer.sent, type_name)
 
 
 ## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a
