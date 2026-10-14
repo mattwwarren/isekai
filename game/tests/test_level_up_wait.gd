@@ -133,9 +133,8 @@ func test_an_offer_outlives_the_default_ttl_when_the_wait_is_longer() -> void:
 func test_the_owed_pick_window_stays_at_the_default_whatever_the_wait() -> void:
 	_arena.run_level_up.configure_listening_wait(300)
 
-	(
-		assert_int(_arena.run_level_up._pick_window_budget())
-		. is_equal(TurnIdleBound.physics_frames(RunLevelUp.LISTENING_DEADLINE_MS))
+	assert_int(_arena.run_level_up._pick_window_budget()).is_equal(
+		TurnIdleBound.physics_frames(RunLevelUp.LISTENING_DEADLINE_MS)
 	)
 
 

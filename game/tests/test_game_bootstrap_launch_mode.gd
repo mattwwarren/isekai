@@ -251,9 +251,8 @@ func test_bottom_auto_answers_covers_scripted_and_skip_intro_launches_but_not_a_
 func test_level_up_wait_defaults_to_the_listening_deadline() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
 
-	(
-		assert_int(parsed["level_up_wait_s"])
-		. is_equal(roundi(float(RunLevelUp.LISTENING_DEADLINE_MS) / 1000.0))
+	assert_int(parsed["level_up_wait_s"]).is_equal(
+		roundi(float(RunLevelUp.LISTENING_DEADLINE_MS) / 1000.0)
 	)
 	assert_int(parsed["level_up_wait_s"]).is_equal(60)
 
