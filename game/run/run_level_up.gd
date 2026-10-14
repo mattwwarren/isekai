@@ -19,8 +19,10 @@ extends Node
 ## else: one live offer per actor, the deadlines that bound every leg of it, and
 ## the canned `UPGRADE_DEFS` as the fallback whenever an answer does not come.
 ## The menu is the only path a player has to spend a pending level-up, so every
-## wait here has a stated maximum and something to fall back to; an owed pick
-## left unmade is itself bounded, and spent as canned (#610).
+## wait here has a stated maximum and something to fall back to; the listening
+## wait is clamped to `MIN_LISTENING_WAIT_S`..`MAX_LISTENING_WAIT_S` however the
+## host launched (#664). An owed pick left unmade is itself bounded, and spent
+## as canned (#610).
 
 const XP_PER_LEVEL := 100
 const XP_LEVEL_STEP := 50
@@ -38,7 +40,23 @@ const PREFETCH_PERCENT := 75.0
 ## a player waiting at the menu would wait forever. It also seeds how long an
 ## owed pick waits on its player before the authority spends it (#610), counted
 ## in authority physics frames instead (`_pick_window_budget`).
+## This is the default: `configure_listening_wait` replaces it on the host from
+## `--level-up-wait-s` (#664), and it stays the fixed length of the owed-pick
+## window.
+##
+## The oracle's offer window (`ORACLE_OFFER_DEADLINE_S` once #663 lands; today
+## `offer_service.OFFER_DEADLINE_S`, 55 s) must be no larger than this wait minus
+## `OFFER_POLL_INTERVAL_MS`, or the game gives up first. The game cannot read the
+## oracle's setting, and the clamp floor below is under today's 55 s window: a
+## value in 30..53 s makes the game give up first and show canned upgrades,
+## keeping the late offer for the next level-up (D-AUTH still holds).
 const LISTENING_DEADLINE_MS := 60_000
+## The bounds a configured listening wait is clamped to, in whole seconds.
+const MIN_LISTENING_WAIT_S := 30
+const MAX_LISTENING_WAIT_S := 600
+## How long past the listening wait an unanswered request keeps its slot; the
+## 300 s that `OFFER_TTL_MS` has always carried beyond the 60 s default wait.
+const OFFER_TTL_MARGIN_MS := 300_000
 ## How often a listening menu asks the oracle for a finished offer (#609). The
 ## oracle only replies to a frame it is sent, and a paused menu sends none, so
 ## without this the answer waits for `LISTENING_DEADLINE_MS`. A ready offer
@@ -46,8 +64,12 @@ const LISTENING_DEADLINE_MS := 60_000
 const OFFER_POLL_INTERVAL_MS := 2_000
 ## How long an unanswered request holds an actor's one offer slot. This must
 ## outlive the Oracle's five-minute default model timeout so a slow valid answer
-## can still be cached for the actor's next level-up.
-const OFFER_TTL_MS := 360_000
+## can still be cached for the actor's next level-up. The TTL is the listening
+## wait plus `OFFER_TTL_MARGIN_MS`, so a longer wait is not abandoned before it
+## ends, provided the menu opens within the margin of the request: the TTL runs
+## from request time, which for a prefetch precedes the menu opening. Default
+## 60 s + 300 s = 360 s; the ceiling is `MAX_LISTENING_WAIT_S` + margin = 900 s.
+const OFFER_TTL_MS := LISTENING_DEADLINE_MS + OFFER_TTL_MARGIN_MS
 ## How long a sent `offer_choice` waits for its grant before the menu falls back
 ## to canned. Without it a dropped socket or a skill that fails validation would
 ## leave the only path to levelling up disabled forever.
@@ -62,6 +84,10 @@ const GRANT_TIMEOUT_MS := 20_000
 # grant-timeout abandoned (see `_poll_grant_deadline`), kept so a grant that
 # still lands after the timeout is reconciled instead of silently absorbed.
 var _offer_state: Dictionary = {}
+# The listening wait and the offer TTL this host runs with. The constants are the
+# defaults; `configure_listening_wait` sets both together (#664).
+var _listening_deadline_ms := LISTENING_DEADLINE_MS
+var _offer_ttl_ms := OFFER_TTL_MS
 # `actor_id -> {skill_id, requested_at_ms}` between sending an `offer_choice`
 # and the grant landing.
 var _awaiting_oracle_grant: Dictionary = {}
@@ -144,9 +170,9 @@ func _poll_offer_deadlines(actor_id: String, now: int) -> void:
 		state["listening_until_ms"] = 0
 		_fallback_to_canned(actor_id)
 	var offer_id := String(state.get("offer_id", ""))
-	if offer_id.is_empty() or now - int(state.get("requested_at_ms", now)) < OFFER_TTL_MS:
+	if offer_id.is_empty() or now - int(state.get("requested_at_ms", now)) < _offer_ttl_ms:
 		return
-	print("oracle: offer %s abandoned, no answer within %dms" % [offer_id, OFFER_TTL_MS])
+	print("oracle: offer %s abandoned, no answer within %dms" % [offer_id, _offer_ttl_ms])
 	OracleLink.release_offer(offer_id)
 	state["offer_id"] = ""
 
@@ -403,7 +429,7 @@ func _offer_presentation(actor_id: String, level: int) -> Dictionary:
 		state["late_offer"] = {}
 		state["presented_offer_id"] = ""
 	# wall-clock: round-trip (D-AUTH)
-	state["listening_until_ms"] = Time.get_ticks_msec() + LISTENING_DEADLINE_MS
+	state["listening_until_ms"] = Time.get_ticks_msec() + _listening_deadline_ms
 	_offer_state[actor_id] = state
 	return {"mode": LevelUpScreen.Mode.LISTENING, "choices": [], "offer_id": offer_id}
 
@@ -812,6 +838,22 @@ func _forget_body(actor_id: String) -> void:
 	_offer_state.erase(actor_id)
 
 
+## Sets how long a menu listens for the oracle, from the host's
+## `--level-up-wait-s` (#664): clamped to `MIN_LISTENING_WAIT_S`..
+## `MAX_LISTENING_WAIT_S`, with the offer TTL derived as that wait plus
+## `OFFER_TTL_MARGIN_MS`. Clamps in seconds, before `* 1000`, so a huge argument
+## cannot overflow. Called once, on the authority, at host start.
+func configure_listening_wait(wait_s: int) -> void:
+	_listening_deadline_ms = clampi(wait_s, MIN_LISTENING_WAIT_S, MAX_LISTENING_WAIT_S) * 1000
+	_offer_ttl_ms = _listening_deadline_ms + OFFER_TTL_MARGIN_MS
+	print(
+		(
+			"level-up: listening wait %dms, offer ttl %dms (wait + %dms margin)"
+			% [_listening_deadline_ms, _offer_ttl_ms, OFFER_TTL_MARGIN_MS]
+		)
+	)
+
+
 ## Clears authority-local level-up state when the run is replaced. Outstanding
 ## offers belong to the old run, so release their correlations before dropping
 ## the offer table; any local menu is reconciled after the pending counts reset.
@@ -834,6 +876,10 @@ func reset_for_new_run() -> void:
 ## How many authority physics frames an owed pick waits on its player before it
 ## is spent for them (R18): `LISTENING_DEADLINE_MS`, counted in frames rather
 ## than read off the wall clock. A frame bound can only stretch under load.
+## The default wait, not the configured one: the window is unchanged, but it only
+## starts after listening ends (`_poll_pick_window` erases it while
+## `_awaiting_an_answer`), so an absent body that owes a pick holds the shared
+## queue for the configured wait plus this window.
 func _pick_window_budget() -> int:
 	return TurnIdleBound.physics_frames(LISTENING_DEADLINE_MS)
 
