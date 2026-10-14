@@ -29,6 +29,7 @@ const ORACLE_TOKEN_ENV := "ISEKAI_ORACLE_TOKEN"
 const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
 const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
 const RECORD_PATH_KEY := "record_path"
+const LEVEL_UP_WAIT_S_KEY := "level_up_wait_s"
 const CLIENT_CONNECT_TIMEOUT_S := 8.0
 const CLIENT_SPAWN_TIMEOUT_S := 8.0
 ## The most a connected client waits for the host to spawn its player (D-AUTH,
@@ -182,7 +183,7 @@ static func parse_launch_mode(
 		"skip_intro": false,
 		"fresh_record": false,
 		RECORD_PATH_KEY: "",
-		"level_up_wait_s": roundi(float(RunLevelUp.LISTENING_DEADLINE_MS) / 1000.0),
+		LEVEL_UP_WAIT_S_KEY: roundi(float(RunLevelUp.LISTENING_DEADLINE_MS) / 1000.0),
 	}
 	for arg in args:
 		if arg == "--server":
@@ -235,7 +236,7 @@ static func parse_launch_mode(
 		elif arg.begins_with("--level-up-wait-s="):
 			var wait_arg := arg.trim_prefix("--level-up-wait-s=")
 			if wait_arg.is_valid_int():
-				parsed["level_up_wait_s"] = int(wait_arg)
+				parsed[LEVEL_UP_WAIT_S_KEY] = int(wait_arg)
 	return parsed
 
 
@@ -409,7 +410,7 @@ func _ready() -> void:
 	OracleLink.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
 	# The authority alone waits on the oracle (D-JOIN: a client's launch flags
 	# decide nothing about what a body is owed), so this sits past the early return.
-	arena.run_level_up.configure_listening_wait(int(parsed["level_up_wait_s"]))
+	arena.run_level_up.configure_listening_wait(int(parsed[LEVEL_UP_WAIT_S_KEY]))
 	# `start_run` above ran before the link existed, so it named nothing: name the
 	# run now that the link has an epoch. Reordering is not possible, since
 	# `floor_loader.configure` reads the run's seed. Never on a remote client.

@@ -251,10 +251,10 @@ func test_bottom_auto_answers_covers_scripted_and_skip_intro_launches_but_not_a_
 func test_level_up_wait_defaults_to_the_listening_deadline() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([]))
 
-	assert_int(parsed["level_up_wait_s"]).is_equal(
+	assert_int(parsed[GameBootstrap.LEVEL_UP_WAIT_S_KEY]).is_equal(
 		roundi(float(RunLevelUp.LISTENING_DEADLINE_MS) / 1000.0)
 	)
-	assert_int(parsed["level_up_wait_s"]).is_equal(60)
+	assert_int(parsed[GameBootstrap.LEVEL_UP_WAIT_S_KEY]).is_equal(60)
 
 
 func test_level_up_wait_flag_is_parsed_without_changing_the_launch_mode() -> void:
@@ -262,7 +262,7 @@ func test_level_up_wait_flag_is_parsed_without_changing_the_launch_mode() -> voi
 		PackedStringArray(["--server", "--level-up-wait-s=300"])
 	)
 
-	assert_int(parsed["level_up_wait_s"]).is_equal(300)
+	assert_int(parsed[GameBootstrap.LEVEL_UP_WAIT_S_KEY]).is_equal(300)
 	assert_int(parsed["mode"]).is_equal(GameBootstrap.LaunchMode.HEADLESS_SERVER)
 
 
@@ -270,7 +270,7 @@ func test_a_malformed_level_up_wait_keeps_the_default() -> void:
 	for arg: String in ["--level-up-wait-s=abc", "--level-up-wait-s=", "--level-up-wait-s=90.5"]:
 		var parsed := GameBootstrap.parse_launch_mode(PackedStringArray([arg]))
 		(
-			assert_int(parsed["level_up_wait_s"])
+			assert_int(parsed[GameBootstrap.LEVEL_UP_WAIT_S_KEY])
 			. override_failure_message("a malformed value keeps the default: %s" % arg)
 			. is_equal(60)
 		)
@@ -280,5 +280,5 @@ func test_the_parser_does_not_clamp_the_level_up_wait() -> void:
 	var short := GameBootstrap.parse_launch_mode(PackedStringArray(["--level-up-wait-s=5"]))
 	var long := GameBootstrap.parse_launch_mode(PackedStringArray(["--level-up-wait-s=99999"]))
 
-	assert_int(short["level_up_wait_s"]).is_equal(5)
-	assert_int(long["level_up_wait_s"]).is_equal(99999)
+	assert_int(short[GameBootstrap.LEVEL_UP_WAIT_S_KEY]).is_equal(5)
+	assert_int(long[GameBootstrap.LEVEL_UP_WAIT_S_KEY]).is_equal(99999)
