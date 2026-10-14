@@ -85,12 +85,12 @@ var _applied_vitals_will_bonus := 0.0
 ## accumulated on the authority from where the last step ended.
 var _turn_distance_px := 0.0
 var _turn_distance_from := Vector2.ZERO
-## What the death in flight keeps (D-DEATH, RFC 0011 (proposed)): the skills a
+## What the death in flight keeps (D-DEATH, RFC 0011): the skills a
 ## let go named, in the order named, or empty for nothing kept. Stamped by
 ## `TurnBasedCombat._let_go`, read by the death frame at once and by the ledger
 ## once the death beat settles it, then cleared. Authority-only.
 var _pending_death_kept_skill_ids := PackedStringArray()
-## Whether that let go bought one more slot (RFC 0011 (proposed)). Stamped and
+## Whether that let go bought one more slot (RFC 0011). Stamped and
 ## cleared with the list above; the slots entry itself stays the oracle's.
 var _pending_death_bought_slot := false
 
@@ -305,7 +305,7 @@ func _count_turn_distance() -> void:
 ## number keys and buttons, the touch buttons, the bot — asks with the option's
 ## contract name, the payer the body chose (D-SACRIFICE) and, for a skill, which
 ## one, and the authority decides (D-INPUT, D-AUTH). A let go also names the
-## skills it keeps and whether it buys one more slot (RFC 0011 (proposed)).
+## skills it keeps and whether it buys one more slot (RFC 0011).
 func request_downed_action(
 	option: String,
 	paid_with := ContractLinkChecks.PAID_WITH_DEFAULT,

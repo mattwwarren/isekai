@@ -1,7 +1,7 @@
 class_name ContractRotationChecks
 extends RefCounted
 
-## The rotation grammar (RFC 0010 (proposed)): the only vocabulary a turn of the
+## The rotation grammar (RFC 0010): the only vocabulary a turn of the
 ## wheel may use to grow the stair. A reply is `{"moves": [...]}`, each move an
 ## enumerated `op` with clamped parameters. Split out of `ContractLoader` the way
 ## `ContractBacklashChecks` was — the loader owns what a document type is and

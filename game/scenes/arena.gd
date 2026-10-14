@@ -635,7 +635,7 @@ func _on_verbs_received(actor_id: String, verbs: Dictionary) -> void:
 	player.verb_controller.apply_verb_modifiers(verbs)
 
 
-## The skill slots the oracle counts for one body (RFC 0011 (proposed) B2). Same
+## The skill slots the oracle counts for one body (RFC 0011 B2). Same
 ## two silent cases as `_on_vitals_received`. Run state rather than body
 ## replication: stored on `run_state.body_slots` and synced to that body's own
 ## peer through the run snapshot, which also refreshes its build screen. An

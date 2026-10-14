@@ -21,7 +21,7 @@ extends Control
 ## zero is on the row because it can still be kept; parked on it, the four paid
 ## options grey out, since it pays for nothing.
 ##
-## The keep row (D-KEEP, RFC 0011 (proposed) B1b) shows once the body holds more
+## The keep row (D-KEEP, RFC 0011 B1b) shows once the body holds more
 ## than one slot or a buy is on offer, between the payer row and the options,
 ## and is then the only source of the let-go list: each skill toggles, in click
 ## order, and the buy toggle asks for one more. Its rules are `DownedKeepRow`'s;

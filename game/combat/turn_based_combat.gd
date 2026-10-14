@@ -659,7 +659,7 @@ func request_downed_action(
 	_arena.game_over._check_downed_afford_or_die(player)
 
 
-## Let go (D-DEATH, RFC 0007 B3, RFC 0011 (proposed)): the body names the skills
+## Let go (D-DEATH, RFC 0007 B3, RFC 0011): the body names the skills
 ## it keeps — any it holds, whatever their proficiency — or none, and dies. It
 ## pays nothing, draws no roll, and reports one free `panel_resolved` frame ahead
 ## of the death, which is the ordinary one and settles what is kept once the

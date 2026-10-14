@@ -1,7 +1,7 @@
 class_name RunSlots
 extends RefCounted
 
-## A body's skill slots (RFC 0011 (proposed) B2): how many skills it keeps
+## A body's skill slots (RFC 0011 B2): how many skills it keeps
 ## through a death, whether it may buy one more, and what that costs. The oracle
 ## owns the numbers and sends them as a refresh's `slots` for one body; the
 ## authority stores them on `RunState.body_slots` (`actor_id -> entry`), which
@@ -53,7 +53,7 @@ static func has_entry(by_actor: Dictionary, actor_id: String) -> bool:
 	return by_actor.get(actor_id) is Dictionary
 
 
-## `actor_id`'s entry for a surface to read (RFC 0011 (proposed) B1b): empty when
+## `actor_id`'s entry for a surface to read (RFC 0011 B1b): empty when
 ## absent (one held, locked), else a copy, so a surface can never write the
 ## stored entry.
 static func entry_for(by_actor: Dictionary, actor_id: String) -> Dictionary:

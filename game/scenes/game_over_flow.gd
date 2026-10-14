@@ -335,7 +335,7 @@ func respawn_after_death() -> void:
 ## nothing is owed its origin again; its downing count starts over; its taunt
 ## re-arms (D-TAUNT), as the oracle's does on this body's death frame; and its
 ## answer at the false bottom goes with the run it belonged to (D-BOTTOM). A
-## death keeping nothing ends the body, and its slots with it (RFC 0011 (proposed)).
+## death keeping nothing ends the body, and its slots with it (RFC 0011).
 ##
 ## Whether the origin is owed is read off this body's own ledger, the rule
 ## `RunState._holds_a_skill` states for every arm. Reborn in place, the body is
@@ -456,8 +456,8 @@ func _sweep_finished_fades() -> void:
 ## Widened by one clause for players, who never carry a persona: a player's
 ## death is where the oracle learns what that body keeps (D-DEATH, RFC 0007 B3).
 ## A non-player's frame leaves at the killing blow itself (D-BRAVEST).
-## `kept_skills` rides only when a let go named any, in the order named (RFC 0011
-## (proposed)), and `bought_slot` only when that let go bought a slot — the
+## `kept_skills` rides only when a let go named any, in the order named (RFC 0011),
+## and `bought_slot` only when that let go bought a slot — the
 ## contract refuses an empty string or null, so nothing kept is the key's
 ## absence. The list goes as a plain `Array`: the contract check refuses a
 ## `PackedStringArray`. A player's killer is the blow that downed it; one with

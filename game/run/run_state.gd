@@ -138,7 +138,7 @@ var bottom_answers: Dictionary = {}
 ## The account screen per body (RFC 0010 B2): `actor_id -> {"state", "rotation"}`, plus
 ## `"text"` while open. Written by `RunAccount` on the authority, replicated here (D-JOIN).
 var account_screens: Dictionary = {}
-## Each body's skill slots (RFC 0011 (proposed) B2): `actor_id -> {held,
+## Each body's skill slots (RFC 0011 B2): `actor_id -> {held,
 ## unlocked, next_price}`, authority-written from the oracle's refresh and
 ## replicated here; a peer reads only its own body's key (D-BODY). Absent means
 ## one held, locked. The rules are `RunSlots`'.

@@ -361,7 +361,7 @@ func downed_source_button_center(entry: Dictionary) -> Vector2:
 	)
 
 
-## A downed body's keep row (RFC 0011 (proposed) B1b): empty unless it is shown,
+## A downed body's keep row (RFC 0011 B1b): empty unless it is shown,
 ## synced on read like the payer row, as many as `TouchKeepLayout` has room for.
 func downed_keep_actions() -> Array[Dictionary]:
 	if not _is_downed():

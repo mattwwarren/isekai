@@ -17,7 +17,7 @@ const NAME_MAX_LEN := 40
 const FLAVOR_MAX_LEN := 280
 const PERSONA_NAME_MAX_LEN := 40
 const PERSONA_TEXT_MAX_LEN := 400
-## Where a persona's text came from (RFC 0010 (proposed)). Floor-only, like
+## Where a persona's text came from (RFC 0010). Floor-only, like
 ## `CONVERT_POOLS`, so it is not in common.json and there is nothing to load.
 const PERSONA_SOURCES := ["recorded", "model"]
 const RUMOR_TEXT_MAX_LEN := 280
@@ -692,7 +692,7 @@ func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
 		FLOOR_RESPAWN_AFTER_TICKS,
 	]
 	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
-	# and `name` are optional and never null (RFC 0010 (proposed)).
+	# and `name` are optional and never null (RFC 0010).
 	var optional := ["boss", "events", "rotation", "name"]
 	if not ContractChecks.shape(doc, required, optional, where, errors):
 		return
@@ -815,7 +815,7 @@ func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
 		var persona: Variant = personas[index]
 		# `retired` is optional and nullable: a persona still standing carries
 		# either no key at all or an explicit null (C4). `lineage` and `source`
-		# are optional and never null (RFC 0010 (proposed)).
+		# are optional and never null (RFC 0010).
 		var optional := ["retired", "lineage", "source"]
 		if not ContractChecks.shape(persona, required, optional, persona_where, errors):
 			continue
