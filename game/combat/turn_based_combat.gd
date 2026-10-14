@@ -594,7 +594,7 @@ func _finish_player_move(player: PlayerActor) -> void:
 ## then the affordability check that may fall the body through: a spend that
 ## leaves nothing payable is followed by the death with nothing kept, not by a
 ## panel offering only let go. Let go itself is paid by nothing and branches off
-## before any of that (`_let_go`): it reads only `kept_skill_ids` and
+## before any of that (`GameOverFlow._let_go`): it reads only `kept_skill_ids` and
 ## `bought_slot`, never `paid_with` or `skill_id`.
 ##
 ## Only a ceiling payment is recorded for meditation to restore (D-DOWNED); a
@@ -622,7 +622,7 @@ func request_downed_action(
 	):
 		return
 	if option == DownedResolver.LET_GO:
-		_let_go(player, kept_skill_ids, bought_slot)
+		_arena.game_over._let_go(player, kept_skill_ids, bought_slot)
 		return
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(skill_id)
@@ -638,8 +638,9 @@ func request_downed_action(
 		_arena._sync_run_state_to_all_players()
 	var ember_paid := option == DownedResolver.CALL_OUT and _arena.run_state.embers > 0
 	var downing_ordinal := _arena.run_state.downing_count(player.actor_id)
+	var rng := _arena.game_over._downed_rng(player)
 	var result := DownedResolver.resolve(
-		option, player.hp_max, params, _downed_rng(player), ember_paid, paid_with, downing_ordinal
+		option, player.hp_max, params, rng, ember_paid, paid_with, downing_ordinal
 	)
 	player._downed_panel_attempts += 1
 	player.hp_max = float(result["hp_max"])
@@ -647,45 +648,16 @@ func request_downed_action(
 		player._downed_ceiling_spent += float(result["cost"])
 	elif paid_with == ContractLinkChecks.PAID_WITH_SKILL and not OracleLink.is_active():
 		SkillLedger.sacrifice_skill(player.actor_id, skill_id, float(result["cost"]))
-	_apply_downed_outcome(player, option, result)
+	_arena.game_over._apply_downed_outcome(player, option, result)
 	# D-ORDER: a call-out no ember paid for stays open for a living ally to
 	# answer on their turn; one that landed closes it. Here rather than in
-	# `_apply_downed_outcome`, which returns before its CALL_OUT branch on a fail.
+	# `GameOverFlow._apply_downed_outcome`, which returns before CALL_OUT on a fail.
 	if option == DownedResolver.CALL_OUT:
 		player.awaiting_call_out = str(result["outcome"]) == DownedResolver.FAIL
 	_arena.game_over._report_persona_panel_resolved(
 		player, option, str(result["outcome"]), float(result["cost"]), paid_with, skill_id
 	)
 	_arena.game_over._check_downed_afford_or_die(player)
-
-
-## Let go (D-DEATH, RFC 0007 B3, RFC 0011): the body names the skills
-## it keeps — any it holds, whatever their proficiency — or none, and dies. It
-## pays nothing, draws no roll, and reports one free `panel_resolved` frame ahead
-## of the death, which is the ordinary one and settles what is kept once the
-## death beat ends. The list must fit the body's slots (`DownedKeep`, cap first),
-## and a buy must be one more than it holds and paid from the skills it does not
-## name; then every name must be the body's own. Anything else is a no-op, like
-## every other invalid request. The slots entry is never written here: whether a
-## buy took is the oracle's answer to the death frame.
-func _let_go(player: PlayerActor, kept: PackedStringArray, bought: bool) -> void:
-	var slots := _arena.run_state.body_slots
-	var held := RunSlots.held_for(slots, player.actor_id)
-	var unlocked := RunSlots.unlocked_for(slots, player.actor_id)
-	var price := RunSlots.next_price_for(slots, player.actor_id)
-	var owned := SkillLedger.skills_for(player.actor_id)
-	if not DownedKeep.accepts(kept, owned, held, unlocked, price, bought):
-		return
-	if not player.can_keep_skills(kept):
-		return
-	player._pending_death_kept_skill_ids = kept
-	player._pending_death_bought_slot = bought
-	player._pending_death_was_let_go = true
-	player.is_downed = false
-	_arena.game_over._report_persona_panel_resolved(
-		player, DownedResolver.LET_GO, DownedResolver.SUCCESS, 0.0
-	)
-	player._on_death()
 
 
 ## A living player spends their own turn standing up a downed ally whose
@@ -751,48 +723,6 @@ func call_out_awaiting_answer(responder: PlayerActor) -> PlayerActor:
 			if body.is_downed and body.awaiting_call_out:
 				return body
 	return null
-
-
-## What a landed option does to the world. A failure spends and does nothing
-## else; a landed call out stands the body up the same way struggle does,
-## paid for by an ember (D-EMBER) rather than a roll.
-func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictionary) -> void:
-	if str(result["outcome"]) != DownedResolver.SUCCESS:
-		return
-	var params := player.downed_panel_params
-	match option:
-		DownedResolver.STRUGGLE:
-			if bool(result["ends_downed"]):
-				player.is_downed = false
-				player.downed_by = ""
-				player.hp = minf(params.struggle_stand_hp, player.hp_max)
-		DownedResolver.AGGRESS:
-			var downer := _arena.actor_for_id(player.downed_by)
-			if downer != null and downer != player and downer.is_targetable():
-				downer.take_damage(params.aggress_damage, player.actor_id)
-		DownedResolver.ESCAPE:
-			# Disengages only this body (D-ORDER): the fight ends only if nobody
-			# else is still queued in it, and escaping spends nobody else's turn.
-			if _turn_queue.has(player):
-				_remove_from_queue(player)
-		DownedResolver.CALL_OUT:
-			_arena.run_state.embers -= 1
-			_arena.run_state.ember_spent.emit(
-				player.actor_id, _arena.floor_index, RunState.EMBER_PAYER
-			)
-			_arena._sync_run_state_to_all_players()
-			if bool(result["ends_downed"]):
-				player.is_downed = false
-				player.downed_by = ""
-				player.hp = minf(params.call_out_stand_hp, player.hp_max)
-
-
-## Seeded from the run seed and this body's attempt count, the same shape
-## `VerbController._red_rng` keys the red on, so a replay draws the same panel
-## outcomes in the same order.
-func _downed_rng(player: PlayerActor) -> RandomNumberGenerator:
-	var key := "%s|downed|%d" % [player.actor_id, player._downed_panel_attempts]
-	return _arena.run_state.rng_for(key)
 
 
 ## The beat's tells (D-CLOCK): every hostile action due before `player`'s next

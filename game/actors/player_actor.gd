@@ -87,7 +87,7 @@ var _turn_distance_px := 0.0
 var _turn_distance_from := Vector2.ZERO
 ## What the death in flight keeps (D-DEATH, RFC 0011): the skills a
 ## let go named, in the order named, or empty for nothing kept. Stamped by
-## `TurnBasedCombat._let_go`, read by the death frame at once and by the ledger
+## `GameOverFlow._let_go`, read by the death frame at once and by the ledger
 ## once the death beat settles it, then cleared. Authority-only.
 var _pending_death_kept_skill_ids := PackedStringArray()
 ## Whether that let go bought one more slot (RFC 0011). Stamped and

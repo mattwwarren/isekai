@@ -109,7 +109,7 @@ func _apply_downing_will_cost(player: PlayerActor, downing_ordinal: int) -> void
 
 ## The roll once a downing's own will cost empties the bar (D-RATCHET):
 ## death or hijack, seeded off the run seed and this body's downing ordinal
-## the same way `TurnBasedCombat._downed_rng` seeds the panel's own rolls, so
+## the same way `_downed_rng` seeds the panel's own rolls, so
 ## a replay draws the same outcome. Always returns true when called -- hijack
 ## and death are its only two branches, and both resolve the will-broken
 ## state, so there is no third path that falls through (mirrors
@@ -129,7 +129,7 @@ func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 ## A downing-cost hijack (D-RATCHET): the body stands back up driven by the
 ## break state the tunable names, rather than dying. `is_downed` ends the same
 ## way struggle/call-out stand the body back up
-## (`TurnBasedCombat._apply_downed_outcome`); `downed_by` is left alone on
+## (`_apply_downed_outcome`); `downed_by` is left alone on
 ## purpose -- the hijack's whole point is that the body keeps walking with
 ## whoever downed it, which `_hijack_attention_target` reads straight off this
 ## same field.
@@ -160,6 +160,76 @@ func _hijack_attention_target(player: PlayerActor, state: String) -> void:
 			player.set_attention(peer)
 		_:
 			player.set_attention(null)
+
+
+## What a landed downed panel option does to the world, for
+## `TurnBasedCombat.request_downed_action`. A failure spends and does nothing
+## else; a landed call out stands the body up the same way struggle does,
+## paid for by an ember (D-EMBER) rather than a roll.
+func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictionary) -> void:
+	if str(result["outcome"]) != DownedResolver.SUCCESS:
+		return
+	var arena := _arena()
+	var params := player.downed_panel_params
+	match option:
+		DownedResolver.STRUGGLE:
+			if bool(result["ends_downed"]):
+				player.is_downed = false
+				player.downed_by = ""
+				player.hp = minf(params.struggle_stand_hp, player.hp_max)
+		DownedResolver.AGGRESS:
+			var downer := arena.actor_for_id(player.downed_by)
+			if downer != null and downer != player and downer.is_targetable():
+				downer.take_damage(params.aggress_damage, player.actor_id)
+		DownedResolver.ESCAPE:
+			# Disengages only this body (D-ORDER): the fight ends only if nobody
+			# else is still queued in it, and escaping spends nobody else's turn.
+			arena.turn_controller._remove_from_queue(player)
+		DownedResolver.CALL_OUT:
+			arena.run_state.embers -= 1
+			arena.run_state.ember_spent.emit(
+				player.actor_id, arena.floor_index, RunState.EMBER_PAYER
+			)
+			arena._sync_run_state_to_all_players()
+			if bool(result["ends_downed"]):
+				player.is_downed = false
+				player.downed_by = ""
+				player.hp = minf(params.call_out_stand_hp, player.hp_max)
+
+
+## Seeded from the run seed and this body's attempt count, the same shape
+## `VerbController._red_rng` keys the red on, so a replay draws the same panel
+## outcomes in the same order.
+func _downed_rng(player: PlayerActor) -> RandomNumberGenerator:
+	var key := "%s|downed|%d" % [player.actor_id, player._downed_panel_attempts]
+	return _arena().run_state.rng_for(key)
+
+
+## Let go (D-DEATH, RFC 0007 B3, RFC 0011): the body names the skills
+## it keeps — any it holds, whatever their proficiency — or none, and dies. It
+## pays nothing, draws no roll, and reports one free `panel_resolved` frame ahead
+## of the death, which is the ordinary one and settles what is kept once the
+## death beat ends. The list must fit the body's slots (`DownedKeep`, cap first),
+## and a buy must be one more than it holds and paid from the skills it does not
+## name; then every name must be the body's own. Anything else is a no-op, like
+## every other invalid request. The slots entry is never written here: whether a
+## buy took is the oracle's answer to the death frame.
+func _let_go(player: PlayerActor, kept: PackedStringArray, bought: bool) -> void:
+	var slots := _arena().run_state.body_slots
+	var held := RunSlots.held_for(slots, player.actor_id)
+	var unlocked := RunSlots.unlocked_for(slots, player.actor_id)
+	var price := RunSlots.next_price_for(slots, player.actor_id)
+	var owned := SkillLedger.skills_for(player.actor_id)
+	if not DownedKeep.accepts(kept, owned, held, unlocked, price, bought):
+		return
+	if not player.can_keep_skills(kept):
+		return
+	player._pending_death_kept_skill_ids = kept
+	player._pending_death_bought_slot = bought
+	player._pending_death_was_let_go = true
+	player.is_downed = false
+	_report_persona_panel_resolved(player, DownedResolver.LET_GO, DownedResolver.SUCCESS, 0.0)
+	player._on_death()
 
 
 ## Death, from the killing blow to the body left behind (D-DEATH). Called by

@@ -7,7 +7,7 @@ extends RefCounted
 ## present it; the rules live here and in `DownedKeep` beside it, so neither
 ## surface carries one of its own (D-INPUT). Local state only: it reads the
 ## body's slots entry and its ledger, never waits on the oracle (D-AUTH), and the
-## authority checks whatever it sends again in `TurnBasedCombat._let_go`.
+## authority checks whatever it sends again in `GameOverFlow._let_go`.
 ##
 ## The row is shown once the body holds more than one slot or a buy is on offer.
 ## Shown, it is the only source of the let-go list; hidden, the payer row names
@@ -73,7 +73,7 @@ func sync(slots: Dictionary, owned: Array) -> void:
 	_trim()
 
 
-## `sync` from the same sources the authority reads in `_let_go`: the body's
+## `sync` from the same sources the authority reads in `GameOverFlow._let_go`: the body's
 ## slots entry on its run and its ledger. No arena reads as no slots object.
 func sync_for(player: PlayerActor) -> void:
 	if player == null:
