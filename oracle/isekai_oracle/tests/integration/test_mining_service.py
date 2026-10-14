@@ -35,8 +35,7 @@ from isekai_oracle.models.mining_job import MiningJob, MiningJobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.compiler import compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import link_service, mining_service
+from isekai_oracle.services import mining_service
 from isekai_oracle.tests.helpers.events import make_event
 from isekai_oracle.tests.helpers.invention import StubClient, _make_job
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
@@ -49,6 +48,9 @@ from isekai_oracle.tests.helpers.mining import (
 )
 
 WORLD = "mining-world"
+
+pytestmark = pytest.mark.usefixtures("configured_engine")
+"""``add_mined_motif`` reaches the process-lifetime engine; every test here gets its own (``conftest.py``)."""
 
 NOVEL_DOC: dict[str, Any] = {
     "id": "mined:sprint_then_jump",
@@ -92,14 +94,6 @@ def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(invention_service, "SLEEP", instant)
-
-
-@pytest.fixture(autouse=True)
-def configured_engine() -> MotifEngine:
-    """``add_mined_motif`` reaches the process-lifetime engine; a suite needs its own."""
-    engine = MotifEngine(load_shipped_motifs())
-    link_service.configure(engine)
-    return engine
 
 
 async def _reload(session: AsyncSession, job_id: UUID) -> MiningJob:

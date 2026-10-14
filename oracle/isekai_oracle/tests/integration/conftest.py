@@ -1045,6 +1045,20 @@ def generation_jobs_scheduled() -> None:
     register_generation_job_scheduler(generation_job_service.schedule_jobs)
 
 
+@pytest.fixture
+def configured_engine() -> MotifEngine:
+    """``add_mined_motif`` reaches the process-lifetime engine; a suite needs its own.
+
+    Not autouse: only a test that drives a mining job to acceptance reaches
+    ``link_service._require_engine``. ``quiet_refresh_state``'s ``reset()``
+    leaves the engine alone, so a test that needs one must ask for it rather
+    than inherit whatever an earlier suite configured.
+    """
+    engine = MotifEngine(load_shipped_motifs())
+    link_service.configure(engine)
+    return engine
+
+
 @pytest.fixture(autouse=True)
 def quiet_refresh_state() -> Iterator[None]:
     """``link_service.mark_refresh_due`` writes process-lifetime state; every integration test needs a clean one.

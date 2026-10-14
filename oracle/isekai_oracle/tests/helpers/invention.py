@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -273,22 +274,55 @@ class GatedClient:
     does something else. This one sets ``entered`` when a call arrives and then
     waits until ``release()``: the hanging client a bound test leaves closed,
     and the gate a concurrency test opens once it has raced the call.
+
+    ``label`` and ``arrivals`` record the order calls reached the model: when a
+    shared ``arrivals`` list is given, each call appends this client's
+    ``label`` to it, so a priority test can read who was admitted first.
     """
 
-    def __init__(self, reply: str) -> None:
+    def __init__(self, reply: str, *, label: str = "", arrivals: list[str] | None = None) -> None:
         self._reply = reply
         self._gate = asyncio.Event()
+        self._label = label
+        self._arrivals = arrivals
         self.entered = asyncio.Event()
         self.calls = 0
 
     async def complete(self, _prompt: str) -> str:
         self.calls += 1
+        if self._arrivals is not None:
+            self._arrivals.append(self._label)
         self.entered.set()
         await self._gate.wait()
         return self._reply
 
     def release(self) -> None:
         self._gate.set()
+
+
+class FakeClock:
+    """A monotonic clock a test advances by hand, for code that takes ``clock=``.
+
+    The slot gate's aging window is measured on the wall clock (D-WALL); a real
+    clock would make a test of it either sleep for the window or race a loaded
+    runner, so the gate takes a clock and the tests hand it this one.
+    """
+
+    def __init__(self) -> None:
+        self.now: float = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+async def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
+    """Spin until ``predicate`` holds, failing the test after ``timeout`` seconds."""
+    async with asyncio.timeout(timeout):
+        while not predicate():
+            await asyncio.sleep(0.01)
 
 
 def write_recorded_response(directory: Path, prompt: str, response: str) -> Path:

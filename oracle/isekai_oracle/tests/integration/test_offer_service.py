@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Sequence
+from typing import Any
+from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -27,13 +30,25 @@ from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.model_slots import OFFER_PRIORITY_WINDOW_S, PrioritySemaphore, SlotPriority
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
-from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.services import link_service, mining_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.invention import StubClient, _serve, _skill_count, valid_response, verdict
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
+from isekai_oracle.tests.helpers.invention import (
+    FakeClock,
+    GatedClient,
+    StubClient,
+    _serve,
+    _skill_count,
+    _wait_until,
+    valid_response,
+    verdict,
+)
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
+from isekai_oracle.tests.helpers.mining import mining_events, mining_response
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 PARRY_THEN_STRIKE = "parry_then_strike"
@@ -43,6 +58,11 @@ DODGE_BURST = "dodge_burst"
 """The first shipped motif, in id order, whose pattern names ``dodge`` -- which
 is what the verb fallback is specified to pick."""
 
+MINING_WORLD = "mining-world"
+
+GATE_TIMEOUT_S = 10.0
+"""How long a test waits for a parked call to be entered before failing, not a bound under test."""
+
 
 @pytest.fixture(autouse=True)
 def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -51,9 +71,24 @@ def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Collapse the collection deadline so a test does not wait fifteen seconds."""
+    """Collapse the collection deadline so a test does not wait the full cap."""
     monkeypatch.setattr(offer_service, "OFFER_DEADLINE_S", 0.5)
     monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
+
+
+def _offered_fields(skill_id: str | None = None) -> dict[str, Any]:
+    """The columns an ``offered`` candidate carries: its validated skill, that skill's id, and a prompt hash.
+
+    The one builder for both the seeder and the row-flipper, so the two cannot
+    drift. ``prompt_hash`` is what ``grant_offer_candidate`` requires of an
+    ``offered`` row before it will grant it.
+    """
+    skill = make_skill(None) if skill_id is None else make_skill(None, id=skill_id)
+    return {
+        "response_json": {"skill": skill.model_dump(mode="json", by_alias=True)},
+        "skill_id": skill.id,
+        "prompt_hash": "sha256:0000000000000000",
+    }
 
 
 async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus) -> None:
@@ -63,19 +98,42 @@ async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, moti
     real model call to land inside a shortened deadline is a test whose verdict
     depends on how loaded the machine is; what these pin is what collection does
     with a candidate that has not finished, which is a property of the rows.
+
+    An ``offered`` row also carries a real crossing, so a choice can grant it.
     """
-    skill = make_skill(None) if status is JobStatus.OFFERED else None
-    session.add(
-        InventionJob(
+    fields: dict[str, Any] = {}
+    if status is JobStatus.OFFERED:
+        crossing = MotifCrossing(
             actor=actor,
             motif_id=motif_id,
+            score=9.0,
+            difficulty_tier=1,
+            event_ids=("event:seed",),
             offer_id=offer_id,
-            status=status,
-            response_json=None if skill is None else {"skill": skill.model_dump(mode="json", by_alias=True)},
-            skill_id=None if skill is None else skill.id,
         )
-    )
+        fields = _offered_fields() | {"crossing_json": invention_service.crossing_to_json(crossing)}
+    session.add(InventionJob(actor=actor, motif_id=motif_id, offer_id=offer_id, status=status, **fields))
     await session.commit()
+
+
+async def _land_after(offer_id: str, motif_id: str, *, after_s: float) -> None:
+    """Flip one seeded ``running`` candidate to ``offered`` after ``after_s``, as a finishing job would.
+
+    A compare-and-swap on ``running``, in a session of its own, so it lands
+    only on a row nothing else has moved on.
+    """
+    await asyncio.sleep(after_s)
+    async with db_session.async_session_maker() as session:
+        await session.execute(
+            update(InventionJob)
+            .where(
+                col(InventionJob.offer_id) == offer_id,
+                col(InventionJob.motif_id) == motif_id,
+                col(InventionJob.status) == JobStatus.RUNNING,
+            )
+            .values(status=JobStatus.OFFERED, **_offered_fields(f"skill:{offer_id}:{motif_id}"))
+        )
+        await session.commit()
 
 
 async def _track(session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool = False) -> None:
@@ -97,6 +155,7 @@ async def _jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
 
 
 async def _settle() -> None:
+    await mining_service.drain_jobs()
     await invention_service.drain_jobs()
     await offer_service.drain_offers()
 
@@ -576,22 +635,17 @@ class TestStragglerAfterTheDecline:
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        release = asyncio.Event()
-
-        class _BlockingClient:
-            async def complete(self, _prompt: str) -> str:
-                await release.wait()
-                return valid_response()
-
-        _serve(monkeypatch, _BlockingClient())
+        client = _serve(monkeypatch, GatedClient(valid_response()))
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:straggle", prefetch=False)
-        await _await_statuses(session, "offer:straggle", [JobStatus.RUNNING])
+        # Inside its model call, not merely ``running``: a candidate declined
+        # before it reaches the model skips the call (``_work``'s re-check).
+        await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
 
         await offer_service.resolve_offer_choice(session, offer_id="offer:straggle", skill_id=None, declined=True)
         assert [job.status for job in await _jobs(session, "offer:straggle")] == [JobStatus.DECLINED]
 
-        release.set()
+        client.release()
         await _settle()
         _delivered(actor)
 
@@ -612,19 +666,12 @@ class TestStragglerAfterTheDecline:
     ) -> None:
         """The straggler must not re-open a menu the player already dismissed."""
         actor = actor_factory()
-        release = asyncio.Event()
-
-        class _BlockingClient:
-            async def complete(self, _prompt: str) -> str:
-                await release.wait()
-                return valid_response()
-
-        _serve(monkeypatch, _BlockingClient())
+        client = _serve(monkeypatch, GatedClient(valid_response()))
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:reopen", prefetch=False)
-        await _await_statuses(session, "offer:reopen", [JobStatus.RUNNING])
+        await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
         await offer_service.resolve_offer_choice(session, offer_id="offer:reopen", skill_id=None, declined=True)
-        release.set()
+        client.release()
         await _settle()
         _delivered(actor)
 
@@ -633,3 +680,446 @@ class TestStragglerAfterTheDecline:
 
         assert _delivered(actor) == []
         assert [job.status for job in await _jobs(session, "offer:reopen")] == [JobStatus.DECLINED]
+
+
+def _serve_mining(monkeypatch: pytest.MonkeyPatch, arrivals: list[str], count: int) -> list[GatedClient]:
+    """One parked client per mining job, handed out in enqueue order and labelled ``mining-1``, ``mining-2``, ..."""
+    clients = [GatedClient(mining_response(), label=f"mining-{n}", arrivals=arrivals) for n in range(1, count + 1)]
+    queue = iter(clients)
+    monkeypatch.setattr(mining_service, "default_model_client", lambda: next(queue))
+    return clients
+
+
+async def _park_mining(session: AsyncSession, client: GatedClient, actor: str) -> None:
+    """Enqueue one mining job and wait until it is inside its model call, holding a slot."""
+    await mining_service.enqueue(session, actor, MINING_WORLD, mining_events())
+    await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+
+
+async def _release_all(clients: Sequence[GatedClient]) -> None:
+    for client in clients:
+        client.release()
+    await _settle()
+
+
+def _field(record: logging.LogRecord, name: str) -> object:
+    return record.__dict__[name]
+
+
+class TestCollectionCap:
+    def test_the_cap_sits_under_the_games_listening_window(self) -> None:
+        # The game's ``LISTENING_DEADLINE_MS`` is 60 s (``game/run/run_level_up.gd``).
+        assert 40 < offer_service.OFFER_DEADLINE_S < 60
+        assert offer_service.OFFER_DEADLINE_S == OFFER_PRIORITY_WINDOW_S
+
+    @pytest.mark.asyncio
+    async def test_collection_returns_as_soon_as_every_candidate_lands(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The cap is a ceiling, not a wait: two candidates landing early are delivered early."""
+        monkeypatch.setattr(offer_service, "OFFER_DEADLINE_S", 3.0)
+        monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
+        actor = actor_factory()
+        await _seed_candidate(session, actor, "offer:early", DODGE_THEN_STRIKE, JobStatus.RUNNING)
+        await _seed_candidate(session, actor, "offer:early", PARRY_THEN_STRIKE, JobStatus.RUNNING)
+
+        started = time.monotonic()
+        landings = [
+            asyncio.create_task(_land_after("offer:early", DODGE_THEN_STRIKE, after_s=0.2)),
+            asyncio.create_task(_land_after("offer:early", PARRY_THEN_STRIKE, after_s=0.4)),
+        ]
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:early", prefetch=False)
+        await offer_service.drain_offers()
+        elapsed = time.monotonic() - started
+        await asyncio.gather(*landings)
+
+        (ready,) = _delivered(actor)
+        assert ready.exhausted is False
+        assert len(ready.candidates) == 2
+        assert elapsed < 1.5
+        assert [job.status for job in await _jobs(session, "offer:early")] == [JobStatus.OFFERED, JobStatus.OFFERED]
+
+
+class TestLateCandidate:
+    """What becomes of a candidate the offer's answer did not wait for (#656)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_an_exhausted_answer_retires_every_unfinished_candidate(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _seed_candidate(session, actor, "offer:late", DODGE_THEN_STRIKE, JobStatus.RUNNING)
+        await _seed_candidate(session, actor, "offer:late", PARRY_THEN_STRIKE, JobStatus.QUEUED)
+
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:late", prefetch=False)
+        await offer_service.drain_offers()
+
+        (ready,) = _delivered(actor)
+        assert ready.exhausted is True
+        assert ready.candidates == ()
+        assert [job.status for job in await _jobs(session, "offer:late")] == [JobStatus.DECLINED, JobStatus.DECLINED]
+
+        # The game released the id on ``exhausted``; a replay has nothing to deliver.
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:late", prefetch=False)
+        await _settle()
+        assert _delivered(actor) == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_a_candidate_inside_its_call_at_the_cap_lands_as_a_declined_straggler(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        client = _serve(monkeypatch, GatedClient(valid_response()))
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+
+        with capture_logs(invention_service.LOGGER, logging.INFO) as records:
+            try:
+                await offer_service.request_offer(
+                    session, actor=actor, level=4, offer_id="offer:straggler", prefetch=False
+                )
+                await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                await offer_service.drain_offers()
+                (ready,) = _delivered(actor)
+                assert ready.exhausted is True
+            finally:
+                await _release_all([client])
+
+        (straggler,) = await _jobs(session, "offer:straggler")
+        assert straggler.status == JobStatus.DECLINED
+        assert straggler.response_json is not None
+        assert straggler.skill_id is not None
+        assert _delivered(actor) == []
+        assert await _skill_count(session, actor) == 0
+        assert "invention_offer_candidate_declined" in logged_events(records)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient", "configured_engine")
+    async def test_a_slot_waiting_candidate_retired_by_the_cap_skips_its_call(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R3: a candidate still waiting for a slot is ``running``; the re-check inside the slot stops its call."""
+        actor = actor_factory()
+        arrivals: list[str] = []
+        mining = _serve_mining(monkeypatch, arrivals, count=2)
+        offer_client = _serve(monkeypatch, GatedClient(valid_response(), label="offer", arrivals=arrivals))
+        semaphore = invention_service.model_call_semaphore()
+
+        with capture_logs(invention_service.LOGGER, logging.INFO) as records:
+            try:
+                for client in mining:
+                    await _park_mining(session, client, actor_factory())
+                await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+                await offer_service.request_offer(
+                    session, actor=actor, level=4, offer_id="offer:parked", prefetch=False
+                )
+                # Not ``_await_statuses([RUNNING])``: the 0.5 s cap can retire
+                # the row before a loaded runner reads it ``running``, and the
+                # queued waiter is the thing under test either way.
+                await _wait_until(lambda: semaphore.waiting == 1)
+                await offer_service.drain_offers()
+                (ready,) = _delivered(actor)
+                assert ready.exhausted is True
+            finally:
+                await _release_all([*mining, offer_client])
+
+        (row,) = await _jobs(session, "offer:parked")
+        assert offer_client.calls == 0
+        assert row.status == JobStatus.DECLINED
+        assert row.response_json is None
+        assert "invention_offer_candidate_skipped" in logged_events(records)
+        assert semaphore.waiting == 0
+        assert "offer" not in arrivals
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_a_partial_answer_demotes_the_rest_and_the_pick_still_grants(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Retiring an unfinished candidate here would trip the resolved guard and block the delivered pick."""
+        actor = actor_factory()
+        await _seed_candidate(session, actor, "offer:partial", DODGE_THEN_STRIKE, JobStatus.OFFERED)
+        await _seed_candidate(session, actor, "offer:partial", PARRY_THEN_STRIKE, JobStatus.RUNNING)
+        demoted: list[list[UUID]] = []
+        demote = invention_service.demote_offer_candidates
+
+        def spy(job_ids: Sequence[UUID]) -> None:
+            demoted.append(list(job_ids))
+            demote(job_ids)
+
+        monkeypatch.setattr(invention_service, "demote_offer_candidates", spy)
+
+        await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:partial", prefetch=False)
+        await offer_service.drain_offers()
+
+        offered, running = await _jobs(session, "offer:partial")
+        assert running.status == JobStatus.RUNNING
+        # Before the choice: the choice's own loser-decline demotes through the same spy.
+        assert demoted == [[running.id]]
+        (ready,) = _delivered(actor)
+        assert ready.exhausted is False
+        assert len(ready.candidates) == 1
+
+        with (
+            capture_logs(offer_service.LOGGER, logging.INFO) as offer_records,
+            capture_logs(invention_service.LOGGER, logging.WARNING) as invention_records,
+        ):
+            await offer_service.resolve_offer_choice(
+                session, offer_id="offer:partial", skill_id="skill:test", declined=False
+            )
+
+        assert await _skill_count(session, actor) == 1
+        by_id = {job.id: job.status for job in await _jobs(session, "offer:partial")}
+        assert by_id == {offered.id: JobStatus.GRANTED, running.id: JobStatus.DECLINED}
+        assert "offer_grant_lost" not in logged_events(offer_records)
+        assert "offer_candidate_unusable" not in logged_events(invention_records)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_a_failing_retire_still_delivers_the_answer(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        await _seed_candidate(session, actor, "offer:broken", DODGE_THEN_STRIKE, JobStatus.RUNNING)
+        await _seed_candidate(session, actor, "offer:broken", PARRY_THEN_STRIKE, JobStatus.RUNNING)
+        seeded = [str(job.id) for job in await _jobs(session, "offer:broken")]
+
+        async def broken_retire(_session: AsyncSession, _job_ids: Sequence[UUID]) -> int:
+            message = "retire failed"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(invention_service, "decline_offer_candidates", broken_retire)
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:broken", prefetch=False)
+            await offer_service.drain_offers()
+
+        (ready,) = _delivered(actor)
+        assert ready.exhausted is True
+        (failed,) = logged_named(records, "offer_retire_failed")
+        assert logged_text(failed, "actor") == actor
+        assert logged_text(failed, "offer_id") == "offer:broken"
+        assert _field(failed, "job_ids") == seeded
+        (collected,) = logged_named(records, "offer_collected")
+        assert _field(collected, "retired") == 0
+
+
+class TestCollectionLog:
+    """One ``offer_collected`` per collection run, every row-derived field from one read (#656)."""
+
+    async def _collected(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        actor: str,
+        offer_id: str,
+        seeded: Sequence[tuple[str, JobStatus]],
+    ) -> logging.LogRecord:
+        for motif_id, status in seeded:
+            await _seed_candidate(session, actor, offer_id, motif_id, status)
+        reads: list[str] = []
+        read_rows = offer_service._candidate_jobs
+
+        async def counted(session: AsyncSession, offer_id: str) -> list[InventionJob]:
+            reads.append(offer_id)
+            return await read_rows(session, offer_id)
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
+            # After ``request_offer`` returns: it reads the rows itself, and its
+            # collection task has not run yet.
+            monkeypatch.setattr(offer_service, "_candidate_jobs", counted)
+            await offer_service.drain_offers()
+
+        assert reads == [offer_id]
+        (collected,) = logged_named(records, "offer_collected")
+        assert logged_text(collected, "actor") == actor
+        assert logged_text(collected, "offer_id") == offer_id
+        waited = _field(collected, "waited_s")
+        assert isinstance(waited, float)
+        assert waited >= 0
+        assert _field(collected, "candidate_jobs") == len(seeded)
+        ready, unfinished = _field(collected, "ready"), _field(collected, "unfinished")
+        assert isinstance(ready, int)
+        assert isinstance(unfinished, int)
+        assert ready + unfinished <= len(seeded)
+        assert _field(collected, "exhausted") == (ready == 0)
+        return collected
+
+    @staticmethod
+    def _outcome(record: logging.LogRecord) -> dict[str, object]:
+        names = ("ready", "unfinished", "retired", "deadline_hit", "exhausted")
+        return {name: _field(record, name) for name in names}
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_every_candidate_ready(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seeded = [(DODGE_THEN_STRIKE, JobStatus.OFFERED), (PARRY_THEN_STRIKE, JobStatus.OFFERED)]
+        record = await self._collected(session, monkeypatch, actor_factory(), "offer:log-ready", seeded)
+
+        assert self._outcome(record) == {
+            "ready": 2,
+            "unfinished": 0,
+            "retired": 0,
+            "deadline_hit": False,
+            "exhausted": False,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_capped_with_a_partial_menu(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seeded = [(DODGE_THEN_STRIKE, JobStatus.OFFERED), (PARRY_THEN_STRIKE, JobStatus.RUNNING)]
+        record = await self._collected(session, monkeypatch, actor_factory(), "offer:log-partial", seeded)
+
+        assert self._outcome(record) == {
+            "ready": 1,
+            "unfinished": 1,
+            "retired": 0,
+            "deadline_hit": True,
+            "exhausted": False,
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_exhausted(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seeded = [(DODGE_THEN_STRIKE, JobStatus.RUNNING), (PARRY_THEN_STRIKE, JobStatus.QUEUED)]
+        record = await self._collected(session, monkeypatch, actor_factory(), "offer:log-exhausted", seeded)
+
+        assert self._outcome(record) == {
+            "ready": 0,
+            "unfinished": 2,
+            "retired": 2,
+            "deadline_hit": True,
+            "exhausted": True,
+        }
+
+
+@pytest.mark.usefixtures("configured_engine")
+class TestOfferPriority:
+    """Offer candidates take the next free model-call slot, and cannot hold other work past the window (#656).
+
+    Every test parks real mining jobs on both shared slots with ``GatedClient``
+    and reads who reached the model in what order from one ``arrivals`` list.
+    """
+
+    @pytest.mark.asyncio
+    async def test_an_offer_takes_the_next_free_slot_ahead_of_queued_mining(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        arrivals: list[str] = []
+        mining = _serve_mining(monkeypatch, arrivals, count=3)
+        offer_client = _serve(monkeypatch, GatedClient(valid_response(), label="offer", arrivals=arrivals))
+        semaphore = invention_service.model_call_semaphore()
+
+        try:
+            await _park_mining(session, mining[0], actor_factory())
+            await _park_mining(session, mining[1], actor_factory())
+            await mining_service.enqueue(session, actor_factory(), MINING_WORLD, mining_events())
+            await _wait_until(lambda: semaphore.waiting == 1)
+            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:first", prefetch=False)
+            await _wait_until(lambda: semaphore.waiting == 2)
+
+            mining[0].release()
+            await asyncio.wait_for(offer_client.entered.wait(), timeout=GATE_TIMEOUT_S)
+
+            assert arrivals == ["mining-1", "mining-2", "offer"]
+            assert mining[2].calls == 0
+        finally:
+            await _release_all([*mining, offer_client])
+
+    @pytest.mark.asyncio
+    async def test_a_stream_of_fresh_offers_cannot_hold_mining_past_the_window(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R2, on the gate's own clock: no real elapsed time decides who is admitted."""
+        clock = FakeClock()
+        monkeypatch.setitem(
+            invention_service._MODEL_CALL_SEMAPHORES,
+            asyncio.get_running_loop(),
+            PrioritySemaphore(invention_service.MAX_INVENTION_JOBS_IN_FLIGHT, clock=clock),
+        )
+        semaphore = invention_service.model_call_semaphore()
+        monkeypatch.setattr(semaphore, "offer_window_s", 10.0)
+        first, second = actor_factory(), actor_factory()
+        arrivals: list[str] = []
+        mining = _serve_mining(monkeypatch, arrivals, count=3)
+        offer_a = GatedClient(valid_response(), label="offer-a", arrivals=arrivals)
+        offer_b = GatedClient(valid_response(), label="offer-b", arrivals=arrivals)
+
+        try:
+            await _park_mining(session, mining[0], actor_factory())
+            await _park_mining(session, mining[1], actor_factory())
+            await mining_service.enqueue(session, actor_factory(), MINING_WORLD, mining_events())
+            await _wait_until(lambda: semaphore.waiting == 1)
+            _serve(monkeypatch, offer_a)
+            await _track(session, first, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(session, actor=first, level=4, offer_id="offer:a", prefetch=False)
+            await _wait_until(lambda: semaphore.waiting == 2)
+
+            # With the clock frozen at 0, offer A outranks the waiting mining job.
+            mining[0].release()
+            await asyncio.wait_for(offer_a.entered.wait(), timeout=GATE_TIMEOUT_S)
+            clock.advance(11.0)
+
+            # A fresh offer B, stamped at 11, against a mining job that has waited 11.
+            _serve(monkeypatch, offer_b)
+            await _track(session, second, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(session, actor=second, level=4, offer_id="offer:b", prefetch=False)
+            await _wait_until(lambda: semaphore.waiting == 2)
+
+            offer_a.release()
+            await asyncio.wait_for(mining[2].entered.wait(), timeout=GATE_TIMEOUT_S)
+
+            assert arrivals[-1] == "mining-3"
+            assert offer_b.calls == 0
+        finally:
+            await _release_all([*mining, offer_a, offer_b])
+
+    @pytest.mark.asyncio
+    async def test_a_retired_slot_waiting_candidate_is_demoted_and_skips_its_call(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R3 + R2: the decline demotes the waiter at once, and its re-check passes the slot straight on."""
+        actor = actor_factory()
+        arrivals: list[str] = []
+        mining = _serve_mining(monkeypatch, arrivals, count=3)
+        offer_client = _serve(monkeypatch, GatedClient(valid_response(), label="offer", arrivals=arrivals))
+        semaphore = invention_service.model_call_semaphore()
+
+        try:
+            await _park_mining(session, mining[0], actor_factory())
+            await _park_mining(session, mining[1], actor_factory())
+            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:retired", prefetch=False)
+            await _await_statuses(session, "offer:retired", [JobStatus.RUNNING])
+            await _wait_until(lambda: semaphore.waiting == 1)
+            # Enqueued after the offer, so the demoted offer waiter is still first in line.
+            await mining_service.enqueue(session, actor_factory(), MINING_WORLD, mining_events())
+            await _wait_until(lambda: semaphore.waiting == 2)
+
+            with capture_logs(invention_service.LOGGER, logging.INFO) as records:
+                await offer_service.resolve_offer_choice(
+                    session, offer_id="offer:retired", skill_id=None, declined=True
+                )
+                assert semaphore.waiting_at(SlotPriority.OFFER) == 0
+
+                mining[0].release()
+                await asyncio.wait_for(mining[2].entered.wait(), timeout=GATE_TIMEOUT_S)
+        finally:
+            await _release_all([*mining, offer_client])
+
+        (row,) = await _jobs(session, "offer:retired")
+        assert offer_client.calls == 0
+        assert row.status == JobStatus.DECLINED
+        assert row.response_json is None
+        assert "invention_offer_candidate_skipped" in logged_events(records)
+        assert arrivals[-1] == "mining-3"
