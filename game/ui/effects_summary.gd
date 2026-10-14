@@ -13,6 +13,16 @@ extends RefCounted
 ## `simple_effect` is the one with no `form` key at all, which is what tells it
 ## apart from `chain`, `convert` and `aura`.
 
+const CONDITIONAL := "conditional"
+## A `null` entry in a `last_verbs` triple: any verb at that position.
+const ANY_VERB := "_"
+const VERB_SEQUENCE_JOIN := " > "
+const ALTERNATIVE_JOIN := " or "
+## The width of a `last_verbs` triple. Restates `ContractLoader.LAST_VERBS_LEN`
+## by value so a presentation class takes no dependency on an autoload;
+## `test_effects_summary.gd` pins the two together.
+const VERB_TRIPLE_LEN := 3
+
 
 static func summarize(effects: Array) -> String:
 	var clauses: Array[String] = []
@@ -85,10 +95,64 @@ static func _duration_suffix(duration: Variant) -> String:
 ## A leaf predicate spelled out; the nested `all`/`any`/`not` trees named as
 ## conditional and left at that. A menu line is not the place to render a
 ## predicate tree, and the grammar allows arbitrary depth.
+##
+## A leaf's `value` renders only when it reads as plain text: a scalar, or a
+## `last_verbs` verb sequence (`dodge > strike > _`). Anything else, and the
+## empty string, whose blank clause would read worse than the word, falls back
+## to "conditional" rather than leaking a list or dictionary dump (#660).
 static func _condition_clause(when: Dictionary) -> String:
 	if not when.has("field"):
-		return "conditional"
-	return "%s %s %s" % [String(when["field"]), String(when.get("op", "")), str(when.get("value"))]
+		return CONDITIONAL
+	var field := String(when["field"])
+	var value := _condition_value(field, when.get("value"))
+	if value.is_empty():
+		return CONDITIONAL
+	return "%s %s %s" % [field, String(when.get("op", "")), value]
+
+
+## The readable form of a leaf's `value`, or "" when it has none.
+static func _condition_value(field: String, value: Variant) -> String:
+	match typeof(value):
+		TYPE_STRING, TYPE_INT, TYPE_FLOAT, TYPE_BOOL:
+			return str(value)
+		TYPE_ARRAY:
+			if field == "last_verbs":
+				return _verb_alternatives(value as Array)
+	return ""
+
+
+## `last_verbs` `eq` compares the whole list, so its value is one flat triple;
+## `in` takes a list of triples. The model may also nest a single triple under
+## `eq`, so both shapes read. All-or-nothing: one malformed alternative makes
+## the whole value unrenderable, never a partial rendering of the valid ones.
+static func _verb_alternatives(value: Array) -> String:
+	if value.is_empty():
+		return ""
+	if value.all(_is_verb_entry):
+		return _verb_sequence(value)
+	if not value.all(func(item: Variant) -> bool: return item is Array):
+		return ""
+	var sequences: Array[String] = []
+	for triple: Array in value:
+		var sequence := _verb_sequence(triple)
+		if sequence.is_empty():
+			return ""
+		sequences.append(sequence)
+	return ALTERNATIVE_JOIN.join(sequences)
+
+
+## One triple as `a > b > _`, `_` standing for a `null` (any verb) entry.
+static func _verb_sequence(triple: Array) -> String:
+	if triple.size() != VERB_TRIPLE_LEN or not triple.all(_is_verb_entry):
+		return ""
+	var verbs: Array[String] = []
+	for entry: Variant in triple:
+		verbs.append(ANY_VERB if entry == null else String(entry))
+	return VERB_SEQUENCE_JOIN.join(verbs)
+
+
+static func _is_verb_entry(entry: Variant) -> bool:
+	return entry == null or entry is String
 
 
 static func _number(value: float) -> String:
