@@ -96,7 +96,7 @@ FLOOR_RECORD_OLD_UNIQUE = "uq_floor_record_world_floor"
 FLOOR_RECORD_NEW_UNIQUE = "uq_floor_record_world_rotation_floor"
 
 BODY_TABLE_REVISION = "c6b8e1a29f47"
-"""The revision that adds the ``body`` table (RFC 0011 (proposed) A1, #545)."""
+"""The revision that adds the ``body`` table (RFC 0011 A1, #545)."""
 
 BODY_TABLE_PREDECESSOR = WORLD_ROTATION_REVISION
 """Its ``down_revision``: the last schema with no body in it."""

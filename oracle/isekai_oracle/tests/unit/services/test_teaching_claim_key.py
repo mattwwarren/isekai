@@ -1,4 +1,4 @@
-"""The bravest's once-per-body claim key (RFC 0011 (proposed) A1, #545).
+"""The bravest's once-per-body claim key (RFC 0011 A1, #545).
 
 Pinned byte for byte at ordinal 0: every claim written before bodies existed
 is an ordinal-0 key, and a re-keyed body zero that no longer matched them would

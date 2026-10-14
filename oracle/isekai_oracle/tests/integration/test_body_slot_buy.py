@@ -1,4 +1,4 @@
-"""``body_service.buy_slot`` against real Postgres (RFC 0011 (proposed) A2, #546).
+"""``body_service.buy_slot`` against real Postgres (RFC 0011 A2, #546).
 
 One compare-and-set ``UPDATE ... RETURNING`` pinned on everything the caller
 read: the actor, the ordinal, an open body, the slots, the bested mark and a

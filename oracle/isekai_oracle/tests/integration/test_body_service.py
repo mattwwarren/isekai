@@ -1,4 +1,4 @@
-"""The body against real Postgres (RFC 0011 (proposed) A1, #545).
+"""The body against real Postgres (RFC 0011 A1, #545).
 
 A body is a player's run of lives between two keep-nothing deaths: ordinal 0
 lazily on first read, ended (and ordinal + 1 opened) by a death that keeps

@@ -4,8 +4,8 @@
 which of the run's downings this is (D-RATCHET); ``panel_resolved`` says which
 of the five options it then took, how that option resolved, what paid for it
 (D-SACRIFICE, RFC 0007 S1), and what it cost in the payer's own units. The death
-that ends a downed state is the ordinary ``death`` frame. It now carries RFC 0011
-(proposed)'s optional ``kept_skills`` and ``bought_slot``, but that growth is
+that ends a downed state is the ordinary ``death`` frame. It now carries RFC 0011's
+optional ``kept_skills`` and ``bought_slot``, but that growth is
 unrelated to the pairing these tests cover, so the only thing tying the two together on the wire is stream
 order plus ``actor`` -- and a contract cannot cross-validate two frames, which
 is exactly why the fixtures
@@ -337,7 +337,7 @@ def test_a_downed_frame_without_an_ordinal_still_validates_and_goes_out_without_
 def test_the_death_frame_is_frozen_except_for_kept_skills_bought_slot_and_epoch() -> None:
     """A death from downed is the ordinary death frame; its shape is frozen and this is the pin.
 
-    RFC 0011 (proposed)'s optional ``kept_skills`` and ``bought_slot`` and #335's
+    RFC 0011's optional ``kept_skills`` and ``bought_slot`` and #335's
     optional ``epoch`` are the three fields it has grown, and none grew for this
     pairing -- two for the kept-skills death path, one for replay dedup across a
     game restart: nothing the downed state reports rides the death frame.

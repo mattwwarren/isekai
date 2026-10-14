@@ -12,7 +12,7 @@ document names, once per body: talked down, it teaches in its own name; killed,
 the Chorus teaches in its stead -- D-CHORUS's one exception, recorded in
 ARCHITECTURE.md on 2026-09-28 and carried by D-BRAVEST.
 
-The body (RFC 0011 (proposed) A1, ``body_service``) is what "once" is counted
+The body (RFC 0011 A1, ``body_service``) is what "once" is counted
 against: the claim is keyed on the body's ordinal, a won claim marks the body's
 ``bested_bravest_at``, and the claim, the mark and the job commit together in
 ``enqueue_taught``'s own transaction.
@@ -186,7 +186,7 @@ async def _bravest(session: AsyncSession, world: str, floor: int, event_id: str)
 async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id: str) -> bool:
     """Whether this is the first time ``actor``'s current body bested this bravest -- claimed, so a second says no.
 
-    Once per body (RFC 0011 (proposed) A1), and shared by both ways of besting
+    Once per body (RFC 0011 A1), and shared by both ways of besting
     it: a bravest talked down and then killed by the same body rewards once,
     not twice. A keep-nothing death opens a new body, whose key differs.
 

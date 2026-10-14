@@ -274,7 +274,7 @@ class _Connection:
         early return, so a body with nothing to send still costs no extra floor
         query.
 
-        A player's refresh also carries ``slots`` (RFC 0011 (proposed) A2), read
+        A player's refresh also carries ``slots`` (RFC 0011 A2), read
         by ``body_service.peek_body``, which never inserts or commits. A growth
         refresh always carries it; with no growth it is sent alone only when it
         is not the default -- more than one slot held, or unlocked -- or when
@@ -540,7 +540,7 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
     if body_service.has_body(message.payload.actor):
         # After every player death, replays included and after the ack: the
         # body's slots are how the game learns what the death kept and whether
-        # a purchase landed (RFC 0011 (proposed) A2, #567). floor=None, because
+        # a purchase landed (RFC 0011 A2, #567). floor=None, because
         # the death floor would make the game re-fetch a floor it is not on.
         await connection.send_actor_growth(session, message.payload.actor, None, after_death=True)
     elif bravest_event_id is not None and body_service.has_body(message.payload.killer):

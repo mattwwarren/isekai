@@ -1,4 +1,4 @@
-"""A player's body: one run of lives between two keep-nothing deaths (RFC 0011 (proposed) A1, #545).
+"""A player's body: one run of lives between two keep-nothing deaths (RFC 0011 A1, #545).
 
 A body is what a death that keeps nothing ends. The actor's first body is
 ordinal 0, created lazily by the first read (``body_service.current_body``),

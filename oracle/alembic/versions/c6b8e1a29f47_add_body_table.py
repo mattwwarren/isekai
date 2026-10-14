@@ -1,6 +1,6 @@
 """add body table
 
-RFC 0011 (proposed) A1 (#545). A player's body: one row per ``(actor,
+RFC 0011 A1 (#545). A player's body: one row per ``(actor,
 ordinal)``, at most one of them open per actor (the partial unique index
 ``uq_body_actor_open`` on ``actor WHERE ended_at IS NULL``), with ``slots``
 (at least one) and ``bested_bravest_at``, the unlock RFC 0011 A2 reads.

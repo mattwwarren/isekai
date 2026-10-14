@@ -1,4 +1,4 @@
-"""A body's slots on the link (RFC 0011 (proposed) A2, #546).
+"""A body's slots on the link (RFC 0011 A2, #546).
 
 The game learns what a death kept from one ``refresh`` that follows every
 player death's ack, replays included, carrying the actor and ``slots``. A

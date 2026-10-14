@@ -1,4 +1,4 @@
-"""A player's death keeps skills by slots, and may buy one more (RFC 0011 (proposed) A2, #546).
+"""A player's death keeps skills by slots, and may buy one more (RFC 0011 A2, #546).
 
 ``apply_player_death`` against real Postgres: the keep follows the body's
 slots, a ``bought_slot`` frame buys one more by compare-and-set when

@@ -1,4 +1,4 @@
-"""Which skills a dying player keeps, and whether it buys a slot (RFC 0011 (proposed) A2, #546). Pure, no I/O.
+"""Which skills a dying player keeps, and whether it buys a slot (RFC 0011 A2, #546). Pure, no I/O.
 
 A body keeps as many of the skills a death frame names as it holds slots,
 first to last, each one only if the player still holds it: an unheld id is

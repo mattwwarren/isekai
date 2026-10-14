@@ -1,4 +1,4 @@
-"""Which skills a dying player keeps, and whether it bought a slot (RFC 0011 (proposed) A2, #546).
+"""Which skills a dying player keeps, and whether it bought a slot (RFC 0011 A2, #546).
 
 ``decide_keep`` is pure, so the whole refusal matrix is exercised here without a
 database: the service only locks, writes and broadcasts what this decides.
