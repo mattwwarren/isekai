@@ -41,10 +41,10 @@ from isekai_oracle.domain.vitals import full_attribute_profile
 from isekai_oracle.invention import service
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
-from isekai_oracle.invention.prompt import PromptInput
+from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.model_call import ModelCall
+from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -142,18 +142,122 @@ def make_teaching_prompt_input(*, teacher_text: str = TEACHER_TEXT, **overrides:
     return dataclasses.replace(make_prompt_input(**overrides), teacher_text=teacher_text)  # type: ignore[arg-type]
 
 
-async def _make_job(session: AsyncSession, *, status: JobStatus, actor: str = "player:provenance") -> UUID:
-    """A persisted ``invention_job`` row in ``status``, so a ``model_call`` row's FK has a target."""
-    job = InventionJob(
+LIVE_MODEL = "qwen3.8-27b"
+LIVE_BASE_URL = "http://192.0.2.10:1234/v1"
+"""What a ``live`` row names, a TEST-NET address (RFC 5737), never a LAN one."""
+
+
+@dataclasses.dataclass(frozen=True)
+class ModelCallSpec:
+    """One ``model_call`` row and the ``invention_job`` it hangs off, as a live run would have left them.
+
+    The call-level fields describe the row; the job-level fields (``actor``
+    onward) are read by ``_make_job`` and ignored when ``job_id`` names a job
+    that already exists, which is how a second attempt joins the first one's
+    job. ``prompt`` is ``None`` for a real ``build_prompt`` output for
+    ``motif_id``, so a re-judge reads a prompt the pipeline could have sent.
+    ``model`` and ``base_url`` are ``None`` to follow ``client_kind`` the way
+    ``CallProvenance`` makes them follow it in production.
+    """
+
+    client_kind: ModelCallClientKind
+    kind: ModelCallKind = ModelCallKind.INVENTION
+    outcome: ModelCallOutcome = ModelCallOutcome.OK
+    response: str | None = dataclasses.field(default_factory=valid_response)
+    prompt: str | None = None
+    motif_id: str = DODGE_THEN_STRIKE
+    base_url: str | None = None
+    model: str | None = None
+    latency_ms: float = 12.5
+    attempt: int = 1
+    job_id: UUID | None = None
+    actor: str = "player:record"
+    job_status: JobStatus = JobStatus.GRANTED
+    offer_id: str | None = None
+    balance_code: str | None = None
+    balance_delta: float | None = None
+    job_response_json: dict[str, Any] | None = None
+    job_error: str | None = None
+    parent_skill_id: str | None = None
+    teacher_text: str | None = None
+    teacher_persona_id: str | None = None
+    difficulty_tier: int = 1
+
+    def built_prompt(self) -> str:
+        if self.prompt is not None:
+            return self.prompt
+        return build_prompt(make_prompt_input(motif_id=self.motif_id, world_flavor=WORLD_FLAVOR))
+
+
+async def _make_job(
+    session: AsyncSession,
+    *,
+    status: JobStatus,
+    actor: str = "player:provenance",
+    spec: ModelCallSpec | None = None,
+) -> UUID:
+    """A persisted ``invention_job`` row in ``status``, so a ``model_call`` row's FK has a target.
+
+    ``spec``, when given, supplies the job-level facts a test pins (the
+    crossing's motif and tier, the offer, the recorded verdict, the parent and
+    the teacher); without it the row is the plain granted-skill job every
+    older caller expects.
+    """
+    motif_id = DODGE_THEN_STRIKE if spec is None else spec.motif_id
+    crossing = make_crossing(
         actor=actor,
-        motif_id=DODGE_THEN_STRIKE,
-        crossing_json=service.crossing_to_json(make_crossing(actor=actor, motif_id=DODGE_THEN_STRIKE)),
-        status=status,
+        motif_id=motif_id,
+        difficulty_tier=1 if spec is None else spec.difficulty_tier,
+        offer_id=None if spec is None else spec.offer_id,
     )
+    job = InventionJob(actor=actor, motif_id=motif_id, crossing_json=service.crossing_to_json(crossing), status=status)
+    if spec is not None:
+        job.offer_id = spec.offer_id
+        job.balance_code = spec.balance_code
+        job.balance_delta = spec.balance_delta
+        job.response_json = spec.job_response_json
+        job.error = spec.job_error
+        job.parent_skill_id = spec.parent_skill_id
+        job.teacher_text = spec.teacher_text
+        job.teacher_persona_id = spec.teacher_persona_id
     session.add(job)
     await session.commit()
     await session.refresh(job)
     return job.id
+
+
+async def persist_model_call(session: AsyncSession, spec: ModelCallSpec) -> UUID:
+    """One ``model_call`` row per ``spec``, committed on its own, and the id of the job it hangs off.
+
+    A job is created from the spec's job-level fields unless ``spec.job_id``
+    names one already. Each call commits in its own transaction, as
+    ``RecordingModelClient._record`` does, so two calls get distinct
+    ``created_at`` values.
+    """
+    job_id = spec.job_id
+    if job_id is None:
+        job_id = await _make_job(session, status=spec.job_status, actor=spec.actor, spec=spec)
+    live = spec.client_kind is ModelCallClientKind.LIVE
+    prompt = spec.built_prompt()
+    session.add(
+        ModelCall(
+            kind=spec.kind,
+            job_id=job_id,
+            client_kind=spec.client_kind,
+            model=spec.model if spec.model is not None else (LIVE_MODEL if live else None),
+            base_url=spec.base_url if spec.base_url is not None else (LIVE_BASE_URL if live else None),
+            prompt_hash=prompt_key(prompt),
+            prompt=prompt,
+            response=spec.response,
+            latency_ms=spec.latency_ms,
+            outcome=spec.outcome,
+            attempt=spec.attempt,
+            motif_id=spec.motif_id,
+            event_ids=["event:1", "event:2"],
+        )
+    )
+    await session.commit()
+    return job_id
 
 
 async def _raw_model_call(session: AsyncSession, *, kind: str = "persona", **parents: UUID) -> UUID:

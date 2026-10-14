@@ -13,10 +13,11 @@ and the CLI a test runs are then the same entry point.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -25,13 +26,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import record
 from isekai_oracle.invention.client import RecordedModelClient, prompt_key
-from isekai_oracle.models.invention_job import JobStatus
-from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
-from isekai_oracle.tests.helpers.invention import _make_job
+from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallOutcome
+from isekai_oracle.tests.helpers.invention import ModelCallSpec, persist_model_call
 
 PROMPT = "invent one skill for a player who dodges into the swing"
 RESPONSE = '{"name": "Answering Step"}'
 MOTIF_ID = "dodge_then_strike"
+SPEC = ModelCallSpec(client_kind=ModelCallClientKind.LIVE, prompt=PROMPT, response=RESPONSE, motif_id=MOTIF_ID)
+"""A live job row and one ``model_call`` row against it, as a live run would have left them."""
 
 
 async def _run(argv: list[str]) -> int:
@@ -72,44 +74,6 @@ def canned_completion(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
 
 
-async def _persist_call(
-    session: AsyncSession,
-    *,
-    client_kind: ModelCallClientKind,
-    outcome: ModelCallOutcome = ModelCallOutcome.OK,
-    actor: str = "player:record",
-    response: str | None = RESPONSE,
-) -> UUID:
-    """A job row and one ``model_call`` row against it, as a live run would have left them.
-
-    ``model``/``base_url`` follow ``client_kind`` here the same way
-    ``CallProvenance`` makes them follow it in production, so a row built by
-    this helper and a row written by the pipeline have the same shape.
-    """
-    job_id = await _make_job(session, status=JobStatus.GRANTED, actor=actor)
-
-    live = client_kind is ModelCallClientKind.LIVE
-    session.add(
-        ModelCall(
-            kind=ModelCallKind.INVENTION,
-            job_id=job_id,
-            client_kind=client_kind,
-            model="qwen3.8-27b" if live else None,
-            base_url="http://192.0.2.10:1234/v1" if live else None,
-            prompt_hash=prompt_key(PROMPT),
-            prompt=PROMPT,
-            response=response,
-            latency_ms=12.5,
-            outcome=outcome,
-            attempt=1,
-            motif_id=MOTIF_ID,
-            event_ids=["event:1", "event:2"],
-        )
-    )
-    await session.commit()
-    return job_id
-
-
 class TestPromptFileMode:
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("live_settings", "canned_completion")
@@ -138,7 +102,7 @@ class TestPromptFileMode:
 class TestJobMode:
     @pytest.mark.asyncio
     async def test_it_rebuilds_the_fixture_from_a_live_row(self, session: AsyncSession, tmp_path: Path) -> None:
-        job_id = await _persist_call(session, client_kind=ModelCallClientKind.LIVE)
+        job_id = await persist_model_call(session, SPEC)
 
         assert await _run(["--job", str(job_id), "--out", str(tmp_path)]) == 0
 
@@ -159,7 +123,9 @@ class TestJobMode:
     ) -> None:
         """A fixture is a claim that a model said this. Building one from a stub's
         reply would make that claim false, and nothing downstream could tell."""
-        job_id = await _persist_call(session, client_kind=kind, actor=f"player:{kind.value}")
+        job_id = await persist_model_call(
+            session, dataclasses.replace(SPEC, client_kind=kind, actor=f"player:{kind.value}")
+        )
 
         assert await _run(["--job", str(job_id), "--out", str(tmp_path)]) != 0
 
@@ -169,12 +135,9 @@ class TestJobMode:
 
     @pytest.mark.asyncio
     async def test_a_job_with_no_successful_call_is_an_error(self, session: AsyncSession, tmp_path: Path) -> None:
-        job_id = await _persist_call(
+        job_id = await persist_model_call(
             session,
-            client_kind=ModelCallClientKind.LIVE,
-            outcome=ModelCallOutcome.TIMEOUT,
-            response=None,
-            actor="player:nothing-ok",
+            dataclasses.replace(SPEC, outcome=ModelCallOutcome.TIMEOUT, response=None, actor="player:nothing-ok"),
         )
 
         assert await _run(["--job", str(job_id), "--out", str(tmp_path)]) != 0
