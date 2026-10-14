@@ -8,9 +8,6 @@ extends GdUnitTestSuite
 # sender, so those pins assert on the sender's own body, the one a lost compare
 # would act on.
 
-const _STEP := NetLoopback.STEP
-const _REMOTE_AT := NetLoopback.REMOTE_AT
-const _NEAR := NetLoopback.NEAR
 const _RITE := "skill:loan:borrowed-step"
 
 var _net: NetLoopback
@@ -30,7 +27,7 @@ func after_test() -> void:
 
 
 func test_a_remote_request_verb_naming_the_hosts_body_is_refused() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var server_host: PlayerActor = fight["server_host"]
@@ -48,7 +45,7 @@ func test_a_remote_request_verb_naming_the_hosts_body_is_refused() -> void:
 
 
 func test_a_remote_release_block_on_the_hosts_body_is_refused() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var server_host: PlayerActor = fight["server_host"]
@@ -62,7 +59,7 @@ func test_a_remote_release_block_on_the_hosts_body_is_refused() -> void:
 
 
 func test_a_remote_release_stance_on_the_hosts_body_is_refused() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var server_host: PlayerActor = fight["server_host"]
@@ -85,7 +82,7 @@ func test_a_remote_release_stance_on_the_hosts_body_is_refused() -> void:
 ## A spawner-built hostile keeps `Actor.owner_peer_id`'s default of the host
 ## peer, so a remote sender is never its owner.
 func test_a_remote_request_verb_on_a_hostile_controller_is_refused() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var hostile := _net.server_arena.floor_spawner.spawn_enemy(Vector2(-3000.0, 0.0))
@@ -109,7 +106,7 @@ func test_a_remote_request_verb_on_a_hostile_controller_is_refused() -> void:
 ## Both halves of the owner's path: the host's own body through RPC-to-self on
 ## the listen server, then the remote's own body from its client.
 func test_the_owners_own_verb_and_releases_are_still_honoured() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var server_host: PlayerActor = fight["server_host"]
@@ -123,12 +120,12 @@ func test_the_owners_own_verb_and_releases_are_still_honoured() -> void:
 
 
 func test_a_remote_pass_and_move_naming_the_hosts_body_are_refused() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var server_host: PlayerActor = fight["server_host"]
 	var server_remote: PlayerActor = fight["server_remote"]
-	_open_the_remotes_turn(fight)
+	_net.open_the_remotes_turn(self, fight)
 	var taken := server_remote.turns_taken
 
 	_net.client_arena.turn_controller.request_pass_player_turn.rpc_id(1, server_host.actor_id)
@@ -140,7 +137,7 @@ func test_a_remote_pass_and_move_naming_the_hosts_body_are_refused() -> void:
 
 
 func test_a_remote_call_out_answer_claiming_the_hosts_identity_is_refused() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var turns := _net.server_arena.turn_controller
@@ -166,7 +163,7 @@ func test_a_remote_call_out_answer_claiming_the_hosts_identity_is_refused() -> v
 ## Both bodies are downed, or the remote's own `is_downed` check would refuse
 ## the forged request by itself.
 func test_a_remote_downed_action_naming_the_hosts_body_is_refused() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var server_host: PlayerActor = fight["server_host"]
@@ -191,12 +188,12 @@ func test_a_remote_downed_action_naming_the_hosts_body_is_refused() -> void:
 ## A legal step on the remote's own open turn, so only the `actor_id` compare
 ## can refuse it: with the compare gone the step pairs and spends the turn.
 func test_a_remote_move_step_naming_the_hosts_body_does_not_displace_it() -> void:
-	var fight := await _fight()
+	var fight := await _net.fight(self)
 	if fight.is_empty():
 		return
 	var server_host: PlayerActor = fight["server_host"]
 	var server_remote: PlayerActor = fight["server_remote"]
-	_open_the_remotes_turn(fight)
+	_net.open_the_remotes_turn(self, fight)
 	var host_at := server_host.global_position
 	var taken := server_remote.turns_taken
 
@@ -206,14 +203,16 @@ func test_a_remote_move_step_naming_the_hosts_body_does_not_displace_it() -> voi
 		. turn_controller
 		. _remote_player_protocol
 		. request_remote_player_move_step
-		. rpc_id(1, server_host.actor_id, _REMOTE_AT + _STEP, 1)
+		. rpc_id(1, server_host.actor_id, NetLoopback.REMOTE_AT + NetLoopback.STEP, 1)
 	)
 	await _sentinel(fight)
 
 	assert_int(_net.server_arena.turn_controller.turn_index).is_equal(2)
 	assert_int(server_remote.turns_taken).is_equal(taken)
-	assert_vector(server_remote.global_position).is_equal_approx(_REMOTE_AT, _NEAR)
-	assert_vector(server_host.global_position).is_equal_approx(host_at, _NEAR)
+	assert_vector(server_remote.global_position).is_equal_approx(
+		NetLoopback.REMOTE_AT, NetLoopback.NEAR
+	)
+	assert_vector(server_host.global_position).is_equal_approx(host_at, NetLoopback.NEAR)
 
 
 ## The sentinel is the remote's own origin pick with a different leaning, so a
@@ -292,15 +291,6 @@ func test_a_remote_oracle_offer_choice_naming_the_hosts_body_is_refused() -> voi
 	assert_bool(level_up._awaiting_oracle_grant.has(host_id)).is_true()
 	level_up._request_oracle_offer_choice("player:nobody", "offer:1", "skill:x")
 	assert_bool(level_up._awaiting_oracle_grant.has("player:nobody")).is_false()
-
-
-## The fixture, asserted; an empty result already failed the case.
-func _fight(remote_hostile := true) -> Dictionary:
-	return await _net.fight(self, remote_hostile)
-
-
-func _open_the_remotes_turn(fight: Dictionary) -> void:
-	_net.open_the_remotes_turn(self, fight)
 
 
 ## The `connect_peers()` path with no fight, as `test_networking_authority.gd`
