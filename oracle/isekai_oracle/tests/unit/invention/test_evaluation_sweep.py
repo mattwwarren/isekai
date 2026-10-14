@@ -25,6 +25,7 @@ from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import evaluation, evaluation_report, evaluation_sweep
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, RecordedModelClient, prompt_key
 from isekai_oracle.invention.evaluation import Scrubber
+from isekai_oracle.invention.evaluation_report import BATCH_DEADLINE_S
 from isekai_oracle.invention.evaluation_sweep import SweepSession, build_matrix, build_offer_batches, rank_labels
 from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.invention.service import MAX_INVENTION_JOBS_IN_FLIGHT, MIN_BALANCE_TIER
@@ -355,7 +356,7 @@ class TestOfferBatches:
         await evaluation_sweep.run_offer_batches(StubClient(valid_response()), batches, session)
 
         rows = evaluation.read_rows(session.rows_path)
-        assert [(row["batch_resumed"], row["batch_deadline_s"]) for row in rows] == [
+        assert [(row["batch_resumed"], row[BATCH_DEADLINE_S]) for row in rows] == [
             (False, 300.0),
             (True, 300.0),
             (True, 300.0),
@@ -374,10 +375,10 @@ class TestOfferBatches:
         rows = evaluation.read_rows(session.rows_path)
         assert len(rows) == 2 * TOP_K_MOTIFS
         for row in rows:
-            assert isinstance(row["batch_deadline_s"], float)
-            assert row["batch_deadline_s"] == 300.0
+            assert isinstance(row[BATCH_DEADLINE_S], float)
+            assert row[BATCH_DEADLINE_S] == 300.0
         for batch in (0, 1):
-            assert len({row["batch_deadline_s"] for row in rows if row["batch"] == batch}) == 1
+            assert len({row[BATCH_DEADLINE_S] for row in rows if row["batch"] == batch}) == 1
 
     @pytest.mark.asyncio
     async def test_the_stamp_survives_a_reporter_without_the_setting(

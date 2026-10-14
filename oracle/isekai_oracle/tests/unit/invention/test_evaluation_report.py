@@ -22,7 +22,13 @@ from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import evaluation, evaluation_report, service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.invention.evaluation import Scrubber
-from isekai_oracle.invention.evaluation_report import aggregate, near_duplicate, offer_metrics, skill_signature
+from isekai_oracle.invention.evaluation_report import (
+    BATCH_DEADLINE_S,
+    aggregate,
+    near_duplicate,
+    offer_metrics,
+    skill_signature,
+)
 from isekai_oracle.skills.budget import compute_budget
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
@@ -615,9 +621,13 @@ class TestOfferWindow:
     def test_a_stamped_window_wins_over_the_process_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
         rows = [
-            _offer_row(_named(None, "A"), batch_deadline_s=300.0, batch_wall_s=100.0),
+            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
             _offer_row(
-                _named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_deadline_s=300.0, batch_wall_s=301.0
+                _named(None, "B"),
+                offer_key="offer:sweep:0:001",
+                batch=1,
+                **{BATCH_DEADLINE_S: 300.0},
+                batch_wall_s=301.0,
             ),
         ]
 
@@ -647,9 +657,13 @@ class TestOfferWindow:
 
     def test_mixed_windows_are_all_reported(self, default_window: float) -> None:
         rows = [
-            _offer_row(_named(None, "A"), batch_deadline_s=default_window, batch_wall_s=100.0),
+            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: default_window}, batch_wall_s=100.0),
             _offer_row(
-                _named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_deadline_s=300.0, batch_wall_s=100.0
+                _named(None, "B"),
+                offer_key="offer:sweep:0:001",
+                batch=1,
+                **{BATCH_DEADLINE_S: 300.0},
+                batch_wall_s=100.0,
             ),
         ]
 
@@ -663,7 +677,7 @@ class TestOfferWindow:
     def test_a_stamped_batch_beside_a_timed_unstamped_one_reports_both(self, default_window: float) -> None:
         """The unstamped batch was read against the fallback, so that window is reported too."""
         rows = [
-            _offer_row(_named(None, "A"), batch_deadline_s=300.0, batch_wall_s=100.0),
+            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
             _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=100.0),
         ]
 
@@ -675,7 +689,7 @@ class TestOfferWindow:
 
     def test_a_stamped_resumed_batch_keeps_its_window_out_of_timing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
-        rows = [_offer_row(_named(None, "A"), batch_deadline_s=300.0, batch_wall_s=400.0, batch_resumed=True)]
+        rows = [_offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=400.0, batch_resumed=True)]
 
         metrics = offer_metrics(rows)
 

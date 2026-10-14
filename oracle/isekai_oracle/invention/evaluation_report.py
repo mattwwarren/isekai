@@ -51,6 +51,7 @@ from isekai_oracle.invention.evaluation import (
 from isekai_oracle.invention.parse import strip_wrapper
 
 Row = Mapping[str, Any]
+BATCH_DEADLINE_S = "batch_deadline_s"
 
 SCHEMA_VERSION = 1
 DIAGNOSTIC_SAMPLE_N = 30
@@ -516,7 +517,7 @@ def _near_current(rows: Sequence[Row], documents: Sequence[Mapping[str, Any]]) -
 
 def _batch_timing(rows: Sequence[Row]) -> dict[str, Any]:
     wall = next((value for row in rows if (value := _number(row.get("batch_wall_s"))) is not None), None)
-    stamped = next((value for row in rows if (value := _number(row.get("batch_deadline_s"))) is not None), None)
+    stamped = next((value for row in rows if (value := _number(row.get(BATCH_DEADLINE_S))) is not None), None)
     deadline = stamped if stamped is not None else settings.oracle_offer_deadline_s
     resumed = any(_is(row, "batch_resumed") for row in rows)
     return {

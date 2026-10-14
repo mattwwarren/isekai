@@ -47,6 +47,7 @@ from isekai_oracle.invention.evaluation import (
     run_case,
     trailing_timeouts,
 )
+from isekai_oracle.invention.evaluation_report import BATCH_DEADLINE_S
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.invention.service import MAX_INVENTION_JOBS_IN_FLIGHT, MIN_BALANCE_TIER
@@ -335,7 +336,7 @@ async def _offer_batch(
     rows, wall = await _run_batch(client, pending, session, slots)
     for row in rows:
         row["batch_wall_s"] = wall
-        row["batch_deadline_s"] = slots.offer_window_s
+        row[BATCH_DEADLINE_S] = slots.offer_window_s
         row["batch_resumed"] = resumed
         append_row(session.rows_path, row, session.scrub, progress_path=session.progress_path)
 
