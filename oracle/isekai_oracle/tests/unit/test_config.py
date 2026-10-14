@@ -87,7 +87,7 @@ class TestModelConfiguration:
         assert Settings.model_fields["oracle_offer_deadline_s"].default == 55.0
 
     def test_the_default_offer_deadline_sits_under_the_games_listening_window(self) -> None:
-        """The game's ``LISTENING_DEADLINE_MS`` is 60 000 (``game/run/run_level_up.gd``); the default answers before it."""
+        """The game's ``LISTENING_DEADLINE_MS`` is 60 000 (``game/run/run_level_up.gd``); the default answers first."""
         assert 40 < Settings.model_fields["oracle_offer_deadline_s"].default < 60
 
     def test_the_offer_deadline_is_read_from_its_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:

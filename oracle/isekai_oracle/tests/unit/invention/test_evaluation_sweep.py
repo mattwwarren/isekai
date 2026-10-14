@@ -387,7 +387,9 @@ class TestOfferBatches:
         session = _session(tmp_path, usage)
         await evaluation_sweep.run_offer_batches(StubClient(valid_response()), _offer_batches(), session)
 
-        monkeypatch.setattr(settings, "oracle_offer_deadline_s", Settings.model_fields["oracle_offer_deadline_s"].default)
+        monkeypatch.setattr(
+            settings, "oracle_offer_deadline_s", Settings.model_fields["oracle_offer_deadline_s"].default
+        )
         agg = evaluation_report.aggregate(evaluation.read_rows(session.rows_path))
 
         assert agg["offer"]["deadline_s"] == 300.0

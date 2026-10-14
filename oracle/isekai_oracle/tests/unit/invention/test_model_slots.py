@@ -89,7 +89,9 @@ class TestCapacity:
         sem.release()
 
     def test_the_default_window_is_the_offer_deadline_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(settings, "oracle_offer_deadline_s", Settings.model_fields["oracle_offer_deadline_s"].default)
+        monkeypatch.setattr(
+            settings, "oracle_offer_deadline_s", Settings.model_fields["oracle_offer_deadline_s"].default
+        )
         assert PrioritySemaphore(2).offer_window_s == 55.0
 
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 300.0)
