@@ -149,7 +149,7 @@ same single-row `UPDATE ... WHERE rotation = :n` of one column, `moves`, in
 the job's own session, holding nothing else. Floor generation reads `moves`
 with a plain `SELECT` (`floors.turn.stored_moves`) and takes no lock on it.
 
-`body` (RFC 0011 (proposed) A1, #545) is ranked ninth, after `world_record`.
+`body` (RFC 0011 A1, #545) is ranked ninth, after `world_record`.
 The rank is a statement about order, not about any transaction that holds it
 with those two: none does. `run_service.close_run`, `floors.turn.turn_world`,
 `run_service.bind_run` and the fold (`run_service._fold`) never touch it, and
