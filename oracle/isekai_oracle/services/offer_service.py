@@ -11,7 +11,9 @@ Collection is a background task with a hard deadline, never awaited inline by
 the link. A model call takes tens of seconds and the game has one socket
 (D-SPLIT), so blocking the request's own reply on the answer would stall every
 other frame behind it. The answer rides a later frame instead, the way a
-refresh does.
+refresh does. What becomes of a candidate the answer did not wait for is
+``OFFER_DEADLINE_S``'s late-candidate rule: retired after an ``exhausted``
+answer, demoted after a partial one, never re-marked ready.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
+from isekai_oracle.invention.model_slots import OFFER_PRIORITY_WINDOW_S
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     TERMINAL_STATUSES,
@@ -53,11 +56,47 @@ TOP_K_MOTIFS = MAX_OFFER_CANDIDATES
 cap (``contract/schema/link_message.json``): a menu the player reads at a
 level-up, not a catalogue."""
 
-OFFER_DEADLINE_S = 15.0
+OFFER_DEADLINE_S = OFFER_PRIORITY_WINDOW_S
 """How long collection waits for candidates before answering with whatever it
-has. A hard cap, not a hint: the offer is what the game shows at a level-up, so
-a guaranteed cadence matters more than a full menu, and a candidate that lands
-late is simply never read."""
+has (55 s). A hard cap, not a hint, but not a wait either: collection answers
+the moment every candidate is terminal. The cap exists only to stop collecting
+for a menu nobody is still waiting on.
+
+A guaranteed cadence was the right goal pinned to the wrong number (#656). The
+player-facing bound is the game's 60 s listening window
+(``LISTENING_DEADLINE_MS`` in ``game/run/run_level_up.gd``), so the cap sits
+just under that rather than under typical model latency; the 5 s margin covers
+the game's 2 s ack poll and a round trip. At the old 15 s, one offer in eleven
+was delivered.
+
+The same number as the slot-priority window in ``invention/model_slots.py``,
+which this aliases: one number, two clock anchors. The cap is measured from the
+start of ``_collect``; the window from the moment a candidate's ``_work`` queues
+for a model-call slot, after its claim and prompt build. The skew is that
+pre-slot prep time, and it is absorbed because this cap retires or demotes every
+unfinished candidate itself when it lapses. An offer can wait behind calls
+already in flight and, under a sustained backlog, behind default waiters that
+have aged past the window, so the cap can lapse before any candidate started.
+
+The late-candidate rule, once the cap lapses with candidates unfinished:
+
+- Nothing delivered: the answer is ``exhausted`` and every unfinished candidate
+  is retired to ``declined``. The game releases an offer id on ``exhausted``, so
+  re-marking it ready later would be dropped unread. A retired candidate still
+  waiting for a slot skips its call; one already inside its call lands as a
+  ``declined`` straggler with its answer kept, and is never re-marked.
+- Some delivered: the rest are demoted, not retired, and stay reachable only as
+  rows. Retiring one would make the player's pick of a delivered candidate read
+  as already resolved. A demoted one that finishes lands ``offered``, unread,
+  and the player's choice retires it.
+
+An ``exhausted`` frame lost before the game reads it -- the socket dropping at
+the send, or ``link_service.mark_offer_ready`` evicting it over
+``MAX_PENDING_OFFERS`` (warning ``link_offer_dropped``) -- is not re-delivered:
+the request was acked before collection began so it is not replayed, and a
+repeat request finds the rows ``declined`` and does nothing. The game waits out
+its listening window and falls back to canned upgrades, the same outcome as an
+``exhausted`` that arrived."""
 
 OFFER_POLL_INTERVAL_S = 0.25
 """How often collection re-reads the candidate rows. The jobs commit their own
@@ -228,8 +267,17 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     ``run_job``'s discipline: the jobs are committing from tasks of their own,
     and a connection parked here for the deadline is a connection the pool
     cannot give them.
+
+    After the wait, one read of the offer's rows is the single source for
+    everything decided and logged: which candidates are delivered, which are
+    unfinished (and so retired or demoted, per ``OFFER_DEADLINE_S``), and the
+    ``offer_collected`` event's counts. A second read could disagree with the
+    first. ``candidates`` is the delivered skills; ``candidate_jobs`` in the
+    log is the row count, a different quantity.
     """
-    deadline = time.monotonic() + OFFER_DEADLINE_S
+    started = time.monotonic()
+    # D-WALL: the cap bounds a wait on downstream model calls, so it is measured on the wall clock.
+    deadline = started + OFFER_DEADLINE_S
     while job_ids:
         async with db_session.async_session_maker() as session:
             statuses = await _candidate_statuses(session, job_ids)
@@ -240,9 +288,27 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
         await asyncio.sleep(OFFER_POLL_INTERVAL_S)
 
     async with db_session.async_session_maker() as session:
-        offered = await _candidate_jobs(session, offer_id, status=JobStatus.OFFERED)
+        rows = await _candidate_jobs(session, offer_id)
+    offered = [job for job in rows if job.status is JobStatus.OFFERED]
     candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
+    unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
+    retired = await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates))
 
+    LOGGER.info(
+        "offer_collected",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "offer_id": offer_id,
+            "waited_s": round(time.monotonic() - started, 3),
+            "candidate_jobs": len(rows),
+            "ready": len(candidates),
+            "unfinished": len(unfinished_ids),
+            "retired": retired,
+            "deadline_hit": bool(unfinished_ids),
+            "exhausted": not candidates,
+        },
+    )
     if not candidates:
         LOGGER.info(
             "offer_exhausted",
@@ -257,11 +323,40 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     link_service.mark_offer_ready(offer_id, candidates, actor=actor, exhausted=not candidates)
 
 
-async def _candidate_jobs(session: AsyncSession, offer_id: str, status: JobStatus | None = None) -> list[InventionJob]:
-    query = select(InventionJob).where(col(InventionJob.offer_id) == offer_id)
-    if status is not None:
-        query = query.where(col(InventionJob.status) == status)
-    result = await session.execute(query.order_by(col(InventionJob.motif_id)))
+async def _close_unfinished(offer_id: str, actor: str, unfinished_ids: Sequence[UUID], *, delivered: bool) -> int:
+    """Retire, or demote, the candidates an answer did not wait for. Returns how many were retired.
+
+    Retired after an ``exhausted`` answer, demoted after a partial one (see
+    ``OFFER_DEADLINE_S``). In a session and a ``try`` of its own: this runs in
+    the collection task, and a raise here would end it before
+    ``mark_offer_ready``, leaving the game with no answer at all.
+    """
+    if not unfinished_ids:
+        return 0
+    retired = 0
+    try:
+        if delivered:
+            invention_service.demote_offer_candidates(unfinished_ids)
+        else:
+            async with db_session.async_session_maker() as session:
+                retired = await invention_service.decline_offer_candidates(session, unfinished_ids)
+    except Exception:
+        LOGGER.exception(
+            "offer_retire_failed",
+            extra={
+                **get_logging_context(),
+                "actor": actor,
+                "offer_id": offer_id,
+                "job_ids": [str(job_id) for job_id in unfinished_ids],
+            },
+        )
+    return retired
+
+
+async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
+    result = await session.execute(
+        select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
+    )
     return list(result.scalars().all())
 
 
