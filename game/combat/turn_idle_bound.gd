@@ -37,7 +37,12 @@ var _unjoined: Array = []
 
 ## `DEADLINE_MS` in physics frames, by `RunLevelUp._pick_window_budget`'s sum.
 static func budget() -> int:
-	return roundi(float(DEADLINE_MS) / 1000.0 * float(Engine.physics_ticks_per_second))
+	return physics_frames(DEADLINE_MS)
+
+
+## Converts a duration in milliseconds to authority physics frames.
+static func physics_frames(milliseconds: int) -> int:
+	return roundi(float(milliseconds) / 1000.0 * float(Engine.physics_ticks_per_second))
 
 
 ## One authority frame. Returns `front` on the frame its undecided turn runs out,

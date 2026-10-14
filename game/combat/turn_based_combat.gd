@@ -16,6 +16,7 @@ enum Phase { PLAYER, ENEMY }
 
 const STRIP_ARCHETYPE_KEY := "archetype"
 const STRIP_COUNT_KEY := "count"
+const REMOTE_STEP_RELEASED_OFF_TURN := "released_off_turn"
 
 const TURN_ACTIONS := [
 	"dodge",
@@ -573,7 +574,7 @@ func _pair_remote_move(player: PlayerActor) -> bool:
 	# `settle_decision` moves the anchor past anything left to revert.
 	if released and fighting_at_anchor and not _may_decide_now(player):
 		var result := _step_audit.settle_non_move(player.actor_id, player.global_position)
-		_revert_remote_step(player, result, "released_off_turn")
+		_revert_remote_step(player, result, REMOTE_STEP_RELEASED_OFF_TURN)
 		_begin_or_join_battle(player)
 		return false
 	var credit_ok := fighting_at_anchor or join

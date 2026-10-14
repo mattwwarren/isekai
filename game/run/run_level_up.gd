@@ -835,7 +835,7 @@ func reset_for_new_run() -> void:
 ## is spent for them (R18): `LISTENING_DEADLINE_MS`, counted in frames rather
 ## than read off the wall clock. A frame bound can only stretch under load.
 func _pick_window_budget() -> int:
-	return roundi(float(LISTENING_DEADLINE_MS) / 1000.0 * float(Engine.physics_ticks_per_second))
+	return TurnIdleBound.physics_frames(LISTENING_DEADLINE_MS)
 
 
 ## The bounded wait on owed picks (R8): one pass per owing body, then a sweep of

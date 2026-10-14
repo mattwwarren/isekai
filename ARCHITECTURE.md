@@ -555,6 +555,17 @@ returned, or gone); that is a backstop for a state that cannot normally arise,
 since a protected body cannot be downed or killed, and it does not queue the
 body.
 
+Proposed, awaiting operator approval.
+
+This counts physics frames, which D-WALL's "Cooldowns, breaks, stagger,
+backlash, floor refill and deadlines count clock ticks or the body's own turns"
+does not name; this entry states the unit rather than leaving it implied, and
+the PR body names the tension so the operator can ask for a D-WALL hunk if
+wanted. #610's 60 s pick window is the authority-side precedent: it counts the
+authority's own physics frames, and an expiry is derived from that count and
+the queue state alone, so it is reproducible and needs no recorded input.
+D-BOTTOM's 300 ticks is a remote screen's own counter and is not cited as one.
+
 ### D-INPUT — Every input surface feeds one resolver
 Keyboard, the desktop action panel, and the touch surface submit the same
 decisions to the same turn resolver and none of them carries rules of its own.
