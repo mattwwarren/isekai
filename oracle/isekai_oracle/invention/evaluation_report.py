@@ -654,7 +654,7 @@ def _headline(agg: Mapping[str, Any]) -> list[str]:
     sources = set(evidence["sources"])
     if PLAY_EXPORT in sources:
         basis = "scored from a play export"
-    elif set(evidence["balance_sources"]) == {SIMULATED_NOW}:
+    elif SIMULATED_NOW in evidence["balance_sources"]:
         basis = "re-judged from a recorded capture"
     else:
         basis = "judged as run"

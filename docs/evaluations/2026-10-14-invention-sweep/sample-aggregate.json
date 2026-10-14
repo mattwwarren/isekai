@@ -1,0 +1,430 @@
+{
+  "schema_version": 1,
+  "input": {
+    "rows": 13,
+    "motifs": [
+      "dodge_then_strike",
+      "sneak_observe"
+    ],
+    "label": "#495 completion-budget harness (2026-10-05)",
+    "request_max_tokens": {
+      "512": 12,
+      "1024": 1
+    },
+    "phases": {
+      "capture": 12,
+      "rerun-1024": 1
+    },
+    "widened_rows": 6,
+    "duplicate_case_names": {
+      "B-2": {
+        "count": 2,
+        "phases": [
+          "capture",
+          "rerun-1024"
+        ]
+      }
+    },
+    "production_max_tokens": 768,
+    "differs_from_production": true
+  },
+  "evidence": {
+    "calls": 13,
+    "motifs": 2,
+    "diagnostic_sample": true,
+    "diagnostic_threshold": 30,
+    "sources": {
+      "harness": 13
+    },
+    "client_kinds": {
+      "not recorded": 13
+    },
+    "models": {
+      "qwen3.8-27b@q3_k_xl": 13
+    },
+    "temperatures": {
+      "0.7": 13
+    },
+    "balance_sources": {
+      "simulated_now": 9,
+      "not recorded": 4
+    },
+    "not_judged": 0,
+    "rejudge_skipped": {
+      "no reply text": 4
+    }
+  },
+  "transport": {
+    "calls": 13,
+    "transport_completed": 13,
+    "reply_received": 9,
+    "timed_out": 0,
+    "no_reply": {
+      "count": 4,
+      "no_usable_reply": 4,
+      "transport_failure": 0
+    },
+    "finish_reasons": {
+      "counts": {
+        "stop": 9,
+        "length": 4
+      },
+      "n": 13,
+      "unrecorded": 0
+    },
+    "tokens": {
+      "n": 13,
+      "prompt_tokens": 32879,
+      "completion_tokens": 5424,
+      "unrecorded": 0
+    },
+    "tokens_per_second": {
+      "n": 13,
+      "min": 10.645,
+      "median": 13.212,
+      "max": 14.268,
+      "unrecorded": 0
+    }
+  },
+  "generation_schema": {
+    "overall": {
+      "passed": 9,
+      "evaluated": 9,
+      "rate": 1.0,
+      "wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "of_all_calls": {
+        "passed": 9,
+        "calls": 13,
+        "rate": 0.6923076923076923
+      }
+    },
+    "per_motif": {
+      "dodge_then_strike": {
+        "passed": 6,
+        "evaluated": 6,
+        "rate": 1.0,
+        "wilson_95": [
+          0.6096657120978346,
+          1.0
+        ],
+        "of_all_calls": {
+          "passed": 6,
+          "calls": 7,
+          "rate": 0.8571428571428571
+        }
+      },
+      "sneak_observe": {
+        "passed": 3,
+        "evaluated": 3,
+        "rate": 1.0,
+        "wilson_95": [
+          0.4385029682449546,
+          1.0
+        ],
+        "of_all_calls": {
+          "passed": 3,
+          "calls": 6,
+          "rate": 0.5
+        }
+      }
+    },
+    "no_usable_reply": 4,
+    "note": "LiveModelClient refuses a draft that violates the requested schema in-client (ModelOutputError), so a live schema violation is a no_usable_reply call outside this layer's evaluated count; of_all_calls is the rate over every call."
+  },
+  "engine": {
+    "overall": {
+      "passed": 9,
+      "evaluated": 9,
+      "rate": 1.0,
+      "wilson_95": [
+        0.7008549515804559,
+        1.0
+      ],
+      "of_all_calls": {
+        "passed": 9,
+        "calls": 13,
+        "rate": 0.6923076923076923
+      }
+    },
+    "per_motif": {
+      "dodge_then_strike": {
+        "passed": 6,
+        "evaluated": 6,
+        "rate": 1.0,
+        "wilson_95": [
+          0.6096657120978346,
+          1.0
+        ],
+        "of_all_calls": {
+          "passed": 6,
+          "calls": 7,
+          "rate": 0.8571428571428571
+        }
+      },
+      "sneak_observe": {
+        "passed": 3,
+        "evaluated": 3,
+        "rate": 1.0,
+        "wilson_95": [
+          0.4385029682449546,
+          1.0
+        ],
+        "of_all_calls": {
+          "passed": 3,
+          "calls": 6,
+          "rate": 0.5
+        }
+      }
+    },
+    "parse_failed": 0,
+    "power_total": {
+      "n": 9,
+      "min": 0.18666666666666665,
+      "median": 0.8017619423751586,
+      "max": 1.9945466275197616
+    },
+    "power_total_per_motif": {
+      "dodge_then_strike": {
+        "n": 6,
+        "min": 0.18666666666666665,
+        "median": 1.1417662139459845,
+        "max": 1.9945466275197616
+      },
+      "sneak_observe": {
+        "n": 3,
+        "min": 0.47385716542509515,
+        "median": 0.485,
+        "max": 0.8017619423751586
+      }
+    },
+    "scaled_by": {
+      "n": 9,
+      "below_one": 1,
+      "share_below_one": 0.1111111111111111,
+      "min": 0.60546875,
+      "median": 1.0
+    },
+    "rejected_by_code": {},
+    "budget_note": "engine_power_total is the post-scaling total, bounded by compute_budget(tier, lineage_depth) (engine_budget on each row): a reply that overspent was scaled down, so overshoot shows only in the share scaled below 1.0."
+  },
+  "simulation": {
+    "overall": {
+      "passed": 5,
+      "evaluated": 9,
+      "rate": 0.5555555555555556,
+      "wilson_95": [
+        0.26665129349549305,
+        0.8112214789023355
+      ],
+      "of_all_calls": {
+        "passed": 5,
+        "calls": 13,
+        "rate": 0.38461538461538464
+      }
+    },
+    "per_motif": {
+      "dodge_then_strike": {
+        "passed": 2,
+        "evaluated": 6,
+        "rate": 0.3333333333333333,
+        "wilson_95": [
+          0.09677141110578041,
+          0.700006684861608
+        ],
+        "of_all_calls": {
+          "passed": 2,
+          "calls": 7,
+          "rate": 0.2857142857142857
+        }
+      },
+      "sneak_observe": {
+        "passed": 3,
+        "evaluated": 3,
+        "rate": 1.0,
+        "wilson_95": [
+          0.4385029682449546,
+          1.0
+        ],
+        "of_all_calls": {
+          "passed": 3,
+          "calls": 6,
+          "rate": 0.5
+        }
+      }
+    },
+    "dominant_rate": {
+      "overall": {
+        "passed": 4,
+        "evaluated": 9,
+        "rate": 0.4444444444444444,
+        "wilson_95": [
+          0.18877852109766452,
+          0.733348706504507
+        ],
+        "of_all_calls": {
+          "passed": 4,
+          "calls": 13,
+          "rate": 0.3076923076923077
+        }
+      },
+      "per_motif": {
+        "dodge_then_strike": {
+          "passed": 4,
+          "evaluated": 6,
+          "rate": 0.6666666666666666,
+          "wilson_95": [
+            0.299993315138392,
+            0.9032285888942195
+          ],
+          "of_all_calls": {
+            "passed": 4,
+            "calls": 7,
+            "rate": 0.5714285714285714
+          }
+        },
+        "sneak_observe": {
+          "passed": 0,
+          "evaluated": 3,
+          "rate": 0.0,
+          "wilson_95": [
+            5.551115123125783e-17,
+            0.5614970317550454
+          ],
+          "of_all_calls": {
+            "passed": 0,
+            "calls": 6,
+            "rate": 0.0
+          }
+        }
+      }
+    },
+    "harmful_rate": {
+      "overall": {
+        "passed": 0,
+        "evaluated": 9,
+        "rate": 0.0,
+        "wilson_95": [
+          0.0,
+          0.2991450484195441
+        ],
+        "of_all_calls": {
+          "passed": 0,
+          "calls": 13,
+          "rate": 0.0
+        }
+      },
+      "per_motif": {
+        "dodge_then_strike": {
+          "passed": 0,
+          "evaluated": 6,
+          "rate": 0.0,
+          "wilson_95": [
+            2.7755575615628914e-17,
+            0.3903342879021653
+          ],
+          "of_all_calls": {
+            "passed": 0,
+            "calls": 7,
+            "rate": 0.0
+          }
+        },
+        "sneak_observe": {
+          "passed": 0,
+          "evaluated": 3,
+          "rate": 0.0,
+          "wilson_95": [
+            5.551115123125783e-17,
+            0.5614970317550454
+          ],
+          "of_all_calls": {
+            "passed": 0,
+            "calls": 6,
+            "rate": 0.0
+          }
+        }
+      }
+    },
+    "inert_passes": 5,
+    "tier_codes": {
+      "earned_tier": {
+        "balance_dominant": 4,
+        "balance_accepted": 5
+      },
+      "deeper_tier": {
+        "balance_dominant": 3,
+        "balance_accepted": 6
+      }
+    },
+    "delta": {
+      "n": 9,
+      "min": 0.0,
+      "median": 0.0,
+      "max": 0.45399999999999996
+    },
+    "basis": [
+      "simulated_now"
+    ]
+  },
+  "effect_forms": {
+    "effects_by_form": {
+      "simple": 25,
+      "chain": 4,
+      "aura": 3
+    },
+    "rows_with_form": {
+      "simple": 9,
+      "chain": 4,
+      "aura": 3
+    },
+    "balance_effects_seen": 32,
+    "balance_interpreted": 10,
+    "balance_condition_ignored": 7,
+    "balance_form_ignored": 7,
+    "balance_not_interpreted": 15,
+    "simulator": "Balance interprets only a simple effect on a stat the simulator models, unconditionally: when and duration are ignored, and chain, convert and aura effects are never interpreted."
+  },
+  "latency": {
+    "overall": {
+      "n": 13,
+      "p50": 35.884,
+      "p90": 38.018,
+      "p95": 40.644,
+      "max": 40.644
+    },
+    "per_motif": {
+      "dodge_then_strike": {
+        "n": 7,
+        "p50": 26.02,
+        "p90": 40.644,
+        "p95": 40.644,
+        "max": 40.644
+      },
+      "sneak_observe": {
+        "n": 6,
+        "p50": 36.049,
+        "p90": 38.018,
+        "p95": 38.018,
+        "max": 38.018
+      }
+    },
+    "note": "Nearest-rank percentiles over the seconds of transport_completed calls; p95 equals max when n < 20."
+  },
+  "offer": {
+    "label": "Offer mode is reproduced rather than driven: each batch is the offer path's candidate count of distinct motifs, chosen by a seeded hash ranking rather than the motif tracker, judged at the minimum balance tier and admitted through two offer-priority model slots. Tracker selection, the collection deadline's retire and demote rules and the link are not exercised; the deadline is only compared against.",
+    "gate_note": "enforce is the production default for ISEKAI_BALANCE_GATE (production refuses to start under record), so exhausted_enforce and deliverable_enforce describe play; record is a tuning mode, and exhausted_record and deliverable_record are what it would offer. distinct_deliverable, duplicate_pairs, name_collisions and near_duplicate_of_current are counted over the deliverable_record candidates.",
+    "heuristic": "Near-duplicate is a heuristic: two skills are near-duplicates when their effect signature (simple-effect targets and ops, chain and convert endpoints, aura, decay class) is equal or their casefolded names are equal. It makes no claim about whether players would perceive two skills as the same.",
+    "batches": 0
+  },
+  "play_export": null,
+  "not_claimed": [
+    "Nothing here shows a skill is implemented, reachable in play, or useful in play: those layers are not measured.",
+    "No dialogue quality and no injection safety claim: neither is checked mechanically here.",
+    "A small sample is a diagnostic reading, not a ranking of models or prompts.",
+    "Balance is the stat-level simulator's verdict at the tiers balance_tiers names for the crossing (the earned tier and one deeper, capped at the maximum difficulty tier, so a teaching skill at the cap is judged at a single tier 3). It ignores when and duration and never interprets chain, convert or aura effects.",
+    "Production offer prompts carry the player's per-actor attribute profile and their existing skills; the sweep uses the untrained default profile plus --existing K golden fixture skills.",
+    "A sweep makes one attempt per call with no retry, so no_usable_reply, exhaustion and deadline_hit are a lower bound on play, not a copy of it."
+  ]
+}

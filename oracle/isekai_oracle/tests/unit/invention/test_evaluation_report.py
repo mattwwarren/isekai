@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -698,3 +699,41 @@ def test_committed_capture_rejudges() -> None:
     for row in rows:
         expected[row["finish_reason"]] = expected.get(row["finish_reason"], 0) + 1
     assert agg["transport"]["finish_reasons"]["counts"] == expected
+    headline = evaluation_report.render_markdown(agg).splitlines()[2]
+    assert headline == "re-judged from a recorded capture; 2 motifs, 13 calls, diagnostic sample."
+
+
+SAMPLE_DIR = REPO_ROOT / "docs" / "evaluations" / "2026-10-14-invention-sweep"
+SAMPLE_ROWS = SAMPLE_DIR / "sample-rows.jsonl"
+SAMPLE_AGGREGATE = SAMPLE_DIR / "sample-aggregate.json"
+SAMPLE_REPORT = REPO_ROOT / "docs" / "evaluations" / "2026-10-14-invention-sweep.md"
+IPV4 = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
+IDENTITY = re.compile(r"\b(player|npc|persona):")
+
+
+class TestSampleArtifacts:
+    """The committed sample is well-formed and scrubbed; not a byte-for-byte regeneration check."""
+
+    @pytest.mark.parametrize("path", [SAMPLE_ROWS, SAMPLE_AGGREGATE, SAMPLE_REPORT], ids=lambda path: path.name)
+    def test_no_address_and_no_identity(self, path: Path) -> None:
+        text = path.read_text(encoding="utf-8")
+
+        assert IPV4.search(text) is None
+        assert "http://" not in text
+        assert IDENTITY.search(text) is None
+
+    def test_the_aggregate_parses_and_is_labelled(self) -> None:
+        agg = json.loads(SAMPLE_AGGREGATE.read_text())
+
+        assert agg["evidence"]["calls"] == 13
+        assert agg["offer"]["label"] == evaluation_report.OFFER_LABEL
+        assert len(evaluation.read_rows(SAMPLE_ROWS)) == 13
+
+    def test_the_input_block_names_the_sample_conditions(self) -> None:
+        block = json.loads(SAMPLE_AGGREGATE.read_text())["input"]
+
+        assert block["request_max_tokens"] == {"512": 12, "1024": 1}
+        assert block["phases"] == {"capture": 12, "rerun-1024": 1}
+        assert block["widened_rows"] == 6
+        assert block["duplicate_case_names"] == {"B-2": {"count": 2, "phases": ["capture", "rerun-1024"]}}
+        assert SAMPLE_REPORT.read_text().count("This sample reflects the") == 1

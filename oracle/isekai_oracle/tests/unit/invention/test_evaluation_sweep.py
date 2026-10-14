@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from isekai_oracle.balance import check
 from isekai_oracle.contract import validate
 from isekai_oracle.invention import evaluation, evaluation_report, evaluation_sweep
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, RecordedModelClient, prompt_key
@@ -36,6 +37,7 @@ from isekai_oracle.tests.helpers.invention import (
     attached_usage,
     make_prompt_input,
     valid_response,
+    verdict,
     write_recorded_response,
 )
 
@@ -43,6 +45,8 @@ SHIPPED = [compiled.motif.id for compiled in load_shipped_motifs()]
 SNEAK = "sneak_observe"
 ADDRESS = "192.0.2.10"
 IDENTITY_PREFIXES = ("player:", "npc:", "persona:")
+WAIT_S = 30.0
+"""Generous: a bound on a hang, not a performance assertion, on a runner loaded by xdist."""
 
 
 @pytest.fixture
@@ -244,7 +248,7 @@ def _offer_batches(
 
 
 async def _wait_for(predicate: Callable[[], bool]) -> None:
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(WAIT_S):
         while not predicate():
             await asyncio.sleep(0.01)
 
@@ -290,8 +294,11 @@ class TestOfferBatches:
 
     @pytest.mark.asyncio
     async def test_two_slots_at_offer_priority_and_per_row_usage(
-        self, tmp_path: Path, usage: evaluation.Usage
+        self, tmp_path: Path, usage: evaluation.Usage, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # Concurrency, not balance, is under test: a real simulation per tier would make the
+        # released batch CPU-bound for seconds on a loaded runner.
+        monkeypatch.setattr(check, "check_balance", lambda *_args, **_kwargs: verdict(check.ACCEPTED, 0.05))
         hold = asyncio.Event()
         client = UsageLoggingClient(hold=hold)
         session = _session(tmp_path, usage)
@@ -301,7 +308,7 @@ class TestOfferBatches:
         await asyncio.sleep(0.05)
         parked = client.in_flight
         hold.set()
-        status = await asyncio.wait_for(task, 5)
+        status = await asyncio.wait_for(task, WAIT_S)
 
         assert status == 0
         assert parked == MAX_INVENTION_JOBS_IN_FLIGHT

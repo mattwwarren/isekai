@@ -68,6 +68,8 @@ BOUNDARY_FILES = ["evaluation.py", "evaluation_report.py", "evaluation_sweep.py"
 ADDRESS = "192.0.2.10"
 BASE_URL = f"http://{ADDRESS}:1234/v1"
 PROMPT_HASH = "0123456789abcdef"
+WAIT_S = 30.0
+"""A bound on a hang, not a performance assertion, on a runner loaded by xdist."""
 CONTEXT = JudgeContext(motif_id=DODGE_THEN_STRIKE, prompt_hash=PROMPT_HASH, name="t-1")
 PROMPT = build_prompt(make_prompt_input(world_flavor=WORLD_FLAVOR))
 CASE = CaseSpec(
@@ -827,13 +829,13 @@ class TestUsageAttribution:
         silent = StubClient(model_reply())
 
         first_task = asyncio.create_task(evaluation.run_case(first, CASE, usage=usage, scrub=Scrubber()))
-        await asyncio.wait_for(first.logged.wait(), 5)
+        await asyncio.wait_for(first.logged.wait(), WAIT_S)
         second_row, silent_row = await asyncio.gather(
             evaluation.run_case(second, CASE, usage=usage, scrub=Scrubber()),
             evaluation.run_case(silent, CASE, usage=usage, scrub=Scrubber()),
         )
         hold.set()
-        first_row = await asyncio.wait_for(first_task, 5)
+        first_row = await asyncio.wait_for(first_task, WAIT_S)
 
         assert (first_row["finish_reason"], first_row["prompt_tokens"], first_row["completion_tokens"]) == (
             "length",
