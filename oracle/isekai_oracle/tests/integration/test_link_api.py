@@ -84,6 +84,7 @@ from isekai_oracle.tests.integration.conftest import (
     _taught_jobs,
     _vital,
     body_rows,
+    bravest_besting_frame,
     commit_world_record,
     damage_frame,
     floor_row,
@@ -2465,16 +2466,6 @@ def _bravest_death_frame(seq: int, killer: str, floor: int = TAUNT_FLOOR) -> dic
     return {"type": "death", "seq": seq, "payload": payload}
 
 
-def _bravest_besting_frame(seq: int, actor: str, state: SocialBreakState) -> dict[str, Any]:
-    event = make_event(
-        actor=actor,
-        target=BRAVEST_ACTOR,
-        verb=Verb.PERSUADE,
-        ctx=make_ctx(floor=TAUNT_FLOOR, social_break=state),
-    )
-    return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}
-
-
 def _returned_frame(seq: int, actor: str, **optional: str) -> dict[str, Any]:
     return {"type": "returned", "seq": seq, "payload": {"actor": actor, "deepest_floor": 7, **optional}}
 
@@ -2520,7 +2511,7 @@ class TestTauntFrames:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+            await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD))
             assert (await socket.receive_json())["type"] == "ack"
         await taunt_service.drain_jobs()
 
@@ -2553,8 +2544,10 @@ class TestTauntFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+            await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD))
             assert (await socket.receive_json())["type"] == "ack"
+            # The talked-down bravest's slots refresh (#650).
+            assert (await socket.receive_json())["type"] == "refresh"
         await taunt_service.drain_jobs()
 
         assert [job.bravest_actor for job in await _taunt_jobs(session, actor)] == [BRAVEST_ACTOR]
@@ -2566,7 +2559,7 @@ class TestTauntFrames:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_bravest_besting_frame(1, actor, SocialBreakState.FLEE))
+            await socket.send(bravest_besting_frame(1, actor, SocialBreakState.FLEE))
             assert (await socket.receive_json())["type"] == "ack"
 
         assert await _taunt_jobs(session, actor) == []
@@ -2819,7 +2812,7 @@ class TestRunBinding:
         frames = [
             _event_frame(2, actor),
             persona_death,
-            _bravest_besting_frame(4, actor, SocialBreakState.YIELD),
+            bravest_besting_frame(4, actor, SocialBreakState.YIELD),
             _bravest_death_frame(5, actor),
         ]
 
