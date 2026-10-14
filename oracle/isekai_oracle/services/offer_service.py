@@ -11,10 +11,10 @@ Collection is a background task with a hard deadline, never awaited inline by
 the link. A model call takes tens of seconds and the game has one socket
 (D-SPLIT), so blocking the request's own reply on the answer would stall every
 other frame behind it. The answer rides a later frame instead, the way a
-refresh does. When the deadline answers an offer, unfinished candidates remain
-in their current state: the rows remain durable and a later request or restart
-can continue the work. Any validated candidate in a partial menu remains
-selectable.
+refresh does. When the deadline answers an offer, unfinished candidates are
+retired as ``declined``: the rows remain durable for audit, but a restart
+cannot resurrect work for a menu nobody is still waiting on. Any validated
+candidate in a partial menu remains selectable.
 """
 
 from __future__ import annotations
@@ -89,10 +89,9 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     re-collects those rows rather than inventing a second set, which is what
     makes a prefetch followed by the real ask cost one round of model calls
     instead of two. A request for an ``offer_id`` whose choice is already
-    resolved (``GRANTED``/``DECLINED``) and has no selectable candidate is a
-    true no-op -- the menu is closed, so there is nothing left to collect or
-    deliver. Unfinished candidates left by a collection deadline are not
-    closed by that deadline and may be collected by a later request.
+    resolved (``GRANTED``/``DECLINED``) and has no selectable candidate,
+    including one abandoned at its deadline, is a true no-op -- the menu is
+    closed, so there is nothing left to collect or deliver.
     """
     existing = await _candidate_jobs(session, offer_id)
     if _offer_is_closed(existing):
@@ -259,19 +258,20 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     Once the cap lapses with candidates unfinished:
 
     - Nothing delivered: the answer is ``exhausted``. The game releases an
-      offer id on ``exhausted``; unfinished rows remain durable in their
-      current state for a later request or restart.
+      offer id on ``exhausted``; the unfinished rows are retired as
+      ``declined`` after the final read.
     - Some delivered: the delivered candidates remain selectable, while the
-      unfinished remainder is left untouched. The process-wide deadline
-      therefore stops waiting without rewriting unfinished work.
+      unfinished remainder is retired as ``declined``. The process-wide
+      deadline therefore abandons only the unfinished work while preserving
+      the partial menu's choice path.
 
     An ``exhausted`` frame lost before the game reads it -- the socket dropping
     at the send, or ``link_service.mark_offer_ready`` evicting it over
     ``MAX_PENDING_OFFERS`` (warning ``link_offer_dropped``) -- is not
     re-delivered: the request was acked before collection began so it is not
-    replayed. A later request can collect any unfinished rows again. The game
-    waits out its listening window and falls back to canned upgrades, the same
-    outcome as an ``exhausted`` that arrived.
+    replayed, and a repeat request finds the rows ``declined`` and does
+    nothing. The game waits out its listening window and falls back to canned
+    upgrades, the same outcome as an ``exhausted`` that arrived.
 
     A session per poll rather than one held open across the wait, matching
     ``run_job``'s discipline: the jobs are committing from tasks of their own,
@@ -279,9 +279,10 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     cannot give them.
 
     After the wait, one read of the offer's rows is the single source for
-    everything decided and logged: which candidates are delivered and which
-    are unfinished. A second read could disagree with the first.
-    ``candidates`` is the delivered skills; ``candidate_jobs``
+    everything decided and logged: which candidates are delivered, which are
+    unfinished (and so retired or demoted, per the late-candidate rule above),
+    and the ``offer_collected`` event's counts. A second read could disagree
+    with the first. ``candidates`` is the delivered skills; ``candidate_jobs``
     in the log is the row count, a different quantity.
     """
     started = time.monotonic()
@@ -303,7 +304,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
         offered = [job for job in rows if job.status is JobStatus.OFFERED]
         candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
         unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
-        retired = 0
+        retired = await invention_service.decline_offer_candidates(session, unfinished_ids) if unfinished_ids else 0
     deadline_hit = deadline_hit and bool(unfinished_ids)
 
     LOGGER.info(
