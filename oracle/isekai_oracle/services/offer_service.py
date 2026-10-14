@@ -278,12 +278,14 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     started = time.monotonic()
     # D-WALL: the cap bounds a wait on downstream model calls, so it is measured on the wall clock.
     deadline = started + OFFER_DEADLINE_S
+    deadline_hit = False
     while job_ids:
         async with db_session.async_session_maker() as session:
             statuses = await _candidate_statuses(session, job_ids)
         if all(status in TERMINAL_STATUSES for status in statuses):
             break
         if time.monotonic() >= deadline:
+            deadline_hit = True
             break
         await asyncio.sleep(OFFER_POLL_INTERVAL_S)
 
@@ -292,7 +294,10 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     offered = [job for job in rows if job.status is JobStatus.OFFERED]
     candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
     unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
-    retired = await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates))
+    deadline_hit = deadline_hit and bool(unfinished_ids)
+    retired = (
+        await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates)) if deadline_hit else 0
+    )
 
     LOGGER.info(
         "offer_collected",
@@ -305,7 +310,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
             "ready": len(candidates),
             "unfinished": len(unfinished_ids),
             "retired": retired,
-            "deadline_hit": bool(unfinished_ids),
+            "deadline_hit": deadline_hit,
             "exhausted": not candidates,
         },
     )
