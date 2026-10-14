@@ -31,6 +31,10 @@ dist/
 # Local file uploads
 uploads/
 
+# The play-capture exporter's default output (python -m isekai_oracle.invention.export_calls);
+# an export carries play-time model output and is never committed.
+/exports/
+
 # Sphinx documentation build
 docs/_build/
 

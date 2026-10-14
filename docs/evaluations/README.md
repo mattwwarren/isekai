@@ -59,6 +59,42 @@ The current reports apply this distinction:
   synthetic fire stream, how many weighted skill fires a body needs to afford
   slots two to four on a descent and on a farmed floor, and states that
   balanced, implemented and reachable are not claimed.
+- [invention sweep sample](2026-10-14-invention-sweep.md) is the aggregate
+  report's format, generated from the re-judged completion-budget capture: a
+  diagnostic sample of 2 motifs and 13 calls under that harness's caps, not a
+  measurement of production invention.
 
 Future transcript reviews should use the same rubric before recommending a
 prompt, model, or gameplay change.
+
+## Re-running a sweep
+
+The driver is
+[`2026-10-14-invention-sweep/sweep.py`](2026-10-14-invention-sweep/sweep.py);
+judging, scrubbing and the aggregate live in `isekai_oracle.invention.evaluation*`
+under the oracle's gates. Run every command from `oracle/`; the address comes
+only from `--base-url` or `ORACLE_MODEL_BASE_URL`, and every file written is
+scrubbed to `<lm-studio-host>`.
+
+```
+S=../docs/evaluations/2026-10-14-invention-sweep/sweep.py
+uv run python $S --check --base-url URL --model ID      # the exact id the server lists
+uv run python $S --dry-run --n 3                        # the matrix; no call, no file
+uv run python $S --run --recorded --n 1                 # replay recorded fixtures; no endpoint
+uv run python $S --run --n 5 --base-url URL --model ID  # N inventions per shipped motif
+uv run python $S --offer --batches 10 --base-url URL --model ID
+uv run python $S --report --rows ROWS --rejudge --rows-out OUT.jsonl
+uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00
+```
+
+- `--model` must equal an id the server lists; it defaults to the
+  `ORACLE_MODEL_NAME` setting (the #495 run used `qwen3.8-27b@q3_k_xl`).
+  `--run` and `--offer` stop on a failed check before any client is built.
+- `--recorded [DIR]` has the by-motif fallback off, so a prompt with no exact
+  capture is a `FixtureMissingError` row, counted as a transport failure.
+- `--report` writes `aggregate.json` and `report.md` (or `--aggregate-out`,
+  `--report-out`) from any rows file: a sweep's, a `capture.jsonl`, or an export.
+- The exporter writes to the git-ignored `oracle/exports/` by default, and
+  exports are not committed: they carry play-time model output. `DEFAULT_OUT`
+  is ephemeral and untracked in an image (a container's `oracle/exports/` is
+  lost with the container), so pass `--out` naming a mounted path to keep one.

@@ -26,7 +26,8 @@ from isekai_oracle.skills.validator import validate
 
 
 ROOT = Path(__file__).resolve().parent
-# Keep consistent with 2026-10-05-completion-budget/capture.py.
+# An unmigrated private copy of the scrubber and usage reader. The maintained one is
+# isekai_oracle.invention.evaluation, which 2026-10-05-completion-budget/capture.py now imports.
 HOST_PLACEHOLDER = "<lm-studio-host>"
 ORACLE_MODEL_BASE_URL = "ORACLE_MODEL_BASE_URL"
 
