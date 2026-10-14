@@ -7,9 +7,14 @@ separately (schema-valid is not engine-valid, engine-valid is not balanced),
 and a value a row does not carry is counted as ``not recorded``, never as 0.
 
 No network, no database and no model client. The module is not import-free:
-it reads constants (``SKILL_MODEL_OPTIONS``, ``offer_service.OFFER_DEADLINE_S``)
-and, for the offer metrics, the golden skill fixtures a row's
-``existing_stems`` names (read-only file IO).
+it reads a constant (``SKILL_MODEL_OPTIONS``) and, for the offer metrics, the
+golden skill fixtures a row's ``existing_stems`` names (read-only file IO).
+
+The offer window each batch is read against is the one its rows carry in
+``batch_deadline_s``, stamped by the sweep. Rows without the stamp -- a play
+export, or a sweep from before it -- are read against the aggregating
+process's ``ORACLE_OFFER_DEADLINE_S``, so for those rows the aggregate depends
+on the environment as well as the rows.
 
 Which rows each figure is over:
 
@@ -34,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from isekai_oracle.contract.validate import iter_fixtures, strip_underscore_keys
+from isekai_oracle.core.config import settings
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.invention.evaluation import (
     EFFECT_FORMS,
@@ -43,7 +49,6 @@ from isekai_oracle.invention.evaluation import (
     Scrubber,
 )
 from isekai_oracle.invention.parse import strip_wrapper
-from isekai_oracle.services.offer_service import OFFER_DEADLINE_S
 
 Row = Mapping[str, Any]
 
@@ -79,6 +84,11 @@ HEURISTIC_NOTE = (
     "Near-duplicate is a heuristic: two skills are near-duplicates when their effect signature (simple-effect "
     "targets and ops, chain and convert endpoints, aura, decay class) is equal or their casefolded names are "
     "equal. It makes no claim about whether players would perceive two skills as the same."
+)
+DEADLINE_NOTE = (
+    "deadline_s is the window each batch's rows were stamped with (batch_deadline_s); rows without the stamp, "
+    "such as a play export or a sweep from before it, are read against the aggregating process's "
+    "ORACLE_OFFER_DEADLINE_S."
 )
 POWER_NOTE = (
     "engine_power_total is the post-scaling total, bounded by compute_budget(tier, lineage_depth) (engine_budget "
@@ -506,12 +516,23 @@ def _near_current(rows: Sequence[Row], documents: Sequence[Mapping[str, Any]]) -
 
 def _batch_timing(rows: Sequence[Row]) -> dict[str, Any]:
     wall = next((value for row in rows if (value := _number(row.get("batch_wall_s"))) is not None), None)
+    stamped = next((value for row in rows if (value := _number(row.get("batch_deadline_s"))) is not None), None)
+    deadline = stamped if stamped is not None else settings.oracle_offer_deadline_s
     resumed = any(_is(row, "batch_resumed") for row in rows)
     return {
         "batch_wall_s": wall,
         "batch_resumed": resumed,
-        "deadline_hit": wall > OFFER_DEADLINE_S if wall is not None and not resumed else None,
+        "deadline_s": deadline,
+        "deadline_stamped": stamped is not None,
+        "deadline_hit": wall > deadline if wall is not None and not resumed else None,
     }
+
+
+def _window(windows: Sequence[float]) -> float | list[float]:
+    """One window as a float, several as their sorted list; none falls back to this process's setting."""
+    if not windows:
+        return settings.oracle_offer_deadline_s
+    return windows[0] if len(windows) == 1 else list(windows)
 
 
 def _batch_metrics(offer_key: str, rows: Sequence[Row]) -> dict[str, Any]:
@@ -560,6 +581,15 @@ def offer_metrics(rows: Sequence[Row]) -> dict[str, Any]:
     totals = {key: sum(int(batch[key]) for batch in per_batch) for key in COUNT_KEYS}
     near = [batch["near_duplicate_of_current"] for batch in per_batch]
     timed = [batch for batch in per_batch if batch["deadline_hit"] is not None]
+    # Every window a batch ran under (stamped) or was read against (timed, on the fallback), so a
+    # rows file mixing windows is never reported against one it did not run under.
+    windows = sorted(
+        {
+            float(batch["deadline_s"])
+            for batch in per_batch
+            if batch["deadline_stamped"] or batch["deadline_hit"] is not None
+        }
+    )
     metrics.update(
         {
             "totals": totals,
@@ -567,7 +597,8 @@ def offer_metrics(rows: Sequence[Row]) -> dict[str, Any]:
             "exhausted_record": sum(1 for batch in per_batch if batch["exhausted_record"]),
             "exhausted_enforce": sum(1 for batch in per_batch if batch["exhausted_enforce"]),
             "near_duplicate_of_current": (NOT_RECORDED if NOT_RECORDED in near else sum(int(value) for value in near)),
-            "deadline_s": OFFER_DEADLINE_S,
+            "deadline_s": _window(windows),
+            "deadline_unstamped": sum(1 for batch in per_batch if not batch["deadline_stamped"]),
             "batch_wall_s": _spread([float(batch["batch_wall_s"]) for batch in timed]),
             "deadline_hit": sum(1 for batch in timed if batch["deadline_hit"]) if timed else NOT_RECORDED,
             "resumed_batches": sum(1 for batch in per_batch if batch["batch_resumed"]),
@@ -814,6 +845,10 @@ def _latency_lines(agg: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _window_text(window: float | Sequence[float]) -> str:
+    return str(window) if isinstance(window, float) else ", ".join(str(value) for value in window)
+
+
 def _offer_lines(agg: Mapping[str, Any]) -> list[str]:
     offer = agg["offer"]
     lines = ["## Offer batches", "", OFFER_LABEL, ""]
@@ -826,9 +861,11 @@ def _offer_lines(agg: Mapping[str, Any]) -> list[str]:
         _counts_line("per batch mean", offer["per_batch_mean"]),
         f"- exhausted under enforce: {offer['exhausted_enforce']}; under record: {offer['exhausted_record']}",
         f"- near-duplicate of current skills: {_fmt(offer['near_duplicate_of_current'])}",
-        _spread_line(f"batch wall s (deadline {offer['deadline_s']})", offer["batch_wall_s"]),
+        _spread_line(f"batch wall s (deadline {_window_text(offer['deadline_s'])})", offer["batch_wall_s"]),
         f"- deadline hit: {_fmt(offer['deadline_hit'])}; resumed batches (left out of timing): "
         f"{offer['resumed_batches']}",
+        f"- batches without a stamped window: {offer['deadline_unstamped']}",
+        f"- {DEADLINE_NOTE}",
         f"- {OFFER_GATE_NOTE}",
         f"- {HEURISTIC_NOTE}",
     ]

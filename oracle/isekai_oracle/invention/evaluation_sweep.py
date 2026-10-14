@@ -331,9 +331,11 @@ async def _offer_batch(
 ) -> None:
     resumed = len(pending) < len(batch.candidates)
     progress(session.progress_path, f"start {batch.offer_key} ({len(pending)} candidate(s))", session.scrub)
-    rows, wall = await _run_batch(client, pending, session, PrioritySemaphore(MAX_INVENTION_JOBS_IN_FLIGHT))
+    slots = PrioritySemaphore(MAX_INVENTION_JOBS_IN_FLIGHT)
+    rows, wall = await _run_batch(client, pending, session, slots)
     for row in rows:
         row["batch_wall_s"] = wall
+        row["batch_deadline_s"] = slots.offer_window_s
         row["batch_resumed"] = resumed
         append_row(session.rows_path, row, session.scrub, progress_path=session.progress_path)
 
@@ -343,6 +345,10 @@ async def run_offer_batches(client: ModelClient, batches: Sequence[OfferBatch], 
 
     ``batch_resumed`` marks rows of a batch completed after an earlier partial
     run, whose wall time is not the batch's and is left out of the timing.
+    ``batch_deadline_s`` is the offer window the batch's slots ran under
+    (``ORACLE_OFFER_DEADLINE_S`` in this process), stamped on every row,
+    resumed or not, so a report run from another shell reads the window off
+    the rows rather than from its own setting.
     """
     done = todo(session.rows_path)
     made = 0
