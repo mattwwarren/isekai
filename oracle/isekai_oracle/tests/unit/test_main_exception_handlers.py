@@ -210,6 +210,38 @@ class TestLifespanEvents:
             mock_engine.dispose.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_lifespan_startup_logs_the_model_call_bounds_once(self) -> None:
+        """#663: both bounds at INFO, with the game-window pairing nothing checks."""
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            capture_logs(main_logger, logging.INFO) as records,
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+            mock_settings.oracle_model_timeout_s = 300.0
+            mock_settings.oracle_offer_deadline_s = 120.0
+
+            async with lifespan(mock_app):
+                pass
+
+        (bounds,) = [record for record in records if "ORACLE_OFFER_DEADLINE_S" in record.getMessage()]
+        message = bounds.getMessage()
+        assert bounds.levelno == logging.INFO
+        for expected in ("300.0", "120.0", "ORACLE_MODEL_TIMEOUT_S", "LISTENING_DEADLINE_MS", "poll headroom"):
+            assert expected in message
+
+    @pytest.mark.asyncio
     async def test_lifespan_startup_raises_on_config_error(self) -> None:
         """Should raise ConfigurationError on invalid config."""
         mock_app = MagicMock()

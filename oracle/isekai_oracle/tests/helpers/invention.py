@@ -482,12 +482,17 @@ class FakeClock:
     The slot gate's aging window is measured on the wall clock (D-WALL); a real
     clock would make a test of it either sleep for the window or race a loaded
     runner, so the gate takes a clock and the tests hand it this one.
+
+    ``reads`` counts how many times the code under test consulted the clock, so
+    a test can wait for a polling loop to have observed an advance.
     """
 
     def __init__(self) -> None:
         self.now: float = 0.0
+        self.reads: int = 0
 
     def __call__(self) -> float:
+        self.reads += 1
         return self.now
 
     def advance(self, seconds: float) -> None:

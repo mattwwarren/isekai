@@ -9,6 +9,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from isekai_oracle.core.storage import StorageProvider
 
+MIN_OFFER_DEADLINE_S = 0.25
+"""The offer window's floor: one collection poll (``offer_service.OFFER_POLL_INTERVAL_S``).
+
+Duplicated rather than imported, because ``offer_service`` imports this module
+through ``invention.service``; ``tests/unit/test_config.py`` pins the two equal."""
+
 
 class ConfigurationError(ValueError):
     """Raised when configuration validation fails.
@@ -74,6 +80,20 @@ class Settings(BaseSettings):
         gt=0,
         alias="ORACLE_MODEL_TIMEOUT_S",
         description="Seconds each live model completion may run before retrying",
+    )
+    oracle_offer_deadline_s: float = Field(
+        default=55.0,
+        ge=MIN_OFFER_DEADLINE_S,
+        alias="ORACLE_OFFER_DEADLINE_S",
+        description=(
+            "Seconds a level-up offer collects its candidates before answering with whatever validated, and "
+            "how long an offer candidate's model-call slot priority holds before default waiters age past it. "
+            "One number, two clock anchors: collection measures from the start of offer_service._collect, the "
+            "slot window from the moment a candidate queues for a slot; the skew is absorbed because collection "
+            "retires or demotes every unfinished candidate itself when it lapses. At least 0.25 (one poll) and, "
+            "when set, at most ORACLE_MODEL_TIMEOUT_S. The game's listening window (LISTENING_DEADLINE_MS) must "
+            "be at least this plus its poll headroom; nothing checks that"
+        ),
     )
     persona_job_bound_s: float = Field(
         default=120.0,
@@ -378,9 +398,23 @@ class Settings(BaseSettings):
                 errors.append("STORAGE_GCS_PROJECT_ID required for GCS storage")
 
     def _validate_model_config(self, errors: list[str]) -> None:
-        """Live mode needs an address; recorded mode must never be given one to drift from."""
+        """Live mode needs an address; recorded mode must never be given one to drift from.
+
+        An offer window set explicitly may not outlast one model call. Only when
+        set: the 55 s default predates the check, and a model timeout under it
+        must keep starting as it always has.
+        """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
+        if (
+            "oracle_offer_deadline_s" in self.model_fields_set
+            and self.oracle_offer_deadline_s > self.oracle_model_timeout_s
+        ):
+            errors.append(
+                f"ORACLE_OFFER_DEADLINE_S={self.oracle_offer_deadline_s} exceeds "
+                f"ORACLE_MODEL_TIMEOUT_S={self.oracle_model_timeout_s}; "
+                "the offer window must be at most the model timeout"
+            )
 
     def _validate_oracle_token_config(self, warnings: list[str]) -> None:
         """Warn when the floor routes are open.

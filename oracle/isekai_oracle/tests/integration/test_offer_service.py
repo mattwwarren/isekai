@@ -17,6 +17,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable, Sequence
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -28,9 +29,10 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
+from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.model_slots import OFFER_PRIORITY_WINDOW_S, PrioritySemaphore, SlotPriority
+from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -71,8 +73,15 @@ def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Collapse the collection deadline so a test does not wait the full cap."""
-    monkeypatch.setattr(offer_service, "OFFER_DEADLINE_S", 0.5)
+    """Collapse the collection deadline so a test does not wait the full cap.
+
+    The setting is the one source for the slot-priority window too, so every
+    ``PrioritySemaphore`` built after this fixture runs -- the lazily built
+    ``invention_service.model_call_semaphore()`` included -- ages its waiters at
+    0.5 s as well. Only one test here queues on the shared gate under it, with a
+    single waiter, where rank decides nothing.
+    """
+    monkeypatch.setattr(settings, "oracle_offer_deadline_s", 0.5)
     monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
 
 
@@ -706,18 +715,43 @@ def _field(record: logging.LogRecord, name: str) -> object:
     return record.__dict__[name]
 
 
-class TestCollectionCap:
-    def test_the_cap_sits_under_the_games_listening_window(self) -> None:
-        # The game's ``LISTENING_DEADLINE_MS`` is 60 s (``game/run/run_level_up.gd``).
-        assert 40 < offer_service.OFFER_DEADLINE_S < 60
-        assert offer_service.OFFER_DEADLINE_S == OFFER_PRIORITY_WINDOW_S
+async def _gated_collection(
+    session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch, offer_id: str, window: float
+) -> FakeClock:
+    """Two ``running`` candidates collected under a ``window`` s deadline on a hand-advanced clock.
 
+    ``_collect`` reads the clock only through ``offer_service.time``: once for
+    its start stamp, then once per poll (the deadline compare). ``request_offer``
+    only creates the collection task, so this waits for the start stamp before
+    returning; advancing first would make ``started`` read the advanced time.
+    The clock stands in for the wall clock the deadline is measured on
+    (D-WALL); the rows are seeded and no model runs.
+    """
+    clock = FakeClock()
+    monkeypatch.setattr(settings, "oracle_offer_deadline_s", window)
+    monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
+    monkeypatch.setattr(offer_service, "time", SimpleNamespace(monotonic=clock))
+    await _seed_candidate(session, actor, offer_id, DODGE_THEN_STRIKE, JobStatus.RUNNING)
+    await _seed_candidate(session, actor, offer_id, PARRY_THEN_STRIKE, JobStatus.RUNNING)
+    await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
+    await _wait_until(lambda: clock.reads >= 1)
+    return clock
+
+
+async def _advance_and_observe(clock: FakeClock, seconds: float) -> None:
+    """Advance the clock, then wait for two more reads: the poll loop saw the new time and kept polling."""
+    before = clock.reads
+    clock.advance(seconds)
+    await _wait_until(lambda: clock.reads >= before + 2)
+
+
+class TestCollectionCap:
     @pytest.mark.asyncio
     async def test_collection_returns_as_soon_as_every_candidate_lands(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The cap is a ceiling, not a wait: two candidates landing early are delivered early."""
-        monkeypatch.setattr(offer_service, "OFFER_DEADLINE_S", 3.0)
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 3.0)
         monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
         actor = actor_factory()
         await _seed_candidate(session, actor, "offer:early", DODGE_THEN_STRIKE, JobStatus.RUNNING)
@@ -738,6 +772,79 @@ class TestCollectionCap:
         assert len(ready.candidates) == 2
         assert elapsed < 1.5
         assert [job.status for job in await _jobs(session, "offer:early")] == [JobStatus.OFFERED, JobStatus.OFFERED]
+
+    @pytest.mark.asyncio
+    async def test_a_300s_window_waits_past_the_old_55s_cap(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#663: ``ORACLE_OFFER_DEADLINE_S=300`` holds an offer open for a slow candidate."""
+        actor = actor_factory()
+        clock = await _gated_collection(session, actor, monkeypatch, "offer:wide", 300.0)
+
+        await _advance_and_observe(clock, 200.0)
+        assert _delivered(actor) == []
+        assert "offer:wide" in offer_service._COLLECTING
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            landings = [
+                asyncio.create_task(_land_after("offer:wide", DODGE_THEN_STRIKE, after_s=0)),
+                asyncio.create_task(_land_after("offer:wide", PARRY_THEN_STRIKE, after_s=0)),
+            ]
+            await asyncio.gather(*landings)
+            await offer_service.drain_offers()
+
+        (ready,) = _delivered(actor)
+        assert ready.exhausted is False
+        assert len(ready.candidates) == 2
+        (collected,) = logged_named(records, "offer_collected")
+        assert _field(collected, "waited_s") == 200.0
+        assert _field(collected, "deadline_hit") is False
+
+    @pytest.mark.asyncio
+    async def test_the_300s_window_still_lapses_at_300(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        clock = await _gated_collection(session, actor, monkeypatch, "offer:wide-lapse", 300.0)
+
+        await _advance_and_observe(clock, 299.0)
+        assert _delivered(actor) == []
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            clock.advance(2.0)
+            await offer_service.drain_offers()
+
+        (ready,) = _delivered(actor)
+        assert ready.exhausted is True
+        assert [job.status for job in await _jobs(session, "offer:wide-lapse")] == [
+            JobStatus.DECLINED,
+            JobStatus.DECLINED,
+        ]
+        (collected,) = logged_named(records, "offer_collected")
+        assert _field(collected, "deadline_hit") is True
+        assert _field(collected, "waited_s") == 301.0
+
+    @pytest.mark.asyncio
+    async def test_the_default_window_is_unchanged(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Read off the field, not the live setting, so a dev ``.env`` cannot move what this pins."""
+        actor = actor_factory()
+        default = float(Settings.model_fields["oracle_offer_deadline_s"].default)
+        clock = await _gated_collection(session, actor, monkeypatch, "offer:default-window", default)
+
+        await _advance_and_observe(clock, 54.0)
+        assert _delivered(actor) == []
+
+        clock.advance(2.0)
+        await offer_service.drain_offers()
+
+        (ready,) = _delivered(actor)
+        assert ready.exhausted is True
+        assert [job.status for job in await _jobs(session, "offer:default-window")] == [
+            JobStatus.DECLINED,
+            JobStatus.DECLINED,
+        ]
 
 
 class TestLateCandidate:

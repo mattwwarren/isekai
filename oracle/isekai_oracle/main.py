@@ -194,6 +194,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except ConfigurationError:
         logger.exception("Configuration validation failed")
         raise
+    logger.info(
+        "Model call bounds: ORACLE_MODEL_TIMEOUT_S=%s ORACLE_OFFER_DEADLINE_S=%s; the game's level-up listening "
+        "window (LISTENING_DEADLINE_MS) must be at least ORACLE_OFFER_DEADLINE_S plus its poll headroom, "
+        "and nothing checks that",
+        settings.oracle_model_timeout_s,
+        settings.oracle_offer_deadline_s,
+    )
 
     # Startup: Initialize database engine and session maker
     pool_config = PoolConfig(

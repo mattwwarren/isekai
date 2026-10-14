@@ -18,12 +18,17 @@ import pytest
 
 from isekai_oracle.balance import check
 from isekai_oracle.contract.effect import Effect
-from isekai_oracle.core.config import Settings
+from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import evaluation, evaluation_report, service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.invention.evaluation import Scrubber
-from isekai_oracle.invention.evaluation_report import aggregate, near_duplicate, offer_metrics, skill_signature
-from isekai_oracle.services import offer_service
+from isekai_oracle.invention.evaluation_report import (
+    BATCH_DEADLINE_S,
+    aggregate,
+    near_duplicate,
+    offer_metrics,
+    skill_signature,
+)
 from isekai_oracle.skills.budget import compute_budget
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
@@ -503,6 +508,19 @@ def _named(effects: Sequence[Effect] | None, name: str) -> str:
     return json.dumps(make_skill_doc(effects, name=name))
 
 
+@pytest.fixture
+def default_window(monkeypatch: pytest.MonkeyPatch) -> float:
+    """The aggregating process's offer window at its field default, whatever a dev ``.env`` or CI env says."""
+    window = float(Settings.model_fields["oracle_offer_deadline_s"].default)
+    monkeypatch.setattr(settings, "oracle_offer_deadline_s", window)
+    return window
+
+
+def _offer_section(agg: Mapping[str, Any]) -> str:
+    report = evaluation_report.render_markdown(agg)
+    return report[report.index("## Offer batches") :]
+
+
 class TestOfferMetrics:
     """Offer metrics read rows only, never ``Skill`` objects (R38)."""
 
@@ -546,8 +564,9 @@ class TestOfferMetrics:
         assert metrics["per_batch"][0]["near_duplicate_of_current"] == evaluation.NOT_RECORDED
         assert metrics["near_duplicate_of_current"] == evaluation.NOT_RECORDED
 
-    def test_the_deadline_is_read_against_the_offer_deadline(self) -> None:
-        late = offer_service.OFFER_DEADLINE_S + 1
+    def test_the_deadline_is_read_against_the_offer_deadline(self, default_window: float) -> None:
+        """Unstamped rows: the window falls back to the aggregating process's setting."""
+        late = default_window + 1
         rows = [
             _offer_row(_named(None, "A"), batch_wall_s=late),
             _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=1.0),
@@ -555,7 +574,7 @@ class TestOfferMetrics:
 
         metrics = offer_metrics(rows)
 
-        assert metrics["deadline_s"] == offer_service.OFFER_DEADLINE_S
+        assert metrics["deadline_s"] == default_window
         assert metrics["deadline_hit"] == 1
         assert metrics["batch_wall_s"]["n"] == 2
 
@@ -583,9 +602,9 @@ class TestOfferMetrics:
         assert "enforce is the production default" in note
         assert "record is a tuning mode" in note
 
-    def test_a_resumed_batch_is_left_out_of_timing(self) -> None:
+    def test_a_resumed_batch_is_left_out_of_timing(self, default_window: float) -> None:
         rows = [
-            _offer_row(_named(None, "A"), batch_wall_s=offer_service.OFFER_DEADLINE_S + 5, batch_resumed=True),
+            _offer_row(_named(None, "A"), batch_wall_s=default_window + 5, batch_resumed=True),
             _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=3.0),
         ]
 
@@ -594,6 +613,104 @@ class TestOfferMetrics:
         assert metrics["batch_wall_s"]["n"] == 1
         assert metrics["deadline_hit"] == 0
         assert metrics["resumed_batches"] == 1
+
+
+class TestOfferWindow:
+    """The window a batch is read against is the one it was stamped with, not the reporter's (#663)."""
+
+    def test_a_stamped_window_wins_over_the_process_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
+        rows = [
+            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
+            _offer_row(
+                _named(None, "B"),
+                offer_key="offer:sweep:0:001",
+                batch=1,
+                **{BATCH_DEADLINE_S: 300.0},
+                batch_wall_s=301.0,
+            ),
+        ]
+
+        agg = aggregate(rows)
+        metrics = agg["offer"]
+
+        first, second = metrics["per_batch"]
+        assert first["deadline_hit"] is False
+        assert second["deadline_hit"] is True
+        assert metrics["deadline_hit"] == 1
+        assert metrics["deadline_s"] == 300.0
+        assert metrics["deadline_unstamped"] == 0
+        assert "deadline 300.0" in evaluation_report.render_markdown(agg)
+
+    def test_an_unstamped_batch_falls_back_to_the_process_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 120.0)
+        rows = [_offer_row(_named(None, "A"), batch_wall_s=121.0)]
+
+        agg = aggregate(rows)
+        metrics = agg["offer"]
+
+        assert metrics["per_batch"][0]["deadline_hit"] is True
+        assert metrics["deadline_hit"] == 1
+        assert metrics["deadline_s"] == 120.0
+        assert metrics["deadline_unstamped"] == 1
+        assert evaluation_report.DEADLINE_NOTE in _offer_section(agg)
+
+    def test_mixed_windows_are_all_reported(self, default_window: float) -> None:
+        rows = [
+            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: default_window}, batch_wall_s=100.0),
+            _offer_row(
+                _named(None, "B"),
+                offer_key="offer:sweep:0:001",
+                batch=1,
+                **{BATCH_DEADLINE_S: 300.0},
+                batch_wall_s=100.0,
+            ),
+        ]
+
+        agg = aggregate(rows)
+        metrics = agg["offer"]
+
+        assert [batch["deadline_hit"] for batch in metrics["per_batch"]] == [True, False]
+        assert metrics["deadline_s"] == [55.0, 300.0]
+        assert "55.0, 300.0" in _offer_section(agg)
+
+    def test_a_stamped_batch_beside_a_timed_unstamped_one_reports_both(self, default_window: float) -> None:
+        """The unstamped batch was read against the fallback, so that window is reported too."""
+        rows = [
+            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
+            _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=100.0),
+        ]
+
+        metrics = offer_metrics(rows)
+
+        assert [batch["deadline_hit"] for batch in metrics["per_batch"]] == [False, True]
+        assert metrics["deadline_s"] == [default_window, 300.0]
+        assert metrics["deadline_unstamped"] == 1
+
+    def test_a_stamped_resumed_batch_keeps_its_window_out_of_timing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
+        rows = [_offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=400.0, batch_resumed=True)]
+
+        metrics = offer_metrics(rows)
+
+        assert metrics["per_batch"][0]["deadline_hit"] is None
+        assert metrics["deadline_hit"] == evaluation.NOT_RECORDED
+        assert metrics["batch_wall_s"]["n"] == 0
+        assert metrics["deadline_s"] == 300.0
+
+    def test_play_export_offers_are_unstamped_and_untimed(self, default_window: float) -> None:
+        exported = {
+            key: value
+            for key, value in _offer_row(_named(None, "A"), offer_key="offer-001", source="play-export").items()
+            if key != "batch_wall_s"
+        }
+
+        metrics = offer_metrics([exported])
+
+        assert metrics["per_batch"][0]["deadline_hit"] is None
+        assert metrics["per_batch"][0]["deadline_stamped"] is False
+        assert metrics["deadline_unstamped"] == 1
+        assert metrics["deadline_s"] == default_window
 
 
 def test_filtered_final_attempt_has_no_aggregate_key() -> None:

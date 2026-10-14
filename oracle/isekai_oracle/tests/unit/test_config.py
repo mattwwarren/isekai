@@ -13,8 +13,9 @@ from collections.abc import Callable
 import pytest
 from pydantic import ValidationError
 
-from isekai_oracle.core.config import ConfigurationError, Settings
+from isekai_oracle.core.config import MIN_OFFER_DEADLINE_S, ConfigurationError, Settings
 from isekai_oracle.core.storage import StorageProvider
+from isekai_oracle.services import offer_service
 
 
 class TestModelConfiguration:
@@ -80,6 +81,39 @@ class TestModelConfiguration:
 
         with pytest.raises(ValidationError):
             Settings()
+
+    def test_the_offer_deadline_defaults_to_fifty_five_seconds(self) -> None:
+        """#663: read off the field, not the live value, so a dev ``.env`` or CI env cannot move it."""
+        assert Settings.model_fields["oracle_offer_deadline_s"].default == 55.0
+
+    def test_the_default_offer_deadline_sits_under_the_games_listening_window(self) -> None:
+        """The game's ``LISTENING_DEADLINE_MS`` is 60 000 (``game/run/run_level_up.gd``); the default answers first."""
+        assert 40 < Settings.model_fields["oracle_offer_deadline_s"].default < 60
+
+    def test_the_offer_deadline_is_read_from_its_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ORACLE_OFFER_DEADLINE_S", "300")
+
+        assert Settings().oracle_offer_deadline_s == 300.0
+
+    @pytest.mark.parametrize("deadline", ["0", "-1", "0.24"])
+    def test_an_offer_deadline_under_one_poll_is_refused(self, monkeypatch: pytest.MonkeyPatch, deadline: str) -> None:
+        monkeypatch.setenv("ORACLE_OFFER_DEADLINE_S", deadline)
+
+        with pytest.raises(ValidationError):
+            Settings()
+
+    def test_an_offer_deadline_of_exactly_one_poll_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ORACLE_OFFER_DEADLINE_S", "0.25")
+
+        assert Settings().oracle_offer_deadline_s == 0.25
+
+    def test_the_offer_deadline_floor_is_the_collection_poll(self) -> None:
+        """Config cannot import ``offer_service`` (a cycle through ``invention.service``), so this pins the two."""
+        assert MIN_OFFER_DEADLINE_S == offer_service.OFFER_POLL_INTERVAL_S
+
+    def test_settings_with_a_short_model_timeout_still_construct(self) -> None:
+        """The ceiling is a startup check, not a construction-time validator."""
+        assert Settings(ORACLE_MODEL_TIMEOUT_S=45.0).oracle_model_timeout_s == 45.0
 
 
 class TestJwtAlgorithmValidator:
@@ -544,6 +578,48 @@ class TestValidateConfig:
         warnings = settings.validate_config()
 
         assert not any("ISEKAI_BALANCE_GATE" in warning for warning in warnings)
+
+    def test_an_offer_deadline_equal_to_the_model_timeout_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """#663: the ceiling is inclusive, so 300 s sits exactly at the default 300 s model timeout."""
+        monkeypatch.delenv("ORACLE_MODEL_TIMEOUT_S", raising=False)
+        monkeypatch.setenv("ORACLE_OFFER_DEADLINE_S", "300")
+
+        Settings().validate_config()
+
+    def test_an_offer_deadline_over_the_model_timeout_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An env-sourced deadline counts as set explicitly, so the ceiling applies to it."""
+        monkeypatch.delenv("ORACLE_MODEL_TIMEOUT_S", raising=False)
+        monkeypatch.setenv("ORACLE_OFFER_DEADLINE_S", "300.5")
+
+        with pytest.raises(ConfigurationError, match="ORACLE_OFFER_DEADLINE_S") as exc_info:
+            Settings().validate_config()
+
+        message = str(exc_info.value)
+        assert "ORACLE_MODEL_TIMEOUT_S" in message
+        assert "300.5" in message
+        assert "300.0" in message
+
+    def test_an_unset_offer_deadline_ignores_a_short_model_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Default behaviour is unchanged: the 55 s default is not checked against a model timeout under it."""
+        monkeypatch.delenv("ORACLE_OFFER_DEADLINE_S", raising=False)
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "45")
+
+        warnings = Settings().validate_config()
+
+        assert not any("ORACLE_OFFER_DEADLINE_S" in warning for warning in warnings)
+
+    def test_an_offer_deadline_under_a_short_model_timeout_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "45")
+        monkeypatch.setenv("ORACLE_OFFER_DEADLINE_S", "40")
+
+        Settings().validate_config()
+
+    def test_an_offer_deadline_over_a_short_model_timeout_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "45")
+        monkeypatch.setenv("ORACLE_OFFER_DEADLINE_S", "60")
+
+        with pytest.raises(ConfigurationError, match="ORACLE_OFFER_DEADLINE_S"):
+            Settings().validate_config()
 
     def test_auth_provider_warns_missing_jwt_public_key(
         self,
