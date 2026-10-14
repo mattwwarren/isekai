@@ -316,6 +316,15 @@ level-up for up to six minutes. Prefetching normally starts the request before
 the level-up screen opens, so the generated offer appears without a visible
 wait when the model is healthy.
 
+The 60 seconds is the default. The host sets it with
+`--level-up-wait-s=<seconds>` (30 to 600; a joining client's flag is ignored),
+and a slow offer is then kept for that wait plus five minutes. Keep it above
+the oracle's own offer window, or the game gives up first:
+
+```
+godot --path game -- --oracle=http://127.0.0.1:8000 --level-up-wait-s=300
+```
+
 It starts Postgres, the oracle in live mode against your model, and the tree
 viewer at `http://localhost:5174/worlds/world-1/actors/player:1`. It leaves
 Godot to a separate terminal so the service stack does not claim the game port
