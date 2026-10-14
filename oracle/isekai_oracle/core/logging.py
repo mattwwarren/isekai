@@ -37,11 +37,14 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
-from typing import Any
+from importlib import import_module
+from typing import Any, cast
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -125,6 +128,126 @@ def get_logging_context() -> dict[str, str | None]:
         "user_id": get_user_id(),
         "org_id": get_org_id(),
     }
+
+
+PLAIN_LOG_FORMAT = "%(levelname)s %(name)s: %(message)s"
+"""The plain-launch line shape: ``configure_logging`` and its tests share this one literal."""
+
+_STANDARD_RECORD_FIELDS = frozenset(logging.LogRecord("", 0, "", 0, "", None, None).__dict__) | {"message", "asctime"}
+"""The ``LogRecord`` attributes that are not ``extra=`` fields, so never printed."""
+
+_CONTEXT_FIELDS = tuple(get_logging_context())
+"""Key names only, in ``get_logging_context()`` order; values are read from the record, never a ContextVar."""
+
+_MAX_VALUE_CHARS = 512
+_MAX_DEPTH = 6
+_PLAYER_ID = re.compile(r"\bplayer:[\w-]+")
+_URL_USERINFO = re.compile(r"(?<=://)[^/\s@]+@")
+
+_OMITTED_KEY_NAMES = frozenset(
+    {"email", "token", "authorization", "api_key", "password", "secret", "secret_key", "credential", "credentials"}
+)
+"""Credential-shaped and email key names the plain format drops entirely.
+
+Matched on the whole key or an ``_`` suffix after lower-casing and turning
+``-`` into ``_``, so ``oracle_token`` and ``user_email`` go and
+``prompt_tokens``, ``tokenizer`` and ``replay_key`` stay. The list is closed:
+a differently shaped name (``apikey``, ``jwt``, ``cookie``) is not matched.
+"""
+_OMITTED_KEY_SUFFIXES = tuple(f"_{name}" for name in _OMITTED_KEY_NAMES)
+
+
+def _canonical_actor_ref(actor: str) -> str:
+    """Resolve the canonical actor pseudonym after the logging module is initialized."""
+    body_service = import_module("isekai_oracle.services.body_service")
+    actor_ref = cast(Callable[[str], str], body_service.actor_ref)
+    return actor_ref(actor)
+
+
+def _scrub(text: str) -> str:
+    """Strip URL userinfo and replace each ``player:<id>`` with its pseudonym."""
+    return _PLAYER_ID.sub(lambda match: _canonical_actor_ref(match.group()), _URL_USERINFO.sub("", text))
+
+
+def _is_omitted_key(key: object) -> bool:
+    """Whether ``key`` names a credential or an email: whole key or ``_`` suffix, case-insensitive."""
+    name = str(key).lower().replace("-", "_")
+    return name in _OMITTED_KEY_NAMES or name.endswith(_OMITTED_KEY_SUFFIXES)
+
+
+def _prune(value: object, depth: int = 0) -> object:
+    """``value`` with omitted keys removed from every mapping, down to ``_MAX_DEPTH``."""
+    if depth > _MAX_DEPTH:
+        return "..."
+    if isinstance(value, Mapping):
+        return {str(k): _prune(v, depth + 1) for k, v in value.items() if not _is_omitted_key(k)}
+    if isinstance(value, list | tuple):
+        return [_prune(item, depth + 1) for item in value]
+    return value
+
+
+def _quote_if_needed(text: str) -> str:
+    """JSON-quote ``text`` when it is empty or holds whitespace or a quote, so the line stays one line."""
+    if not text or '"' in text or any(char.isspace() for char in text):
+        return json.dumps(text, ensure_ascii=False)
+    return text
+
+
+def _render_value(value: object) -> str:
+    """One extra's value as a single token, bounded in length; never raises."""
+    try:
+        if value is None or isinstance(value, bool | int | float):
+            text = str(value)
+        elif isinstance(value, Mapping | list | tuple):
+            pruned = json.dumps(_prune(value), sort_keys=True, separators=(",", ":"), default=str)
+            text = _scrub(pruned)
+        else:
+            text = _quote_if_needed(_scrub(str(value)))
+    except Exception:
+        return f"<unrenderable {type(value).__name__}>"
+    if len(text) > _MAX_VALUE_CHARS:
+        return f"{text[:_MAX_VALUE_CHARS]}...(+{len(text) - _MAX_VALUE_CHARS} chars)"
+    return text
+
+
+class PlainExtrasFormatter(logging.Formatter):
+    """Plain-launch formatter that appends a record's ``extra=`` fields as ``key=value``.
+
+    The stock formatter prints the message and drops every extra, so the
+    counts and timings call sites attach never reach a plain launch. Extras
+    land on the first line, before any traceback, in a fixed order: the
+    request context keys first, then the rest sorted by key. A context key
+    whose value is None is dropped; any other None is printed.
+
+    Keys on the credential and email omit set are dropped entirely, at the top
+    level and inside dict values. ``player:<id>`` inside an extra VALUE is
+    replaced by the same pseudonym ``body_service.actor_ref`` returns, so lines
+    stay joinable and the raw id is not printed. That is a join-ability aid, not
+    confidentiality: the id space is small and the hash is brute-forceable. The
+    scrub covers extras only; message text (retention lines put the raw id in
+    it) and exception or stack text are untouched. The ECS formatter selected
+    by ``--log-config`` is a different path and keeps every field.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        """The stock line with the extras inserted after the message, before any traceback or stack."""
+        text = super().format(record)
+        extras = {
+            key: value
+            for key, value in record.__dict__.items()
+            if key not in _STANDARD_RECORD_FIELDS and not _is_omitted_key(key)
+        }
+        context = [key for key in _CONTEXT_FIELDS if extras.get(key) is not None]
+        rest = sorted(key for key in extras if key not in _CONTEXT_FIELDS)
+        keys = [*context, *rest]
+        if not keys:
+            return text
+        # ``super().format`` has set ``record.message``; the message line is the
+        # prefix of ``text`` that ``formatMessage`` rebuilds, and the traceback
+        # and stack text follow it.
+        message = self.formatMessage(record)
+        suffix = " " + " ".join(f"{key}={_render_value(extras[key])}" for key in keys)
+        return message + suffix + text[len(message) :]
 
 
 def log_with_context(
@@ -258,7 +381,9 @@ def configure_logging(level: str | int | None = None) -> None:
     records would be dropped. This installs one stderr handler on the root
     logger and sets ``level`` on the ``isekai_oracle`` logger only. The root
     level is left alone so third-party DEBUG noise stays hidden; records still
-    reach the root handler by propagation.
+    reach the root handler by propagation. Each record's ``extra=`` fields are
+    printed as ``key=value`` after the message, with credential-named keys
+    omitted (see ``PlainExtrasFormatter``).
 
     It does nothing when the root logger already has a handler: something else
     owns logging (``--log-config`` with ``core/logging.yaml``, a ``basicConfig``
@@ -274,7 +399,7 @@ def configure_logging(level: str | int | None = None) -> None:
     if root.handlers:
         return
     handler = logging.StreamHandler()
-    handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    handler.setFormatter(PlainExtrasFormatter(PLAIN_LOG_FORMAT))
     root.addHandler(handler)
     logging.getLogger("isekai_oracle").setLevel(_resolve_level(level))
 

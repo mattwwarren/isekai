@@ -360,7 +360,7 @@ def _summary_fields(report: PruneReport) -> dict[str, object]:
 
 
 def _log_previewed(report: PruneReport) -> None:
-    """The dry run's one line. The counts are in the message too: ``configure_logging`` prints no ``extra``."""
+    """The dry run's one line. The counts are in the message too, so a line that drops ``extra`` still carries them."""
     LOGGER.info(
         "actor_credit_prune_previewed older_than_days=%s cutoff=%s actors=%s skipped_by_prefix=%s",
         report.older_than_days,
