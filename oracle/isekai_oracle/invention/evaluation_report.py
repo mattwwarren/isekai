@@ -35,7 +35,13 @@ from typing import Any
 
 from isekai_oracle.contract.validate import iter_fixtures, strip_underscore_keys
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
-from isekai_oracle.invention.evaluation import EFFECT_FORMS, NOT_RECORDED, SIMULATED_NOW, Scrubber
+from isekai_oracle.invention.evaluation import (
+    EFFECT_FORMS,
+    NOT_RECORDED,
+    PLAY_EXPORT_SOURCE,
+    SIMULATED_NOW,
+    Scrubber,
+)
 from isekai_oracle.invention.parse import strip_wrapper
 from isekai_oracle.services.offer_service import OFFER_DEADLINE_S
 
@@ -45,7 +51,6 @@ SCHEMA_VERSION = 1
 DIAGNOSTIC_SAMPLE_N = 30
 WILSON_Z = 1.959963984540054
 """Two-sided 95%."""
-PLAY_EXPORT = "play-export"
 BALANCE_TIER_COUNT = 2
 """``service.balance_tiers`` names two tiers: where the skill was earned, and one deeper."""
 
@@ -187,7 +192,7 @@ def _judged(row: Row) -> bool:
 
 def _no_usable_reply(row: Row) -> bool:
     return row.get("error_type") == "ModelOutputError" or (
-        row.get("source") == PLAY_EXPORT and row.get("outcome") == "malformed"
+        row.get("source") == PLAY_EXPORT_SOURCE and row.get("outcome") == "malformed"
     )
 
 
@@ -573,7 +578,7 @@ def offer_metrics(rows: Sequence[Row]) -> dict[str, Any]:
 
 
 def _play_export(rows: Sequence[Row]) -> dict[str, Any] | None:
-    exported = [row for row in rows if row.get("source") == PLAY_EXPORT]
+    exported = [row for row in rows if row.get("source") == PLAY_EXPORT_SOURCE]
     if not exported:
         return None
     return {
@@ -652,7 +657,7 @@ def _spread_line(label: str, spread: Mapping[str, Any]) -> str:
 def _headline(agg: Mapping[str, Any]) -> list[str]:
     evidence, block = agg["evidence"], agg["input"]
     sources = set(evidence["sources"])
-    if PLAY_EXPORT in sources:
+    if PLAY_EXPORT_SOURCE in sources:
         basis = "scored from a play export"
     elif SIMULATED_NOW in evidence["balance_sources"]:
         basis = "re-judged from a recorded capture"

@@ -56,6 +56,7 @@ from isekai_oracle.invention.evaluation import (
     DIFFICULTY_TIER,
     HOST_PLACEHOLDER,
     JUDGE_KEYS,
+    PLAY_EXPORT_SOURCE,
     SCHEMA_NAME,
     SIMULATED_NOW,
     JudgeContext,
@@ -67,7 +68,6 @@ from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 
-SOURCE = "play-export"
 RECORDED = "recorded"
 """``balance_source`` when the verdict is the one the job row kept, because the reply could not be re-judged."""
 KINDS = (ModelCallKind.INVENTION, ModelCallKind.TEACHING, ModelCallKind.EVOLUTION, ModelCallKind.OFFER)
@@ -274,7 +274,7 @@ def _call_fields(join: CallJoin) -> dict[str, Any]:
     live = call["client_kind"] is ModelCallClientKind.LIVE
     response = call["response"]
     return {
-        "source": SOURCE,
+        "source": PLAY_EXPORT_SOURCE,
         "created_at": call["created_at"].isoformat(),
         "client_kind": _value(call["client_kind"]),
         "kind": _value(call["kind"]),

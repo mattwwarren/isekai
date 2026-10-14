@@ -152,13 +152,19 @@ def _report(args: argparse.Namespace) -> int:
     rows = evaluation.read_rows(args.rows or args.out_dir / "sweep.jsonl")
     if args.rejudge:
         rows = evaluation.rejudge_rows(rows)
+    rows_out = args.rows_out
+    aggregate_out = args.aggregate_out or args.out_dir / "aggregate.json"
+    report_out = args.report_out or args.out_dir / "report.md"
+    for path in (rows_out, aggregate_out, report_out):
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
     if args.rows_out is not None:
         evaluation.write_rows(args.rows_out, rows, scrub)
     label = scrub.text(args.input_label) if args.input_label else None
     evaluation_report.write_report(
         evaluation_report.aggregate(rows, input_label=label),
-        aggregate_path=args.aggregate_out or args.out_dir / "aggregate.json",
-        report_path=args.report_out or args.out_dir / "report.md",
+        aggregate_path=aggregate_out,
+        report_path=report_out,
         scrub=scrub,
     )
     return 0

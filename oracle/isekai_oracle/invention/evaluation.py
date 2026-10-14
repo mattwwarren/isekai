@@ -49,8 +49,8 @@ from isekai_oracle.balance.stats import PLAYER_STATS
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.skill import Provenance, Skill
 from isekai_oracle.domain import social
-from isekai_oracle.invention.client import ModelClient, ModelOutputError, prompt_key
-from isekai_oracle.invention.messages import prompt_response_format
+from isekai_oracle.invention.client import FixtureMissingError, ModelClient, ModelOutputError, prompt_key
+from isekai_oracle.invention.messages import chat_prompt, prompt_response_format
 from isekai_oracle.invention.model_calls import classify_client_kind
 from isekai_oracle.invention.parse import parse_skill_document, strip_wrapper
 from isekai_oracle.invention.schema import skill_output_schema
@@ -72,8 +72,24 @@ USAGE_RECORD = "model_completion_usage"
 DIFFICULTY_TIER = 1
 CONSECUTIVE_TIMEOUT_LIMIT = 2
 CHECK_TIMEOUT_S = 10.0
-SCHEMA_NAME = "skill_draft"
-"""The name ``prompt_response_format`` writes into every skill prompt (a literal in ``invention/messages.py``)."""
+PLAY_EXPORT_SOURCE = "play-export"
+"""The source identifier shared by play-call exports and their aggregate report."""
+
+
+def _production_schema_name() -> str:
+    response_format = prompt_response_format(chat_prompt(system="", user="", response_schema={}))
+    if response_format is None:
+        msg = "the prompt response format did not provide a schema name"
+        raise RuntimeError(msg)
+    name = response_format["json_schema"].get("name")
+    if not isinstance(name, str):
+        msg = "the prompt response format schema name is not a string"
+        raise TypeError(msg)
+    return name
+
+
+SCHEMA_NAME = _production_schema_name()
+"""The current name produced by ``prompt_response_format`` for skill prompts."""
 SIMULATED_NOW = "simulated_now"
 """``balance_source`` for a verdict this code computed, not one read off a job row."""
 
@@ -523,8 +539,8 @@ async def _complete(client: ModelClient, prompt: str, scrub: Scrubber) -> tuple[
         if isinstance(exc.response, str):
             failure["response_hash"] = hashlib.sha256(exc.response.encode()).hexdigest()[:16]
         return None, failure
-    except (httpx.HTTPError, OSError, LookupError) as exc:
-        # LookupError is RecordedModelClient's FixtureMissingError: a hash with no capture.
+    except (httpx.HTTPError, OSError, FixtureMissingError) as exc:
+        # A FixtureMissingError means the recorded directory has no capture for this hash.
         return None, {
             "error_type": type(exc).__name__,
             "error": scrub.text(str(exc) or repr(exc)),
