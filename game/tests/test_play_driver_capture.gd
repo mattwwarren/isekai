@@ -224,7 +224,7 @@ func test_the_downed_source_hook_targets_a_held_skill() -> void:
 	SkillLedger.clear()
 
 
-## RFC 0011 (proposed) B1b: a skill target also names that skill on the keep row,
+## RFC 0011 B1b: a skill target also names that skill on the keep row,
 ## through the panel's own key; nothing the driver sends ever buys, and the
 ## default scar target sends nothing new.
 func test_the_driver_sends_the_keep_key_only_for_a_skill_target_and_never_the_buy_key() -> void:

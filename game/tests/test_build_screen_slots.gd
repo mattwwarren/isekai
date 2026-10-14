@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 
-# The build screen's slots lines (RFC 0011 (proposed) B2): how many skills the
+# The build screen's slots lines (RFC 0011 B2): how many skills the
 # body keeps through a death and, once buying is unlocked and the body holds
 # fewer than five, what one more costs, in the plain register. Nothing shows
 # before a `slots` object arrives. A screen reads only its own body's entry, on

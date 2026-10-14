@@ -41,7 +41,7 @@ func after_test() -> void:
 
 
 ## The death frame a let go sends names the kept skill as a one-id `kept_skills`
-## list (RFC 0011 (proposed) S1) and never `bought_slot`, and its killer is the
+## list (RFC 0011 S1) and never `bought_slot`, and its killer is the
 ## body that downed it — the captured `37_death_keeps_a_skill` shape.
 func test_a_let_go_death_frame_reports_the_kept_skill() -> void:
 	_grant(_first, "skill:tide", 30.0)

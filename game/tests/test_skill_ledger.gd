@@ -177,7 +177,7 @@ func test_keep_only_with_no_skill_named_empties_that_actor() -> void:
 	assert_array(SkillLedger.skills_for("player:2")).has_size(1)
 
 
-## A death keeps every named skill (RFC 0011 (proposed)): two named are two kept,
+## A death keeps every named skill (RFC 0011): two named are two kept,
 ## each at the proficiency it had, and the rest of that body's skills go.
 func test_keep_only_keeps_every_skill_named() -> void:
 	SkillLedger.apply_grant(

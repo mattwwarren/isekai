@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 
-# A let go keeps a list of skills (RFC 0011 (proposed) B1a): the one downed RPC
+# A let go keeps a list of skills (RFC 0011 B1a): the one downed RPC
 # carries the ids the body names and whether it buys one more slot, the
 # authority checks them against the body's `slots` entry and its ledger, and the
 # death frame and the ledger both read what was accepted. Every refused keep is

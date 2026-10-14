@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 
-# The touch surface's keep row (RFC 0011 (proposed) B1b): a downed body holding
+# The touch surface's keep row (RFC 0011 B1b): a downed body holding
 # more than one slot, or offered a buy, names what it keeps by tapping small
 # circles in the free band above the D-pad, and touch draws the same status line
 # the panel shows. The panel's row is `test_downed_let_go.gd`; the rules both

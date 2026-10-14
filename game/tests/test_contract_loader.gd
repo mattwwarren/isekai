@@ -107,7 +107,7 @@ func test_the_vitals_fixtures_breaking_the_calm_grammar_are_rejected() -> void:
 
 
 ## `kept_skills` names the skills a dying body keeps into its next run (D-DEATH,
-## RFC 0011 (proposed)). Named beside the sweep for the calm fixtures' reason: a
+## RFC 0011). Named beside the sweep for the calm fixtures' reason: a
 ## death naming kept skills and a death keeping nothing are both the ordinary
 ## death frame, and only a named test says the absent key is a legal answer.
 func test_the_death_fixtures_carrying_kept_skills_are_accepted() -> void:
@@ -587,7 +587,7 @@ func test_the_hello_and_run_ended_fixtures_are_accepted() -> void:
 
 ## Every way the run, the account and run_ended can break their grammar,
 ## including the oracle-internal `abandoned` reason, which never travels. They
-## are the invalid block 55-74; RFC 0011 (proposed)'s fixtures follow from 75.
+## are the invalid block 55-74; RFC 0011's fixtures follow from 75.
 func test_the_fixtures_breaking_the_run_grammar_are_rejected() -> void:
 	var names: Array = []
 	for file_name in _fixture_paths("link_message", "invalid").map(

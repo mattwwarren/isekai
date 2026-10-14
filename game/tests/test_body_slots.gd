@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 
-# A body's skill slots on the game side (RFC 0011 (proposed) B2): the `slots`
+# A body's skill slots on the game side (RFC 0011 B2): the `slots`
 # object a refresh carries for one body, stored per body on
 # `RunState.body_slots` by the authority, carried in the run snapshot, cleared
 # when a death keeps nothing by any door, and never bought by a bot or scripted
@@ -314,7 +314,7 @@ func test_a_snapshot_without_body_slots_leaves_the_current_entries() -> void:
 	assert_int(RunSlots.held_for(copy.body_slots, ACTOR)).is_equal(3)
 
 
-# --- Keep-nothing deaths (RFC 0011 (proposed)) --------------------------------
+# --- Keep-nothing deaths (RFC 0011) ------------------------------------------
 
 
 ## A let go naming nothing ends the body, and its slots end with it once the
