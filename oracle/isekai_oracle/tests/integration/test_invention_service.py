@@ -53,6 +53,7 @@ from isekai_oracle.tests.helpers.invention import (
     _run_one,
     _serve,
     _skill_count,
+    _wait_until,
     make_crossing,
     model_calls_for,
     valid_response,
@@ -589,12 +590,6 @@ class _ConcurrencyProbe:
         await self.release.wait()
         self.in_flight -= 1
         return self._response
-
-
-async def _wait_until(predicate: Callable[[], bool], timeout: float = 10.0) -> None:
-    async with asyncio.timeout(timeout):
-        while not predicate():
-            await asyncio.sleep(0.01)
 
 
 class TestReconnectFanOutIsCapped:
