@@ -134,9 +134,22 @@ paragraph.
 - The model call is bounded by `persona_job_bound_s` (env
   `ISEKAI_PERSONA_JOB_BOUND_S`, default 120 s), the bound
   `generation_job_service._ask` applies to every generation-job kind. It takes
-  one of the two shared model-call slots (`MAX_INVENTION_JOBS_IN_FLIGHT`, no
-  priority), so an account call can sit ahead of player-facing persona and
-  invention calls for up to that bound.
+  one of the two shared model-call slots (`MAX_INVENTION_JOBS_IN_FLIGHT`), so
+  an account call can sit ahead of player-facing persona and invention calls
+  for up to that bound.
+
+The two shared slots are handed out by priority (#656,
+`invention/model_slots.py`). Level-up offer candidates are admitted ahead of
+every other queued model call (mining, account, rotation, persona, backfill,
+taunt, conversation) that has waited less than the 55 s collection window
+(`OFFER_PRIORITY_WINDOW_S`, which `offer_service.OFFER_DEADLINE_S` aliases).
+That guarantee holds only against default waiters younger than the window: a
+default waiter that has waited the window outranks fresh offers, and an offer
+waiter that has waited it, or whose offer was answered or retired, drops to
+default. A call already inside the model is not preempted and holds its slot
+across retries, so an offer waits for the in-flight calls and, under a
+sustained backlog of aged default waiters, behind those too. Reorder only: no
+slot is reserved for offers.
 
 The rotation grammar (RFC 0010 A5, D-GROW)
 is what the stair grows between rotations, in the contract's
