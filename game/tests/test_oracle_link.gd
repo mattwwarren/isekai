@@ -75,12 +75,12 @@ func test_a_hello_is_sent_on_connect_carrying_the_current_last_ack() -> void:
 
 func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void:
 	LinkSupport.connect_oracle_link()
-	OracleLink.receive_frame(_ack_frame(3, 1))
+	OracleLink.receive_frame(LinkSupport.make_ack_frame(3, 1))
 	_peer = LinkSupport.reconnect_link(_peer)
 
 	# Not sent[0]: the ack `receive_frame` now emits for the hand-fed ack above
 	# is itself unacked and replays ahead of the fresh hello on reconnect.
-	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
+	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, "hello")
 	assert_str(hello["type"]).is_equal("hello")
 	(
 		assert_int(int(hello["payload"]["last_ack"]))
@@ -200,7 +200,9 @@ func test_an_ack_prunes_the_replay_after_a_drop() -> void:
 	LinkSupport.connect_oracle_link()
 	EventSink.submit(TestSupport.make_event({"id": "event-acked"}))
 	OracleLink.poll(TestSupport.LINK_TICK)
-	OracleLink.receive_frame(_ack_frame(1, OracleLink.buffer().pending()[-1]["seq"]))
+	OracleLink.receive_frame(
+		LinkSupport.make_ack_frame(1, OracleLink.buffer().pending()[-1]["seq"])
+	)
 
 	_peer = LinkSupport.reconnect_link(_peer)
 
@@ -212,10 +214,10 @@ func test_receiving_an_ack_frame_never_queues_an_ack_in_reply() -> void:
 
 	# Watermark 1 covers the connect hello, so anything still buffered after this
 	# is something `receive_frame` itself queued.
-	OracleLink.receive_frame(_ack_frame(3, 1))
+	OracleLink.receive_frame(LinkSupport.make_ack_frame(3, 1))
 
 	(
-		assert_dict(_first_of_type(OracleLink.buffer().pending(), "ack"))
+		assert_dict(LinkSupport.first_of_type(OracleLink.buffer().pending(), "ack"))
 		. override_failure_message("acking an ack would ack-of-ack forever")
 		. is_empty()
 	)
@@ -314,7 +316,7 @@ func test_processing_an_inbound_frame_sends_an_ack_back_with_its_watermark() -> 
 	)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var ack: Dictionary = _first_of_type(_peer.sent, "ack")
+	var ack: Dictionary = LinkSupport.first_of_type(_peer.sent, "ack")
 	(
 		assert_str(ack.get("type", ""))
 		. override_failure_message("processing an inbound frame must emit an outbound ack")
@@ -331,7 +333,7 @@ func test_an_ack_covering_an_event_settles_its_round_trip() -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var sent_seq: int = OracleLink.buffer().pending()[-1]["seq"]
 
-	OracleLink.receive_frame(_ack_frame(1, sent_seq))
+	OracleLink.receive_frame(LinkSupport.make_ack_frame(1, sent_seq))
 
 	(
 		assert_int(OracleLink._round_trips.size())
@@ -352,7 +354,7 @@ func test_hello_carries_hosted_actors_once_registered() -> void:
 
 	LinkSupport.connect_oracle_link()
 
-	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
+	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, "hello")
 	(
 		assert_array(hello["payload"]["actors"])
 		. override_failure_message("the first hello must name the bodies this client already hosts")
@@ -363,7 +365,7 @@ func test_hello_carries_hosted_actors_once_registered() -> void:
 func test_no_hosted_actors_omits_the_actors_key() -> void:
 	LinkSupport.connect_oracle_link()
 
-	var hello: Dictionary = _first_of_type(_peer.sent, "hello")
+	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, "hello")
 	(
 		assert_bool(hello["payload"].has("actors"))
 		. override_failure_message("hosting nothing asks for no resend; the key stays absent")
@@ -377,7 +379,7 @@ func test_adding_a_hosted_actor_after_greeting_sends_a_fresh_hello() -> void:
 	OracleLink.add_hosted_actor("player:1")
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var hellos := _all_of_type(_peer.sent, "hello")
+	var hellos := LinkSupport.all_of_type(_peer.sent, "hello")
 	(
 		assert_array(hellos)
 		. override_failure_message("a body joining after the greeting needs its own hello")
@@ -458,13 +460,15 @@ func test_a_hello_with_two_taunts_for_two_actors_emits_twice() -> void:
 func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
 	OracleLink.add_hosted_actor("player:1")
 	LinkSupport.connect_oracle_link()
-	assert_array(_first_of_type(_peer.sent, "hello")["payload"]["actors"]).is_equal(["player:1"])
+	assert_array(LinkSupport.first_of_type(_peer.sent, "hello")["payload"]["actors"]).is_equal(
+		["player:1"]
+	)
 
 	OracleLink.remove_hosted_actor("player:1")
 	OracleLink.add_hosted_actor("player:2")
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var hellos := _all_of_type(_peer.sent, "hello")
+	var hellos := LinkSupport.all_of_type(_peer.sent, "hello")
 	var freshest: Dictionary = hellos[hellos.size() - 1]
 	(
 		assert_array(freshest["payload"]["actors"])
@@ -473,28 +477,9 @@ func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
 	)
 
 
-func _ack_frame(seq: int, watermark: int) -> Dictionary:
-	return {"type": "ack", "seq": seq, "payload": {"seq": watermark}}
-
-
 func _sent_event_count(event_id: String) -> int:
 	var count := 0
 	for envelope in _peer.sent:
 		if envelope["type"] == "event" and envelope["payload"]["id"] == event_id:
 			count += 1
 	return count
-
-
-func _first_of_type(envelopes: Array, type_name: String) -> Dictionary:
-	for envelope in envelopes:
-		if envelope["type"] == type_name:
-			return envelope
-	return {}
-
-
-func _all_of_type(envelopes: Array, type_name: String) -> Array:
-	var matches: Array = []
-	for envelope in envelopes:
-		if envelope["type"] == type_name:
-			matches.append(envelope)
-	return matches
