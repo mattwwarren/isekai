@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
@@ -30,6 +31,7 @@ from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.core.config import Settings, settings
+from isekai_oracle.core.logging import PLAIN_LOG_FORMAT, PlainExtrasFormatter
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
@@ -37,7 +39,7 @@ from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import link_service, mining_service, offer_service
+from isekai_oracle.services import body_service, link_service, mining_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import (
     FakeClock,
@@ -1106,6 +1108,26 @@ class TestCollectionLog:
             "deadline_hit": True,
             "exhausted": True,
         }
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("impatient")
+    async def test_collected_line_renders_through_the_plain_formatter(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The real ``offer_collected`` record, formatted as a plain launch prints it (#666)."""
+        actor = actor_factory()
+        seeded = [(DODGE_THEN_STRIKE, JobStatus.OFFERED), (PARRY_THEN_STRIKE, JobStatus.RUNNING)]
+        record = await self._collected(session, monkeypatch, actor, "offer:log-render", seeded)
+
+        line = PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(record)
+
+        assert line.startswith(f"INFO {offer_service.LOGGER.name}: offer_collected ")
+        for field in ("candidate_jobs=2", "ready=1", "unfinished=1", "deadline_hit=True", "exhausted=False", "retired=0"):
+            assert field in line
+        assert re.search(r"waited_s=\d+\.\d+", line)
+        assert "offer_id=offer:log-render" in line
+        assert f"actor={body_service.actor_ref(actor)}" in line
+        assert actor not in line
 
 
 @pytest.mark.usefixtures("configured_engine")

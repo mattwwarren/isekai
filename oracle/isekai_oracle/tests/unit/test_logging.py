@@ -3,6 +3,7 @@
 These are unit tests that do not require database access.
 """
 
+import json
 import logging
 import sys
 from collections.abc import Generator
@@ -15,8 +16,11 @@ from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import Response
 
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import (
+    PLAIN_LOG_FORMAT,
     LoggingMiddleware,
+    PlainExtrasFormatter,
     _org_id_var,
     _request_id_var,
     _user_id_var,
@@ -30,6 +34,7 @@ from isekai_oracle.core.logging import (
     set_request_id,
     set_user_context,
 )
+from isekai_oracle.services import body_service
 
 
 # Override autouse database fixtures from conftest.py for unit tests
@@ -510,7 +515,47 @@ class TestConfigureLogging:
             configure_logging("debug")
 
             assert root.handlers == [existing]
+            assert existing.formatter is None
             assert app_logger.level == app_level_before
+
+    def test_installed_handler_uses_the_extras_formatter(self) -> None:
+        with bare_root_logger() as root:
+            configure_logging("info")
+
+            assert isinstance(root.handlers[0].formatter, PlainExtrasFormatter)
+
+    def test_offer_collected_line_reads_with_its_fields(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """The extras of ``offer_service``'s ``offer_collected`` call site reach stderr as ``key=value``."""
+        with bare_root_logger():
+            configure_logging("info")
+
+            logging.getLogger("isekai_oracle.services.offer_service").info(
+                "offer_collected",
+                extra={
+                    **get_logging_context(),
+                    "actor": "player:7",
+                    "offer_id": "offer:player:7:1",
+                    "waited_s": 12.345,
+                    "candidate_jobs": 3,
+                    "ready": 2,
+                    "unfinished": 1,
+                    "retired": 1,
+                    "deadline_hit": True,
+                    "exhausted": False,
+                },
+            )
+
+        err = capsys.readouterr().err
+        for field in (
+            "waited_s=12.345",
+            "ready=2",
+            "deadline_hit=True",
+            "exhausted=False",
+            "candidate_jobs=3",
+            "unfinished=1",
+            "retired=1",
+        ):
+            assert field in err
 
     def test_unknown_level_falls_back_to_info(self) -> None:
         with bare_root_logger():
@@ -541,3 +586,282 @@ class TestConfigureLogging:
 
         after = {name: (logging.getLogger(name).handlers[:], logging.getLogger(name).propagate) for name in names}
         assert after == before
+
+
+def _record(
+    message: str = "offer_collected",
+    *,
+    extra: dict[str, object] | None = None,
+    args: tuple[object, ...] | None = None,
+    exc_info: tuple[type[BaseException], BaseException, object] | None = None,
+    stack_info: str | None = None,
+) -> logging.LogRecord:
+    """A record as ``Logger.info(message, extra=extra)`` would build it, without a handler."""
+    return logging.getLogger("n").makeRecord(
+        "n", logging.INFO, __file__, 1, message, args, exc_info, extra=extra, sinfo=stack_info
+    )
+
+
+def _render(extra: dict[str, object] | None = None, message: str = "offer_collected") -> str:
+    return PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(_record(message, extra=extra))
+
+
+BARE = "INFO n: offer_collected"
+
+OMITTED_KEYS = [
+    "email",
+    "EMAIL",
+    "user_email",
+    "token",
+    "oracle_token",
+    "access_token",
+    "Authorization",
+    "x-authorization",
+    "api_key",
+    "openai_api_key",
+    "password",
+    "db_password",
+    "secret",
+    "client_secret",
+    "secret_key",
+    "credential",
+    "credentials",
+]
+
+KEPT_KEYS = [
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "finish_reason",
+    "waited_s",
+    "ready",
+    "deadline_hit",
+    "exhausted",
+    "replay_key",
+    "key_count",
+    "token_count",
+    "tokenizer",
+    "secretary",
+    "emailed",
+]
+
+
+class _Unrenderable:
+    def __str__(self) -> str:
+        raise RuntimeError("no string for you")
+
+
+class TestPlainExtrasFormatter:
+    """The plain-launch formatter appends a record's ``extra=`` fields as ``key=value`` (#666)."""
+
+    def test_no_extras_renders_exactly_as_the_stock_formatter(self) -> None:
+        try:
+            raise ValueError("boom")
+        except ValueError:
+            exc_info = sys.exc_info()
+        records = [
+            _record(),
+            _record("a %s", args=("b",)),
+            _record("failed", exc_info=exc_info),
+            _record("stacked", stack_info="Stack (most recent call last):\n  frame"),
+            _record(extra={"request_id": None, "user_id": None, "org_id": None}),
+            _record(extra={"email": "a@example.com"}),
+        ]
+        for record in records:
+            plain = PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(record)
+            assert plain == logging.Formatter(PLAIN_LOG_FORMAT).format(record)
+
+    def test_extras_appended_as_key_value_sorted(self) -> None:
+        extra = {"waited_s": 12.345, "ready": 2, "deadline_hit": True, "exhausted": False}
+
+        assert _render(extra) == f"{BARE} deadline_hit=True exhausted=False ready=2 waited_s=12.345"
+        assert _render(dict(reversed(list(extra.items())))) == _render(extra)
+
+    @pytest.mark.parametrize(
+        ("value", "rendered"),
+        [
+            (7, "7"),
+            (1.5, "1.5"),
+            (True, "True"),
+            (None, "None"),
+            ("two words", '"two words"'),
+            ("", '""'),
+            ("a=b", "a=b"),
+            ("line\none\tTab\"q", '"line\\none\\tTab\\"q"'),
+            ({"b": 1, "a": [1, 2]}, '{"a":[1,2],"b":1}'),
+            ([1, "x"], '[1,"x"]'),
+        ],
+    )
+    def test_value_rendering(self, value: object, rendered: str) -> None:
+        line = _render({"field": value})
+
+        assert line == f"{BARE} field={rendered}"
+        assert "\n" not in line
+
+    def test_long_value_is_truncated_with_a_marker(self) -> None:
+        line = _render({"field": "x" * 600})
+
+        assert line == f"{BARE} field={'x' * 512}...(+88 chars)"
+
+    def test_unrenderable_value_still_produces_the_line(self) -> None:
+        assert _render({"field": _Unrenderable(), "ready": 1}) == f"{BARE} field=<unrenderable _Unrenderable> ready=1"
+
+    def test_standard_record_attributes_are_not_printed(self) -> None:
+        record = _record(extra={"ready": 2})
+        line = PlainExtrasFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s").format(record)
+
+        assert line.endswith(" INFO n: offer_collected ready=2")
+        for token in ("name=", "pathname=", "lineno=", "levelname=", "taskName=", "message=", "asctime="):
+            assert token not in line
+
+    def test_context_fields_are_first_once_and_none_omitted(self) -> None:
+        line = _render({"zeta": 1, "request_id": "r1", "user_id": None, "org_id": None, "finish_reason": None})
+
+        assert line == f"{BARE} request_id=r1 finish_reason=None zeta=1"
+        assert line.count("request_id=") == 1
+        assert "user_id" not in line
+        assert "org_id" not in line
+
+    def test_exc_info_follows_the_extras_line(self) -> None:
+        try:
+            raise ValueError("boom")
+        except ValueError:
+            record = _record("failed", extra={"ready": 2}, exc_info=sys.exc_info())
+        first, *rest = PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(record).splitlines()
+
+        assert first == "INFO n: failed ready=2"
+        assert rest[0].startswith("Traceback")
+        assert rest[-1] == "ValueError: boom"
+
+    def test_stack_info_follows_the_extras_line(self) -> None:
+        record = _record("stacked", extra={"ready": 2}, stack_info="Stack (most recent call last):\n  frame")
+        first, *rest = PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(record).splitlines()
+
+        assert first == "INFO n: stacked ready=2"
+        assert rest == ["Stack (most recent call last):", "  frame"]
+
+    def test_formatting_does_not_mutate_the_record(self) -> None:
+        record = _record(extra={"ready": 2, "email": "a@example.com", "detail": {"password": "p"}})
+        stock = logging.Formatter(PLAIN_LOG_FORMAT)
+        before = stock.format(record)
+        snapshot = dict(record.__dict__)
+
+        PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(record)
+
+        assert record.__dict__ == snapshot
+        assert stock.format(record) == before
+
+    @pytest.mark.parametrize("key", OMITTED_KEYS)
+    def test_omitted_keys_are_absent(self, key: str) -> None:
+        line = _render({key: f"LEAK-{key}"})
+
+        assert line == BARE
+        assert "LEAK-" not in line
+
+    @pytest.mark.parametrize("key", KEPT_KEYS)
+    def test_non_listed_keys_still_render(self, key: str) -> None:
+        assert _render({key: 7}) == f"{BARE} {key}=7"
+
+    def test_model_completion_usage_renders_token_counts(self) -> None:
+        extra = {
+            "request_id": None,
+            "user_id": None,
+            "org_id": None,
+            "model": "m",
+            "usage": {"prompt_tokens": 9, "completion_tokens": 5, "total_tokens": 14},
+            "finish_reason": "stop",
+        }
+
+        line = _render(extra, "model_completion_usage")
+
+        assert line == (
+            'INFO n: model_completion_usage finish_reason=stop model=m '
+            'usage={"completion_tokens":5,"prompt_tokens":9,"total_tokens":14}'
+        )
+
+    def test_nested_credential_keys_are_pruned(self) -> None:
+        detail = {"auth": {"password": "hunter2", "ok": 1}, "items": [{"api_key": "k", "n": 2}]}
+
+        line = _render({"detail": detail})
+
+        assert line == f'{BARE} detail={{"auth":{{"ok":1}},"items":[{{"n":2}}]}}'
+        assert "hunter2" not in line
+        assert '"k"' not in line
+
+    def test_nested_dict_past_the_depth_cap_still_produces_a_line(self) -> None:
+        deep: dict[str, object] = {"leaf": 1}
+        for _ in range(20):
+            deep = {"d": deep}
+
+        line = _render({"detail": deep, "ready": 1})
+
+        assert line.startswith(f'{BARE} detail={{"d":')
+        assert '"..."' in line
+        assert "leaf" not in line
+        assert line.endswith(" ready=1")
+
+    def test_token_value_is_not_rendered_smoke(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A smoke check, not the guarantee: the guarantee is the key omit set plus the call-site audit.
+
+        Feeds the configured token through the formatter as the value of a key
+        that is not on the omit set, and through the shape of the real
+        ``isekai_token_validation_failed`` and ``offer_collected`` call sites,
+        and asserts no rendering path invents or leaks it.
+        """
+        secret = "s3cr3t-oracle-token-value"
+        monkeypatch.setattr(settings, "oracle_token", secret)
+
+        lines = [
+            _render({"error": "isekai token mismatch"}, "isekai_token_validation_failed"),
+            _render(
+                {
+                    "actor": "player:7",
+                    "offer_id": "offer:player:7:1",
+                    "waited_s": 1.5,
+                    "candidate_jobs": 2,
+                    "ready": 1,
+                    "unfinished": 1,
+                    "retired": 0,
+                    "deadline_hit": True,
+                    "exhausted": False,
+                }
+            ),
+        ]
+
+        for line in lines:
+            assert secret not in line
+
+    def test_player_ids_render_as_the_actor_ref_pseudonym(self) -> None:
+        ref = body_service.actor_ref("player:7")
+        uuid_actor = f"player:{uuid4()}"
+        extra = {
+            "actor": "player:7",
+            "offer_id": "offer:player:7:3",
+            "teacher": "npc:persona:r1:0:2",
+            "path": "/worlds/w/actors/player:7/skills",
+            "replay_key": json.dumps(["death", "w", "player:7", 3]),
+            "uuid_actor": uuid_actor,
+        }
+
+        line = _render(extra)
+
+        assert len(ref) == body_service.ACTOR_REF_LENGTH
+        assert f"actor={ref}" in line
+        assert f"offer_id=offer:{ref}:3" in line
+        assert "teacher=npc:persona:r1:0:2" in line
+        assert f"path=/worlds/w/actors/{ref}/skills" in line
+        assert ref in line.split("replay_key=")[1].split(" uuid_actor=")[0]
+        assert f"uuid_actor={body_service.actor_ref(uuid_actor)}" in line
+        assert "player:" not in line
+        assert line.count(ref) == 4  # actor, offer_id, path, replay_key
+
+    def test_message_text_is_not_scrubbed(self) -> None:
+        line = _render(None, "actor_credit_pruned_actor actor=player:7")
+
+        assert line == "INFO n: actor_credit_pruned_actor actor=player:7"
+
+    def test_credentialed_url_userinfo_is_stripped(self) -> None:
+        line = _render({"error": "boom http://user:pw@host/x"})
+
+        assert "user:pw@" not in line
+        assert line == f'{BARE} error="boom http://host/x"'

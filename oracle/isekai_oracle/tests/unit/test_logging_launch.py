@@ -21,16 +21,21 @@ _LAUNCH_SCRIPT = textwrap.dedent(
     import logging, uvicorn
     {preamble}
     uvicorn.Config("isekai_oracle.main:app").load()
-    logging.getLogger("isekai_oracle.probe").info("probe-line")
+    logging.getLogger("isekai_oracle.probe").info("probe-line"{extra})
     """
 )
 
 
-def _launch(tmp_path: Path, log_level: str, preamble: str = "") -> subprocess.CompletedProcess[str]:
-    """Run the launch script in a fresh interpreter with LOG_LEVEL set."""
+def _launch(
+    tmp_path: Path, log_level: str, preamble: str = "", extra: str = ""
+) -> subprocess.CompletedProcess[str]:
+    """Run the launch script in a fresh interpreter with LOG_LEVEL set.
+
+    ``extra`` is source text appended to the probe call's arguments.
+    """
     env = {**os.environ, "LOG_LEVEL": log_level}
     return subprocess.run(
-        [sys.executable, "-c", _LAUNCH_SCRIPT.format(preamble=preamble)],
+        [sys.executable, "-c", _LAUNCH_SCRIPT.format(preamble=preamble, extra=extra)],
         cwd=tmp_path,  # no stray .env
         env=env,
         capture_output=True,
@@ -62,3 +67,13 @@ def test_preconfigured_root_is_not_doubled(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert (result.stdout + result.stderr).count(PROBE_LINE) == 1
+
+
+def test_plain_uvicorn_launch_renders_extras(tmp_path: Path) -> None:
+    extra = ', extra={"waited_s": 1.5, "ready": 2, "email": "a@example.com"}'
+
+    result = _launch(tmp_path, "info", extra=extra)
+
+    assert result.returncode == 0, result.stderr
+    assert (result.stdout + result.stderr).count(f"{PROBE_LINE} ready=2 waited_s=1.5") == 1
+    assert "a@example.com" not in result.stdout + result.stderr
