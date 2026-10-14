@@ -141,15 +141,36 @@ paragraph.
 The two shared slots are handed out by priority (#656,
 `invention/model_slots.py`). Level-up offer candidates are admitted ahead of
 every other queued model call (mining, account, rotation, persona, backfill,
-taunt, conversation) that has waited less than the 55 s collection window
-(`OFFER_PRIORITY_WINDOW_S`, which `offer_service.OFFER_DEADLINE_S` aliases).
-That guarantee holds only against default waiters younger than the window: a
-default waiter that has waited the window outranks fresh offers, and an offer
-waiter that has waited it, or whose offer was answered or retired, drops to
-default. A call already inside the model is not preempted and holds its slot
-across retries, so an offer waits for the in-flight calls and, under a
-sustained backlog of aged default waiters, behind those too. Reorder only: no
-slot is reserved for offers.
+taunt, conversation) that has waited less than the offer window,
+`ORACLE_OFFER_DEADLINE_S` (#663): default 55 s, floor 0.25 s (one collection
+poll), and at most `ORACLE_MODEL_TIMEOUT_S`, checked at startup only when the
+window is set explicitly. That guarantee holds only against default waiters
+younger than the window: a default waiter that has waited the window outranks
+fresh offers, and an offer waiter that has waited it, or whose offer was
+answered or retired, drops to default. A call already inside the model is not
+preempted and holds its slot across retries, so an offer waits for the
+in-flight calls and, under a sustained backlog of aged default waiters, behind
+those too. Reorder only: no slot is reserved for offers.
+
+The one setting is both the offer collection deadline (`offer_service._collect`)
+and that aging window. Raised to 300 s, a fresh offer outranks default waiters
+(floor generation, personas, mining, the account) for up to 300 s instead of
+55 s, and an aged default waiter outranks offers only after 300 s.
+
+The window pairs with the game's level-up listening window,
+`LISTENING_DEADLINE_MS` (60 000 ms in `game/run/run_level_up.gd`), and nothing
+mechanical ties the two. The game's window must be at least this value plus
+its poll headroom (the game nudges the oracle every 2 s,
+`OFFER_POLL_INTERVAL_MS`, plus a round trip); otherwise the game gives up and
+falls back to canned upgrades while the oracle still holds model slots for a
+menu nobody waits on. Startup logs both `ORACLE_MODEL_TIMEOUT_S` and
+`ORACLE_OFFER_DEADLINE_S` once at INFO with this pairing; there is no check.
+Raising the game side is a separate ticket.
+
+Evaluation sweeps stamp each offer row with `batch_deadline_s`, the window its
+batch ran under, and the report prints that window; rows without the stamp (a
+play export, or a sweep from before it) are read against the aggregating
+process's `ORACLE_OFFER_DEADLINE_S`.
 
 The rotation grammar (RFC 0010 A5, D-GROW)
 is what the stair grows between rotations, in the contract's
