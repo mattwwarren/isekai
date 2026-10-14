@@ -100,6 +100,7 @@ func choose(choice_id: String) -> bool:
 	if arena.is_multiplayer_authority():
 		if not arena.run_level_up._complete_level_up(player, choice_id):
 			return false
+		arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_PICK)
 		resolve_choice(true)
 		return true
 	return _choose_remote(choice_id)

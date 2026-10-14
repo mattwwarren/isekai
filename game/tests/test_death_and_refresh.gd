@@ -177,7 +177,7 @@ func test_a_killing_strikes_death_frame_is_sequenced_before_its_strike_event() -
 
 
 ## Operator note 3 (#486): a downed player's landed aggress is the one blow that
-## kills a hostile from the floor (`TurnBasedCombat._apply_downed_outcome`). The
+## kills a hostile from the floor (`GameOverFlow._apply_downed_outcome`). The
 ## hostile dies inside that resolution, so its defeat is credited and the heal
 ## applied while the victor is still downed — and nothing in that path breaks.
 func test_a_downed_players_aggress_kills_its_downer_at_the_blow() -> void:

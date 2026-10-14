@@ -6,7 +6,7 @@ extends RefCounted
 ## may buy one more, and what that costs, paid from the skills it does not name.
 ##
 ## Static and value-taking, like `DownedResolver` beside it and `RunSlots`:
-## `TurnBasedCombat._let_go` reads the body's `slots` entry and ledger and hands
+## `GameOverFlow._let_go` reads the body's `slots` entry and ledger and hands
 ## them over, so this never touches `RunState` and owns only the rules. Whether
 ## each named skill is the body's own is `PlayerActor.can_keep_skills`, checked
 ## after these.

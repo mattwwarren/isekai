@@ -238,6 +238,31 @@ func test_answering_a_call_out_is_a_no_op_off_the_responders_own_turn() -> void:
 	)
 
 
+## #635 (R11): an idle-protected body's call-out answer is the input that ends
+## its protection and queues it at the back at that moment; off its turn the
+## answer itself is still refused, so nothing else changes.
+func test_a_call_out_answer_releases_and_queues_a_host_body_last() -> void:
+	var a := _called_out_ally()
+	var b: PlayerActor = _arena.actor_for_id("player:b")
+	var c: PlayerActor = _arena.actor_for_id("player:c")
+	var turns := _arena.turn_controller
+	TestSupport.expire_idle_turn(_arena)
+	assert_bool(b.turn_idle_protected).is_true()
+	assert_object(turns._turn_player).is_same(c)
+	var turn := turns.turn_index
+	var frames_before := _panel_frames.size()
+
+	_ask_as(b)
+	turns.request_answer_call_out(b.actor_id, a.actor_id)
+
+	assert_bool(b.turn_idle_protected).is_false()
+	assert_array(turns._turn_queue).contains_exactly([c, b])
+	assert_bool(a.is_downed).is_true()
+	assert_bool(a.awaiting_call_out).is_true()
+	assert_int(_panel_frames.size()).is_equal(frames_before)
+	assert_int(turns.turn_index).is_equal(turn)
+
+
 ## A living player cannot stand up any downed body for free — only one that
 ## asked, and whose ask is still open.
 func test_answering_with_no_open_call_out_is_a_no_op() -> void:

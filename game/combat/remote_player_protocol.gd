@@ -40,7 +40,7 @@ func receive_legacy_move_request(actor_id: String, sender_id: int) -> void:
 		return
 	if turns._is_audited(player) and not turns._pair_remote_move(player):
 		return
-	turns._begin_or_join_battle(player)
+	turns._begin_or_join_battle(player, true)
 	turns._finish_player_move(player)
 
 

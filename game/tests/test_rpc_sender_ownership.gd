@@ -8,9 +8,9 @@ extends GdUnitTestSuite
 # sender, so those pins assert on the sender's own body, the one a lost compare
 # would act on.
 
-const _STEP := Vector2(32.0, 0.0)
-const _REMOTE_AT := Vector2(2000.0, 0.0)
-const _NEAR := Vector2(TestSupport.POSITION_EPSILON, TestSupport.POSITION_EPSILON)
+const _STEP := NetLoopback.STEP
+const _REMOTE_AT := NetLoopback.REMOTE_AT
+const _NEAR := NetLoopback.NEAR
 const _RITE := "skill:loan:borrowed-step"
 
 var _net: NetLoopback
@@ -294,27 +294,13 @@ func test_a_remote_oracle_offer_choice_naming_the_hosts_body_is_refused() -> voi
 	assert_bool(level_up._awaiting_oracle_grant.has("player:nobody")).is_false()
 
 
-## The fixture, asserted; an empty result already failed the case. A deliberate
-## copy of `test_remote_step_authority.gd`'s `_fight()` (#508, R3 option B), so
-## this ticket leaves that suite and `NetLoopback` untouched.
+## The fixture, asserted; an empty result already failed the case.
 func _fight(remote_hostile := true) -> Dictionary:
-	var fight := await _net.spawn_two_body_fight(remote_hostile)
-	assert_bool(fight.is_empty()).override_failure_message("loopback never connected").is_false()
-	if not fight.is_empty():
-		# One shared physics space: the host must not be pushed off the client's
-		# copy of it and walk, charging the run clock the cases here assert on.
-		(fight["server_host"] as PlayerActor).collision_mask = 0
-	return fight
+	return await _net.fight(self, remote_hostile)
 
 
-## The host spends its turn, which opens the remote's. A deliberate copy of
-## `test_remote_step_authority.gd`'s `_open_the_remotes_turn()` (#508, R3
-## option B), for the same reason as `_fight()`.
 func _open_the_remotes_turn(fight: Dictionary) -> void:
-	var turns := _net.server_arena.turn_controller
-	turns.request_player_move((fight["server_host"] as PlayerActor).actor_id)
-	assert_int(turns.turn_index).is_equal(2)
-	assert_object(turns._turn_player).is_same(fight["server_remote"])
+	_net.open_the_remotes_turn(self, fight)
 
 
 ## The `connect_peers()` path with no fight, as `test_networking_authority.gd`

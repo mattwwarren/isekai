@@ -851,6 +851,36 @@ static func open_level_up_on_link(
 	return screen
 
 
+## `front` at the head of one fight and `behind` queued after it, both beside one
+## inert hostile freed with `suite`, with the turn clock on. Bodies join before
+## they owe: an owing body is not admitted. Takes the suite for `auto_free()` and
+## the assertion, which are instance methods on `GdUnitTestSuite`.
+static func two_body_fight(
+	suite: GdUnitTestSuite, arena: Arena, front: PlayerActor, behind: PlayerActor
+) -> TurnBasedCombat:
+	var turns := arena.turn_controller
+	turns.enabled = true
+	front.global_position = Vector2.ZERO
+	behind.global_position = Vector2(0.0, 40.0)
+	var enemy: EnemySquare = suite.auto_free(
+		add_enemy_to_arena(arena, "enemy:beat", Vector2(40.0, 0.0))
+	)
+	enemy.process_mode = Node.PROCESS_MODE_DISABLED
+	turns._begin_or_join_battle(front)
+	turns._begin_or_join_battle(behind)
+	suite.assert_object(turns._turn_player).is_same(front)
+	return turns
+
+
+## Expires `arena`'s undecided front turn now (#635): one authority frame arms
+## the idle bound, the next is its last. Direct calls, never a 30 s wait.
+static func expire_idle_turn(arena: Arena) -> void:
+	var turns := arena.turn_controller
+	turns._physics_process(0.0)
+	turns._idle_bound._frames_left = 1
+	turns._physics_process(0.0)
+
+
 ## The offer id `run_level_up` holds for `actor_id`, or empty when it holds none.
 static func live_offer_id(run_level_up: RunLevelUp, actor_id: String) -> String:
 	var state: Dictionary = run_level_up._offer_state.get(actor_id, {})

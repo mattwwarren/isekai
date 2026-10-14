@@ -9,6 +9,16 @@ extends NodeLoopback
 ## `TestSupport.boot_game`, which does the same for `GameBootstrap`'s own bind.
 ## Lives apart from `TestSupport` so that file stays under gdlint's
 ## `max-file-lines`, beside `NodeLoopback`, which it extends.
+##
+## The two-body fight helpers below take the calling suite wherever they assert:
+## the assertion methods live on `GdUnitTestSuite`, which this class does not
+## extend.
+
+## One board step along x: from the fixture's remote at `REMOTE_AT`, still well
+## inside the reach of its hostile 40 px away.
+const STEP := Vector2(32.0, 0.0)
+const REMOTE_AT := Vector2(2000.0, 0.0)
+const NEAR := Vector2(TestSupport.POSITION_EPSILON, TestSupport.POSITION_EPSILON)
 
 var server_arena: Arena
 var client_arena: Arena
@@ -64,17 +74,16 @@ func spawn_two_body_fight(remote_hostile := true) -> Dictionary:
 	turns.enabled = true
 	server_arena.run_state.embers = 0
 	server_host.global_position = Vector2.ZERO
-	var remote_at := Vector2(2000.0, 0.0)
-	client_remote.position = remote_at
+	client_remote.position = REMOTE_AT
 	await pump_until(
 		func() -> bool:
 			return (
-				server_remote.global_position.distance_to(remote_at) < TestSupport.POSITION_EPSILON
+				server_remote.global_position.distance_to(REMOTE_AT) < TestSupport.POSITION_EPSILON
 			)
 	)
 	# The audit takes the jump as a warp before any hostile is near it.
 	await TestSupport.advance_one_physics_frame(server_arena)
-	var fights := [Vector2.ZERO, remote_at] if remote_hostile else [Vector2.ZERO]
+	var fights := [Vector2.ZERO, REMOTE_AT] if remote_hostile else [Vector2.ZERO]
 	for at: Vector2 in fights:
 		var enemy := TestSupport.add_enemy_to_arena(
 			server_arena, "enemy:at-%d" % int(at.x), at + Vector2(40.0, 0.0)
@@ -85,6 +94,120 @@ func spawn_two_body_fight(remote_hostile := true) -> Dictionary:
 	return {
 		"client_remote": client_remote, "server_remote": server_remote, "server_host": server_host
 	}
+
+
+## `spawn_two_body_fight`, asserted; an empty result already failed the case.
+func fight(suite: GdUnitTestSuite, remote_hostile := true) -> Dictionary:
+	var spawned := await spawn_two_body_fight(remote_hostile)
+	(
+		suite
+		. assert_bool(spawned.is_empty())
+		. override_failure_message("loopback never connected")
+		. is_false()
+	)
+	if not spawned.is_empty():
+		# One shared physics space: the host must not be pushed off the client's
+		# copy of it and walk, charging the run clock the cases here assert on.
+		(spawned["server_host"] as PlayerActor).collision_mask = 0
+	return spawned
+
+
+## The host spends its turn, which opens the remote's.
+func open_the_remotes_turn(suite: GdUnitTestSuite, spawned: Dictionary) -> void:
+	var turns := server_arena.turn_controller
+	turns.request_player_move((spawned["server_host"] as PlayerActor).actor_id)
+	suite.assert_int(turns.turn_index).is_equal(2)
+	suite.assert_object(turns._turn_player).is_same(spawned["server_remote"])
+
+
+## The remote's move RPC, sent from the client arena.
+func request_move(server_remote: PlayerActor) -> void:
+	client_arena.turn_controller.request_player_move.rpc_id(1, server_remote.actor_id)
+
+
+## Moves the remote client's body by `delta` and pumps until the server's copy
+## shows it, before any audit tick has had to run.
+func displace(spawned: Dictionary, delta: Vector2) -> void:
+	var client_remote: PlayerActor = spawned["client_remote"]
+	var server_remote: PlayerActor = spawned["server_remote"]
+	var to := client_remote.position + delta
+	client_remote.position = to
+	await pump_until(
+		func() -> bool:
+			return server_remote.global_position.distance_to(to) < TestSupport.POSITION_EPSILON
+	)
+
+
+## One `STEP` that the audit holds for its move RPC.
+func hold_step(suite: GdUnitTestSuite, spawned: Dictionary) -> void:
+	var server_remote: PlayerActor = spawned["server_remote"]
+	await displace(spawned, STEP)
+	await advance_frames(suite, 1)
+	(
+		suite
+		. assert_bool(server_arena.turn_controller._step_audit.is_held(server_remote.actor_id))
+		. override_failure_message("the step was not held for its move RPC")
+		. is_true()
+	)
+
+
+## A hostile 16 px past the remote's reach along x, so one step crosses into it.
+func add_hostile_beside_reach(suite: GdUnitTestSuite, spawned: Dictionary) -> EnemySquare:
+	var server_remote: PlayerActor = spawned["server_remote"]
+	var hostile := TestSupport.add_enemy_to_arena(server_arena, "enemy:beside-reach", Vector2.ZERO)
+	hostile.process_mode = Node.PROCESS_MODE_DISABLED
+	var gap := (
+		TurnBasedCombat.reach_px(server_remote)
+		+ server_remote.half_extent()
+		+ hostile.half_extent()
+		+ 16.0
+	)
+	hostile.global_position = server_remote.global_position + Vector2(gap, 0.0)
+	suite.assert_bool(server_arena.turn_controller.is_combat_for(server_remote)).is_false()
+	return hostile
+
+
+## The remote at its anchor with the turn index and its turns taken unchanged.
+func assert_refused_at_the_anchor(
+	suite: GdUnitTestSuite, spawned: Dictionary, turn: int, taken: int
+) -> void:
+	var server_remote: PlayerActor = spawned["server_remote"]
+	assert_at(suite, spawned, REMOTE_AT)
+	suite.assert_int(server_arena.turn_controller.turn_index).is_equal(turn)
+	suite.assert_int(server_remote.turns_taken).is_equal(taken)
+
+
+## Pumps until both copies of the remote are at `at`.
+func settled_at(spawned: Dictionary, at: Vector2) -> void:
+	var client_remote: PlayerActor = spawned["client_remote"]
+	var server_remote: PlayerActor = spawned["server_remote"]
+	await pump_until(
+		func() -> bool:
+			return (
+				client_remote.position.distance_to(at) < TestSupport.POSITION_EPSILON
+				and server_remote.global_position.distance_to(at) < TestSupport.POSITION_EPSILON
+			)
+	)
+
+
+## Both copies of the remote at `at`, within `NEAR`.
+func assert_at(suite: GdUnitTestSuite, spawned: Dictionary, at: Vector2) -> void:
+	var client_remote: PlayerActor = spawned["client_remote"]
+	var server_remote: PlayerActor = spawned["server_remote"]
+	suite.assert_vector(client_remote.position).is_equal_approx(at, NEAR)
+	suite.assert_vector(server_remote.global_position).is_equal_approx(at, NEAR)
+
+
+## The server's accepted position for the remote, or `Vector2.INF` with none.
+func anchor_of(server_remote: PlayerActor) -> Vector2:
+	var turns := server_arena.turn_controller
+	return turns._step_audit.anchor_of(server_remote.actor_id, Vector2.INF)
+
+
+## `count` complete physics frames.
+func advance_frames(suite: Node, count: int) -> void:
+	for _frame: int in count:
+		await TestSupport.advance_one_physics_frame(suite)
 
 
 ## Order matters: the replicated actors have to leave the tree while their

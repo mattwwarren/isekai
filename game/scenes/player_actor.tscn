@@ -185,6 +185,9 @@ properties/45/replication_mode = 1
 properties/46/path = NodePath(".:turn_input_allowed")
 properties/46/spawn = true
 properties/46/replication_mode = 1
+properties/47/path = NodePath(".:turn_idle_protected")
+properties/47/spawn = true
+properties/47/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

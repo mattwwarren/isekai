@@ -10,9 +10,9 @@ extends GdUnitTestSuite
 
 ## One board step along x: from the fixture's remote at (2000, 0), still well
 ## inside the reach of its hostile 40 px away.
-const _STEP := Vector2(32.0, 0.0)
-const _REMOTE_AT := Vector2(2000.0, 0.0)
-const _NEAR := Vector2(TestSupport.POSITION_EPSILON, TestSupport.POSITION_EPSILON)
+const _STEP := NetLoopback.STEP
+const _REMOTE_AT := NetLoopback.REMOTE_AT
+const _NEAR := NetLoopback.NEAR
 
 var _net: NetLoopback
 
@@ -800,68 +800,27 @@ func _assert_relocated_once_to_the_placement(fight: Dictionary) -> void:
 
 ## The fixture, asserted; an empty result already failed the case.
 func _fight(remote_hostile := true) -> Dictionary:
-	var fight := await _net.spawn_two_body_fight(remote_hostile)
-	assert_bool(fight.is_empty()).override_failure_message("loopback never connected").is_false()
-	if not fight.is_empty():
-		# One shared physics space: the host must not be pushed off the client's
-		# copy of it and walk, charging the run clock the cases here assert on.
-		(fight["server_host"] as PlayerActor).collision_mask = 0
-	return fight
+	return await _net.fight(self, remote_hostile)
 
 
-## The host spends its turn, which opens the remote's.
 func _open_the_remotes_turn(fight: Dictionary) -> void:
-	var turns := _net.server_arena.turn_controller
-	turns.request_player_move((fight["server_host"] as PlayerActor).actor_id)
-	assert_int(turns.turn_index).is_equal(2)
-	assert_object(turns._turn_player).is_same(fight["server_remote"])
+	_net.open_the_remotes_turn(self, fight)
 
 
 func _request_move(server_remote: PlayerActor) -> void:
-	_net.client_arena.turn_controller.request_player_move.rpc_id(1, server_remote.actor_id)
+	_net.request_move(server_remote)
 
 
-## Moves the remote client's body by `delta` and pumps until the server's copy
-## shows it, before any audit tick has had to run.
 func _displace(fight: Dictionary, delta: Vector2) -> void:
-	var client_remote: PlayerActor = fight["client_remote"]
-	var server_remote: PlayerActor = fight["server_remote"]
-	var to := client_remote.position + delta
-	client_remote.position = to
-	await _net.pump_until(
-		func() -> bool:
-			return server_remote.global_position.distance_to(to) < TestSupport.POSITION_EPSILON
-	)
+	await _net.displace(fight, delta)
 
 
-## One 32 px step that the audit holds for its move RPC.
 func _hold_step(fight: Dictionary) -> void:
-	var server_remote: PlayerActor = fight["server_remote"]
-	await _displace(fight, _STEP)
-	await _advance_physics_frames(1)
-	(
-		assert_bool(_net.server_arena.turn_controller._step_audit.is_held(server_remote.actor_id))
-		. override_failure_message("the step was not held for its move RPC")
-		. is_true()
-	)
+	await _net.hold_step(self, fight)
 
 
-## A hostile 16 px past the remote's reach along x, so one step crosses into it.
 func _add_hostile_beside_reach(fight: Dictionary) -> EnemySquare:
-	var server_remote: PlayerActor = fight["server_remote"]
-	var hostile := TestSupport.add_enemy_to_arena(
-		_net.server_arena, "enemy:beside-reach", Vector2.ZERO
-	)
-	hostile.process_mode = Node.PROCESS_MODE_DISABLED
-	var gap := (
-		TurnBasedCombat.reach_px(server_remote)
-		+ server_remote.half_extent()
-		+ hostile.half_extent()
-		+ 16.0
-	)
-	hostile.global_position = server_remote.global_position + Vector2(gap, 0.0)
-	assert_bool(_net.server_arena.turn_controller.is_combat_for(server_remote)).is_false()
-	return hostile
+	return _net.add_hostile_beside_reach(self, fight)
 
 
 ## R15's setup: no fight running anywhere. The battle ends first so no tell
@@ -890,39 +849,23 @@ func _assert_paired_as_opener(fight: Dictionary, taken: int) -> void:
 
 
 func _assert_refused_at_the_anchor(fight: Dictionary, turn: int, taken: int) -> void:
-	var server_remote: PlayerActor = fight["server_remote"]
-	_assert_at(fight, _REMOTE_AT)
-	assert_int(_net.server_arena.turn_controller.turn_index).is_equal(turn)
-	assert_int(server_remote.turns_taken).is_equal(taken)
+	_net.assert_refused_at_the_anchor(self, fight, turn, taken)
 
 
 func _settled_at(fight: Dictionary, at: Vector2) -> void:
-	var client_remote: PlayerActor = fight["client_remote"]
-	var server_remote: PlayerActor = fight["server_remote"]
-	await _net.pump_until(
-		func() -> bool:
-			return (
-				client_remote.position.distance_to(at) < TestSupport.POSITION_EPSILON
-				and server_remote.global_position.distance_to(at) < TestSupport.POSITION_EPSILON
-			)
-	)
+	await _net.settled_at(fight, at)
 
 
 func _assert_at(fight: Dictionary, at: Vector2) -> void:
-	var client_remote: PlayerActor = fight["client_remote"]
-	var server_remote: PlayerActor = fight["server_remote"]
-	assert_vector(client_remote.position).is_equal_approx(at, _NEAR)
-	assert_vector(server_remote.global_position).is_equal_approx(at, _NEAR)
+	_net.assert_at(self, fight, at)
 
 
 func _anchor(server_remote: PlayerActor) -> Vector2:
-	var turns := _net.server_arena.turn_controller
-	return turns._step_audit.anchor_of(server_remote.actor_id, Vector2.INF)
+	return _net.anchor_of(server_remote)
 
 
 func _advance_physics_frames(count: int) -> void:
-	for _frame: int in count:
-		await TestSupport.advance_one_physics_frame(self)
+	await _net.advance_frames(self, count)
 
 
 func _substitute(body: PlayerActor, from: String, to: String) -> void:

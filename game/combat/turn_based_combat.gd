@@ -16,6 +16,7 @@ enum Phase { PLAYER, ENEMY }
 
 const STRIP_ARCHETYPE_KEY := "archetype"
 const STRIP_COUNT_KEY := "count"
+const REMOTE_STEP_RELEASED_OFF_TURN := "released_off_turn"
 
 const TURN_ACTIONS := [
 	"dodge",
@@ -68,6 +69,8 @@ var _tracked_hostiles: Dictionary = {}
 var _beat_floor := 0
 ## The server's accepted position for every remote body (D-AUTH, #497).
 var _step_audit := RemoteStepAudit.new()
+## The undecided-front bound (D-ORDER, #635); `_release_idle` is its one door.
+var _idle_bound := TurnIdleBound.new()
 
 @onready var _remote_player_protocol: RemotePlayerProtocol = $RemotePlayerProtocol
 
@@ -83,6 +86,7 @@ func _physics_process(_delta: float) -> void:
 	# is about to revert, and with no battle started, since a walk is judged too.
 	_audit_remote_players()
 	if not _battle_started:
+		_tick_idle_bound()
 		return
 	# Any queued player who is gone or out of a fight drops out alone; the fight
 	# ends only when nobody is left in it. A peer disconnect can queue_free a
@@ -98,6 +102,38 @@ func _physics_process(_delta: float) -> void:
 		if not is_instance_valid(entry) or not is_combat_for(entry as PlayerActor):
 			_remove_queue_slot(index)
 	_remote_player_protocol.sync_turn_permissions()
+	_tick_idle_bound()
+
+
+## D-ORDER's bound on an undecided front: an expired front is protected, so it
+## leaves the queue unspent. A released body that could not join yet joins on
+## the first frame it may act; one already queued needs nothing more.
+func _tick_idle_bound() -> void:
+	var front: PlayerActor = null
+	if _battle_started and phase == Phase.PLAYER and is_combat_for(_turn_player):
+		front = _turn_player
+	var expired := _idle_bound.tick(front, turn_index, front != null and _pick_owed(front))
+	if expired != null and _idle_bound.protect(expired):
+		_remove_from_queue(expired)
+	for body: PlayerActor in _idle_bound.unjoined():
+		if _turn_queue.has(body):
+			_idle_bound.joined(body)
+		elif _body_may_act(body):
+			_begin_or_join_battle(body)
+			_idle_bound.joined(body)
+
+
+## The one door to the idle bound's release (R9h). Clients reach the release
+## sites too, so only the authority releases.
+func _release_idle(player: PlayerActor, reason: String) -> bool:
+	return is_multiplayer_authority() and _idle_bound.release(player, reason)
+
+
+## A release at a site with no join of its own: the released body joins the back
+## of the queue at that moment (D-ORDER).
+func _release_and_join(player: PlayerActor, reason: String) -> void:
+	if _release_idle(player, reason):
+		_begin_or_join_battle(player)
 
 
 ## An actor's readable battle radius is the widest targeted verb available to
@@ -284,14 +320,17 @@ func begin_battle(player: PlayerActor) -> void:
 
 ## The one explicit place a fight begins or a player joins one already in
 ## progress (D-TURN, D-ORDER). Called only where a player's own body is
-## actually attempting a turn-spending decision while within combat range —
-## a verb request, a movement step, or the per-frame combat gate for the
-## local player's own body. `is_player_turn` and `can_player_act` are pure
-## reads and never call this themselves.
+## actually attempting a decision while within combat range — a verb request,
+## a movement step, an input that ends an idle protection, or the per-frame
+## combat gate for the local player's own body. `is_player_turn` and
+## `can_player_act` are pure reads and never call this themselves.
 ##
 ## A remote body's displacement is judged first, ahead of the frozen-body return,
-## so the fight is never joined at a step the server has not accepted.
-func _begin_or_join_battle(player: PlayerActor) -> void:
+## so the fight is never joined at a step the server has not accepted. A
+## `decided` caller is a decision request, which ends an idle protection first.
+func _begin_or_join_battle(player: PlayerActor, decided := false) -> void:
+	if decided:
+		_release_idle(player, TurnIdleBound.REASON_DECISION)
 	_audit_remote_step(player)
 	if not _body_may_act(player):
 		return
@@ -490,7 +529,7 @@ func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 	)
 	if remote_owner and (player._remote_move_pending or player._remote_move_waiting_for_turn):
 		return false
-	_begin_or_join_battle(player)
+	_begin_or_join_battle(player, player != null and not direction.is_zero_approx())
 	if (
 		player == null
 		or direction.is_zero_approx()
@@ -519,14 +558,25 @@ func request_player_move(actor_id: String) -> void:
 
 
 func _pair_remote_move(player: PlayerActor) -> bool:
+	# A move RPC is a decision request: it releases before the audit reads combat.
+	var released := _release_idle(player, TurnIdleBound.REASON_DECISION)
 	var audit_result := _audit_remote_step(player, false)
 	if str(audit_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
+		if released:
+			_begin_or_join_battle(player)
 		return false
 	var join := _may_join_now(player)
 	if not _may_decide_now(player) and not join:
 		return false
 	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
 	var fighting_at_anchor := player.is_targetable() and _opponent_within_reach(player, anchor)
+	# Refused off its turn like the host's releasing step (R6), and before
+	# `settle_decision` moves the anchor past anything left to revert.
+	if released and fighting_at_anchor and not _may_decide_now(player):
+		var result := _step_audit.settle_non_move(player.actor_id, player.global_position)
+		_revert_remote_step(player, result, REMOTE_STEP_RELEASED_OFF_TURN)
+		_begin_or_join_battle(player)
+		return false
 	var credit_ok := fighting_at_anchor or join
 	_step_audit.settle_decision(player.actor_id, player.global_position, credit_ok)
 	return true
@@ -594,7 +644,7 @@ func _finish_player_move(player: PlayerActor) -> void:
 ## then the affordability check that may fall the body through: a spend that
 ## leaves nothing payable is followed by the death with nothing kept, not by a
 ## panel offering only let go. Let go itself is paid by nothing and branches off
-## before any of that (`_let_go`): it reads only `kept_skill_ids` and
+## before any of that (`GameOverFlow._let_go`): it reads only `kept_skill_ids` and
 ## `bought_slot`, never `paid_with` or `skill_id`.
 ##
 ## Only a ceiling payment is recorded for meditation to restore (D-DOWNED); a
@@ -622,7 +672,7 @@ func request_downed_action(
 	):
 		return
 	if option == DownedResolver.LET_GO:
-		_let_go(player, kept_skill_ids, bought_slot)
+		_arena.game_over._let_go(player, kept_skill_ids, bought_slot)
 		return
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(skill_id)
@@ -638,8 +688,9 @@ func request_downed_action(
 		_arena._sync_run_state_to_all_players()
 	var ember_paid := option == DownedResolver.CALL_OUT and _arena.run_state.embers > 0
 	var downing_ordinal := _arena.run_state.downing_count(player.actor_id)
+	var rng := _arena.game_over._downed_rng(player)
 	var result := DownedResolver.resolve(
-		option, player.hp_max, params, _downed_rng(player), ember_paid, paid_with, downing_ordinal
+		option, player.hp_max, params, rng, ember_paid, paid_with, downing_ordinal
 	)
 	player._downed_panel_attempts += 1
 	player.hp_max = float(result["hp_max"])
@@ -647,45 +698,16 @@ func request_downed_action(
 		player._downed_ceiling_spent += float(result["cost"])
 	elif paid_with == ContractLinkChecks.PAID_WITH_SKILL and not OracleLink.is_active():
 		SkillLedger.sacrifice_skill(player.actor_id, skill_id, float(result["cost"]))
-	_apply_downed_outcome(player, option, result)
+	_arena.game_over._apply_downed_outcome(player, option, result)
 	# D-ORDER: a call-out no ember paid for stays open for a living ally to
 	# answer on their turn; one that landed closes it. Here rather than in
-	# `_apply_downed_outcome`, which returns before its CALL_OUT branch on a fail.
+	# `GameOverFlow._apply_downed_outcome`, which returns before CALL_OUT on a fail.
 	if option == DownedResolver.CALL_OUT:
 		player.awaiting_call_out = str(result["outcome"]) == DownedResolver.FAIL
 	_arena.game_over._report_persona_panel_resolved(
 		player, option, str(result["outcome"]), float(result["cost"]), paid_with, skill_id
 	)
 	_arena.game_over._check_downed_afford_or_die(player)
-
-
-## Let go (D-DEATH, RFC 0007 B3, RFC 0011): the body names the skills
-## it keeps — any it holds, whatever their proficiency — or none, and dies. It
-## pays nothing, draws no roll, and reports one free `panel_resolved` frame ahead
-## of the death, which is the ordinary one and settles what is kept once the
-## death beat ends. The list must fit the body's slots (`DownedKeep`, cap first),
-## and a buy must be one more than it holds and paid from the skills it does not
-## name; then every name must be the body's own. Anything else is a no-op, like
-## every other invalid request. The slots entry is never written here: whether a
-## buy took is the oracle's answer to the death frame.
-func _let_go(player: PlayerActor, kept: PackedStringArray, bought: bool) -> void:
-	var slots := _arena.run_state.body_slots
-	var held := RunSlots.held_for(slots, player.actor_id)
-	var unlocked := RunSlots.unlocked_for(slots, player.actor_id)
-	var price := RunSlots.next_price_for(slots, player.actor_id)
-	var owned := SkillLedger.skills_for(player.actor_id)
-	if not DownedKeep.accepts(kept, owned, held, unlocked, price, bought):
-		return
-	if not player.can_keep_skills(kept):
-		return
-	player._pending_death_kept_skill_ids = kept
-	player._pending_death_bought_slot = bought
-	player._pending_death_was_let_go = true
-	player.is_downed = false
-	_arena.game_over._report_persona_panel_resolved(
-		player, DownedResolver.LET_GO, DownedResolver.SUCCESS, 0.0
-	)
-	player._on_death()
 
 
 ## A living player spends their own turn standing up a downed ally whose
@@ -708,6 +730,7 @@ func request_answer_call_out(responder_id: String, target_id: String) -> void:
 		return
 	if not _admit_non_move_decision(responder):
 		return
+	_begin_or_join_battle(responder)
 	if (
 		not _battle_started
 		or phase != Phase.PLAYER
@@ -751,48 +774,6 @@ func call_out_awaiting_answer(responder: PlayerActor) -> PlayerActor:
 			if body.is_downed and body.awaiting_call_out:
 				return body
 	return null
-
-
-## What a landed option does to the world. A failure spends and does nothing
-## else; a landed call out stands the body up the same way struggle does,
-## paid for by an ember (D-EMBER) rather than a roll.
-func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictionary) -> void:
-	if str(result["outcome"]) != DownedResolver.SUCCESS:
-		return
-	var params := player.downed_panel_params
-	match option:
-		DownedResolver.STRUGGLE:
-			if bool(result["ends_downed"]):
-				player.is_downed = false
-				player.downed_by = ""
-				player.hp = minf(params.struggle_stand_hp, player.hp_max)
-		DownedResolver.AGGRESS:
-			var downer := _arena.actor_for_id(player.downed_by)
-			if downer != null and downer != player and downer.is_targetable():
-				downer.take_damage(params.aggress_damage, player.actor_id)
-		DownedResolver.ESCAPE:
-			# Disengages only this body (D-ORDER): the fight ends only if nobody
-			# else is still queued in it, and escaping spends nobody else's turn.
-			if _turn_queue.has(player):
-				_remove_from_queue(player)
-		DownedResolver.CALL_OUT:
-			_arena.run_state.embers -= 1
-			_arena.run_state.ember_spent.emit(
-				player.actor_id, _arena.floor_index, RunState.EMBER_PAYER
-			)
-			_arena._sync_run_state_to_all_players()
-			if bool(result["ends_downed"]):
-				player.is_downed = false
-				player.downed_by = ""
-				player.hp = minf(params.call_out_stand_hp, player.hp_max)
-
-
-## Seeded from the run seed and this body's attempt count, the same shape
-## `VerbController._red_rng` keys the red on, so a replay draws the same panel
-## outcomes in the same order.
-func _downed_rng(player: PlayerActor) -> RandomNumberGenerator:
-	var key := "%s|downed|%d" % [player.actor_id, player._downed_panel_attempts]
-	return _arena.run_state.rng_for(key)
 
 
 ## The beat's tells (D-CLOCK): every hostile action due before `player`'s next
@@ -897,8 +878,13 @@ func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 	var result := _step_audit.judge(id, at, ctx)
 	match str(result[RemoteStepAudit.KEY_KIND]):
 		RemoteStepAudit.KIND_WALK:
-			for _step: int in int(result[RemoteStepAudit.KEY_STEPS]):
+			var steps := int(result[RemoteStepAudit.KEY_STEPS])
+			# Released first, so the walk is billed in the released state (R9c).
+			var released := steps > 0 and _release_idle(player, TurnIdleBound.REASON_STEP)
+			for _step: int in steps:
 				_arena.on_turn_consumed(player)
+			if released:
+				_begin_or_join_battle(player)
 		RemoteStepAudit.KIND_REVERT:
 			var reason := "off_turn"
 			if bool(ctx[RemoteStepAudit.CTX_FROZEN]):
@@ -923,12 +909,14 @@ func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 func _audit_context(player: PlayerActor) -> Dictionary:
 	var free_rebase := player.is_dead or player.is_game_over or not _arena.is_floor_loaded()
 	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
+	# A protected body is judged as the same body unprotected (#635).
+	var present := player.is_targetable() or player.turn_idle_protected
 	return {
 		RemoteStepAudit.CTX_FREE_REBASE: free_rebase,
 		RemoteStepAudit.CTX_FROZEN: not free_rebase and (player.is_downed or _pick_owed(player)),
-		RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR:
-		player.is_targetable() and _opponent_within_reach(player, anchor),
-		RemoteStepAudit.CTX_ENDS_IN_COMBAT: is_combat_for(player),
+		RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR: present and _opponent_within_reach(player, anchor),
+		RemoteStepAudit.CTX_ENDS_IN_COMBAT:
+		present and _opponent_within_reach(player, player.global_position),
 		RemoteStepAudit.CTX_MAY_DECIDE: _may_decide_now(player),
 		RemoteStepAudit.CTX_MAY_JOIN: _may_join_now(player),
 	}
@@ -955,6 +943,7 @@ func _correct_remote_position(actor_id: String, to: Vector2) -> void:
 
 
 func _admit_non_move_decision(player: PlayerActor) -> bool:
+	var released := _release_idle(player, TurnIdleBound.REASON_DECISION)
 	if not _is_audited(player):
 		return true
 	_audit_remote_step(player)
@@ -962,6 +951,8 @@ func _admit_non_move_decision(player: PlayerActor) -> bool:
 	if str(result[RemoteStepAudit.KEY_KIND]) != RemoteStepAudit.KIND_REVERT:
 		return true
 	_revert_remote_step(player, result, "held_before_decision")
+	if released:
+		_begin_or_join_battle(player)
 	return false
 
 

@@ -489,6 +489,8 @@ func _request_level_up_choice(actor_id: String, choice_id: String) -> void:
 		)
 		return
 	var accepted := _complete_level_up(player, choice_id)
+	if accepted:
+		arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_PICK)
 	_send_level_up_result(
 		sender_id,
 		actor_id,
@@ -639,6 +641,8 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 		"skill_id": skill_id,
 		"requested_at_ms": Time.get_ticks_msec(),  # wall-clock: round-trip (D-AUTH)
 	}
+	# An answer is an input (D-ORDER); the join waits for the owed pick to clear.
+	arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_OFFER)
 
 
 ## `skill_granted` fires only on the peer that called `apply_grant`, which is
@@ -831,7 +835,7 @@ func reset_for_new_run() -> void:
 ## is spent for them (R18): `LISTENING_DEADLINE_MS`, counted in frames rather
 ## than read off the wall clock. A frame bound can only stretch under load.
 func _pick_window_budget() -> int:
-	return roundi(float(LISTENING_DEADLINE_MS) / 1000.0 * float(Engine.physics_ticks_per_second))
+	return TurnIdleBound.physics_frames(LISTENING_DEADLINE_MS)
 
 
 ## The bounded wait on owed picks (R8): one pass per owing body, then a sweep of

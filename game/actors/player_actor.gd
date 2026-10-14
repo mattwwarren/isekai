@@ -12,6 +12,8 @@ const TURN_MOVE_STEP_PX := 32.0
 ## Whose square this is has to be legible at a glance, so the player's fill is
 ## an identity rather than a disposition reading like every other body's.
 const COLOR_PLAYER := Color(0.85, 0.87, 0.9, 1)
+## An idle-protected body is drawn dimmed on every peer (D-ORDER, #635).
+const COLOR_PLAYER_AWAY := Color(0.85, 0.87, 0.9, 0.45)
 ## Position drift that warrants a hard camera cut when respawning. The authority
 ## now keeps `is_dead` set until the landing exists, so this threshold only
 ## distinguishes a teleport from a same-position respawn; it no longer decides
@@ -45,6 +47,9 @@ var game_over_reason := ""
 ## stop predicting steps while another queued player has the decision.
 var turn_queue_member := false
 var turn_input_allowed := false
+## Server-owned and replicated: the undecided front turn ran out and the body is
+## out of every fight until its next input (D-ORDER, `TurnIdleBound`).
+var turn_idle_protected := false
 
 ## The bonus over `Meditation.BASE_DEPTH` from the last vitals frame. 0.0 is
 ## the base depth, never zero depth. `Meditation.try_meditate` reads it to
@@ -87,7 +92,7 @@ var _turn_distance_px := 0.0
 var _turn_distance_from := Vector2.ZERO
 ## What the death in flight keeps (D-DEATH, RFC 0011): the skills a
 ## let go named, in the order named, or empty for nothing kept. Stamped by
-## `TurnBasedCombat._let_go`, read by the death frame at once and by the ledger
+## `GameOverFlow._let_go`, read by the death frame at once and by the ledger
 ## once the death beat settles it, then cleared. Authority-only.
 var _pending_death_kept_skill_ids := PackedStringArray()
 ## Whether that let go bought one more slot (RFC 0011). Stamped and
@@ -187,7 +192,8 @@ func _physics_process(_delta: float) -> void:
 	var touch_enabled := _touch_controls() != null
 	if turn_based_combat:
 		arena.turn_controller._begin_or_join_battle(self)
-	_poll_turn_based(arena, turn_based_combat, touch_enabled)
+	# A protected body's panel owns its clicks too (D-ORDER, #635).
+	_poll_turn_based(arena, turn_based_combat or turn_idle_protected, touch_enabled)
 
 
 ## The owning peer's input while the turn clock is on: nothing off this body's
@@ -231,6 +237,8 @@ func is_local_player() -> bool:
 
 
 func body_color() -> Color:
+	if turn_idle_protected:
+		return COLOR_PLAYER_AWAY
 	return COLOR_PLAYER
 
 
@@ -245,7 +253,10 @@ func body_color() -> Color:
 ## `TurnBasedCombat.is_combat_for` and `VerbController`'s aim filter all ask it,
 ## and a frozen body inside an aggro radius would otherwise be hit by an enemy
 ## it is not allowed to answer.
+## An idle-protected body is out of reach the same way (D-ORDER, #635).
 func is_targetable() -> bool:
+	if turn_idle_protected:
+		return false
 	return not is_dead and not is_downed and not is_game_over and not _run_not_begun()
 
 

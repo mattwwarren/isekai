@@ -670,18 +670,7 @@ func test_a_canned_click_leaving_a_pick_owed_keeps_the_marker_against_a_re_decid
 ## Host at the front of one fight, guest queued behind it, both beside one inert
 ## hostile. Bodies join before they owe: an owing body is not admitted.
 func _fight() -> TurnBasedCombat:
-	var turns := _arena.turn_controller
-	turns.enabled = true
-	_host.global_position = Vector2.ZERO
-	_guest.global_position = Vector2(0.0, 40.0)
-	var enemy: EnemySquare = auto_free(
-		TestSupport.add_enemy_to_arena(_arena, "enemy:beat", Vector2(40.0, 0.0))
-	)
-	enemy.process_mode = Node.PROCESS_MODE_DISABLED
-	turns._begin_or_join_battle(_host)
-	turns._begin_or_join_battle(_guest)
-	assert_object(turns._turn_player).is_same(_host)
-	return turns
+	return TestSupport.two_body_fight(self, _arena, _host, _guest)
 
 
 ## XP for both bodies, then the menus — the order `_record_hostile_defeat` uses.
