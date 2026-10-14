@@ -1,0 +1,143 @@
+extends GdUnitTestSuite
+
+## `EffectsSummary` reads a leaf condition for the level-up menu without the
+## player seeing the wire shape (#660). A `last_verbs` value is a list of verb
+## triples, and the menu used to print that list verbatim, brackets, quotes and
+## `<null>` included.
+##
+## Pure static suite: no arena, no link. The expected strings are written out
+## literally, so this is a second reading of the grammar rather than an echo of
+## the renderer.
+
+const _DUMP_CHARS: Array[String] = ["[", "]", "{", "}", '"', "<null>"]
+
+
+func test_in_on_last_verbs_spells_alternatives_as_sequences() -> void:
+	var text := _with_when(
+		{
+			"field": "last_verbs",
+			"op": "in",
+			"value": [["dodge", "strike", null], ["dodge", "strike", "strike"]],
+		}
+	)
+
+	assert_str(text).is_equal(
+		"verb.dodge.power +1 (last_verbs in dodge > strike > _ or dodge > strike > strike)"
+	)
+	_assert_clean(text)
+
+
+func test_in_on_last_verbs_single_triple() -> void:
+	var text := _with_when(
+		{"field": "last_verbs", "op": "in", "value": [["strike", "strike", "strike"]]}
+	)
+
+	assert_str(text).is_equal("verb.dodge.power +1 (last_verbs in strike > strike > strike)")
+	_assert_clean(text)
+
+
+func test_eq_on_last_verbs_with_a_nested_list_including_null() -> void:
+	var text := _with_when(
+		{"field": "last_verbs", "op": "eq", "value": [["strike", null, "strike"]]}
+	)
+
+	assert_str(text).contains("strike > _ > strike")
+	_assert_clean(text)
+
+
+func test_eq_on_last_verbs_with_a_flat_triple() -> void:
+	var text := _with_when({"field": "last_verbs", "op": "eq", "value": ["dodge", "strike", null]})
+
+	assert_str(text).is_equal("verb.dodge.power +1 (last_verbs eq dodge > strike > _)")
+	_assert_clean(text)
+
+
+func test_scalar_leaf_values_render_unchanged() -> void:
+	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 30})).is_equal(
+		"verb.dodge.power +1 (hp_pct lt 30)"
+	)
+	# The oracle wire delivers JSON numbers as floats, so this is the real shape.
+	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 30.0})).is_equal(
+		"verb.dodge.power +1 (hp_pct lt 30.0)"
+	)
+	assert_str(_with_when({"field": "target_kind", "op": "eq", "value": "hostile"})).is_equal(
+		"verb.dodge.power +1 (target_kind eq hostile)"
+	)
+	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 0.5})).is_equal(
+		"verb.dodge.power +1 (hp_pct lt %s)" % str(0.5)
+	)
+	assert_str(_with_when({"field": "in_combat", "op": "eq", "value": true})).is_equal(
+		"verb.dodge.power +1 (in_combat eq true)"
+	)
+
+
+func test_non_scalar_values_fall_back_to_conditional() -> void:
+	var values: Array = [
+		{"k": "v"},
+		null,
+		[["strike", "strike"]],
+		# All-or-nothing: one bad alternative makes the whole value unrenderable,
+		# never a partial `last_verbs in strike > strike > strike`.
+		[["strike", "strike", "strike"], ["strike"]],
+		[1, 2, 3],
+		[],
+	]
+	for value: Variant in values:
+		var text := _with_when({"field": "last_verbs", "op": "in", "value": value})
+		assert_str(text).is_equal("verb.dodge.power +1 (conditional)")
+		_assert_clean(text)
+
+	var other_field := _with_when(
+		{"field": "target_kind", "op": "in", "value": ["hostile", "neutral"]}
+	)
+	assert_str(other_field).is_equal("verb.dodge.power +1 (conditional)")
+	_assert_clean(other_field)
+
+
+## Deliberate: a blank `field op ` clause reads worse than the word
+## "conditional", so the empty string is the one scalar that does not render
+## unchanged.
+func test_empty_string_scalar_falls_back_to_conditional() -> void:
+	var text := _with_when({"field": "target_kind", "op": "eq", "value": ""})
+
+	assert_str(text).is_equal("verb.dodge.power +1 (conditional)")
+	_assert_clean(text)
+
+
+func test_tree_conditions_still_read_conditional() -> void:
+	var leaf := {"field": "hp_pct", "op": "lt", "value": 30}
+	for tree: Dictionary in [{"all": [leaf]}, {"any": [leaf]}, {"not": leaf}]:
+		assert_str(_with_when(tree)).is_equal("verb.dodge.power +1 (conditional)")
+
+
+func test_no_when_adds_no_parenthetical() -> void:
+	assert_str(_with_when(null)).is_equal("verb.dodge.power +1")
+
+
+## `EffectsSummary` restates the triple width by value so the presentation class
+## takes no dependency on an autoload; this is the drift guard.
+func test_verb_triple_width_matches_the_contract_loader() -> void:
+	assert_int(EffectsSummary.VERB_TRIPLE_LEN).is_equal(ContractLoader.LAST_VERBS_LEN)
+
+
+func _with_when(when: Variant) -> String:
+	return EffectsSummary.summarize(
+		[
+			{
+				"target": "verb.dodge.power",
+				"op": "add",
+				"value": 1,
+				"duration": "instant",
+				"when": when,
+			}
+		]
+	)
+
+
+func _assert_clean(text: String) -> void:
+	for dump_char in _DUMP_CHARS:
+		(
+			assert_str(text)
+			. override_failure_message("summary leaks %s: %s" % [dump_char, text])
+			. not_contains(dump_char)
+		)
