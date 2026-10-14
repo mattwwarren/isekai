@@ -26,9 +26,7 @@ _LAUNCH_SCRIPT = textwrap.dedent(
 )
 
 
-def _launch(
-    tmp_path: Path, log_level: str, preamble: str = "", extra: str = ""
-) -> subprocess.CompletedProcess[str]:
+def _launch(tmp_path: Path, log_level: str, preamble: str = "", extra: str = "") -> subprocess.CompletedProcess[str]:
     """Run the launch script in a fresh interpreter with LOG_LEVEL set.
 
     ``extra`` is source text appended to the probe call's arguments.

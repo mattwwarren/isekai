@@ -1122,7 +1122,14 @@ class TestCollectionLog:
         line = PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(record)
 
         assert line.startswith(f"INFO {offer_service.LOGGER.name}: offer_collected ")
-        for field in ("candidate_jobs=2", "ready=1", "unfinished=1", "deadline_hit=True", "exhausted=False", "retired=0"):
+        for field in (
+            "candidate_jobs=2",
+            "ready=1",
+            "unfinished=1",
+            "deadline_hit=True",
+            "exhausted=False",
+            "retired=0",
+        ):
             assert field in line
         assert re.search(r"waited_s=\d+\.\d+", line)
         assert "offer_id=offer:log-render" in line

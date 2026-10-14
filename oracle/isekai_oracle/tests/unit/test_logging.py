@@ -6,8 +6,10 @@ These are unit tests that do not require database access.
 import json
 import logging
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from types import TracebackType
+from typing import NoReturn
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -591,9 +593,9 @@ class TestConfigureLogging:
 def _record(
     message: str = "offer_collected",
     *,
-    extra: dict[str, object] | None = None,
-    args: tuple[object, ...] | None = None,
-    exc_info: tuple[type[BaseException], BaseException, object] | None = None,
+    extra: Mapping[str, object] | None = None,
+    args: tuple[object, ...] = (),
+    exc_info: tuple[type[BaseException], BaseException, TracebackType | None] | None = None,
     stack_info: str | None = None,
 ) -> logging.LogRecord:
     """A record as ``Logger.info(message, extra=extra)`` would build it, without a handler."""
@@ -602,7 +604,7 @@ def _record(
     )
 
 
-def _render(extra: dict[str, object] | None = None, message: str = "offer_collected") -> str:
+def _render(extra: Mapping[str, object] | None = None, message: str = "offer_collected") -> str:
     return PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(_record(message, extra=extra))
 
 
@@ -646,19 +648,30 @@ KEPT_KEYS = [
 ]
 
 
+def _fail() -> NoReturn:
+    message = "boom"
+    raise ValueError(message)
+
+
+def _caught() -> tuple[type[BaseException], BaseException, TracebackType | None]:
+    """A real ``sys.exc_info()`` triple, as ``Logger.exception`` would attach."""
+    try:
+        _fail()
+    except ValueError as exc:
+        return type(exc), exc, exc.__traceback__
+
+
 class _Unrenderable:
     def __str__(self) -> str:
-        raise RuntimeError("no string for you")
+        message = "no string for you"
+        raise RuntimeError(message)
 
 
 class TestPlainExtrasFormatter:
     """The plain-launch formatter appends a record's ``extra=`` fields as ``key=value`` (#666)."""
 
     def test_no_extras_renders_exactly_as_the_stock_formatter(self) -> None:
-        try:
-            raise ValueError("boom")
-        except ValueError:
-            exc_info = sys.exc_info()
+        exc_info = _caught()
         records = [
             _record(),
             _record("a %s", args=("b",)),
@@ -687,7 +700,7 @@ class TestPlainExtrasFormatter:
             ("two words", '"two words"'),
             ("", '""'),
             ("a=b", "a=b"),
-            ("line\none\tTab\"q", '"line\\none\\tTab\\"q"'),
+            ('line\none\tTab"q', '"line\\none\\tTab\\"q"'),
             ({"b": 1, "a": [1, 2]}, '{"a":[1,2],"b":1}'),
             ([1, "x"], '[1,"x"]'),
         ],
@@ -723,10 +736,7 @@ class TestPlainExtrasFormatter:
         assert "org_id" not in line
 
     def test_exc_info_follows_the_extras_line(self) -> None:
-        try:
-            raise ValueError("boom")
-        except ValueError:
-            record = _record("failed", extra={"ready": 2}, exc_info=sys.exc_info())
+        record = _record("failed", extra={"ready": 2}, exc_info=_caught())
         first, *rest = PlainExtrasFormatter(PLAIN_LOG_FORMAT).format(record).splitlines()
 
         assert first == "INFO n: failed ready=2"
@@ -775,7 +785,7 @@ class TestPlainExtrasFormatter:
         line = _render(extra, "model_completion_usage")
 
         assert line == (
-            'INFO n: model_completion_usage finish_reason=stop model=m '
+            "INFO n: model_completion_usage finish_reason=stop model=m "
             'usage={"completion_tokens":5,"prompt_tokens":9,"total_tokens":14}'
         )
 
