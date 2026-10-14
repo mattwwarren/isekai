@@ -817,8 +817,8 @@ class TestCollectionCap:
         (ready,) = _delivered(actor)
         assert ready.exhausted is True
         assert [job.status for job in await _jobs(session, "offer:wide-lapse")] == [
-            JobStatus.RUNNING,
-            JobStatus.RUNNING,
+            JobStatus.DECLINED,
+            JobStatus.DECLINED,
         ]
         (collected,) = logged_named(records, "offer_collected")
         assert _field(collected, "deadline_hit") is True
@@ -842,17 +842,17 @@ class TestCollectionCap:
         (ready,) = _delivered(actor)
         assert ready.exhausted is True
         assert [job.status for job in await _jobs(session, "offer:default-window")] == [
-            JobStatus.RUNNING,
-            JobStatus.RUNNING,
+            JobStatus.DECLINED,
+            JobStatus.DECLINED,
         ]
 
 
 class TestLateCandidate:
-    """Late candidates remain durable and re-collectable when the cap answers (#656)."""
+    """What becomes of a candidate the offer's answer did not wait for (#656)."""
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient")
-    async def test_an_exhausted_answer_keeps_every_unfinished_candidate(
+    async def test_an_exhausted_answer_retires_every_unfinished_candidate(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
@@ -865,17 +865,16 @@ class TestLateCandidate:
         (ready,) = _delivered(actor)
         assert ready.exhausted is True
         assert ready.candidates == ()
-        assert [job.status for job in await _jobs(session, "offer:late")] == [JobStatus.RUNNING, JobStatus.QUEUED]
+        assert [job.status for job in await _jobs(session, "offer:late")] == [JobStatus.DECLINED, JobStatus.DECLINED]
 
-        # The game released the id on ``exhausted``; a replay can collect the rows again.
+        # The game released the id on ``exhausted``; a replay has nothing to deliver.
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:late", prefetch=False)
-        await offer_service.drain_offers()
-        (replayed,) = _delivered(actor)
-        assert replayed.exhausted is True
+        await _settle()
+        assert _delivered(actor) == []
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient")
-    async def test_a_candidate_inside_its_call_at_the_cap_lands_as_an_offer_straggler(
+    async def test_a_candidate_inside_its_call_at_the_cap_lands_as_a_declined_straggler(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
@@ -895,19 +894,19 @@ class TestLateCandidate:
                 await _release_all([client])
 
         (straggler,) = await _jobs(session, "offer:straggler")
-        assert straggler.status == JobStatus.OFFERED
+        assert straggler.status == JobStatus.DECLINED
         assert straggler.response_json is not None
         assert straggler.skill_id is not None
         assert _delivered(actor) == []
         assert await _skill_count(session, actor) == 0
-        assert "invention_offer_candidate_ready" in logged_events(records)
+        assert "invention_offer_candidate_declined" in logged_events(records)
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient", "configured_engine")
-    async def test_a_slot_waiting_candidate_survives_the_cap_for_recollection(
+    async def test_a_slot_waiting_candidate_retired_by_the_cap_skips_its_call(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """R3: a candidate still waiting for a slot remains durable when collection answers."""
+        """R3: a candidate still waiting for a slot is ``running``; the re-check inside the slot stops its call."""
         actor = actor_factory()
         arrivals: list[str] = []
         mining = _serve_mining(monkeypatch, arrivals, count=2)
@@ -922,8 +921,9 @@ class TestLateCandidate:
                 await offer_service.request_offer(
                     session, actor=actor, level=4, offer_id="offer:parked", prefetch=False
                 )
-                # The queued waiter is the thing under test; the cap must not
-                # retire it while the shared slots are occupied.
+                # Not ``_await_statuses([RUNNING])``: the 0.5 s cap can retire
+                # the row before a loaded runner reads it ``running``, and the
+                # queued waiter is the thing under test either way.
                 await _wait_until(lambda: semaphore.waiting == 1)
                 await offer_service.drain_offers()
                 (ready,) = _delivered(actor)
@@ -932,19 +932,19 @@ class TestLateCandidate:
                 await _release_all([*mining, offer_client])
 
         (row,) = await _jobs(session, "offer:parked")
-        assert offer_client.calls == 1
-        assert row.status == JobStatus.OFFERED
-        assert row.response_json is not None
-        assert "invention_offer_candidate_skipped" not in logged_events(records)
+        assert offer_client.calls == 0
+        assert row.status == JobStatus.DECLINED
+        assert row.response_json is None
+        assert "invention_offer_candidate_skipped" in logged_events(records)
         assert semaphore.waiting == 0
-        assert "offer" in arrivals
+        assert "offer" not in arrivals
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient")
-    async def test_a_partial_answer_leaves_the_rest_until_the_pick(
+    async def test_a_partial_answer_demotes_the_rest_and_the_pick_still_grants(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The deadline leaves the unfinished candidate for the explicit choice."""
+        """Retiring an unfinished candidate here would trip the resolved guard and block the delivered pick."""
         actor = actor_factory()
         await _seed_candidate(session, actor, "offer:partial", DODGE_THEN_STRIKE, JobStatus.OFFERED)
         await _seed_candidate(session, actor, "offer:partial", PARRY_THEN_STRIKE, JobStatus.RUNNING)
@@ -962,7 +962,8 @@ class TestLateCandidate:
 
         offered, running = await _jobs(session, "offer:partial")
         assert running.status == JobStatus.RUNNING
-        assert demoted == []
+        # Before the choice: the choice's own loser-decline demotes through the same spy.
+        assert demoted == [[running.id]]
         (ready,) = _delivered(actor)
         assert ready.exhausted is False
         assert len(ready.candidates) == 1
@@ -975,7 +976,6 @@ class TestLateCandidate:
                 session, offer_id="offer:partial", skill_id="skill:test", declined=False
             )
 
-        assert demoted == [[running.id]]
         assert await _skill_count(session, actor) == 1
         by_id = {job.id: job.status for job in await _jobs(session, "offer:partial")}
         assert by_id == {offered.id: JobStatus.GRANTED, running.id: JobStatus.DECLINED}
@@ -984,23 +984,30 @@ class TestLateCandidate:
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient")
-    async def test_the_deadline_does_not_retire_candidates(
-        self, session: AsyncSession, actor_factory: Callable[[], str]
+    async def test_a_failing_retire_still_delivers_the_answer(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
         await _seed_candidate(session, actor, "offer:broken", DODGE_THEN_STRIKE, JobStatus.RUNNING)
         await _seed_candidate(session, actor, "offer:broken", PARRY_THEN_STRIKE, JobStatus.RUNNING)
+        seeded = [str(job.id) for job in await _jobs(session, "offer:broken")]
+
+        async def broken_retire(_session: AsyncSession, _job_ids: Sequence[UUID]) -> int:
+            message = "retire failed"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(invention_service, "decline_offer_candidates", broken_retire)
+
         with capture_logs(offer_service.LOGGER, logging.INFO) as records:
             await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:broken", prefetch=False)
             await offer_service.drain_offers()
 
         (ready,) = _delivered(actor)
         assert ready.exhausted is True
-        assert [job.status for job in await _jobs(session, "offer:broken")] == [
-            JobStatus.RUNNING,
-            JobStatus.RUNNING,
-        ]
-        assert "offer_retire_failed" not in logged_events(records)
+        (failed,) = logged_named(records, "offer_retire_failed")
+        assert logged_text(failed, "actor") == actor
+        assert logged_text(failed, "offer_id") == "offer:broken"
+        assert _field(failed, "job_ids") == seeded
         (collected,) = logged_named(records, "offer_collected")
         assert _field(collected, "retired") == 0
 
@@ -1095,7 +1102,7 @@ class TestCollectionLog:
         assert self._outcome(record) == {
             "ready": 0,
             "unfinished": 2,
-            "retired": 0,
+            "retired": 2,
             "deadline_hit": True,
             "exhausted": True,
         }

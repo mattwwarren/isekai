@@ -11,10 +11,10 @@ Collection is a background task with a hard deadline, never awaited inline by
 the link. A model call takes tens of seconds and the game has one socket
 (D-SPLIT), so blocking the request's own reply on the answer would stall every
 other frame behind it. The answer rides a later frame instead, the way a
-refresh does. What becomes of a candidate the answer did not wait for is
-deliberately non-destructive: the deadline may publish an exhausted or partial
-answer, but unfinished rows remain durable and a later request can re-collect
-them.
+refresh does. What becomes of a candidate the answer did not wait for is the
+offer deadline's (``settings.oracle_offer_deadline_s``) late-candidate rule,
+in ``_collect``: retired after an ``exhausted`` answer, demoted after a partial
+one, never re-marked ready.
 """
 
 from __future__ import annotations
@@ -241,20 +241,24 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     one number, two clock anchors. The cap is measured from the start of
     ``_collect``; the window from the moment a candidate's ``_work`` queues for
     a model-call slot, after its claim and prompt build. The skew is that
-    pre-slot prep time, and it is absorbed because the cap may answer while
-    candidates remain unfinished. An offer can wait behind
+    pre-slot prep time, and it is absorbed because this cap retires or demotes
+    every unfinished candidate itself when it lapses. An offer can wait behind
     calls already in flight and, under a sustained backlog, behind default
     waiters that have aged past the window, so the cap can lapse before any
     candidate started.
 
-    Once the cap lapses with candidates unfinished:
+    The late-candidate rule, once the cap lapses with candidates unfinished:
 
-    - Nothing delivered: the answer is ``exhausted``. The game releases an
-      offer id on ``exhausted``, but the durable rows remain available when the
-      offer is requested again.
-    - Some delivered: the rest remain unfinished and are likewise reachable
-      through a later collection. Only the player's explicit choice retires
-      candidates; the process-wide deadline does not.
+    - Nothing delivered: the answer is ``exhausted`` and every unfinished
+      candidate is retired to ``declined``. The game releases an offer id on
+      ``exhausted``, so re-marking it ready later would be dropped unread. A
+      retired candidate still waiting for a slot skips its call; one already
+      inside its call lands as a ``declined`` straggler with its answer kept,
+      and is never re-marked.
+    - Some delivered: the rest are demoted, not retired, and stay reachable
+      only as rows. Retiring one would make the player's pick of a delivered
+      candidate read as already resolved. A demoted one that finishes lands
+      ``offered``, unread, and the player's choice retires it.
 
     An ``exhausted`` frame lost before the game reads it -- the socket dropping
     at the send, or ``link_service.mark_offer_ready`` evicting it over
@@ -296,6 +300,9 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
     unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
     deadline_hit = deadline_hit and bool(unfinished_ids)
+    retired = (
+        await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates)) if deadline_hit else 0
+    )
 
     LOGGER.info(
         "offer_collected",
@@ -307,7 +314,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
             "candidate_jobs": len(rows),
             "ready": len(candidates),
             "unfinished": len(unfinished_ids),
-            "retired": 0,
+            "retired": retired,
             "deadline_hit": deadline_hit,
             "exhausted": not candidates,
         },
@@ -324,6 +331,36 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
             },
         )
     link_service.mark_offer_ready(offer_id, candidates, actor=actor, exhausted=not candidates)
+
+
+async def _close_unfinished(offer_id: str, actor: str, unfinished_ids: Sequence[UUID], *, delivered: bool) -> int:
+    """Retire, or demote, the candidates an answer did not wait for. Returns how many were retired.
+
+    Retired after an ``exhausted`` answer, demoted after a partial one (see the
+    late-candidate rule in ``_collect``). In a session and a ``try`` of its own: this runs in
+    the collection task, and a raise here would end it before
+    ``mark_offer_ready``, leaving the game with no answer at all.
+    """
+    if not unfinished_ids:
+        return 0
+    retired = 0
+    try:
+        if delivered:
+            invention_service.demote_offer_candidates(unfinished_ids)
+        else:
+            async with db_session.async_session_maker() as session:
+                retired = await invention_service.decline_offer_candidates(session, unfinished_ids)
+    except Exception:
+        LOGGER.exception(
+            "offer_retire_failed",
+            extra={
+                **get_logging_context(),
+                "actor": actor,
+                "offer_id": offer_id,
+                "job_ids": [str(job_id) for job_id in unfinished_ids],
+            },
+        )
+    return retired
 
 
 async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
