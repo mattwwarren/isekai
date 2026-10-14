@@ -515,6 +515,7 @@ func complete_run_event(event: Dictionary, choice_id: String, player: PlayerActo
 		pending_event as Dictionary, choice_id, player
 	)
 	if accepted:
+		turn_controller._release_and_join(player, TurnIdleBound.REASON_RUN_EVENT)
 		_pending_run_events.erase(player.owner_peer_id)
 		run_state._refresh_build(player)
 		_sync_run_state_to_all_players()

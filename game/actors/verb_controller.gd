@@ -201,7 +201,7 @@ func request_verb(verb: String, aim: Dictionary, dodge_prediction_id: int = 0) -
 		):
 			_acknowledge_dodge(verb, dodge_prediction_id, false, sender_id)
 			return
-		arena.turn_controller._begin_or_join_battle(_actor as PlayerActor)
+		arena.turn_controller._begin_or_join_battle(_actor as PlayerActor, true)
 		if not arena.turn_controller.can_player_act(_actor as PlayerActor):
 			_acknowledge_dodge(verb, dodge_prediction_id, false, sender_id)
 			return
@@ -269,7 +269,7 @@ func resolve(verb: String, aim: Dictionary) -> Dictionary:
 	if _actor is PlayerActor:
 		var arena := Arena.containing(_actor)
 		if arena != null:
-			arena.turn_controller._begin_or_join_battle(_actor as PlayerActor)
+			arena.turn_controller._begin_or_join_battle(_actor as PlayerActor, true)
 			if not arena.turn_controller.can_player_act(_actor as PlayerActor):
 				return {}
 	var through := _through_backlash(verb, aim)

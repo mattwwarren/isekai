@@ -62,6 +62,7 @@ func begin_conversation(
 		)
 		return false
 
+	arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_CONVERSATION)
 	_conversation_sequence += 1
 	var request_id := "conversation:%d" % _conversation_sequence
 	_pending_conversations[request_id] = {

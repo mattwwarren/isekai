@@ -489,6 +489,8 @@ func _request_level_up_choice(actor_id: String, choice_id: String) -> void:
 		)
 		return
 	var accepted := _complete_level_up(player, choice_id)
+	if accepted:
+		arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_PICK)
 	_send_level_up_result(
 		sender_id,
 		actor_id,
@@ -639,6 +641,8 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 		"skill_id": skill_id,
 		"requested_at_ms": Time.get_ticks_msec(),  # wall-clock: round-trip (D-AUTH)
 	}
+	# An answer is an input (D-ORDER); the join waits for the owed pick to clear.
+	arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_OFFER)
 
 
 ## `skill_granted` fires only on the peer that called `apply_grant`, which is
