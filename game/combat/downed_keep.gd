@@ -1,7 +1,7 @@
 class_name DownedKeep
 extends RefCounted
 
-## What a let go may keep (D-DEATH, RFC 0011 (proposed) B1a): the list of skills
+## What a let go may keep (D-DEATH, RFC 0011 B1a): the list of skills
 ## a dying body names, checked against its slots — how many it holds, whether it
 ## may buy one more, and what that costs, paid from the skills it does not name.
 ##
@@ -46,7 +46,7 @@ static func accepts(
 	)
 
 
-## Whether any keep could buy one more slot (RFC 0011 (proposed) B1b): buying
+## Whether any keep could buy one more slot (RFC 0011 B1b): buying
 ## must mean something (`RunSlots.price_shown`), the body must own more skills
 ## than it holds, and the best case — every skill but the `held + 1` least
 ## proficient left unnamed — must cover `next_price`. A surface offers the buy

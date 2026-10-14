@@ -805,7 +805,7 @@ static func downed_panel_event_for(option: String, pressed: bool) -> InputEventK
 
 
 ## The keep key a scripted body sends after parking the payer row on
-## `target_kind` (RFC 0011 (proposed) B1b, D-INPUT): only a skill is ever named
+## `target_kind` (RFC 0011 B1b, D-INPUT): only a skill is ever named
 ## on the keep row. Nothing maps to `DownedPanel.BUY_KEY`: a scripted body never
 ## buys a slot.
 static func downed_keep_key_for(target_kind: String) -> int:

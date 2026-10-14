@@ -38,7 +38,7 @@ signal vitals_received(actor_id: String, vitals: Dictionary)
 ## owns the socket, not what is standing on a floor.
 signal verbs_received(actor_id: String, verbs: Dictionary)
 
-## The skill slots one body holds (RFC 0011 (proposed) B2): `held`, `unlocked`
+## The skill slots one body holds (RFC 0011 B2): `held`, `unlocked`
 ## and `next_price`, as the oracle last counted them. Emitted rather than stored
 ## here for `vitals_received`'s reason: this node owns the socket, not the run.
 signal slots_received(actor_id: String, slots: Dictionary)

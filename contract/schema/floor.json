@@ -10,12 +10,12 @@
     "floor": { "type": "integer", "minimum": 0 },
     "seed": { "type": "integer", "minimum": 0 },
     "rotation": {
-      "description": "Which turn of the wheel generated this floor (RFC 0010 (proposed)): 0 is the first rotation, 1 the next, and so on. Optional, minimum 0, and never null: absent means rotation zero, and the oracle omits it at rotation zero, so a rotation-zero document is byte-identical to one written before the field existed.",
+      "description": "Which turn of the wheel generated this floor (RFC 0010): 0 is the first rotation, 1 the next, and so on. Optional, minimum 0, and never null: absent means rotation zero, and the oracle omits it at rotation zero, so a rotation-zero document is byte-identical to one written before the field existed.",
       "type": "integer",
       "minimum": 0
     },
     "name": {
-      "description": "The floor's own name, written by the world (RFC 0010 (proposed)); at most 40 characters, the bound a persona's name has. Optional, and never null: absent means an unnamed floor, as every document written before the field is.",
+      "description": "The floor's own name, written by the world (RFC 0010); at most 40 characters, the bound a persona's name has. Optional, and never null: absent means an unnamed floor, as every document written before the field is.",
       "type": "string",
       "minLength": 1,
       "maxLength": 40
@@ -160,7 +160,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "description": "Minted by the oracle. Rotation zero's ids are `persona:{floor}:{index}`, unchanged. From rotation one on the id carries its rotation, `persona:r{rotation}:{floor}:{index}`, so nothing the oracle keys on a persona crosses a turn of the wheel (RFC 0010 (proposed)). The floor's own `id` format and every event id are unchanged by rotation.",
+          "description": "Minted by the oracle. Rotation zero's ids are `persona:{floor}:{index}`, unchanged. From rotation one on the id carries its rotation, `persona:r{rotation}:{floor}:{index}`, so nothing the oracle keys on a persona crosses a turn of the wheel (RFC 0010). The floor's own `id` format and every event id are unchanged by rotation.",
           "type": "string",
           "minLength": 1
         },
@@ -190,13 +190,13 @@
           "type": ["boolean", "null"]
         },
         "lineage": {
-          "description": "The name of a persona who died on this floor in the previous rotation, whom this one is kin to (RFC 0010 (proposed)). Non-empty, at most 40 characters, the bound a persona's name has. Optional, and never null: absent means no lineage. Whether it names anyone in the record is checked against the record, not by this schema.",
+          "description": "The name of a persona who died on this floor in the previous rotation, whom this one is kin to (RFC 0010). Non-empty, at most 40 characters, the bound a persona's name has. Optional, and never null: absent means no lineage. Whether it names anyone in the record is checked against the record, not by this schema.",
           "type": "string",
           "minLength": 1,
           "maxLength": 40
         },
         "source": {
-          "description": "Where this persona's text came from: `recorded` for a recorded capture, `model` for a live model call (RFC 0010 (proposed)). Optional, and never null: absent means written before the field, treated as `recorded`.",
+          "description": "Where this persona's text came from: `recorded` for a recorded capture, `model` for a live model call (RFC 0010). Optional, and never null: absent means written before the field, treated as `recorded`.",
           "type": "string",
           "enum": ["recorded", "model"]
         }

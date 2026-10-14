@@ -1,5 +1,5 @@
 {
-  "_reason": "Oracle to game: a refresh carrying the slots the body holds (RFC 0011 (proposed)) -- two held, buying unlocked, the next one priced at 40 proficiency points. Growth on one body, so it names the actor. The 40 is a shape example, not a price golden: fixtures/death_to_refresh/ is the one slot-price golden",
+  "_reason": "Oracle to game: a refresh carrying the slots the body holds (RFC 0011) -- two held, buying unlocked, the next one priced at 40 proficiency points. Growth on one body, so it names the actor. The 40 is a shape example, not a price golden: fixtures/death_to_refresh/ is the one slot-price golden",
   "type": "refresh",
   "seq": 8,
   "payload": {

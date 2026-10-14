@@ -56,7 +56,7 @@ const PAID_WITH_SCAR := "scar"
 ## A listen server's practical body count. Each named actor costs the oracle
 ## about 3 queries on hello, so this keeps the worst case around 24.
 const MAX_HELLO_ACTORS := 8
-## A dying body keeps at most this many skills into its next run (RFC 0011 (proposed)).
+## A dying body keeps at most this many skills into its next run (RFC 0011).
 const MAX_KEPT_SKILLS := 5
 const KEPT_SKILLS_FIELD := "kept_skills"
 const BOUGHT_SLOT_FIELD := "bought_slot"
@@ -64,7 +64,7 @@ const SLOTS_FIELD := "slots"
 const SLOTS_HELD_FIELD := "held"
 const SLOTS_UNLOCKED_FIELD := "unlocked"
 const SLOTS_NEXT_PRICE_FIELD := "next_price"
-## How a run ended on the wire (RFC 0010 (proposed)). The oracle's own
+## How a run ended on the wire (RFC 0010). The oracle's own
 ## `abandoned` close, for a run a dead process left open, never travels.
 const RUN_END_REASONS := ["death", "returned"]
 ## The world's account is one paragraph of at most this many characters.
@@ -134,7 +134,7 @@ static func _validate_link_message(
 ## or empty asks for none. `taunts` carries the taunt fired for each of those
 ## actors this run (D-TAUNT, RFC 0008) — absent or empty means none has fired.
 ## `run` names the run the game is in and `account` is the world's paragraph
-## (RFC 0010 (proposed)); both optional and never null.
+## (RFC 0010); both optional and never null.
 static func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(
 		payload, ["world", "last_ack"], ["actors", "taunts", "run", "account"], where, errors
@@ -152,7 +152,7 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 		_validate_account(payload["account"], "%s.account" % where, errors)
 
 
-## The account of the stair above, one paragraph (RFC 0010 (proposed)):
+## The account of the stair above, one paragraph (RFC 0010):
 ## `rotation` is the turn it was written at, `text` the paragraph itself.
 static func _validate_account(account: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(account, ["rotation", "text"], [], where, errors):
@@ -162,7 +162,7 @@ static func _validate_account(account: Variant, where: String, errors: Array) ->
 	ContractChecks.bounded_string(account, "text", MAX_ACCOUNT_TEXT_LEN, where, errors)
 
 
-## A run is over (RFC 0010 (proposed)): `death` or `returned`, never the
+## A run is over (RFC 0010): `death` or `returned`, never the
 ## oracle's own `abandoned`. `actors` names the bodies the run held, one to
 ## `MAX_HELLO_ACTORS`; `epoch` is required, unlike on `death`, because the game
 ## buffers this frame and resends the identical one.
@@ -225,7 +225,7 @@ static func _validate_link_returned(payload: Variant, where: String, errors: Arr
 ## `EventSink.submit_death` validates the payload on the way in rather than
 ## discovering it is off-contract when the socket closes.
 ## `kept_skills` names the skills the dying body keeps into its next run, each at
-## the proficiency it held (D-DEATH, RFC 0011 (proposed)) -- unique non-empty
+## the proficiency it held (D-DEATH, RFC 0011) -- unique non-empty
 ## ids, at most `MAX_KEPT_SKILLS`, optional, and absent means the body kept
 ## nothing; an explicit null is refused as a non-array. `bought_slot` is
 ## optional and boolean; the authority sends it, true, only when the let go it
@@ -351,7 +351,7 @@ static func _validate_link_panel_resolved(
 ## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
 ## `attributes`, `backlashes` and `slots` ride along when the credit engine has
 ## grown something on one body, a backlash has befallen it, or it holds slots
-## (RFC 0011 (proposed)) — not floor state, and the one thing on this frame a
+## (RFC 0011) — not floor state, and the one thing on this frame a
 ## re-fetch could not recover. Any of the five obliges the frame to name its
 ## `actor`: a floor is a place and needs no owner, but growth belongs to a body,
 ## and this listen server may hold several.
@@ -385,7 +385,7 @@ static func _validate_link_refresh(
 	_validate_taunts(payload, where, errors)
 
 
-## A body's slots (RFC 0011 (proposed)). All three keys are required together, for
+## A body's slots (RFC 0011). All three keys are required together, for
 ## `_validate_vitals`'s reason. `held` counts slots (an integer, at least 1, no
 ## maximum here), `unlocked` is true once the body has bested floor five's
 ## bravest, and `next_price` is in proficiency points and meaningful only when

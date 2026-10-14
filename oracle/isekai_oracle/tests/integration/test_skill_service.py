@@ -425,7 +425,7 @@ class TestApplyPlayerDeath:
     async def test_only_the_first_of_several_kept_skills_is_kept(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
-        """RFC 0011 (proposed) A2: one slot keeps the first named id; the rest is cut and logged (slot_mismatch)."""
+        """RFC 0011 A2: one slot keeps the first named id; the rest is cut and logged (slot_mismatch)."""
         actor = "player:death-two-kept"
         first = await grant_skill(actor, id="skill:death-first", proficiency=42.0)
         second = await grant_skill(actor, id="skill:death-second", proficiency=17.0)
@@ -653,7 +653,7 @@ class TestApplyPlayerDeath:
 
 
 class TestPlayerDeathEndsTheBody:
-    """RFC 0011 (proposed) A1 (#545): a death that keeps nothing ends the body; one that keeps a skill does not.
+    """RFC 0011 A1 (#545): a death that keeps nothing ends the body; one that keeps a skill does not.
 
     Keyed on the frame's own ``kept_skills`` (R3), never on what the oracle
     honoured: a frame naming a skill the player does not hold still kept

@@ -45,7 +45,7 @@ class Spawn(ContractModel):
 PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
 
 PersonaTextSource = Literal["recorded", "model"]
-"""Where a persona's text came from (RFC 0010 (proposed)); absent means ``recorded``.
+"""Where a persona's text came from (RFC 0010); absent means ``recorded``.
 
 Named apart from ``floors.persona_source.PersonaSource``, the protocol that
 produces that text, which this only labels.
@@ -55,7 +55,7 @@ produces that text, which this only labels.
 class Persona(ContractModel):
     id: NonEmptyStr
     """Minted by the oracle: ``persona:{floor}:{index}`` at rotation zero, and
-    ``persona:r{rotation}:{floor}:{index}`` from rotation one on (RFC 0010 (proposed))."""
+    ``persona:r{rotation}:{floor}:{index}`` from rotation one on (RFC 0010)."""
     name: Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
     room: NonEmptyStr
     archetype: NonEmptyStr
@@ -70,7 +70,7 @@ class Persona(ContractModel):
     does not lose an entry out from under it."""
     lineage: PersonaName | None = None
     """The name of a persona who died on this floor in the previous rotation, whom this
-    one is kin to (RFC 0010 (proposed)). Whether it names anyone in the record is checked
+    one is kin to (RFC 0010). Whether it names anyone in the record is checked
     against the record, not here."""
     source: PersonaTextSource | None = None
     """Where this persona's text came from; absent means written before the field,
@@ -158,11 +158,11 @@ class Floor(ContractModel):
     floor: Annotated[int, Field(ge=0)]
     seed: Annotated[int, Field(ge=0)]
     rotation: Annotated[int, Field(ge=0)] | None = None
-    """Which turn of the wheel generated this floor (RFC 0010 (proposed)). ``None``, not
+    """Which turn of the wheel generated this floor (RFC 0010). ``None``, not
     ``0``, at rotation zero: the serializer drops only ``None``, so a rotation-zero floor
     dumps byte-identical to one written before the field existed."""
     name: PersonaName | None = None
-    """The floor's own name, written by the world (RFC 0010 (proposed))."""
+    """The floor's own name, written by the world (RFC 0010)."""
     rooms: Annotated[list[Room], Field(min_length=1)]
     edges: list[Edge]
     spawns: list[Spawn]

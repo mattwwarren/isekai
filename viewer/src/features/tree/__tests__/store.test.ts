@@ -213,7 +213,7 @@ describe('a decay event', () => {
   })
 
   it('restores every skill a death kept from the grants that follow the reset', () => {
-    // RFC 0011 (proposed) A2: a body with two slots keeps two skills, so the
+    // RFC 0011 A2: a body with two slots keeps two skills, so the
     // oracle sends one grant per kept skill after the reset.
     const document = createActorSkills()
     const [first, second] = document.skills

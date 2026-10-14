@@ -1,5 +1,5 @@
 {
-  "_reason": "Game to oracle: a hello naming the run the connecting game is in (RFC 0010 (proposed)), the id the game mints at start_run from its link epoch and run seed; 19_hello_with_actors.json is the same frame without it",
+  "_reason": "Game to oracle: a hello naming the run the connecting game is in (RFC 0010), the id the game mints at start_run from its link epoch and run seed; 19_hello_with_actors.json is the same frame without it",
   "type": "hello",
   "seq": 1,
   "payload": {

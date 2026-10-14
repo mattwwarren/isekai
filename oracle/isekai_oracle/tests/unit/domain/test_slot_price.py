@@ -1,4 +1,4 @@
-"""The price of one more slot (RFC 0011 (proposed) A2, #546).
+"""The price of one more slot (RFC 0011 A2, #546).
 
 Asserted against the constants, never against literals: the base and the growth
 factor are placeholders E1 (#549) evaluates, and a retune must be one edit in

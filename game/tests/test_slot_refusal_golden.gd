@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 
-## The death-to-refresh pair (#587, RFC 0011 (proposed) A2) on the game side.
+## The death-to-refresh pair (#587, RFC 0011 A2) on the game side.
 ## `contract/fixtures/death_to_refresh/` holds a refused and an accepted bought
 ## slot, each with the skills the body holds, the death it reports, the refresh
 ## the oracle answers with and the ids the oracle kept. The oracle side pins that

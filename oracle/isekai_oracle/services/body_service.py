@@ -1,4 +1,4 @@
-"""A player's body: read it, end it, mark it, raise its slots (RFC 0011 (proposed) A1 #545, A2 #546).
+"""A player's body: read it, end it, mark it, raise its slots (RFC 0011 A1 #545, A2 #546).
 
 Only players have bodies. ``has_body`` names the player's id space
 positively, the way ``skill_service.apply_player_death`` does: an NPC, an
@@ -76,7 +76,7 @@ BODY_BRAVEST_UNLOCK_REASON_LEGACY_HEAL = "legacy_heal"
 """Audit reason for healing a pre-body-era bravest claim."""
 
 BODY_SLOT_PURCHASE_RESOURCE_TYPE = "body_slot_purchase"
-"""The activity-log resource type for a slot a body bought (RFC 0011 (proposed) A2)."""
+"""The activity-log resource type for a slot a body bought (RFC 0011 A2)."""
 
 BODY_SLOT_PURCHASE_REASON_DEATH = "bought_at_death"
 """Audit reason for a slot bought by a death frame's ``bought_slot``."""

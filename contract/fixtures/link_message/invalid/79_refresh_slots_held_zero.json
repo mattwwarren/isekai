@@ -1,5 +1,5 @@
 {
-  "_reason": "slots.held is 0; every body starts with one slot, so held is at least 1 (RFC 0011 (proposed))",
+  "_reason": "slots.held is 0; every body starts with one slot, so held is at least 1 (RFC 0011)",
   "type": "refresh",
   "seq": 8,
   "payload": {

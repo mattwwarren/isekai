@@ -15,7 +15,7 @@ debt undone by one motif match.
 The second is that a player death touches several tables, so it takes them in
 ``db/LOCK_ORDER.md``'s order: ``vital_credit`` (rank 2), then ``skills``
 (rank 6), then ``body`` (rank 9, via ``body_service``): a death that kept
-nothing ends it (RFC 0011 (proposed) A1) and a death that buys a slot raises it
+nothing ends it (RFC 0011 A1) and a death that buys a slot raises it
 by compare-and-set (A2, #546). ``body_service.current_body`` is read once
 before the replay claim, only when the frame names skills, because its lazy
 insert may commit. ``apply_player_death`` (RFC 0007 A2) is what holds them together now
@@ -320,7 +320,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     zero-and-mark-dormant reset, because a dropped skill does not exist for
     this actor any more, dormant or otherwise.
 
-    ``kept_skills`` may name up to the body's slots (RFC 0011 (proposed) A2):
+    ``kept_skills`` may name up to the body's slots (RFC 0011 A2):
     the oracle keeps the first ids named, up to the slots the body holds, that
     it finds held. When ``bought_slot`` is true and the list is one longer than
     the slots, it buys the slot (``body_service.buy_slot``) only if
@@ -339,7 +339,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     saw; a miss (another death moved the body first) is a ``slot_mismatch``
     refusal that keeps the first ids up to those slots, never a re-read.
 
-    A frame that kept nothing also ends the player's body (RFC 0011 (proposed)
+    A frame that kept nothing also ends the player's body (RFC 0011
     A1): ``body_service.end_current_body`` closes it and opens the next in this
     same transaction, after the ``skills`` lock (``body`` is rank 9), so the
     replay claim guards it like everything else here. The test is the frame's
@@ -610,7 +610,7 @@ def _log_keep_decision(death: DeathPayload, body: BodyState, decision: KeepDecis
 
 
 def _log_slot_refused(death: DeathPayload, body: BodyState, decision: KeepDecision) -> None:
-    """The keep was cut back (RFC 0011 (proposed) A2): a refused purchase, a missed one, or an over-long list.
+    """The keep was cut back (RFC 0011 A2): a refused purchase, a missed one, or an over-long list.
 
     Info, not warning, matching ``body_kept_skill_not_held``: the frame
     disagrees with the world the oracle holds, and the oracle drops the
@@ -633,7 +633,7 @@ def _log_slot_refused(death: DeathPayload, body: BodyState, decision: KeepDecisi
 
 
 def _log_slot_bought(death: DeathPayload, body: BodyState, decision: KeepDecision) -> None:
-    """One slot bought (RFC 0011 (proposed) A2), logged once its commit has landed. Enumerated fields only."""
+    """One slot bought (RFC 0011 A2), logged once its commit has landed. Enumerated fields only."""
     LOGGER.info(
         "body_slot_bought",
         extra={

@@ -835,7 +835,7 @@ async def _assert_no_body_lock_reaches_credit_fires(
 
 @pytest.mark.usefixtures("parked_invention_jobs")
 class TestBravestTeachingMarksTheBody:
-    """RFC 0011 (proposed) A1 (#545) on the ingest path: the claim is once per body, and so is the mark.
+    """RFC 0011 A1 (#545) on the ingest path: the claim is once per body, and so is the mark.
 
     A won claim, its ``bested_bravest_at`` mark and its job commit together in
     ``enqueue_taught``'s transaction (operator option (c)), so nothing is left

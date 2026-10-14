@@ -99,7 +99,7 @@ func sacrifice_skill(actor: String, skill_id: String, amount: float) -> bool:
 
 
 ## A death keeps the skills it named and loses the rest (D-DEATH, RFC 0007 B3,
-## RFC 0011 (proposed)): every entry `actor` holds whose id is not in
+## RFC 0011): every entry `actor` holds whose id is not in
 ## `keep_skill_ids` is dropped, each kept one at the proficiency it had, in the
 ## ledger's own order rather than the order named. An empty list keeps nothing; a
 ## name the body does not hold keeps nothing extra. Other actors' entries are
@@ -120,7 +120,7 @@ func keep_only(actor: String, keep_skill_ids: PackedStringArray) -> void:
 	skills = kept
 
 
-## The oracle's answer to a death that bought a slot (#567, RFC 0011 (proposed)
+## The oracle's answer to a death that bought a slot (#567, RFC 0011
 ## A2): it keeps the first `held` ids named and the game forgets the rest. The
 ## oracle's kept set is the right one (D-PREDICT, D-SPLIT), so every id `named`
 ## at index `held` or later that `actor` holds is dropped and returned in the

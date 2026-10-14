@@ -8,7 +8,7 @@ inspectable -- a ``DecayDebt`` can be shown, saved, and answered later.
 RFC 0007 A2 (#319) retired the player half of this flow: a player death now
 goes through ``skill_service.apply_player_death``, which drops every skill but
 the ones ``DeathPayload.kept_skills`` names, up to the slots the body holds
-(RFC 0011 (proposed) A2), and neither states a debt nor accepts a
+(RFC 0011 A2), and neither states a debt nor accepts a
 distribution. ``DecayDebt`` has no caller left in the app; it stays only so
 ``validate.py``'s fixture-drift test still has a model to check
 ``contract/schema/decay_debt.json`` against, pending that schema's removal in a

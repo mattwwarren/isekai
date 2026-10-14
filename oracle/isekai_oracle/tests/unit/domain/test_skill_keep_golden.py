@@ -1,4 +1,4 @@
-"""The death-to-refresh pair against ``decide_keep`` (#587, RFC 0011 (proposed) A2).
+"""The death-to-refresh pair against ``decide_keep`` (#587, RFC 0011 A2).
 
 ``contract/fixtures/death_to_refresh/`` holds one refused and one accepted
 bought slot, each with the skills held, the body row, the death frame, the

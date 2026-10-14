@@ -1,4 +1,4 @@
-"""``death.kept_skills`` and ``death.bought_slot`` (RFC 0011 (proposed)): what a dying body keeps, and the buy.
+"""``death.kept_skills`` and ``death.bought_slot`` (RFC 0011): what a dying body keeps, and the buy.
 
 ``kept_skills`` names the skills the dying body keeps into its next run, each at
 the proficiency it held (D-DEATH): unique ids, at most ``MAX_KEPT_SKILLS``, in
@@ -35,7 +35,7 @@ DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
 DEATH: dict[str, JsonValue] = {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
 FIVE_IDS: list[JsonValue] = ["skill:one", "skill:two", "skill:three", "skill:four", "skill:five"]
 KEEP_BY_SLOTS = "keeps the first ids named, up to the slots the body holds"
-"""RFC 0011 (proposed) A2's keep rule, the one phrase the schema description and the model docstring share."""
+"""RFC 0011 A2's keep rule, the one phrase the schema description and the model docstring share."""
 STALE_KEEP_FIRST = "honors only the first id"
 
 
@@ -195,7 +195,7 @@ def test_a_pinned_invalid_death_is_refused_for_its_own_reason_on_each_side(
 def test_the_schema_header_names_kept_skills() -> None:
     description = validate.load_schema("link_message")["description"]
 
-    assert "(`kept_skills`, RFC 0011 (proposed))" in description
+    assert "(`kept_skills`, RFC 0011)" in description
     assert "`kept_skill`, RFC 0007 S2" not in description
 
 
@@ -206,7 +206,7 @@ def test_the_schema_death_description_states_the_keys_meaning() -> None:
     assert "Order is significant" in description
     assert KEEP_BY_SLOTS in description
     assert STALE_KEEP_FIRST not in description
-    assert "until RFC 0011 (proposed) A2" not in description
+    assert "until RFC 0011 A2" not in description
     assert (
         "`bought_slot` is true when the body is paying to keep one more skill than the slots it holds" in description
     )

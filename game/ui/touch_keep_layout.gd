@@ -1,7 +1,7 @@
 class_name TouchKeepLayout
 extends RefCounted
 
-## Where the touch surface draws a downed body's keep row (RFC 0011 (proposed)
+## Where the touch surface draws a downed body's keep row (RFC 0011
 ## B1b), and what a tap on it hits. Static and value-taking, like
 ## `TouchControls.safe_area_insets`, so the geometry is testable without a node
 ## and `touch_controls.gd` stays under its line ceiling.

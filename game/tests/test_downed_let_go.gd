@@ -8,7 +8,7 @@ extends GdUnitTestSuite
 # a payer ("scar", "hp_max") must stay a skill, live here too: the panel suite is
 # at gdlint's file-length ceiling.
 #
-# The panel's keep row (RFC 0011 (proposed) B1b) lives here too: a body holding
+# The panel's keep row (RFC 0011 B1b) lives here too: a body holding
 # more than one slot, or offered a buy, names what it keeps on its own row, which
 # is then the only source of the let-go list. The touch surface's row is
 # `test_downed_keep_touch.gd`, and the rules both share are `test_downed_keep.gd`.
@@ -438,7 +438,7 @@ func test_the_cycle_key_walks_a_skill_named_scar_after_the_real_scar() -> void:
 	assert_str(panel._selected_source).is_equal(ContractLinkChecks.PAID_WITH_DEFAULT)
 
 
-# --- The keep row (RFC 0011 (proposed) B1b) ------------------------------------
+# --- The keep row (RFC 0011 B1b) ---------------------------------------------
 
 
 ## Two held: the row names two in the order clicked, let go sends exactly those,

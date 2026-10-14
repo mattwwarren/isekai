@@ -1,7 +1,7 @@
 class_name DownedKeepRow
 extends RefCounted
 
-## A downed body's keep row (D-KEEP, RFC 0011 (proposed) B1b): the skills a let
+## A downed body's keep row (D-KEEP, RFC 0011 B1b): the skills a let
 ## go names, in the order the player named them, and whether it buys one more
 ## slot. Both surfaces hold one — the downed panel and the touch controls — and
 ## present it; the rules live here and in `DownedKeep` beside it, so neither

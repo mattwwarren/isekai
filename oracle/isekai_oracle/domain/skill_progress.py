@@ -42,7 +42,7 @@ Constants
 ``SLOT_MAX`` / ``SLOT_PRICE_BASE`` / ``SLOT_PRICE_GROWTH``
     The most slots a body holds, and the price of the next one in proficiency
     points (``slot_price``), paid at death out of the skills it does not keep
-    (RFC 0011 (proposed) A2). The prices are PLACEHOLDERS for E1 (#549).
+    (RFC 0011 A2). The prices are PLACEHOLDERS for E1 (#549).
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ DECAY_PER_FLOOR: float = 6.0
 DECAY_CAP: float = 60.0
 
 SLOT_MAX: int = 5
-"""The most slots a body holds (RFC 0011 (proposed) A2): never above the five ids one death frame can name."""
+"""The most slots a body holds (RFC 0011 A2): never above the five ids one death frame can name."""
 
 SLOT_PRICE_BASE: float = 20.0
 """What a body's second slot costs, in proficiency points. A PLACEHOLDER for E1 (#549) to evaluate."""
@@ -121,7 +121,7 @@ def decay_debt(floor: int) -> float:
 
 
 def slot_price(slots: int) -> float:
-    """What a body holding ``slots`` pays for one more, in proficiency points (RFC 0011 (proposed) A2).
+    """What a body holding ``slots`` pays for one more, in proficiency points (RFC 0011 A2).
 
     Rounded to a whole number once, from the closed form, because the game
     shows the price with ``%.0f``: a fractional price would be shown as

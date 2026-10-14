@@ -1,4 +1,4 @@
-"""The body's pure half: who has one, how it is named in a log, and its constants (RFC 0011 (proposed) A1)."""
+"""The body's pure half: who has one, how it is named in a log, and its constants (RFC 0011 A1)."""
 
 from __future__ import annotations
 

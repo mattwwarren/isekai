@@ -1,4 +1,4 @@
-"""A ``refresh`` may carry the slots the body it names holds (RFC 0011 (proposed)).
+"""A ``refresh`` may carry the slots the body it names holds (RFC 0011).
 
 ``slots`` is growth on one body, like ``vitals``, ``verbs``, ``attributes`` and
 ``backlashes``: not floor state, so a re-fetch could not recover it, and it

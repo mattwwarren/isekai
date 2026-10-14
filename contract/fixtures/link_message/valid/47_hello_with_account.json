@@ -1,5 +1,5 @@
 {
-  "_reason": "Oracle to game: a hello carrying the world's account, the one paragraph for the turn it was written at (RFC 0010 (proposed)); rotation 0 is the shipped paragraph",
+  "_reason": "Oracle to game: a hello carrying the world's account, the one paragraph for the turn it was written at (RFC 0010); rotation 0 is the shipped paragraph",
   "type": "hello",
   "seq": 1,
   "payload": {

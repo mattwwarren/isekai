@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 
-# What a let go may keep (RFC 0011 (proposed) B1a): the static `DownedKeep` rules
+# What a let go may keep (RFC 0011 B1a): the static `DownedKeep` rules
 # over plain values — the cap, repeats, the held count, and a bought slot's
 # price paid from the skills left unnamed. Ownership is the body's own check
 # (`PlayerActor.can_keep_skills`); the RPC that applies both is
