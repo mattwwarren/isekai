@@ -138,13 +138,9 @@ func test_oracle_button_for_a_bare_last_verbs_leaf_shows_a_sequence() -> void:
 
 func test_oracle_buttons_grow_to_fit_a_280_char_flavor() -> void:
 	LinkSupport.connect_oracle_link()
-	var player := TestSupport.add_player_to_arena(self, _arena, "player:long-flavor")
-	TestSupport.open_level_up_on_link(self, _arena, player)
-	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	var screen := _screen(player)
-	_fit_screen(screen, Vector2(1152.0, 648.0))
+	var screen := _open_menu_at("player:long-flavor", Vector2(1152.0, 648.0))
 
-	_deliver_three_candidates(offer_id)
+	_deliver_three_candidates(screen)
 
 	# Distinct ids are the point: `_buttons` is keyed by id, so a shared id would
 	# collapse the trio into one button and the assertions below would test one.
@@ -156,15 +152,8 @@ func test_oracle_buttons_grow_to_fit_a_280_char_flavor() -> void:
 	assert_float(long_a.size.y).is_greater(44.0)
 	assert_float(long_b.size.y).is_greater(44.0)
 
-	var previous: Button = null
-	for button: Button in [short, long_a, long_b]:
-		if previous != null:
-			(
-				assert_float(button.position.y)
-				. override_failure_message("choice buttons overlap")
-				. is_greater_equal(previous.position.y + previous.size.y)
-			)
-		previous = button
+	assert_float(long_a.position.y).is_greater_equal(short.position.y + short.size.y)
+	assert_float(long_b.position.y).is_greater_equal(long_a.position.y + long_a.size.y)
 
 	var panel := screen.get_node("Panel") as ColorRect
 	var hint := screen.get_node("Panel/Hint") as Label
@@ -181,13 +170,9 @@ func test_oracle_buttons_grow_to_fit_a_280_char_flavor() -> void:
 
 func test_grown_oracle_panel_is_shrunk_to_a_short_viewport() -> void:
 	LinkSupport.connect_oracle_link()
-	var player := TestSupport.add_player_to_arena(self, _arena, "player:short-window")
-	TestSupport.open_level_up_on_link(self, _arena, player)
-	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	var screen := _screen(player)
-	_fit_screen(screen, Vector2(1152.0, 400.0))
+	var screen := _open_menu_at("player:short-window", Vector2(1152.0, 400.0))
 
-	_deliver_three_candidates(offer_id)
+	_deliver_three_candidates(screen)
 
 	var panel := screen.get_node("Panel") as ColorRect
 	var hint := screen.get_node("Panel/Hint") as Label
@@ -205,10 +190,7 @@ func test_grown_oracle_panel_is_shrunk_to_a_short_viewport() -> void:
 
 
 func test_canned_buttons_keep_the_fixed_44px_row() -> void:
-	var player := TestSupport.add_player_to_arena(self, _arena, "player:canned-row")
-	TestSupport.open_level_up_on_link(self, _arena, player)
-	var screen := _screen(player)
-	_fit_screen(screen, Vector2(1152.0, 648.0))
+	var screen := _open_menu_at("player:canned-row", Vector2(1152.0, 648.0))
 
 	var panel := screen.get_node("Panel") as ColorRect
 	var hint := screen.get_node("Panel/Hint") as Label
@@ -228,23 +210,13 @@ func test_canned_buttons_keep_the_fixed_44px_row() -> void:
 ## canned panel keeps the width-only scale it always had, even where that
 ## overflows a window shorter than the panel; that is outside this ticket.
 func test_canned_panel_is_not_shrunk_on_a_short_viewport() -> void:
-	var player := TestSupport.add_player_to_arena(self, _arena, "player:canned-short")
-	TestSupport.open_level_up_on_link(self, _arena, player)
-	var screen := _screen(player)
-
-	_fit_screen(screen, Vector2(1152.0, 300.0))
-
-	_assert_unclamped_panel(screen)
+	_assert_unclamped_panel(_open_menu_at("player:canned-short", Vector2(1152.0, 300.0)))
 
 
 func test_listening_panel_is_not_shrunk_on_a_short_viewport() -> void:
 	LinkSupport.connect_oracle_link()
-	var player := TestSupport.add_player_to_arena(self, _arena, "player:listening-short")
-	TestSupport.open_level_up_on_link(self, _arena, player)
-	var screen := _screen(player)
+	var screen := _open_menu_at("player:listening-short", Vector2(1152.0, 300.0))
 	assert_int(screen._mode).is_equal(LevelUpScreen.Mode.LISTENING)
-
-	_fit_screen(screen, Vector2(1152.0, 300.0))
 
 	_assert_unclamped_panel(screen)
 
@@ -938,6 +910,16 @@ func _screen(player: PlayerActor) -> LevelUpScreen:
 	return player._level_up_screen()
 
 
+## Opens the level-up menu for a fresh player, then pins the layout to a known
+## viewport size (see `_fit_screen`).
+func _open_menu_at(actor_id: String, viewport_size: Vector2) -> LevelUpScreen:
+	var player := TestSupport.add_player_to_arena(self, _arena, actor_id)
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var screen := _screen(player)
+	_fit_screen(screen, viewport_size)
+	return screen
+
+
 ## Pins the layout to a known viewport. `_fit_viewport()` cannot do it: it
 ## re-reads the real viewport, which is 64x64 headless. The width factor is
 ## cached in `_ui_scale`, so the size alone would leave a stale factor.
@@ -960,26 +942,28 @@ func _sequence_effect() -> Dictionary:
 ## One short candidate and two at the schema's 280-char flavor cap. The ids are
 ## distinct because `_buttons` is keyed by id and `make_skill` defaults every
 ## id to the same one.
-func _deliver_three_candidates(offer_id: String) -> void:
-	var long_flavor := "tide ".repeat(56)
+func _deliver_three_candidates(screen: LevelUpScreen) -> void:
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, screen.player.actor_id)
 	var short := TestSupport.make_skill({"id": "skill:short", "flavor": "Roll with it."})
-	var long_a := TestSupport.make_skill(
-		{
-			"id": "skill:long_a",
-			"name": "Undertow",
-			"flavor": long_flavor,
-			"effects": [_sequence_effect()],
-		}
+	var candidates := [
+		short, _long_skill("skill:long_a", "Undertow"), _long_skill("skill:long_b", "Riptide")
+	]
+	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": candidates})
+
+
+## A candidate whose flavor sits at the schema's 280-char cap.
+func _long_skill(id: String, skill_name: String) -> Dictionary:
+	return (
+		TestSupport
+		. make_skill(
+			{
+				"id": id,
+				"name": skill_name,
+				"flavor": "tide ".repeat(56),
+				"effects": [_sequence_effect()],
+			}
+		)
 	)
-	var long_b := TestSupport.make_skill(
-		{
-			"id": "skill:long_b",
-			"name": "Riptide",
-			"flavor": long_flavor,
-			"effects": [_sequence_effect()],
-		}
-	)
-	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [short, long_a, long_b]})
 
 
 func _assert_unclamped_panel(screen: LevelUpScreen) -> void:

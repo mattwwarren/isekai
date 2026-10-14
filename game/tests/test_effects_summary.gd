@@ -121,16 +121,19 @@ func test_verb_triple_width_matches_the_contract_loader() -> void:
 
 
 func _with_when(when: Variant) -> String:
-	return EffectsSummary.summarize(
-		[
-			{
-				"target": "verb.dodge.power",
-				"op": "add",
-				"value": 1,
-				"duration": "instant",
-				"when": when,
-			}
-		]
+	return (
+		EffectsSummary
+		. summarize(
+			[
+				{
+					"target": "verb.dodge.power",
+					"op": "add",
+					"value": 1,
+					"duration": "instant",
+					"when": when,
+				}
+			]
+		)
 	)
 
 
