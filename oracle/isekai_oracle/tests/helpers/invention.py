@@ -22,9 +22,11 @@ or ``core/`` imports anything from ``isekai_oracle.tests``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -38,7 +40,7 @@ from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.vitals import full_attribute_profile
-from isekai_oracle.invention import service
+from isekai_oracle.invention import evaluation, service
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
@@ -402,6 +404,76 @@ class GatedClient:
 
     def release(self) -> None:
         self._gate.set()
+
+
+class UsageLoggingClient(StubClient):
+    """A stub that logs one ``model_completion_usage`` record per call, as ``LiveModelClient`` does.
+
+    It stands in for the live client only where a test needs several calls in
+    flight at once, each with its own record: the real record's keys are
+    pinned by driving ``LiveModelClient`` through ``ScriptedPost``. When
+    ``usage`` is not given, call ``i`` logs ``completion_tokens == i``; with no
+    script, call ``i`` replies with a skill named ``Offer i``.
+
+    ``hold``, when given, is awaited after the record is logged, so every
+    admitted call parks until the test sets it; ``logged`` is set by the first
+    record. ``in_flight`` and ``max_in_flight`` count calls inside
+    ``complete`` the way ``test_invention_service._ConcurrencyProbe`` counts
+    its peak, so a test can read how many calls a slot gate admitted.
+    """
+
+    def __init__(
+        self,
+        *script: str | Exception,
+        finish_reason: str | None = "stop",
+        usage: dict[str, int] | None = None,
+        hold: asyncio.Event | None = None,
+    ) -> None:
+        super().__init__(*script)
+        self._finish_reason = finish_reason
+        self._usage = usage
+        self._hold = hold
+        self.logged = asyncio.Event()
+        self.in_flight = 0
+        self.max_in_flight = 0
+
+    async def complete(self, _prompt: str) -> str:
+        self.calls += 1
+        call = self.calls
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            logging.getLogger(evaluation.USAGE_LOGGER_NAME).info(
+                evaluation.USAGE_RECORD,
+                extra={
+                    "usage": self._usage or {"prompt_tokens": 1, "completion_tokens": call},
+                    "finish_reason": self._finish_reason,
+                },
+            )
+            self.logged.set()
+            if self._hold is not None:
+                await self._hold.wait()
+            return self._reply(call)
+        finally:
+            self.in_flight -= 1
+
+    def _reply(self, call: int) -> str:
+        if not self._script:
+            return valid_response(name=f"Offer {call}")
+        step = self._script[min(call - 1, len(self._script) - 1)]
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+@contextlib.contextmanager
+def attached_usage() -> Iterator[evaluation.Usage]:
+    """``evaluation.attach_usage()`` for one test, detached afterwards whatever happens."""
+    usage = evaluation.attach_usage()
+    try:
+        yield usage
+    finally:
+        usage.detach()
 
 
 class FakeClock:
