@@ -33,7 +33,9 @@ func test_a_submitted_death_is_stamped_with_the_links_epoch_on_a_copy() -> void:
 
 	assert_bool(EventSink.submit_death(death)).is_true()
 
-	var envelope := LinkSupport.first_of_type(OracleLink.buffer().pending(), "death")
+	var envelope := LinkSupport.first_of_type(
+		OracleLink.buffer().pending(), ContractLinkChecks.TYPE_DEATH
+	)
 	assert_str(str(envelope["payload"].get("epoch", ""))).is_not_empty()
 	assert_str(envelope["payload"]["epoch"]).is_equal(OracleLink.buffer().epoch())
 	(
@@ -49,7 +51,9 @@ func test_a_submitted_panel_resolution_is_stamped_with_the_links_epoch_on_a_copy
 
 	assert_bool(EventSink.submit_panel_resolved(resolution)).is_true()
 
-	var envelope := LinkSupport.first_of_type(OracleLink.buffer().pending(), "panel_resolved")
+	var envelope := LinkSupport.first_of_type(
+		OracleLink.buffer().pending(), ContractLinkChecks.TYPE_PANEL_RESOLVED
+	)
 	assert_str(str(envelope["payload"].get("epoch", ""))).is_not_empty()
 	assert_str(envelope["payload"]["epoch"]).is_equal(OracleLink.buffer().epoch())
 	(
@@ -65,7 +69,9 @@ func test_two_submitted_deaths_from_one_link_carry_the_same_epoch() -> void:
 	EventSink.submit_death(_death_payload(9000))
 	EventSink.submit_death(_death_payload(10000))
 
-	var deaths := LinkSupport.all_of_type(OracleLink.buffer().pending(), "death")
+	var deaths := LinkSupport.all_of_type(
+		OracleLink.buffer().pending(), ContractLinkChecks.TYPE_DEATH
+	)
 	assert_array(deaths).has_size(2)
 	assert_str(str(deaths[0]["payload"].get("epoch", ""))).is_not_empty()
 	assert_str(deaths[1]["payload"]["epoch"]).is_equal(deaths[0]["payload"]["epoch"])
@@ -77,7 +83,9 @@ func test_a_stamped_death_envelope_is_still_a_legal_link_message() -> void:
 	LinkSupport.connect_oracle_link()
 	EventSink.submit_death(_death_payload(9000))
 
-	var envelope := LinkSupport.first_of_type(OracleLink.buffer().pending(), "death")
+	var envelope := LinkSupport.first_of_type(
+		OracleLink.buffer().pending(), ContractLinkChecks.TYPE_DEATH
+	)
 	assert_bool(envelope["payload"].has("epoch")).is_true()
 	assert_array(ContractLoader.validate("link_message", envelope)).is_empty()
 
@@ -86,7 +94,9 @@ func test_a_stamped_panel_resolved_envelope_is_still_a_legal_link_message() -> v
 	LinkSupport.connect_oracle_link()
 	EventSink.submit_panel_resolved(_panel_payload())
 
-	var envelope := LinkSupport.first_of_type(OracleLink.buffer().pending(), "panel_resolved")
+	var envelope := LinkSupport.first_of_type(
+		OracleLink.buffer().pending(), ContractLinkChecks.TYPE_PANEL_RESOLVED
+	)
 	assert_bool(envelope["payload"].has("epoch")).is_true()
 	assert_array(ContractLoader.validate("link_message", envelope)).is_empty()
 
@@ -98,7 +108,9 @@ func test_a_submitted_return_is_a_no_op_offline_and_a_legal_stamped_frame_online
 	assert_object(OracleLink.buffer()).is_null()
 	LinkSupport.connect_oracle_link()
 	EventSink.submit_returned({"actor": "player:1", "deepest_floor": 10})
-	var envelope := LinkSupport.first_of_type(OracleLink.buffer().pending(), "returned")
+	var envelope := LinkSupport.first_of_type(
+		OracleLink.buffer().pending(), ContractLinkChecks.TYPE_RETURNED
+	)
 	assert_str(str(envelope["payload"].get("epoch", ""))).is_equal(OracleLink.buffer().epoch())
 	assert_array(ContractLoader.validate("link_message", envelope)).is_empty()
 

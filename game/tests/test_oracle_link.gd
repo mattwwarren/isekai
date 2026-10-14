@@ -80,7 +80,7 @@ func test_a_reconnect_sends_a_fresh_hello_carrying_what_it_has_applied() -> void
 
 	# Not sent[0]: the ack `receive_frame` now emits for the hand-fed ack above
 	# is itself unacked and replays ahead of the fresh hello on reconnect.
-	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, "hello")
+	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	assert_str(hello["type"]).is_equal("hello")
 	(
 		assert_int(int(hello["payload"]["last_ack"]))
@@ -217,7 +217,9 @@ func test_receiving_an_ack_frame_never_queues_an_ack_in_reply() -> void:
 	OracleLink.receive_frame(LinkSupport.make_ack_frame(3, 1))
 
 	(
-		assert_dict(LinkSupport.first_of_type(OracleLink.buffer().pending(), "ack"))
+		assert_dict(
+			LinkSupport.first_of_type(OracleLink.buffer().pending(), ContractLinkChecks.TYPE_ACK)
+		)
 		. override_failure_message("acking an ack would ack-of-ack forever")
 		. is_empty()
 	)
@@ -316,7 +318,7 @@ func test_processing_an_inbound_frame_sends_an_ack_back_with_its_watermark() -> 
 	)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var ack: Dictionary = LinkSupport.first_of_type(_peer.sent, "ack")
+	var ack: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_ACK)
 	(
 		assert_str(ack.get("type", ""))
 		. override_failure_message("processing an inbound frame must emit an outbound ack")
@@ -354,7 +356,7 @@ func test_hello_carries_hosted_actors_once_registered() -> void:
 
 	LinkSupport.connect_oracle_link()
 
-	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, "hello")
+	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	(
 		assert_array(hello["payload"]["actors"])
 		. override_failure_message("the first hello must name the bodies this client already hosts")
@@ -365,7 +367,7 @@ func test_hello_carries_hosted_actors_once_registered() -> void:
 func test_no_hosted_actors_omits_the_actors_key() -> void:
 	LinkSupport.connect_oracle_link()
 
-	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, "hello")
+	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	(
 		assert_bool(hello["payload"].has("actors"))
 		. override_failure_message("hosting nothing asks for no resend; the key stays absent")
@@ -379,7 +381,7 @@ func test_adding_a_hosted_actor_after_greeting_sends_a_fresh_hello() -> void:
 	OracleLink.add_hosted_actor("player:1")
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var hellos := LinkSupport.all_of_type(_peer.sent, "hello")
+	var hellos := LinkSupport.all_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	(
 		assert_array(hellos)
 		. override_failure_message("a body joining after the greeting needs its own hello")
@@ -460,15 +462,21 @@ func test_a_hello_with_two_taunts_for_two_actors_emits_twice() -> void:
 func test_removing_a_hosted_actor_omits_it_from_the_next_hello() -> void:
 	OracleLink.add_hosted_actor("player:1")
 	LinkSupport.connect_oracle_link()
-	assert_array(LinkSupport.first_of_type(_peer.sent, "hello")["payload"]["actors"]).is_equal(
-		["player:1"]
+	(
+		assert_array(
+			(
+				LinkSupport
+				. first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)["payload"]["actors"]
+			)
+		)
+		. is_equal(["player:1"])
 	)
 
 	OracleLink.remove_hosted_actor("player:1")
 	OracleLink.add_hosted_actor("player:2")
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var hellos := LinkSupport.all_of_type(_peer.sent, "hello")
+	var hellos := LinkSupport.all_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	var freshest: Dictionary = hellos[hellos.size() - 1]
 	(
 		assert_array(freshest["payload"]["actors"])

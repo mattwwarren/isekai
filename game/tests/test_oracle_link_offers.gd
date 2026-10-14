@@ -30,7 +30,9 @@ func test_request_offer_enqueues_offer_request() -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_str(offer_id).is_not_empty()
-	var request: Dictionary = LinkSupport.first_of_type(_peer.sent, "offer_request")
+	var request: Dictionary = LinkSupport.first_of_type(
+		_peer.sent, ContractLinkChecks.TYPE_OFFER_REQUEST
+	)
 	assert_str(String(request.get("type", ""))).is_equal("offer_request")
 	var payload: Dictionary = request["payload"]
 	assert_str(String(payload["actor"])).is_equal("player:1")
@@ -46,7 +48,9 @@ func test_send_offer_choice_enqueues_offer_choice_and_evicts_the_actor_entry() -
 	OracleLink.send_offer_choice(offer_id, "skill:chosen")
 	OracleLink.poll(TestSupport.LINK_TICK)
 
-	var choice: Dictionary = LinkSupport.first_of_type(_peer.sent, "offer_choice")
+	var choice: Dictionary = LinkSupport.first_of_type(
+		_peer.sent, ContractLinkChecks.TYPE_OFFER_CHOICE
+	)
 	assert_str(String(choice["payload"]["offer_id"])).is_equal(offer_id)
 	assert_str(String(choice["payload"]["skill_id"])).is_equal("skill:chosen")
 	(
