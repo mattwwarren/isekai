@@ -53,10 +53,25 @@ func _process(_delta: float) -> void:
 		visible = false
 		_social_open = false
 		return
-	var active := arena != null and player != null and arena.turn_controller.is_combat_for(player)
+	# An idle-protected body rejoins from here too, where there is a fight to
+	# rejoin and no other screen is up (D-ORDER, #635).
+	var away := (
+		arena != null
+		and player != null
+		and player.turn_idle_protected
+		and not arena.is_neutral_ground(player)
+	)
+	var active := (
+		arena != null and player != null and (arena.turn_controller.is_combat_for(player) or away)
+	)
 	var level_up_paused := arena != null and arena.run_level_up.has_pending(player)
 	var conversation_open := player != null and player.screens.is_conversation_screen_open()
-	if not active or level_up_paused or conversation_open:
+	if (
+		not active
+		or level_up_paused
+		or conversation_open
+		or (away and player.is_other_modal_open())
+	):
 		visible = false
 		_social_open = false
 		return
@@ -90,7 +105,9 @@ func refresh() -> void:
 	var pending := arena.turn_controller.pending_attack_count(player)
 	var enabled := arena.turn_controller.is_player_turn(player)
 	var intent := "ENEMY RESPONSE — wait"
-	if enabled:
+	if player.turn_idle_protected:
+		intent = "AWAY — act to rejoin"
+	elif enabled:
 		if pending > 0:
 			intent = "INCOMING STRIKE ×%d — answer the tell" % pending
 		else:
