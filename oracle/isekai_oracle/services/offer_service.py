@@ -11,9 +11,10 @@ Collection is a background task with a hard deadline, never awaited inline by
 the link. A model call takes tens of seconds and the game has one socket
 (D-SPLIT), so blocking the request's own reply on the answer would stall every
 other frame behind it. The answer rides a later frame instead, the way a
-refresh does. What becomes of a candidate the answer did not wait for is
-``OFFER_DEADLINE_S``'s late-candidate rule: retired after an ``exhausted``
-answer, demoted after a partial one, never re-marked ready.
+refresh does. What becomes of a candidate the answer did not wait for is the
+offer deadline's (``settings.oracle_offer_deadline_s``) late-candidate rule,
+in ``_collect``: retired after an ``exhausted`` answer, demoted after a partial
+one, never re-marked ready.
 """
 
 from __future__ import annotations
@@ -33,11 +34,11 @@ from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
-from isekai_oracle.invention.model_slots import OFFER_PRIORITY_WINDOW_S
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     TERMINAL_STATUSES,
@@ -55,48 +56,6 @@ TOP_K_MOTIFS = MAX_OFFER_CANDIDATES
 """How many candidates one level-up may invent. Aliases the wire contract's own
 cap (``contract/schema/link_message.json``): a menu the player reads at a
 level-up, not a catalogue."""
-
-OFFER_DEADLINE_S = OFFER_PRIORITY_WINDOW_S
-"""How long collection waits for candidates before answering with whatever it
-has (55 s). A hard cap, not a hint, but not a wait either: collection answers
-the moment every candidate is terminal. The cap exists only to stop collecting
-for a menu nobody is still waiting on.
-
-A guaranteed cadence was the right goal pinned to the wrong number (#656). The
-player-facing bound is the game's 60 s listening window
-(``LISTENING_DEADLINE_MS`` in ``game/run/run_level_up.gd``), so the cap sits
-just under that rather than under typical model latency; the 5 s margin covers
-the game's 2 s ack poll and a round trip. At the old 15 s, one offer in eleven
-was delivered.
-
-The same number as the slot-priority window in ``invention/model_slots.py``,
-which this aliases: one number, two clock anchors. The cap is measured from the
-start of ``_collect``; the window from the moment a candidate's ``_work`` queues
-for a model-call slot, after its claim and prompt build. The skew is that
-pre-slot prep time, and it is absorbed because this cap retires or demotes every
-unfinished candidate itself when it lapses. An offer can wait behind calls
-already in flight and, under a sustained backlog, behind default waiters that
-have aged past the window, so the cap can lapse before any candidate started.
-
-The late-candidate rule, once the cap lapses with candidates unfinished:
-
-- Nothing delivered: the answer is ``exhausted`` and every unfinished candidate
-  is retired to ``declined``. The game releases an offer id on ``exhausted``, so
-  re-marking it ready later would be dropped unread. A retired candidate still
-  waiting for a slot skips its call; one already inside its call lands as a
-  ``declined`` straggler with its answer kept, and is never re-marked.
-- Some delivered: the rest are demoted, not retired, and stay reachable only as
-  rows. Retiring one would make the player's pick of a delivered candidate read
-  as already resolved. A demoted one that finishes lands ``offered``, unread,
-  and the player's choice retires it.
-
-An ``exhausted`` frame lost before the game reads it -- the socket dropping at
-the send, or ``link_service.mark_offer_ready`` evicting it over
-``MAX_PENDING_OFFERS`` (warning ``link_offer_dropped``) -- is not re-delivered:
-the request was acked before collection began so it is not replayed, and a
-repeat request finds the rows ``declined`` and does nothing. The game waits out
-its listening window and falls back to canned upgrades, the same outcome as an
-``exhausted`` that arrived."""
 
 OFFER_POLL_INTERVAL_S = 0.25
 """How often collection re-reads the candidate rows. The jobs commit their own
@@ -263,6 +222,52 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> Non
 async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     """Wait for the candidates to settle, then hand the link whatever validated.
 
+    The wait is bounded by the offer deadline (``settings.oracle_offer_deadline_s``,
+    ``ORACLE_OFFER_DEADLINE_S``, default 55 s), read once per collection. A
+    hard cap, not a hint, but not a wait either: collection answers the moment
+    every candidate is terminal. The cap exists only to stop collecting for a
+    menu nobody is still waiting on.
+
+    A guaranteed cadence was the right goal pinned to the wrong number (#656).
+    The player-facing bound is the game's listening window
+    (``LISTENING_DEADLINE_MS`` in ``game/run/run_level_up.gd``, 60 s, polled
+    for an ack every 2 s), so the default sits just under that rather than
+    under typical model latency; the margin covers the game's poll and a round
+    trip. At the old 15 s, one offer in eleven was delivered. An operator who
+    raises the setting must raise the game's window too, to at least this
+    value plus its poll headroom; nothing ties the two.
+
+    The same setting is the slot-priority window in ``invention/model_slots.py``:
+    one number, two clock anchors. The cap is measured from the start of
+    ``_collect``; the window from the moment a candidate's ``_work`` queues for
+    a model-call slot, after its claim and prompt build. The skew is that
+    pre-slot prep time, and it is absorbed because this cap retires or demotes
+    every unfinished candidate itself when it lapses. An offer can wait behind
+    calls already in flight and, under a sustained backlog, behind default
+    waiters that have aged past the window, so the cap can lapse before any
+    candidate started.
+
+    The late-candidate rule, once the cap lapses with candidates unfinished:
+
+    - Nothing delivered: the answer is ``exhausted`` and every unfinished
+      candidate is retired to ``declined``. The game releases an offer id on
+      ``exhausted``, so re-marking it ready later would be dropped unread. A
+      retired candidate still waiting for a slot skips its call; one already
+      inside its call lands as a ``declined`` straggler with its answer kept,
+      and is never re-marked.
+    - Some delivered: the rest are demoted, not retired, and stay reachable
+      only as rows. Retiring one would make the player's pick of a delivered
+      candidate read as already resolved. A demoted one that finishes lands
+      ``offered``, unread, and the player's choice retires it.
+
+    An ``exhausted`` frame lost before the game reads it -- the socket dropping
+    at the send, or ``link_service.mark_offer_ready`` evicting it over
+    ``MAX_PENDING_OFFERS`` (warning ``link_offer_dropped``) -- is not
+    re-delivered: the request was acked before collection began so it is not
+    replayed, and a repeat request finds the rows ``declined`` and does
+    nothing. The game waits out its listening window and falls back to canned
+    upgrades, the same outcome as an ``exhausted`` that arrived.
+
     A session per poll rather than one held open across the wait, matching
     ``run_job``'s discipline: the jobs are committing from tasks of their own,
     and a connection parked here for the deadline is a connection the pool
@@ -270,14 +275,14 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
 
     After the wait, one read of the offer's rows is the single source for
     everything decided and logged: which candidates are delivered, which are
-    unfinished (and so retired or demoted, per ``OFFER_DEADLINE_S``), and the
-    ``offer_collected`` event's counts. A second read could disagree with the
-    first. ``candidates`` is the delivered skills; ``candidate_jobs`` in the
-    log is the row count, a different quantity.
+    unfinished (and so retired or demoted, per the late-candidate rule above),
+    and the ``offer_collected`` event's counts. A second read could disagree
+    with the first. ``candidates`` is the delivered skills; ``candidate_jobs``
+    in the log is the row count, a different quantity.
     """
     started = time.monotonic()
     # D-WALL: the cap bounds a wait on downstream model calls, so it is measured on the wall clock.
-    deadline = started + OFFER_DEADLINE_S
+    deadline = started + settings.oracle_offer_deadline_s
     deadline_hit = False
     while job_ids:
         async with db_session.async_session_maker() as session:
@@ -331,8 +336,8 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
 async def _close_unfinished(offer_id: str, actor: str, unfinished_ids: Sequence[UUID], *, delivered: bool) -> int:
     """Retire, or demote, the candidates an answer did not wait for. Returns how many were retired.
 
-    Retired after an ``exhausted`` answer, demoted after a partial one (see
-    ``OFFER_DEADLINE_S``). In a session and a ``try`` of its own: this runs in
+    Retired after an ``exhausted`` answer, demoted after a partial one (see the
+    late-candidate rule in ``_collect``). In a session and a ``try`` of its own: this runs in
     the collection task, and a raise here would end it before
     ``mark_offer_ready``, leaving the game with no answer at all.
     """

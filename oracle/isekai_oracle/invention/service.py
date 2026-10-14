@@ -88,15 +88,15 @@ process-global and per-world are the same cap today.
 
 The slots are handed out by priority (#656, ``invention/model_slots.py``):
 level-up offer candidates go ahead of every other waiter that has waited less
-than ``OFFER_PRIORITY_WINDOW_S``. That reorders the queue and nothing more --
-there is no third slot reserved for offers, because a third concurrent call
-slows every call on a local model. An offer candidate waits for the calls
+than the offer window (``ORACLE_OFFER_DEADLINE_S``, default 55 s). That
+reorders the queue and nothing more -- there is no third slot reserved for
+offers, because a third concurrent call slows every call on a local model. An offer candidate waits for the calls
 already in flight to free a slot, and, while default waiters that have waited
 at least the window are queued, behind those too, because an aged default
 waiter outranks a live offer. A call is not preempted and holds its slot across
-``complete_with_provenance``'s retries, so one call can outlast the 55 s cap.
-The offer-first guarantee holds only against default waiters younger than the
-window.
+``complete_with_provenance``'s retries, so one call can outlast the offer
+window. The offer-first guarantee holds only against default waiters younger
+than the window.
 """
 
 MIN_BALANCE_TIER = 1
@@ -126,8 +126,10 @@ def model_call_semaphore() -> PrioritySemaphore:
     default waiters that have waited at least the window are queued, behind
     those too, because an aged default waiter outranks a live offer. A call is
     not preempted and holds its slot across ``complete_with_provenance``'s
-    retries, so one call can outlast the 55 s cap. The offer-first guarantee
-    holds only against default waiters younger than the window.
+    retries, so one call can outlast the offer window
+    (``ORACLE_OFFER_DEADLINE_S``, default 55 s). The offer-first guarantee
+    holds only against default waiters younger than the window. The window is
+    read from the setting once per build, when the gate is constructed.
     """
     loop = asyncio.get_running_loop()
     semaphore = _MODEL_CALL_SEMAPHORES.get(loop)

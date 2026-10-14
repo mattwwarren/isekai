@@ -20,19 +20,7 @@ from dataclasses import dataclass
 from enum import IntEnum
 from types import TracebackType
 
-OFFER_PRIORITY_WINDOW_S = 55.0
-"""How long an offer waiter outranks default work, and how long default work
-waits before it outranks fresh offers.
-
-The same number as the offer collection cap (``offer_service.OFFER_DEADLINE_S``
-aliases this constant), on purpose: an offer stops being worth priority exactly
-when collection stops waiting for it. One number, two clock anchors. The window
-is measured from the moment a waiter enqueues here, inside ``_work`` after the
-row claim and prompt build; the cap is measured from the start of
-``offer_service._collect``. They are not the same instant, and the skew is a
-job's pre-slot prep time. It is absorbed: when the cap lapses, collection
-retires or demotes every unfinished candidate itself, so the window lapsing a
-little later changes nothing for an offer that was already answered."""
+from isekai_oracle.core.config import settings
 
 
 class SlotPriority(IntEnum):
@@ -68,8 +56,21 @@ class PrioritySemaphore:
     waited at least the window are queued, behind those too, because an aged
     default waiter outranks a live offer. A call is not preempted and holds its
     slot across ``complete_with_provenance``'s retries, so one call can outlast
-    the 55 s cap. The offer-first guarantee holds only against default waiters
-    younger than the window.
+    the offer window (``ORACLE_OFFER_DEADLINE_S``, default 55 s). The
+    offer-first guarantee holds only against default waiters younger than the
+    window.
+
+    The window is how long an offer waiter outranks default work, and how long
+    default work waits before it outranks fresh offers. It is the same setting
+    as the offer collection deadline, on purpose: an offer stops being worth
+    priority exactly when collection stops waiting for it. One number, two
+    clock anchors. The window is measured from the moment a waiter enqueues
+    here, inside ``_work`` after the row claim and prompt build; the deadline is
+    measured from the start of ``offer_service._collect``. They are not the
+    same instant, and the skew is a job's pre-slot prep time. It is absorbed:
+    when the deadline lapses, collection retires or demotes every unfinished
+    candidate itself, so the window lapsing a little later changes nothing for
+    an offer that was already answered.
 
     A waiter's rank is read when a slot frees, from a monotonic clock stamped
     at enqueue, against ``offer_window_s`` as it stands at that moment. Lowest
@@ -92,7 +93,9 @@ class PrioritySemaphore:
     one that was retired meanwhile skips its call.
 
     ``offer_window_s`` is a public, mutable instance attribute read at every
-    hand-over, never captured at construction, so a test can shrink it.
+    hand-over, never captured at construction, so a test can shrink it. Only
+    its default is resolved at construction, once, from
+    ``settings.oracle_offer_deadline_s``; an explicit ``offer_window_s`` wins.
 
     Waiters sit in a plain list scanned with ``min`` at each hand-over rather
     than in a heap: a waiter's rank changes with time, so a heap's order would
@@ -105,13 +108,13 @@ class PrioritySemaphore:
         self,
         slots: int,
         *,
-        offer_window_s: float = OFFER_PRIORITY_WINDOW_S,
+        offer_window_s: float | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if slots < 1:
             msg = f"a semaphore needs at least one slot, not {slots}"
             raise ValueError(msg)
-        self.offer_window_s: float = offer_window_s
+        self.offer_window_s: float = settings.oracle_offer_deadline_s if offer_window_s is None else offer_window_s
         self._free = slots
         # D-WALL: a waiter's age bounds a wait on a downstream round trip (the
         # model call holding the slot), so it is measured on the wall clock.
