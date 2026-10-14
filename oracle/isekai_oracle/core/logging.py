@@ -37,14 +37,14 @@ Usage:
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
-from typing import Any
+from importlib import import_module
+from typing import Any, cast
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -141,7 +141,6 @@ _CONTEXT_FIELDS = tuple(get_logging_context())
 
 _MAX_VALUE_CHARS = 512
 _MAX_DEPTH = 6
-_ACTOR_REF_LENGTH = 12
 _PLAYER_ID = re.compile(r"\bplayer:[\w-]+")
 _URL_USERINFO = re.compile(r"(?<=://)[^/\s@]+@")
 
@@ -158,18 +157,16 @@ a differently shaped name (``apikey``, ``jwt``, ``cookie``) is not matched.
 _OMITTED_KEY_SUFFIXES = tuple(f"_{name}" for name in _OMITTED_KEY_NAMES)
 
 
-def _actor_ref(actor: str) -> str:
-    """The pseudonym ``services.body_service.actor_ref`` returns for ``actor``.
-
-    A copy, because ``body_service`` imports this module and cannot be imported
-    back here. A unit test pins the two to the same value and length.
-    """
-    return hashlib.sha256(actor.encode()).hexdigest()[:_ACTOR_REF_LENGTH]
+def _canonical_actor_ref(actor: str) -> str:
+    """Resolve the canonical actor pseudonym after the logging module is initialized."""
+    body_service = import_module("isekai_oracle.services.body_service")
+    actor_ref = cast(Callable[[str], str], body_service.actor_ref)
+    return actor_ref(actor)
 
 
 def _scrub(text: str) -> str:
     """Strip URL userinfo and replace each ``player:<id>`` with its pseudonym."""
-    return _PLAYER_ID.sub(lambda match: _actor_ref(match.group()), _URL_USERINFO.sub("", text))
+    return _PLAYER_ID.sub(lambda match: _canonical_actor_ref(match.group()), _URL_USERINFO.sub("", text))
 
 
 def _is_omitted_key(key: object) -> bool:
