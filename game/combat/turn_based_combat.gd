@@ -68,6 +68,8 @@ var _tracked_hostiles: Dictionary = {}
 var _beat_floor := 0
 ## The server's accepted position for every remote body (D-AUTH, #497).
 var _step_audit := RemoteStepAudit.new()
+## The undecided-front bound (D-ORDER, #635); `_release_idle` is its one door.
+var _idle_bound := TurnIdleBound.new()
 
 @onready var _remote_player_protocol: RemotePlayerProtocol = $RemotePlayerProtocol
 
@@ -83,6 +85,7 @@ func _physics_process(_delta: float) -> void:
 	# is about to revert, and with no battle started, since a walk is judged too.
 	_audit_remote_players()
 	if not _battle_started:
+		_tick_idle_bound()
 		return
 	# Any queued player who is gone or out of a fight drops out alone; the fight
 	# ends only when nobody is left in it. A peer disconnect can queue_free a
@@ -98,6 +101,38 @@ func _physics_process(_delta: float) -> void:
 		if not is_instance_valid(entry) or not is_combat_for(entry as PlayerActor):
 			_remove_queue_slot(index)
 	_remote_player_protocol.sync_turn_permissions()
+	_tick_idle_bound()
+
+
+## D-ORDER's bound on an undecided front: an expired front is protected, so it
+## leaves the queue unspent. A released body that could not join yet joins on
+## the first frame it may act; one already queued needs nothing more.
+func _tick_idle_bound() -> void:
+	var front: PlayerActor = null
+	if _battle_started and phase == Phase.PLAYER and is_combat_for(_turn_player):
+		front = _turn_player
+	var expired := _idle_bound.tick(front, turn_index, front != null and _pick_owed(front))
+	if expired != null and _idle_bound.protect(expired):
+		_remove_from_queue(expired)
+	for body: PlayerActor in _idle_bound.unjoined():
+		if _turn_queue.has(body):
+			_idle_bound.joined(body)
+		elif _body_may_act(body):
+			_begin_or_join_battle(body)
+			_idle_bound.joined(body)
+
+
+## The one door to the idle bound's release (R9h). Clients reach the release
+## sites too, so only the authority releases.
+func _release_idle(player: PlayerActor, reason: String) -> bool:
+	return is_multiplayer_authority() and _idle_bound.release(player, reason)
+
+
+## A release at a site with no join of its own: the released body joins the back
+## of the queue at that moment (D-ORDER).
+func _release_and_join(player: PlayerActor, reason: String) -> void:
+	if _release_idle(player, reason):
+		_begin_or_join_battle(player)
 
 
 ## An actor's readable battle radius is the widest targeted verb available to
@@ -290,8 +325,11 @@ func begin_battle(player: PlayerActor) -> void:
 ## reads and never call this themselves.
 ##
 ## A remote body's displacement is judged first, ahead of the frozen-body return,
-## so the fight is never joined at a step the server has not accepted.
-func _begin_or_join_battle(player: PlayerActor) -> void:
+## so the fight is never joined at a step the server has not accepted. A
+## `decided` caller is a decision request, which ends an idle protection first.
+func _begin_or_join_battle(player: PlayerActor, decided := false) -> void:
+	if decided:
+		_release_idle(player, TurnIdleBound.REASON_DECISION)
 	_audit_remote_step(player)
 	if not _body_may_act(player):
 		return
@@ -490,7 +528,7 @@ func request_player_move_step(player: PlayerActor, direction: Vector2) -> bool:
 	)
 	if remote_owner and (player._remote_move_pending or player._remote_move_waiting_for_turn):
 		return false
-	_begin_or_join_battle(player)
+	_begin_or_join_battle(player, player != null and not direction.is_zero_approx())
 	if (
 		player == null
 		or direction.is_zero_approx()
@@ -519,14 +557,25 @@ func request_player_move(actor_id: String) -> void:
 
 
 func _pair_remote_move(player: PlayerActor) -> bool:
+	# A move RPC is a decision request: it releases before the audit reads combat.
+	var released := _release_idle(player, TurnIdleBound.REASON_DECISION)
 	var audit_result := _audit_remote_step(player, false)
 	if str(audit_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
+		if released:
+			_begin_or_join_battle(player)
 		return false
 	var join := _may_join_now(player)
 	if not _may_decide_now(player) and not join:
 		return false
 	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
 	var fighting_at_anchor := player.is_targetable() and _opponent_within_reach(player, anchor)
+	# Refused off its turn like the host's releasing step (R6), and before
+	# `settle_decision` moves the anchor past anything left to revert.
+	if released and fighting_at_anchor and not _may_decide_now(player):
+		var result := _step_audit.settle_non_move(player.actor_id, player.global_position)
+		_revert_remote_step(player, result, "released_off_turn")
+		_begin_or_join_battle(player)
+		return false
 	var credit_ok := fighting_at_anchor or join
 	_step_audit.settle_decision(player.actor_id, player.global_position, credit_ok)
 	return true
@@ -680,6 +729,7 @@ func request_answer_call_out(responder_id: String, target_id: String) -> void:
 		return
 	if not _admit_non_move_decision(responder):
 		return
+	_begin_or_join_battle(responder)
 	if (
 		not _battle_started
 		or phase != Phase.PLAYER
@@ -827,8 +877,13 @@ func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 	var result := _step_audit.judge(id, at, ctx)
 	match str(result[RemoteStepAudit.KEY_KIND]):
 		RemoteStepAudit.KIND_WALK:
-			for _step: int in int(result[RemoteStepAudit.KEY_STEPS]):
+			var steps := int(result[RemoteStepAudit.KEY_STEPS])
+			# Released first, so the walk is billed in the released state (R9c).
+			var released := steps > 0 and _release_idle(player, TurnIdleBound.REASON_STEP)
+			for _step: int in steps:
 				_arena.on_turn_consumed(player)
+			if released:
+				_begin_or_join_battle(player)
 		RemoteStepAudit.KIND_REVERT:
 			var reason := "off_turn"
 			if bool(ctx[RemoteStepAudit.CTX_FROZEN]):
@@ -853,12 +908,14 @@ func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
 func _audit_context(player: PlayerActor) -> Dictionary:
 	var free_rebase := player.is_dead or player.is_game_over or not _arena.is_floor_loaded()
 	var anchor := _step_audit.anchor_of(player.actor_id, player.global_position)
+	# A protected body is judged as the same body unprotected (#635).
+	var present := player.is_targetable() or player.turn_idle_protected
 	return {
 		RemoteStepAudit.CTX_FREE_REBASE: free_rebase,
 		RemoteStepAudit.CTX_FROZEN: not free_rebase and (player.is_downed or _pick_owed(player)),
-		RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR:
-		player.is_targetable() and _opponent_within_reach(player, anchor),
-		RemoteStepAudit.CTX_ENDS_IN_COMBAT: is_combat_for(player),
+		RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR: present and _opponent_within_reach(player, anchor),
+		RemoteStepAudit.CTX_ENDS_IN_COMBAT:
+		present and _opponent_within_reach(player, player.global_position),
 		RemoteStepAudit.CTX_MAY_DECIDE: _may_decide_now(player),
 		RemoteStepAudit.CTX_MAY_JOIN: _may_join_now(player),
 	}
@@ -885,6 +942,7 @@ func _correct_remote_position(actor_id: String, to: Vector2) -> void:
 
 
 func _admit_non_move_decision(player: PlayerActor) -> bool:
+	var released := _release_idle(player, TurnIdleBound.REASON_DECISION)
 	if not _is_audited(player):
 		return true
 	_audit_remote_step(player)
@@ -892,6 +950,8 @@ func _admit_non_move_decision(player: PlayerActor) -> bool:
 	if str(result[RemoteStepAudit.KEY_KIND]) != RemoteStepAudit.KIND_REVERT:
 		return true
 	_revert_remote_step(player, result, "held_before_decision")
+	if released:
+		_begin_or_join_battle(player)
 	return false
 
 
