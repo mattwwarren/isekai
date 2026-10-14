@@ -1582,7 +1582,14 @@ class TestBalanceGateRecord:
         assert (await _reload(session, job_id)).status == expected_status
         assert await _skill_count(session, "player:gate-race") == expected_skills
         assert len(logged_named(records, GATE_EVENT)) == 1
-        assert len(logged_named(records, "invention_job_claim_lost")) == 1
+        # One loser either way. An offer candidate's loser may instead find the
+        # row already moved on at its re-check inside the slot and skip its
+        # call (#656); every other job has no re-check and loses at the write.
+        losers = [
+            *logged_named(records, "invention_job_claim_lost"),
+            *logged_named(records, "invention_offer_candidate_skipped"),
+        ]
+        assert len(losers) == 1
 
 
 class TestBalanceGateEnforce:

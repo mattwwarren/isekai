@@ -49,6 +49,7 @@ from isekai_oracle.invention.model_calls import (
     RecordingModelClient,
     classify_client_kind,
 )
+from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.models.invention_job import (
@@ -84,6 +85,18 @@ cap sits at the call, not at scheduling: every job still claims its row and
 moves to ``running`` immediately, so a crash still leaves a redriveable trail
 for each. ``core/config.py`` pins one world per oracle process at v0.1.0, so
 process-global and per-world are the same cap today.
+
+The slots are handed out by priority (#656, ``invention/model_slots.py``):
+level-up offer candidates go ahead of every other waiter that has waited less
+than ``OFFER_PRIORITY_WINDOW_S``. That reorders the queue and nothing more --
+there is no third slot reserved for offers, because a third concurrent call
+slows every call on a local model. An offer candidate waits for the calls
+already in flight to free a slot, and, while default waiters that have waited
+at least the window are queued, behind those too, because an aged default
+waiter outranks a live offer. A call is not preempted and holds its slot across
+``complete_with_provenance``'s retries, so one call can outlast the 55 s cap.
+The offer-first guarantee holds only against default waiters younger than the
+window.
 """
 
 MIN_BALANCE_TIER = 1
@@ -92,22 +105,35 @@ SLEEP: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 _BACKGROUND_JOBS: set[asyncio.Task[None]] = set()
 
-_MODEL_CALL_SEMAPHORES: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+_MODEL_CALL_SEMAPHORES: dict[asyncio.AbstractEventLoop, PrioritySemaphore] = {}
 
 
-def model_call_semaphore() -> asyncio.Semaphore:
-    """The cap, rebuilt whenever the running loop changes.
+def model_call_semaphore() -> PrioritySemaphore:
+    """The shared model-call slots, rebuilt whenever the running loop changes.
 
-    An ``asyncio.Semaphore`` binds to the first loop that contends it and
-    refuses every other one afterwards, so a single module-level instance would
-    work in the process and fail across the test suite's per-case loops. Only
-    one loop is ever live at a time, so the map holds one entry.
+    A waiter's future belongs to the loop it was created on, so a single
+    module-level instance would work in the process and fail across the test
+    suite's per-case loops. Only one loop is ever live at a time, so the map
+    holds one entry, and an entry already present for the running loop is
+    returned as it is.
+
+    Every model call takes one of these slots. A level-up offer candidate asks
+    at ``SlotPriority.OFFER``, keyed by its job id so ``demote_offer_candidates``
+    can drop it once its offer is answered or retired; every other caller takes
+    the default. A default waiter that has waited the window outranks fresh
+    offers, and an offer waiter that has waited it drops to default. An offer
+    candidate waits for the calls already in flight to free a slot, and, while
+    default waiters that have waited at least the window are queued, behind
+    those too, because an aged default waiter outranks a live offer. A call is
+    not preempted and holds its slot across ``complete_with_provenance``'s
+    retries, so one call can outlast the 55 s cap. The offer-first guarantee
+    holds only against default waiters younger than the window.
     """
     loop = asyncio.get_running_loop()
     semaphore = _MODEL_CALL_SEMAPHORES.get(loop)
     if semaphore is None:
         _MODEL_CALL_SEMAPHORES.clear()
-        semaphore = asyncio.Semaphore(MAX_INVENTION_JOBS_IN_FLIGHT)
+        semaphore = PrioritySemaphore(MAX_INVENTION_JOBS_IN_FLIGHT)
         _MODEL_CALL_SEMAPHORES[loop] = semaphore
     return semaphore
 
@@ -423,6 +449,14 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     the model-call retry loop, rather than after: holding a checked-out DB
     connection for the several minutes a live model retry can take is how a
     burst of jobs (a redrive after a crash, say) exhausts the pool.
+
+    A level-up offer candidate waits for its slot at offer priority (#656), and
+    it is ``running`` while it waits: the claim above lands first. So a choice
+    or a collection cap can retire it before it ever reaches the model, and
+    only the re-check inside the slot stops that call. A candidate re-run by a
+    redrive enqueues a fresh waiter here, so a stale one is offer rank for one
+    more window and then lapses to default; if its row was retired meanwhile,
+    the same re-check skips the call.
     """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status != JobStatus.QUEUED:
@@ -464,7 +498,12 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             base_url=settings.oracle_model_base_url,
         ),
     )
-    async with model_call_semaphore():
+    async with model_call_semaphore().slot(
+        SlotPriority.OFFER if offer_id is not None else SlotPriority.DEFAULT,
+        key=job_id if offer_id is not None else None,
+    ):
+        if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
+            return
         raw, attempts, transport_error = await complete_with_provenance(recorder, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
@@ -903,6 +942,11 @@ async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID
     this statement, and both are retirable, so the transition lands either way.
     An already-terminal row is excluded by the same clause, so passing one
     costs a filtered row rather than an overwritten verdict.
+
+    Every retire path -- the player's choice, its decline, and the collection
+    cap -- comes through here, so this is also where a retired candidate still
+    waiting for a model-call slot loses its offer priority (#656), after the
+    commit, so ``_work``'s re-check inside the slot already reads ``declined``.
     """
     result = await session.execute(
         update(InventionJob)
@@ -910,7 +954,51 @@ async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID
         .values(status=JobStatus.DECLINED, error=None)
     )
     await session.commit()
+    demote_offer_candidates(job_ids)
     return int(result.rowcount)
+
+
+def demote_offer_candidates(job_ids: Sequence[UUID]) -> None:
+    """Drop these candidates' model-call slot waiters from offer priority to default (#656).
+
+    For a candidate whose offer no longer waits on it: retired by
+    ``decline_offer_candidates``, or left unfinished when collection answered
+    with a partial menu (which must not retire it, or the player's pick of a
+    delivered candidate would read as already resolved). A candidate already
+    inside its model call, or not waiting at all, is unaffected.
+    """
+    model_call_semaphore().demote(job_ids)
+
+
+async def _retired_while_waiting(
+    session: AsyncSession, job_id: UUID, *, offer_id: str | None, actor: str, motif_id: str
+) -> bool:
+    """Whether a level-up candidate was retired while it waited for its slot, logging the skip if so.
+
+    Only an offer candidate can be retired by anyone but itself (its offer was
+    answered or capped), so every other job skips the read. A skipped candidate
+    makes no call and writes no provenance row; its row stays ``declined`` with
+    no answer on it, and the slot passes on the moment the caller returns.
+    """
+    if offer_id is None or await _still_running(session, job_id):
+        return False
+    LOGGER.info(
+        "invention_offer_candidate_skipped",
+        extra=_job_context(job_id, actor, motif_id, 0) | {"offer_id": offer_id},
+    )
+    return True
+
+
+async def _still_running(session: AsyncSession, job_id: UUID) -> bool:
+    """Whether a claimed job's row still reads ``running``, re-read inside its model-call slot.
+
+    Committed before returning, so this read holds no pool connection across
+    the model call that follows -- the same discipline as the prompt-hash write.
+    """
+    result = await session.execute(select(InventionJob.status).where(col(InventionJob.id) == job_id))
+    status: JobStatus | None = result.scalar_one_or_none()
+    await session.commit()
+    return status is JobStatus.RUNNING
 
 
 async def _prompt_input_for(
