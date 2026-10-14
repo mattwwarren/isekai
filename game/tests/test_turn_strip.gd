@@ -147,6 +147,46 @@ func test_strip_names_a_hostile_without_an_archetype_as_hostile() -> void:
 	assert_array(_strip.rows()).is_equal(["×2 Hostiles"])
 
 
+## #635: an idle-protected body is counted on a line of its own under the rows,
+## never as a row, so the rows stay what `pending_strip_entries` says.
+func test_the_strip_counts_absent_bodies_in_its_away_line() -> void:
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:away"))
+	_arena.actors.add_child(other, true)
+	other.global_position = Vector2(0.0, 40.0)
+	other.turn_idle_protected = true
+	_hostile_group("husk", 1, Vector2(40.0, 0.0))
+	_arena.turn_controller.begin_battle(_player)
+
+	_strip._process(0.0)
+
+	assert_str(_strip.away_text()).is_equal("×1 away")
+	assert_array(_strip.rows()).is_equal(["×1 Husk"])
+
+
+func test_a_protected_player_sees_a_fixed_message_on_its_own_strip_with_no_fight() -> void:
+	_player.turn_idle_protected = true
+
+	_strip._process(0.0)
+
+	assert_bool(_strip.visible).is_true()
+	assert_bool(_strip._panel.visible).is_true()
+	assert_array(_strip.rows()).is_empty()
+	assert_str(_strip.away_text()).is_equal("Away — act to rejoin")
+
+
+func test_rows_and_pending_strip_entries_are_unchanged_when_nobody_is_away() -> void:
+	_hostile_group("husk", 3, Vector2(40.0, 0.0))
+	_arena.turn_controller.begin_battle(_player)
+
+	_strip._process(0.0)
+
+	assert_str(_strip.away_text()).is_empty()
+	assert_array(_strip.rows()).is_equal(["×3 Husks"])
+	assert_array(_arena.turn_controller.pending_strip_entries(_player)).is_equal(
+		[{TurnBasedCombat.STRIP_ARCHETYPE_KEY: "husk", TurnBasedCombat.STRIP_COUNT_KEY: 3}]
+	)
+
+
 func _hostile_group(archetype: String, count: int, at: Vector2) -> Array[EnemySquare]:
 	var members := TestSupport.add_hostile_group(_arena, archetype, 1.0, count, at)
 	for member: EnemySquare in members:

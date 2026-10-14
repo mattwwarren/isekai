@@ -872,6 +872,15 @@ static func two_body_fight(
 	return turns
 
 
+## Expires `arena`'s undecided front turn now (#635): one authority frame arms
+## the idle bound, the next is its last. Direct calls, never a 30 s wait.
+static func expire_idle_turn(arena: Arena) -> void:
+	var turns := arena.turn_controller
+	turns._physics_process(0.0)
+	turns._idle_bound._frames_left = 1
+	turns._physics_process(0.0)
+
+
 ## The offer id `run_level_up` holds for `actor_id`, or empty when it holds none.
 static func live_offer_id(run_level_up: RunLevelUp, actor_id: String) -> String:
 	var state: Dictionary = run_level_up._offer_state.get(actor_id, {})
