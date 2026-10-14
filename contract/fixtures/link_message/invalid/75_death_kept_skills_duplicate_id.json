@@ -1,5 +1,5 @@
 {
-  "_reason": "kept_skills names the same skill id twice; each skill is kept once, so the list's items are unique (RFC 0011 (proposed))",
+  "_reason": "kept_skills names the same skill id twice; each skill is kept once, so the list's items are unique (RFC 0011)",
   "type": "death",
   "seq": 28,
   "payload": {

@@ -1,5 +1,5 @@
 {
-  "_note": "03_with_personas_and_rumors at rotation one (RFC 0010 (proposed)): persona ids carry their rotation, persona:r1:{floor}:{index}, and every spawn.persona_id names one of them. The floor's own id is unchanged by rotation. Persona 0 is kin to someone who died here in the previous rotation and its text came from a live model call; persona 1's came from a recorded capture.",
+  "_note": "03_with_personas_and_rumors at rotation one (RFC 0010): persona ids carry their rotation, persona:r1:{floor}:{index}, and every spawn.persona_id names one of them. The floor's own id is unchanged by rotation. Persona 0 is kin to someone who died here in the previous rotation and its text came from a live model call; persona 1's came from a recorded capture.",
   "id": "floor:world-1:4",
   "world": "world-1",
   "floor": 4,

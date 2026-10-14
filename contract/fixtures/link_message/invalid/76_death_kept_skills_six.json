@@ -1,5 +1,5 @@
 {
-  "_reason": "kept_skills names six distinct skill ids; a body keeps at most five (RFC 0011 (proposed))",
+  "_reason": "kept_skills names six distinct skill ids; a body keeps at most five (RFC 0011)",
   "type": "death",
   "seq": 28,
   "payload": {

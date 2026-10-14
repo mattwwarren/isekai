@@ -1,5 +1,5 @@
 {
-  "_reason": "Game to oracle: a run closed because every body died and none returned (RFC 0010 (proposed)); only this reason turns the wheel",
+  "_reason": "Game to oracle: a run closed because every body died and none returned (RFC 0010); only this reason turns the wheel",
   "type": "run_ended",
   "seq": 24,
   "payload": {

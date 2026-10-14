@@ -1,5 +1,5 @@
 {
-  "_reason": "Game to oracle: the downed body let go, naming the skills it keeps (RFC 0011 (proposed)) into its next run at the proficiency it held (D-DEATH, RFC 0007 S2); the death's killer is the downed frame's downed_by, same as every other death from downed",
+  "_reason": "Game to oracle: the downed body let go, naming the skills it keeps (RFC 0011) into its next run at the proficiency it held (D-DEATH, RFC 0007 S2); the death's killer is the downed frame's downed_by, same as every other death from downed",
   "type": "death",
   "seq": 28,
   "payload": {

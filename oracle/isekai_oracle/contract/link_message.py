@@ -14,7 +14,7 @@ replacement -- by naming the floor whose document has moved.
 whose HP reached zero, and each panel option it then took and what paid for it
 (D-SACRIFICE, RFC 0007 S1). The death that ends
 that state is the ordinary ``death`` frame -- D-DEATH moved its trigger, not its
-shape, until RFC 0007 S2 gave it an optional kept skill and RFC 0011 (proposed)
+shape, until RFC 0007 S2 gave it an optional kept skill and RFC 0011
 made that ``kept_skills`` -- so the pair tells the oracle nothing ``death``
 already told it, and carries no option of its own.
 
@@ -27,7 +27,7 @@ restarted process's frame from being mistaken for a resend.
 back up and ended its run alive. It is ``death`` without a ``killer``, and
 carries the same optional ``epoch``.
 
-``run_ended`` closes a run however it ends (RFC 0010 (proposed)): the run the
+``run_ended`` closes a run however it ends (RFC 0010): the run the
 game named on its ``hello``, ``death`` or ``returned``, the deepest floor any
 of its bodies reached, and the bodies it held. Its ``epoch`` is required, not
 optional as on ``death``: the game buffers the frame and resends the identical
@@ -86,9 +86,8 @@ class Taunt(ContractModel):
 
     Fired state is tracked against the actor rather than the run -- the taunt
     re-arms when the body's run ends by ``death`` or ``returned``. A run is
-    named on the wire by ``hello.run`` and closed by ``run_ended`` (RFC 0010
-    (proposed)); which record the taunt's fired state keys on is unchanged by
-    that.
+    named on the wire by ``hello.run`` and closed by ``run_ended`` (RFC 0010);
+    which record the taunt's fired state keys on is unchanged by that.
     """
 
     actor: NonEmptyStr
@@ -98,7 +97,7 @@ class Taunt(ContractModel):
 
 
 class Account(ContractModel):
-    """The account of the stair above, one paragraph (RFC 0010 (proposed)).
+    """The account of the stair above, one paragraph (RFC 0010).
 
     ``rotation`` is the turn of the wheel it was written at; 0 is the shipped
     paragraph, written before any turn. ``text`` is the paragraph itself. It is
@@ -125,7 +124,7 @@ class HelloPayload(ContractModel):
     collapses absent and empty into one value for ``actors``'s reason: both
     mean no taunt has fired.
 
-    ``run`` names the run the connecting game is in (RFC 0010 (proposed)), a
+    ``run`` names the run the connecting game is in (RFC 0010), a
     non-empty id the contract promises nothing more about; ``account`` is the
     world's one paragraph, served to the game on hello. Unlike ``actors`` and
     ``taunts``, neither collapses to a value: both are optional and never
@@ -173,7 +172,7 @@ class DeathPayload(ContractModel):
     shape has no business knowing how an id is built.
 
     ``kept_skills`` names the skills the dying body keeps into its next run,
-    each at the proficiency it held (D-DEATH, RFC 0011 (proposed)): unique
+    each at the proficiency it held (D-DEATH, RFC 0011): unique
     ids, at most ``MAX_KEPT_SKILLS``. It is optional: absent and ``[]`` are one
     answer -- the body kept nothing -- so the model holds ``[]`` either way, as
     ``HelloPayload.actors`` does, and a death from before RFC 0007 keeps
@@ -263,7 +262,7 @@ class DownedPayload(ContractModel):
     was its own -- a bodily-harm bleed, whose killer D-BLEED already records as
     self. There is no ``killer`` here, because a downed body has not been
     killed; the death that may end this state is the ordinary ``DeathMessage``
-    (which may name ``kept_skills``, RFC 0011 (proposed), but nothing about
+    (which may name ``kept_skills``, RFC 0011, but nothing about
     this state), and its ``killer`` is this frame's ``downed_by``. Nothing on the
     wire enforces that pairing -- a contract judges one frame at a time -- so
     the linkage is stream order plus ``actor``, kept by the game.
@@ -396,7 +395,7 @@ RunEndReason = Literal["death", "returned"]
 
 
 class RunEndedPayload(ContractModel):
-    """A run is over (RFC 0010 (proposed)).
+    """A run is over (RFC 0010).
 
     ``run`` is the id the game named on its ``hello``. ``reason`` is ``death``
     -- every body dead and none returned -- or ``returned``: a run must close
@@ -488,7 +487,7 @@ class VerbModifier(ContractModel):
 
 
 class Slots(ContractModel):
-    """A body's slots (RFC 0011 (proposed)): how many skills it keeps through a death, and what one more costs.
+    """A body's slots (RFC 0011): how many skills it keeps through a death, and what one more costs.
 
     ``held``, ``unlocked`` and ``next_price`` travel together, for ``Vitals``'s
     reason: an object naming only what moved could not be told apart from one
@@ -515,7 +514,7 @@ class RefreshPayload(ContractModel):
     ``vitals``, ``verbs``, ``attributes``, ``backlashes`` and ``slots`` are not
     floor state and so are not re-fetchable: they are what the credit engine
     has grown on the player, a backlash that has befallen them, or the slots
-    they hold (RFC 0011 (proposed)), which no document the game could ask for
+    they hold (RFC 0011), which no document the game could ask for
     would carry. All five are absent on a refresh that carries no growth, which
     is every refresh the floor path sends.
 

@@ -19,19 +19,19 @@ because a Skill carries no actor of its own.
 body entering the downed state (D-DOWNED, RFC 0006) and names who emptied its
 HP, and `panel_resolved` records one panel option it took, the resolver's
 verdict on that option, and its `cost` off the `hp_max` ceiling. A death that
-ends the downed state is the ordinary `death` frame — carrying RFC 0011 (proposed)'s
+ends the downed state is the ordinary `death` frame — carrying RFC 0011's
 optional `kept_skills` and `bought_slot`, but otherwise the same shape — whose `killer`
 is that `downed` frame's `downed_by`; the contract cannot check that across frames.
 
-`death` may name the skills the body keeps into its next run (RFC 0011
-(proposed)). `kept_skills` is a list of unique skill ids, at most five, in the
+`death` may name the skills the body keeps into its next run (RFC 0011).
+`kept_skills` is a list of unique skill ids, at most five, in the
 order the player named them; it is optional, absent and `[]` both mean nothing
 kept, and it is never null. `bought_slot` is optional too and defaults to
 false; true means the body pays to keep one more skill than the slots it holds.
 The oracle keeps the first ids named, up to the slots the body holds, and a
 true `bought_slot` buys one more only if the body has bested floor five's
 bravest, holds fewer than five slots and the skills it does not keep cover
-the price (RFC 0011 (proposed) A2, #546); a refused purchase keeps only the
+the price (RFC 0011 A2, #546); a refused purchase keeps only the
 first ids up to the slots already held. The game sends the list in the order
 the player named it and `bought_slot` only when the let-go bought a slot
 (`game/scenes/game_over_flow.gd`). A `refresh` follows every player death and
@@ -52,7 +52,7 @@ for a resend of an earlier one. It rides the frame, not the `hello`, so a
 resend carries the identical value on whichever connection it lands. Absent
 means a game from before #335; it is never null.
 
-## The run, the rotation, the name and the account (RFC 0010 (proposed))
+## The run, the rotation, the name and the account (RFC 0010)
 
 `hello.run` names the run the connecting game is in: the id the game mints at
 `start_run`, a non-empty string the contract promises nothing more about.
@@ -118,7 +118,7 @@ death the game reports to the refresh the oracle answers with:
 `01_buy_refused.json` (the skills not kept are worth less than the price, so
 the oracle refuses with `slot_unaffordable` and `held` stays 2) and
 `02_buy_accepted.json` (they cover it, so `held` rises to 3). The game learns
-which happened only from `held` (RFC 0011 (proposed) A2, #567): it forgets the
+which happened only from `held` (RFC 0011 A2, #567): it forgets the
 ids named at index `held` or later (`SkillLedger.trim_keep`), which mirrors the
 oracle's own fallback (`decide_keep`'s `named[:slots]`) rather than reading a
 kept set off the wire. The pair pins the two sides together.
@@ -135,9 +135,8 @@ schema:
   expectation both sides assert; neither recomputes it from `named` and
   `held`, which would repeat the rule under test.
 
-The pair is evidence pinning today's behavior, not the rule. The rule is RFC
-0011 (proposed) A2 and the `death` paragraph above; `ARCHITECTURE.md` still
-lists slot buying as open.
+The pair is evidence pinning today's behavior, not the rule. The rule is D-KEEP
+(RFC 0011 A2) and the `death` paragraph above.
 
 No matrix judges the directory. It is not a document type and has no schema;
 both matrices walk the document types' `valid` and `invalid` directories only,

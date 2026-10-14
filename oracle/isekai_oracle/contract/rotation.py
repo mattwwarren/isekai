@@ -1,4 +1,4 @@
-"""The rotation grammar -- the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010 (proposed)).
+"""The rotation grammar -- the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010).
 
 This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a
 grammar, backlashes are a grammar, and world moves are a grammar. A reply is

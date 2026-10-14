@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/rotation.json",
   "title": "Rotation",
-  "description": "The rotation grammar: the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010 (proposed)). A reply is `{\"moves\": [...]}`, a list of moves, each an enumerated `op` with clamped parameters, and anything outside the grammar refuses the whole reply, never part of it. This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a grammar, backlashes are a grammar, and world moves are a grammar. Two ops ship: `roster_mix` and `add_standing`. Refused, and so not ops, until a later RFC adds to this list: (1) extra rooms; (2) a changed respawn timer; (3) a new floor event; (4) a second stair; (5) a named boss lineage. How many moves one rotation may carry is a budget, not part of this schema; the validator that enforces it belongs to a later ticket.",
+  "description": "The rotation grammar: the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010). A reply is `{\"moves\": [...]}`, a list of moves, each an enumerated `op` with clamped parameters, and anything outside the grammar refuses the whole reply, never part of it. This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a grammar, backlashes are a grammar, and world moves are a grammar. Two ops ship: `roster_mix` and `add_standing`. Refused, and so not ops, until a later RFC adds to this list: (1) extra rooms; (2) a changed respawn timer; (3) a new floor event; (4) a second stair; (5) a named boss lineage. How many moves one rotation may carry is a budget, not part of this schema; the validator that enforces it belongs to a later ticket.",
   "type": "object",
   "properties": {
     "moves": {
@@ -20,7 +20,7 @@
       ]
     },
     "roster_mix": {
-      "description": "Shift one floor's hostile-to-standing ratio within a clamp (RFC 0010 (proposed)). Applied by the floor generator when the rotation's floors are built, never to a stored floor. `shift` is clamped to the inclusive range -0.25 to +0.25.",
+      "description": "Shift one floor's hostile-to-standing ratio within a clamp (RFC 0010). Applied by the floor generator when the rotation's floors are built, never to a stored floor. `shift` is clamped to the inclusive range -0.25 to +0.25.",
       "type": "object",
       "properties": {
         "op": { "const": "roster_mix" },
@@ -40,7 +40,7 @@
       "additionalProperties": false
     },
     "add_standing": {
-      "description": "Add one extra persona on one floor whose document carries a `lineage` naming a persona who died there in the previous rotation (RFC 0010 (proposed)). The persona is built through the ordinary persona path with the same seeded stats as any other. This schema bounds only the shape of `lineage`; that it names someone in the record is checked against the record, not here.",
+      "description": "Add one extra persona on one floor whose document carries a `lineage` naming a persona who died there in the previous rotation (RFC 0010). The persona is built through the ordinary persona path with the same seeded stats as any other. This schema bounds only the shape of `lineage`; that it names someone in the record is checked against the record, not here.",
       "type": "object",
       "properties": {
         "op": { "const": "add_standing" },

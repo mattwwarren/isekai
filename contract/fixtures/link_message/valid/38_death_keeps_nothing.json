@@ -1,5 +1,5 @@
 {
-  "_reason": "the downed body had nothing left to pay with, so kept_skills is absent; oracle reads it as [] (RFC 0011 (proposed)); what happens next to the run is out of this ticket's scope.",
+  "_reason": "the downed body had nothing left to pay with, so kept_skills is absent; oracle reads it as [] (RFC 0011); what happens next to the run is out of this ticket's scope.",
   "type": "death",
   "seq": 28,
   "payload": {

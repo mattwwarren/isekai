@@ -1,5 +1,5 @@
 {
-  "_note": "04_no_boss with an explicit rotation 0 and a name of exactly 40 characters, the bound a persona's name has. The oracle omits rotation at rotation zero, but an explicit 0 is still a legal document (RFC 0010 (proposed)).",
+  "_note": "04_no_boss with an explicit rotation 0 and a name of exactly 40 characters, the bound a persona's name has. The oracle omits rotation at rotation zero, but an explicit 0 is still a legal document (RFC 0010).",
   "id": "floor:world-1:7",
   "world": "world-1",
   "floor": 7,
