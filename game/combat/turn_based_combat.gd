@@ -319,10 +319,10 @@ func begin_battle(player: PlayerActor) -> void:
 
 ## The one explicit place a fight begins or a player joins one already in
 ## progress (D-TURN, D-ORDER). Called only where a player's own body is
-## actually attempting a turn-spending decision while within combat range —
-## a verb request, a movement step, or the per-frame combat gate for the
-## local player's own body. `is_player_turn` and `can_player_act` are pure
-## reads and never call this themselves.
+## actually attempting a decision while within combat range — a verb request,
+## a movement step, an input that ends an idle protection, or the per-frame
+## combat gate for the local player's own body. `is_player_turn` and
+## `can_player_act` are pure reads and never call this themselves.
 ##
 ## A remote body's displacement is judged first, ahead of the frozen-body return,
 ## so the fight is never joined at a step the server has not accepted. A
