@@ -11,6 +11,13 @@ extends Control
 enum Mode { CANNED, ORACLE, LISTENING }
 
 const PANEL_SIZE := Vector2(760.0, 350.0)
+## An oracle candidate's button is sized to its text rather than fixed; a
+## canned upgrade stays at `CHOICE_MIN_HEIGHT` (#660).
+const CHOICE_MIN_HEIGHT := 44.0
+const CHOICE_GAP := 6.0
+const CHOICE_LINE_HEIGHT := 22.0
+const CHOICE_VERTICAL_PADDING := 14.0
+const CHOICE_CHARS_PER_LINE := 72
 const BACKDROP := Color(0.02, 0.02, 0.04, 0.82)
 const PANEL_COLOR := Color(0.11, 0.12, 0.17, 0.99)
 const ACCENT := Color(0.84, 0.67, 0.3, 1.0)
@@ -26,6 +33,28 @@ var _status_override := ""
 var _awaiting_result := false
 var _panel: ColorRect = null
 var _ui_scale := 1.0
+var _panel_height := PANEL_SIZE.y
+
+
+## The height a choice button needs for `text`: an ESTIMATE, not a measurement.
+## It counts `CHOICE_CHARS_PER_LINE` characters to a wrapped line plus every
+## explicit newline, because the headless TextServer is not reliable enough to
+## assert against. An over-estimate only adds slack under the button.
+static func choice_height(text: String) -> float:
+	var lines := 0
+	for line in text.split("\n"):
+		lines += maxi(1, ceili(float(line.length()) / CHOICE_CHARS_PER_LINE))
+	return maxf(CHOICE_MIN_HEIGHT, lines * CHOICE_LINE_HEIGHT + CHOICE_VERTICAL_PADDING)
+
+
+## `UIScale.factor_for_viewport` is driven by width alone, so a panel that grew
+## to fit its buttons can be taller than the window. This shrinks it just enough
+## that the whole panel, first button and hint included, is on screen, and never
+## enlarges it. `ui_scale.gd` is shared by four screens and is left alone.
+static func fit_scale(viewport_size: Vector2, panel_size: Vector2, base_scale: float) -> float:
+	if viewport_size.y <= 0.0 or panel_size.y <= 0.0:
+		return base_scale
+	return minf(base_scale, viewport_size.y / panel_size.y)
 
 
 func _ready() -> void:
@@ -167,9 +196,23 @@ func _fit_viewport() -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
 	_ui_scale = UIScale.factor_for_viewport(size)
-	if _panel != null:
-		_panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
-		_panel.scale = Vector2.ONE * _ui_scale
+	_apply_panel_layout()
+
+
+## Size, scale and place the panel for the current `_panel_height`. The
+## viewport-height clamp runs only for a panel that actually grew past
+## `PANEL_SIZE.y`; the canned and listening panels keep the width-only scale and
+## centring they always had, at any window height.
+func _apply_panel_layout() -> void:
+	if _panel == null:
+		return
+	var panel_size := Vector2(PANEL_SIZE.x, _panel_height)
+	var panel_scale := _ui_scale
+	if _panel_height > PANEL_SIZE.y:
+		panel_scale = fit_scale(size, panel_size, _ui_scale)
+	_panel.size = panel_size
+	_panel.scale = Vector2.ONE * panel_scale
+	_panel.position = UIScale.centered_panel_position(size, panel_size, panel_scale)
 
 
 func _rebuild() -> void:
@@ -177,6 +220,7 @@ func _rebuild() -> void:
 		remove_child(child)
 		child.queue_free()
 	_buttons.clear()
+	_panel_height = PANEL_SIZE.y
 
 	var backdrop := ColorRect.new()
 	backdrop.name = "Backdrop"
@@ -188,11 +232,9 @@ func _rebuild() -> void:
 	_panel = ColorRect.new()
 	_panel.name = "Panel"
 	_panel.color = PANEL_COLOR
-	_panel.size = PANEL_SIZE
-	_panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
-	_panel.scale = Vector2.ONE * _ui_scale
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
+	_apply_panel_layout()
 
 	var title := _label("Level up", 30)
 	title.position = Vector2(28.0, 18.0)
@@ -221,19 +263,24 @@ func _rebuild() -> void:
 		var button := Button.new()
 		button.name = "Choice_%s" % id
 		button.text = _choice_text(choice, id)
+		var height := choice_height(button.text) if _mode == Mode.ORACLE else CHOICE_MIN_HEIGHT
 		button.clip_text = false
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.position = Vector2(28.0, y)
-		button.size = Vector2(PANEL_SIZE.x - 56.0, 44.0)
+		button.size = Vector2(PANEL_SIZE.x - 56.0, height)
 		button.pressed.connect(choose.bind(id))
 		_panel.add_child(button)
 		_buttons[id] = button
-		y += 50.0
+		y += height + CHOICE_GAP
 
+	var hint_y := maxf(PANEL_SIZE.y - 34.0, y + CHOICE_GAP)
 	var hint := _label("Press 1–%d or click." % max(1, _buttons.size()), 13)
-	hint.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
+	hint.name = "Hint"
+	hint.position = Vector2(28.0, hint_y)
 	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	_panel.add_child(hint)
+	_panel_height = maxf(PANEL_SIZE.y, hint_y + 28.0)
+	_apply_panel_layout()
 
 
 func _explanation_text() -> String:
