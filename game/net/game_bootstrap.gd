@@ -143,6 +143,12 @@ var _client_status: Label = null
 ## record; anything else at that path is left alone with a warning. It applies
 ## once per process, so the in-game restart keeps what the last run wrote, and
 ## does nothing on a launch that remembers nothing.
+##
+## `--level-up-wait-s=<seconds>` (#664) is how long a level-up menu listens for
+## the oracle before it shows the canned upgrades: whole seconds, default 60,
+## applied on the host only (a joining client's flag is ignored, D-JOIN). The
+## parser passes the number through; `RunLevelUp.configure_listening_wait` clamps
+## it to 30..600 and derives the offer TTL. A malformed value keeps the default.
 static func parse_launch_mode(
 	args: PackedStringArray,
 	environment_token: String = "",
@@ -176,6 +182,7 @@ static func parse_launch_mode(
 		"skip_intro": false,
 		"fresh_record": false,
 		RECORD_PATH_KEY: "",
+		"level_up_wait_s": roundi(float(RunLevelUp.LISTENING_DEADLINE_MS) / 1000.0),
 	}
 	for arg in args:
 		if arg == "--server":
@@ -225,6 +232,10 @@ static func parse_launch_mode(
 			parsed["fresh_record"] = true
 		elif arg.begins_with("--local-record="):
 			parsed[RECORD_PATH_KEY] = arg.trim_prefix("--local-record=")
+		elif arg.begins_with("--level-up-wait-s="):
+			var wait_arg := arg.trim_prefix("--level-up-wait-s=")
+			if wait_arg.is_valid_int():
+				parsed["level_up_wait_s"] = int(wait_arg)
 	return parsed
 
 
@@ -396,6 +407,9 @@ func _ready() -> void:
 	# only the authority emits events (D-AUTH), and a joining peer receives
 	# granted skills by replication rather than over a socket of its own.
 	OracleLink.configure(parsed["oracle"], parsed["world"], parsed["oracle_token"])
+	# The authority alone waits on the oracle (D-JOIN: a client's launch flags
+	# decide nothing about what a body is owed), so this sits past the early return.
+	arena.run_level_up.configure_listening_wait(int(parsed["level_up_wait_s"]))
 	# `start_run` above ran before the link existed, so it named nothing: name the
 	# run now that the link has an epoch. Reordering is not possible, since
 	# `floor_loader.configure` reads the run's seed. Never on a remote client.
