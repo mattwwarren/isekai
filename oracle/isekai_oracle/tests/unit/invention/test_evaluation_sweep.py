@@ -21,6 +21,7 @@ import pytest
 
 from isekai_oracle.balance import check
 from isekai_oracle.contract import validate
+from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import evaluation, evaluation_report, evaluation_sweep
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, RecordedModelClient, prompt_key
 from isekai_oracle.invention.evaluation import Scrubber
@@ -339,6 +340,58 @@ class TestOfferBatches:
         rows = evaluation.read_rows(session.rows_path)
         assert len(rows) == TOP_K_MOTIFS
         assert [row["batch_resumed"] for row in rows] == [False, True, True]
+
+    @pytest.mark.asyncio
+    async def test_a_resumed_batch_still_carries_its_window(
+        self, tmp_path: Path, usage: evaluation.Usage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The wall time of a resumed batch is not the batch's, but the window it ran under is."""
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 300.0)
+        session = _session(tmp_path, usage)
+        batches = _offer_batches()
+        first = dataclasses.replace(batches[0], candidates=batches[0].candidates[:1])
+        await evaluation_sweep.run_offer_batches(StubClient(valid_response()), [first], session)
+
+        await evaluation_sweep.run_offer_batches(StubClient(valid_response()), batches, session)
+
+        rows = evaluation.read_rows(session.rows_path)
+        assert [(row["batch_resumed"], row["batch_deadline_s"]) for row in rows] == [
+            (False, 300.0),
+            (True, 300.0),
+            (True, 300.0),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_every_row_carries_the_window_its_batch_ran_under(
+        self, tmp_path: Path, usage: evaluation.Usage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#663: a reporter in another shell reads the window off the rows, not its own setting."""
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 300.0)
+        session = _session(tmp_path, usage)
+
+        await evaluation_sweep.run_offer_batches(StubClient(valid_response()), _offer_batches(batches=2), session)
+
+        rows = evaluation.read_rows(session.rows_path)
+        assert len(rows) == 2 * TOP_K_MOTIFS
+        for row in rows:
+            assert isinstance(row["batch_deadline_s"], float)
+            assert row["batch_deadline_s"] == 300.0
+        for batch in (0, 1):
+            assert len({row["batch_deadline_s"] for row in rows if row["batch"] == batch}) == 1
+
+    @pytest.mark.asyncio
+    async def test_the_stamp_survives_a_reporter_without_the_setting(
+        self, tmp_path: Path, usage: evaluation.Usage, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 300.0)
+        session = _session(tmp_path, usage)
+        await evaluation_sweep.run_offer_batches(StubClient(valid_response()), _offer_batches(), session)
+
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", Settings.model_fields["oracle_offer_deadline_s"].default)
+        agg = evaluation_report.aggregate(evaluation.read_rows(session.rows_path))
+
+        assert agg["offer"]["deadline_s"] == 300.0
+        assert "deadline 300.0" in evaluation_report.render_markdown(agg)
 
     @pytest.mark.asyncio
     async def test_a_finished_batch_is_skipped(self, tmp_path: Path, usage: evaluation.Usage) -> None:

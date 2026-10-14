@@ -14,7 +14,9 @@ from collections.abc import Hashable
 
 import pytest
 
-from isekai_oracle.invention.model_slots import OFFER_PRIORITY_WINDOW_S, PrioritySemaphore, SlotPriority
+from isekai_oracle.core.config import Settings, settings
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.tests.helpers.invention import FakeClock, _wait_until
 
 WINDOW_S = 10.0
@@ -86,8 +88,30 @@ class TestCapacity:
         await asyncio.wait_for(sem.acquire(), timeout=1.0)
         sem.release()
 
-    def test_the_default_window_is_the_offer_cap(self) -> None:
-        assert PrioritySemaphore(2).offer_window_s == OFFER_PRIORITY_WINDOW_S
+    def test_the_default_window_is_the_offer_deadline_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", Settings.model_fields["oracle_offer_deadline_s"].default)
+        assert PrioritySemaphore(2).offer_window_s == 55.0
+
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 300.0)
+        assert PrioritySemaphore(2).offer_window_s == 300.0
+
+    def test_an_explicit_window_wins_over_the_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 300.0)
+
+        assert PrioritySemaphore(2, offer_window_s=WINDOW_S).offer_window_s == WINDOW_S
+
+    @pytest.mark.asyncio
+    async def test_the_shared_gate_resolves_its_window_once_per_build(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """``model_call_semaphore`` builds one gate per running loop; its window is the setting at that build."""
+        monkeypatch.setattr(invention_service, "_MODEL_CALL_SEMAPHORES", {})
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 300.0)
+
+        gate = invention_service.model_call_semaphore()
+        assert gate.offer_window_s == 300.0
+
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 20.0)
+        assert invention_service.model_call_semaphore() is gate
+        assert gate.offer_window_s == 300.0
 
 
 class TestOrdering:
