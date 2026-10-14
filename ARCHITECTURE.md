@@ -525,6 +525,36 @@ stated open items and is a prerequisite for a living body answering another's
 call-out (D-DOWNED, D-EMBER).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
+An undecided front turn is bounded. The authority counts 30 s of its own physics
+frames (read from the engine's physics tick, not from the OS clock, and not the
+run clock, which does not move while a player waits) against the body at the
+front of the queue. When the count runs out with no decision, that body is
+protected: it leaves the queue without spending a turn, the tells prepared
+against it are cancelled rather than landed, and while it is protected it takes
+no damage, cannot be targeted and cannot be downed.
+
+Protection ends on the first input from that player that acts in the world, and
+on nothing else a player does: a verb, a board step, a pass, a call-out answer,
+a validated conversation request, an accepted run-event answer, an answer to a
+level-up pick or an oracle offer, or a whole step the authority sees the body
+walk. An answer to a pick is an input; the authority's own unattended spend of
+an unanswered pick (#610) is not one and leaves the body protected. The body
+then joins the back of the queue at that moment, with a fresh bound; a body that
+still owes a pick joins on the first frame it may act. The input that ends
+protection is judged as it would be from a body that has just joined the back: a
+verb or board step in a fight is refused until the body's turn comes, unless the
+body is alone in the fight, and a body with no opponent in reach simply walks; a
+conversation, a run-event answer or a pick is not a turn and goes ahead. A
+protected body is not downed and not dead, counts as living for the party, and
+is not counted as acted. The bound does not run while the body owes a level-up
+pick, which has its own bound, and it is not held for a screen the authority
+cannot see. A body that idles repeatedly is not escalated. The turn strip shows
+a count of absent bodies, and a protected body is drawn dimmed on every peer.
+The flag also clears when the body leaves play (dead, downed, game over,
+returned, or gone); that is a backstop for a state that cannot normally arise,
+since a protected body cannot be downed or killed, and it does not queue the
+body.
+
 ### D-INPUT — Every input surface feeds one resolver
 Keyboard, the desktop action panel, and the touch surface submit the same
 decisions to the same turn resolver and none of them carries rules of its own.
