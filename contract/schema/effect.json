@@ -19,7 +19,8 @@
         "when": {
           "oneOf": [{ "$ref": "common.json#/$defs/condition" }, { "type": "null" }]
         },
-        "duration": { "$ref": "common.json#/$defs/duration" }
+        "duration": { "$ref": "common.json#/$defs/duration" },
+        "damage_type": { "$ref": "common.json#/$defs/damage_type" }
       },
       "required": ["target", "op", "value", "when", "duration"],
       "additionalProperties": false

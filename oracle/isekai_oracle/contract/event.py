@@ -8,6 +8,7 @@ from pydantic import Field, field_validator
 
 from isekai_oracle.contract.common import (
     ContractModel,
+    DamageType,
     NonEmptyStr,
     Outcome,
     Percent,
@@ -29,6 +30,7 @@ EVENT_OUTCOME_FIELD = "outcome"
 EVENT_TARGET_FIELD = "target"
 EVENT_OBSERVERS_FIELD = "observers"
 EVENT_SKILLS_FIRED_FIELD = "skills_fired"
+EVENT_DAMAGE_TYPE_FIELD = "damage_type"
 EVENT_CTX_FIELD = "ctx"
 
 
@@ -132,4 +134,23 @@ class Event(ContractModel):
     crossing takes; where the two readings disagree, the oracle's is the one
     that persists.
     """
+    damage_type: DamageType | None = None
+    """The type a strike carried when it resolved (D-TYPE). Absent means untyped.
+
+    Defaulted rather than required, so every event written before RFC 0012 S1
+    stays valid, and never null: omitting it is the only untyped form. A
+    physical strike is untyped. Not verb-conditional in the schema; the
+    authority sets it on strike resolutions. An untyped event dumps without
+    the key.
+    """
+
+    @field_validator("damage_type", mode="before")
+    @classmethod
+    def _damage_type_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only untyped form."""
+        if value is None:
+            msg = "damage_type must be omitted, not null: absent means untyped"
+            raise ValueError(msg)
+        return value
+
     ctx: EventCtx

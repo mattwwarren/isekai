@@ -85,6 +85,11 @@
       "type": "string",
       "enum": ["hp_max", "skill", "scar"]
     },
+    "damage_type": {
+      "description": "A closed tag a strike or an effect carries (D-TYPE), not a magic category (D-TRUTH). Resistance, influence, the resource targeted, delivery and channel are decided elsewhere, not values of this set. An untyped strike or effect carries none and behaves as before. `dark` and `light` are reserved: valid here, but not offered to the model, not derived as a spawn resistance and given no engine effect.",
+      "type": "string",
+      "enum": ["heat", "chill", "shock", "dark", "light"]
+    },
     "rumor_about": {
       "description": "What a rumor is about. `player` is reserved for C4; A7 never mints one (D-SCOPE).",
       "type": "string",

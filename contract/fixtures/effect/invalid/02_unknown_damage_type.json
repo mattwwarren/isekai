@@ -1,0 +1,9 @@
+{
+  "_reason": "damage_type \"magic\" is not one of the five values in common.json#/$defs/damage_type; the set is closed (D-TYPE) and nothing in it is a magic category (D-TRUTH)",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": null,
+  "duration": "instant",
+  "damage_type": "magic"
+}

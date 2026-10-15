@@ -97,6 +97,38 @@ forbidden outright for every target path, not range-limited — not by the JSON
 Schema or Pydantic contract models. A schema-valid document can still be
 clamp-illegal.
 
+## The damage type vocabulary (RFC 0012 S1)
+
+`common.json#/$defs/damage_type` is one closed vocabulary of five, in this order:
+`heat`, `chill`, `shock`, `dark`, `light`. It is a damage type and nothing else:
+the resource a debuff drains, a delivery (range) and a channel (psychic or
+social) are not values of it and are out of scope. It is a tag, not a magic
+category (D-TRUTH), and one vocabulary with four uses (D-TYPE); only the first
+is wired here. A simple effect (`effect.json`) and an Event (`event.json`, top
+level, never `ctx`) may each carry an optional `damage_type`. It is optional
+and never null: absent means untyped, behaves exactly as before, and dumps
+without the key; a physical strike carries no type. A chain, convert or aura
+effect has no such key.
+
+`dark` and `light` are reserved. The contract, the fixtures and stored
+documents accept them, but they are not offered to the model, not derived as a
+spawn resistance and given no engine effect until healing and necromancy are
+built. Adding a value later is a reader-first change.
+
+A value outside the five is refused with a distinct signal on each side. On the
+oracle, pydantic reports `type == "enum"` at `loc[-1] == "damage_type"`, on an
+`Event` and on a link `event` frame through `payload`; the skill validator
+relabels that `damage_type_outside_enum` for a simple effect only (a document
+with no `form` key), and a chain, convert or aura document carrying
+`damage_type` keeps the generic `schema` code. In the game, the validator's
+error is `<where>.damage_type: <v> is not a legal value`. A link frame has no
+per-field code and closes on the one malformed-frame code. The model-facing
+schema is derived (D-SCHEMA) and does not carry the field until RFC 0012 A3
+exposes it (`UNEXPOSED_SIMPLE_EFFECT_FIELDS` in
+`oracle/isekai_oracle/invention/schema.py`), so no prompt hash moves.
+
+S1 must be deployed on every reader (oracle models, game validator, persisted-row loaders) before B4 or A3 emits a typed event, and a rollback past the first typed event is unsafe.
+
 ## Shipped data
 
 Two directories beside the schema hold data both processes read rather than
