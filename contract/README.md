@@ -281,9 +281,8 @@ this ticket adds no script, CLI, or value-type SQL for it. Keep the pre-S3
 reader active until the gate passes; if a failure is found after enforcement,
 quarantine the row and roll back to that reader before retrying the read path.
 
-An absent field evaluates false under every op, `ne` included, and under `not`
-that becomes true: `not <world field>` with no world overlay is TRUE. This is a
-note for the typed evaluator (B7, #691), which ships the shared vectors.
+How an absent field evaluates, and where a world field is read from, is in
+"Condition vectors (RFC 0012 B7)" below.
 
 ## Shipped data
 
@@ -393,6 +392,74 @@ copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
   `ContractLoader.contract_dir()`.
 
 A retune of `GAP_SCALE` regenerates this file in the same change.
+
+## Condition vectors (RFC 0012 B7)
+
+`fixtures/condition_vectors/01_vectors.json` holds the golden cases of the
+shared Condition tree that a motif's `where` and an effect's `when` both speak.
+Like the gap curve it is a flat directory with no schema, and its keys are
+declared here:
+
+- `_reason` — annotation, stripped by the loaders.
+- `cases` — one object per line: `id`, unique; `placement`; `condition`, a
+  condition tree; `ctx`, the flat mapping it is evaluated over; `expect`, the
+  verdict; and, on the rows that are a shipped motif's `where`, `motif`, that
+  motif's id.
+
+Every expected value is derived by hand from the grammar, never copied from
+either evaluator's output (D-SPLIT).
+
+`placement` is `where` for a case reading `red` or `social_break`, `when` for
+one reading a world field (`terrain`, `last_damage_type`,
+`opponents_in_reach`) and `both` for one reading event fields only. Each case is
+legal in its placement, and both readers check it.
+
+`ctx` is one flat mapping, and a key that is missing is absent. The oracle's
+evaluator (`oracle/isekai_oracle/motifs/conditions.py`) reads it whole: its one
+mapping equals the game's event ctx union its world. The game splits it, world
+fields to the world mapping and every other key, `red` and `social_break`
+included, to the event ctx, because `MotifMatcher.evaluate_condition` takes the
+two separately. That split is a game-runtime API; A5 (#694) owns any oracle-side
+split. A world leaf reads only the world source in the game; any oracle
+evaluator that models world fields must do the same. The game's partition test
+pins that game-only behaviour on purpose: a world key in the event ctx never
+satisfies a world leaf. No row depends on it, since the rows' `ctx` is flat.
+
+An absent datum makes its leaf false under every op, `ne` included. `all`,
+`any` and `not` stay plain boolean over it, so `not` over an absent leaf is
+true: with no world overlay, `not terrain eq heat` is TRUE. `ne` and `not eq`
+are therefore not interchangeable on an absent datum: `terrain ne heat` is false
+there and `not terrain eq heat` is true. The rows `absent_world_ne_is_false` and
+`absent_world_not_eq_is_true` pin the pair, adjacent. A present null is not
+absent: `target_will_pct ne 10` is true when the ctx holds `null` and false when
+it lacks the key.
+
+No world overlay exists in the game yet. `EffectInterpreter.effective_spec`
+takes a `world` mapping and its production caller passes none, so today every
+world leaf is false and its effect is skipped, silently.
+
+Malformed actuals, such as a boolean under a numeric field, where Python's
+`True == 1` and GDScript disagree, are left out on purpose: no typed producer
+emits them.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not
+copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
+
+- `oracle/isekai_oracle/tests/unit/motifs/test_condition_vectors.py`, through
+  `condition_vectors()` in `tests/helpers/contract_fixtures.py`: every verdict
+  over the unsplit `ctx`, each case's placement refusal, placement against the
+  leaves, field and op coverage against `contract/common.py`'s enums, and the
+  directory holding exactly this one file.
+- `game/tests/test_condition_vectors.gd`, through
+  `ContractFixtures.condition_vectors` and `ContractFixtures.split_ctx`
+  (`game/tests/contract_fixtures.gd`): every verdict, each case validated in its
+  placement by `ContractLoader.validate`, field and op coverage against
+  `ContractConditionChecks.FIELD_RULES`, the absent rows, the `ne` / `not eq`
+  pair, the event/world partition, and the directory holding exactly this one
+  file.
+- `game/tests/test_motif_matcher.gd`: each `motif` row's condition equals that
+  shipped motif's `where`, and the motif fires on the row's `ctx` exactly when
+  the row expects true.
 
 ## The CI fixture matrix
 
