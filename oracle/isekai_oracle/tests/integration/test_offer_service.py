@@ -94,6 +94,19 @@ def impatient(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
 
 
+@pytest.fixture
+def patient(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Poll quickly under a collection deadline no loaded runner outruns.
+
+    For a test that ends the offer itself, by a decline, after parking its
+    candidate inside the model call. ``impatient``'s 0.5 s cap would race that
+    candidate's own row claim and slot admission, and retire it before the
+    call the test waits on.
+    """
+    monkeypatch.setattr(settings, "oracle_offer_deadline_s", 30.0)
+    monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
+
+
 def _offered_fields(skill_id: str | None = None) -> dict[str, Any]:
     """The columns an ``offered`` candidate carries: its validated skill, that skill's id, and a prompt hash.
 
@@ -642,7 +655,7 @@ class TestStragglerAfterTheDecline:
     """
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("impatient")
+    @pytest.mark.usefixtures("patient")
     async def test_it_stays_declined_and_keeps_its_provenance(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -672,7 +685,7 @@ class TestStragglerAfterTheDecline:
         assert straggler.balance_code is not None
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("impatient")
+    @pytest.mark.usefixtures("patient")
     async def test_the_offer_is_still_refused_as_resolved_afterwards(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -869,12 +882,21 @@ class TestLateCandidate:
         assert _delivered(actor) == []
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("impatient")
     async def test_a_candidate_inside_its_call_at_the_cap_lands_as_a_declined_straggler(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The cap lands only once the candidate is inside its call, so the clock is advanced by hand.
+
+        A real 0.5 s window raced the candidate's own row claim and slot
+        admission: a runner loaded enough to take longer retired it while it
+        still waited, and the straggler path this pins was never reached.
+        """
         actor = actor_factory()
         client = _serve(monkeypatch, GatedClient(valid_response()))
+        clock = FakeClock()
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 30.0)
+        monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
+        monkeypatch.setattr(offer_service, "time", SimpleNamespace(monotonic=clock))
         await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
 
         with capture_logs(invention_service.LOGGER, logging.INFO) as records:
@@ -882,7 +904,9 @@ class TestLateCandidate:
                 await offer_service.request_offer(
                     session, actor=actor, level=4, offer_id="offer:straggler", prefetch=False
                 )
+                await _wait_until(lambda: clock.reads >= 1)
                 await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                clock.advance(31.0)
                 await offer_service.drain_offers()
                 (ready,) = _delivered(actor)
                 assert ready.exhausted is True
