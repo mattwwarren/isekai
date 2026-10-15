@@ -36,6 +36,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
+from isekai_oracle.invention import offer_progress
 from isekai_oracle.invention.client import (
     LiveModelClient,
     ModelClient,
@@ -406,6 +407,10 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
             LOGGER.exception("invention_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
             with contextlib.suppress(Exception):
                 await session.rollback()
+        finally:
+            # Every exit, a failed claim commit included. A task that bailed at
+            # the claim never owned the job, so this ignores it.
+            offer_progress.progress.finish(job_id)
 
 
 def _job_kind(parent_skill_id: str | None, teacher_persona_id: str | None, offer_id: str | None) -> ModelCallKind:
@@ -447,8 +452,8 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     -- if this task's claim was stolen, that update affects zero rows and
     nothing is written.
 
-    The prompt-hash commit below also ends this task's transaction *before*
-    the model-call retry loop, rather than after: holding a checked-out DB
+    The prompt-hash commit below (in ``_stamp_prompt``) also ends this task's
+    transaction *before* the model-call retry loop, rather than after: holding a checked-out DB
     connection for the several minutes a live model retry can take is how a
     burst of jobs (a redrive after a crash, say) exhausts the pool.
 
@@ -472,15 +477,15 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     teacher_text = job.teacher_text
     offer_id = job.offer_id
 
+    # Before the claim, with no await since the guard above: no reader can see
+    # this row ``running`` before its marker exists (#687).
+    _mark_offer_claim(job_id, offer_id)
     job.status = JobStatus.RUNNING
     await session.commit()
 
     parent = await _parent_skill(session, parent_skill_id)
     lineage = [*parent.lineage, parent.id] if parent is not None else []
-    prompt = build_prompt(await _prompt_input_for(session, crossing, parent=parent, teacher_text=teacher_text))
-    prompt_hash = compute_prompt_hash(prompt)
-    await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
-    await session.commit()
+    prompt, prompt_hash = await _stamp_prompt(session, job_id, crossing, parent, teacher_text)
 
     client = model_client or default_model_client()
     client_kind = classify_client_kind(client)
@@ -506,6 +511,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     ):
         if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
             return
+        offer_progress.progress.thinking(job_id)
         raw, attempts, transport_error = await complete_with_provenance(recorder, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
@@ -518,6 +524,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             LOGGER.warning("invention_job_claim_lost", extra=context)
         return
 
+    offer_progress.progress.validating(job_id)
     outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, lineage, teacher_persona_id)
     skill_document = None if outcome.skill is None else outcome.skill.model_dump(mode="json", by_alias=True)
     judged = _JudgedJob(
@@ -556,6 +563,32 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         _log_balance_gate_recorded(context, outcome)
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
+def _mark_offer_claim(job_id: UUID, offer_id: str | None) -> None:
+    """Start the progress marker of an offer candidate being claimed (#687).
+
+    Offer candidates only: no other kind of job is reported in an
+    ``offer_status`` frame, so none enters the latency window either.
+    """
+    if offer_id is not None:
+        offer_progress.progress.begin(job_id)
+
+
+async def _stamp_prompt(
+    session: AsyncSession, job_id: UUID, crossing: MotifCrossing, parent: Skill | None, teacher_text: str | None
+) -> tuple[str, str]:
+    """Build the job's prompt and commit its hash onto the row; returns the prompt and the hash.
+
+    A step of ``_work`` lifted out whole, unchanged, to keep that function
+    inside the lint gate's statement count once it gained its progress
+    markers (#687). The commit here is the one ``_work``'s docstring means.
+    """
+    prompt = build_prompt(await _prompt_input_for(session, crossing, parent=parent, teacher_text=teacher_text))
+    prompt_hash = compute_prompt_hash(prompt)
+    await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
+    await session.commit()
+    return prompt, prompt_hash
 
 
 def _log_balance_gate_recorded(context: dict[str, Any], outcome: _Outcome) -> None:
