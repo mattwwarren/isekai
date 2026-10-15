@@ -1,0 +1,25 @@
+{
+  "_reason": "ambient carries damage_type and intensity together (RFC 0012 proposal); an intensity with no type is a partial object",
+  "id": "floor:world-1:2",
+  "world": "world-1",
+  "floor": 2,
+  "seed": 4242,
+  "rooms": [
+    {
+      "id": "room:0",
+      "kind": "entry",
+      "depth": 0,
+      "w": 6,
+      "h": 6
+    }
+  ],
+  "edges": [],
+  "spawns": [],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:0",
+  "heal_on_kill": 1.0,
+  "stairs_room": "room:0",
+  "respawn_after_ticks": 300000,
+  "ambient": { "intensity": 40 }
+}

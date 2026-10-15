@@ -1,4 +1,4 @@
-"""The fifteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The sixteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -44,6 +44,12 @@ waits on one (D-SPLIT).
 reached and, once a generation has finished, the oracle's rolling observed latency.
 It is presentation only; nothing on this link waits on it, and a game that never
 receives one behaves as it did before.
+
+``world_shaped`` reports the cells one ``shape`` effect wrote on a floor (RFC 0012
+proposal), game-to-oracle only. It is not an Event -- an Event is one resolved
+verb use and carries a ``verb`` -- so it never reaches credit, run folding or
+motif detection. Only a ``shape`` effect emits it; ambient seeding does not.
+Nothing emits it yet.
 """
 
 from __future__ import annotations
@@ -55,6 +61,7 @@ from pydantic import Field, TypeAdapter, field_validator, model_validator
 from isekai_oracle.contract.backlash import Backlash
 from isekai_oracle.contract.common import (
     ContractModel,
+    DamageType,
     DownedOption,
     NonEmptyStr,
     Outcome,
@@ -423,6 +430,40 @@ class RunEndedPayload(ContractModel):
     epoch: NonEmptyStr
 
 
+class WorldShapedPayload(ContractModel):
+    """A ``shape`` effect wrote cells on a floor (RFC 0012 proposal). Game-to-oracle only, and not an Event.
+
+    ``actor`` is the body whose effect it was. ``floor`` is the floor index the
+    caster stands on, as the other floor-scoped frames use it. ``damage_type`` is
+    the type the effect carried. ``cell_count`` is the count of cells actually
+    written, after any cap and after a failed roll, 0 legal, and not an attempted
+    or requested count; it has no maximum. ``t_ticks`` is in the same unit as an
+    Event's ``t_ticks``. ``epoch`` names the sending game process's own link epoch
+    (#335), identical in purpose and null-handling to ``DeathPayload.epoch``:
+    absent means a game from before #335, and it is never null.
+
+    The integers are lax on purpose, unlike the oracle-written shape effect's:
+    the game's ``ContractChecks.is_integer`` accepts ``5.0``, and a strict field
+    here would turn a game-side float into a 1008 close and a replay loop.
+    """
+
+    actor: NonEmptyStr
+    floor: Annotated[int, Field(ge=0)]
+    damage_type: DamageType
+    cell_count: Annotated[int, Field(ge=0)]
+    t_ticks: Annotated[int, Field(ge=0)]
+    epoch: NonEmptyStr | None = None
+
+    @field_validator("epoch", mode="before")
+    @classmethod
+    def _epoch_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "epoch must be omitted, not null: absent means a game from before #335"
+            raise ValueError(msg)
+        return value
+
+
 class Vitals(ContractModel):
     """What the credit engine has grown the player's pools to (D-VITALS).
 
@@ -774,6 +815,12 @@ class RunEndedMessage(ContractModel):
     payload: RunEndedPayload
 
 
+class WorldShapedMessage(ContractModel):
+    type: Literal["world_shaped"]
+    seq: Seq
+    payload: WorldShapedPayload
+
+
 LinkMessage = Annotated[
     HelloMessage
     | EventMessage
@@ -789,7 +836,8 @@ LinkMessage = Annotated[
     | DownedMessage
     | PanelResolvedMessage
     | ReturnedMessage
-    | RunEndedMessage,
+    | RunEndedMessage
+    | WorldShapedMessage,
     Field(discriminator="type"),
 ]
 

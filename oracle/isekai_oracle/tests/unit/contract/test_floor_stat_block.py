@@ -38,7 +38,7 @@ from isekai_oracle.contract.floor import (
     Persona,
     Spawn,
 )
-from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, refusal
 
 STAT_BLOCK_FIELDS = {"attributes", "resist"}
 CARRIERS: list[tuple[str, type[Spawn] | type[Persona] | type[Boss]]] = [
@@ -86,13 +86,6 @@ def _entries(document: JsonValue, key: str) -> list[dict[str, JsonValue]]:
     entries = document[key]
     assert isinstance(entries, list)
     return [entry for entry in entries if isinstance(entry, dict)]
-
-
-def _refusal(name: str) -> list[tuple[str, tuple[int | str, ...]]]:
-    """Every pydantic error a whole invalid fixture draws, as ``(type, loc)``."""
-    with pytest.raises(ValidationError) as caught:
-        Floor.model_validate(doc_fixture("floor", "invalid", name))
-    return [(error["type"], tuple(error["loc"])) for error in caught.value.errors()]
 
 
 @pytest.mark.parametrize(("definition", "model"), CARRIERS)
@@ -190,18 +183,18 @@ def test_a_persona_and_a_boss_without_the_block_dump_without_it() -> None:
 
 @pytest.mark.parametrize(("name", "loc"), OUTSIDE_SCALE_FIXTURES)
 def test_an_attribute_off_the_scale_is_refused_with_its_own_code(name: str, loc: tuple[int | str, ...]) -> None:
-    assert _refusal(name) == [(ATTRIBUTE_OUTSIDE_SCALE, loc)]
+    assert refusal(Floor, "floor", name) == [(ATTRIBUTE_OUTSIDE_SCALE, loc)]
     assert ATTRIBUTE_OUTSIDE_SCALE == "attribute_outside_scale"
 
 
 @pytest.mark.parametrize(("name", "loc"), OUTSIDE_RANGE_FIXTURES)
 def test_a_resist_out_of_range_is_refused_with_its_own_code(name: str, loc: tuple[int | str, ...]) -> None:
-    assert _refusal(name) == [(RESIST_OUTSIDE_RANGE, loc)]
+    assert refusal(Floor, "floor", name) == [(RESIST_OUTSIDE_RANGE, loc)]
     assert RESIST_OUTSIDE_RANGE == "resist_outside_range"
 
 
 def test_the_two_codes_differ_and_an_unknown_resist_key_is_neither() -> None:
-    [(unknown_type, unknown_loc)] = _refusal("26_persona_resist_unknown_type.json")
+    [(unknown_type, unknown_loc)] = refusal(Floor, "floor", "26_persona_resist_unknown_type.json")
 
     assert ATTRIBUTE_OUTSIDE_SCALE != RESIST_OUTSIDE_RANGE
     assert unknown_type == "enum"
@@ -218,7 +211,7 @@ def test_the_two_codes_differ_and_an_unknown_resist_key_is_neither() -> None:
     ],
 )
 def test_a_malformed_block_is_refused_as_a_shape_error_not_a_scale_error(name: str, expected_type: str) -> None:
-    [(error_type, _loc)] = _refusal(name)
+    [(error_type, _loc)] = refusal(Floor, "floor", name)
 
     assert error_type == expected_type
 

@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's radius is a whole number of tiles (RFC 0012 proposal); 3.5 is not",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 3.5,
+  "intensity": 40,
+  "duration_ticks": 2100
+}

@@ -19,11 +19,14 @@ from isekai_oracle.invention.prompt import effect_grammar_excerpt, motif_grammar
 from isekai_oracle.invention.schema import (
     CONDITION_FIELDS,
     UNEXPOSED_CONDITION_FIELDS,
+    UNEXPOSED_EFFECT_FORMS,
     rotation_output_schema,
     skill_output_schema,
 )
+from isekai_oracle.skills.clamps import CLAMPS
 from isekai_oracle.skills.validator import validate as validate_skill
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
+from isekai_oracle.tests.helpers.effects import SHAPE_DEFAULTS
 
 SIMPLE = {"target": "verb.strike.power", "op": "mul", "value": 1.05, "when": None, "duration": "instant"}
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "invention" / "prompt_snapshot.txt"
@@ -151,6 +154,50 @@ class TestTheWorldConditionFieldsAreHeldBack:
     def test_the_mining_prompt_advertises_exactly_the_where_fields(self) -> None:
         """The mining excerpt and the compiler agree with no prompt hash moving (R2)."""
         assert motif_grammar_excerpt()["context"]["fields"] == sorted(WHERE_CONDITION_FIELDS)
+
+
+class TestTheShapeFormIsHeldBack:
+    """RFC 0012 proposal S4 adds the ``shape`` form to the contract, not to the model's view of it (D-SCHEMA).
+
+    ``UNEXPOSED_EFFECT_FORMS`` keeps the derived schema byte-identical, so every
+    recorded prompt hash stands. A shape is priced ``inf`` until A7 (#695), which
+    deletes the hold-back once a finite price exists.
+    """
+
+    def test_the_derived_schema_is_still_the_recorded_snapshot(self) -> None:
+        response_format = prompt_response_format(SNAPSHOT_PATH.read_text())
+
+        assert response_format is not None
+        assert skill_output_schema() == response_format["json_schema"]["schema"]
+
+    def test_the_held_back_form_is_the_shape(self) -> None:
+        assert UNEXPOSED_EFFECT_FORMS == ("ShapeEffect",)
+
+    @pytest.mark.parametrize("needle", ['"ShapeEffect"', '"shape"', '"const": "shape"', "duration_ticks"])
+    def test_no_trace_of_the_shape_reaches_the_model(self, needle: str) -> None:
+        assert needle not in json.dumps(skill_output_schema())
+
+    def test_the_effects_union_keeps_its_four_branches(self) -> None:
+        branches = skill_output_schema()["properties"]["effects"]["items"]["anyOf"]
+
+        assert branches == [
+            {"$ref": "#/$defs/SimpleEffect"},
+            {"$ref": "#/$defs/ChainEffect"},
+            {"$ref": "#/$defs/ConvertEffect"},
+            {"$ref": "#/$defs/AuraEffect"},
+        ]
+
+    def test_a_shape_is_refused_by_the_model_schema(self) -> None:
+        shape = {**SHAPE_DEFAULTS, "form": "shape"}
+
+        assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(shape))
+
+    def test_the_prompt_and_the_clamps_name_no_shape(self) -> None:
+        excerpt = effect_grammar_excerpt()
+
+        assert "shape" not in excerpt
+        assert all(effect.get("form") != "shape" for effect in excerpt["effect_examples"])
+        assert not [target for target in CLAMPS if target.startswith("verb.shape.")]
 
 
 @pytest.mark.parametrize("field", ["id", "trigger", "lineage", "provenance", "proficiency"])

@@ -7,7 +7,8 @@
     { "$ref": "#/$defs/simple_effect" },
     { "$ref": "#/$defs/chain_effect" },
     { "$ref": "#/$defs/convert_effect" },
-    { "$ref": "#/$defs/aura_effect" }
+    { "$ref": "#/$defs/aura_effect" },
+    { "$ref": "#/$defs/shape_effect" }
   ],
   "$defs": {
     "simple_effect": {
@@ -59,6 +60,41 @@
       },
       "required": ["form", "radius", "disposition_delta", "when"],
       "additionalProperties": false
+    },
+    "shape_effect": {
+      "description": "A typed change to a floor's terrain that rides one of the thirteen verbs (RFC 0012 proposal). `verb` is the verb it rides. `damage_type` is the closed tag the written cells carry, reserved `dark` and `light` included, and is required and never null. `radius` is in tiles, `intensity` is on the world scale from 1 to 100, and `duration_ticks` is in ticks. It carries no `when`: pricing a world condition belongs to a later ticket. It adds no verb and no `verb.shape.*` target. Not shown to the model yet.",
+      "type": "object",
+      "properties": {
+        "form": { "const": "shape" },
+        "verb": {
+          "description": "The verb this effect rides, one of the thirteen (RFC 0012 proposal). Required: it is what a later ticket prices and rolls the effect on.",
+          "$ref": "common.json#/$defs/verb"
+        },
+        "damage_type": {
+          "description": "The type the written cells carry (RFC 0012 proposal). Required and never null: a shape with no type has nothing to write.",
+          "$ref": "common.json#/$defs/damage_type"
+        },
+        "radius": { "$ref": "#/$defs/shape_radius_tiles" },
+        "intensity": {
+          "description": "How strong the written cells are, on the world scale: 1 to 100 (RFC 0012 proposal). Unitless.",
+          "$ref": "common.json#/$defs/world_intensity"
+        },
+        "duration_ticks": { "$ref": "#/$defs/shape_duration_ticks" }
+      },
+      "required": ["form", "verb", "damage_type", "radius", "intensity", "duration_ticks"],
+      "additionalProperties": false
+    },
+    "shape_radius_tiles": {
+      "description": "Radius in tiles, not the pixels an aura's radius is in (RFC 0012 proposal): a whole number from 1 to 12, inclusive.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12
+    },
+    "shape_duration_ticks": {
+      "description": "How long the written cells last, in ticks (RFC 0012 proposal): a whole number from 700, one turn, to 14000, inclusive. Its own key and unit, because `common.json#/$defs/duration` is \"instant\", \"while\" or milliseconds.",
+      "type": "integer",
+      "minimum": 700,
+      "maximum": 14000
     }
   }
 }

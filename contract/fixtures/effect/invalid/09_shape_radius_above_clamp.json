@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's radius is 1 to 12 tiles inclusive (RFC 0012 proposal); 13 is one past the upper bound",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 13,
+  "intensity": 40,
+  "duration_ticks": 2100
+}

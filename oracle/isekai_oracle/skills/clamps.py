@@ -17,7 +17,7 @@ from isekai_oracle.contract.common import (
     EffectOp,
     Verb,
 )
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
+from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
 
 Range = tuple[float, float]
 
@@ -78,7 +78,14 @@ def violation(effect: Effect) -> str | None:
         return _chain_violation(effect)
     if isinstance(effect, ConvertEffect):
         return _convert_violation(effect)
-    return _aura_violation(effect)
+    if isinstance(effect, ShapeEffect):
+        # The contract's own bounds already hold on the model (RFC 0012 proposal);
+        # A7 (#695) adds the subset clamps together with the shape's price.
+        return None
+    if isinstance(effect, AuraEffect):
+        return _aura_violation(effect)
+    msg = f"unhandled effect form {type(effect).__name__}"
+    raise TypeError(msg)
 
 
 def _in_range(value: float, bounds: tuple[float, float]) -> bool:

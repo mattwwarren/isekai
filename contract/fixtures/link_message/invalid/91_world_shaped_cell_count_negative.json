@@ -1,0 +1,13 @@
+{
+  "_reason": "cell_count is a count of cells actually written, at least 0 (RFC 0012 proposal); -1 is not a count",
+  "type": "world_shaped",
+  "seq": 27,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "damage_type": "shock",
+    "cell_count": -1,
+    "t_ticks": 4200,
+    "epoch": "epoch:abc123"
+  }
+}

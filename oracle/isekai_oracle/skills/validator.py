@@ -8,6 +8,7 @@ supply -- neither is a property of the motif document itself.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -17,7 +18,7 @@ from pydantic import JsonValue
 from pydantic_core import ErrorDetails
 
 from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, EffectOp
-from isekai_oracle.contract.effect import Effect, SimpleEffect
+from isekai_oracle.contract.effect import SHAPE_ERROR_TYPES, Effect, SimpleEffect
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.skills import budget, clamps
 
@@ -40,6 +41,7 @@ _UNION_MEMBER_SEGMENTS = frozenset(
         "ChainEffect",
         "ConvertEffect",
         "AuraEffect",
+        "ShapeEffect",
         "AllCondition",
         "AnyCondition",
         "NotCondition",
@@ -47,6 +49,13 @@ _UNION_MEMBER_SEGMENTS = frozenset(
     }
 )
 """The ``loc`` segments pydantic adds for a member of the effect and condition unions."""
+_CODED_ERROR_TYPES = CONDITION_ERROR_TYPES | SHAPE_ERROR_TYPES
+"""The pydantic error types reported under their own code rather than ``schema``.
+
+A typed condition's (RFC 0012 S3) and a shape's bounds (RFC 0012 proposal, S4).
+A floor's ``ambient_intensity_outside_scale`` and ``resilience_outside_scale``
+are not here: a Skill cannot carry a floor.
+"""
 _VALIDATOR_SEGMENT_PREFIX = "function-after["
 """The ``loc`` segment a ``model_validator(mode="after")`` error carries (``LeafCondition``'s)."""
 
@@ -61,13 +70,29 @@ class ValidationError:
 
 
 @dataclass(frozen=True)
-class ValidationResult:
-    """The verdict: the granted skill, or why it was refused."""
+class _AcceptedValidationResult:
+    """A granted skill with a finite power total."""
 
-    accepted: Skill | None
+    accepted: Skill
     scaled_by: float
     errors: list[ValidationError]
     power_total: float
+
+
+@dataclass(frozen=True)
+class _RejectedValidationResult:
+    """A refused skill with a finite power total for the public result API."""
+
+    accepted: None
+    scaled_by: float
+    errors: list[ValidationError]
+    # A non-finite rejected total is represented as zero so it cannot reach an
+    # evaluation record as Infinity while every result keeps the same type.
+    power_total: float
+
+
+ValidationResult = _AcceptedValidationResult | _RejectedValidationResult
+"""The verdict: the granted skill, or why it was refused."""
 
 
 def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineage_depth: int) -> ValidationResult:
@@ -76,7 +101,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     try:
         skill = Skill.model_validate(document)
     except pydantic.ValidationError as exc:
-        errors = _condition_errors(exc.errors()) or [_schema_error(detail, document) for detail in exc.errors()]
+        errors = _coded_errors(exc.errors()) or [_schema_error(detail, document) for detail in exc.errors()]
         return _rejected(skill_doc, errors, scaled_by=1.0, power=0.0)
 
     forbidden = _forbidden_op_errors(skill.effects)
@@ -105,7 +130,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     if out_of_range:
         return _rejected(skill_doc, out_of_range, scaled_by=resolution.scaled_by, power=resolution.power_total)
 
-    return ValidationResult(
+    return _AcceptedValidationResult(
         accepted=skill.model_copy(update={"effects": resolution.effects}),
         scaled_by=resolution.scaled_by,
         errors=[],
@@ -123,22 +148,25 @@ def _truncate_prose(skill_doc: Mapping[str, JsonValue]) -> dict[str, Any]:
     return document
 
 
-def _condition_errors(details: Sequence[ErrorDetails]) -> list[ValidationError]:
-    """A typed condition's refusals alone, each once, coded by its own type (RFC 0012 S3).
+def _coded_errors(details: Sequence[ErrorDetails]) -> list[ValidationError]:
+    """A typed condition's and a shape's refusals alone, each once, coded by its own type.
 
-    The effects union is plain, so one bad ``when`` is reported once per
-    effect-form member that has a ``when`` (and the condition union once per
-    tree node); dropping the member and validator segments from the path
-    collapses those copies to one per (path, code). Any condition error hides
-    every other ``schema`` error on the same skill: the reply is refused and
-    never retried either way (D-SCHEMA), and the survivors name the real cause.
-    Empty when no condition error is present, so the generic mapping below,
-    S1's relabel included, is unchanged.
+    A condition's codes are RFC 0012 S3's; a shape's three bounds are the RFC
+    0012 proposal's S4 (``SHAPE_ERROR_TYPES``). The effects union is plain, so
+    one bad ``when`` is reported once per effect-form member that has a
+    ``when`` (and the condition union once per tree node); dropping the member
+    and validator segments from the path collapses those copies to one per
+    (path, code). A shape's bound is raised only by the shape member, and only
+    once ``form`` said shape, so it is reported once at ``effects.<i>.<key>``.
+    Any coded error hides every other ``schema`` error on the same skill: the
+    reply is refused and never retried either way (D-SCHEMA), and the survivors
+    name the real cause. Empty when no coded error is present, so the generic
+    mapping below, S1's relabel included, is unchanged.
     """
     seen: set[tuple[str, str]] = set()
     errors: list[ValidationError] = []
     for detail in details:
-        if detail["type"] not in CONDITION_ERROR_TYPES:
+        if detail["type"] not in _CODED_ERROR_TYPES:
             continue
         key = (_normalised_path(detail["loc"]), detail["type"])
         if key in seen:
@@ -215,4 +243,9 @@ def _rejected(
         "skill_rejected",
         extra={"errors": [asdict(error) for error in errors], "skill_doc": dict(skill_doc)},
     )
-    return ValidationResult(accepted=None, scaled_by=scaled_by, errors=errors, power_total=power)
+    return _RejectedValidationResult(
+        accepted=None,
+        scaled_by=scaled_by,
+        errors=errors,
+        power_total=power if math.isfinite(power) else 0.0,
+    )

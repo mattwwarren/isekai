@@ -1,0 +1,9 @@
+{
+  "_note": "RFC 0012 proposal: a shape at every upper bound, radius 12 tiles, intensity 100 and duration_ticks 14000.",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "chill",
+  "radius": 12,
+  "intensity": 100,
+  "duration_ticks": 14000
+}

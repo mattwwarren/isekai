@@ -1,0 +1,10 @@
+{
+  "_reason": "A shape carries no when, not even a null one (RFC 0012 proposal): pricing a world condition belongs to a later ticket",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 3,
+  "intensity": 40,
+  "duration_ticks": 2100,
+  "when": null
+}

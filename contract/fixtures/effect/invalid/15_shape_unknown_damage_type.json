@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's damage_type is one of the closed five (RFC 0012 proposal); magic is not a member",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "magic",
+  "radius": 3,
+  "intensity": 40,
+  "duration_ticks": 2100
+}

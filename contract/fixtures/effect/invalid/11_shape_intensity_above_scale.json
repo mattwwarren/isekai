@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's intensity is 1 to 100 on the world scale (RFC 0012 proposal); 101 is one past the upper bound",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 3,
+  "intensity": 101,
+  "duration_ticks": 2100
+}
