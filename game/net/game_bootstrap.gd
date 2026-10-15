@@ -30,6 +30,7 @@ const DEFAULT_CONNECT_HOST_SETTING := "isekai/default_connect_host"
 const DEFAULT_CONNECT_PORT_SETTING := "isekai/default_connect_port"
 const RECORD_PATH_KEY := "record_path"
 const LEVEL_UP_WAIT_S_KEY := "level_up_wait_s"
+const SPAWN_ATTRIBUTES_KEY := "spawn_attributes"
 const CLIENT_CONNECT_TIMEOUT_S := 8.0
 const CLIENT_SPAWN_TIMEOUT_S := 8.0
 ## The most a connected client waits for the host to spawn its player (D-AUTH,
@@ -150,6 +151,13 @@ var _client_status: Label = null
 ## applied on the host only (a joining client's flag is ignored, D-JOIN). The
 ## parser passes the number through; `RunLevelUp.configure_listening_wait` clamps
 ## it to 30..600 and derives the offer TTL. A malformed value keeps the default.
+##
+## `--spawn-attributes` (RFC 0012 B3) is the offline mirror's twin of the
+## oracle's `ISEKAI_SPAWN_ATTRIBUTES`: a bare switch, default off, under which
+## the generated offline floors (3 to 10) carry hostile and boss stat blocks.
+## Off, they are byte-identical to before. Host only, like the wait above: a
+## client never loads a floor, and under `--oracle` the oracle's own setting
+## governs. Enabling both is the operator's decision after the baseline report.
 static func parse_launch_mode(
 	args: PackedStringArray,
 	environment_token: String = "",
@@ -184,6 +192,7 @@ static func parse_launch_mode(
 		"fresh_record": false,
 		RECORD_PATH_KEY: "",
 		LEVEL_UP_WAIT_S_KEY: roundi(float(RunLevelUp.LISTENING_DEADLINE_MS) / 1000.0),
+		SPAWN_ATTRIBUTES_KEY: false,
 	}
 	for arg in args:
 		if arg == "--server":
@@ -229,6 +238,8 @@ static func parse_launch_mode(
 			parsed["touch"] = true
 		elif arg == "--skip-intro":
 			parsed["skip_intro"] = true
+		elif arg == "--spawn-attributes":
+			parsed[SPAWN_ATTRIBUTES_KEY] = true
 		elif arg == "--fresh-record":
 			parsed["fresh_record"] = true
 		elif arg.begins_with("--local-record="):
@@ -387,7 +398,11 @@ func _ready() -> void:
 	arena.run_account.auto_dismiss = account_auto_dismissed(parsed, suppress_intro)
 	arena.floor_index = maxi(0, int(parsed["floor"]))
 	arena.floor_loader.configure(
-		parsed["oracle"], parsed["world"], parsed["oracle_token"], arena.run_state.run_seed
+		parsed["oracle"],
+		parsed["world"],
+		parsed["oracle_token"],
+		arena.run_state.run_seed,
+		bool(parsed[SPAWN_ATTRIBUTES_KEY])
 	)
 	# Before the first floor loads, so floor zero already remembers. An empty path
 	# leaves the loader's record null, and `--fresh-record` with it unread.

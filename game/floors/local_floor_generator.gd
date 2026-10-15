@@ -11,6 +11,14 @@ extends RefCounted
 ## halfway between, and nothing but the stairs on the floors in between. It is
 ## intentionally data-first: Arena still only builds a validated floor document
 ## and never makes layout decisions itself.
+##
+## The stat block (RFC 0012 B3) is the re-typed twin of
+## `oracle/isekai_oracle/floors/stat_block.py`, with its parity fixture at
+## `contract/fixtures/stat_block/`, and gated by `--spawn-attributes` (the
+## `spawn_attributes` argument of `build`), default off: off, `build` is
+## byte-identical to a build without the twin, as the oracle's producer is with
+## `ISEKAI_SPAWN_ATTRIBUTES` off. Only the tables and constants port; Python's
+## `randint` is not bit-portable here, so the draws never equal the oracle's.
 
 const TILE_PX := 32
 const LAYOUT_SALT := 0x10F
@@ -48,6 +56,42 @@ const HEAL_ON_KILL_BOSS := 0.25
 ## 300 s at one tick per nominal millisecond. Flat for now; B5 brings the curve
 ## that shortens it with depth.
 const RESPAWN_AFTER_TICKS := 300_000
+
+## The attribute curve (RFC 0012 A2, B3): a body's six attributes centre on the
+## base, flat through the fodder band, then one point a floor, a boss lifted
+## above its floor. Each value is base plus the archetype's bias plus a jitter
+## draw within `ATTRIBUTE_JITTER` either side, clamped to the contract's scale
+## (`ContractFloorChecks.ATTRIBUTE_MIN`/`MAX`). Twins of `curves.py` and
+## `stat_block.py`, held to `contract/fixtures/stat_block/01_tables.json`.
+const ATTRIBUTE_BASE := 50
+const ATTRIBUTE_PER_FLOOR := 1
+const BOSS_ATTRIBUTE_LIFT := 15
+const ATTRIBUTE_JITTER := 4
+## Each entry sums to zero: an archetype leans without being stronger overall.
+const ATTRIBUTE_BIAS_BY_ARCHETYPE := {
+	"husk": {"str": 3, "dex": -3},
+	"pikeman": {"con": 3, "dex": -3},
+	"censer-bearer": {"wis": 3, "str": -3},
+	"kennel-hound": {"dex": 3, "wis": -3},
+	"stitched-choir": {"cha": 3, "con": -3},
+	"lamp-thief": {"dex": 2, "lck": 1, "str": -3},
+	"the-warden": {"con": 3, "dex": -3},
+	"the-choirmaster": {"cha": 3, "str": -3},
+	"the-kennel-master": {"dex": 3, "wis": -3},
+}
+## Heat, chill and shock only. An archetype left out resists nothing and its
+## block carries no `resist` key, never `{}`.
+const RESIST_BY_ARCHETYPE := {
+	"censer-bearer": {"heat": 0.5, "chill": -0.25},
+	"kennel-hound": {"shock": -0.25},
+	"stitched-choir": {"shock": 0.25},
+	"lamp-thief": {"heat": 0.25},
+	"the-warden": {"heat": 0.75, "chill": -0.25},
+	"the-choirmaster": {"shock": 0.5},
+}
+## The oracle's `keyed_random` namespaces, here salting each body's own stream.
+const HOSTILE_ATTRIBUTE_KIND := "spawn-attributes"
+const BOSS_ATTRIBUTE_KIND := "boss-attributes"
 
 const HOSTILE_ARCHETYPES := [
 	"husk",
@@ -130,7 +174,42 @@ static func heal_on_kill(floor: int) -> float:
 	return HEAL_ON_KILL_BOSS if is_boss_floor(floor) else HEAL_ON_KILL_DEEP
 
 
-static func build(world: String, floor: int, seed: int) -> Dictionary:
+## The attribute value an ordinary body on `floor` centres on: neutral through
+## the fodder band (RFC 0012 A2).
+static func attribute_base(floor: int) -> int:
+	return ATTRIBUTE_BASE + ATTRIBUTE_PER_FLOOR * maxi(0, floor - FODDER_FLOOR_MAX)
+
+
+## The boss's attribute base: its floor's, lifted.
+static func boss_attribute_base(floor: int) -> int:
+	return attribute_base(floor) + BOSS_ATTRIBUTE_LIFT
+
+
+## One body's stat block: `attributes` (six integers in
+## `ActorAttributes.ATTRIBUTE_KEYS` order) and, for a tabled archetype, `resist`.
+## `kind` is `HOSTILE_ATTRIBUTE_KIND` or `BOSS_ATTRIBUTE_KIND`, and `key` the
+## body's room. The draws come from the body's own stream, so a block shifts no
+## draw the floor already makes (D-FLOOR).
+static func spawn_stat_block(
+	seed: int, floor: int, kind: String, key: String, archetype: String
+) -> Dictionary:
+	var rng := _rng(seed, floor, _stable_hash("%s:%s" % [kind, key]))
+	var base := boss_attribute_base(floor) if kind == BOSS_ATTRIBUTE_KIND else attribute_base(floor)
+	var bias: Dictionary = ATTRIBUTE_BIAS_BY_ARCHETYPE.get(archetype, {})
+	var attributes := {}
+	for attribute: String in ActorAttributes.ATTRIBUTE_KEYS:
+		var drawn := base + int(bias.get(attribute, 0))
+		drawn += rng.randi_range(-ATTRIBUTE_JITTER, ATTRIBUTE_JITTER)
+		attributes[attribute] = clampi(
+			drawn, ContractFloorChecks.ATTRIBUTE_MIN, ContractFloorChecks.ATTRIBUTE_MAX
+		)
+	var block := {"attributes": attributes}
+	if RESIST_BY_ARCHETYPE.has(archetype):
+		block["resist"] = (RESIST_BY_ARCHETYPE[archetype] as Dictionary).duplicate()
+	return block
+
+
+static func build(world: String, floor: int, seed: int, spawn_attributes := false) -> Dictionary:
 	var boss_floor := is_boss_floor(floor)
 	var fodder_floor := floor <= FODDER_FLOOR_MAX
 	var layout_rng := _rng(seed, floor, LAYOUT_SALT)
@@ -210,22 +289,24 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 	for room in rooms:
 		if room["kind"] != "chamber":
 			continue
-		(
-			spawns
-			. append(
-				{
-					"room": room["id"],
-					"actor_kind": "hostile",
-					"archetype":
-					HOSTILE_ARCHETYPES[roster_rng.randi_range(0, HOSTILE_ARCHETYPES.size() - 1)],
-					"telegraph_tier": tier,
-					"count": count,
-					"persona_id": null,
-					"hp_max": hp_max,
-					"strike_power": strike_power,
-				}
+		var hostile := {
+			"room": room["id"],
+			"actor_kind": "hostile",
+			"archetype":
+			HOSTILE_ARCHETYPES[roster_rng.randi_range(0, HOSTILE_ARCHETYPES.size() - 1)],
+			"telegraph_tier": tier,
+			"count": count,
+			"persona_id": null,
+			"hp_max": hp_max,
+			"strike_power": strike_power,
+		}
+		if spawn_attributes:
+			hostile.merge(
+				spawn_stat_block(
+					seed, floor, HOSTILE_ATTRIBUTE_KIND, room["id"], hostile["archetype"]
+				)
 			)
-		)
+		spawns.append(hostile)
 
 	var event_result := _events(world, floor, seed, rooms, stairs_room)
 	for event in event_result:
@@ -273,6 +354,12 @@ static func build(world: String, floor: int, seed: int) -> Dictionary:
 			"hp_max": 120 + floor * 40,
 			"will_max": 100 + floor * 20,
 		}
+		if spawn_attributes:
+			doc["boss"].merge(
+				spawn_stat_block(
+					seed, floor, BOSS_ATTRIBUTE_KIND, stairs_room, doc["boss"]["archetype"]
+				)
+			)
 	return doc
 
 

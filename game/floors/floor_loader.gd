@@ -63,6 +63,7 @@ var _oracle_base_url := ""
 var _world_id := ""
 var _oracle_token := ""
 var _local_seed := 0
+var _spawn_attributes := false
 var _http: HTTPRequest = null
 var _pending_floor := -1
 var _in_flight := false
@@ -105,13 +106,22 @@ func is_offline() -> bool:
 ## Called once at startup by `GameBootstrap`, from the launch args. An empty
 ## base URL is the offline sandbox; an empty token matches the oracle's own
 ## "the check is disabled" default rather than sending a header it would reject.
+## `spawn_attributes` is `--spawn-attributes` (RFC 0012 B3, default off): the
+## offline generator derives hostile and boss stat blocks only with it on, and
+## only for the floors it generates; bundled floors and the oracle's are as
+## served. Every call re-assigns it, so nothing is sticky.
 func configure(
-	oracle_base_url: String, world_id: String, oracle_token: String, local_seed: int = 0
+	oracle_base_url: String,
+	world_id: String,
+	oracle_token: String,
+	local_seed: int = 0,
+	spawn_attributes: bool = false
 ) -> void:
 	_oracle_base_url = oracle_base_url
 	_world_id = world_id
 	_oracle_token = oracle_token
 	_local_seed = local_seed
+	_spawn_attributes = spawn_attributes
 
 
 ## The newest floor asked for is the one that gets loaded. A second call while a
@@ -241,7 +251,7 @@ func _load_local(floor: int) -> void:
 		var seed := (
 			_local_seed if _local_seed != 0 else LocalFloorGenerator.seed_for_world(_world_id)
 		)
-		var generated := LocalFloorGenerator.build(_world_id, floor, seed)
+		var generated := LocalFloorGenerator.build(_world_id, floor, seed, _spawn_attributes)
 		_accept(_remembered(generated), "generated offline floor %d" % floor)
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
