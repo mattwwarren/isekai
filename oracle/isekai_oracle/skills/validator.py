@@ -70,14 +70,28 @@ class ValidationError:
 
 
 @dataclass(frozen=True)
-class ValidationResult:
-    """The verdict: the granted skill, or why it was refused."""
+class _AcceptedValidationResult:
+    """A granted skill with a finite power total."""
 
-    accepted: Skill | None
+    accepted: Skill
+    scaled_by: float
+    errors: list[ValidationError]
+    power_total: float
+
+
+@dataclass(frozen=True)
+class _RejectedValidationResult:
+    """A refused skill, whose non-finite power total is omitted."""
+
+    accepted: None
     scaled_by: float
     errors: list[ValidationError]
     # A non-finite rejected total is not suitable for an evaluation record.
     power_total: float | None
+
+
+ValidationResult = _AcceptedValidationResult | _RejectedValidationResult
+"""The verdict: the granted skill, or why it was refused."""
 
 
 def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineage_depth: int) -> ValidationResult:
@@ -115,7 +129,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     if out_of_range:
         return _rejected(skill_doc, out_of_range, scaled_by=resolution.scaled_by, power=resolution.power_total)
 
-    return ValidationResult(
+    return _AcceptedValidationResult(
         accepted=skill.model_copy(update={"effects": resolution.effects}),
         scaled_by=resolution.scaled_by,
         errors=[],
@@ -228,7 +242,7 @@ def _rejected(
         "skill_rejected",
         extra={"errors": [asdict(error) for error in errors], "skill_doc": dict(skill_doc)},
     )
-    return ValidationResult(
+    return _RejectedValidationResult(
         accepted=None,
         scaled_by=scaled_by,
         errors=errors,
