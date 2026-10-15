@@ -61,6 +61,13 @@ signal taunt_received(actor_id: String, taunt: Dictionary)
 ## it shows is `RunAccount`'s question, not the socket's.
 signal account_received(account: Dictionary)
 
+## Where one offer stands (RFC 0012 A10, D-WALL): `queued`, `thinking` or
+## `validating`, presentation only. Emitted on every status for an offer this
+## process asked for, with no dedup, for `taunt_received`'s reason: whether the
+## line changes is the menu's question. An empty `state` withdraws the line,
+## because the connection that said it is gone or the offer was replaced.
+signal offer_status_received(offer_id: String, actor_id: String, state: String)
+
 const BACKOFF_START_S := 0.5
 const BACKOFF_MAX_S := 8.0
 const TOKEN_HEADER := "X-Isekai-Token"
@@ -93,6 +100,12 @@ var _round_trips: Array = []
 # same reason the outbound buffer is: an unacked `offer_request` is replayed on
 # reconnect, so its answer can still arrive.
 var _offer_actors: Dictionary = {}
+# `offer_id -> state`: the last `offer_status` per offer in flight, cached as it
+# arrives so a menu that opens later reads it. Silence leaves it unchanged; only
+# an answer, a choice, a release, a replacing request, a socket loss or a new
+# link ends it. Unlike `_offer_actors` it is cleared on `_on_socket_lost`: the
+# oracle dedups statuses per connection, and a new one restates them.
+var _offer_states: Dictionary = {}
 var _next_offer_seq := 0
 # Offers that arrived for an id this process never minted (#613). Expected, not a
 # fault: the oracle holds a ready offer for the actor that asked and cannot tell
@@ -193,7 +206,9 @@ func shutdown() -> void:
 	_round_trips.clear()
 	# Cleared here but deliberately not in `_on_socket_lost`: a new link is a new
 	# world, while a dropped socket is one the replay is expected to answer over.
+	# `_offer_states` is the exception: it is cleared on both, see its own comment.
 	_offer_actors.clear()
+	_offer_states.clear()
 	_unknown_offers_dropped = 0
 	_bought_keeps.clear()
 	_hosted_actors.clear()
@@ -234,7 +249,11 @@ func request_offer(actor_id: String, level: int, prefetch: bool) -> String:
 	for live_id: String in _offer_actors.keys():
 		if String(_offer_actors[live_id]) == actor_id:
 			push_error("link: offer request for %s superseded a still-live entry" % actor_id)
-			_offer_actors.erase(live_id)
+			var held := _offer_states.has(live_id)
+			_forget_offer(live_id)
+			# Withdrawn as a dropped socket withdraws it: nothing waits on it now.
+			if held:
+				offer_status_received.emit(live_id, actor_id, "")
 	_next_offer_seq += 1
 	var offer_id := "offer:%s:%d" % [actor_id, _next_offer_seq]
 	_offer_actors[offer_id] = actor_id
@@ -257,7 +276,7 @@ func send_offer_choice(offer_id: String, skill_id: String) -> void:
 		ContractLinkChecks.TYPE_OFFER_CHOICE,
 		{"offer_id": offer_id, "skill_id": skill_id, "declined": false}
 	)
-	_offer_actors.erase(offer_id)
+	_forget_offer(offer_id)
 
 
 ## Forgets an offer without telling the oracle anything. The caller has stopped
@@ -266,7 +285,14 @@ func send_offer_choice(offer_id: String, skill_id: String) -> void:
 ## offer's candidates are handed to the local screen, tracked from then on via
 ## `presented_offer_id` instead of the wire correlation.
 func release_offer(offer_id: String) -> void:
-	_offer_actors.erase(offer_id)
+	_forget_offer(offer_id)
+
+
+## The last state the oracle reported for `offer_id` (RFC 0012 A10, D-WALL), or
+## empty when none is held: never reported, answered, forgotten, or reported on
+## a connection that has since dropped.
+func offer_state(offer_id: String) -> String:
+	return String(_offer_states.get(offer_id, ""))
 
 
 ## Asks the oracle to hand over any offer it has ready, by sending an `ack`
@@ -438,6 +464,8 @@ func receive_frame(frame: Variant) -> void:
 			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_OFFER:
 			_emit_offer(payload)
+		ContractLinkChecks.TYPE_OFFER_STATUS:
+			_note_offer_status(payload)
 	# Never ack an ack: the oracle's own dispatch never acks one either
 	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
 	if frame["type"] != ContractLinkChecks.TYPE_ACK:
@@ -466,6 +494,8 @@ func _emit_offer(payload: Dictionary) -> void:
 		var note := "link: dropped offer %s: no request of this process names it (%d so far)"
 		print(note % [offer_id, _unknown_offers_dropped])
 		return
+	# The answer supersedes where the offer stood.
+	_offer_states.erase(offer_id)
 	(
 		offer_received
 		. emit(
@@ -475,6 +505,37 @@ func _emit_offer(payload: Dictionary) -> void:
 			bool(payload["exhausted"]),
 		)
 	)
+
+
+## Caches where one offer stands and relays it. A status for an id this process
+## never minted (an earlier process asked, or it trails its own answer) is
+## expected and dropped with no line and no count, unlike an unknown `offer`.
+## `latency_ms` is validated by `receive_frame` and deliberately not read here:
+## no decision reads it (D-WALL), and #729 is where a reader would land.
+func _note_offer_status(payload: Dictionary) -> void:
+	var offer_id := str(payload["offer_id"])
+	if not _offer_actors.has(offer_id):
+		return
+	var state := str(payload["state"])
+	_offer_states[offer_id] = state
+	offer_status_received.emit(offer_id, String(_offer_actors[offer_id]), state)
+
+
+## Ends one offer's correlation and whatever status it held.
+func _forget_offer(offer_id: String) -> void:
+	_offer_actors.erase(offer_id)
+	_offer_states.erase(offer_id)
+
+
+## A status is the oracle's last word on one connection; a new connection
+## restates every offer still in flight on its first ack, so what is held and
+## what is on screen is withdrawn rather than left to go stale. `_offer_actors`
+## stays: an unacked request is replayed.
+func _withdraw_offer_states() -> void:
+	var withdrawn: Array = _offer_states.keys()
+	_offer_states.clear()
+	for offer_id: String in withdrawn:
+		offer_status_received.emit(offer_id, String(_offer_actors.get(offer_id, "")), "")
 
 
 func _open() -> void:
@@ -577,6 +638,7 @@ func _on_socket_lost() -> void:
 	# Everything unacked becomes untransmitted again, so the reconnect replays
 	# it. The outbound seq deliberately does not move.
 	_buffer.on_disconnected()
+	_withdraw_offer_states()
 	_schedule_retry()
 
 

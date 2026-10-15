@@ -15,7 +15,6 @@ extends GdUnitTestSuite
 ## the timeline clock.
 
 const TICK := 1.0 / 60.0
-const LISTENING_PHRASE := "oracle is naming what you have been doing"
 
 var _arena: Arena
 var _peer: LinkSupport.StubPeer
@@ -59,7 +58,7 @@ func test_offer_absent_shows_listening_then_falls_back_after_deadline() -> void:
 		. override_failure_message("a listening panel has nothing to click yet")
 		. is_empty()
 	)
-	assert_str(_screen_text(screen)).contains(LISTENING_PHRASE)
+	assert_str(LinkSupport.screen_text(screen)).contains(LinkSupport.LISTENING_PHRASE)
 
 	TestSupport.back_date_listening(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
@@ -195,7 +194,7 @@ func test_offline_shows_canned_upgrades() -> void:
 	assert_bool(OracleLink.is_active()).is_false()
 	var screen := _screen(player)
 	assert_array(screen._buttons.keys()).contains(canned_ids)
-	assert_str(_screen_text(screen)).not_contains(LISTENING_PHRASE)
+	assert_str(LinkSupport.screen_text(screen)).not_contains(LinkSupport.LISTENING_PHRASE)
 	(
 		assert_bool(_arena.run_level_up._offer_state.is_empty())
 		. override_failure_message("the offline sandbox tracks no offers at all")
@@ -376,18 +375,3 @@ func _elapsed_ms(line: String) -> int:
 
 func _ack_count() -> int:
 	return LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_ACK).size()
-
-
-## Every Label in the open panel, joined — the listening state is text rather
-## than a button, so there is nothing in `_buttons` to assert against.
-func _screen_text(screen: LevelUpScreen) -> String:
-	return "\n".join(_labels_under(screen))
-
-
-func _labels_under(node: Node) -> Array:
-	var texts: Array = []
-	for child in node.get_children():
-		if child is Label:
-			texts.append((child as Label).text)
-		texts.append_array(_labels_under(child))
-	return texts

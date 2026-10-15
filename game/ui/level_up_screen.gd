@@ -21,12 +21,23 @@ const CHOICE_CHARS_PER_LINE := 72
 const BACKDROP := Color(0.02, 0.02, 0.04, 0.82)
 const PANEL_COLOR := Color(0.11, 0.12, 0.17, 0.99)
 const ACCENT := Color(0.84, 0.67, 0.3, 1.0)
+## The line a LISTENING panel shows for where its offer stands (RFC 0012 A10,
+## D-WALL). Plain register (D-CARD): how the wait is going, never what is behind it.
+const OFFER_STATUS_QUEUED := ContractLinkChecks.OFFER_STATUS_STATES[0]
+const OFFER_STATUS_THINKING := ContractLinkChecks.OFFER_STATUS_STATES[1]
+const OFFER_STATUS_VALIDATING := ContractLinkChecks.OFFER_STATUS_STATES[2]
+const WAIT_STATE_TEXT := {
+	OFFER_STATUS_QUEUED: "Your request is waiting its turn.",
+	OFFER_STATUS_THINKING: "The oracle is working it out.",
+	OFFER_STATUS_VALIDATING: "The oracle is checking what it came up with.",
+}
 
 var arena: Arena = null
 var player: PlayerActor = null
 var _choices_override: Array = []
 var _mode := Mode.CANNED
 var _offer_id := ""
+var _wait_state := ""
 var _buttons: Dictionary = {}
 var _status_label: Label = null
 var _status_override := ""
@@ -45,6 +56,11 @@ static func choice_height(text: String) -> float:
 	for line in text.split("\n"):
 		lines += maxi(1, ceili(float(line.length()) / CHOICE_CHARS_PER_LINE))
 	return maxf(CHOICE_MIN_HEIGHT, lines * CHOICE_LINE_HEIGHT + CHOICE_VERTICAL_PADDING)
+
+
+## The copy for one wire state, or empty for none or one this build has no copy for.
+static func wait_state_text(state: String) -> String:
+	return String(WAIT_STATE_TEXT.get(state, ""))
 
 
 ## `UIScale.factor_for_viewport` is driven by width alone, so a panel that grew
@@ -69,14 +85,20 @@ func _ready() -> void:
 ## Also the re-render: the authority calls this again to swap an open menu from
 ## `LISTENING` to `ORACLE` when the answer lands, or back to `CANNED` when a
 ## deadline passes. Every field a previous mode set is reset here, so a menu
-## never carries half of the state it used to be in.
+## never carries half of the state it used to be in. `wait_state` is where a
+## LISTENING menu's offer stands, re-rendered here as each status lands.
 func open(
-	owner: PlayerActor, offered_choices: Array = [], mode := Mode.CANNED, offer_id := ""
+	owner: PlayerActor,
+	offered_choices: Array = [],
+	mode := Mode.CANNED,
+	offer_id := "",
+	wait_state := "",
 ) -> void:
 	player = owner
 	_choices_override = offered_choices.duplicate(true)
 	_mode = mode
 	_offer_id = offer_id
+	_wait_state = wait_state
 	_status_override = ""
 	_awaiting_result = false
 	visible = true
@@ -88,6 +110,7 @@ func close() -> void:
 	_choices_override.clear()
 	_mode = Mode.CANNED
 	_offer_id = ""
+	_wait_state = ""
 	_buttons.clear()
 	_status_label = null
 	_status_override = ""
@@ -253,8 +276,17 @@ func _rebuild() -> void:
 	_panel.add_child(_status_label)
 
 	# Nothing to click while the request is still out. The explanation above is
-	# the whole panel, and the hint below would be a lie.
+	# the whole panel, and the hint below would be a lie. Where the offer stands
+	# goes under the status line once the oracle has said; until then the panel
+	# is the one it always was.
 	if _mode == Mode.LISTENING:
+		var wait_text := wait_state_text(_wait_state)
+		if not wait_text.is_empty():
+			var wait_label := _label(wait_text, 16)
+			wait_label.name = "WaitState"
+			wait_label.position = Vector2(28.0, 132.0)
+			wait_label.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
+			_panel.add_child(wait_label)
 		return
 
 	var y := 132.0
