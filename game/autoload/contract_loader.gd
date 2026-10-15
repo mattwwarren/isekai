@@ -580,11 +580,15 @@ func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
 
 func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> void:
 	var required := ["target", "op", "value", "when", "duration"]
-	if not ContractChecks.shape(doc, required, [ContractVocabulary.DAMAGE_TYPE_FIELD], where, errors):
+	if not ContractChecks.shape(
+		doc, required, [ContractVocabulary.DAMAGE_TYPE_FIELD], where, errors
+	):
 		return
 	ContractChecks.enum_value(doc, "target", _target_paths, where, errors)
 	ContractChecks.enum_value(doc, "op", _effect_ops, where, errors)
-	ContractChecks.enum_value(doc, ContractVocabulary.DAMAGE_TYPE_FIELD, _damage_types, where, errors)
+	ContractChecks.enum_value(
+		doc, ContractVocabulary.DAMAGE_TYPE_FIELD, _damage_types, where, errors
+	)
 	ContractChecks.number(doc, "value", -INF, INF, where, errors)
 	_validate_optional_condition(doc, "when", where, errors)
 	_check_duration(doc, where, errors)
