@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select, update
@@ -30,11 +30,13 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.link_message import OfferStatusState
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.core.logging import PLAIN_LOG_FORMAT, PlainExtrasFormatter
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
+from isekai_oracle.invention.offer_progress import GenerationProgress
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -47,12 +49,16 @@ from isekai_oracle.tests.helpers.invention import (
     FakeClock,
     GatedClient,
     StubClient,
+    _park_mining,
     _release_all,
+    _reload,
+    _run_one,
     _serve,
     _serve_mining,
     _settle,
     _skill_count,
     _wait_until,
+    hold_judge,
     park_two_slots,
     valid_response,
     verdict,
@@ -697,6 +703,20 @@ async def _gated_collection(
 ) -> FakeClock:
     """Two ``running`` candidates collected under a ``window`` s deadline on a hand-advanced clock.
 
+    ``_seeded_collection`` does the seeding and the collecting; this pins the deadline first.
+    """
+    monkeypatch.setattr(settings, "oracle_offer_deadline_s", window)
+    return await _seeded_collection(session, actor, monkeypatch, offer_id, JobStatus.RUNNING)
+
+
+async def _seeded_collection(
+    session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch, offer_id: str, status: JobStatus
+) -> FakeClock:
+    """Two candidates seeded ``status`` and collected under the current deadline on a hand-advanced clock.
+
+    A seeded row never runs, so it stays whatever it was seeded as until the
+    deadline retires it.
+
     ``_collect`` reads the clock only through ``offer_service.time``: once for
     its start stamp, then once per poll (the deadline compare). ``request_offer``
     only creates the collection task, so this waits for the start stamp before
@@ -705,11 +725,10 @@ async def _gated_collection(
     (D-WALL); the rows are seeded and no model runs.
     """
     clock = FakeClock()
-    monkeypatch.setattr(settings, "oracle_offer_deadline_s", window)
     monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
     monkeypatch.setattr(offer_service, "time", SimpleNamespace(monotonic=clock))
-    await _seed_candidate(session, actor, offer_id, DODGE_THEN_STRIKE, JobStatus.RUNNING)
-    await _seed_candidate(session, actor, offer_id, PARRY_THEN_STRIKE, JobStatus.RUNNING)
+    await _seed_candidate(session, actor, offer_id, DODGE_THEN_STRIKE, status)
+    await _seed_candidate(session, actor, offer_id, PARRY_THEN_STRIKE, status)
     await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
     await _wait_until(lambda: clock.reads >= 1)
     return clock
@@ -1230,3 +1249,361 @@ class TestOfferPriority:
         assert row.response_json is None
         assert "invention_offer_candidate_skipped" in logged_events(records)
         assert arrivals[-1] == "mining-3"
+
+
+TrackedProgress = tuple[GenerationProgress, FakeClock]
+
+
+async def _job_ids(session: AsyncSession, offer_id: str) -> list[UUID]:
+    return [job.id for job in await _jobs(session, offer_id)]
+
+
+def _report(offer_id: str, state: OfferStatusState, latency_ms: int | None = None) -> offer_service.OfferStatusReport:
+    return offer_service.OfferStatusReport(offer_id=offer_id, state=state, latency_ms=latency_ms)
+
+
+class TestOfferStatus:
+    """Where an offer still in flight stands, as the link's ``offer_status`` reply reads it (#687, RFC 0012 A10).
+
+    The real ``_work`` path drives every phase: two mining jobs parked on both
+    shared slots hold a candidate ``queued``, ``GatedClient`` holds it inside
+    its model call (``thinking``), and ``hold_judge`` holds it being judged
+    (``validating``). ``tracked_progress`` gives a test an empty tracker on a
+    clock of its own, so a latency figure is a known delta, not elapsed time.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("configured_engine", "tracked_progress")
+    async def test_a_candidate_waiting_for_a_slot_reports_queued(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        mining = _serve_mining(monkeypatch, [], count=2)
+        offer_client = _serve(monkeypatch, GatedClient(valid_response()))
+        semaphore = invention_service.model_call_semaphore()
+
+        try:
+            await park_two_slots(session, mining, actor_factory)
+            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=actor, level=4, offer_id="offer:status-queued", prefetch=False
+            )
+            await _await_statuses(session, "offer:status-queued", [JobStatus.RUNNING])
+            await _wait_until(lambda: semaphore.waiting == 1)
+
+            # The row already reads ``running``: only a marker set before the claim committed says ``queued``.
+            reports = await offer_service.offer_statuses([actor])
+        finally:
+            await _release_all([*mining, offer_client])
+
+        assert reports == [_report("offer:status-queued", "queued")]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("tracked_progress")
+    async def test_a_candidate_inside_its_model_call_reports_thinking(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        client = _serve(monkeypatch, GatedClient(valid_response()))
+
+        try:
+            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=actor, level=4, offer_id="offer:status-thinking", prefetch=False
+            )
+            await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+            reports = await offer_service.offer_statuses([actor])
+        finally:
+            await _release_all([client])
+
+        assert reports == [_report("offer:status-thinking", "thinking")]
+
+    @pytest.mark.asyncio
+    async def test_a_candidate_being_judged_reports_validating(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        tracked_progress: TrackedProgress,
+    ) -> None:
+        tracked, _ = tracked_progress
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        judging = hold_judge(monkeypatch)
+
+        try:
+            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=actor, level=4, offer_id="offer:status-validating", prefetch=False
+            )
+            (job_id,) = await _job_ids(session, "offer:status-validating")
+            await _wait_until(lambda: tracked.phase(job_id) == "validating")
+            reports = await offer_service.offer_statuses([actor])
+        finally:
+            judging.set()
+            await _settle()
+
+        assert reports == [_report("offer:status-validating", "validating")]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("tracked_progress")
+    async def test_an_offer_is_reported_only_for_the_actor_that_asked(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mine, theirs = actor_factory(), actor_factory()
+        client = _serve(monkeypatch, GatedClient(valid_response()))
+
+        try:
+            await _track(session, theirs, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=theirs, level=4, offer_id="offer:status-theirs", prefetch=False
+            )
+            await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+            mine_only = await offer_service.offer_statuses([mine])
+            both = await offer_service.offer_statuses([mine, theirs])
+        finally:
+            await _release_all([client])
+
+        assert mine_only == []
+        assert both == [_report("offer:status-theirs", "thinking")]
+
+    @pytest.mark.asyncio
+    async def test_an_answered_offer_reports_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+
+        await offer_service.request_offer(
+            session, actor=actor, level=4, offer_id="offer:status-answered", prefetch=False
+        )
+        await _settle()
+
+        assert "offer:status-answered" not in offer_service._FLIGHTS
+        assert await offer_service.offer_statuses([actor]) == []
+        assert [ready.offer_id for ready in _delivered(actor)] == ["offer:status-answered"]
+
+    @pytest.mark.asyncio
+    async def test_a_resolved_offer_reports_nothing_even_while_its_rows_are_watched(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        jobs = await _offer_two(session, actor, "offer:status-resolved", monkeypatch)
+        _delivered(actor)
+
+        await offer_service.resolve_offer_choice(
+            session, offer_id="offer:status-resolved", skill_id=jobs[0].skill_id, declined=False
+        )
+
+        assert await offer_service.offer_statuses([actor]) == []
+        # A collection still watching the rows (one racing the choice) reads them closed, not ``validating``.
+        flight = offer_service._Flight(actor=actor, job_ids=tuple(job.id for job in jobs))
+        monkeypatch.setitem(offer_service._FLIGHTS, "offer:status-resolved", flight)
+        assert await offer_service.offer_statuses([actor]) == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("tracked_progress")
+    @pytest.mark.parametrize(
+        ("seeded", "state"),
+        [(JobStatus.RUNNING, "thinking"), (JobStatus.QUEUED, "queued")],
+    )
+    async def test_a_row_with_no_marker_reports_its_db_status(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        seeded: JobStatus,
+        state: OfferStatusState,
+    ) -> None:
+        """Seeded rows no ``_work`` claimed, re-collected by ``request_offer``: the row's own status is the truth.
+
+        The collection's deadline runs on a frozen clock, so the read cannot race
+        it; advancing past the deadline then retires the rows and ends it.
+        """
+        actor = actor_factory()
+        offer_id = f"offer:status-seeded-{seeded.value}"
+        clock = await _seeded_collection(session, actor, monkeypatch, offer_id, seeded)
+
+        reports = await offer_service.offer_statuses([actor])
+
+        clock.advance(settings.oracle_offer_deadline_s + 1.0)
+        await offer_service.drain_offers()
+        assert reports == [_report(offer_id, state)]
+        assert await offer_service.offer_statuses([actor]) == []
+
+    @pytest.mark.asyncio
+    async def test_a_flight_whose_rows_are_gone_reports_nothing_and_writes_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R5: a flight only names which rows to read; no row read, nothing sent, and nothing created."""
+        actor = actor_factory()
+        ghosts = (uuid4(), uuid4())
+        flight = offer_service._Flight(actor=actor, job_ids=ghosts)
+        monkeypatch.setitem(offer_service._FLIGHTS, "offer:status-ghost", flight)
+
+        assert await offer_service.offer_statuses([actor]) == []
+
+        session.expire_all()
+        found = await session.execute(select(col(InventionJob.id)).where(col(InventionJob.id).in_(ghosts)))
+        assert found.all() == []
+        assert await _jobs(session, "offer:status-ghost") == []
+
+    @pytest.mark.asyncio
+    async def test_latency_is_absent_until_a_candidate_finishes_then_reads_the_tracked_clock(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        tracked_progress: TrackedProgress,
+    ) -> None:
+        tracked, clock = tracked_progress
+        first, second = actor_factory(), actor_factory()
+        first_client = _serve(monkeypatch, GatedClient(valid_response()))
+        try:
+            await _track(session, first, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=first, level=4, offer_id="offer:status-first", prefetch=False
+            )
+            await asyncio.wait_for(first_client.entered.wait(), timeout=GATE_TIMEOUT_S)
+            before = await offer_service.offer_statuses([first])
+            clock.advance(2.5)
+        finally:
+            await _release_all([first_client])
+
+        assert before == [_report("offer:status-first", "thinking")]
+        assert tracked.latency_ms() == 2500
+
+        second_client = _serve(monkeypatch, GatedClient(valid_response()))
+        try:
+            await _track(session, second, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=second, level=4, offer_id="offer:status-second", prefetch=False
+            )
+            await asyncio.wait_for(second_client.entered.wait(), timeout=GATE_TIMEOUT_S)
+            after = await offer_service.offer_statuses([first, second])
+        finally:
+            await _release_all([second_client])
+
+        # World-level, not this offer's own elapsed time: the first offer's sample rides the second's status.
+        assert after == [_report("offer:status-second", "thinking", 2500)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("configured_engine")
+    async def test_mining_and_non_offer_invention_never_enter_the_window(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        tracked_progress: TrackedProgress,
+    ) -> None:
+        tracked, clock = tracked_progress
+        (mining,) = _serve_mining(monkeypatch, [], count=1)
+        await _park_mining(session, mining, actor_factory())
+        clock.advance(4.0)
+        await _release_all([mining])
+
+        _serve(monkeypatch, StubClient(valid_response()))
+        job_id = await _run_one(session, actor=actor_factory())
+
+        # Judged and granted: it passed every marker point, and none of them heard it.
+        assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+        assert tracked.latency_ms() is None
+        assert tracked._generations == {}
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("configured_engine")
+    async def test_a_candidate_retired_while_waiting_records_no_latency(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        tracked_progress: TrackedProgress,
+    ) -> None:
+        tracked, clock = tracked_progress
+        actor = actor_factory()
+        mining = _serve_mining(monkeypatch, [], count=2)
+        offer_client = _serve(monkeypatch, GatedClient(valid_response()))
+        semaphore = invention_service.model_call_semaphore()
+
+        try:
+            await park_two_slots(session, mining, actor_factory)
+            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=actor, level=4, offer_id="offer:status-retired", prefetch=False
+            )
+            (job_id,) = await _job_ids(session, "offer:status-retired")
+            await _wait_until(lambda: semaphore.waiting == 1)
+            assert tracked.phase(job_id) == "queued"
+            clock.advance(3.0)
+            await offer_service.resolve_offer_choice(
+                session, offer_id="offer:status-retired", skill_id=None, declined=True
+            )
+        finally:
+            await _release_all([*mining, offer_client])
+
+        assert offer_client.calls == 0
+        assert tracked.phase(job_id) is None
+        assert tracked.latency_ms() is None
+
+    @pytest.mark.asyncio
+    async def test_an_offer_answered_during_the_read_reports_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        client = _serve(monkeypatch, GatedClient(valid_response()))
+        read_rows = offer_service._candidate_rows
+
+        async def answered_meanwhile(session: AsyncSession, job_ids: Sequence[UUID]) -> list[tuple[UUID, JobStatus]]:
+            rows = await read_rows(session, job_ids)
+            # What ``_collect`` does just before ``mark_offer_ready``, landing while this read awaited.
+            offer_service._FLIGHTS.pop("offer:status-raced", None)
+            return rows
+
+        try:
+            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await offer_service.request_offer(
+                session, actor=actor, level=4, offer_id="offer:status-raced", prefetch=False
+            )
+            await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+            monkeypatch.setattr(offer_service, "_candidate_rows", answered_meanwhile)
+            reports = await offer_service.offer_statuses([actor])
+        finally:
+            await _release_all([client])
+
+        assert reports == []
+
+    @pytest.mark.asyncio
+    async def test_a_finished_collections_callback_cannot_remove_a_later_registration(
+        self, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A done callback runs a loop turn after its task ends; a collection registered in between is not its own."""
+        offer_id = "offer:status-reregistered"
+        flight = offer_service._Flight(actor=actor_factory(), job_ids=(uuid4(),))
+        hold = asyncio.Event()
+
+        async def finished() -> None:
+            return None
+
+        async def collecting() -> None:
+            await hold.wait()
+
+        stale = asyncio.create_task(finished())
+        await stale
+        later = asyncio.create_task(collecting())
+        try:
+            monkeypatch.setitem(offer_service._COLLECTING, offer_id, later)
+            monkeypatch.setitem(offer_service._FLIGHTS, offer_id, flight)
+
+            offer_service._collection_done(offer_id, stale)
+
+            assert offer_service._COLLECTING.get(offer_id) is later
+            assert offer_service._FLIGHTS.get(offer_id) is flight
+
+            offer_service._collection_done(offer_id, later)
+
+            assert offer_id not in offer_service._COLLECTING
+            assert offer_id not in offer_service._FLIGHTS
+        finally:
+            hold.set()
+            await later

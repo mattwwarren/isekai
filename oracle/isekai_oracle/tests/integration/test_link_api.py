@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any, ClassVar
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import JsonValue
@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
+from isekai_oracle.api import link as link_api
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
@@ -32,14 +33,18 @@ from isekai_oracle.contract.common import ATTRIBUTES, SocialBreakState, Verb
 from isekai_oracle.contract.link_message import (
     KEPT_SKILLS_FIELD,
     LINK_MESSAGE_ADAPTER,
+    MAX_OFFER_STATUS_LATENCY_MS,
     Account,
     DeathPayload,
     HelloMessage,
     MeditatePayload,
+    OfferStatusMessage,
+    OfferStatusPayload,
     RunEndReason,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
+from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.credit import proficiency_from_use_count
 from isekai_oracle.domain.skill_progress import decay_debt
@@ -47,8 +52,11 @@ from isekai_oracle.domain.vitals import CALM_CREDIT_PER_MEDITATION, calm_bonus, 
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
+from isekai_oracle.invention.client import ModelClient
+from isekai_oracle.invention.offer_progress import GenerationProgress
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.ingested_event import IngestedEvent
+from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
@@ -66,7 +74,21 @@ from isekai_oracle.services import (
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, verdict
+from isekai_oracle.tests.helpers.invention import (
+    DODGE_THEN_STRIKE,
+    GATE_TIMEOUT_S,
+    FakeClock,
+    GatedClient,
+    StubClient,
+    _release_all,
+    _serve_mining,
+    _settle,
+    _wait_until,
+    hold_judge,
+    park_two_slots,
+    valid_response,
+    verdict,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     BESTED,
@@ -1801,10 +1823,42 @@ class TestOfferFrames:
         assert first["type"] == "offer"
         assert second["type"] == "ack"
 
+    @staticmethod
+    async def _request_offer_in_flight(
+        socket: LinkSocket,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        offer_id: str,
+        client: ModelClient,
+    ) -> dict[str, Any]:
+        """Request an offer on an accepted ``socket``, its candidate served by ``client``, and leave it in flight.
+
+        The real collection path, one candidate (``actor`` is tracked on one
+        motif, so ``actor`` must be fresh). Sends ``offer_request`` (seq 1) and a
+        barrier ``event`` (seq 2) and returns the barrier's ``ack``: the handler
+        is serial, so it proves ``request_offer`` returned and the collection
+        exists. Nothing is drained. The tracker row is committed in a session of
+        its own, so the caller's session is not a parameter.
+        """
+        patch_accepting_balance(monkeypatch)
+        monkeypatch.setattr(service, "default_model_client", lambda *_a, **_kw: client)
+        async with db_session.async_session_maker() as session:
+            session.add(
+                MotifTrackerState(actor=actor, motif_id=DODGE_THEN_STRIKE, score=9.0, last_hit_t=1, crossed=False)
+            )
+            await session.commit()
+
+        await socket.send(TestOfferFrames._request_frame(1, actor, offer_id))
+        assert (await socket.receive_json())["type"] == "ack"
+        await socket.send(_event_frame(2, actor))
+        barrier = await socket.receive_json()
+        assert barrier["type"] == "ack"
+        return barrier
+
     async def _offer_ready_while_idle(
         self,
         socket: LinkSocket,
-        session: AsyncSession,
         actor: str,
         monkeypatch: pytest.MonkeyPatch,
         *,
@@ -1817,21 +1871,8 @@ class TestOfferFrames:
         offer collection; returns the barrier's ``ack``, which a poll ``ack``
         names to claim the offer.
         """
-        patch_accepting_balance(monkeypatch)
-        monkeypatch.setattr(
-            service,
-            "default_model_client",
-            lambda *_a, **_kw: StubClient(json.dumps(make_skill_doc(None, name=IDLE_OFFER_NAME))),
-        )
-        session.add(MotifTrackerState(actor=actor, motif_id=DODGE_THEN_STRIKE, score=9.0, last_hit_t=1, crossed=False))
-        await session.commit()
-
-        await socket.send(self._request_frame(1, actor, offer_id))
-        assert (await socket.receive_json())["type"] == "ack"
-        # The handler is serial, so this ack proves request_offer returned and the collection exists.
-        await socket.send(_event_frame(2, actor))
-        barrier = await socket.receive_json()
-        assert barrier["type"] == "ack"
+        client = StubClient(json.dumps(make_skill_doc(None, name=IDLE_OFFER_NAME)))
+        barrier = await self._request_offer_in_flight(socket, actor, monkeypatch, offer_id=offer_id, client=client)
         await service.drain_jobs()
         await offer_service.drain_offers()
         return barrier
@@ -1839,14 +1880,13 @@ class TestOfferFrames:
     async def test_an_offer_whose_collection_finishes_while_idle_rides_the_next_ack(
         self,
         open_link: Callable[..., LinkSocket],
-        session: AsyncSession,
         actor: str,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The real collection path, model stubbed: nothing pushes, so the game's poll ack carries the offer."""
         async with open_link() as socket:
             assert await socket.accepted()
-            barrier = await self._offer_ready_while_idle(socket, session, actor, monkeypatch, offer_id="offer:link-10")
+            barrier = await self._offer_ready_while_idle(socket, actor, monkeypatch, offer_id="offer:link-10")
             await socket.send({"type": "ack", "seq": 3, "payload": {"seq": barrier["seq"]}})
             reply = await socket.receive_json()
 
@@ -2022,14 +2062,13 @@ class TestOfferFrames:
     async def test_a_picked_offer_is_granted_while_the_game_sends_no_event(
         self,
         open_link: Callable[..., LinkSocket],
-        session: AsyncSession,
         actor: str,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The whole path, model stubbed: offer ready while idle, taken, and granted on the pick's own reply (#614)."""
         async with open_link() as socket:
             assert await socket.accepted()
-            barrier = await self._offer_ready_while_idle(socket, session, actor, monkeypatch, offer_id=IDLE_OFFER_ID)
+            barrier = await self._offer_ready_while_idle(socket, actor, monkeypatch, offer_id=IDLE_OFFER_ID)
             await socket.send({"type": "ack", "seq": 3, "payload": {"seq": barrier["seq"]}})
             offer = await socket.receive_json()
             assert offer["type"] == "offer"
@@ -2191,6 +2230,332 @@ class TestOfferFrames:
 
         assert reply["type"] == "hello"
         assert "link_unexpected_frame" in caplog.text
+
+
+def _nudge(seq: int, last: dict[str, Any]) -> dict[str, Any]:
+    """The game's poll while a menu listens: an ``ack`` naming the last frame it read (#609)."""
+    return {"type": "ack", "seq": seq, "payload": {"seq": last["seq"]}}
+
+
+async def _assert_answered_with_nothing(socket: LinkSocket, seq: int, actor: str) -> None:
+    """Prove every frame sent so far drew no reply: the handler is serial, so a flushing ``event``'s ack comes next."""
+    await socket.send(_event_frame(seq, actor))
+    reply = await socket.receive_json()
+    assert reply["type"] == "ack", reply
+    assert reply["payload"]["seq"] == seq
+
+
+def _offer_status(frame: dict[str, Any]) -> OfferStatusPayload:
+    """``frame`` as the contract reads it, failing unless it is an ``offer_status``."""
+    assert frame["type"] == "offer_status", frame
+    message = LINK_MESSAGE_ADAPTER.validate_python(frame)
+    assert isinstance(message, OfferStatusMessage)
+    return message.payload
+
+
+async def _offer_job_ids(session: AsyncSession, offer_id: str) -> list[UUID]:
+    session.expire_all()
+    result = await session.execute(select(col(InventionJob.id)).where(col(InventionJob.offer_id) == offer_id))
+    return list(result.scalars().all())
+
+
+@pytest.mark.usefixtures("tracked_progress")
+class TestOfferStatusFrames:
+    """The nudge ``ack`` answered with where an in-flight offer stands (#687, RFC 0012 A10).
+
+    The real raw-ASGI socket and the real ``_work`` path, model stubbed:
+    ``TestOfferFrames._request_offer_in_flight`` leaves the offer in flight, and
+    a ``GatedClient``, ``hold_judge`` or two parked mining jobs hold its one
+    candidate at the phase under test. The game acks every non-``ack`` frame,
+    so a status is sent once per phase per connection, never once per poll.
+    """
+
+    async def test_a_nudge_while_waiting_for_a_slot_is_answered_queued(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        actor = actor_factory()
+        mining = _serve_mining(monkeypatch, [], count=2)
+        client = GatedClient(valid_response())
+        semaphore = service.model_call_semaphore()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            try:
+                await park_two_slots(session, mining, actor_factory)
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    socket, actor, monkeypatch, offer_id="offer:status-link-1", client=client
+                )
+                await _wait_until(lambda: semaphore.waiting == 1)
+                await socket.send(_nudge(3, barrier))
+                frame = await socket.receive_json()
+            finally:
+                await _release_all([*mining, client])
+
+        status = _offer_status(frame)
+        assert (status.offer_id, status.state) == ("offer:status-link-1", "queued")
+        assert "latency_ms" not in frame["payload"]
+
+    async def test_a_nudge_while_the_model_answers_is_answered_thinking(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        client = GatedClient(valid_response())
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            try:
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    socket, actor, monkeypatch, offer_id="offer:status-link-2", client=client
+                )
+                await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                await socket.send(_nudge(3, barrier))
+                frame = await socket.receive_json()
+            finally:
+                await _release_all([client])
+
+        status = _offer_status(frame)
+        assert (status.offer_id, status.state) == ("offer:status-link-2", "thinking")
+        assert "latency_ms" not in frame["payload"]
+
+    async def test_a_nudge_while_the_answer_is_judged_is_answered_validating(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+        tracked_progress: tuple[GenerationProgress, FakeClock],
+    ) -> None:
+        tracked, _ = tracked_progress
+        judging = hold_judge(monkeypatch)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            try:
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    socket,
+                    actor,
+                    monkeypatch,
+                    offer_id="offer:status-link-3",
+                    client=StubClient(valid_response()),
+                )
+                (job_id,) = await _offer_job_ids(session, "offer:status-link-3")
+                await _wait_until(lambda: tracked.phase(job_id) == "validating")
+                await socket.send(_nudge(3, barrier))
+                frame = await socket.receive_json()
+            finally:
+                judging.set()
+                await _settle()
+
+        status = _offer_status(frame)
+        assert (status.offer_id, status.state) == ("offer:status-link-3", "validating")
+        assert "latency_ms" not in frame["payload"]
+
+    async def test_after_a_finished_generation_the_status_carries_its_latency(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        tracked_progress: tuple[GenerationProgress, FakeClock],
+    ) -> None:
+        _, clock = tracked_progress
+        first, second = actor_factory(), actor_factory()
+        first_client, second_client = GatedClient(valid_response()), GatedClient(valid_response())
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            try:
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    socket, first, monkeypatch, offer_id="offer:status-link-4", client=first_client
+                )
+                await asyncio.wait_for(first_client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                clock.advance(1.5)
+                first_client.release()
+                await service.drain_jobs()
+                await offer_service.drain_offers()
+                # Claim the first answer, so it cannot ride the second request's own reply.
+                await socket.send(_nudge(3, barrier))
+                assert (await socket.receive_json())["type"] == "offer"
+
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    socket, second, monkeypatch, offer_id="offer:status-link-5", client=second_client
+                )
+                await asyncio.wait_for(second_client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                await socket.send(_nudge(4, barrier))
+                frame = await socket.receive_json()
+            finally:
+                await _release_all([first_client, second_client])
+
+        status = _offer_status(frame)
+        assert (status.offer_id, status.state) == ("offer:status-link-5", "thinking")
+        latency = frame["payload"]["latency_ms"]
+        assert isinstance(latency, int)
+        assert latency == 1500
+        assert latency <= MAX_OFFER_STATUS_LATENCY_MS
+
+    async def test_a_nudge_after_the_offer_is_delivered_sends_no_status(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            barrier = await TestOfferFrames._request_offer_in_flight(
+                socket,
+                actor,
+                monkeypatch,
+                offer_id="offer:status-link-6",
+                client=StubClient(valid_response()),
+            )
+            await service.drain_jobs()
+            await offer_service.drain_offers()
+            await socket.send(_nudge(3, barrier))
+            offer = await socket.receive_json()
+            await _assert_answered_with_nothing(socket, 4, actor)
+            await socket.send(_nudge(5, offer))
+            await _assert_answered_with_nothing(socket, 6, actor)
+
+        assert offer["type"] == "offer"
+        assert offer["payload"]["offer_id"] == "offer:status-link-6"
+
+    async def test_the_games_ack_of_a_status_draws_no_second_status(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The echo guard: the game acks every non-``ack`` frame, and that ack must not be answered in kind."""
+        client = GatedClient(valid_response())
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            try:
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    socket, actor, monkeypatch, offer_id="offer:status-link-7", client=client
+                )
+                await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                await socket.send(_nudge(3, barrier))
+                status = await socket.receive_json()
+                await socket.send(_nudge(4, status))
+                await _assert_answered_with_nothing(socket, 5, actor)
+            finally:
+                await _release_all([client])
+
+        assert _offer_status(status).state == "thinking"
+
+    async def test_an_unchanged_phase_is_sent_once_and_a_new_phase_is_sent_again(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+        tracked_progress: tuple[GenerationProgress, FakeClock],
+    ) -> None:
+        tracked, _ = tracked_progress
+        client = GatedClient(valid_response())
+        judging = hold_judge(monkeypatch)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            try:
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    socket, actor, monkeypatch, offer_id="offer:status-link-8", client=client
+                )
+                (job_id,) = await _offer_job_ids(session, "offer:status-link-8")
+                await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                await socket.send(_nudge(3, barrier))
+                thinking = await socket.receive_json()
+                await socket.send(_nudge(4, barrier))
+                await _assert_answered_with_nothing(socket, 5, actor)
+
+                client.release()
+                await _wait_until(lambda: tracked.phase(job_id) == "validating")
+                await socket.send(_nudge(6, barrier))
+                validating = await socket.receive_json()
+            finally:
+                judging.set()
+                await _release_all([client])
+
+        assert _offer_status(thinking).state == "thinking"
+        assert _offer_status(validating).state == "validating"
+
+    async def test_statuses_reach_only_the_socket_hosting_the_offers_actor(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """#613's scoping, for statuses: another socket's nudge sees nothing of this socket's offer."""
+        owner, stranger = actor_factory(), actor_factory()
+        client = GatedClient(valid_response())
+
+        async with open_link() as hosting, open_link() as other:
+            assert await hosting.accepted()
+            assert await other.accepted()
+            await other.send(hello_frame(1, actors=[stranger]))
+            hello = await other.receive_json()
+            assert hello["type"] == "hello"
+            try:
+                barrier = await TestOfferFrames._request_offer_in_flight(
+                    hosting, owner, monkeypatch, offer_id="offer:status-link-9", client=client
+                )
+                await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+                await other.send(_nudge(2, hello))
+                await _assert_answered_with_nothing(other, 3, stranger)
+                await hosting.send(_nudge(3, barrier))
+                frame = await hosting.receive_json()
+            finally:
+                await _release_all([client])
+
+        assert _offer_status(frame).offer_id == "offer:status-link-9"
+
+    async def test_a_leaked_flight_with_no_rows_sends_nothing(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R5: the socket hosts the flight's actor, so only the missing rows can keep the status from being sent."""
+        flight = offer_service._Flight(actor=actor, job_ids=(uuid4(), uuid4()))
+        monkeypatch.setitem(offer_service._FLIGHTS, "offer:status-link-10", flight)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[actor]))
+            hello = await socket.receive_json()
+            assert hello["type"] == "hello"
+            await socket.send(_nudge(2, hello))
+            await _assert_answered_with_nothing(socket, 3, actor)
+
+    async def test_a_failing_status_read_skips_the_frame_and_keeps_the_link(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Presentation only, so it never closes the link: a failed read warns once and the next frame is answered."""
+
+        async def broken(_actors: Iterable[str]) -> list[offer_service.OfferStatusReport]:
+            message = "status read failed"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(offer_service, "offer_statuses", broken)
+
+        with capture_logs(link_api.LOGGER, logging.WARNING) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(hello_frame(1, actors=[actor]))
+                hello = await socket.receive_json()
+                assert hello["type"] == "hello"
+                await socket.send(_nudge(2, hello))
+                await _assert_answered_with_nothing(socket, 3, actor)
+
+        assert [record.getMessage() for record in records] == ["link_offer_status_skipped"]
 
 
 class TestVitalsDelivery:
