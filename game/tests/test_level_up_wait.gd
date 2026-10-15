@@ -130,12 +130,17 @@ func test_an_offer_outlives_the_default_ttl_when_the_wait_is_longer() -> void:
 	)
 
 
-func test_the_owed_pick_window_stays_at_the_default_whatever_the_wait() -> void:
+## #672: the wait bounds the model only; an owed pick has no clock of its own.
+func test_the_pick_never_expires_whatever_the_wait() -> void:
 	_arena.run_level_up.configure_listening_wait(300)
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:no_clock")
+	var screen := TestSupport.open_level_up(_arena, player)
 
-	assert_int(_arena.run_level_up._pick_window_budget()).is_equal(
-		TurnIdleBound.physics_frames(RunLevelUp.LISTENING_DEADLINE_MS)
-	)
+	for _frame: int in 5 * TurnIdleBound.physics_frames(RunLevelUp.LISTENING_DEADLINE_MS):
+		_arena.run_level_up._poll_pick_holds()
+
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
+	assert_bool(screen.is_open()).is_true()
 
 
 func test_a_launch_flag_reaches_the_authority_run_level_up() -> void:

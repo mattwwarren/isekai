@@ -267,14 +267,12 @@ func test_a_departing_body_drops_its_own_pick_offer_and_grant_wait() -> void:
 	var late_id := "offer:%s:late" % guest_id
 	OracleLink._offer_actors[late_id] = guest_id
 	level_up._offer_state[guest_id]["late_offer"] = {"offer_id": late_id, "candidates": []}
-	TestSupport.back_date_pick_window(_arena, guest_id, 100)
 	level_up._presented_menu[guest_id] = {"choices": [], "mode": 0, "offer_id": ""}
 	level_up._awaiting_oracle_grant[guest_id] = {"skill_id": "skill:g", "requested_at_ms": 0}
 
 	_arena.despawn_player(7)
 
 	assert_bool(_arena.run_state.level_ups_pending.has(guest_id)).is_false()
-	assert_bool(level_up._pick_window_frames_left.has(guest_id)).is_false()
 	assert_bool(level_up._presented_menu.has(guest_id)).is_false()
 	assert_bool(level_up._offer_state.has(guest_id)).is_false()
 	assert_bool(level_up._awaiting_oracle_grant.has(guest_id)).is_false()
@@ -376,15 +374,13 @@ func test_a_snapshot_without_the_key_leaves_the_counts_alone() -> void:
 func test_start_run_clears_every_bodys_pick() -> void:
 	_present_after(100)
 	var level_up := _arena.run_level_up
-	level_up._poll_pick_windows()
+	level_up._poll_pick_holds()
 	level_up._presented_menu[_guest.actor_id] = {"choices": [], "mode": 0, "offer_id": ""}
-	assert_bool(level_up._pick_window_frames_left.is_empty()).is_false()
 
 	_arena.run_state.start_run(999)
 
 	assert_bool(_arena.run_state.level_ups_pending.is_empty()).is_true()
-	level_up._poll_pick_windows()
-	assert_bool(level_up._pick_window_frames_left.is_empty()).is_true()
+	level_up._poll_pick_holds()
 	assert_bool(level_up._presented_menu.is_empty()).is_true()
 
 

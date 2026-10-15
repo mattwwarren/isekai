@@ -814,13 +814,6 @@ static func back_date_grant(arena: Arena, actor_id: String) -> void:
 	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
 
 
-## Leaves `actor_id`'s owed-pick window `frames_left` physics frames from its end
-## (#610), creating the entry if there is none; with the default, the next
-## `_poll_pick_windows()` call settles or spends the pick.
-static func back_date_pick_window(arena: Arena, actor_id: String, frames_left := 1) -> void:
-	arena.run_level_up._pick_window_frames_left[actor_id] = frames_left
-
-
 ## The ids of the canned upgrades a menu would show right now.
 static func canned_ids(arena: Arena) -> Array:
 	var ids: Array = []
