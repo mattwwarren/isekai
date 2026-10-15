@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from isekai_oracle.contract import common
 from isekai_oracle.contract.common import EffectOp
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.skills import clamps
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
+from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_shape, make_simple
 
 VERB_PARAM_CASES: list[tuple[str, tuple[float, float], tuple[float, float]]] = [
     ("cost", (0.4, 1.5), (-15.0, 15.0)),
@@ -154,3 +156,19 @@ def test_mul_on_an_attribute_is_a_violation() -> None:
 )
 def test_compositional_effect_violations(effect: Effect, legal: bool) -> None:
     assert (clamps.violation(effect) is None) is legal
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [{}, {"radius": 1, "intensity": 1, "duration_ticks": 700}, {"radius": 12, "intensity": 100, "duration_ticks": 14000}],
+    ids=["inside", "lower-bounds", "upper-bounds"],
+)
+def test_a_shape_has_no_clamp_violation_until_a7(overrides: dict[str, int]) -> None:
+    """The contract bounds already hold on the model; A7 (#695) adds the subset clamps with the price."""
+    assert clamps.violation(make_shape(**overrides)) is None
+
+
+def test_an_effect_outside_the_union_raises() -> None:
+    """Each form is matched explicitly; nothing falls through to the aura check."""
+    with pytest.raises(TypeError, match="unhandled effect form object"):
+        clamps.violation(cast("Effect", object()))

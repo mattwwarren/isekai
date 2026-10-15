@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import importlib
 import math
+from collections.abc import Callable
+from typing import cast
 
 import pytest
 
 from isekai_oracle.contract import common
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
-from isekai_oracle.skills import budget, clamps
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
+from isekai_oracle.skills import budget, clamps, proficiency
+from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_shape, make_simple
 
 DEFAULT_BUDGET = 1.0
 
@@ -151,6 +153,7 @@ CROSSING_CASES: list[tuple[Effect, bool]] = [
     (make_aura(radius=120.0), False),
     (make_simple(target="verb.strike.power", op="mul", value=0.5), False),
     (make_simple(target="verb.block.cost", op="add", value=-9.0), False),
+    (make_shape(), False),
 ]
 
 
@@ -527,3 +530,55 @@ class TestResolveWithDrawback:
         assert [chain.window_ms for chain in resolution.effects[:-1] if isinstance(chain, ChainEffect)] == [
             clamps.CHAIN_WINDOW_MS_CLAMP[0]
         ] * 3
+
+
+class TestTheShapePlaceholderPrice:
+    """A shape is priced ``inf``, fail-closed, until A7 (#695) replaces price, clamps and goldens together.
+
+    It has no neutral and no direction, so it is never scaled, never a
+    drawback, and a skill carrying one is unreachable at every budget: it can
+    never be granted. That knowingly breaks ``skills/proficiency.py``'s
+    "neutral is the least powerful legal value for every form" until A7.
+    """
+
+    def test_a_shape_is_priced_unaffordable(self) -> None:
+        assert budget.normalize_effect(make_shape()) == math.inf
+
+    @pytest.mark.parametrize("factor", [0.0, 0.25, 0.5, 1.0])
+    def test_a_shape_is_never_scaled(self, factor: float) -> None:
+        """``model_copy(update=...)`` does not validate; an aura tail would silently attach ``disposition_delta``."""
+        shape = make_shape()
+
+        scaled = budget.scale_toward_neutral(shape, factor)
+
+        assert scaled == shape
+        assert scaled.model_dump() == shape.model_dump()
+
+    def test_a_shape_is_not_a_drawback(self) -> None:
+        assert budget.is_drawback(make_shape()) is False
+
+    @pytest.mark.parametrize("allowance", [0.1, 1.0, 3.5, 1000.0])
+    def test_a_skill_carrying_a_shape_is_unreachable_at_every_budget(self, allowance: float) -> None:
+        effects: list[Effect] = [make_simple(target="verb.strike.power", op="mul", value=1.05), make_shape()]
+
+        resolution = budget.resolve_budget(effects, allowance)
+
+        assert resolution.unreachable is True
+        assert resolution.power_total == math.inf
+        assert resolution.effects[1] == make_shape()
+
+    @pytest.mark.parametrize("level", [0.0, 50.0, 100.0])
+    def test_proficiency_leaves_a_shape_at_its_authored_strength(self, level: float) -> None:
+        """The recorded invariant break: a shape has no neutral to scale toward."""
+        assert proficiency.scale_by_proficiency([make_shape()], level) == [make_shape()]
+
+
+@pytest.mark.parametrize(
+    "function",
+    [budget.normalize_effect, lambda effect: budget.scale_toward_neutral(effect, 0.5), budget._crosses_neutral],
+    ids=["normalize_effect", "scale_toward_neutral", "_crosses_neutral"],
+)
+def test_an_effect_outside_the_union_raises(function: Callable[[Effect], object]) -> None:
+    """Each form is matched explicitly; nothing falls through to the aura arithmetic."""
+    with pytest.raises(TypeError, match="unhandled effect form object"):
+        function(cast("Effect", object()))

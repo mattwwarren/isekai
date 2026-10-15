@@ -72,7 +72,7 @@ from isekai_oracle.services import (
     stream_service,
     taunt_service,
 )
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, world_shaped_frame
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
@@ -1511,6 +1511,105 @@ class TestDownedFrames:
                 # A StrEnum member would satisfy logged_text and still reach a
                 # log consumer as "DownedOption.STRUGGLE"; this pins the value.
                 assert type(record.__dict__[field]) is str
+
+
+class TestWorldShapedFrames:
+    """RFC 0012 proposal S4: the game reports the cells one ``shape`` effect wrote; the oracle logs and acks.
+
+    Not an Event: the frame never reaches ingest, credit, run folding or motif
+    detection, so it leaves no ``IngestedEvent`` row, no ``VitalCredit`` change
+    and no grant. Nothing emits it yet; a later fold (A8) is additive to this
+    log-and-ack branch.
+    """
+
+    NUMERIC_FIELDS: ClassVar[tuple[str, ...]] = ("floor", "cell_count", "t_ticks")
+
+    @staticmethod
+    async def _count(session: AsyncSession, model: type[IngestedEvent | VitalCredit | GrantedSkill]) -> int:
+        session.expire_all()
+        result = await session.execute(select(func.count()).select_from(model))
+        return int(result.scalar_one())
+
+    async def test_a_world_shaped_frame_is_acked_with_its_own_seq(self, open_link: Callable[..., LinkSocket]) -> None:
+        frame = world_shaped_frame()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(frame)
+
+            reply = await socket.receive_json()
+
+        assert reply["type"] == "ack"
+        assert reply["payload"]["seq"] == frame["seq"]
+
+    async def test_it_logs_its_own_payload_with_the_plain_type_string(
+        self, open_link: Callable[..., LinkSocket]
+    ) -> None:
+        frame = world_shaped_frame()
+        payload = frame["payload"]
+        assert isinstance(payload, dict)
+
+        with capture_logs(logging.getLogger(LINK_LOGGER), logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(frame)
+                assert (await socket.receive_json())["type"] == "ack"
+
+        reported = [record for record in records if record.getMessage() == "link_world_shaped_reported"]
+        assert len(reported) == 1
+        record = reported[0]
+        assert record.levelno == logging.INFO
+        assert logged_text(record, "world") == settings.world_id
+        assert logged_text(record, "actor") == payload["actor"]
+        assert logged_text(record, "epoch") == payload["epoch"]
+        # The plain string, not the StrEnum member a log consumer would read as Python.
+        assert type(record.__dict__["damage_type"]) is str
+        assert record.__dict__["damage_type"] == payload["damage_type"]
+        for field in self.NUMERIC_FIELDS:
+            assert logged_number(record, field) == payload[field]
+        assert "link_unexpected_frame" not in logged_events(records)
+
+    async def test_a_frame_without_epoch_logs_none(self, open_link: Callable[..., LinkSocket]) -> None:
+        frame = link_message_fixture("valid", "63_world_shaped_without_epoch.json")
+
+        with capture_logs(logging.getLogger(LINK_LOGGER), logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(frame)
+                assert (await socket.receive_json())["type"] == "ack"
+
+        [record] = [record for record in records if record.getMessage() == "link_world_shaped_reported"]
+        assert "epoch" not in record.__dict__
+
+    async def test_it_ingests_nothing_credits_nothing_and_grants_nothing(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        before = [await self._count(session, model) for model in (IngestedEvent, VitalCredit, GrantedSkill)]
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            first = world_shaped_frame()
+            await socket.send(first)
+            assert (await socket.receive_json())["type"] == "ack"
+            second = world_shaped_frame(cell_count=0)
+            second["seq"] = 28
+            await socket.send(second)
+            reply = await socket.receive_json()
+
+        assert reply == {"type": "ack", "seq": reply["seq"], "payload": {"seq": 28}}
+        after = [await self._count(session, model) for model in (IngestedEvent, VitalCredit, GrantedSkill)]
+        assert after == before
+
+    async def test_a_negative_cell_count_closes_the_socket(self, open_link: Callable[..., LinkSocket]) -> None:
+        """An off-contract frame is a policy violation, the same as any other."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(link_message_fixture("invalid", "91_world_shaped_cell_count_negative.json"))
+
+            closed = await socket.receive()
+
+        assert closed["type"] == "websocket.close"
+        assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
 
 
 class TestRefreshFrame:

@@ -11,11 +11,25 @@ from typing import Any
 import pytest
 
 from isekai_oracle.contract import validate as contract_validate
-from isekai_oracle.contract.effect import Effect, SimpleEffect
+from isekai_oracle.contract.effect import (
+    SHAPE_DURATION_OUTSIDE_RANGE,
+    SHAPE_ERROR_TYPES,
+    SHAPE_INTENSITY_OUTSIDE_SCALE,
+    SHAPE_RADIUS_OUTSIDE_RANGE,
+    Effect,
+    SimpleEffect,
+)
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN
 from isekai_oracle.invention.schema import UNEXPOSED_CONDITION_FIELDS
-from isekai_oracle.skills import budget, validator
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
+from isekai_oracle.skills import budget, clamps, validator
+from isekai_oracle.tests.helpers.effects import (
+    make_aura,
+    make_chain,
+    make_convert,
+    make_shape,
+    make_simple,
+    make_skill_doc,
+)
 
 VALIDATOR_LOGGER = "isekai_oracle.skills.validator"
 
@@ -397,6 +411,84 @@ def test_a_world_field_when_is_accepted_and_costed_like_any_conditional(when: di
     assert event.accepted is not None
     assert budget.normalize_effect(world.accepted.effects[0]) == budget.normalize_effect(event.accepted.effects[0])
     assert world.power_total == event.power_total
+
+
+SHAPE_CODE_CASES = [
+    ("09_shape_radius_above_clamp.json", SHAPE_RADIUS_OUTSIDE_RANGE, "radius"),
+    ("10_shape_radius_below_clamp.json", SHAPE_RADIUS_OUTSIDE_RANGE, "radius"),
+    ("11_shape_intensity_above_scale.json", SHAPE_INTENSITY_OUTSIDE_SCALE, "intensity"),
+    ("12_shape_intensity_zero.json", SHAPE_INTENSITY_OUTSIDE_SCALE, "intensity"),
+    ("13_shape_duration_above_clamp.json", SHAPE_DURATION_OUTSIDE_RANGE, "duration_ticks"),
+    ("14_shape_duration_below_clamp.json", SHAPE_DURATION_OUTSIDE_RANGE, "duration_ticks"),
+]
+SHAPE_OUT_OF_RANGE = {"radius": 100, "intensity": 0, "duration_ticks": 1}
+"""Every shape bound broken at once, carried by a document of another form."""
+
+
+def _skill_with_effect(effect: dict[str, Any]) -> dict[str, Any]:
+    document = make_skill_doc()
+    document["effects"] = [effect]
+    return document
+
+
+@pytest.mark.parametrize(("name", "code", "field"), SHAPE_CODE_CASES)
+def test_a_shape_bound_broken_has_its_own_code_reported_once(name: str, code: str, field: str) -> None:
+    """RFC 0012 proposal: the plain effect union reports the shape member's error once; it is named, at its key."""
+    result = validator.validate(
+        _skill_with_effect(_fixture("effect", "invalid", name)), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+
+    assert result.accepted is None
+    assert [(error.code, error.path) for error in result.errors] == [(code, f"effects.0.{field}")]
+
+
+def test_every_shape_error_type_is_a_code_the_validator_reports() -> None:
+    assert {code for _name, code, _field in SHAPE_CODE_CASES} == SHAPE_ERROR_TYPES
+
+
+def test_a_shape_with_an_unknown_type_keeps_the_schema_code() -> None:
+    """The document carries ``form``, so it is not a simple effect's ``damage_type_outside_enum``."""
+    result = validator.validate(
+        _skill_with_effect(_fixture("effect", "invalid", "15_shape_unknown_damage_type.json")),
+        difficulty_tier=HIGH_TIER,
+        lineage_depth=HIGH_DEPTH,
+    )
+
+    assert result.accepted is None
+    assert {error.code for error in result.errors} == {"schema"}
+
+
+@pytest.mark.parametrize("builder", [make_aura, make_chain, make_convert], ids=["aura", "chain", "convert"])
+def test_another_form_carrying_shape_keys_out_of_range_keeps_the_schema_code(builder: Callable[[], Effect]) -> None:
+    """``aura_effect.radius`` shares a key name with a shape's; no shape code may surface for another form."""
+    document = make_skill_doc([builder()])
+    document["effects"][0].update(SHAPE_OUT_OF_RANGE)
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert result.accepted is None
+    assert {error.code for error in result.errors} == {"schema"}
+
+
+def test_a_valid_shape_skill_is_contract_valid_but_unreachable_at_any_budget() -> None:
+    """A shape is priced ``inf`` until A7 (#695) prices it, so no shape-bearing skill can be granted."""
+    document = make_skill_doc([make_shape()])
+    assert contract_validate.check_document("skill", document).pydantic_valid
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert result.accepted is None
+    assert [error.code for error in result.errors] == ["budget_unreachable"]
+    assert result.power_total == math.inf
+
+
+def test_a_shape_never_reaches_the_aura_branches() -> None:
+    """An implicit aura tail would read a shape's missing ``disposition_delta`` or attach one."""
+    shape = make_shape()
+
+    assert clamps.violation(shape) is None
+    assert budget.scale_toward_neutral(shape, 0.5) == shape
+    assert not budget._crosses_neutral(shape)
 
 
 REJECTION_CASES: list[tuple[str, dict[str, Any]]] = [
