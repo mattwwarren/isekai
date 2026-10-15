@@ -21,11 +21,13 @@ const COLOR_PLAYER_AWAY := Color(0.85, 0.87, 0.9, 0.45)
 const RESPAWN_CUT_EPSILON_PX := 2.0
 const TAUNT_CARD_PATH := NodePath("TauntLayer/TauntCard")
 
-## A1's wisdom attribute, and the player's only defence against a social verb —
-## a flat (1 - WIS/divisor) reduction on incoming will damage. A placeholder
-## until the attribute system lands; no acceptance criterion turns on the exact
-## number, only on the formula reading it.
-@export var wis := 50.0
+## The player's defence against a social verb, (1 - WIS/divisor) on incoming
+## will damage: a view of `Actor.attributes`, which the refresh frame overwrites.
+var wis: float:
+	get:
+		return ActorAttributes.value(attributes, ActorAttributes.WIS)
+	set(value):
+		attributes = ActorAttributes.with_value(attributes, ActorAttributes.WIS, value)
 
 ## Movement input zeroes the instant a key is released, but a standing player
 ## still faces somewhere — so the tick tracks the last direction actually

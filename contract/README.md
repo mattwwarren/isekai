@@ -240,7 +240,12 @@ copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
 - `oracle/isekai_oracle/tests/unit/balance/test_gap.py`
   (`TestGoldenVectors`) — every value, the pairing, and the directory holding
   exactly this one file.
-- The game's twin test, to come with RFC 0012 B2.
+- `game/tests/test_gap_curve.gd` — `GapCurve.gap` (`game/combat/gap_curve.gd`)
+  against every vector within `tolerance`, `scale` equal to `GapCurve.GAP_SCALE`,
+  the directory holding exactly this one file, the neutral pin (an equal pair at
+  `ActorAttributes.NEUTRAL`, and `gap(NEUTRAL, 0.0)` against the `{50.0, 0.0}`
+  row), and the curve's invariants. It reads the dev tree through
+  `ContractLoader.contract_dir()`.
 
 A retune of `GAP_SCALE` regenerates this file in the same change.
 

@@ -43,6 +43,12 @@ signal verbs_received(actor_id: String, verbs: Dictionary)
 ## here for `vitals_received`'s reason: this node owns the socket, not the run.
 signal slots_received(actor_id: String, slots: Dictionary)
 
+## The credit engine's six attributes for one body (D-ATTR, RFC 0012 B2): an
+## absolute, complete set, already held to all six keys by `receive_frame`'s
+## validation. Emitted rather than stored here for `vitals_received`'s reason:
+## this node owns the socket, not what is standing on a floor.
+signal attributes_received(actor_id: String, attributes: Dictionary)
+
 ## The boss below has a line for one body (D-TAUNT, RFC 0008): once per taunt on
 ## a `refresh` (the live push) or a `hello` (the reconnect resend of every taunt
 ## still armed). Relayed unconditionally, with no dedup: whether the line should
@@ -413,13 +419,17 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send panel resolutions")
 		ContractLinkChecks.TYPE_REFRESH:
 			refresh_requested.emit(int(payload["floor"]))
-			# `actor` is guaranteed alongside `vitals`, `verbs` and `slots` alike by
-			# the schema's own dependentRequired, already enforced by the
-			# validate() above.
+			# `actor` is guaranteed alongside `vitals`, `verbs`, `attributes` and
+			# `slots` alike by the schema's own dependentRequired, already
+			# enforced by the validate() above.
 			if payload.has("vitals"):
 				vitals_received.emit(str(payload["actor"]), payload["vitals"])
 			if payload.has("verbs"):
 				verbs_received.emit(str(payload["actor"]), payload["verbs"])
+			if payload.has(ContractLinkChecks.ATTRIBUTES_FIELD):
+				attributes_received.emit(
+					str(payload["actor"]), payload[ContractLinkChecks.ATTRIBUTES_FIELD]
+				)
 			if payload.has(ContractLinkChecks.SLOTS_FIELD):
 				var slots: Dictionary = payload[ContractLinkChecks.SLOTS_FIELD]
 				# Reconciled first, so every subscriber reads the settled ledger.

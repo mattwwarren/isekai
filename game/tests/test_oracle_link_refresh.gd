@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
 ## The inbound `refresh` frame through `OracleLink`: the floor it re-reads, and
-## the vitals, verb offsets and taunts that ride along with it, each relayed as
+## the vitals, verb offsets, attributes and taunts that ride along with it, each relayed as
 ## its own signal. A hello's taunts stay with the connection tests in
 ## `test_oracle_link.gd`. Every frame here goes through the peer-factory seam
 ## against a stub socket: no test opens a real one (R9).
@@ -12,6 +12,15 @@ extends GdUnitTestSuite
 const _FIXTURE_VERBS := {
 	"dodge": {"cost": -1.5},
 	"strike": {"power": 2.25, "cooldown_turns": -1, "range": 0.5},
+}
+## The `attributes` object of `16_refresh_with_attributes.json`, verbatim.
+const _FIXTURE_ATTRIBUTES := {
+	ActorAttributes.DEX: 41.5,
+	ActorAttributes.STR: 33.0,
+	ActorAttributes.WIS: 28.25,
+	ActorAttributes.CHA: 52.0,
+	ActorAttributes.CON: 19.75,
+	ActorAttributes.LCK: 6.0,
 }
 
 var _peer: LinkSupport.StubPeer
@@ -287,6 +296,112 @@ func test_a_refresh_without_taunts_emits_nothing() -> void:
 	assert_array(seen).is_empty()
 
 
+## The credit engine's six absolute attributes (D-ATTR, RFC 0012 B2). Emitted
+## rather than stored here for the reason vitals are: this node owns the socket,
+## not what is standing on a floor.
+func test_a_refresh_carrying_attributes_emits_attributes_received() -> void:
+	LinkSupport.connect_oracle_link()
+	var seen: Array = []
+	OracleLink.attributes_received.connect(
+		func(actor_id: String, attributes: Dictionary) -> void: seen.append([actor_id, attributes])
+	)
+
+	_peer.deliver(_attributes_refresh_frame(1, 0, "player:1", _FIXTURE_ATTRIBUTES))
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	assert_array(seen).has_size(1)
+	assert_str(seen[0][0]).is_equal("player:1")
+	var attributes: Dictionary = seen[0][1]
+	assert_array(attributes.keys()).contains_exactly_in_any_order(_FIXTURE_ATTRIBUTES.keys())
+	for key: String in _FIXTURE_ATTRIBUTES:
+		assert_float(float(attributes[key])).is_equal(float(_FIXTURE_ATTRIBUTES[key]))
+
+
+func test_a_floor_only_refresh_does_not_emit_attributes_received() -> void:
+	LinkSupport.connect_oracle_link()
+	var seen: Array = []
+	OracleLink.attributes_received.connect(
+		func(_actor_id: String, _attributes: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver({"type": "refresh", "seq": 1, "payload": {"floor": 3}})
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	(
+		assert_array(seen)
+		. override_failure_message("a floor-only refresh has derived nothing for any body")
+		. is_empty()
+	)
+
+
+func test_a_vitals_only_refresh_does_not_emit_attributes_received() -> void:
+	LinkSupport.connect_oracle_link()
+	var seen: Array = []
+	OracleLink.attributes_received.connect(
+		func(_actor_id: String, _attributes: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver(_vitals_refresh_frame(1, 0, "player:1", 12.5, 4.0, 0.0))
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	(
+		assert_array(seen)
+		. override_failure_message("attributes are optional apart from the other growth")
+		. is_empty()
+	)
+
+
+func test_fixture_16_emits_attributes_and_refresh_once_each() -> void:
+	LinkSupport.connect_oracle_link()
+	var floors: Array = []
+	var seen: Array = []
+	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
+	OracleLink.attributes_received.connect(
+		func(_actor_id: String, _attributes: Dictionary) -> void: seen.append(true)
+	)
+
+	_peer.deliver(_attributes_refresh_frame(13, 3, "player:1", _FIXTURE_ATTRIBUTES))
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	assert_array(floors).is_equal([3])
+	assert_array(seen).has_size(1)
+
+
+## `ContractLinkChecks._validate_attributes` requires all six together, so an
+## object missing one never reaches a subscriber: the frame is dropped whole.
+func test_a_refresh_with_a_partial_attributes_object_is_rejected_and_emits_nothing() -> void:
+	LinkSupport.connect_oracle_link()
+	var seen: Array = []
+	var floors: Array = []
+	OracleLink.refresh_requested.connect(func(floor: int) -> void: floors.append(floor))
+	OracleLink.attributes_received.connect(
+		func(_actor_id: String, _attributes: Dictionary) -> void: seen.append(true)
+	)
+	var partial := _FIXTURE_ATTRIBUTES.duplicate()
+	partial.erase(ActorAttributes.LCK)
+
+	_peer.deliver(_attributes_refresh_frame(1, 3, "player:1", partial))
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	assert_array(seen).is_empty()
+	assert_array(floors).is_empty()
+
+
+## The schema's `required` list is the contract source for the six keys, and
+## `ContractLinkChecks._validate_attributes` reads `ActorAttributes.ATTRIBUTE_KEYS`,
+## so a key added on the contract side fails here instead of drifting. The game
+## never ships link_message.json, so this reads it from the contract root the way
+## `test_the_states_and_the_latency_bounds_match_the_schema` does.
+func test_the_attribute_keys_match_the_schemas_required_set() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/link_message.json" % ContractLoader.contract_dir()
+	)
+	var required: Array = schema["$defs"][ContractLinkChecks.ATTRIBUTES_FIELD]["required"]
+
+	assert_array(required).is_not_empty()
+	assert_array(ActorAttributes.ATTRIBUTE_KEYS).contains_exactly_in_any_order(required)
+
+
 ## Field names verbatim from `contract/fixtures/link_message/valid/
 ## 15_refresh_with_vitals_and_verbs.json`, which is what the schema validates
 ## every inbound frame against on the way through `receive_frame`.
@@ -323,4 +438,17 @@ func _vitals_refresh_frame(
 			(payload["vitals"] as Dictionary)["calm_bonus"] = calm
 	if not verbs.is_empty():
 		payload["verbs"] = verbs
+	return {"type": "refresh", "seq": seq, "payload": payload}
+
+
+## `16_refresh_with_attributes.json`'s shape: `actor` beside `attributes`, which
+## the schema's `dependentRequired` needs, and nothing else.
+func _attributes_refresh_frame(
+	seq: int, floor: int, actor_id: String, attributes: Dictionary
+) -> Dictionary:
+	var payload := {
+		"floor": floor,
+		"actor": actor_id,
+		ContractLinkChecks.ATTRIBUTES_FIELD: attributes,
+	}
 	return {"type": "refresh", "seq": seq, "payload": payload}
