@@ -8,6 +8,9 @@ from pydantic import AfterValidator, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from isekai_oracle.contract.common import (
+    WORLD_INTENSITY_MIN,
+    WORLD_SCALE_MAX,
+    WORLD_SCALE_MIN,
     ActorKind,
     ContractModel,
     DamageType,
@@ -36,6 +39,14 @@ ATTRIBUTE_OUTSIDE_SCALE = "attribute_outside_scale"
 """The pydantic error type an attribute off the scale raises, distinct from a resist's."""
 RESIST_OUTSIDE_RANGE = "resist_outside_range"
 """The pydantic error type a resist out of range raises, distinct from an attribute's."""
+AMBIENT_INTENSITY_OUTSIDE_SCALE = "ambient_intensity_outside_scale"
+"""The pydantic error type an ambient intensity off the 1..100 world scale raises (RFC 0012 proposal).
+
+Raised in this module only, as ``ATTRIBUTE_OUTSIDE_SCALE`` is: a Skill cannot
+carry a floor, so the skill validator has nothing to map.
+"""
+RESILIENCE_OUTSIDE_SCALE = "resilience_outside_scale"
+"""The pydantic error type a resilience off the 0..100 world scale raises, distinct from an ambient's."""
 
 Edge = Annotated[list[NonEmptyStr], Field(min_length=EDGE_LEN, max_length=EDGE_LEN)]
 
@@ -62,8 +73,36 @@ def _within_resist_range(value: float) -> float:
     return value
 
 
+def _within_ambient_scale(value: int) -> int:
+    """Inclusive at both ends of the 1..100 world scale; 0 would be a second way to say absent."""
+    if not (WORLD_INTENSITY_MIN <= value <= WORLD_SCALE_MAX):
+        msg = "ambient intensity {value} is outside the {minimum}..{maximum} world scale"
+        raise PydanticCustomError(
+            AMBIENT_INTENSITY_OUTSIDE_SCALE,
+            msg,
+            {"value": value, "minimum": WORLD_INTENSITY_MIN, "maximum": WORLD_SCALE_MAX},
+        )
+    return value
+
+
+def _within_resilience_scale(value: int) -> int:
+    """Inclusive at both ends of the 0..100 world scale; 0 is legal."""
+    if not (WORLD_SCALE_MIN <= value <= WORLD_SCALE_MAX):
+        msg = "resilience {value} is outside the {minimum}..{maximum} world scale"
+        raise PydanticCustomError(
+            RESILIENCE_OUTSIDE_SCALE,
+            msg,
+            {"value": value, "minimum": WORLD_SCALE_MIN, "maximum": WORLD_SCALE_MAX},
+        )
+    return value
+
+
 AttributeScore = Annotated[int, AfterValidator(_within_attribute_scale)]
 ResistValue = Annotated[float, AfterValidator(_within_resist_range)]
+AmbientIntensity = Annotated[int, Field(strict=True), AfterValidator(_within_ambient_scale)]
+"""Strict, because the oracle writes it and the schema refuses a bool or a numeric string."""
+Resilience = Annotated[int, Field(strict=True), AfterValidator(_within_resilience_scale)]
+"""Strict for the same reason as ``AmbientIntensity``."""
 
 
 class AttributeBlock(ContractModel):
@@ -84,6 +123,19 @@ class AttributeBlock(ContractModel):
 
 Resist = dict[DamageType, ResistValue]
 """A body's signed resistance per damage type (D-TYPE); a type left out is 0, and ``{}`` means the same as absent."""
+
+
+class Ambient(ContractModel):
+    """A floor's standing type and intensity (RFC 0012 proposal).
+
+    Both keys together: a partial, an empty or an over-full object is refused.
+    ``damage_type`` is one of the closed five, reserved ``dark`` and ``light``
+    included, as a ``resist`` key is; ``intensity`` is a whole number on the
+    1..100 world scale. Nothing generates it yet.
+    """
+
+    damage_type: DamageType
+    intensity: AmbientIntensity
 
 
 def _reject_null_stat_block(value: object) -> object:
@@ -248,7 +300,7 @@ class FloorEvent(ContractModel):
         return self
 
 
-__all__ = ["AttributeBlock", "Boss", "Edge", "Floor", "FloorEvent", "Persona", "Room", "Rumor", "Spawn"]
+__all__ = ["Ambient", "AttributeBlock", "Boss", "Edge", "Floor", "FloorEvent", "Persona", "Room", "Rumor", "Spawn"]
 
 
 class Floor(ContractModel):
@@ -276,6 +328,11 @@ class Floor(ContractModel):
     respawn_after_ticks: Annotated[int, Field(ge=0)]
     """Ticks a cleared floor waits before its hostiles stand again (D-ASCENT)."""
     events: list[FloorEvent] = Field(default_factory=list)
+    ambient: Ambient | None = None
+    """A standing type and intensity (RFC 0012 proposal); absent means none, exactly as before."""
+    resilience: Resilience | None = None
+    """One whole number on the 0..100 world scale (RFC 0012 proposal), not a per-type map. ``0`` is
+    present, not absent: the serializer drops only ``None``, so a resilience of 0 survives a dump."""
 
     @field_validator("boss", mode="before")
     @classmethod
@@ -292,6 +349,15 @@ class Floor(ContractModel):
         """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
             msg = "rotation and name must be omitted, not null: absent means rotation zero, and an unnamed floor"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("ambient", "resilience", mode="before")
+    @classmethod
+    def _world_block_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "ambient and resilience must be omitted, not null: absent means the floor carries none"
             raise ValueError(msg)
         return value
 

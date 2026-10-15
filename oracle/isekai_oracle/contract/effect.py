@@ -1,17 +1,21 @@
 """The Effect grammar -- the only vocabulary a generated skill may speak (D-GEN).
 
-The simple effect carries no ``form``; the three compositional effects are
+The simple effect carries no ``form``; the four compositional effects are
 discriminated by it, so the union resolves without ambiguity.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field, field_validator
+from pydantic import AfterValidator, Field, ValidationInfo, field_validator
+from pydantic_core import PydanticCustomError
 
 from isekai_oracle.contract.common import (
     TARGET_PATHS,
+    WORLD_INTENSITY_MIN,
+    WORLD_SCALE_MAX,
     Condition,
     ContractModel,
     DamageType,
@@ -21,6 +25,34 @@ from isekai_oracle.contract.common import (
     Verb,
     refuse_resolution_fields,
 )
+
+SHAPE_RADIUS_MIN = 1
+SHAPE_RADIUS_MAX = 12
+"""A shape's radius in tiles, inclusive at both ends (RFC 0012 proposal); not the pixels an aura's is in.
+
+Also written in ``effect.json``'s ``shape_radius_tiles`` and ``contract_loader.gd``;
+the unit test ties the schema to these, and the drift matrix ties the game to the schema.
+"""
+SHAPE_DURATION_TICKS_MIN = 700
+SHAPE_DURATION_TICKS_MAX = 14000
+"""How long a shape's cells last, in ticks, inclusive (RFC 0012 proposal): 700 is one turn.
+
+Written in the same three places as the radius, in ``effect.json``'s ``shape_duration_ticks``.
+"""
+SHAPE_RADIUS_OUTSIDE_RANGE = "shape_radius_outside_range"
+"""The pydantic error type a shape radius off its range raises."""
+SHAPE_DURATION_OUTSIDE_RANGE = "shape_duration_outside_range"
+"""The pydantic error type a shape ``duration_ticks`` off its range raises."""
+SHAPE_INTENSITY_OUTSIDE_SCALE = "shape_intensity_outside_scale"
+"""The pydantic error type a shape intensity off the 1..100 world scale raises."""
+SHAPE_ERROR_TYPES: frozenset[str] = frozenset(
+    {SHAPE_RADIUS_OUTSIDE_RANGE, SHAPE_DURATION_OUTSIDE_RANGE, SHAPE_INTENSITY_OUTSIDE_SCALE}
+)
+"""The pydantic error types a shape raises, read as codes by the skill validator.
+
+Each message is a fixed sentence interpolating only the validated integer and
+the literal bounds, never model-authored text.
+"""
 
 
 def _known_target_path(value: str) -> str:
@@ -96,4 +128,92 @@ class AuraEffect(ContractModel):
         return refuse_resolution_fields(value)
 
 
-Effect = SimpleEffect | ChainEffect | ConvertEffect | AuraEffect
+def _shape_bound(code: str, message: str, minimum: int, maximum: int) -> Callable[[int, ValidationInfo], int]:
+    """A shape's inclusive range check, raising ``code`` with the value and the literal bounds.
+
+    The effects union is plain, so every member judges every effect document,
+    and an aura's ``radius`` shares a key name with a shape's. ``form`` is the
+    shape's first field: unless it validated as ``shape`` it is not in
+    ``info.data``, and the bound stays silent rather than pin a shape code on
+    another form's document.
+    """
+
+    def check(value: int, info: ValidationInfo) -> int:
+        if "form" not in info.data:
+            return value
+        if not (minimum <= value <= maximum):
+            raise PydanticCustomError(code, message, {"value": value, "minimum": minimum, "maximum": maximum})
+        return value
+
+    return check
+
+
+ShapeRadius = Annotated[
+    int,
+    Field(strict=True),
+    AfterValidator(
+        _shape_bound(
+            SHAPE_RADIUS_OUTSIDE_RANGE,
+            "shape radius {value} is outside the {minimum}..{maximum} tile range",
+            SHAPE_RADIUS_MIN,
+            SHAPE_RADIUS_MAX,
+        )
+    ),
+]
+ShapeIntensity = Annotated[
+    int,
+    Field(strict=True),
+    AfterValidator(
+        _shape_bound(
+            SHAPE_INTENSITY_OUTSIDE_SCALE,
+            "shape intensity {value} is outside the {minimum}..{maximum} world scale",
+            WORLD_INTENSITY_MIN,
+            WORLD_SCALE_MAX,
+        )
+    ),
+]
+ShapeDurationTicks = Annotated[
+    int,
+    Field(strict=True),
+    AfterValidator(
+        _shape_bound(
+            SHAPE_DURATION_OUTSIDE_RANGE,
+            "shape duration_ticks {value} is outside the {minimum}..{maximum} tick range",
+            SHAPE_DURATION_TICKS_MIN,
+            SHAPE_DURATION_TICKS_MAX,
+        )
+    ),
+]
+
+
+class ShapeEffect(ContractModel):
+    """A typed change to a floor's terrain that rides one of the thirteen verbs (RFC 0012 proposal).
+
+    ``verb`` is the verb it rides and ``damage_type`` the type its written
+    cells carry, required and never null, reserved ``dark`` and ``light``
+    included. ``radius`` is in tiles, ``intensity`` on the 1..100 world scale and
+    ``duration_ticks`` in ticks; each is a strict integer, because the oracle
+    writes this document and the schema refuses a bool or a numeric string. It
+    carries no ``when`` and adds no verb and no ``verb.shape.*`` target. Not
+    shown to the model until A7 (#695) prices it
+    (``invention.schema.UNEXPOSED_EFFECT_FORMS``).
+    """
+
+    form: Literal[EffectForm.SHAPE]
+    verb: Verb
+    damage_type: DamageType
+    radius: ShapeRadius
+    intensity: ShapeIntensity
+    duration_ticks: ShapeDurationTicks
+
+    @field_validator("damage_type", mode="before")
+    @classmethod
+    def _damage_type_is_never_null(cls, value: object) -> object:
+        """Required and never null; the schema has no null branch, and a null would only read as an enum miss."""
+        if value is None:
+            msg = "damage_type is required and never null: a shape with no type has nothing to write"
+            raise ValueError(msg)
+        return value
+
+
+Effect = SimpleEffect | ChainEffect | ConvertEffect | AuraEffect | ShapeEffect

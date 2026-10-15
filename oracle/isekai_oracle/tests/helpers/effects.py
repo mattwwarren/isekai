@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from isekai_oracle.contract.common import EffectForm, EffectOp
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
+from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.contract.skill import Skill
 
 SIMPLE_DEFAULTS: dict[str, Any] = {
@@ -42,6 +42,16 @@ AURA_DEFAULTS: dict[str, Any] = {
     "disposition_delta": 0.2,
     "when": None,
 }
+
+SHAPE_DEFAULTS: dict[str, Any] = {
+    "form": EffectForm.SHAPE,
+    "verb": "strike",
+    "damage_type": "heat",
+    "radius": 3,
+    "intensity": 40,
+    "duration_ticks": 2100,
+}
+"""A shape inside every bound (RFC 0012 proposal); the invalid ``effect`` fixtures share this base."""
 
 SKILL_DEFAULTS: dict[str, Any] = {
     "id": "skill:test",
@@ -74,6 +84,10 @@ def make_convert(**overrides: object) -> ConvertEffect:
 
 def make_aura(**overrides: object) -> AuraEffect:
     return AuraEffect.model_validate(AURA_DEFAULTS | overrides)
+
+
+def make_shape(**overrides: object) -> ShapeEffect:
+    return ShapeEffect.model_validate(SHAPE_DEFAULTS | overrides)
 
 
 def make_skill_doc(effects: Sequence[Effect] | None = None, **overrides: object) -> dict[str, Any]:

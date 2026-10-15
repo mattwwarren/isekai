@@ -26,6 +26,21 @@ const RESIST_MAX := 1.0
 ## same names.
 const ATTRIBUTE_OUTSIDE_SCALE := "attribute_outside_scale (0..100)"
 const RESIST_OUTSIDE_RANGE := "resist_outside_range (-1..1)"
+## A floor's two optional world blocks (RFC 0012 proposal): a standing type and
+## intensity, and one resilience. Each optional and never null.
+const AMBIENT_FIELD := "ambient"
+const RESILIENCE_FIELD := "resilience"
+const AMBIENT_KEYS := ["damage_type", "intensity"]
+## The world scale, inclusive at both ends, and the floor of a present intensity:
+## 0 would be a second way to say absent. Also written in `common.json`'s
+## `world_scale` and `world_intensity` and the oracle's `contract/common.py`; a
+## shape's intensity reads the same two bounds.
+const WORLD_SCALE_MIN := 0
+const WORLD_SCALE_MAX := 100
+const WORLD_INTENSITY_MIN := 1
+## The oracle raises error types of the same names.
+const AMBIENT_INTENSITY_OUTSIDE_SCALE := "ambient_intensity_outside_scale (1..100)"
+const RESILIENCE_OUTSIDE_SCALE := "resilience_outside_scale (0..100)"
 
 
 static func _validate_floor(
@@ -54,8 +69,9 @@ static func _validate_floor(
 		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS,
 	]
 	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
-	# and `name` are optional and never null (RFC 0010).
-	var optional := ["boss", "events", "rotation", "name"]
+	# and `name` are optional and never null (RFC 0010), and so are `ambient`
+	# and `resilience` (RFC 0012 proposal).
+	var optional := ["boss", "events", "rotation", "name", AMBIENT_FIELD, RESILIENCE_FIELD]
 	if not ContractChecks.shape(doc, required, optional, where, errors):
 		return
 	ContractChecks.integer(doc, "rotation", 0.0, where, errors)
@@ -79,6 +95,12 @@ static func _validate_floor(
 	_validate_floor_events(doc, where, errors, floor_event_kinds)
 	if doc.has("boss"):
 		_validate_boss(doc["boss"], "%s.boss" % where, errors, damage_types)
+	if doc.has(AMBIENT_FIELD):
+		_validate_ambient(
+			doc[AMBIENT_FIELD], "%s.%s" % [where, AMBIENT_FIELD], errors, damage_types
+		)
+	if doc.has(RESILIENCE_FIELD):
+		_validate_resilience(doc, where, errors)
 
 
 static func _validate_rooms(
@@ -290,6 +312,54 @@ static func _validate_attributes(value: Variant, where: String, errors: Array) -
 			errors.append("%s.%s: expected an integer" % [where, key])
 		elif score < ATTRIBUTE_MIN or score > ATTRIBUTE_MAX:
 			errors.append("%s.%s: %s" % [where, key, ATTRIBUTE_OUTSIDE_SCALE])
+
+
+## A floor's standing type and intensity (RFC 0012 proposal): both keys together,
+## a type from the damage-type vocabulary, reserved ones included, and a whole
+## number on the 1..100 world scale. A null is not an object.
+static func _validate_ambient(
+	value: Variant, where: String, errors: Array, damage_types: Array
+) -> void:
+	if not ContractChecks.shape(value, AMBIENT_KEYS, [], where, errors):
+		return
+	ContractChecks.enum_value(value, "damage_type", damage_types, where, errors)
+	bounded_integer(
+		value,
+		"intensity",
+		[WORLD_INTENSITY_MIN, WORLD_SCALE_MAX],
+		AMBIENT_INTENSITY_OUTSIDE_SCALE,
+		where,
+		errors
+	)
+
+
+## One whole number on the 0..100 world scale (RFC 0012 proposal), not a
+## per-type map; 0 is legal, and a null is not an integer.
+static func _validate_resilience(doc: Dictionary, where: String, errors: Array) -> void:
+	bounded_integer(
+		doc,
+		RESILIENCE_FIELD,
+		[WORLD_SCALE_MIN, WORLD_SCALE_MAX],
+		RESILIENCE_OUTSIDE_SCALE,
+		where,
+		errors
+	)
+
+
+## A whole number inside `bounds` (`[minimum, maximum]`, inclusive), naming
+## `code` when it is not. `ContractChecks.integer` has no maximum and says
+## `below`, so a scale that names its own code is checked here; the shape
+## effect's three bounds read it too. Absent is not checked.
+static func bounded_integer(
+	doc: Dictionary, key: String, bounds: Array, code: String, where: String, errors: Array
+) -> void:
+	if not doc.has(key):
+		return
+	var value: Variant = doc[key]
+	if not ContractChecks.is_integer(value):
+		errors.append("%s.%s: expected an integer" % [where, key])
+	elif value < bounds[0] or value > bounds[1]:
+		errors.append("%s.%s: %s" % [where, key, code])
 
 
 ## Keys from the damage-type vocabulary, reserved ones included; each value a

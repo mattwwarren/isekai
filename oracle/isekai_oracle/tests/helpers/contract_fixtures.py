@@ -15,6 +15,14 @@ the document types that no matrix judges (``contract/README.md``).
 ``gap_curve_vectors`` loads the gap curve's golden vectors (RFC 0012 A1), the
 same kind of flat directory, and ``condition_vectors`` the shared Condition
 tree's (RFC 0012 B7).
+
+``refusal`` was lifted out of ``tests/unit/contract/test_floor_stat_block.py``
+the same way, and generalised from its hard-coded ``Floor``: the shape-effect
+and floor ambient suites (RFC 0012 proposal, S4) ask which pydantic error type
+an invalid fixture draws, at which ``loc``, for a model of their own.
+``world_shaped_frame`` builds the ``world_shaped`` frame from its golden
+fixture, so the unit suite and the link route are driven with the same frame
+both validators judge.
 """
 
 from __future__ import annotations
@@ -22,13 +30,15 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from pydantic import JsonValue
+import pytest
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 
 DOWNED_FIXTURE = "23_downed.json"
 PANEL_FIXTURE = "25_panel_struggle.json"
 DEATH_FIXTURE = "30_death_after_downed.json"
+WORLD_SHAPED_FIXTURE = "62_world_shaped.json"
 
 DEATH_TO_REFRESH_DIR = validate.FIXTURE_DIR / "death_to_refresh"
 DEATH_TO_REFRESH_SCENARIOS = ("01_buy_refused.json", "02_buy_accepted.json")
@@ -59,6 +69,25 @@ def payload_of(document: JsonValue) -> dict[str, JsonValue]:
     payload = document["payload"]
     assert isinstance(payload, dict)
     return payload
+
+
+def refusal(model: type[BaseModel], doc_type: str, name: str) -> list[tuple[str, tuple[int | str, ...]]]:
+    """Every pydantic error ``model`` raises on one whole invalid ``doc_type`` fixture, as ``(type, loc)``."""
+    with pytest.raises(ValidationError) as caught:
+        model.model_validate(doc_fixture(doc_type, "invalid", name))
+    return [(error["type"], tuple(error["loc"])) for error in caught.value.errors()]
+
+
+def world_shaped_frame(**payload: JsonValue) -> dict[str, JsonValue]:
+    """The golden ``world_shaped`` frame with any payload key overridden; its own ``seq`` is kept.
+
+    Overrides only: a key cannot be removed this way, so a case without
+    ``epoch`` loads ``63_world_shaped_without_epoch.json`` instead of passing
+    a null the contract refuses.
+    """
+    frame = link_message_fixture("valid", WORLD_SHAPED_FIXTURE)
+    payload_of(frame).update(payload)
+    return frame
 
 
 @dataclass(frozen=True)

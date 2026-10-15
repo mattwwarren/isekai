@@ -69,6 +69,7 @@ class EffectForm(enum.StrEnum):
     CHAIN = "chain"
     CONVERT = "convert"
     AURA = "aura"
+    SHAPE = "shape"
 
 
 class BacklashOp(enum.StrEnum):
@@ -208,6 +209,27 @@ TARGET_PATHS: frozenset[str] = frozenset(
 )
 
 PCT_MAX = 100
+
+WORLD_SCALE_MIN = 0
+"""The world scale's lower bound, inclusive (RFC 0012 proposal): a floor's ``resilience`` may be 0.
+
+Written in three places: ``common.json``'s ``world_scale``, this module, and
+``contract_floor_checks.gd``. A unit test ties the schema to these, and the
+drift matrix ties the game to the schema.
+"""
+WORLD_SCALE_MAX = 100
+"""The world scale's upper bound, inclusive (RFC 0012 proposal), the same 100 as ``floor.json``'s ``attribute_score``.
+
+Written in the same three places as ``WORLD_SCALE_MIN``: ``common.json``'s
+``world_scale``, this module, and ``contract_floor_checks.gd``.
+"""
+WORLD_INTENSITY_MIN = 1
+"""A present intensity's lower bound (RFC 0012 proposal): 0 would be a second way to say absent.
+
+A shape's ``intensity`` and a floor's ambient ``intensity`` read it. Written in
+three places: ``common.json``'s ``world_intensity``, this module, and
+``contract_floor_checks.gd``.
+"""
 
 NonEmptyStr = Annotated[str, Field(min_length=1)]
 Percent = Annotated[float, Field(ge=0, le=PCT_MAX)]

@@ -16,6 +16,14 @@ priced by its magnitude and a drawback pays that same magnitude back, so a
 skill's total is the buffs' spend less the drawbacks' credit, floored at zero.
 An overrun scales the buff side only: a drawback is held at its authored value,
 never scaled toward neutral, and can only make a skill cheaper to reach.
+
+A ``shape`` effect (RFC 0012 proposal) is priced ``inf`` as a fail-closed
+placeholder, the ``_mul_power`` convention for "unaffordable": it has no
+neutral and no direction, so it is never scaled and never a drawback, and a
+skill carrying one is ``unreachable`` at every budget, so none can be granted.
+That knowingly breaks ``skills/proficiency.py``'s "neutral is the least
+powerful legal value for every form" until A7 (#695) replaces the price, the
+clamps and the golden rows together.
 """
 
 from __future__ import annotations
@@ -32,7 +40,7 @@ from isekai_oracle.contract.common import (
     EffectOp,
     Verb,
 )
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
+from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.skills import clamps
 
 PATH_WEIGHT_OVERRIDES: dict[str, float] = {}
@@ -108,16 +116,24 @@ def normalize_effect(effect: Effect) -> float:
         return CHAIN_BASE_POWER + CHAIN_WINDOW_POWER * (effect.window_ms / CHAIN_WINDOW_REFERENCE_MS)
     if isinstance(effect, ConvertEffect):
         return effect.ratio * CONVERT_RATIO_POWER
-    spread = effect.radius / AURA_RADIUS_REFERENCE + abs(effect.disposition_delta) / AURA_DISPOSITION_REFERENCE
-    return _conditional_discount(spread, conditional=effect.when is not None)
+    if isinstance(effect, ShapeEffect):
+        # Placeholder, fail-closed: unaffordable until A7 (#695) replaces this
+        # price together with the shape's clamps and its golden rows.
+        return math.inf
+    if isinstance(effect, AuraEffect):
+        spread = effect.radius / AURA_RADIUS_REFERENCE + abs(effect.disposition_delta) / AURA_DISPOSITION_REFERENCE
+        return _conditional_discount(spread, conditional=effect.when is not None)
+    msg = f"unhandled effect form {type(effect).__name__}"
+    raise TypeError(msg)
 
 
 def is_drawback(effect: Effect) -> bool:
     """True when the effect moves its target the bad way (RFC 0012 proposal D-NET).
 
     Neutral (a multiplier of 1.0, an addend of 0.0) is neither side. ``set`` is
-    refused upstream and chain, convert and aura have no direction, so none of
-    them is a drawback. A non-positive multiplier is clamp-illegal and priced
+    refused upstream and chain, convert, aura and shape have no direction, so
+    none of them is a drawback: a shape's placeholder ``inf`` stays on the spend
+    side, where no credit can net it down. A non-positive multiplier is clamp-illegal and priced
     ``inf``; it stays on the spend side so it can never net to a negative price.
     A target outside ``GOOD_DIRECTION`` raises ``KeyError``, as ``clamps.CLAMPS``
     does in ``_add_power``.
@@ -235,12 +251,19 @@ def scale_toward_neutral(effect: Effect, factor: float) -> Effect:
         return effect.model_copy(update={"window_ms": round(window_ms)})
     if isinstance(effect, ConvertEffect):
         return effect.model_copy(update={"ratio": _toward(effect.ratio, NEUTRAL_CONVERT_RATIO, factor)})
-    return effect.model_copy(
-        update={
-            "radius": _toward(effect.radius, NEUTRAL_AURA_RADIUS, factor),
-            "disposition_delta": _toward(effect.disposition_delta, NEUTRAL_AURA_DISPOSITION_DELTA, factor),
-        }
-    )
+    if isinstance(effect, ShapeEffect):
+        # No neutral to scale toward until A7 (#695); returned unchanged, never
+        # copied: ``model_copy(update=...)`` does not validate what it attaches.
+        return effect
+    if isinstance(effect, AuraEffect):
+        return effect.model_copy(
+            update={
+                "radius": _toward(effect.radius, NEUTRAL_AURA_RADIUS, factor),
+                "disposition_delta": _toward(effect.disposition_delta, NEUTRAL_AURA_DISPOSITION_DELTA, factor),
+            }
+        )
+    msg = f"unhandled effect form {type(effect).__name__}"
+    raise TypeError(msg)
 
 
 def _toward(current: float, neutral: float, factor: float) -> float:
@@ -253,11 +276,15 @@ def _crosses_neutral(effect: Effect) -> bool:
     Scaling such an effect raises its power instead of lowering it, and every
     value between here and neutral is out of clamp anyway, so it cannot take
     part in the shared factor -- its cheapest legal form is neutral itself.
+    A simple effect and a shape never cross: neither has a weak side here.
     """
+    if isinstance(effect, SimpleEffect | ShapeEffect):
+        return False
     if isinstance(effect, ChainEffect):
         return effect.window_ms < NEUTRAL_CHAIN_WINDOW_MS
     if isinstance(effect, ConvertEffect):
         return effect.ratio < NEUTRAL_CONVERT_RATIO
     if isinstance(effect, AuraEffect):
         return effect.radius < NEUTRAL_AURA_RADIUS
-    return False
+    msg = f"unhandled effect form {type(effect).__name__}"
+    raise TypeError(msg)

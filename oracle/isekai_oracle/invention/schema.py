@@ -45,6 +45,16 @@ its ``DamageType`` definition, so the derived schema and every recorded prompt
 hash stay byte-identical. A3 (#693) deletes this constant and the
 ``DamageType`` pop when it exposes the field.
 """
+UNEXPOSED_EFFECT_FORMS = ("ShapeEffect",)
+"""Contract effect forms the model is not shown yet (D-SCHEMA, RFC 0012 proposal S4).
+
+S4 adds the ``shape`` form to the contract and holds its definition and its
+``effects`` branch back here, so the derived schema and every recorded prompt
+hash stay byte-identical. A shape is priced ``inf`` until A7 (#695) gives it a
+finite price; A7 deletes this constant, and must not expose the form before
+that price exists. The shape's ``DamageType`` reference needs nothing more:
+``DamageType`` is already popped for ``UNEXPOSED_SIMPLE_EFFECT_FIELDS``.
+"""
 
 
 def skill_output_schema() -> dict[str, Any]:
@@ -55,6 +65,10 @@ def skill_output_schema() -> dict[str, Any]:
     definitions = schema["$defs"]
     definitions.pop("Provenance")
     definitions.pop("DamageType")
+    effect_branches = schema["properties"]["effects"]["items"]["anyOf"]
+    for form in UNEXPOSED_EFFECT_FORMS:
+        definitions.pop(form)
+        effect_branches.remove({"$ref": f"#/$defs/{form}"})
     definitions["SimpleEffect"] = _simple_effect_schema(definitions["SimpleEffect"])
     definitions["EffectOp"]["enum"] = [EffectOp.ADD.value, EffectOp.MUL.value]
     context = EventCtx.model_json_schema()

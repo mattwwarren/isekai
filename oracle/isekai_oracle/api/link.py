@@ -8,10 +8,11 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Fifteen frame types and no more (``contract/schema/link_message.json``):
+Sixteen frame types and no more (``contract/schema/link_message.json``):
 ``hello``, ``event``, ``ack``, ``grant``, ``death``, ``meditate``,
 ``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``offer_status``,
-``downed``, ``panel_resolved``, ``returned`` and ``run_ended``. A frame
+``downed``, ``panel_resolved``, ``returned``, ``run_ended`` and
+``world_shaped``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -45,6 +46,7 @@ from isekai_oracle.contract.link_message import (
     ReturnedMessage,
     RunEndedMessage,
     Slots,
+    WorldShapedMessage,
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
@@ -510,7 +512,15 @@ async def _dispatch(
         await _dispatch_offer(connection, session, message)
         return
 
-    if isinstance(message, MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage | RunEndedMessage):
+    if isinstance(
+        message,
+        MeditateMessage
+        | DownedMessage
+        | PanelResolvedMessage
+        | ReturnedMessage
+        | RunEndedMessage
+        | WorldShapedMessage,
+    ):
         await _dispatch_report(connection, session, world, message)
         return
 
@@ -641,9 +651,19 @@ async def _dispatch_report(
     connection: _Connection,
     session: SessionDep,
     world: str,
-    message: MeditateMessage | DownedMessage | PanelResolvedMessage | ReturnedMessage | RunEndedMessage,
+    message: MeditateMessage
+    | DownedMessage
+    | PanelResolvedMessage
+    | ReturnedMessage
+    | RunEndedMessage
+    | WorldShapedMessage,
 ) -> None:
     """The frames the game reports, not asks about: meditation, downing, panel resolution, return, run's end.
+
+    A world shaping (RFC 0012 proposal) is handed straight on to
+    :func:`_dispatch_world_shaped`, which logs it and acks: it is not an Event,
+    so it never reaches ingest, credit, run folding or motif detection. It is an
+    early return because the trailing branch below assumes a panel resolution.
 
     A return (D-RETURN, RFC 0008) ends the body's run alive, and all this link
     does with it is what D-TAUNT asks: re-arm that body's taunt, log the frame
@@ -676,6 +696,10 @@ async def _dispatch_report(
     """
     if isinstance(message, RunEndedMessage):
         await _dispatch_run_ended(connection, session, world, message)
+        return
+
+    if isinstance(message, WorldShapedMessage):
+        await _dispatch_world_shaped(connection, world, message)
         return
 
     if isinstance(message, MeditateMessage):
@@ -754,6 +778,27 @@ async def _dispatch_report(
                 ),
             )
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
+    await connection.send("ack", {"seq": connection.inbound_watermark})
+
+
+async def _dispatch_world_shaped(connection: _Connection, world: str, message: WorldShapedMessage) -> None:
+    """Log the cells one ``shape`` effect wrote, and ack (RFC 0012 proposal).
+
+    Not an Event, so no session: nothing is ingested, credited, folded into the
+    run or seen by motif detection. A later fold (A8) is additive to this
+    branch.
+    """
+    fields: dict[str, Any] = {
+        "actor": message.payload.actor,
+        "floor": message.payload.floor,
+        # The plain string, not the StrEnum member a log consumer would read as Python.
+        "damage_type": message.payload.damage_type.value,
+        "cell_count": message.payload.cell_count,
+        "t_ticks": message.payload.t_ticks,
+    }
+    if message.payload.epoch is not None:
+        fields["epoch"] = message.payload.epoch
+    LOGGER.info("link_world_shaped_reported", extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
 
 

@@ -7,8 +7,8 @@ validate against.
 `link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
 seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant`,
 `death`, `meditate`, `refresh`, `offer_request`, `offer`, `offer_choice`,
-`offer_status`, `downed`, `panel_resolved`, `returned` and `run_ended`, and
-the payload shape
+`offer_status`, `downed`, `panel_resolved`, `returned`, `run_ended` and
+`world_shaped`, and the payload shape
 follows from it. `seq` is
 monotonic from 1 within its own direction and never restarts on reconnect, so
 an `ack`'s own `seq` names its position in the acknowledging direction while
@@ -62,6 +62,11 @@ milliseconds, from 0 to 600000 (the game's own cap on how long a menu listens,
 meaning to the game): a world-level figure rather than that offer's own
 elapsed time, absent until a generation has finished, and never null. It is
 presentation only, so no gameplay decision reads it (D-WALL).
+
+`world_shaped` travels game-to-oracle only and reports the cells one `shape`
+effect wrote on a floor (RFC 0012 proposal). It is not an `event` and never
+reaches credit or motif detection; see "The shape effect, the floor's ambient
+and resilience, and the world_shaped frame" below.
 
 ## The run, the rotation, the name and the account (RFC 0010)
 
@@ -299,6 +304,118 @@ quarantine the row and roll back to that reader before retrying the read path.
 
 How an absent field evaluates, and where a world field is read from, is in
 "Condition vectors (RFC 0012 B7)" below.
+
+## The shape effect, the floor's ambient and resilience, and the world_shaped frame (RFC 0012 proposal, S4)
+
+Three additions, all reader-first, and nothing writes any of them yet: no
+generator emits a `shape` effect or the `world_shaped` frame, and nothing
+generates a floor's `ambient` or `resilience`. Existing floors, effects and
+events without the new keys are unchanged.
+
+**The `shape` effect** (`effect.json#/$defs/shape_effect`, the fifth `form` in
+`common.json#/$defs/effect_form`) is a typed change to a floor's terrain that
+rides one of the thirteen verbs. It carries `form: "shape"`, the `verb` it
+rides, the `damage_type` its written cells carry (required and never null,
+reserved `dark` and `light` included), a `radius`, an `intensity` and a
+`duration_ticks`. A shape carries no `when`, adds no verb and no
+`verb.shape.*` target, and is not shown to the model yet: the oracle's
+`UNEXPOSED_EFFECT_FORMS` holds it back until A7 (#695) prices it. Until then a
+shape is priced `inf`, a fail-closed placeholder, so a skill carrying one ends
+`budget_unreachable` and can never be granted.
+
+**A floor's `ambient` and `resilience`** (`floor.json`) are each optional and
+never null, and independent of each other. `ambient` is `damage_type` and
+`intensity` together (`$defs/ambient`); a partial object, `{}` and an extra key
+are refused, and its type is one of the five, reserved `dark` and `light`
+included, as a `resist` key is. `resilience` is one whole number, not a per-type
+map, and 0 is legal and present, not the same as absent. What reads either is a
+later ticket's.
+
+The bounds, inclusive at both ends:
+
+- `radius`: 1..12 tiles (`effect.json#/$defs/shape_radius_tiles`), not the
+  pixels an aura's `radius` is in.
+- `duration_ticks`: 700..14000 ticks (`effect.json#/$defs/shape_duration_ticks`),
+  its own key and unit because `common.json#/$defs/duration` is `"instant"`,
+  `"while"` or milliseconds. 700 is one turn.
+- A shape's `intensity` and a floor's ambient `intensity`: 1..100
+  (`common.json#/$defs/world_intensity`); 0 would be a second way to say absent.
+- `resilience`: 0..100 (`common.json#/$defs/world_scale`).
+
+`world_scale` is the one shared definition of the 0..100 scale, the same scale
+as `floor.json`'s `attribute_score`, and `world_intensity` narrows it to 1..100,
+so the shape, the ambient and the resilience cannot diverge. Each bound lives in
+three places: the schema; the oracle's constants (`SHAPE_RADIUS_MIN`/`MAX` and
+`SHAPE_DURATION_TICKS_MIN`/`MAX` in `contract/effect.py`, `WORLD_SCALE_MIN`/`MAX`
+and `WORLD_INTENSITY_MIN` in `contract/common.py`, read by `contract/floor.py`);
+and the game's constants (`ContractLoader.SHAPE_*`, `ContractFloorChecks.WORLD_*`).
+`test_shape_effect.py` and `test_floor_ambient_resilience.py` hold the schema to
+the oracle's copy, and fixtures at and one past each bound hold the game's copy
+to the schema through the drift matrix.
+
+Each bound has its own code on each side:
+
+- Shape radius: oracle `shape_radius_outside_range`; game
+  `<where>.radius: shape_radius_outside_range (1..12)`.
+- Shape duration: oracle `shape_duration_outside_range`; game
+  `<where>.duration_ticks: shape_duration_outside_range (700..14000)`.
+- Shape intensity: oracle `shape_intensity_outside_scale`; game
+  `<where>.intensity: shape_intensity_outside_scale (1..100)`.
+- Ambient intensity: oracle `ambient_intensity_outside_scale`; game
+  `<where>.ambient.intensity: ambient_intensity_outside_scale (1..100)`.
+- Resilience: oracle `resilience_outside_scale`; game
+  `<where>.resilience: resilience_outside_scale (0..100)`.
+
+A non-integer, a null included, reads `<where>.<key>: expected an integer` in
+the game; a null `ambient` reads `<where>.ambient: expected an object`. The three
+shape codes are mapped by the skill validator through `SHAPE_ERROR_TYPES`, each
+reported once at `effects.<i>.<key>`. The two floor codes are pydantic custom
+error types in `contract/floor.py` only, the S2 precedent: a Skill cannot carry a
+floor, so the skill validator has nothing to map. On the oracle the shape's and
+the floor's integers are strict, because the oracle writes those documents and
+the schema refuses a bool or a numeric string.
+
+**The `world_shaped` frame** (`link_message.json#/$defs/world_shaped`) travels
+game-to-oracle only. Only a `shape` effect emits it; ambient seeding does not.
+It is not an Event (an Event is one resolved verb use and carries a `verb`), and
+the frame never reaches credit or motif detection: no motif grammar can name a
+frame, and the oracle only logs it (`link_world_shaped_reported`) and acks. Its
+payload:
+
+- `actor`, the body whose effect it was.
+- `floor` is the floor index the caster stands on, as the other floor-scoped
+  frames use it.
+- `damage_type`, the type the effect carried, named so it cannot be read as the
+  envelope `type`.
+- `cell_count` is the count of cells actually written, after any cap and after
+  a failed roll, 0 legal, and not an attempted or requested count. It has no
+  maximum.
+- `t_ticks` is in the same unit as an Event's `t_ticks`, never `t_ms`.
+- `epoch`, optional and never null, the sending game process's link epoch
+  (#335), as on `death`.
+
+The frame's integers are lax on the oracle: the game's `is_integer` accepts
+`5.0`, and a strict field would close the socket on it. B9's "the event records
+the roll" is satisfied by the shape effect's own verb Event (`ctx.red`), not by
+this frame.
+
+Rolling deploy:
+
+- Order: the oracle on every instance, then installed game builds, before B9
+  (#701), A2 (#690) or A9 (#705) write anything. An off-contract frame closes
+  the socket with 1008, and the game's link buffer replays an unacked frame
+  ahead of the next `hello`, so a game that sends `world_shaped` to an oracle
+  that predates it re-closes forever. A game that predates the `shape` form
+  rejects any `grant` frame whose skill carries one. An oracle that predates
+  `ambient` or `resilience` refuses a stored floor carrying one
+  (`extra="forbid"`), and an older game says `unexpected key`.
+- The ordering note is a procedure, not a mechanism: nothing on the link or in
+  a document stops an out-of-order writer. The tickets that first emit
+  `world_shaped` or grant a shape skill own the capability gate: B9 (#701), A7
+  (#695) and A9 (#705) each gate such a frame or form on a capability the peer
+  advertised (for example in `hello`), or make it droppable by an older peer,
+  and never send it unconditionally on deploy ordering alone.
+- Stored floors are never edited, so there is no migration.
 
 ## Shipped data
 

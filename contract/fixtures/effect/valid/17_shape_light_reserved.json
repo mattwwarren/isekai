@@ -1,0 +1,9 @@
+{
+  "_note": "RFC 0012 proposal: reserved light is a legal shape type, accepted by the contract like any other.",
+  "form": "shape",
+  "verb": "soothe",
+  "damage_type": "light",
+  "radius": 6,
+  "intensity": 60,
+  "duration_ticks": 3500
+}

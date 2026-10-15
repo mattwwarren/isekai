@@ -1,0 +1,8 @@
+{
+  "_reason": "A shape rides one of the thirteen verbs, so verb is required (RFC 0012 proposal)",
+  "form": "shape",
+  "damage_type": "heat",
+  "radius": 3,
+  "intensity": 40,
+  "duration_ticks": 2100
+}

@@ -3,14 +3,14 @@ extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
 ## grant, death, meditate, refresh, the four offer messages, downed,
-## panel_resolved, returned and run_ended. Split out of
+## panel_resolved, returned, run_ended and world_shaped. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
 ## like. Stateless: the verb list and the event/skill validators that some of
 ## these payloads need are loader state, so they arrive as arguments rather than
 ## being reached back for.
 
-## The link envelope's fifteen types live in link_message.json, not in the shared
+## The link envelope's sixteen types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them. Each spelling is
 ## defined exactly once here (#278) and every dispatch site elsewhere in the
 ## game references the constant identifier, the way `ContractBacklashChecks`'s
@@ -30,6 +30,7 @@ const TYPE_DOWNED := "downed"
 const TYPE_PANEL_RESOLVED := "panel_resolved"
 const TYPE_RETURNED := "returned"
 const TYPE_RUN_ENDED := "run_ended"
+const TYPE_WORLD_SHAPED := "world_shaped"
 const LINK_MESSAGE_TYPES := [
 	TYPE_HELLO,
 	TYPE_EVENT,
@@ -46,7 +47,15 @@ const LINK_MESSAGE_TYPES := [
 	TYPE_PANEL_RESOLVED,
 	TYPE_RETURNED,
 	TYPE_RUN_ENDED,
+	TYPE_WORLD_SHAPED,
 ]
+## The keys of the one `panel_vocabulary` Dictionary `_validate_link_message`
+## takes in place of three panel-only arrays, which kept it under gdlint's
+## ten-argument ceiling once `world_shaped` needed the damage types. Used where
+## the loader builds it and where the `panel_resolved` arm unpacks it.
+const PANEL_DOWNED_OPTIONS := "downed_options"
+const PANEL_OUTCOMES := "outcomes"
+const PANEL_PAID_WITH := "paid_with"
 const MAX_OFFER_CANDIDATES := 3
 ## The ceiling on `offer_status.latency_ms`, in milliseconds: the game's own cap on
 ## how long a menu listens (`RunLevelUp.MAX_LISTENING_WAIT_S`, 600 s), so a figure
@@ -86,9 +95,8 @@ static func _validate_link_message(
 	errors: Array,
 	known_verbs: Array,
 	known_backlash_ops: Array,
-	known_downed_options: Array,
-	known_outcomes: Array,
-	known_paid_with: Array,
+	panel_vocabulary: Dictionary,
+	known_damage_types: Array,
 	validate_event: Callable,
 	validate_skill: Callable
 ) -> void:
@@ -130,14 +138,37 @@ static func _validate_link_message(
 				payload,
 				payload_where,
 				errors,
-				known_downed_options,
-				known_outcomes,
-				known_paid_with
+				panel_vocabulary[PANEL_DOWNED_OPTIONS],
+				panel_vocabulary[PANEL_OUTCOMES],
+				panel_vocabulary[PANEL_PAID_WITH]
 			)
 		TYPE_RETURNED:
 			_validate_link_returned(payload, payload_where, errors)
 		TYPE_RUN_ENDED:
 			_validate_link_run_ended(payload, payload_where, errors)
+		TYPE_WORLD_SHAPED:
+			_validate_link_world_shaped(payload, payload_where, errors, known_damage_types)
+
+
+## A `shape` effect wrote cells on a floor (RFC 0012 proposal): game to oracle
+## only, and not an Event, so it never reaches credit or motif detection. `floor`
+## is the floor index the caster stands on; `cell_count` is the count actually
+## written, 0 legal, with no maximum; `t_ticks` is in an Event's unit. `epoch` is
+## the sending game process's link epoch (#335) — optional and never null, as on
+## `death`. Registered as a public doc type too, so a later `submit_*` validates
+## the payload at the sink.
+static func _validate_link_world_shaped(
+	payload: Variant, where: String, errors: Array, known_damage_types: Array
+) -> void:
+	var required := ["actor", "floor", "damage_type", "cell_count", "t_ticks"]
+	if not ContractChecks.shape(payload, required, ["epoch"], where, errors):
+		return
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.integer(payload, "floor", 0.0, where, errors)
+	ContractChecks.enum_value(payload, "damage_type", known_damage_types, where, errors)
+	ContractChecks.integer(payload, "cell_count", 0.0, where, errors)
+	ContractChecks.integer(payload, "t_ticks", 0.0, where, errors)
+	ContractChecks.non_empty_string(payload, "epoch", where, errors)
 
 
 ## Opens a connection in either direction. `actors` names the bodies this client

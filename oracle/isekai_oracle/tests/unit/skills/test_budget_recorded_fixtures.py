@@ -11,6 +11,12 @@ fixtures (``effect/10`` to ``effect/12``) were appended after netting, by this
 module's ``snapshot()``: they carry no drawback, so the netted and the
 un-netted budget agree on them, and no existing row was regenerated.
 
+The five rows for the RFC 0012 proposal S4 shape fixtures (``effect/13`` to
+``effect/17``) were appended the same way, and they bake in the placeholder
+price: a shape normalizes to ``inf`` and resolves unreachable at every budget.
+A7 (#695) replaces that price, and when it does it appends a new golden
+deliberately rather than regenerating one of these.
+
 The set is the committed contract skill and effect fixtures, the recorded
 invention replies that are bare JSON with an ``effects`` array, and the
 2026-10-14 sweep sample rows (keyed ``case/phase``, since ``case`` alone repeats
@@ -65,6 +71,11 @@ EFFECT_IDS = (
     "effect/10_when_every_event_field",
     "effect/11_when_world_fields",
     "effect/12_aura_when_world_field",
+    "effect/13_shape_at_lower_bounds",
+    "effect/14_shape_at_upper_bounds",
+    "effect/15_shape_shock",
+    "effect/16_shape_dark_reserved",
+    "effect/17_shape_light_reserved",
 )
 INVENTION_IDS = (
     "invention/8fc4d9ce6f05830d",
@@ -151,7 +162,7 @@ def _goldens() -> dict[str, dict[str, Any]]:
 
 
 def test_the_recorded_fixture_set_is_exactly_the_known_ids() -> None:
-    assert len(RECORDED_IDS) == len(set(RECORDED_IDS)) == 31
+    assert len(RECORDED_IDS) == len(set(RECORDED_IDS)) == 36
     assert set(load_recorded_effects()) == set(RECORDED_IDS)
     assert set(_goldens()) == set(RECORDED_IDS)
 

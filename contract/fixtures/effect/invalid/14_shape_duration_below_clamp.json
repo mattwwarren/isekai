@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's duration_ticks is 700 to 14000 inclusive (RFC 0012 proposal); 699 is one tick short of one turn",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 3,
+  "intensity": 40,
+  "duration_ticks": 699
+}

@@ -123,6 +123,19 @@ installed older game build (`unexpected key`); ship this build everywhere
 before anything writes a block. `contract/README.md` "Attributes and resistance
 on hostiles" records the hazard.
 
+RFC 0012 proposal S4 adds the same kind of boundary three times: a floor's
+optional `ambient` and `resilience`, the `shape` effect form, and the
+game-to-oracle `world_shaped` link frame. Nothing generates `ambient` or
+`resilience` and nothing emits a shape or the frame yet; `build_floor_document`,
+fill-on-read and the writers never name either floor key. The order is the
+oracle on every instance, then installed game builds, before B9 (#701), A2
+(#690) or A9 (#705) write anything. That order is a procedure, not a mechanism:
+nothing stops an out-of-order writer, so the tickets that first emit
+`world_shaped` or grant a shape skill (B9, A7 #695, A9) own a capability gate.
+Stored floors are never edited, so there is no migration. `contract/README.md`
+"The shape effect, the floor's ambient and resilience, and the world_shaped
+frame" records the hazard in full.
+
 Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
 with `ISEKAI_SPAWN_ATTRIBUTES` on (default off; see Settings). Each body's block
 is keyed on that body: a hostile on its room (`spawn-attributes`), the boss on

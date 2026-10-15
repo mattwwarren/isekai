@@ -20,6 +20,18 @@ extends "res://autoload/contract_schema_enums.gd"
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
+## A shape effect's own bounds (RFC 0012 proposal), inclusive: a radius in tiles,
+## not an aura's pixels, and a duration in ticks, 700 being one turn. Also
+## written in `effect.json` and the oracle's `contract/effect.py`. A shape's
+## intensity reads `ContractFloorChecks`' world scale. The oracle raises error
+## types of the same names.
+const SHAPE_RADIUS_MIN := 1
+const SHAPE_RADIUS_MAX := 12
+const SHAPE_DURATION_TICKS_MIN := 700
+const SHAPE_DURATION_TICKS_MAX := 14000
+const SHAPE_RADIUS_OUTSIDE_RANGE := "shape_radius_outside_range (1..12)"
+const SHAPE_DURATION_OUTSIDE_RANGE := "shape_duration_outside_range (700..14000)"
+const SHAPE_INTENSITY_OUTSIDE_SCALE := "shape_intensity_outside_scale (1..100)"
 ## The `ctx` key holding the preceding-verb triple, as `event.json` names it.
 const LAST_VERBS_FIELD := "last_verbs"
 const LAST_VERBS_LEN := 3
@@ -123,17 +135,23 @@ func validate(doc_type: String, doc: Variant) -> Array:
 		"decay_distribution":
 			ContractDecayChecks._validate_decay_distribution(clean, "decay_distribution", errors)
 		ContractLoader.LINK_MESSAGE_DOC_TYPE:
-			ContractLinkChecks._validate_link_message(
-				clean,
-				ContractLoader.LINK_MESSAGE_DOC_TYPE,
-				errors,
-				_verbs,
-				_backlash_ops,
-				_downed_options,
-				_outcomes,
-				_paid_with,
-				Callable(self, "_validate_event"),
-				Callable(self, "_validate_skill")
+			(
+				ContractLinkChecks
+				. _validate_link_message(
+					clean,
+					ContractLoader.LINK_MESSAGE_DOC_TYPE,
+					errors,
+					_verbs,
+					_backlash_ops,
+					{
+						ContractLinkChecks.PANEL_DOWNED_OPTIONS: _downed_options,
+						ContractLinkChecks.PANEL_OUTCOMES: _outcomes,
+						ContractLinkChecks.PANEL_PAID_WITH: _paid_with,
+					},
+					_damage_types,
+					Callable(self, "_validate_event"),
+					Callable(self, "_validate_skill")
+				)
 			)
 		"rumor":
 			ContractFloorChecks._validate_rumor_doc(clean, "rumor", errors, _rumor_abouts)
@@ -171,6 +189,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 		ContractLinkChecks.TYPE_RUN_ENDED:
 			ContractLinkChecks._validate_link_run_ended(
 				clean, ContractLinkChecks.TYPE_RUN_ENDED, errors
+			)
+		ContractLinkChecks.TYPE_WORLD_SHAPED:
+			ContractLinkChecks._validate_link_world_shaped(
+				clean, ContractLinkChecks.TYPE_WORLD_SHAPED, errors, _damage_types
 			)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
@@ -459,6 +481,8 @@ func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
 			_validate_convert_effect(doc, where, errors)
 		"aura":
 			_validate_aura_effect(doc, where, errors)
+		"shape":
+			_validate_shape_effect(doc, where, errors)
 
 
 func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> void:
@@ -502,6 +526,41 @@ func _validate_aura_effect(doc: Dictionary, where: String, errors: Array) -> voi
 	ContractChecks.number(doc, "radius", 0.0, INF, where, errors)
 	ContractChecks.number(doc, "disposition_delta", -INF, INF, where, errors)
 	_validate_optional_condition(doc, "when", where, errors)
+
+
+## A typed change to a floor's terrain that rides a verb (RFC 0012 proposal).
+## Every key is required and none is optional, so a `when` reads `unexpected
+## key`; `damage_type` is never null. The three bounds name their own codes.
+func _validate_shape_effect(doc: Dictionary, where: String, errors: Array) -> void:
+	var required := ["form", "verb", "damage_type", "radius", "intensity", "duration_ticks"]
+	if not ContractChecks.shape(doc, required, [], where, errors):
+		return
+	ContractChecks.enum_value(doc, "verb", _verbs, where, errors)
+	ContractChecks.enum_value(doc, "damage_type", _damage_types, where, errors)
+	ContractFloorChecks.bounded_integer(
+		doc,
+		"radius",
+		[SHAPE_RADIUS_MIN, SHAPE_RADIUS_MAX],
+		SHAPE_RADIUS_OUTSIDE_RANGE,
+		where,
+		errors
+	)
+	ContractFloorChecks.bounded_integer(
+		doc,
+		"intensity",
+		[ContractFloorChecks.WORLD_INTENSITY_MIN, ContractFloorChecks.WORLD_SCALE_MAX],
+		SHAPE_INTENSITY_OUTSIDE_SCALE,
+		where,
+		errors
+	)
+	ContractFloorChecks.bounded_integer(
+		doc,
+		"duration_ticks",
+		[SHAPE_DURATION_TICKS_MIN, SHAPE_DURATION_TICKS_MAX],
+		SHAPE_DURATION_OUTSIDE_RANGE,
+		where,
+		errors
+	)
 
 
 func _check_duration(doc: Dictionary, where: String, errors: Array) -> void:

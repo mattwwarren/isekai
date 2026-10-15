@@ -1,0 +1,9 @@
+{
+  "_note": "RFC 0012 proposal: a shape at every lower bound, radius 1 tile, intensity 1 and duration_ticks 700, one turn.",
+  "form": "shape",
+  "verb": "observe",
+  "damage_type": "heat",
+  "radius": 1,
+  "intensity": 1,
+  "duration_ticks": 700
+}

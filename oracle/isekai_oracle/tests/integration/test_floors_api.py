@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from isekai_oracle.contract import validate
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import turn
-from isekai_oracle.floors.service import seed_for_world
+from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.service import default_persona_source, seed_for_world
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
 from isekai_oracle.tests.integration.conftest import (
@@ -31,6 +32,8 @@ from isekai_oracle.tests.integration.conftest import (
 FLOOR = 6
 """The floor the stat-block cases store and read, the same floor the legacy cases above use."""
 STAT_BLOCK_FIELDS = {"attributes", "resist"}
+WORLD_BLOCK_FIELDS = {"ambient", "resilience"}
+"""A floor's standing ambient and resilience (RFC 0012 proposal, S4); nothing generates either yet."""
 IDENTITY_KEYS = {"id", "world", "floor", "seed"}
 """What ``legacy_floor_record`` writes from its positional arguments; a fixture's own would name another world."""
 BODIES_WITH_BLOCKS = 4
@@ -230,6 +233,57 @@ async def test_a_floor_generated_with_the_gate_off_is_served_without_a_block(cli
 
     assert response.status_code == HTTPStatus.OK
     assert all(not STAT_BLOCK_FIELDS & set(body) for body in _bodies(response.json()))
+
+
+@pytest.mark.asyncio
+async def test_get_serves_a_floors_ambient_and_resilience_unchanged(
+    client: AsyncClient, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+) -> None:
+    """RFC 0012 proposal S4: a stored floor carrying both blocks is accepted on read and served as stored."""
+    world = settings.world_id
+    document = doc_fixture("floor", "valid", "11_ambient_and_resilience.json")
+    rest = {key: value for key, value in document.items() if key not in IDENTITY_KEYS}
+    # The fixture is bossless, so the factory's own legacy boss is dropped rather than left to be filled.
+    await legacy_floor_record(world, FLOOR, seed_for_world(world), drop=("boss",), **rest)
+    stored = await _stored_document(session, world, FLOOR)
+
+    response = await client.get(f"/worlds/{world}/floors/{FLOOR}")
+
+    assert response.status_code == HTTPStatus.OK
+    body = response.json()
+    assert body == stored
+    assert body["ambient"] == {"damage_type": "shock", "intensity": 40}
+    assert body["resilience"] == 60
+
+
+@pytest.mark.asyncio
+async def test_a_filled_legacy_floor_gains_no_ambient_or_resilience(
+    client: AsyncClient, legacy_floor_record: LegacyFloorFactory
+) -> None:
+    """Fill-on-read fills only what a stored document predates, and never invents a world block."""
+    world = settings.world_id
+    await legacy_floor_record(world, FLOOR, seed_for_world(world))
+
+    response = await client.get(f"/worlds/{world}/floors/{FLOOR}")
+
+    assert response.status_code == HTTPStatus.OK
+    assert not WORLD_BLOCK_FIELDS & set(response.json())
+
+
+@pytest.mark.asyncio
+async def test_a_generated_floor_carries_neither_block(client: AsyncClient) -> None:
+    """Nothing generates ``ambient`` or ``resilience`` yet: neither the builder nor the served floor names them."""
+    world = settings.world_id
+    built = build_floor_document(world, 4, seed_for_world(world), default_persona_source(), 0)
+
+    await client.post(f"/worlds/{world}/floors/3/entered")
+    response = await client.get(f"/worlds/{world}/floors/4")
+
+    assert built.ambient is None
+    assert built.resilience is None
+    assert not WORLD_BLOCK_FIELDS & set(built.model_dump(mode="json"))
+    assert response.status_code == HTTPStatus.OK
+    assert not WORLD_BLOCK_FIELDS & set(response.json())
 
 
 @pytest.mark.asyncio

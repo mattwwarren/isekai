@@ -1,0 +1,9 @@
+{
+  "_note": "RFC 0012 proposal: reserved dark is a legal shape type, accepted by the contract like any other.",
+  "form": "shape",
+  "verb": "sneak",
+  "damage_type": "dark",
+  "radius": 3,
+  "intensity": 25,
+  "duration_ticks": 1400
+}
