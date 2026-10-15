@@ -140,6 +140,93 @@ exposes it (`UNEXPOSED_SIMPLE_EFFECT_FIELDS` in
 
 S1 must be deployed on every reader (oracle models, game validator, persisted-row loaders) before B4 or A3 emits a typed event, and a rollback past the first typed event is unsafe.
 
+## Typed conditions (RFC 0012 S3)
+
+A condition leaf `{field, op, value}` names a field of a closed enum, an op that
+field holds, and a value of that field's type. `common.json` defines three field
+sets, and two placements built from them:
+
+- `event_condition_field`, the eleven pre-resolution fields (the required keys
+  of `event.json`'s ctx): `hp_pct`, `mana_pct`, `exhaustion`, `distance`,
+  `enemies_in_range`, `ms_since_last_verb`, `telegraph_tier`, `floor`,
+  `target_kind`, `last_verbs`, `target_will_pct`.
+- `resolution_condition_field`: `red` and `social_break`, populated only once
+  the verb resolves.
+- `world_condition_field`: `terrain` and `last_damage_type` (each a
+  `damage_type`, D-TYPE) and `opponents_in_reach`, read off the world rather
+  than the event.
+
+A Motif pattern's `where` (`where_condition`) is evaluated over a recorded
+event's ctx, so it admits the event and resolution fields: thirteen, every key
+`EventCtx` has. World fields are not legal there, since a replayed event carries
+no world state (D-READ). An Effect `when` (`condition`, the name kept so
+`effect.json` is untouched) is evaluated before the verb resolves, so it admits
+the event and world fields, fourteen; `red` and `social_break` do not exist yet
+when it runs. No top-level Event key is a condition field: `verb`, `outcome`,
+`actor_turn`, `damage_type` and the rest are never handed to either evaluator,
+only `ctx` is. An attribute (`attr.dex`, `dex`) is an unknown field: no condition
+reads an attribute (D-READ). D-READ and D-TYPE are RFC 0012 proposals, not yet in
+`ARCHITECTURE.md`.
+
+Value types, grouped as the leaf `oneOf` groups them:
+
+- The numeric fields (eight event fields and `opponents_in_reach`) take a
+  number under `lt`, `le`, `gt`, `ge`, `eq` and `ne`, unbounded, and an array of
+  numbers under `in`. A boolean is never a number.
+- `target_will_pct` takes a number from 0 to 100 or null under `eq` and `ne`
+  (and each `in` item), and a plain number under an ordering op.
+- `target_kind`, `terrain` and `last_damage_type` take their enum under `eq`
+  and `ne`, and an array of it under `in`. No ordering op. An untyped last
+  event cannot be asked for: `last_damage_type eq null` is refused.
+- `last_verbs` takes three verbs or nulls under `eq` and `ne`, and an array of
+  such triples under `in`: `in` asks whether the whole value is one of a list,
+  never whether a verb is in the history.
+- `social_break` takes a `social_break_state` or null; `red` takes a `red_roll`
+  (a restatement of `event.json`'s `ctx.red`, pinned to it by a test) or null.
+  `red ne null` means a roll happened.
+
+Four failures, each with its own signal on each side:
+
+- Unknown field. Oracle error type and code `condition_unknown_field`; game
+  `<where>.field: <v> is not a legal condition field`.
+- Wrong value type, or an op the field does not hold. Oracle
+  `condition_value_type`; game `<where>.value: expected <kind> for <field>` or
+  `<where>.op: <op> is not legal for <field>`.
+- A world field under a motif's `where`, at any depth. Oracle
+  `condition_world_field_in_where`; game `<where>.field: <v> reads the world and
+  is legal under when only`.
+- `red` or `social_break` under an effect's `when`, at any depth. Oracle
+  `condition_resolution_field_in_when`; game `<where>.field: <v> is known only
+  after the verb resolves and is legal under where only`.
+
+The JSON Schema carries no codes; the fixtures tell the failures apart by
+directory and `_reason`. On the oracle the type is a `PydanticCustomError` with a
+fixed sentence that interpolates only the field and the op of the closed
+vocabulary, never the value and never an unknown field's own string. The skill
+validator emits the condition errors alone when any is present, once per path
+and code, and `MotifCompileError.code` carries the first one.
+
+The world fields are held back from the model-facing schema
+(`UNEXPOSED_CONDITION_FIELDS` in `oracle/isekai_oracle/invention/schema.py`), so
+the derived schema and every prompt hash are unchanged. #725 exposes them, and
+must not land before A5 (#694) prices them; until then a world-field `when` costs
+what any conditional costs. The mining prompt already lists the thirteen `where`
+fields.
+
+Deployment is reader-first: every validator narrows before anything writes a
+world-field `when`. Rollback is safe for validation, since a pre-S3 validator
+accepts any string field and its evaluator returns false for an unknown one.
+Stored documents are not migrated. A stored mined motif that no longer compiles
+is logged `mined_motif_uncompilable` and skipped, by `resolve_motif` as well as
+`load_mined_motifs`; a stored skill or offered candidate that no longer
+validates fails its read path. The pre-merge field-name audit is a best-effort
+check on field names only, not a guarantee: a known field with a wrong-typed
+value or a refused op is not listed by it and surfaces at read time.
+
+An absent field evaluates false under every op, `ne` included, and under `not`
+that becomes true: `not <world field>` with no world overlay is TRUE. This is a
+note for the typed evaluator (B7, #691), which ships the shared vectors.
+
 ## Shipped data
 
 Two directories beside the schema hold data both processes read rather than
