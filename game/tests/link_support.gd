@@ -3,10 +3,14 @@ extends RefCounted
 
 ## The stub oracle link a suite drives `OracleLink` through without a socket:
 ## `StubPeer`, the steps that connect, drop and reconnect it, `sent_of_type` and
-## the envelope-array filters `first_of_type` / `all_of_type`, and the wire-frame
-## builders a suite feeds it (`make_ack_frame` among them). Not a test suite itself;
+## the envelope-array filters `first_of_type` / `all_of_type`, the wire-frame
+## builders a suite feeds it (`make_ack_frame` among them), and the level-up
+## panel's label reader `screen_text`. Not a test suite itself;
 ## `scripts/game-tests.sh` excludes it. Lives apart from `TestSupport` so that
 ## file stays under gdlint's `max-file-lines`.
+
+## The words a LISTENING panel always shows while its request is out.
+const LISTENING_PHRASE := "oracle is naming what you have been doing"
 
 
 ## The wire `offer` payload a suite feeds a stub peer, built to
@@ -102,6 +106,42 @@ static func deliver_offer(peer: StubPeer, overrides: Dictionary) -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 
+## An `offer_status` from the oracle (RFC 0012 S5), shaped like fixtures `55..61`:
+## `latency_ms` rides the payload only when it is not negative, as the oracle
+## leaves it absent until a generation has finished.
+static func make_offer_status_frame(
+	seq: int, offer_id: String, state := "thinking", latency_ms := -1
+) -> Dictionary:
+	var payload := {"offer_id": offer_id, "state": state}
+	if latency_ms >= 0:
+		payload["latency_ms"] = latency_ms
+	return {"type": ContractLinkChecks.TYPE_OFFER_STATUS, "seq": seq, "payload": payload}
+
+
+## Feeds `peer` an `offer_status` frame (see `make_offer_status_frame`), numbered
+## after what it has been sent, and polls so the link reads it.
+static func deliver_offer_status(
+	peer: StubPeer, offer_id: String, state := "thinking", latency_ms := -1
+) -> void:
+	peer.deliver(make_offer_status_frame(peer.sent.size() + 1, offer_id, state, latency_ms))
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## Every Label in the open panel, joined — the listening state is text rather
+## than a button, so there is nothing in `_buttons` to assert against.
+static func screen_text(screen: LevelUpScreen) -> String:
+	return "\n".join(labels_under(screen))
+
+
+static func labels_under(node: Node) -> Array:
+	var texts: Array = []
+	for child in node.get_children():
+		if child is Label:
+			texts.append((child as Label).text)
+		texts.append_array(labels_under(child))
+	return texts
+
+
 ## The first of `envelopes` whose `type` is `type_name`, or `{}` when none is.
 static func first_of_type(envelopes: Array, type_name: String) -> Dictionary:
 	for envelope in envelopes:
@@ -122,6 +162,16 @@ static func all_of_type(envelopes: Array, type_name: String) -> Array:
 ## The frames `peer` was sent whose `type` is `type_name`, in send order.
 static func sent_of_type(peer: StubPeer, type_name: String) -> Array:
 	return all_of_type(peer.sent, type_name)
+
+
+## How many `offer_request` frames `peer` was sent for `actor_id` alone, so a case
+## that seeds another body's request counts only the body it is about.
+static func offer_requests_for(peer: StubPeer, actor_id: String) -> int:
+	var count := 0
+	for frame: Dictionary in sent_of_type(peer, ContractLinkChecks.TYPE_OFFER_REQUEST):
+		if String(frame["payload"]["actor"]) == actor_id:
+			count += 1
+	return count
 
 
 ## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a
