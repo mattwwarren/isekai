@@ -108,7 +108,14 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			_validate_skill(clean, "skill", errors)
 		"floor":
 			ContractFloorChecks._validate_floor(
-				clean, "floor", errors, _room_kinds, _actor_kinds, _rumor_abouts, _floor_event_kinds
+				clean,
+				"floor",
+				errors,
+				_room_kinds,
+				_actor_kinds,
+				_rumor_abouts,
+				_floor_event_kinds,
+				_damage_types
 			)
 		"decay_debt":
 			ContractDecayChecks._validate_decay_debt(clean, "decay_debt", errors)
