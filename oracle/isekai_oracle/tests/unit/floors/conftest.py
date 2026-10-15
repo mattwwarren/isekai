@@ -9,6 +9,8 @@ a rotation that reads the previous run's record.
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from isekai_oracle.contract.floor import Floor, Persona
@@ -25,19 +27,28 @@ def source() -> RecordedPersonaSource:
     return RecordedPersonaSource()
 
 
-def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED, rotation: int = 0) -> Floor:
-    return document.build_floor_document(WORLD, floor, seed, source, rotation)
+def _build(
+    floor: int,
+    source: RecordedPersonaSource,
+    seed: int = SEED,
+    rotation: int = 0,
+    *,
+    stat_blocks: bool = False,
+) -> Floor:
+    return document.build_floor_document(WORLD, floor, seed, source, rotation, stat_blocks=stat_blocks)
 
 
 def _build_remembered(
     floor: int,
     source: RecordedPersonaSource,
     previous: run_record.PreviousRun | None,
-    seed: int = SEED,
-    rotation: int = 1,
+    **options: object,
 ) -> Floor:
+    seed = cast(int, options.pop("seed", SEED))
+    rotation = cast(int, options.pop("rotation", 1))
+    stat_blocks = cast(bool, options.pop("stat_blocks", False))
     return document.build_remembered_floor_document(
-        personas.MintContext(floor, seed, rotation), WORLD, source, previous
+        personas.MintContext(floor, seed, rotation, stat_blocks), WORLD, source, previous
     )
 
 

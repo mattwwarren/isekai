@@ -204,7 +204,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     rotation = document.rotation or 0
     replacement = persona_builder.backfill_persona(
         persona_builder.MintContext(
-            floor, floor_service.seed_for_world(world, rotation), rotation, stat_block.derivation_enabled()
+            floor, floor_service.seed_for_world(world, rotation), rotation, stat_block.derivation_enabled(world)
         ),
         room=dead.room,
         text=dead.text,
