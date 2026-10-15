@@ -19,6 +19,9 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   player stat block and telegraph table are a deliberate copy of
   `game/resources/*.gd`; D-SPLIT keeps the runtimes independent, so retuning
   either side means retuning both.
+- The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
+  D-GAP. Its golden vectors are `contract/fixtures/gap_curve/`; a `GAP_SCALE`
+  retune edits them in the same change.
 - Invention — RFC-scoped (A5/A6): recorded and live model clients, provenance
   logging, and job persistence in `invention/`; `floors/persona_source.py`
   ships only `RecordedPersonaSource`, and a persona's live line is a job
@@ -40,7 +43,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 ## Module map
 
 - `api/` — FastAPI routers (admin, documents, floors, health, link, memberships, organizations, ping, users)
-- `balance/` — stat-level Monte Carlo: stats, policies, fight, check — D-SIM
+- `balance/` — stat-level Monte Carlo: stats, policies, fight, check — D-SIM; `gap.py`, the one gap curve — RFC 0012 D-GAP
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
