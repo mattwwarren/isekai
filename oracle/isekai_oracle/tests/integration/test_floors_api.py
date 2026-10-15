@@ -202,6 +202,37 @@ async def test_a_filled_legacy_spawn_gains_no_stat_block(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("spawn_attributes_on")
+async def test_a_floor_generated_with_the_gate_on_is_served_with_its_blocks(client: AsyncClient) -> None:
+    """RFC 0012 A2: entering a floor generates the next one with blocks, and the route serves them valid."""
+    world = settings.world_id
+
+    entered = await client.post(f"/worlds/{world}/floors/3/entered")
+    response = await client.get(f"/worlds/{world}/floors/4")
+
+    assert entered.status_code == HTTPStatus.ACCEPTED
+    assert response.status_code == HTTPStatus.OK
+    body = response.json()
+    hostiles = [spawn for spawn in body["spawns"] if spawn["persona_id"] is None]
+    assert hostiles
+    assert all("attributes" in spawn for spawn in hostiles)
+    check = validate.check_document("floor", body)
+    assert check.schema_valid, check.detail
+    assert check.pydantic_valid, check.detail
+
+
+@pytest.mark.asyncio
+async def test_a_floor_generated_with_the_gate_off_is_served_without_a_block(client: AsyncClient) -> None:
+    world = settings.world_id
+
+    await client.post(f"/worlds/{world}/floors/3/entered")
+    response = await client.get(f"/worlds/{world}/floors/4")
+
+    assert response.status_code == HTTPStatus.OK
+    assert all(not STAT_BLOCK_FIELDS & set(body) for body in _bodies(response.json()))
+
+
+@pytest.mark.asyncio
 async def test_get_rejects_a_missing_or_mismatched_token_when_oracle_token_is_set(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

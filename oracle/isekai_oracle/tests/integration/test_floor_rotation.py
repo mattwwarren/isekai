@@ -30,6 +30,7 @@ from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers.logs import capture_logs
+from isekai_oracle.tests.helpers.stat_blocks import strip_stat_blocks
 from isekai_oracle.tests.integration.conftest import (
     FLOOR,
     _legacy_floor_document,
@@ -92,6 +93,20 @@ class TestRotationZeroIsUntouched:
         assert row.rotation == 0
         assert "rotation" not in row.document
         assert _digest(row.document) == golden
+
+    @pytest.mark.usefixtures("spawn_attributes_on")
+    @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))
+    async def test_a_gate_on_stored_floor_is_the_golden_document_plus_its_blocks(
+        self, session: AsyncSession, floor: int, golden: str
+    ) -> None:
+        """RFC 0012 A2: the stored row gains blocks and nothing else moves."""
+        await generate_floor(session, GOLDEN_WORLD, floor, seed_for_world(GOLDEN_WORLD))
+
+        row = await floor_row(session, GOLDEN_WORLD, floor)
+        assert row is not None
+        assert any("attributes" in spawn for spawn in row.document["spawns"])
+        assert all("attributes" in persona for persona in row.document["personas"])
+        assert _digest(strip_stat_blocks(row.document)) == golden
 
     async def test_a_turn_leaves_a_stored_rotation_zero_floor_byte_identical(self, session: AsyncSession) -> None:
         world = settings.world_id
