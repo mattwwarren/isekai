@@ -25,6 +25,15 @@ LOGGER = logging.getLogger(__name__)
 
 _PROSE_LIMITS = (("name", SKILL_NAME_MAX_LEN), ("flavor", SKILL_FLAVOR_MAX_LEN))
 
+DAMAGE_TYPE_OUTSIDE_ENUM = "damage_type_outside_enum"
+"""A simple effect's ``damage_type`` is not one of the closed five (RFC 0012 S1, D-TYPE).
+
+Only a simple effect earns it: a chain, convert or aura document carrying the
+key draws the same pydantic ``enum`` error on the union's simple member, and
+keeps the generic ``schema`` code. Unreachable from a live reply until A3
+exposes the field; the derived schema refuses it first.
+"""
+
 
 @dataclass(frozen=True)
 class ValidationError:
@@ -51,7 +60,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     try:
         skill = Skill.model_validate(document)
     except pydantic.ValidationError as exc:
-        errors = [_schema_error(detail) for detail in exc.errors()]
+        errors = [_schema_error(detail, document) for detail in exc.errors()]
         return _rejected(skill_doc, errors, scaled_by=1.0, power=0.0)
 
     forbidden = _forbidden_op_errors(skill.effects)
@@ -98,12 +107,31 @@ def _truncate_prose(skill_doc: Mapping[str, JsonValue]) -> dict[str, Any]:
     return document
 
 
-def _schema_error(detail: ErrorDetails) -> ValidationError:
+def _schema_error(detail: ErrorDetails, document: Mapping[str, Any]) -> ValidationError:
     return ValidationError(
-        code="schema",
+        code=DAMAGE_TYPE_OUTSIDE_ENUM if _is_simple_effect_type_outside_enum(detail, document) else "schema",
         path=".".join(str(part) for part in detail["loc"]),
         message=detail["msg"],
     )
+
+
+def _is_simple_effect_type_outside_enum(detail: ErrorDetails, document: Mapping[str, Any]) -> bool:
+    """An ``enum`` error on ``effects.<i>...damage_type`` whose effect has no ``form`` key, so is simple.
+
+    The effects union is plain, so a chain, convert or aura document carrying
+    ``damage_type`` also draws this error on the simple member; the ``form``
+    key on the document itself is what tells the two apart. Every index and
+    type is guarded, so a malformed ``effects`` answers False, never raises.
+    """
+    if detail["type"] != "enum":
+        return False
+    match detail["loc"]:
+        case ("effects", int() as index, *_, "damage_type"):
+            effects = document.get("effects")
+            if isinstance(effects, list) and 0 <= index < len(effects):
+                effect = effects[index]
+                return isinstance(effect, Mapping) and "form" not in effect
+    return False
 
 
 def _forbidden_op_errors(effects: Sequence[Effect]) -> list[ValidationError]:

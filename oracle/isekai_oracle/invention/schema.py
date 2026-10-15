@@ -22,6 +22,14 @@ from isekai_oracle.skills import clamps
 MODEL_OWNED_FIELDS = ("name", "flavor", "effects", "costs", "decay_class")
 CONDITION_FIELDS = tuple(sorted(name for name, field in EventCtx.model_fields.items() if field.is_required()))
 """The context available before a verb resolves; red/social_break arrive afterward."""
+UNEXPOSED_SIMPLE_EFFECT_FIELDS = ("damage_type",)
+"""Contract fields of a simple effect the model is not shown yet (D-SCHEMA).
+
+RFC 0012 S1 adds ``damage_type`` to the contract and holds it back here, with
+its ``DamageType`` definition, so the derived schema and every recorded prompt
+hash stay byte-identical. A3 (#693) deletes this constant and the
+``DamageType`` pop when it exposes the field.
+"""
 
 
 def skill_output_schema() -> dict[str, Any]:
@@ -31,6 +39,7 @@ def skill_output_schema() -> dict[str, Any]:
     schema["required"] = list(MODEL_OWNED_FIELDS)
     definitions = schema["$defs"]
     definitions.pop("Provenance")
+    definitions.pop("DamageType")
     definitions["SimpleEffect"] = _simple_effect_schema(definitions["SimpleEffect"])
     definitions["EffectOp"]["enum"] = [EffectOp.ADD.value, EffectOp.MUL.value]
     context = EventCtx.model_json_schema()
@@ -73,6 +82,8 @@ def _simple_effect_schema(base: dict[str, Any]) -> dict[str, Any]:
             if limits is None:
                 continue
             variant = copy.deepcopy(base)
+            for field in UNEXPOSED_SIMPLE_EFFECT_FIELDS:
+                variant["properties"].pop(field)
             variant["properties"].update(
                 target={"type": "string", "enum": targets},
                 op={"type": "string", "const": op},
