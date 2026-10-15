@@ -9,6 +9,7 @@ against; a retune of ``GAP_SCALE`` updates that directory in the same change.
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 
 import pytest
 
@@ -120,7 +121,7 @@ class TestGoldenVectors:
         at_neutral = sorted((v.actor, v.gap) for v in gap_curve_vectors().vectors if v.opposition == 50.0)
         assert len(at_neutral) >= 5, RETUNE
         values = [value for _, value in at_neutral]
-        assert all(later > earlier for earlier, later in zip(values, values[1:], strict=False)), RETUNE
+        assert all(later > earlier for earlier, later in pairwise(values)), RETUNE
 
     def test_vectors_span_the_attribute_scale(self) -> None:
         attributes = [x for v in gap_curve_vectors().vectors for x in (v.actor, v.opposition)]

@@ -48,7 +48,8 @@ def gap(actor: float, opposition: float) -> float:
     exactly 0.0 or 1.0; the interval is open to float resolution only.
     """
     if not (math.isfinite(actor) and math.isfinite(opposition)):
-        raise ValueError(f"gap needs finite attributes, got actor={actor!r} opposition={opposition!r}")
+        message = f"gap needs finite attributes, got actor={actor!r} opposition={opposition!r}"
+        raise ValueError(message)
     lead = actor - opposition
     favoured = 1.0 / (1.0 + math.exp(-abs(lead) / GAP_SCALE))
     return favoured if lead > 0 else 1.0 - favoured
