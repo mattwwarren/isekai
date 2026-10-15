@@ -55,7 +55,7 @@ func test_a_hostile_stays_idle_against_a_sneaking_body_between_the_scaled_and_un
 		. is_equal(EnemySquare.State.IDLE)
 	)
 	assert_object(_enemy._nearest_opponent_in_aggro_range()).is_null()
-	assert_array(_strike_events()).is_empty()
+	assert_array(TestSupport.strike_events()).is_empty()
 
 
 func test_a_hostile_aggros_a_standing_body_at_the_same_distance() -> void:
@@ -196,11 +196,3 @@ func _run_standing_schedule() -> Array:
 	arena_root.free()
 	EventSink.clear()
 	return record
-
-
-func _strike_events() -> Array:
-	var strikes: Array = []
-	for event in EventSink.events():
-		if event["verb"] == "strike":
-			strikes.append(event)
-	return strikes
