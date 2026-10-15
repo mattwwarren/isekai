@@ -5,8 +5,9 @@ extends GdUnitTestSuite
 # Event (top level, never ctx). `dark` and `light` are reserved: the contract
 # accepts them and nothing here gives them behavior. The validator takes the
 # whole enum from the schema, so it has no per-value branch. A suite of its own
-# because `test_contract_loader.gd` sits at the 1000-line lint cap; its fixture
-# sweeps still pick up the new fixtures by directory glob.
+# because `test_contract_loader.gd` once sat at the 1000-line lint cap; its fixture
+# sweeps now live in `test_contract_skill.gd` and `test_contract_event.gd` and still
+# pick up the new fixtures by directory glob.
 
 const VALUES := ["heat", "chill", "shock", "dark", "light"]
 const RESERVED := ["dark", "light"]

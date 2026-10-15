@@ -357,7 +357,7 @@ static func find_stairs_up(arena: Arena) -> StairsUp:
 	return arena.find_child("StairsUp", true, false) as StairsUp
 
 
-## The read+parse `test_contract_loader.gd` already does for its own fixtures,
+## The silent counterpart to `ContractFixtures.load_doc`, which asserts through the suite:
 ## promoted here so the three floor suites do not each hand-roll fixture I/O.
 ## Returns an empty dictionary when the path is unreadable or not an object —
 ## the caller asserts, since `GdUnitTestSuite`'s assertions are deliberately not

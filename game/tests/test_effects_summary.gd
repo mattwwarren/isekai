@@ -123,7 +123,7 @@ func test_verb_triple_width_matches_the_contract_loader() -> void:
 ## The `last_verbs` field name and width the game reads from `ContractLoader`
 ## are the ones `event.json` pins: a rename or a resize on either side fails
 ## here, not in some consumer that happened to restate one of them. (Lives in
-## this suite because `test_contract_loader.gd` sits at the 1000-line gdlint cap.)
+## this suite because `test_contract_loader.gd` once sat at the 1000-line gdlint cap.)
 func test_last_verbs_field_name_and_width_match_the_event_schema() -> void:
 	var schema: Variant = ContractLoader.read_json(
 		"%s/schema/event.json" % ContractLoader.contract_dir()
