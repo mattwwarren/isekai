@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import TypedDict, cast
 
 from isekai_oracle.contract.floor import Boss, Floor
 from isekai_oracle.domain.run_record import PreviousRun
@@ -27,10 +27,9 @@ def build_floor_document(
     world: str,
     floor: int,
     seed: int,
-    persona_source: PersonaSource,
-    rotation: int,
-    *,
+    *args: PersonaSource | int,
     stat_blocks: bool = False,
+    **kwargs: object,
 ) -> Floor:
     """Build ``floor``'s document in ``rotation``. Pure given a deterministic ``persona_source``.
 
@@ -44,6 +43,32 @@ def build_floor_document(
     gate off (RFC 0012 A2): a build with blocks passes a ``MintContext`` with
     ``stat_blocks`` to ``build_remembered_floor_document``.
     """
+    remaining = args
+    if "persona_source" in kwargs:
+        if remaining:
+            raise TypeError
+        persona_source = cast(PersonaSource, kwargs.pop("persona_source"))
+    elif remaining:
+        persona_source = cast(PersonaSource, remaining[0])
+        remaining = remaining[1:]
+    else:
+        raise TypeError
+
+    if "rotation" in kwargs:
+        if remaining:
+            raise TypeError
+        rotation = cast(int, kwargs.pop("rotation"))
+    elif remaining:
+        rotation = cast(int, remaining[0])
+        remaining = remaining[1:]
+    else:
+        raise TypeError
+
+    if remaining:
+        raise TypeError
+    if kwargs:
+        raise TypeError
+
     return build_remembered_floor_document(
         personas.MintContext(floor, seed, rotation, stat_blocks), world, persona_source, None
     )
