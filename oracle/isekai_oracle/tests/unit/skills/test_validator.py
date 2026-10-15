@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
 from isekai_oracle.contract import validate as contract_validate
-from isekai_oracle.contract.effect import SimpleEffect
+from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN
 from isekai_oracle.skills import validator
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
@@ -203,6 +204,65 @@ def test_accepted_skill_carries_the_scaled_effects() -> None:
     assert isinstance(effect, SimpleEffect)
     assert effect.value == pytest.approx(2.4)
     assert result.power_total == pytest.approx(abs(math.log(2.4)))
+
+
+def test_a_simple_effect_type_outside_the_enum_has_its_own_code() -> None:
+    """RFC 0012 S1: a ``damage_type`` outside the five on a simple effect is named, not lumped into ``schema``."""
+    document = make_skill_doc([make_simple()])
+    document["effects"][0]["damage_type"] = "magic"
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    codes = {error.code for error in result.errors}
+    assert result.accepted is None
+    assert "damage_type_outside_enum" in codes
+    assert any(
+        error.code == "damage_type_outside_enum" and error.path.endswith("damage_type") for error in result.errors
+    )
+    assert codes - {"damage_type_outside_enum"} <= {"schema"}
+
+
+@pytest.mark.parametrize("value", ["magic", "heat"])
+@pytest.mark.parametrize("builder", [make_chain, make_convert, make_aura], ids=["chain", "convert", "aura"])
+def test_a_composed_effect_carrying_a_type_keeps_the_schema_code(builder: Callable[[], Effect], value: str) -> None:
+    """A chain, convert or aura document has no such key.
+
+    The plain union's ``enum`` error on its simple member is not the named code.
+    """
+    document = make_skill_doc([builder()])
+    document["effects"][0]["damage_type"] = value
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    codes = {error.code for error in result.errors}
+    assert result.accepted is None
+    assert "damage_type_outside_enum" not in codes
+    assert "schema" in codes
+
+
+def test_an_explicit_null_type_keeps_the_schema_code() -> None:
+    document = make_skill_doc([make_simple()])
+    document["effects"][0]["damage_type"] = None
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    codes = {error.code for error in result.errors}
+    assert result.accepted is None
+    assert "damage_type_outside_enum" not in codes
+    assert "schema" in codes
+
+
+def test_a_typed_simple_effect_is_judged_exactly_as_an_untyped_one() -> None:
+    typed = validator.validate(
+        make_skill_doc([make_simple(damage_type="heat")]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+    untyped = validator.validate(make_skill_doc([make_simple()]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert typed.accepted is not None
+    assert isinstance(effect := typed.accepted.effects[0], SimpleEffect)
+    assert effect.damage_type == "heat"
+    assert typed.power_total == untyped.power_total
+    assert typed.scaled_by == untyped.scaled_by
 
 
 REJECTION_CASES: list[tuple[str, dict[str, Any]]] = [

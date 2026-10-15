@@ -12,6 +12,7 @@ import pytest
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.skill import Provenance
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET
+from isekai_oracle.invention.messages import prompt_response_format
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import effect_grammar_excerpt
 from isekai_oracle.invention.schema import rotation_output_schema, skill_output_schema
@@ -19,6 +20,8 @@ from isekai_oracle.skills.validator import validate as validate_skill
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 
 SIMPLE = {"target": "verb.strike.power", "op": "mul", "value": 1.05, "when": None, "duration": "instant"}
+SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "invention" / "prompt_snapshot.txt"
+DAMAGE_TYPE_VALUES = ["heat", "chill", "shock", "dark", "light"]
 
 
 def _draft(*effects: dict[str, Any]) -> dict[str, Any]:
@@ -68,10 +71,43 @@ def test_combinations_and_recursive_conditions_remain_available() -> None:
         SIMPLE | {"when": {"field": "verb.last.verb", "op": "eq", "value": "dodge"}},
         {key: value for key, value in SIMPLE.items() if key != "when"},
         {"form": "aura", "radius": 5000, "disposition_delta": 0.1, "when": None},
+        SIMPLE | {"damage_type": "heat"},
+        SIMPLE | {"damage_type": "dark"},
     ],
 )
 def test_invalid_or_unsupported_effect_structure_is_refused(effect: dict[str, Any]) -> None:
     assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(effect))
+
+
+class TestTheDamageTypeIsHeldBack:
+    """RFC 0012 S1 adds ``damage_type`` to the contract, not to the model's view of it (D-SCHEMA).
+
+    ``UNEXPOSED_SIMPLE_EFFECT_FIELDS`` keeps the derived schema byte-identical,
+    so every recorded prompt hash stands; A3 (#693) deletes the exclusion.
+    """
+
+    def test_the_derived_schema_is_the_recorded_snapshot(self) -> None:
+        response_format = prompt_response_format(SNAPSHOT_PATH.read_text())
+
+        assert response_format is not None
+        assert skill_output_schema() == response_format["json_schema"]["schema"]
+
+    def test_the_field_and_its_definition_are_absent(self) -> None:
+        encoded = json.dumps(skill_output_schema())
+
+        assert "damage_type" not in encoded
+        assert "DamageType" not in encoded
+
+    @pytest.mark.parametrize("value", DAMAGE_TYPE_VALUES)
+    def test_reserved_values_are_never_offered_to_the_model(self, value: str) -> None:
+        """No value is offered in S1, so ``dark`` and ``light`` a fortiori are not."""
+        assert f'"{value}"' not in json.dumps(skill_output_schema())
+
+    @pytest.mark.parametrize("path", validate.iter_fixtures("skill", "valid"), ids=lambda path: path.name)
+    def test_every_golden_skill_round_trips_untyped(self, path: Path) -> None:
+        dumped = validate.round_trip("skill", doc_fixture("skill", "valid", path.name))
+
+        assert "damage_type" not in json.dumps(dumped)
 
 
 @pytest.mark.parametrize("field", ["id", "trigger", "lineage", "provenance", "proficiency"])

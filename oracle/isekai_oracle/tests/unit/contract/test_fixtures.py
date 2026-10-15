@@ -133,6 +133,7 @@ MIRRORED_ENUMS = [
     (common.RumorAbout, "rumor_about"),
     (common.DownedOption, "downed_option"),
     (common.PaidWith, "paid_with"),
+    (common.DamageType, "damage_type"),
 ]
 
 
