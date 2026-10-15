@@ -19,9 +19,11 @@ const LISTENING_PHRASE := "oracle is naming what you have been doing"
 
 var _arena: Arena
 var _peer: LinkSupport.StubPeer
+var _log: TestSupport.LogCapture
 
 
 func before_test() -> void:
+	_log = TestSupport.start_log_capture()
 	EventSink.clear()
 	SkillLedger.clear()
 	_peer = LinkSupport.StubPeer.new()
@@ -32,6 +34,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	# The engine holds the logger until it is removed, so a leaked one would
+	# record the next suite's output (`--reverse` exposes that).
+	TestSupport.stop_log_capture(_log)
 	# Mode changes detach `LevelUpScreen` panels with `queue_free`; flush them so
 	# the run reports no orphans (see `test_level_up_offers.gd`).
 	await get_tree().process_frame
@@ -65,6 +70,118 @@ func test_offer_absent_shows_listening_then_falls_back_after_deadline() -> void:
 		. override_failure_message("A4: a listening deadline must not release the offer slot")
 		. is_equal(offer_id)
 	)
+	var fallbacks := _log.matching("canned fallback")
+	(
+		assert_array(fallbacks)
+		. override_failure_message("one deadline expiry is one canned fallback line")
+		. has_size(1)
+	)
+	assert_str(fallbacks[0]).contains(player.actor_id)
+	assert_str(fallbacks[0]).contains("reason=listening_deadline")
+	(
+		assert_int(_elapsed_ms(fallbacks[0]))
+		. override_failure_message("the wait the menu sat through is what the line reports")
+		. is_greater_equal(RunLevelUp.LISTENING_DEADLINE_MS)
+	)
+
+
+func test_opening_listening_logs_actor_offer_wait_and_requested_source() -> void:
+	LinkSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:open-log")
+
+	TestSupport.open_level_up_on_link(self, _arena, player)
+
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	var opens := _log.matching("listening open")
+	assert_array(opens).has_size(1)
+	assert_str(opens[0]).contains(player.actor_id)
+	assert_str(opens[0]).contains("offer_id=%s" % offer_id)
+	assert_str(opens[0]).contains("wait_ms=60000")
+	assert_str(opens[0]).contains("source=requested")
+
+
+func test_opening_a_prefetched_offer_logs_prefetched_source() -> void:
+	LinkSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:open-prefetched")
+	_arena.run_state.add_experience(75)
+	OracleLink.poll(TICK)
+	var prefetched_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	assert_str(prefetched_id).is_not_empty()
+
+	TestSupport.open_level_up_on_link(self, _arena, player)
+
+	var opens := _log.matching("listening open")
+	assert_array(opens).has_size(1)
+	assert_str(opens[0]).contains("offer_id=%s" % prefetched_id)
+	assert_str(opens[0]).contains("source=prefetched")
+
+
+func test_a_configured_wait_is_what_the_open_line_reports() -> void:
+	LinkSupport.connect_oracle_link()
+	_arena.run_level_up.configure_listening_wait(300)
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:open-wait")
+
+	TestSupport.open_level_up_on_link(self, _arena, player)
+
+	var opens := _log.matching("listening open")
+	assert_array(opens).has_size(1)
+	assert_str(opens[0]).contains("wait_ms=300000")
+
+
+## R5: `_present_next_pick` has no `_menu_is_up` guard, so the next owed pick
+## re-opens LISTENING after a grant and is logged as its own open.
+func test_a_second_owed_pick_reopens_listening_and_logs_its_own_line() -> void:
+	LinkSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:open-twice")
+	TestSupport.owe_level_up(_arena, player, 2)
+	_arena.run_level_up._present_level_up_screens()
+	OracleLink.poll(TICK)
+	var first_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	var candidate := TestSupport.make_skill({"id": "skill:first-pick"})
+	LinkSupport.deliver_offer(_peer, {"offer_id": first_id, "candidates": [candidate]})
+	assert_bool(_screen(player).choose("skill:first-pick")).is_true()
+	OracleLink.poll(TICK)
+
+	assert_bool(SkillLedger.apply_grant(player.actor_id, candidate)).is_true()
+
+	var second_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	assert_str(second_id).is_not_empty()
+	assert_str(second_id).is_not_equal(first_id)
+	var opens := _log.matching("listening open")
+	assert_array(opens).has_size(2)
+	assert_str(opens[0]).contains("offer_id=%s" % first_id)
+	assert_str(opens[1]).contains(player.actor_id)
+	assert_str(opens[1]).contains("offer_id=%s" % second_id)
+	assert_str(opens[1]).contains("source=requested")
+
+
+func test_the_log_line_builders_have_the_pinned_format() -> void:
+	(
+		assert_str(RunLevelUp.listening_open_log_line("player:1", "offer:player:1:1", 60000, true))
+		. is_equal(
+			"level-up: player:1 listening open offer_id=offer:player:1:1 wait_ms=60000 source=prefetched"
+		)
+	)
+	(
+		assert_str(
+			RunLevelUp.listening_open_log_line("player:1", "offer:player:1:2", 300000, false)
+		)
+		. is_equal(
+			"level-up: player:1 listening open offer_id=offer:player:1:2 wait_ms=300000 source=requested"
+		)
+	)
+	(
+		assert_str(RunLevelUp.canned_fallback_log_line("player:1", "listening_deadline", 61234))
+		. is_equal("level-up: player:1 canned fallback reason=listening_deadline elapsed_ms=61234")
+	)
+	(
+		assert_str(RunLevelUp.canned_fallback_log_line("player:1", "grant_timeout", -1))
+		. override_failure_message("a fallback that ended no wait has no elapsed to report")
+		. is_equal("level-up: player:1 canned fallback reason=grant_timeout elapsed_ms=none")
+	)
+	assert_str(RunLevelUp.REASON_LISTENING_DEADLINE).is_equal("listening_deadline")
+	assert_str(RunLevelUp.REASON_OFFER_EXHAUSTED).is_equal("offer_exhausted")
+	assert_str(RunLevelUp.REASON_GRANT_TIMEOUT).is_equal("grant_timeout")
 
 
 func test_offline_shows_canned_upgrades() -> void:
@@ -83,6 +200,16 @@ func test_offline_shows_canned_upgrades() -> void:
 		assert_bool(_arena.run_level_up._offer_state.is_empty())
 		. override_failure_message("the offline sandbox tracks no offers at all")
 		. is_true()
+	)
+	(
+		assert_array(_log.matching("listening open"))
+		. override_failure_message("oracle unavailable never opens LISTENING (unlogged by design)")
+		. is_empty()
+	)
+	(
+		assert_array(_log.matching("canned fallback"))
+		. override_failure_message("a canned menu that is not a fallback caller stays unlogged")
+		. is_empty()
 	)
 
 	assert_bool(screen.choose(canned_ids[0])).is_true()
@@ -239,6 +366,12 @@ func test_no_poll_goes_out_without_a_listening_menu() -> void:
 
 func _screen(player: PlayerActor) -> LevelUpScreen:
 	return player._level_up_screen()
+
+
+## The `elapsed_ms=` figure on a `canned fallback` line, or -1 when it is `none`.
+func _elapsed_ms(line: String) -> int:
+	var found := RegEx.create_from_string("elapsed_ms=(\\d+)").search(line)
+	return int(found.get_string(1)) if found != null else -1
 
 
 func _ack_count() -> int:

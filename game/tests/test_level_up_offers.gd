@@ -24,9 +24,11 @@ const TICK := 1.0 / 60.0
 
 var _arena: Arena
 var _peer: LinkSupport.StubPeer
+var _log: TestSupport.LogCapture
 
 
 func before_test() -> void:
+	_log = TestSupport.start_log_capture()
 	EventSink.clear()
 	SkillLedger.clear()
 	_peer = LinkSupport.StubPeer.new()
@@ -37,6 +39,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	# Removed first: the engine holds the logger until then, so a leaked one would
+	# record the next suite's output.
+	TestSupport.stop_log_capture(_log)
 	# `LevelUpScreen._rebuild()` detaches the previous panel with `remove_child`
 	# and `queue_free`, so every mode change this suite drives leaves a subtree
 	# alive-but-detached until the free queue flushes. These tests change mode
@@ -96,6 +101,16 @@ func test_offer_exhausted_falls_back_immediately() -> void:
 		assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id))
 		. override_failure_message("nothing was invented, so nothing is worth holding the slot for")
 		. is_empty()
+	)
+	var fallbacks := _log.matching("canned fallback")
+	assert_array(fallbacks).has_size(1)
+	assert_str(fallbacks[0]).contains(player.actor_id)
+	assert_str(fallbacks[0]).contains("reason=offer_exhausted")
+	assert_str(fallbacks[0]).contains("elapsed_ms=")
+	(
+		assert_str(fallbacks[0])
+		. override_failure_message("LISTENING had opened, so the wait it ended is reported")
+		. not_contains("elapsed_ms=none")
 	)
 
 
@@ -250,6 +265,34 @@ func test_offer_abandoned_after_ttl_frees_the_slot() -> void:
 	OracleLink.poll(TICK)
 
 	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST)).has_size(2)
+	assert_array(_log.matching("abandoned, no answer within")).has_size(1)
+	(
+		assert_array(_log.matching("canned fallback"))
+		. override_failure_message("the TTL leg releases the slot; it shows no canned menu")
+		. is_empty()
+	)
+
+
+## `_maybe_prefetch_offer` is the third writer of `listening_until_ms = 0`, and
+## the only one that does not consume the open stamp. A stamp left from an open
+## the TTL abandoned must not survive to date a later fallback line.
+func test_a_prefetch_re_request_clears_a_stale_listening_stamp() -> void:
+	LinkSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:stale-stamp")
+	_arena.run_level_up._offer_state[player.actor_id] = {
+		"offer_id": "", "listening_until_ms": 0, "listening_opened_ms": Time.get_ticks_msec()
+	}
+
+	_arena.run_state.add_experience(75)
+	OracleLink.poll(TICK)
+
+	assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)).is_not_empty()
+	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
+	(
+		assert_int(int(state.get("listening_opened_ms", -1)))
+		. override_failure_message("a re-request must not carry the abandoned open's stamp")
+		. is_equal(0)
+	)
 
 
 func test_two_players_level_up_independently_with_own_offers() -> void:
