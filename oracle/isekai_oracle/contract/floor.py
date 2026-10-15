@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from isekai_oracle.contract.common import (
     ActorKind,
     ContractModel,
+    DamageType,
     FloorEventKind,
     NonEmptyStr,
     RoomKind,
@@ -20,7 +22,76 @@ PERSONA_TEXT_MAX_LEN = 400
 EDGE_LEN = 2
 RESPAWN_AFTER_TICKS_FIELD = "respawn_after_ticks"
 
+ATTRIBUTE_SCALE_MIN = 0
+ATTRIBUTE_SCALE_MAX = 100
+"""A body's attribute scale, inclusive at both ends (RFC 0012 S2). Also written in
+``floor.json``'s ``attribute_score`` and ``contract_floor_checks.gd``; the unit
+test ties the schema to these, and the drift matrix ties the game to the schema."""
+RESIST_MIN = -1.0
+RESIST_MAX = 1.0
+"""A body's resistance range per damage type, closed (RFC 0012 S2): -1 is a full
+weakness, 1 full resistance, and damage is multiplied by ``1 - resist``. Written
+in the same three places as the attribute scale."""
+ATTRIBUTE_OUTSIDE_SCALE = "attribute_outside_scale"
+"""The pydantic error type an attribute off the scale raises, distinct from a resist's."""
+RESIST_OUTSIDE_RANGE = "resist_outside_range"
+"""The pydantic error type a resist out of range raises, distinct from an attribute's."""
+
 Edge = Annotated[list[NonEmptyStr], Field(min_length=EDGE_LEN, max_length=EDGE_LEN)]
+
+
+def _within_attribute_scale(value: int) -> int:
+    """Inclusive at both ends; written as a negated range, the way ``_within_resist_range`` is."""
+    if not (ATTRIBUTE_SCALE_MIN <= value <= ATTRIBUTE_SCALE_MAX):
+        msg = "attribute {value} is outside the {minimum}..{maximum} scale"
+        raise PydanticCustomError(
+            ATTRIBUTE_OUTSIDE_SCALE,
+            msg,
+            {"value": value, "minimum": ATTRIBUTE_SCALE_MIN, "maximum": ATTRIBUTE_SCALE_MAX},
+        )
+    return value
+
+
+def _within_resist_range(value: float) -> float:
+    """Written as a negated range so NaN, which no comparison holds for, is refused."""
+    if not (RESIST_MIN <= value <= RESIST_MAX):
+        msg = "resist {value} is outside the closed {minimum}..{maximum} range"
+        raise PydanticCustomError(
+            RESIST_OUTSIDE_RANGE, msg, {"value": value, "minimum": RESIST_MIN, "maximum": RESIST_MAX}
+        )
+    return value
+
+
+AttributeScore = Annotated[int, AfterValidator(_within_attribute_scale)]
+ResistValue = Annotated[float, AfterValidator(_within_resist_range)]
+
+
+class AttributeBlock(ContractModel):
+    """The six attributes a spawn, persona or boss carries so a gap has another side (RFC 0012 S2, D-GAP).
+
+    All six together, for ``link_message.Attributes``'s reason: a block naming
+    only some could not be told apart from one reporting the rest as zero.
+    Absolute whole numbers on the 0..100 scale, not bonuses over a base.
+    """
+
+    dex: AttributeScore
+    str: AttributeScore
+    wis: AttributeScore
+    cha: AttributeScore
+    con: AttributeScore
+    lck: AttributeScore
+
+
+Resist = dict[DamageType, ResistValue]
+"""A body's signed resistance per damage type (D-TYPE); a type left out is 0, and ``{}`` means the same as absent."""
+
+
+def _reject_null_stat_block(value: object) -> object:
+    """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+    if value is None:
+        msg = "attributes and resist must be omitted, not null: absent means neutral and no resistance"
+        raise ValueError(msg)
+    return value
 
 
 class Room(ContractModel):
@@ -40,6 +111,15 @@ class Spawn(ContractModel):
     persona_id: NonEmptyStr | None
     hp_max: Annotated[int, Field(ge=0)]
     strike_power: Annotated[int, Field(ge=0)]
+    attributes: AttributeBlock | None = None
+    """The six attributes this body carries (RFC 0012 S2); absent means none, exactly as before."""
+    resist: Resist | None = None
+    """This body's signed resistance per damage type (RFC 0012 S2); absent means none in any type."""
+
+    @field_validator("attributes", "resist", mode="before")
+    @classmethod
+    def _stat_block_is_absent_not_null(cls, value: object) -> object:
+        return _reject_null_stat_block(value)
 
 
 PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
@@ -75,6 +155,16 @@ class Persona(ContractModel):
     source: PersonaTextSource | None = None
     """Where this persona's text came from; absent means written before the field,
     treated as ``recorded``."""
+    attributes: AttributeBlock | None = None
+    """The six attributes this persona carries (RFC 0012 S2). Her neutral spawn may
+    carry its own; which governs is A2/B3's call, not the contract's."""
+    resist: Resist | None = None
+    """This persona's signed resistance per damage type (RFC 0012 S2)."""
+
+    @field_validator("attributes", "resist", mode="before")
+    @classmethod
+    def _stat_block_is_absent_not_null(cls, value: object) -> object:
+        return _reject_null_stat_block(value)
 
     @field_validator("lineage", "source", mode="before")
     @classmethod
@@ -97,6 +187,15 @@ class Boss(ContractModel):
     telegraph_tier: Annotated[int, Field(ge=0)]
     hp_max: Annotated[int, Field(ge=0)]
     will_max: Annotated[int, Field(ge=0)]
+    attributes: AttributeBlock | None = None
+    """The six attributes the boss carries (RFC 0012 S2)."""
+    resist: Resist | None = None
+    """The boss's signed resistance per damage type (RFC 0012 S2)."""
+
+    @field_validator("attributes", "resist", mode="before")
+    @classmethod
+    def _stat_block_is_absent_not_null(cls, value: object) -> object:
+        return _reject_null_stat_block(value)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -149,7 +248,7 @@ class FloorEvent(ContractModel):
         return self
 
 
-__all__ = ["Boss", "Edge", "Floor", "FloorEvent", "Persona", "Room", "Rumor", "Spawn"]
+__all__ = ["AttributeBlock", "Boss", "Edge", "Floor", "FloorEvent", "Persona", "Room", "Rumor", "Spawn"]
 
 
 class Floor(ContractModel):

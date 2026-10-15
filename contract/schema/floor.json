@@ -142,6 +142,14 @@
           "description": "What one of this entry's strikes takes off the player (D-FODDER).",
           "type": "integer",
           "minimum": 0
+        },
+        "attributes": {
+          "description": "The six attributes this body carries so a gap has another side (RFC 0012 S2, D-GAP): all six together, each a whole number from 0 to 100. Optional, and never null: absent means the body carries none and behaves exactly as before.",
+          "$ref": "#/$defs/attribute_block"
+        },
+        "resist": {
+          "description": "How much this body resists each damage type (RFC 0012 S2, D-TYPE), signed: negative is a weakness, 0 is none, 1 is full, and damage of that type is multiplied by one minus the value. A type left out is 0. Optional, and never null: absent means no resistance in any type and behaves exactly as before.",
+          "$ref": "#/$defs/resist"
         }
       },
       "required": [
@@ -199,6 +207,14 @@
           "description": "Where this persona's text came from: `recorded` for a recorded capture, `model` for a live model call (RFC 0010). Optional, and never null: absent means written before the field, treated as `recorded`.",
           "type": "string",
           "enum": ["recorded", "model"]
+        },
+        "attributes": {
+          "description": "The six attributes this body carries so a gap has another side (RFC 0012 S2, D-GAP): all six together, each a whole number from 0 to 100. Optional, and never null: absent means the body carries none and behaves exactly as before.",
+          "$ref": "#/$defs/attribute_block"
+        },
+        "resist": {
+          "description": "How much this body resists each damage type (RFC 0012 S2, D-TYPE), signed: negative is a weakness, 0 is none, 1 is full, and damage of that type is multiplied by one minus the value. A type left out is 0. Optional, and never null: absent means no resistance in any type and behaves exactly as before.",
+          "$ref": "#/$defs/resist"
         }
       },
       "required": ["id", "name", "room", "archetype", "text", "rumors", "disposition", "will_max", "hp_max"],
@@ -217,10 +233,44 @@
         "archetype": { "type": "string", "minLength": 1 },
         "telegraph_tier": { "type": "integer", "minimum": 0 },
         "hp_max": { "type": "integer", "minimum": 0 },
-        "will_max": { "type": "integer", "minimum": 0 }
+        "will_max": { "type": "integer", "minimum": 0 },
+        "attributes": {
+          "description": "The six attributes this body carries so a gap has another side (RFC 0012 S2, D-GAP): all six together, each a whole number from 0 to 100. Optional, and never null: absent means the body carries none and behaves exactly as before.",
+          "$ref": "#/$defs/attribute_block"
+        },
+        "resist": {
+          "description": "How much this body resists each damage type (RFC 0012 S2, D-TYPE), signed: negative is a weakness, 0 is none, 1 is full, and damage of that type is multiplied by one minus the value. A type left out is 0. Optional, and never null: absent means no resistance in any type and behaves exactly as before.",
+          "$ref": "#/$defs/resist"
+        }
       },
       "required": ["room", "archetype", "telegraph_tier", "hp_max", "will_max"],
       "additionalProperties": false
+    },
+    "attribute_score": {
+      "description": "One attribute of a hostile or persona on the 0..100 scale (RFC 0012 S2, D-GAP). A whole number, inclusive at both ends.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "attribute_block": {
+      "description": "The six attributes a body carries so a gap has another side (RFC 0012 S2). All six together, the way `link_message.json` names its attributes: a partial block could not be told from an unreported one. Absolute values on the 0..100 scale, not bonuses over a base.",
+      "type": "object",
+      "properties": {
+        "dex": { "$ref": "#/$defs/attribute_score" },
+        "str": { "$ref": "#/$defs/attribute_score" },
+        "wis": { "$ref": "#/$defs/attribute_score" },
+        "cha": { "$ref": "#/$defs/attribute_score" },
+        "con": { "$ref": "#/$defs/attribute_score" },
+        "lck": { "$ref": "#/$defs/attribute_score" }
+      },
+      "required": ["dex", "str", "wis", "cha", "con", "lck"],
+      "additionalProperties": false
+    },
+    "resist": {
+      "description": "A body's signed resistance per damage type (D-TYPE): negative is a weakness, 0 is none, 1 is full, and damage of a type is multiplied by one minus the value (0.5 deals half, -0.5 deals one and a half times). Keys are `common.json#/$defs/damage_type`, reserved `dark` and `light` included; a type left out is 0. Closed range -1..1, inclusive. An empty object is legal and means the same as absent.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.json#/$defs/damage_type" },
+      "additionalProperties": { "type": "number", "minimum": -1, "maximum": 1 }
     },
     "floor_event": {
       "description": "A seeded opportunity or complication in one room. `name`, `will_max` and `motif_id` describe floor five's bravest (D-BRAVEST, RFC 0008) and ride only a `miniboss` event; each is optional even there, and never null, so a document written before the bravest had them keeps validating.",

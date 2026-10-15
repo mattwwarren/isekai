@@ -3,7 +3,12 @@ extends GdUnitTestSuite
 # The floor document against its golden fixtures: the directory sweep, then
 # floor five's bravest, a boss's own name and a rotation-one floor. Split out of
 # `test_contract_loader.gd` by document (#712); the calm fixtures whose reason
-# the bravest case cites live in `test_contract_link_message.gd`.
+# the bravest case cites live in `test_contract_link_message.gd`. The stat
+# block a spawn, persona or boss may carry (RFC 0012 S2) closes the file.
+
+const STAT_BLOCK_FIXTURE := "09_hostile_attributes_and_resist.json"
+const STAT_BLOCK_BOUNDS := "10_stat_block_at_its_bounds.json"
+const STAT_BLOCK_ERASE := "<erase>"
 
 
 func after_test() -> void:
@@ -129,6 +134,144 @@ func test_a_rotation_one_floor_is_accepted_and_its_fields_are_held_to_grammar() 
 		assert_array(errors).override_failure_message("%s: got %s" % [case, errors]).contains(
 			[case[2]]
 		)
+
+
+## A spawn, a persona and a boss may carry the six attributes and a resist map
+## (RFC 0012 S2); both are optional, so the persona and spawn without them sit
+## beside the ones with them in the same document.
+func test_a_floor_carrying_stat_blocks_is_accepted_with_its_blocks_intact() -> void:
+	var doc: Dictionary = ContractFixtures.load_doc(self, _floor_fixture_path(STAT_BLOCK_FIXTURE))
+
+	var errors: Array = ContractLoader.validate("floor", doc)
+
+	(
+		assert_array(errors)
+		. override_failure_message("the stat-block floor should be accepted, got %s" % str(errors))
+		. is_empty()
+	)
+	var hostile: Dictionary = doc["spawns"][0]
+	assert_int(int(hostile["attributes"]["str"])).is_equal(70)
+	assert_float(float(hostile["resist"]["heat"])).is_equal(0.5)
+	assert_float(float(hostile["resist"]["chill"])).is_equal(-0.5)
+	assert_int(int(doc["personas"][0]["attributes"]["wis"])).is_equal(80)
+	assert_float(float(doc["boss"]["resist"]["heat"])).is_equal(0.75)
+	for key in ContractFloorChecks.STAT_BLOCK_KEYS:
+		assert_bool((doc["personas"][1] as Dictionary).has(key)).is_false()
+		assert_bool((doc["spawns"][2] as Dictionary).has(key)).is_false()
+
+
+## Every attribute at 0 or 100 and every resist at -1, 0 or 1, the reserved
+## `dark` and `light` included, is inside the grammar; an empty map is too.
+func test_a_stat_block_at_its_bounds_is_accepted() -> void:
+	var doc: Dictionary = ContractFixtures.load_doc(self, _floor_fixture_path(STAT_BLOCK_BOUNDS))
+
+	var errors: Array = ContractLoader.validate("floor", doc)
+
+	(
+		assert_array(errors)
+		. override_failure_message("the at-bounds floor should be accepted, got %s" % str(errors))
+		. is_empty()
+	)
+	assert_float(float(doc["spawns"][0]["resist"]["dark"])).is_equal(-1.0)
+	assert_float(float(doc["spawns"][0]["resist"]["light"])).is_equal(1.0)
+	assert_int(int(doc["spawns"][0]["attributes"]["str"])).is_equal(100)
+	assert_dict(doc["spawns"][1]["resist"]).is_empty()
+
+
+## Each case edits one key of one carrier of the stat-block floor and names
+## the one message it must draw, so nothing else is emitted. `""` replaces the
+## whole field; `STAT_BLOCK_ERASE` removes the key instead of setting it.
+func test_a_stat_block_is_held_to_its_grammar() -> void:
+	var scale_code: String = ContractFloorChecks.ATTRIBUTE_OUTSIDE_SCALE
+	var range_code: String = ContractFloorChecks.RESIST_OUTSIDE_RANGE
+	var cases := [
+		["spawn", "attributes", "str", 101, "floor.spawns[0].attributes.str: %s" % scale_code],
+		["persona", "attributes", "dex", -1, "floor.personas[0].attributes.dex: %s" % scale_code],
+		["boss", "attributes", "con", 50.5, "floor.boss.attributes.con: expected an integer"],
+		[
+			"spawn",
+			"attributes",
+			"lck",
+			STAT_BLOCK_ERASE,
+			"floor.spawns[0].attributes: missing required key lck"
+		],
+		["spawn", "attributes", "luck", 50, "floor.spawns[0].attributes: unexpected key luck"],
+		["spawn", "attributes", "", null, "floor.spawns[0].attributes: expected an object"],
+		["spawn", "resist", "heat", 1.5, "floor.spawns[0].resist.heat: %s" % range_code],
+		["boss", "resist", "heat", -1.5, "floor.boss.resist.heat: %s" % range_code],
+		[
+			"persona",
+			"resist",
+			"",
+			{"magic": 0.5},
+			"floor.personas[0].resist: magic is not a legal damage type"
+		],
+		["spawn", "resist", "", null, "floor.spawns[0].resist: expected an object"],
+		["spawn", "resist", "heat", "half", "floor.spawns[0].resist.heat: expected a number"],
+	]
+	for case: Array in cases:
+		var doc: Dictionary = ContractFixtures.load_doc(
+			self, _floor_fixture_path(STAT_BLOCK_FIXTURE)
+		)
+		var carrier := _stat_block_carrier(doc, case[0])
+		if case[2] == "":
+			carrier[case[1]] = case[3]
+		elif typeof(case[3]) == TYPE_STRING and case[3] == STAT_BLOCK_ERASE:
+			(carrier[case[1]] as Dictionary).erase(case[2])
+		else:
+			carrier[case[1]][case[2]] = case[3]
+
+		var errors: Array = ContractLoader.validate("floor", doc)
+
+		(
+			assert_array(errors)
+			. override_failure_message("%s: expected [%s], got %s" % [case, case[4], errors])
+			. is_equal([case[4]])
+		)
+
+
+## An attribute off the scale and a resist out of range are told apart by the
+## message alone, the game's half of the distinct signal the oracle's error
+## types give.
+func test_the_two_out_of_bounds_messages_differ() -> void:
+	assert_str(ContractFloorChecks.ATTRIBUTE_OUTSIDE_SCALE).is_not_equal(
+		ContractFloorChecks.RESIST_OUTSIDE_RANGE
+	)
+
+
+## Every damage type is a legal resist key, reserved ones included. The
+## vocabulary is loaded lazily, so it is read only after the loader has run;
+## an empty list would make the loop pass on nothing.
+func test_every_damage_type_is_a_legal_resist_key() -> void:
+	assert_str(ContractLoader.contract_dir()).is_not_empty()
+	var damage_types: Array = ContractLoader._damage_types
+	assert_array(damage_types).is_not_empty()
+	for damage_type: String in damage_types:
+		var doc: Dictionary = ContractFixtures.load_doc(
+			self, _floor_fixture_path(STAT_BLOCK_FIXTURE)
+		)
+		doc["spawns"][0]["resist"] = {damage_type: -0.5}
+		doc["personas"][0]["resist"] = {damage_type: 1.0}
+		doc["boss"]["resist"] = {damage_type: -1.0}
+
+		var errors: Array = ContractLoader.validate("floor", doc)
+
+		(
+			assert_array(errors)
+			. override_failure_message(
+				"%s should be a legal resist key, got %s" % [damage_type, errors]
+			)
+			. is_empty()
+		)
+
+
+func _stat_block_carrier(doc: Dictionary, carrier: String) -> Dictionary:
+	match carrier:
+		"spawn":
+			return doc["spawns"][0]
+		"persona":
+			return doc["personas"][0]
+	return doc["boss"]
 
 
 func _floor_fixture_path(file_name: String) -> String:
