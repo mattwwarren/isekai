@@ -76,7 +76,7 @@ func test_a_server_level_up_replicates_to_the_owning_client() -> void:
 	var client_actor: PlayerActor = bodies["client"]
 	await _frame_on_both(server_actor, client_actor)
 
-	_net.server_arena.run_state.upgrade_levels["silver_tongue"] = 1
+	_net.server_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
 	_net.server_arena.run_state.apply_to_player(server_actor)
 
 	var expected := FRAME_WIS + SILVER_TONGUE_WIS
@@ -100,7 +100,7 @@ func test_a_client_apply_to_player_ends_at_the_servers_value_with_no_local_delta
 	_forget_applied_levels(client_actor)
 	var power_before := _social_power(client_actor)
 
-	_net.client_arena.run_state.upgrade_levels["silver_tongue"] = 1
+	_net.client_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
 	_net.client_arena.run_state.apply_to_player(client_actor)
 
 	(
@@ -113,7 +113,9 @@ func test_a_client_apply_to_player_ends_at_the_servers_value_with_no_local_delta
 		. override_failure_message("the client added the level-up delta to its replicated store")
 		. is_equal_approx(expected, EPSILON)
 	)
-	assert_float(float(client_actor.attributes["wis"])).is_equal_approx(expected, EPSILON)
+	assert_float(float(client_actor.attributes[ActorAttributes.WIS])).is_equal_approx(
+		expected, EPSILON
+	)
 	assert_dict(client_actor.attributes).is_equal(server_actor.attributes)
 	await _net.advance_frames(self, 4)
 	assert_float(client_actor.wis).is_equal_approx(expected, EPSILON)
@@ -140,7 +142,7 @@ func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
 	await _net.pump_until(
 		func() -> bool:
 			var levels: Dictionary = client_actor.get_meta("run_upgrade_levels", {})
-			if int(levels.get("silver_tongue", 0)) != 1:
+			if int(levels.get(RunState.SILVER_TONGUE_UPGRADE_ID, 0)) != 1:
 				return false
 			seen[0] = client_actor.wis
 			return true
@@ -187,7 +189,7 @@ func _frame_on_both(server_actor: PlayerActor, client_actor: PlayerActor) -> voi
 ## client. Returns the wis both copies should now hold.
 func _server_level_up_landed(server_actor: PlayerActor, client_actor: PlayerActor) -> float:
 	await _frame_on_both(server_actor, client_actor)
-	_net.server_arena.run_state.upgrade_levels["silver_tongue"] = 1
+	_net.server_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
 	_net.server_arena.run_state.apply_to_player(server_actor)
 	var expected := FRAME_WIS + SILVER_TONGUE_WIS
 	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.wis, expected))
@@ -211,7 +213,14 @@ func _social_power(actor: PlayerActor) -> float:
 
 ## Six values with `wis` varied, each off neutral so none can pass by default.
 func _attrs(wis: float) -> Dictionary:
-	return {"dex": 41.5, "str": 33.0, "wis": wis, "cha": 52.0, "con": 19.75, "lck": 6.0}
+	return {
+		ActorAttributes.DEX: 41.5,
+		ActorAttributes.STR: 33.0,
+		ActorAttributes.WIS: wis,
+		ActorAttributes.CHA: 52.0,
+		ActorAttributes.CON: 19.75,
+		ActorAttributes.LCK: 6.0,
+	}
 
 
 ## Waits for `actor_id` to reach the client, then for `done` to hold of the

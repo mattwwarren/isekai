@@ -15,7 +15,12 @@ const _FIXTURE_VERBS := {
 }
 ## The `attributes` object of `16_refresh_with_attributes.json`, verbatim.
 const _FIXTURE_ATTRIBUTES := {
-	"dex": 41.5, "str": 33.0, "wis": 28.25, "cha": 52.0, "con": 19.75, "lck": 6.0
+	ActorAttributes.DEX: 41.5,
+	ActorAttributes.STR: 33.0,
+	ActorAttributes.WIS: 28.25,
+	ActorAttributes.CHA: 52.0,
+	ActorAttributes.CON: 19.75,
+	ActorAttributes.LCK: 6.0,
 }
 
 var _peer: LinkSupport.StubPeer
@@ -373,7 +378,7 @@ func test_a_refresh_with_a_partial_attributes_object_is_rejected_and_emits_nothi
 		func(_actor_id: String, _attributes: Dictionary) -> void: seen.append(true)
 	)
 	var partial := _FIXTURE_ATTRIBUTES.duplicate()
-	partial.erase("lck")
+	partial.erase(ActorAttributes.LCK)
 
 	_peer.deliver(_attributes_refresh_frame(1, 3, "player:1", partial))
 	OracleLink.poll(TestSupport.LINK_TICK)
@@ -426,5 +431,9 @@ func _vitals_refresh_frame(
 func _attributes_refresh_frame(
 	seq: int, floor: int, actor_id: String, attributes: Dictionary
 ) -> Dictionary:
-	var payload := {"floor": floor, "actor": actor_id, "attributes": attributes}
+	var payload := {
+		"floor": floor,
+		"actor": actor_id,
+		ActorAttributes.ATTRIBUTES_FIELD: attributes,
+	}
 	return {"type": "refresh", "seq": seq, "payload": payload}

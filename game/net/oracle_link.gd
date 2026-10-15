@@ -426,8 +426,10 @@ func receive_frame(frame: Variant) -> void:
 				vitals_received.emit(str(payload["actor"]), payload["vitals"])
 			if payload.has("verbs"):
 				verbs_received.emit(str(payload["actor"]), payload["verbs"])
-			if payload.has("attributes"):
-				attributes_received.emit(str(payload["actor"]), payload["attributes"])
+			if payload.has(ActorAttributes.ATTRIBUTES_FIELD):
+				attributes_received.emit(
+					str(payload["actor"]), payload[ActorAttributes.ATTRIBUTES_FIELD]
+				)
 			if payload.has(ContractLinkChecks.SLOTS_FIELD):
 				var slots: Dictionary = payload[ContractLinkChecks.SLOTS_FIELD]
 				# Reconciled first, so every subscriber reads the settled ledger.

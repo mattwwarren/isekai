@@ -22,6 +22,7 @@ signal experience_changed(level: int, percent: float)
 signal ember_spent(actor_id: String, floor: int, payer: String)
 
 const MAX_UPGRADE_LEVEL := 5
+const SILVER_TONGUE_UPGRADE_ID := "silver_tongue"
 const START_LEVEL := 1
 const DEFEAT_XP_BASE := 50
 const DEFEAT_XP_FLOOR_STEP := 10
@@ -43,7 +44,6 @@ const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 const BODY_SLOTS_KEY := "body_slots"
 const LEVEL_UPS_PENDING_KEY := "level_ups_pending"
-
 const UPGRADE_DEFS := [
 	{
 		"id": "quickstep",
@@ -70,7 +70,7 @@ const UPGRADE_DEFS := [
 		"description": "+6 strike power and +10 strike reach.",
 	},
 	{
-		"id": "silver_tongue",
+		"id": SILVER_TONGUE_UPGRADE_ID,
 		"category": "social",
 		"name": "Silver Tongue",
 		"description": "+5 social power, +4 WIS and cheaper conversations.",

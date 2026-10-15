@@ -16,11 +16,21 @@ const VALID_DIR := "%s/fixtures/link_message/valid/%s"
 const ATTRIBUTES_FIXTURE := "16_refresh_with_attributes.json"
 ## Fixture 16's six values, verbatim.
 const FIXTURE_ATTRIBUTES := {
-	"dex": 41.5, "str": 33.0, "wis": 28.25, "cha": 52.0, "con": 19.75, "lck": 6.0
+	ActorAttributes.DEX: 41.5,
+	ActorAttributes.STR: 33.0,
+	ActorAttributes.WIS: 28.25,
+	ActorAttributes.CHA: 52.0,
+	ActorAttributes.CON: 19.75,
+	ActorAttributes.LCK: 6.0,
 }
 ## A second frame's values, every one of them moved.
 const NEWER_ATTRIBUTES := {
-	"dex": 12.0, "str": 64.5, "wis": 90.0, "cha": 3.25, "con": 77.0, "lck": 41.0
+	ActorAttributes.DEX: 12.0,
+	ActorAttributes.STR: 64.5,
+	ActorAttributes.WIS: 90.0,
+	ActorAttributes.CHA: 3.25,
+	ActorAttributes.CON: 77.0,
+	ActorAttributes.LCK: 41.0,
 }
 ## Fixture 16's floor is 3; the arena stands on 0, so its refresh re-reads nothing.
 const FRAME_FLOOR := 3
@@ -95,7 +105,11 @@ func test_a_newer_frame_replaces_the_values() -> void:
 	_connect_link()
 	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
 
-	_deliver(_refresh_frame(14, FRAME_FLOOR, {"actor": ACTOR, "attributes": NEWER_ATTRIBUTES}))
+	_deliver(
+		_refresh_frame(
+			14, FRAME_FLOOR, {"actor": ACTOR, ActorAttributes.ATTRIBUTES_FIELD: NEWER_ATTRIBUTES}
+		)
+	)
 
 	_assert_attributes(_player, NEWER_ATTRIBUTES)
 
@@ -107,16 +121,20 @@ func test_there_is_one_wis_the_frame_and_the_level_up_write_the_same_store() -> 
 	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
 	assert_float(_player.wis).is_equal(28.25)
 
-	_arena.run_state.upgrade_levels["silver_tongue"] = 1
+	_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
 	_arena.run_state.apply_to_player(_player)
 	assert_float(_player.wis).is_equal_approx(28.25 + SILVER_TONGUE_WIS, 0.0001)
-	assert_float(float(_player.attributes["wis"])).is_equal_approx(32.25, 0.0001)
+	assert_float(float(_player.attributes[ActorAttributes.WIS])).is_equal_approx(32.25, 0.0001)
 
 	_player.wis = 70.0
-	assert_float(float(_player.attributes["wis"])).is_equal(70.0)
+	assert_float(float(_player.attributes[ActorAttributes.WIS])).is_equal(70.0)
 
-	_deliver(_refresh_frame(14, FRAME_FLOOR, {"actor": ACTOR, "attributes": NEWER_ATTRIBUTES}))
-	assert_float(_player.wis).is_equal(float(NEWER_ATTRIBUTES["wis"]))
+	_deliver(
+		_refresh_frame(
+			14, FRAME_FLOOR, {"actor": ACTOR, ActorAttributes.ATTRIBUTES_FIELD: NEWER_ATTRIBUTES}
+		)
+	)
+	assert_float(_player.wis).is_equal(float(NEWER_ATTRIBUTES[ActorAttributes.WIS]))
 
 
 ## The convention at `verb_controller.gd:83-85`: a synchronizer watches the
@@ -128,11 +146,11 @@ func test_setting_wis_reassigns_the_store_rather_than_editing_it() -> void:
 	_player.wis = 70.0
 
 	(
-		assert_float(float(before.get("wis", -1.0)))
+		assert_float(float(before.get(ActorAttributes.WIS, -1.0)))
 		. override_failure_message("the old dictionary was edited in place")
 		. is_equal(28.25)
 	)
-	assert_float(float(_player.attributes["wis"])).is_equal(70.0)
+	assert_float(float(_player.attributes[ActorAttributes.WIS])).is_equal(70.0)
 
 
 ## `RunState.new()` callers outside any tree (`test_player_vitals.gd`) still
@@ -149,7 +167,7 @@ func test_a_bump_on_a_detached_body_still_writes() -> void:
 func test_a_level_up_before_any_frame_leaves_a_partial_store_that_reads_neutral() -> void:
 	ActorAttributes.bump(_player, ActorAttributes.WIS, SILVER_TONGUE_WIS)
 
-	assert_dict(_player.attributes).is_equal({"wis": 54.0})
+	assert_dict(_player.attributes).is_equal({ActorAttributes.WIS: 54.0})
 	assert_float(ActorAttributes.value(_player.attributes, ActorAttributes.DEX)).is_equal(50.0)
 
 
@@ -180,7 +198,9 @@ func test_a_frame_for_an_unhosted_body_changes_nothing() -> void:
 
 	_deliver(
 		_refresh_frame(
-			13, FRAME_FLOOR, {"actor": "player:stranger", "attributes": FIXTURE_ATTRIBUTES}
+			13,
+			FRAME_FLOOR,
+			{"actor": "player:stranger", ActorAttributes.ATTRIBUTES_FIELD: FIXTURE_ATTRIBUTES},
 		)
 	)
 
@@ -189,7 +209,7 @@ func test_a_frame_for_an_unhosted_body_changes_nothing() -> void:
 
 
 func test_value_falls_back_to_neutral_per_key() -> void:
-	var store := {"wis": 12.5}
+	var store := {ActorAttributes.WIS: 12.5}
 
 	assert_float(ActorAttributes.value(store, ActorAttributes.WIS)).is_equal(12.5)
 	assert_float(ActorAttributes.value(store, ActorAttributes.DEX)).is_equal(50.0)

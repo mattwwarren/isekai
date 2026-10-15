@@ -24,13 +24,15 @@ extends RefCounted
 ## parity requirement pinned against the gap vectors by `test_gap_curve.gd`.
 const NEUTRAL := 50.0
 
-## The six keys `ContractLinkChecks._validate_attributes` requires of a frame.
+## The refresh payload field and the six keys its contract validator requires.
+const ATTRIBUTES_FIELD := "attributes"
 const DEX := "dex"
 const STR := "str"
 const WIS := "wis"
 const CHA := "cha"
 const CON := "con"
 const LCK := "lck"
+const ATTRIBUTE_KEYS := [DEX, STR, WIS, CHA, CON, LCK]
 
 
 ## `key`'s value in `store`, or `NEUTRAL` when the store does not hold it.
