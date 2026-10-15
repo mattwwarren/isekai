@@ -894,12 +894,3 @@ static func live_offer_id(run_level_up: RunLevelUp, actor_id: String) -> String:
 static func place_at_edge_gap(mover: Actor, anchor: Actor, gap_px: float) -> void:
 	var origin_gap := gap_px + anchor.half_extent() + mover.half_extent()
 	mover.global_position = anchor.global_position + Vector2(origin_gap, 0.0)
-
-
-## Returns the events emitted for strike verbs by the shared event sink.
-static func strike_events() -> Array:
-	var strikes: Array = []
-	for event: Dictionary in EventSink.events():
-		if event["verb"] == VerbParams.STRIKE:
-			strikes.append(event)
-	return strikes
