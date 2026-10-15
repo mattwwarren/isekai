@@ -6,8 +6,9 @@ extends GdUnitTestSuite
 # a level-up from its run snapshot must not add the delta a second time on top
 # of the replicated value (R5). The same holds for the replicated `hp_max` and
 # `max_mana` (and the `hp` and mana `current` written beside them): the survival
-# level-up and the scar cut are applied on the authority only (#723). Kept apart from `test_networking_authority.gd`,
-# which is at gdlint's file-length ceiling; the loopback is the same `NetLoopback`.
+# level-up and the scar cut are applied on the authority only (#723). Kept apart
+# from `test_networking_authority.gd`, which is at gdlint's file-length ceiling;
+# the loopback is the same `NetLoopback`.
 #
 # `_client_actor_when` is a private copy of `test_networking_enemy_maxima.gd`'s,
 # kept here deliberately; its promotion into `link_support.gd` is owed to #721.
