@@ -201,6 +201,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         settings.oracle_model_timeout_s,
         settings.oracle_offer_deadline_s,
     )
+    # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard (RFC 0012 A2).
+    logger.info("Spawn attributes gate: ISEKAI_SPAWN_ATTRIBUTES=%s", settings.spawn_attributes)
 
     # Startup: Initialize database engine and session maker
     pool_config = PoolConfig(
