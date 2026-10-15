@@ -730,7 +730,7 @@ func apply_to_player(player: PlayerActor) -> void:
 		if level != old_level:
 			_apply_upgrade_delta(player, String(definition["category"]), level - old_level)
 	var old_scars := int(player.get_meta("run_scars", 0))
-	if scars != old_scars:
+	if scars != old_scars and not ActorAttributes.is_replica(player):
 		player.hp_max = maxf(SCAR_FLOOR_HP, player.hp_max - SCAR_HP_CUT * float(scars - old_scars))
 		player.hp = minf(player.hp, player.hp_max)
 	player.set_meta("run_upgrade_levels", upgrade_levels.duplicate())
@@ -972,7 +972,7 @@ func _apply_upgrade_delta(player: PlayerActor, category: String, delta: int) -> 
 				spec.power += 5.0 * delta
 				spec.cost = maxf(0.0, spec.cost - 1.0 * delta)
 			ActorAttributes.bump(player, ActorAttributes.WIS, 4.0 * delta)
-		"survival":
+		"survival" when not ActorAttributes.is_replica(player):
 			player.hp_max += 20.0 * delta
 			player.hp = minf(player.hp_max, player.hp + 20.0 * delta)
 			player.mana_component.mana_params.max_mana += 15.0 * delta
