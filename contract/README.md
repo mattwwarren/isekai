@@ -211,6 +211,39 @@ not a price golden: its 40 shows where `slots` sits in a refresh and the types
 of its keys, and nothing ties it to `slot_price`, so a retune of `SLOT_PRICE_*`
 edits this directory and does not need to edit fixture 54.
 
+## The gap curve vectors (RFC 0012 A1, D-GAP)
+
+`fixtures/gap_curve/01_vectors.json` holds the golden points of the one gap
+curve: the logistic of `(actor - opposition) / scale`, which perception,
+interaction and shaping share (RFC 0012 D-GAP). Like the death-to-refresh pair
+it is a flat directory with no schema, and its keys are declared here:
+
+- `_reason` — annotation, stripped by the loaders.
+- `scale` — the `GAP_SCALE` the values were generated at. The oracle's test
+  fails if this differs from `balance/gap.py`, so a retune cannot pass against
+  stale vectors.
+- `tolerance` — the bound a twin must meet, `1e-9`: transcendentals differ in
+  the last bits between libms.
+- `decimals` — how far each expected `gap` was rounded, `12`.
+- `vectors` — `{actor, opposition, gap}` objects, one per line, attributes as
+  floats on the 0..100 scale. Equal pairs expect exactly 0.5, and every pair is
+  present in both orderings.
+
+"Returns the vectors exactly" means within `tolerance`. The oracle is stricter:
+it holds every value to `1e-12` and asserts a pair and its reverse to sum to
+exactly 1.0. A twin asserts each vector within `tolerance` and may not clamp
+its inputs.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not
+copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
+
+- `oracle/isekai_oracle/tests/unit/balance/test_gap.py`
+  (`TestGoldenVectors`) — every value, the pairing, and the directory holding
+  exactly this one file.
+- The game's twin test, to come with RFC 0012 B2.
+
+A retune of `GAP_SCALE` regenerates this file in the same change.
+
 ## The CI fixture matrix
 
 Both sides judge every golden fixture under a document-type directory and write
