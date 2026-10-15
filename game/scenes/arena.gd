@@ -109,6 +109,7 @@ func _ready() -> void:
 	OracleLink.vitals_received.connect(_on_vitals_received)
 	OracleLink.verbs_received.connect(_on_verbs_received)
 	OracleLink.slots_received.connect(_on_slots_received)
+	OracleLink.attributes_received.connect(_on_attributes_received)
 	floor_clear.connect(_on_floor_clear)
 	## Every networked actor routes through the spawner. With a custom
 	## `spawn_function`, a plain `add_child` is not an actor replication request;
@@ -645,6 +646,18 @@ func _on_verbs_received(actor_id: String, verbs: Dictionary) -> void:
 	if player == null:
 		return
 	player.verb_controller.apply_verb_modifiers(verbs)
+
+
+## The six attributes the credit engine derives for one body (D-ATTR, RFC 0012
+## B2), silent in `_on_vitals_received`'s two cases. Absolute: the frame replaces
+## the whole store, a level-up `wis` bump included, then replicates out.
+func _on_attributes_received(actor_id: String, attributes: Dictionary) -> void:
+	if not is_multiplayer_authority():
+		return
+	var player := _player_by_actor_id(actor_id)
+	if player == null:
+		return
+	player.attributes = attributes.duplicate()
 
 
 ## The skill slots the oracle counts for one body (RFC 0011 B2). Same
