@@ -95,6 +95,10 @@ class _Connection:
     ``run_id`` is the run the latest hello named, kept for the disconnect log
     and nothing else: a run is found by world and body, never by connection
     (``run_service``'s routing), so nothing reads this for correctness.
+
+    It also remembers the last ``offer_status`` it sent per in-flight offer, so
+    a status goes out once per change rather than once per poll -- see
+    :meth:`send_offer_statuses`.
     """
 
     def __init__(self, websocket: WebSocket, world: str) -> None:
@@ -104,6 +108,8 @@ class _Connection:
         # The fail-open fallback bound, consulted only when no run can be named.
         self._meditated: set[tuple[str, int]] = set()
         self._actors: set[str] = set()
+        # The last (state, latency_ms) each in-flight offer's status carried on this socket (#687).
+        self._status_sent: dict[str, tuple[str, int | None]] = {}
         self.run_id: str | None = None
 
     def declare_actors(self, actors: list[str]) -> None:
@@ -328,6 +334,45 @@ class _Connection:
                 },
             )
 
+    async def send_offer_statuses(self) -> None:
+        """Tell the game where each offer it is still waiting on stands (#687, RFC 0012 A10).
+
+        Rides the same poll ``ack`` an offer does, after the offer drain, so an
+        offer just answered sends its ``offer`` and no status. Scoped by this
+        socket's hosted actors the way ``send_offers`` is (#613).
+
+        Sent only when an offer's ``(state, latency_ms)`` differs from the last
+        one this socket sent for it. The game acks every frame that is not an
+        ``ack``, and that ack is a poll too, so answering every poll would
+        bounce a status and its ack back and forth at round-trip speed.
+
+        Presentation only, so it can never cost the link: a failure reading or
+        sending skips the frame with one warning and the connection carries on.
+        A disconnect is still a disconnect.
+        """
+        try:
+            reports = await offer_service.offer_statuses(self._actors)
+            reported = {report.offer_id for report in reports}
+            self._status_sent = {
+                offer_id: sent for offer_id, sent in self._status_sent.items() if offer_id in reported
+            }
+            for report in reports:
+                sent = (report.state, report.latency_ms)
+                if self._status_sent.get(report.offer_id) == sent:
+                    continue
+                payload: dict[str, Any] = {"offer_id": report.offer_id, "state": report.state}
+                # Absent until a generation has finished, never null (the contract has no null branch).
+                if report.latency_ms is not None:
+                    payload["latency_ms"] = report.latency_ms
+                await self.send("offer_status", payload)
+                self._status_sent[report.offer_id] = sent
+        except WebSocketDisconnect:
+            raise
+        except Exception:
+            LOGGER.warning(
+                "link_offer_status_skipped", exc_info=True, extra={**get_logging_context(), "world": self._world}
+            )
+
 
 async def _body_slots(session: AsyncSession, actor: str) -> Slots | None:
     """A player's slots as the refresh carries them, or ``None`` for an actor with no body.
@@ -455,8 +500,10 @@ async def _dispatch(
     if isinstance(message, AckMessage):
         link_service.apply_ack(message.payload.seq)
         # A game with a level-up menu listening sends nothing else, so the ack is
-        # its poll for a ready offer (#609). Only offers are drained here.
+        # its poll for a ready offer (#609), and for where an unanswered one
+        # stands (#687). Only offers and their statuses are drained here.
         await connection.send_offers()
+        await connection.send_offer_statuses()
         return
 
     if isinstance(message, OfferRequestMessage | OfferChoiceMessage):
