@@ -1,0 +1,237 @@
+extends GdUnitTestSuite
+
+# The refresh frame's `attributes` on the game side (RFC 0012 B2, D-ATTR): the
+# authority stores the frame's six absolute values on the body it names, a frame
+# without them leaves the store alone, and `PlayerActor.wis` reads and writes
+# that same store, so the frame and the Silver Tongue level-up never hold two
+# values. Every frame goes through the peer-factory seam against a stub socket.
+#
+# `_connect_link`, `_fixture` and `_deliver` are private copies of
+# `test_body_slots.gd`'s, kept here deliberately; their promotion into
+# `link_support.gd` is owed to #721.
+
+## Fixture 16's own actor, so the recorded frame lands on this suite's body.
+const ACTOR := "player:1"
+const VALID_DIR := "%s/fixtures/link_message/valid/%s"
+const ATTRIBUTES_FIXTURE := "16_refresh_with_attributes.json"
+## Fixture 16's six values, verbatim.
+const FIXTURE_ATTRIBUTES := {
+	"dex": 41.5, "str": 33.0, "wis": 28.25, "cha": 52.0, "con": 19.75, "lck": 6.0
+}
+## A second frame's values, every one of them moved.
+const NEWER_ATTRIBUTES := {
+	"dex": 12.0, "str": 64.5, "wis": 90.0, "cha": 3.25, "con": 77.0, "lck": 41.0
+}
+## Fixture 16's floor is 3; the arena stands on 0, so its refresh re-reads nothing.
+const FRAME_FLOOR := 3
+## `run_state.gd`'s `"social"` arm: one Silver Tongue level raises wis by this.
+const SILVER_TONGUE_WIS := 4.0
+
+var _arena: Arena
+var _player: PlayerActor
+var _enemy: EnemySquare
+var _peer: LinkSupport.StubPeer
+
+
+func before_test() -> void:
+	EventSink.clear()
+	SkillLedger.clear()
+	_peer = LinkSupport.StubPeer.new()
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_player = auto_free(TestSupport.make_player(ACTOR))
+	_arena.actors.add_child(_player, true)
+	_enemy = auto_free(TestSupport.make_enemy())
+	_arena.actors.add_child(_enemy, true)
+	_player.global_position = Vector2.ZERO
+	_enemy.global_position = Vector2(60.0, 0.0)
+
+
+func after_test() -> void:
+	TestSupport.reset_oracle_link()
+	EventSink.clear()
+	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
+
+
+func test_a_fresh_player_reads_the_neutral_wis() -> void:
+	assert_float(_player.wis).is_equal(ActorAttributes.NEUTRAL)
+	assert_float(_player.wis).is_equal(50.0)
+	(
+		assert_dict(_player.attributes)
+		. override_failure_message("no frame has arrived, so nothing is stored")
+		. is_empty()
+	)
+
+
+func test_a_refresh_frame_sets_the_actors_attributes_to_the_frames_values() -> void:
+	_connect_link()
+
+	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+
+	_assert_attributes(_player, FIXTURE_ATTRIBUTES)
+
+
+func test_a_frame_without_attributes_leaves_the_prior_values() -> void:
+	_connect_link()
+	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+
+	_deliver(_refresh_frame(14, FRAME_FLOOR))
+	_deliver(
+		_refresh_frame(
+			15,
+			FRAME_FLOOR,
+			{
+				"actor": ACTOR,
+				"vitals": {"hp_max_bonus": 1.0, "will_max_bonus": 2.0, "mana_max_bonus": 3.0},
+			}
+		)
+	)
+
+	_assert_attributes(_player, FIXTURE_ATTRIBUTES)
+
+
+func test_a_newer_frame_replaces_the_values() -> void:
+	_connect_link()
+	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+
+	_deliver(_refresh_frame(14, FRAME_FLOOR, {"actor": ACTOR, "attributes": NEWER_ATTRIBUTES}))
+
+	_assert_attributes(_player, NEWER_ATTRIBUTES)
+
+
+## D-ATTR: the frame is absolute, and the level-up writes the same store, so the
+## next frame overwrites the bump (the PR body names that consequence).
+func test_there_is_one_wis_the_frame_and_the_level_up_write_the_same_store() -> void:
+	_connect_link()
+	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	assert_float(_player.wis).is_equal(28.25)
+
+	_arena.run_state.upgrade_levels["silver_tongue"] = 1
+	_arena.run_state.apply_to_player(_player)
+	assert_float(_player.wis).is_equal_approx(28.25 + SILVER_TONGUE_WIS, 0.0001)
+	assert_float(float(_player.attributes["wis"])).is_equal_approx(32.25, 0.0001)
+
+	_player.wis = 70.0
+	assert_float(float(_player.attributes["wis"])).is_equal(70.0)
+
+	_deliver(_refresh_frame(14, FRAME_FLOOR, {"actor": ACTOR, "attributes": NEWER_ATTRIBUTES}))
+	assert_float(_player.wis).is_equal(float(NEWER_ATTRIBUTES["wis"]))
+
+
+## The convention at `verb_controller.gd:83-85`: a synchronizer watches the
+## property, not the Dictionary behind it, so a write replaces the dictionary.
+func test_setting_wis_reassigns_the_store_rather_than_editing_it() -> void:
+	_player.attributes = FIXTURE_ATTRIBUTES.duplicate()
+	var before := _player.attributes
+
+	_player.wis = 70.0
+
+	(
+		assert_float(float(before.get("wis", -1.0)))
+		. override_failure_message("the old dictionary was edited in place")
+		. is_equal(28.25)
+	)
+	assert_float(float(_player.attributes["wis"])).is_equal(70.0)
+
+
+## `RunState.new()` callers outside any tree (`test_player_vitals.gd`) still
+## write: a detached body has no multiplayer API to be a client of.
+func test_a_bump_on_a_detached_body_still_writes() -> void:
+	var detached: PlayerActor = auto_free(TestSupport.make_player("player:detached"))
+	assert_bool(detached.is_inside_tree()).is_false()
+
+	ActorAttributes.bump(detached, ActorAttributes.WIS, SILVER_TONGUE_WIS)
+
+	assert_float(detached.wis).is_equal(ActorAttributes.NEUTRAL + SILVER_TONGUE_WIS)
+
+
+func test_a_level_up_before_any_frame_leaves_a_partial_store_that_reads_neutral() -> void:
+	ActorAttributes.bump(_player, ActorAttributes.WIS, SILVER_TONGUE_WIS)
+
+	assert_dict(_player.attributes).is_equal({"wis": 54.0})
+	assert_float(ActorAttributes.value(_player.attributes, ActorAttributes.DEX)).is_equal(50.0)
+
+
+## The route `test_social_verbs.gd`'s wis-defence test takes: a hostile resolves
+## the verb against the player, and the will lost is read back.
+func test_social_will_damage_reads_the_frames_wis() -> void:
+	_connect_link()
+	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	var spec := _spec("intimidate")
+	var divisor := _player.verb_controller.social_params.wis_divisor
+	_enemy.mana_component.reset()
+	_enemy.cooldowns.clear()
+	_player.will = _player.will_max
+	_player.disposition = 0.0
+
+	_enemy.verb_controller.resolve("intimidate", {"target": _player})
+
+	var expected := spec.power * maxf(0.0, 1.0 - 28.25 / divisor)
+	(
+		assert_float(_player.will_max - _player.will)
+		. override_failure_message("social damage did not read the frame's wis")
+		. is_equal_approx(expected, 0.001)
+	)
+
+
+func test_a_frame_for_an_unhosted_body_changes_nothing() -> void:
+	_connect_link()
+
+	_deliver(
+		_refresh_frame(
+			13, FRAME_FLOOR, {"actor": "player:stranger", "attributes": FIXTURE_ATTRIBUTES}
+		)
+	)
+
+	assert_dict(_player.attributes).is_empty()
+	assert_float(_player.wis).is_equal(ActorAttributes.NEUTRAL)
+
+
+func test_value_falls_back_to_neutral_per_key() -> void:
+	var store := {"wis": 12.5}
+
+	assert_float(ActorAttributes.value(store, ActorAttributes.WIS)).is_equal(12.5)
+	assert_float(ActorAttributes.value(store, ActorAttributes.DEX)).is_equal(50.0)
+	assert_float(ActorAttributes.value({}, ActorAttributes.LCK)).is_equal(50.0)
+
+
+## All six values, each read back as a float: the frame went through a real
+## JSON round trip on the way in, and JSON has one number type.
+func _assert_attributes(actor: Actor, expected: Dictionary) -> void:
+	assert_array(actor.attributes.keys()).contains_exactly_in_any_order(expected.keys())
+	for key: String in expected:
+		(
+			assert_float(float(actor.attributes.get(key, -1.0)))
+			. override_failure_message("attribute %s" % key)
+			. is_equal(float(expected[key]))
+		)
+
+
+func _connect_link() -> void:
+	OracleLink.peer_factory = func() -> Variant: return _peer
+	LinkSupport.connect_oracle_link()
+
+
+## A refresh for `floor`, with whatever else `extra` carries in its payload.
+func _refresh_frame(seq: int, floor: int, extra := {}) -> Dictionary:
+	var payload := {"floor": floor}
+	payload.merge(extra)
+	return {"type": "refresh", "seq": seq, "payload": payload}
+
+
+func _fixture(dir_format: String, file_name: String) -> Dictionary:
+	var doc: Variant = ContractLoader.read_json(
+		dir_format % [ContractLoader.contract_dir(), file_name]
+	)
+	assert_bool(doc is Dictionary).override_failure_message("unreadable %s" % file_name).is_true()
+	return doc if doc is Dictionary else {}
+
+
+func _deliver(frame: Dictionary) -> void:
+	_peer.deliver(frame)
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+func _spec(verb: String) -> VerbSpec:
+	return _player.verb_controller.verb_params.get_spec(verb)
