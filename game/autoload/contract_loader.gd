@@ -52,6 +52,7 @@ var _rumor_abouts: Array = []
 var _social_break_states: Array = []
 var _downed_options: Array = []
 var _paid_with: Array = []
+var _damage_types: Array = []
 
 
 func _ready() -> void:
@@ -177,6 +178,7 @@ func _ensure_loaded() -> void:
 	_social_break_states = _schema_enum(schema, "social_break_state")
 	_downed_options = _schema_enum(schema, "downed_option")
 	_paid_with = _schema_enum(schema, "paid_with")
+	_damage_types = _schema_enum(schema, "damage_type")
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
 
@@ -348,9 +350,10 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 		ContractVocabulary.EVENT_OBSERVERS_FIELD,
 		ContractVocabulary.EVENT_CTX_FIELD,
 	]
-	# `skills_fired` and `actor_turn` are optional rather than required so every
-	# Event written before #75 and #431 stays valid — the same reason
-	# `ctx.social_break` is. A missing actor turn is unknown history, not turn 0.
+	# `skills_fired`, `actor_turn` and `damage_type` are optional rather than
+	# required so every Event written before #75, #431 and RFC 0012 S1 stays
+	# valid — the same reason `ctx.social_break` is. A missing actor turn is
+	# unknown history, not turn 0; a missing damage type is an untyped strike.
 	if not (
 		ContractChecks
 		. shape(
@@ -358,7 +361,8 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 			required,
 			[
 				ContractVocabulary.EVENT_SKILLS_FIRED_FIELD,
-				ContractVocabulary.EVENT_ACTOR_TURN_FIELD
+				ContractVocabulary.EVENT_ACTOR_TURN_FIELD,
+				ContractVocabulary.EVENT_DAMAGE_TYPE_FIELD
 			],
 			where,
 			errors,
@@ -380,6 +384,9 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	ContractChecks.string_array(doc, ContractVocabulary.EVENT_OBSERVERS_FIELD, where, errors)
 	if doc.has(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD):
 		ContractChecks.string_array(doc, ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, where, errors)
+	ContractChecks.enum_value(
+		doc, ContractVocabulary.EVENT_DAMAGE_TYPE_FIELD, _damage_types, where, errors
+	)
 	_validate_event_ctx(doc[ContractVocabulary.EVENT_CTX_FIELD], "%s.ctx" % where, errors)
 
 
@@ -573,10 +580,11 @@ func _validate_effect(doc: Variant, where: String, errors: Array) -> void:
 
 func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> void:
 	var required := ["target", "op", "value", "when", "duration"]
-	if not ContractChecks.shape(doc, required, [], where, errors):
+	if not ContractChecks.shape(doc, required, ["damage_type"], where, errors):
 		return
 	ContractChecks.enum_value(doc, "target", _target_paths, where, errors)
 	ContractChecks.enum_value(doc, "op", _effect_ops, where, errors)
+	ContractChecks.enum_value(doc, "damage_type", _damage_types, where, errors)
 	ContractChecks.number(doc, "value", -INF, INF, where, errors)
 	_validate_optional_condition(doc, "when", where, errors)
 	_check_duration(doc, where, errors)
