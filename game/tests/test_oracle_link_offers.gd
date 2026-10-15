@@ -2,7 +2,8 @@ extends GdUnitTestSuite
 
 ## The level-up offer relay through `OracleLink`: an `offer_request` and an
 ## `offer_choice` going up, and an inbound `offer` frame coming down as
-## `offer_received` with the actor the link correlated to it. Distinct from
+## `offer_received` with the actor the link correlated to it, and an inbound
+## `offer_status` accepted and acked with no handler of its own. Distinct from
 ## `test_oracle_link_offer_poll.gd`, which covers the ack nudge a listening menu
 ## sends for a ready offer (#609). Every frame here goes through the peer-factory
 ## seam against a stub socket: no test opens a real one (R9).
@@ -113,3 +114,51 @@ func test_receive_frame_offer_with_an_unknown_id_is_dropped_and_logged() -> void
 		. override_failure_message("an offer nothing asked for names no actor, so it is dropped")
 		. is_empty()
 	)
+
+
+## `offer_status` (RFC 0012 S5) has no handler yet: a valid one is accepted and
+## falls through `receive_frame`'s match, emitting nothing and pushing no error.
+func test_receive_frame_offer_status_is_accepted_without_an_offer() -> void:
+	LinkSupport.connect_oracle_link()
+	var offer_id := OracleLink.request_offer("player:1", 1, true)
+	var seen: Array = []
+	OracleLink.offer_received.connect(
+		func(_id: String, _actor: String, _candidates: Array, _exhausted: bool) -> void:
+			seen.append(true)
+	)
+	var frame := _offer_status_frame(7, offer_id)
+
+	await assert_error(func() -> void: OracleLink.receive_frame(frame)).is_success()
+
+	(
+		assert_array(seen)
+		. override_failure_message("a status is not the answer; only an offer frame is")
+		. is_empty()
+	)
+
+
+## Accepted like any other valid frame, so it is acked with its own seq.
+func test_an_offer_status_delivered_through_the_socket_is_acked() -> void:
+	LinkSupport.connect_oracle_link()
+	var offer_id := OracleLink.request_offer("player:1", 1, true)
+
+	_peer.deliver(_offer_status_frame(7, offer_id))
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	var ack: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_ACK)
+	(
+		assert_str(ack.get("type", ""))
+		. override_failure_message("an accepted offer_status must be acked")
+		. is_equal("ack")
+	)
+	# int(): JSON has one number type, so a seq that went over the wire comes
+	# back as a float even though it started life as an int.
+	assert_int(int(ack["payload"]["seq"])).is_equal(7)
+
+
+func _offer_status_frame(seq: int, offer_id: String) -> Dictionary:
+	return {
+		"type": "offer_status",
+		"seq": seq,
+		"payload": {"offer_id": offer_id, "state": "thinking"},
+	}

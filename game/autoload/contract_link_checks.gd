@@ -2,7 +2,7 @@ class_name ContractLinkChecks
 extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
-## grant, death, meditate, refresh, the three offer messages, downed,
+## grant, death, meditate, refresh, the four offer messages, downed,
 ## panel_resolved, returned and run_ended. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
@@ -10,7 +10,7 @@ extends RefCounted
 ## these payloads need are loader state, so they arrive as arguments rather than
 ## being reached back for.
 
-## The link envelope's fourteen types live in link_message.json, not in the shared
+## The link envelope's fifteen types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them. Each spelling is
 ## defined exactly once here (#278) and every dispatch site elsewhere in the
 ## game references the constant identifier, the way `ContractBacklashChecks`'s
@@ -25,6 +25,7 @@ const TYPE_REFRESH := "refresh"
 const TYPE_OFFER_REQUEST := "offer_request"
 const TYPE_OFFER := "offer"
 const TYPE_OFFER_CHOICE := "offer_choice"
+const TYPE_OFFER_STATUS := "offer_status"
 const TYPE_DOWNED := "downed"
 const TYPE_PANEL_RESOLVED := "panel_resolved"
 const TYPE_RETURNED := "returned"
@@ -40,12 +41,18 @@ const LINK_MESSAGE_TYPES := [
 	TYPE_OFFER_REQUEST,
 	TYPE_OFFER,
 	TYPE_OFFER_CHOICE,
+	TYPE_OFFER_STATUS,
 	TYPE_DOWNED,
 	TYPE_PANEL_RESOLVED,
 	TYPE_RETURNED,
 	TYPE_RUN_ENDED,
 ]
 const MAX_OFFER_CANDIDATES := 3
+## The ceiling on `offer_status.latency_ms`, in milliseconds: the game's own cap on
+## how long a menu listens (`RunLevelUp.MAX_LISTENING_WAIT_S`, 600 s), so a figure
+## beyond it means nothing to the game. The schema's `maximum` and the oracle
+## model's `le` are the same number, and a test pins this one to the schema.
+const MAX_OFFER_STATUS_LATENCY_MS := 600_000
 ## The payer an absent `paid_with` means on `panel_resolved` (RFC 0007 S1): the
 ## ceiling, the only payer a game from before RFC 0007 has.
 const PAID_WITH_DEFAULT := "hp_max"
@@ -67,6 +74,7 @@ const SLOTS_NEXT_PRICE_FIELD := "next_price"
 ## How a run ended on the wire (RFC 0010). The oracle's own
 ## `abandoned` close, for a run a dead process left open, never travels.
 const RUN_END_REASONS := ["death", "returned"]
+const OFFER_STATUS_STATES := ["queued", "thinking", "validating"]
 ## The world's account is one paragraph of at most this many characters.
 const MAX_ACCOUNT_TEXT_LEN := 600
 
@@ -112,6 +120,8 @@ static func _validate_link_message(
 			_validate_link_offer(payload, payload_where, errors, validate_skill)
 		TYPE_OFFER_CHOICE:
 			_validate_link_offer_choice(payload, payload_where, errors)
+		TYPE_OFFER_STATUS:
+			_validate_link_offer_status(payload, payload_where, errors)
 		TYPE_DOWNED:
 			_validate_link_downed(payload, payload_where, errors)
 		TYPE_PANEL_RESOLVED:
@@ -530,3 +540,21 @@ static func _validate_link_offer_choice(payload: Variant, where: String, errors:
 		return
 	if payload.has("skill_id") == declined:
 		errors.append("%s: names either skill_id or declined, never both and never neither" % where)
+
+
+## An oracle-to-game report of where one offer stands (RFC 0012 S5). `latency_ms`
+## is optional and never null, so a null is "expected an integer" like any other
+## non-integer. `ContractChecks.integer` takes a floor and no ceiling, so the
+## ceiling is checked here by hand, as `_validate_backlash_duration` does.
+static func _validate_link_offer_status(payload: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(payload, ["offer_id", "state"], ["latency_ms"], where, errors):
+		return
+	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.enum_value(payload, "state", OFFER_STATUS_STATES, where, errors)
+	ContractChecks.integer(payload, "latency_ms", 0.0, where, errors)
+	if (
+		payload.has("latency_ms")
+		and ContractChecks.is_integer(payload["latency_ms"])
+		and payload["latency_ms"] > MAX_OFFER_STATUS_LATENCY_MS
+	):
+		errors.append("%s.latency_ms: exceeds %d" % [where, MAX_OFFER_STATUS_LATENCY_MS])
