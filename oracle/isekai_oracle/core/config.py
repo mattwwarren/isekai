@@ -112,6 +112,16 @@ class Settings(BaseSettings):
             "only in live model mode. Off, no rotation job is queued; moves already stored still apply"
         ),
     )
+    spawn_attributes: bool = Field(
+        default=False,
+        alias="ISEKAI_SPAWN_ATTRIBUTES",
+        description=(
+            "Derive the attribute block and resistance a hostile, boss or persona spawns with (RFC 0012 A2). "
+            "Producer-only: off, floors are generated with neither, byte-identical to before; stored floors, "
+            "readers, validators and fill-on-read are unaffected either way. A written block is never edited, "
+            "so enabling is an operator decision taken after B3 (#696) and the baseline are settled"
+        ),
+    )
     balance_gate: Literal["enforce", "record"] = Field(
         default="enforce",
         alias="ISEKAI_BALANCE_GATE",
