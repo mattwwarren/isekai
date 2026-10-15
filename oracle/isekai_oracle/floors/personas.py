@@ -20,7 +20,7 @@ from dataclasses import dataclass
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Persona, Room, Rumor, Spawn
-from isekai_oracle.floors import curves, rumors
+from isekai_oracle.floors import curves, rumors, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource
 
@@ -57,11 +57,18 @@ class MintContext:
     rotation, never the world's current one, and a forgotten rotation must fail
     at type-check time rather than mint a rotation-zero id on a rotation-N
     document.
+
+    ``stat_blocks`` is the producer gate (``ISEKAI_SPAWN_ATTRIBUTES``, RFC 0012
+    A2), read once per build by the caller that makes the context. It is
+    defaulted, the opposite of ``rotation`` and for the opposite reason: off is
+    the fail-safe value, so a future producer site that forgets it writes no
+    block rather than writing one into a floor nothing can later edit.
     """
 
     floor: int
     seed: int
     rotation: int
+    stat_blocks: bool = False
 
 
 def persona_id(rotation: int, floor: int, index: int) -> str:
@@ -91,6 +98,13 @@ def persona_disposition(seed: int, floor: int, persona_id: str, archetype: str) 
 
     rng = keyed_random(seed, floor, "persona", persona_id)
     return rng.uniform(-DISPOSITION_VARIANCE, DISPOSITION_VARIANCE)
+
+
+def _block_fields(context: MintContext, persona_id: str, archetype: str) -> stat_block.StatBlockFields:
+    """A persona's block under the context's gate, keyed on her own id; nothing when the gate is off."""
+    if not context.stat_blocks:
+        return {}
+    return stat_block.persona_fields(context.seed, context.floor, persona_id, archetype)
 
 
 def next_persona_id(floor: int, existing: Sequence[Persona], rotation: int) -> str:
@@ -148,6 +162,9 @@ def backfill_persona(
     The replacement holds no rumors. What the dead one knew died with them; the
     floor's pool is unchanged, and a rumor they were holding is simply no longer
     held by anyone.
+
+    With ``context.stat_blocks`` she carries an attribute block keyed on her
+    new id (RFC 0012 A2); off, she carries none, exactly as before.
     """
     floor, seed = context.floor, context.seed
     new_id = next_persona_id(floor, existing, context.rotation)
@@ -162,11 +179,23 @@ def backfill_persona(
         disposition=persona_disposition(seed, floor, new_id, archetype),
         will_max=curves.persona_will_max(floor),
         hp_max=curves.persona_hp_max(floor),
+        **_block_fields(context, new_id, archetype),
     )
 
 
 def spawn_for(persona: Persona) -> Spawn:
-    """The one neutral spawn a persona gets, the same shape ``generate_personas`` builds."""
+    """The one neutral spawn a persona gets, the same shape ``generate_personas`` builds.
+
+    It carries the persona's own attribute block and resistance when she holds
+    them (RFC 0012 A2), as copies, and neither key when she does not: the
+    contract refuses an explicit null, so an absent block is omitted, never
+    passed as ``None``. It never reads the gate; it mirrors the persona.
+    """
+    blocks: stat_block.StatBlockFields = {}
+    if persona.attributes is not None:
+        blocks["attributes"] = persona.attributes.model_copy()
+    if persona.resist is not None:
+        blocks["resist"] = dict(persona.resist)
     return Spawn(
         room=persona.room,
         actor_kind=ActorKind.NEUTRAL,
@@ -176,6 +205,7 @@ def spawn_for(persona: Persona) -> Spawn:
         persona_id=persona.id,
         hp_max=curves.HOSTILE_HP_MAX_DEFAULT,
         strike_power=curves.HOSTILE_STRIKE_POWER_DEFAULT,
+        **blocks,
     )
 
 
@@ -191,7 +221,8 @@ def generate_personas(
     The rotation changes only the ids, never a draw: rotation zero builds
     exactly what it built before the wheel. A rotation-N persona's keyed draws
     (disposition, rumor assignment) are keyed on its own id, so it draws from
-    a stream of its own by construction.
+    a stream of its own by construction. So is her attribute block under
+    ``context.stat_blocks`` (RFC 0012 A2), which her neutral spawn copies.
 
     ``lineages`` adds one persona per entry after the floor's own, kin to the
     one named (an ``add_standing`` move, RFC 0010 A5). They are drawn after
@@ -229,6 +260,7 @@ def generate_personas(
                 disposition=persona_disposition(seed, floor, minted, archetype),
                 will_max=curves.persona_will_max(floor),
                 hp_max=curves.persona_hp_max(floor),
+                **_block_fields(context, minted, archetype),
             )
         )
     for index, (minted, lineage) in enumerate(zip(persona_ids[count:], lineages, strict=True), start=count):
@@ -247,6 +279,7 @@ def generate_personas(
                 will_max=curves.persona_will_max(floor),
                 hp_max=curves.persona_hp_max(floor),
                 lineage=lineage,
+                **_block_fields(context, minted, archetype),
             )
         )
 
