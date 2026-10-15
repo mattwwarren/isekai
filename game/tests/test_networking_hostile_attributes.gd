@@ -61,20 +61,23 @@ func test_a_live_client_reads_the_boss_block_and_both_resist_maps() -> void:
 
 	var client_boss := await _net.client_actor_when(
 		FloorSpawner.BOSS_ACTOR_ID,
-		func(actor: Actor) -> bool: return actor.attributes == _as_floats(boss["attributes"])
+		func(actor: Actor) -> bool:
+			return actor.attributes == _as_floats(boss[ActorAttributes.ATTRIBUTES_KEY])
 	)
 	assert_object(client_boss).is_not_null()
 	if client_boss == null:
 		return
-	assert_dict(client_boss.attributes).is_equal(_as_floats(boss["attributes"]))
-	assert_dict(client_boss.resist).is_equal(_as_floats(boss["resist"]))
+	assert_dict(client_boss.attributes).is_equal(_as_floats(boss[ActorAttributes.ATTRIBUTES_KEY]))
+	assert_dict(client_boss.resist).is_equal(_as_floats(boss[ActorAttributes.RESIST_KEY]))
 	var client_hostile := await _net.client_actor_when(
-		HOSTILE_ID, func(actor: Actor) -> bool: return actor.resist == _as_floats(spawn["resist"])
+		HOSTILE_ID,
+		func(actor: Actor) -> bool:
+			return actor.resist == _as_floats(spawn[ActorAttributes.RESIST_KEY])
 	)
 	assert_object(client_hostile).is_not_null()
 	if client_hostile == null:
 		return
-	assert_dict(client_hostile.resist).is_equal(_as_floats(spawn["resist"]))
+	assert_dict(client_hostile.resist).is_equal(_as_floats(spawn[ActorAttributes.RESIST_KEY]))
 
 
 func test_a_floor_without_a_block_replicates_empty_stores() -> void:
@@ -105,7 +108,7 @@ func test_a_client_applying_a_block_changes_nothing() -> void:
 		return
 	var doc := _fixture(BLOCK_FIXTURE)
 	var spawn: Dictionary = doc["spawns"][0]
-	var expected := _as_floats(spawn["attributes"])
+	var expected := _as_floats(spawn[ActorAttributes.ATTRIBUTES_KEY])
 	_net.server_arena.build_floor(doc)
 	var client_hostile := await _net.client_actor_when(
 		HOSTILE_ID, func(actor: Actor) -> bool: return actor.attributes == expected
@@ -114,12 +117,19 @@ func test_a_client_applying_a_block_changes_nothing() -> void:
 	if client_hostile == null:
 		return
 
-	ActorAttributes.apply_spawn_block(
-		client_hostile, {"attributes": _six_ints(1), "resist": {"shock": 1.0}}
+	(
+		ActorAttributes
+		. apply_spawn_block(
+			client_hostile,
+			{
+				ActorAttributes.ATTRIBUTES_KEY: _six_ints(1),
+				ActorAttributes.RESIST_KEY: {"shock": 1.0},
+			}
+		)
 	)
 
 	assert_dict(client_hostile.attributes).is_equal(expected)
-	assert_dict(client_hostile.resist).is_equal(_as_floats(spawn["resist"]))
+	assert_dict(client_hostile.resist).is_equal(_as_floats(spawn[ActorAttributes.RESIST_KEY]))
 
 
 func _assert_live(row: Dictionary) -> void:
@@ -193,7 +203,7 @@ func _assert_gap_on_the_client(row: Dictionary, player_id: String) -> void:
 func _doc_with_hostile_at(value: float) -> Dictionary:
 	var doc := _fixture(BLOCK_FIXTURE)
 	var spawn: Dictionary = doc["spawns"][0]
-	spawn["attributes"] = _six_ints(int(value))
+	spawn[ActorAttributes.ATTRIBUTES_KEY] = _six_ints(int(value))
 	return doc
 
 

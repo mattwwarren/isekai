@@ -29,7 +29,13 @@ from isekai_oracle.floors.service import (
     seed_for_world,
 )
 from isekai_oracle.tests.helpers import capture_logs, logged_events
-from isekai_oracle.tests.helpers.stat_blocks import STAT_BLOCK_KEYS, attribute_envelope, blockless
+from isekai_oracle.tests.helpers.stat_blocks import (
+    ATTRIBUTES_KEY,
+    RESIST_KEY,
+    STAT_BLOCK_KEYS,
+    attribute_envelope,
+    blockless,
+)
 from isekai_oracle.tests.integration.conftest import (
     ForUpdateCounter,
     LegacyFloorFactory,
@@ -919,10 +925,10 @@ class TestApplyBackfill:
         stored = await _stored_document(session, world, 3)
         [added] = [entry for entry in stored["personas"] if entry["id"] == replacement.id]
         [added_spawn] = [entry for entry in stored["spawns"] if entry.get("persona_id") == replacement.id]
-        assert added["attributes"] == replacement.attributes.model_dump(mode="json")
-        assert added_spawn["attributes"] == added["attributes"]
-        assert "resist" not in added
-        assert "resist" not in added_spawn
+        assert added[ATTRIBUTES_KEY] == replacement.attributes.model_dump(mode="json")
+        assert added_spawn[ATTRIBUTES_KEY] == added[ATTRIBUTES_KEY]
+        assert RESIST_KEY not in added
+        assert RESIST_KEY not in added_spawn
         others = [entry for entry in stored["personas"] if entry["id"] != replacement.id]
         other_spawns = [entry for entry in stored["spawns"] if entry.get("persona_id") != replacement.id]
         assert all(not STAT_BLOCK_KEYS & set(entry) for entry in [*others, *other_spawns])
@@ -986,7 +992,7 @@ class TestStatBlocks:
         )
         assert stored == rebuilt.model_dump(mode="json")
         assert not blockless(stored)
-        assert "attributes" in stored["boss"]
+        assert ATTRIBUTES_KEY in stored["boss"]
         check = validate.check_document("floor", stored)
         assert check.schema_valid, check.detail
         assert check.pydantic_valid, check.detail
@@ -1013,15 +1019,15 @@ class TestStatBlocks:
         for kind, body in bodies:
             envelope = attribute_envelope(tables, 10, kind, body["archetype"])
             # A stored document is jsonb, which keeps keys in its own order, not the draw order.
-            assert set(body["attributes"]) == set(tables["attribute_order"])
-            for attribute, value in body["attributes"].items():
+            assert set(body[ATTRIBUTES_KEY]) == set(tables["attribute_order"])
+            for attribute, value in body[ATTRIBUTES_KEY].items():
                 low, high = envelope[attribute]
                 assert low <= value <= high, f"{kind} {body['archetype']} {attribute}={value} not in [{low}, {high}]"
             resist = tables["resist_by_archetype"].get(body["archetype"])
             if resist is None:
-                assert "resist" not in body
+                assert RESIST_KEY not in body
             else:
-                assert body["resist"] == resist
+                assert body[RESIST_KEY] == resist
 
     @pytest.mark.asyncio
     async def test_a_floor_stored_with_the_gate_off_gains_nothing_when_it_is_turned_on(

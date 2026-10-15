@@ -16,7 +16,9 @@ from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MI
 from isekai_oracle.floors import curves, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 
-STAT_BLOCK_KEYS = frozenset({"attributes", "resist"})
+ATTRIBUTES_KEY = "attributes"
+RESIST_KEY = "resist"
+STAT_BLOCK_KEYS = frozenset({ATTRIBUTES_KEY, RESIST_KEY})
 
 
 def expected_attributes(kind: str, seed: int, floor: int, key: str, archetype: str) -> AttributeBlock:

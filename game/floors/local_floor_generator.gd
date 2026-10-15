@@ -203,9 +203,11 @@ static func spawn_stat_block(
 		attributes[attribute] = clampi(
 			drawn, ContractFloorChecks.ATTRIBUTE_MIN, ContractFloorChecks.ATTRIBUTE_MAX
 		)
-	var block := {"attributes": attributes}
+	var block := {ActorAttributes.ATTRIBUTES_KEY: attributes}
 	if RESIST_BY_ARCHETYPE.has(archetype):
-		block["resist"] = (RESIST_BY_ARCHETYPE[archetype] as Dictionary).duplicate()
+		block[ActorAttributes.RESIST_KEY] = (
+			(RESIST_BY_ARCHETYPE[archetype] as Dictionary).duplicate()
+		)
 	return block
 
 

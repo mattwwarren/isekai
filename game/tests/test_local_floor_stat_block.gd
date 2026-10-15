@@ -373,10 +373,14 @@ func _assert_block(
 	tables: Dictionary, carrier: Dictionary, floor: int, boss: bool, where: String
 ) -> void:
 	var archetype := String(carrier["archetype"])
-	assert_bool(carrier.has("attributes")).override_failure_message(where).is_true()
-	if not carrier.has("attributes"):
+	(
+		assert_bool(carrier.has(ActorAttributes.ATTRIBUTES_KEY))
+		. override_failure_message(where)
+		. is_true()
+	)
+	if not carrier.has(ActorAttributes.ATTRIBUTES_KEY):
 		return
-	var block: Dictionary = carrier["attributes"]
+	var block: Dictionary = carrier[ActorAttributes.ATTRIBUTES_KEY]
 	var order: Array = tables["attribute_order"]
 	assert_array(block.keys()).override_failure_message(where).is_equal(order)
 	var base := (
@@ -409,10 +413,14 @@ func _assert_block(
 		)
 	var table: Variant = (tables["resist_by_archetype"] as Dictionary).get(archetype)
 	if table == null:
-		assert_bool(carrier.has("resist")).override_failure_message(where).is_false()
+		(
+			assert_bool(carrier.has(ActorAttributes.RESIST_KEY))
+			. override_failure_message(where)
+			. is_false()
+		)
 		return
-	assert_bool(carrier.has("resist")).override_failure_message(where).is_true()
-	var resist: Dictionary = carrier.get("resist", {})
+	assert_bool(carrier.has(ActorAttributes.RESIST_KEY)).override_failure_message(where).is_true()
+	var resist: Dictionary = carrier.get(ActorAttributes.RESIST_KEY, {})
 	assert_array(_sorted_keys(resist)).is_equal(_sorted_keys(table))
 	for damage_type: String in table:
 		assert_float(float(resist.get(damage_type, 9.0))).is_equal(float(table[damage_type]))
@@ -443,7 +451,7 @@ func _hostiles_all_carry_blocks(doc: Dictionary) -> bool:
 		if String(spawn["actor_kind"]) != FloorSpawner.HOSTILE_ACTOR_KIND:
 			continue
 		hostiles += 1
-		if not spawn.has("attributes"):
+		if not spawn.has(ActorAttributes.ATTRIBUTES_KEY):
 			return false
 	return hostiles > 0
 

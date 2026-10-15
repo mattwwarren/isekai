@@ -36,6 +36,8 @@ const CHA := "cha"
 const CON := "con"
 const LCK := "lck"
 const ATTRIBUTE_KEYS := [DEX, STR, WIS, CHA, CON, LCK]
+const ATTRIBUTES_KEY: String = ContractFloorChecks.STAT_BLOCK_KEYS[0]
+const RESIST_KEY: String = ContractFloorChecks.STAT_BLOCK_KEYS[1]
 
 
 ## `key`'s value in `store`, or `NEUTRAL` when the store does not hold it.
@@ -83,16 +85,16 @@ static func is_replica(actor: Actor) -> bool:
 static func apply_spawn_block(actor: Actor, carrier: Dictionary) -> void:
 	if actor == null or is_replica(actor):
 		return
-	if carrier.has("attributes"):
-		var block: Dictionary = carrier["attributes"]
+	if carrier.has(ATTRIBUTES_KEY):
+		var block: Dictionary = carrier[ATTRIBUTES_KEY]
 		var store := {}
 		for key: String in ATTRIBUTE_KEYS:
 			if block.has(key):
 				store[key] = float(block[key])
 		actor.attributes = store
-	if carrier.has("resist"):
+	if carrier.has(RESIST_KEY):
 		var resist := {}
-		var table: Dictionary = carrier["resist"]
+		var table: Dictionary = carrier[RESIST_KEY]
 		for damage_type: String in table:
 			resist[damage_type] = float(table[damage_type])
 		actor.resist = resist

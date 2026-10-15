@@ -38,8 +38,8 @@ func test_a_hostile_takes_its_spawns_block_and_keeps_its_toughness() -> void:
 	assert_object(hostile).is_not_null()
 	if hostile == null:
 		return
-	assert_dict(hostile.attributes).is_equal(_as_floats(spawn["attributes"]))
-	assert_dict(hostile.resist).is_equal(_as_floats(spawn["resist"]))
+	assert_dict(hostile.attributes).is_equal(_as_floats(spawn[ActorAttributes.ATTRIBUTES_KEY]))
+	assert_dict(hostile.resist).is_equal(_as_floats(spawn[ActorAttributes.RESIST_KEY]))
 	for key: String in ActorAttributes.ATTRIBUTE_KEYS:
 		assert_int(typeof(hostile.attributes[key])).is_equal(TYPE_FLOAT)
 	assert_float(hostile.hp_max).is_equal(float(spawn["hp_max"]))
@@ -57,8 +57,8 @@ func test_the_boss_takes_its_own_block() -> void:
 	assert_object(body).is_not_null()
 	if body == null:
 		return
-	assert_dict(body.attributes).is_equal(_as_floats(boss["attributes"]))
-	assert_dict(body.resist).is_equal(_as_floats(boss["resist"]))
+	assert_dict(body.attributes).is_equal(_as_floats(boss[ActorAttributes.ATTRIBUTES_KEY]))
+	assert_dict(body.resist).is_equal(_as_floats(boss[ActorAttributes.RESIST_KEY]))
 	assert_float(body.hp_max).is_equal(float(boss["hp_max"]))
 
 
@@ -97,8 +97,8 @@ func test_a_floor_without_a_block_leaves_the_hostile_neutral() -> void:
 func test_stripping_the_block_changes_nothing_else() -> void:
 	var stripped := _fixture(BLOCK_FIXTURE)
 	var spawn: Dictionary = stripped["spawns"][0]
-	spawn.erase("attributes")
-	spawn.erase("resist")
+	spawn.erase(ActorAttributes.ATTRIBUTES_KEY)
+	spawn.erase(ActorAttributes.RESIST_KEY)
 	_net.server_arena.build_floor(stripped)
 	var without := _snapshot(_net.server_arena.actor_for_id(HOSTILE_ID))
 	_net.teardown()
@@ -129,7 +129,9 @@ func test_the_a1_vectors_hold_between_a_spawned_block_and_a_players_store() -> v
 			continue
 		swept += 1
 		var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
-		ActorAttributes.apply_spawn_block(enemy, {"attributes": _six_ints(int(actor_value))})
+		ActorAttributes.apply_spawn_block(
+			enemy, {ActorAttributes.ATTRIBUTES_KEY: _six_ints(int(actor_value))}
+		)
 		_net.server_arena._on_attributes_received(player.actor_id, _six_of(opposition))
 		for key: String in ActorAttributes.ATTRIBUTE_KEYS:
 			var gap := GapCurve.gap(
@@ -164,8 +166,8 @@ func test_a_mirrored_floors_blocks_reach_its_bodies() -> void:
 			if body == null:
 				continue
 			checked += 1
-			assert_dict(body.attributes).is_equal(_as_floats(spawn["attributes"]))
-			assert_dict(body.resist).is_equal(_as_floats(spawn.get("resist", {})))
+			assert_dict(body.attributes).is_equal(_as_floats(spawn[ActorAttributes.ATTRIBUTES_KEY]))
+			assert_dict(body.resist).is_equal(_as_floats(spawn.get(ActorAttributes.RESIST_KEY, {})))
 	assert_int(checked).is_greater(0)
 
 
@@ -181,12 +183,12 @@ func test_applying_a_block_emits_no_event() -> void:
 
 	ActorAttributes.apply_spawn_block(hostile, block)
 
-	assert_dict(hostile.attributes).is_equal(_as_floats(block["attributes"]))
+	assert_dict(hostile.attributes).is_equal(_as_floats(block[ActorAttributes.ATTRIBUTES_KEY]))
 	assert_int(EventSink.events().size()).is_equal(before)
 
 
 func test_a_null_actor_is_a_no_op() -> void:
-	ActorAttributes.apply_spawn_block(null, {"attributes": _six_ints(60)})
+	ActorAttributes.apply_spawn_block(null, {ActorAttributes.ATTRIBUTES_KEY: _six_ints(60)})
 	assert_array(EventSink.events()).is_empty()
 
 
