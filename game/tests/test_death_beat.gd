@@ -22,7 +22,7 @@ func before_test() -> void:
 	_arena.floor_loader.load_floor(0)
 	_enemy = auto_free(TestSupport.make_enemy())
 	_arena.actors.add_child(_enemy, true)
-	_place_enemy_at_edge_gap(20.0)
+	TestSupport.place_at_edge_gap(_enemy, _player, 20.0)
 
 
 func after_test() -> void:
@@ -284,11 +284,3 @@ func _enemy_resolves(verb: String, aim: Dictionary) -> String:
 func _enemy_observers(verb: String, aim: Dictionary) -> Array:
 	var event: Dictionary = _enemy.verb_controller.resolve(verb, aim)
 	return event["observers"]
-
-
-## Positions the enemy so `edge_distance_to` reports exactly `gap_px`, the same
-## formula `test_strike_range.gd` uses -- computed from the real half-extents,
-## so a change to the body's size carries the placement with it.
-func _place_enemy_at_edge_gap(gap_px: float) -> void:
-	var origin_gap := gap_px + _player.half_extent() + _enemy.half_extent()
-	_enemy.global_position = _player.global_position + Vector2(origin_gap, 0.0)

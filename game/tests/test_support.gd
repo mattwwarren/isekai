@@ -885,3 +885,12 @@ static func expire_idle_turn(arena: Arena) -> void:
 static func live_offer_id(run_level_up: RunLevelUp, actor_id: String) -> String:
 	var state: Dictionary = run_level_up._offer_state.get(actor_id, {})
 	return String(state.get("offer_id", ""))
+
+
+## Positions `mover` so `mover.edge_distance_to(anchor)` reports exactly
+## `gap_px`, along +x from `anchor`. Computed from the real half-extents rather
+## than a hardcoded coordinate, so a change to the body's size moves the test
+## with the code instead of quietly invalidating what it claims to pin.
+static func place_at_edge_gap(mover: Actor, anchor: Actor, gap_px: float) -> void:
+	var origin_gap := gap_px + anchor.half_extent() + mover.half_extent()
+	mover.global_position = anchor.global_position + Vector2(origin_gap, 0.0)
