@@ -479,7 +479,7 @@ def test_a_valid_shape_skill_is_contract_valid_but_unreachable_at_any_budget() -
 
     assert result.accepted is None
     assert [error.code for error in result.errors] == ["budget_unreachable"]
-    assert result.power_total is None
+    assert result.power_total == 0.0
 
 
 def test_a_shape_never_reaches_the_aura_branches() -> None:

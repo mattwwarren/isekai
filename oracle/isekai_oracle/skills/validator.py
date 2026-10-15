@@ -81,13 +81,14 @@ class _AcceptedValidationResult:
 
 @dataclass(frozen=True)
 class _RejectedValidationResult:
-    """A refused skill, whose non-finite power total is omitted."""
+    """A refused skill with a finite power total for the public result API."""
 
     accepted: None
     scaled_by: float
     errors: list[ValidationError]
-    # A non-finite rejected total is not suitable for an evaluation record.
-    power_total: float | None
+    # A non-finite rejected total is represented as zero so it cannot reach an
+    # evaluation record as Infinity while every result keeps the same type.
+    power_total: float
 
 
 ValidationResult = _AcceptedValidationResult | _RejectedValidationResult
@@ -246,5 +247,5 @@ def _rejected(
         accepted=None,
         scaled_by=scaled_by,
         errors=errors,
-        power_total=power if math.isfinite(power) else None,
+        power_total=power if math.isfinite(power) else 0.0,
     )
