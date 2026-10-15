@@ -67,14 +67,20 @@ func test_a_shape_bound_broken_names_its_own_code() -> void:
 
 func test_a_malformed_shape_is_refused_naming_the_key() -> void:
 	_assert_refused(
-		"effect", "15_shape_unknown_damage_type.json", ["effect.damage_type: magic is not a legal value"]
+		"effect",
+		"15_shape_unknown_damage_type.json",
+		["effect.damage_type: magic is not a legal value"]
 	)
 	_assert_refused(
-		"effect", "16_shape_damage_type_null.json", ["effect.damage_type: <null> is not a legal value"]
+		"effect",
+		"16_shape_damage_type_null.json",
+		["effect.damage_type: <null> is not a legal value"]
 	)
 	_assert_refused("effect", "17_shape_missing_verb.json", ["effect: missing required key verb"])
 	_assert_refused("effect", "18_shape_extra_key.json", ["effect: unexpected key when"])
-	_assert_refused("effect", "20_shape_radius_fractional.json", ["effect.radius: expected an integer"])
+	_assert_refused(
+		"effect", "20_shape_radius_fractional.json", ["effect.radius: expected an integer"]
+	)
 
 
 ## An aura carrying the shape keys is judged as an aura: it lacks the aura's own
@@ -83,13 +89,16 @@ func test_an_aura_carrying_shape_keys_is_not_a_shape() -> void:
 	var errors := ContractLoader.validate(
 		"effect", _doc("effect", "invalid", "19_shape_form_mismatch.json")
 	)
-	assert_array(errors).contains(
-		[
-			"effect: missing required key disposition_delta",
-			"effect: missing required key when",
-			"effect: unexpected key verb",
-			"effect: unexpected key duration_ticks",
-		]
+	(
+		assert_array(errors)
+		. contains(
+			[
+				"effect: missing required key disposition_delta",
+				"effect: missing required key when",
+				"effect: unexpected key verb",
+				"effect: unexpected key duration_ticks",
+			]
+		)
 	)
 	for message: String in errors:
 		assert_str(message).not_contains("shape_")
@@ -97,7 +106,12 @@ func test_an_aura_carrying_shape_keys_is_not_a_shape() -> void:
 
 func test_a_shape_at_either_end_of_each_range_is_accepted_and_one_past_is_refused() -> void:
 	for case: Array in [
-		["radius", ContractLoader.SHAPE_RADIUS_MIN, ContractLoader.SHAPE_RADIUS_MAX, RADIUS_MESSAGE],
+		[
+			"radius",
+			ContractLoader.SHAPE_RADIUS_MIN,
+			ContractLoader.SHAPE_RADIUS_MAX,
+			RADIUS_MESSAGE
+		],
 		[
 			"intensity",
 			ContractFloorChecks.WORLD_INTENSITY_MIN,
@@ -130,7 +144,9 @@ func test_a_malformed_floor_block_is_refused_naming_the_key() -> void:
 	_assert_refused("floor", "28_ambient_null.json", ["floor.ambient: expected an object"])
 	_assert_refused("floor", "29_resilience_null.json", ["floor.resilience: expected an integer"])
 	_assert_refused(
-		"floor", "30_ambient_missing_intensity.json", ["floor.ambient: missing required key intensity"]
+		"floor",
+		"30_ambient_missing_intensity.json",
+		["floor.ambient: missing required key intensity"]
 	)
 	_assert_refused(
 		"floor",
@@ -150,8 +166,12 @@ func test_a_malformed_floor_block_is_refused_naming_the_key() -> void:
 			"floor.ambient: missing required key intensity",
 		]
 	)
-	_assert_refused("floor", "38_ambient_unknown_key.json", ["floor.ambient: unexpected key radius"])
-	_assert_refused("floor", "39_resilience_not_whole.json", ["floor.resilience: expected an integer"])
+	_assert_refused(
+		"floor", "38_ambient_unknown_key.json", ["floor.ambient: unexpected key radius"]
+	)
+	_assert_refused(
+		"floor", "39_resilience_not_whole.json", ["floor.resilience: expected an integer"]
+	)
 
 
 func test_a_floor_block_at_either_end_of_its_scale_is_accepted_and_one_past_is_refused() -> void:
@@ -160,14 +180,20 @@ func test_a_floor_block_at_either_end_of_its_scale_is_accepted_and_one_past_is_r
 	for intensity: int in [low, high]:
 		_assert_accepted("floor", _floor_with("ambient", _ambient("shock", intensity)), "ambient")
 	for intensity: int in [low - 1, high + 1]:
-		assert_array(
-			ContractLoader.validate("floor", _floor_with("ambient", _ambient("shock", intensity)))
-		).is_equal([AMBIENT_MESSAGE])
+		(
+			assert_array(
+				ContractLoader.validate(
+					"floor", _floor_with("ambient", _ambient("shock", intensity))
+				)
+			)
+			. is_equal([AMBIENT_MESSAGE])
+		)
 	for resilience: int in [ContractFloorChecks.WORLD_SCALE_MIN, high]:
 		_assert_accepted("floor", _floor_with("resilience", resilience), "resilience")
 	for resilience: int in [ContractFloorChecks.WORLD_SCALE_MIN - 1, high + 1]:
-		assert_array(ContractLoader.validate("floor", _floor_with("resilience", resilience))).is_equal(
-			[RESILIENCE_MESSAGE]
+		(
+			assert_array(ContractLoader.validate("floor", _floor_with("resilience", resilience)))
+			. is_equal([RESILIENCE_MESSAGE])
 		)
 
 
@@ -177,12 +203,18 @@ func test_an_invalid_world_shaped_frame_is_refused_naming_the_key() -> void:
 			"90_world_shaped_unknown_damage_type.json",
 			["link_message.payload.damage_type: magic is not a legal value"]
 		],
-		["91_world_shaped_cell_count_negative.json", ["link_message.payload.cell_count: below 0.0"]],
+		[
+			"91_world_shaped_cell_count_negative.json",
+			["link_message.payload.cell_count: below 0.0"]
+		],
 		[
 			"92_world_shaped_cell_count_fractional.json",
 			["link_message.payload.cell_count: expected an integer"]
 		],
-		["93_world_shaped_actor_missing.json", ["link_message.payload: missing required key actor"]],
+		[
+			"93_world_shaped_actor_missing.json",
+			["link_message.payload: missing required key actor"]
+		],
 		["94_world_shaped_unknown_key.json", ["link_message.payload: unexpected key verb"]],
 		[
 			"95_world_shaped_epoch_null.json",
@@ -208,9 +240,12 @@ func test_an_invalid_world_shaped_frame_is_refused_naming_the_key() -> void:
 func test_world_shaped_is_a_doc_type_of_its_own() -> void:
 	var frame := _doc("link_message", "valid", FRAME)
 	assert_str(ContractLinkChecks.TYPE_WORLD_SHAPED).is_equal("world_shaped")
-	assert_array(
-		ContractLoader.validate(ContractLinkChecks.TYPE_WORLD_SHAPED, frame["payload"])
-	).is_empty()
+	(
+		assert_array(
+			ContractLoader.validate(ContractLinkChecks.TYPE_WORLD_SHAPED, frame["payload"])
+		)
+		. is_empty()
+	)
 	var negative: Dictionary = frame["payload"].duplicate()
 	negative["cell_count"] = -1
 	assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_WORLD_SHAPED, negative)).is_equal(
@@ -265,10 +300,8 @@ func _assert_accepted(doc_type: String, doc: Dictionary, label: String) -> void:
 
 func _assert_refused(doc_type: String, file_name: String, expected: Array) -> void:
 	var errors := ContractLoader.validate(doc_type, _doc(doc_type, "invalid", file_name))
-	(
-		assert_array(errors)
-		. override_failure_message("%s: got %s" % [file_name, errors])
-		. is_equal(expected)
+	assert_array(errors).override_failure_message("%s: got %s" % [file_name, errors]).is_equal(
+		expected
 	)
 
 
