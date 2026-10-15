@@ -94,7 +94,7 @@ static func world_fields() -> Array:
 ## `world_fields` collects, asked of one field, so an evaluator can choose the
 ## mapping a leaf reads without walking the table each time.
 static func is_world_field(field: String) -> bool:
-	return FIELD_RULES.has(field) and FIELD_RULES[field]["placements"] == [PLACEMENT_WHEN]
+	return world_fields().has(field)
 
 
 static func kind_for_field(field: String) -> String:
