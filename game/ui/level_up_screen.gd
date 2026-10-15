@@ -23,10 +23,13 @@ const PANEL_COLOR := Color(0.11, 0.12, 0.17, 0.99)
 const ACCENT := Color(0.84, 0.67, 0.3, 1.0)
 ## The line a LISTENING panel shows for where its offer stands (RFC 0012 A10,
 ## D-WALL). Plain register (D-CARD): how the wait is going, never what is behind it.
+const OFFER_STATUS_QUEUED := ContractLinkChecks.OFFER_STATUS_STATES[0]
+const OFFER_STATUS_THINKING := ContractLinkChecks.OFFER_STATUS_STATES[1]
+const OFFER_STATUS_VALIDATING := ContractLinkChecks.OFFER_STATUS_STATES[2]
 const WAIT_STATE_TEXT := {
-	"queued": "Your request is waiting its turn.",
-	"thinking": "The oracle is working it out.",
-	"validating": "The oracle is checking what it came up with.",
+	OFFER_STATUS_QUEUED: "Your request is waiting its turn.",
+	OFFER_STATUS_THINKING: "The oracle is working it out.",
+	OFFER_STATUS_VALIDATING: "The oracle is checking what it came up with.",
 }
 
 var arena: Arena = null

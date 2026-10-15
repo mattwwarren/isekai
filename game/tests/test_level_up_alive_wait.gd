@@ -71,7 +71,7 @@ func test_a_status_after_open_shows_a_state_and_each_change_replaces_it() -> voi
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var previous := ""
 
-	for state: String in ["queued", "thinking", "validating"]:
+	for state: String in ContractLinkChecks.OFFER_STATUS_STATES:
 		LinkSupport.deliver_offer_status(_peer, offer_id, state)
 
 		var copy := LevelUpScreen.wait_state_text(state)
@@ -92,10 +92,10 @@ func test_a_repeat_status_re_renders_without_changing_the_text() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:repeat")
 	var screen := TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 	var before := LinkSupport.screen_text(screen)
 
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 
 	assert_str(LinkSupport.screen_text(screen)).is_equal(before)
 	(
@@ -112,7 +112,7 @@ func test_a_status_that_landed_before_the_menu_opened_shows_at_the_open() -> voi
 	OracleLink.poll(TICK)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	assert_str(offer_id).is_not_empty()
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 
 	var screen := TestSupport.open_level_up_on_link(self, _arena, player)
 
@@ -121,7 +121,9 @@ func test_a_status_that_landed_before_the_menu_opened_shows_at_the_open() -> voi
 		. override_failure_message("the cache is read at the open, with no further frame")
 		. is_not_null()
 	)
-	assert_str(_wait_state_label(screen).text).is_equal(LevelUpScreen.wait_state_text("thinking"))
+	assert_str(_wait_state_label(screen).text).is_equal(
+		LevelUpScreen.wait_state_text(LevelUpScreen.OFFER_STATUS_THINKING)
+	)
 
 
 ## The oracle sends a status only when it changes, so frames, polls and other
@@ -131,8 +133,8 @@ func test_silence_does_not_clear_the_state() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:quiet")
 	var screen := TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	LinkSupport.deliver_offer_status(_peer, offer_id, "validating")
-	var copy := LevelUpScreen.wait_state_text("validating")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_VALIDATING)
+	var copy := LevelUpScreen.wait_state_text(LevelUpScreen.OFFER_STATUS_VALIDATING)
 
 	for _frame in 3:
 		await TestSupport.advance_one_physics_frame(self)
@@ -150,13 +152,13 @@ func test_a_status_for_another_offer_changes_nothing() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:mine")
 	var screen := TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 	var other_id := OracleLink.request_offer("player:other", 1, false)
 	OracleLink.poll(TICK)
 	var before := LinkSupport.screen_text(screen)
 	var requests := LinkSupport.offer_requests_for(_peer, player.actor_id)
 
-	LinkSupport.deliver_offer_status(_peer, other_id, "validating")
+	LinkSupport.deliver_offer_status(_peer, other_id, LevelUpScreen.OFFER_STATUS_VALIDATING)
 
 	(
 		assert_str(LinkSupport.screen_text(screen))
@@ -184,7 +186,7 @@ func test_a_status_is_not_a_trigger_it_sends_no_offer_request() -> void:
 	var until := int(level_up._offer_state[listening.actor_id]["listening_until_ms"])
 	assert_int(until).is_greater(0)
 
-	for state: String in ["queued", "thinking", "validating"]:
+	for state: String in ContractLinkChecks.OFFER_STATUS_STATES:
 		LinkSupport.deliver_offer_status(_peer, listening_id, state)
 		LinkSupport.deliver_offer_status(_peer, prefetch_id, state)
 	OracleLink.poll(TICK)
@@ -212,7 +214,7 @@ func test_a_status_never_extends_the_wait_and_never_re_renders_the_fallback() ->
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:deadline")
 	var screen := TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 
 	TestSupport.back_date_listening(_arena, player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
@@ -226,7 +228,7 @@ func test_a_status_never_extends_the_wait_and_never_re_renders_the_fallback() ->
 	)
 	assert_str(fallbacks[0]).contains("reason=listening_deadline")
 
-	LinkSupport.deliver_offer_status(_peer, offer_id, "validating")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_VALIDATING)
 
 	(
 		assert_int(screen._mode)
@@ -242,7 +244,7 @@ func test_an_answer_replaces_the_state_with_the_candidates() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:answered")
 	var screen := TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	LinkSupport.deliver_offer_status(_peer, offer_id, "validating")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_VALIDATING)
 
 	LinkSupport.deliver_offer(
 		_peer, {"offer_id": offer_id, "candidates": [TestSupport.make_skill({"id": "s:answer"})]}
@@ -265,7 +267,7 @@ func test_a_dropped_socket_withdraws_the_line_and_the_reconnect_restores_it() ->
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:dropped")
 	var screen := TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 	assert_object(_wait_state_label(screen)).is_not_null()
 
 	_peer = LinkSupport.reconnect_link(_peer)
@@ -278,9 +280,11 @@ func test_a_dropped_socket_withdraws_the_line_and_the_reconnect_restores_it() ->
 	assert_str(LinkSupport.screen_text(screen)).contains(LinkSupport.LISTENING_PHRASE)
 	assert_int(screen._mode).is_equal(LevelUpScreen.Mode.LISTENING)
 
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 
-	assert_str(_wait_state_label(screen).text).is_equal(LevelUpScreen.wait_state_text("thinking"))
+	assert_str(_wait_state_label(screen).text).is_equal(
+		LevelUpScreen.wait_state_text(LevelUpScreen.OFFER_STATUS_THINKING)
+	)
 
 
 ## D-CARD: the copy covers exactly the states the wire can carry, and says how
@@ -329,9 +333,9 @@ func test_the_remote_render_carries_the_state() -> void:
 	await net.pump_until(func() -> bool: return screen.is_open())
 	assert_str(LinkSupport.screen_text(screen)).contains(LinkSupport.LISTENING_PHRASE)
 	assert_object(_wait_state_label(screen)).is_null()
-	var copy := LevelUpScreen.wait_state_text("validating")
+	var copy := LevelUpScreen.wait_state_text(LevelUpScreen.OFFER_STATUS_VALIDATING)
 
-	LinkSupport.deliver_offer_status(_peer, offer_id, "validating")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_VALIDATING)
 	await net.pump_until(func() -> bool: return copy in LinkSupport.screen_text(screen))
 
 	assert_str(LinkSupport.screen_text(screen)).contains(copy)

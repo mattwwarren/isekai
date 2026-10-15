@@ -172,30 +172,30 @@ func test_an_offer_status_delivered_through_the_socket_is_acked() -> void:
 func test_offer_status_for_a_requested_offer_is_cached_and_emitted() -> void:
 	var offer_id := _requested_offer()
 
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 
-	assert_str(OracleLink.offer_state(offer_id)).is_equal("thinking")
+	assert_str(OracleLink.offer_state(offer_id)).is_equal(LevelUpScreen.OFFER_STATUS_THINKING)
 	(
 		assert_array(_statuses)
 		. override_failure_message("the status names no actor; the link resolves it")
-		. is_equal([[offer_id, "player:1", "thinking"]])
+		. is_equal([[offer_id, "player:1", LevelUpScreen.OFFER_STATUS_THINKING]])
 	)
 
 
 func test_each_status_replaces_the_cached_state_and_emits() -> void:
 	var offer_id := _requested_offer()
 
-	for state: String in ["queued", "thinking", "validating"]:
+	for state: String in ContractLinkChecks.OFFER_STATUS_STATES:
 		LinkSupport.deliver_offer_status(_peer, offer_id, state)
 
-	assert_str(OracleLink.offer_state(offer_id)).is_equal("validating")
+	assert_str(OracleLink.offer_state(offer_id)).is_equal(LevelUpScreen.OFFER_STATUS_VALIDATING)
 	(
 		assert_array(_statuses)
 		. is_equal(
 			[
-				[offer_id, "player:1", "queued"],
-				[offer_id, "player:1", "thinking"],
-				[offer_id, "player:1", "validating"],
+				[offer_id, "player:1", LevelUpScreen.OFFER_STATUS_QUEUED],
+				[offer_id, "player:1", LevelUpScreen.OFFER_STATUS_THINKING],
+				[offer_id, "player:1", LevelUpScreen.OFFER_STATUS_VALIDATING],
 			]
 		)
 	)
@@ -206,20 +206,20 @@ func test_each_status_replaces_the_cached_state_and_emits() -> void:
 func test_silence_keeps_the_last_state() -> void:
 	var offer_id := _requested_offer()
 	var other_id := OracleLink.request_offer("player:2", 1, false)
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 	_statuses.clear()
 
 	_peer.deliver(LinkSupport.make_hello_frame(_peer.sent.size() + 1))
 	OracleLink.poll(TestSupport.LINK_TICK)
 	_peer.deliver(LinkSupport.make_ack_frame(_peer.sent.size() + 1, 1))
 	OracleLink.poll(TestSupport.LINK_TICK)
-	LinkSupport.deliver_offer_status(_peer, other_id, "queued")
+	LinkSupport.deliver_offer_status(_peer, other_id, LevelUpScreen.OFFER_STATUS_QUEUED)
 
-	assert_str(OracleLink.offer_state(offer_id)).is_equal("thinking")
+	assert_str(OracleLink.offer_state(offer_id)).is_equal(LevelUpScreen.OFFER_STATUS_THINKING)
 	(
 		assert_array(_statuses)
 		. override_failure_message("only the offer the status names hears about it")
-		. is_equal([[other_id, "player:2", "queued"]])
+		. is_equal([[other_id, "player:2", LevelUpScreen.OFFER_STATUS_QUEUED]])
 	)
 
 
@@ -229,7 +229,7 @@ func test_silence_keeps_the_last_state() -> void:
 func test_a_status_for_an_unrequested_offer_is_dropped_quietly_but_acked() -> void:
 	_requested_offer()
 	var stray := "offer:never-requested"
-	var frame := LinkSupport.make_offer_status_frame(9, stray, "queued")
+	var frame := LinkSupport.make_offer_status_frame(9, stray, LevelUpScreen.OFFER_STATUS_QUEUED)
 	var capture := TestSupport.start_log_capture()
 
 	await assert_error(func() -> void: OracleLink.receive_frame(frame)).is_success()
@@ -253,19 +253,25 @@ func test_a_status_for_an_unrequested_offer_is_dropped_quietly_but_acked() -> vo
 func test_a_status_with_a_latency_is_accepted_and_only_its_state_is_kept() -> void:
 	var offer_id := _requested_offer()
 
-	LinkSupport.deliver_offer_status(_peer, offer_id, "queued", 18400)
-	assert_str(OracleLink.offer_state(offer_id)).is_equal("queued")
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking", 600000)
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_QUEUED, 18400)
+	assert_str(OracleLink.offer_state(offer_id)).is_equal(LevelUpScreen.OFFER_STATUS_QUEUED)
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING, 600000)
 
-	assert_str(OracleLink.offer_state(offer_id)).is_equal("thinking")
-	assert_array(_statuses).is_equal(
-		[[offer_id, "player:1", "queued"], [offer_id, "player:1", "thinking"]]
+	assert_str(OracleLink.offer_state(offer_id)).is_equal(LevelUpScreen.OFFER_STATUS_THINKING)
+	(
+		assert_array(_statuses)
+		. is_equal(
+			[
+				[offer_id, "player:1", LevelUpScreen.OFFER_STATUS_QUEUED],
+				[offer_id, "player:1", LevelUpScreen.OFFER_STATUS_THINKING],
+			]
+		)
 	)
 
 
 func test_the_answer_a_choice_and_a_release_forget_the_state() -> void:
 	var answered := _requested_offer()
-	LinkSupport.deliver_offer_status(_peer, answered, "validating")
+	LinkSupport.deliver_offer_status(_peer, answered, LevelUpScreen.OFFER_STATUS_VALIDATING)
 	LinkSupport.deliver_offer(_peer, {"offer_id": answered})
 	(
 		assert_str(OracleLink.offer_state(answered))
@@ -274,12 +280,12 @@ func test_the_answer_a_choice_and_a_release_forget_the_state() -> void:
 	)
 
 	var chosen := OracleLink.request_offer("player:2", 1, false)
-	LinkSupport.deliver_offer_status(_peer, chosen, "thinking")
+	LinkSupport.deliver_offer_status(_peer, chosen, LevelUpScreen.OFFER_STATUS_THINKING)
 	OracleLink.send_offer_choice(chosen, "skill:chosen")
 	assert_str(OracleLink.offer_state(chosen)).is_empty()
 
 	var released := OracleLink.request_offer("player:3", 1, false)
-	LinkSupport.deliver_offer_status(_peer, released, "queued")
+	LinkSupport.deliver_offer_status(_peer, released, LevelUpScreen.OFFER_STATUS_QUEUED)
 	OracleLink.release_offer(released)
 	assert_str(OracleLink.offer_state(released)).is_empty()
 
@@ -288,7 +294,7 @@ func test_the_answer_a_choice_and_a_release_forget_the_state() -> void:
 ## than waiting on a status or an answer for an offer nobody waits on any more.
 func test_a_new_request_for_the_actor_forgets_the_superseded_offers_state() -> void:
 	var superseded := _requested_offer()
-	LinkSupport.deliver_offer_status(_peer, superseded, "thinking")
+	LinkSupport.deliver_offer_status(_peer, superseded, LevelUpScreen.OFFER_STATUS_THINKING)
 	_statuses.clear()
 
 	await (
@@ -305,7 +311,7 @@ func test_a_new_request_for_the_actor_forgets_the_superseded_offers_state() -> v
 ## correlation survives for the replayed request's answer.
 func test_a_dropped_socket_clears_the_state_and_withdraws_it() -> void:
 	var offer_id := _requested_offer()
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 	_statuses.clear()
 
 	_peer = LinkSupport.reconnect_link(_peer)
@@ -313,8 +319,8 @@ func test_a_dropped_socket_clears_the_state_and_withdraws_it() -> void:
 	assert_str(OracleLink.offer_state(offer_id)).is_empty()
 	assert_array(_statuses).is_equal([[offer_id, "player:1", ""]])
 
-	LinkSupport.deliver_offer_status(_peer, offer_id, "validating")
-	assert_str(OracleLink.offer_state(offer_id)).is_equal("validating")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_VALIDATING)
+	assert_str(OracleLink.offer_state(offer_id)).is_equal(LevelUpScreen.OFFER_STATUS_VALIDATING)
 
 	OracleLink.offer_received.connect(_record_answer)
 	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id})
@@ -329,7 +335,7 @@ func test_a_dropped_socket_clears_the_state_and_withdraws_it() -> void:
 ## a scene the link is not going to outlive.
 func test_shutdown_clears_the_state() -> void:
 	var offer_id := _requested_offer()
-	LinkSupport.deliver_offer_status(_peer, offer_id, "thinking")
+	LinkSupport.deliver_offer_status(_peer, offer_id, LevelUpScreen.OFFER_STATUS_THINKING)
 	_statuses.clear()
 
 	OracleLink.shutdown()

@@ -110,7 +110,7 @@ static func deliver_offer(peer: StubPeer, overrides: Dictionary) -> void:
 ## `latency_ms` rides the payload only when it is not negative, as the oracle
 ## leaves it absent until a generation has finished.
 static func make_offer_status_frame(
-	seq: int, offer_id: String, state := "thinking", latency_ms := -1
+	seq: int, offer_id: String, state := LevelUpScreen.OFFER_STATUS_THINKING, latency_ms := -1
 ) -> Dictionary:
 	var payload := {"offer_id": offer_id, "state": state}
 	if latency_ms >= 0:
@@ -121,7 +121,7 @@ static func make_offer_status_frame(
 ## Feeds `peer` an `offer_status` frame (see `make_offer_status_frame`), numbered
 ## after what it has been sent, and polls so the link reads it.
 static func deliver_offer_status(
-	peer: StubPeer, offer_id: String, state := "thinking", latency_ms := -1
+	peer: StubPeer, offer_id: String, state := LevelUpScreen.OFFER_STATUS_THINKING, latency_ms := -1
 ) -> void:
 	peer.deliver(make_offer_status_frame(peer.sent.size() + 1, offer_id, state, latency_ms))
 	OracleLink.poll(TestSupport.LINK_TICK)
