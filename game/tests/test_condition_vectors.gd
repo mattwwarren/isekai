@@ -18,7 +18,10 @@ func after_test() -> void:
 
 
 func _cases() -> Array:
-	var cases: Array = ContractFixtures.condition_vectors(self).get("cases", [])
+	var doc: Dictionary = ContractFixtures.condition_vectors(self)
+	assert_bool(doc.has("_reason")).is_false()
+	assert_dict(doc).is_equal(ContractLoader.strip_underscore_keys(doc))
+	var cases: Array = doc.get("cases", [])
 	assert_array(cases).is_not_empty()
 	return cases
 
