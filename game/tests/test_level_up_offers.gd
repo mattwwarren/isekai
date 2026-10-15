@@ -1,17 +1,24 @@
 extends GdUnitTestSuite
 
 ## The level-up menu asks the oracle what this player has earned, and falls back
-## to the canned `UPGRADE_DEFS` only when there is no answer (#142).
+## to the canned `UPGRADE_DEFS` only when there is no answer (#142). This suite
+## covers the request/answer protocol (the prefetch, an exhausted answer, the
+## offer slot's TTL, one offer per player), the happy path from a choice to its
+## grant, and the canned upgrades' own effects (Quickstep, the level-up heal).
 ##
 ## Every test drives `OracleLink` through the peer-factory seam against
 ## `LinkSupport.StubPeer`, exactly as `test_oracle_link.gd` does: no test here
 ## opens a real socket or reaches a model (D-LLM).
 ##
-## The listening, offer and grant deadlines stay on the wall clock on purpose:
-## each bounds a round trip to the oracle rather than deciding anything in play
-## (D-AUTH; `RunLevelUp`'s `# wall-clock: round-trip (D-AUTH)` marks), so these
-## cases back-date the wall-clock stamps `RunLevelUp` writes rather than moving
-## the timeline clock.
+## The offer slot's TTL stays on the wall clock on purpose: it bounds a round
+## trip to the oracle rather than deciding anything in play (D-AUTH;
+## `RunLevelUp`'s `# wall-clock: round-trip (D-AUTH)` marks), so the TTL case
+## back-dates the stamp `RunLevelUp` writes rather than moving the timeline clock.
+##
+## How the menu draws an offer is `test_level_up_panel.gd`, the LISTENING mode
+## and a late offer are `test_level_up_listening.gd`, the leg between
+## `offer_choice` and the grant is `test_level_up_grant_leg.gd`, and the owed-pick
+## window is `test_level_up_pick_window.gd`.
 
 const TICK := 1.0 / 60.0
 
