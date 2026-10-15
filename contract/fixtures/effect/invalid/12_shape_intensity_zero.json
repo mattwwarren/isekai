@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's intensity is 1 to 100 on the world scale (RFC 0012 proposal); 0 would be a second way to say absent",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 3,
+  "intensity": 0,
+  "duration_ticks": 2100
+}

@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's duration_ticks is 700 to 14000 inclusive (RFC 0012 proposal); 14001 is one past the upper bound",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 3,
+  "intensity": 40,
+  "duration_ticks": 14001
+}

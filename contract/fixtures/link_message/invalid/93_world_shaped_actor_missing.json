@@ -1,0 +1,12 @@
+{
+  "_reason": "world_shaped names the body whose effect it was, so actor is required (RFC 0012 proposal)",
+  "type": "world_shaped",
+  "seq": 27,
+  "payload": {
+    "floor": 3,
+    "damage_type": "shock",
+    "cell_count": 9,
+    "t_ticks": 4200,
+    "epoch": "epoch:abc123"
+  }
+}

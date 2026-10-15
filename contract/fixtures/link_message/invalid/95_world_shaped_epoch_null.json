@@ -1,0 +1,13 @@
+{
+  "_reason": "world_shaped's epoch is optional and never null (RFC 0012 proposal); omission is the only way to say a game from before #335",
+  "type": "world_shaped",
+  "seq": 27,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "damage_type": "shock",
+    "cell_count": 9,
+    "t_ticks": 4200,
+    "epoch": null
+  }
+}

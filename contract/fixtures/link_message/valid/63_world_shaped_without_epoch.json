@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle (RFC 0012 proposal): epoch is optional and absent means a game from before #335",
+  "type": "world_shaped",
+  "seq": 27,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "damage_type": "heat",
+    "cell_count": 5,
+    "t_ticks": 4200
+  }
+}

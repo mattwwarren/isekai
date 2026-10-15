@@ -1,0 +1,9 @@
+{
+  "_note": "RFC 0012 proposal: a shock shape riding persuade, every value inside its bounds.",
+  "form": "shape",
+  "verb": "persuade",
+  "damage_type": "shock",
+  "radius": 4,
+  "intensity": 40,
+  "duration_ticks": 2100
+}

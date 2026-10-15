@@ -1,0 +1,9 @@
+{
+  "_reason": "A shape's damage_type is required and never null (RFC 0012 proposal): a shape with no type has nothing to write",
+  "form": "shape",
+  "verb": "strike",
+  "damage_type": null,
+  "radius": 3,
+  "intensity": 40,
+  "duration_ticks": 2100
+}

@@ -1,0 +1,9 @@
+{
+  "_reason": "The shape keys ride only form shape (RFC 0012 proposal); an aura carrying them is neither a legal aura nor a legal shape",
+  "form": "aura",
+  "verb": "strike",
+  "damage_type": "heat",
+  "radius": 3,
+  "intensity": 40,
+  "duration_ticks": 2100
+}

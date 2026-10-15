@@ -1,0 +1,13 @@
+{
+  "_reason": "world_shaped's damage_type is one of the closed five (RFC 0012 proposal); magic is not a member",
+  "type": "world_shaped",
+  "seq": 27,
+  "payload": {
+    "actor": "player:1",
+    "floor": 3,
+    "damage_type": "magic",
+    "cell_count": 9,
+    "t_ticks": 4200,
+    "epoch": "epoch:abc123"
+  }
+}
