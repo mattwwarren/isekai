@@ -7,7 +7,8 @@ validate against.
 `link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
 seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant`,
 `death`, `meditate`, `refresh`, `offer_request`, `offer`, `offer_choice`,
-`downed`, `panel_resolved`, `returned` and `run_ended`, and the payload shape
+`offer_status`, `downed`, `panel_resolved`, `returned` and `run_ended`, and
+the payload shape
 follows from it. `seq` is
 monotonic from 1 within its own direction and never restarts on reconnect, so
 an `ack`'s own `seq` names its position in the acknowledging direction while
@@ -51,6 +52,16 @@ those two frames' replay keys so a restarted process's frame is not mistaken
 for a resend of an earlier one. It rides the frame, not the `hello`, so a
 resend carries the identical value on whichever connection it lands. Absent
 means a game from before #335; it is never null.
+
+`offer_status` travels oracle-to-game only and tells the game where an offer
+it asked for stands while it waits: `offer_id`, a `state` of `queued`,
+`thinking` or `validating`, and an optional `latency_ms`. `latency_ms` is the
+oracle's bounded, rolling observed latency of finished generations, in whole
+milliseconds, from 0 to 600000 (the game's own cap on how long a menu listens,
+`MAX_LISTENING_WAIT_S`, 600 s, in milliseconds; a figure beyond it carries no
+meaning to the game): a world-level figure rather than that offer's own
+elapsed time, absent until a generation has finished, and never null. It is
+presentation only, so no gameplay decision reads it (D-WALL).
 
 ## The run, the rotation, the name and the account (RFC 0010)
 

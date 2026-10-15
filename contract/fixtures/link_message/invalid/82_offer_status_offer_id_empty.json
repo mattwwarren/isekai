@@ -1,0 +1,9 @@
+{
+  "_reason": "offer_id names the offer the game asked for with offer_request, so an empty string names none",
+  "type": "offer_status",
+  "seq": 44,
+  "payload": {
+    "offer_id": "",
+    "state": "queued"
+  }
+}

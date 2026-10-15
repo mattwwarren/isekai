@@ -731,7 +731,7 @@ func test_red_deficit_pct_above_max_is_rejected() -> void:
 	)
 
 
-## The consolidated definition (#278) must still produce the same 14 values in
+## The consolidated definition (#278) must still produce the same 15 values in
 ## the same order — a pin against a future typo in a TYPE_* constant, or a
 ## future reviewer re-introducing a raw literal at a dispatch site.
 func test_link_message_types_are_defined_once() -> void:
@@ -749,6 +749,7 @@ func test_link_message_types_are_defined_once() -> void:
 				ContractLinkChecks.TYPE_OFFER_REQUEST,
 				ContractLinkChecks.TYPE_OFFER,
 				ContractLinkChecks.TYPE_OFFER_CHOICE,
+				ContractLinkChecks.TYPE_OFFER_STATUS,
 				ContractLinkChecks.TYPE_DOWNED,
 				ContractLinkChecks.TYPE_PANEL_RESOLVED,
 				ContractLinkChecks.TYPE_RETURNED,

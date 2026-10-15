@@ -1,4 +1,4 @@
-"""The fourteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The fifteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -38,6 +38,12 @@ asks, the oracle answers with what it invented, and the game names what the
 player took. The oracle's answer rides a later frame rather than the request's
 own reply, because inventing a skill is a model call and nothing on this link
 waits on one (D-SPLIT).
+
+``offer_status`` rides the same level-up wait in the oracle-to-game direction only
+(RFC 0012 S5): while the game waits on an offer it reports the stage that offer has
+reached and, once a generation has finished, the oracle's rolling observed latency.
+It is presentation only; nothing on this link waits on it, and a game that never
+receives one behaves as it did before.
 """
 
 from __future__ import annotations
@@ -393,6 +399,9 @@ class ReturnedPayload(ContractModel):
 RunEndReason = Literal["death", "returned"]
 """How a run ended on the wire. The oracle's own ``abandoned`` close never travels."""
 
+OfferStatusState = Literal["queued", "thinking", "validating"]
+"""The stage an in-flight offer's generation has reached. An answered offer has none."""
+
 
 class RunEndedPayload(ContractModel):
     """A run is over (RFC 0010).
@@ -576,6 +585,8 @@ class RefreshPayload(ContractModel):
 
 
 MAX_OFFER_CANDIDATES = 3
+MAX_OFFER_STATUS_LATENCY_MS = 600_000
+"""The ceiling on ``offer_status.latency_ms``: the game's ``MAX_LISTENING_WAIT_S`` (600 s), in milliseconds."""
 
 
 class OfferRequestPayload(ContractModel):
@@ -645,6 +656,34 @@ class OfferChoicePayload(ContractModel):
         return self
 
 
+class OfferStatusPayload(ContractModel):
+    """Where one offer stands while the game waits for it (RFC 0012 S5).
+
+    ``offer_id`` names the offer the game asked for with ``offer_request``, and
+    ``state`` is ``queued``, ``thinking`` or ``validating``; there is no terminal
+    state, because the answer is the ``offer`` frame itself. ``latency_ms`` is the
+    oracle's bounded, rolling observed latency of finished generations, in whole
+    milliseconds: a world-level figure, not this offer's own elapsed time, so it may
+    ride any state. It is at most ``MAX_OFFER_STATUS_LATENCY_MS``, the game's own cap
+    on how long a menu listens in milliseconds, and a figure beyond it carries no
+    meaning to the game. It is absent until a generation has finished, and never null.
+    It is presentation only: no gameplay decision reads it (D-WALL). Oracle-to-game only.
+    """
+
+    offer_id: NonEmptyStr
+    state: OfferStatusState
+    latency_ms: Annotated[int, Field(strict=True, ge=0, le=MAX_OFFER_STATUS_LATENCY_MS)] | None = None
+
+    @field_validator("latency_ms", mode="before")
+    @classmethod
+    def _latency_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "latency_ms must be omitted, not null: absent means no generation has finished yet"
+            raise ValueError(msg)
+        return value
+
+
 class HelloMessage(ContractModel):
     type: Literal["hello"]
     seq: Seq
@@ -705,6 +744,12 @@ class OfferChoiceMessage(ContractModel):
     payload: OfferChoicePayload
 
 
+class OfferStatusMessage(ContractModel):
+    type: Literal["offer_status"]
+    seq: Seq
+    payload: OfferStatusPayload
+
+
 class DownedMessage(ContractModel):
     type: Literal["downed"]
     seq: Seq
@@ -740,6 +785,7 @@ LinkMessage = Annotated[
     | OfferRequestMessage
     | OfferMessage
     | OfferChoiceMessage
+    | OfferStatusMessage
     | DownedMessage
     | PanelResolvedMessage
     | ReturnedMessage

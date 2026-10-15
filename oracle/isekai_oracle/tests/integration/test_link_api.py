@@ -2172,6 +2172,26 @@ class TestOfferFrames:
         assert reply["type"] == "hello"
         assert "link_unexpected_frame" in caplog.text
 
+    async def test_an_offer_status_from_the_game_is_dropped_rather_than_acted_on(
+        self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """``offer_status`` only ever flows oracle-to-game (RFC 0012 S5), matching ``offer``'s direction rule."""
+        async with open_link() as socket:
+            assert await socket.accepted()
+            with caplog.at_level(logging.WARNING, logger="isekai_oracle.api.link"):
+                await socket.send(
+                    {
+                        "type": "offer_status",
+                        "seq": 1,
+                        "payload": {"offer_id": "offer:link-7", "state": "thinking"},
+                    }
+                )
+                await socket.send(hello_frame(2))
+                reply = await socket.receive_json()
+
+        assert reply["type"] == "hello"
+        assert "link_unexpected_frame" in caplog.text
+
 
 class TestVitalsDelivery:
     """The credit engine's grown pools reaching the body they were grown on (#185).

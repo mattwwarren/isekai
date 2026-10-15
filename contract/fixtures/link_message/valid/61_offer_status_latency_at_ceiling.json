@@ -1,0 +1,10 @@
+{
+  "_reason": "Oracle to game: latency_ms at its ceiling of 600000 is legal; that is the game's own cap on how long a menu listens (MAX_LISTENING_WAIT_S, 600 s) in milliseconds",
+  "type": "offer_status",
+  "seq": 44,
+  "payload": {
+    "offer_id": "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11",
+    "state": "thinking",
+    "latency_ms": 600000
+  }
+}

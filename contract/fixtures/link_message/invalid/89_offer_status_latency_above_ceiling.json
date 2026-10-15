@@ -1,0 +1,10 @@
+{
+  "_reason": "latency_ms is at most 600000, the game's own cap on how long a menu listens in milliseconds; a figure beyond it carries no meaning to the game",
+  "type": "offer_status",
+  "seq": 44,
+  "payload": {
+    "offer_id": "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11",
+    "state": "thinking",
+    "latency_ms": 600001
+  }
+}

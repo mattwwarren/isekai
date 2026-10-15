@@ -1,0 +1,8 @@
+{
+  "_reason": "offer_id is required: a status that names no offer cannot be matched to the menu waiting on it",
+  "type": "offer_status",
+  "seq": 44,
+  "payload": {
+    "state": "thinking"
+  }
+}
