@@ -42,17 +42,23 @@ from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import body_service, link_service, mining_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import (
+    GATE_TIMEOUT_S,
+    MINING_WORLD,
     FakeClock,
     GatedClient,
     StubClient,
+    _release_all,
     _serve,
+    _serve_mining,
+    _settle,
     _skill_count,
     _wait_until,
+    park_two_slots,
     valid_response,
     verdict,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
-from isekai_oracle.tests.helpers.mining import mining_events, mining_response
+from isekai_oracle.tests.helpers.mining import mining_events
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 PARRY_THEN_STRIKE = "parry_then_strike"
@@ -61,11 +67,6 @@ SNEAK_OBSERVE = "sneak_observe"
 DODGE_BURST = "dodge_burst"
 """The first shipped motif, in id order, whose pattern names ``dodge`` -- which
 is what the verb fallback is specified to pick."""
-
-MINING_WORLD = "mining-world"
-
-GATE_TIMEOUT_S = 10.0
-"""How long a test waits for a parked call to be entered before failing, not a bound under test."""
 
 
 @pytest.fixture(autouse=True)
@@ -163,12 +164,6 @@ async def _jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
         select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
     )
     return list(result.scalars().all())
-
-
-async def _settle() -> None:
-    await mining_service.drain_jobs()
-    await invention_service.drain_jobs()
-    await offer_service.drain_offers()
 
 
 def _delivered(actor: str) -> list[link_service.OfferReady]:
@@ -693,26 +688,6 @@ class TestStragglerAfterTheDecline:
         assert [job.status for job in await _jobs(session, "offer:reopen")] == [JobStatus.DECLINED]
 
 
-def _serve_mining(monkeypatch: pytest.MonkeyPatch, arrivals: list[str], count: int) -> list[GatedClient]:
-    """One parked client per mining job, handed out in enqueue order and labelled ``mining-1``, ``mining-2``, ..."""
-    clients = [GatedClient(mining_response(), label=f"mining-{n}", arrivals=arrivals) for n in range(1, count + 1)]
-    queue = iter(clients)
-    monkeypatch.setattr(mining_service, "default_model_client", lambda: next(queue))
-    return clients
-
-
-async def _park_mining(session: AsyncSession, client: GatedClient, actor: str) -> None:
-    """Enqueue one mining job and wait until it is inside its model call, holding a slot."""
-    await mining_service.enqueue(session, actor, MINING_WORLD, mining_events())
-    await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
-
-
-async def _release_all(clients: Sequence[GatedClient]) -> None:
-    for client in clients:
-        client.release()
-    await _settle()
-
-
 def _field(record: logging.LogRecord, name: str) -> object:
     return record.__dict__[name]
 
@@ -917,8 +892,7 @@ class TestLateCandidate:
 
         with capture_logs(invention_service.LOGGER, logging.INFO) as records:
             try:
-                for client in mining:
-                    await _park_mining(session, client, actor_factory())
+                await park_two_slots(session, mining, actor_factory)
                 await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
                 await offer_service.request_offer(
                     session, actor=actor, level=4, offer_id="offer:parked", prefetch=False
@@ -1156,8 +1130,7 @@ class TestOfferPriority:
         semaphore = invention_service.model_call_semaphore()
 
         try:
-            await _park_mining(session, mining[0], actor_factory())
-            await _park_mining(session, mining[1], actor_factory())
+            await park_two_slots(session, mining, actor_factory)
             await mining_service.enqueue(session, actor_factory(), MINING_WORLD, mining_events())
             await _wait_until(lambda: semaphore.waiting == 1)
             await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
@@ -1192,8 +1165,7 @@ class TestOfferPriority:
         offer_b = GatedClient(valid_response(), label="offer-b", arrivals=arrivals)
 
         try:
-            await _park_mining(session, mining[0], actor_factory())
-            await _park_mining(session, mining[1], actor_factory())
+            await park_two_slots(session, mining, actor_factory)
             await mining_service.enqueue(session, actor_factory(), MINING_WORLD, mining_events())
             await _wait_until(lambda: semaphore.waiting == 1)
             _serve(monkeypatch, offer_a)
@@ -1232,8 +1204,7 @@ class TestOfferPriority:
         semaphore = invention_service.model_call_semaphore()
 
         try:
-            await _park_mining(session, mining[0], actor_factory())
-            await _park_mining(session, mining[1], actor_factory())
+            await park_two_slots(session, mining, actor_factory)
             await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
             await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:retired", prefetch=False)
             await _await_statuses(session, "offer:retired", [JobStatus.RUNNING])
