@@ -53,7 +53,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
 - `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
@@ -121,7 +121,46 @@ oracle that predates `attributes`/`resist` on a spawn, persona or boss (RFC 0012
 S2) refuses a stored floor carrying one (`extra="forbid"`), and so does an
 installed older game build (`unexpected key`); ship this build everywhere
 before anything writes a block. `contract/README.md` "Attributes and resistance
-on hostiles" records the hazard, and A2 (#690) carries the full note.
+on hostiles" records the hazard.
+
+Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
+with `ISEKAI_SPAWN_ATTRIBUTES` on (default off; see Settings). Each body's block
+is keyed on that body: a hostile on its room (`spawn-attributes`), the boss on
+its room (`boss-attributes`), a persona on her id (`persona-attributes`), and
+her neutral spawn copies hers (`personas.spawn_for`). None of those streams is
+a module's shared one or the existing `boss`/`persona` stream, so a gate-on
+floor is the gate-off floor plus its blocks, byte for byte. Resistance is a
+static archetype table over `heat`, `chill` and `shock`; `dark` and `light` are
+never derived, and an untabled archetype (every persona) carries no `resist`
+key. The gate is read once per build, at `generate_floor` and at the backfill
+job (`MintContext.stat_blocks`); fill-on-read, the floor migration, the three
+writers and every validator never derive a block and never read the gate, so a
+stored floor without one keeps none, and `apply_backfill` writes whatever block
+the drafted replacement holds. B3 (#696) owes the game twin: it re-types the
+bias and resist tables and the curve constants (`curves.ATTRIBUTE_BASE`,
+`ATTRIBUTE_PER_FLOOR`, `BOSS_ATTRIBUTE_LIFT`) in
+`game/floors/local_floor_generator.gd`; Python's `randint` is not
+bit-portable to Godot, so the draws do not port, and any parity vectors go
+under `contract/fixtures/` with B3.
+
+Rolling deploy: turning the gate on is the reader-first boundary above, taken
+by the operator rather than by a deploy. Flip it only after every oracle
+replica and every installed game build is S2 (#728) or later; it is a
+per-process setting, so flipping it across replicas is itself a rolling change,
+and startup logs its value once at INFO on every replica. A stored floor is
+never edited, so turning the gate off again, or rolling back to a pre-S2
+oracle, does not remove a block already written: that floor is unreadable
+there (the floor route answers 503). `apply_backfill` can add a block-carrying
+replacement to a floor generated before A2, so an old floor can carry one too.
+Before rolling back below S2, check whether any `floor_record.document` carries
+`attributes` or `resist`, and require 0 rows:
+
+```
+SELECT count(*) FROM floor_record
+WHERE jsonb_path_exists(document, '$.spawns[*] ? (exists(@.attributes) || exists(@.resist))')
+   OR jsonb_path_exists(document, '$.personas[*] ? (exists(@.attributes) || exists(@.resist))')
+   OR jsonb_path_exists(document, '$.boss ? (exists(@.attributes) || exists(@.resist))');
+```
 
 The account from above (RFC 0010 A4, D-ACCOUNT) is one paragraph per world,
 rewritten after each turn. Under the same live-mode gate (`ORACLE_MODEL_MODE=live`,
@@ -280,6 +319,16 @@ marked on the `skills` row; the discriminator is `invention_job.status =
 only: an `offered` or `declined` row can carry an overridden verdict too. Use a
 disposable database only: a granted skill can carry across runs (D-DEATH,
 D-RETURN), and flipping back to `enforce` does not undo it.
+
+`ISEKAI_SPAWN_ATTRIBUTES` is `false` (default) or `true` (RFC 0012 A2). It
+gates the producer only: on, a newly generated floor's hostiles, boss and
+personas, and a backfilled replacement, carry an attribute block and their
+archetype's resistance; off, generation is byte-identical to before. Stored
+floors, readers, validators and fill-on-read behave the same either way.
+Because a written block is never edited, enabling it is an operator decision
+taken after B3 (#696) and the attribute baseline are settled; see the rolling
+deploy note under Floors before flipping it. Startup logs its value once at
+INFO.
 
 ## Migrations
 

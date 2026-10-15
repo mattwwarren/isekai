@@ -1047,3 +1047,45 @@ class TestTheFloorName:
         assert len(jobs_of_kind(jobs, GenerationJobKind.FLOOR_NAME)) == 1
         assert len(jobs_of_kind(jobs, GenerationJobKind.PERSONA)) == len(generated.personas)
         assert {job.status for job in jobs} == {JobStatus.GRANTED}
+
+
+@pytest.mark.usefixtures("spawn_attributes_on")
+class TestABlockedFloorRidesTheJobs:
+    """RFC 0012 A2: both jobs revalidate a ``model_dump()`` of what they write over; a block rides it intact.
+
+    ``_apply`` validates ``Persona.model_validate(persona.model_dump() | {"text": ...})``
+    and ``_apply_name`` validates ``Floor.model_validate(document.model_dump() | {"name": ...})``.
+    ``ContractModel`` drops an unset optional on dump, so a blockless body never
+    meets the null-refusing validator, and a blocked one must survive unchanged.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_persona_line_lands_on_a_persona_carrying_a_block_and_keeps_it(
+        self, session: AsyncSession
+    ) -> None:
+        world, persona, job_id = await _floor_and_one_job(session)
+        before = await _stored_document(session, world, FLOOR)
+        assert persona.attributes is not None
+
+        await generation_job_service.run_generation_job(job_id, StubClient(persona_response(LINE)))
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        after = await _stored_document(session, world, FLOOR)
+        assert _entry(after, persona.id) == _entry(before, persona.id) | {"text": LINE, "source": "model"}
+        assert _entry(after, persona.id)["attributes"] == persona.attributes.model_dump(mode="json")
+        assert after["spawns"] == before["spawns"]
+
+    @pytest.mark.asyncio
+    async def test_a_floor_name_lands_on_a_floor_carrying_blocks_and_nothing_else_moves(
+        self, session: AsyncSession
+    ) -> None:
+        world, generated, job_id = await _floor_name_job(session)
+        before = await _stored_document(session, world, FLOOR, rotation=1)
+        assert any(spawn.attributes is not None for spawn in generated.spawns)
+
+        await generation_job_service.run_generation_job(job_id, StubClient(persona_response(NAME)))
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        assert await _stored_document(session, world, FLOOR, rotation=1) == before | {"name": NAME}

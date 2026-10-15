@@ -487,6 +487,28 @@ def balance_gate_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "balance_gate", "enforce")
 
 
+@pytest.fixture(autouse=True)
+def spawn_attributes_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No generated floor carries an attribute block or resist unless a test opts in (RFC 0012 A2).
+
+    ``balance_gate_enforced``'s reason: ``settings`` reads the process
+    environment and a local ``.env``, so a developer with
+    ``ISEKAI_SPAWN_ATTRIBUTES=true`` exported would otherwise move every
+    golden digest and every test that compares a generated persona to one
+    built by hand. A test that wants blocks requests ``spawn_attributes_on``.
+    """
+    monkeypatch.setattr(settings, "spawn_attributes", False)
+
+
+@pytest.fixture
+def spawn_attributes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn the producer gate on for one test: generation derives blocks (RFC 0012 A2).
+
+    Requested explicitly, so it instantiates after the autouse ``spawn_attributes_off`` pin and wins over it.
+    """
+    monkeypatch.setattr(settings, "spawn_attributes", True)
+
+
 class TestAuthMiddleware(BaseHTTPMiddleware):
     """Test middleware that injects a test user and tenant context into all requests.
 

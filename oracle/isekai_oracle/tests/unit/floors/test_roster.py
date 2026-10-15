@@ -7,10 +7,12 @@ cadence rule that holds on floor ten and fails on floor twenty is not a cadence.
 
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
-from isekai_oracle.floors import curves, layout, roster
+from isekai_oracle.floors import curves, layout, roster, stat_block
 
 FLOORS = list(range(31))
 SEEDS = (20260905, 7, 424242)
@@ -101,3 +103,73 @@ def test_hostiles_fill_every_chamber_and_nothing_else(floor: int) -> None:
 
     assert {spawn.room for spawn in spawns} == chambers
     assert (graph.boss_room in chambers) is not curves.is_boss_floor(floor)
+
+
+class TestStatBlocks:
+    """RFC 0012 A2: with the producer gate on, every hostile and boss carries a block keyed on its room."""
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    @pytest.mark.parametrize("floor", FLOORS)
+    def test_every_hostile_carries_its_rooms_block_and_its_archetypes_resist(self, floor: int, seed: int) -> None:
+        graph = layout.generate_layout(floor, seed)
+
+        spawns, _ = roster.generate_roster(floor, seed, graph, stat_blocks=True)
+
+        assert spawns
+        for spawn in spawns:
+            expected = stat_block.hostile_fields(seed, floor, spawn.room, spawn.archetype)
+            assert spawn.attributes == expected["attributes"]
+            assert (spawn.resist is not None) == (spawn.archetype in stat_block.RESIST_BY_ARCHETYPE)
+            assert spawn.resist == expected.get("resist")
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    @pytest.mark.parametrize("floor", FLOORS)
+    def test_the_shared_stream_is_untouched(self, floor: int, seed: int) -> None:
+        """Inserting the block shifts no existing draw: strip it and the gate-off roster is what is left."""
+        graph = layout.generate_layout(floor, seed)
+        rng = random.Random(seed ^ floor ^ roster.ROSTER_SALT)
+        drawn = [rng.choice(roster.HOSTILE_ARCHETYPES) for room in graph.rooms if room.kind is RoomKind.CHAMBER]
+
+        blocked, blocked_boss = roster.generate_roster(floor, seed, graph, stat_blocks=True)
+        plain, plain_boss = roster.generate_roster(floor, seed, graph)
+
+        assert [spawn.model_copy(update={"attributes": None, "resist": None}) for spawn in blocked] == plain
+        assert [spawn.archetype for spawn in blocked] == drawn
+        if blocked_boss is not None:
+            assert blocked_boss.model_copy(update={"attributes": None, "resist": None}) == plain_boss
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    @pytest.mark.parametrize("floor", FLOORS)
+    def test_the_default_roster_carries_no_block(self, floor: int, seed: int) -> None:
+        spawns, boss = roster.generate_roster(floor, seed, layout.generate_layout(floor, seed))
+
+        bodies = [spawn.model_dump(mode="json") for spawn in spawns]
+        if boss is not None:
+            bodies.append(boss.model_dump(mode="json"))
+        for body in bodies:
+            assert "attributes" not in body
+            assert "resist" not in body
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    @pytest.mark.parametrize("floor", [10, 20, 30])
+    def test_a_boss_carries_its_rooms_block_and_its_archetypes_resist(self, floor: int, seed: int) -> None:
+        graph = layout.generate_layout(floor, seed)
+
+        _, boss = roster.generate_roster(floor, seed, graph, stat_blocks=True)
+
+        assert boss is not None
+        expected = stat_block.boss_fields(seed, floor, graph.boss_room, boss.archetype)
+        assert boss.attributes == expected["attributes"]
+        assert boss.resist == expected.get("resist")
+        assert (boss.resist is not None) == (boss.archetype in stat_block.RESIST_BY_ARCHETYPE)
+
+    def test_a_roster_shift_keeps_each_spawns_block(self) -> None:
+        floor = 7
+        spawns, _ = roster.generate_roster(floor, SEEDS[0], layout.generate_layout(floor, SEEDS[0]), stat_blocks=True)
+        by_room = {spawn.room: (spawn.attributes, spawn.resist) for spawn in spawns}
+
+        shifted = roster.apply_roster_shift(spawns, 0.25)
+
+        assert shifted
+        for spawn in shifted:
+            assert (spawn.attributes, spawn.resist) == by_room[spawn.room]

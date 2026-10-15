@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 
+from isekai_oracle.balance.stats import NEUTRAL_ATTRIBUTE_VALUE
 from isekai_oracle.floors import curves
 
 FLOORS = list(range(31))
@@ -226,3 +227,29 @@ def test_every_curve_is_monotonic_and_positive(floor: int) -> None:
     assert curves.persona_hp_max(floor) >= 1
     assert curves.boss_hp_max(floor) >= 1
     assert curves.boss_will_max(floor) >= 1
+
+
+@pytest.mark.parametrize("floor", range(curves.FODDER_FLOOR_MAX + 1))
+def test_attribute_base_is_flat_through_the_fodder_band(floor: int) -> None:
+    """RFC 0012 A2: a fodder hostile is a neutral body, the same 50 on every opening floor."""
+    assert curves.attribute_base(floor) == curves.ATTRIBUTE_BASE
+
+
+@pytest.mark.parametrize("floor", range(curves.FODDER_FLOOR_MAX + 1, 31))
+def test_attribute_base_rises_by_its_slope_past_the_fodder_band(floor: int) -> None:
+    assert curves.attribute_base(floor) == curves.attribute_base(floor - 1) + curves.ATTRIBUTE_PER_FLOOR
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_attribute_base_is_monotonic(floor: int) -> None:
+    assert curves.attribute_base(floor + 1) >= curves.attribute_base(floor)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_a_boss_stands_its_lift_above_its_floors_attribute_base(floor: int) -> None:
+    assert curves.boss_attribute_base(floor) == curves.attribute_base(floor) + curves.BOSS_ATTRIBUTE_LIFT
+
+
+def test_the_attribute_base_is_the_simulations_neutral_body() -> None:
+    """Parity: the oracle's floor curve and the balance sim agree on what a neutral body is."""
+    assert curves.ATTRIBUTE_BASE == NEUTRAL_ATTRIBUTE_VALUE

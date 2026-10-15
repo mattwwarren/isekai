@@ -65,6 +65,20 @@ class TestModelConfiguration:
 
         assert Settings().rotation_moves is expected
 
+    def test_spawn_attributes_default_off(self, test_settings_factory: Callable[..., Settings]) -> None:
+        """RFC 0012 A2: generation writes no attribute block until the operator turns the producer on."""
+        settings = test_settings_factory()
+
+        assert settings.spawn_attributes is False
+
+    @pytest.mark.parametrize(("raw", "expected"), [("true", True), ("1", True), ("false", False)])
+    def test_spawn_attributes_is_read_from_its_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+    ) -> None:
+        monkeypatch.setenv("ISEKAI_SPAWN_ATTRIBUTES", raw)
+
+        assert Settings().spawn_attributes is expected
+
     def test_balance_gate_defaults_to_enforce(self, test_settings_factory: Callable[..., Settings]) -> None:
         """#607: a balance verdict refuses unless the operator says it only records."""
         settings = test_settings_factory()

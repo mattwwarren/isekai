@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from typing import TypedDict, overload
 
 from isekai_oracle.contract.floor import Boss, Floor
 from isekai_oracle.domain.run_record import PreviousRun
@@ -23,7 +23,50 @@ class _RotationField(TypedDict, total=False):
     rotation: int
 
 
-def build_floor_document(world: str, floor: int, seed: int, persona_source: PersonaSource, rotation: int) -> Floor:
+@overload
+def build_floor_document(
+    world: str,
+    floor: int,
+    seed: int,
+    persona_source: PersonaSource,
+    rotation: int,
+    *,
+    stat_blocks: bool = False,
+) -> Floor: ...
+
+
+@overload
+def build_floor_document(
+    world: str,
+    floor: int,
+    seed: int,
+    persona_source: PersonaSource,
+    *,
+    rotation: int,
+    stat_blocks: bool = False,
+) -> Floor: ...
+
+
+@overload
+def build_floor_document(
+    world: str,
+    floor: int,
+    seed: int,
+    *,
+    persona_source: PersonaSource,
+    rotation: int,
+    stat_blocks: bool = False,
+) -> Floor: ...
+
+
+def build_floor_document(
+    world: str,
+    floor: int,
+    seed: int,
+    persona_source: PersonaSource,
+    rotation: int,
+    **kwargs: object,
+) -> Floor:
     """Build ``floor``'s document in ``rotation``. Pure given a deterministic ``persona_source``.
 
     ``seed`` is the rotation's own seed (``floors.service.seed_for_rotation``);
@@ -32,9 +75,17 @@ def build_floor_document(world: str, floor: int, seed: int, persona_source: Pers
     no default: a forgotten rotation must not silently build rotation zero.
     Rotation zero omits the key, so its documents are byte-identical to the
     ones built before the wheel. Builds with no previous run; the rumors of the
-    record are ``build_remembered_floor_document``'s.
+    record are ``build_remembered_floor_document``'s. Builds with the producer
+    gate off (RFC 0012 A2): a build with blocks passes a ``MintContext`` with
+    ``stat_blocks`` to ``build_remembered_floor_document``.
     """
-    return build_remembered_floor_document(personas.MintContext(floor, seed, rotation), world, persona_source, None)
+    stat_blocks = kwargs.pop("stat_blocks", False)
+    if not isinstance(stat_blocks, bool) or kwargs:
+        raise TypeError
+
+    return build_remembered_floor_document(
+        personas.MintContext(floor, seed, rotation, stat_blocks), world, persona_source, None
+    )
 
 
 def build_remembered_floor_document(
@@ -58,6 +109,9 @@ def build_remembered_floor_document(
     named. ``NO_MOVES`` builds exactly what this built before the grammar.
     Nothing here logs: a candidate built here may lose its insert race.
 
+    ``context.stat_blocks`` puts an attribute block on every hostile, the boss
+    and every persona and her spawn (RFC 0012 A2); off, none of them carries one.
+
     The rumor pool is built before the personas because a persona holds rumor
     ids drawn from its own floor's pool -- there is nothing else for it to hold.
     The record's rumors join the pool before the personas too, so a persona
@@ -66,7 +120,7 @@ def build_remembered_floor_document(
     """
     floor, seed, rotation = context.floor, context.seed, context.rotation
     graph = layout.generate_layout(floor, seed)
-    hostiles, boss = roster.generate_roster(floor, seed, graph)
+    hostiles, boss = roster.generate_roster(floor, seed, graph, stat_blocks=context.stat_blocks)
     if moves.shift:
         hostiles = roster.apply_roster_shift(hostiles, moves.shift)
     # The descent ends at the farthest chamber either way; a boss floor just

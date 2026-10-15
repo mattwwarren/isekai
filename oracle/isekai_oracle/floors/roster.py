@@ -15,7 +15,7 @@ from collections.abc import Sequence
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Boss, Spawn
-from isekai_oracle.floors import curves, layout, rumors
+from isekai_oracle.floors import curves, layout, rumors, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.layout import Layout
 
@@ -37,31 +37,33 @@ BOSS_ARCHETYPES = (
 )
 
 
-def generate_roster(floor: int, seed: int, graph: Layout) -> tuple[list[Spawn], Boss | None]:
+def generate_roster(
+    floor: int, seed: int, graph: Layout, *, stat_blocks: bool = False
+) -> tuple[list[Spawn], Boss | None]:
     """Populate ``graph``'s chambers, and name a boss if the cadence puts one here.
 
     Most floors return ``None`` for the boss: D-CADENCE stands one on every
     tenth floor, and the descent ends at the stairs everywhere else.
+
+    With ``stat_blocks`` every hostile and the boss carry an attribute block
+    and their archetype's resistance (RFC 0012 A2, ``stat_block``), each keyed
+    on its own room. The shared ``rng`` still makes exactly one draw per
+    chamber, the archetype, in room order, so a gate-on roster is the gate-off
+    one plus its blocks.
     """
     rng = random.Random(seed ^ floor ^ ROSTER_SALT)
 
     spawns = [
-        Spawn(
-            room=room.id,
-            actor_kind=ActorKind.HOSTILE,
-            archetype=rng.choice(HOSTILE_ARCHETYPES),
-            telegraph_tier=curves.hostile_telegraph_tier(floor),
-            count=curves.hostiles_per_room(floor),
-            persona_id=None,
-            hp_max=curves.hostile_hp_max(floor),
-            strike_power=curves.hostile_strike_power(floor),
-        )
+        _hostile_spawn(floor, seed, room.id, rng.choice(HOSTILE_ARCHETYPES), stat_blocks=stat_blocks)
         for room in graph.rooms
         if room.kind is RoomKind.CHAMBER
     ]
     if not curves.is_boss_floor(floor):
         return spawns, None
     name, archetype = _boss_identity(seed, floor, graph.boss_room)
+    blocks: stat_block.StatBlockFields = (
+        stat_block.boss_fields(seed, floor, graph.boss_room, archetype) if stat_blocks else {}
+    )
     boss = Boss(
         name=name,
         room=graph.boss_room,
@@ -69,8 +71,27 @@ def generate_roster(floor: int, seed: int, graph: Layout) -> tuple[list[Spawn], 
         telegraph_tier=curves.boss_telegraph_tier(floor),
         hp_max=curves.boss_hp_max(floor),
         will_max=curves.boss_will_max(floor),
+        **blocks,
     )
     return spawns, boss
+
+
+def _hostile_spawn(floor: int, seed: int, room_id: str, archetype: str, *, stat_blocks: bool) -> Spawn:
+    """One chamber's hostile pack; ``archetype`` is the shared stream's draw, already made."""
+    blocks: stat_block.StatBlockFields = (
+        stat_block.hostile_fields(seed, floor, room_id, archetype) if stat_blocks else {}
+    )
+    return Spawn(
+        room=room_id,
+        actor_kind=ActorKind.HOSTILE,
+        archetype=archetype,
+        telegraph_tier=curves.hostile_telegraph_tier(floor),
+        count=curves.hostiles_per_room(floor),
+        persona_id=None,
+        hp_max=curves.hostile_hp_max(floor),
+        strike_power=curves.hostile_strike_power(floor),
+        **blocks,
+    )
 
 
 def apply_roster_shift(spawns: Sequence[Spawn], shift: float) -> list[Spawn]:

@@ -1,0 +1,57 @@
+"""A floor dump with every attribute block and resist taken out (RFC 0012 A2).
+
+Generation with ``ISEKAI_SPAWN_ATTRIBUTES`` on adds ``attributes`` and
+``resist`` to bodies and must move nothing else. Stripping those two keys from
+a gate-on dump and digesting what is left against the gate-off goldens is the
+proof that inserting the block shifted no existing draw.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+from isekai_oracle.contract.common import ATTRIBUTES
+from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN, AttributeBlock
+from isekai_oracle.floors import curves, stat_block
+from isekai_oracle.floors.keyed_rng import keyed_random
+
+STAT_BLOCK_KEYS = frozenset({"attributes", "resist"})
+
+
+def expected_attributes(kind: str, seed: int, floor: int, key: str, archetype: str) -> AttributeBlock:
+    """A block as the keyed draws define it, independent of ``stat_block``'s own code.
+
+    Six ``randint(-ATTRIBUTE_JITTER, ATTRIBUTE_JITTER)`` draws in ``ATTRIBUTES``
+    order from the entity's own stream, each added to the floor's base (the
+    boss curve for a boss, the ordinary one otherwise) plus the archetype's
+    bias, and clamped to the contract's scale. Only the tables and constants
+    are read from the module, never its derivation.
+    """
+    base = curves.boss_attribute_base(floor) if kind == stat_block.BOSS_KIND else curves.attribute_base(floor)
+    rng = keyed_random(seed, floor, kind, key)
+    bias = stat_block.ATTRIBUTE_BIAS_BY_ARCHETYPE.get(archetype, {})
+    jitter = stat_block.ATTRIBUTE_JITTER
+    values = {
+        attribute: max(
+            ATTRIBUTE_SCALE_MIN,
+            min(ATTRIBUTE_SCALE_MAX, base + bias.get(attribute, 0) + rng.randint(-jitter, jitter)),
+        )
+        for attribute in ATTRIBUTES
+    }
+    return AttributeBlock.model_validate(values)
+
+
+def _strip(body: dict[str, Any]) -> None:
+    for key in STAT_BLOCK_KEYS:
+        body.pop(key, None)
+
+
+def strip_stat_blocks(dump: dict[str, Any]) -> dict[str, Any]:
+    """A deep copy of ``dump`` with no ``attributes`` or ``resist`` on any spawn, persona or boss."""
+    stripped = deepcopy(dump)
+    for body in [*stripped["spawns"], *stripped["personas"]]:
+        _strip(body)
+    if "boss" in stripped:
+        _strip(stripped["boss"])
+    return stripped
