@@ -15,9 +15,11 @@ extends GdUnitTestSuite
 ## What `_widening_skill` adds to dodge's range: large enough that a folded range
 ## cannot be mistaken for the base one.
 const WIDENING := 240.0
+const TERRAIN_HEAT := {"field": "terrain", "op": "eq", "value": "heat"}
 
 var _player: PlayerActor
 var _opponent: EnemySquare
+var _log: TestSupport.LogCapture
 
 
 ## The opponent is what puts the caster in combat: since B4 a verb's mana cost is
@@ -36,6 +38,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	TestSupport.stop_log_capture(_log)
+	_log = null
 	EventSink.clear()
 	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
@@ -215,6 +219,7 @@ func test_a_cooldown_turns_set_is_the_turn_count_itself() -> void:
 				"value": 2,
 			},
 			1.0,
+			{},
 			{}
 		)
 	)
@@ -235,6 +240,7 @@ func test_an_unsupported_cooldown_operation_is_ignored() -> void:
 				"value": 2,
 			},
 			1.0,
+			{},
 			{}
 		)
 	)
@@ -546,6 +552,118 @@ func test_an_effect_whose_when_condition_is_unmet_is_not_folded() -> void:
 		. override_failure_message("the player is at full hp, so `when` refuses the effect")
 		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
+
+
+## A `when` on a world field (RFC 0012 B7) reads the world mapping
+## `effective_spec` is handed, never the event ctx. The range effect is
+## unconditional and the cooldown effect is gated, so one fold shows both that
+## the skill still fired and what the gate refused.
+func _terrain_gated_skill(when: Dictionary) -> Dictionary:
+	return _widening_skill(
+		{
+			"effects":
+			[
+				{
+					"target": "verb.dodge.range",
+					"op": "add",
+					"value": WIDENING,
+					"when": null,
+					"duration": "instant",
+				},
+				{
+					"target": "verb.dodge.cooldown_turns",
+					"op": "add",
+					"value": 1,
+					"when": when,
+					"duration": "instant",
+				},
+			],
+		}
+	)
+
+
+## No world overlay exists in production yet, so the gated effect is a silent
+## false: nothing pushed, nothing printed, and the verb resolves with the skill
+## fired and its other effect folded.
+func test_a_world_when_with_no_overlay_is_false_and_the_skill_still_resolves() -> void:
+	var skill := _terrain_gated_skill(TERRAIN_HEAT)
+	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
+	_prime_dodge_burst()
+	_log = TestSupport.start_log_capture()
+	var resolved: Array = []
+
+	await (
+		assert_error(func() -> void: resolved.append(TestSupport.resolve_dodge(_player)))
+		. is_success()
+	)
+
+	assert_array(resolved).has_size(1)
+	assert_str(resolved[0]["outcome"]).is_equal("success")
+	assert_array(resolved[0]["skills_fired"]).contains_exactly(["skill:test"])
+	var interpreted := EffectInterpreter.effective_spec(
+		_player,
+		"dodge",
+		_player.verb_controller.verb_params.get_spec("dodge"),
+		TestSupport.make_ctx()
+	)
+	assert_array(interpreted["fired_skill_ids"]).contains_exactly(["skill:test"])
+	var folded: VerbSpec = interpreted["spec"]
+	(
+		assert_float(folded.range)
+		. override_failure_message("the unconditional effect still folds")
+		. is_equal_approx(TestSupport.BASE_DODGE_RANGE + WIDENING, 0.001)
+	)
+	(
+		assert_int(folded.cooldown_turns)
+		. override_failure_message("terrain is absent, so `terrain eq heat` is false")
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
+	)
+	assert_array(_log.matching("terrain")).is_empty()
+
+
+## `not` over an absent world leaf is plain boolean negation: true.
+func test_not_over_an_absent_world_field_folds_the_effect() -> void:
+	var skill := _terrain_gated_skill({"not": TERRAIN_HEAT})
+	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
+	_prime_dodge_burst()
+
+	var event := TestSupport.resolve_dodge(_player)
+
+	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
+	(
+		assert_int(_next_dodge_spec().cooldown_turns)
+		. override_failure_message("`not terrain eq heat` holds with no terrain")
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 1)
+	)
+
+
+## The world mapping is the only source a world `when` reads: `terrain` handed
+## as the world folds the gated effect, and the same key in the event ctx does
+## not.
+func test_a_world_when_reads_the_world_and_never_the_event_ctx() -> void:
+	var skill := _terrain_gated_skill(TERRAIN_HEAT)
+	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
+	_prime_dodge_burst()
+	var base := _player.verb_controller.verb_params.get_spec("dodge")
+
+	var from_world := EffectInterpreter.effective_spec(
+		_player, "dodge", base, TestSupport.make_ctx(), {"terrain": "heat"}
+	)
+	var from_ctx := EffectInterpreter.effective_spec(
+		_player, "dodge", base, TestSupport.make_ctx({"terrain": "heat"})
+	)
+
+	(
+		assert_int((from_world["spec"] as VerbSpec).cooldown_turns)
+		. override_failure_message("terrain in the world satisfies `terrain eq heat`")
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 1)
+	)
+	(
+		assert_int((from_ctx["spec"] as VerbSpec).cooldown_turns)
+		. override_failure_message("a world leaf never reads the event ctx")
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
+	)
+	assert_array(from_ctx["fired_skill_ids"]).contains_exactly(["skill:test"])
 
 
 func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -> void:

@@ -13,7 +13,8 @@ suites, so none of them keeps a private copy. ``death_to_refresh_scenario``
 loads one scenario of the death-to-refresh pair (#587), a flat directory beside
 the document types that no matrix judges (``contract/README.md``).
 ``gap_curve_vectors`` loads the gap curve's golden vectors (RFC 0012 A1), the
-same kind of flat directory.
+same kind of flat directory, and ``condition_vectors`` the shared Condition
+tree's (RFC 0012 B7).
 
 ``refusal`` was lifted out of ``tests/unit/contract/test_floor_stat_block.py``
 the same way, and generalised from its hard-coded ``Floor``: the shape-effect
@@ -225,6 +226,55 @@ def gap_curve_vectors() -> GapCurveVectors:
         decimals=decimals,
         vectors=tuple(vectors),
     )
+
+
+CONDITION_VECTORS_DIR = validate.FIXTURE_DIR / "condition_vectors"
+CONDITION_VECTOR_FILE = "01_vectors.json"
+"""The one vector file by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+@dataclass(frozen=True)
+class ConditionVector:
+    """One golden case of the shared Condition tree: a condition, the ctx it reads and the verdict.
+
+    ``ctx`` is the flat mapping the oracle evaluator takes, absent meaning the
+    key is missing. ``placement`` is ``where``, ``when`` or ``both``; ``motif``
+    names the shipped motif whose ``where`` the condition is, when it is one.
+    """
+
+    id: str
+    placement: str
+    condition: dict[str, JsonValue]
+    ctx: dict[str, JsonValue]
+    expect: bool
+    motif: str | None
+
+
+def condition_vectors() -> tuple[ConditionVector, ...]:
+    """The Condition tree's golden vectors, annotations stripped."""
+    document = validate.strip_underscore_keys(json.loads((CONDITION_VECTORS_DIR / CONDITION_VECTOR_FILE).read_text()))
+    assert isinstance(document, dict)
+    raw_cases = document["cases"]
+    assert isinstance(raw_cases, list)
+    cases: list[ConditionVector] = []
+    for raw in raw_cases:
+        assert isinstance(raw, dict)
+        case_id = raw["id"]
+        placement = raw["placement"]
+        condition = raw["condition"]
+        ctx = raw["ctx"]
+        expect = raw["expect"]
+        motif = raw.get("motif")
+        assert isinstance(case_id, str)
+        assert isinstance(placement, str)
+        assert isinstance(condition, dict)
+        assert isinstance(ctx, dict)
+        assert isinstance(expect, bool)
+        assert motif is None or isinstance(motif, str)
+        cases.append(
+            ConditionVector(id=case_id, placement=placement, condition=condition, ctx=ctx, expect=expect, motif=motif)
+        )
+    return tuple(cases)
 
 
 def downed_sequence(option: str) -> list[dict[str, JsonValue]]:

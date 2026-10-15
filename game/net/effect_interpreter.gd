@@ -55,9 +55,12 @@ const FIELDS := ["cost", "range", "cooldown_turns", "power"]
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array}`.
 ## Called on the authority only, from inside `resolve`. The returned spec is the
-## composition order in the class docstring, run top to bottom.
+## composition order in the class docstring, run top to bottom. `ctx` is the
+## verb's event ctx; `world` is what a `when` on a world field reads
+## (`MotifMatcher.evaluate_condition`, RFC 0012 B7). No caller passes a world
+## yet, so such a `when` is false and its effect is skipped.
 static func effective_spec(
-	actor: Actor, verb: String, base_spec: VerbSpec, ctx: Dictionary
+	actor: Actor, verb: String, base_spec: VerbSpec, ctx: Dictionary, world: Dictionary = {}
 ) -> Dictionary:
 	var folded := apply_verb_modifier(base_spec, verb, actor.verb_controller.verb_modifiers)
 	# The verb's real cost once proficiency is in it, captured before the loop
@@ -81,7 +84,7 @@ static func effective_spec(
 			continue
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
 		for effect: Variant in skill.get("effects", []):
-			_fold(folded, verb, effect, scale, ctx)
+			_fold(folded, verb, effect, scale, ctx, world)
 		skill_mana_cost += cost
 		fired_skill_ids.append(str(skill["id"]))
 		actor.last_skill_fired_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
@@ -208,7 +211,7 @@ static func _mana_cost(skill: Dictionary) -> float:
 ## unmet `when` are all "not applicable here", not errors: an effect outside the
 ## grammar was already refused at grant time by `ContractLoader.validate`.
 static func _fold(
-	spec: VerbSpec, verb: String, effect: Variant, scale: float, ctx: Dictionary
+	spec: VerbSpec, verb: String, effect: Variant, scale: float, ctx: Dictionary, world: Dictionary
 ) -> void:
 	if typeof(effect) != TYPE_DICTIONARY:
 		return
@@ -220,7 +223,7 @@ static func _fold(
 	if field.is_empty():
 		return
 	var when: Variant = simple.get("when")
-	if when != null and not MotifMatcher.evaluate_condition(when, ctx):
+	if when != null and not MotifMatcher.evaluate_condition(when, ctx, world):
 		return
 	var op := str(simple.get("op", ""))
 	if op not in ["add", "mul", "set"]:

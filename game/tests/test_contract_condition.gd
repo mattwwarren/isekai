@@ -10,8 +10,6 @@ extends GdUnitTestSuite
 # `test_contract_skill.gd` already pick the new fixtures up by glob, so they are
 # not repeated here.
 
-const EFFECT := "effect/valid/02_simple_mul_conditional.json"
-const AURA := "effect/valid/06_aura.json"
 const SIMPLE_WHERE := "effect.when"
 const MOTIF_WHERE := "motif.pattern.where"
 const RED_ROLL := {"deficit_pct": 12.5, "chance": 0.4, "success": true, "backlash_id": "surge:1"}
@@ -94,14 +92,16 @@ func test_the_where_fields_are_every_resolved_ctx_key() -> void:
 func test_a_matching_value_is_accepted_per_field_in_every_legal_placement() -> void:
 	for field: String in MATCHING:
 		var value: Variant = MATCHING[field]
-		for leaf: Dictionary in [_leaf(field, "eq", value), _leaf(field, "in", [value])]:
+		for leaf: Dictionary in [
+			ContractFixtures.leaf(field, "eq", value), ContractFixtures.leaf(field, "in", [value])
+		]:
 			for errors: Array in _legal_verdicts(field, leaf):
 				assert_array(errors).override_failure_message("%s: %s" % [leaf, errors]).is_empty()
 
 
 func test_a_mismatching_value_is_refused_per_field() -> void:
 	for field: String in MISMATCHING:
-		var leaf := _leaf(field, "eq", MISMATCHING[field])
+		var leaf := ContractFixtures.leaf(field, "eq", MISMATCHING[field])
 		var kind: String = ContractConditionChecks.kind_for_field(field)
 		var expected := (
 			"value: expected %s for %s" % [ContractConditionChecks.KIND_LABELS[kind], field]
@@ -114,63 +114,102 @@ func test_a_mismatching_value_is_refused_per_field() -> void:
 
 func test_an_unknown_field_has_its_own_message() -> void:
 	for field: Variant in ["mood", "attr.dex", "dex", "", "verb", "outcome", "actor_turn", 3]:
-		var leaf := _leaf(field, "eq", 1)
-		assert_array(ContractLoader.validate("effect", _effect(leaf))).is_equal(
-			["%s.field: %s is not a legal condition field" % [SIMPLE_WHERE, str(field)]]
+		var leaf := ContractFixtures.leaf(field, "eq", 1)
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, leaf))
+			)
+			. is_equal(["%s.field: %s is not a legal condition field" % [SIMPLE_WHERE, str(field)]])
 		)
-		assert_array(ContractLoader.validate("motif", _motif(leaf))).is_equal(
-			["%s.field: %s is not a legal condition field" % [MOTIF_WHERE, str(field)]]
+		(
+			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
+			. is_equal(["%s.field: %s is not a legal condition field" % [MOTIF_WHERE, str(field)]])
 		)
 
 
 func test_an_op_the_field_does_not_hold_has_its_own_message() -> void:
-	var leaf := _leaf("target_kind", "lt", "hostile")
-	assert_array(ContractLoader.validate("effect", _effect(leaf))).is_equal(
-		["%s.op: lt is not legal for target_kind" % SIMPLE_WHERE]
+	var leaf := ContractFixtures.leaf("target_kind", "lt", "hostile")
+	(
+		assert_array(
+			ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, leaf))
+		)
+		. is_equal(["%s.op: lt is not legal for target_kind" % SIMPLE_WHERE])
 	)
 
 
 func test_a_world_field_is_legal_under_when_only() -> void:
 	for field: String in ContractConditionChecks.world_fields():
-		var leaf := _leaf(field, "eq", MATCHING[field])
-		var nested := {"all": [_leaf("hp_pct", "lt", 25), {"not": {"any": [leaf]}}]}
-		assert_array(ContractLoader.validate("effect", _effect(nested))).is_empty()
-		assert_array(ContractLoader.validate("effect", _aura(nested))).is_empty()
+		var leaf := ContractFixtures.leaf(field, "eq", MATCHING[field])
+		var nested := {"all": [ContractFixtures.leaf("hp_pct", "lt", 25), {"not": {"any": [leaf]}}]}
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, nested))
+			)
+			. is_empty()
+		)
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.aura_with_when(self, nested))
+			)
+			. is_empty()
+		)
 		(
 			assert_array(
 				ContractLoader.validate(
-					"skill", TestSupport.make_skill({"effects": [_effect(leaf)]})
+					"skill",
+					TestSupport.make_skill(
+						{"effects": [ContractFixtures.effect_with_when(self, leaf)]}
+					)
 				)
 			)
 			. is_empty()
 		)
-		assert_array(ContractLoader.validate("motif", _motif(leaf))).is_equal(
-			["%s.field: %s reads the world and is legal under when only" % [MOTIF_WHERE, field]]
+		(
+			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
+			. is_equal(
+				["%s.field: %s reads the world and is legal under when only" % [MOTIF_WHERE, field]]
+			)
 		)
-		assert_array(ContractLoader.validate("motif", _motif(nested))).is_equal(
-			[
-				(
-					"%s.all[1].not.any[0].field: %s reads the world and is legal under when only"
-					% [MOTIF_WHERE, field]
-				)
-			]
+		(
+			assert_array(
+				ContractLoader.validate("motif", ContractFixtures.motif_with_where(nested))
+			)
+			. is_equal(
+				[
+					(
+						"%s.all[1].not.any[0].field: %s reads the world and is legal under when only"
+						% [MOTIF_WHERE, field]
+					)
+				]
+			)
 		)
 
 
 func test_a_resolution_field_is_legal_under_where_only() -> void:
 	for field: String in ContractConditionChecks.resolution_fields():
-		var leaf := _leaf(field, "ne", null)
+		var leaf := ContractFixtures.leaf(field, "ne", null)
 		var message := (
 			"field: %s is known only after the verb resolves and is legal under where only" % field
 		)
-		assert_array(ContractLoader.validate("motif", _motif(leaf))).is_empty()
-		assert_array(ContractLoader.validate("effect", _effect(leaf))).is_equal(
-			["%s.%s" % [SIMPLE_WHERE, message]]
+		(
+			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
+			. is_empty()
 		)
-		assert_array(ContractLoader.validate("effect", _aura(leaf))).is_equal(
-			["%s.%s" % [SIMPLE_WHERE, message]]
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, leaf))
+			)
+			. is_equal(["%s.%s" % [SIMPLE_WHERE, message]])
 		)
-		var skill := TestSupport.make_skill({"effects": [_effect({"not": leaf})]})
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.aura_with_when(self, leaf))
+			)
+			. is_equal(["%s.%s" % [SIMPLE_WHERE, message]])
+		)
+		var skill := TestSupport.make_skill(
+			{"effects": [ContractFixtures.effect_with_when(self, {"not": leaf})]}
+		)
 		assert_array(ContractLoader.validate("skill", skill)).is_equal(
 			["skill.effects[0].when.not.%s" % message]
 		)
@@ -179,7 +218,14 @@ func test_a_resolution_field_is_legal_under_where_only() -> void:
 func test_a_bool_is_not_a_number() -> void:
 	for op: String in ["eq", "lt"]:
 		(
-			assert_array(ContractLoader.validate("effect", _effect(_leaf("hp_pct", op, true))))
+			assert_array(
+				ContractLoader.validate(
+					"effect",
+					ContractFixtures.effect_with_when(
+						self, ContractFixtures.leaf("hp_pct", op, true)
+					)
+				)
+			)
 			. is_equal(["%s.value: expected a number for hp_pct" % SIMPLE_WHERE])
 		)
 
@@ -187,7 +233,12 @@ func test_a_bool_is_not_a_number() -> void:
 func test_target_will_pct_equality_is_bounded_and_ordering_is_not() -> void:
 	(
 		assert_array(
-			ContractLoader.validate("effect", _effect(_leaf("target_will_pct", "eq", 150)))
+			ContractLoader.validate(
+				"effect",
+				ContractFixtures.effect_with_when(
+					self, ContractFixtures.leaf("target_will_pct", "eq", 150)
+				)
+			)
 		)
 		. is_equal(
 			["%s.value: expected a number from 0 to 100 or null for target_will_pct" % SIMPLE_WHERE]
@@ -195,13 +246,23 @@ func test_target_will_pct_equality_is_bounded_and_ordering_is_not() -> void:
 	)
 	(
 		assert_array(
-			ContractLoader.validate("effect", _effect(_leaf("target_will_pct", "lt", 150)))
+			ContractLoader.validate(
+				"effect",
+				ContractFixtures.effect_with_when(
+					self, ContractFixtures.leaf("target_will_pct", "lt", 150)
+				)
+			)
 		)
 		. is_empty()
 	)
 	(
 		assert_array(
-			ContractLoader.validate("effect", _effect(_leaf("target_will_pct", "lt", null)))
+			ContractLoader.validate(
+				"effect",
+				ContractFixtures.effect_with_when(
+					self, ContractFixtures.leaf("target_will_pct", "lt", null)
+				)
+			)
 		)
 		. is_equal(["%s.value: expected a number for target_will_pct" % SIMPLE_WHERE])
 	)
@@ -215,15 +276,26 @@ func test_a_malformed_red_roll_is_refused() -> void:
 	var empty_backlash: Dictionary = RED_ROLL.duplicate()
 	empty_backlash["backlash_id"] = ""
 	for value: Variant in [extra, out_of_range, empty_backlash, {"deficit_pct": 1}, true]:
-		assert_array(ContractLoader.validate("motif", _motif(_leaf("red", "eq", value)))).is_equal(
-			["%s.value: expected a red roll or null for red" % MOTIF_WHERE]
+		(
+			assert_array(
+				ContractLoader.validate(
+					"motif",
+					ContractFixtures.motif_with_where(ContractFixtures.leaf("red", "eq", value))
+				)
+			)
+			. is_equal(["%s.value: expected a red roll or null for red" % MOTIF_WHERE])
 		)
 
 
 func test_a_scalar_in_is_refused() -> void:
 	(
 		assert_array(
-			ContractLoader.validate("effect", _effect(_leaf("target_kind", "in", "hostile")))
+			ContractLoader.validate(
+				"effect",
+				ContractFixtures.effect_with_when(
+					self, ContractFixtures.leaf("target_kind", "in", "hostile")
+				)
+			)
 		)
 		. is_equal(
 			[
@@ -236,38 +308,16 @@ func test_a_scalar_in_is_refused() -> void:
 	)
 
 
-func _leaf(field: Variant, op: String, value: Variant) -> Dictionary:
-	return {"field": field, "op": op, "value": value}
-
-
-func _effect(when: Variant) -> Dictionary:
-	var effect := ContractFixtures.load_doc(
-		self, "%s/fixtures/%s" % [ContractLoader.contract_dir(), EFFECT]
-	)
-	effect["when"] = when
-	return effect
-
-
-func _aura(when: Variant) -> Dictionary:
-	var aura := ContractFixtures.load_doc(
-		self, "%s/fixtures/%s" % [ContractLoader.contract_dir(), AURA]
-	)
-	aura["when"] = when
-	return aura
-
-
-func _motif(where: Variant) -> Dictionary:
-	return TestSupport.make_motif(
-		{"id": "test_where", "kind": "context", "pattern": {"verb": "dodge", "where": where}}
-	)
-
-
 ## The validator's errors for `leaf` in every placement its field is legal in.
 func _legal_verdicts(field: String, leaf: Dictionary) -> Array:
 	var verdicts: Array = []
 	if not field in ContractConditionChecks.resolution_fields():
-		verdicts.append(ContractLoader.validate("effect", _effect(leaf)))
-		verdicts.append(ContractLoader.validate("effect", _aura(leaf)))
+		verdicts.append(
+			ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, leaf))
+		)
+		verdicts.append(
+			ContractLoader.validate("effect", ContractFixtures.aura_with_when(self, leaf))
+		)
 	if not field in ContractConditionChecks.world_fields():
-		verdicts.append(ContractLoader.validate("motif", _motif(leaf)))
+		verdicts.append(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
 	return verdicts

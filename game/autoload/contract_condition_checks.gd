@@ -90,6 +90,13 @@ static func world_fields() -> Array:
 	return _fields_for_placements([PLACEMENT_WHEN])
 
 
+## Whether `field` reads the world rather than the event: the same predicate
+## `world_fields` collects, asked of one field, so an evaluator can choose the
+## mapping a leaf reads without walking the table each time.
+static func is_world_field(field: String) -> bool:
+	return world_fields().has(field)
+
+
 static func kind_for_field(field: String) -> String:
 	return FIELD_RULES[field]["kind"]
 
