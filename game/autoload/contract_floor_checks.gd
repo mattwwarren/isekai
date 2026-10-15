@@ -1,0 +1,278 @@
+class_name ContractFloorChecks
+extends RefCounted
+
+## The floor grammar: a floor's rooms, edges, spawns, personas, rumors, events
+## and boss, and the rumor that is also a document of its own. Split out of
+## `ContractLoader` the way `ContractBacklashChecks` was — the loader owns what a
+## document type is and dispatches to here; this owns what a floor looks like.
+## Stateless: the room, actor, rumor-about and floor-event vocabularies are
+## loader state, so they arrive as arguments, and the bounds are read as
+## `ContractLoader` constants, the way `ContractRotationChecks` reads them.
+
+
+static func _validate_floor(
+	doc: Variant,
+	where: String,
+	errors: Array,
+	room_kinds: Array,
+	actor_kinds: Array,
+	rumor_abouts: Array,
+	floor_event_kinds: Array
+) -> void:
+	var required := [
+		"id",
+		"world",
+		"floor",
+		"seed",
+		"rooms",
+		"edges",
+		"spawns",
+		"personas",
+		"rumors",
+		"checkpoint",
+		"heal_on_kill",
+		"stairs_room",
+		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS,
+	]
+	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
+	# and `name` are optional and never null (RFC 0010).
+	var optional := ["boss", "events", "rotation", "name"]
+	if not ContractChecks.shape(doc, required, optional, where, errors):
+		return
+	ContractChecks.integer(doc, "rotation", 0.0, where, errors)
+	ContractChecks.non_empty_string(doc, "name", where, errors)
+	ContractChecks.bounded_string(doc, "name", ContractLoader.PERSONA_NAME_MAX_LEN, where, errors)
+	ContractChecks.non_empty_string(doc, "id", where, errors)
+	ContractChecks.non_empty_string(doc, "world", where, errors)
+	ContractChecks.integer(doc, "floor", 0.0, where, errors)
+	ContractChecks.integer(doc, "seed", 0.0, where, errors)
+	ContractChecks.non_empty_string(doc, "checkpoint", where, errors)
+	ContractChecks.number(doc, "heal_on_kill", 0.0, 1.0, where, errors)
+	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
+	# against `rooms`, here or in the oracle's own model.
+	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
+	ContractChecks.integer(doc, ContractLoader.FLOOR_RESPAWN_AFTER_TICKS, 0.0, where, errors)
+	_validate_rooms(doc, where, errors, room_kinds)
+	_validate_edges(doc, where, errors)
+	_validate_spawns(doc, where, errors, actor_kinds)
+	_validate_personas(doc, where, errors)
+	_validate_rumors(doc, where, errors, rumor_abouts)
+	_validate_floor_events(doc, where, errors, floor_event_kinds)
+	if doc.has("boss"):
+		_validate_boss(doc["boss"], "%s.boss" % where, errors)
+
+
+static func _validate_rooms(
+	doc: Dictionary, where: String, errors: Array, room_kinds: Array
+) -> void:
+	if not doc.has("rooms"):
+		return
+	var rooms: Variant = doc["rooms"]
+	if typeof(rooms) != TYPE_ARRAY or rooms.is_empty():
+		errors.append("%s.rooms: expected a non-empty array" % where)
+		return
+	for index in rooms.size():
+		var room_where := "%s.rooms[%d]" % [where, index]
+		if not ContractChecks.shape(
+			rooms[index], ["id", "kind", "depth", "w", "h"], [], room_where, errors
+		):
+			continue
+		ContractChecks.non_empty_string(rooms[index], "id", room_where, errors)
+		ContractChecks.enum_value(rooms[index], "kind", room_kinds, room_where, errors)
+		ContractChecks.integer(rooms[index], "depth", 0.0, room_where, errors)
+		ContractChecks.integer(rooms[index], "w", 1.0, room_where, errors)
+		ContractChecks.integer(rooms[index], "h", 1.0, room_where, errors)
+
+
+static func _validate_edges(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("edges"):
+		return
+	var edges: Variant = doc["edges"]
+	if typeof(edges) != TYPE_ARRAY:
+		errors.append("%s.edges: expected an array" % where)
+		return
+	for index in edges.size():
+		var edge_where := "%s.edges[%d]" % [where, index]
+		var edge: Variant = edges[index]
+		if typeof(edge) != TYPE_ARRAY or edge.size() != ContractLoader.EDGE_LEN:
+			errors.append(
+				"%s: expected exactly %d room ids" % [edge_where, ContractLoader.EDGE_LEN]
+			)
+			continue
+		for room_id in edge:
+			if typeof(room_id) != TYPE_STRING or room_id.is_empty():
+				errors.append("%s: expected non-empty room ids" % edge_where)
+				break
+
+
+static func _validate_spawns(
+	doc: Dictionary, where: String, errors: Array, actor_kinds: Array
+) -> void:
+	if not doc.has("spawns"):
+		return
+	var spawns: Variant = doc["spawns"]
+	if typeof(spawns) != TYPE_ARRAY:
+		errors.append("%s.spawns: expected an array" % where)
+		return
+	var required := [
+		"room",
+		"actor_kind",
+		"archetype",
+		"telegraph_tier",
+		"count",
+		"persona_id",
+		"hp_max",
+		"strike_power",
+	]
+	for index in spawns.size():
+		var spawn_where := "%s.spawns[%d]" % [where, index]
+		var spawn: Variant = spawns[index]
+		if not ContractChecks.shape(spawn, required, [], spawn_where, errors):
+			continue
+		ContractChecks.non_empty_string(spawn, "room", spawn_where, errors)
+		ContractChecks.enum_value(spawn, "actor_kind", actor_kinds, spawn_where, errors)
+		ContractChecks.non_empty_string(spawn, "archetype", spawn_where, errors)
+		ContractChecks.integer(spawn, "telegraph_tier", 0.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "count", 1.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "hp_max", 0.0, spawn_where, errors)
+		ContractChecks.integer(spawn, "strike_power", 0.0, spawn_where, errors)
+		# Null is the ordinary case: only a persona's own spawn names one.
+		if spawn.has("persona_id") and spawn["persona_id"] != null:
+			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
+
+
+static func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
+	if not doc.has("personas"):
+		return
+	var personas: Variant = doc["personas"]
+	if typeof(personas) != TYPE_ARRAY:
+		errors.append("%s.personas: expected an array" % where)
+		return
+	var required := [
+		"id",
+		"name",
+		"room",
+		"archetype",
+		"text",
+		"rumors",
+		"disposition",
+		"will_max",
+		"hp_max",
+	]
+	for index in personas.size():
+		var persona_where := "%s.personas[%d]" % [where, index]
+		var persona: Variant = personas[index]
+		# `retired` is optional and nullable: a persona still standing carries
+		# either no key at all or an explicit null (C4). `lineage` and `source`
+		# are optional and never null (RFC 0010).
+		var optional := ["retired", "lineage", "source"]
+		if not ContractChecks.shape(persona, required, optional, persona_where, errors):
+			continue
+		ContractChecks.non_empty_string(persona, "lineage", persona_where, errors)
+		ContractChecks.bounded_string(
+			persona, "lineage", ContractLoader.PERSONA_NAME_MAX_LEN, persona_where, errors
+		)
+		ContractChecks.enum_value(
+			persona, "source", ContractLoader.PERSONA_SOURCES, persona_where, errors
+		)
+		if persona.has("retired") and persona["retired"] != null:
+			ContractChecks.bool_value(persona, "retired", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "id", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "name", persona_where, errors)
+		ContractChecks.bounded_string(
+			persona, "name", ContractLoader.PERSONA_NAME_MAX_LEN, persona_where, errors
+		)
+		ContractChecks.non_empty_string(persona, "room", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "archetype", persona_where, errors)
+		ContractChecks.non_empty_string(persona, "text", persona_where, errors)
+		ContractChecks.bounded_string(
+			persona, "text", ContractLoader.PERSONA_TEXT_MAX_LEN, persona_where, errors
+		)
+		ContractChecks.string_array(persona, "rumors", persona_where, errors)
+		ContractChecks.number(persona, "disposition", -1.0, 1.0, persona_where, errors)
+		ContractChecks.integer(persona, "will_max", 0.0, persona_where, errors)
+		ContractChecks.integer(persona, "hp_max", 0.0, persona_where, errors)
+
+
+static func _validate_rumors(
+	doc: Dictionary, where: String, errors: Array, rumor_abouts: Array
+) -> void:
+	if not doc.has("rumors"):
+		return
+	var rumors: Variant = doc["rumors"]
+	if typeof(rumors) != TYPE_ARRAY:
+		errors.append("%s.rumors: expected an array" % where)
+		return
+	for index in rumors.size():
+		_validate_rumor_doc(rumors[index], "%s.rumors[%d]" % [where, index], errors, rumor_abouts)
+
+
+## One rumor, wherever it turns up. Reached both as a floor's own pool entry and
+## as a public doc type, the same dual registration `_validate_event` has — a
+## body carries one around after extracting it (R4), so it is a document in its
+## own right.
+static func _validate_rumor_doc(
+	rumor: Variant, where: String, errors: Array, rumor_abouts: Array
+) -> void:
+	if not ContractChecks.shape(rumor, ["id", "about", "subject", "text"], [], where, errors):
+		return
+	ContractChecks.non_empty_string(rumor, "id", where, errors)
+	ContractChecks.enum_value(rumor, "about", rumor_abouts, where, errors)
+	ContractChecks.non_empty_string(rumor, "subject", where, errors)
+	ContractChecks.non_empty_string(rumor, "text", where, errors)
+	ContractChecks.bounded_string(rumor, "text", ContractLoader.RUMOR_TEXT_MAX_LEN, where, errors)
+
+
+## `name` is the boss's own name, a pure function of `(seed, floor)` (D-TAUNT,
+## RFC 0008): optional, never null, and bounded the way a persona's name is.
+static func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
+	var required := ["room", "archetype", "telegraph_tier", "hp_max", "will_max"]
+	if not ContractChecks.shape(boss, required, ["name"], where, errors):
+		return
+	ContractChecks.non_empty_string(boss, "name", where, errors)
+	ContractChecks.bounded_string(boss, "name", ContractLoader.PERSONA_NAME_MAX_LEN, where, errors)
+	ContractChecks.non_empty_string(boss, "room", where, errors)
+	ContractChecks.non_empty_string(boss, "archetype", where, errors)
+	ContractChecks.integer(boss, "telegraph_tier", 0.0, where, errors)
+	ContractChecks.integer(boss, "hp_max", 0.0, where, errors)
+	ContractChecks.integer(boss, "will_max", 0.0, where, errors)
+
+
+## `name`, `will_max` and `motif_id` describe floor five's bravest (D-BRAVEST,
+## RFC 0008): optional and never null, and carried only by a miniboss event —
+## written out by hand, as `_validate_link_panel_resolved`'s pairing is, since
+## GDScript has no `if`/`then`.
+static func _validate_floor_events(
+	doc: Dictionary, where: String, errors: Array, floor_event_kinds: Array
+) -> void:
+	if not doc.has("events"):
+		return
+	var events: Variant = doc["events"]
+	if typeof(events) != TYPE_ARRAY:
+		errors.append("%s.events: expected an array" % where)
+		return
+	var required := ["id", "room", "kind", "title", "text"]
+	var miniboss_keys := ["name", "will_max", "motif_id"]
+	for index in events.size():
+		var event_where := "%s.events[%d]" % [where, index]
+		var event: Variant = events[index]
+		if not ContractChecks.shape(event, required, miniboss_keys, event_where, errors):
+			continue
+		ContractChecks.non_empty_string(event, "id", event_where, errors)
+		ContractChecks.non_empty_string(event, "room", event_where, errors)
+		ContractChecks.enum_value(event, "kind", floor_event_kinds, event_where, errors)
+		ContractChecks.non_empty_string(event, "title", event_where, errors)
+		ContractChecks.bounded_string(event, "title", 60, event_where, errors)
+		ContractChecks.non_empty_string(event, "text", event_where, errors)
+		ContractChecks.bounded_string(event, "text", 280, event_where, errors)
+		ContractChecks.non_empty_string(event, "name", event_where, errors)
+		ContractChecks.bounded_string(
+			event, "name", ContractLoader.PERSONA_NAME_MAX_LEN, event_where, errors
+		)
+		ContractChecks.integer(event, "will_max", 0.0, event_where, errors)
+		ContractChecks.non_empty_string(event, "motif_id", event_where, errors)
+		if event.get("kind") == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			continue
+		for key in miniboss_keys:
+			if event.has(key):
+				errors.append("%s: %s rides only a miniboss event" % [event_where, key])
