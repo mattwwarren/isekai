@@ -97,10 +97,17 @@ func test_a_client_apply_to_player_ends_at_the_servers_value_with_no_local_delta
 	var server_actor: PlayerActor = bodies["server"]
 	var client_actor: PlayerActor = bodies["client"]
 	var expected := await _server_level_up_landed(server_actor, client_actor)
+	_forget_applied_levels(client_actor)
+	var power_before := _social_power(client_actor)
 
 	_net.client_arena.run_state.upgrade_levels["silver_tongue"] = 1
 	_net.client_arena.run_state.apply_to_player(client_actor)
 
+	(
+		assert_float(_social_power(client_actor))
+		. override_failure_message("the client never ran the level's social arm")
+		. is_greater(power_before)
+	)
 	(
 		assert_float(client_actor.wis)
 		. override_failure_message("the client added the level-up delta to its replicated store")
@@ -124,6 +131,8 @@ func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
 	var server_actor: PlayerActor = bodies["server"]
 	var client_actor: PlayerActor = bodies["client"]
 	var expected := await _server_level_up_landed(server_actor, client_actor)
+	_forget_applied_levels(client_actor)
+	var power_before := _social_power(client_actor)
 	var seen := [-1.0]
 
 	_net.server_arena._sync_run_state_to(server_actor)
@@ -135,6 +144,11 @@ func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
 				return false
 			seen[0] = client_actor.wis
 			return true
+	)
+	(
+		assert_float(_social_power(client_actor))
+		. override_failure_message("the snapshot never ran the level's social arm on the client")
+		. is_greater(power_before)
 	)
 	(
 		assert_float(float(seen[0]))
@@ -179,6 +193,20 @@ func _server_level_up_landed(server_actor: PlayerActor, client_actor: PlayerActo
 	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.wis, expected))
 	assert_float(client_actor.wis).is_equal_approx(expected, EPSILON)
 	return expected
+
+
+## The client has not yet applied any level, the state a body's run snapshot
+## finds it in (`run_upgrade_levels` starts empty). Set explicitly because the
+## spawn's own snapshot, sent on the client's request, can land after the
+## server's level-up and apply it first, leaving nothing for the case to apply.
+func _forget_applied_levels(client_actor: PlayerActor) -> void:
+	client_actor.set_meta("run_upgrade_levels", {})
+
+
+## Intimidate's power on `actor`: the unguarded sibling of the `wis` bump in the
+## level's `"social"` arm, so its rise proves the arm ran on that process.
+func _social_power(actor: PlayerActor) -> float:
+	return actor.verb_controller.verb_params.get_spec("intimidate").power
 
 
 ## Six values with `wis` varied, each off neutral so none can pass by default.
