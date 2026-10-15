@@ -92,6 +92,13 @@ var observed_by: Dictionary = {}
 ## before any frame leaves a partial store, so `is_empty()` and `size()` never
 ## mean "the oracle has spoken".
 var attributes: Dictionary = {}
+## This body's signed per-type resistance (RFC 0012 D-TYPE, B3): damage type
+## (`heat`, `chill`, `shock`, ...) -> a fraction, written only on the authority
+## from its floor document's spawn or boss block (`ActorAttributes.
+## apply_spawn_block`) and replicated wherever this body's scene lists it (the
+## hostile scene does). Reassigned, never edited in place; a type the map does
+## not hold reads 0, so `{}` resists nothing. B4 (#700) is its first reader.
+var resist: Dictionary = {}
 ## "", or one of yield/flee/extract/betray/follow — which decision emptying this
 ## body's will turned into.
 var will_break_state := ""
