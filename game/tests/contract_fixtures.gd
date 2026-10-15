@@ -4,9 +4,23 @@ extends RefCounted
 ## The golden-fixture I/O the contract suites share: reading one fixture
 ## document, listing a doc type's `valid` or `invalid` directory, sweeping that
 ## directory for its verdicts, and judging `link_message` fixtures named one by
-## one. Each helper takes the calling suite and asserts through it. Not a test
-## suite itself; `scripts/game-tests.sh` excludes it. Carved out of
-## `test_contract_loader.gd` when that suite split by document (#712).
+## one. Each helper that reads a file takes the calling suite and asserts
+## through it. Not a test suite itself; `scripts/game-tests.sh` excludes it.
+## Carved out of `test_contract_loader.gd` when that suite split by document
+## (#712).
+##
+## It also holds what the condition suites share (RFC 0012 B7): the condition
+## vectors, the split of a vector's flat ctx into the event ctx and the world,
+## and the shells that seat a condition in an effect's `when`, an aura's `when`
+## or a motif's `where`. `leaf`, `split_ctx` and `motif_with_where` read no file
+## and take no suite.
+
+const EFFECT := "effect/valid/02_simple_mul_conditional.json"
+const AURA := "effect/valid/06_aura.json"
+## Read from the dev tree, as `test_gap_curve.gd` reads its vectors:
+## `scripts/sync-game-contract.sh` does not bundle the directory.
+const CONDITION_VECTORS_DIR := "%s/fixtures/condition_vectors"
+const CONDITION_VECTORS_FILE := "01_vectors.json"
 
 
 static func load_doc(suite: GdUnitTestSuite, path: String) -> Dictionary:
@@ -106,3 +120,50 @@ static func assert_named_fixtures(
 				. override_failure_message("%s should be rejected, got no errors" % file_name)
 				. is_not_empty()
 			)
+
+
+## The condition vectors document (`contract/README.md`, "Condition vectors").
+## Returned as read: `_reason` is its only annotation and sits at the top level,
+## so a caller reads the rows off `["cases"]` and never meets it.
+static func condition_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	return load_doc(
+		suite,
+		"%s/%s" % [CONDITION_VECTORS_DIR % ContractLoader.contract_dir(), CONDITION_VECTORS_FILE]
+	)
+
+
+## A vector's flat ctx as the game evaluates it: a world field goes to `world`
+## and everything else, `red` and `social_break` included, rides with the event
+## ctx, as it does in a recorded event.
+static func split_ctx(flat: Dictionary) -> Dictionary:
+	var world_fields := ContractConditionChecks.world_fields()
+	var event := {}
+	var world := {}
+	for key: String in flat:
+		if key in world_fields:
+			world[key] = flat[key]
+		else:
+			event[key] = flat[key]
+	return {"event": event, "world": world}
+
+
+static func leaf(field: Variant, op: String, value: Variant) -> Dictionary:
+	return {"field": field, "op": op, "value": value}
+
+
+static func effect_with_when(suite: GdUnitTestSuite, when: Variant) -> Dictionary:
+	var effect := load_doc(suite, "%s/fixtures/%s" % [ContractLoader.contract_dir(), EFFECT])
+	effect["when"] = when
+	return effect
+
+
+static func aura_with_when(suite: GdUnitTestSuite, when: Variant) -> Dictionary:
+	var aura := load_doc(suite, "%s/fixtures/%s" % [ContractLoader.contract_dir(), AURA])
+	aura["when"] = when
+	return aura
+
+
+static func motif_with_where(where: Variant) -> Dictionary:
+	return TestSupport.make_motif(
+		{"id": "test_where", "kind": "context", "pattern": {"verb": "dodge", "where": where}}
+	)
