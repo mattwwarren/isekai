@@ -39,7 +39,7 @@ func test_half_extent_reads_the_collision_shape() -> void:
 
 
 func test_a_strike_60px_beyond_touching_hits() -> void:
-	_place_enemy_at_edge_gap(60.0)
+	TestSupport.place_at_edge_gap(_enemy, _player, 60.0)
 	var event: Dictionary = _player.verb_controller.resolve("strike", {"target": _enemy})
 	(
 		assert_str(event["outcome"])
@@ -50,7 +50,7 @@ func test_a_strike_60px_beyond_touching_hits() -> void:
 
 
 func test_a_strike_70px_beyond_touching_misses() -> void:
-	_place_enemy_at_edge_gap(70.0)
+	TestSupport.place_at_edge_gap(_enemy, _player, 70.0)
 	var event: Dictionary = _player.verb_controller.resolve("strike", {"target": _enemy})
 	(
 		assert_str(event["outcome"])
@@ -64,7 +64,7 @@ func test_a_player_cannot_strike_another_player_by_aim_or_explicit_target() -> v
 	var other_player: PlayerActor = auto_free(TestSupport.make_player("player:other"))
 	_arena.actors.add_child(other_player, true)
 	other_player.global_position = Vector2(24.0, 0.0)
-	_place_enemy_at_edge_gap(20.0)
+	TestSupport.place_at_edge_gap(_enemy, _player, 20.0)
 
 	assert_object(_player.aimed_target_for_verb("strike")).is_same(_enemy)
 	var hp_before: float = other_player.hp
@@ -121,12 +121,3 @@ func test_edge_distance_never_goes_negative_when_bodies_overlap() -> void:
 		. override_failure_message("overlapping bodies are touching, not a negative distance apart")
 		. is_equal_approx(0.0, 0.001)
 	)
-
-
-## Positions the enemy so `edge_distance_to` reports exactly `gap_px`, computed
-## from the real half-extents rather than a hardcoded coordinate — a change to
-## the body's size then moves this test with the code instead of quietly
-## invalidating what it claims to pin.
-func _place_enemy_at_edge_gap(gap_px: float) -> void:
-	var origin_gap := gap_px + _player.half_extent() + _enemy.half_extent()
-	_enemy.global_position = Vector2(origin_gap, 0.0)

@@ -381,9 +381,30 @@ func _in_strike_range(target: Actor) -> bool:
 
 
 ## The wider radius the square notices you from, as opposed to the melee reach
-## it can actually hit you from.
+## it can actually hit you from. The radius is scaled per candidate by that
+## body's `perception_multiplier()`, which already folds sneak and crouch
+## (D-VERBS: sneak scales the perception radius of enemies and NPCs), so a body
+## that has gone quiet is noticed from a shorter way off and a chaser drops a
+## target that starts sneaking. The scale is read off the candidate's own
+## movement state and height layer, never an attribute, and this is a pure query
+## that runs on the authority side only (D-AUTH). It searches with unbounded
+## reach and lets `exclude` apply the per-candidate radius, so a multiplier
+## above 1.0 widens the radius instead of being truncated at the base one; at
+## 1.0 the radius and the nearest pick are identical to an unscaled search.
+## Deliberately not scaled: the strike-range telegraph gate and the first-aggro
+## intimidate gate, which use their own reaches.
 func _nearest_opponent_in_aggro_range() -> Actor:
-	return _nearest_opponent_at(enemy_params.aggro_range)
+	return nearest_peer_in_range(
+		INF,
+		func(other: Actor) -> bool:
+			return (
+				other is EnemySquare
+				or (
+					edge_distance_to(other)
+					> enemy_params.aggro_range * other.perception_multiplier()
+				)
+			)
+	)
 
 
 ## B2's stub for NPC-initiated social verbs: the first opponent inside
