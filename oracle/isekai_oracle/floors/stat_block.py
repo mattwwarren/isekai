@@ -24,12 +24,15 @@ the two production sites that build a ``MintContext`` (``floors.service`` and
 ``services.backfill_service``), once per build. Fill-on-read and the writers
 never derive a block.
 
-Owed twin (R3): B3 (#696) re-types the bias and resist tables and the curve
+Twin (R3): B3 (#696) re-types the bias and resist tables and the curve
 constants in the game's offline floor mirror
-(``game/floors/local_floor_generator.gd``). ``random.Random(...).randint`` is
+(``game/floors/local_floor_generator.gd``), gated by the game's
+``--spawn-attributes`` switch, default off. ``random.Random(...).randint`` is
 not bit-portable to Godot, so only the tables and constants port, never the
-draws; any parity vectors belong under ``contract/fixtures/`` and are B3's.
-This module adds none.
+draws. Their parity vectors are ``contract/fixtures/stat_block/01_tables.json``,
+held to this module's and ``curves``' constants by
+``tests/unit/floors/test_stat_block_parity.py``; a retune edits the three
+together.
 """
 
 from __future__ import annotations

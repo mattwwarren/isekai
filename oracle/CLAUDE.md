@@ -136,12 +136,17 @@ key. The gate is read once per build, at `generate_floor` and at the backfill
 job (`MintContext.stat_blocks`); fill-on-read, the floor migration, the three
 writers and every validator never derive a block and never read the gate, so a
 stored floor without one keeps none, and `apply_backfill` writes whatever block
-the drafted replacement holds. B3 (#696) owes the game twin: it re-types the
-bias and resist tables and the curve constants (`curves.ATTRIBUTE_BASE`,
-`ATTRIBUTE_PER_FLOOR`, `BOSS_ATTRIBUTE_LIFT`) in
-`game/floors/local_floor_generator.gd`; Python's `randint` is not
-bit-portable to Godot, so the draws do not port, and any parity vectors go
-under `contract/fixtures/` with B3.
+the drafted replacement holds. The game twin (B3, #696) lives in
+`game/floors/local_floor_generator.gd`: it re-types the bias and resist tables
+and the curve constants (`curves.ATTRIBUTE_BASE`, `ATTRIBUTE_PER_FLOOR`,
+`BOSS_ATTRIBUTE_LIFT`), gated like the producer by the game's
+`--spawn-attributes` launch switch (default off; off, its floors are
+byte-identical to before). Its parity vectors are
+`contract/fixtures/stat_block/01_tables.json`, held to this side's constants by
+`tests/unit/floors/test_stat_block_parity.py`. Python's `randint` is still not
+bit-portable to Godot, so the draws do not port: only the tables and constants
+do. Enabling both gates is the operator's decision after the attribute
+baseline report.
 
 Rolling deploy: turning the gate on is the reader-first boundary above, taken
 by the operator rather than by a deploy. Flip it only after every oracle
@@ -326,9 +331,11 @@ personas, and a backfilled replacement, carry an attribute block and their
 archetype's resistance; off, generation is byte-identical to before. Stored
 floors, readers, validators and fill-on-read behave the same either way.
 Because a written block is never edited, enabling it is an operator decision
-taken after B3 (#696) and the attribute baseline are settled; see the rolling
-deploy note under Floors before flipping it. Startup logs its value once at
-INFO.
+taken after the attribute baseline report; see the rolling deploy note under
+Floors before flipping it. The game's offline mirror (B3, #696) is gated the
+same way by its `--spawn-attributes` switch, default off and byte-identical
+off, and enabling the two together is the same decision. Startup logs its
+value once at INFO.
 
 ## Migrations
 

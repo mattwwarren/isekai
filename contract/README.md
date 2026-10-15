@@ -165,8 +165,9 @@ and no resistance and behaves exactly as before. A document without either key
 dumps byte-identically to one written before they existed; a block that is
 present round-trips by JSON equality (a resist of `1` dumps as `1.0`). A
 persona and her neutral spawn may each carry a block, with different values,
-and nothing checks one against the other: which governs is A2's and B3's call,
-not this contract's.
+and nothing in the contract checks one against the other. B3 applied the
+hostile spawn's and the boss's blocks to their bodies and left persona and
+neutral-spawn blocks unread; see "Applying a spawn's stat block" below.
 
 The oracle generates both (A2, #690) only with its producer setting
 `ISEKAI_SPAWN_ATTRIBUTES` on; it is off by default, and off it writes neither
@@ -175,7 +176,11 @@ floor carry a block, each derived from that body's own key, and a persona's
 neutral spawn carries her persona's values. A hostile or boss carries `resist`
 only when its archetype resists something; no persona does. Only `heat`,
 `chill` and `shock` are ever derived; `dark` and `light` never are. A floor
-stored without a block is never given one.
+stored without a block is never given one. The game's offline mirror (B3) is
+gated the same way, by its `--spawn-attributes` switch (parsed key
+`spawn_attributes`): off by default, and off it generates byte-identical
+floors with neither key. Enabling either is the operator's decision after the
+attribute baseline report.
 
 A value off the scale and a value out of the range are refused with distinct
 signals. On the oracle, pydantic reports `type == "attribute_outside_scale"`
@@ -403,6 +408,80 @@ copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
   `ContractLoader.contract_dir()`.
 
 A retune of `GAP_SCALE` regenerates this file in the same change.
+
+## Applying a spawn's stat block (RFC 0012 B3)
+
+The game applies a block where a document carries one, on the authority, after
+the body's spawn returns: `Arena._apply_spawn_toughness` for each hostile spawn
+and `FloorSpawner._spawn_boss` for the boss, both through
+`ActorAttributes.apply_spawn_block`. A spawn's `attributes` replace the body's
+one attribute store (`Actor.attributes`) whole, as floats, and its `resist`
+replaces `Actor.resist`; a key the document leaves out writes nothing, so a
+body without a block keeps `{}` and `{}` and reads `ActorAttributes.NEUTRAL`
+for every attribute and 0 for every type. Applying is never gated: a carried
+block lands whichever switch produced it. It emits no event and logs nothing.
+
+- Hostiles and the boss only. A persona's block and her neutral spawn's are
+  not read: `NPCSquare` has no consumer for either, and which of the two
+  governs is left to the ticket that adds one. Miniboss events carry neither.
+- `enemy_square.tscn` replicates `attributes` and `resist` always-mode, the
+  `hp_max`/`will_max` route, so a remote client and a late joiner (D-JOIN)
+  read the server's values. Nothing yet reads `resist` in combat: B4 (#700),
+  typed strikes, is its first reader.
+- The game's offline mirror, `LocalFloorGenerator`, derives blocks for the
+  floors it generates (3 to 10 in play; the bundled floors 0 to 2 carry none)
+  only under the `--spawn-attributes` launch switch (parsed key
+  `spawn_attributes`, `GameBootstrap.SPAWN_ATTRIBUTES_KEY`). It is off by
+  default, like the oracle's `ISEKAI_SPAWN_ATTRIBUTES`, and off its floors are
+  byte-identical to a build without it. It is host only: a client never loads
+  a floor, and under `--oracle` the oracle's own setting governs. Enabling both
+  is the operator's decision after the attribute baseline report.
+- On, the mirror is deterministic from the seed: each body draws from its own
+  stream keyed on its kind and room (`spawn-attributes:<room>`,
+  `boss-attributes:<room>`), so a block shifts no draw the floor already makes
+  (D-FLOOR) and the floor without its blocks is the gate-off floor. The draws
+  do not equal the oracle's: only the tables and constants port.
+
+## The stat block parity vectors (RFC 0012 B3)
+
+`fixtures/stat_block/01_tables.json` holds the constants and tables the oracle
+derives a hostile's and the boss's block from (`floors/curves.py`,
+`floors/stat_block.py`) and the game's offline mirror re-types
+(`game/floors/local_floor_generator.gd`). A flat directory with no schema, like
+the gap curve's; its keys:
+
+- `_reason` — annotation, stripped by the loaders.
+- `attribute_order` — the six attributes in draw order, the contract's
+  `ATTRIBUTES` and the game's `ActorAttributes.ATTRIBUTE_KEYS` and
+  `ContractFloorChecks.ATTRIBUTE_KEYS`.
+- `base`, `per_floor`, `fodder_floor_max`, `boss_lift` — the attribute curve:
+  `base + per_floor * max(0, floor - fodder_floor_max)`, plus `boss_lift` for
+  a boss.
+- `jitter` — each value is drawn within this many points either side of base
+  plus bias; `bias_max` — the largest single bias.
+- `scale_min`, `scale_max` — the clamp, the contract's attribute scale.
+- `bias_by_archetype` — the per-archetype lean, each entry summing to zero.
+- `resist_by_archetype` — the static resistance table, damage type to value;
+  an archetype left out carries no `resist` key.
+- `base_by_floor` — worked `{floor, hostile_base, boss_base}` rows.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not
+copy it; a reader takes it from the dev tree. Its readers:
+
+- `oracle/isekai_oracle/tests/unit/floors/test_stat_block_parity.py` — every
+  entry equal to the oracle's constants (it prints the expected JSON on a
+  mismatch, which is how the file is regenerated), the directory holding
+  exactly this one file, and every sampled block inside the envelope the file
+  alone describes; `tests/integration/test_floor_service.py`
+  (`TestStatBlocks`) holds a gate-on `generate_floor`'s stored blocks to the
+  same envelope.
+- `game/tests/test_local_floor_stat_block.gd` — the mirror's constants, tables
+  and base rows equal to the file, the key order and scale everywhere, and
+  every mirrored block inside the file's envelope. It reads the dev tree
+  through `ContractLoader.contract_dir()`.
+
+A retune edits this file, the oracle and `local_floor_generator.gd` in the same
+change.
 
 ## Condition vectors (RFC 0012 B7)
 

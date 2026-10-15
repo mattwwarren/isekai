@@ -136,6 +136,17 @@ Add `--skip-intro` to drop the opening cards and the First Loan:
 godot --path game -- --skip-intro --floor=3
 ```
 
+Add `--spawn-attributes` to give the offline sandbox's generated floors (3 to
+10; the bundled floors 0 to 2 never carry one) a stat block on every hostile
+and the boss: six attributes and an archetype's resistance (RFC 0012 B3), the
+offline twin of the oracle's `ISEKAI_SPAWN_ATTRIBUTES`. It is off by default,
+and off the floors are exactly as before. It applies on the host only and does
+nothing under `--oracle`, where the oracle's own setting decides:
+
+```
+godot --path game -- --skip-intro --floor=3 --spawn-attributes
+```
+
 `--max-stats` (or its shorter alias `--chaos`) makes every verb free and
 instant, gives strike/social verbs extreme reach and power, makes dodge/parry
 windows generous, and maxes movement, stealth, stamina, HP, will, and WIS.
