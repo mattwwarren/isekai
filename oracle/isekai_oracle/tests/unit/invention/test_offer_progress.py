@@ -23,7 +23,10 @@ import pytest
 from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES, MAX_OFFER_STATUS_LATENCY_MS, OfferStatusState
 from isekai_oracle.invention.offer_progress import (
     LATENCY_WINDOW,
+    QUEUED,
     RECENT_OFFERS,
+    THINKING,
+    VALIDATING,
     GenerationProgress,
     offer_state,
 )
@@ -38,7 +41,7 @@ GATED_MARKERS: list[Marker] = [
     GenerationProgress.finish,
 ]
 ALL_MARKERS: list[Marker] = [GenerationProgress.begin, *GATED_MARKERS]
-GATED_IDS = ["thinking", "validating", "finish"]
+GATED_IDS = [THINKING, VALIDATING, "finish"]
 ALL_IDS = ["begin", *GATED_IDS]
 
 CLOSED = frozenset({JobStatus.GRANTED, JobStatus.DECLINED})
@@ -115,13 +118,13 @@ class TestLatency:
         assert latency == 2500
         assert isinstance(latency, int)
 
-    @pytest.mark.parametrize("reached", ["queued", "thinking"])
+    @pytest.mark.parametrize("reached", [QUEUED, THINKING])
     async def test_a_generation_that_never_reached_validating_records_nothing(self, reached: OfferStatusState) -> None:
         """Retired while waiting for a slot (``queued``), or a transport failure (``thinking``)."""
         progress, clock = _tracker()
         job_id = uuid4()
         progress.begin(job_id)
-        if reached == "thinking":
+        if reached == THINKING:
             progress.thinking(job_id)
         clock.advance(3.0)
 
@@ -187,11 +190,11 @@ class TestOwnership:
         job_id = uuid4()
 
         progress.begin(job_id)
-        assert progress.phase(job_id) == "queued"
+        assert progress.phase(job_id) == QUEUED
         progress.thinking(job_id)
-        assert progress.phase(job_id) == "thinking"
+        assert progress.phase(job_id) == THINKING
         progress.validating(job_id)
-        assert progress.phase(job_id) == "validating"
+        assert progress.phase(job_id) == VALIDATING
         clock.advance(1.0)
         progress.finish(job_id)
 
@@ -222,7 +225,7 @@ class TestOwnership:
         progress.thinking(job_id)
         progress.validating(job_id)
         progress.finish(job_id)
-        assert progress.phase(job_id) == "queued"
+        assert progress.phase(job_id) == QUEUED
         assert progress.latency_ms() is None
 
         answered.set()
@@ -301,34 +304,34 @@ class TestOfferState:
 
     def test_the_least_advanced_unfinished_candidate_wins(self) -> None:
         judged, answering, waiting = uuid4(), uuid4(), uuid4()
-        marked: dict[UUID, OfferStatusState] = {judged: "validating", answering: "thinking", waiting: "queued"}
+        marked: dict[UUID, OfferStatusState] = {judged: VALIDATING, answering: THINKING, waiting: QUEUED}
         rows = [(judged, JobStatus.RUNNING), (answering, JobStatus.RUNNING), (waiting, JobStatus.RUNNING)]
 
-        assert offer_state(rows, _phases(marked), closed=CLOSED) == "queued"
-        assert offer_state(rows[:2], _phases(marked), closed=CLOSED) == "thinking"
-        assert offer_state(rows[:1], _phases(marked), closed=CLOSED) == "validating"
+        assert offer_state(rows, _phases(marked), closed=CLOSED) == QUEUED
+        assert offer_state(rows[:2], _phases(marked), closed=CLOSED) == THINKING
+        assert offer_state(rows[:1], _phases(marked), closed=CLOSED) == VALIDATING
 
     def test_finished_candidates_do_not_hold_the_state_back(self) -> None:
         answering = uuid4()
         rows = [(uuid4(), JobStatus.OFFERED), (uuid4(), JobStatus.REJECTED), (answering, JobStatus.RUNNING)]
 
-        assert offer_state(rows, _phases({answering: "thinking"}), closed=CLOSED) == "thinking"
+        assert offer_state(rows, _phases({answering: THINKING}), closed=CLOSED) == THINKING
 
     def test_every_candidate_finished_but_unanswered_is_validating(self) -> None:
         rows = [(uuid4(), JobStatus.OFFERED), (uuid4(), JobStatus.REJECTED), (uuid4(), JobStatus.FAILED)]
 
-        assert offer_state(rows, _phases({}), closed=CLOSED) == "validating"
+        assert offer_state(rows, _phases({}), closed=CLOSED) == VALIDATING
 
     @pytest.mark.parametrize("resolved", sorted(CLOSED))
     def test_a_closed_row_means_the_menu_is_closed(self, resolved: JobStatus) -> None:
         waiting = uuid4()
         rows = [(uuid4(), resolved), (waiting, JobStatus.RUNNING)]
 
-        assert offer_state(rows, _phases({waiting: "queued"}), closed=CLOSED) is None
+        assert offer_state(rows, _phases({waiting: QUEUED}), closed=CLOSED) is None
 
     @pytest.mark.parametrize(
         ("status", "expected"),
-        [(JobStatus.RUNNING, "thinking"), (JobStatus.QUEUED, "queued")],
+        [(JobStatus.RUNNING, THINKING), (JobStatus.QUEUED, QUEUED)],
     )
     def test_a_row_with_no_marker_falls_back_to_its_db_status(
         self, status: JobStatus, expected: OfferStatusState
@@ -337,7 +340,7 @@ class TestOfferState:
 
     @pytest.mark.parametrize(
         ("status", "marked"),
-        [(JobStatus.QUEUED, "thinking"), (JobStatus.RUNNING, "queued"), (JobStatus.RUNNING, "validating")],
+        [(JobStatus.QUEUED, THINKING), (JobStatus.RUNNING, QUEUED), (JobStatus.RUNNING, VALIDATING)],
     )
     def test_a_marker_overrides_the_db_fallback(self, status: JobStatus, marked: OfferStatusState) -> None:
         job_id = uuid4()

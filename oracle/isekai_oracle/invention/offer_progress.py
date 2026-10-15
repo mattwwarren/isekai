@@ -30,6 +30,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import Final
 from uuid import UUID
 
 from isekai_oracle.contract.link_message import (
@@ -45,7 +46,11 @@ LATENCY_WINDOW = RECENT_OFFERS * MAX_OFFER_CANDIDATES
 
 MS_PER_SECOND = 1000
 
-_PHASE_ORDER: dict[OfferStatusState, int] = {"queued": 0, "thinking": 1, "validating": 2}
+QUEUED: Final[OfferStatusState] = "queued"
+THINKING: Final[OfferStatusState] = "thinking"
+VALIDATING: Final[OfferStatusState] = "validating"
+
+_PHASE_ORDER: dict[OfferStatusState, int] = {QUEUED: 0, THINKING: 1, VALIDATING: 2}
 
 
 @dataclass(slots=True)
@@ -86,19 +91,19 @@ class GenerationProgress:
             return
         # D-WALL: wall time, presentation only. Reported to the game as
         # `offer_status.latency_ms` and read by no gameplay decision.
-        self._generations[job_id] = _Generation(owner=owner, started=self._clock(), phase="queued")
+        self._generations[job_id] = _Generation(owner=owner, started=self._clock(), phase=QUEUED)
 
     def thinking(self, job_id: UUID) -> None:
         """The claiming task holds a model-call slot and is asking the model."""
         generation = self._owned(job_id)
         if generation is not None:
-            generation.phase = "thinking"
+            generation.phase = THINKING
 
     def validating(self, job_id: UUID) -> None:
         """The model answered; the claiming task is judging the answer."""
         generation = self._owned(job_id)
         if generation is not None:
-            generation.phase = "validating"
+            generation.phase = VALIDATING
 
     def finish(self, job_id: UUID) -> None:
         """The claiming task is done with ``job_id``; a generation the model answered adds a latency sample."""
@@ -106,7 +111,7 @@ class GenerationProgress:
         if generation is None:
             return
         del self._generations[job_id]
-        if generation.phase != "validating":
+        if generation.phase != VALIDATING:
             return
         # D-WALL: wall time, presentation only. Reported to the game as
         # `offer_status.latency_ms` and read by no gameplay decision.
@@ -159,7 +164,7 @@ def offer_state(
         _candidate_state(job_id, status, phase_of) for job_id, status in rows if status not in TERMINAL_STATUSES
     ]
     if not unfinished:
-        return "validating"
+        return VALIDATING
     return min(unfinished, key=_PHASE_ORDER.__getitem__)
 
 
@@ -169,4 +174,4 @@ def _candidate_state(
     phase = phase_of(job_id)
     if phase is not None:
         return phase
-    return "queued" if status is JobStatus.QUEUED else "thinking"
+    return QUEUED if status is JobStatus.QUEUED else THINKING

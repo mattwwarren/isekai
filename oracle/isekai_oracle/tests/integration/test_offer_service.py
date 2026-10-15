@@ -36,7 +36,7 @@ from isekai_oracle.core.logging import PLAIN_LOG_FORMAT, PlainExtrasFormatter
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
-from isekai_oracle.invention.offer_progress import GenerationProgress
+from isekai_oracle.invention.offer_progress import QUEUED, THINKING, VALIDATING, GenerationProgress
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -1296,7 +1296,7 @@ class TestOfferStatus:
         finally:
             await _release_all([*mining, offer_client])
 
-        assert reports == [_report("offer:status-queued", "queued")]
+        assert reports == [_report("offer:status-queued", QUEUED)]
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("tracked_progress")
@@ -1316,7 +1316,7 @@ class TestOfferStatus:
         finally:
             await _release_all([client])
 
-        assert reports == [_report("offer:status-thinking", "thinking")]
+        assert reports == [_report("offer:status-thinking", THINKING)]
 
     @pytest.mark.asyncio
     async def test_a_candidate_being_judged_reports_validating(
@@ -1337,13 +1337,13 @@ class TestOfferStatus:
                 session, actor=actor, level=4, offer_id="offer:status-validating", prefetch=False
             )
             (job_id,) = await _job_ids(session, "offer:status-validating")
-            await _wait_until(lambda: tracked.phase(job_id) == "validating")
+            await _wait_until(lambda: tracked.phase(job_id) == VALIDATING)
             reports = await offer_service.offer_statuses([actor])
         finally:
             judging.set()
             await _settle()
 
-        assert reports == [_report("offer:status-validating", "validating")]
+        assert reports == [_report("offer:status-validating", VALIDATING)]
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("tracked_progress")
@@ -1365,7 +1365,7 @@ class TestOfferStatus:
             await _release_all([client])
 
         assert mine_only == []
-        assert both == [_report("offer:status-theirs", "thinking")]
+        assert both == [_report("offer:status-theirs", THINKING)]
 
     @pytest.mark.asyncio
     async def test_an_answered_offer_reports_nothing(
@@ -1406,7 +1406,7 @@ class TestOfferStatus:
     @pytest.mark.usefixtures("tracked_progress")
     @pytest.mark.parametrize(
         ("seeded", "state"),
-        [(JobStatus.RUNNING, "thinking"), (JobStatus.QUEUED, "queued")],
+        [(JobStatus.RUNNING, THINKING), (JobStatus.QUEUED, QUEUED)],
     )
     async def test_a_row_with_no_marker_reports_its_db_status(
         self,
@@ -1471,7 +1471,7 @@ class TestOfferStatus:
         finally:
             await _release_all([first_client])
 
-        assert before == [_report("offer:status-first", "thinking")]
+        assert before == [_report("offer:status-first", THINKING)]
         assert tracked.latency_ms() == 2500
 
         second_client = _serve(monkeypatch, GatedClient(valid_response()))
@@ -1486,7 +1486,7 @@ class TestOfferStatus:
             await _release_all([second_client])
 
         # World-level, not this offer's own elapsed time: the first offer's sample rides the second's status.
-        assert after == [_report("offer:status-second", "thinking", 2500)]
+        assert after == [_report("offer:status-second", THINKING, 2500)]
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("configured_engine")
@@ -1534,7 +1534,7 @@ class TestOfferStatus:
             )
             (job_id,) = await _job_ids(session, "offer:status-retired")
             await _wait_until(lambda: semaphore.waiting == 1)
-            assert tracked.phase(job_id) == "queued"
+            assert tracked.phase(job_id) == QUEUED
             clock.advance(3.0)
             await offer_service.resolve_offer_choice(
                 session, offer_id="offer:status-retired", skill_id=None, declined=True

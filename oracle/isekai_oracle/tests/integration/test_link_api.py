@@ -54,7 +54,7 @@ from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service
 from isekai_oracle.invention.client import ModelClient
-from isekai_oracle.invention.offer_progress import GenerationProgress
+from isekai_oracle.invention.offer_progress import QUEUED, THINKING, VALIDATING, GenerationProgress
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
@@ -2223,7 +2223,7 @@ class TestOfferFrames:
                     {
                         "type": "offer_status",
                         "seq": 1,
-                        "payload": {"offer_id": "offer:link-7", "state": "thinking"},
+                        "payload": {"offer_id": "offer:link-7", "state": THINKING},
                     }
                 )
                 await socket.send(hello_frame(2))
@@ -2297,7 +2297,7 @@ class TestOfferStatusFrames:
                 await _release_all([*mining, client])
 
         status = _offer_status(frame)
-        assert (status.offer_id, status.state) == ("offer:status-link-1", "queued")
+        assert (status.offer_id, status.state) == ("offer:status-link-1", QUEUED)
         assert "latency_ms" not in frame["payload"]
 
     async def test_a_nudge_while_the_model_answers_is_answered_thinking(
@@ -2322,7 +2322,7 @@ class TestOfferStatusFrames:
                 await _release_all([client])
 
         status = _offer_status(frame)
-        assert (status.offer_id, status.state) == ("offer:status-link-2", "thinking")
+        assert (status.offer_id, status.state) == ("offer:status-link-2", THINKING)
         assert "latency_ms" not in frame["payload"]
 
     async def test_a_nudge_while_the_answer_is_judged_is_answered_validating(
@@ -2347,7 +2347,7 @@ class TestOfferStatusFrames:
                     client=StubClient(valid_response()),
                 )
                 (job_id,) = await _offer_job_ids(session, "offer:status-link-3")
-                await _wait_until(lambda: tracked.phase(job_id) == "validating")
+                await _wait_until(lambda: tracked.phase(job_id) == VALIDATING)
                 await socket.send(_nudge(3, barrier))
                 frame = await socket.receive_json()
             finally:
@@ -2355,7 +2355,7 @@ class TestOfferStatusFrames:
                 await _settle()
 
         status = _offer_status(frame)
-        assert (status.offer_id, status.state) == ("offer:status-link-3", "validating")
+        assert (status.offer_id, status.state) == ("offer:status-link-3", VALIDATING)
         assert "latency_ms" not in frame["payload"]
 
     async def test_after_a_finished_generation_the_status_carries_its_latency(
@@ -2395,7 +2395,7 @@ class TestOfferStatusFrames:
                 await _release_all([first_client, second_client])
 
         status = _offer_status(frame)
-        assert (status.offer_id, status.state) == ("offer:status-link-5", "thinking")
+        assert (status.offer_id, status.state) == ("offer:status-link-5", THINKING)
         latency = frame["payload"]["latency_ms"]
         assert isinstance(latency, int)
         assert latency == 1500
@@ -2452,7 +2452,7 @@ class TestOfferStatusFrames:
             finally:
                 await _release_all([client])
 
-        assert _offer_status(status).state == "thinking"
+        assert _offer_status(status).state == THINKING
 
     async def test_an_unchanged_phase_is_sent_once_and_a_new_phase_is_sent_again(
         self,
@@ -2480,15 +2480,15 @@ class TestOfferStatusFrames:
                 await _assert_answered_with_nothing(socket, 5, actor)
 
                 client.release()
-                await _wait_until(lambda: tracked.phase(job_id) == "validating")
+                await _wait_until(lambda: tracked.phase(job_id) == VALIDATING)
                 await socket.send(_nudge(6, barrier))
                 validating = await socket.receive_json()
             finally:
                 judging.set()
                 await _release_all([client])
 
-        assert _offer_status(thinking).state == "thinking"
-        assert _offer_status(validating).state == "validating"
+        assert _offer_status(thinking).state == THINKING
+        assert _offer_status(validating).state == VALIDATING
 
     async def test_statuses_reach_only_the_socket_hosting_the_offers_actor(
         self,
