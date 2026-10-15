@@ -6,7 +6,6 @@ without a real database.
 
 from __future__ import annotations
 
-from typing import Any
 from uuid import UUID
 
 import pytest
@@ -29,7 +28,7 @@ from isekai_oracle.floors.service import (
     seed_for_world,
 )
 from isekai_oracle.tests.helpers import capture_logs, logged_events
-from isekai_oracle.tests.helpers.stat_blocks import STAT_BLOCK_KEYS
+from isekai_oracle.tests.helpers.stat_blocks import STAT_BLOCK_KEYS, blockless
 from isekai_oracle.tests.integration.conftest import (
     ForUpdateCounter,
     LegacyFloorFactory,
@@ -968,12 +967,6 @@ class TestRumorPoolRoundTrip:
             assert set(persona.rumors) <= pool
 
 
-def _blockless(document: dict[str, Any]) -> bool:
-    """Whether no spawn, persona or boss in a stored or served document carries a block."""
-    boss = [document["boss"]] if "boss" in document else []
-    return all(not STAT_BLOCK_KEYS & set(body) for body in [*document["spawns"], *document["personas"], *boss])
-
-
 class TestStatBlocks:
     """RFC 0012 A2: the producer gate governs generation only; a stored floor is never edited by it."""
 
@@ -991,7 +984,7 @@ class TestStatBlocks:
             personas_module.MintContext(10, seed, 0, stat_blocks=True), world, RecordedPersonaSource(), None
         )
         assert stored == rebuilt.model_dump(mode="json")
-        assert not _blockless(stored)
+        assert not blockless(stored)
         assert "attributes" in stored["boss"]
         check = validate.check_document("floor", stored)
         assert check.schema_valid, check.detail
@@ -1006,7 +999,7 @@ class TestStatBlocks:
         seed = seed_for_world(world)
         await generate_floor(session, world, 3, seed)
         stored = await _stored_document(session, world, 3)
-        assert _blockless(stored)
+        assert blockless(stored)
         monkeypatch.setattr(settings, "spawn_attributes", True)
 
         again = await generate_floor(session, world, 3, seed)
@@ -1021,7 +1014,7 @@ class TestStatBlocks:
         assert text_outcome is writers.PersonaTextOutcome.APPLIED
         assert name_outcome is writers.FloorNameOutcome.APPLIED
         after = await _stored_document(session, world, 3)
-        assert _blockless(after)
+        assert blockless(after)
         assert after["name"] == "The Unlit Stair"
 
     @pytest.mark.asyncio
@@ -1036,9 +1029,9 @@ class TestStatBlocks:
         result = await _migrate_floor(session, WORLD, 3)
 
         assert read is not None
-        assert _blockless(read.model_dump(mode="json"))
+        assert blockless(read.model_dump(mode="json"))
         after = result["after"]
         assert result["changed"] is True
         assert isinstance(after, dict)
-        assert _blockless(after)
-        assert _blockless(await _stored_document(session, WORLD, 3))
+        assert blockless(after)
+        assert blockless(await _stored_document(session, WORLD, 3))
