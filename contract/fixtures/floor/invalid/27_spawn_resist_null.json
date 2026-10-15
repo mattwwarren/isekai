@@ -1,0 +1,81 @@
+{
+  "_reason": "a hostile spawn's resist is an explicit null; omission is the only way to say it resists nothing. Built on valid 04_no_boss.json with exactly this one violation (RFC 0012 S2).",
+  "id": "floor:world-1:7",
+  "world": "world-1",
+  "floor": 7,
+  "seed": 20260915,
+  "rooms": [
+    {
+      "id": "room:0",
+      "kind": "entry",
+      "depth": 0,
+      "w": 6,
+      "h": 6
+    },
+    {
+      "id": "room:1",
+      "kind": "chamber",
+      "depth": 1,
+      "w": 8,
+      "h": 6
+    },
+    {
+      "id": "room:2",
+      "kind": "checkpoint",
+      "depth": 1,
+      "w": 5,
+      "h": 5
+    },
+    {
+      "id": "room:3",
+      "kind": "chamber",
+      "depth": 2,
+      "w": 9,
+      "h": 7
+    }
+  ],
+  "edges": [
+    [
+      "room:0",
+      "room:1"
+    ],
+    [
+      "room:0",
+      "room:2"
+    ],
+    [
+      "room:1",
+      "room:3"
+    ]
+  ],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 2,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11,
+      "resist": null
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11
+    }
+  ],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:2",
+  "heal_on_kill": 0.5,
+  "stairs_room": "room:3",
+  "respawn_after_ticks": 300000,
+  "events": []
+}

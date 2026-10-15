@@ -116,6 +116,13 @@ rolling back, run the rollback check under Management commands, which reads the
 kinds from the enums, not from a list written here. `ModelCallKind` is the same
 boundary.
 
+A floor document gaining optional fields is a boundary of the same kind. An
+oracle that predates `attributes`/`resist` on a spawn, persona or boss (RFC 0012
+S2) refuses a stored floor carrying one (`extra="forbid"`), and so does an
+installed older game build (`unexpected key`); ship this build everywhere
+before anything writes a block. `contract/README.md` "Attributes and resistance
+on hostiles" records the hazard, and A2 (#690) carries the full note.
+
 The account from above (RFC 0010 A4, D-ACCOUNT) is one paragraph per world,
 rewritten after each turn. Under the same live-mode gate (`ORACLE_MODEL_MODE=live`,
 `floors.turn.model_jobs_on`), a death close's turn enqueues one `account`

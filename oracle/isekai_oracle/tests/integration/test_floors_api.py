@@ -8,6 +8,7 @@ tenant isolation, alongside /health and /ping.
 from __future__ import annotations
 
 from http import HTTPStatus
+from typing import Any
 
 import pytest
 from httpx import AsyncClient
@@ -17,6 +18,7 @@ from isekai_oracle.contract import validate
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import seed_for_world
+from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
 from isekai_oracle.tests.integration.conftest import (
     LegacyFloorFactory,
@@ -25,6 +27,20 @@ from isekai_oracle.tests.integration.conftest import (
     commit_world_record,
     turn_and_commit,
 )
+
+FLOOR = 6
+"""The floor the stat-block cases store and read, the same floor the legacy cases above use."""
+STAT_BLOCK_FIELDS = {"attributes", "resist"}
+IDENTITY_KEYS = {"id", "world", "floor", "seed"}
+"""What ``legacy_floor_record`` writes from its positional arguments; a fixture's own would name another world."""
+BODIES_WITH_BLOCKS = 4
+"""Fixture 09's hostile spawn, Oreni's neutral spawn, Oreni and the boss; Vess and her spawn carry none."""
+
+
+def _bodies(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every spawn, persona and boss in a served or stored floor document."""
+    boss = [document["boss"]] if "boss" in document else []
+    return [*document["spawns"], *document["personas"], *boss]
 
 
 @pytest.mark.asyncio
@@ -121,6 +137,68 @@ async def test_a_repeat_get_of_a_filled_document_does_not_rewrite_it(
 
     assert first.status_code == HTTPStatus.OK
     assert second.json() == first.json()
+
+
+async def _store_fixture(legacy_floor_record: LegacyFloorFactory, world: str, document: dict[str, Any]) -> None:
+    """Store a golden floor as floor ``FLOOR`` of ``world``: identity from the factory, the rest from the fixture."""
+    rest = {key: value for key, value in document.items() if key not in IDENTITY_KEYS}
+    await legacy_floor_record(world, FLOOR, seed_for_world(world), **rest)
+
+
+@pytest.mark.asyncio
+async def test_get_serves_a_floor_without_stat_blocks_as_stored(
+    client: AsyncClient, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+) -> None:
+    """RFC 0012 S2: a stored floor that carries no block is served as stored, and gains none."""
+    world = settings.world_id
+    await _store_fixture(
+        legacy_floor_record, world, {**doc_fixture("floor", "valid", "03_with_personas_and_rumors.json"), "events": []}
+    )
+    stored = await _stored_document(session, world, FLOOR)
+
+    response = await client.get(f"/worlds/{world}/floors/{FLOOR}")
+
+    assert response.status_code == HTTPStatus.OK
+    assert response.json() == stored
+    assert all(not STAT_BLOCK_FIELDS & set(body) for body in _bodies(response.json()))
+
+
+@pytest.mark.asyncio
+async def test_get_serves_every_stat_block_unchanged(
+    client: AsyncClient, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+) -> None:
+    """RFC 0012 S2: a stored floor carrying blocks is accepted on read and serves each block as stored."""
+    world = settings.world_id
+    await _store_fixture(
+        legacy_floor_record, world, doc_fixture("floor", "valid", "09_hostile_attributes_and_resist.json")
+    )
+    stored = await _stored_document(session, world, FLOOR)
+
+    response = await client.get(f"/worlds/{world}/floors/{FLOOR}")
+
+    assert response.status_code == HTTPStatus.OK
+    body = response.json()
+    assert body == stored
+    served = [{key: entry[key] for key in STAT_BLOCK_FIELDS & set(entry)} for entry in _bodies(body)]
+    expected = [{key: entry[key] for key in STAT_BLOCK_FIELDS & set(entry)} for entry in _bodies(stored)]
+    assert served == expected
+    assert sum(1 for blocks in served if blocks) == BODIES_WITH_BLOCKS
+
+
+@pytest.mark.asyncio
+async def test_a_filled_legacy_spawn_gains_no_stat_block(
+    client: AsyncClient, legacy_floor_record: LegacyFloorFactory
+) -> None:
+    """Fill-on-read fills ``hp_max`` on a spawn stored before it, and never invents an attribute block or resist."""
+    world = settings.world_id
+    await legacy_floor_record(world, FLOOR, seed_for_world(world))
+
+    response = await client.get(f"/worlds/{world}/floors/{FLOOR}")
+
+    assert response.status_code == HTTPStatus.OK
+    [spawn] = response.json()["spawns"]
+    assert "hp_max" in spawn
+    assert all(not STAT_BLOCK_FIELDS & set(body) for body in _bodies(response.json()))
 
 
 @pytest.mark.asyncio
