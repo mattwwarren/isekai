@@ -241,7 +241,10 @@ async def test_get_serves_a_floors_ambient_and_resilience_unchanged(
 ) -> None:
     """RFC 0012 proposal S4: a stored floor carrying both blocks is accepted on read and served as stored."""
     world = settings.world_id
-    await _store_fixture(legacy_floor_record, world, doc_fixture("floor", "valid", "11_ambient_and_resilience.json"))
+    document = doc_fixture("floor", "valid", "11_ambient_and_resilience.json")
+    rest = {key: value for key, value in document.items() if key not in IDENTITY_KEYS}
+    # The fixture is bossless, so the factory's own legacy boss is dropped rather than left to be filled.
+    await legacy_floor_record(world, FLOOR, seed_for_world(world), drop=("boss",), **rest)
     stored = await _stored_document(session, world, FLOOR)
 
     response = await client.get(f"/worlds/{world}/floors/{FLOOR}")
