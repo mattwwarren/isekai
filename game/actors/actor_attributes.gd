@@ -7,6 +7,9 @@ extends RefCounted
 ## same dictionary through `bump`, so the next frame overwrites it, and there is
 ## never a second copy of `wis` to disagree with.
 ##
+## `is_replica` is where a write learns it is running on a client's copy of a
+## server-owned body, and must leave the replicated fields to the next sync.
+##
 ## Static because `Actor` and `PlayerActor` are at gdlint's public-method
 ## ceiling, and because the store must stay a plain Dictionary the body's
 ## synchronizer can carry. Every write here builds a new dictionary rather than
@@ -46,16 +49,29 @@ static func with_value(store: Dictionary, key: String, number: float) -> Diction
 	return copy
 
 
-## Adds `delta` to `actor`'s `key`, on every process but a connected client.
-## A client's copy of the store arrives only by replication (D-AUTH): its run
-## snapshot re-applies every level-up it has not yet seen, so applying the delta
-## there would add it a second time on top of the server's. Offline, on the
-## server, and on a body outside any tree (no multiplayer API at all), it writes.
+## Whether `actor` is a connected client's copy of a body the server owns: in a
+## tree whose multiplayer API holds a peer that is not the server. A client's
+## copy of a replicated field arrives only by replication (D-AUTH), and its run
+## snapshot re-applies every level-up and scar it has not yet seen, so a write
+## there would land a second time on top of the server's. Offline, on the
+## server, and on a body outside any tree (no multiplayer API at all), it is
+## false and the write goes through.
+##
 ## The raw `has_multiplayer_peer()` rather than `Actor`'s connection-checked
 ## helper: a client peer that is closing only ever causes a skip.
+##
+## Guarded callers: `bump`, and `RunState`'s scar cut and `"survival"` arm in
+## `_apply_upgrade_delta`. That `match` has no wildcard arm, so a replica's
+## skipped `"survival"` is a silent no-op; a future default arm would catch it.
+static func is_replica(actor: Actor) -> bool:
+	if not actor.is_inside_tree():
+		return false
+	var api := actor.multiplayer
+	return api.has_multiplayer_peer() and not api.is_server()
+
+
+## Adds `delta` to `actor`'s `key`, on every process but a connected client's
+## replica (`is_replica`): its copy of the store arrives by replication.
 static func bump(actor: Actor, key: String, delta: float) -> void:
-	if actor.is_inside_tree():
-		var api := actor.multiplayer
-		if api.has_multiplayer_peer() and not api.is_server():
-			return
-	actor.attributes = with_value(actor.attributes, key, value(actor.attributes, key) + delta)
+	if not is_replica(actor):
+		actor.attributes = with_value(actor.attributes, key, value(actor.attributes, key) + delta)

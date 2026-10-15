@@ -164,6 +164,24 @@ func test_a_bump_on_a_detached_body_still_writes() -> void:
 	assert_float(detached.wis).is_equal(ActorAttributes.NEUTRAL + SILVER_TONGUE_WIS)
 
 
+## #723: the guard on the survival arm must not suppress the offline write, where
+## no multiplayer peer exists. The networked cases pin the client side.
+func test_a_survival_level_up_still_raises_the_maxima_offline() -> void:
+	assert_bool(ActorAttributes.is_replica(_player)).is_false()
+	var hp_max_before := _player.hp_max
+	var max_mana_before := _player.mana_component.mana_params.max_mana
+	_player.hp = 10.0
+
+	_arena.run_state.upgrade_levels["second_wind"] = 1
+	_arena.run_state.apply_to_player(_player)
+
+	assert_float(_player.hp_max).is_equal_approx(hp_max_before + 20.0, 0.0001)
+	var max_mana := _player.mana_component.mana_params.max_mana
+	assert_float(max_mana).is_equal_approx(max_mana_before + 15.0, 0.0001)
+	assert_float(_player.hp).is_equal_approx(30.0, 0.0001)
+	assert_float(_player.mana_component.current).is_equal_approx(max_mana, 0.0001)
+
+
 func test_a_level_up_before_any_frame_leaves_a_partial_store_that_reads_neutral() -> void:
 	ActorAttributes.bump(_player, ActorAttributes.WIS, SILVER_TONGUE_WIS)
 
