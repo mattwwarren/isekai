@@ -49,7 +49,7 @@ from isekai_oracle.contract.rotation import RotationMove
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import personas as personas_module
-from isekai_oracle.floors import rotation_moves, turn
+from isekai_oracle.floors import rotation_moves, stat_block, turn
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
@@ -172,6 +172,10 @@ async def generate_floor(
     them, under the same gate, a floor the previous run touched gets one
     floor-name job (RFC 0010 A3) behind a savepoint of its own; it is never
     retried, so a failed name enqueue leaves the floor unnamed.
+
+    ``ISEKAI_SPAWN_ATTRIBUTES`` (RFC 0012 A2) is read once per build, on a miss
+    only, so one floor never mixes derived and absent blocks; a stored row is
+    returned as stored whichever way the gate is set.
     """
     chosen = options or _DEFAULT_OPTIONS
     served = chosen.rotation if chosen.rotation is not None else await turn.current_rotation(session, world)
@@ -193,7 +197,11 @@ async def generate_floor(
     previous = await turn.previous_run(session, world, served) if served >= 1 else None
     stored_moves = await turn.stored_moves(session, world, served) if served >= 1 else None
     document, moves_note = _build_with_moves(
-        personas_module.MintContext(floor, rotation_seed, served), world, persona_source, previous, stored_moves
+        personas_module.MintContext(floor, rotation_seed, served, stat_block.derivation_enabled()),
+        world,
+        persona_source,
+        previous,
+        stored_moves,
     )
     inserted = await session.execute(
         pg_insert(FloorRecord)

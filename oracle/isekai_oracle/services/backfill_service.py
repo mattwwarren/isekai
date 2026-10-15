@@ -41,7 +41,7 @@ from isekai_oracle.domain import social
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import service as floor_service
-from isekai_oracle.floors import turn
+from isekai_oracle.floors import stat_block, turn
 from isekai_oracle.floors import writers as floor_writers
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import BACKFILL_MODEL_OPTIONS, ModelClient
@@ -198,9 +198,14 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     # Draft the deterministic identity before writing its voice. The old text is
     # only a valid placeholder; this draft is never persisted. From here on the
     # document's own rotation decides the seed and the minted id.
+    # ``ISEKAI_SPAWN_ATTRIBUTES`` is read here, once per job (RFC 0012 A2): on,
+    # the replacement and her spawn carry a block keyed on her new id; off,
+    # neither does, exactly as before.
     rotation = document.rotation or 0
     replacement = persona_builder.backfill_persona(
-        persona_builder.MintContext(floor, floor_service.seed_for_world(world, rotation), rotation),
+        persona_builder.MintContext(
+            floor, floor_service.seed_for_world(world, rotation), rotation, stat_block.derivation_enabled()
+        ),
         room=dead.room,
         text=dead.text,
         existing=document.personas,
