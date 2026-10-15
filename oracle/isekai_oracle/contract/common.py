@@ -136,6 +136,31 @@ class PaidWith(enum.StrEnum):
     SCAR = "scar"
 
 
+class DamageType(enum.StrEnum):
+    """The closed type vocabulary: one vocabulary, four uses (D-TYPE).
+
+    The tag a strike or an effect carries; D-TYPE also names a body's signed
+    resistance, a terrain cell's type and a readable condition field as uses
+    of the same set. A tag, not magic (D-TRUTH): no member is a magic category
+    and no fourteenth verb exists (D-VERBS). A damage type only: the resource a
+    debuff drains, a delivery (range) and a channel (psychic or social) are not
+    members and are out of scope. Closed, five members, in the order
+    ``common.json`` lists them; an untyped strike or effect carries none, and a
+    physical strike is untyped.
+
+    ``DARK`` and ``LIGHT`` are reserved: the contract, the fixtures and stored
+    documents accept them, but they are not offered to the model, not derived
+    as a spawn resistance and given no engine effect until healing and
+    necromancy are built. Appending a member later is a reader-first change.
+    """
+
+    HEAT = "heat"
+    CHILL = "chill"
+    SHOCK = "shock"
+    DARK = "dark"
+    LIGHT = "light"
+
+
 class RumorAbout(enum.StrEnum):
     FLOOR = "floor"
     PERSONA = "persona"

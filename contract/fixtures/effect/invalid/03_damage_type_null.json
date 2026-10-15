@@ -1,0 +1,9 @@
+{
+  "_reason": "damage_type is optional and never null: the schema has no null branch, so omitting it is the only untyped form",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": null,
+  "duration": "instant",
+  "damage_type": null
+}

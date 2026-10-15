@@ -1,0 +1,8 @@
+{
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": null,
+  "duration": "instant",
+  "damage_type": "heat"
+}

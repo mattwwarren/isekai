@@ -29,6 +29,10 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },
+    "damage_type": {
+      "description": "The type a strike carried when it resolved (D-TYPE). Optional and never null: absent on an untyped strike and on every event written before it existed, and an untyped strike behaves exactly as before.",
+      "$ref": "common.json#/$defs/damage_type"
+    },
     "ctx": { "$ref": "#/$defs/event_ctx" }
   },
   "required": ["id", "t_ticks", "actor", "verb", "outcome", "target", "observers", "ctx"],

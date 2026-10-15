@@ -8,12 +8,13 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, Field, field_validator
 
 from isekai_oracle.contract.common import (
     TARGET_PATHS,
     Condition,
     ContractModel,
+    DamageType,
     Duration,
     EffectForm,
     EffectOp,
@@ -38,6 +39,23 @@ class SimpleEffect(ContractModel):
     value: float
     when: Condition | None
     duration: Duration
+    damage_type: DamageType | None = None
+    """The type this effect carries (D-TYPE). Absent means untyped, which behaves exactly as before.
+
+    Optional and never null: the schema has no null branch, so omitting it is
+    the only untyped form. A simple effect only; a chain, convert or aura effect
+    has no such key. Not shown to the model until RFC 0012 A3
+    (``invention.schema.UNEXPOSED_SIMPLE_EFFECT_FIELDS``).
+    """
+
+    @field_validator("damage_type", mode="before")
+    @classmethod
+    def _damage_type_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only untyped form."""
+        if value is None:
+            msg = "damage_type must be omitted, not null: absent means untyped"
+            raise ValueError(msg)
+        return value
 
 
 class ChainEffect(ContractModel):
