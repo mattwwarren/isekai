@@ -274,6 +274,13 @@ validates fails its read path. The pre-merge field-name audit is a best-effort
 check on field names only, not a guarantee: a known field with a wrong-typed
 value or a refused op is not listed by it and surfaces at read time.
 
+Before enforcement, the operator must complete a separate, read-only validation
+of every stored skill and offered candidate with the current reader, and repair
+or quarantine every failure. The field-name audit above is not that gate, and
+this ticket adds no script, CLI, or value-type SQL for it. Keep the pre-S3
+reader active until the gate passes; if a failure is found after enforcement,
+quarantine the row and roll back to that reader before retrying the read path.
+
 An absent field evaluates false under every op, `ne` included, and under `not`
 that becomes true: `not <world field>` with no world overlay is TRUE. This is a
 note for the typed evaluator (B7, #691), which ships the shared vectors.
