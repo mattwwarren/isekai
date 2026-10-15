@@ -5,8 +5,6 @@ extends GdUnitTestSuite
 # `test_contract_loader.gd` by document (#712); the calm fixtures whose reason
 # the bravest case cites live in `test_contract_link_message.gd`.
 
-const MINIBOSS_KEYS := ["name", "will_max", "motif_id"]
-
 
 func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
@@ -42,7 +40,7 @@ func test_floor_fives_bravest_is_accepted_with_its_fields_intact() -> void:
 ## The three miniboss keys belong to `kind: miniboss` and nothing else, and the
 ## refusal names the key rather than failing on some other ground.
 func test_a_miniboss_field_on_another_kind_is_refused_naming_the_key() -> void:
-	for key in MINIBOSS_KEYS:
+	for key in ContractFloorChecks.MINIBOSS_KEYS:
 		var doc := _floor_five_with_a_bare_event()
 		var event: Dictionary = doc["events"][0]
 		event["kind"] = "shop"
@@ -63,7 +61,7 @@ func test_a_miniboss_field_is_optional_and_never_null() -> void:
 	var bare := _floor_five_with_a_bare_event()
 	assert_array(ContractLoader.validate("floor", bare)).is_empty()
 
-	for key in MINIBOSS_KEYS:
+	for key in ContractFloorChecks.MINIBOSS_KEYS:
 		var doc: Dictionary = ContractFixtures.load_doc(
 			self, _floor_fixture_path("05_miniboss_bravest.json")
 		)
@@ -150,6 +148,6 @@ func _floor_five_with_a_bare_event() -> Dictionary:
 	var doc: Dictionary = ContractFixtures.load_doc(
 		self, _floor_fixture_path("05_miniboss_bravest.json")
 	)
-	for key in MINIBOSS_KEYS:
+	for key in ContractFloorChecks.MINIBOSS_KEYS:
 		(doc["events"][0] as Dictionary).erase(key)
 	return doc

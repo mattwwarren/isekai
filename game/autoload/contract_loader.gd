@@ -39,6 +39,7 @@ const DECAY_DEBT_CAP := 60.0
 const CONTRACT_ROOT_SETTING := "isekai/contract_root"
 const BUNDLED_CONTRACT_DIR := "res://contract"
 const FLOOR_RESPAWN_AFTER_TICKS := "respawn_after_ticks"
+const LINK_MESSAGE_DOC_TYPE := "link_message"
 
 var _loaded := false
 var _contract_dir := ""

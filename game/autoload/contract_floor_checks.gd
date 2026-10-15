@@ -9,6 +9,8 @@ extends RefCounted
 ## loader state, so they arrive as arguments, and the bounds are read as
 ## `ContractLoader` constants, the way `ContractRotationChecks` reads them.
 
+const MINIBOSS_KEYS := ["name", "will_max", "motif_id"]
+
 
 static func _validate_floor(
 	doc: Variant,
@@ -252,11 +254,10 @@ static func _validate_floor_events(
 		errors.append("%s.events: expected an array" % where)
 		return
 	var required := ["id", "room", "kind", "title", "text"]
-	var miniboss_keys := ["name", "will_max", "motif_id"]
 	for index in events.size():
 		var event_where := "%s.events[%d]" % [where, index]
 		var event: Variant = events[index]
-		if not ContractChecks.shape(event, required, miniboss_keys, event_where, errors):
+		if not ContractChecks.shape(event, required, MINIBOSS_KEYS, event_where, errors):
 			continue
 		ContractChecks.non_empty_string(event, "id", event_where, errors)
 		ContractChecks.non_empty_string(event, "room", event_where, errors)
@@ -273,6 +274,6 @@ static func _validate_floor_events(
 		ContractChecks.non_empty_string(event, "motif_id", event_where, errors)
 		if event.get("kind") == ContractVocabulary.MINIBOSS_EVENT_KIND:
 			continue
-		for key in miniboss_keys:
+		for key in MINIBOSS_KEYS:
 			if event.has(key):
 				errors.append("%s: %s rides only a miniboss event" % [event_where, key])

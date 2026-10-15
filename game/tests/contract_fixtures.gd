@@ -82,10 +82,13 @@ static func assert_named_fixtures(
 ) -> void:
 	for file_name in file_names:
 		var path := (
-			"%s/fixtures/link_message/%s/%s" % [ContractLoader.contract_dir(), kind, file_name]
+			"%s/fixtures/%s/%s/%s"
+			% [ContractLoader.contract_dir(), ContractLoader.LINK_MESSAGE_DOC_TYPE, kind, file_name]
 		)
 
-		var errors: Array = ContractLoader.validate("link_message", load_doc(suite, path))
+		var errors: Array = ContractLoader.validate(
+			ContractLoader.LINK_MESSAGE_DOC_TYPE, load_doc(suite, path)
+		)
 
 		if expect_valid:
 			(
