@@ -68,6 +68,16 @@ FODDER_EXTRA_CHAMBERS = 2
 HOSTILE_HP_MAX_PER_FLOOR = 70 / 6
 HOSTILE_STRIKE_POWER_PER_FLOOR = 3 / 6
 
+# The attribute curve (RFC 0012 A2). A generated body's six attributes centre on
+# this base, flat through the fodder band and then rising on the same ramp as
+# the toughness curve. ``ATTRIBUTE_BASE`` is the balance sim's
+# ``NEUTRAL_ATTRIBUTE_VALUE`` and the game's ``ActorAttributes.NEUTRAL`` (a
+# parity test holds the first; B3, #696, re-types these in the game's offline
+# floor mirror). Whole numbers: the contract's attribute scale is integral.
+ATTRIBUTE_BASE = 50
+ATTRIBUTE_PER_FLOOR = 1
+BOSS_ATTRIBUTE_LIFT = 15
+
 # The heal ramp (D-HEAL): a kill restores the whole bar while the floors are
 # fodder, half of it once the curve bites, and a quarter on a boss floor.
 HEAL_ON_KILL_FODDER = 1.0
@@ -175,6 +185,16 @@ def heal_on_kill(floor: int) -> float:
 def _ramp(floor: int) -> int:
     """How many floors past the fodder band ``floor`` stands; zero inside it."""
     return max(0, floor - FODDER_FLOOR_MAX)
+
+
+def attribute_base(floor: int) -> int:
+    """The attribute value an ordinary body on ``floor`` centres on (RFC 0012 A2): neutral through the fodder band."""
+    return ATTRIBUTE_BASE + ATTRIBUTE_PER_FLOOR * _ramp(floor)
+
+
+def boss_attribute_base(floor: int) -> int:
+    """The boss's attribute base: its floor's, lifted, so the boss out-reads its floor here too."""
+    return attribute_base(floor) + BOSS_ATTRIBUTE_LIFT
 
 
 def telegraph_tier(floor: int) -> int:
