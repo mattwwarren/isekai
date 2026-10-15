@@ -7,6 +7,7 @@ import math
 
 import pytest
 
+from isekai_oracle.contract import common
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
 from isekai_oracle.skills import budget, clamps
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
@@ -94,7 +95,7 @@ def test_resolve_budget_under_budget_is_unscaled() -> None:
 def test_resolve_budget_bisects_when_over_but_reachable() -> None:
     effects = [
         make_simple(target="verb.strike.power", op="mul", value=2.4),
-        make_simple(target="verb.block.cost", op="add", value=10.0),
+        make_simple(target="verb.block.cost", op="add", value=-10.0),
     ]
     assert budget.power_total(effects) > DEFAULT_BUDGET
 
@@ -204,7 +205,7 @@ def test_aura_only_at_neutral_fits_default_budget() -> None:
 
 def test_scaling_preserves_ratios() -> None:
     mul = make_simple(target="verb.strike.power", op="mul", value=2.4)
-    add = make_simple(target="verb.block.cost", op="add", value=10.0)
+    add = make_simple(target="verb.block.cost", op="add", value=-10.0)
 
     resolution = budget.resolve_budget([mul, add], DEFAULT_BUDGET)
     factor = resolution.scaled_by
@@ -213,7 +214,7 @@ def test_scaling_preserves_ratios() -> None:
     assert isinstance(scaled_mul, SimpleEffect)
     assert isinstance(scaled_add, SimpleEffect)
     assert (scaled_mul.value - 1.0) / (2.4 - 1.0) == pytest.approx(factor)
-    assert (scaled_add.value - 0.0) / (10.0 - 0.0) == pytest.approx(factor)
+    assert (scaled_add.value - 0.0) / (-10.0 - 0.0) == pytest.approx(factor)
 
 
 def test_at_neutral_reproduces_the_least_powerful_legal_form() -> None:
@@ -257,3 +258,272 @@ def test_neutral_aura_disposition_delta_is_nearest_zero_not_midpoint() -> None:
 
 def test_non_positive_multiplier_is_priced_as_unaffordable() -> None:
     assert budget.normalize_effect(make_simple(target="verb.strike.power", op="mul", value=0.0)) == math.inf
+
+
+class TestGoodDirectionTable:
+    """RFC 0012 proposal D-NET: which way along each target is the buff."""
+
+    def test_covers_exactly_the_clamped_targets_and_the_target_enum(self) -> None:
+        assert set(budget.GOOD_DIRECTION) == set(clamps.CLAMPS) == common.TARGET_PATHS
+        assert len(budget.GOOD_DIRECTION) == 63
+
+    def test_every_direction_is_one_way_or_the_other(self) -> None:
+        assert set(budget.GOOD_DIRECTION.values()) == {-1, 1}
+
+    @pytest.mark.parametrize("verb", list(common.Verb))
+    def test_a_verb_is_cheaper_and_faster_when_lowered_and_stronger_and_longer_when_raised(
+        self, verb: common.Verb
+    ) -> None:
+        assert budget.GOOD_DIRECTION[f"verb.{verb}.cost"] == -1
+        assert budget.GOOD_DIRECTION[f"verb.{verb}.cooldown_turns"] == -1
+        assert budget.GOOD_DIRECTION[f"verb.{verb}.power"] == 1
+        assert budget.GOOD_DIRECTION[f"verb.{verb}.range"] == 1
+
+    def test_every_resource_stat_is_a_buff_when_raised(self) -> None:
+        paths = [
+            f"resource.{resource}.{stat}"
+            for resource, stats in common.RESOURCE_STATS_BY_RESOURCE.items()
+            for stat in stats
+        ]
+
+        assert len(paths) == 5
+        assert {budget.GOOD_DIRECTION[path] for path in paths} == {1}
+
+    def test_every_attribute_is_a_buff_when_raised(self) -> None:
+        assert {budget.GOOD_DIRECTION[f"attr.{attribute}"] for attribute in common.ATTRIBUTES} == {1}
+
+
+DRAWBACK_CASES: list[tuple[Effect, bool]] = [
+    (make_simple(target="verb.block.cost", op="add", value=1.0), True),
+    (make_simple(target="verb.block.cost", op="add", value=-1.0), False),
+    (make_simple(target="verb.block.cost", op="mul", value=1.2), True),
+    (make_simple(target="verb.block.cost", op="mul", value=0.9), False),
+    (make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0), True),
+    (make_simple(target="verb.dodge.cooldown_turns", op="mul", value=0.8), False),
+    (make_simple(target="verb.strike.power", op="mul", value=0.7), True),
+    (make_simple(target="verb.strike.power", op="add", value=-2.0), True),
+    (make_simple(target="verb.strike.power", op="mul", value=1.1), False),
+    (make_simple(target="verb.strike.range", op="add", value=-5.0), True),
+    (make_simple(target="attr.str", op="add", value=-2.0), True),
+    (make_simple(target="attr.str", op="add", value=2.0), False),
+    (make_simple(target="resource.hp.max", op="add", value=-10.0), True),
+    (make_simple(target="resource.hp.regen", op="mul", value=0.5), True),
+    (make_simple(target="verb.strike.power", op="mul", value=1.0), False),
+    (make_simple(target="verb.block.cost", op="mul", value=1.0), False),
+    (make_simple(target="verb.block.cost", op="add", value=0.0), False),
+    (make_simple(target="verb.strike.power", op="set", value=0.0), False),
+    (make_simple(target="verb.block.cost", op="set", value=12.0), False),
+    (make_chain(window_ms=1500), False),
+    (make_convert(ratio=0.7), False),
+    (make_aura(radius=300.0, disposition_delta=-0.5), False),
+    (make_aura(radius=300.0, disposition_delta=0.5), False),
+]
+
+
+class TestIsDrawback:
+    @pytest.mark.parametrize(("effect", "expected"), DRAWBACK_CASES)
+    def test_a_simple_effect_is_a_drawback_only_when_it_moves_a_target_the_bad_way(
+        self, effect: Effect, expected: bool
+    ) -> None:
+        assert budget.is_drawback(effect) is expected
+
+    def test_a_non_positive_multiplier_is_not_a_drawback_and_stays_unaffordable(self) -> None:
+        """Netting it would carry the price to negative infinity; it must stay on the spend side."""
+        for target in ("verb.block.cost", "verb.strike.power"):
+            effect = make_simple(target=target, op="mul", value=0.0)
+
+            assert budget.is_drawback(effect) is False
+            assert budget.normalize_effect(effect) == math.inf
+
+        assert budget.power_total([make_simple(target="verb.block.cost", op="mul", value=0.0)]) == math.inf
+
+    def test_a_target_outside_the_table_is_an_error_not_a_silent_buff(self) -> None:
+        effect = SimpleEffect.model_construct(target="verb.strike.reach", op=common.EffectOp.ADD, value=1.0)
+
+        with pytest.raises(KeyError):
+            budget.is_drawback(effect)
+
+
+class TestNetting:
+    """Acceptance: a drawback pays back the buff it rides with, never below zero."""
+
+    def test_a_small_drawback_lowers_the_price_of_the_buff_it_rides_with(self) -> None:
+        buff = make_simple(target="verb.strike.power", op="mul", value=2.0)
+        drawback = make_simple(target="verb.block.cost", op="add", value=3.0)
+
+        netted = budget.power_total([buff, drawback])
+
+        assert 0.0 <= netted < budget.power_total([buff])
+        assert netted == pytest.approx(budget.normalize_effect(buff) - budget.normalize_effect(drawback))
+
+    def test_the_order_of_the_effects_does_not_change_the_price(self) -> None:
+        buff = make_simple(target="verb.strike.power", op="mul", value=2.0)
+        drawback = make_simple(target="verb.block.cost", op="add", value=3.0)
+
+        assert budget.power_total([drawback, buff]) == budget.power_total([buff, drawback])
+
+    def test_a_large_drawback_floors_the_total_at_exactly_zero(self) -> None:
+        buff = make_simple(target="verb.strike.power", op="mul", value=1.1)
+        drawback = make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0)
+        assert budget.normalize_effect(drawback) > budget.normalize_effect(buff)
+
+        assert budget.power_total([buff, drawback]) == 0.0
+
+    def test_a_skill_of_only_drawbacks_prices_zero(self) -> None:
+        drawbacks: list[Effect] = [
+            make_simple(target="verb.block.cost", op="add", value=5.0),
+            make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0),
+            make_simple(target="attr.str", op="add", value=-2.0),
+        ]
+
+        assert budget.power_total(drawbacks) == 0.0
+
+    def test_no_effects_price_zero(self) -> None:
+        assert budget.power_total([]) == 0
+
+    @pytest.mark.parametrize(
+        "variant",
+        [
+            {"duration": "while"},
+            {"duration": 2500},
+            {"when": {"field": "hp_pct", "op": "lt", "value": 30}},
+            {"duration": "while", "when": {"field": "hp_pct", "op": "lt", "value": 30}},
+        ],
+        ids=["while", "timed", "conditional", "while-conditional"],
+    )
+    def test_a_timed_or_conditional_drawback_credits_exactly_what_it_would_have_cost(
+        self, variant: dict[str, object]
+    ) -> None:
+        buff = make_simple(target="verb.strike.power", op="mul", value=2.4)
+        drawback = make_simple(target="verb.block.cost", op="add", value=9.0, **variant)
+        credit = budget.normalize_effect(drawback)
+        assert 0.0 < credit < budget.normalize_effect(make_simple(target="verb.block.cost", op="add", value=9.0))
+
+        assert budget.power_total([buff, drawback]) == pytest.approx(budget.normalize_effect(buff) - credit)
+
+    def test_a_drawbacks_own_price_stays_a_positive_magnitude(self) -> None:
+        drawback = make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0)
+
+        assert budget.normalize_effect(drawback) == pytest.approx(1.0)
+
+
+class TestResolveWithDrawback:
+    """Acceptance: an overrun scales the buff side only and never weakens a drawback."""
+
+    def test_an_overrun_scales_the_buffs_and_leaves_the_drawback_authored(self) -> None:
+        power = make_simple(target="verb.strike.power", op="mul", value=2.4)
+        drawback = make_simple(target="verb.block.cost", op="add", value=6.0)
+        reach = make_simple(target="verb.parry.power", op="add", value=8.0)
+        effects: list[Effect] = [power, drawback, reach]
+        assert budget.power_total(effects) > DEFAULT_BUDGET
+
+        resolution = budget.resolve_budget(effects, DEFAULT_BUDGET)
+
+        scaled_power, kept, scaled_reach = resolution.effects
+        assert resolution.unreachable is False
+        assert 0.0 < resolution.scaled_by < 1.0
+        assert resolution.power_total <= DEFAULT_BUDGET
+        assert budget.power_total(resolution.effects) == pytest.approx(resolution.power_total)
+        assert kept == drawback
+        assert kept is drawback
+        assert isinstance(scaled_power, SimpleEffect)
+        assert isinstance(scaled_reach, SimpleEffect)
+        assert 1.0 < scaled_power.value < 2.4
+        assert 0.0 < scaled_reach.value < 8.0
+
+    def test_a_drawback_lets_the_buffs_keep_more_than_they_would_alone(self) -> None:
+        power = make_simple(target="verb.strike.power", op="mul", value=2.4)
+        reach = make_simple(target="verb.parry.power", op="add", value=8.0)
+        drawback = make_simple(target="verb.block.cost", op="add", value=6.0)
+
+        alone = budget.resolve_budget([power, reach], DEFAULT_BUDGET)
+        offset = budget.resolve_budget([power, reach, drawback], DEFAULT_BUDGET)
+
+        assert 0.0 < alone.scaled_by < offset.scaled_by < 1.0
+
+    def test_the_drawback_is_unchanged_when_the_budget_scales_the_buffs_nearly_to_neutral(self) -> None:
+        power = make_simple(target="verb.strike.power", op="mul", value=2.4)
+        drawback = make_simple(target="verb.block.cost", op="add", value=1.0)
+
+        resolution = budget.resolve_budget([power, drawback], 0.0)
+
+        scaled_power, kept = resolution.effects
+        assert resolution.unreachable is False
+        assert 0.0 < resolution.scaled_by < 0.1
+        assert resolution.power_total <= 0.0
+        assert kept is drawback
+        assert isinstance(scaled_power, SimpleEffect)
+        assert 1.0 < scaled_power.value < 1.1
+
+    def test_a_skill_of_only_drawbacks_is_within_budget_and_untouched(self) -> None:
+        effects: list[Effect] = [
+            make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0),
+            make_simple(target="verb.block.cost", op="add", value=3.0),
+        ]
+
+        resolution = budget.resolve_budget(effects, 0.1)
+
+        assert resolution.scaled_by == 1.0
+        assert resolution.power_total == 0.0
+        assert resolution.unreachable is False
+        assert resolution.effects == effects
+
+    def test_a_credit_makes_reachable_a_skill_whose_buffs_alone_are_unreachable(self) -> None:
+        chains: list[Effect] = [
+            make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
+            make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
+            make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+        ]
+        drawback = make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0)
+        assert budget.resolve_budget(chains, DEFAULT_BUDGET).unreachable is True
+
+        resolution = budget.resolve_budget([*chains, drawback], DEFAULT_BUDGET)
+
+        assert resolution.unreachable is False
+        assert 0.0 < resolution.scaled_by < 1.0
+        assert resolution.power_total <= DEFAULT_BUDGET
+        assert resolution.effects[-1] is drawback
+        for chain in resolution.effects[:-1]:
+            assert isinstance(chain, ChainEffect)
+            assert clamps.CHAIN_WINDOW_MS_CLAMP[0] < chain.window_ms < 1500
+
+    def test_a_drawback_beside_a_pinned_crossing_effect(self) -> None:
+        below_floor = make_chain(window_ms=50)
+        buff = make_simple(target="verb.strike.power", op="mul", value=3.0)
+        drawback = make_simple(target="verb.block.cost", op="add", value=3.0)
+        effects: list[Effect] = [below_floor, buff, drawback]
+        assert budget.power_total(effects) > DEFAULT_BUDGET
+
+        resolution = budget.resolve_budget(effects, DEFAULT_BUDGET)
+
+        pinned, scaled_buff, kept = resolution.effects
+        assert resolution.unreachable is False
+        assert 0.0 < resolution.scaled_by < 1.0
+        assert resolution.power_total <= DEFAULT_BUDGET
+        assert isinstance(pinned, ChainEffect)
+        assert pinned.window_ms == clamps.CHAIN_WINDOW_MS_CLAMP[0]
+        assert isinstance(scaled_buff, SimpleEffect)
+        assert 1.0 < scaled_buff.value < 3.0
+        assert kept is drawback
+
+    def test_a_skill_still_unreachable_with_its_credit_keeps_the_drawback_in_the_floor(self) -> None:
+        chains: list[Effect] = [
+            make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
+            make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
+            make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+        ]
+        drawback = make_simple(target="verb.block.cost", op="add", value=3.0)
+        floor_total = budget.power_total([budget._at_neutral(chain) for chain in chains]) - budget.normalize_effect(
+            drawback
+        )
+        assert floor_total > DEFAULT_BUDGET
+
+        resolution = budget.resolve_budget([*chains, drawback], DEFAULT_BUDGET)
+
+        assert resolution.unreachable is True
+        assert resolution.scaled_by == 0.0
+        assert resolution.power_total == pytest.approx(floor_total)
+        assert resolution.effects[-1] is drawback
+        assert [chain.window_ms for chain in resolution.effects[:-1] if isinstance(chain, ChainEffect)] == [
+            clamps.CHAIN_WINDOW_MS_CLAMP[0]
+        ] * 3
