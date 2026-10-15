@@ -19,8 +19,9 @@ import re
 import pytest
 
 from isekai_oracle.contract import validate
-from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.floors.personas import MintContext
 from isekai_oracle.tests.helpers.stat_blocks import strip_stat_blocks
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
@@ -59,7 +60,9 @@ def test_rotation_zero_builds_the_golden_document(floor: int, golden: str) -> No
 @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_BUILD_DIGESTS.items()))
 def test_a_gate_on_build_is_the_golden_document_plus_its_blocks(floor: int, golden: str) -> None:
     """RFC 0012 A2: inserting the block shifts no existing draw, so stripping it restores the golden bytes."""
-    document = build_floor_document(WORLD, floor, SEED, RecordedPersonaSource(), 0, stat_blocks=True)
+    document = build_remembered_floor_document(
+        MintContext(floor, SEED, 0, stat_blocks=True), WORLD, RecordedPersonaSource(), None
+    )
     dump = document.model_dump(mode="json")
 
     hostiles = [spawn for spawn in dump["spawns"] if spawn["persona_id"] is None]

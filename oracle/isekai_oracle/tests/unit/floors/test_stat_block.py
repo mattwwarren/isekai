@@ -66,8 +66,8 @@ class TestShapeAndRange:
             for value in _values(block):
                 assert type(value) is int
                 assert ATTRIBUTE_SCALE_MIN <= value <= ATTRIBUTE_SCALE_MAX
-            for value in fields.get("resist", {}).values():
-                assert RESIST_MIN <= value <= RESIST_MAX
+            for resist in fields.get("resist", {}).values():
+                assert RESIST_MIN <= resist <= RESIST_MAX
 
     def test_a_floor_deep_enough_clamps_every_value_at_the_top_of_the_scale(self) -> None:
         assert curves.attribute_base(CLAMPED_FLOOR) - stat_block.ATTRIBUTE_BIAS_MAX - stat_block.ATTRIBUTE_JITTER > (

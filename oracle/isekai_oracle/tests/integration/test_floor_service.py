@@ -18,7 +18,7 @@ from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, writers
 from isekai_oracle.floors import personas as personas_module
-from isekai_oracle.floors.document import build_floor_document
+from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.document_migration import MigrationOptions
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
@@ -987,7 +987,9 @@ class TestStatBlocks:
         await generate_floor(session, world, 10, seed)
 
         stored = await _stored_document(session, world, 10)
-        rebuilt = build_floor_document(world, 10, seed, RecordedPersonaSource(), 0, stat_blocks=True)
+        rebuilt = build_remembered_floor_document(
+            personas_module.MintContext(10, seed, 0, stat_blocks=True), world, RecordedPersonaSource(), None
+        )
         assert stored == rebuilt.model_dump(mode="json")
         assert not _blockless(stored)
         assert "attributes" in stored["boss"]
@@ -1035,6 +1037,8 @@ class TestStatBlocks:
 
         assert read is not None
         assert _blockless(read.model_dump(mode="json"))
+        after = result["after"]
         assert result["changed"] is True
-        assert _blockless(result["after"])
+        assert isinstance(after, dict)
+        assert _blockless(after)
         assert _blockless(await _stored_document(session, WORLD, 3))

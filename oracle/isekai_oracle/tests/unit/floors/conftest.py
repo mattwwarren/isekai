@@ -25,10 +25,8 @@ def source() -> RecordedPersonaSource:
     return RecordedPersonaSource()
 
 
-def _build(
-    floor: int, source: RecordedPersonaSource, seed: int = SEED, rotation: int = 0, *, stat_blocks: bool = False
-) -> Floor:
-    return document.build_floor_document(WORLD, floor, seed, source, rotation, stat_blocks=stat_blocks)
+def _build(floor: int, source: RecordedPersonaSource, seed: int = SEED, rotation: int = 0) -> Floor:
+    return document.build_floor_document(WORLD, floor, seed, source, rotation)
 
 
 def _build_remembered(
