@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved`, `returned` and `run_ended` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle and `offer` is oracle-to-game: the game asks at a level-up, the oracle answers with the candidates it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the skills the body keeps into its next run (`kept_skills`, RFC 0011). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT), the run the game is in (`run`) and the world's account (`account`) (RFC 0010). `run_ended` closes a run (RFC 0010), whatever the reason, and carries the same required `epoch` `death` can.",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved`, `returned` and `run_ended` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle, and `offer` and `offer_status` are oracle-to-game: the game asks at a level-up, the oracle reports the stage the offer has reached and, once it has candidates, answers with the ones it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the skills the body keeps into its next run (`kept_skills`, RFC 0011). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT), the run the game is in (`run`) and the world's account (`account`) (RFC 0010). `run_ended` closes a run (RFC 0010), whatever the reason, and carries the same required `epoch` `death` can.",
   "type": "object",
   "properties": {
     "type": {
@@ -17,6 +17,7 @@
         "offer_request",
         "offer",
         "offer_choice",
+        "offer_status",
         "downed",
         "panel_resolved",
         "returned",
@@ -68,6 +69,10 @@
     {
       "if": { "properties": { "type": { "const": "offer_choice" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "#/$defs/offer_choice" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "offer_status" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/offer_status" } } }
     },
     {
       "if": { "properties": { "type": { "const": "downed" } }, "required": ["type"] },
@@ -308,6 +313,22 @@
           "then": { "properties": { "declined": { "const": true } }, "required": ["declined"] }
         }
       ]
+    },
+    "offer_status": {
+      "description": "The oracle's report, while the game waits for an offer, of the stage that offer's generation has reached (RFC 0012 S5). `offer_id` names the offer the game asked for with `offer_request`. `state` is `queued`, `thinking` or `validating`; there is no terminal state, because the answer is the `offer` frame itself and an answered offer has no status to send. `latency_ms` is optional and never null: when present it is the oracle's bounded, rolling observed latency of finished generations, in whole milliseconds, a world-level figure the oracle keeps and not this offer's own elapsed time, so it may ride any `state`; absent means no generation has finished yet. It is presentation only: no gameplay decision reads it (D-WALL). Oracle-to-game only.",
+      "type": "object",
+      "properties": {
+        "offer_id": { "type": "string", "minLength": 1 },
+        "state": { "enum": ["queued", "thinking", "validating"] },
+        "latency_ms": {
+          "description": "The oracle's bounded, rolling observed latency of finished generations, in whole milliseconds: a world-level figure the oracle keeps, not this offer's own elapsed time. At most 600000, which is the game's own cap on how long a menu listens (MAX_LISTENING_WAIT_S, 600 s) in milliseconds; a figure beyond it carries no meaning to the game. Absent, never null, until at least one generation has finished. Presentation only (D-WALL).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000
+        }
+      },
+      "required": ["offer_id", "state"],
+      "additionalProperties": false
     },
     "downed": {
       "description": "A body's HP reached zero and it is downed rather than dead (D-DOWNED); death is what a downed body can no longer pay for (D-DEATH) and is reported by its own `death` frame. `actor` is the downed body's own id. `downed_by` is whoever emptied its HP, or the body's own id when the harm was its own (a bodily-harm bleed, D-BLEED). `hp_max` is the HP ceiling at the moment of entry, in HP points, before any panel option has spent from it; 0 is legal: the body enters downed with no ceiling left, and whether anything is then payable is not fixed here. A death that ends this downed state is the ordinary `death` frame -- carrying RFC 0011's optional `kept_skills` and `bought_slot` but otherwise the same shape: its `killer` is this frame's `downed_by` (the body's own id when self-inflicted) and its `actor` is this frame's `actor`. A `downed` frame carries no `killer`, because a downed body has not been killed. The contract cannot cross-validate two frames, so that linkage is stream order plus `actor`, kept by the game and not enforced here. `downing_ordinal` is which of this body's downings in the current run this one is, counting from 1 (D-RATCHET): it survives meditation and restarts with a new run. It is optional, and absent means the game did not count, as a game from before RFC 0007 does not.",

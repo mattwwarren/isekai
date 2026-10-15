@@ -1,0 +1,10 @@
+{
+  "_reason": "latency_ms is in whole milliseconds, so a fractional figure is refused",
+  "type": "offer_status",
+  "seq": 44,
+  "payload": {
+    "offer_id": "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11",
+    "state": "thinking",
+    "latency_ms": 1500.5
+  }
+}
