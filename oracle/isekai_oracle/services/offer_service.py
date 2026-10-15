@@ -20,10 +20,11 @@ one, never re-marked ready.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import time
-from collections.abc import Sequence
-from functools import cache
+from collections.abc import Iterable, Sequence
+from functools import cache, partial
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -31,12 +32,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES
+from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES, OfferStatusState
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
+from isekai_oracle.invention import offer_progress
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.models.invention_job import (
@@ -64,9 +66,39 @@ row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
 
+
+@dataclasses.dataclass(frozen=True)
+class _Flight:
+    """Whose offer a running collection is for, and which candidate rows it watches (#687)."""
+
+    actor: str
+    job_ids: tuple[UUID, ...]
+
+
+_FLIGHTS: dict[str, _Flight] = {}
+"""Every offer still being collected, keyed like ``_COLLECTING``: what ``offer_statuses`` reports on.
+
+Set beside ``_COLLECTING`` and cleared with it, and popped just before the
+answer is marked ready, so an offer is never both answered and in flight. It
+only names rows to read: a flight whose rows are gone reports nothing.
+"""
+
 _RESOLVED_STATUSES = frozenset({JobStatus.GRANTED, JobStatus.DECLINED})
 """A choice already made for this ``offer_id``. Once any candidate lands here,
 the menu is closed and a repeat request has nothing left to do."""
+
+
+@dataclasses.dataclass(frozen=True)
+class OfferStatusReport:
+    """Where one offer still being collected stands, as the link's ``offer_status`` frame carries it (#687).
+
+    ``latency_ms`` is the world-level figure (``offer_progress``), the same for
+    every offer in one reply, and ``None`` until a generation has finished.
+    """
+
+    offer_id: str
+    state: OfferStatusState
+    latency_ms: int | None
 
 
 async def drain_offers() -> None:
@@ -216,7 +248,50 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> Non
         return
     task = asyncio.create_task(_collect(offer_id, actor, list(job_ids)))
     _COLLECTING[offer_id] = task
-    task.add_done_callback(lambda _task: _COLLECTING.pop(offer_id, None))
+    _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids))
+    task.add_done_callback(partial(_collection_done, offer_id))
+
+
+def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
+    """Forget a finished collection, unless a later one for the same offer has registered since.
+
+    A done callback runs a loop turn after its task ends, and in between
+    ``_start_collection`` may already have registered a fresh collection (the
+    finished task reads as done). That one's entries are not this task's to drop.
+    """
+    if _COLLECTING.get(offer_id) is task:
+        del _COLLECTING[offer_id]
+        _FLIGHTS.pop(offer_id, None)
+
+
+async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
+    """Where each offer ``actors`` are still waiting on stands, for the link's ``offer_status`` reply (#687).
+
+    Scoped to ``actors`` the way the offer drain is (#613). An offer with no
+    candidate rows left to read, or whose choice is already made, is not
+    reported; nor is one answered while its rows were being read, so a status
+    never trails the answer it describes. One short session of its own, as
+    ``_collect`` polls, never the link's connection-lived one; no DB touch at
+    all when no hosted actor has an offer in flight.
+    """
+    hosted = set(actors)
+    flights = {offer_id: flight for offer_id, flight in _FLIGHTS.items() if flight.actor in hosted and flight.job_ids}
+    if not flights:
+        return []
+    async with db_session.async_session_maker() as session:
+        statuses = dict(
+            await _candidate_rows(session, [job_id for flight in flights.values() for job_id in flight.job_ids])
+        )
+    latency_ms = offer_progress.progress.latency_ms()
+    reports = []
+    for offer_id, flight in flights.items():
+        if offer_id not in _FLIGHTS:
+            continue
+        rows = [(job_id, statuses[job_id]) for job_id in flight.job_ids if job_id in statuses]
+        state = offer_progress.offer_state(rows, offer_progress.progress.phase, closed=_RESOLVED_STATUSES)
+        if state is not None:
+            reports.append(OfferStatusReport(offer_id=offer_id, state=state, latency_ms=latency_ms))
+    return reports
 
 
 async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
@@ -330,6 +405,8 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
                 "non_validated_count": len(job_ids),
             },
         )
+    # No await between the two: an offer is never both answered and in flight.
+    _FLIGHTS.pop(offer_id, None)
     link_service.mark_offer_ready(offer_id, candidates, actor=actor, exhausted=not candidates)
 
 
@@ -373,6 +450,14 @@ async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[Inventio
 async def _candidate_statuses(session: AsyncSession, job_ids: Sequence[UUID]) -> list[JobStatus]:
     result = await session.execute(select(InventionJob.status).where(col(InventionJob.id).in_(job_ids)))
     return list(result.scalars().all())
+
+
+async def _candidate_rows(session: AsyncSession, job_ids: Sequence[UUID]) -> list[tuple[UUID, JobStatus]]:
+    """``_candidate_statuses`` with each status's job id beside it, for a per-offer split."""
+    result = await session.execute(
+        select(col(InventionJob.id), col(InventionJob.status)).where(col(InventionJob.id).in_(job_ids))
+    )
+    return [(job_id, status) for job_id, status in result.all()]
 
 
 async def _candidate_crossings(session: AsyncSession, actor: str, offer_id: str) -> list[MotifCrossing]:

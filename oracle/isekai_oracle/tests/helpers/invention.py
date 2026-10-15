@@ -16,7 +16,11 @@ the unit and integration suites both need them and neither owns them; keeping
 one copy is what stops the two suites' idea of "run one job" from drifting
 apart. Importing ``invention.service`` from a test helper is safe in the one
 direction that matters: no module under ``invention/``, ``models/``, ``db/``,
-or ``core/`` imports anything from ``isekai_oracle.tests``.
+``core/`` or ``services/`` imports anything from ``isekai_oracle.tests``.
+
+The slot drivers at the bottom (``_serve_mining``, ``_park_mining``,
+``park_two_slots``, ``_release_all``) and ``hold_judge`` hold a candidate at a
+chosen stage of its generation, for the offer suite and the link suite alike.
 """
 
 from __future__ import annotations
@@ -26,7 +30,8 @@ import contextlib
 import dataclasses
 import json
 import logging
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -50,7 +55,9 @@ from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, Mode
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.services import mining_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
+from isekai_oracle.tests.helpers.mining import mining_events, mining_response
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 
@@ -614,3 +621,76 @@ def _record_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 
     monkeypatch.setattr(service, "SLEEP", recording_sleep)
     return waited
+
+
+MINING_WORLD = "mining-world"
+
+GATE_TIMEOUT_S = 10.0
+"""How long a test waits for a parked call to be entered before failing, not a bound under test."""
+
+JUDGE_HOLD_TIMEOUT_S = 30.0
+"""The backstop on ``hold_judge``'s wait, so a failed test cannot park an executor thread forever."""
+
+
+async def _settle() -> None:
+    await mining_service.drain_jobs()
+    await service.drain_jobs()
+    await offer_service.drain_offers()
+
+
+def _serve_mining(monkeypatch: pytest.MonkeyPatch, arrivals: list[str], count: int) -> list[GatedClient]:
+    """One parked client per mining job, handed out in enqueue order and labelled ``mining-1``, ``mining-2``, ..."""
+    clients = [GatedClient(mining_response(), label=f"mining-{n}", arrivals=arrivals) for n in range(1, count + 1)]
+    queue = iter(clients)
+    monkeypatch.setattr(mining_service, "default_model_client", lambda: next(queue))
+    return clients
+
+
+async def _park_mining(session: AsyncSession, client: GatedClient, actor: str) -> None:
+    """Enqueue one mining job and wait until it is inside its model call, holding a slot."""
+    await mining_service.enqueue(session, actor, MINING_WORLD, mining_events())
+    await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+
+
+async def park_two_slots(
+    session: AsyncSession, clients: Sequence[GatedClient], actor_factory: Callable[[], str]
+) -> None:
+    """Hold both shared model-call slots with a mining job parked inside its call, one per leading client.
+
+    ``clients`` comes from ``_serve_mining``; any past the first
+    ``MAX_INVENTION_JOBS_IN_FLIGHT`` are left for the caller to queue behind them.
+    """
+    for client in clients[: service.MAX_INVENTION_JOBS_IN_FLIGHT]:
+        await _park_mining(session, client, actor_factory())
+
+
+async def _release_all(clients: Sequence[GatedClient]) -> None:
+    for client in clients:
+        client.release()
+    await _settle()
+
+
+def hold_judge(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Park every judging step until the returned event is set, then judge as usual.
+
+    The judge runs in ``asyncio.to_thread``, so the wait is a thread's and the
+    event is a ``threading.Event``: a candidate held here has had its model
+    answer and is being validated. Set the event in a ``finally``, so no
+    executor thread outlives the test; ``JUDGE_HOLD_TIMEOUT_S`` is only the
+    backstop for a test that failed before it could.
+    """
+    gate = threading.Event()
+    judge = service._judge
+
+    def held(
+        raw: str,
+        crossing: MotifCrossing,
+        prompt_hash: str,
+        lineage: Sequence[str],
+        taught_by: str | None = None,
+    ) -> service._Outcome:
+        gate.wait(timeout=JUDGE_HOLD_TIMEOUT_S)
+        return judge(raw, crossing, prompt_hash, lineage, taught_by)
+
+    monkeypatch.setattr(service, "_judge", held)
+    return gate

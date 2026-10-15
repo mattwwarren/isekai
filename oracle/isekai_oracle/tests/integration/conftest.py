@@ -49,7 +49,9 @@ from isekai_oracle.floors.service import (
     register_generation_job_scheduler,
     seed_for_world,
 )
+from isekai_oracle.invention import offer_progress
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.offer_progress import GenerationProgress
 from isekai_oracle.invention.service import crossing_to_json
 from isekai_oracle.main import app
 from isekai_oracle.models.activity_log import ActivityLog
@@ -77,6 +79,7 @@ from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
+    FakeClock,
     StubClient,
     _run_one,
     _serve,
@@ -1065,10 +1068,32 @@ def quiet_refresh_state() -> Iterator[None]:
 
     This is the one reset of that state, before and after each test; a module
     must not redefine it (``test_link_state_isolation.py`` fails on a fixture that does).
+
+    The offer-progress tracker's latency window is process-lifetime too, and
+    every suite that runs a real offer candidate feeds it, so it is emptied
+    here as well (#687); ``tracked_progress`` swaps in a private one instead.
     """
     link_service.reset()
+    offer_progress.progress.reset()
     yield
     link_service.reset()
+    offer_progress.progress.reset()
+
+
+@pytest.fixture
+def tracked_progress(monkeypatch: pytest.MonkeyPatch) -> tuple[GenerationProgress, FakeClock]:
+    """A fresh offer-progress tracker on a hand-advanced clock, installed where ``_work`` and the offer service look.
+
+    Both read ``offer_progress.progress`` at call time, so swapping the module
+    attribute is enough. The clock is the tracker's alone: it moves no slot
+    gate and no collection deadline (``_gated_collection`` patches
+    ``offer_service.time`` separately), so a test advances it only to make a
+    latency sample read a known figure (D-WALL: presentation only).
+    """
+    clock = FakeClock()
+    tracked = GenerationProgress(clock=clock)
+    monkeypatch.setattr(offer_progress, "progress", tracked)
+    return tracked, clock
 
 
 _STANDARD_LOG_RECORD_FIELDS = set(logging.LogRecord("", logging.INFO, "", 0, "", None, None).__dict__) | {
