@@ -430,7 +430,7 @@ static func _validate_vitals(vitals: Variant, where: String, errors: Array) -> v
 ## required together for `_validate_vitals`'s reason: an object naming only what
 ## moved could not be told apart from one reporting a zero.
 static func _validate_attributes(attributes: Variant, where: String, errors: Array) -> void:
-	var required := ["dex", "str", "wis", "cha", "con", "lck"]
+	var required := ActorAttributes.ATTRIBUTE_KEYS
 	if not ContractChecks.shape(attributes, required, [], where, errors):
 		return
 	for key in required:

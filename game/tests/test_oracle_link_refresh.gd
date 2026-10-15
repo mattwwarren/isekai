@@ -387,6 +387,21 @@ func test_a_refresh_with_a_partial_attributes_object_is_rejected_and_emits_nothi
 	assert_array(floors).is_empty()
 
 
+## The schema's `required` list is the contract source for the six keys, and
+## `ContractLinkChecks._validate_attributes` reads `ActorAttributes.ATTRIBUTE_KEYS`,
+## so a key added on the contract side fails here instead of drifting. The game
+## never ships link_message.json, so this reads it from the contract root the way
+## `test_the_states_and_the_latency_bounds_match_the_schema` does.
+func test_the_attribute_keys_match_the_schemas_required_set() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/link_message.json" % ContractLoader.contract_dir()
+	)
+	var required: Array = schema["$defs"][ActorAttributes.ATTRIBUTES_FIELD]["required"]
+
+	assert_array(required).is_not_empty()
+	assert_array(ActorAttributes.ATTRIBUTE_KEYS).contains_exactly_in_any_order(required)
+
+
 ## Field names verbatim from `contract/fixtures/link_message/valid/
 ## 15_refresh_with_vitals_and_verbs.json`, which is what the schema validates
 ## every inbound frame against on the way through `receive_frame`.
