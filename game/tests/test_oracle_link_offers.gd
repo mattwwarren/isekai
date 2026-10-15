@@ -158,7 +158,7 @@ func test_an_offer_status_delivered_through_the_socket_is_acked() -> void:
 
 func _offer_status_frame(seq: int, offer_id: String) -> Dictionary:
 	return {
-		"type": "offer_status",
+		"type": ContractLinkChecks.TYPE_OFFER_STATUS,
 		"seq": seq,
 		"payload": {"offer_id": offer_id, "state": "thinking"},
 	}
