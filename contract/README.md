@@ -166,7 +166,16 @@ dumps byte-identically to one written before they existed; a block that is
 present round-trips by JSON equality (a resist of `1` dumps as `1.0`). A
 persona and her neutral spawn may each carry a block, with different values,
 and nothing checks one against the other: which governs is A2's and B3's call,
-not this contract's. Nothing generates a block yet.
+not this contract's.
+
+The oracle generates both (A2, #690) only with its producer setting
+`ISEKAI_SPAWN_ATTRIBUTES` on; it is off by default, and off it writes neither
+key. On, every hostile spawn, the boss and every persona of a newly generated
+floor carry a block, each derived from that body's own key, and a persona's
+neutral spawn carries her persona's values. A hostile or boss carries `resist`
+only when its archetype resists something; no persona does. Only `heat`,
+`chill` and `shock` are ever derived; `dark` and `light` never are. A floor
+stored without a block is never given one.
 
 A value off the scale and a value out of the range are refused with distinct
 signals. On the oracle, pydantic reports `type == "attribute_outside_scale"`
@@ -188,8 +197,10 @@ Rolling deploy: this is reader-first, like S1. A reader that predates the keys
 refuses a stored floor carrying one: an older oracle's models forbid unknown
 keys (`extra="forbid"`) and answer the floor route with an error, and an
 installed older game build's `ContractChecks.shape` reports `unexpected key`,
-which D-JOIN makes a floor that fails at once. Nothing may write a block (A2,
-#690) until this build is on every oracle and every installed game.
+which D-JOIN makes a floor that fails at once. Nothing may write a block until
+this build is on every oracle and every installed game: the oracle writes one
+only once an operator turns `ISEKAI_SPAWN_ATTRIBUTES` on (A2, #690), so that
+setting is the boundary, and it stays off until then.
 
 ## Typed conditions (RFC 0012 S3)
 

@@ -24,6 +24,7 @@ from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.service import SEED_MASK, seed_for_rotation, seed_for_world
+from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build, _persona
 
 BACKFILL_FLOOR = 3
@@ -75,12 +76,18 @@ class TestPersonaIds:
         assert personas_module.next_persona_id(BACKFILL_FLOOR, existing, 1) == "persona:r1:3:3"
 
 
-def _expected_backfill(context: personas_module.MintContext, persona_id: str, existing: list[Persona]) -> Persona:
-    """The replacement as the keyed draws define it, independent of ``backfill_persona``'s own code."""
+def _expected_backfill(
+    context: personas_module.MintContext, persona_id: str, existing: list[Persona], *, stat_blocks: bool = False
+) -> Persona:
+    """The replacement as the keyed draws define it, independent of ``backfill_persona``'s own code.
+
+    With ``stat_blocks`` the block is recomputed from the replacement's own
+    ``persona-attributes`` stream over the floor's attribute base (RFC 0012 A2).
+    """
     archetype = keyed_random(context.seed, context.floor, "backfill-archetype", persona_id).choice(
         list(personas_module.PERSONA_ARCHETYPES)
     )
-    return Persona(
+    persona = Persona(
         id=persona_id,
         name=personas_module.unused_persona_name(context.seed, context.floor, persona_id, existing),
         room="room-a",
@@ -91,6 +98,10 @@ def _expected_backfill(context: personas_module.MintContext, persona_id: str, ex
         will_max=curves.persona_will_max(context.floor),
         hp_max=curves.persona_hp_max(context.floor),
     )
+    if not stat_blocks:
+        return persona
+    block = expected_attributes("persona-attributes", context.seed, context.floor, persona_id, archetype)
+    return Persona.model_validate(persona.model_dump() | {"attributes": block.model_dump()})
 
 
 class TestBackfillPersona:
@@ -109,6 +120,18 @@ class TestBackfillPersona:
         replacement = personas_module.backfill_persona(context, room="room-a", text="a voice", existing=existing)
 
         assert replacement == _expected_backfill(context, "persona:3:1", existing)
+
+    @pytest.mark.parametrize("rotation", [0, 1])
+    def test_a_gate_on_backfill_carries_the_block_its_new_id_draws(self, rotation: int) -> None:
+        """RFC 0012 A2: the replacement's block is keyed on the id it is minted with, in its document's rotation."""
+        existing = [_persona(personas_module.persona_id(rotation, BACKFILL_FLOOR, 0))]
+        context = personas_module.MintContext(BACKFILL_FLOOR, SEED, rotation, stat_blocks=True)
+
+        replacement = personas_module.backfill_persona(context, room="room-a", text="a voice", existing=existing)
+
+        expected_id = personas_module.persona_id(rotation, BACKFILL_FLOOR, 1)
+        assert replacement == _expected_backfill(context, expected_id, existing, stat_blocks=True)
+        assert replacement.attributes is not None
 
 
 class TestTheRotationIsRequiredWhereverAnIdIsMinted:

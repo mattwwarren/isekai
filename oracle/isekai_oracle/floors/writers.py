@@ -72,6 +72,11 @@ async def apply_backfill(
     missing field is added and nothing present moves. ``personas`` and ``spawns``
     are the two lists a death legitimately moves.
 
+    The replacement's spawn mirrors whatever attribute block the replacement
+    holds (``personas.spawn_for``, RFC 0012 A2); this writer never reads the
+    ``ISEKAI_SPAWN_ATTRIBUTES`` gate, which decided only how the replacement
+    was drafted.
+
     The dead persona is retired in place rather than deleted. A rumor naming
     them still has someone to name, and a game holding the old document does not
     have an entry vanish out from under it -- what disappears is their *spawn*,

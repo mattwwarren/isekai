@@ -13,6 +13,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -23,8 +24,10 @@ from sqlmodel import col
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.config import settings
+from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import turn
+from isekai_oracle.floors import writers as floor_writers
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.service import generate_floor, seed_for_world
 from isekai_oracle.invention import service as invention_service
@@ -44,6 +47,7 @@ from isekai_oracle.tests.integration.conftest import (
     T_MS,
     _stored_document,
     death,
+    extra_log_fields,
     persona_response,
     touched_record,
     turn_and_commit,
@@ -472,6 +476,77 @@ class TestBackfillAcrossATurn:
         job = await _reload(session, job_id)
         assert job.dead_persona_id == dead_id
         assert "rotation" not in BackfillJob.model_fields
+
+
+FLOOR_BACKFILLED_FIELDS = {"world", "floor", "rotation", "dead_persona_id", "new_persona_id"}
+
+
+class TestTheReplacementsStatBlock:
+    """RFC 0012 A2, R10: the gate decides whether the replacement is drafted with a block; the writer mirrors it."""
+
+    async def _backfill(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> tuple[Persona, dict[str, Any], dict[str, Any], list[logging.LogRecord]]:
+        """Run one backfill job; the drafted replacement, its stored entry and spawn, and the writer's log."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        job_id = await _queued_job(session, world, dead.id)
+        stub = serve_persona(backfill_service, persona_response(f"{dead.name} is gone; the lamps are mine now."))
+
+        with capture_logs(floor_writers.LOGGER, level=logging.INFO) as records:
+            await backfill_service.run_backfill_job(job_id, stub)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED, job.error
+        expected = persona_builder.backfill_persona(
+            persona_builder.MintContext(FLOOR, seed_for_world(world), 0, stat_blocks=settings.spawn_attributes),
+            room=dead.room,
+            text=dead.text,
+            existing=document.personas,
+        )
+        assert job.new_persona_id == expected.id
+        stored = await _stored_document(session, world, FLOOR)
+        [persona] = [entry for entry in stored["personas"] if entry["id"] == expected.id]
+        [spawn] = [entry for entry in stored["spawns"] if entry.get("persona_id") == expected.id]
+        return expected, persona, spawn, records
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_on")
+    async def test_with_the_gate_on_the_replacement_and_its_spawn_carry_its_block(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        expected, persona, spawn, _ = await self._backfill(session, serve_persona)
+
+        assert expected.attributes is not None
+        block = expected.attributes.model_dump(mode="json")
+        assert persona["attributes"] == block
+        assert spawn["attributes"] == block
+        assert "resist" not in persona
+        assert "resist" not in spawn
+
+    @pytest.mark.asyncio
+    async def test_with_the_gate_off_neither_carries_a_key(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        expected, persona, spawn, _ = await self._backfill(session, serve_persona)
+
+        assert expected.attributes is None
+        for entry in (persona, spawn):
+            assert "attributes" not in entry
+            assert "resist" not in entry
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_on")
+    async def test_floor_backfilled_logs_the_same_fields_with_the_gate_on(
+        self, session: AsyncSession, serve_persona: Callable[..., StubClient]
+    ) -> None:
+        """R7: no log field is added for the block."""
+        expected, _, _, records = await self._backfill(session, serve_persona)
+
+        [line] = [record for record in records if record.getMessage() == "floor_backfilled"]
+        assert extra_log_fields(line) == set(get_logging_context()) | FLOOR_BACKFILLED_FIELDS
+        assert logged_text(line, "new_persona_id") == expected.id
 
 
 class TestModelCallCapIsShared:

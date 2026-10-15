@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.floors import curves, layout, rumors
+from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.floor import AttributeBlock, Persona, Spawn
+from isekai_oracle.floors import curves, layout, rumors, stat_block
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 from isekai_oracle.tests.unit.floors.conftest import _persona
 
 SEED = 20260906
@@ -114,3 +117,130 @@ def test_unused_persona_name_falls_back_to_the_shuffled_pools_first_entry_when_e
     keyed_random(SEED, FLOOR, "backfill-name", persona_id).shuffle(expected_pool)
 
     assert personas_module.unused_persona_name(SEED, FLOOR, persona_id, existing) == expected_pool[0]
+
+
+def _blocked_personas(lineages: tuple[str, ...] = ()) -> tuple[list[Persona], list[Spawn]]:
+    graph = layout.generate_layout(FLOOR, SEED)
+    pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+    return personas_module.generate_personas(
+        personas_module.MintContext(FLOOR, SEED, 0, stat_blocks=True),
+        graph.rooms,
+        RecordedPersonaSource(),
+        pool,
+        lineages=lineages,
+    )
+
+
+def _expected_block(persona: Persona) -> AttributeBlock:
+    return expected_attributes(stat_block.PERSONA_KIND, SEED, FLOOR, persona.id, persona.archetype)
+
+
+class TestStatBlocks:
+    """RFC 0012 A2: with the producer gate on, a persona's block is keyed on her own id."""
+
+    def test_each_persona_carries_the_block_her_own_id_draws_and_no_resist(self) -> None:
+        people, _ = _blocked_personas()
+
+        assert people
+        for persona in people:
+            assert persona.attributes == _expected_block(persona)
+            assert persona.resist is None
+            assert "resist" not in persona.model_dump(mode="json")
+
+    @pytest.mark.parametrize("count", [1, 3, 5])
+    def test_a_block_does_not_depend_on_how_many_other_personas_the_floor_has(
+        self, monkeypatch: pytest.MonkeyPatch, count: int
+    ) -> None:
+        monkeypatch.setattr(curves, "persona_count", lambda _floor: count)
+
+        people, _ = _blocked_personas()
+
+        assert len(people) == count
+        for persona in people:
+            assert persona.attributes == _expected_block(persona)
+
+    def test_a_lineage_leaves_the_base_personas_blocks_and_carries_its_own(self) -> None:
+        base, _ = _blocked_personas()
+        with_kin, _ = _blocked_personas(lineages=("Mara",))
+
+        assert [persona.attributes for persona in with_kin[: len(base)]] == [persona.attributes for persona in base]
+        kin = with_kin[-1]
+        assert kin.lineage == "Mara"
+        assert kin.attributes == _expected_block(kin)
+
+    def test_her_spawn_carries_her_values(self) -> None:
+        people, spawns = _blocked_personas()
+
+        by_persona = {spawn.persona_id: spawn for spawn in spawns}
+        for persona in people:
+            spawn = by_persona[persona.id]
+            assert spawn.attributes == persona.attributes
+            assert spawn.resist == persona.resist
+
+    def test_a_spawn_copies_a_resist_she_holds_and_shares_no_dict_with_her(self) -> None:
+        persona = _persona("persona:7:0").model_copy(update={"resist": {DamageType.HEAT: 0.5}})
+
+        spawn = personas_module.spawn_for(persona)
+
+        assert spawn.resist == {DamageType.HEAT: 0.5}
+        assert spawn.resist is not persona.resist
+
+    def test_a_blockless_personas_spawn_carries_neither_key(self) -> None:
+        """The explicit-``None`` trap: an absent block is omitted on the spawn, never passed as null."""
+        dump = personas_module.spawn_for(_persona("persona:7:0")).model_dump(mode="json")
+
+        assert "attributes" not in dump
+        assert "resist" not in dump
+
+    def test_the_default_context_derives_no_block(self) -> None:
+        graph = layout.generate_layout(FLOOR, SEED)
+        pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+
+        people, spawns = personas_module.generate_personas(
+            personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, RecordedPersonaSource(), pool
+        )
+
+        for body in [*people, *spawns]:
+            dump = body.model_dump(mode="json")
+            assert "attributes" not in dump
+            assert "resist" not in dump
+
+    def test_a_gate_on_backfill_carries_the_block_its_new_id_draws(self) -> None:
+        existing = [_persona("persona:7:0")]
+
+        replacement = personas_module.backfill_persona(
+            personas_module.MintContext(FLOOR, SEED, 0, stat_blocks=True),
+            room="room-a",
+            text="a voice",
+            existing=existing,
+        )
+
+        assert replacement.id == "persona:7:1"
+        assert replacement.attributes == _expected_block(replacement)
+        assert replacement.resist is None
+
+    def test_a_gate_off_backfill_carries_none_and_is_todays(self) -> None:
+        existing = [_persona("persona:7:0")]
+        blocked = personas_module.backfill_persona(
+            personas_module.MintContext(FLOOR, SEED, 0, stat_blocks=True),
+            room="room-a",
+            text="a voice",
+            existing=existing,
+        )
+
+        plain = personas_module.backfill_persona(
+            personas_module.MintContext(FLOOR, SEED, 0), room="room-a", text="a voice", existing=existing
+        )
+
+        assert "attributes" not in plain.model_dump(mode="json")
+        assert plain == blocked.model_copy(update={"attributes": None})
+
+    def test_a_blocked_persona_survives_the_dump_and_revalidate_round_trip(self) -> None:
+        """The backfill and persona-text jobs revalidate ``model_dump() | {"text": ...}``; a block rides it."""
+        people, _ = _blocked_personas()
+        persona = people[0]
+
+        revalidated = Persona.model_validate(persona.model_dump() | {"text": "a new line"})
+
+        assert revalidated.attributes == persona.attributes
+        assert revalidated.text == "a new line"

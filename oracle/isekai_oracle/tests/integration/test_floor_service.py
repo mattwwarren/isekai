@@ -6,14 +6,19 @@ without a real database.
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
+from isekai_oracle.core.config import settings
 from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, writers
+from isekai_oracle.floors import personas as personas_module
+from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.document_migration import MigrationOptions
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
@@ -24,6 +29,7 @@ from isekai_oracle.floors.service import (
     seed_for_world,
 )
 from isekai_oracle.tests.helpers import capture_logs, logged_events
+from isekai_oracle.tests.helpers.stat_blocks import STAT_BLOCK_KEYS
 from isekai_oracle.tests.integration.conftest import (
     ForUpdateCounter,
     LegacyFloorFactory,
@@ -890,6 +896,53 @@ class TestApplyBackfill:
         assert stored_surviving["hp_max"] == curves.hostile_hp_max(3)
         assert stored_surviving["strike_power"] == curves.hostile_strike_power(3)
 
+    @pytest.mark.asyncio
+    async def test_a_blocked_replacement_on_a_blockless_floor_brings_its_block_and_moves_nothing_else(
+        self, session: AsyncSession
+    ) -> None:
+        """RFC 0012 A2, operator comment 2: the replacement and its spawn carry one block; nobody else gains one."""
+        world = f"{WORLD}-backfill-blocked"
+        seed = seed_for_world(world)
+        before = await generate_floor(session, world, 3, seed)
+        before_stored = await _stored_document(session, world, 3)
+        dead = before.personas[0]
+        replacement = personas_module.backfill_persona(
+            personas_module.MintContext(3, seed, 0, stat_blocks=True),
+            room=dead.room,
+            text=dead.text,
+            existing=before.personas,
+        )
+        assert replacement.attributes is not None
+
+        await writers.apply_backfill(session, world, 3, dead.id, replacement)
+
+        stored = await _stored_document(session, world, 3)
+        [added] = [entry for entry in stored["personas"] if entry["id"] == replacement.id]
+        [added_spawn] = [entry for entry in stored["spawns"] if entry.get("persona_id") == replacement.id]
+        assert added["attributes"] == replacement.attributes.model_dump(mode="json")
+        assert added_spawn["attributes"] == added["attributes"]
+        assert "resist" not in added
+        assert "resist" not in added_spawn
+        others = [entry for entry in stored["personas"] if entry["id"] != replacement.id]
+        other_spawns = [entry for entry in stored["spawns"] if entry.get("persona_id") != replacement.id]
+        assert all(not STAT_BLOCK_KEYS & set(entry) for entry in [*others, *other_spawns])
+        assert [entry for entry in others if entry["id"] != dead.id] == [
+            entry for entry in before_stored["personas"] if entry["id"] != dead.id
+        ]
+
+    @pytest.mark.asyncio
+    async def test_a_blockless_replacement_appends_a_blockless_spawn(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-backfill-blockless"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        persona = self._replacement(before, dead.room)
+
+        await writers.apply_backfill(session, world, 3, dead.id, persona)
+
+        stored = await _stored_document(session, world, 3)
+        [added_spawn] = [entry for entry in stored["spawns"] if entry.get("persona_id") == persona.id]
+        assert not STAT_BLOCK_KEYS & set(added_spawn)
+
 
 class TestRumorPoolRoundTrip:
     """The floor's rumor pool is persisted state, not dialogue: it survives the round trip."""
@@ -913,3 +966,79 @@ class TestRumorPoolRoundTrip:
         pool = {rumor.id for rumor in document.rumors}
         for persona in document.personas:
             assert set(persona.rumors) <= pool
+
+
+def _blockless(document: dict[str, Any]) -> bool:
+    """Whether no spawn, persona or boss in a stored or served document carries a block."""
+    boss = [document["boss"]] if "boss" in document else []
+    return all(not STAT_BLOCK_KEYS & set(body) for body in [*document["spawns"], *document["personas"], *boss])
+
+
+class TestStatBlocks:
+    """RFC 0012 A2: the producer gate governs generation only; a stored floor is never edited by it."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_on")
+    async def test_a_gate_on_floor_is_deterministic_and_schema_valid(self, session: AsyncSession) -> None:
+        """Acceptance 1: same world, same seed, same blocks; the stored document validates."""
+        world = f"{WORLD}-blocks-deterministic"
+        seed = seed_for_world(world)
+
+        await generate_floor(session, world, 10, seed)
+
+        stored = await _stored_document(session, world, 10)
+        rebuilt = build_remembered_floor_document(
+            personas_module.MintContext(10, seed, 0, stat_blocks=True), world, RecordedPersonaSource(), None
+        )
+        assert stored == rebuilt.model_dump(mode="json")
+        assert not _blockless(stored)
+        assert "attributes" in stored["boss"]
+        check = validate.check_document("floor", stored)
+        assert check.schema_valid, check.detail
+        assert check.pydantic_valid, check.detail
+
+    @pytest.mark.asyncio
+    async def test_a_floor_stored_with_the_gate_off_gains_nothing_when_it_is_turned_on(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Acceptance 2: generate, read and the two narrow writers never add a block to a stored floor."""
+        world = f"{WORLD}-blocks-flip"
+        seed = seed_for_world(world)
+        await generate_floor(session, world, 3, seed)
+        stored = await _stored_document(session, world, 3)
+        assert _blockless(stored)
+        monkeypatch.setattr(settings, "spawn_attributes", True)
+
+        again = await generate_floor(session, world, 3, seed)
+        read = await read_floor(session, world, 3)
+        persona = again.personas[0]
+        text_outcome = await writers.apply_persona_text(session, world, 3, persona.id, "A line the model wrote.")
+        name_outcome = await writers.apply_floor_name(session, world, 3, 0, "The Unlit Stair")
+
+        assert again.model_dump(mode="json") == stored
+        assert read is not None
+        assert read.model_dump(mode="json") == stored
+        assert text_outcome is writers.PersonaTextOutcome.APPLIED
+        assert name_outcome is writers.FloorNameOutcome.APPLIED
+        after = await _stored_document(session, world, 3)
+        assert _blockless(after)
+        assert after["name"] == "The Unlit Stair"
+
+    @pytest.mark.asyncio
+    async def test_the_migration_fills_a_legacy_floor_without_a_block_with_the_gate_on(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fill-on-read and its migration never derive a block, whatever the gate says."""
+        monkeypatch.setattr(settings, "spawn_attributes", True)
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
+
+        read = await read_floor(session, WORLD, 3)
+        result = await _migrate_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert _blockless(read.model_dump(mode="json"))
+        after = result["after"]
+        assert result["changed"] is True
+        assert isinstance(after, dict)
+        assert _blockless(after)
+        assert _blockless(await _stored_document(session, WORLD, 3))
