@@ -234,9 +234,8 @@ func test_a_stat_block_is_held_to_its_grammar() -> void:
 ## message alone, the game's half of the distinct signal the oracle's error
 ## types give.
 func test_the_two_out_of_bounds_messages_differ() -> void:
-	(
-		assert_str(ContractFloorChecks.ATTRIBUTE_OUTSIDE_SCALE)
-		. is_not_equal(ContractFloorChecks.RESIST_OUTSIDE_RANGE)
+	assert_str(ContractFloorChecks.ATTRIBUTE_OUTSIDE_SCALE).is_not_equal(
+		ContractFloorChecks.RESIST_OUTSIDE_RANGE
 	)
 
 
@@ -259,7 +258,9 @@ func test_every_damage_type_is_a_legal_resist_key() -> void:
 
 		(
 			assert_array(errors)
-			. override_failure_message("%s should be a legal resist key, got %s" % [damage_type, errors])
+			. override_failure_message(
+				"%s should be a legal resist key, got %s" % [damage_type, errors]
+			)
 			. is_empty()
 		)
 

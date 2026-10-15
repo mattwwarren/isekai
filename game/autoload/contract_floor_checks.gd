@@ -5,11 +5,27 @@ extends RefCounted
 ## and boss, and the rumor that is also a document of its own. Split out of
 ## `ContractLoader` the way `ContractBacklashChecks` was — the loader owns what a
 ## document type is and dispatches to here; this owns what a floor looks like.
-## Stateless: the room, actor, rumor-about and floor-event vocabularies are
-## loader state, so they arrive as arguments, and the bounds are read as
-## `ContractLoader` constants, the way `ContractRotationChecks` reads them.
+## Stateless: the room, actor, rumor-about, floor-event and damage-type
+## vocabularies are loader state, so they arrive as arguments, and the bounds
+## are read as `ContractLoader` constants, the way `ContractRotationChecks`
+## reads them. The stat block's own bounds (RFC 0012 S2) are constants here.
 
 const MINIBOSS_KEYS := ["name", "will_max", "motif_id"]
+## The two optional keys a spawn, a persona and a boss may carry (RFC 0012 S2).
+const STAT_BLOCK_KEYS := ["attributes", "resist"]
+## All six travel together, the way the refresh frame's attributes do.
+const ATTRIBUTE_KEYS := ["dex", "str", "wis", "cha", "con", "lck"]
+## The attribute scale and the resist range, inclusive at both ends. Also written
+## in `floor.json` and the oracle's `contract/floor.py`; the drift matrix holds
+## this copy to the schema through fixtures at and one past each bound.
+const ATTRIBUTE_MIN := 0
+const ATTRIBUTE_MAX := 100
+const RESIST_MIN := -1.0
+const RESIST_MAX := 1.0
+## The game's half of the distinct signal; the oracle raises error types of the
+## same names.
+const ATTRIBUTE_OUTSIDE_SCALE := "attribute_outside_scale (0..100)"
+const RESIST_OUTSIDE_RANGE := "resist_outside_range (-1..1)"
 
 
 static func _validate_floor(
@@ -19,7 +35,8 @@ static func _validate_floor(
 	room_kinds: Array,
 	actor_kinds: Array,
 	rumor_abouts: Array,
-	floor_event_kinds: Array
+	floor_event_kinds: Array,
+	damage_types: Array
 ) -> void:
 	var required := [
 		"id",
@@ -56,12 +73,12 @@ static func _validate_floor(
 	ContractChecks.integer(doc, ContractLoader.FLOOR_RESPAWN_AFTER_TICKS, 0.0, where, errors)
 	_validate_rooms(doc, where, errors, room_kinds)
 	_validate_edges(doc, where, errors)
-	_validate_spawns(doc, where, errors, actor_kinds)
-	_validate_personas(doc, where, errors)
+	_validate_spawns(doc, where, errors, actor_kinds, damage_types)
+	_validate_personas(doc, where, errors, damage_types)
 	_validate_rumors(doc, where, errors, rumor_abouts)
 	_validate_floor_events(doc, where, errors, floor_event_kinds)
 	if doc.has("boss"):
-		_validate_boss(doc["boss"], "%s.boss" % where, errors)
+		_validate_boss(doc["boss"], "%s.boss" % where, errors, damage_types)
 
 
 static func _validate_rooms(
@@ -108,7 +125,7 @@ static func _validate_edges(doc: Dictionary, where: String, errors: Array) -> vo
 
 
 static func _validate_spawns(
-	doc: Dictionary, where: String, errors: Array, actor_kinds: Array
+	doc: Dictionary, where: String, errors: Array, actor_kinds: Array, damage_types: Array
 ) -> void:
 	if not doc.has("spawns"):
 		return
@@ -129,7 +146,7 @@ static func _validate_spawns(
 	for index in spawns.size():
 		var spawn_where := "%s.spawns[%d]" % [where, index]
 		var spawn: Variant = spawns[index]
-		if not ContractChecks.shape(spawn, required, [], spawn_where, errors):
+		if not ContractChecks.shape(spawn, required, STAT_BLOCK_KEYS, spawn_where, errors):
 			continue
 		ContractChecks.non_empty_string(spawn, "room", spawn_where, errors)
 		ContractChecks.enum_value(spawn, "actor_kind", actor_kinds, spawn_where, errors)
@@ -141,9 +158,12 @@ static func _validate_spawns(
 		# Null is the ordinary case: only a persona's own spawn names one.
 		if spawn.has("persona_id") and spawn["persona_id"] != null:
 			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
+		_validate_stat_block(spawn, spawn_where, errors, damage_types)
 
 
-static func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
+static func _validate_personas(
+	doc: Dictionary, where: String, errors: Array, damage_types: Array
+) -> void:
 	if not doc.has("personas"):
 		return
 	var personas: Variant = doc["personas"]
@@ -166,8 +186,8 @@ static func _validate_personas(doc: Dictionary, where: String, errors: Array) ->
 		var persona: Variant = personas[index]
 		# `retired` is optional and nullable: a persona still standing carries
 		# either no key at all or an explicit null (C4). `lineage` and `source`
-		# are optional and never null (RFC 0010).
-		var optional := ["retired", "lineage", "source"]
+		# are optional and never null (RFC 0010), as is the stat block (RFC 0012).
+		var optional := ["retired", "lineage", "source"] + STAT_BLOCK_KEYS
 		if not ContractChecks.shape(persona, required, optional, persona_where, errors):
 			continue
 		ContractChecks.non_empty_string(persona, "lineage", persona_where, errors)
@@ -194,6 +214,7 @@ static func _validate_personas(doc: Dictionary, where: String, errors: Array) ->
 		ContractChecks.number(persona, "disposition", -1.0, 1.0, persona_where, errors)
 		ContractChecks.integer(persona, "will_max", 0.0, persona_where, errors)
 		ContractChecks.integer(persona, "hp_max", 0.0, persona_where, errors)
+		_validate_stat_block(persona, persona_where, errors, damage_types)
 
 
 static func _validate_rumors(
@@ -227,9 +248,12 @@ static func _validate_rumor_doc(
 
 ## `name` is the boss's own name, a pure function of `(seed, floor)` (D-TAUNT,
 ## RFC 0008): optional, never null, and bounded the way a persona's name is.
-static func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
+## The stat block rides a boss the way it rides a spawn (RFC 0012 S2).
+static func _validate_boss(
+	boss: Variant, where: String, errors: Array, damage_types: Array
+) -> void:
 	var required := ["room", "archetype", "telegraph_tier", "hp_max", "will_max"]
-	if not ContractChecks.shape(boss, required, ["name"], where, errors):
+	if not ContractChecks.shape(boss, required, ["name"] + STAT_BLOCK_KEYS, where, errors):
 		return
 	ContractChecks.non_empty_string(boss, "name", where, errors)
 	ContractChecks.bounded_string(boss, "name", ContractLoader.PERSONA_NAME_MAX_LEN, where, errors)
@@ -238,6 +262,53 @@ static func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
 	ContractChecks.integer(boss, "telegraph_tier", 0.0, where, errors)
 	ContractChecks.integer(boss, "hp_max", 0.0, where, errors)
 	ContractChecks.integer(boss, "will_max", 0.0, where, errors)
+	_validate_stat_block(boss, where, errors, damage_types)
+
+
+## The stat block a spawn, a persona or a boss may carry (RFC 0012 S2): both
+## keys optional and never null, so a key that is present is checked whatever
+## it holds and a null draws `expected an object`.
+static func _validate_stat_block(
+	owner: Dictionary, where: String, errors: Array, damage_types: Array
+) -> void:
+	if owner.has("attributes"):
+		_validate_attributes(owner["attributes"], "%s.attributes" % where, errors)
+	if owner.has("resist"):
+		_validate_resist(owner["resist"], "%s.resist" % where, errors, damage_types)
+
+
+## All six, each a whole number on the scale. `ContractChecks.integer` has no
+## maximum and says `below`, so the range is written here to name its own code.
+static func _validate_attributes(value: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(value, ATTRIBUTE_KEYS, [], where, errors):
+		return
+	for key: String in ATTRIBUTE_KEYS:
+		if not value.has(key):
+			continue
+		var score: Variant = value[key]
+		if not ContractChecks.is_integer(score):
+			errors.append("%s.%s: expected an integer" % [where, key])
+		elif score < ATTRIBUTE_MIN or score > ATTRIBUTE_MAX:
+			errors.append("%s.%s: %s" % [where, key, ATTRIBUTE_OUTSIDE_SCALE])
+
+
+## Keys from the damage-type vocabulary, reserved ones included; each value a
+## number in the closed range. An empty map is legal.
+static func _validate_resist(
+	value: Variant, where: String, errors: Array, damage_types: Array
+) -> void:
+	if typeof(value) != TYPE_DICTIONARY:
+		errors.append("%s: expected an object" % where)
+		return
+	for key: Variant in value.keys():
+		if not key in damage_types:
+			errors.append("%s: %s is not a legal damage type" % [where, str(key)])
+			continue
+		var amount: Variant = value[key]
+		if not ContractChecks.is_number(amount):
+			errors.append("%s.%s: expected a number" % [where, key])
+		elif amount < RESIST_MIN or amount > RESIST_MAX:
+			errors.append("%s.%s: %s" % [where, key, RESIST_OUTSIDE_RANGE])
 
 
 ## `name`, `will_max` and `motif_id` describe floor five's bravest (D-BRAVEST,
