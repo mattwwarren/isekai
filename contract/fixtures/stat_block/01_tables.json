@@ -1,0 +1,41 @@
+{
+  "_reason": "The stat block parity vectors (RFC 0012 B3): the constants and archetype tables the oracle derives a hostile's or boss's attribute block and resistance from (floors/curves.py, floors/stat_block.py), re-typed by the game's offline mirror (game/floors/local_floor_generator.gd). Generated from the oracle's constants: test_stat_block_parity.py prints the expected JSON on a mismatch. Only tables and constants port, never the draws (Python's randint is not bit-portable to Godot). A block is clamp(base + bias + jitter) per attribute, in attribute_order, with jitter in [-jitter, jitter]; base is base + per_floor * max(0, floor - fodder_floor_max), plus boss_lift for a boss. An archetype with no resist entry carries no resist key. A retune edits this file, the oracle and the game mirror in the same change.",
+  "attribute_order": ["dex", "str", "wis", "cha", "con", "lck"],
+  "base": 50,
+  "per_floor": 1,
+  "fodder_floor_max": 4,
+  "boss_lift": 15,
+  "jitter": 4,
+  "bias_max": 3,
+  "scale_min": 0,
+  "scale_max": 100,
+  "bias_by_archetype": {
+    "husk": { "str": 3, "dex": -3 },
+    "pikeman": { "con": 3, "dex": -3 },
+    "censer-bearer": { "wis": 3, "str": -3 },
+    "kennel-hound": { "dex": 3, "wis": -3 },
+    "stitched-choir": { "cha": 3, "con": -3 },
+    "lamp-thief": { "dex": 2, "lck": 1, "str": -3 },
+    "the-warden": { "con": 3, "dex": -3 },
+    "the-choirmaster": { "cha": 3, "str": -3 },
+    "the-kennel-master": { "dex": 3, "wis": -3 }
+  },
+  "resist_by_archetype": {
+    "censer-bearer": { "heat": 0.5, "chill": -0.25 },
+    "kennel-hound": { "shock": -0.25 },
+    "stitched-choir": { "shock": 0.25 },
+    "lamp-thief": { "heat": 0.25 },
+    "the-warden": { "heat": 0.75, "chill": -0.25 },
+    "the-choirmaster": { "shock": 0.5 }
+  },
+  "base_by_floor": [
+    { "floor": 0, "hostile_base": 50, "boss_base": 65 },
+    { "floor": 3, "hostile_base": 50, "boss_base": 65 },
+    { "floor": 4, "hostile_base": 50, "boss_base": 65 },
+    { "floor": 5, "hostile_base": 51, "boss_base": 66 },
+    { "floor": 9, "hostile_base": 55, "boss_base": 70 },
+    { "floor": 10, "hostile_base": 56, "boss_base": 71 },
+    { "floor": 15, "hostile_base": 61, "boss_base": 76 },
+    { "floor": 20, "hostile_base": 66, "boss_base": 81 }
+  ]
+}

@@ -6,16 +6,17 @@ without a real database.
 
 from __future__ import annotations
 
+import json
 from uuid import UUID
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import RoomKind
+from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
 from isekai_oracle.core.config import settings
-from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, writers
+from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, stat_block, writers
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.document_migration import MigrationOptions
@@ -28,7 +29,7 @@ from isekai_oracle.floors.service import (
     seed_for_world,
 )
 from isekai_oracle.tests.helpers import capture_logs, logged_events
-from isekai_oracle.tests.helpers.stat_blocks import STAT_BLOCK_KEYS, blockless
+from isekai_oracle.tests.helpers.stat_blocks import STAT_BLOCK_KEYS, attribute_envelope, blockless
 from isekai_oracle.tests.integration.conftest import (
     ForUpdateCounter,
     LegacyFloorFactory,
@@ -989,6 +990,38 @@ class TestStatBlocks:
         check = validate.check_document("floor", stored)
         assert check.schema_valid, check.detail
         assert check.pydantic_valid, check.detail
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_on")
+    async def test_a_gate_on_floor_stays_inside_the_parity_files_envelope(self, session: AsyncSession) -> None:
+        """RFC 0012 B3: a block ``generate_floor`` stores agrees with ``contract/fixtures/stat_block/``.
+
+        The gate-off half is ``test_a_floor_stored_with_the_gate_off_gains_nothing_when_it_is_turned_on``
+        below. Persona blocks are outside the game mirror's scope and are not asserted.
+        """
+        world = f"{WORLD}-blocks-parity-envelope"
+        tables = json.loads((validate.FIXTURE_DIR / "stat_block" / "01_tables.json").read_text(encoding="utf-8"))
+
+        await generate_floor(session, world, 10, seed_for_world(world))
+
+        stored = await _stored_document(session, world, 10)
+        bodies = [
+            (stat_block.HOSTILE_KIND, spawn) for spawn in stored["spawns"] if spawn["actor_kind"] == ActorKind.HOSTILE
+        ]
+        bodies.append((stat_block.BOSS_KIND, stored["boss"]))
+        assert len(bodies) > 1
+        for kind, body in bodies:
+            envelope = attribute_envelope(tables, 10, kind, body["archetype"])
+            # A stored document is jsonb, which keeps keys in its own order, not the draw order.
+            assert set(body["attributes"]) == set(tables["attribute_order"])
+            for attribute, value in body["attributes"].items():
+                low, high = envelope[attribute]
+                assert low <= value <= high, f"{kind} {body['archetype']} {attribute}={value} not in [{low}, {high}]"
+            resist = tables["resist_by_archetype"].get(body["archetype"])
+            if resist is None:
+                assert "resist" not in body
+            else:
+                assert body["resist"] == resist
 
     @pytest.mark.asyncio
     async def test_a_floor_stored_with_the_gate_off_gains_nothing_when_it_is_turned_on(
