@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import WebSocketDisconnect
 from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -2556,6 +2557,29 @@ class TestOfferStatusFrames:
                 await _assert_answered_with_nothing(socket, 3, actor)
 
         assert [record.getMessage() for record in records] == ["link_offer_status_skipped"]
+
+    async def test_a_disconnect_while_sending_a_status_is_still_a_disconnect(
+        self, open_link: Callable[..., LinkSocket], actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The skip covers a failed status, not a gone socket: that ends the connection as any send would."""
+
+        async def gone(_actors: Iterable[str]) -> list[offer_service.OfferStatusReport]:
+            raise WebSocketDisconnect
+
+        monkeypatch.setattr(offer_service, "offer_statuses", gone)
+
+        with capture_logs(link_api.LOGGER, logging.INFO) as records:
+            async with open_link() as socket:
+                assert await socket.accepted()
+                await socket.send(hello_frame(1, actors=[actor]))
+                hello = await socket.receive_json()
+                assert hello["type"] == "hello"
+                await socket.send(_nudge(2, hello))
+                await socket.send(_event_frame(3, actor))
+                with pytest.raises(TimeoutError):
+                    await socket.receive_json()
+
+        assert [record.getMessage() for record in records] == ["link_disconnected"]
 
 
 class TestVitalsDelivery:
