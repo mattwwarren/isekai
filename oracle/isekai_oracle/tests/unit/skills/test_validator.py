@@ -98,7 +98,7 @@ def test_budget_overrun_scales_not_rejects() -> None:
     document = make_skill_doc(
         [
             make_simple(target="verb.strike.power", op="mul", value=2.4),
-            make_simple(target="verb.block.cost", op="add", value=10.0),
+            make_simple(target="verb.block.cost", op="add", value=-10.0),
         ]
     )
 
@@ -108,6 +108,44 @@ def test_budget_overrun_scales_not_rejects() -> None:
     assert result.errors == []
     assert 0.0 < result.scaled_by < 1.0
     assert result.power_total <= 1.0
+
+
+def test_over_budget_skill_with_a_drawback_scales_buffs_and_keeps_the_drawback() -> None:
+    """RFC 0012 proposal D-NET: the overrun scales the buff side only, and the drawback is kept as authored."""
+    document = make_skill_doc(
+        [
+            make_simple(target="verb.strike.power", op="mul", value=2.4),
+            make_simple(target="verb.parry.power", op="add", value=8.0),
+            make_simple(target="verb.block.cost", op="add", value=6.0),
+        ]
+    )
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert result.errors == []
+    assert 0.0 < result.scaled_by < 1.0
+    assert result.power_total <= 1.0
+    scaled_power, scaled_reach, drawback = result.accepted.effects
+    assert isinstance(scaled_power, SimpleEffect)
+    assert isinstance(scaled_reach, SimpleEffect)
+    assert isinstance(drawback, SimpleEffect)
+    assert 1.0 < scaled_power.value < 2.4
+    assert 0.0 < scaled_reach.value < 8.0
+    assert drawback.value == 6.0
+
+
+def test_a_skill_of_only_a_drawback_is_accepted_and_priced_zero() -> None:
+    document = make_skill_doc([make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0)])
+
+    result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert result.errors == []
+    assert result.scaled_by == 1.0
+    assert result.power_total == 0.0
+    assert isinstance(effect := result.accepted.effects[0], SimpleEffect)
+    assert effect.value == 1.0
 
 
 def test_budget_unreachable_rejects() -> None:

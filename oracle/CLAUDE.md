@@ -14,7 +14,12 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - Motif detection (`motifs/` — compiler, engine, evaluators, tracker) — D-MOTIF
 - Usage credit and proficiency (`domain/credit.py` pure math, `services/credit_service.py`) — D-CREDIT
 - Validation (`contract/validate.py`, `skills/validator.py`) — D-GEN
-- Power budget and clamps (`skills/budget.py`, `skills/clamps.py`) — D-BUDGET
+- Power budget and clamps (`skills/budget.py`, `skills/clamps.py`) — D-BUDGET. The
+  budget nets signed effects: a per-target good-direction table
+  (`budget.GOOD_DIRECTION`) marks an effect that moves its target the bad way
+  as a drawback, which credits its own price back against the buffs, floored at
+  zero; an overrun scales the buff side only — RFC 0012 proposal D-NET (not yet
+  in ARCHITECTURE.md)
 - Balance simulation (`balance/` — stats, policies, fight, check) — D-SIM. The
   player stat block and telegraph table are a deliberate copy of
   `game/resources/*.gd`; D-SPLIT keeps the runtimes independent, so retuning

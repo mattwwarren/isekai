@@ -8,6 +8,14 @@ form still overspends -- nothing can rescue that, so it reports ``unreachable``.
 Neutral is the *least powerful legal* value, not zero, which is why it always
 sits inside the clamp range: scaling toward it can never walk a value out of
 bounds.
+
+Effects are signed (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+``GOOD_DIRECTION`` says which way along each target is the buff; an effect that
+moves its target the other way is a *drawback* (``is_drawback``). A buff is
+priced by its magnitude and a drawback pays that same magnitude back, so a
+skill's total is the buffs' spend less the drawbacks' credit, floored at zero.
+An overrun scales the buff side only: a drawback is held at its authored value,
+never scaled toward neutral, and can only make a skill cheaper to reach.
 """
 
 from __future__ import annotations
@@ -16,7 +24,14 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from isekai_oracle.contract.common import Duration, EffectOp
+from isekai_oracle.contract.common import (
+    ATTRIBUTES,
+    RESOURCE_STATS_BY_RESOURCE,
+    VERB_PARAMS,
+    Duration,
+    EffectOp,
+    Verb,
+)
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
 from isekai_oracle.skills import clamps
 
@@ -51,18 +66,40 @@ NEUTRAL_AURA_DISPOSITION_DELTA = max(
     clamps.AURA_DISPOSITION_DELTA_CLAMP[0], min(clamps.AURA_DISPOSITION_DELTA_CLAMP[1], 0.0)
 )
 
+# Which way along a target is the buff: +1 when raising it helps the player, -1
+# when lowering it does. Built the way ``clamps.CLAMPS`` is, and a test pins the
+# two key sets equal. Direction is a judgment per target, not a legality range,
+# so it is not a field on ``clamps.Clamp``: that is a dict key the prompt groups
+# targets by, and a new field would regroup them and move the prompt hash.
+_VERB_PARAM_DIRECTION: dict[str, int] = {"cost": -1, "range": 1, "cooldown_turns": -1, "power": 1}
+_RESOURCE_STAT_DIRECTION: dict[str, int] = {"max": 1, "regen": 1}
+_ATTRIBUTE_DIRECTION = 1
+
+GOOD_DIRECTION: dict[str, int] = {
+    **{f"verb.{verb}.{param}": _VERB_PARAM_DIRECTION[param] for verb in Verb for param in VERB_PARAMS},
+    **{
+        f"resource.{resource}.{stat}": _RESOURCE_STAT_DIRECTION[stat]
+        for resource, stats in RESOURCE_STATS_BY_RESOURCE.items()
+        for stat in stats
+    },
+    **{f"attr.{attribute}": _ATTRIBUTE_DIRECTION for attribute in ATTRIBUTES},
+}
+
 
 @dataclass(frozen=True)
 class BudgetResolution:
     """What the budget did to a skill's effects, and what they cost afterwards."""
 
     effects: list[Effect]
+    # The factor applied to the buff side only; a drawback is never scaled.
     scaled_by: float
+    # The netted, floored total of ``effects``.
     power_total: float
     unreachable: bool
 
 
 def normalize_effect(effect: Effect) -> float:
+    """The magnitude of an effect's power, never negative; ``is_drawback`` carries its sign."""
     if isinstance(effect, SimpleEffect):
         base = _mul_power(effect.value) if effect.op is EffectOp.MUL else _add_power(effect)
         weighted = base * _weight_for(effect.target) * _duration_discount(effect.duration)
@@ -75,21 +112,47 @@ def normalize_effect(effect: Effect) -> float:
     return _conditional_discount(spread, conditional=effect.when is not None)
 
 
+def is_drawback(effect: Effect) -> bool:
+    """True when the effect moves its target the bad way (RFC 0012 proposal D-NET).
+
+    Neutral (a multiplier of 1.0, an addend of 0.0) is neither side. ``set`` is
+    refused upstream and chain, convert and aura have no direction, so none of
+    them is a drawback. A non-positive multiplier is clamp-illegal and priced
+    ``inf``; it stays on the spend side so it can never net to a negative price.
+    A target outside ``GOOD_DIRECTION`` raises ``KeyError``, as ``clamps.CLAMPS``
+    does in ``_add_power``.
+    """
+    if not isinstance(effect, SimpleEffect) or effect.op is EffectOp.SET:
+        return False
+    if effect.op is EffectOp.MUL:
+        if effect.value <= 0:
+            return False
+        neutral = NEUTRAL_MULTIPLIER
+    else:
+        neutral = NEUTRAL_ADDEND
+    return (effect.value - neutral) * GOOD_DIRECTION[effect.target] < 0
+
+
 def power_total(effects: Sequence[Effect]) -> float:
-    return sum(normalize_effect(effect) for effect in effects)
+    """Buffs' spend less drawbacks' credit, floored at zero (RFC 0012 proposal D-NET)."""
+    spend = sum(normalize_effect(effect) for effect in effects if not is_drawback(effect))
+    credit = sum(_credit(effect) for effect in effects if is_drawback(effect))
+    return max(spend - credit, 0.0)
 
 
 def resolve_budget(effects: Sequence[Effect], budget: float) -> BudgetResolution:
+    """Scale the buffs toward neutral until the netted total fits; hold every drawback as authored."""
     total = power_total(effects)
     if total <= budget:
         return BudgetResolution(effects=list(effects), scaled_by=1.0, power_total=total, unreachable=False)
 
-    floor = [_at_neutral(effect) for effect in effects]
+    # A drawback is held at its authored value; a buff is priced at neutral.
+    floor = [effect if is_drawback(effect) else _at_neutral(effect) for effect in effects]
     floor_total = power_total(floor)
     if floor_total > budget:
         return BudgetResolution(effects=floor, scaled_by=0.0, power_total=floor_total, unreachable=True)
 
-    pinned = [_crosses_neutral(effect) for effect in effects]
+    pinned = [is_drawback(effect) or _crosses_neutral(effect) for effect in effects]
 
     def scaled(factor: float) -> list[Effect]:
         return [
@@ -118,6 +181,16 @@ def resolve_budget(effects: Sequence[Effect], budget: float) -> BudgetResolution
 
 def compute_budget(difficulty_tier: int, lineage_depth: int) -> float:
     return BASE_BUDGET + TIER_BUDGET_STEP * difficulty_tier + LINEAGE_BUDGET_STEP * lineage_depth
+
+
+def _credit(effect: Effect) -> float:
+    """What a drawback pays back: today exactly what a buff of the same size would spend.
+
+    One seam on purpose. RFC 0012 A5 prices a condition it cannot measure at full
+    power, and a credit should be rounded the other way (spend up, credit down);
+    that change lands here, not in ``power_total``.
+    """
+    return normalize_effect(effect)
 
 
 def _weight_for(path: str) -> float:
