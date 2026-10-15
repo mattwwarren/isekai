@@ -683,7 +683,7 @@ static func make_ctx(overrides: Dictionary = {}) -> Dictionary:
 		"distance": 0.0,
 		"enemies_in_range": 0,
 		"ms_since_last_verb": 0,
-		"last_verbs": [null, null, null],
+		ContractLoader.LAST_VERBS_FIELD: [null, null, null],
 		"telegraph_tier": 0,
 		"floor": 0,
 	}
