@@ -289,9 +289,9 @@ func test_a_prefetch_re_request_clears_a_stale_listening_stamp() -> void:
 	assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)).is_not_empty()
 	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
 	(
-		assert_int(int(state.get("listening_opened_ms", -1)))
+		assert_bool(state.has("listening_opened_ms"))
 		. override_failure_message("a re-request must not carry the abandoned open's stamp")
-		. is_equal(0)
+		. is_false()
 	)
 
 
