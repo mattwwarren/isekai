@@ -8,10 +8,10 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Fourteen frame types and no more (``contract/schema/link_message.json``):
+Fifteen frame types and no more (``contract/schema/link_message.json``):
 ``hello``, ``event``, ``ack``, ``grant``, ``death``, ``meditate``,
-``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``downed``,
-``panel_resolved``, ``returned`` and ``run_ended``. A frame
+``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``offer_status``,
+``downed``, ``panel_resolved``, ``returned`` and ``run_ended``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -467,9 +467,9 @@ async def _dispatch(
         await _dispatch_report(connection, session, world, message)
         return
 
-    # A grant, a refresh and an offer only ever flow oracle-to-game. A game that sends one
-    # is confused rather than hostile, and dropping it costs the connection
-    # nothing -- closing would take the fight down over a frame nobody needed.
+    # A grant, a refresh, an offer and an offer_status only ever flow oracle-to-game. A
+    # game that sends one is confused rather than hostile, and dropping it costs the
+    # connection nothing -- closing would take the fight down over a frame nobody needed.
     LOGGER.warning(
         "link_unexpected_frame",
         extra={**get_logging_context(), "world": world, "frame_type": message.type},
