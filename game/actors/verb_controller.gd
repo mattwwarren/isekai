@@ -545,7 +545,7 @@ func build_ctx(target: Actor) -> Dictionary:
 		"distance": 0.0 if target == null else _actor.edge_distance_to(target),
 		"enemies_in_range": _hostiles_in_range(),
 		"ms_since_last_verb": _gap_ticks(),
-		"last_verbs": _history.duplicate(),
+		ContractLoader.LAST_VERBS_FIELD: _history.duplicate(),
 		"telegraph_tier": _incoming_telegraph_tier(),
 		"floor": _floor_index(),
 	}

@@ -18,10 +18,10 @@ const CONDITIONAL := "conditional"
 const ANY_VERB := "_"
 const VERB_SEQUENCE_JOIN := " > "
 const ALTERNATIVE_JOIN := " or "
-## The width of a `last_verbs` triple. Restates `ContractLoader.LAST_VERBS_LEN`
-## by value so a presentation class takes no dependency on an autoload;
-## `test_effects_summary.gd` pins the two together.
-const VERB_TRIPLE_LEN := 3
+## The width of a `last_verbs` triple: an alias of the contract's width, so
+## the two cannot drift. `test_effects_summary.gd` guards the alias and pins
+## the width to `event.json`.
+const VERB_TRIPLE_LEN := ContractLoader.LAST_VERBS_LEN
 
 
 static func summarize(effects: Array) -> String:
@@ -116,7 +116,7 @@ static func _condition_value(field: String, value: Variant) -> String:
 		TYPE_STRING, TYPE_INT, TYPE_FLOAT, TYPE_BOOL:
 			return str(value)
 		TYPE_ARRAY:
-			if field == "last_verbs":
+			if field == ContractLoader.LAST_VERBS_FIELD:
 				return _verb_alternatives(value as Array)
 	return ""
 
