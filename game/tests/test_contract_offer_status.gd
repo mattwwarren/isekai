@@ -4,10 +4,10 @@ extends GdUnitTestSuite
 ## the game asked for, the stage its generation has reached, and optionally the
 ## oracle's rolling observed latency of finished generations in whole
 ## milliseconds, from 0 to `ContractLinkChecks.MAX_OFFER_STATUS_LATENCY_MS`. The
-## generic `test_link_message_fixtures` sweep in `test_contract_loader.gd`
+## generic `test_link_message_fixtures` sweep in `test_contract_link_message.gd`
 ## already asserts every fixture's verdict; this suite pins why each pinned
 ## invalid fixture is refused, and that the game's constants are the schema's.
-## It lives apart because `test_contract_loader.gd` sits at the gdlint line cap.
+## It lives apart because `test_contract_loader.gd` once sat at the gdlint line cap.
 
 
 func test_an_unknown_state_is_refused_naming_the_value() -> void:

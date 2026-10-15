@@ -6,7 +6,7 @@ extends RefCounted
 ## checkout (every editor-binary and headless gdUnit run) the sibling is the
 ## designed path and not an anomaly; only a build that is not the editor binary
 ## has reason to be surprised that it can reach one. Split out of ContractLoader,
-## like ContractBacklashChecks, because contract_loader.gd sits near the
+## like ContractBacklashChecks, because contract_loader.gd sat near the
 ## max-file-lines ceiling.
 
 

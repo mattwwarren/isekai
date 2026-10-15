@@ -1,4 +1,4 @@
-extends Node
+extends "res://autoload/contract_schema_enums.gd"
 
 ## Validates the five contract documents against the same golden fixtures the
 ## oracle validates (RFC 0001, Epic I).
@@ -7,6 +7,14 @@ extends Node
 ## startup rather than mirrored in a constant here: a hand-copied list would
 ## be a second source of truth, and the CI matrix diff would not notice it
 ## drifting until some fixture happened to cross the gap.
+##
+## Those vocabularies and their accessors live in the base script,
+## contract_schema_enums.gd, which this one extends by path so the autoload
+## parses without the class cache. The floor and rumor validators live in
+## `ContractFloorChecks` and the decay ones in `ContractDecayChecks`, beside
+## `ContractLinkChecks`, `ContractBacklashChecks` and `ContractRotationChecks`.
+## This file owns the contract root, what a document type is, and the event,
+## motif, effect and skill validators the link checks are bound to.
 
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
@@ -31,28 +39,10 @@ const DECAY_DEBT_CAP := 60.0
 const CONTRACT_ROOT_SETTING := "isekai/contract_root"
 const BUNDLED_CONTRACT_DIR := "res://contract"
 const FLOOR_RESPAWN_AFTER_TICKS := "respawn_after_ticks"
+const LINK_MESSAGE_DOC_TYPE := "link_message"
 
 var _loaded := false
 var _contract_dir := ""
-var _verbs: Array = []
-var _target_paths: Array = []
-var _outcomes: Array = []
-var _target_kinds: Array = []
-var _decay_classes: Array = []
-var _motif_kinds: Array = []
-var _effect_ops: Array = []
-var _condition_ops: Array = []
-var _effect_forms: Array = []
-var _backlash_ops: Array = []
-var _duration_strings: Array = []
-var _room_kinds: Array = []
-var _floor_event_kinds: Array = []
-var _actor_kinds: Array = []
-var _rumor_abouts: Array = []
-var _social_break_states: Array = []
-var _downed_options: Array = []
-var _paid_with: Array = []
-var _damage_types: Array = []
 
 
 func _ready() -> void:
@@ -64,94 +54,7 @@ func contract_dir() -> String:
 	return _contract_dir
 
 
-func verbs() -> Array:
-	_ensure_loaded()
-	return _verbs
-
-
-func target_paths() -> Array:
-	_ensure_loaded()
-	return _target_paths
-
-
-func outcomes() -> Array:
-	_ensure_loaded()
-	return _outcomes
-
-
-func target_kinds() -> Array:
-	_ensure_loaded()
-	return _target_kinds
-
-
-func decay_classes() -> Array:
-	_ensure_loaded()
-	return _decay_classes
-
-
-func motif_kinds() -> Array:
-	_ensure_loaded()
-	return _motif_kinds
-
-
-func effect_ops() -> Array:
-	_ensure_loaded()
-	return _effect_ops
-
-
-func condition_ops() -> Array:
-	_ensure_loaded()
-	return _condition_ops
-
-
-func effect_forms() -> Array:
-	_ensure_loaded()
-	return _effect_forms
-
-
-func backlash_ops() -> Array:
-	_ensure_loaded()
-	return _backlash_ops
-
-
-func duration_strings() -> Array:
-	_ensure_loaded()
-	return _duration_strings
-
-
-func room_kinds() -> Array:
-	_ensure_loaded()
-	return _room_kinds
-
-
-func floor_event_kinds() -> Array:
-	_ensure_loaded()
-	return _floor_event_kinds
-
-
-func actor_kinds() -> Array:
-	_ensure_loaded()
-	return _actor_kinds
-
-
-func rumor_abouts() -> Array:
-	_ensure_loaded()
-	return _rumor_abouts
-
-
-func downed_options() -> Array:
-	_ensure_loaded()
-	return _downed_options
-
-
-func paid_with_values() -> Array:
-	_ensure_loaded()
-	return _paid_with
-
-
-## Lazy rather than _ready()-only: a `-s` headless script becomes the main loop
-## and runs _initialize() before the autoload's _ready() is ever processed, so
-## the matrix dump would otherwise see an empty vocabulary and reject everything.
+## Overrides the base script's hook; the lazy-load rationale is documented there.
 func _ensure_loaded() -> void:
 	if _loaded:
 		return
@@ -162,25 +65,7 @@ func _ensure_loaded() -> void:
 	if typeof(schema) != TYPE_DICTIONARY or not schema.has("$defs"):
 		push_error("contract: cannot read the shared vocabulary at %s" % schema_path)
 		return
-	_verbs = _schema_enum(schema, "verb")
-	_target_paths = _schema_enum(schema, "target_path")
-	_outcomes = _schema_enum(schema, "outcome")
-	_target_kinds = _schema_enum(schema, "target_kind")
-	_decay_classes = _schema_enum(schema, "decay_class")
-	_motif_kinds = _schema_enum(schema, "motif_kind")
-	_effect_ops = _schema_enum(schema, "effect_op")
-	_condition_ops = _schema_enum(schema, "condition_op")
-	_effect_forms = _schema_enum(schema, "effect_form")
-	_backlash_ops = _schema_enum(schema, "backlash_op")
-	_room_kinds = _schema_enum(schema, "room_kind")
-	_actor_kinds = _schema_enum(schema, "actor_kind")
-	_rumor_abouts = _schema_enum(schema, "rumor_about")
-	_social_break_states = _schema_enum(schema, "social_break_state")
-	_downed_options = _schema_enum(schema, "downed_option")
-	_paid_with = _schema_enum(schema, "paid_with")
-	_damage_types = _schema_enum(schema, ContractVocabulary.DAMAGE_TYPE_FIELD)
-	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
-	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
+	_load_vocabulary(schema)
 
 
 func _resolve_contract_dir() -> String:
@@ -222,15 +107,17 @@ func validate(doc_type: String, doc: Variant) -> Array:
 		"skill":
 			_validate_skill(clean, "skill", errors)
 		"floor":
-			_validate_floor(clean, "floor", errors)
+			ContractFloorChecks._validate_floor(
+				clean, "floor", errors, _room_kinds, _actor_kinds, _rumor_abouts, _floor_event_kinds
+			)
 		"decay_debt":
-			_validate_decay_debt(clean, "decay_debt", errors)
+			ContractDecayChecks._validate_decay_debt(clean, "decay_debt", errors)
 		"decay_distribution":
-			_validate_decay_distribution(clean, "decay_distribution", errors)
-		"link_message":
+			ContractDecayChecks._validate_decay_distribution(clean, "decay_distribution", errors)
+		ContractLoader.LINK_MESSAGE_DOC_TYPE:
 			ContractLinkChecks._validate_link_message(
 				clean,
-				"link_message",
+				ContractLoader.LINK_MESSAGE_DOC_TYPE,
 				errors,
 				_verbs,
 				_backlash_ops,
@@ -241,7 +128,7 @@ func validate(doc_type: String, doc: Variant) -> Array:
 				Callable(self, "_validate_skill")
 			)
 		"rumor":
-			_validate_rumor_doc(clean, "rumor", errors)
+			ContractFloorChecks._validate_rumor_doc(clean, "rumor", errors, _rumor_abouts)
 		"backlash":
 			ContractBacklashChecks._validate_backlash(
 				clean, "backlash", errors, _backlash_ops, _verbs
@@ -280,38 +167,6 @@ func validate(doc_type: String, doc: Variant) -> Array:
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors
-
-
-func _schema_enum(schema: Dictionary, defs_key: String) -> Array:
-	var defs: Variant = schema["$defs"]
-	if typeof(defs) != TYPE_DICTIONARY or not defs.has(defs_key):
-		push_error("contract: common.json has no $defs.%s" % defs_key)
-		return []
-	var entry: Variant = defs[defs_key]
-	if typeof(entry) != TYPE_DICTIONARY or not entry.has("enum"):
-		push_error("contract: $defs.%s has no enum" % defs_key)
-		return []
-	return entry["enum"]
-
-
-func _schema_oneof_enum(schema: Dictionary, defs_key: String, branch_index: int) -> Array:
-	var defs: Variant = schema["$defs"]
-	if typeof(defs) != TYPE_DICTIONARY or not defs.has(defs_key):
-		push_error("contract: common.json has no $defs.%s" % defs_key)
-		return []
-	var entry: Variant = defs[defs_key]
-	if typeof(entry) != TYPE_DICTIONARY or not entry.has("oneOf"):
-		push_error("contract: $defs.%s has no oneOf" % defs_key)
-		return []
-	var branches: Array = entry["oneOf"]
-	if branch_index >= branches.size() or typeof(branches[branch_index]) != TYPE_DICTIONARY:
-		push_error("contract: $defs.%s.oneOf has no branch %d" % [defs_key, branch_index])
-		return []
-	var branch: Dictionary = branches[branch_index]
-	if not branch.has("enum"):
-		push_error("contract: $defs.%s.oneOf[%d] has no enum" % [defs_key, branch_index])
-		return []
-	return branch["enum"]
 
 
 ## Shared open-file/null-check/parse sequence for any JSON document under
@@ -687,311 +542,3 @@ func _validate_provenance(provenance: Variant, where: String, errors: Array) -> 
 	# Present only on a skill a broken persona taught (C4).
 	if provenance.has("taught_by"):
 		ContractChecks.non_empty_string(provenance, "taught_by", where, errors)
-
-
-func _validate_floor(doc: Variant, where: String, errors: Array) -> void:
-	var required := [
-		"id",
-		"world",
-		"floor",
-		"seed",
-		"rooms",
-		"edges",
-		"spawns",
-		"personas",
-		"rumors",
-		"checkpoint",
-		"heal_on_kill",
-		"stairs_room",
-		FLOOR_RESPAWN_AFTER_TICKS,
-	]
-	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
-	# and `name` are optional and never null (RFC 0010).
-	var optional := ["boss", "events", "rotation", "name"]
-	if not ContractChecks.shape(doc, required, optional, where, errors):
-		return
-	ContractChecks.integer(doc, "rotation", 0.0, where, errors)
-	ContractChecks.non_empty_string(doc, "name", where, errors)
-	ContractChecks.bounded_string(doc, "name", PERSONA_NAME_MAX_LEN, where, errors)
-	ContractChecks.non_empty_string(doc, "id", where, errors)
-	ContractChecks.non_empty_string(doc, "world", where, errors)
-	ContractChecks.integer(doc, "floor", 0.0, where, errors)
-	ContractChecks.integer(doc, "seed", 0.0, where, errors)
-	ContractChecks.non_empty_string(doc, "checkpoint", where, errors)
-	ContractChecks.number(doc, "heal_on_kill", 0.0, 1.0, where, errors)
-	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
-	# against `rooms`, here or in the oracle's own model.
-	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
-	ContractChecks.integer(doc, FLOOR_RESPAWN_AFTER_TICKS, 0.0, where, errors)
-	_validate_rooms(doc, where, errors)
-	_validate_edges(doc, where, errors)
-	_validate_spawns(doc, where, errors)
-	_validate_personas(doc, where, errors)
-	_validate_rumors(doc, where, errors)
-	_validate_floor_events(doc, where, errors)
-	if doc.has("boss"):
-		_validate_boss(doc["boss"], "%s.boss" % where, errors)
-
-
-func _validate_rooms(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("rooms"):
-		return
-	var rooms: Variant = doc["rooms"]
-	if typeof(rooms) != TYPE_ARRAY or rooms.is_empty():
-		errors.append("%s.rooms: expected a non-empty array" % where)
-		return
-	for index in rooms.size():
-		var room_where := "%s.rooms[%d]" % [where, index]
-		if not ContractChecks.shape(
-			rooms[index], ["id", "kind", "depth", "w", "h"], [], room_where, errors
-		):
-			continue
-		ContractChecks.non_empty_string(rooms[index], "id", room_where, errors)
-		ContractChecks.enum_value(rooms[index], "kind", _room_kinds, room_where, errors)
-		ContractChecks.integer(rooms[index], "depth", 0.0, room_where, errors)
-		ContractChecks.integer(rooms[index], "w", 1.0, room_where, errors)
-		ContractChecks.integer(rooms[index], "h", 1.0, room_where, errors)
-
-
-func _validate_edges(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("edges"):
-		return
-	var edges: Variant = doc["edges"]
-	if typeof(edges) != TYPE_ARRAY:
-		errors.append("%s.edges: expected an array" % where)
-		return
-	for index in edges.size():
-		var edge_where := "%s.edges[%d]" % [where, index]
-		var edge: Variant = edges[index]
-		if typeof(edge) != TYPE_ARRAY or edge.size() != EDGE_LEN:
-			errors.append("%s: expected exactly %d room ids" % [edge_where, EDGE_LEN])
-			continue
-		for room_id in edge:
-			if typeof(room_id) != TYPE_STRING or room_id.is_empty():
-				errors.append("%s: expected non-empty room ids" % edge_where)
-				break
-
-
-func _validate_spawns(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("spawns"):
-		return
-	var spawns: Variant = doc["spawns"]
-	if typeof(spawns) != TYPE_ARRAY:
-		errors.append("%s.spawns: expected an array" % where)
-		return
-	var required := [
-		"room",
-		"actor_kind",
-		"archetype",
-		"telegraph_tier",
-		"count",
-		"persona_id",
-		"hp_max",
-		"strike_power",
-	]
-	for index in spawns.size():
-		var spawn_where := "%s.spawns[%d]" % [where, index]
-		var spawn: Variant = spawns[index]
-		if not ContractChecks.shape(spawn, required, [], spawn_where, errors):
-			continue
-		ContractChecks.non_empty_string(spawn, "room", spawn_where, errors)
-		ContractChecks.enum_value(spawn, "actor_kind", _actor_kinds, spawn_where, errors)
-		ContractChecks.non_empty_string(spawn, "archetype", spawn_where, errors)
-		ContractChecks.integer(spawn, "telegraph_tier", 0.0, spawn_where, errors)
-		ContractChecks.integer(spawn, "count", 1.0, spawn_where, errors)
-		ContractChecks.integer(spawn, "hp_max", 0.0, spawn_where, errors)
-		ContractChecks.integer(spawn, "strike_power", 0.0, spawn_where, errors)
-		# Null is the ordinary case: only a persona's own spawn names one.
-		if spawn.has("persona_id") and spawn["persona_id"] != null:
-			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
-
-
-func _validate_personas(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("personas"):
-		return
-	var personas: Variant = doc["personas"]
-	if typeof(personas) != TYPE_ARRAY:
-		errors.append("%s.personas: expected an array" % where)
-		return
-	var required := [
-		"id",
-		"name",
-		"room",
-		"archetype",
-		"text",
-		"rumors",
-		"disposition",
-		"will_max",
-		"hp_max",
-	]
-	for index in personas.size():
-		var persona_where := "%s.personas[%d]" % [where, index]
-		var persona: Variant = personas[index]
-		# `retired` is optional and nullable: a persona still standing carries
-		# either no key at all or an explicit null (C4). `lineage` and `source`
-		# are optional and never null (RFC 0010).
-		var optional := ["retired", "lineage", "source"]
-		if not ContractChecks.shape(persona, required, optional, persona_where, errors):
-			continue
-		ContractChecks.non_empty_string(persona, "lineage", persona_where, errors)
-		ContractChecks.bounded_string(
-			persona, "lineage", PERSONA_NAME_MAX_LEN, persona_where, errors
-		)
-		ContractChecks.enum_value(persona, "source", PERSONA_SOURCES, persona_where, errors)
-		if persona.has("retired") and persona["retired"] != null:
-			ContractChecks.bool_value(persona, "retired", persona_where, errors)
-		ContractChecks.non_empty_string(persona, "id", persona_where, errors)
-		ContractChecks.non_empty_string(persona, "name", persona_where, errors)
-		ContractChecks.bounded_string(persona, "name", PERSONA_NAME_MAX_LEN, persona_where, errors)
-		ContractChecks.non_empty_string(persona, "room", persona_where, errors)
-		ContractChecks.non_empty_string(persona, "archetype", persona_where, errors)
-		ContractChecks.non_empty_string(persona, "text", persona_where, errors)
-		ContractChecks.bounded_string(persona, "text", PERSONA_TEXT_MAX_LEN, persona_where, errors)
-		ContractChecks.string_array(persona, "rumors", persona_where, errors)
-		ContractChecks.number(persona, "disposition", -1.0, 1.0, persona_where, errors)
-		ContractChecks.integer(persona, "will_max", 0.0, persona_where, errors)
-		ContractChecks.integer(persona, "hp_max", 0.0, persona_where, errors)
-
-
-func _validate_rumors(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("rumors"):
-		return
-	var rumors: Variant = doc["rumors"]
-	if typeof(rumors) != TYPE_ARRAY:
-		errors.append("%s.rumors: expected an array" % where)
-		return
-	for index in rumors.size():
-		_validate_rumor_doc(rumors[index], "%s.rumors[%d]" % [where, index], errors)
-
-
-## One rumor, wherever it turns up. Reached both as a floor's own pool entry and
-## as a public doc type, the same dual registration `_validate_event` has — a
-## body carries one around after extracting it (R4), so it is a document in its
-## own right.
-func _validate_rumor_doc(rumor: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(rumor, ["id", "about", "subject", "text"], [], where, errors):
-		return
-	ContractChecks.non_empty_string(rumor, "id", where, errors)
-	ContractChecks.enum_value(rumor, "about", _rumor_abouts, where, errors)
-	ContractChecks.non_empty_string(rumor, "subject", where, errors)
-	ContractChecks.non_empty_string(rumor, "text", where, errors)
-	ContractChecks.bounded_string(rumor, "text", RUMOR_TEXT_MAX_LEN, where, errors)
-
-
-## `name` is the boss's own name, a pure function of `(seed, floor)` (D-TAUNT,
-## RFC 0008): optional, never null, and bounded the way a persona's name is.
-func _validate_boss(boss: Variant, where: String, errors: Array) -> void:
-	var required := ["room", "archetype", "telegraph_tier", "hp_max", "will_max"]
-	if not ContractChecks.shape(boss, required, ["name"], where, errors):
-		return
-	ContractChecks.non_empty_string(boss, "name", where, errors)
-	ContractChecks.bounded_string(boss, "name", PERSONA_NAME_MAX_LEN, where, errors)
-	ContractChecks.non_empty_string(boss, "room", where, errors)
-	ContractChecks.non_empty_string(boss, "archetype", where, errors)
-	ContractChecks.integer(boss, "telegraph_tier", 0.0, where, errors)
-	ContractChecks.integer(boss, "hp_max", 0.0, where, errors)
-	ContractChecks.integer(boss, "will_max", 0.0, where, errors)
-
-
-## `name`, `will_max` and `motif_id` describe floor five's bravest (D-BRAVEST,
-## RFC 0008): optional and never null, and carried only by a miniboss event —
-## written out by hand, as `_validate_link_panel_resolved`'s pairing is, since
-## GDScript has no `if`/`then`.
-func _validate_floor_events(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("events"):
-		return
-	var events: Variant = doc["events"]
-	if typeof(events) != TYPE_ARRAY:
-		errors.append("%s.events: expected an array" % where)
-		return
-	var required := ["id", "room", "kind", "title", "text"]
-	var miniboss_keys := ["name", "will_max", "motif_id"]
-	for index in events.size():
-		var event_where := "%s.events[%d]" % [where, index]
-		var event: Variant = events[index]
-		if not ContractChecks.shape(event, required, miniboss_keys, event_where, errors):
-			continue
-		ContractChecks.non_empty_string(event, "id", event_where, errors)
-		ContractChecks.non_empty_string(event, "room", event_where, errors)
-		ContractChecks.enum_value(event, "kind", _floor_event_kinds, event_where, errors)
-		ContractChecks.non_empty_string(event, "title", event_where, errors)
-		ContractChecks.bounded_string(event, "title", 60, event_where, errors)
-		ContractChecks.non_empty_string(event, "text", event_where, errors)
-		ContractChecks.bounded_string(event, "text", 280, event_where, errors)
-		ContractChecks.non_empty_string(event, "name", event_where, errors)
-		ContractChecks.bounded_string(event, "name", PERSONA_NAME_MAX_LEN, event_where, errors)
-		ContractChecks.integer(event, "will_max", 0.0, event_where, errors)
-		ContractChecks.non_empty_string(event, "motif_id", event_where, errors)
-		if event.get("kind") == ContractVocabulary.MINIBOSS_EVENT_KIND:
-			continue
-		for key in miniboss_keys:
-			if event.has(key):
-				errors.append("%s: %s rides only a miniboss event" % [event_where, key])
-
-
-## What a death used to cost, and the skills the debt could be taken from. The
-## game no longer receives one (RFC 0007 A2/B3); the validator stays while the
-## contract still ships the schema and its fixtures.
-func _validate_decay_debt(doc: Variant, where: String, errors: Array) -> void:
-	var required := ["actor", "floor", "pending_decay", "skills"]
-	if not ContractChecks.shape(doc, required, [], where, errors):
-		return
-	ContractChecks.non_empty_string(doc, "actor", where, errors)
-	ContractChecks.integer(doc, "floor", 0.0, where, errors)
-	ContractChecks.number(doc, "pending_decay", 0.0, DECAY_DEBT_CAP, where, errors)
-	_validate_skill_snapshots(doc, where, errors)
-
-
-## An actor who dies before earning a skill still owes a debt, so an empty list
-## is legal — a missing one is not.
-func _validate_skill_snapshots(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("skills"):
-		return
-	var skills: Variant = doc["skills"]
-	if typeof(skills) != TYPE_ARRAY:
-		errors.append("%s.skills: expected an array" % where)
-		return
-	for index in skills.size():
-		var skill_where := "%s.skills[%d]" % [where, index]
-		var snapshot: Variant = skills[index]
-		if not ContractChecks.shape(
-			snapshot, ["skill_id", "name", "proficiency"], [], skill_where, errors
-		):
-			continue
-		ContractChecks.non_empty_string(snapshot, "skill_id", skill_where, errors)
-		ContractChecks.non_empty_string(snapshot, "name", skill_where, errors)
-		ContractChecks.bounded_string(snapshot, "name", NAME_MAX_LEN, skill_where, errors)
-		ContractChecks.number(snapshot, "proficiency", 0.0, INF, skill_where, errors)
-
-
-## The player's answer: where the debt lands, or a request to start the tree
-## over. `distribution` and `reset` are both optional, which is why they are
-## `ContractChecks.shape`'s optional half rather than its required one.
-func _validate_decay_distribution(doc: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(doc, ["actor"], ["distribution", "reset"], where, errors):
-		return
-	ContractChecks.non_empty_string(doc, "actor", where, errors)
-	ContractChecks.bool_value(doc, "reset", where, errors)
-	_validate_distribution_shares(doc, where, errors)
-	# The two are alternatives; carrying both hides which one the oracle honoured.
-	var shares: Variant = doc.get("distribution", {})
-	if (
-		doc.get("reset", false) == true
-		and typeof(shares) == TYPE_DICTIONARY
-		and not shares.is_empty()
-	):
-		errors.append("%s: reset and distribution are mutually exclusive" % where)
-
-
-func _validate_distribution_shares(doc: Dictionary, where: String, errors: Array) -> void:
-	if not doc.has("distribution"):
-		return
-	var shares: Variant = doc["distribution"]
-	if typeof(shares) != TYPE_DICTIONARY:
-		errors.append("%s.distribution: expected an object" % where)
-		return
-	for key: Variant in shares.keys():
-		if typeof(key) != TYPE_STRING or key.is_empty():
-			errors.append("%s.distribution: expected non-empty skill ids" % where)
-			continue
-		ContractChecks.number(shares, key, 0.0, INF, "%s.distribution" % where, errors)
