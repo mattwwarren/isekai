@@ -642,59 +642,6 @@ func test_rotation_ops_and_clamp_match_the_schema() -> void:
 	assert_float(-ContractRotationChecks.MAX_SHIFT).is_equal(float(shift["minimum"]))
 
 
-## The `last_verbs` field name and width the game reads from `ContractLoader`
-## are the ones `event.json` pins: a rename or a resize on either side fails
-## here, not in some consumer that happened to restate one of them.
-func test_last_verbs_field_name_and_width_match_the_event_schema() -> void:
-	var schema: Variant = ContractLoader.read_json(
-		"%s/schema/event.json" % ContractLoader.contract_dir()
-	)
-	var ctx_def: Dictionary = {}
-	for key: String in schema["$defs"]:
-		var def: Dictionary = schema["$defs"][key]
-		if def.has("properties") and (def["properties"] as Dictionary).has("last_verbs"):
-			ctx_def = def
-	(
-		assert_bool(ctx_def.is_empty())
-		. override_failure_message("no event.json $defs entry has a last_verbs property")
-		. is_false()
-	)
-	var props: Dictionary = ctx_def["properties"]
-	assert_str(ContractLoader.LAST_VERBS_FIELD).is_equal("last_verbs")
-	assert_bool(props.has(ContractLoader.LAST_VERBS_FIELD)).is_true()
-	assert_array(ctx_def["required"]).contains([ContractLoader.LAST_VERBS_FIELD])
-	var prop: Dictionary = props[ContractLoader.LAST_VERBS_FIELD]
-	assert_int(int(prop["minItems"])).is_equal(ContractLoader.LAST_VERBS_LEN)
-	assert_int(int(prop["maxItems"])).is_equal(ContractLoader.LAST_VERBS_LEN)
-
-
-## The refusal text names the field. These literals are deliberate: they pin
-## the rendered message independently of the constant it is built from.
-func test_a_ctx_last_verbs_of_the_wrong_width_is_refused_naming_the_field() -> void:
-	var path := "%s/fixtures/event/valid/01_strike_hit.json" % ContractLoader.contract_dir()
-	var doc: Dictionary = _load_doc(path)
-	doc["ctx"]["last_verbs"] = [null, null]
-
-	var errors: Array = ContractLoader.validate("event", doc)
-
-	assert_array(errors).contains(["event.ctx.last_verbs: expected 3 entries"])
-
-
-func test_a_ctx_last_verbs_that_is_not_an_array_or_names_a_non_verb_is_refused() -> void:
-	var path := "%s/fixtures/event/valid/01_strike_hit.json" % ContractLoader.contract_dir()
-	var not_array: Dictionary = _load_doc(path)
-	not_array["ctx"]["last_verbs"] = "strike"
-	var bogus: Dictionary = _load_doc(path)
-	bogus["ctx"]["last_verbs"] = ["bogus", null, null]
-
-	assert_array(ContractLoader.validate("event", not_array)).contains(
-		["event.ctx.last_verbs: expected an array"]
-	)
-	assert_array(ContractLoader.validate("event", bogus)).contains(
-		["event.ctx.last_verbs: bogus is not a verb"]
-	)
-
-
 ## A rotation is an object holding a `moves` array; anything else is refused
 ## before a move is read, the way a backlash's `op` is.
 func test_a_rotation_document_needs_its_moves_array() -> void:

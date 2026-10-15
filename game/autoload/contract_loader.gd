@@ -11,6 +11,8 @@ extends Node
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
 const CONVERT_POOLS := ["hp", "will"]
+## The `ctx` key holding the preceding-verb triple, as `event.json` names it.
+const LAST_VERBS_FIELD := "last_verbs"
 const LAST_VERBS_LEN := 3
 const PCT_MAX := 100.0
 const NAME_MAX_LEN := 40
@@ -391,7 +393,7 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		"distance",
 		"enemies_in_range",
 		"ms_since_last_verb",
-		"last_verbs",
+		LAST_VERBS_FIELD,
 		"telegraph_tier",
 		"floor",
 	]
@@ -438,18 +440,18 @@ func _validate_red(ctx: Dictionary, where: String, errors: Array) -> void:
 
 
 func _validate_last_verbs(ctx: Dictionary, where: String, errors: Array) -> void:
-	if not ctx.has("last_verbs"):
+	if not ctx.has(LAST_VERBS_FIELD):
 		return
-	var last_verbs: Variant = ctx["last_verbs"]
+	var last_verbs: Variant = ctx[LAST_VERBS_FIELD]
 	if typeof(last_verbs) != TYPE_ARRAY:
-		errors.append("%s.last_verbs: expected an array" % where)
+		errors.append("%s.%s: expected an array" % [where, LAST_VERBS_FIELD])
 		return
 	if last_verbs.size() != LAST_VERBS_LEN:
-		errors.append("%s.last_verbs: expected %d entries" % [where, LAST_VERBS_LEN])
+		errors.append("%s.%s: expected %d entries" % [where, LAST_VERBS_FIELD, LAST_VERBS_LEN])
 		return
 	for entry in last_verbs:
 		if entry != null and not entry in _verbs:
-			errors.append("%s.last_verbs: %s is not a verb" % [where, str(entry)])
+			errors.append("%s.%s: %s is not a verb" % [where, LAST_VERBS_FIELD, str(entry)])
 
 
 ## A motif carries no window of its own (#442): `MotifMatcher.window_turns`
