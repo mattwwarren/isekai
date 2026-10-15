@@ -47,34 +47,45 @@ static func evaluate(motif: Dictionary, window: Array) -> Array:
 
 
 ## The shared `Condition` tree, which `Effect.when` also speaks — so this is
-## deliberately free of motif vocabulary: it reads a flat mapping and returns a
+## deliberately free of motif vocabulary: it reads mappings and returns a
 ## verdict. An unknown field, an ordering comparison against a non-number, and a
 ## membership test against a scalar are all false rather than errors: a context
 ## that does not carry the field has not satisfied it.
-static func evaluate_condition(condition: Variant, ctx: Dictionary) -> bool:
+##
+## A leaf on a world field (`ContractConditionChecks.is_world_field`: terrain,
+## last damage type, opponents in reach) reads only `world`, never `ctx`, even
+## when `ctx` carries a key of the same name; every other leaf reads only `ctx`
+## (RFC 0012 B7). An absent datum makes its leaf a silent false under every op,
+## `ne` included, and all/any/not stay plain boolean over it, so `not` over an
+## absent world leaf is true: `terrain ne heat` and `not terrain eq heat`
+## differ when there is no terrain. No caller supplies a world yet, so today
+## every world leaf is false. `contract/fixtures/condition_vectors/` pins all of
+## this, and the oracle's evaluator is held to the same file.
+static func evaluate_condition(condition: Variant, ctx: Dictionary, world: Dictionary = {}) -> bool:
 	if typeof(condition) != TYPE_DICTIONARY:
 		return false
 	var tree: Dictionary = condition
 	if tree.has("all"):
 		for branch in tree["all"]:
-			if not evaluate_condition(branch, ctx):
+			if not evaluate_condition(branch, ctx, world):
 				return false
 		return true
 	if tree.has("any"):
 		for branch in tree["any"]:
-			if evaluate_condition(branch, ctx):
+			if evaluate_condition(branch, ctx, world):
 				return true
 		return false
 	if tree.has("not"):
-		return not evaluate_condition(tree["not"], ctx)
-	return _evaluate_leaf(tree, ctx)
+		return not evaluate_condition(tree["not"], ctx, world)
+	return _evaluate_leaf(tree, ctx, world)
 
 
-static func _evaluate_leaf(leaf: Dictionary, ctx: Dictionary) -> bool:
+static func _evaluate_leaf(leaf: Dictionary, ctx: Dictionary, world: Dictionary) -> bool:
 	var field := str(leaf.get("field", ""))
-	if not ctx.has(field):
+	var source := world if ContractConditionChecks.is_world_field(field) else ctx
+	if not source.has(field):
 		return false
-	var actual: Variant = ctx[field]
+	var actual: Variant = source[field]
 	var value: Variant = leaf.get("value")
 	match str(leaf.get("op", "")):
 		"eq":
