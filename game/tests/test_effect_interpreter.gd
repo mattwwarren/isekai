@@ -219,6 +219,7 @@ func test_a_cooldown_turns_set_is_the_turn_count_itself() -> void:
 				"value": 2,
 			},
 			1.0,
+			{},
 			{}
 		)
 	)
@@ -239,6 +240,7 @@ func test_an_unsupported_cooldown_operation_is_ignored() -> void:
 				"value": 2,
 			},
 			1.0,
+			{},
 			{}
 		)
 	)
@@ -633,6 +635,35 @@ func test_not_over_an_absent_world_field_folds_the_effect() -> void:
 		. override_failure_message("`not terrain eq heat` holds with no terrain")
 		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 1)
 	)
+
+
+## The world mapping is the only source a world `when` reads: `terrain` handed
+## as the world folds the gated effect, and the same key in the event ctx does
+## not.
+func test_a_world_when_reads_the_world_and_never_the_event_ctx() -> void:
+	var skill := _terrain_gated_skill(TERRAIN_HEAT)
+	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
+	_prime_dodge_burst()
+	var base := _player.verb_controller.verb_params.get_spec("dodge")
+
+	var from_world := EffectInterpreter.effective_spec(
+		_player, "dodge", base, TestSupport.make_ctx(), {"terrain": "heat"}
+	)
+	var from_ctx := EffectInterpreter.effective_spec(
+		_player, "dodge", base, TestSupport.make_ctx({"terrain": "heat"})
+	)
+
+	(
+		assert_int((from_world["spec"] as VerbSpec).cooldown_turns)
+		. override_failure_message("terrain in the world satisfies `terrain eq heat`")
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 1)
+	)
+	(
+		assert_int((from_ctx["spec"] as VerbSpec).cooldown_turns)
+		. override_failure_message("a world leaf never reads the event ctx")
+		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
+	)
+	assert_array(from_ctx["fired_skill_ids"]).contains_exactly(["skill:test"])
 
 
 func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -> void:
