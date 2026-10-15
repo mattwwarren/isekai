@@ -254,28 +254,29 @@ func test_a_listening_menu_is_held_and_its_canned_fallback_is_never_spent() -> v
 
 
 ## An oracle pick is answered when its grant lands, not at the click, so the body
-## stays protected through the grant wait and through its canned fallback.
+## stays protected through the grant wait and through its canned fallback. The
+## host is the one held: a local click resolves its sender to peer 1's body.
 func test_a_grant_in_flight_keeps_the_hold_until_the_grant_lands() -> void:
 	LinkSupport.connect_oracle_link()
 	var turns := _fight()
-	var screen := TestSupport.open_level_up_on_link(self, _arena, _guest)
+	var screen := TestSupport.open_level_up_on_link(self, _arena, _host)
 	var candidate := TestSupport.make_skill({"id": "skill:inflight"})
-	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, _guest.actor_id)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, _host.actor_id)
 	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [candidate]})
 	_poll()
 
 	assert_bool(screen.choose("skill:inflight")).is_true()
-	_assert_held(turns, _guest)
-	TestSupport.back_date_grant(_arena, _guest.actor_id)
+	_assert_held(turns, _host)
+	TestSupport.back_date_grant(_arena, _host.actor_id)
 	await _advance_frames(1)
 	assert_int(screen._mode).is_equal(LevelUpScreen.Mode.CANNED)
-	_assert_held(turns, _guest)
+	_assert_held(turns, _host)
 
-	assert_bool(SkillLedger.apply_grant(_guest.actor_id, candidate)).is_true()
+	assert_bool(SkillLedger.apply_grant(_host.actor_id, candidate)).is_true()
 
-	assert_int(_pending(_guest)).is_equal(0)
-	assert_bool(_guest.turn_idle_protected).is_false()
-	assert_array(turns._turn_queue).contains_exactly([_host, _guest])
+	assert_int(_pending(_host)).is_equal(0)
+	assert_bool(_host.turn_idle_protected).is_false()
+	assert_array(turns._turn_queue).contains_exactly([_guest, _host])
 
 
 ## R3: a departing held body takes its pick, marker and offer with it at once,
