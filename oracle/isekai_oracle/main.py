@@ -171,6 +171,19 @@ async def _redrive_unfinished_jobs(app: FastAPI) -> None:
         logger.exception("Failed to re-drive unfinished generation jobs on startup")
 
 
+def _log_startup_settings() -> None:
+    """The settings an operator must be able to read off any replica's startup log, each once at INFO."""
+    logger.info(
+        "Model call bounds: ORACLE_MODEL_TIMEOUT_S=%s ORACLE_OFFER_DEADLINE_S=%s; the game's level-up listening "
+        "window (LISTENING_DEADLINE_MS) must be at least ORACLE_OFFER_DEADLINE_S plus its poll headroom, "
+        "and nothing checks that",
+        settings.oracle_model_timeout_s,
+        settings.oracle_offer_deadline_s,
+    )
+    # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard (RFC 0012 A2).
+    logger.info("Spawn attributes gate: ISEKAI_SPAWN_ATTRIBUTES=%s", settings.spawn_attributes)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Application lifespan - initialize and cleanup resources.
@@ -194,15 +207,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     except ConfigurationError:
         logger.exception("Configuration validation failed")
         raise
-    logger.info(
-        "Model call bounds: ORACLE_MODEL_TIMEOUT_S=%s ORACLE_OFFER_DEADLINE_S=%s; the game's level-up listening "
-        "window (LISTENING_DEADLINE_MS) must be at least ORACLE_OFFER_DEADLINE_S plus its poll headroom, "
-        "and nothing checks that",
-        settings.oracle_model_timeout_s,
-        settings.oracle_offer_deadline_s,
-    )
-    # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard (RFC 0012 A2).
-    logger.info("Spawn attributes gate: ISEKAI_SPAWN_ATTRIBUTES=%s", settings.spawn_attributes)
+    _log_startup_settings()
 
     # Startup: Initialize database engine and session maker
     pool_config = PoolConfig(
