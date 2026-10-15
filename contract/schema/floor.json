@@ -71,6 +71,14 @@
       "description": "Seeded opportunities or complications on this floor.",
       "type": "array",
       "items": { "$ref": "#/$defs/floor_event" }
+    },
+    "ambient": {
+      "description": "A type and an intensity this floor carries as a standing condition (RFC 0012 proposal). Optional, and never null: absent means the floor carries none and behaves exactly as before. Nothing generates it yet.",
+      "$ref": "#/$defs/ambient"
+    },
+    "resilience": {
+      "description": "This floor's resilience, one whole number from 0 to 100 on the world scale (RFC 0012 proposal), not a per-type map; 0 is legal. Optional, and never null: absent means the floor carries none and behaves exactly as before. Nothing generates it yet, and what reads it is a later ticket's.",
+      "$ref": "common.json#/$defs/world_scale"
     }
   },
   "required": [
@@ -264,6 +272,16 @@
         "lck": { "$ref": "#/$defs/attribute_score" }
       },
       "required": ["dex", "str", "wis", "cha", "con", "lck"],
+      "additionalProperties": false
+    },
+    "ambient": {
+      "description": "A floor's standing type and intensity (RFC 0012 proposal). Both keys together: `damage_type` is one of `common.json#/$defs/damage_type`, reserved `dark` and `light` included, as a `resist` key is, and `intensity` is a whole number from 1 to 100 on the world scale. A partial object, an empty object and an extra key are refused.",
+      "type": "object",
+      "properties": {
+        "damage_type": { "$ref": "common.json#/$defs/damage_type" },
+        "intensity": { "$ref": "common.json#/$defs/world_intensity" }
+      },
+      "required": ["damage_type", "intensity"],
       "additionalProperties": false
     },
     "resist": {

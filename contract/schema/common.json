@@ -40,7 +40,7 @@
     },
     "effect_form": {
       "type": "string",
-      "enum": ["chain", "convert", "aura"]
+      "enum": ["chain", "convert", "aura", "shape"]
     },
     "backlash_op": {
       "description": "What a bounded loss of control may do (D-BACKLASH). The model may invent into this grammar as well as the Effect grammar (D-GEN); anything outside either is a validation failure.",
@@ -89,6 +89,16 @@
       "description": "A closed tag a strike or an effect carries (D-TYPE), not a magic category (D-TRUTH). Resistance, influence, the resource targeted, delivery and channel are decided elsewhere, not values of this set. An untyped strike or effect carries none and behaves as before. `dark` and `light` are reserved: valid here, but not offered to the model, not derived as a spawn resistance and given no engine effect.",
       "type": "string",
       "enum": ["heat", "chill", "shock", "dark", "light"]
+    },
+    "world_scale": {
+      "description": "A whole number from 0 to 100, inclusive at both ends, on the same scale as `floor.json`'s `attribute_score` (RFC 0012 proposal). The one shared definition of the world scale: a shape's intensity, a floor's ambient intensity and a floor's resilience all point here, so they cannot diverge.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "world_intensity": {
+      "description": "A strength that is present, on the world scale: a whole number from 1 to 100, inclusive (RFC 0012 proposal). 0 is not legal, because it would be a second way to say absent. A shape's intensity and a floor's ambient intensity use it; a floor's resilience, where 0 is legal, uses `world_scale` directly.",
+      "allOf": [{ "$ref": "#/$defs/world_scale" }, { "minimum": 1 }]
     },
     "rumor_about": {
       "description": "What a rumor is about. `player` is reserved for C4; A7 never mints one (D-SCOPE).",
