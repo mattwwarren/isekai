@@ -88,7 +88,9 @@ the previous rotation, and `source`, `recorded` or `model`; absent `source`
 means written before the field and is treated as `recorded`. All four are
 optional and never null. Persona ids are `persona:{floor}:{index}` at rotation
 zero and `persona:r{rotation}:{floor}:{index}` from rotation one on; the floor's
-own id and every event id are unchanged by rotation.
+own id and every event id are unchanged by rotation. A spawn, a persona and a
+boss may each carry an attribute block and a resist map; see "Attributes and
+resistance on hostiles" below.
 
 `rotation.json` is the rotation grammar: a reply is `{"moves": [...]}`, each
 move a `roster_mix` (one floor's `shift`, clamped to -0.25..+0.25; positive
@@ -139,6 +141,55 @@ exposes it (`UNEXPOSED_SIMPLE_EFFECT_FIELDS` in
 `oracle/isekai_oracle/invention/schema.py`), so no prompt hash moves.
 
 S1 must be deployed on every reader (oracle models, game validator, persisted-row loaders) before B4 or A3 emits a typed event, and a rollback past the first typed event is unsafe.
+
+## Attributes and resistance on hostiles (RFC 0012 S2)
+
+A `spawn`, a `persona` and a `boss` in a floor document may each carry two
+optional keys, so a gap (D-GAP) has another side and a typed strike has
+something to land against. The `floor_event` miniboss carries neither.
+
+- `attributes` is the six attributes `dex`, `str`, `wis`, `cha`, `con`, `lck`,
+  all six together or none (`$defs/attribute_block`), the way the refresh
+  frame's attributes travel. Each is a whole number on the 0..100 scale,
+  inclusive (`$defs/attribute_score`), an absolute value rather than a bonus
+  over a base. The refresh frame's own `attributes` is unchanged by this.
+- `resist` maps a damage type to a number in the closed range -1..1
+  (`$defs/resist`): negative is a weakness, 0 is none, 1 is full, and damage of
+  that type is multiplied by one minus the value, so 0.5 deals half and -0.5
+  one and a half times. Its keys are `common.json#/$defs/damage_type`; `dark`
+  and `light` are accepted, though A2 does not derive them. A type left out is
+  0, and `{}` means the same as absent.
+
+Both are optional and never null: absent means the body carries no attributes
+and no resistance and behaves exactly as before. A document without either key
+dumps byte-identically to one written before they existed; a block that is
+present round-trips by JSON equality (a resist of `1` dumps as `1.0`). A
+persona and her neutral spawn may each carry a block, with different values,
+and nothing checks one against the other: which governs is A2's and B3's call,
+not this contract's. Nothing generates a block yet.
+
+A value off the scale and a value out of the range are refused with distinct
+signals. On the oracle, pydantic reports `type == "attribute_outside_scale"`
+at `loc` `(..., "attributes", "<attr>")` and `type == "resist_outside_range"`
+at `(..., "resist", "<type>")`; a key outside the damage types is an `enum`
+error. In the game, the messages are
+`<where>.attributes.<attr>: attribute_outside_scale (0..100)` and
+`<where>.resist.<type>: resist_outside_range (-1..1)`, and a key outside the
+damage types reads `<where>.resist: <key> is not a legal damage type`.
+
+The bounds are written in three places: `floor.json`, the oracle's
+`contract/floor.py` (`ATTRIBUTE_SCALE_MIN`/`MAX`, `RESIST_MIN`/`MAX`) and the
+game's `ContractFloorChecks`. `test_floor_stat_block.py` holds the schema to the
+oracle's constants; fixture `10_stat_block_at_its_bounds.json` (accepted) and
+invalid fixtures 18, 19, 24 and 25 (one past each bound) hold the game's copy
+to the schema through the drift matrix.
+
+Rolling deploy: this is reader-first, like S1. A reader that predates the keys
+refuses a stored floor carrying one: an older oracle's models forbid unknown
+keys (`extra="forbid"`) and answer the floor route with an error, and an
+installed older game build's `ContractChecks.shape` reports `unexpected key`,
+which D-JOIN makes a floor that fails at once. Nothing may write a block (A2,
+#690) until this build is on every oracle and every installed game.
 
 ## Shipped data
 
