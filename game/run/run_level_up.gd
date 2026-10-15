@@ -129,6 +129,7 @@ static func canned_fallback_log_line(actor_id: String, reason: String, elapsed_m
 
 func _ready() -> void:
 	OracleLink.offer_received.connect(_on_offer_received)
+	OracleLink.offer_status_received.connect(_on_offer_status)
 	SkillLedger.skill_granted.connect(_on_skill_granted)
 	# The sibling by path rather than through `_run_state()`: a parent's
 	# `@onready` vars — `Arena.run_state` among them — are assigned only after
@@ -471,15 +472,18 @@ func _render_level_up(player: PlayerActor, choices: Array, mode: int, offer_id: 
 		_presented_menu[player.actor_id] = {
 			"choices": choices.duplicate(true), "mode": mode, "offer_id": offer_id
 		}
+	var wait_state := ""
+	if mode == LevelUpScreen.Mode.LISTENING:
+		wait_state = OracleLink.offer_state(offer_id)
 	var peer_id := player.owner_peer_id
 	if peer_id == multiplayer.get_unique_id():
 		var screen := player._level_up_screen()
 		if screen != null:
-			screen.open(player, choices, mode, offer_id)
+			screen.open(player, choices, mode, offer_id, wait_state)
 		return
 	if arena.run_state._peer_is_connected(peer_id):
 		_present_level_up.rpc_id(
-			peer_id, peer_id, choices, arena.run_state.snapshot(), mode, offer_id
+			peer_id, peer_id, choices, arena.run_state.snapshot(), mode, offer_id, wait_state
 		)
 
 
@@ -518,7 +522,12 @@ func _fallback_to_canned(actor_id: String, reason: String) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _present_level_up(
-	target_peer_id: int, choices: Array, run_snapshot: Dictionary, mode: int, offer_id: String
+	target_peer_id: int,
+	choices: Array,
+	run_snapshot: Dictionary,
+	mode: int,
+	offer_id: String,
+	wait_state: String,
 ) -> void:
 	var player := _run_state()._apply_run_snapshot(target_peer_id, run_snapshot)
 	if player == null:
@@ -526,7 +535,7 @@ func _present_level_up(
 	var screen := player._level_up_screen()
 	if screen == null:
 		return
-	screen.open(player, choices, mode, offer_id)
+	screen.open(player, choices, mode, offer_id, wait_state)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -659,6 +668,17 @@ func _on_offer_received(
 		return
 	print("oracle: offer %s cached late for next level-up" % offer_id)
 	state["late_offer"] = {"offer_id": offer_id, "candidates": candidates}
+
+
+## Re-renders a menu still LISTENING for `offer_id`, which reads the status from
+## `OracleLink`'s cache (RFC 0012 A10, D-WALL). Presentation only: the stamp is a
+## flag here, no clock is read, and a menu that has fallen back or been answered
+## no longer matches, so a late status never clobbers it.
+func _on_offer_status(offer_id: String, actor_id: String, _state: String) -> void:
+	var slot: Dictionary = _offer_state.get(actor_id, {})
+	if String(slot.get("offer_id", "")) != offer_id or int(slot.get("listening_until_ms", 0)) <= 0:
+		return
+	_rerender_open_menu(actor_id, [], LevelUpScreen.Mode.LISTENING, offer_id)
 
 
 ## The oracle pick. `call_local` and invoked the same way from every peer: there
