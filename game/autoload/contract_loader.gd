@@ -114,10 +114,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractDecayChecks._validate_decay_debt(clean, "decay_debt", errors)
 		"decay_distribution":
 			ContractDecayChecks._validate_decay_distribution(clean, "decay_distribution", errors)
-		"link_message":
+		ContractLoader.LINK_MESSAGE_DOC_TYPE:
 			ContractLinkChecks._validate_link_message(
 				clean,
-				"link_message",
+				ContractLoader.LINK_MESSAGE_DOC_TYPE,
 				errors,
 				_verbs,
 				_backlash_ops,
