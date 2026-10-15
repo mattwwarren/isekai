@@ -6,7 +6,10 @@ and resolve byte-identically to before. ``fixtures/budget/pre_net_resolutions.js
 holds, one JSON line per recorded fixture, what the *un-netted* budget priced
 and resolved for it at every budget below; it was captured at the commit before
 netting landed, so it is evidence of the old behaviour and never regenerated
-from the code under test.
+from the code under test. The three rows for the RFC 0012 S3 typed-condition
+fixtures (``effect/10`` to ``effect/12``) were appended after netting, by this
+module's ``snapshot()``: they carry no drawback, so the netted and the
+un-netted budget agree on them, and no existing row was regenerated.
 
 The set is the committed contract skill and effect fixtures, the recorded
 invention replies that are bare JSON with an ``effects`` array, and the
@@ -59,6 +62,9 @@ EFFECT_IDS = (
     "effect/07_attr_con",
     "effect/08_attr_lck",
     "effect/09_simple_typed",
+    "effect/10_when_every_event_field",
+    "effect/11_when_world_fields",
+    "effect/12_aura_when_world_field",
 )
 INVENTION_IDS = (
     "invention/8fc4d9ce6f05830d",
@@ -145,7 +151,7 @@ def _goldens() -> dict[str, dict[str, Any]]:
 
 
 def test_the_recorded_fixture_set_is_exactly_the_known_ids() -> None:
-    assert len(RECORDED_IDS) == len(set(RECORDED_IDS)) == 28
+    assert len(RECORDED_IDS) == len(set(RECORDED_IDS)) == 31
     assert set(load_recorded_effects()) == set(RECORDED_IDS)
     assert set(_goldens()) == set(RECORDED_IDS)
 

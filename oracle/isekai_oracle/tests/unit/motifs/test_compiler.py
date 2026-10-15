@@ -100,3 +100,64 @@ def test_malformed_motifs_are_rejected_naming_the_field(case: tuple[str, dict[st
 def test_a_non_mapping_document_is_rejected() -> None:
     with pytest.raises(MotifCompileError):
         compile_motif({"id": "nope"})
+
+
+def _with_where(where: dict[str, Any]) -> dict[str, Any]:
+    return {**CONTEXT_DOC, "pattern": {**CONTEXT_DOC["pattern"], "where": where}}
+
+
+CONDITION_REJECTIONS: list[tuple[str, dict[str, Any], str, str]] = [
+    (
+        "world field in where",
+        {"all": [{"field": "hp_pct", "op": "lt", "value": 25}, {"field": "terrain", "op": "eq", "value": "heat"}]},
+        "condition_world_field_in_where",
+        "Condition field terrain reads the world and is legal under an effect's when only.",
+    ),
+    (
+        "unknown field",
+        {"field": "a model-invented field", "op": "eq", "value": 1},
+        "condition_unknown_field",
+        "A condition names a field the contract does not have.",
+    ),
+    (
+        "wrong value type",
+        {"not": {"field": "enemies_in_range", "op": "ge", "value": "a model-invented value"}},
+        "condition_value_type",
+        "The value of a condition on enemies_in_range is not the type that field holds.",
+    ),
+]
+
+
+@pytest.mark.parametrize("case", CONDITION_REJECTIONS, ids=lambda case: case[0])
+def test_a_bad_where_carries_its_condition_code(case: tuple[str, dict[str, Any], str, str]) -> None:
+    """RFC 0012 S3: the code is read off the error type; the message is a fixed sentence, never the model's value."""
+    _label, where, code, sentence = case
+
+    with pytest.raises(MotifCompileError) as excinfo:
+        compile_motif(_with_where(where))
+
+    assert excinfo.value.code == code
+    assert sentence in str(excinfo.value)
+    assert "a model-invented" not in str(excinfo.value)
+
+
+def test_a_non_condition_refusal_carries_no_code() -> None:
+    with pytest.raises(MotifCompileError) as excinfo:
+        compile_motif(_without(SEQUENCE_DOC, "steps"))
+
+    assert excinfo.value.code is None
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        {"field": "social_break", "op": "eq", "value": "yield"},
+        {"field": "red", "op": "ne", "value": None},
+        {"field": "red", "op": "eq", "value": {"deficit_pct": 10, "chance": 0.5, "success": False}},
+    ],
+    ids=["social_break", "red ne null", "red eq roll"],
+)
+def test_a_where_on_a_resolution_field_compiles(where: dict[str, Any]) -> None:
+    compiled = compile_motif(_with_where(where))
+
+    assert compiled.motif.kind is MotifKind.CONTEXT
