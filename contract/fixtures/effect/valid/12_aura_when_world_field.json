@@ -1,0 +1,6 @@
+{
+  "form": "aura",
+  "radius": 120,
+  "disposition_delta": 0.2,
+  "when": { "field": "terrain", "op": "ne", "value": "shock" }
+}

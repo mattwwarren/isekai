@@ -13,15 +13,30 @@ import copy
 import json
 from typing import Any, cast
 
-from isekai_oracle.contract.common import TARGET_PATHS, EffectOp
+from isekai_oracle.contract.common import TARGET_PATHS, WHEN_CONDITION_FIELDS, WORLD_CONDITION_FIELDS, EffectOp
 from isekai_oracle.contract.event import EventCtx
 from isekai_oracle.contract.rotation import Rotation
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.skills import clamps
 
 MODEL_OWNED_FIELDS = ("name", "flavor", "effects", "costs", "decay_class")
-CONDITION_FIELDS = tuple(sorted(name for name, field in EventCtx.model_fields.items() if field.is_required()))
-"""The context available before a verb resolves; red/social_break arrive afterward."""
+UNEXPOSED_CONDITION_FIELDS = WORLD_CONDITION_FIELDS
+"""Contract ``when`` fields the model is not shown yet (D-SCHEMA, RFC 0012 S3).
+
+The contract's ``when`` admits the three world fields, and they are held back
+here so the derived schema and every recorded prompt hash stay byte-identical.
+Until A5 (#694) prices a world condition it costs what any conditional costs
+(``budget.CONDITIONAL_DISCOUNT``), so exposure must not land before A5. #725
+exposes them and deletes this constant. ``_condition_schema`` reads
+``context["properties"][field]`` from ``EventCtx``, so exposing a world field
+needs a type source the model schema does not have today.
+"""
+CONDITION_FIELDS = tuple(sorted(f for f in WHEN_CONDITION_FIELDS if f not in UNEXPOSED_CONDITION_FIELDS))
+"""The ``when`` fields the model is shown: the contract's event fields, known before a verb resolves.
+
+``red`` and ``social_break`` arrive afterward and are never legal under a
+``when``; the world fields are held back by ``UNEXPOSED_CONDITION_FIELDS``.
+"""
 UNEXPOSED_SIMPLE_EFFECT_FIELDS = ("damage_type",)
 """Contract fields of a simple effect the model is not shown yet (D-SCHEMA).
 

@@ -1,0 +1,8 @@
+{
+  "_reason": "target_kind is an enum, not a number, so the ordering op lt is not legal on it; only eq, ne and in are",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "target_kind", "op": "lt", "value": "hostile" },
+  "duration": "instant"
+}

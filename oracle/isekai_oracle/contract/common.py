@@ -7,9 +7,19 @@ two enumerations still match, so drift is a test failure rather than a mystery.
 from __future__ import annotations
 
 import enum
-from typing import Annotated, Any, Literal
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Annotated, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 
 class Verb(enum.StrEnum):
@@ -239,6 +249,175 @@ class ContractModel(BaseModel):
         return data
 
 
+EVENT_CONDITION_FIELDS: frozenset[str] = frozenset(
+    {
+        "hp_pct",
+        "mana_pct",
+        "exhaustion",
+        "distance",
+        "enemies_in_range",
+        "ms_since_last_verb",
+        "telegraph_tier",
+        "floor",
+        "target_kind",
+        "last_verbs",
+        "target_will_pct",
+    }
+)
+"""The event-context fields known before a verb resolves: ``EventCtx``'s required fields (RFC 0012 S3).
+
+Legal in a motif's ``where`` and an effect's ``when``. Mirrors
+``common.json#/$defs/event_condition_field``.
+"""
+RESOLUTION_CONDITION_FIELDS: frozenset[str] = frozenset({"red", "social_break"})
+"""Populated only once the verb resolves, so legal in a motif's ``where`` only.
+
+An effect's ``when`` is evaluated before resolution, where neither exists, so a
+``when`` on either would always be false. Mirrors
+``common.json#/$defs/resolution_condition_field``.
+"""
+WORLD_CONDITION_FIELDS: frozenset[str] = frozenset({"terrain", "last_damage_type", "opponents_in_reach"})
+"""Read off the world rather than the event, so legal in an effect's ``when`` only.
+
+A motif's ``where`` is evaluated over a replayed event's ctx, which carries no
+world state (D-READ, an RFC 0012 proposal). ``terrain`` and
+``last_damage_type`` hold a ``DamageType`` (D-TYPE). Mirrors
+``common.json#/$defs/world_condition_field``.
+"""
+WHERE_CONDITION_FIELDS: frozenset[str] = EVENT_CONDITION_FIELDS | RESOLUTION_CONDITION_FIELDS
+WHEN_CONDITION_FIELDS: frozenset[str] = EVENT_CONDITION_FIELDS | WORLD_CONDITION_FIELDS
+
+CONDITION_UNKNOWN_FIELD = "condition_unknown_field"
+"""A leaf names a field in neither placement's set -- an attribute, a top-level Event key, an invention."""
+CONDITION_VALUE_TYPE = "condition_value_type"
+"""A leaf's value is not the type its field holds, or its op is not one the field holds."""
+CONDITION_WORLD_FIELD_IN_WHERE = "condition_world_field_in_where"
+"""A world field in a motif's ``where``, at any depth."""
+CONDITION_RESOLUTION_FIELD_IN_WHEN = "condition_resolution_field_in_when"
+"""``red`` or ``social_break`` in an effect's ``when``, at any depth."""
+CONDITION_ERROR_TYPES: frozenset[str] = frozenset(
+    {
+        CONDITION_UNKNOWN_FIELD,
+        CONDITION_VALUE_TYPE,
+        CONDITION_WORLD_FIELD_IN_WHERE,
+        CONDITION_RESOLUTION_FIELD_IN_WHEN,
+    }
+)
+"""The pydantic error types a condition raises, read as codes by the skill validator and the motif compiler.
+
+Each message is a fixed sentence (the rule ``floors/rotation_moves.py``
+records): only ``{field}`` and ``{op}`` are interpolated, and only once the
+field is known, so both are members of a closed vocabulary. Never the value,
+and never an unknown field's own string -- both are model-authored.
+"""
+
+_ORDERING_OPS = frozenset({ConditionOp.LT, ConditionOp.LE, ConditionOp.GT, ConditionOp.GE})
+_LAST_VERBS_LEN = 3
+_RED_ROLL_REQUIRED = frozenset({"deficit_pct", "chance", "success"})
+_RED_ROLL_KEYS = _RED_ROLL_REQUIRED | {"backlash_id"}
+
+
+def _is_number(value: object) -> bool:
+    """A JSON number: ``bool`` is an ``int`` to Python and never a number to the schema."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _is_bounded(value: object, low: float, high: float) -> bool:
+    return _is_number(value) and low <= cast("float", value) <= high
+
+
+def _is_member(value: object, vocabulary: type[enum.StrEnum]) -> bool:
+    return isinstance(value, str) and value in {member.value for member in vocabulary}
+
+
+def _is_will_pct(value: object) -> bool:
+    return value is None or _is_bounded(value, 0, PCT_MAX)
+
+
+def _is_target_kind(value: object) -> bool:
+    return _is_member(value, TargetKind)
+
+
+def _is_damage_type(value: object) -> bool:
+    return _is_member(value, DamageType)
+
+
+def _is_social_break(value: object) -> bool:
+    return value is None or _is_member(value, SocialBreakState)
+
+
+def _is_verb_triple(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) == _LAST_VERBS_LEN
+        and all(entry is None or _is_member(entry, Verb) for entry in value)
+    )
+
+
+def _is_red_roll(value: object) -> bool:
+    """``event.json``'s ``ctx.red``, which ``common.json#/$defs/red_roll`` restates, or null."""
+    if value is None:
+        return True
+    if not isinstance(value, dict) or not _RED_ROLL_REQUIRED <= set(value) <= _RED_ROLL_KEYS:
+        return False
+    backlash_id = value.get("backlash_id", "-")
+    return (
+        _is_bounded(value["deficit_pct"], 0, PCT_MAX)
+        and _is_bounded(value["chance"], 0, 1)
+        and isinstance(value["success"], bool)
+        and isinstance(backlash_id, str)
+        and len(backlash_id) >= 1
+    )
+
+
+@dataclass(frozen=True)
+class _FieldRule:
+    """What one condition field holds: the ``eq``/``ne`` value (and each ``in`` item), and whether it orders.
+
+    The predicates are hand-written rather than pydantic types so that no value
+    is coerced and the verdict is the JSON Schema's: a list only, never a tuple,
+    and a boolean is never a number. An ordering op always compares against a
+    plain number, even on ``target_will_pct``, whose equality values are bounded.
+    """
+
+    holds: Callable[[object], bool]
+    ordered: bool = False
+
+
+_NUMBER = _FieldRule(holds=_is_number, ordered=True)
+_CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
+    **dict.fromkeys(
+        (
+            "hp_pct",
+            "mana_pct",
+            "exhaustion",
+            "distance",
+            "enemies_in_range",
+            "ms_since_last_verb",
+            "telegraph_tier",
+            "floor",
+            "opponents_in_reach",
+        ),
+        _NUMBER,
+    ),
+    "target_kind": _FieldRule(holds=_is_target_kind),
+    "last_verbs": _FieldRule(holds=_is_verb_triple),
+    "target_will_pct": _FieldRule(holds=_is_will_pct, ordered=True),
+    "social_break": _FieldRule(holds=_is_social_break),
+    "red": _FieldRule(holds=_is_red_roll),
+    "terrain": _FieldRule(holds=_is_damage_type),
+    "last_damage_type": _FieldRule(holds=_is_damage_type),
+}
+
+
+def _value_holds(rule: _FieldRule, op: ConditionOp, value: object) -> bool:
+    if op is ConditionOp.IN:
+        return isinstance(value, list) and all(rule.holds(item) for item in value)
+    if op in _ORDERING_OPS:
+        return _is_number(value)
+    return rule.holds(value)
+
+
 class AllCondition(ContractModel):
     all: list[Condition]
 
@@ -252,10 +431,37 @@ class NotCondition(ContractModel):
 
 
 class LeafCondition(ContractModel):
-    field: str = Field(min_length=1)
+    """One comparison of a typed event-context or world field (RFC 0012 S3).
+
+    The leaf knows its field, not its placement: it refuses a field in neither
+    set, an op the field does not hold and a value of the wrong type, in that
+    order. Whether the field is legal where the leaf sits is the placement's
+    check (``ContextPattern.where``, ``SimpleEffect.when``, ``AuraEffect.when``).
+    """
+
+    field: str
     op: ConditionOp
     # Ellipsis, not a bare annotation: `Any` with no default would otherwise be optional.
     value: Any = Field(...)
+
+    @model_validator(mode="after")
+    def _field_op_and_value_are_typed(self) -> LeafCondition:
+        rule = _CONDITION_FIELD_RULES.get(self.field)
+        if rule is None:
+            raise PydanticCustomError(CONDITION_UNKNOWN_FIELD, "A condition names a field the contract does not have.")
+        if self.op in _ORDERING_OPS and not rule.ordered:
+            raise PydanticCustomError(
+                CONDITION_VALUE_TYPE,
+                "Op {op} is not legal on condition field {field}.",
+                {"op": self.op.value, "field": self.field},
+            )
+        if not _value_holds(rule, self.op, self.value):
+            raise PydanticCustomError(
+                CONDITION_VALUE_TYPE,
+                "The value of a condition on {field} is not the type that field holds.",
+                {"field": self.field},
+            )
+        return self
 
 
 Condition = AllCondition | AnyCondition | NotCondition | LeafCondition
@@ -263,3 +469,44 @@ Condition = AllCondition | AnyCondition | NotCondition | LeafCondition
 AllCondition.model_rebuild()
 AnyCondition.model_rebuild()
 NotCondition.model_rebuild()
+
+
+def condition_leaves(condition: Condition) -> Iterator[LeafCondition]:
+    """Every leaf of a condition tree, at any depth under ``all``, ``any`` and ``not``."""
+    if isinstance(condition, AllCondition):
+        for branch in condition.all:
+            yield from condition_leaves(branch)
+    elif isinstance(condition, AnyCondition):
+        for branch in condition.any:
+            yield from condition_leaves(branch)
+    elif isinstance(condition, NotCondition):
+        yield from condition_leaves(condition.not_)
+    else:
+        yield condition
+
+
+def refuse_world_fields(condition: Condition) -> Condition:
+    """A motif's ``where`` placement check: no world field at any depth."""
+    for leaf in condition_leaves(condition):
+        if leaf.field in WORLD_CONDITION_FIELDS:
+            raise PydanticCustomError(
+                CONDITION_WORLD_FIELD_IN_WHERE,
+                "Condition field {field} reads the world and is legal under an effect's when only.",
+                {"field": leaf.field},
+            )
+    return condition
+
+
+def refuse_resolution_fields(condition: Condition | None) -> Condition | None:
+    """An effect's ``when`` placement check: neither ``red`` nor ``social_break`` at any depth."""
+    if condition is None:
+        return None
+    for leaf in condition_leaves(condition):
+        if leaf.field in RESOLUTION_CONDITION_FIELDS:
+            raise PydanticCustomError(
+                CONDITION_RESOLUTION_FIELD_IN_WHEN,
+                "Condition field {field} is known only after the verb resolves "
+                "and is legal under a motif's where only.",
+                {"field": leaf.field},
+            )
+    return condition

@@ -1,11 +1,18 @@
 """Evaluate a contract ``Condition`` tree against one event's context snapshot.
 
 ``Condition`` is shared with ``Effect.when``, so this evaluator is deliberately
-free of motif vocabulary: it reads a flat mapping and returns a verdict. An
-unknown field, an ordering comparison against a non-number, or a membership test
-against a scalar all evaluate to ``False`` rather than raising -- a motif is a
-predicate over gameplay, and a context that simply does not carry the field has
-not satisfied it.
+free of motif vocabulary: it reads a flat mapping and returns a verdict. Only a
+motif's ``where`` reaches it today, over ``EventCtx.model_dump``.
+
+Validation is the gate (RFC 0012 S3): a validated leaf names a field of the
+closed enum, an op that field holds and a value of its type, so an unknown
+field, an ordering comparison against a non-number and a membership test
+against a scalar never arrive from a document. They still evaluate to
+``False`` rather than raising, for a leaf built without validation. A known
+field the context does not carry (``red`` and ``social_break`` when unset)
+also evaluates ``False`` under every op, ``ne`` included, so ``not`` over an
+absent field is ``True`` -- a motif is a predicate over gameplay, and a context
+that simply does not carry the field has not satisfied it.
 """
 
 from __future__ import annotations

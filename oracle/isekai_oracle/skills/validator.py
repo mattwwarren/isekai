@@ -16,7 +16,7 @@ import pydantic
 from pydantic import JsonValue
 from pydantic_core import ErrorDetails
 
-from isekai_oracle.contract.common import EffectOp
+from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, EffectOp
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.skills import budget, clamps
@@ -33,6 +33,22 @@ key draws the same pydantic ``enum`` error on the union's simple member, and
 keeps the generic ``schema`` code. Unreachable from a live reply until A3
 exposes the field; the derived schema refuses it first.
 """
+
+_UNION_MEMBER_SEGMENTS = frozenset(
+    {
+        "SimpleEffect",
+        "ChainEffect",
+        "ConvertEffect",
+        "AuraEffect",
+        "AllCondition",
+        "AnyCondition",
+        "NotCondition",
+        "LeafCondition",
+    }
+)
+"""The ``loc`` segments pydantic adds for a member of the effect and condition unions."""
+_VALIDATOR_SEGMENT_PREFIX = "function-after["
+"""The ``loc`` segment a ``model_validator(mode="after")`` error carries (``LeafCondition``'s)."""
 
 
 @dataclass(frozen=True)
@@ -60,7 +76,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     try:
         skill = Skill.model_validate(document)
     except pydantic.ValidationError as exc:
-        errors = [_schema_error(detail, document) for detail in exc.errors()]
+        errors = _condition_errors(exc.errors()) or [_schema_error(detail, document) for detail in exc.errors()]
         return _rejected(skill_doc, errors, scaled_by=1.0, power=0.0)
 
     forbidden = _forbidden_op_errors(skill.effects)
@@ -105,6 +121,39 @@ def _truncate_prose(skill_doc: Mapping[str, JsonValue]) -> dict[str, Any]:
         if isinstance(value, str):
             document[field] = value[:limit]
     return document
+
+
+def _condition_errors(details: Sequence[ErrorDetails]) -> list[ValidationError]:
+    """A typed condition's refusals alone, each once, coded by its own type (RFC 0012 S3).
+
+    The effects union is plain, so one bad ``when`` is reported once per
+    effect-form member that has a ``when`` (and the condition union once per
+    tree node); dropping the member and validator segments from the path
+    collapses those copies to one per (path, code). Any condition error hides
+    every other ``schema`` error on the same skill: the reply is refused and
+    never retried either way (D-SCHEMA), and the survivors name the real cause.
+    Empty when no condition error is present, so the generic mapping below,
+    S1's relabel included, is unchanged.
+    """
+    seen: set[tuple[str, str]] = set()
+    errors: list[ValidationError] = []
+    for detail in details:
+        if detail["type"] not in CONDITION_ERROR_TYPES:
+            continue
+        key = (_normalised_path(detail["loc"]), detail["type"])
+        if key in seen:
+            continue
+        seen.add(key)
+        errors.append(ValidationError(code=detail["type"], path=key[0], message=detail["msg"]))
+    return errors
+
+
+def _normalised_path(loc: Sequence[int | str]) -> str:
+    return ".".join(
+        str(part)
+        for part in loc
+        if part not in _UNION_MEMBER_SEGMENTS and not str(part).startswith(_VALIDATOR_SEGMENT_PREFIX)
+    )
 
 
 def _schema_error(detail: ErrorDetails, document: Mapping[str, Any]) -> ValidationError:

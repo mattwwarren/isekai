@@ -19,6 +19,7 @@ from isekai_oracle.contract.common import (
     EffectForm,
     EffectOp,
     Verb,
+    refuse_resolution_fields,
 )
 
 
@@ -57,6 +58,12 @@ class SimpleEffect(ContractModel):
             raise ValueError(msg)
         return value
 
+    @field_validator("when", mode="after")
+    @classmethod
+    def _when_reads_no_resolution_field(cls, value: Condition | None) -> Condition | None:
+        """A ``when`` is evaluated before the verb resolves (``common.json#/$defs/condition``, RFC 0012 S3)."""
+        return refuse_resolution_fields(value)
+
 
 class ChainEffect(ContractModel):
     """One verb opens a window in which another is cheaper or stronger."""
@@ -81,6 +88,12 @@ class AuraEffect(ContractModel):
     radius: Annotated[float, Field(ge=0)]
     disposition_delta: float
     when: Condition | None
+
+    @field_validator("when", mode="after")
+    @classmethod
+    def _when_reads_no_resolution_field(cls, value: Condition | None) -> Condition | None:
+        """The same placement as a simple effect's ``when``: evaluated before the verb resolves."""
+        return refuse_resolution_fields(value)
 
 
 Effect = SimpleEffect | ChainEffect | ConvertEffect | AuraEffect

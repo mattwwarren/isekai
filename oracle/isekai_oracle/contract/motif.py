@@ -10,7 +10,15 @@ from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
 
-from isekai_oracle.contract.common import Condition, ContractModel, MotifKind, NonEmptyStr, Outcome, Verb
+from isekai_oracle.contract.common import (
+    Condition,
+    ContractModel,
+    MotifKind,
+    NonEmptyStr,
+    Outcome,
+    Verb,
+    refuse_world_fields,
+)
 
 Turns = Annotated[int, Field(ge=0)]
 """A count of the acting body's own turns (``Event.actor_turn``), never the clock (D-WALL)."""
@@ -47,6 +55,11 @@ class ContextPattern(ContractModel):
     verb: Verb
     outcome: Outcome | None = None
     where: Condition
+    """Evaluated over a recorded event's ctx (``common.json#/$defs/where_condition``, RFC 0012 S3).
+
+    So ``red`` and ``social_break`` are legal here and the world fields are
+    not: a replayed event carries no world state.
+    """
 
     @field_validator("outcome", mode="before")
     @classmethod
@@ -56,6 +69,11 @@ class ContextPattern(ContractModel):
             msg = "outcome must be omitted, not null: absent means any outcome matches this step"
             raise ValueError(msg)
         return value
+
+    @field_validator("where", mode="after")
+    @classmethod
+    def _where_reads_no_world_field(cls, value: Condition) -> Condition:
+        return refuse_world_fields(value)
 
 
 class FrequencyPattern(ContractModel):

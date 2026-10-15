@@ -1,0 +1,21 @@
+{
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.1,
+  "when": {
+    "all": [
+      { "field": "hp_pct", "op": "lt", "value": 50 },
+      { "field": "mana_pct", "op": "ge", "value": -20 },
+      { "field": "exhaustion", "op": "le", "value": 40 },
+      { "field": "distance", "op": "lt", "value": 64.5 },
+      { "field": "enemies_in_range", "op": "in", "value": [1, 2, 3] },
+      { "field": "ms_since_last_verb", "op": "gt", "value": 500 },
+      { "field": "telegraph_tier", "op": "ne", "value": 0 },
+      { "field": "floor", "op": "eq", "value": 2 },
+      { "field": "target_kind", "op": "in", "value": ["hostile", "neutral"] },
+      { "field": "last_verbs", "op": "eq", "value": ["dodge", null, null] },
+      { "field": "target_will_pct", "op": "ne", "value": null }
+    ]
+  },
+  "duration": "instant"
+}

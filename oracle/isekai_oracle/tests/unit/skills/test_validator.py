@@ -13,7 +13,8 @@ import pytest
 from isekai_oracle.contract import validate as contract_validate
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN
-from isekai_oracle.skills import validator
+from isekai_oracle.invention.schema import UNEXPOSED_CONDITION_FIELDS
+from isekai_oracle.skills import budget, validator
 from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
 
 VALIDATOR_LOGGER = "isekai_oracle.skills.validator"
@@ -301,6 +302,101 @@ def test_a_typed_simple_effect_is_judged_exactly_as_an_untyped_one() -> None:
     assert effect.damage_type == "heat"
     assert typed.power_total == untyped.power_total
     assert typed.scaled_by == untyped.scaled_by
+
+
+def _skill_with_when(when: dict[str, Any], *, aura: bool = False) -> dict[str, Any]:
+    document = make_skill_doc([make_aura() if aura else make_simple()])
+    document["effects"][0]["when"] = when
+    return document
+
+
+CONDITION_CODE_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("condition_unknown_field", {"field": "mood", "op": "eq", "value": "angry"}),
+    ("condition_unknown_field", {"field": "attr.dex", "op": "ge", "value": 3}),
+    ("condition_value_type", {"field": "hp_pct", "op": "lt", "value": "low"}),
+    ("condition_value_type", {"field": "target_kind", "op": "lt", "value": "hostile"}),
+    ("condition_resolution_field_in_when", {"field": "social_break", "op": "eq", "value": "yield"}),
+    ("condition_resolution_field_in_when", {"field": "red", "op": "ne", "value": None}),
+]
+
+
+@pytest.mark.parametrize("aura", [False, True], ids=["simple", "aura"])
+@pytest.mark.parametrize("case", CONDITION_CODE_CASES, ids=lambda case: f"{case[0]}-{case[1]['field']}")
+def test_a_bad_condition_has_its_own_code_reported_once(case: tuple[str, dict[str, Any]], aura: bool) -> None:
+    """RFC 0012 S3: the plain effect union reports a bad ``when`` once per member; it is named once."""
+    code, when = case
+
+    for nested in (when, {"all": [{"field": "hp_pct", "op": "lt", "value": 50}, {"not": when}]}):
+        result = validator.validate(
+            _skill_with_when(nested, aura=aura), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        )
+
+        assert result.accepted is None
+        assert [error.code for error in result.errors] == [code]
+        (error,) = result.errors
+        assert error.path.startswith("effects.0.when")
+        assert "mood" not in error.message
+        assert "low" not in error.message
+
+
+def test_the_normalised_path_drops_union_members_and_validator_segments() -> None:
+    result = validator.validate(
+        _skill_with_when({"not": {"field": "mood", "op": "eq", "value": 1}}),
+        difficulty_tier=HIGH_TIER,
+        lineage_depth=HIGH_DEPTH,
+    )
+
+    assert [error.path for error in result.errors] == ["effects.0.when.not"]
+
+
+def test_a_condition_error_hides_the_other_schema_errors_on_the_same_skill() -> None:
+    """Documented choice: the reply is refused and never retried either way (D-SCHEMA); the cause survives."""
+    document = _skill_with_when({"field": "mood", "op": "eq", "value": 1})
+    del document["trigger"]
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert {error.code for error in result.errors} == {"condition_unknown_field"}
+
+
+@pytest.mark.parametrize("builder", [make_chain, make_convert], ids=["chain", "convert"])
+def test_a_chain_or_convert_error_keeps_the_schema_code(builder: Callable[[], Effect]) -> None:
+    document = make_skill_doc([builder()])
+    document["effects"][0]["window_ms" if builder is make_chain else "ratio"] = "soon"
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert result.accepted is None
+    assert {error.code for error in result.errors} == {"schema"}
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        {"field": "terrain", "op": "eq", "value": "heat"},
+        {"field": "last_damage_type", "op": "in", "value": ["chill", "shock"]},
+        {"field": "opponents_in_reach", "op": "lt", "value": 2},
+    ],
+    ids=lambda when: when["field"],
+)
+def test_a_world_field_when_is_accepted_and_costed_like_any_conditional(when: dict[str, Any]) -> None:
+    """Held back from the model until #725, so until A5 (#694) prices it, it is any conditional's price.
+
+    Asserting the hold-back first means exposing the fields forces this test
+    to be revisited rather than silently pricing a world condition as cheap.
+    """
+    assert when["field"] in UNEXPOSED_CONDITION_FIELDS
+    world = validator.validate(_skill_with_when(when), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+    event = validator.validate(
+        _skill_with_when({"field": "hp_pct", "op": "lt", "value": 30}),
+        difficulty_tier=HIGH_TIER,
+        lineage_depth=HIGH_DEPTH,
+    )
+
+    assert world.accepted is not None
+    assert event.accepted is not None
+    assert budget.normalize_effect(world.accepted.effects[0]) == budget.normalize_effect(event.accepted.effects[0])
+    assert world.power_total == event.power_total
 
 
 REJECTION_CASES: list[tuple[str, dict[str, Any]]] = [

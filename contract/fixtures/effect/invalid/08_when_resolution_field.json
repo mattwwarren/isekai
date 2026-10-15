@@ -1,0 +1,8 @@
+{
+  "_reason": "social_break is known only after the verb resolves, and an effect's when is evaluated before that, so it is legal under a motif's where only",
+  "target": "verb.persuade.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "social_break", "op": "eq", "value": "yield" },
+  "duration": "instant"
+}

@@ -1,0 +1,26 @@
+{
+  "id": "motif:strike-every-where-field",
+  "kind": "context",
+  "threshold": 4,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": {
+      "all": [
+        { "field": "hp_pct", "op": "lt", "value": 50 },
+        { "field": "mana_pct", "op": "lt", "value": 0 },
+        { "field": "exhaustion", "op": "ge", "value": 10 },
+        { "field": "distance", "op": "le", "value": 48 },
+        { "field": "enemies_in_range", "op": "ge", "value": 2 },
+        { "field": "ms_since_last_verb", "op": "lt", "value": 1500 },
+        { "field": "telegraph_tier", "op": "in", "value": [1, 2] },
+        { "field": "floor", "op": "gt", "value": 0 },
+        { "field": "target_kind", "op": "eq", "value": "hostile" },
+        { "field": "last_verbs", "op": "in", "value": [["dodge", "dodge", null], ["parry", null, null]] },
+        { "field": "target_will_pct", "op": "lt", "value": 40 },
+        { "field": "social_break", "op": "eq", "value": null },
+        { "field": "red", "op": "ne", "value": null }
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": {
+    "any": [
+      { "field": "terrain", "op": "eq", "value": "heat" },
+      { "field": "last_damage_type", "op": "in", "value": ["chill", "shock"] },
+      { "not": { "field": "opponents_in_reach", "op": "lt", "value": 2 } }
+    ]
+  },
+  "duration": 2000
+}

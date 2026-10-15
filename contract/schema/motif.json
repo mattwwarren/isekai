@@ -60,7 +60,7 @@
       "properties": {
         "verb": { "$ref": "common.json#/$defs/verb" },
         "outcome": { "$ref": "common.json#/$defs/outcome" },
-        "where": { "$ref": "common.json#/$defs/condition" }
+        "where": { "$ref": "common.json#/$defs/where_condition" }
       },
       "required": ["verb", "where"],
       "additionalProperties": false

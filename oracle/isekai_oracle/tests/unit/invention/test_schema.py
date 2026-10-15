@@ -10,12 +10,18 @@ import jsonschema
 import pytest
 
 from isekai_oracle.contract import validate
+from isekai_oracle.contract.common import EVENT_CONDITION_FIELDS, WHERE_CONDITION_FIELDS, WORLD_CONDITION_FIELDS
 from isekai_oracle.contract.skill import Provenance
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET
 from isekai_oracle.invention.messages import prompt_response_format
 from isekai_oracle.invention.parse import parse_skill_document
-from isekai_oracle.invention.prompt import effect_grammar_excerpt
-from isekai_oracle.invention.schema import rotation_output_schema, skill_output_schema
+from isekai_oracle.invention.prompt import effect_grammar_excerpt, motif_grammar_excerpt
+from isekai_oracle.invention.schema import (
+    CONDITION_FIELDS,
+    UNEXPOSED_CONDITION_FIELDS,
+    rotation_output_schema,
+    skill_output_schema,
+)
 from isekai_oracle.skills.validator import validate as validate_skill
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 
@@ -108,6 +114,43 @@ class TestTheDamageTypeIsHeldBack:
         dumped = validate.round_trip("skill", doc_fixture("skill", "valid", path.name))
 
         assert "damage_type" not in json.dumps(dumped)
+
+
+class TestTheWorldConditionFieldsAreHeldBack:
+    """RFC 0012 S3 types the contract's condition fields; the model's view of them does not move (D-SCHEMA).
+
+    The derived schema already bound each event field to its type, so only the
+    source of ``CONDITION_FIELDS`` changes. The world fields are held back by
+    ``UNEXPOSED_CONDITION_FIELDS`` until #725 exposes them, after A5 (#694)
+    prices them.
+    """
+
+    def test_condition_fields_are_the_contract_event_enum(self) -> None:
+        assert set(CONDITION_FIELDS) == EVENT_CONDITION_FIELDS
+        assert list(CONDITION_FIELDS) == sorted(
+            validate.load_schema("common")["$defs"]["event_condition_field"]["enum"]
+        )
+
+    def test_the_held_back_fields_are_the_world_fields(self) -> None:
+        assert UNEXPOSED_CONDITION_FIELDS == WORLD_CONDITION_FIELDS
+        assert not set(CONDITION_FIELDS) & UNEXPOSED_CONDITION_FIELDS
+
+    @pytest.mark.parametrize("field", sorted(WORLD_CONDITION_FIELDS))
+    def test_no_world_field_reaches_the_model(self, field: str) -> None:
+        assert f'"{field}"' not in json.dumps(skill_output_schema())
+
+    def test_the_damage_type_definition_stays_absent(self) -> None:
+        assert "DamageType" not in json.dumps(skill_output_schema())
+
+    @pytest.mark.parametrize("field", sorted(WORLD_CONDITION_FIELDS))
+    def test_a_world_field_when_is_refused_by_the_model_schema(self, field: str) -> None:
+        leaf = {"field": field, "op": "eq", "value": 1 if field == "opponents_in_reach" else "heat"}
+
+        assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(SIMPLE | {"when": leaf}))
+
+    def test_the_mining_prompt_advertises_exactly_the_where_fields(self) -> None:
+        """The mining excerpt and the compiler agree with no prompt hash moving (R2)."""
+        assert motif_grammar_excerpt()["context"]["fields"] == sorted(WHERE_CONDITION_FIELDS)
 
 
 @pytest.mark.parametrize("field", ["id", "trigger", "lineage", "provenance", "proficiency"])

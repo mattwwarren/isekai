@@ -1,0 +1,8 @@
+{
+  "_reason": "hp_pct holds a number, so a string value can never equal or order against it; the value type is bound per field in common.json",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "hp_pct", "op": "lt", "value": "low" },
+  "duration": "instant"
+}

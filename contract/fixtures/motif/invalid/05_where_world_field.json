@@ -1,0 +1,11 @@
+{
+  "_reason": "terrain reads the world, and a motif's where is evaluated over a replayed event's ctx, which carries no world state; a world field is legal under an effect's when only",
+  "id": "motif:dodge-on-heat",
+  "kind": "context",
+  "threshold": 5,
+  "decay_half_life_s": 900,
+  "pattern": {
+    "verb": "dodge",
+    "where": { "field": "terrain", "op": "eq", "value": "heat" }
+  }
+}
