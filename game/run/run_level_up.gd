@@ -73,10 +73,17 @@ const OFFER_TTL_MS := LISTENING_DEADLINE_MS + OFFER_TTL_MARGIN_MS
 ## to canned. Without it a dropped socket or a skill that fails validation would
 ## leave the only path to levelling up disabled forever.
 const GRANT_TIMEOUT_MS := 20_000
+## Why a menu fell back to canned (#671): the `reason=` of its log line. One per
+## caller of `_fallback_to_canned`; a caller that shows no canned menu has none.
+const REASON_LISTENING_DEADLINE := "listening_deadline"
+const REASON_OFFER_EXHAUSTED := "offer_exhausted"
+const REASON_GRANT_TIMEOUT := "grant_timeout"
 
-# `actor_id -> {offer_id, requested_at_ms, listening_until_ms, late_offer,
-# presented_offer_id, late_grant_skill_id}`. `offer_id` empty means no live
-# request; `late_offer` is `{offer_id, candidates}` for an answer that arrived
+# `actor_id -> {offer_id, requested_at_ms, listening_until_ms, listening_opened_ms,
+# late_offer, presented_offer_id, late_grant_skill_id}`. `offer_id` empty means no
+# live request; `listening_opened_ms` is when LISTENING opened (absent: not
+# waiting), kept because `listening_until_ms` is zeroed before a fallback reads it;
+# `late_offer` is `{offer_id, candidates}` for an answer that arrived
 # too late to show and is being kept for this actor's next level-up (A3);
 # `presented_offer_id` is the offer whose candidates are on screen right now,
 # which is what a pick is checked against. `late_grant_skill_id` is the skill a
@@ -96,6 +103,28 @@ var _next_offer_poll_ms := 0
 # rendered for a body with no `LevelUpScreen` here (a remote one). It says that
 # body's menu is up, and is what a re-present re-sends (R19, R20). Authority-only.
 var _presented_menu: Dictionary = {}
+
+
+## The print line a LISTENING open emits, factored out for the reason
+## `OracleLink.hello_log_line` is: a `print()` line's content is otherwise not
+## assertable. `prefetched` says the offer was already outstanding at the open.
+static func listening_open_log_line(
+	actor_id: String, offer_id: String, wait_ms: int, prefetched: bool
+) -> String:
+	return (
+		"level-up: %s listening open offer_id=%s wait_ms=%d source=%s"
+		% [actor_id, offer_id, wait_ms, "prefetched" if prefetched else "requested"]
+	)
+
+
+## The print line a canned fallback emits, factored out like
+## `listening_open_log_line`. A negative `elapsed_ms` says the fallback ended no
+## LISTENING wait, and prints as `none`.
+static func canned_fallback_log_line(actor_id: String, reason: String, elapsed_ms: int) -> String:
+	return (
+		"level-up: %s canned fallback reason=%s elapsed_ms=%s"
+		% [actor_id, reason, str(elapsed_ms) if elapsed_ms >= 0 else "none"]
+	)
 
 
 func _ready() -> void:
@@ -162,7 +191,7 @@ func _poll_offer_deadlines(actor_id: String, now: int) -> void:
 		# a late one is kept for this actor's next level-up rather than thrown
 		# away. Only an arrival, a stated choice, or the TTL below releases it.
 		state["listening_until_ms"] = 0
-		_fallback_to_canned(actor_id)
+		_fallback_to_canned(actor_id, REASON_LISTENING_DEADLINE)
 	var offer_id := String(state.get("offer_id", ""))
 	if offer_id.is_empty() or now - int(state.get("requested_at_ms", now)) < _offer_ttl_ms:
 		return
@@ -175,16 +204,10 @@ func _poll_grant_deadline(actor_id: String, now: int) -> void:
 	var pending: Dictionary = _awaiting_oracle_grant[actor_id]
 	if now - int(pending.get("requested_at_ms", now)) < GRANT_TIMEOUT_MS:
 		return
-	print(
-		(
-			"oracle: grant for %s timed out after %dms, falling back to canned"
-			% [actor_id, GRANT_TIMEOUT_MS]
-		)
-	)
 	_mark_grant_abandoned(actor_id, String(pending.get("skill_id", "")))
 	_awaiting_oracle_grant.erase(actor_id)
 	_clear_presented_offer(actor_id)
-	_fallback_to_canned(actor_id)
+	_fallback_to_canned(actor_id, REASON_GRANT_TIMEOUT)
 
 
 func _clear_presented_offer(actor_id: String) -> void:
@@ -413,6 +436,7 @@ func _offer_presentation(actor_id: String, level: int) -> Dictionary:
 			"offer_id": late_id,
 		}
 	var offer_id := String(state.get("offer_id", ""))
+	var prefetched := not offer_id.is_empty()
 	if offer_id.is_empty():
 		# A1: nothing outstanding when the menu opens, so ask now and wait.
 		offer_id = OracleLink.request_offer(actor_id, level, false)
@@ -422,9 +446,11 @@ func _offer_presentation(actor_id: String, level: int) -> Dictionary:
 		state["requested_at_ms"] = Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
 		state["late_offer"] = {}
 		state["presented_offer_id"] = ""
-	# wall-clock: round-trip (D-AUTH)
-	state["listening_until_ms"] = Time.get_ticks_msec() + _listening_deadline_ms
+	var opened := Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
+	state["listening_opened_ms"] = opened
+	state["listening_until_ms"] = opened + _listening_deadline_ms
 	_offer_state[actor_id] = state
+	print(listening_open_log_line(actor_id, offer_id, _listening_deadline_ms, prefetched))
 	return {"mode": LevelUpScreen.Mode.LISTENING, "choices": [], "offer_id": offer_id}
 
 
@@ -476,8 +502,17 @@ func _rerender_open_menu(actor_id: String, choices: Array, mode: int, offer_id: 
 
 
 ## Every leg that can time out ends here, so a player still levels up when the
-## oracle does not answer.
-func _fallback_to_canned(actor_id: String) -> void:
+## oracle does not answer. Every caller supplies the `reason` its log line names
+## (#671); the elapsed it reports is the LISTENING wait this fallback ends, and
+## `none` for a fallback that ended no wait.
+func _fallback_to_canned(actor_id: String, reason: String) -> void:
+	var now := Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
+	var state: Dictionary = _offer_state.get(actor_id, {})
+	var elapsed := -1
+	if state.has("listening_opened_ms"):
+		elapsed = now - int(state["listening_opened_ms"])
+		state.erase("listening_opened_ms")
+	print(canned_fallback_log_line(actor_id, reason, elapsed))
 	_rerender_open_menu(actor_id, level_up_choices(), LevelUpScreen.Mode.CANNED, "")
 
 
@@ -590,6 +625,7 @@ func _maybe_prefetch_offer(actor_id: String, level: int) -> void:
 	state["offer_id"] = offer_id
 	state["requested_at_ms"] = Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
 	state["listening_until_ms"] = 0
+	state.erase("listening_opened_ms")
 	state["late_offer"] = state.get("late_offer", {})
 	state["presented_offer_id"] = state.get("presented_offer_id", "")
 	_offer_state[actor_id] = state
@@ -611,12 +647,13 @@ func _on_offer_received(
 		# either: the canned upgrades own this case outright.
 		OracleLink.release_offer(offer_id)
 		if was_listening:
-			_fallback_to_canned(actor_id)
+			_fallback_to_canned(actor_id, REASON_OFFER_EXHAUSTED)
 		return
 	if was_listening:
 		# The candidates are on screen now; the pick is checked against
 		# `presented_offer_id`, not the wire correlation, so the slot frees here.
 		state["presented_offer_id"] = offer_id
+		state.erase("listening_opened_ms")
 		OracleLink.release_offer(offer_id)
 		_rerender_open_menu(actor_id, candidates, LevelUpScreen.Mode.ORACLE, offer_id)
 		return
