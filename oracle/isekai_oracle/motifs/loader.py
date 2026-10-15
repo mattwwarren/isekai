@@ -78,11 +78,16 @@ async def load_mined_motifs(session: AsyncSession) -> list[CompiledMotif]:
         try:
             compiled.append(compile_motif(row.document))
         except MotifCompileError as exc:
-            LOGGER.warning(
-                "mined_motif_uncompilable",
-                extra={**get_logging_context(), "motif_id": row.motif_id, "reason": str(exc)},
-            )
+            _warn_uncompilable(row.motif_id, exc)
     return compiled
+
+
+def _warn_uncompilable(motif_id: str, exc: MotifCompileError) -> None:
+    """The one ``mined_motif_uncompilable`` emission, shared by every path that compiles a stored row."""
+    LOGGER.warning(
+        "mined_motif_uncompilable",
+        extra={**get_logging_context(), "motif_id": motif_id, "reason": str(exc)},
+    )
 
 
 async def resolve_motif(session: AsyncSession, motif_id: str) -> AnyMotif:
@@ -94,6 +99,12 @@ async def resolve_motif(session: AsyncSession, motif_id: str) -> AnyMotif:
     rule. Raises ``LookupError`` if neither source has it, matching
     ``shipped_motif`` -- a crossing naming a motif nothing can produce is a bug,
     not a condition to paper over.
+
+    A stored row that no longer compiles (the grammar narrowed under it, as
+    RFC 0012 S3's typed conditions did) is logged ``mined_motif_uncompilable``
+    exactly as ``load_mined_motifs`` logs it, and then takes the no-row path:
+    the caller sees the same ``LookupError`` as for an id with no row, never a
+    compile error raised across a shared path.
     """
     try:
         return shipped_motif(motif_id)
@@ -107,7 +118,11 @@ async def resolve_motif(session: AsyncSession, motif_id: str) -> AnyMotif:
         )
     )
     row = result.scalars().first()
+    msg = f"{motif_id!r} is neither a shipped nor an active mined motif"
     if row is None:
-        msg = f"{motif_id!r} is neither a shipped nor an active mined motif"
         raise LookupError(msg)
-    return compile_motif(row.document).motif
+    try:
+        return compile_motif(row.document).motif
+    except MotifCompileError as exc:
+        _warn_uncompilable(row.motif_id, exc)
+        raise LookupError(msg) from exc
