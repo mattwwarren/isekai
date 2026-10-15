@@ -69,7 +69,8 @@ var _tracked_hostiles: Dictionary = {}
 var _beat_floor := 0
 ## The server's accepted position for every remote body (D-AUTH, #497).
 var _step_audit := RemoteStepAudit.new()
-## The undecided-front bound (D-ORDER, #635); `_release_idle` is its one door.
+## The undecided-front bound (D-ORDER, #635) and its pick holds (#672); its doors
+## are `_release_idle` and `_release_pick_hold`.
 var _idle_bound := TurnIdleBound.new()
 
 @onready var _remote_player_protocol: RemotePlayerProtocol = $RemotePlayerProtocol
@@ -123,10 +124,30 @@ func _tick_idle_bound() -> void:
 			_idle_bound.joined(body)
 
 
-## The one door to the idle bound's release (R9h). Clients reach the release
-## sites too, so only the authority releases.
+## The door an input releases through (R9h); `_release_pick_hold` is the other.
+## Only the authority releases, and never a body held for a pick it still owes.
 func _release_idle(player: PlayerActor, reason: String) -> bool:
+	if _is_held_for_pick(player) and _pick_owed(player):
+		return false
 	return is_multiplayer_authority() and _idle_bound.release(player, reason)
+
+
+## Holds a body whose level-up menu is open (#672): protected and out of the
+## queue. The authority and `enabled` guards are its one caller's.
+func _hold_for_pick(player: PlayerActor) -> void:
+	if _idle_bound.hold_for_pick(player):
+		_remove_from_queue(player)
+
+
+## The door for a pick hold that ends with no input (#672). It alone passes the
+## `_pick_owed` refusal, and it never ends an undecided protection.
+func _release_pick_hold(player: PlayerActor, reason: String) -> bool:
+	return _idle_bound.release_pick_hold(player, reason)
+
+
+## Whether `player` is a recorded pick hold; never a solo or undecided body.
+func _is_held_for_pick(player: PlayerActor) -> bool:
+	return _idle_bound.is_pick_held(player)
 
 
 ## A release at a site with no join of its own: the released body joins the back
@@ -208,13 +229,7 @@ func should_pause_enemy(enemy: EnemySquare) -> bool:
 ## queue. `_begin_or_join_battle` is the one explicit place a fight begins or a
 ## player joins one already in progress.
 func is_player_turn(player: PlayerActor) -> bool:
-	if (
-		player == null
-		or player.is_dead
-		or player.is_downed
-		or player.is_game_over
-		or _pick_owed(player)
-	):
+	if not _body_may_act(player):
 		return false
 	if not enabled:
 		return true
@@ -233,13 +248,7 @@ func is_player_turn(player: PlayerActor) -> bool:
 ## authority still validates every request against its exact phase and queue.
 ## Like `is_player_turn`, this is a pure read with no side effects.
 func can_player_act(player: PlayerActor) -> bool:
-	if (
-		player == null
-		or player.is_dead
-		or player.is_downed
-		or player.is_game_over
-		or _pick_owed(player)
-	):
+	if not _body_may_act(player):
 		return false
 	if not enabled:
 		return true
@@ -252,7 +261,8 @@ func can_player_act(player: PlayerActor) -> bool:
 	return is_player_turn(player)
 
 
-## This body owes a level-up pick, which only its own decision waits on (#610).
+## This body owes a level-up pick, which only its own decision waits on (#610);
+## a pick has no clock (#672).
 func _pick_owed(player: PlayerActor) -> bool:
 	return _arena != null and _arena.run_level_up.has_pending(player)
 
