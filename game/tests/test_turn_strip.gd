@@ -174,6 +174,30 @@ func test_a_protected_player_sees_a_fixed_message_on_its_own_strip_with_no_fight
 	assert_str(_strip.away_text()).is_equal("Away — act to rejoin")
 
 
+## #672: a body held for a level-up pick is choosing, not away, on its own strip;
+## every other body still counts it as away.
+func test_a_body_held_for_a_pick_sees_it_is_choosing_and_the_others_count_it_away() -> void:
+	var other: PlayerActor = auto_free(TestSupport.make_player("player:other"))
+	_arena.actors.add_child(other, true)
+	other.global_position = Vector2(0.0, 40.0)
+	_hostile_group("husk", 1, Vector2(40.0, 0.0))
+	_arena.turn_controller.begin_battle(other)
+	TestSupport.owe_level_up(_arena, _player)
+	_player.turn_idle_protected = true
+
+	_strip._process(0.0)
+
+	assert_bool(_strip.visible).is_true()
+	assert_str(_strip.away_text()).is_equal(TurnStrip.CHOOSING_SELF_TEXT)
+	assert_str(_strip.away_text()).is_equal("Choosing — the party goes on")
+	_strip.player = other
+	assert_str(_strip.away_text()).is_equal("×1 away")
+
+	_strip.player = _player
+	TestSupport.owe_level_up(_arena, _player, 0)
+	assert_str(_strip.away_text()).is_equal(TurnStrip.AWAY_SELF_TEXT)
+
+
 func test_rows_and_pending_strip_entries_are_unchanged_when_nobody_is_away() -> void:
 	_hostile_group("husk", 3, Vector2(40.0, 0.0))
 	_arena.turn_controller.begin_battle(_player)

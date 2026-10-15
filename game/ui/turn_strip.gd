@@ -18,6 +18,8 @@ const ROW_FONT_SIZE := 14
 const AWAY_COLOR := Color(0.62, 0.65, 0.72, 1.0)
 ## The protected player's own away line; everyone else sees a count.
 const AWAY_SELF_TEXT := "Away — act to rejoin"
+## The same line for a body protected while it owes a level-up pick (#672).
+const CHOOSING_SELF_TEXT := "Choosing — the party goes on"
 ## A hostile with no floor-document kind (a miniboss event carries none). Never
 ## "NPC", which names non-hostile personas.
 const UNNAMED_HOSTILE := "Hostile"
@@ -113,12 +115,15 @@ func rows() -> Array[String]:
 	return texts
 
 
-## The away line under the rows: `AWAY_SELF_TEXT` on the protected player's own
-## strip, otherwise "×N away" for the other protected bodies, otherwise empty.
+## The away line under the rows: on the protected player's own strip,
+## `CHOOSING_SELF_TEXT` while it owes a pick and `AWAY_SELF_TEXT` otherwise; on
+## every other strip "×N away" for the protected bodies, otherwise empty.
 func away_text() -> String:
 	if arena == null or player == null:
 		return ""
 	if player.turn_idle_protected:
+		if arena.run_level_up.has_pending(player):
+			return CHOOSING_SELF_TEXT
 		return AWAY_SELF_TEXT
 	var away := 0
 	for child in arena.actors.get_children():

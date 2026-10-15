@@ -10,7 +10,7 @@ extends Node
 ## The counters it reads and spends — `level`, `experience`, the per-body
 ## `level_ups_pending` (#610), `upgrade_levels` — stay on `RunState`, which owns
 ## the run snapshot they travel in. Each body owes its own picks; the rules for
-## raising, spending and bounding them live here. `add_experience` also stays
+## raising, spending and holding them live here. `add_experience` also stays
 ## there: it is the accumulator the defeat and floor-clear ledgers pay into, and
 ## it calls back through here only for the curve, announcing each crossing by
 ## `level_up_ready`, which raises every live body's pick here.
@@ -21,8 +21,9 @@ extends Node
 ## The menu is the only path a player has to spend a pending level-up, so every
 ## wait here has a stated maximum and something to fall back to; the listening
 ## wait is clamped to `MIN_LISTENING_WAIT_S`..`MAX_LISTENING_WAIT_S` however the
-## host launched (#664). An owed pick left unmade is itself bounded, and spent
-## as canned (#610).
+## host launched (#664). Those waits bound the model only: the pick itself has
+## no clock and is never spent for the player (#672). While another body shares
+## the run, a body whose menu is open is held instead (`_poll_pick_holds`).
 
 const XP_PER_LEVEL := 100
 const XP_LEVEL_STEP := 50
@@ -37,12 +38,10 @@ const PREFETCH_PERCENT := 75.0
 ## `OFFER_POLL_INTERVAL_MS` below, because a paused game sends the oracle nothing.
 ## The listening leg is wall time on purpose, like the two below (D-AUTH): each
 ## bounds a round trip to the oracle, and on a clock that moves only on decisions
-## a player waiting at the menu would wait forever. It also seeds how long an
-## owed pick waits on its player before the authority spends it (#610), counted
-## in authority physics frames instead (`_pick_window_budget`).
+## a player waiting at the menu would wait forever. It bounds the wait for the
+## model only, never the player's pick (#672).
 ## This is the default: `configure_listening_wait` replaces it on the host from
-## `--level-up-wait-s` (#664), and it stays the fixed length of the owed-pick
-## window.
+## `--level-up-wait-s` (#664).
 ##
 ## The oracle's offer window (`ORACLE_OFFER_DEADLINE_S` once #663 lands; today
 ## `offer_service.OFFER_DEADLINE_S`, 55 s) must be no larger than this wait minus
@@ -93,11 +92,6 @@ var _offer_ttl_ms := OFFER_TTL_MS
 var _awaiting_oracle_grant: Dictionary = {}
 # Wall-clock stamp (D-AUTH) the next listening poll is due at. 0 is due now.
 var _next_offer_poll_ms := 0
-# `actor_id -> physics frames left` before an owed pick is spent for that body
-# (#610, R8). Authority-only, never replicated, and not an `_offer_state` key: an
-# offline run tracks no offers and still bounds the wait. Present only while the
-# body owes, is up, and waits on nothing but its player.
-var _pick_window_frames_left: Dictionary = {}
 # `actor_id -> {choices, mode, offer_id}`: the last menu `_render_level_up`
 # rendered for a body with no `LevelUpScreen` here (a remote one). It says that
 # body's menu is up, and is what a re-present re-sends (R19, R20). Authority-only.
@@ -124,7 +118,7 @@ func _ready() -> void:
 ## awaited on Timers — the same shape `Arena._physics_process` polls
 ## `game_over.death_deadline_ms` with. A per-frame comparison is already exact,
 ## and it is the only version a suite can test by back-dating the deadline. The
-## owed-pick window is the exception: it counts these frames themselves, last.
+## pick holds run last, once a frame; they have no deadline of their own.
 func _physics_process(_delta: float) -> void:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority():
@@ -135,7 +129,7 @@ func _physics_process(_delta: float) -> void:
 	for actor_id: String in _awaiting_oracle_grant.keys():
 		_poll_grant_deadline(actor_id, now)
 	_poll_oracle_for_offers(now)
-	_poll_pick_windows()
+	_poll_pick_holds()
 
 
 ## While any menu is listening, nudges the oracle on `OFFER_POLL_INTERVAL_MS` so
@@ -667,8 +661,6 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 		"skill_id": skill_id,
 		"requested_at_ms": Time.get_ticks_msec(),  # wall-clock: round-trip (D-AUTH)
 	}
-	# An answer is an input (D-ORDER); the join waits for the owed pick to clear.
-	arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_OFFER)
 
 
 ## `skill_granted` fires only on the peer that called `apply_grant`, which is
@@ -706,7 +698,8 @@ func _on_skill_granted(actor_id: String, skill: Dictionary) -> void:
 ## The oracle leg's completion. The canned path spends its pending level-up
 ## inside `choose_level_up`; an oracle pick spends it here instead, when the
 ## grant actually lands, which is what the ticket means by the menu closing on
-## the grant rather than on the click.
+## the grant rather than on the click. The answer is an input here too (D-ORDER),
+## not at the click, so a held body stays protected through the grant wait.
 func _finish_level_up(player: PlayerActor) -> void:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority() or player == null:
@@ -714,7 +707,8 @@ func _finish_level_up(player: PlayerActor) -> void:
 	var run_state := arena.run_state
 	_awaiting_oracle_grant.erase(player.actor_id)
 	_clear_presented_offer(player.actor_id)
-	_spend_pending(player.actor_id)
+	if _spend_pending(player.actor_id):
+		arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_OFFER)
 	run_state._restore(player)
 	run_state.changed.emit()
 	run_state.build_changed.emit()
@@ -763,10 +757,9 @@ func has_pending(player: PlayerActor) -> bool:
 	return player != null and pending_for(player.actor_id) > 0
 
 
-## Whether any body that is up owes a pick: what still holds a non-hostile
-## square (`EnemySquare`, R11). A dead, game-over, downed or rite-pending body's
-## pick holds nothing. Called per square per frame, so nothing owed costs one
-## dictionary check.
+## Whether any body that is up owes a pick: where `holds_world` starts (R11). A
+## dead, game-over, downed or rite-pending body's pick holds nothing. Called per
+## square per frame, so nothing owed costs one dictionary check.
 func any_pending() -> bool:
 	var arena := _arena()
 	if arena == null or arena.run_state == null or arena.run_state.level_ups_pending.is_empty():
@@ -775,6 +768,19 @@ func any_pending() -> bool:
 		if has_pending(player) and _is_up(player):
 			return true
 	return false
+
+
+## Whether an owed pick holds the world: `any_pending`, while no body that is up
+## and shares the run is free to act, owing nothing (#672). A body that owes a
+## pick never holds the others. An idle-protected body owing nothing is free.
+func holds_world() -> bool:
+	if not any_pending():
+		return false
+	var arena := _arena()
+	for player in _live_players(arena):
+		if _is_up(player) and not has_pending(player) and _shares_the_run(arena, player):
+			return false
+	return true
 
 
 ## Able to answer a menu right now. A downed body (R16) or one still choosing its
@@ -800,13 +806,12 @@ func _grant_pending(actor_id: String) -> void:
 
 
 ## Spends one of `actor_id`'s owed picks, never below zero, and returns whether
-## one was owed. The spend ends the body's window; a next owed pick gets a fresh
-## one. The marker survives while a pick is still owed (Adopted Assumption 15): a
-## canned click's next menu is rebuilt by the peer itself, with no render here.
+## one was owed. The marker survives while a pick is still owed (Adopted
+## Assumption 15): a canned click's next menu is rebuilt by the peer itself, with
+## no render here.
 func _spend_pending(actor_id: String) -> bool:
 	var counts := _run_state().level_ups_pending
 	var owed := int(counts.get(actor_id, 0))
-	_pick_window_frames_left.erase(actor_id)
 	if owed > 1:
 		counts[actor_id] = owed - 1
 	else:
@@ -824,14 +829,13 @@ func _release_offers(state: Dictionary) -> void:
 
 
 ## A departing body takes its own level-up state with it (R3): its owed picks,
-## its window and marker, its offer slot (releasing both of its ids in
-## `OracleLink`) and its grant wait, so a rejoin under the same id inherits none.
+## its marker, its offer slot (releasing both of its ids in `OracleLink`) and its
+## grant wait, so a rejoin under the same id inherits none.
 func _forget_body(actor_id: String) -> void:
 	var owed := pending_for(actor_id)
 	if owed > 0:
 		print("level-up: %s left with %d unspent pick(s); dropped" % [actor_id, owed])
 	_run_state().level_ups_pending.erase(actor_id)
-	_pick_window_frames_left.erase(actor_id)
 	_presented_menu.erase(actor_id)
 	_awaiting_oracle_grant.erase(actor_id)
 	_release_offers(_offer_state.get(actor_id, {}))
@@ -856,7 +860,8 @@ func configure_listening_wait(wait_s: int) -> void:
 
 ## Clears authority-local level-up state when the run is replaced. Outstanding
 ## offers belong to the old run, so release their correlations before dropping
-## the offer table; any local menu is reconciled after the pending counts reset.
+## the offer table; any local menu is reconciled after the pending counts reset,
+## and every pick hold ends with the picks it was held for (R5).
 func reset_for_new_run() -> void:
 	var arena := _arena()
 	for state: Dictionary in _offer_state.values():
@@ -864,115 +869,64 @@ func reset_for_new_run() -> void:
 	_offer_state.clear()
 	_awaiting_oracle_grant.clear()
 	_next_offer_poll_ms = 0
-	_pick_window_frames_left.clear()
 	_presented_menu.clear()
 	if arena == null:
 		return
 	for child in arena.actors.get_children():
 		if child is PlayerActor:
 			_reconcile_level_up_screen(child as PlayerActor)
+			if arena.turn_controller != null:
+				arena.turn_controller._release_pick_hold(
+					child as PlayerActor, TurnIdleBound.REASON_HOLD_ENDED
+				)
 
 
-## How many authority physics frames an owed pick waits on its player before it
-## is spent for them (R18): `LISTENING_DEADLINE_MS`, counted in frames rather
-## than read off the wall clock. A frame bound can only stretch under load.
-## The default wait, not the configured one: the window is unchanged, but it only
-## starts after listening ends (`_poll_pick_window` erases it while
-## `_awaiting_an_answer`), so an absent body that owes a pick holds the shared
-## queue for the configured wait plus this window.
-func _pick_window_budget() -> int:
-	return TurnIdleBound.physics_frames(LISTENING_DEADLINE_MS)
-
-
-## The bounded wait on owed picks (R8): one pass per owing body, then a sweep of
-## the windows and markers of bodies that owe nothing. A body spent or settled in
-## the pass is not re-armed until the next call, and the sweep never arms.
-func _poll_pick_windows() -> void:
+## The pick holds (#672, D-ORDER), once an authority frame: a body that owes a
+## pick, may hold, and has company is held from the frame its menu is up; any
+## other recorded hold is released, so a hold never outlives what set it. The
+## menu and `enabled` are read only to set a hold, so a re-rendering menu cannot
+## flap it. A leaving body is skipped: its hold drops when it frees, as an
+## undecided protection does. Then the markers of bodies owing nothing are swept.
+func _poll_pick_holds() -> void:
 	var arena := _arena()
-	var counts := arena.run_state.level_ups_pending
-	if counts.is_empty() and _pick_window_frames_left.is_empty() and _presented_menu.is_empty():
+	var turns := arena.turn_controller
+	if turns == null or not arena.is_multiplayer_authority():
 		return
-	for actor_id: String in counts.keys():
-		_poll_pick_window(arena, actor_id)
-	for actor_id: String in _pick_window_frames_left.keys():
-		if not counts.has(actor_id):
-			_pick_window_frames_left.erase(actor_id)
+	for child in arena.actors.get_children():
+		if not child is PlayerActor or child.is_queued_for_deletion():
+			continue
+		var player := child as PlayerActor
+		if not (has_pending(player) and _may_hold(arena, player) and _has_company(arena, player)):
+			turns._release_pick_hold(player, TurnIdleBound.REASON_HOLD_ENDED)
+		elif turns.enabled and _menu_is_up(player):
+			turns._hold_for_pick(player)
+	var counts := arena.run_state.level_ups_pending
 	for actor_id: String in _presented_menu.keys():
 		if not counts.has(actor_id):
 			_presented_menu.erase(actor_id)
 
 
-## One owing body's window, by the first rule that holds. A body that cannot be
-## timed out of its pick, or is waiting on the oracle (whose legs have bounds of
-## their own), has no window. Otherwise one is armed at the full budget, ticked
-## down once a call, and at zero the pick is settled or spent.
-func _poll_pick_window(arena: Arena, actor_id: String) -> void:
-	if not _window_may_run(arena, actor_id) or _awaiting_an_answer(actor_id):
-		_pick_window_frames_left.erase(actor_id)
-		return
-	if not _pick_window_frames_left.has(actor_id):
-		_pick_window_frames_left[actor_id] = _pick_window_budget()
-		return
-	var frames_left := int(_pick_window_frames_left[actor_id]) - 1
-	if frames_left > 0:
-		_pick_window_frames_left[actor_id] = frames_left
-		return
-	_pick_window_frames_left.erase(actor_id)
-	var state: Dictionary = _offer_state.get(actor_id, {})
-	if String(state.get("presented_offer_id", "")).is_empty():
-		_auto_spend_pick(actor_id)
-	else:
-		_settle_unpicked(actor_id)
-
-
-## Whether `actor_id`'s owed pick may be timed: it owes one, and its body is
-## live (not gone, dead or game-over) and up (not downed or rite-pending).
-func _window_may_run(arena: Arena, actor_id: String) -> bool:
-	if pending_for(actor_id) <= 0:
+## Live (not dead or game over), up (not downed or rite-pending) and not returned
+## itself: the same rules `TurnIdleBound._left_play` clears a protection by, so a
+## hold set here is never cleared again the same frame.
+func _may_hold(arena: Arena, player: PlayerActor) -> bool:
+	if player.is_dead or player.is_game_over or not _is_up(player):
 		return false
-	var player := arena.actor_for_id(actor_id) as PlayerActor
-	return player != null and not player.is_dead and not player.is_game_over and _is_up(player)
+	return arena.run_bottom.state_for(player) != RunBottom.RETURNED
 
 
-func _awaiting_an_answer(actor_id: String) -> bool:
-	var state: Dictionary = _offer_state.get(actor_id, {})
-	return int(state.get("listening_until_ms", 0)) > 0 or _awaiting_oracle_grant.has(actor_id)
-
-
-## Oracle candidates left unpicked for a whole window fall back to canned, as a
-## grant timeout does, and the canned menu then gets a window of its own: an
-## auto-spend only ever takes a canned upgrade (Adopted Assumption 6).
-func _settle_unpicked(actor_id: String) -> void:
-	print(
-		(
-			"level-up: %s left oracle candidates unpicked for %d physics frames; back to canned"
-			% [actor_id, _pick_window_budget()]
-		)
+## For a body from `_live_players`: not leaving and not returned, the rule
+## `GameOverFlow._no_living_player_remains` counts a living body by.
+func _shares_the_run(arena: Arena, other: PlayerActor) -> bool:
+	return (
+		not other.is_queued_for_deletion()
+		and arena.run_bottom.state_for(other) != RunBottom.RETURNED
 	)
-	_clear_presented_offer(actor_id)
-	_fallback_to_canned(actor_id)
 
 
-## Spends an unmade pick with the first canned upgrade, computed now so another
-## body's pick never leaves it pointing at a maxed one. It runs the click path
-## end to end, so it also heals the body (R14), syncs, and closes the body's menu
-## once it owes nothing. A spend the run refuses ends here silently; the poller
-## arms a fresh window on a later call.
-func _auto_spend_pick(actor_id: String) -> void:
-	var player := _arena().actor_for_id(actor_id) as PlayerActor
-	var choices := level_up_choices()
-	if player == null or not _is_up(player) or choices.is_empty() or not has_pending(player):
-		return
-	var choice_id := String((choices[0] as Dictionary)["id"])
-	if not _complete_level_up(player, choice_id):
-		return
-	print(
-		(
-			(
-				"level-up: %s made no pick within %d physics frames; spent %s as the canned default;"
-				+ " HP and mana restored (%d still owed)"
-			)
-			% [actor_id, _pick_window_budget(), choice_id, pending_for(actor_id)]
-		)
-	)
-	_present_next_pick(player)
+## Some other body shares the run with `player`. A downed one does: it is alive.
+func _has_company(arena: Arena, player: PlayerActor) -> bool:
+	for other in _live_players(arena):
+		if other != player and _shares_the_run(arena, other):
+			return true
+	return false

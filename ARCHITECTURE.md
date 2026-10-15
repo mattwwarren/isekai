@@ -537,8 +537,14 @@ Protection ends on the first input from that player that acts in the world, and
 on nothing else a player does: a verb, a board step, a pass, a call-out answer,
 a validated conversation request, an accepted run-event answer, an answer to a
 level-up pick or an oracle offer, or a whole step the authority sees the body
-walk. An answer to a pick is an input; the authority's own unattended spend of
-an unanswered pick (#610) is not one and leaves the body protected. The body
+walk. For a body held for a level-up pick (below), none of these ends protection
+except the answer that spends its last owed pick, and an oracle pick ends it
+when the grant lands, not at the click; until then the body takes no
+world-acting input but its pick, and a verb, a board step, a pass, a call-out
+answer, a conversation request or a run-event answer from it is refused. For a
+body held for a pick, an answer to a pick is an input once its owed picks are
+all spent; any other protected body is released by its first answer, as today.
+The authority never spends a pick on a player's behalf. The body
 then joins the back of the queue at that moment, with a fresh bound; a body that
 still owes a pick joins on the first frame it may act. The input that ends
 protection is judged as it would be from a body that has just joined the back: a
@@ -546,9 +552,17 @@ verb or board step in a fight is refused until the body's turn comes, unless the
 body is alone in the fight, and a body with no opponent in reach simply walks; a
 conversation, a run-event answer or a pick is not a turn and goes ahead. A
 protected body is not downed and not dead, counts as living for the party, and
-is not counted as acted. The bound does not run while the body owes a level-up
-pick, which has its own bound, and it is not held for a screen the authority
-cannot see. A body that idles repeatedly is not escalated. The turn strip shows
+is not counted as acted. A body whose level-up menu is open is held, not timed.
+While another body shares the run (live, not returned, not leaving), it is
+protected as above from the frame its menu opens until its last owed pick is
+answered, and the bound does not run for it. The hold is keyed on a menu the
+authority itself rendered, so it is not held for a screen the authority cannot
+see. It is released when no other body shares the run, when the body no longer
+owes a pick or is no longer up, or when the run is replaced. Alone, a body is
+not held and nothing runs (D-TURN), so a solo player has no bound. A body
+protected for being undecided that then owes a pick is not held for it, and its
+inputs end its protection as above.
+A body that idles repeatedly is not escalated. The turn strip shows
 a count of absent bodies, and a protected body is drawn dimmed on every peer.
 The flag also clears when the body leaves play (dead, downed, game over,
 returned, or gone); that is a backstop for a state that cannot normally arise,
@@ -561,9 +575,11 @@ This counts physics frames, which D-WALL's "Cooldowns, breaks, stagger,
 backlash, floor refill and deadlines count clock ticks or the body's own turns"
 does not name; this entry states the unit rather than leaving it implied, and
 the PR body names the tension so the operator can ask for a D-WALL hunk if
-wanted. #610's 60 s pick window is the authority-side precedent: it counts the
-authority's own physics frames, and an expiry is derived from that count and
-the queue state alone, so it is reproducible and needs no recorded input.
+wanted. The idle bound is the only frame-counted bound on a player: a level-up
+pick has no clock, wall or frame, and a presented menu is never replaced or
+spent on the player's account. Only the wait for the model (D-WALL, D-AUTH) is
+bounded: the listening wait, the grant wait, and the offer TTL of a request not
+yet presented.
 D-BOTTOM's 300 ticks is a remote screen's own counter and is not cited as one.
 
 ### D-INPUT — Every input surface feeds one resolver

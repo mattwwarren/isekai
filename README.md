@@ -314,7 +314,9 @@ The level-up panel still falls back to its recorded choices after 60 seconds so
 the game remains playable; a valid slow model offer is retained for the next
 level-up for up to six minutes. Prefetching normally starts the request before
 the level-up screen opens, so the generated offer appears without a visible
-wait when the model is healthy.
+wait when the model is healthy. That 60 seconds is the wait for the model
+only: once candidates are on screen they stay until you pick one, and a
+level-up menu never times out on the player.
 
 The 60 seconds is the default. The host sets it with
 `--level-up-wait-s=<seconds>` (30 to 600; a joining client's flag is ignored),

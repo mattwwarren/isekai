@@ -46,6 +46,8 @@ func begin_conversation(
 		or player.is_game_over
 	):
 		failure = "that conversation target is no longer here"
+	elif arena.turn_controller._is_held_for_pick(player):
+		failure = TurnIdleBound.HELD_FOR_PICK_TEXT
 	elif not npc.is_targetable() or npc.persona_id.is_empty():
 		failure = "that NPC has nothing to say"
 	elif player.edge_distance_to(npc) > CONVERSATION_RANGE_PX:

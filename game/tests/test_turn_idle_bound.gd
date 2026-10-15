@@ -571,34 +571,35 @@ func test_a_pick_answer_releases_and_queues_a_remote_body_last() -> void:
 	_assert_remote_queued_last(fight)
 
 
-func test_an_oracle_offer_choice_releases_and_the_body_joins_on_the_frame_its_pick_clears() -> void:
+## #672: an oracle pick is answered when its grant lands, not at the click.
+func test_an_oracle_offer_choice_releases_and_the_body_joins_when_its_grant_lands() -> void:
 	var turns := _protected_a()
 	_arena.run_state.start_run(12345)
 	TestSupport.owe_level_up(_arena, _a)
 	var level_up := _arena.run_level_up
 	level_up._offer_state[_a.actor_id] = {"presented_offer_id": "offer:idle"}
 	level_up._request_oracle_offer_choice(_a.actor_id, "offer:idle", "skill:idle")
+	assert_bool(_a.turn_idle_protected).is_true()
+	turns._physics_process(0.0)
+	assert_array(turns._turn_queue).contains_exactly([_b])
+	level_up._on_skill_granted(_a.actor_id, {"id": "skill:idle"})
+	assert_int(level_up.pending_for(_a.actor_id)).is_equal(0)
 	assert_bool(_a.turn_idle_protected).is_false()
-	assert_array(turns._turn_queue).contains_exactly([_b])
-	turns._physics_process(0.0)
-	assert_array(turns._turn_queue).contains_exactly([_b])
-	assert_array(turns._idle_bound.unjoined()).contains_exactly([_a])
-	TestSupport.owe_level_up(_arena, _a, 0)
-	turns._physics_process(0.0)
 	assert_array(turns._turn_queue).contains_exactly([_b, _a])
+	turns._physics_process(0.0)
 	assert_array(turns._idle_bound.unjoined()).is_empty()
 
 
-## R10's other half: the authority's own spend of an unanswered pick is not one.
-func test_an_auto_spent_pick_does_not_release_the_protection() -> void:
+## #672: the authority never spends a pick on a player's behalf.
+func test_a_parked_pick_is_never_spent_and_the_body_stays_protected() -> void:
 	var turns := _protected_a()
 	_arena.run_state.start_run(12345)
 	TestSupport.owe_level_up(_arena, _a)
 	_a.hp = 10.0
-	TestSupport.back_date_pick_window(_arena, _a.actor_id)
-	_arena.run_level_up._poll_pick_windows()
-	assert_int(_arena.run_level_up.pending_for(_a.actor_id)).is_equal(0)
-	assert_float(_a.hp).is_equal(_a.hp_max)
+	for _frame: int in 5 * TurnIdleBound.budget():
+		_arena.run_level_up._poll_pick_holds()
+	assert_int(_arena.run_level_up.pending_for(_a.actor_id)).is_equal(1)
+	assert_float(_a.hp).is_equal(10.0)
 	assert_bool(_a.turn_idle_protected).is_true()
 	assert_array(turns._turn_queue).contains_exactly([_b])
 
