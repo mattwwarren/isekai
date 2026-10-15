@@ -1,0 +1,16 @@
+{
+  "_reason": "a world field nested under all, not and any is still a world field in a motif's where; placement is checked through the whole tree, not only at its root",
+  "id": "motif:dodge-low-hp-off-chill",
+  "kind": "context",
+  "threshold": 5,
+  "decay_half_life_s": 900,
+  "pattern": {
+    "verb": "dodge",
+    "where": {
+      "all": [
+        { "field": "hp_pct", "op": "lt", "value": 25 },
+        { "not": { "any": [{ "field": "last_damage_type", "op": "eq", "value": "chill" }] } }
+      ]
+    }
+  }
+}

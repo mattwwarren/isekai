@@ -1,0 +1,11 @@
+{
+  "_reason": "where names the field \"mood\", which is not one of the thirteen where condition fields in common.json; a condition field is a closed vocabulary (RFC 0012 S3)",
+  "id": "motif:dodge-when-angry",
+  "kind": "context",
+  "threshold": 5,
+  "decay_half_life_s": 900,
+  "pattern": {
+    "verb": "dodge",
+    "where": { "field": "mood", "op": "eq", "value": "angry" }
+  }
+}

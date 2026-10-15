@@ -1,0 +1,11 @@
+{
+  "id": "motif:persuade-into-yield",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 900,
+  "pattern": {
+    "verb": "persuade",
+    "outcome": "success",
+    "where": { "field": "social_break", "op": "in", "value": ["yield", "follow"] }
+  }
+}

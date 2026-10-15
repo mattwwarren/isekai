@@ -1,0 +1,8 @@
+{
+  "_reason": "when names the attribute \"attr.dex\"; no condition reads an attribute (D-READ, an RFC 0012 proposal), so an attribute is an unknown condition field",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "attr.dex", "op": "ge", "value": 3 },
+  "duration": "instant"
+}

@@ -1,0 +1,11 @@
+{
+  "_reason": "last_verbs holds exactly three verbs or nulls, so a two-entry value can never equal it; the value type is bound per field in common.json",
+  "id": "motif:strike-after-two-dodges",
+  "kind": "context",
+  "threshold": 5,
+  "decay_half_life_s": 900,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "last_verbs", "op": "eq", "value": ["dodge", "dodge"] }
+  }
+}

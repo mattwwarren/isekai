@@ -1,0 +1,8 @@
+{
+  "_reason": "when names the field \"mood\", which is in neither the event nor the world condition field enum in common.json; a condition field is a closed vocabulary (RFC 0012 S3), so an unknown field is refused rather than evaluated false",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "mood", "op": "eq", "value": "angry" },
+  "duration": "instant"
+}
