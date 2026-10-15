@@ -109,7 +109,7 @@ func _resolve_contract_dir() -> String:
 func validate(doc_type: String, doc: Variant) -> Array:
 	_ensure_loaded()
 	var errors: Array = []
-	var clean: Variant = _strip_underscore_keys(doc)
+	var clean: Variant = strip_underscore_keys(doc)
 	match doc_type:
 		"event":
 			_validate_event(clean, "event", errors)
@@ -209,17 +209,21 @@ func read_json(path: String) -> Variant:
 	return JSON.parse_string(file.get_as_text())
 
 
-func _strip_underscore_keys(value: Variant) -> Variant:
+## The one annotation strip: drops every `_`-prefixed key, at any depth, from a
+## copy of `value`. `validate` runs it before it checks a document, and the
+## condition-vectors loader in tests runs it over the vectors file, so the game
+## has one meaning of "annotation". Mirrors the oracle's `strip_underscore_keys`.
+func strip_underscore_keys(value: Variant) -> Variant:
 	if typeof(value) == TYPE_DICTIONARY:
 		var out := {}
 		for key in value.keys():
 			if not str(key).begins_with("_"):
-				out[key] = _strip_underscore_keys(value[key])
+				out[key] = strip_underscore_keys(value[key])
 		return out
 	if typeof(value) == TYPE_ARRAY:
 		var items: Array = []
 		for item in value:
-			items.append(_strip_underscore_keys(item))
+			items.append(strip_underscore_keys(item))
 		return items
 	return value
 
