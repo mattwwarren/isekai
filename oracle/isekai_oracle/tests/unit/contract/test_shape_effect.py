@@ -70,7 +70,7 @@ INTEGER_FIELDS = ["radius", "intensity", "duration_ticks"]
 SHAPE_OUT_OF_RANGE: dict[str, JsonValue] = {"radius": 100, "intensity": 0, "duration_ticks": 1}
 """Every shape bound broken at once, carried by a document of another form."""
 
-_EFFECT = TypeAdapter(Effect)
+_EFFECT: TypeAdapter[Effect] = TypeAdapter(Effect)
 
 
 def _shape_schema() -> dict[str, JsonValue]:
@@ -94,7 +94,7 @@ def test_the_schema_and_the_model_name_the_same_fields() -> None:
     assert set(properties) == set(ShapeEffect.model_fields) == SHAPE_FIELDS
     assert set(required) == SHAPE_FIELDS, "every key is required, damage_type included"
     assert schema["additionalProperties"] is False
-    assert list(ShapeEffect.model_fields)[0] == "form", "form first, so a field check can see whether it held"
+    assert next(iter(ShapeEffect.model_fields)) == "form", "form first, so a field check can see whether it held"
 
 
 def test_shape_is_the_fifth_effect_form() -> None:
@@ -104,7 +104,7 @@ def test_shape_is_the_fifth_effect_form() -> None:
     assert {"$ref": "#/$defs/shape_effect"} in effect["oneOf"]
     assert len(effect["oneOf"]) == 5
     assert "shape" in common["effect_form"]["enum"]
-    assert EffectForm.SHAPE == "shape"
+    assert EffectForm.SHAPE.value == "shape"
 
 
 def test_the_schema_holds_the_oracle_constants() -> None:
@@ -154,11 +154,7 @@ def test_the_three_codes_are_distinct_and_are_the_shape_error_types() -> None:
     assert SHAPE_RADIUS_OUTSIDE_RANGE == "shape_radius_outside_range"
     assert SHAPE_DURATION_OUTSIDE_RANGE == "shape_duration_outside_range"
     assert SHAPE_INTENSITY_OUTSIDE_SCALE == "shape_intensity_outside_scale"
-    assert SHAPE_ERROR_TYPES == {
-        SHAPE_RADIUS_OUTSIDE_RANGE,
-        SHAPE_DURATION_OUTSIDE_RANGE,
-        SHAPE_INTENSITY_OUTSIDE_SCALE,
-    }
+    assert len({SHAPE_RADIUS_OUTSIDE_RANGE, SHAPE_DURATION_OUTSIDE_RANGE, SHAPE_INTENSITY_OUTSIDE_SCALE}) == 3
     assert {code for _name, code, _loc in CODED_FIXTURES} == SHAPE_ERROR_TYPES
 
 

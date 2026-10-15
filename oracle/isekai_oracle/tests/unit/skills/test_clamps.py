@@ -160,7 +160,11 @@ def test_compositional_effect_violations(effect: Effect, legal: bool) -> None:
 
 @pytest.mark.parametrize(
     "overrides",
-    [{}, {"radius": 1, "intensity": 1, "duration_ticks": 700}, {"radius": 12, "intensity": 100, "duration_ticks": 14000}],
+    [
+        {},
+        {"radius": 1, "intensity": 1, "duration_ticks": 700},
+        {"radius": 12, "intensity": 100, "duration_ticks": 14000},
+    ],
     ids=["inside", "lower-bounds", "upper-bounds"],
 )
 def test_a_shape_has_no_clamp_violation_until_a7(overrides: dict[str, int]) -> None:
