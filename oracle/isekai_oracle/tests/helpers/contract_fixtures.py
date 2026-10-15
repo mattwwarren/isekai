@@ -12,6 +12,8 @@ is iterating. ``payload_of`` narrows a loaded frame's payload for the same
 suites, so none of them keeps a private copy. ``death_to_refresh_scenario``
 loads one scenario of the death-to-refresh pair (#587), a flat directory beside
 the document types that no matrix judges (``contract/README.md``).
+``gap_curve_vectors`` loads the gap curve's golden vectors (RFC 0012 A1), the
+same kind of flat directory.
 """
 
 from __future__ import annotations
@@ -132,6 +134,67 @@ def death_to_refresh_scenario(name: str) -> DeathToRefresh:
         death=death,
         refresh=refresh,
         kept=tuple(str(skill_id) for skill_id in kept),
+    )
+
+
+GAP_CURVE_DIR = validate.FIXTURE_DIR / "gap_curve"
+GAP_CURVE_VECTOR_FILE = "01_vectors.json"
+"""The one vector file by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+@dataclass(frozen=True)
+class GapVector:
+    """One golden point of the gap curve: the two attributes and the expected gap."""
+
+    actor: float
+    opposition: float
+    gap: float
+
+
+@dataclass(frozen=True)
+class GapCurveVectors:
+    """The gap curve's golden vectors and the numbers the file declares about them.
+
+    ``tolerance`` is the bound a twin must meet; ``decimals`` is how far each
+    expected value was rounded; ``scale`` is the ``GAP_SCALE`` they were
+    generated at, so a retune cannot pass against stale vectors.
+    """
+
+    scale: float
+    tolerance: float
+    decimals: int
+    vectors: tuple[GapVector, ...]
+
+
+def _number(value: JsonValue) -> float:
+    assert isinstance(value, int | float)
+    assert not isinstance(value, bool)
+    return float(value)
+
+
+def gap_curve_vectors() -> GapCurveVectors:
+    """The gap curve's golden vectors, annotations stripped."""
+    document = validate.strip_underscore_keys(json.loads((GAP_CURVE_DIR / GAP_CURVE_VECTOR_FILE).read_text()))
+    assert isinstance(document, dict)
+    decimals = document["decimals"]
+    raw_vectors = document["vectors"]
+    assert isinstance(decimals, int)
+    assert isinstance(raw_vectors, list)
+    vectors: list[GapVector] = []
+    for raw in raw_vectors:
+        assert isinstance(raw, dict)
+        vectors.append(
+            GapVector(
+                actor=_number(raw["actor"]),
+                opposition=_number(raw["opposition"]),
+                gap=_number(raw["gap"]),
+            )
+        )
+    return GapCurveVectors(
+        scale=_number(document["scale"]),
+        tolerance=_number(document["tolerance"]),
+        decimals=decimals,
+        vectors=tuple(vectors),
     )
 
 
