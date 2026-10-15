@@ -757,10 +757,9 @@ func has_pending(player: PlayerActor) -> bool:
 	return player != null and pending_for(player.actor_id) > 0
 
 
-## Whether any body that is up owes a pick: what still holds a non-hostile
-## square (`EnemySquare`, R11). A dead, game-over, downed or rite-pending body's
-## pick holds nothing. Called per square per frame, so nothing owed costs one
-## dictionary check.
+## Whether any body that is up owes a pick: where `holds_world` starts (R11). A
+## dead, game-over, downed or rite-pending body's pick holds nothing. Called per
+## square per frame, so nothing owed costs one dictionary check.
 func any_pending() -> bool:
 	var arena := _arena()
 	if arena == null or arena.run_state == null or arena.run_state.level_ups_pending.is_empty():

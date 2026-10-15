@@ -779,7 +779,7 @@ func _request_run_event_choice(actor_id: String, event_id: String, choice_id: St
 		sender_id,
 		event_id,
 		accepted,
-		"That choice is no longer affordable or valid." if not accepted else "",
+		arena._run_event_refusal(player) if not accepted else "",
 	)
 
 

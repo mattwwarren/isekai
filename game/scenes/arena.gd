@@ -500,6 +500,10 @@ func activate_run_event(event: Dictionary, player: PlayerActor) -> bool:
 func complete_run_event(event: Dictionary, choice_id: String, player: PlayerActor) -> bool:
 	if not is_multiplayer_authority() or player == null:
 		return false
+	# A body held for a level-up pick answers nothing else until it picks (#672);
+	# the event stays pending, so the same answer is accepted after the pick.
+	if turn_controller._is_held_for_pick(player):
+		return false
 	var pending: Variant = _pending_run_events.get(player.owner_peer_id)
 	if not pending is Dictionary:
 		return false
@@ -520,6 +524,13 @@ func complete_run_event(event: Dictionary, choice_id: String, player: PlayerActo
 		run_state._refresh_build(player)
 		_sync_run_state_to_all_players()
 	return accepted
+
+
+## Why `complete_run_event` refused `player`'s answer, for the asking peer.
+func _run_event_refusal(player: PlayerActor) -> String:
+	if turn_controller._is_held_for_pick(player):
+		return TurnIdleBound.HELD_FOR_PICK_TEXT
+	return "That choice is no longer affordable or valid."
 
 
 func _sync_run_state_to(player: PlayerActor) -> void:
