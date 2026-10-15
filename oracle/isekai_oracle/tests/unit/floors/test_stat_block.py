@@ -198,14 +198,14 @@ class TestDeterminismAndKeys:
 class TestTheGate:
     def test_the_field_functions_derive_with_the_gate_off(self) -> None:
         """The gate is the callers' decision; the derivation itself never reads it."""
-        assert stat_block.derivation_enabled("world-1") is False
+        assert stat_block.derivation_enabled() is False
         assert "attributes" in stat_block.hostile_fields(SEED, 0, ROOM, "husk")
         assert "attributes" in stat_block.boss_fields(SEED, 10, ROOM, "the-warden")
         assert "attributes" in stat_block.persona_fields(SEED, 0, "persona:0:0", "lamplighter")
 
     @pytest.mark.usefixtures("spawn_attributes_on")
     def test_the_gate_reader_follows_the_setting(self) -> None:
-        assert stat_block.derivation_enabled("world-1") is True
+        assert stat_block.derivation_enabled() is True
 
 
 def _floor_zero_band_spawns() -> dict[str, list[list[int]]]:

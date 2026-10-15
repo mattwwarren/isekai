@@ -181,11 +181,7 @@ def _log_startup_settings() -> None:
         settings.oracle_offer_deadline_s,
     )
     # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard (RFC 0012 A2).
-    logger.info(
-        "Spawn attributes rollout: ISEKAI_SPAWN_ATTRIBUTES_WORLDS=%s; ISEKAI_SPAWN_ATTRIBUTES=%s",
-        settings.spawn_attributes_worlds or "<none>",
-        settings.spawn_attributes,
-    )
+    logger.info("Spawn attributes gate: ISEKAI_SPAWN_ATTRIBUTES=%s", settings.spawn_attributes)
 
 
 @asynccontextmanager

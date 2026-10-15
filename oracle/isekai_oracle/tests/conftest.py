@@ -498,7 +498,6 @@ def spawn_attributes_off(monkeypatch: pytest.MonkeyPatch) -> None:
     built by hand. A test that wants blocks requests ``spawn_attributes_on``.
     """
     monkeypatch.setattr(settings, "spawn_attributes", False)
-    monkeypatch.setattr(settings, "spawn_attributes_worlds", "")
 
 
 @pytest.fixture
@@ -508,7 +507,6 @@ def spawn_attributes_on(monkeypatch: pytest.MonkeyPatch) -> None:
     Requested explicitly, so it instantiates after the autouse ``spawn_attributes_off`` pin and wins over it.
     """
     monkeypatch.setattr(settings, "spawn_attributes", True)
-    monkeypatch.setattr(settings, "spawn_attributes_worlds", "*")
 
 
 class TestAuthMiddleware(BaseHTTPMiddleware):

@@ -122,14 +122,6 @@ class Settings(BaseSettings):
             "so enabling is an operator decision taken after B3 (#696) and the baseline are settled"
         ),
     )
-    spawn_attributes_worlds: str = Field(
-        default="",
-        alias="ISEKAI_SPAWN_ATTRIBUTES_WORLDS",
-        description=(
-            "Comma-separated world rollout allowlist for ISEKAI_SPAWN_ATTRIBUTES; '*' enables every world. "
-            "Keep empty for a readiness-safe gate with no affected world"
-        ),
-    )
     balance_gate: Literal["enforce", "record"] = Field(
         default="enforce",
         alias="ISEKAI_BALANCE_GATE",

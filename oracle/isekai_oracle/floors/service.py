@@ -197,7 +197,7 @@ async def generate_floor(
     previous = await turn.previous_run(session, world, served) if served >= 1 else None
     stored_moves = await turn.stored_moves(session, world, served) if served >= 1 else None
     document, moves_note = _build_with_moves(
-        personas_module.MintContext(floor, rotation_seed, served, stat_block.derivation_enabled(world)),
+        personas_module.MintContext(floor, rotation_seed, served, stat_block.derivation_enabled()),
         world,
         persona_source,
         previous,

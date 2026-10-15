@@ -88,14 +88,9 @@ class StatBlockFields(TypedDict, total=False):
     resist: Resist
 
 
-def derivation_enabled(world: str) -> bool:
-    """Whether generation derives blocks for ``world``, read at call time."""
-    if not settings.spawn_attributes:
-        return False
-    if world is None:
-        return True
-    configured = {entry.strip() for entry in settings.spawn_attributes_worlds.split(",") if entry.strip()}
-    return "*" in configured or world in configured
+def derivation_enabled() -> bool:
+    """Whether generation derives blocks: ``ISEKAI_SPAWN_ATTRIBUTES``, read at call time."""
+    return settings.spawn_attributes
 
 
 def hostile_fields(seed: int, floor: int, room_id: str, archetype: str) -> StatBlockFields:
