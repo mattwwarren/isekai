@@ -62,21 +62,21 @@ func after_test() -> void:
 func test_the_field_tables_mirror_the_schema_enums() -> void:
 	for root: String in [ContractLoader.contract_dir(), ContractLoader.BUNDLED_CONTRACT_DIR]:
 		var defs: Dictionary = ContractLoader.read_json("%s/schema/common.json" % root)["$defs"]
-		assert_array(ContractConditionChecks.EVENT_FIELDS).contains_exactly_in_any_order(
+		assert_array(ContractConditionChecks.event_fields()).contains_exactly_in_any_order(
 			defs["event_condition_field"]["enum"]
 		)
-		assert_array(ContractConditionChecks.RESOLUTION_FIELDS).contains_exactly_in_any_order(
+		assert_array(ContractConditionChecks.resolution_fields()).contains_exactly_in_any_order(
 			defs["resolution_condition_field"]["enum"]
 		)
-		assert_array(ContractConditionChecks.WORLD_FIELDS).contains_exactly_in_any_order(
+		assert_array(ContractConditionChecks.world_fields()).contains_exactly_in_any_order(
 			defs["world_condition_field"]["enum"]
 		)
 	var tabled: Array = (
-		ContractConditionChecks.EVENT_FIELDS
-		+ ContractConditionChecks.RESOLUTION_FIELDS
-		+ ContractConditionChecks.WORLD_FIELDS
+		ContractConditionChecks.event_fields()
+		+ ContractConditionChecks.resolution_fields()
+		+ ContractConditionChecks.world_fields()
 	)
-	assert_array(ContractConditionChecks.FIELD_KINDS.keys()).contains_exactly_in_any_order(tabled)
+	assert_array(ContractConditionChecks.field_kinds().keys()).contains_exactly_in_any_order(tabled)
 	assert_array(MATCHING.keys()).contains_exactly_in_any_order(tabled)
 
 
@@ -85,7 +85,7 @@ func test_the_field_tables_mirror_the_schema_enums() -> void:
 func test_the_where_fields_are_every_resolved_ctx_key() -> void:
 	var ctx := TestSupport.make_ctx({"red": RED_ROLL, "social_break": "yield"})
 	assert_array(ctx.keys()).contains_exactly_in_any_order(
-		ContractConditionChecks.EVENT_FIELDS + ContractConditionChecks.RESOLUTION_FIELDS
+		ContractConditionChecks.event_fields() + ContractConditionChecks.resolution_fields()
 	)
 	var event := TestSupport.make_event({ContractVocabulary.EVENT_CTX_FIELD: ctx})
 	assert_array(ContractLoader.validate("event", event)).is_empty()
@@ -102,7 +102,7 @@ func test_a_matching_value_is_accepted_per_field_in_every_legal_placement() -> v
 func test_a_mismatching_value_is_refused_per_field() -> void:
 	for field: String in MISMATCHING:
 		var leaf := _leaf(field, "eq", MISMATCHING[field])
-		var kind: String = ContractConditionChecks.FIELD_KINDS[field]
+		var kind: String = ContractConditionChecks.kind_for_field(field)
 		var expected := (
 			"value: expected %s for %s" % [ContractConditionChecks.KIND_LABELS[kind], field]
 		)
@@ -131,7 +131,7 @@ func test_an_op_the_field_does_not_hold_has_its_own_message() -> void:
 
 
 func test_a_world_field_is_legal_under_when_only() -> void:
-	for field: String in ContractConditionChecks.WORLD_FIELDS:
+	for field: String in ContractConditionChecks.world_fields():
 		var leaf := _leaf(field, "eq", MATCHING[field])
 		var nested := {"all": [_leaf("hp_pct", "lt", 25), {"not": {"any": [leaf]}}]}
 		assert_array(ContractLoader.validate("effect", _effect(nested))).is_empty()
@@ -158,7 +158,7 @@ func test_a_world_field_is_legal_under_when_only() -> void:
 
 
 func test_a_resolution_field_is_legal_under_where_only() -> void:
-	for field: String in ContractConditionChecks.RESOLUTION_FIELDS:
+	for field: String in ContractConditionChecks.resolution_fields():
 		var leaf := _leaf(field, "ne", null)
 		var message := (
 			"field: %s is known only after the verb resolves and is legal under where only" % field
@@ -265,9 +265,9 @@ func _motif(where: Variant) -> Dictionary:
 ## The validator's errors for `leaf` in every placement its field is legal in.
 func _legal_verdicts(field: String, leaf: Dictionary) -> Array:
 	var verdicts: Array = []
-	if not field in ContractConditionChecks.RESOLUTION_FIELDS:
+	if not field in ContractConditionChecks.resolution_fields():
 		verdicts.append(ContractLoader.validate("effect", _effect(leaf)))
 		verdicts.append(ContractLoader.validate("effect", _aura(leaf)))
-	if not field in ContractConditionChecks.WORLD_FIELDS:
+	if not field in ContractConditionChecks.world_fields():
 		verdicts.append(ContractLoader.validate("motif", _motif(leaf)))
 	return verdicts

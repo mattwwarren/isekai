@@ -10,30 +10,13 @@ extends RefCounted
 ## `ContractRotationChecks` was: the loader owns the all/any/not tree and
 ## dispatches each leaf here with its placement; this owns what a leaf is.
 ##
-## The three field sets and the per-field kind table are defined here, once,
-## and a test pins them to common.json's three `*_condition_field` enums. The
-## value vocabularies (verbs, target kinds, damage types, break states, ops) are
-## the loader's schema-loaded arrays, passed in rather than restated.
+## The per-field rule table is defined here, once, and a test pins its derived
+## field sets to common.json's three `*_condition_field` enums. The value
+## vocabularies (verbs, target kinds, damage types, break states, ops) are the
+## loader's schema-loaded arrays, passed in rather than restated.
 
 const PLACEMENT_WHERE := "where"
 const PLACEMENT_WHEN := "when"
-const EVENT_FIELDS := [
-	"hp_pct",
-	"mana_pct",
-	"exhaustion",
-	"distance",
-	"enemies_in_range",
-	"ms_since_last_verb",
-	"telegraph_tier",
-	"floor",
-	"target_kind",
-	"last_verbs",
-	"target_will_pct",
-]
-## Populated only once the verb resolves, so legal under `where` only.
-const RESOLUTION_FIELDS := ["red", "social_break"]
-## Read off the world rather than the event, so legal under `when` only.
-const WORLD_FIELDS := ["terrain", "last_damage_type", "opponents_in_reach"]
 const ORDERING_OPS := ["lt", "le", "gt", "ge"]
 const OP_IN := "in"
 
@@ -44,25 +27,37 @@ const KIND_LAST_VERBS := "last_verbs"
 const KIND_SOCIAL_BREAK := "social_break"
 const KIND_RED_ROLL := "red_roll"
 const KIND_DAMAGE_TYPE := "damage_type"
-## Only these kinds hold an ordering op; every other kind holds eq, ne and in.
-const ORDERED_KINDS := [KIND_NUMBER, KIND_WILL_PCT]
-const FIELD_KINDS := {
-	"hp_pct": KIND_NUMBER,
-	"mana_pct": KIND_NUMBER,
-	"exhaustion": KIND_NUMBER,
-	"distance": KIND_NUMBER,
-	"enemies_in_range": KIND_NUMBER,
-	"ms_since_last_verb": KIND_NUMBER,
-	"telegraph_tier": KIND_NUMBER,
-	"floor": KIND_NUMBER,
-	"target_kind": KIND_TARGET_KIND,
-	"last_verbs": KIND_LAST_VERBS,
-	"target_will_pct": KIND_WILL_PCT,
-	"red": KIND_RED_ROLL,
-	"social_break": KIND_SOCIAL_BREAK,
-	"terrain": KIND_DAMAGE_TYPE,
-	"last_damage_type": KIND_DAMAGE_TYPE,
-	"opponents_in_reach": KIND_NUMBER,
+## The rule table records whether a field holds an ordering op; every other
+## field holds eq, ne and in.
+const FIELD_RULES := {
+	"hp_pct":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"mana_pct":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"exhaustion":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"distance":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"enemies_in_range":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"ms_since_last_verb":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"telegraph_tier":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"floor":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	"target_kind":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_TARGET_KIND, "ordered": false},
+	"last_verbs":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_LAST_VERBS, "ordered": false},
+	"target_will_pct":
+	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_WILL_PCT, "ordered": true},
+	"red": {"placements": [PLACEMENT_WHERE], "kind": KIND_RED_ROLL, "ordered": false},
+	"social_break": {"placements": [PLACEMENT_WHERE], "kind": KIND_SOCIAL_BREAK, "ordered": false},
+	"terrain": {"placements": [PLACEMENT_WHEN], "kind": KIND_DAMAGE_TYPE, "ordered": false},
+	"last_damage_type":
+	{"placements": [PLACEMENT_WHEN], "kind": KIND_DAMAGE_TYPE, "ordered": false},
+	"opponents_in_reach": {"placements": [PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
 }
 const KIND_LABELS := {
 	KIND_NUMBER: "a number",
@@ -73,6 +68,37 @@ const KIND_LABELS := {
 	KIND_RED_ROLL: "a red roll or null",
 	KIND_DAMAGE_TYPE: "a damage type",
 }
+
+
+static func _fields_for_placements(placements: Array) -> Array:
+	var fields: Array = []
+	for field: String in FIELD_RULES:
+		if FIELD_RULES[field]["placements"] == placements:
+			fields.append(field)
+	return fields
+
+
+static func event_fields() -> Array:
+	return _fields_for_placements([PLACEMENT_WHERE, PLACEMENT_WHEN])
+
+
+static func resolution_fields() -> Array:
+	return _fields_for_placements([PLACEMENT_WHERE])
+
+
+static func world_fields() -> Array:
+	return _fields_for_placements([PLACEMENT_WHEN])
+
+
+static func kind_for_field(field: String) -> String:
+	return FIELD_RULES[field]["kind"]
+
+
+static func field_kinds() -> Dictionary:
+	var kinds: Dictionary = {}
+	for field: String in FIELD_RULES:
+		kinds[field] = FIELD_RULES[field]["kind"]
+	return kinds
 
 
 ## One `{field, op, value}` leaf. Checked in the oracle's order: the field is
@@ -90,15 +116,16 @@ static func _validate_leaf(
 	damage_types: Array
 ) -> void:
 	var field: Variant = node["field"]
-	if typeof(field) != TYPE_STRING or not FIELD_KINDS.has(field):
+	if typeof(field) != TYPE_STRING or not FIELD_RULES.has(field):
 		errors.append("%s.field: %s is not a legal condition field" % [where, str(field)])
 		return
 	var op: Variant = node["op"]
 	if typeof(op) != TYPE_STRING or not op in condition_ops:
 		errors.append("%s.op: %s is not a legal value" % [where, str(op)])
 		return
-	var kind: String = FIELD_KINDS[field]
-	if op in ORDERING_OPS and not kind in ORDERED_KINDS:
+	var rule: Dictionary = FIELD_RULES[field]
+	var kind: String = rule["kind"]
+	if op in ORDERING_OPS and not rule["ordered"]:
 		errors.append("%s.op: %s is not legal for %s" % [where, op, field])
 		return
 	var vocabularies := {
@@ -110,9 +137,9 @@ static func _validate_leaf(
 	if not _value_holds(kind, op, node["value"], vocabularies):
 		errors.append("%s.value: expected %s for %s" % [where, _label(kind, op), field])
 		return
-	if placement == PLACEMENT_WHERE and field in WORLD_FIELDS:
+	if placement == PLACEMENT_WHERE and not PLACEMENT_WHERE in rule["placements"]:
 		errors.append("%s.field: %s reads the world and is legal under when only" % [where, field])
-	elif placement == PLACEMENT_WHEN and field in RESOLUTION_FIELDS:
+	elif placement == PLACEMENT_WHEN and not PLACEMENT_WHEN in rule["placements"]:
 		errors.append(
 			(
 				"%s.field: %s is known only after the verb resolves and is legal under where only"
