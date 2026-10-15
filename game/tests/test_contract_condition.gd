@@ -1,0 +1,273 @@
+extends GdUnitTestSuite
+
+# Typed conditions on the game side (RFC 0012 S3): a closed field set with one
+# value type per field, in two placements. A motif's `where` admits the eleven
+# event fields plus `red` and `social_break`; an effect's `when` admits the
+# eleven plus the three world fields. `ContractConditionChecks` holds the field
+# tables and the leaf check; this suite pins those tables to common.json and
+# asserts the four distinct messages. A suite of its own, following
+# `test_contract_damage_type.gd`: the fixture-directory sweeps in
+# `test_contract_skill.gd` already pick the new fixtures up by glob, so they are
+# not repeated here.
+
+const EFFECT := "effect/valid/02_simple_mul_conditional.json"
+const AURA := "effect/valid/06_aura.json"
+const SIMPLE_WHERE := "effect.when"
+const MOTIF_WHERE := "motif.pattern.where"
+const RED_ROLL := {"deficit_pct": 12.5, "chance": 0.4, "success": true, "backlash_id": "surge:1"}
+## One legal eq/ne value per field; `in` wraps it in an array.
+const MATCHING := {
+	"hp_pct": 30,
+	"mana_pct": -10,
+	"exhaustion": 5.5,
+	"distance": 48,
+	"enemies_in_range": 2,
+	"ms_since_last_verb": 900,
+	"telegraph_tier": 1,
+	"floor": 3,
+	"target_kind": "hostile",
+	"last_verbs": ["dodge", null, "strike"],
+	"target_will_pct": null,
+	"red": RED_ROLL,
+	"social_break": "yield",
+	"terrain": "heat",
+	"last_damage_type": "shock",
+	"opponents_in_reach": 2,
+}
+## One value per field that the field can never hold under `eq`.
+const MISMATCHING := {
+	"hp_pct": "low",
+	"mana_pct": true,
+	"exhaustion": null,
+	"distance": [48],
+	"enemies_in_range": "two",
+	"ms_since_last_verb": false,
+	"telegraph_tier": "1",
+	"floor": {},
+	"target_kind": "hostile-and-friendly",
+	"last_verbs": ["dodge", "strike"],
+	"target_will_pct": 150,
+	"red": {"deficit_pct": 12.5, "chance": 0.4},
+	"social_break": "shatter",
+	"terrain": "magic",
+	"last_damage_type": null,
+	"opponents_in_reach": true,
+}
+
+
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
+func test_the_field_tables_mirror_the_schema_enums() -> void:
+	for root: String in [ContractLoader.contract_dir(), ContractLoader.BUNDLED_CONTRACT_DIR]:
+		var defs: Dictionary = ContractLoader.read_json("%s/schema/common.json" % root)["$defs"]
+		assert_array(ContractConditionChecks.EVENT_FIELDS).contains_exactly_in_any_order(
+			defs["event_condition_field"]["enum"]
+		)
+		assert_array(ContractConditionChecks.RESOLUTION_FIELDS).contains_exactly_in_any_order(
+			defs["resolution_condition_field"]["enum"]
+		)
+		assert_array(ContractConditionChecks.WORLD_FIELDS).contains_exactly_in_any_order(
+			defs["world_condition_field"]["enum"]
+		)
+	var tabled: Array = (
+		ContractConditionChecks.EVENT_FIELDS
+		+ ContractConditionChecks.RESOLUTION_FIELDS
+		+ ContractConditionChecks.WORLD_FIELDS
+	)
+	assert_array(ContractConditionChecks.FIELD_KINDS.keys()).contains_exactly_in_any_order(tabled)
+	assert_array(MATCHING.keys()).contains_exactly_in_any_order(tabled)
+
+
+## The `where` set is every key an event's ctx can carry once the verb has
+## resolved, which is why a `where` on `red` or `social_break` works today.
+func test_the_where_fields_are_every_resolved_ctx_key() -> void:
+	var ctx := TestSupport.make_ctx({"red": RED_ROLL, "social_break": "yield"})
+	assert_array(ctx.keys()).contains_exactly_in_any_order(
+		ContractConditionChecks.EVENT_FIELDS + ContractConditionChecks.RESOLUTION_FIELDS
+	)
+	var event := TestSupport.make_event({ContractVocabulary.EVENT_CTX_FIELD: ctx})
+	assert_array(ContractLoader.validate("event", event)).is_empty()
+
+
+func test_a_matching_value_is_accepted_per_field_in_every_legal_placement() -> void:
+	for field: String in MATCHING:
+		var value: Variant = MATCHING[field]
+		for leaf: Dictionary in [_leaf(field, "eq", value), _leaf(field, "in", [value])]:
+			for errors: Array in _legal_verdicts(field, leaf):
+				assert_array(errors).override_failure_message("%s: %s" % [leaf, errors]).is_empty()
+
+
+func test_a_mismatching_value_is_refused_per_field() -> void:
+	for field: String in MISMATCHING:
+		var leaf := _leaf(field, "eq", MISMATCHING[field])
+		var kind: String = ContractConditionChecks.FIELD_KINDS[field]
+		var expected := (
+			"value: expected %s for %s" % [ContractConditionChecks.KIND_LABELS[kind], field]
+		)
+		for errors: Array in _legal_verdicts(field, leaf):
+			assert_int(errors.size()).override_failure_message(str(errors)).is_equal(1)
+			if not errors.is_empty():
+				assert_str(errors[0]).ends_with(expected)
+
+
+func test_an_unknown_field_has_its_own_message() -> void:
+	for field: Variant in ["mood", "attr.dex", "dex", "", "verb", "outcome", "actor_turn", 3]:
+		var leaf := _leaf(field, "eq", 1)
+		assert_array(ContractLoader.validate("effect", _effect(leaf))).is_equal(
+			["%s.field: %s is not a legal condition field" % [SIMPLE_WHERE, str(field)]]
+		)
+		assert_array(ContractLoader.validate("motif", _motif(leaf))).is_equal(
+			["%s.field: %s is not a legal condition field" % [MOTIF_WHERE, str(field)]]
+		)
+
+
+func test_an_op_the_field_does_not_hold_has_its_own_message() -> void:
+	var leaf := _leaf("target_kind", "lt", "hostile")
+	assert_array(ContractLoader.validate("effect", _effect(leaf))).is_equal(
+		["%s.op: lt is not legal for target_kind" % SIMPLE_WHERE]
+	)
+
+
+func test_a_world_field_is_legal_under_when_only() -> void:
+	for field: String in ContractConditionChecks.WORLD_FIELDS:
+		var leaf := _leaf(field, "eq", MATCHING[field])
+		var nested := {"all": [_leaf("hp_pct", "lt", 25), {"not": {"any": [leaf]}}]}
+		assert_array(ContractLoader.validate("effect", _effect(nested))).is_empty()
+		assert_array(ContractLoader.validate("effect", _aura(nested))).is_empty()
+		(
+			assert_array(
+				ContractLoader.validate(
+					"skill", TestSupport.make_skill({"effects": [_effect(leaf)]})
+				)
+			)
+			. is_empty()
+		)
+		assert_array(ContractLoader.validate("motif", _motif(leaf))).is_equal(
+			["%s.field: %s reads the world and is legal under when only" % [MOTIF_WHERE, field]]
+		)
+		assert_array(ContractLoader.validate("motif", _motif(nested))).is_equal(
+			[
+				(
+					"%s.all[1].not.any[0].field: %s reads the world and is legal under when only"
+					% [MOTIF_WHERE, field]
+				)
+			]
+		)
+
+
+func test_a_resolution_field_is_legal_under_where_only() -> void:
+	for field: String in ContractConditionChecks.RESOLUTION_FIELDS:
+		var leaf := _leaf(field, "ne", null)
+		var message := (
+			"field: %s is known only after the verb resolves and is legal under where only" % field
+		)
+		assert_array(ContractLoader.validate("motif", _motif(leaf))).is_empty()
+		assert_array(ContractLoader.validate("effect", _effect(leaf))).is_equal(
+			["%s.%s" % [SIMPLE_WHERE, message]]
+		)
+		assert_array(ContractLoader.validate("effect", _aura(leaf))).is_equal(
+			["%s.%s" % [SIMPLE_WHERE, message]]
+		)
+		var skill := TestSupport.make_skill({"effects": [_effect({"not": leaf})]})
+		assert_array(ContractLoader.validate("skill", skill)).is_equal(
+			["skill.effects[0].when.not.%s" % message]
+		)
+
+
+func test_a_bool_is_not_a_number() -> void:
+	for op: String in ["eq", "lt"]:
+		(
+			assert_array(ContractLoader.validate("effect", _effect(_leaf("hp_pct", op, true))))
+			. is_equal(["%s.value: expected a number for hp_pct" % SIMPLE_WHERE])
+		)
+
+
+func test_target_will_pct_equality_is_bounded_and_ordering_is_not() -> void:
+	(
+		assert_array(
+			ContractLoader.validate("effect", _effect(_leaf("target_will_pct", "eq", 150)))
+		)
+		. is_equal(
+			["%s.value: expected a number from 0 to 100 or null for target_will_pct" % SIMPLE_WHERE]
+		)
+	)
+	(
+		assert_array(
+			ContractLoader.validate("effect", _effect(_leaf("target_will_pct", "lt", 150)))
+		)
+		. is_empty()
+	)
+	(
+		assert_array(
+			ContractLoader.validate("effect", _effect(_leaf("target_will_pct", "lt", null)))
+		)
+		. is_equal(["%s.value: expected a number for target_will_pct" % SIMPLE_WHERE])
+	)
+
+
+func test_a_malformed_red_roll_is_refused() -> void:
+	var extra: Dictionary = RED_ROLL.duplicate()
+	extra["extra"] = 1
+	var out_of_range: Dictionary = RED_ROLL.duplicate()
+	out_of_range["chance"] = 2
+	var empty_backlash: Dictionary = RED_ROLL.duplicate()
+	empty_backlash["backlash_id"] = ""
+	for value: Variant in [extra, out_of_range, empty_backlash, {"deficit_pct": 1}, true]:
+		assert_array(ContractLoader.validate("motif", _motif(_leaf("red", "eq", value)))).is_equal(
+			["%s.value: expected a red roll or null for red" % MOTIF_WHERE]
+		)
+
+
+func test_a_scalar_in_is_refused() -> void:
+	(
+		assert_array(
+			ContractLoader.validate("effect", _effect(_leaf("target_kind", "in", "hostile")))
+		)
+		. is_equal(
+			[
+				(
+					"%s.value: expected an array whose items are each a target kind for target_kind"
+					% SIMPLE_WHERE
+				)
+			]
+		)
+	)
+
+
+func _leaf(field: Variant, op: String, value: Variant) -> Dictionary:
+	return {"field": field, "op": op, "value": value}
+
+
+func _effect(when: Variant) -> Dictionary:
+	var effect := ContractFixtures.load_doc(
+		self, "%s/fixtures/%s" % [ContractLoader.contract_dir(), EFFECT]
+	)
+	effect["when"] = when
+	return effect
+
+
+func _aura(when: Variant) -> Dictionary:
+	var aura := ContractFixtures.load_doc(
+		self, "%s/fixtures/%s" % [ContractLoader.contract_dir(), AURA]
+	)
+	aura["when"] = when
+	return aura
+
+
+func _motif(where: Variant) -> Dictionary:
+	return TestSupport.make_motif(
+		{"id": "test_where", "kind": "context", "pattern": {"verb": "dodge", "where": where}}
+	)
+
+
+## The validator's errors for `leaf` in every placement its field is legal in.
+func _legal_verdicts(field: String, leaf: Dictionary) -> Array:
+	var verdicts: Array = []
+	if not field in ContractConditionChecks.RESOLUTION_FIELDS:
+		verdicts.append(ContractLoader.validate("effect", _effect(leaf)))
+		verdicts.append(ContractLoader.validate("effect", _aura(leaf)))
+	if not field in ContractConditionChecks.WORLD_FIELDS:
+		verdicts.append(ContractLoader.validate("motif", _motif(leaf)))
+	return verdicts

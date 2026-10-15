@@ -12,9 +12,10 @@ extends "res://autoload/contract_schema_enums.gd"
 ## contract_schema_enums.gd, which this one extends by path so the autoload
 ## parses without the class cache. The floor and rumor validators live in
 ## `ContractFloorChecks` and the decay ones in `ContractDecayChecks`, beside
-## `ContractLinkChecks`, `ContractBacklashChecks` and `ContractRotationChecks`.
-## This file owns the contract root, what a document type is, and the event,
-## motif, effect and skill validators the link checks are bound to.
+## `ContractLinkChecks`, `ContractBacklashChecks` and `ContractRotationChecks`,
+## and a typed condition leaf in `ContractConditionChecks`. This file owns the
+## contract root, what a document type is, and the event, motif, effect and
+## skill validators the link checks are bound to.
 
 ## Not in common.json's $defs — local to the convert-effect shape, not part
 ## of the shared cross-side vocabulary, so there is nothing to load here.
@@ -374,7 +375,9 @@ func _validate_context_pattern(pattern: Variant, where: String, errors: Array) -
 	ContractChecks.enum_value(pattern, "verb", _verbs, where, errors)
 	ContractChecks.enum_value(pattern, "outcome", _outcomes, where, errors)
 	if pattern.has("where"):
-		_validate_condition(pattern["where"], "%s.where" % where, errors)
+		_validate_condition(
+			pattern["where"], "%s.where" % where, errors, ContractConditionChecks.PLACEMENT_WHERE
+		)
 
 
 func _validate_frequency_pattern(pattern: Variant, where: String, errors: Array) -> void:
@@ -385,14 +388,21 @@ func _validate_frequency_pattern(pattern: Variant, where: String, errors: Array)
 	ContractChecks.integer(pattern, "span_turns", 0.0, where, errors)
 
 
+## An effect's `when`, the only optional condition: evaluated before the verb
+## resolves, so it takes the `when` placement (RFC 0012 S3).
 func _validate_optional_condition(
 	doc: Dictionary, key: String, where: String, errors: Array
 ) -> void:
 	if doc.has(key) and doc[key] != null:
-		_validate_condition(doc[key], "%s.%s" % [where, key], errors)
+		_validate_condition(
+			doc[key], "%s.%s" % [where, key], errors, ContractConditionChecks.PLACEMENT_WHEN
+		)
 
 
-func _validate_condition(node: Variant, where: String, errors: Array) -> void:
+## The all/any/not tree; each leaf goes to `ContractConditionChecks` with the
+## placement it sits in, which decides whether `red`, `social_break` or a world
+## field is legal there.
+func _validate_condition(node: Variant, where: String, errors: Array, placement: String) -> void:
 	if typeof(node) != TYPE_DICTIONARY:
 		errors.append("%s: expected a condition object" % where)
 		return
@@ -404,14 +414,25 @@ func _validate_condition(node: Variant, where: String, errors: Array) -> void:
 			errors.append("%s.%s: expected an array" % [where, keys[0]])
 			return
 		for index in branch.size():
-			_validate_condition(branch[index], "%s.%s[%d]" % [where, keys[0], index], errors)
+			_validate_condition(
+				branch[index], "%s.%s[%d]" % [where, keys[0], index], errors, placement
+			)
 		return
 	if keys == ["not"]:
-		_validate_condition(node["not"], "%s.not" % where, errors)
+		_validate_condition(node["not"], "%s.not" % where, errors, placement)
 		return
 	if keys == ["field", "op", "value"]:
-		ContractChecks.non_empty_string(node, "field", where, errors)
-		ContractChecks.enum_value(node, "op", _condition_ops, where, errors)
+		ContractConditionChecks._validate_leaf(
+			node,
+			placement,
+			where,
+			errors,
+			_condition_ops,
+			_verbs,
+			_target_kinds,
+			_social_break_states,
+			_damage_types
+		)
 		return
 	errors.append("%s: not a legal condition node" % where)
 

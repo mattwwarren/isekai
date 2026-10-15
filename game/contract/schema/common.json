@@ -95,8 +95,254 @@
       "type": "string",
       "enum": ["floor", "persona", "player"]
     },
+    "event_condition_field": {
+      "description": "The eleven event-context fields known before a verb resolves: the required keys of `event.json`'s ctx. Legal in a Motif pattern `where` and an Effect `when` (RFC 0012 S3).",
+      "type": "string",
+      "enum": [
+        "hp_pct",
+        "mana_pct",
+        "exhaustion",
+        "distance",
+        "enemies_in_range",
+        "ms_since_last_verb",
+        "telegraph_tier",
+        "floor",
+        "target_kind",
+        "last_verbs",
+        "target_will_pct"
+      ]
+    },
+    "resolution_condition_field": {
+      "description": "The event-context fields populated only once the verb resolves. Legal in a Motif pattern `where` only: an Effect `when` is evaluated before they exist (RFC 0012 S3).",
+      "type": "string",
+      "enum": ["red", "social_break"]
+    },
+    "world_condition_field": {
+      "description": "Fields read off the world rather than the event: a terrain cell's type and the last event's damage type (both `damage_type`, D-TYPE) and how many opponents are in reach. Legal in an Effect `when` only: a Motif pattern `where` is evaluated over a replayed event, which carries no world state (D-READ). Not shown to the model yet (RFC 0012 S3).",
+      "type": "string",
+      "enum": ["terrain", "last_damage_type", "opponents_in_reach"]
+    },
+    "red_roll": {
+      "description": "The value a `red` condition compares against. Mirrors `event.json`'s `ctx.red`, restated so this file stands alone; a test pins the two shapes together.",
+      "type": "object",
+      "properties": {
+        "deficit_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+        "chance": { "type": "number", "minimum": 0, "maximum": 1 },
+        "success": { "type": "boolean" },
+        "backlash_id": { "type": "string", "minLength": 1 }
+      },
+      "required": ["deficit_pct", "chance", "success"],
+      "additionalProperties": false
+    },
+    "event_condition_leaf": {
+      "description": "One comparison on an `event_condition_field`, grouped by the type the field holds. Only a number orders (`target_will_pct` against a plain number); `in` asks whether the whole value is one of a list.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["hp_pct", "mana_pct", "exhaustion", "distance", "enemies_in_range", "ms_since_last_verb", "telegraph_tier", "floor"] },
+            "op": { "enum": ["lt", "le", "gt", "ge", "eq", "ne"] },
+            "value": { "type": "number" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["hp_pct", "mana_pct", "exhaustion", "distance", "enemies_in_range", "ms_since_last_verb", "telegraph_tier", "floor"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "type": "number" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["target_kind"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "$ref": "#/$defs/target_kind" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["target_kind"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "$ref": "#/$defs/target_kind" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["last_verbs"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "oneOf": [{ "$ref": "#/$defs/verb" }, { "type": "null" }] }
+            }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["last_verbs"] },
+            "op": { "enum": ["in"] },
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": { "oneOf": [{ "$ref": "#/$defs/verb" }, { "type": "null" }] }
+              }
+            }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["target_will_pct"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "oneOf": [{ "type": "number", "minimum": 0, "maximum": 100 }, { "type": "null" }] }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["target_will_pct"] },
+            "op": { "enum": ["in"] },
+            "value": {
+              "type": "array",
+              "items": { "oneOf": [{ "type": "number", "minimum": 0, "maximum": 100 }, { "type": "null" }] }
+            }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["target_will_pct"] },
+            "op": { "enum": ["lt", "le", "gt", "ge"] },
+            "value": { "type": "number" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "resolution_condition_leaf": {
+      "description": "One comparison on a `resolution_condition_field`. Either may be absent from an event's ctx, and an absent field matches no op; `red ne null` means a roll happened.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["social_break"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "oneOf": [{ "$ref": "#/$defs/social_break_state" }, { "type": "null" }] }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["social_break"] },
+            "op": { "enum": ["in"] },
+            "value": {
+              "type": "array",
+              "items": { "oneOf": [{ "$ref": "#/$defs/social_break_state" }, { "type": "null" }] }
+            }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["red"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "oneOf": [{ "$ref": "#/$defs/red_roll" }, { "type": "null" }] }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["red"] },
+            "op": { "enum": ["in"] },
+            "value": {
+              "type": "array",
+              "items": { "oneOf": [{ "$ref": "#/$defs/red_roll" }, { "type": "null" }] }
+            }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "world_condition_leaf": {
+      "description": "One comparison on a `world_condition_field`. An untyped last event cannot be asked for: `last_damage_type` compares against a `damage_type`, never null.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["terrain", "last_damage_type"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "$ref": "#/$defs/damage_type" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["terrain", "last_damage_type"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "$ref": "#/$defs/damage_type" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["opponents_in_reach"] },
+            "op": { "enum": ["lt", "le", "gt", "ge", "eq", "ne"] },
+            "value": { "type": "number" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["opponents_in_reach"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "type": "number" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        }
+      ]
+    },
     "condition": {
-      "description": "Predicate tree over a context snapshot. Reused by Motif pattern `where` and Effect `when`.",
+      "description": "The Effect `when` grammar: a predicate tree over the context a verb is about to resolve in. A leaf reads an `event_condition_field` or one of the world fields (`world_condition_field`); `red` and `social_break` are not legal here, since a `when` is evaluated before the verb resolves. A Motif pattern `where` uses `where_condition` instead (RFC 0012 S3).",
       "oneOf": [
         {
           "type": "object",
@@ -128,16 +374,45 @@
           "required": ["not"],
           "additionalProperties": false
         },
+        { "$ref": "#/$defs/event_condition_leaf" },
+        { "$ref": "#/$defs/world_condition_leaf" }
+      ]
+    },
+    "where_condition": {
+      "description": "The Motif pattern `where` grammar: a predicate tree over a recorded event's ctx. A leaf reads an `event_condition_field` or a `resolution_condition_field`, so `red` and `social_break` are legal here. World fields are not legal here: a replayed event carries no world state (D-READ). An Effect `when` uses `condition` instead (RFC 0012 S3).",
+      "oneOf": [
         {
           "type": "object",
           "properties": {
-            "field": { "type": "string", "minLength": 1 },
-            "op": { "$ref": "#/$defs/condition_op" },
-            "value": {}
+            "all": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/where_condition" }
+            }
           },
-          "required": ["field", "op", "value"],
+          "required": ["all"],
           "additionalProperties": false
-        }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/where_condition" }
+            }
+          },
+          "required": ["any"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "not": { "$ref": "#/$defs/where_condition" }
+          },
+          "required": ["not"],
+          "additionalProperties": false
+        },
+        { "$ref": "#/$defs/event_condition_leaf" },
+        { "$ref": "#/$defs/resolution_condition_leaf" }
       ]
     },
     "duration": {
