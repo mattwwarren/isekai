@@ -54,6 +54,47 @@ func spawn_client_owned_player() -> Actor:
 	return client_arena.actor_for_peer(peer_id)
 
 
+## Waits for `actor_id` to reach the client, then for `done` to hold of the
+## client's copy. Returns that copy (null if it never arrived). The caller
+## asserts, as with `spawn_client_owned_player`.
+func client_actor_when(actor_id: String, done: Callable) -> Actor:
+	await pump_until(func() -> bool: return client_arena.actor_for_id(actor_id) != null)
+	await pump_until(
+		func() -> bool:
+			var actor := client_arena.actor_for_id(actor_id)
+			return actor != null and done.call(actor)
+	)
+	return client_arena.actor_for_id(actor_id)
+
+
+## The late-join sequence (D-JOIN): bind the server, let `build_floor` build
+## the floor before any client exists, then connect one client, spawn its body
+## and sync the floor to it. Returns the client's peer id, or -1 if the server
+## never bound or the client never connected; the caller asserts.
+func late_join(build_floor: Callable) -> int:
+	server_peer = ENetMultiplayerPeer.new()
+	if server_peer.create_server(0, 4) != OK:
+		return -1
+	var port := server_peer.host.get_local_port()
+	server_api.multiplayer_peer = server_peer
+	build_floor.call()
+	client_peer = ENetMultiplayerPeer.new()
+	if client_peer.create_client("127.0.0.1", port) != OK:
+		return -1
+	client_api.multiplayer_peer = client_peer
+	await pump_until(
+		func() -> bool:
+			return client_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+	)
+	if client_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return -1
+	var peer_id := client_api.get_unique_id()
+	await pump_until(func() -> bool: return server_api.get_peers().has(peer_id))
+	server_arena.floor_spawner.spawn_player(peer_id)
+	server_arena.sync_floor_to_peer(peer_id)
+	return peer_id
+
+
 ## The host at the origin and one client-owned remote body 2000 px off, on a
 ## built server floor with the turn clock on, each beside its own hostile (the
 ## remote's only when `remote_hostile`) and both joined, so the host holds turn
