@@ -24,7 +24,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.common import ATTRIBUTES, DamageType
 from isekai_oracle.contract.floor import (
     ATTRIBUTE_OUTSIDE_SCALE,
     ATTRIBUTE_SCALE_MAX,
@@ -63,7 +63,7 @@ OUTSIDE_RANGE_FIXTURES = [
 
 
 def _with_events(name: str) -> dict[str, JsonValue]:
-    """A valid fixture in the serializer's shape: ``events`` is always emitted, so a fixture lacking it gains ``[]``."""
+    """A valid fixture in the serializer's shape: ``events`` is always emitted, so one lacking it gains ``[]``."""
     return {**doc_fixture("floor", "valid", name), "events": []}
 
 
@@ -110,6 +110,7 @@ def test_the_schema_and_the_model_name_the_same_fields(
 def test_the_schema_and_the_model_name_the_same_six_attributes() -> None:
     block = validate.load_schema("floor")["$defs"]["attribute_block"]
 
+    assert tuple(AttributeBlock.model_fields) == ATTRIBUTES, "the six are the credit engine's six, in its order"
     assert set(block["properties"]) == set(AttributeBlock.model_fields)
     assert set(block["required"]) == set(AttributeBlock.model_fields)
     assert block["additionalProperties"] is False

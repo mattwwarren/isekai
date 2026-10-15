@@ -140,7 +140,7 @@ async def test_a_repeat_get_of_a_filled_document_does_not_rewrite_it(
 
 
 async def _store_fixture(legacy_floor_record: LegacyFloorFactory, world: str, document: dict[str, Any]) -> None:
-    """Store a golden floor as floor ``FLOOR`` of ``world``: identity from the factory, everything else from the fixture."""
+    """Store a golden floor as floor ``FLOOR`` of ``world``: identity from the factory, the rest from the fixture."""
     rest = {key: value for key, value in document.items() if key not in IDENTITY_KEYS}
     await legacy_floor_record(world, FLOOR, seed_for_world(world), **rest)
 
@@ -169,7 +169,9 @@ async def test_get_serves_every_stat_block_unchanged(
 ) -> None:
     """RFC 0012 S2: a stored floor carrying blocks is accepted on read and serves each block as stored."""
     world = settings.world_id
-    await _store_fixture(legacy_floor_record, world, doc_fixture("floor", "valid", "09_hostile_attributes_and_resist.json"))
+    await _store_fixture(
+        legacy_floor_record, world, doc_fixture("floor", "valid", "09_hostile_attributes_and_resist.json")
+    )
     stored = await _stored_document(session, world, FLOOR)
 
     response = await client.get(f"/worlds/{world}/floors/{FLOOR}")
