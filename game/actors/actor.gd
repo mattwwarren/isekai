@@ -85,6 +85,13 @@ var next_at := 0
 ## same way through `is_observed_by` below — the observing client's own reveal
 ## (`AttentionLine`) included.
 var observed_by: Dictionary = {}
+## The one attribute store (D-ATTR, RFC 0012 B2): the refresh frame's six
+## absolute values, written only on the authority and replicated wherever this
+## body's scene lists it. Reassigned, never edited in place, and read only
+## through `ActorAttributes`, where a missing key reads neutral: a level-up
+## before any frame leaves a partial store, so `is_empty()` and `size()` never
+## mean "the oracle has spoken".
+var attributes: Dictionary = {}
 ## "", or one of yield/flee/extract/betray/follow — which decision emptying this
 ## body's will turned into.
 var will_break_state := ""
