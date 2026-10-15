@@ -191,6 +191,55 @@ func test_context_motif_does_not_fire_when_the_outcome_is_wrong() -> void:
 	assert_array(MotifMatcher.evaluate(motif, window)).is_empty()
 
 
+## The shipped `where`s are the condition vectors' `motif`-tagged rows (RFC 0012
+## B7): each shipped document's `where` is the row's condition, and the motif
+## fires on the row's ctx exactly when the row expects true, on both sides of
+## its boundary. The oracle holds the same rows to its evaluator in
+## `test_condition_vectors.py`, so a shipped `where` evaluates the same on both.
+func test_every_shipped_where_fires_at_its_vector_boundary() -> void:
+	var tagged := {}
+	var cases: Array = ContractFixtures.condition_vectors(self).get("cases", [])
+	for row: Dictionary in cases:
+		if not row.has("motif"):
+			continue
+		var motif_id: String = row["motif"]
+		var shipped := MotifCatalog.document_for(motif_id)
+		var pattern: Dictionary = shipped.get("pattern", {})
+		(
+			assert_dict(pattern.get("where", {}))
+			. override_failure_message("%s: the shipped where drifted from the vector" % row["id"])
+			. is_equal(row["condition"])
+		)
+		var window := [
+			_event(
+				str(pattern.get("verb", "")),
+				0,
+				{"outcome": pattern.get("outcome", "success"), "ctx": row["ctx"]}
+			)
+		]
+		(
+			assert_int(MotifMatcher.evaluate(shipped, window).size())
+			. override_failure_message("%s should fire: %s" % [row["id"], row["expect"]])
+			. is_equal(1 if row["expect"] else 0)
+		)
+		var verdicts: Dictionary = tagged.get_or_add(motif_id, {})
+		verdicts[row["expect"]] = true
+	var with_where: Array = []
+	for motif_id: String in MotifCatalog.motif_ids():
+		if (MotifCatalog.document_for(motif_id).get("pattern", {}) as Dictionary).has("where"):
+			with_where.append(motif_id)
+	with_where.sort()
+	var tagged_ids: Array = tagged.keys()
+	tagged_ids.sort()
+	assert_array(tagged_ids).is_equal(with_where)
+	for motif_id: String in tagged:
+		(
+			assert_bool((tagged[motif_id] as Dictionary).has_all([true, false]))
+			. override_failure_message("%s needs a row on each side of its boundary" % motif_id)
+			. is_true()
+		)
+
+
 ## Transcribed from `contract/fixtures/motif/valid/02_context.json` — the
 ## `{"all": [...]}` / `{"not": {...}}` tree, which is the only fixture that
 ## exercises more than a leaf.
