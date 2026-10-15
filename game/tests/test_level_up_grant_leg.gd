@@ -18,9 +18,11 @@ const TICK := 1.0 / 60.0
 
 var _arena: Arena
 var _peer: LinkSupport.StubPeer
+var _log: TestSupport.LogCapture
 
 
 func before_test() -> void:
+	_log = TestSupport.start_log_capture()
 	EventSink.clear()
 	SkillLedger.clear()
 	_peer = LinkSupport.StubPeer.new()
@@ -31,6 +33,9 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	# Removed first: the engine holds the logger until then, so a leaked one would
+	# record the next suite's output.
+	TestSupport.stop_log_capture(_log)
 	# Mode changes detach `LevelUpScreen` panels with `queue_free`; flush them so
 	# the run reports no orphans (see `test_level_up_offers.gd`).
 	await get_tree().process_frame
@@ -77,6 +82,20 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 				)
 			)
 		)
+		. is_empty()
+	)
+	var fallbacks := _log.matching("canned fallback")
+	assert_array(fallbacks).has_size(1)
+	assert_str(fallbacks[0]).contains(player.actor_id)
+	assert_str(fallbacks[0]).contains("reason=grant_timeout")
+	(
+		assert_str(fallbacks[0])
+		. override_failure_message("the answer was shown, so no LISTENING wait ended here")
+		. contains("elapsed_ms=none")
+	)
+	(
+		assert_array(_log.matching("falling back to canned"))
+		. override_failure_message("the old grant-timeout print is folded into the fallback line")
 		. is_empty()
 	)
 

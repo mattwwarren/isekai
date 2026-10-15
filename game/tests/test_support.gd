@@ -801,10 +801,14 @@ static func owe_level_up(arena: Arena, player: PlayerActor, count := 1) -> void:
 
 
 ## Expires `actor_id`'s listening deadline on the wall clock, so the next
-## `RunLevelUp._physics_process` falls its menu back to canned.
+## `RunLevelUp._physics_process` falls its menu back to canned. The open stamp
+## goes back by the whole wait too, so the fallback line reports a real elapsed.
 static func back_date_listening(arena: Arena, actor_id: String) -> void:
 	var state: Dictionary = arena.run_level_up._offer_state[actor_id]
 	state["listening_until_ms"] = Time.get_ticks_msec() - 1
+	state["listening_opened_ms"] = (
+		Time.get_ticks_msec() - arena.run_level_up._listening_deadline_ms
+	)
 
 
 ## Expires `actor_id`'s wait for its oracle grant on the wall clock, so the next
@@ -887,3 +891,36 @@ static func live_offer_id(run_level_up: RunLevelUp, actor_id: String) -> String:
 static func place_at_edge_gap(mover: Actor, anchor: Actor, gap_px: float) -> void:
 	var origin_gap := gap_px + anchor.half_extent() + mover.half_extent()
 	mover.global_position = anchor.global_position + Vector2(origin_gap, 0.0)
+
+
+## Starts recording every line the engine logs, `print()` included, so a test can
+## assert a log line that was actually reached rather than only its builder.
+## Pair it with `stop_log_capture` in `after_test`: the engine holds the logger
+## until it is removed, so a leaked one would record another suite's output.
+static func start_log_capture() -> LogCapture:
+	var capture := LogCapture.new()
+	OS.add_logger(capture)
+	return capture
+
+
+static func stop_log_capture(capture: LogCapture) -> void:
+	if capture != null:
+		OS.remove_logger(capture)
+
+
+## A `Logger` that keeps what it is told, stripped of its trailing newline.
+class LogCapture:
+	extends Logger
+
+	var lines: PackedStringArray = []
+
+	func _log_message(message: String, _error: bool) -> void:
+		lines.append(message.strip_edges())
+
+	## Every captured line containing `needle`.
+	func matching(needle: String) -> PackedStringArray:
+		var found := PackedStringArray()
+		for line in lines:
+			if needle in line:
+				found.append(line)
+		return found
