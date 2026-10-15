@@ -8,6 +8,7 @@ supply -- neither is a property of the motif document itself.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -75,7 +76,8 @@ class ValidationResult:
     accepted: Skill | None
     scaled_by: float
     errors: list[ValidationError]
-    power_total: float
+    # A non-finite rejected total is not suitable for an evaluation record.
+    power_total: float | None
 
 
 def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineage_depth: int) -> ValidationResult:
@@ -226,4 +228,9 @@ def _rejected(
         "skill_rejected",
         extra={"errors": [asdict(error) for error in errors], "skill_doc": dict(skill_doc)},
     )
-    return ValidationResult(accepted=None, scaled_by=scaled_by, errors=errors, power_total=power)
+    return ValidationResult(
+        accepted=None,
+        scaled_by=scaled_by,
+        errors=errors,
+        power_total=power if math.isfinite(power) else None,
+    )
