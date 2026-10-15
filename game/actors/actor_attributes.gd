@@ -24,8 +24,7 @@ extends RefCounted
 ## parity requirement pinned against the gap vectors by `test_gap_curve.gd`.
 const NEUTRAL := 50.0
 
-## The refresh payload field and the six keys its contract validator requires.
-const ATTRIBUTES_FIELD := "attributes"
+## The six keys its contract validator requires.
 const DEX := "dex"
 const STR := "str"
 const WIS := "wis"

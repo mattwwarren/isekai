@@ -67,6 +67,7 @@ const MAX_HELLO_ACTORS := 8
 const MAX_KEPT_SKILLS := 5
 const KEPT_SKILLS_FIELD := "kept_skills"
 const BOUGHT_SLOT_FIELD := "bought_slot"
+const ATTRIBUTES_FIELD := "attributes"
 const SLOTS_FIELD := "slots"
 const SLOTS_HELD_FIELD := "held"
 const SLOTS_UNLOCKED_FIELD := "unlocked"
@@ -371,7 +372,7 @@ static func _validate_link_panel_resolved(
 static func _validate_link_refresh(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
-	var growth := ["vitals", "verbs", "attributes", "backlashes", SLOTS_FIELD]
+	var growth := ["vitals", "verbs", ATTRIBUTES_FIELD, "backlashes", SLOTS_FIELD]
 	var optional := growth + ["actor", "taunts"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
@@ -384,8 +385,8 @@ static func _validate_link_refresh(
 		_validate_vitals(payload["vitals"], "%s.vitals" % where, errors)
 	if payload.has("verbs"):
 		_validate_verb_modifiers(payload["verbs"], "%s.verbs" % where, errors, known_verbs)
-	if payload.has("attributes"):
-		_validate_attributes(payload["attributes"], "%s.attributes" % where, errors)
+	if payload.has(ATTRIBUTES_FIELD):
+		_validate_attributes(payload[ATTRIBUTES_FIELD], "%s.%s" % [where, ATTRIBUTES_FIELD], errors)
 	if payload.has("backlashes"):
 		_validate_backlashes(
 			payload["backlashes"], "%s.backlashes" % where, errors, known_backlash_ops, known_verbs

@@ -107,7 +107,7 @@ func test_a_newer_frame_replaces_the_values() -> void:
 
 	_deliver(
 		_refresh_frame(
-			14, FRAME_FLOOR, {"actor": ACTOR, ActorAttributes.ATTRIBUTES_FIELD: NEWER_ATTRIBUTES}
+			14, FRAME_FLOOR, {"actor": ACTOR, ContractLinkChecks.ATTRIBUTES_FIELD: NEWER_ATTRIBUTES}
 		)
 	)
 
@@ -131,7 +131,7 @@ func test_there_is_one_wis_the_frame_and_the_level_up_write_the_same_store() -> 
 
 	_deliver(
 		_refresh_frame(
-			14, FRAME_FLOOR, {"actor": ACTOR, ActorAttributes.ATTRIBUTES_FIELD: NEWER_ATTRIBUTES}
+			14, FRAME_FLOOR, {"actor": ACTOR, ContractLinkChecks.ATTRIBUTES_FIELD: NEWER_ATTRIBUTES}
 		)
 	)
 	assert_float(_player.wis).is_equal(float(NEWER_ATTRIBUTES[ActorAttributes.WIS]))
@@ -200,7 +200,7 @@ func test_a_frame_for_an_unhosted_body_changes_nothing() -> void:
 		_refresh_frame(
 			13,
 			FRAME_FLOOR,
-			{"actor": "player:stranger", ActorAttributes.ATTRIBUTES_FIELD: FIXTURE_ATTRIBUTES},
+			{"actor": "player:stranger", ContractLinkChecks.ATTRIBUTES_FIELD: FIXTURE_ATTRIBUTES},
 		)
 	)
 

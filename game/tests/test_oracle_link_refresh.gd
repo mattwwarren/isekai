@@ -396,7 +396,7 @@ func test_the_attribute_keys_match_the_schemas_required_set() -> void:
 	var schema: Variant = ContractLoader.read_json(
 		"%s/schema/link_message.json" % ContractLoader.contract_dir()
 	)
-	var required: Array = schema["$defs"][ActorAttributes.ATTRIBUTES_FIELD]["required"]
+	var required: Array = schema["$defs"][ContractLinkChecks.ATTRIBUTES_FIELD]["required"]
 
 	assert_array(required).is_not_empty()
 	assert_array(ActorAttributes.ATTRIBUTE_KEYS).contains_exactly_in_any_order(required)
@@ -449,6 +449,6 @@ func _attributes_refresh_frame(
 	var payload := {
 		"floor": floor,
 		"actor": actor_id,
-		ActorAttributes.ATTRIBUTES_FIELD: attributes,
+		ContractLinkChecks.ATTRIBUTES_FIELD: attributes,
 	}
 	return {"type": "refresh", "seq": seq, "payload": payload}
