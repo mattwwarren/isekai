@@ -4,7 +4,9 @@ extends GdUnitTestSuite
 # reaches the owning client through the player's server-owned synchronizer
 # (D-AUTH). A client never applies a frame itself, and a client that re-applies
 # a level-up from its run snapshot must not add the delta a second time on top
-# of the replicated value (R5). Kept apart from `test_networking_authority.gd`,
+# of the replicated value (R5). The same holds for the replicated `hp_max` and
+# `max_mana` (and the `hp` and mana `current` written beside them): the survival
+# level-up and the scar cut are applied on the authority only (#723). Kept apart from `test_networking_authority.gd`,
 # which is at gdlint's file-length ceiling; the loopback is the same `NetLoopback`.
 #
 # `_client_actor_when` is a private copy of `test_networking_enemy_maxima.gd`'s,
@@ -16,6 +18,14 @@ const EPSILON := 0.0001
 const FRAME_WIS := 28.25
 ## `run_state.gd`'s `"social"` arm: one Silver Tongue level raises wis by this.
 const SILVER_TONGUE_WIS := 4.0
+## `run_state.gd`'s `"survival"` arm, one Second Wind level: the maxima it adds.
+const SECOND_WIND_UPGRADE_ID := "second_wind"
+const SECOND_WIND_HP_MAX := 20.0
+const SECOND_WIND_MAX_MANA := 15.0
+## A wounded, partly spent server body, so a client write of `hp_max` (heal) or of
+## `max_mana` (refill) lands on a value the server's own never equals.
+const WOUNDED_HP := 50.0
+const SPENT_MANA := 40.0
 
 var _net: NetLoopback
 
@@ -160,6 +170,133 @@ func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
 	assert_float(client_actor.wis).is_equal_approx(expected, EPSILON)
 
 
+## The survival arm's non-suppression pin: on the authority the level raises both
+## maxima and heals, and the four replicated values reach the owning client.
+func test_a_server_survival_level_up_raises_the_maxima_and_replicates() -> void:
+	var bodies := await _spawn()
+	if bodies.is_empty():
+		return
+	var server_actor: PlayerActor = bodies["server"]
+	var client_actor: PlayerActor = bodies["client"]
+	var hp_max_before := server_actor.hp_max
+	var max_mana_before := server_actor.mana_component.mana_params.max_mana
+
+	await _server_survival_landed(server_actor, client_actor)
+
+	assert_float(server_actor.hp_max).is_equal_approx(hp_max_before + SECOND_WIND_HP_MAX, EPSILON)
+	assert_float(server_actor.mana_component.mana_params.max_mana).is_equal_approx(
+		max_mana_before + SECOND_WIND_MAX_MANA, EPSILON
+	)
+	assert_float(server_actor.hp).is_equal_approx(WOUNDED_HP + SECOND_WIND_HP_MAX, EPSILON)
+	assert_float(client_actor.hp_max).is_equal_approx(server_actor.hp_max, EPSILON)
+	assert_float(client_actor.hp).is_equal_approx(server_actor.hp, EPSILON)
+	assert_float(client_actor.mana_component.mana_params.max_mana).is_equal_approx(
+		server_actor.mana_component.mana_params.max_mana, EPSILON
+	)
+	assert_float(client_actor.mana_component.current).is_equal_approx(SPENT_MANA, EPSILON)
+
+
+## The `hp_max` twin of the R5 case above. The client re-applies the survival
+## level from its snapshot after replication has carried the server's raise; the
+## first assertions come before any pump, since the next sync would heal a
+## client-local value and hide it.
+func test_a_client_apply_to_player_leaves_hp_max_at_the_servers_value() -> void:
+	var bodies := await _spawn()
+	if bodies.is_empty():
+		return
+	var server_actor: PlayerActor = bodies["server"]
+	var client_actor: PlayerActor = bodies["client"]
+	await _server_survival_landed(server_actor, client_actor)
+	_forget_applied_levels(client_actor)
+	(
+		assert_str(
+			String(
+				_net.client_arena.run_state._upgrade_definition(SECOND_WIND_UPGRADE_ID)["category"]
+			)
+		)
+		. is_equal("survival")
+	)
+
+	_net.client_arena.run_state.upgrade_levels[SECOND_WIND_UPGRADE_ID] = 1
+	_net.client_arena.run_state.apply_to_player(client_actor)
+
+	(
+		assert_float(client_actor.hp_max)
+		. override_failure_message("the client added the survival delta to its replicated hp_max")
+		. is_equal_approx(server_actor.hp_max, EPSILON)
+	)
+	(
+		assert_float(client_actor.hp)
+		. override_failure_message("the client healed its replicated hp a second time")
+		. is_equal_approx(server_actor.hp, EPSILON)
+	)
+	await _net.advance_frames(self, 4)
+	assert_float(client_actor.hp_max).is_equal_approx(server_actor.hp_max, EPSILON)
+	assert_float(client_actor.hp).is_equal_approx(server_actor.hp, EPSILON)
+
+
+## The `max_mana` half of the same arm, and the pool `current` it refills.
+func test_a_client_apply_to_player_leaves_max_mana_at_the_servers_value() -> void:
+	var bodies := await _spawn()
+	if bodies.is_empty():
+		return
+	var server_actor: PlayerActor = bodies["server"]
+	var client_actor: PlayerActor = bodies["client"]
+	await _server_survival_landed(server_actor, client_actor)
+	_forget_applied_levels(client_actor)
+	var server_mana := server_actor.mana_component
+
+	_net.client_arena.run_state.upgrade_levels[SECOND_WIND_UPGRADE_ID] = 1
+	_net.client_arena.run_state.apply_to_player(client_actor)
+
+	(
+		assert_float(client_actor.mana_component.mana_params.max_mana)
+		. override_failure_message("the client added the survival delta to its replicated max_mana")
+		. is_equal_approx(server_mana.mana_params.max_mana, EPSILON)
+	)
+	(
+		assert_float(client_actor.mana_component.current)
+		. override_failure_message("the client refilled the pool the server had spent")
+		. is_equal_approx(server_mana.current, EPSILON)
+	)
+	await _net.advance_frames(self, 4)
+	assert_float(client_actor.mana_component.mana_params.max_mana).is_equal_approx(
+		server_mana.mana_params.max_mana, EPSILON
+	)
+	assert_float(client_actor.mana_component.current).is_equal_approx(SPENT_MANA, EPSILON)
+
+
+## The scar cut writes the same replicated `hp_max`: a client that re-applies a
+## scar its snapshot carries must not cut a second time on top of the server's.
+func test_a_client_scar_cut_is_not_applied_twice() -> void:
+	var bodies := await _spawn()
+	if bodies.is_empty():
+		return
+	var server_actor: PlayerActor = bodies["server"]
+	var client_actor: PlayerActor = bodies["client"]
+	var hp_max_before := server_actor.hp_max
+	_net.server_arena.run_state.scars = 1
+	_net.server_arena.run_state.apply_to_player(server_actor)
+	assert_float(server_actor.hp_max).is_equal_approx(
+		maxf(RunState.SCAR_FLOOR_HP, hp_max_before - RunState.SCAR_HP_CUT), EPSILON
+	)
+	await _net.pump_until(
+		func() -> bool: return is_equal_approx(client_actor.hp_max, server_actor.hp_max)
+	)
+	assert_float(client_actor.hp_max).is_equal_approx(server_actor.hp_max, EPSILON)
+	client_actor.set_meta("run_scars", 0)
+
+	_net.client_arena.run_state.scars = 1
+	_net.client_arena.run_state.apply_to_player(client_actor)
+
+	(
+		assert_float(client_actor.hp_max)
+		. override_failure_message("the client cut its replicated hp_max a second time")
+		. is_equal_approx(server_actor.hp_max, EPSILON)
+	)
+	assert_int(int(client_actor.get_meta("run_scars", 0))).is_equal(1)
+
+
 ## The client-owned body and the server's copy of it, or `{}` after failing the
 ## case when the loopback never connected.
 func _spawn() -> Dictionary:
@@ -195,6 +332,28 @@ func _server_level_up_landed(server_actor: PlayerActor, client_actor: PlayerActo
 	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.wis, expected))
 	assert_float(client_actor.wis).is_equal_approx(expected, EPSILON)
 	return expected
+
+
+## One Second Wind level on the server, on a wounded body that has spent mana,
+## replicated to the client. Wound and spend matter: with full pools the
+## dependent `hp` and `current` writes land on the server's value by accident.
+func _server_survival_landed(server_actor: PlayerActor, client_actor: PlayerActor) -> void:
+	server_actor.hp = WOUNDED_HP
+	_net.server_arena.run_state.upgrade_levels[SECOND_WIND_UPGRADE_ID] = 1
+	_net.server_arena.run_state.apply_to_player(server_actor)
+	server_actor.mana_component.current = SPENT_MANA
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				is_equal_approx(client_actor.hp_max, server_actor.hp_max)
+				and is_equal_approx(client_actor.hp, server_actor.hp)
+				and is_equal_approx(
+					client_actor.mana_component.mana_params.max_mana,
+					server_actor.mana_component.mana_params.max_mana
+				)
+				and is_equal_approx(client_actor.mana_component.current, SPENT_MANA)
+			)
+	)
 
 
 ## The client has not yet applied any level, the state a body's run snapshot
