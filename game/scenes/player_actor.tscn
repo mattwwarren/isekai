@@ -29,6 +29,9 @@ size = Vector2(24, 24)
 ; authority applies the refresh frame's offsets, and the owning peer needs them
 ; to predict its own dodge window against the same numbers the authority
 ; resolves with.
+; `attributes` is the fourth (D-ATTR): the refresh frame's six absolute values,
+; applied on the authority and read by every peer through `ActorAttributes`.
+; It is the store `wis` reads, so a client's own copy arrives only from here.
 ; Turn queue membership and input permission are server-owned too: clients
 ; must know whose movement prediction is allowed before the audit can reject it.
 ; `floor_spawner.gd::_spawn_player_node` pins each one's authority to match.
@@ -188,6 +191,9 @@ properties/46/replication_mode = 1
 properties/47/path = NodePath(".:turn_idle_protected")
 properties/47/spawn = true
 properties/47/replication_mode = 1
+properties/48/path = NodePath(".:attributes")
+properties/48/spawn = true
+properties/48/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

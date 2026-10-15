@@ -971,7 +971,7 @@ func _apply_upgrade_delta(player: PlayerActor, category: String, delta: int) -> 
 				spec = player.verb_controller.verb_params.get_spec(verb)
 				spec.power += 5.0 * delta
 				spec.cost = maxf(0.0, spec.cost - 1.0 * delta)
-			player.wis += 4.0 * delta
+			ActorAttributes.bump(player, ActorAttributes.WIS, 4.0 * delta)
 		"survival":
 			player.hp_max += 20.0 * delta
 			player.hp = minf(player.hp_max, player.hp + 20.0 * delta)
