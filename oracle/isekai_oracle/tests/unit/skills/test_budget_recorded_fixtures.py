@@ -52,7 +52,6 @@ import pytest
 from pydantic import TypeAdapter
 
 from isekai_oracle.balance import check, modeled
-from isekai_oracle.balance.modeled import RoundContext
 from isekai_oracle.contract import validate as contract_validate
 from isekai_oracle.contract.common import Verb, condition_leaves
 from isekai_oracle.contract.effect import AuraEffect, Effect, SimpleEffect
@@ -204,10 +203,51 @@ GOLDEN_HISTORY_BY_TIER: dict[int, dict[str, History]] = {
 # The live sim's fractions behind every modeled ``when`` in the recorded set:
 # ``{fixture id: {effect index: (tier 0, tier 1, tier 2, tier 3) as float.hex()}}``.
 # The only artifact a sim retune regenerates (see the module docstring).
-EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {}
+_NEVER = ("0x0.0p+0", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0")
+_DODGE_STRIKE_STRIKE_HELD = (
+    "0x1.3c4c660a8e97dp-2",
+    "0x1.2eeffeac53429p-2",
+    "0x1.214611a5d53bap-2",
+    "0x1.134b6d728cea8p-2",
+)
+EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
+    "skill/02_with_lineage": {
+        1: ("0x1.1df362705cecdp-2", "0x1.2b74593b20c1cp-2", "0x1.844e092f7787fp-2", "0x1.02af5608a36dep-2"),
+    },
+    "invention/be5906c01baecd64": {2: _NEVER},
+    "invention/eb15d87e24de8510": {1: _DODGE_STRIKE_STRIKE_HELD},
+    "sweep/A-1/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
+    "sweep/A-2/capture": {0: _NEVER},
+    "sweep/A-3/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
+    "sweep/B-1/capture": {0: _NEVER},
+    "sweep/B-2/rerun-1024": {
+        0: _NEVER,
+        1: _NEVER,
+        3: ("0x1.0e9d790d7ba3fp-1", "0x1.d5ff2bb4099eap-2", "0x1.2c93209aade15p-1", "0x1.01f37e1fb7f53p-1"),
+    },
+    "sweep/B-3/capture": {
+        2: _NEVER,
+        3: ("0x1.001a5930c560bp-2", "0x1.53acbd68929e1p-4", "0x1.37ede59f3ec21p-7", "0x1.cd11f5e4e2552p-10"),
+    },
+    "sweep/C-1/capture": {0: _NEVER, 1: _NEVER},
+    "sweep/C-2/capture": {1: _NEVER, 2: _NEVER},
+    "sweep/C-3/capture": {
+        1: _NEVER,
+        2: ("0x1.03c890fe5138ap-1", "0x1.c089259151a30p-2", "0x1.5bcf81d68352ap-2", "0x1.e410089b56b5cp-3"),
+    },
+}
 
 # ``(id, tier, budget)`` rows the post-A5 golden resolves ``unreachable`` and the pre-netting one did not (R-D).
-NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset()
+NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset(
+    {
+        ("effect/06_aura", 0, 0.5),
+        ("effect/06_aura", 3, 0.5),
+        ("effect/12_aura_when_world_field", 0, 0.5),
+        ("effect/12_aura_when_world_field", 3, 0.5),
+        ("sweep/C-2/capture", 0, 0.5),
+        ("sweep/C-2/capture", 3, 0.5),
+    }
+)
 
 
 def _effects_of_reply(reply: object) -> list[Effect] | None:
@@ -309,7 +349,9 @@ def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
     assert set(CONDITIONAL_IDS) == carrying
     assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 17, 13)
     assert {
-        fixture_id for fixture_id in CONDITIONAL_IDS if any(_reads_last_verbs(e) for _, e in _whens(recorded[fixture_id]))
+        fixture_id
+        for fixture_id in CONDITIONAL_IDS
+        if any(_reads_last_verbs(e) for _, e in _whens(recorded[fixture_id]))
     } == set(LAST_VERBS_IDS)
     assert DRAWBACK_IDS.isdisjoint(CONDITIONAL_IDS)
 
@@ -366,15 +408,15 @@ class TestConditionalFixturesPostA5:
             return check.hold_fraction(effect.when, tier)
 
         # (a) never held, so unmeasured and priced at full
-        assert fraction("invention/be5906c01baecd64", 0, 0) == 0.0
+        assert fraction("invention/be5906c01baecd64", 2, 0) == 0.0
         # (b) 0 < f < floor, so floored
-        assert fraction("skill/02_with_lineage", 0, 0) == 0.10
-        assert fraction("sweep/B-3/capture", 2, 0) == 0.05
+        assert fraction("skill/02_with_lineage", 1, 0) == 0.10
+        assert fraction("sweep/B-3/capture", 3, 0) == 0.05
         # (c) f >= floor, so priced unfloored
-        assert fraction("invention/eb15d87e24de8510", 0, 0) == 0.30
-        assert fraction("sweep/B-2/rerun-1024", 2, 0) == 0.50
+        assert fraction("invention/eb15d87e24de8510", 1, 0) == 0.30
+        assert fraction("sweep/B-2/rerun-1024", 3, 0) == 0.50
         # (d) a tier-dependent flip: floored at tier 0, unmeasured at tier 3
-        assert fraction("skill/02_with_lineage", 0, 3) == 0.0
+        assert fraction("skill/02_with_lineage", 1, 3) == 0.0
 
     def test_an_unmeasured_condition_prices_as_its_unconditional_twin_and_credits_nothing(
         self, monkeypatch: pytest.MonkeyPatch
@@ -419,7 +461,7 @@ def test_the_unexercised_last_verbs_class_is_read_off_the_pin() -> None:
     the count is the one the PR body reports (Decisions R-A).
     """
     recorded = load_recorded_effects()
-    zero = float(0.0).hex()
+    zero = _NEVER[0]
     unexercised = {
         fixture_id
         for fixture_id in LAST_VERBS_IDS
