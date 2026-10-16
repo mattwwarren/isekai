@@ -415,29 +415,6 @@ prompt hash. The flag-on prompt is pinned by
   per-process, so replicas can disagree while it is flipped; startup logs it
   once at INFO on the same line as `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an
   operator decision taken after B4 (#700) lands and a flag-on recording exists.
-- `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment.
-  Keep it off until tenant routing, isolated-process allowlisting and an
-  audited ungrant migration are enforced by runtime configuration. Before
-  enabling that process, run this read-only dry run and save its output; the
-  stored `id`, `actor`, `granted_at`, `prompt_hash` and `skill_json` identify
-  every affected grant:
-
-  ```sql
-  SELECT id, actor, granted_at, prompt_hash, skill_json
-  FROM skills
-  WHERE EXISTS (
-    SELECT 1
-    FROM jsonb_array_elements(skill_json->'effects') AS effect
-    WHERE effect ? 'damage_type'
-  )
-  ORDER BY granted_at, id;
-  ```
-
-  If the result is non-empty, do not roll back the reader build or edit rows
-  in place. Disable the producer, keep S1 readers deployed, and use a reviewed
-  migration/ungrant procedure keyed by that saved inventory: coordinate the
-  matching game-side removal, snapshot each row, then remove the grant in one
-  audited transaction. There is no automatic ungrant on a flag flip.
 - The sim (`balance/`) reads a type only on the strike:
   `stats.strike_damage_type` types the strike from the last `SimpleEffect` on
   `verb.strike.power` carrying a `damage_type`, whatever its op or sign (a
