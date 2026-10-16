@@ -102,7 +102,16 @@ SCHEMA_NOTE = (
 )
 SIMULATOR_NOTE = (
     "Balance interprets only a simple effect on a stat the simulator models, unconditionally: when and duration "
-    "are ignored, and chain, convert and aura effects are never interpreted."
+    "are ignored, and chain, convert and aura effects are never interpreted. The simulator reads damage_type only "
+    "as the tag on a verb.strike.power effect against an enemy with a resist table, and the balance check's enemy "
+    "resists nothing, so a typed effect scores as its untyped twin; typed effects are not implemented in the game "
+    "until B4 #700, so implemented-or-reachable is not measured for types."
+)
+TYPED_EFFECTS_NOTE = (
+    "A typed row carries at least one effect whose damage_type is a contract type (typed_effect_count above 0). "
+    "Each layer's rate is over the rows that reached it with a recorded count; a row without one (a reply that did "
+    "not parse, or a row judged before RFC 0012 A3) is not recorded, never zero. The generation layer judges "
+    "against the offered schema only when the sweep ran with ISEKAI_TYPED_EFFECTS=true."
 )
 LATENCY_NOTE = "Nearest-rank percentiles over the seconds of transport_completed calls; p95 equals max when n < 20."
 NOT_CLAIMED = (
@@ -447,6 +456,47 @@ def _effect_forms(rows: Sequence[Row]) -> dict[str, Any]:
     }
 
 
+def _typed_recorded(row: Row) -> bool:
+    return _number(row.get("typed_effect_count")) is not None
+
+
+def _typed(row: Row) -> bool:
+    return (_number(row.get("typed_effect_count")) or 0.0) > 0
+
+
+def _typed_layer_rates(rows: Sequence[Row]) -> dict[str, dict[str, Any]]:
+    """Per layer, the share of the rows it evaluated (with a recorded count) that carry a typed effect."""
+    calls = len(rows)
+    evaluated = {
+        "generation_schema": [row for row in rows if _judged(row) and _typed_recorded(row)],
+        "engine": [row for row in _parsed(rows) if _typed_recorded(row)],
+        "simulation": [row for row in _engine_ok(rows) if _typed_recorded(row)],
+    }
+    return {
+        layer: _rate(_count(layer_rows, _typed), len(layer_rows), calls) for layer, layer_rows in evaluated.items()
+    }
+
+
+def _typed_effects(rows: Sequence[Row]) -> dict[str, Any]:
+    """RFC 0012 A3: the typed-effect rate at each rubric layer, overall and per motif, and the count by type."""
+    overall = _typed_layer_rates(rows)
+    per_motif = {motif: _typed_layer_rates(motif_rows) for motif, motif_rows in _by_motif(rows).items()}
+    by_type: Counter[str] = Counter()
+    for row in _parsed(rows):
+        types = row.get("typed_effect_types")
+        if isinstance(types, Mapping):
+            by_type.update({str(kind): int(count) for kind, count in types.items()})
+    return {
+        **{
+            layer: {"overall": rate, "per_motif": {motif: rates[layer] for motif, rates in per_motif.items()}}
+            for layer, rate in overall.items()
+        },
+        "not_recorded": _count(rows, lambda row: _judged(row) and not _typed_recorded(row)),
+        "by_type": dict(by_type),
+        "note": TYPED_EFFECTS_NOTE,
+    }
+
+
 def _latency_block(rows: Sequence[Row]) -> dict[str, Any]:
     values = _numbers((row for row in rows if _is(row, "transport_completed")), "seconds")
     return {
@@ -642,6 +692,7 @@ def aggregate(rows: Sequence[Row], *, input_label: str | None = None) -> dict[st
         "engine": _engine(rows, strata),
         "simulation": _simulation(rows, strata),
         "effect_forms": _effect_forms(rows),
+        "typed_effects": _typed_effects(rows),
         "latency": _latency(rows),
         "offer": offer_metrics(rows),
         "play_export": _play_export(rows),
@@ -828,6 +879,24 @@ def _form_lines(agg: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _typed_lines(agg: Mapping[str, Any]) -> list[str]:
+    typed = agg["typed_effects"]
+    lines = ["## Typed effects", ""]
+    for layer, label in (
+        ("generation_schema", "generation schema"),
+        ("engine", "engine"),
+        ("simulation", "simulation"),
+    ):
+        lines.append(_rate_line(f"{label}, typed share", typed[layer]["overall"]))
+        lines.extend(_rate_line(f"{label}, {motif}", rate) for motif, rate in typed[layer]["per_motif"].items())
+    return [
+        *lines,
+        f"- not recorded: {typed['not_recorded']}",
+        _counts_line("effects by type", typed["by_type"]),
+        f"- {typed['note']}",
+    ]
+
+
 def _latency_lines(agg: Mapping[str, Any]) -> list[str]:
     latency = agg["latency"]
 
@@ -898,6 +967,7 @@ def render_markdown(agg: Mapping[str, Any]) -> str:
         _layer_sections(agg),
         _simulation_lines(agg),
         _form_lines(agg),
+        _typed_lines(agg),
         _latency_lines(agg),
         _offer_lines(agg),
         _play_export_lines(agg),
