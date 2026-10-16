@@ -294,26 +294,76 @@ class TestEffectForms:
                 [make_simple(), make_chain()],
                 balance_effects_interpreted=1,
                 balance_effects_condition_ignored=0,
+                balance_effects_condition_unmodeled=0,
                 balance_effects_form_ignored=1,
             ),
             _forms_row(
                 [make_simple(when={"field": "hp_pct", "op": "lt", "value": 40}), make_convert(), make_aura()],
                 balance_effects_interpreted=1,
                 balance_effects_condition_ignored=1,
+                balance_effects_condition_unmodeled=0,
                 balance_effects_form_ignored=2,
+            ),
+            _forms_row(
+                [make_simple(when={"field": "terrain", "op": "eq", "value": "heat"})],
+                balance_effects_interpreted=1,
+                balance_effects_condition_ignored=1,
+                balance_effects_condition_unmodeled=1,
+                balance_effects_form_ignored=0,
             ),
         ]
 
         forms = aggregate(rows)["effect_forms"]
 
-        assert forms["effects_by_form"] == {"simple": 2, "chain": 1, "convert": 1, "aura": 1}
-        assert forms["rows_with_form"] == {"simple": 2, "chain": 1, "convert": 1, "aura": 1}
-        assert forms["balance_effects_seen"] == 5
-        assert forms["balance_interpreted"] == 2
-        assert forms["balance_condition_ignored"] == 1
+        assert forms["effects_by_form"] == {"simple": 3, "chain": 1, "convert": 1, "aura": 1}
+        assert forms["rows_with_form"] == {"simple": 3, "chain": 1, "convert": 1, "aura": 1}
+        assert forms["balance_effects_seen"] == 6
+        assert forms["balance_interpreted"] == 3
+        assert forms["balance_condition_ignored"] == 2
+        assert forms["balance_condition_unmodeled"] == 1
         assert forms["balance_form_ignored"] == 3
         assert forms["balance_not_interpreted"] == 0
         assert "simulator" in forms
+
+    def test_a_row_from_before_a5_counts_no_unmodeled_condition(self) -> None:
+        """Committed pre-A5 rows carry no ``balance_effects_condition_unmodeled``; they read as zero."""
+        rows = [
+            _forms_row(
+                [make_simple(when={"field": "hp_pct", "op": "lt", "value": 40})],
+                balance_effects_interpreted=1,
+                balance_effects_condition_ignored=1,
+                balance_effects_form_ignored=0,
+            )
+        ]
+
+        forms = aggregate(rows)["effect_forms"]
+
+        assert forms["balance_condition_ignored"] == 1
+        assert forms["balance_condition_unmodeled"] == 0
+
+    def test_the_report_no_longer_says_when_is_ignored_wholesale(self) -> None:
+        """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` is evaluated per round."""
+        prose = " ".join([evaluation_report.SIMULATOR_NOTE, *evaluation_report.NOT_CLAIMED])
+
+        assert "when and duration are ignored" not in prose
+        assert "It ignores when and duration" not in prose
+        assert "applied always" in evaluation_report.SIMULATOR_NOTE
+        assert "unmodeled" in evaluation_report.SIMULATOR_NOTE
+
+    def test_the_forms_section_labels_carried_and_unmodeled_conditions(self) -> None:
+        rows = [
+            _forms_row(
+                [make_simple(when={"field": "terrain", "op": "eq", "value": "heat"})],
+                balance_effects_interpreted=1,
+                balance_effects_condition_ignored=1,
+                balance_effects_condition_unmodeled=1,
+                balance_effects_form_ignored=0,
+            )
+        ]
+
+        report = evaluation_report.render_markdown(aggregate(rows))
+
+        assert "condition carried on 1, unmodeled and applied always on 1" in report
 
 
 def _power_rows() -> list[dict[str, Any]]:

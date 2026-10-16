@@ -25,7 +25,8 @@ from collections.abc import Callable
 
 import pytest
 
-from isekai_oracle.balance import fight
+from isekai_oracle.balance import check, fight
+from isekai_oracle.tests.helpers.effects import make_simple, make_skill
 
 BUDGET_S = 7.0
 ATTEMPTS = 3
@@ -132,3 +133,40 @@ def test_a_thousand_fights_finish_inside_the_budget() -> None:
     assert spent[-1] < BUDGET_S, _overrun_message(spent, BUDGET_S)
     assert results
     assert all(r.trials == 1000 for r in results)
+
+
+HP_LOW = {"field": "hp_pct", "op": "lt", "value": 40}
+HISTORY_KEY_CEILING = 10_000
+"""Measured at 465 to 2,484 distinct round contexts per ``(policy, tier)``; ten thousand is a loud tripwire."""
+
+
+@pytest.mark.slow
+def test_a_thousand_gated_fights_finish_inside_the_budget() -> None:
+    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the per-round gate's own cost."""
+    skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.5, when=HP_LOW)])
+    results: list[fight.SimResult] = []
+
+    def work() -> None:
+        results.append(fight.simulate(skill, "dodge_strike", tier=0, seed=1, n=1000))
+
+    spent = _cpu_seconds_per_attempt(work, BUDGET_S, ATTEMPTS)
+
+    assert spent[-1] < BUDGET_S, _overrun_message(spent, BUDGET_S)
+    assert all(r.trials == 1000 for r in results)
+
+
+@pytest.mark.slow
+def test_a_cold_hold_fraction_finishes_inside_the_budget() -> None:
+    """A cache miss runs both hold policies' baselines once; the history stays small."""
+    condition = make_simple(when=HP_LOW).when
+    assert condition is not None
+
+    def work() -> None:
+        check.clear_hold_fraction_caches()
+        check.hold_fraction(condition, 0)
+
+    spent = _cpu_seconds_per_attempt(work, BUDGET_S, ATTEMPTS)
+
+    assert spent[-1] < BUDGET_S, _overrun_message(spent, BUDGET_S)
+    for policy in check.HOLD_POLICIES:
+        assert 0 < len(check._history(policy, 0)) < HISTORY_KEY_CEILING

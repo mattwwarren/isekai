@@ -17,6 +17,18 @@ skill's total is the buffs' spend less the drawbacks' credit, floored at zero.
 An overrun scales the buff side only: a drawback is held at its authored value,
 never scaled toward neutral, and can only make a skill cheaper to reach.
 
+A ``when`` is priced by how often it holds (RFC 0012 proposal D-NET, not yet
+in ARCHITECTURE.md). A condition the balance sim measures
+(``balance.check.is_measured`` at the tier) spends ``max(f,
+HOLD_FRACTION_FLOOR)`` of its unconditional twin's price, ``f`` being its hold
+fraction, and credits an unfloored ``f`` of it as a drawback. Anything
+unmeasured -- an unmodeled field, any world field, a modeled condition no
+shipped bot ever holds at the tier, an empty ``any`` -- spends the full price
+and credits nothing: spend up, credit down. Full pricing is scaled like any
+overrun and can still leave a skill ``unreachable``. ``power_total`` and
+``resolve_budget`` take the tier as a required keyword; ``None`` prices every
+condition as unmeasured. This is the ``skills`` -> ``balance`` import edge.
+
 A ``shape`` effect (RFC 0012 proposal) is priced ``inf`` as a fail-closed
 placeholder, the ``_mul_power`` convention for "unaffordable": it has no
 neutral and no direction, so it is never scaled and never a drawback, and a
@@ -32,10 +44,12 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from isekai_oracle.balance import check
 from isekai_oracle.contract.common import (
     ATTRIBUTES,
     RESOURCE_STATS_BY_RESOURCE,
     VERB_PARAMS,
+    Condition,
     Duration,
     EffectOp,
     Verb,
@@ -46,7 +60,13 @@ from isekai_oracle.skills import clamps
 PATH_WEIGHT_OVERRIDES: dict[str, float] = {}
 DEFAULT_PATH_WEIGHT = 1.0
 
-CONDITIONAL_DISCOUNT = 0.6
+HOLD_FRACTION_FLOOR = 0.25
+"""The least share of its price a measured condition spends (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+
+A tuning proposal, not a standing value. It applies only to ``0 < f < 0.25``:
+``f == 0`` is unmeasured and spends the whole price, so the price jumps fourfold
+between a condition held in one baseline round and one held in none.
+"""
 TIMED_DISCOUNT = 0.8
 ADD_SPAN_SCALE = 2.0
 
@@ -106,12 +126,17 @@ class BudgetResolution:
     unreachable: bool
 
 
-def normalize_effect(effect: Effect) -> float:
-    """The magnitude of an effect's power, never negative; ``is_drawback`` carries its sign."""
+def normalize_effect(effect: Effect, *, tier: int | None = None) -> float:
+    """The magnitude of an effect's power, never negative; ``is_drawback`` carries its sign.
+
+    ``tier`` is the difficulty tier a ``when`` is measured at. Omitted, every
+    conditional is priced as unmeasured, at its unconditional twin's price:
+    the safe direction (spend up, credit down).
+    """
     if isinstance(effect, SimpleEffect):
         base = _mul_power(effect.value) if effect.op is EffectOp.MUL else _add_power(effect)
         weighted = base * _weight_for(effect.target) * _duration_discount(effect.duration)
-        return _conditional_discount(weighted, conditional=effect.when is not None)
+        return _conditional_discount(weighted, when=effect.when, tier=tier)
     if isinstance(effect, ChainEffect):
         return CHAIN_BASE_POWER + CHAIN_WINDOW_POWER * (effect.window_ms / CHAIN_WINDOW_REFERENCE_MS)
     if isinstance(effect, ConvertEffect):
@@ -122,7 +147,7 @@ def normalize_effect(effect: Effect) -> float:
         return math.inf
     if isinstance(effect, AuraEffect):
         spread = effect.radius / AURA_RADIUS_REFERENCE + abs(effect.disposition_delta) / AURA_DISPOSITION_REFERENCE
-        return _conditional_discount(spread, conditional=effect.when is not None)
+        return _conditional_discount(spread, when=effect.when, tier=tier)
     msg = f"unhandled effect form {type(effect).__name__}"
     raise TypeError(msg)
 
@@ -149,22 +174,30 @@ def is_drawback(effect: Effect) -> bool:
     return (effect.value - neutral) * GOOD_DIRECTION[effect.target] < 0
 
 
-def power_total(effects: Sequence[Effect]) -> float:
-    """Buffs' spend less drawbacks' credit, floored at zero (RFC 0012 proposal D-NET)."""
-    spend = sum(normalize_effect(effect) for effect in effects if not is_drawback(effect))
-    credit = sum(_credit(effect) for effect in effects if is_drawback(effect))
+def power_total(effects: Sequence[Effect], *, tier: int | None) -> float:
+    """Buffs' spend less drawbacks' credit, floored at zero (RFC 0012 proposal D-NET).
+
+    ``tier`` is required so no caller prices a condition unmeasured by
+    forgetting it; ``None`` asks for exactly that.
+    """
+    spend = sum(normalize_effect(effect, tier=tier) for effect in effects if not is_drawback(effect))
+    credit = sum(_credit(effect, tier) for effect in effects if is_drawback(effect))
     return max(spend - credit, 0.0)
 
 
-def resolve_budget(effects: Sequence[Effect], budget: float) -> BudgetResolution:
-    """Scale the buffs toward neutral until the netted total fits; hold every drawback as authored."""
-    total = power_total(effects)
+def resolve_budget(effects: Sequence[Effect], budget: float, *, tier: int | None) -> BudgetResolution:
+    """Scale the buffs toward neutral until the netted total fits; hold every drawback as authored.
+
+    A condition's hold fraction is a baseline property of its ``when``, which
+    scaling never touches, so the price stays monotone in the scale factor.
+    """
+    total = power_total(effects, tier=tier)
     if total <= budget:
         return BudgetResolution(effects=list(effects), scaled_by=1.0, power_total=total, unreachable=False)
 
     # A drawback is held at its authored value; a buff is priced at neutral.
     floor = [effect if is_drawback(effect) else _at_neutral(effect) for effect in effects]
-    floor_total = power_total(floor)
+    floor_total = power_total(floor, tier=tier)
     if floor_total > budget:
         return BudgetResolution(effects=floor, scaled_by=0.0, power_total=floor_total, unreachable=True)
 
@@ -181,7 +214,7 @@ def resolve_budget(effects: Sequence[Effect], budget: float) -> BudgetResolution
     if not all(pinned):
         for _ in range(BISECTION_STEPS):
             middle = (low + high) / 2
-            if power_total(scaled(middle)) <= budget:
+            if power_total(scaled(middle), tier=tier) <= budget:
                 low = middle
             else:
                 high = middle
@@ -190,7 +223,7 @@ def resolve_budget(effects: Sequence[Effect], budget: float) -> BudgetResolution
     return BudgetResolution(
         effects=resolved,
         scaled_by=low,
-        power_total=power_total(resolved),
+        power_total=power_total(resolved, tier=tier),
         unreachable=False,
     )
 
@@ -199,14 +232,39 @@ def compute_budget(difficulty_tier: int, lineage_depth: int) -> float:
     return BASE_BUDGET + TIER_BUDGET_STEP * difficulty_tier + LINEAGE_BUDGET_STEP * lineage_depth
 
 
-def _credit(effect: Effect) -> float:
-    """What a drawback pays back: today exactly what a buff of the same size would spend.
+def _credit(effect: Effect, tier: int | None) -> float:
+    """What a drawback pays back: an unconditional one, exactly what a buff of the same size would spend.
 
-    One seam on purpose. RFC 0012 A5 prices a condition it cannot measure at full
-    power, and a credit should be rounded the other way (spend up, credit down);
-    that change lands here, not in ``power_total``.
+    One seam on purpose (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+    A conditional one credits its unconditional twin's price times the
+    unfloored hold fraction, and nothing at all when its condition is
+    unmeasured: a drawback gated by what the sim cannot evaluate, or what no
+    shipped bot ever satisfies, may never land, so it banks no credit.
     """
-    return normalize_effect(effect)
+    if not isinstance(effect, SimpleEffect | AuraEffect) or effect.when is None:
+        return normalize_effect(effect, tier=tier)
+    _, credit = _condition_factors(effect.when, tier)
+    return _apply_factor(_unconditional_power(effect, tier), credit)
+
+
+def _unconditional_power(effect: SimpleEffect | AuraEffect, tier: int | None) -> float:
+    """R6's "full": the price of the same effect with its ``when`` cleared."""
+    return normalize_effect(effect.model_copy(update={"when": None}), tier=tier)
+
+
+def _condition_factors(when: Condition, tier: int | None) -> tuple[float, float]:
+    """``(spend, credit)`` factors for a ``when``: unmeasured is ``(1.0, 0.0)``, measured ``(max(f, floor), f)``."""
+    if tier is None or not check.is_measured(when, tier):
+        return 1.0, 0.0
+    fraction = check.hold_fraction(when, tier)
+    return max(fraction, HOLD_FRACTION_FLOOR), fraction
+
+
+def _apply_factor(power: float, factor: float) -> float:
+    """``power * factor``, except an unaffordable ``inf`` stays ``inf``: ``inf * 0.0`` is ``nan``."""
+    if math.isinf(power):
+        return math.inf
+    return power * factor
 
 
 def _weight_for(path: str) -> float:
@@ -217,8 +275,11 @@ def _duration_discount(duration: Duration) -> float:
     return 1.0 if duration == "instant" else TIMED_DISCOUNT
 
 
-def _conditional_discount(power: float, *, conditional: bool) -> float:
-    return power * CONDITIONAL_DISCOUNT if conditional else power
+def _conditional_discount(power: float, *, when: Condition | None, tier: int | None) -> float:
+    if when is None:
+        return power
+    spend, _ = _condition_factors(when, tier)
+    return _apply_factor(power, spend)
 
 
 def _mul_power(value: float) -> float:

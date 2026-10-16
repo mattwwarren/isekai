@@ -10,16 +10,25 @@ game.
 Randomness enters through one injected ``Roll`` so a whole simulation is
 reproducible from its seed, and so a test can pin a formula without hunting for
 a seed that happens to produce the branch it wants.
+
+An effect's ``when`` (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md) is
+evaluated over the modeled round state only (``modeled.RoundContext``), still
+with no position model: ``play``'s optional ``per_round`` hook takes each
+round's starting context and returns the arena that round resolves against.
+``simulate`` uses it only for a skill with a gate (``stats.conditional_arenas``);
+``round_history`` uses it to record a baseline's contexts. Without a hook the
+loop is exactly the unconditional one, and ``last_verbs`` is not advanced.
 """
 
 from __future__ import annotations
 
 import enum
 import random
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
-from isekai_oracle.balance import stats
+from isekai_oracle.balance import modeled, stats
 from isekai_oracle.balance.policies import POLICIES, FightObservation, PolicyFn
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.skill import Skill
@@ -27,6 +36,11 @@ from isekai_oracle.domain.credit import GOVERNING_VERBS
 
 Roll = Callable[[], float]
 """A draw in ``[0, 1)`` -- ``random.Random(seed).random`` in production, a constant in tests."""
+
+PerRound = Callable[[modeled.RoundContext], stats.Arena]
+"""Given one round's starting context, the arena that round resolves against."""
+
+LastVerbs = tuple[Verb | None, Verb | None, Verb | None]
 
 MAX_ROUNDS = 120
 """A fight nobody can close is a loss: the descent does not reward a stalemate."""
@@ -150,6 +164,8 @@ class RoundState:
     observed: bool
     exhaustion: float = 0.0
     backlash_rounds: int = 0
+    last_verbs: LastVerbs = (None, None, None)
+    """The policy's last three intents, most recent first; advanced only while ``play`` has a ``per_round`` hook."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,17 +312,47 @@ def resolve_round(
     return _apply_attack(after, attack_arena, roll, verb=verb, telegraphed=telegraphed)
 
 
+def round_context(state: RoundState, arena: stats.Arena) -> modeled.RoundContext:
+    """The modeled fields at a round's start, as percentages of the *base* arena's pools.
+
+    The base arena carries only the effects applied always, so a condition
+    that gates a pool's maximum cannot move the denominator it is read
+    against. HP is floored at zero; mana may be negative in the red (D-RED).
+    """
+    return modeled.RoundContext(
+        hp_pct=max(0.0, _pct_of_pool(state.player_hp, arena.stats[stats.HP_MAX])),
+        mana_pct=_pct_of_pool(state.mana, arena.stats[stats.MANA_MAX]),
+        exhaustion=state.exhaustion,
+        target_will_pct=_pct_of_pool(state.enemy_will, stats.ENEMY_POOL),
+        last_verbs=state.last_verbs,
+    )
+
+
 def play(
     arena: stats.Arena,
     policy: PolicyFn,
     roll: Roll,
     start: RoundState | None = None,
+    *,
+    per_round: PerRound | None = None,
 ) -> tuple[FightOutcome, int]:
+    """One fight to its end. ``arena`` is the base; ``per_round``, when given, picks each round's arena.
+
+    With a hook, the policy's intent joins ``last_verbs`` after every round,
+    a backlash round included. The hook consumes no roll, so a hook that
+    returns ``arena`` fights the same fight as no hook.
+    """
     state = start if start is not None else initial_state(arena)
     for round_index in range(MAX_ROUNDS):
         telegraphed = is_telegraph_round(round_index)
         intent = policy(_observe(state, round_index, telegraphed=telegraphed))
-        state = resolve_round(state, arena, roll, verb=intent, telegraphed=telegraphed)
+        if per_round is None:
+            state = resolve_round(state, arena, roll, verb=intent, telegraphed=telegraphed)
+        else:
+            prior = state.last_verbs
+            round_arena = per_round(round_context(state, arena))
+            state = resolve_round(state, round_arena, roll, verb=intent, telegraphed=telegraphed)
+            state = replace(state, last_verbs=(intent, prior[0], prior[1]))
         outcome = _outcome(state)
         if outcome is not None:
             return outcome, round_index + 1
@@ -328,17 +374,21 @@ def simulate(
     the same skill has to score the same for every actor. A caller that wants a
     body-specific fight builds its own ``stats.arena_for(..., attributes)`` and
     drives ``play`` directly.
+
+    Reads only ``skill.effects``. A modeled ``when`` is evaluated per round
+    (``stats.conditional_arenas``); an unmodeled one is applied always. Every
+    modeled ``when`` is gated here, including one no bot ever satisfies:
+    applying an *unmeasured* condition always is ``check.check_balance``'s
+    decision, made by handing this a copy of the skill with that ``when``
+    cleared.
     """
     policy_fn = POLICIES[policy]
-    arena = stats.arena_for(skill.effects if skill is not None else None, tier)
-    roll = random.Random(seed).random
-
-    tally = {outcome: 0 for outcome in FightOutcome}
-    rounds = 0
-    for _ in range(n):
-        outcome, fought = play(arena, policy_fn, roll)
-        tally[outcome] += 1
-        rounds += fought
+    effects = skill.effects if skill is not None else None
+    gated = stats.conditional_arenas(effects, tier)
+    if gated is None:
+        tally, rounds = _tally(stats.arena_for(effects, tier), policy_fn, seed=seed, n=n, per_round=None)
+    else:
+        tally, rounds = _tally(gated.base, policy_fn, seed=seed, n=n, per_round=gated.arena_for_round)
 
     return SimResult(
         wins=tally[FightOutcome.WIN],
@@ -347,6 +397,41 @@ def simulate(
         trials=n,
         mean_rounds=rounds / n,
     )
+
+
+def round_history(policy: str, *, tier: int, seed: int, n: int = DEFAULT_TRIALS) -> Counter[modeled.RoundContext]:
+    """Every round-start context of ``n`` skill-less fights, counted.
+
+    RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the baseline a hold
+    fraction is measured over.
+
+    The same rolls as ``simulate(None, policy, tier=tier, seed=seed, n=n)``:
+    both go through ``_tally``, and recording a context consumes no roll. So
+    the counts sum to that run's ``mean_rounds * n``.
+    """
+    arena = stats.arena_for(None, tier)
+    history: Counter[modeled.RoundContext] = Counter()
+
+    def record(context: modeled.RoundContext) -> stats.Arena:
+        history[context] += 1
+        return arena
+
+    _tally(arena, POLICIES[policy], seed=seed, n=n, per_round=record)
+    return history
+
+
+def _tally(
+    arena: stats.Arena, policy_fn: PolicyFn, *, seed: int, n: int, per_round: PerRound | None
+) -> tuple[dict[FightOutcome, int], int]:
+    """Play ``n`` seeded fights; the outcome counts and the total rounds fought."""
+    roll = random.Random(seed).random
+    tally = dict.fromkeys(FightOutcome, 0)
+    rounds = 0
+    for _ in range(n):
+        outcome, fought = play(arena, policy_fn, roll, per_round=per_round)
+        tally[outcome] += 1
+        rounds += fought
+    return tally, rounds
 
 
 def _clamped(value: float) -> float:

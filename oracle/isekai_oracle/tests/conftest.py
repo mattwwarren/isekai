@@ -38,6 +38,7 @@ from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
+from isekai_oracle.balance import check
 from isekai_oracle.core.auth import AuthMiddleware, CurrentUser, _parse_user_headers, get_user_from_headers
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.tenants import TenantContext
@@ -473,6 +474,22 @@ def fresh_stream_state() -> Generator[None]:
     stream_service.reset()
     yield
     stream_service.reset()
+
+
+@pytest.fixture(autouse=True)
+def fresh_hold_fractions() -> Generator[None]:
+    """The balance check's hold-fraction caches are process-lifetime state; a test must not inherit another's.
+
+    RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md. Root-level and autouse
+    for ``fresh_stream_state``'s reason: ``tests/unit`` and
+    ``tests/integration`` both price conditional effects. Being autouse, it is
+    set up before and torn down after any ``monkeypatch`` a test requests, so a
+    patched synthetic history is undone before the final clear and no
+    synthetic fraction survives into the next test.
+    """
+    check.clear_hold_fraction_caches()
+    yield
+    check.clear_hold_fraction_caches()
 
 
 @pytest.fixture(autouse=True)

@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import inspect
+import random
+
 import pytest
 
-from isekai_oracle.balance import fight, policies, stats
+from isekai_oracle.balance import check, fight, modeled, policies, stats
 from isekai_oracle.contract.common import Verb
+from isekai_oracle.tests.helpers.effects import make_simple
+from isekai_oracle.tests.helpers.sim_history import make_round_context
 
 
 def always(value: float) -> fight.Roll:
@@ -29,7 +34,10 @@ def sequence(*values: float) -> fight.Roll:
 ARENA = stats.arena_for(None, tier=0)
 
 
-def state(**overrides: float) -> fight.RoundState:
+LastVerbs = tuple[Verb | None, Verb | None, Verb | None]
+
+
+def state(last_verbs: LastVerbs | None = None, **overrides: float) -> fight.RoundState:
     base = fight.initial_state(ARENA)
     return fight.RoundState(
         player_hp=overrides.get("player_hp", base.player_hp),
@@ -40,6 +48,7 @@ def state(**overrides: float) -> fight.RoundState:
         observed=bool(overrides.get("observed", base.observed)),
         exhaustion=overrides.get("exhaustion", base.exhaustion),
         backlash_rounds=int(overrides.get("backlash_rounds", base.backlash_rounds)),
+        last_verbs=last_verbs if last_verbs is not None else base.last_verbs,
     )
 
 
@@ -669,3 +678,169 @@ def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swa
     # Bodily harm's checkpoint (80.0) is unreached at exhaustion 50.0, so no 4th draw is consumed
     # and no HP moves regardless of outcome.
     assert after.player_hp == start.player_hp
+
+
+class _Recorder:
+    """A ``per_round`` hook that records every round-start context and changes nothing."""
+
+    def __init__(self, arena: stats.Arena) -> None:
+        self.arena = arena
+        self.contexts: list[modeled.RoundContext] = []
+
+    def __call__(self, context: modeled.RoundContext) -> stats.Arena:
+        self.contexts.append(context)
+        return self.arena
+
+
+def _dodge_strike_intent(round_index: int) -> Verb:
+    return Verb.DODGE if fight.is_telegraph_round(round_index) else Verb.STRIKE
+
+
+class TestLastVerbs:
+    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the three preceding intents, most recent first."""
+
+    def test_a_fresh_fight_has_played_nothing(self) -> None:
+        assert fight.initial_state(ARENA).last_verbs == (None, None, None)
+
+    def test_with_a_hook_each_round_sees_the_intents_before_it_most_recent_first(self) -> None:
+        recorder = _Recorder(ARENA)
+
+        _, rounds = fight.play(ARENA, policies.dodge_strike, always(0.99), per_round=recorder)
+
+        assert len(recorder.contexts) == rounds > 3
+        for round_index, context in enumerate(recorder.contexts):
+            expected = tuple(
+                _dodge_strike_intent(round_index - back) if round_index - back >= 0 else None for back in (1, 2, 3)
+            )
+            assert context.last_verbs == expected, round_index
+
+    def test_a_backlash_round_still_records_the_policys_intent(self) -> None:
+        recorder = _Recorder(ARENA)
+
+        fight.play(ARENA, policies.dodge_strike, always(0.99), state(backlash_rounds=2), per_round=recorder)
+
+        assert recorder.contexts[1].last_verbs == (Verb.STRIKE, None, None)
+        assert recorder.contexts[2].last_verbs == (Verb.STRIKE, Verb.STRIKE, None)
+
+    def test_resolving_a_round_never_advances_last_verbs(self) -> None:
+        """Only ``play``'s hook path advances it; without a hook every round leaves it as it was."""
+        start = state(last_verbs=(Verb.DODGE, None, None))
+
+        after = fight.resolve_round(start, ARENA, always(0.0), verb=Verb.STRIKE, telegraphed=True)
+
+        assert after.last_verbs == (Verb.DODGE, None, None)
+
+
+class TestRoundContext:
+    def test_it_reads_each_modeled_field_off_the_state_and_the_base_arena(self) -> None:
+        start = state(
+            player_hp=40.0, mana=25.0, exhaustion=12.0, enemy_will=30.0, last_verbs=(Verb.DODGE, Verb.STRIKE, None)
+        )
+
+        assert fight.round_context(start, ARENA) == make_round_context(
+            hp_pct=40.0,
+            mana_pct=25.0,
+            exhaustion=12.0,
+            target_will_pct=30.0,
+            last_verbs=(Verb.DODGE, Verb.STRIKE, None),
+        )
+
+    def test_hp_is_floored_at_zero_and_mana_may_go_negative(self) -> None:
+        context = fight.round_context(state(player_hp=-5.0, mana=-20.0), ARENA)
+
+        assert context.hp_pct == 0.0
+        assert context.mana_pct == pytest.approx(-20.0)
+
+    def test_percentages_are_of_the_arenas_pools(self) -> None:
+        bigger = stats.arena_for(
+            [
+                make_simple(target="resource.hp.max", op="set", value=200.0),
+                make_simple(target="resource.mana.max", op="set", value=50.0),
+            ],
+            0,
+        )
+        start = fight.RoundState(
+            player_hp=100.0, mana=10.0, enemy_hp=1.0, enemy_will=stats.ENEMY_POOL / 4, social_uses=0, observed=False
+        )
+
+        context = fight.round_context(start, bigger)
+
+        assert context.hp_pct == pytest.approx(50.0)
+        assert context.mana_pct == pytest.approx(20.0)
+        assert context.target_will_pct == pytest.approx(25.0)
+
+
+class TestThePerRoundHook:
+    @pytest.mark.parametrize(
+        ("arena", "policy", "seed", "expected"),
+        [
+            (ARENA, policies.dodge_strike, 5, (fight.FightOutcome.LOSS, 48)),
+            (ARENA, policies.dodge_strike, 6, (fight.FightOutcome.LOSS, 36)),
+            (stats.arena_for(None, 2), policies.talker, 5, (fight.FightOutcome.YIELD, 16)),
+            (stats.arena_for(None, 2), policies.talker, 6, (fight.FightOutcome.LOSS, 15)),
+        ],
+    )
+    def test_without_a_hook_play_is_byte_identical_to_before(
+        self,
+        arena: stats.Arena,
+        policy: policies.PolicyFn,
+        seed: int,
+        expected: tuple[fight.FightOutcome, int],
+    ) -> None:
+        """Pinned on the pre-A5 loop: the same seeded rolls give the same outcome and round count."""
+        assert fight.play(arena, policy, random.Random(seed).random) == expected
+
+    @pytest.mark.parametrize("seed", [5, 6, 7])
+    def test_a_hook_that_returns_the_arena_consumes_the_same_rolls(self, seed: int) -> None:
+        plain = fight.play(ARENA, policies.dodge_strike, random.Random(seed).random)
+        hooked = fight.play(ARENA, policies.dodge_strike, random.Random(seed).random, per_round=_Recorder(ARENA))
+
+        assert hooked == plain
+
+    def test_resolve_rounds_signature_is_unchanged(self) -> None:
+        assert list(inspect.signature(fight.resolve_round).parameters) == [
+            "state",
+            "arena",
+            "roll",
+            "verb",
+            "telegraphed",
+        ]
+
+    def test_a_gated_effect_fires_only_once_its_condition_holds(self) -> None:
+        """Every draw 0.0: every strike lands, so the round count is the gate's whole story.
+
+        Permanent, a 60-power strike closes a 100-pool enemy in two rounds. Gated
+        on three straight strikes, the first three land at the base 12 (36), the
+        fourth at 60 (96), and the fifth closes it.
+        """
+        sixty = make_simple(target="verb.strike.power", op="set", value=60.0)
+        gated = make_simple(
+            target="verb.strike.power",
+            op="set",
+            value=60.0,
+            when={"field": "last_verbs", "op": "eq", "value": ["strike", "strike", "strike"]},
+        )
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+
+        permanent = fight.play(stats.arena_for([sixty], 0), policies.reckless, always(0.0))
+        conditional = fight.play(arenas.base, policies.reckless, always(0.0), per_round=arenas.arena_for_round)
+
+        assert permanent == (fight.FightOutcome.WIN, 2)
+        assert conditional == (fight.FightOutcome.WIN, 5)
+
+
+class TestRoundHistory:
+    @pytest.mark.parametrize("policy", ["dodge_strike", "talker"])
+    def test_it_counts_every_round_the_baseline_fights(self, policy: str) -> None:
+        trials = 200
+        history = fight.round_history(policy, tier=0, seed=check.CHECK_SEED, n=trials)
+        baseline = fight.simulate(None, policy, tier=0, seed=check.CHECK_SEED, n=trials)
+
+        assert sum(history.values()) == pytest.approx(baseline.mean_rounds * trials)
+        assert all(isinstance(count, int) and count > 0 for count in history.values())
+
+    def test_it_holds_round_start_contexts_including_the_fresh_one(self) -> None:
+        history = fight.round_history("dodge_strike", tier=1, seed=check.CHECK_SEED, n=50)
+
+        assert history[make_round_context()] == 50
