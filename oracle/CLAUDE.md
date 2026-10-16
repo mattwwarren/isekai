@@ -19,11 +19,24 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   (`budget.GOOD_DIRECTION`) marks an effect that moves its target the bad way
   as a drawback, which credits its own price back against the buffs, floored at
   zero; an overrun scales the buff side only — RFC 0012 proposal D-NET (not yet
-  in ARCHITECTURE.md)
-- Balance simulation (`balance/` — stats, policies, fight, check) — D-SIM. The
-  player stat block and telegraph table are a deliberate copy of
+  in ARCHITECTURE.md). A `when` is priced by its hold fraction `f`, the share of
+  baseline rounds it holds in (`balance.check.hold_fraction`, max over
+  `HOLD_POLICIES`, at the validator's `difficulty_tier`): a measured condition
+  spends `max(f, HOLD_FRACTION_FLOOR)` and credits `f`; an unmeasured one (an
+  unmodeled field, any world field, a condition no shipped bot holds) spends
+  full and credits nothing. `power_total`/`resolve_budget` require `tier`.
+  This makes `skills` import `balance`; nothing in `balance` imports `skills`
+  (`test_modeled` holds it in a fresh interpreter)
+- Balance simulation (`balance/` — modeled, stats, policies, fight, check) —
+  D-SIM. The player stat block and telegraph table are a deliberate copy of
   `game/resources/*.gd`; D-SPLIT keeps the runtimes independent, so retuning
-  either side means retuning both.
+  either side means retuning both. The sim evaluates a `when` per round over
+  the five fields its state varies (`balance/modeled.py`); a modeled `when` no
+  shipped bot ever holds at the gate tier, and every unmodeled one, is applied
+  always and flags the verdict `unmodeled` — RFC 0012 proposal D-NET (not yet
+  in ARCHITECTURE.md). The hold fractions are cached per process; a sim retune
+  regenerates `EXPECTED_HOLD_FRACTIONS` in
+  `tests/unit/skills/test_budget_recorded_fixtures.py`.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
   D-GAP. Its golden vectors are `contract/fixtures/gap_curve/`; a `GAP_SCALE`
   retune edits them in the same change.
@@ -48,7 +61,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 ## Module map
 
 - `api/` — FastAPI routers (admin, documents, floors, health, link, memberships, organizations, ping, users)
-- `balance/` — stat-level Monte Carlo: stats, policies, fight, check — D-SIM; `gap.py`, the one gap curve — RFC 0012 D-GAP
+- `balance/` — stat-level Monte Carlo: modeled, stats, policies, fight, check — D-SIM; `gap.py`, the one gap curve — RFC 0012 D-GAP
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
@@ -331,7 +344,10 @@ the balance check and its persisted `balance_code`/`balance_delta` but stops it
 refusing, at grant, evolution, offer candidates and teaching; the validator's
 refusals are unchanged. It is for tuning only: startup warns, and production
 refuses to start. Each overridden verdict logs `invention_balance_gate_recorded`
-once, at WARNING, after the terminal write lands. A `record`-granted skill is not
+once, at WARNING, after the terminal write lands; the event carries
+`balance_unmodeled` and `unmodeled_fields`, the union over both tiers' verdicts
+of the `when` fields the sim could not measure (RFC 0012 proposal D-NET, not
+yet in ARCHITECTURE.md). A `record`-granted skill is not
 marked on the `skills` row; the discriminator is `invention_job.status =
 'granted' AND balance_code <> 'balance_accepted'`, and it covers `granted` rows
 only: an `offered` or `declined` row can carry an overridden verdict too. Use a

@@ -280,10 +280,18 @@ and code, and `MotifCompileError.code` carries the first one.
 
 The world fields are held back from the model-facing schema
 (`UNEXPOSED_CONDITION_FIELDS` in `oracle/isekai_oracle/invention/schema.py`), so
-the derived schema and every prompt hash are unchanged. #725 exposes them, and
-must not land before A5 (#694) prices them; until then a world-field `when` costs
-what any conditional costs. The mining prompt already lists the thirteen `where`
-fields.
+the derived schema and every prompt hash are unchanged. #725 exposes them. A5
+(#694, RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md) prices them: the
+oracle's balance sim models no world field, so a world-field `when` is priced
+at its unconditional twin's full price, banks no credit as a drawback, is
+applied always in the balance check, and flags the verdict `unmodeled`. The
+same holds for the event fields the sim holds constant (`distance`,
+`enemies_in_range`, `ms_since_last_verb`, `telegraph_tier`, `floor`,
+`target_kind`) and for a condition over the modeled fields (`hp_pct`,
+`mana_pct`, `exhaustion`, `target_will_pct`, `last_verbs`) that no shipped bot
+ever satisfies at the tier. A condition the sim does measure is priced by the
+share of baseline rounds in which it holds. The mining prompt already lists the
+thirteen `where` fields.
 
 Deployment is reader-first: every validator narrows before anything writes a
 world-field `when`. Rollback is safe for validation, since a pre-S3 validator
@@ -626,9 +634,12 @@ evaluator (`oracle/isekai_oracle/motifs/conditions.py`) reads it whole: its one
 mapping equals the game's event ctx union its world. The game splits it, world
 fields to the world mapping and every other key, `red` and `social_break`
 included, to the event ctx, because `MotifMatcher.evaluate_condition` takes the
-two separately. That split is a game-runtime API; A5 (#694) owns any oracle-side
-split. A world leaf reads only the world source in the game; any oracle
-evaluator that models world fields must do the same. The game's partition test
+two separately. That split is a game-runtime API. A5 (#694, RFC 0012 proposal
+D-NET, not yet in ARCHITECTURE.md) needs no oracle-side split: the balance
+sim's evaluator reads a round context carrying only the five modeled event
+fields, never a world key, so a world leaf there is absent and false under
+every op, as these rows pin. A world leaf reads only the world source in the
+game; any oracle evaluator that later models world fields must do the same. The game's partition test
 pins that game-only behaviour on purpose: a world key in the event ctx never
 satisfies a world leaf. No row depends on it, since the rows' `ctx` is flat.
 
@@ -667,6 +678,11 @@ copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
 - `game/tests/test_motif_matcher.gd`: each `motif` row's condition equals that
   shipped motif's `where`, and the motif fires on the row's `ctx` exactly when
   the row expects true.
+- `oracle/isekai_oracle/tests/unit/balance/test_modeled.py`: every row reading
+  only the balance sim's modeled fields whose `ctx` carries each field it reads
+  (50 of the 53 such rows; the three absent-datum `target_will_pct` rows are
+  left out, since a round context always carries every modeled field), through
+  `modeled.evaluate_round` over a round context built from the row's `ctx`.
 
 ## The CI fixture matrix
 
