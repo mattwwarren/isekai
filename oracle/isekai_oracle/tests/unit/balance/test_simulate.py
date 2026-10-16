@@ -125,7 +125,9 @@ class TestConditionsInTheSim:
 
     def test_a_modeled_when_sits_between_the_baseline_and_the_permanent_twin(self) -> None:
         baseline = fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS)
-        gated = fight.simulate(make_skill([make_simple(**SIXTY, when=LOW_MANA)]), "dodge_strike", tier=2, seed=11, n=TRIALS)
+        gated = fight.simulate(
+            make_skill([make_simple(**SIXTY, when=LOW_MANA)]), "dodge_strike", tier=2, seed=11, n=TRIALS
+        )
         permanent = fight.simulate(make_skill([make_simple(**SIXTY)]), "dodge_strike", tier=2, seed=11, n=TRIALS)
 
         assert gated != baseline
