@@ -28,6 +28,9 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_net.teardown()
+	# A second build queues the floor it retires; let those frees land.
+	await get_tree().process_frame
+	await get_tree().process_frame
 	EventSink.clear()
 	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
