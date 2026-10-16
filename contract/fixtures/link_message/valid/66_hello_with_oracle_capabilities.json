@@ -1,0 +1,16 @@
+{
+  "_reason": "Oracle to game (RFC 0012 proposal): the oracle's reply hello advertising what it can read, a world_shaped frame; sent only to a game whose own hello carried the field",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "account": {
+      "rotation": 0,
+      "text": "The stair goes down and the stair comes back up."
+    },
+    "capabilities": [
+      "world_shaped"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "_reason": "hello.capabilities is optional and never null (RFC 0012 proposal): omission is the only way to advertise nothing",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": null
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "_reason": "The schema is direction-agnostic (RFC 0012 proposal): a side may list a member it cannot use, which is legal and meaningless; both members, each once",
+  "type": "hello",
+  "seq": 2,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "actors": [
+      "player:1"
+    ],
+    "capabilities": [
+      "shape_effect",
+      "world_shaped"
+    ]
+  }
+}

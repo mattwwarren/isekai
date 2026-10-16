@@ -1,0 +1,12 @@
+{
+  "_reason": "hello.capabilities members are capability names (RFC 0012 proposal); a number is no member of the closed enum",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": [
+      7
+    ]
+  }
+}
