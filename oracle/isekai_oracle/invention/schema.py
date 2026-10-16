@@ -45,7 +45,7 @@ CONDITION_FIELDS = tuple(sorted(f for f in WHEN_CONDITION_FIELDS if f not in UNE
 ``red`` and ``social_break`` arrive afterward and are never legal under a
 ``when``; the world fields are held back by ``UNEXPOSED_CONDITION_FIELDS``.
 """
-UNEXPOSED_SIMPLE_EFFECT_FIELDS = ("damage_type",)
+UNEXPOSED_SIMPLE_EFFECT_FIELDS = (common.DAMAGE_TYPE_FIELD,)
 """Contract fields of a simple effect the model is not shown while nothing is offered (D-SCHEMA).
 
 RFC 0012 S1 adds ``damage_type`` to the contract. A3 (#693) gates its exposure
@@ -144,7 +144,7 @@ def _simple_effect_schema(base: dict[str, Any], offered: tuple[DamageType, ...])
                 continue
             variant = copy.deepcopy(base)
             if offered:
-                variant["properties"]["damage_type"] = {"$ref": "#/$defs/DamageType"}
+                variant["properties"][common.DAMAGE_TYPE_FIELD] = {"$ref": "#/$defs/DamageType"}
             else:
                 for field in UNEXPOSED_SIMPLE_EFFECT_FIELDS:
                     variant["properties"].pop(field)

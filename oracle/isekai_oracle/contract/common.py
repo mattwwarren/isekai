@@ -72,6 +72,10 @@ class EffectForm(enum.StrEnum):
     SHAPE = "shape"
 
 
+DAMAGE_TYPE_FIELD = "damage_type"
+"""The contract wire key shared by simple effects and resolved events (D-TYPE)."""
+
+
 class BacklashOp(enum.StrEnum):
     """What a bounded loss of control may do (D-BACKLASH)."""
 

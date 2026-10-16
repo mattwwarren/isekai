@@ -39,6 +39,7 @@ COMPOSED_FIXTURES = ["04_chain.json", "05_convert.json", "06_aura.json"]
 
 
 def test_the_vocabulary_is_the_five_in_order() -> None:
+    assert common.DAMAGE_TYPE_FIELD == "damage_type"
     assert [member.value for member in DamageType] == VALUES
     assert validate.load_schema("common")["$defs"]["damage_type"]["enum"] == VALUES
 

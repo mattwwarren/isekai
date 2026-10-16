@@ -669,6 +669,21 @@ class TestValidateConfig:
 
         assert not any("ISEKAI_TYPED_EFFECTS" in warning for warning in warnings)
 
+    def test_typed_effects_in_shared_production_is_refused(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        settings = test_settings_factory(
+            typed_effects=True,
+            oracle_model_mode="live",
+            oracle_model_base_url="http://example.test/v1",
+            environment="production",
+        )
+
+        with pytest.raises(ConfigurationError, match="shared production process") as exc_info:
+            settings.validate_config()
+
+        assert "allowlisted tenant" in str(exc_info.value)
+
     def test_recorded_mode_with_typed_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
         settings = test_settings_factory(typed_effects=False, oracle_model_mode="recorded")
 

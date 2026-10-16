@@ -18,7 +18,7 @@ from pydantic import JsonValue
 from pydantic_core import ErrorDetails
 
 from isekai_oracle.contract import common
-from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, EffectOp
+from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, DAMAGE_TYPE_FIELD, EffectOp
 from isekai_oracle.contract.effect import SHAPE_ERROR_TYPES, Effect, SimpleEffect
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.skills import budget, clamps
@@ -238,8 +238,8 @@ def _disabled_type_errors(effects: Sequence[Effect]) -> list[ValidationError]:
     return [
         ValidationError(
             code=DAMAGE_TYPE_DISABLED,
-            path=f"effects.{index}.damage_type",
-            message=f"damage_type {effect.damage_type.value!r} is not granted yet ({effect.target})",
+            path=f"effects.{index}.{DAMAGE_TYPE_FIELD}",
+            message=f"{DAMAGE_TYPE_FIELD} {effect.damage_type.value!r} is not granted yet ({effect.target})",
         )
         for index, effect in enumerate(effects)
         if isinstance(effect, SimpleEffect)
