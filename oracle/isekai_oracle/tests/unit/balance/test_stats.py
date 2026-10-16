@@ -8,8 +8,17 @@ from pathlib import Path
 import pytest
 
 from isekai_oracle.balance import stats
-from isekai_oracle.contract.common import TARGET_PATHS, Verb
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
+from isekai_oracle.contract.common import TARGET_PATHS, DamageType, Verb
+from isekai_oracle.contract.floor import RESIST_MAX, RESIST_MIN
+from isekai_oracle.skills import clamps
+from isekai_oracle.tests.helpers.effects import (
+    RESIST_CHILL_HALF,
+    RESIST_HEAT_HALF,
+    make_aura,
+    make_chain,
+    make_convert,
+    make_simple,
+)
 
 
 def test_base_block_mirrors_the_game_defaults() -> None:
@@ -205,3 +214,77 @@ def test_no_module_in_balance_spells_a_stat_key_outside_its_single_definition() 
     offenders = [spot for path in sorted(_BALANCE_DIR.glob("*.py")) for spot in _raw_key_spellings(path)]
 
     assert offenders == []
+
+
+class TestStrikeDamageType:
+    """RFC 0012 A3: which type the sim's strike carries. The B4 (#700) parity point (R12)."""
+
+    def test_no_typed_effect_is_an_untyped_strike(self) -> None:
+        assert stats.strike_damage_type([make_simple(), make_chain()]) is None
+        assert stats.strike_damage_type(None) is None
+
+    def test_a_typed_strike_power_effect_types_the_strike(self) -> None:
+        assert stats.strike_damage_type([make_simple(damage_type="heat")]) is DamageType.HEAT
+
+    @pytest.mark.parametrize("target", ["verb.dodge.cooldown_turns", "attr.dex"])
+    def test_a_typed_effect_on_another_target_is_inert(self, target: str) -> None:
+        effect = make_simple(target=target, op="add", value=1.0, damage_type="heat")
+
+        assert stats.strike_damage_type([effect]) is None
+
+    def test_the_last_typed_strike_power_effect_wins(self) -> None:
+        effects = [make_simple(damage_type="heat"), make_simple(), make_simple(damage_type="shock")]
+
+        assert stats.strike_damage_type(effects) is DamageType.SHOCK
+
+    def test_a_negative_add_still_types_the_strike(self) -> None:
+        """R12: the sign of the op does not matter; any typed effect on ``verb.strike.power`` counts."""
+        effect = make_simple(op="add", value=-3.0, damage_type="heat")
+
+        assert stats.strike_damage_type([effect]) is DamageType.HEAT
+
+    def test_a_conditional_effect_still_types_the_strike(self) -> None:
+        """R12: the sim does not read ``when``, so a conditional typed effect types every strike."""
+        effect = make_simple(when={"field": "hp_pct", "op": "lt", "value": 30}, damage_type="heat")
+
+        assert stats.strike_damage_type([effect]) is DamageType.HEAT
+
+
+class TestStrikeDamageMultiplier:
+    def test_an_untyped_strike_is_exactly_one(self) -> None:
+        arena = stats.arena_for([make_simple()], tier=0, enemy_resist=RESIST_HEAT_HALF)
+
+        assert stats.strike_damage_multiplier(arena) == 1.0
+
+    @pytest.mark.parametrize(("resist", "expected"), [(0.5, 0.5), (RESIST_MAX, 0.0), (RESIST_MIN, 2.0), (-0.5, 1.5)])
+    def test_a_typed_strike_is_one_minus_the_resist(self, resist: float, expected: float) -> None:
+        arena = stats.arena_for([make_simple(damage_type="heat")], tier=0, enemy_resist={DamageType.HEAT: resist})
+
+        assert stats.strike_damage_multiplier(arena) == pytest.approx(expected)
+
+    def test_a_type_the_table_does_not_name_is_one(self) -> None:
+        arena = stats.arena_for([make_simple(damage_type="heat")], tier=0, enemy_resist=RESIST_CHILL_HALF)
+
+        assert stats.strike_damage_multiplier(arena) == 1.0
+
+    def test_a_disabled_type_is_one(self) -> None:
+        arena = stats.arena_for([make_simple(damage_type="dark")], tier=0, enemy_resist={DamageType.DARK: 0.5})
+
+        assert DamageType.DARK in clamps.DISABLED_DAMAGE_TYPES
+        assert stats.strike_damage_multiplier(arena) == 1.0
+
+
+def test_arena_for_without_a_resist_is_todays_arena() -> None:
+    effects = [make_simple(damage_type="heat")]
+
+    arena = stats.arena_for(effects, tier=2)
+    untyped = stats.arena_for([make_simple()], tier=2)
+
+    assert arena.stats == untyped.stats
+    assert arena.enemy_power == untyped.enemy_power
+    assert arena.telegraph_ms == untyped.telegraph_ms
+    assert arena.attributes == untyped.attributes
+    assert untyped.strike_type is None
+    assert arena.strike_type is DamageType.HEAT
+    assert dict(arena.enemy_resist) == {}
+    assert dict(untyped.enemy_resist) == {}

@@ -7,7 +7,15 @@ import random
 import pytest
 
 from isekai_oracle.balance import fight, policies, stats
-from isekai_oracle.tests.helpers.effects import make_simple, make_skill
+from isekai_oracle.contract.common import DamageType
+from isekai_oracle.tests.helpers.effects import (
+    RESIST_CHILL_HALF,
+    RESIST_HEAT_HALF,
+    RESIST_HEAT_STRONG,
+    make_simple,
+    make_skill,
+    typed_and_untyped,
+)
 
 TRIALS = 120
 
@@ -30,6 +38,52 @@ def test_a_skill_reproduces_too() -> None:
     skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
     first = fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS)
     second = fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS)
+
+    assert first == second
+
+
+RESIST_SEED = 20261016
+RESIST_TRIALS = 400
+"""A fixed seed and n for the typed-strike Monte Carlo: a quarter of each strike against the same draws."""
+
+
+def test_a_typed_strike_against_a_resistant_enemy_wins_less_and_lasts_longer() -> None:
+    """RFC 0012 A3 (AC2): the same draws, the same skill, an enemy that resists the strike's type."""
+    typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.4)
+
+    resisted = fight.simulate(
+        make_skill([typed]), "reckless", tier=0, seed=RESIST_SEED, n=RESIST_TRIALS, enemy_resist=RESIST_HEAT_STRONG
+    )
+    plain = fight.simulate(make_skill([untyped]), "reckless", tier=0, seed=RESIST_SEED, n=RESIST_TRIALS)
+
+    assert resisted.win_rate < plain.win_rate
+    assert resisted.mean_rounds > plain.mean_rounds
+
+
+@pytest.mark.parametrize("enemy_resist", [None, {}], ids=["none", "empty"])
+def test_no_resist_table_is_byte_identical_to_today(enemy_resist: dict[DamageType, float] | None) -> None:
+    skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
+
+    today = fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS)
+
+    assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS, enemy_resist=enemy_resist) == today
+
+
+def test_a_typed_skill_against_an_unrelated_table_is_its_untyped_twin() -> None:
+    typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.4)
+
+    against = fight.simulate(
+        make_skill([typed]), "dodge_strike", tier=1, seed=7, n=TRIALS, enemy_resist=RESIST_CHILL_HALF
+    )
+
+    assert against == fight.simulate(make_skill([untyped]), "dodge_strike", tier=1, seed=7, n=TRIALS)
+
+
+def test_a_resist_table_reproduces_under_the_same_seed() -> None:
+    skill = make_skill([make_simple(damage_type="heat")])
+
+    first = fight.simulate(skill, "reckless", tier=0, seed=7, n=TRIALS, enemy_resist=RESIST_HEAT_HALF)
+    second = fight.simulate(skill, "reckless", tier=0, seed=7, n=TRIALS, enemy_resist=RESIST_HEAT_HALF)
 
     assert first == second
 

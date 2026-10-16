@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
+from isekai_oracle.core.config import settings
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import (
@@ -34,7 +35,7 @@ from isekai_oracle.invention.prompt import (
 )
 from isekai_oracle.motifs import run_summary
 from isekai_oracle.skills import clamps
-from isekai_oracle.tests.helpers.effects import make_skill
+from isekai_oracle.tests.helpers.effects import make_simple, make_skill
 from isekai_oracle.tests.helpers.invention import (
     FORMAT_SENTENCE_START,
     TEACHER_TEXT,
@@ -44,6 +45,7 @@ from isekai_oracle.tests.helpers.invention import (
 )
 
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "invention" / "prompt_snapshot.txt"
+FLAG_ON_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_effects.txt")
 
 EXISTING_SKILLS = [
     make_skill(name="Answering Step", flavor="The roll is already a swing."),
@@ -558,3 +560,102 @@ class TestTheStairRecord:
         assert "stair_record" not in {field.name for field in dataclasses.fields(PromptInput)}
         assert _headings(build_prompt(make_prompt_input())) == HEADINGS_WITHOUT_PARENT
         assert build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS)) == SNAPSHOT_PATH.read_text()
+
+
+TYPED_PARENT = make_skill(
+    id="skill:typed-parent",
+    name="Answering Step",
+    flavor="The roll is already a swing.",
+    effects=[make_simple(damage_type="heat")],
+)
+STEERING_SENTENCES = (
+    "and may also carry damage_type, one of damage_types.",
+    "Most skills carry no damage_type: leave the key out.",
+    "Give damage_type to at most one effect",
+    "never write null.",
+)
+
+
+def _evolution_section(prompt: str) -> str:
+    user = prompt_messages(prompt)[1]["content"]
+    return user.split(f"## {EVOLUTION_HEADING}\n", 1)[1].split("\n\n## ", 1)[0]
+
+
+class TestTypedEffectsSettingOff:
+    """RFC 0012 A3 off (the autouse pin): no word of the damage type reaches the invention prompt."""
+
+    def test_the_excerpt_has_no_damage_types_key(self) -> None:
+        assert "damage_types" not in effect_grammar_excerpt()
+
+    def test_the_built_prompt_never_names_the_field(self) -> None:
+        assert "damage_type" not in build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
+
+
+@pytest.mark.usefixtures("typed_effects_on")
+class TestTypedEffectsSettingOn:
+    """RFC 0012 A3 on: the excerpt lists the offered types and the system text steers toward leaving them out."""
+
+    def test_the_excerpt_lists_the_offered_types(self) -> None:
+        assert effect_grammar_excerpt()["damage_types"] == ["heat", "chill", "shock"]
+
+    def test_the_system_text_carries_the_steering_sentences(self) -> None:
+        system, _user = prompt_system_and_user(build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS)))
+
+        for sentence in STEERING_SENTENCES:
+            assert sentence in system
+
+    def test_the_prompt_names_no_magic_and_no_reserved_type(self) -> None:
+        prompt = build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
+
+        assert "magic" not in prompt.lower()
+        assert '\\"dark\\"' not in prompt
+        assert '\\"light\\"' not in prompt
+        assert '"dark"' not in prompt
+        assert '"light"' not in prompt
+
+    def test_it_matches_the_flag_on_snapshot(self) -> None:
+        prompt = build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
+
+        assert prompt == FLAG_ON_SNAPSHOT_PATH.read_text()
+
+    def test_the_user_message_is_the_setting_off_one(self) -> None:
+        """The setting moves only the system text and the schema; the play the prompt is about is unchanged."""
+        _system, user = prompt_system_and_user(build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS)))
+        _off_system, off_user = prompt_system_and_user(SNAPSHOT_PATH.read_text())
+
+        assert user == off_user
+
+
+def test_the_excerpt_follows_the_setting_with_no_stale_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R7: off, on and off again in one process, with no ``cache_clear()``."""
+    assert "damage_types" not in effect_grammar_excerpt()
+
+    monkeypatch.setattr(settings, "typed_effects", True)
+    assert effect_grammar_excerpt()["damage_types"] == ["heat", "chill", "shock"]
+
+    monkeypatch.setattr(settings, "typed_effects", False)
+    assert "damage_types" not in effect_grammar_excerpt()
+
+
+class TestTypedParentRendering:
+    """Q-B: the parent section never names a field its own schema refuses."""
+
+    def test_an_untyped_parent_renders_the_same_in_both_states(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        off = _evolution_section(build_prompt(make_prompt_input(parent=PARENT)))
+
+        monkeypatch.setattr(settings, "typed_effects", True)
+        on = _evolution_section(build_prompt(make_prompt_input(parent=PARENT)))
+
+        assert on == off
+
+    @pytest.mark.usefixtures("typed_effects_on")
+    def test_a_typed_parent_renders_its_type_when_offered(self) -> None:
+        section = _evolution_section(build_prompt(make_prompt_input(parent=TYPED_PARENT)))
+
+        assert '"damage_type": "heat"' in section
+
+    def test_a_typed_parent_omits_its_type_when_nothing_is_offered(self) -> None:
+        section = _evolution_section(build_prompt(make_prompt_input(parent=TYPED_PARENT)))
+
+        assert "damage_type" not in section
+        assert '"id": "skill:typed-parent"' in section

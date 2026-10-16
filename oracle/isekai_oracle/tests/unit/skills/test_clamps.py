@@ -176,3 +176,17 @@ def test_an_effect_outside_the_union_raises() -> None:
     """Each form is matched explicitly; nothing falls through to the aura check."""
     with pytest.raises(TypeError, match="unhandled effect form object"):
         clamps.violation(cast("Effect", object()))
+
+
+class TestDisabledDamageTypes:
+    """RFC 0012 A3: the contract's five types, minus the two reserved for healing and necromancy."""
+
+    def test_dark_and_light_are_disabled(self) -> None:
+        assert frozenset({common.DamageType.DARK, common.DamageType.LIGHT}) == clamps.DISABLED_DAMAGE_TYPES
+
+    def test_the_enabled_complement_is_heat_chill_shock_in_contract_order(self) -> None:
+        enabled = tuple(member for member in common.DamageType if member not in clamps.DISABLED_DAMAGE_TYPES)
+
+        assert enabled == (common.DamageType.HEAT, common.DamageType.CHILL, common.DamageType.SHOCK)
+        assert not set(enabled) & clamps.DISABLED_DAMAGE_TYPES
+        assert set(enabled) | clamps.DISABLED_DAMAGE_TYPES == set(common.DamageType)

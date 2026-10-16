@@ -7,10 +7,10 @@ bad override fails the same way a bad wire document would.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from isekai_oracle.contract.common import EffectForm, EffectOp
+from isekai_oracle.contract.common import DamageType, EffectForm, EffectOp
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.contract.skill import Skill
 
@@ -70,8 +70,23 @@ SKILL_DEFAULTS: dict[str, Any] = {
 }
 
 
+RESIST_HEAT_HALF: Mapping[DamageType, float] = {DamageType.HEAT: 0.5}
+"""An enemy that takes half damage from a heat-typed strike (RFC 0012 A3)."""
+RESIST_HEAT_STRONG: Mapping[DamageType, float] = {DamageType.HEAT: 0.75}
+"""An enemy that takes a quarter of a heat-typed strike: the Monte Carlo table, wide enough not to flake."""
+WEAK_TO_HEAT_HALF: Mapping[DamageType, float] = {DamageType.HEAT: -0.5}
+"""An enemy that takes half again as much from a heat-typed strike."""
+RESIST_CHILL_HALF: Mapping[DamageType, float] = {DamageType.CHILL: 0.5}
+"""A table that names a type other than heat, so a heat-typed strike is unaffected by it."""
+
+
 def make_simple(**overrides: object) -> SimpleEffect:
     return SimpleEffect.model_validate(SIMPLE_DEFAULTS | overrides)
+
+
+def typed_and_untyped(damage_type: str = "heat", **overrides: object) -> tuple[SimpleEffect, SimpleEffect]:
+    """A typed simple effect and its untyped twin, equal in every other field (RFC 0012 A3)."""
+    return make_simple(damage_type=damage_type, **overrides), make_simple(**overrides)
 
 
 def make_chain(**overrides: object) -> ChainEffect:

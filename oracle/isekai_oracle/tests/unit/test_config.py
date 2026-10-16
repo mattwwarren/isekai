@@ -79,6 +79,20 @@ class TestModelConfiguration:
 
         assert Settings().spawn_attributes is expected
 
+    def test_typed_effects_default_off(self, test_settings_factory: Callable[..., Settings]) -> None:
+        """RFC 0012 A3: the model is offered no damage_type until the operator turns the producer on."""
+        settings = test_settings_factory()
+
+        assert settings.typed_effects is False
+
+    @pytest.mark.parametrize(("raw", "expected"), [("true", True), ("1", True), ("false", False)])
+    def test_typed_effects_is_read_from_its_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+    ) -> None:
+        monkeypatch.setenv("ISEKAI_TYPED_EFFECTS", raw)
+
+        assert Settings().typed_effects is expected
+
     def test_balance_gate_defaults_to_enforce(self, test_settings_factory: Callable[..., Settings]) -> None:
         """#607: a balance verdict refuses unless the operator says it only records."""
         settings = test_settings_factory()
@@ -634,6 +648,31 @@ class TestValidateConfig:
 
         with pytest.raises(ConfigurationError, match="ORACLE_OFFER_DEADLINE_S"):
             Settings().validate_config()
+
+    def test_typed_effects_in_recorded_mode_refuses_to_start(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        """RFC 0012 A3: the flag-on prompt has no recording, so recorded mode would miss every skill fixture."""
+        settings = test_settings_factory(typed_effects=True, oracle_model_mode="recorded")
+
+        with pytest.raises(ConfigurationError, match="ISEKAI_TYPED_EFFECTS") as exc_info:
+            settings.validate_config()
+
+        assert "ORACLE_MODEL_MODE" in str(exc_info.value)
+
+    def test_typed_effects_in_live_mode_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
+        settings = test_settings_factory(
+            typed_effects=True, oracle_model_mode="live", oracle_model_base_url="http://example.test/v1"
+        )
+
+        warnings = settings.validate_config()
+
+        assert not any("ISEKAI_TYPED_EFFECTS" in warning for warning in warnings)
+
+    def test_recorded_mode_with_typed_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
+        settings = test_settings_factory(typed_effects=False, oracle_model_mode="recorded")
+
+        assert settings.validate_config() == []
 
     def test_auth_provider_warns_missing_jwt_public_key(
         self,

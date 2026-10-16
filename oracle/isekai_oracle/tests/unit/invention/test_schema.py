@@ -10,7 +10,12 @@ import jsonschema
 import pytest
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import EVENT_CONDITION_FIELDS, WHERE_CONDITION_FIELDS, WORLD_CONDITION_FIELDS
+from isekai_oracle.contract.common import (
+    EVENT_CONDITION_FIELDS,
+    WHERE_CONDITION_FIELDS,
+    WORLD_CONDITION_FIELDS,
+    DamageType,
+)
 from isekai_oracle.contract.skill import Provenance
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET
 from isekai_oracle.invention.messages import prompt_response_format
@@ -20,9 +25,12 @@ from isekai_oracle.invention.schema import (
     CONDITION_FIELDS,
     UNEXPOSED_CONDITION_FIELDS,
     UNEXPOSED_EFFECT_FORMS,
+    UNEXPOSED_SIMPLE_EFFECT_FIELDS,
+    offered_damage_types,
     rotation_output_schema,
     skill_output_schema,
 )
+from isekai_oracle.skills import clamps
 from isekai_oracle.skills.clamps import CLAMPS
 from isekai_oracle.skills.validator import validate as validate_skill
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
@@ -30,6 +38,7 @@ from isekai_oracle.tests.helpers.effects import SHAPE_DEFAULTS
 
 SIMPLE = {"target": "verb.strike.power", "op": "mul", "value": 1.05, "when": None, "duration": "instant"}
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "invention" / "prompt_snapshot.txt"
+FLAG_ON_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_effects.txt")
 DAMAGE_TYPE_VALUES = ["heat", "chill", "shock", "dark", "light"]
 
 
@@ -88,11 +97,12 @@ def test_invalid_or_unsupported_effect_structure_is_refused(effect: dict[str, An
     assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(effect))
 
 
-class TestTheDamageTypeIsHeldBack:
-    """RFC 0012 S1 adds ``damage_type`` to the contract, not to the model's view of it (D-SCHEMA).
+class TestTheDamageTypeSettingIsOff:
+    """RFC 0012 A3 with ``ISEKAI_TYPED_EFFECTS`` off (the default): the model's view does not move (D-SCHEMA).
 
-    ``UNEXPOSED_SIMPLE_EFFECT_FIELDS`` keeps the derived schema byte-identical,
-    so every recorded prompt hash stands; A3 (#693) deletes the exclusion.
+    ``UNEXPOSED_SIMPLE_EFFECT_FIELDS`` holds the field back while nothing is
+    offered, so the derived schema is byte-identical and every recorded prompt
+    hash stands. The autouse ``typed_effects_off`` pin is this class's state.
     """
 
     def test_the_derived_schema_is_the_recorded_snapshot(self) -> None:
@@ -108,8 +118,8 @@ class TestTheDamageTypeIsHeldBack:
         assert "DamageType" not in encoded
 
     @pytest.mark.parametrize("value", DAMAGE_TYPE_VALUES)
-    def test_reserved_values_are_never_offered_to_the_model(self, value: str) -> None:
-        """No value is offered in S1, so ``dark`` and ``light`` a fortiori are not."""
+    def test_no_type_value_is_offered_to_the_model(self, value: str) -> None:
+        """Nothing is offered while the setting is off, so ``dark`` and ``light`` a fortiori are not."""
         assert f'"{value}"' not in json.dumps(skill_output_schema())
 
     @pytest.mark.parametrize("path", validate.iter_fixtures("skill", "valid"), ids=lambda path: path.name)
@@ -117,6 +127,109 @@ class TestTheDamageTypeIsHeldBack:
         dumped = validate.round_trip("skill", doc_fixture("skill", "valid", path.name))
 
         assert "damage_type" not in json.dumps(dumped)
+
+    def test_nothing_is_offered_and_the_field_is_held_back(self) -> None:
+        assert offered_damage_types() == ()
+        assert UNEXPOSED_SIMPLE_EFFECT_FIELDS == ("damage_type",)
+
+
+def _simple_variants(schema: dict[str, Any]) -> list[dict[str, Any]]:
+    variants: list[dict[str, Any]] = schema["$defs"]["SimpleEffect"]["anyOf"]
+    return variants
+
+
+@pytest.mark.usefixtures("typed_effects_on")
+class TestTheDamageTypeSettingIsOn:
+    """RFC 0012 A3 with ``ISEKAI_TYPED_EFFECTS`` on: heat, chill and shock are offered, optionally, never null."""
+
+    def test_the_offered_types_are_the_enabled_ones_in_contract_order(self) -> None:
+        assert offered_damage_types() == (DamageType.HEAT, DamageType.CHILL, DamageType.SHOCK)
+
+    def test_the_schema_lists_exactly_the_enabled_vocabulary(self) -> None:
+        enum = skill_output_schema()["$defs"]["DamageType"]["enum"]
+
+        assert enum == ["heat", "chill", "shock"]
+        assert enum == [member.value for member in DamageType if member not in clamps.DISABLED_DAMAGE_TYPES]
+
+    def test_one_definition_carries_the_types_and_no_reserved_value_appears(self) -> None:
+        schema = skill_output_schema()
+        encoded = json.dumps(schema)
+
+        carriers = [name for name, definition in schema["$defs"].items() if "heat" in json.dumps(definition)]
+        assert carriers == ["DamageType"]
+        assert '"dark"' not in encoded
+        assert '"light"' not in encoded
+
+    def test_every_simple_variant_carries_an_optional_bare_reference(self) -> None:
+        variants = _simple_variants(skill_output_schema())
+
+        assert variants
+        for variant in variants:
+            assert variant["properties"]["damage_type"] == {"$ref": "#/$defs/DamageType"}
+            assert "damage_type" not in variant["required"]
+
+    @pytest.mark.parametrize("value", ["heat", "chill", "shock"])
+    @pytest.mark.parametrize(
+        "effect",
+        [
+            SIMPLE,
+            SIMPLE | {"target": "verb.strike.cost", "op": "add", "value": -1.0},
+            SIMPLE | {"target": "attr.dex", "op": "add", "value": 1.0},
+            SIMPLE | {"target": "resource.hp.max", "op": "add", "value": 2.0},
+        ],
+        ids=["strike-power", "cost", "attr", "resource"],
+    )
+    def test_a_typed_effect_on_every_target_group_is_accepted(self, effect: dict[str, Any], value: str) -> None:
+        jsonschema.Draft202012Validator(skill_output_schema()).validate(_draft(effect | {"damage_type": value}))
+
+    @pytest.mark.parametrize("value", ["dark", "light", None, "magic"])
+    def test_a_disabled_null_or_unknown_type_is_refused(self, value: str | None) -> None:
+        validator = jsonschema.Draft202012Validator(skill_output_schema())
+
+        assert not validator.is_valid(_draft(SIMPLE | {"damage_type": value}))
+
+    @pytest.mark.parametrize(
+        "effect",
+        [
+            {"form": "chain", "from": "dodge", "to": "strike", "window_ms": 300},
+            {"form": "convert", "from": "hp", "to": "will", "ratio": 0.15},
+            {"form": "aura", "radius": 96.0, "disposition_delta": 0.1, "when": None},
+        ],
+        ids=["chain", "convert", "aura"],
+    )
+    def test_a_composed_effect_may_not_carry_a_type(self, effect: dict[str, Any]) -> None:
+        validator = jsonschema.Draft202012Validator(skill_output_schema())
+
+        validator.validate(_draft(effect))
+        assert not validator.is_valid(_draft(effect | {"damage_type": "heat"}))
+
+    def test_an_untyped_draft_stays_valid(self) -> None:
+        jsonschema.Draft202012Validator(skill_output_schema()).validate(_draft(SIMPLE))
+
+    @pytest.mark.parametrize("needle", ['"ShapeEffect"', "duration_ticks"])
+    def test_the_shape_form_stays_held_back(self, needle: str) -> None:
+        assert needle not in json.dumps(skill_output_schema())
+
+    def test_the_offered_schema_is_the_flag_on_snapshot(self) -> None:
+        response_format = prompt_response_format(FLAG_ON_SNAPSHOT_PATH.read_text())
+
+        assert response_format is not None
+        assert skill_output_schema() == response_format["json_schema"]["schema"]
+
+    def test_enabling_a_reserved_type_is_one_constant(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The offered set is read at call time, so the constant moves the enum without a reload (R7)."""
+        monkeypatch.setattr(clamps, "DISABLED_DAMAGE_TYPES", frozenset())
+
+        assert skill_output_schema()["$defs"]["DamageType"]["enum"] == DAMAGE_TYPE_VALUES
+
+    def test_every_type_disabled_offers_the_setting_off_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An empty enum is unsatisfiable, so nothing offered takes the held-back shape (A10)."""
+        monkeypatch.setattr(clamps, "DISABLED_DAMAGE_TYPES", frozenset(DamageType))
+        response_format = prompt_response_format(SNAPSHOT_PATH.read_text())
+
+        assert offered_damage_types() == ()
+        assert response_format is not None
+        assert skill_output_schema() == response_format["json_schema"]["schema"]
 
 
 class TestTheWorldConditionFieldsAreHeldBack:
@@ -141,9 +254,6 @@ class TestTheWorldConditionFieldsAreHeldBack:
     @pytest.mark.parametrize("field", sorted(WORLD_CONDITION_FIELDS))
     def test_no_world_field_reaches_the_model(self, field: str) -> None:
         assert f'"{field}"' not in json.dumps(skill_output_schema())
-
-    def test_the_damage_type_definition_stays_absent(self) -> None:
-        assert "DamageType" not in json.dumps(skill_output_schema())
 
     @pytest.mark.parametrize("field", sorted(WORLD_CONDITION_FIELDS))
     def test_a_world_field_when_is_refused_by_the_model_schema(self, field: str) -> None:

@@ -17,9 +17,10 @@ from isekai_oracle.contract.effect import (
     SHAPE_INTENSITY_OUTSIDE_SCALE,
     SHAPE_RADIUS_OUTSIDE_RANGE,
     Effect,
+    ShapeEffect,
     SimpleEffect,
 )
-from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN
+from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.invention.schema import UNEXPOSED_CONDITION_FIELDS
 from isekai_oracle.skills import budget, clamps, validator
 from isekai_oracle.tests.helpers.effects import (
@@ -305,17 +306,107 @@ def test_an_explicit_null_type_keeps_the_schema_code() -> None:
     assert "schema" in codes
 
 
-def test_a_typed_simple_effect_is_judged_exactly_as_an_untyped_one() -> None:
+@pytest.mark.parametrize("damage_type", ["heat", "chill", "shock"])
+def test_a_typed_simple_effect_is_judged_exactly_as_an_untyped_one(damage_type: str) -> None:
     typed = validator.validate(
-        make_skill_doc([make_simple(damage_type="heat")]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        make_skill_doc([make_simple(damage_type=damage_type)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
     )
     untyped = validator.validate(make_skill_doc([make_simple()]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
 
     assert typed.accepted is not None
     assert isinstance(effect := typed.accepted.effects[0], SimpleEffect)
-    assert effect.damage_type == "heat"
+    assert effect.damage_type == damage_type
     assert typed.power_total == untyped.power_total
     assert typed.scaled_by == untyped.scaled_by
+
+
+@pytest.fixture(params=["typed_effects_off", "typed_effects_on"])
+def either_setting(request: pytest.FixtureRequest) -> bool:
+    """Both states of ``ISEKAI_TYPED_EFFECTS``: the disabled-type rejection is independent of it (Q-A)."""
+    request.getfixturevalue(request.param)
+    return bool(request.param == "typed_effects_on")
+
+
+@pytest.mark.usefixtures("either_setting")
+class TestDisabledDamageTypes:
+    """RFC 0012 A3: ``dark`` and ``light`` are contract-valid and never granted while disabled."""
+
+    @pytest.mark.parametrize("damage_type", ["dark", "light"])
+    def test_a_disabled_type_is_rejected_with_its_own_code(self, damage_type: str) -> None:
+        document = make_skill_doc([make_simple(), make_simple(damage_type=damage_type)])
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert result.accepted is None
+        assert [(error.code, error.path) for error in result.errors] == [
+            (validator.DAMAGE_TYPE_DISABLED, "effects.1.damage_type")
+        ]
+        assert result.scaled_by == 1.0
+        assert result.power_total == 0.0
+        Skill.model_validate(document)
+
+    def test_two_disabled_effects_give_one_error_each(self) -> None:
+        document = make_skill_doc([make_simple(damage_type="dark"), make_simple(damage_type="light")])
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert [(error.code, error.path) for error in result.errors] == [
+            ("damage_type_disabled", "effects.0.damage_type"),
+            ("damage_type_disabled", "effects.1.damage_type"),
+        ]
+
+    @pytest.mark.parametrize("damage_type", ["heat", "chill", "shock"])
+    def test_an_enabled_type_is_accepted(self, damage_type: str) -> None:
+        result = validator.validate(
+            make_skill_doc([make_simple(damage_type=damage_type)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        )
+
+        assert result.accepted is not None
+
+    def test_an_over_budget_typed_skill_scales_and_keeps_its_type(self) -> None:
+        document = make_skill_doc([make_simple(target="verb.strike.power", op="mul", value=2.4, damage_type="heat")])
+
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+        assert result.accepted is not None
+        assert result.scaled_by < 1.0
+        assert isinstance(effect := result.accepted.effects[0], SimpleEffect)
+        assert effect.damage_type == "heat"
+        assert effect.value < 2.4
+
+    def test_a_forbidden_op_is_reported_before_a_disabled_type(self) -> None:
+        document = make_skill_doc([make_simple(op="set", value=40.0, damage_type="dark")])
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert [error.code for error in result.errors] == ["forbidden_op"]
+
+    def test_a_disabled_type_is_reported_before_a_clamp(self) -> None:
+        document = make_skill_doc([make_simple(op="add", value=99.0, damage_type="light")])
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert [error.code for error in result.errors] == ["damage_type_disabled"]
+
+    def test_enabling_a_reserved_type_is_one_constant(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The validator reads ``clamps.DISABLED_DAMAGE_TYPES`` at call time."""
+        monkeypatch.setattr(clamps, "DISABLED_DAMAGE_TYPES", frozenset())
+
+        result = validator.validate(
+            make_skill_doc([make_simple(damage_type="dark")]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        )
+
+        assert result.accepted is not None
+
+    @pytest.mark.parametrize("name", ["16_shape_dark_reserved.json", "17_shape_light_reserved.json"])
+    def test_a_reserved_shape_is_contract_valid_and_not_judged_by_type(self, name: str) -> None:
+        """A shape is priced ``inf`` and A7's (#695); the disabled-type step reads simple effects only."""
+        shape = ShapeEffect.model_validate(_fixture("effect", "valid", name))
+
+        result = validator.validate(make_skill_doc([shape]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert "damage_type_disabled" not in {error.code for error in result.errors}
+        assert [error.code for error in result.errors] == ["budget_unreachable"]
 
 
 def _skill_with_when(when: dict[str, Any], *, aura: bool = False) -> dict[str, Any]:

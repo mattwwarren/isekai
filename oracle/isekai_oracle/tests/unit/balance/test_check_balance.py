@@ -6,10 +6,11 @@ import logging
 
 import pytest
 
-from isekai_oracle.balance import check
+from isekai_oracle.balance import check, fight
 from isekai_oracle.contract.common import DecayClass
+from isekai_oracle.contract.skill import Skill
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.tests.helpers.effects import make_simple, make_skill
+from isekai_oracle.tests.helpers.effects import make_simple, make_skill, typed_and_untyped
 
 TRIALS = 200
 CHECK_LOGGER = "isekai_oracle.balance.check"
@@ -178,3 +179,30 @@ def test_an_acceptance_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
         check.check_balance(skill, crossing(), n=TRIALS)
 
     assert [record for record in caplog.records if record.name == CHECK_LOGGER] == []
+
+
+def test_a_typed_skill_gets_its_untyped_twins_verdict() -> None:
+    """RFC 0012 A3: the gate's enemy resists nothing, so a type moves no verdict (R5)."""
+    typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.1)
+
+    assert check.check_balance(make_skill([typed]), crossing(), n=TRIALS) == check.check_balance(
+        make_skill([untyped]), crossing(), n=TRIALS
+    )
+
+
+def test_the_check_never_hands_the_sim_a_resist_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R5: ``enemy_resist`` has no production caller until B4 (#700)."""
+    calls: list[dict[str, object]] = []
+    real = fight.simulate
+
+    def spy(
+        skill: Skill | None, policy: str, *, tier: int, seed: int, n: int = fight.DEFAULT_TRIALS, **rest: object
+    ) -> fight.SimResult:
+        calls.append(rest)
+        return real(skill, policy, tier=tier, seed=seed, n=n)
+
+    monkeypatch.setattr(fight, "simulate", spy)
+
+    check.check_balance(make_skill([make_simple(damage_type="heat")]), crossing(), n=TRIALS)
+
+    assert calls == [{}, {}]
