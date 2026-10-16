@@ -30,7 +30,9 @@ from isekai_oracle.invention.schema import (
     CONDITION_FIELDS,
     MODEL_OWNED_FIELDS,
     UNEXPOSED_SIMPLE_EFFECT_FIELDS,
+    enabled_damage_types,
     offered_damage_types,
+    shape_offered,
     skill_output_schema,
 )
 from isekai_oracle.motifs.compiler import AnyMotif
@@ -112,6 +114,41 @@ simple-effect paragraph after a single space (not a ``\\n\\n`` section break),
 so with nothing offered the system text is byte-identical to before.
 """
 
+SHAPE_EFFECT_STEERING = (
+    "Shapes are rare: most skills carry none. "
+    "A shape effect marks the tiles around where its verb lands for a while. "
+    f'It has "form": "shape", verb, {EVENT_DAMAGE_TYPE_FIELD}, radius, intensity and duration_ticks, '
+    f"and always carries its own {EVENT_DAMAGE_TYPE_FIELD}, one of the damage_types listed under shape. "
+    "Give a skill at most one shape, only when the skill plainly leaves a mark behind, "
+    "and keep its numbers near the low end of the listed ranges."
+)
+"""The instruction that keeps an offered shape rare and small (RFC 0012 A7; Lore 0002, the "Instruction" kind).
+
+Emitted only while ``shape_offered()``, appended to the simple-effect
+paragraph after a single space, after ``TYPED_EFFECT_STEERING`` when both are
+on. "its own damage_type" keeps a shape's required type from reading as the
+typed sentence's "at most one effect". Never "magic", "element" or "spell".
+"""
+
+SHAPE_EXAMPLE: dict[str, Any] = {
+    "form": "shape",
+    "verb": "strike",
+    "damage_type": "heat",
+    "radius": 2,
+    "intensity": 12,
+    "duration_ticks": 1400,
+}
+"""The one concrete shape the excerpt shows (RFC 0012 A7), near the low end of each clamp, as the steering asks.
+
+Copied fresh into each excerpt. Not an ``effect_examples`` entry, so the
+examples still show syntax only and never model a shape as the norm.
+"""
+
+_FORM_SENTENCE = 'It has no "form", "simple" or "shape" key. Only chain, convert and aura effects have "form". '
+_FORM_SENTENCE_WITH_SHAPE = (
+    'It has no "form" or "simple" key. Only chain, convert, aura and shape effects have "form". '
+)
+
 
 def effect_grammar_excerpt() -> dict[str, Any]:
     """Concrete effect objects and grouped numeric limits, without pseudo-JSON wrappers.
@@ -121,7 +158,10 @@ def effect_grammar_excerpt() -> dict[str, Any]:
     and ``common.DISABLED_DAMAGE_TYPES``. The ``damage_types`` key appears only
     while something is offered (under ``sort_keys`` it renders between
     ``convert`` and ``effect_examples``), so with nothing offered the dict is
-    key-for-key what it was before A3.
+    key-for-key what it was before A3. The ``shape`` key (RFC 0012 A7) appears
+    only while ``shape_offered()``, rendering between ``effect_examples`` and
+    ``simple_effect_ranges``; it carries its own ``damage_types``, so with both
+    settings on the type list appears twice, once per setting, on purpose.
     """
     groups: dict[clamps.Clamp, list[str]] = {}
     for target, clamp in sorted(clamps.CLAMPS.items()):
@@ -148,11 +188,25 @@ def effect_grammar_excerpt() -> dict[str, Any]:
     }
     if offered:
         excerpt["damage_types"] = [member.value for member in offered]
+    if shape_offered():
+        excerpt["shape"] = {
+            "radius": list(clamps.SHAPE_RADIUS_CLAMP),
+            "intensity": list(clamps.SHAPE_INTENSITY_CLAMP),
+            "duration_ticks": list(clamps.SHAPE_DURATION_TICKS_CLAMP),
+            "damage_types": [member.value for member in enabled_damage_types()],
+            "example": dict(SHAPE_EXAMPLE),
+        }
     return excerpt
+
+
+def _form_sentence(shape: bool) -> str:
+    """Which forms carry ``"form"``: the shape is named among them only while it is offered (RFC 0012 A7)."""
+    return _FORM_SENTENCE_WITH_SHAPE if shape else _FORM_SENTENCE
 
 
 def build_prompt(prompt_input: PromptInput) -> str:
     typed = bool(offered_damage_types())
+    shape = shape_offered()
     system = "\n\n".join(
         [
             "You invent a unique skill for a player descending through 異世界, inspired by what they actually "
@@ -165,15 +219,16 @@ def build_prompt(prompt_input: PromptInput) -> str:
             "Each simple effect is a flat object with target, op, value, when and duration"
             + (f", and may also carry {EVENT_DAMAGE_TYPE_FIELD}, one of damage_types" if typed else "")
             + ". "
-            'It has no "form", "simple" or "shape" key. Only chain, convert and aura effects have "form". '
-            "The examples are individual entries of the effects array, with no wrapper keys. "
+            + _form_sentence(shape)
+            + "The examples are individual entries of the effects array, with no wrapper keys. "
             "Use null for an unconditional when; conditions use all/any/not or field/op/value predicates. "
             "A condition field is one exact condition_fields key, never a dotted path. "
             "The motif already supplies the skill's trigger: normally use when:null. "
             "Add a condition only for a further circumstance, such as hp_pct below 30. "
             "last_verbs is a three-item list, not a verb name: equality compares the whole list, "
             "and in tests whether the whole field value belongs to the supplied list of values."
-            + (f" {TYPED_EFFECT_STEERING}" if typed else ""),
+            + (f" {TYPED_EFFECT_STEERING}" if typed else "")
+            + (f" {SHAPE_EFFECT_STEERING}" if shape else ""),
             "The listed numeric ranges are hard limits, not recommended strength. "
             "A first skill should provide a small advantage: for example, about 1-3% more power, "
             "or a modest cost, timing or range improvement. Large bonuses fail the balance simulation. "
@@ -234,6 +289,11 @@ def _parent_section(parent: Skill) -> str:
     While no damage type is offered, a simple effect's ``damage_type`` is left
     out of the rendering (RFC 0012 A3, Q-B), so the prompt never names a field
     its own schema refuses. An untyped parent renders the same either way.
+
+    A ``form``-bearing effect renders whole, so a parent already carrying a
+    shape shows it, with its required ``damage_type``, whichever way
+    ``ISEKAI_SHAPE_EFFECTS`` is (RFC 0012 A7, R6's edge); with the setting off
+    a shape in the reply is still refused by the live client's schema check.
     """
     document = parent.model_dump(mode="json", by_alias=True)
     if not offered_damage_types():
