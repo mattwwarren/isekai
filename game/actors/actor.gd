@@ -88,8 +88,8 @@ var observed_by: Dictionary = {}
 ## The one attribute store (D-ATTR, RFC 0012 B2): the refresh frame's six
 ## absolute values, written only on the authority and replicated wherever this
 ## body's scene lists it. Reassigned, never edited in place, and read only
-## through `ActorAttributes`, where a missing key reads neutral: a level-up
-## before any frame leaves a partial store, so `is_empty()` and `size()` never
+## through `ActorAttributes`, where a missing key reads neutral: a floor block
+## that omits a key leaves a partial store, so `is_empty()` and `size()` never
 ## mean "the oracle has spoken".
 var attributes: Dictionary = {}
 ## This body's signed per-type resistance (RFC 0012 D-TYPE, B3): damage type

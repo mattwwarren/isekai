@@ -654,7 +654,7 @@ func _on_verbs_received(actor_id: String, verbs: Dictionary) -> void:
 
 ## The six attributes the credit engine derives for one body (D-ATTR, RFC 0012
 ## B2), silent in `_on_vitals_received`'s two cases. Absolute: the frame replaces
-## the whole store, a level-up `wis` bump included, then replicates out.
+## the whole store, then replicates out.
 func _on_attributes_received(actor_id: String, attributes: Dictionary) -> void:
 	if not is_multiplayer_authority():
 		return

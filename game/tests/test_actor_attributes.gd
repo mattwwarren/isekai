@@ -3,7 +3,7 @@ extends GdUnitTestSuite
 # The refresh frame's `attributes` on the game side (RFC 0012 B2, D-ATTR): the
 # authority stores the frame's six absolute values on the body it names, a frame
 # without them leaves the store alone, and `PlayerActor.wis` reads and writes
-# that same store, so the frame and the Silver Tongue level-up never hold two
+# that same store, so the frame and a direct `wis` write never hold two
 # values. Every frame goes through the peer-factory seam against a stub socket.
 #
 # `_connect_link`, `_fixture` and `_deliver` are private copies of
@@ -34,8 +34,6 @@ const NEWER_ATTRIBUTES := {
 }
 ## Fixture 16's floor is 3; the arena stands on 0, so its refresh re-reads nothing.
 const FRAME_FLOOR := 3
-## `run_state.gd`'s `"social"` arm: one Silver Tongue level raises wis by this.
-const SILVER_TONGUE_WIS := 4.0
 
 var _arena: Arena
 var _player: PlayerActor
@@ -114,17 +112,12 @@ func test_a_newer_frame_replaces_the_values() -> void:
 	_assert_attributes(_player, NEWER_ATTRIBUTES)
 
 
-## D-ATTR: the frame is absolute, and the level-up writes the same store, so the
-## next frame overwrites the bump (the PR body names that consequence).
-func test_there_is_one_wis_the_frame_and_the_level_up_write_the_same_store() -> void:
+## D-ATTR: the frame is absolute, and the `wis` setter writes the same store, so
+## the next frame overwrites a direct write.
+func test_there_is_one_wis_the_frame_and_the_setter_write_the_same_store() -> void:
 	_connect_link()
 	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
 	assert_float(_player.wis).is_equal(28.25)
-
-	_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
-	_arena.run_state.apply_to_player(_player)
-	assert_float(_player.wis).is_equal_approx(28.25 + SILVER_TONGUE_WIS, 0.0001)
-	assert_float(float(_player.attributes[ActorAttributes.WIS])).is_equal_approx(32.25, 0.0001)
 
 	_player.wis = 70.0
 	assert_float(float(_player.attributes[ActorAttributes.WIS])).is_equal(70.0)
@@ -153,17 +146,6 @@ func test_setting_wis_reassigns_the_store_rather_than_editing_it() -> void:
 	assert_float(float(_player.attributes[ActorAttributes.WIS])).is_equal(70.0)
 
 
-## `RunState.new()` callers outside any tree (`test_player_vitals.gd`) still
-## write: a detached body has no multiplayer API to be a client of.
-func test_a_bump_on_a_detached_body_still_writes() -> void:
-	var detached: PlayerActor = auto_free(TestSupport.make_player("player:detached"))
-	assert_bool(detached.is_inside_tree()).is_false()
-
-	ActorAttributes.bump(detached, ActorAttributes.WIS, SILVER_TONGUE_WIS)
-
-	assert_float(detached.wis).is_equal(ActorAttributes.NEUTRAL + SILVER_TONGUE_WIS)
-
-
 ## #723: the guard on the survival arm must not suppress the offline write, where
 ## no multiplayer peer exists. The networked cases pin the client side.
 func test_a_survival_level_up_still_raises_the_maxima_offline() -> void:
@@ -182,8 +164,39 @@ func test_a_survival_level_up_still_raises_the_maxima_offline() -> void:
 	assert_float(_player.mana_component.current).is_equal_approx(max_mana, 0.0001)
 
 
-func test_a_level_up_before_any_frame_leaves_a_partial_store_that_reads_neutral() -> void:
-	ActorAttributes.bump(_player, ActorAttributes.WIS, SILVER_TONGUE_WIS)
+## The Silver Tongue level-up retired its `wis` bump (#743): the social arm
+## touches only the local verb specs, and the attribute store stays as the frame
+## left it.
+func test_a_social_level_up_raises_power_and_lowers_cost_and_leaves_wis_alone() -> void:
+	_connect_link()
+	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	var power_before := {}
+	var cost_before := {}
+	for verb: String in VerbController.SOCIAL_VERBS:
+		power_before[verb] = _spec(verb).power
+		cost_before[verb] = _spec(verb).cost
+	var store := _player.attributes.duplicate()
+
+	_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
+	_arena.run_state.apply_to_player(_player)
+
+	for verb: String in VerbController.SOCIAL_VERBS:
+		(
+			assert_float(_spec(verb).power)
+			. override_failure_message("%s power did not rise by 5" % verb)
+			. is_equal_approx(float(power_before[verb]) + 5.0, 0.0001)
+		)
+		(
+			assert_float(_spec(verb).cost)
+			. override_failure_message("%s cost did not fall by 1" % verb)
+			. is_equal_approx(maxf(0.0, float(cost_before[verb]) - 1.0), 0.0001)
+		)
+	assert_dict(_player.attributes).is_equal(store)
+	assert_float(_player.wis).is_equal(28.25)
+
+
+func test_a_wis_write_before_any_frame_leaves_a_partial_store_that_reads_neutral() -> void:
+	_player.wis = 54.0
 
 	assert_dict(_player.attributes).is_equal({ActorAttributes.WIS: 54.0})
 	assert_float(ActorAttributes.value(_player.attributes, ActorAttributes.DEX)).is_equal(50.0)
