@@ -384,9 +384,11 @@ moves the flag-on prompt hash. The flag-on prompt is pinned by
   other target is inert there. A landed strike's HP damage is multiplied by
   `1 - resist` for its type (`stats.strike_damage_multiplier`, exactly 1.0
   untyped or for a disabled type); social will damage never reads resistance.
-  Only `fight.simulate(..., enemy_resist=...)` takes a table, and no production
-  caller passes one until B4: `check_balance`'s enemy resists nothing, so a
-  typed skill gets its untyped twin's verdict and no budget or gate moves.
+  Only an arena built with `stats.arena_for(..., enemy_resist=...)` and run by
+  `fight.simulate_arena` carries a table, and no production caller builds one
+  until B4: `fight.simulate`, and so `check_balance`, fights an enemy that
+  resists nothing, so a typed skill gets its untyped twin's verdict and no
+  budget or gate moves.
 
 ## Migrations
 

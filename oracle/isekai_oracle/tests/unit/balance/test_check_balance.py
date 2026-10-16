@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
 
 import pytest
 
-from isekai_oracle.balance import check, fight
-from isekai_oracle.contract.common import DecayClass
-from isekai_oracle.contract.skill import Skill
+from isekai_oracle.balance import check, stats
+from isekai_oracle.contract.common import DamageType, DecayClass
+from isekai_oracle.contract.effect import Effect
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.tests.helpers.effects import make_simple, make_skill, typed_and_untyped
 
@@ -191,18 +192,24 @@ def test_a_typed_skill_gets_its_untyped_twins_verdict() -> None:
 
 
 def test_the_check_never_hands_the_sim_a_resist_table(monkeypatch: pytest.MonkeyPatch) -> None:
-    """R5: ``enemy_resist`` has no production caller until B4 (#700)."""
-    calls: list[dict[str, object]] = []
-    real = fight.simulate
+    """R5: ``enemy_resist`` has no production caller until B4 (#700); every arena the check fights resists nothing."""
+    arenas: list[stats.Arena] = []
+    real = stats.arena_for
 
     def spy(
-        skill: Skill | None, policy: str, *, tier: int, seed: int, n: int = fight.DEFAULT_TRIALS, **rest: object
-    ) -> fight.SimResult:
-        calls.append(rest)
-        return real(skill, policy, tier=tier, seed=seed, n=n)
+        effects: Sequence[Effect] | None,
+        tier: int,
+        attributes: Mapping[str, float] | None = None,
+        enemy_resist: Mapping[DamageType, float] | None = None,
+    ) -> stats.Arena:
+        assert enemy_resist is None
+        arenas.append(real(effects, tier, attributes, enemy_resist))
+        return arenas[-1]
 
-    monkeypatch.setattr(fight, "simulate", spy)
+    monkeypatch.setattr(stats, "arena_for", spy)
 
     check.check_balance(make_skill([make_simple(damage_type="heat")]), crossing(), n=TRIALS)
 
-    assert calls == [{}, {}]
+    assert len(arenas) == 2
+    assert [dict(arena.enemy_resist) for arena in arenas] == [{}, {}]
+    assert [arena.strike_type for arena in arenas] == [None, DamageType.HEAT]

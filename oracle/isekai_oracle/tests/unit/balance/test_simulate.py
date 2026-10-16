@@ -51,8 +51,8 @@ def test_a_typed_strike_against_a_resistant_enemy_wins_less_and_lasts_longer() -
     """RFC 0012 A3 (AC2): the same draws, the same skill, an enemy that resists the strike's type."""
     typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.4)
 
-    resisted = fight.simulate(
-        make_skill([typed]), "reckless", tier=0, seed=RESIST_SEED, n=RESIST_TRIALS, enemy_resist=RESIST_HEAT_STRONG
+    resisted = fight.simulate_arena(
+        stats.arena_for([typed], 0, enemy_resist=RESIST_HEAT_STRONG), "reckless", seed=RESIST_SEED, n=RESIST_TRIALS
     )
     plain = fight.simulate(make_skill([untyped]), "reckless", tier=0, seed=RESIST_SEED, n=RESIST_TRIALS)
 
@@ -65,25 +65,35 @@ def test_no_resist_table_is_byte_identical_to_today(enemy_resist: dict[DamageTyp
     skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
 
     today = fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS)
+    arena = stats.arena_for(skill.effects, 1, enemy_resist=enemy_resist)
 
-    assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS, enemy_resist=enemy_resist) == today
+    assert fight.simulate_arena(arena, "dodge_strike", seed=7, n=TRIALS) == today
+
+
+def test_simulate_scores_a_typed_skill_as_its_untyped_twin() -> None:
+    """The enemy ``simulate`` (and so the balance check) fights resists nothing (R5)."""
+    typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.4)
+
+    assert fight.simulate(make_skill([typed]), "reckless", tier=0, seed=7, n=TRIALS) == fight.simulate(
+        make_skill([untyped]), "reckless", tier=0, seed=7, n=TRIALS
+    )
 
 
 def test_a_typed_skill_against_an_unrelated_table_is_its_untyped_twin() -> None:
     typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.4)
 
-    against = fight.simulate(
-        make_skill([typed]), "dodge_strike", tier=1, seed=7, n=TRIALS, enemy_resist=RESIST_CHILL_HALF
+    against = fight.simulate_arena(
+        stats.arena_for([typed], 1, enemy_resist=RESIST_CHILL_HALF), "dodge_strike", seed=7, n=TRIALS
     )
 
     assert against == fight.simulate(make_skill([untyped]), "dodge_strike", tier=1, seed=7, n=TRIALS)
 
 
 def test_a_resist_table_reproduces_under_the_same_seed() -> None:
-    skill = make_skill([make_simple(damage_type="heat")])
+    arena = stats.arena_for([make_simple(damage_type="heat")], 0, enemy_resist=RESIST_HEAT_HALF)
 
-    first = fight.simulate(skill, "reckless", tier=0, seed=7, n=TRIALS, enemy_resist=RESIST_HEAT_HALF)
-    second = fight.simulate(skill, "reckless", tier=0, seed=7, n=TRIALS, enemy_resist=RESIST_HEAT_HALF)
+    first = fight.simulate_arena(arena, "reckless", seed=7, n=TRIALS)
+    second = fight.simulate_arena(arena, "reckless", seed=7, n=TRIALS)
 
     assert first == second
 

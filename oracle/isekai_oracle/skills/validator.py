@@ -113,13 +113,10 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
         errors = _coded_errors(exc.errors()) or [_schema_error(detail, document) for detail in exc.errors()]
         return _rejected(skill_doc, errors, scaled_by=1.0, power=0.0)
 
-    forbidden = _forbidden_op_errors(skill.effects)
-    if forbidden:
-        return _rejected(skill_doc, forbidden, scaled_by=1.0, power=0.0)
-
-    disabled = _disabled_type_errors(skill.effects)
-    if disabled:
-        return _rejected(skill_doc, disabled, scaled_by=1.0, power=0.0)
+    # A forbidden op is reported first; only a skill with none is checked for a disabled type (RFC 0012 A3).
+    refused = _forbidden_op_errors(skill.effects) or _disabled_type_errors(skill.effects)
+    if refused:
+        return _rejected(skill_doc, refused, scaled_by=1.0, power=0.0)
 
     raw_out_of_range = _clamp_errors(skill.effects)
     if raw_out_of_range:

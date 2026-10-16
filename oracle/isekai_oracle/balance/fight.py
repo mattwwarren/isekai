@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 
 from isekai_oracle.balance import stats
 from isekai_oracle.balance.policies import POLICIES, FightObservation, PolicyFn
-from isekai_oracle.contract.common import DamageType, Verb
+from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.domain.credit import GOVERNING_VERBS
 
@@ -320,7 +320,6 @@ def simulate(
     tier: int,
     seed: int,
     n: int = DEFAULT_TRIALS,
-    enemy_resist: Mapping[DamageType, float] | None = None,
 ) -> SimResult:
     """Play ``n`` fights of one policy against a tier-``tier`` enemy, with and without a skill.
 
@@ -330,16 +329,24 @@ def simulate(
     body-specific fight builds its own ``stats.arena_for(..., attributes)`` and
     drives ``play`` directly.
 
-    ``enemy_resist`` (RFC 0012 A3) is a fight constant of the enemy, not a
-    body attribute: ``None`` (the default) is an enemy that resists nothing.
-    Only a landed strike's HP damage reads it, by ``stats.strike_damage_multiplier``;
-    social will damage never does, and the enemy's damage to the player has no
-    player resistance. No production caller passes a table until B4 (#700):
-    ``check.check_balance`` keeps a neutral enemy, so a typed skill scores as
-    its untyped twin there.
+    The enemy here resists nothing (RFC 0012 A3), so a typed skill scores as
+    its untyped twin; that is the enemy ``check.check_balance`` judges against.
+    A fight against an enemy with a resist table -- a fight constant of the
+    enemy, not a body attribute -- is ``simulate_arena`` over
+    ``stats.arena_for(..., enemy_resist=...)``. No production caller builds one
+    until B4 (#700).
+    """
+    return simulate_arena(stats.arena_for(skill.effects if skill is not None else None, tier), policy, seed=seed, n=n)
+
+
+def simulate_arena(arena: stats.Arena, policy: str, *, seed: int, n: int = DEFAULT_TRIALS) -> SimResult:
+    """``simulate``'s Monte Carlo over an arena the caller built (RFC 0012 A3).
+
+    Only a landed strike's HP damage reads ``arena.enemy_resist``, through
+    ``stats.strike_damage_multiplier``; social will damage never does, and the
+    enemy's damage to the player has no player resistance.
     """
     policy_fn = POLICIES[policy]
-    arena = stats.arena_for(skill.effects if skill is not None else None, tier, enemy_resist=enemy_resist)
     roll = random.Random(seed).random
 
     tally = {outcome: 0 for outcome in FightOutcome}
