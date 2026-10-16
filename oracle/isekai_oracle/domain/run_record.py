@@ -13,18 +13,25 @@ Shape v1, stored as JSONB on ``run.record``::
      "floors": {"<n>": {"verbs": {verb: n}, "breaks": {state: n},
                         "killed": {persona_id: {"name": s|None, "killers": [label, ...]}}}},
      "rites": {skill_id: {"name": s, "motif": m}},
-     "bravest": {event_id: {"floor": n, "name": s|None, "paths": ["yield"|"follow"|"death"]}}}
+     "bravest": {event_id: {"floor": n, "name": s|None, "paths": ["yield"|"follow"|"death"]}},
+     "shaped": {"<n>": {damage_type: n}}}
 
 A ``floors`` entry exists exactly when a fact touched that floor, which is what
-"entered" means here.
+"entered" means here. ``shaped`` (RFC 0012 proposal A8, D-LEAN) is optional and
+left out while nothing was shaped, so a record written before it and
+``empty_record()`` are unchanged; a shaping makes no ``floors`` entry, so it
+touches no floor and is no fact ``PreviousRun.has_facts`` counts.
 
 Two properties hold for every fold, and the tests pin both:
 
-* **Replay safety without a ledger of its own.** ``VerbUsed`` is the only
-  counted fact, and the service folds it only from events
-  ``credit_service.ingest`` newly claimed in ``ingested_event``. Every other
-  fact is set-valued and keyed (persona id, skill id, bravest event id with a
-  set of paths), so a replay writes the same value.
+* **Replay safety without a ledger of its own.** ``VerbUsed`` and
+  ``CellsShaped`` are the only counted facts. The service folds ``VerbUsed``
+  only from events ``credit_service.ingest`` newly claimed in
+  ``ingested_event``, and ``CellsShaped`` only after claiming its frame's own
+  replay key in the fold's own transaction (``run_service.fold_shaped``), so a
+  resent frame counts nothing. Every other fact is set-valued and keyed
+  (persona id, skill id, bravest event id with a set of paths), so a replay
+  writes the same value.
 * **Order independence.** Lists are kept sorted and unique; two names for one
   key settle on the smaller; and every cap keeps the N smallest keys after
   each insert. Because a key set only grows, "the N smallest" is monotone: a
@@ -46,14 +53,14 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import TypedDict
+from typing import NotRequired, TypedDict, assert_never
 
 from pydantic import TypeAdapter
 
 from isekai_oracle.contract.common import SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor
-from isekai_oracle.contract.link_message import MAX_HELLO_ACTORS, DeathPayload
+from isekai_oracle.contract.link_message import MAX_HELLO_ACTORS, DeathPayload, WorldShapedPayload
 from isekai_oracle.contract.skill import SKILL_NAME_MAX_LEN
 from isekai_oracle.domain import social
 from isekai_oracle.domain.credit import SOCIAL_VERBS
@@ -81,6 +88,20 @@ MAX_KILLERS = 4
 
 MAX_BRAVEST = 16
 """Bravest kept per run, by smallest floor event id."""
+
+MAX_SHAPED_FLOORS = 64
+"""Floors kept in ``shaped`` per run, the shallowest first (tuning, RFC 0012 proposal A8).
+
+Evicted by numeric floor, never string order, so ``"10"`` outranks ``"9"``.
+"""
+
+MAX_SHAPED_COUNT = 99_999
+"""The most one ``(floor, damage_type)`` count in ``shaped`` can hold; further shapings saturate here (tuning).
+
+A clamp on the stored count rather than a refusal, so a fold never depends on
+how many frames arrived; the record bound holds with every ``shaped`` floor
+full at ten-digit counts, so this is headroom, not what keeps it.
+"""
 
 ID_MAX_LEN = 80
 """Every stored id (persona, skill, motif, floor event) is clipped to this."""
@@ -144,6 +165,8 @@ class RunRecord(TypedDict):
     floors: dict[str, FloorEntry]
     rites: dict[str, RiteEntry]
     bravest: dict[str, BravestEntry]
+    # Optional, not a version bump: every stored row predates it and must still load.
+    shaped: NotRequired[dict[str, dict[str, int]]]
 
 
 _RECORD_ADAPTER = TypeAdapter(RunRecord)
@@ -188,7 +211,19 @@ class RiteGranted:
     motif: str
 
 
-Fact = VerbUsed | PersonaKilled | BravestBested | RiteGranted
+@dataclass(frozen=True, slots=True)
+class CellsShaped:
+    """A player's ``shape`` effect wrote at least one cell of ``damage_type`` on ``floor``. Counted.
+
+    ``damage_type`` is the plain contract string. The cells, the ticks and the
+    actor are never kept: the record holds no player actor id.
+    """
+
+    floor: int
+    damage_type: str
+
+
+Fact = VerbUsed | PersonaKilled | BravestBested | RiteGranted | CellsShaped
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,6 +335,30 @@ def death_facts(death: DeathPayload) -> list[Fact]:
     return []
 
 
+def shaped_facts(shaped: WorldShapedPayload) -> list[Fact]:
+    """What one ``world_shaped`` frame adds: one shaping of its type on its floor, or nothing.
+
+    Only a player's shaping counts, as only a player's verbs do, and only one
+    that wrote a cell: ``cell_count`` 0 is a failed roll or a full cap.
+    """
+    if not shaped.actor.startswith(social.PLAYER_ACTOR_PREFIX) or shaped.cell_count <= 0:
+        return []
+    return [CellsShaped(floor=shaped.floor, damage_type=shaped.damage_type.value)]
+
+
+def shaped_counts(record: RunRecord) -> dict[int, dict[str, int]]:
+    """What the run shaped, as a fresh copy: ascending by integer floor, each floor's types by name.
+
+    ``{}`` when nothing was shaped. The one reader of ``shaped`` (A9 reads it
+    through ``PreviousRun.record``), so no caller orders string floor keys itself.
+    """
+    stored = record.get("shaped", {})
+    return {
+        floor: {name: stored[str(floor)][name] for name in sorted(stored[str(floor)])}
+        for floor in sorted(int(key) for key in stored)
+    }
+
+
 def killer_label(killer: str) -> str:
     """A killer as the record may name it: never an actor id. Anything unrecognised is an enemy."""
     if killer.startswith(social.PLAYER_ACTOR_PREFIX):
@@ -344,8 +403,12 @@ def apply(record: RunRecord, fact: Fact) -> None:
         _apply_kill(record, fact)
     elif isinstance(fact, BravestBested):
         _apply_bravest(record, fact)
-    else:
+    elif isinstance(fact, RiteGranted):
         _apply_rite(record, fact)
+    elif isinstance(fact, CellsShaped):
+        _apply_shaped(record, fact)
+    else:
+        assert_never(fact)
 
 
 def aggregate(record: RunRecord) -> RecordTotals:
@@ -436,14 +499,24 @@ def _apply_rite(record: RunRecord, fact: RiteGranted) -> None:
     existing["motif"] = min(existing["motif"], motif)
 
 
+def _apply_shaped(record: RunRecord, fact: CellsShaped) -> None:
+    """Count one shaping, saturating at ``MAX_SHAPED_COUNT``; keep the ``MAX_SHAPED_FLOORS`` shallowest floors.
+
+    Never a ``floors`` entry: a shaping is not a floor entered.
+    """
+    shaped = record.setdefault("shaped", {})
+    counts = shaped.setdefault(str(fact.floor), {})
+    counts[fact.damage_type] = min(counts.get(fact.damage_type, 0) + 1, MAX_SHAPED_COUNT)
+    _trim_floor_keys(shaped, MAX_SHAPED_FLOORS)
+
+
 def _floor_entry(record: RunRecord, floor: int) -> FloorEntry | None:
     """``floor``'s entry, created on first touch; ``None`` when the floor cap has no room for it."""
     floors = record["floors"]
     key = str(floor)
     if key not in floors:
         floors[key] = FloorEntry(verbs={}, breaks={}, killed={})
-        while len(floors) > MAX_FLOORS:
-            del floors[max(floors, key=int)]
+        _trim_floor_keys(floors, MAX_FLOORS)
     return floors.get(key)
 
 
@@ -460,6 +533,12 @@ def _trim[V](entries: dict[str, V], limit: int) -> None:
     """Drop the largest keys until ``limit`` remain: the N smallest, whatever the arrival order."""
     while len(entries) > limit:
         del entries[max(entries)]
+
+
+def _trim_floor_keys[V](entries: dict[str, V], limit: int) -> None:
+    """``_trim`` for floor-number keys: drop the numerically deepest floors until ``limit`` remain."""
+    while len(entries) > limit:
+        del entries[max(entries, key=int)]
 
 
 def _bump(counts: dict[str, int], key: str) -> None:
