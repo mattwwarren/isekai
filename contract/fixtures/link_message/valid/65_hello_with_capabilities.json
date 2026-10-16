@@ -1,0 +1,15 @@
+{
+  "_reason": "Game to oracle (RFC 0012 proposal): a hello advertising what the game can read, a grant or offer whose skill carries a shape; 19_hello_with_actors.json is the same frame without it",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "actors": [
+      "player:1"
+    ],
+    "capabilities": [
+      "shape_effect"
+    ]
+  }
+}

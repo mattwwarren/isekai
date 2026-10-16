@@ -1,0 +1,113 @@
+extends GdUnitTestSuite
+
+## `hello.capabilities` (RFC 0012 proposal, #739): what each side of the link can
+## read, an optional, never-null array of the closed enum `$defs/capability` —
+## exactly `shape_effect` and `world_shaped` — with at least one member and no
+## repeat. The game lists `shape_effect`; the oracle lists `world_shaped`. The
+## generic sweep in `test_contract_link_message.gd` already asserts every
+## fixture's verdict; this suite pins why each invalid fixture is refused, with
+## one message per case, and that the game's constants are the schema's.
+
+
+func test_the_hellos_advertising_capabilities_are_accepted() -> void:
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"valid",
+			[
+				"65_hello_with_capabilities.json",
+				"66_hello_with_oracle_capabilities.json",
+				"67_hello_with_both_capabilities.json",
+			],
+			true
+		)
+	)
+
+
+func test_a_null_capabilities_is_refused() -> void:
+	(
+		assert_array(_errors("98_hello_capabilities_null.json"))
+		. override_failure_message("capabilities is omitted, never null")
+		. is_equal(["link_message.payload.capabilities: capabilities_null"])
+	)
+
+
+func test_a_bare_string_is_not_a_list() -> void:
+	assert_array(_errors("101_hello_capabilities_not_a_list.json")).is_equal(
+		["link_message.payload.capabilities: capabilities_not_a_list"]
+	)
+
+
+func test_an_empty_list_is_refused() -> void:
+	(
+		assert_array(_errors("102_hello_capabilities_empty.json"))
+		. override_failure_message("absent is the only way to advertise nothing")
+		. is_equal(["link_message.payload.capabilities: capabilities_empty"])
+	)
+
+
+func test_an_unknown_member_is_refused_naming_it() -> void:
+	assert_array(_errors("99_hello_capabilities_unknown_member.json")).is_equal(
+		["link_message.payload.capabilities: capability_unknown (telepathy)"]
+	)
+	assert_array(_errors("103_hello_capabilities_member_not_a_string.json")).is_equal(
+		["link_message.payload.capabilities: capability_unknown (7)"]
+	)
+
+
+func test_a_repeated_member_is_refused_naming_it() -> void:
+	assert_array(_errors("100_hello_capabilities_duplicate.json")).is_equal(
+		["link_message.payload.capabilities: capability_duplicate (shape_effect)"]
+	)
+
+
+func test_capabilities_belongs_to_hello_only() -> void:
+	assert_array(_errors("104_ack_capabilities_unknown_key.json")).is_equal(
+		["link_message.payload: unexpected key capabilities"]
+	)
+
+
+func test_an_unknown_member_is_reported_before_a_repeat() -> void:
+	var frame := _fixture("valid", "65_hello_with_capabilities.json")
+	frame["payload"]["capabilities"] = ["telepathy", "telepathy"]
+
+	assert_array(ContractLoader.validate("link_message", frame)).is_equal(
+		["link_message.payload.capabilities: capability_unknown (telepathy)"]
+	)
+
+
+## The game never ships link_message.json, so this reads it from the repo like
+## `test_contract_offer_status.gd` does.
+func test_the_capabilities_match_the_schema() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/link_message.json" % ContractLoader.contract_dir()
+	)
+	var enum_members: Array = schema["$defs"]["capability"]["enum"]
+	assert_array(ContractLinkChecks.LINK_CAPABILITIES).is_equal(enum_members)
+	assert_array(ContractLinkChecks.LINK_CAPABILITIES).is_equal(["shape_effect", "world_shaped"])
+	var field: Dictionary = schema["$defs"]["hello"]["properties"]["capabilities"]
+	assert_int(int(field["minItems"])).is_equal(1)
+	assert_bool(field["uniqueItems"]).is_true()
+	for member: String in LinkCapabilities.ADVERTISED:
+		assert_array(enum_members).contains([member])
+	for frame_type: String in LinkCapabilities.REQUIRES:
+		assert_array(ContractLinkChecks.LINK_MESSAGE_TYPES).contains([frame_type])
+		assert_array(enum_members).contains([LinkCapabilities.REQUIRES[frame_type]])
+
+
+func test_the_game_reads_shapes_and_gates_world_shaped() -> void:
+	assert_array(LinkCapabilities.ADVERTISED).is_equal([ContractLinkChecks.CAPABILITY_SHAPE_EFFECT])
+	assert_dict(LinkCapabilities.REQUIRES).is_equal(
+		{ContractLinkChecks.TYPE_WORLD_SHAPED: ContractLinkChecks.CAPABILITY_WORLD_SHAPED}
+	)
+
+
+func _errors(invalid_file_name: String) -> Array:
+	return ContractLoader.validate("link_message", _fixture("invalid", invalid_file_name))
+
+
+func _fixture(kind: String, file_name: String) -> Dictionary:
+	var path := "%s/fixtures/link_message/%s/%s" % [ContractLoader.contract_dir(), kind, file_name]
+	var doc: Variant = ContractLoader.read_json(path)
+	return doc if doc is Dictionary else {}

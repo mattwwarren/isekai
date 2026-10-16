@@ -30,6 +30,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from isekai_oracle.api.link_capabilities import GameCapabilities
 from isekai_oracle.contract.link_message import (
     KEPT_SKILLS_FIELD,
     LINK_MESSAGE_ADAPTER,
@@ -101,11 +102,17 @@ class _Connection:
     It also remembers the last ``offer_status`` it sent per in-flight offer, so
     a status goes out once per change rather than once per poll -- see
     :meth:`send_offer_statuses`.
+
+    ``capabilities`` is what this socket's game declared it can read on its
+    latest hello (RFC 0012 proposal): every grant and offer it is sent passes
+    through it, so a skill carrying a ``shape`` reaches only a game that
+    declared ``shape_effect`` (``api/link_capabilities.py``).
     """
 
     def __init__(self, websocket: WebSocket, world: str) -> None:
         self._websocket = websocket
         self._world = world
+        self.capabilities = GameCapabilities(world)
         self.inbound_watermark = 0
         # The fail-open fallback bound, consulted only when no run can be named.
         self._meditated: set[tuple[str, int]] = set()
@@ -178,7 +185,9 @@ class _Connection:
         return seq
 
     async def send_grants(self, grants: list[tuple[str, Skill]]) -> None:
-        for actor, skill in grants:
+        # A grant this game cannot read is withheld before it is dispatched, so
+        # it is never recorded as pending and the next send re-evaluates it.
+        for actor, skill in self.capabilities.filter_grants(grants):
             document = skill.model_dump(mode="json", by_alias=True)
             seq = await self.send("grant", {"actor": actor, "skill": document})
             link_service.record_dispatch(actor, seq, skill.id)
@@ -325,14 +334,19 @@ class _Connection:
         (#609). Untracked for acknowledgement too -- an offer the player never
         saw is one the game re-requests. An offer for an actor some other socket
         hosts is left where it is for that socket (#613).
+
+        A candidate this socket's game cannot read is dropped from the frame
+        (RFC 0012 proposal), and ``exhausted`` follows what is left: an offer
+        with none left still goes out, exhausted, rather than hanging the menu.
         """
         for ready in link_service.take_ready_offers(self._actors):
+            candidates, exhausted = self.capabilities.filter_candidates(ready.actor, ready.candidates)
             await self.send(
                 "offer",
                 {
                     "offer_id": ready.offer_id,
-                    "candidates": [skill.model_dump(mode="json", by_alias=True) for skill in ready.candidates],
-                    "exhausted": ready.exhausted,
+                    "candidates": [skill.model_dump(mode="json", by_alias=True) for skill in candidates],
+                    "exhausted": exhausted,
                 },
             )
 
@@ -472,31 +486,7 @@ async def _dispatch(
         return
 
     if isinstance(message, HelloMessage):
-        # The game's own receive_frame() treats hello/ack symmetrically as an
-        # ack; the oracle must too, or a grant dispatched between hellos never
-        # leaves `pending` until the connection drops and reopens (Risk-1).
-        link_service.apply_ack(message.payload.last_ack)
-        connection.declare_actors(message.payload.actors)
-        await _bind_run(connection, session, world, message)
-        hello: dict[str, Any] = {"world": world, "last_ack": connection.inbound_watermark}
-        # The resend path for a taunt (D-TAUNT), scoped to the bodies this
-        # client names; absent rather than empty when none has fired.
-        # Claim a pending live push for this matching connection so the same
-        # row is not sent once in hello and once again in refresh.
-        link_service.take_actor_taunt_due(connection._actors)
-        taunts = await taunt_service.stored_taunts(session, message.payload.actors)
-        if taunts:
-            hello["taunts"] = [taunt.model_dump(mode="json") for taunt in taunts]
-        # The account from above (RFC 0010 A4), always sent: its rotation is the
-        # turn it was written at, 0 for the shipped paragraph, and a job still
-        # asking shows as an older rotation rather than holding the hello.
-        hello["account"] = (await turn.served_account(session, world)).model_dump(mode="json")
-        await connection.send("hello", hello)
-        actors = await link_service.actors_with_undelivered_grants(session)
-        await connection.send_grants(await link_service.undelivered_grants(session, actors))
-        await connection.send_hello_vitals(session, message.payload.actors)
-        await connection.send_refreshes(session)
-        await connection.send_offers()
+        await _dispatch_hello(connection, session, world, message)
         return
 
     if isinstance(message, AckMessage):
@@ -531,6 +521,50 @@ async def _dispatch(
         "link_unexpected_frame",
         extra={**get_logging_context(), "world": world, "frame_type": message.type},
     )
+
+
+async def _dispatch_hello(connection: _Connection, session: SessionDep, world: str, message: HelloMessage) -> None:
+    """A hello opens or re-greets a connection: answer with the oracle's own, then resend what is owed.
+
+    Split off ``_dispatch`` the way ``_dispatch_offer`` was, to keep its branch
+    count under the gate.
+
+    What the game can read (``capabilities``, RFC 0012 proposal) is declared
+    before anything is sent, so the reply hello and the grant resend behind it
+    both see this hello's answer. The reply lists the oracle's own
+    capabilities only when this hello carried the field, so a game from before
+    it gets the hello it always got.
+    """
+    # The game's own receive_frame() treats hello/ack symmetrically as an
+    # ack; the oracle must too, or a grant dispatched between hellos never
+    # leaves `pending` until the connection drops and reopens (Risk-1).
+    link_service.apply_ack(message.payload.last_ack)
+    connection.declare_actors(message.payload.actors)
+    connection.capabilities.declare(message.payload.capabilities)
+    await _bind_run(connection, session, world, message)
+    hello: dict[str, Any] = {"world": world, "last_ack": connection.inbound_watermark}
+    # The resend path for a taunt (D-TAUNT), scoped to the bodies this
+    # client names; absent rather than empty when none has fired.
+    # Claim a pending live push for this matching connection so the same
+    # row is not sent once in hello and once again in refresh.
+    link_service.take_actor_taunt_due(connection._actors)
+    taunts = await taunt_service.stored_taunts(session, message.payload.actors)
+    if taunts:
+        hello["taunts"] = [taunt.model_dump(mode="json") for taunt in taunts]
+    # The account from above (RFC 0010 A4), always sent: its rotation is the
+    # turn it was written at, 0 for the shipped paragraph, and a job still
+    # asking shows as an older rotation rather than holding the hello.
+    hello["account"] = (await turn.served_account(session, world)).model_dump(mode="json")
+    # Absent rather than empty or null when the game sent none: absent advertises nothing.
+    reply = connection.capabilities.reply()
+    if reply is not None:
+        hello["capabilities"] = reply
+    await connection.send("hello", hello)
+    actors = await link_service.actors_with_undelivered_grants(session)
+    await connection.send_grants(await link_service.undelivered_grants(session, actors))
+    await connection.send_hello_vitals(session, message.payload.actors)
+    await connection.send_refreshes(session)
+    await connection.send_offers()
 
 
 async def _refresh_after_bravest_besting(

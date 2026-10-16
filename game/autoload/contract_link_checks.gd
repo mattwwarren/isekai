@@ -87,6 +87,20 @@ const RUN_END_REASONS := ["death", "returned"]
 const OFFER_STATUS_STATES := ["queued", "thinking", "validating"]
 ## The world's account is one paragraph of at most this many characters.
 const MAX_ACCOUNT_TEXT_LEN := 600
+## What a side of the link can read, advertised on its `hello` (RFC 0012
+## proposal): `shape_effect` a grant or offer whose skill carries a shape (the
+## game lists it), `world_shaped` that frame (the oracle lists it). Closed, so a
+## new member is itself a reader-first change; a test pins it to the schema.
+const CAPABILITY_SHAPE_EFFECT := "shape_effect"
+const CAPABILITY_WORLD_SHAPED := "world_shaped"
+const LINK_CAPABILITIES := [CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED]
+## One message per way `hello.capabilities` can be wrong, the oracle model's
+## error types spelled the same.
+const CAPABILITIES_NULL := "capabilities_null"
+const CAPABILITIES_NOT_A_LIST := "capabilities_not_a_list"
+const CAPABILITIES_EMPTY := "capabilities_empty"
+const CAPABILITY_UNKNOWN := "capability_unknown"
+const CAPABILITY_DUPLICATE := "capability_duplicate"
 
 
 static func _validate_link_message(
@@ -176,11 +190,11 @@ static func _validate_link_world_shaped(
 ## or empty asks for none. `taunts` carries the taunt fired for each of those
 ## actors this run (D-TAUNT, RFC 0008) — absent or empty means none has fired.
 ## `run` names the run the game is in and `account` is the world's paragraph
-## (RFC 0010); both optional and never null.
+## (RFC 0010); both optional and never null. `capabilities` lists what the
+## sender can read (RFC 0012 proposal); optional and never null too.
 static func _validate_link_hello(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(
-		payload, ["world", "last_ack"], ["actors", "taunts", "run", "account"], where, errors
-	):
+	var optional := ["actors", "taunts", "run", "account", "capabilities"]
+	if not ContractChecks.shape(payload, ["world", "last_ack"], optional, where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "world", where, errors)
 	ContractChecks.integer(payload, "last_ack", 0.0, where, errors)
@@ -192,6 +206,44 @@ static func _validate_link_hello(payload: Variant, where: String, errors: Array)
 	ContractChecks.non_empty_string(payload, "run", where, errors)
 	if payload.has("account"):
 		_validate_account(payload["account"], "%s.account" % where, errors)
+	_validate_capabilities(payload, where, errors)
+
+
+## `hello.capabilities`: at most one message, naming the first way it is wrong —
+## null, not an array, empty, a member outside the closed enum (a non-string
+## included), then a repeat. Absent is legal and says nothing.
+static func _validate_capabilities(payload: Dictionary, where: String, errors: Array) -> void:
+	if not payload.has("capabilities"):
+		return
+	var field := "%s.capabilities" % where
+	var value: Variant = payload["capabilities"]
+	if typeof(value) == TYPE_NIL:
+		errors.append("%s: %s" % [field, CAPABILITIES_NULL])
+		return
+	if typeof(value) != TYPE_ARRAY:
+		errors.append("%s: %s" % [field, CAPABILITIES_NOT_A_LIST])
+		return
+	if value.is_empty():
+		errors.append("%s: %s" % [field, CAPABILITIES_EMPTY])
+		return
+	for member: Variant in value:
+		if typeof(member) != TYPE_STRING or not LINK_CAPABILITIES.has(member):
+			errors.append("%s: %s (%s)" % [field, CAPABILITY_UNKNOWN, _member_text(member)])
+			return
+	var seen: Array = []
+	for member: String in value:
+		if seen.has(member):
+			errors.append("%s: %s (%s)" % [field, CAPABILITY_DUPLICATE, member])
+			return
+		seen.append(member)
+
+
+## A refused member as the message names it. JSON has one number type, so a `7`
+## on the wire reads back as `7.0`; a whole number is printed as the integer sent.
+static func _member_text(member: Variant) -> String:
+	if typeof(member) == TYPE_FLOAT and is_equal_approx(member, roundf(member)):
+		return "%d" % int(member)
+	return str(member)
 
 
 ## The account of the stair above, one paragraph (RFC 0010):

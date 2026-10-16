@@ -1,0 +1,11 @@
+{
+  "_reason": "capabilities belongs to hello only (RFC 0012 proposal); an ack carries seq and nothing else",
+  "type": "ack",
+  "seq": 4,
+  "payload": {
+    "seq": 3,
+    "capabilities": [
+      "shape_effect"
+    ]
+  }
+}

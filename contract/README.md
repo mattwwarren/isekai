@@ -417,13 +417,97 @@ Rolling deploy:
   rejects any `grant` frame whose skill carries one. An oracle that predates
   `ambient` or `resilience` refuses a stored floor carrying one
   (`extra="forbid"`), and an older game says `unexpected key`.
-- The ordering note is a procedure, not a mechanism: nothing on the link or in
-  a document stops an out-of-order writer. The tickets that first emit
-  `world_shaped` or grant a shape skill own the capability gate: B9 (#701), A7
-  (#695) and A9 (#705) each gate such a frame or form on a capability the peer
-  advertised (for example in `hello`), or make it droppable by an older peer,
-  and never send it unconditionally on deploy ordering alone.
+- The ordering note was a procedure, not a mechanism. On the link the
+  mechanism now exists (#739): `hello.capabilities`, below, gates a `grant` or
+  `offer` whose skill carries a shape on the game having listed
+  `shape_effect`, and `world_shaped` on the oracle having listed
+  `world_shaped`, both in code on both sides. B9 (#701), A7 (#695) and A9
+  (#705) cite "Capabilities on hello" for their capability-gate acceptance
+  line rather than building one. A floor document's `ambient` and
+  `resilience` are not on the link and stay a procedure.
 - Stored floors are never edited, so there is no migration.
+
+## Capabilities on hello (RFC 0012 proposal)
+
+`hello.capabilities` is what the sender can read. It is optional and never
+null: an array of the closed enum `$defs/capability`, exactly `shape_effect`
+and `world_shaped`, with `minItems: 1` and `uniqueItems: true`. Absent is the
+only way to advertise nothing; an empty list is refused rather than read as a
+second spelling of absent.
+
+- Each side lists what it can read, never what it sends. The game lists
+  `shape_effect`: it can read a `grant` or `offer` whose skill carries a
+  `shape`. The oracle lists `world_shaped`: it can read that frame.
+- The schema is direction-agnostic, like `run` and `account`: a member listed
+  by a side that cannot use it is legal and meaningless.
+- Each refusal names one case. The oracle model draws its own pydantic error
+  type per case (`capabilities_null`, `capabilities_not_a_list`,
+  `capabilities_empty`, `capability_unknown`, `capability_duplicate`); the
+  game's check gives one message per case under the same names. A malformed
+  field closes the socket with 1008, like any off-contract frame.
+
+Handshake rule: the oracle puts `capabilities` in its reply `hello` only if
+the game's `hello` carried the field. A game that sends it has a reader for
+it, so it can read the oracle's; a game from before the field sends nothing
+and gets a hello byte-identical to before.
+
+Enforcement, per socket and per link session:
+
+- Oracle (`oracle/isekai_oracle/api/link_capabilities.py`). Each connection
+  holds what its game declared; each `hello` replaces it, and a new connection
+  starts with nothing declared. A grant whose skill carries a shape, to a game
+  that did not declare `shape_effect`, is withheld: never recorded as
+  dispatched, so it stays owed in Postgres and is re-evaluated by every later
+  send and by the next `hello`'s resend, and the ack and resend bookkeeping,
+  which walks only dispatched grants, never waits on it. An offer candidate
+  carrying a shape is dropped from its `offer`; an offer left with none goes
+  out with `candidates: []` and `exhausted: true`. Each refusal logs
+  `link_capability_withheld` once per `(surface, skill_id)` per socket and
+  never closes.
+- Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
+  always lists `shape_effect`. The oracle's list is taken from its `hello` and
+  forgotten whenever the socket opens, drops or shuts down. A frame whose
+  required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
+  `world_shaped`) the oracle has not listed on this socket is not written at
+  the one transmit point, so a fresh frame and a replayed one are gated alike;
+  it is counted as covered, a later cumulative ack prunes it, and the skip is
+  printed once per seq. That includes a `world_shaped` buffered before the
+  oracle's `hello` arrives and one replayed on a reconnect ahead of the new
+  `hello`: it is a report, not state, so it is lost rather than deferred, since
+  deferring would stall the game's own `hello` queued behind the replay.
+
+Rolling deploy (a reader-first boundary, taken once):
+
+- Order: the oracle on every instance first, then installed game builds. An
+  older game against a newer oracle is safe, because the oracle never sends
+  the field unprompted. A newer game against an older oracle is the one break:
+  the older oracle refuses the unknown key (`extra="forbid"`) and closes with
+  1008, and the game rebuilds a fresh `hello` on every connect, so it
+  close-loops rather than recovering by retrying. The order prevents it; the
+  bootstrap cannot be gated by the field it introduces, so the order is an
+  operator procedure.
+- Rollback rule: once any game build that sends `hello.capabilities` is
+  installed, rolling the oracle back below this capability build, or running a
+  mixed-version replica set, is forbidden. Rollback to oracle build X is
+  allowed only if no installed game build that sends `hello.capabilities` is
+  newer than X.
+- Both gates are dormant in production until A7 (#695), B9 (#701) and A9
+  (#705) emit: nothing grants or offers a shape skill yet, and nothing emits
+  `world_shaped`. Tests prove both gates.
+
+Every later gated frame or form is then mechanical:
+
+1. Add the enum member in three places: `link_message.json`'s
+   `$defs/capability`, the oracle's `Capability` literal
+   (`contract/link_message.py`), and the game's `LINK_CAPABILITIES`
+   (`contract_link_checks.gd`), with valid and invalid fixtures.
+2. Ship the readers first: the side that reads the new member lists it on its
+   `hello` (the oracle's `ORACLE_ADVERTISES`, the game's
+   `LinkCapabilities.ADVERTISED`), on every instance and installed build,
+   before anything emits it.
+3. Then the emitter gates on the peer's advertisement: an oracle-sent form
+   through `skill_needs` in `api/link_capabilities.py`, a game-sent frame
+   through one line in `LinkCapabilities.REQUIRES`.
 
 ## Shipped data
 

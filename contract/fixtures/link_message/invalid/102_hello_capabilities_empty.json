@@ -1,0 +1,10 @@
+{
+  "_reason": "hello.capabilities has minItems 1 (RFC 0012 proposal): absent is the only spelling of advertising nothing, and an empty list would be a second one",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": []
+  }
+}

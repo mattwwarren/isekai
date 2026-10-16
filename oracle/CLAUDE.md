@@ -149,6 +149,27 @@ Stored floors are never edited, so there is no migration. `contract/README.md`
 "The shape effect, the floor's ambient and resilience, and the world_shaped
 frame" records the hazard in full.
 
+On the link that capability gate now exists (#739, RFC 0012 proposal):
+`hello.capabilities`, what each side can read, with `api/link_capabilities.py`
+as the oracle's half. A `_Connection` holds what its game declared on its
+latest hello; `send_grants` withholds, and `send_offers` drops, any skill
+carrying a `shape` (`skill_needs`) unless that game declared `shape_effect`.
+A withheld grant is never recorded as dispatched, so it stays owed and every
+later send re-evaluates it; an offer left with no candidates goes out
+exhausted. Each refusal logs `link_capability_withheld` at INFO, once per
+`(surface, skill_id)` per socket, and never closes. The oracle lists
+`world_shaped` in its reply hello only when the game's hello carried the
+field, so an older game gets the hello it always got. The deploy order is the
+oracle on every instance, then installed game builds: a game that sends the
+field to an oracle that predates it is refused with 1008 and, rebuilding a
+fresh hello on every connect, close-loops. Rollback rule, an operator
+procedure because the bootstrap cannot be gated by the field it introduces:
+once any game build that sends `hello.capabilities` is installed, rolling the
+oracle back below this capability build, or running a mixed-version replica
+set, is forbidden; rollback to oracle build X is allowed only if no installed
+game build that sends `hello.capabilities` is newer than X. A7, B9 and A9 cite
+`contract/README.md` "Capabilities on hello" for their gate.
+
 Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
 with `ISEKAI_SPAWN_ATTRIBUTES` on (default off; see Settings). Each body's block
 is keyed on that body: a hostile on its room (`spawn-attributes`), the boss on

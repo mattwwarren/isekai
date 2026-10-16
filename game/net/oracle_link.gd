@@ -131,6 +131,11 @@ var _hosted_actors: Array[String] = []
 # minted by `name_run`. Empty offline, and before the game has started a run.
 var _run_id := ""
 
+# What the oracle on the current socket says it can read (RFC 0012 proposal), and
+# the frames that wait on it. Link-session state: reset whenever the socket
+# opens, drops or shuts down, and set again by the oracle's next hello.
+var _capabilities := LinkCapabilities.new()
+
 
 ## The real socket, wrapped so a test can swap it and put the default back.
 static func default_peer_factory() -> Callable:
@@ -144,6 +149,20 @@ static func hello_log_line(payload: Dictionary) -> String:
 	return (
 		"link_hello: run=%s actors=%d"
 		% [payload.get("run", "none"), (payload.get("actors", []) as Array).size()]
+	)
+
+
+## The print line a frame skipped at the transmit point emits, factored out for
+## `hello_log_line`'s reason: the oracle on this socket has not advertised the
+## capability the frame needs (RFC 0012 proposal). A skip, not an error.
+static func withheld_log_line(envelope: Dictionary) -> String:
+	return (
+		"link_withheld: type=%s seq=%d needs=%s"
+		% [
+			envelope["type"],
+			int(envelope["seq"]),
+			LinkCapabilities.REQUIRES.get(envelope["type"], "none"),
+		]
 	)
 
 
@@ -200,6 +219,7 @@ func shutdown() -> void:
 	_peer = null
 	_buffer = null
 	_greeted = false
+	_capabilities.reset()
 	_backoff = BACKOFF_START_S
 	_retry_in = 0.0
 	_event_sent_at_ms.clear()
@@ -431,6 +451,7 @@ func receive_frame(frame: Variant) -> void:
 			# Already held to the contract by the validate() above.
 			if payload.has("account"):
 				account_received.emit(payload["account"])
+			_capabilities.note_oracle_hello(payload)
 		ContractLinkChecks.TYPE_GRANT:
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
 		ContractLinkChecks.TYPE_EVENT:
@@ -541,6 +562,7 @@ func _withdraw_offer_states() -> void:
 func _open() -> void:
 	_peer = peer_factory.call()
 	_greeted = false
+	_capabilities.reset()
 	var headers := PackedStringArray()
 	if not _token.is_empty():
 		headers.append("%s: %s" % [TOKEN_HEADER, _token])
@@ -568,19 +590,35 @@ func _enqueue_hello() -> void:
 
 ## `actors` and `run` only when there is one: absent or empty asks for no resend
 ## and names no run, and the contract treats absence as exactly that, so the
-## narrower frame is the honest one.
+## narrower frame is the honest one. `capabilities` always: what this game can
+## read (RFC 0012 proposal), and the field that earns the oracle's own list.
 func _hello_payload() -> Dictionary:
 	var hello: Dictionary = {"world": _world, "last_ack": _buffer.last_ack()}
 	if not _hosted_actors.is_empty():
 		hello["actors"] = _hosted_actors.duplicate()
 	if not _run_id.is_empty():
 		hello["run"] = _run_id
+	hello["capabilities"] = _capabilities.hello_field()
 	return hello
 
 
+## Writes every untransmitted frame, oldest first. A frame the oracle on this
+## socket has not said it reads (`LinkCapabilities.REQUIRES`) is skipped, not
+## written, and counted as covered so later flushes pass it; a cumulative ack for
+## any later frame prunes it. That includes a `world_shaped` buffered before the
+## oracle's hello and one replayed on a reconnect ahead of the new hello: it is a
+## report, not state, so it is lost rather than deferred — deferring would stall
+## the game's own hello queued behind the replay. The skip is printed once per
+## seq, kept in `LinkCapabilities` rather than tied to `highest`, so a flush cut
+## short by a failed write does not print it again.
 func _flush() -> void:
 	var highest := 0
 	for envelope in _buffer.untransmitted():
+		if not _capabilities.permits(String(envelope["type"])):
+			if _capabilities.note_withheld(int(envelope["seq"])):
+				print(withheld_log_line(envelope))
+			highest = envelope["seq"]
+			continue
 		if _peer.send_text(JSON.stringify(envelope)) != OK:
 			push_error("link: send failed at seq %d" % envelope["seq"])
 			return
@@ -635,6 +673,7 @@ func _median_round_trip_ms() -> float:
 func _on_socket_lost() -> void:
 	_peer = null
 	_greeted = false
+	_capabilities.reset()
 	# Everything unacked becomes untransmitted again, so the reconnect replays
 	# it. The outbound seq deliberately does not move.
 	_buffer.on_disconnected()
