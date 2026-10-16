@@ -2,11 +2,12 @@ extends GdUnitTestSuite
 
 # The attribute store (RFC 0012 B2, D-ATTR) is written only on the authority and
 # reaches the owning client through the player's server-owned synchronizer
-# (D-AUTH). A client never applies a frame itself, and a client that re-applies
-# a level-up from its run snapshot must not add the delta a second time on top
-# of the replicated value (R5). The same holds for the replicated `hp_max` and
-# `max_mana` (and the `hp` and mana `current` written beside them): the survival
-# level-up and the scar cut are applied on the authority only (#723). Kept apart
+# (D-AUTH). A client never applies a frame itself. R5 is about the replicated
+# `hp_max` and `max_mana` (and the `hp` and mana `current` written beside them):
+# the survival level-up and the scar cut are applied on the authority only
+# (#723). A level-up never writes the attribute store; the social arm touches
+# only local verb specs, and a client apply must leave the replicated store at
+# the server's value. Kept apart
 # from `test_networking_authority.gd`, which is at gdlint's file-length ceiling;
 # the loopback is the same `NetLoopback`.
 #
@@ -17,8 +18,6 @@ const EPSILON := 0.0001
 ## The frame's wis, kept off `ActorAttributes.NEUTRAL` so a client that never
 ## received the store cannot pass by reading the default.
 const FRAME_WIS := 28.25
-## `run_state.gd`'s `"social"` arm: one Silver Tongue level raises wis by this.
-const SILVER_TONGUE_WIS := 4.0
 ## `run_state.gd`'s `"survival"` arm, one Second Wind level: the maxima it adds.
 const SECOND_WIND_UPGRADE_ID := "second_wind"
 const SECOND_WIND_HP_MAX := 20.0
@@ -78,36 +77,19 @@ func test_a_client_never_applies_a_frame_itself() -> void:
 	assert_float(client_actor.wis).is_equal(ActorAttributes.NEUTRAL)
 
 
-## The level-up write reassigns the store, so the synchronizer carries it.
-func test_a_server_level_up_replicates_to_the_owning_client() -> void:
-	var bodies := await _spawn()
-	if bodies.is_empty():
-		return
-	var server_actor: PlayerActor = bodies["server"]
-	var client_actor: PlayerActor = bodies["client"]
-	await _frame_on_both(server_actor, client_actor)
-
-	_net.server_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
-	_net.server_arena.run_state.apply_to_player(server_actor)
-
-	var expected := FRAME_WIS + SILVER_TONGUE_WIS
-	assert_float(server_actor.wis).is_equal_approx(expected, EPSILON)
-	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.wis, expected))
-	assert_float(client_actor.wis).is_equal_approx(expected, EPSILON)
-
-
-## R5, the worst order: replication has already carried the server's bump when
-## the client re-applies the same level from its snapshot (`_apply_run_snapshot`
+## The client re-applies the social level from its snapshot (`_apply_run_snapshot`
 ## ends with `apply_to_player`, and a client's `run_upgrade_levels` meta starts
-## empty). The first assertion comes before any pump: an unguarded client-local
-## value would self-heal on the next sync, so only it tells the two apart.
-func test_a_client_apply_to_player_ends_at_the_servers_value_with_no_local_delta() -> void:
+## empty). The first assertion comes before any pump: a client write to the
+## store, if one were ever re-added, would self-heal on the next sync, so only a
+## read before it tells the two apart.
+func test_a_client_social_level_up_leaves_the_replicated_attributes_at_the_servers_value() -> void:
 	var bodies := await _spawn()
 	if bodies.is_empty():
 		return
 	var server_actor: PlayerActor = bodies["server"]
 	var client_actor: PlayerActor = bodies["client"]
-	var expected := await _server_level_up_landed(server_actor, client_actor)
+	await _server_social_level_up_landed(server_actor, client_actor)
+	var expected := FRAME_WIS
 	_forget_applied_levels(client_actor)
 	var power_before := _social_power(client_actor)
 
@@ -121,7 +103,7 @@ func test_a_client_apply_to_player_ends_at_the_servers_value_with_no_local_delta
 	)
 	(
 		assert_float(client_actor.wis)
-		. override_failure_message("the client added the level-up delta to its replicated store")
+		. override_failure_message("the client wrote its replicated attribute store")
 		. is_equal_approx(expected, EPSILON)
 	)
 	assert_float(float(client_actor.attributes[ActorAttributes.WIS])).is_equal_approx(
@@ -143,7 +125,8 @@ func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
 		return
 	var server_actor: PlayerActor = bodies["server"]
 	var client_actor: PlayerActor = bodies["client"]
-	var expected := await _server_level_up_landed(server_actor, client_actor)
+	await _server_social_level_up_landed(server_actor, client_actor)
+	var expected := FRAME_WIS
 	_forget_applied_levels(client_actor)
 	var power_before := _social_power(client_actor)
 	var seen := [-1.0]
@@ -165,7 +148,7 @@ func test_a_run_snapshot_sync_leaves_the_client_at_the_servers_value() -> void:
 	)
 	(
 		assert_float(float(seen[0]))
-		. override_failure_message("the snapshot re-applied the level-up on the client")
+		. override_failure_message("the snapshot wrote the attribute store on the client")
 		. is_equal_approx(expected, EPSILON)
 	)
 	assert_float(client_actor.wis).is_equal_approx(expected, EPSILON)
@@ -323,16 +306,14 @@ func _frame_on_both(server_actor: PlayerActor, client_actor: PlayerActor) -> voi
 	assert_float(client_actor.wis).is_equal_approx(FRAME_WIS, EPSILON)
 
 
-## The frame, then one Silver Tongue level on the server, replicated to the
-## client. Returns the wis both copies should now hold.
-func _server_level_up_landed(server_actor: PlayerActor, client_actor: PlayerActor) -> float:
+## The frame, then one Silver Tongue level on the server. The level is set on
+## the server because the snapshot RPC carries `upgrade_levels`; nothing
+## replicates from the social arm, so there is no client pump.
+func _server_social_level_up_landed(server_actor: PlayerActor, client_actor: PlayerActor) -> void:
 	await _frame_on_both(server_actor, client_actor)
 	_net.server_arena.run_state.upgrade_levels[RunState.SILVER_TONGUE_UPGRADE_ID] = 1
 	_net.server_arena.run_state.apply_to_player(server_actor)
-	var expected := FRAME_WIS + SILVER_TONGUE_WIS
-	await _net.pump_until(func() -> bool: return is_equal_approx(client_actor.wis, expected))
-	assert_float(client_actor.wis).is_equal_approx(expected, EPSILON)
-	return expected
+	assert_float(server_actor.wis).is_equal_approx(FRAME_WIS, EPSILON)
 
 
 ## One Second Wind level on the server, on a wounded body that has spent mana,
@@ -365,8 +346,8 @@ func _forget_applied_levels(client_actor: PlayerActor) -> void:
 	client_actor.set_meta("run_upgrade_levels", {})
 
 
-## Intimidate's power on `actor`: the unguarded sibling of the `wis` bump in the
-## level's `"social"` arm, so its rise proves the arm ran on that process.
+## Intimidate's power on `actor`: the social arm's observable local effect, so
+## its rise proves the arm ran on that process.
 func _social_power(actor: PlayerActor) -> float:
 	return actor.verb_controller.verb_params.get_spec("intimidate").power
 
