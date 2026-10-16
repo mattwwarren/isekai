@@ -45,10 +45,22 @@ def condition(raw: Mapping[str, Any]) -> Condition:
     return _CONDITION_ADAPTER.validate_python(dict(raw))
 
 
-def make_round_context(**overrides: Any) -> RoundContext:
-    """A ``RoundContext`` with neutral defaults; named apart from ``fight.round_context``, which derives one."""
-    values = dict(NEUTRAL_ROUND_VALUES) | overrides
-    return RoundContext(**values)
+def make_round_context(
+    *,
+    hp_pct: float = 100.0,
+    mana_pct: float = 100.0,
+    exhaustion: float = 0.0,
+    target_will_pct: float | None = 100.0,
+    last_verbs: tuple[Verb | None, ...] = (None, None, None),
+) -> RoundContext:
+    """A ``RoundContext`` with ``NEUTRAL_ROUND_VALUES`` as defaults; named apart from ``fight.round_context``."""
+    return RoundContext(
+        hp_pct=hp_pct,
+        mana_pct=mana_pct,
+        exhaustion=exhaustion,
+        target_will_pct=target_will_pct,
+        last_verbs=last_verbs,
+    )
 
 
 def round_context_from_vector_ctx(ctx: Mapping[str, Any]) -> RoundContext:
