@@ -29,6 +29,7 @@ from isekai_oracle.invention.messages import chat_prompt
 from isekai_oracle.invention.schema import (
     CONDITION_FIELDS,
     MODEL_OWNED_FIELDS,
+    UNEXPOSED_SIMPLE_EFFECT_FIELDS,
     offered_damage_types,
     skill_output_schema,
 )
@@ -236,7 +237,9 @@ def _parent_section(parent: Skill) -> str:
     document = parent.model_dump(mode="json", by_alias=True)
     if not offered_damage_types():
         document["effects"] = [
-            {key: value for key, value in effect.items() if key != "damage_type"} if "form" not in effect else effect
+            {key: value for key, value in effect.items() if key not in UNEXPOSED_SIMPLE_EFFECT_FIELDS}
+            if "form" not in effect
+            else effect
             for effect in document["effects"]
         ]
     return (
