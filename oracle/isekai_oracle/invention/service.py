@@ -596,12 +596,23 @@ def _log_balance_gate_recorded(context: dict[str, Any], outcome: _Outcome) -> No
 
     Called only after a terminal write that persisted the verdict succeeded, so
     one event is one overridden row and a task that lost its claim logs none.
-    An accepted verdict is never overridden and logs nothing.
+    An accepted verdict is never overridden and logs nothing, so a flagged but
+    accepted verdict shows only on an evaluation's judged row.
+
+    ``balance_unmodeled`` and ``unmodeled_fields`` are the union over both
+    tiers' verdicts (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md):
+    closed-enum ``when`` field names, never model-authored text.
     """
     if outcome.balance_overridden:
         LOGGER.warning(
             "invention_balance_gate_recorded",
-            extra=context | {"balance_code": outcome.balance_code, "balance_delta": outcome.balance_delta},
+            extra=context
+            | {
+                "balance_code": outcome.balance_code,
+                "balance_delta": outcome.balance_delta,
+                "balance_unmodeled": outcome.unmodeled,
+                "unmodeled_fields": list(outcome.unmodeled_fields),
+            },
         )
 
 
@@ -617,6 +628,10 @@ class _Outcome:
     message: str | None = None
     balance_overridden: bool = False
     """A grant whose recorded verdict was a refusal; only ``record`` produces one."""
+    unmodeled: bool = False
+    """Some tier's verdict judged a ``when`` the sim could not measure (``check.merge_unmodeled``)."""
+    unmodeled_fields: tuple[str, ...] = ()
+    """The fields those verdicts named, sorted: the union over both tiers, not the recorded verdict's alone."""
 
 
 def _judge(
@@ -662,6 +677,7 @@ def _judge(
         for tier in (low_tier, high_tier)
     ]
     recorded = harsher_verdict(*verdicts)
+    unmodeled, unmodeled_fields = check.merge_unmodeled(verdicts)
 
     # Fails closed: anything but an explicit ``record`` refuses.
     refused = not all(verdict.accepted for verdict in verdicts)
@@ -671,6 +687,8 @@ def _judge(
             balance_code=recorded.code,
             balance_delta=recorded.delta,
             message=f"{recorded.code}/{recorded.delta:.4f}",
+            unmodeled=unmodeled,
+            unmodeled_fields=unmodeled_fields,
         )
 
     return _Outcome(
@@ -680,6 +698,8 @@ def _judge(
         balance_code=recorded.code,
         balance_delta=recorded.delta,
         balance_overridden=refused,
+        unmodeled=unmodeled,
+        unmodeled_fields=unmodeled_fields,
     )
 
 

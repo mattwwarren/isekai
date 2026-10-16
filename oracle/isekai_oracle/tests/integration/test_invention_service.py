@@ -1244,7 +1244,7 @@ TERRAIN_WHEN = {"field": "terrain", "op": "eq", "value": "heat"}
 
 def _world_field_response() -> str:
     """A skill whose only effect is gated on a world field the sim does not model (RFC 0012 proposal D-NET)."""
-    return valid_response(effects=[make_simple(when=TERRAIN_WHEN).model_dump(by_alias=True, mode="json")])
+    return response_for([make_simple(when=TERRAIN_WHEN)])
 
 
 @pytest.fixture
