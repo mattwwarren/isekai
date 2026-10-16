@@ -443,6 +443,21 @@ class TestJudgeReply:
         assert isinstance(codes, list)
         assert set(codes) == {check.DOMINANT, check.HARMFUL}
 
+    def test_the_unmodeled_flag_is_the_union_over_both_stubbed_tiers(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        tiers = {
+            1: verdict(check.ACCEPTED, 0.05, unmodeled_fields=("terrain",)),
+            2: verdict(check.ACCEPTED, 0.05),
+        }
+        monkeypatch.setattr(check, "check_balance", _tiered(tiers, []))
+
+        judged = evaluation.judge_reply(model_reply(), CONTEXT)
+
+        assert judged["balance_unmodeled"] is True
+        rows = judged["balance_tiers"]
+        assert isinstance(rows, list)
+        assert [row["unmodeled_fields"] for row in rows] == [("terrain",), ()]
+        assert [row["unmodeled"] for row in rows] == [True, False]
+
     def test_an_accepted_zero_delta_is_an_inert_pass(self, monkeypatch: pytest.MonkeyPatch) -> None:
         inert = verdict(check.ACCEPTED, 0.0)
         monkeypatch.setattr(check, "check_balance", _tiered({1: inert, 2: inert}, []))
@@ -470,6 +485,31 @@ class TestJudgeReply:
         for output in outputs:
             assert set(output) <= evaluation.JUDGE_KEYS
         assert set().union(*outputs) == evaluation.JUDGE_KEYS
+        flags = {"balance_unmodeled", "balance_effects_condition_unmodeled"}
+        assert flags <= set(outputs[3])
+        assert all(flags.isdisjoint(output) for output in outputs[:3])
+
+    @pytest.mark.parametrize(
+        ("when", "unmodeled", "ignored", "unmodeled_count"),
+        [
+            (None, False, 0, 0),
+            ({"field": "terrain", "op": "eq", "value": "heat"}, True, 1, 1),
+            ({"field": "last_verbs", "op": "in", "value": [["observe", "persuade", "strike"]]}, True, 1, 0),
+        ],
+        ids=["none", "world-field", "never-held"],
+    )
+    def test_balance_unmodeled_is_the_verdicts_and_the_static_count_is_the_fields(
+        self, when: dict[str, Any] | None, unmodeled: bool, ignored: int, unmodeled_count: int
+    ) -> None:
+        """The dynamic view (a condition no bot holds) and the static view (a field the sim lacks) differ by design."""
+        reply = model_reply([make_simple(target="verb.strike.power", op="mul", value=1.1, when=when)])
+
+        judged = evaluation.judge_reply(reply, CONTEXT)
+
+        assert judged["engine_accepted"] is True
+        assert judged["balance_unmodeled"] is unmodeled
+        assert judged["balance_effects_condition_ignored"] == ignored
+        assert judged["balance_effects_condition_unmodeled"] == unmodeled_count
 
     def test_prompt_hash_has_no_default(self) -> None:
         missing: dict[str, Any] = {"motif_id": DODGE_THEN_STRIKE, "name": "t-1"}
@@ -507,9 +547,33 @@ def test_judge_matches_production_judge(path: Path, monkeypatch: pytest.MonkeyPa
     if judged["engine_accepted"]:
         assert judged["balance_code"] == outcome.balance_code
         assert judged["balance_delta"] == outcome.balance_delta
+        # Both sides read ``check.merge_unmodeled`` over the same two tiers' verdicts.
+        assert judged["balance_unmodeled"] == outcome.unmodeled
+        tiers = judged["balance_tiers"]
+        assert isinstance(tiers, list)
+        assert {name for row in tiers for name in row["unmodeled_fields"]} == set(outcome.unmodeled_fields)
     else:
         assert outcome.balance_code is None
         assert outcome.balance_delta is None
+
+
+@pytest.mark.parametrize(
+    ("name", "flag"),
+    [("be5906c01baecd64.json", ("last_verbs",)), ("eb15d87e24de8510.json", ())],
+    ids=["observe-persuade-strike", "dodge-strike-strike"],
+)
+def test_a_recorded_last_verbs_reply_is_flagged_only_when_no_bot_holds_it(
+    name: str, flag: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``observe, persuade, strike`` is held by neither shipped bot; ``dodge, strike, strike`` is (R-A)."""
+    monkeypatch.setattr(settings, "balance_gate", "record")
+    raw = str(json.loads((FIXTURE_DIR / name).read_text())["response"])
+
+    outcome = service._judge(raw, make_crossing(motif_id=DODGE_THEN_STRIKE), PROMPT_HASH, ())
+
+    assert outcome.skill is not None
+    assert outcome.unmodeled is bool(flag)
+    assert outcome.unmodeled_fields == flag
 
 
 def test_the_fenced_fixtures_are_in_the_parity_set_and_parse() -> None:
@@ -524,32 +588,61 @@ def test_the_fenced_fixtures_are_in_the_parity_set_and_parse() -> None:
 class TestBalanceInterpretation:
     """What the simulator reads, measured rather than asserted by a literal."""
 
-    def test_a_condition_is_ignored(self) -> None:
+    def test_the_static_block_applies_a_when_and_per_round_gating_is_conditional_arenas(self) -> None:
+        """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` is gated per round."""
         conditional = make_simple(when={"field": "hp_pct", "op": "lt", "value": 40})
 
         assert stats.apply_effects([conditional]) == stats.apply_effects([make_simple()])
+        assert stats.conditional_arenas([conditional], 0) is not None
 
     def test_compositional_forms_leave_the_stat_block_alone(self) -> None:
         assert stats.apply_effects([make_chain(), make_convert(), make_aura()]) == dict(stats.PLAYER_STATS)
 
     def test_the_constant_states_what_was_measured(self) -> None:
+        """Still False: chain, convert, aura and duration are never seen, and ``when`` only for the measured set."""
         assert evaluation.BALANCE_INTERPRETS_COMPOSITIONAL_AND_WHEN is False
 
     def test_each_effect_is_counted_by_what_balance_does_with_it(self) -> None:
         counts = evaluation.balance_interpretation(
             [
                 make_simple(when={"field": "hp_pct", "op": "lt", "value": 40}),
+                make_simple(when={"field": "terrain", "op": "eq", "value": "heat"}),
                 make_simple(target="verb.deceive.power"),
                 make_chain(),
-                make_aura(),
+                make_aura(when={"field": "terrain", "op": "eq", "value": "heat"}),
             ]
         )
 
         assert counts == {
-            "balance_effects_interpreted": 1,
-            "balance_effects_condition_ignored": 1,
+            "balance_effects_interpreted": 2,
+            "balance_effects_condition_ignored": 2,
+            "balance_effects_condition_unmodeled": 1,
             "balance_effects_form_ignored": 2,
         }
+
+    @pytest.mark.parametrize(
+        ("when", "ignored", "unmodeled"),
+        [
+            ({"field": "hp_pct", "op": "lt", "value": 40}, 1, 0),
+            ({"field": "telegraph_tier", "op": "ge", "value": 2}, 1, 1),
+            ({"field": "last_verbs", "op": "in", "value": [["observe", "persuade", "strike"]]}, 1, 0),
+        ],
+        ids=["modeled", "unmodeled", "never-held"],
+    )
+    def test_the_unmodeled_count_is_static_and_the_legacy_count_carries_every_condition(
+        self, when: dict[str, Any], ignored: int, unmodeled: int
+    ) -> None:
+        """``balance_effects_condition_ignored`` keeps its pre-A5 meaning; a never-held condition is not counted."""
+        counts = evaluation.balance_interpretation([make_simple(when=when)])
+
+        assert counts["balance_effects_condition_ignored"] == ignored
+        assert counts["balance_effects_condition_unmodeled"] == unmodeled
+
+    def test_an_auras_unmodeled_when_is_in_neither_count(self) -> None:
+        counts = evaluation.balance_interpretation([make_aura(when={"field": "terrain", "op": "eq", "value": "heat"})])
+
+        assert counts["balance_effects_condition_ignored"] == 0
+        assert counts["balance_effects_condition_unmodeled"] == 0
 
     def test_a_simple_effect_on_a_stat_the_simulator_lacks_is_not_interpreted(self) -> None:
         assert "verb.deceive.power" not in stats.PLAYER_STATS

@@ -63,6 +63,7 @@ from isekai_oracle.tests.helpers.logs import (
     capture_logs,
     logged_events,
     logged_extra_fields,
+    logged_list,
     logged_named,
     logged_number,
     logged_text,
@@ -1228,7 +1229,22 @@ class TestOfferCandidateStateMachine:
 
 
 GATE_EVENT = "invention_balance_gate_recorded"
-GATE_EVENT_FIELDS = {"job_id", "actor", "motif_id", "attempts", "balance_code", "balance_delta"}
+GATE_EVENT_FIELDS = {
+    "job_id",
+    "actor",
+    "motif_id",
+    "attempts",
+    "balance_code",
+    "balance_delta",
+    "balance_unmodeled",
+    "unmodeled_fields",
+}
+TERRAIN_WHEN = {"field": "terrain", "op": "eq", "value": "heat"}
+
+
+def _world_field_response() -> str:
+    """A skill whose only effect is gated on a world field the sim does not model (RFC 0012 proposal D-NET)."""
+    return valid_response(effects=[make_simple(when=TERRAIN_WHEN).model_dump(by_alias=True, mode="json")])
 
 
 @pytest.fixture
@@ -1279,8 +1295,13 @@ def stolen_claim(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> None
     monkeypatch.setattr(service, "_grant", grant)
 
 
-def _judge_every_tier_as(monkeypatch: pytest.MonkeyPatch, code: str, delta: float) -> None:
-    monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(code, delta))
+def _judge_every_tier_as(
+    monkeypatch: pytest.MonkeyPatch, code: str, delta: float, *, unmodeled_fields: tuple[str, ...] = ()
+) -> None:
+    """Stub every tier's verdict; the unmodeled flag can only come from the stub, which replaces the check."""
+    monkeypatch.setattr(
+        check, "check_balance", lambda *_a, **_k: verdict(code, delta, unmodeled_fields=unmodeled_fields)
+    )
 
 
 async def _run_logged(session: AsyncSession, **crossing_overrides: object) -> tuple[UUID, list[logging.LogRecord]]:
@@ -1336,8 +1357,75 @@ class TestBalanceGateRecord:
         assert logged_number(event, "attempts") == 1
         assert logged_text(event, "balance_code") == DOMINANT
         assert logged_number(event, "balance_delta") == pytest.approx(0.42)
+        assert event.__dict__["balance_unmodeled"] is False
+        assert logged_list(event, "unmodeled_fields") == []
         messages = [record.getMessage() for record in records]
         assert messages.index("skill_granted") < messages.index(GATE_EVENT)
+
+    @pytest.mark.asyncio
+    async def test_the_gate_event_names_an_unmodeled_field(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a world field is priced at full and flagged."""
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42, unmodeled_fields=("terrain",))
+        _serve(monkeypatch, StubClient(_world_field_response()))
+
+        job_id, records = await _run_logged(session, actor="player:gate-unmodeled")
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.balance_code == DOMINANT
+        assert job.balance_delta == pytest.approx(0.42)
+        [event] = logged_named(records, GATE_EVENT)
+        assert logged_extra_fields(event) == GATE_EVENT_FIELDS
+        assert event.__dict__["balance_unmodeled"] is True
+        assert logged_list(event, "unmodeled_fields") == ["terrain"]
+        assert logged_text(event, "balance_code") == DOMINANT
+        assert logged_number(event, "balance_delta") == pytest.approx(0.42)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "tiers",
+        [
+            (
+                verdict(ACCEPTED, 0.01, unmodeled_fields=("last_verbs",)),
+                verdict(DOMINANT, 0.40, unmodeled_fields=("terrain",)),
+            ),
+            (
+                verdict(DOMINANT, 0.40, unmodeled_fields=("last_verbs",)),
+                verdict(ACCEPTED, 0.01, unmodeled_fields=("terrain",)),
+            ),
+        ],
+        ids=["deeper-harsher", "earned-harsher"],
+    )
+    async def test_the_gate_event_names_the_union_over_both_tiers(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, tiers: tuple[BalanceVerdict, BalanceVerdict]
+    ) -> None:
+        """Whichever verdict ``harsher_verdict`` records, the event names both tiers' fields."""
+        verdicts = iter(tiers)
+        monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: next(verdicts))
+        _serve(monkeypatch, StubClient(_world_field_response()))
+
+        _, records = await _run_logged(session, difficulty_tier=1)
+
+        [event] = logged_named(records, GATE_EVENT)
+        assert event.__dict__["balance_unmodeled"] is True
+        assert logged_list(event, "unmodeled_fields") == ["last_verbs", "terrain"]
+
+    @pytest.mark.asyncio
+    async def test_an_accepted_flagged_verdict_logs_no_gate_event(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An accepted flagged verdict is visible only on the judged row (Adopted Assumption 11)."""
+        _judge_every_tier_as(monkeypatch, ACCEPTED, 0.01, unmodeled_fields=("terrain",))
+        _serve(monkeypatch, StubClient(_world_field_response()))
+
+        job_id, records = await _run_logged(session)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.balance_code == ACCEPTED
+        assert logged_named(records, GATE_EVENT) == []
 
     @pytest.mark.asyncio
     async def test_both_tiers_are_still_checked(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1614,4 +1702,20 @@ class TestBalanceGateEnforce:
         assert job.error == message
         assert job.balance_code == code
         assert await _skill_count(session, "player:gate-enforce") == 0
+        assert logged_named(records, GATE_EVENT) == []
+
+    @pytest.mark.asyncio
+    async def test_a_flagged_dominant_verdict_refuses_exactly_as_an_unflagged_one(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The flag is a record, never a second refusal reason (RFC 0012 proposal D-NET)."""
+        monkeypatch.setattr(settings, "balance_gate", "enforce")
+        _judge_every_tier_as(monkeypatch, DOMINANT, 0.42, unmodeled_fields=("terrain",))
+        _serve(monkeypatch, StubClient(_world_field_response()))
+
+        job_id, records = await _run_logged(session, actor="player:gate-enforce-flagged")
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == "balance_dominant/0.4200"
         assert logged_named(records, GATE_EVENT) == []

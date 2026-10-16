@@ -45,13 +45,13 @@ class TestScaleByProficiency:
         untrained = scale_by_proficiency(ALL_FORMS, 0.0)
         mastered = scale_by_proficiency(ALL_FORMS, 100.0)
 
-        assert budget.power_total(untrained) < budget.power_total(mastered)
+        assert budget.power_total(untrained, tier=None) < budget.power_total(mastered, tier=None)
 
     @pytest.mark.parametrize("proficiency", PROFICIENCIES)
     def test_it_never_raises_an_effects_power(self, proficiency: float) -> None:
         scaled = scale_by_proficiency(ALL_FORMS, proficiency)
 
-        assert budget.power_total(scaled) <= budget.power_total(ALL_FORMS) + 1e-9
+        assert budget.power_total(scaled, tier=None) <= budget.power_total(ALL_FORMS, tier=None) + 1e-9
 
     def test_it_returns_a_new_list_and_leaves_the_input_alone(self) -> None:
         original = make_simple(target="verb.strike.power", op="mul", value=2.0)
@@ -107,6 +107,6 @@ class TestScaleByProficiency:
         assert scale_by_proficiency([], 50.0) == []
 
     def test_scaling_is_monotonic_in_proficiency(self) -> None:
-        totals = [budget.power_total(scale_by_proficiency(ALL_FORMS, proficiency)) for proficiency in PROFICIENCIES]
+        totals = [budget.power_total(scale_by_proficiency(ALL_FORMS, proficiency), tier=None) for proficiency in PROFICIENCIES]
 
         assert totals == sorted(totals)
