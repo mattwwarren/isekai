@@ -409,3 +409,36 @@ killed on a floor may have kin who come to stand there."
   checks on a reply are the grammar, the budget and the lineage against the
   record; a move that wanders off register is a worse move, not a validation
   failure, and no test scans the prose for words.
+
+## Checked against the prompts — 2026-10-16, typed effects
+
+Read against `build_prompt` in `prompt.py` as changed by #693 (RFC 0012 A3),
+with `ISEKAI_TYPED_EFFECTS` on. The text read is the rendering pinned in
+`oracle/isekai_oracle/tests/fixtures/invention/prompt_snapshot_typed_effects.txt`:
+a prompt *built* for the existing snapshot's fixed input, not a prompt sent.
+The live capture is pending; the operator records it on the LAN host. With the
+setting off, the invention prompt is byte-identical to `prompt_snapshot.txt`
+and nothing below applies.
+
+- Every added word is instruction, not voice. The simple-effect sentence gains
+  ", and may also carry damage_type, one of damage_types", and the same
+  paragraph closes, after a single space, on "Most skills carry no
+  damage_type: leave the key out. Give damage_type to at most one effect, and
+  only when the skill is plainly that kind of harm; never write null." The
+  effect grammar excerpt gains the data key `damage_types`, listing `heat`,
+  `chill` and `shock`. All of it would be true in a different game.
+- Rules 1 to 5 hold untouched: no voice line moved. The added sentences
+  describe no setting, carry no genre label, speak as nobody, and never say
+  design, balanced or ability.
+- No word presents a type as magic, an element or a spell (D-TRUTH, D-TYPE: a
+  tag, not magic). `dark` and `light` are not named anywhere in the prompt or
+  its schema. No typed example is added to `effect_examples`, so the examples
+  still show syntax only and do not model a typed skill as the norm.
+- Rule 6: the flag-on prompt is a new prompt, with its own hash and no
+  committed capture keyed on it, so nothing re-keys; it moves again if a
+  disabled type is enabled. The evolution section omits a stored
+  `damage_type` from a parent while the setting is off, so the prompt never
+  names a field its own schema refuses.
+- Banned words: "harm" is the instruction's plain word for what a type tags;
+  "power" appears only in the existing range sentence and as the data path
+  `verb.strike.power`, as before.

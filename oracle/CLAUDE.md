@@ -350,6 +350,44 @@ same way by its `--spawn-attributes` switch, default off and byte-identical
 off, and enabling the two together is the same decision. Startup logs its
 value once at INFO.
 
+`ISEKAI_TYPED_EFFECTS` is `false` (default) or `true` (RFC 0012 A3). It gates
+the producer only. Off, the derived skill schema, the invention prompt, the
+effect grammar excerpt and every prompt hash are byte-identical to before,
+except the evolution prompt of a parent that already carries a stored
+`damage_type` (Q-B: the type is left out of the parent's rendering while
+nothing is offered); a typed reply the model emits anyway is refused as today,
+by the live client's schema check. On, the schema offers an optional
+`damage_type` (a bare `$ref`, never null) of `heat`, `chill` or `shock` on every
+simple effect, and the prompt asks for it sparingly. `dark` and `light` are
+never offered, and the validator refuses a simple effect carrying one as
+`damage_type_disabled` in both states; the disabled set is
+`clamps.DISABLED_DAMAGE_TYPES`, enabling one is a one-line edit there, and it
+moves the flag-on prompt hash. The flag-on prompt is pinned by
+`tests/fixtures/invention/prompt_snapshot_typed_effects.txt`.
+
+- Recorded mode has no capture of the flag-on prompt until the operator records
+  one, so `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` with
+  `ORACLE_MODEL_MODE=recorded` at startup.
+- The boundary is reader-first: S1 must be on every oracle and installed game
+  build before the first typed skill is granted. A granted skill's stored
+  `skill_json` keeps its `damage_type`, a pre-S1 build refuses it
+  (`extra="forbid"`), and turning the setting off or reverting the code does not
+  un-grant it, so rollback past the first granted typed skill is unsafe. It is
+  per-process, so replicas can disagree while it is flipped; startup logs it
+  once at INFO on the same line as `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an
+  operator decision taken after B4 (#700) lands and a flag-on recording exists.
+- The sim (`balance/`) reads a type only on the strike:
+  `stats.strike_damage_type` types the strike from the last `SimpleEffect` on
+  `verb.strike.power` carrying a `damage_type`, whatever its op or sign (a
+  negative `add` included) and whether or not it has a `when`, which the sim
+  never reads (R12, the parity point B4 must match). A typed effect on any
+  other target is inert there. A landed strike's HP damage is multiplied by
+  `1 - resist` for its type (`stats.strike_damage_multiplier`, exactly 1.0
+  untyped or for a disabled type); social will damage never reads resistance.
+  Only `fight.simulate(..., enemy_resist=...)` takes a table, and no production
+  caller passes one until B4: `check_balance`'s enemy resists nothing, so a
+  typed skill gets its untyped twin's verdict and no budget or gate moves.
+
 ## Migrations
 
 Alembic lives at `oracle/alembic/`, run via `uv run alembic upgrade head`.
