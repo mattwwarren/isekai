@@ -3,8 +3,9 @@ extends RefCounted
 
 ## The accessors for a body's one attribute store, `Actor.attributes` (D-ATTR,
 ## RFC 0012 B2). The refresh frame's `attributes` object is the absolute writer:
-## the authority replaces the store with it whole. The store has no second
-## writer, so there is never a second copy of `wis` to disagree with.
+## the authority replaces the store with it whole. `PlayerActor.wis` and
+## `apply_spawn_block` write the same dictionary, so the next frame overwrites
+## them and there is never a second copy of `wis` to disagree with.
 ##
 ## `is_replica` is where a write learns it is running on a client's copy of a
 ## server-owned body, and must leave the replicated fields to the next sync.
