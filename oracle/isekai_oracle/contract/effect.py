@@ -196,9 +196,10 @@ class ShapeEffect(ContractModel):
     included. ``radius`` is in tiles, ``intensity`` on the 1..100 world scale and
     ``duration_ticks`` in ticks; each is a strict integer, because the oracle
     writes this document and the schema refuses a bool or a numeric string. It
-    carries no ``when`` and adds no verb and no ``verb.shape.*`` target. Not
-    shown to the model until A7 (#695) prices it
-    (``invention.schema.UNEXPOSED_EFFECT_FORMS``).
+    carries no ``when`` and adds no verb and no ``verb.shape.*`` target. RFC
+    0012 A7 prices it and clamps it inside these bounds (``skills.budget``,
+    ``skills.clamps``), and shows it to the model only while
+    ``ISEKAI_SHAPE_EFFECTS`` is on (``invention.schema.shape_offered``).
     """
 
     form: Literal[EffectForm.SHAPE]

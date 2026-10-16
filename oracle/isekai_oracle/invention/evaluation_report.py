@@ -104,17 +104,20 @@ SIMULATOR_NOTE = (
     "Balance interprets only a simple effect on a stat the simulator models. Its when is evaluated per round "
     "when it reads only the modeled fields (hp_pct, mana_pct, exhaustion, target_will_pct, last_verbs) and some "
     "shipped bot holds it at the tier; any other when is unmodeled and applied always, and flags the verdict "
-    "(RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). Duration is ignored, and chain, convert and aura "
-    "effects are never interpreted. The simulator reads damage_type only as the tag on a verb.strike.power effect "
-    "against an enemy with a resist table, and the balance check's enemy resists nothing, so a typed effect scores "
-    "as its untyped twin; typed effects are not implemented in the game until B4 #700, so implemented-or-reachable "
-    "is not measured for types."
+    "(RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). Duration is ignored, and chain, convert, aura and "
+    "shape effects are never interpreted (a shape also flags the verdict unmodeled). The simulator reads "
+    "damage_type only as the tag on a verb.strike.power effect against an enemy with a resist table, and the "
+    "balance check's enemy resists nothing, so a typed effect scores as its untyped twin; typed effects are not "
+    "implemented in the game until B4 #700, so implemented-or-reachable is not measured for types. A shape's "
+    "damage_type is not read by the simulator and is not counted as a typed effect."
 )
 TYPED_EFFECTS_NOTE = (
     "A typed row carries at least one effect whose damage_type is a contract type (typed_effect_count above 0). "
     "Each layer's rate is over the rows that reached it with a recorded count; a row without one (a reply that did "
     "not parse, or a row judged before RFC 0012 A3) is not recorded, never zero. The generation layer judges "
-    "against the offered schema only when the sweep ran with ISEKAI_TYPED_EFFECTS=true."
+    "against the offered schema only when the sweep ran with ISEKAI_TYPED_EFFECTS=true. A shape's damage_type is "
+    "mandatory, so a shape is not a typed effect here: it counts toward neither typed_effect_count nor by_type, "
+    "and its type is reported through its own facet, shape:<verb>:<damage_type>."
 )
 LATENCY_NOTE = "Nearest-rank percentiles over the seconds of transport_completed calls; p95 equals max when n < 20."
 NOT_CLAIMED = (
@@ -175,6 +178,8 @@ def _effect_facet(effect: Mapping[str, Any]) -> str:
         return f"simple:{effect.get('target')}:{effect.get('op')}"
     if form in {"chain", "convert"}:
         return f"{form}:{effect.get('from')}:{effect.get('to')}"
+    if form == "shape":
+        return f"shape:{effect.get('verb')}:{effect.get('damage_type')}"
     return form
 
 

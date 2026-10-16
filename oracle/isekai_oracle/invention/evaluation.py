@@ -97,11 +97,12 @@ SIMULATED_NOW = "simulated_now"
 
 BALANCE_INTERPRETS_COMPOSITIONAL_AND_WHEN = False
 """Measured, not assumed: the balance sim resolves only a ``SimpleEffect`` whose target is a
-``PLAYER_STATS`` key, so ``duration`` and the chain, convert and aura forms never move a simulated
-fight. Since RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) it evaluates a ``when`` per
-round only for the measured set: a condition over the modeled fields that some shipped bot holds
-(``balance.check.is_measured``); every other ``when`` is applied always and flags the verdict
-``unmodeled``. Still False, because most of what the name covers is still unseen.
+``PLAYER_STATS`` key, so ``duration`` and the chain, convert, aura and shape forms never move a
+simulated fight. Since RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) it evaluates a
+``when`` per round only for the measured set: a condition over the modeled fields that some shipped
+bot holds (``balance.check.is_measured``). A ``when`` outside the measured set is applied always and
+flags the verdict ``unmodeled``, and so does a shape effect (RFC 0012 A7), which never moves a
+simulated fight. Still False, because most of what the name covers is still unseen.
 ``test_evaluation.TestBalanceInterpretation`` pins each half."""
 
 _OFFER_PREFIX = "offer:"
@@ -157,7 +158,7 @@ JUDGE_KEYS: frozenset[str] = frozenset(
 )
 """Every key ``judge_reply`` can emit; the exporter fills the absent ones with ``None``."""
 
-EFFECT_FORMS = ("simple", "chain", "convert", "aura")
+EFFECT_FORMS = ("simple", "chain", "convert", "aura", "shape")
 _DAMAGE_TYPE_VALUES: tuple[str, ...] = tuple(member.value for member in DamageType)
 """The contract's type values in declaration order; a tuple so an unhashable ``damage_type`` compares, never raises."""
 
@@ -304,10 +305,13 @@ def shape_counts(document: object) -> dict[str, object]:
     """Achieved effect count, per-form counts, conditional-effect count and deepest condition, off the reply.
 
     ``typed_effect_count`` and ``typed_effect_types`` (RFC 0012 A3) count the
-    effects whose ``damage_type`` is one of the contract's types; an explicit
-    null, a non-string or an unknown value such as ``"magic"`` does not count
-    (the validator refuses such a skill upstream). Zero typed effects is ``0``
-    and ``{}``; both are ``None`` when ``effects`` is not a list.
+    non-shape effects whose ``damage_type`` is one of the contract's types; an
+    explicit null, a non-string or an unknown value such as ``"magic"`` does
+    not count (the validator refuses such a skill upstream). A shape effect is
+    never counted, since its type is required rather than a choice (RFC 0012
+    A7): it is reported through its own facet, ``shape:<verb>:<damage_type>``
+    (``evaluation_report``). Zero typed effects is ``0`` and ``{}``; both are
+    ``None`` when ``effects`` is not a list.
     """
     effects = document.get("effects") if isinstance(document, Mapping) else None
     if not isinstance(effects, list):
@@ -325,7 +329,11 @@ def shape_counts(document: object) -> dict[str, object]:
     mappings = [effect for effect in effects if isinstance(effect, Mapping)]
     conditional = [effect.get("when") for effect in mappings if effect.get("when") is not None]
     forms = [str(effect.get("form", "simple")) for effect in mappings]
-    types = [kind for effect in mappings if (kind := effect.get(EVENT_DAMAGE_TYPE_FIELD)) in _DAMAGE_TYPE_VALUES]
+    types = [
+        kind
+        for effect in mappings
+        if effect.get("form") != "shape" and (kind := effect.get(EVENT_DAMAGE_TYPE_FIELD)) in _DAMAGE_TYPE_VALUES
+    ]
     return {
         "effect_count": len(effects),
         "condition_count": len(conditional),
@@ -341,8 +349,8 @@ def balance_interpretation(effects: Sequence[Effect]) -> dict[str, int]:
     """How many effects the balance simulator reads, and how many it ignores, by reason.
 
     Interpreted is a ``SimpleEffect`` on a ``PLAYER_STATS`` key. A chain,
-    convert or aura effect is never read (counted). A simple effect on a stat
-    the simulator lacks is neither.
+    convert, aura or shape effect is never read (counted). A simple effect on
+    a stat the simulator lacks is neither.
 
     ``balance_effects_condition_ignored`` counts interpreted effects carrying
     a ``when``; it keeps its pre-A5 computation under its legacy name so a
@@ -351,7 +359,10 @@ def balance_interpretation(effects: Sequence[Effect]) -> dict[str, int]:
     interpreted effects whose ``when`` reads a field the sim does not model:
     static and tier-free, so a modeled condition no bot ever holds is not in
     it. That dynamic class shows in ``balance_unmodeled`` and in each
-    ``balance_tiers`` row's ``unmodeled_fields``.
+    ``balance_tiers`` row's ``unmodeled_fields``, which can also carry the
+    sentinel ``"shape"`` for a skill with a shape effect (RFC 0012 A7) beside
+    the ``when`` field names. ``balance_effects_condition_unmodeled`` reads
+    only simple effects, so a shape never moves it.
     """
     interpreted = [effect for effect in effects if isinstance(effect, SimpleEffect) and effect.target in PLAYER_STATS]
     return {
