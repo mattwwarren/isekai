@@ -185,7 +185,20 @@ func clear_dead_spawn(floor: int, actor_id: String) -> void:
 ## enough stands its whole roster again — and is therefore a floor that has to be
 ## ended a second time, reversing #143's rule that a restood roster is not an
 ## un-cleared floor (D-ASCENT).
-func enter_floor(arriving_floor: int, leaving_floor: int, was_loaded: bool) -> void:
+##
+## First, the floor overlay (RFC 0012 B8) is cleared on floor build at
+## visit reach and re-seeded from `doc`, the arriving document, so the snapshot
+## sent with that document already holds its baseline. The overlay guards itself:
+## on a replica, whose own `build_floor` also lands here, both calls change
+## nothing. Reached by path rather than through `Arena`, so an arena without the
+## node builds exactly as one with it.
+func enter_floor(
+	arriving_floor: int, leaving_floor: int, was_loaded: bool, doc: Dictionary
+) -> void:
+	var overlay := get_node_or_null("../FloorOverlay") as FloorOverlay
+	if overlay != null:
+		overlay.clear()
+		overlay.seed_from_floor(doc)
 	if was_loaded and arriving_floor != leaving_floor:
 		_mark_floor_left(leaving_floor)
 	if not is_respawn_due(arriving_floor):

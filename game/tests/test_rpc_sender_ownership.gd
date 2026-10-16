@@ -37,7 +37,7 @@ func test_a_remote_request_verb_naming_the_hosts_body_is_refused() -> void:
 	_net.client_arena.actor_for_peer(1).verb_controller.request_verb.rpc_id(
 		1, VerbParams.STRIKE, {}
 	)
-	await _sentinel(fight)
+	await _net.sentinel(self, fight)
 
 	assert_array(EventSink.events()).is_empty()
 	assert_int(server_host.turns_taken).is_equal(taken)
@@ -52,7 +52,7 @@ func test_a_remote_release_block_on_the_hosts_body_is_refused() -> void:
 	server_host.blocking = true
 
 	_net.client_arena.actor_for_peer(1).verb_controller.release_block.rpc_id(1)
-	await _sentinel(fight)
+	await _net.sentinel(self, fight)
 
 	assert_bool(server_host.blocking).is_true()
 	assert_bool((fight["server_remote"] as PlayerActor).blocking).is_false()
@@ -98,7 +98,7 @@ func test_a_remote_request_verb_on_a_hostile_controller_is_refused() -> void:
 	EventSink.clear()
 
 	client_hostile.verb_controller.request_verb.rpc_id(1, VerbParams.STRIKE, {})
-	await _sentinel(fight)
+	await _net.sentinel(self, fight)
 
 	assert_array(EventSink.events()).is_empty()
 
@@ -130,7 +130,7 @@ func test_a_remote_pass_and_move_naming_the_hosts_body_are_refused() -> void:
 
 	_net.client_arena.turn_controller.request_pass_player_turn.rpc_id(1, server_host.actor_id)
 	_net.client_arena.turn_controller.request_player_move.rpc_id(1, server_host.actor_id)
-	await _sentinel(fight)
+	await _net.sentinel(self, fight)
 
 	assert_int(_net.server_arena.turn_controller.turn_index).is_equal(2)
 	assert_int(server_remote.turns_taken).is_equal(taken)
@@ -153,7 +153,7 @@ func test_a_remote_call_out_answer_claiming_the_hosts_identity_is_refused() -> v
 	_net.client_arena.turn_controller.request_answer_call_out.rpc_id(
 		1, server_host.actor_id, server_host.actor_id
 	)
-	await _sentinel(fight)
+	await _net.sentinel(self, fight)
 
 	assert_bool(server_host.is_downed).is_true()
 	assert_bool(server_host.awaiting_call_out).is_true()
@@ -176,7 +176,7 @@ func test_a_remote_downed_action_naming_the_hosts_body_is_refused() -> void:
 	_net.client_arena.turn_controller.request_downed_action.rpc_id(
 		1, server_host.actor_id, DownedResolver.CALL_OUT
 	)
-	await _sentinel(fight)
+	await _net.sentinel(self, fight)
 
 	assert_int(server_remote._downed_panel_attempts).is_equal(attempts)
 	assert_bool(server_remote.is_downed).is_true()
@@ -205,7 +205,7 @@ func test_a_remote_move_step_naming_the_hosts_body_does_not_displace_it() -> voi
 		. request_remote_player_move_step
 		. rpc_id(1, server_host.actor_id, NetLoopback.REMOTE_AT + NetLoopback.STEP, 1)
 	)
-	await _sentinel(fight)
+	await _net.sentinel(self, fight)
 
 	assert_int(_net.server_arena.turn_controller.turn_index).is_equal(2)
 	assert_int(server_remote.turns_taken).is_equal(taken)
@@ -320,20 +320,6 @@ func _bodies(with_run := false) -> Dictionary:
 	return {
 		"client_remote": client_remote, "server_remote": server_remote, "server_host": server_host
 	}
-
-
-## The remote owner's own `release_block`. It emits no Event, and once the
-## server has run it every RPC the client sent before it has run too.
-func _sentinel(fight: Dictionary) -> void:
-	var server_remote: PlayerActor = fight["server_remote"]
-	server_remote.blocking = true
-	(fight["client_remote"] as PlayerActor).verb_controller.release_block.rpc_id(1)
-	await _net.pump_until(func() -> bool: return not server_remote.blocking)
-	(
-		assert_bool(server_remote.blocking)
-		. override_failure_message("the owner's own sentinel never landed")
-		. is_false()
-	)
 
 
 ## `controller` sends a strike and both releases through `rpc_id(1, ...)` for

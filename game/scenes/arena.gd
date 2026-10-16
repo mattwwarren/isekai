@@ -57,6 +57,7 @@ var _pending_run_events: Dictionary = {}
 @onready var meditation: Meditation = $Meditation
 @onready var floor_transitions: FloorTransitions = $FloorTransitions
 @onready var floor_spawner: FloorSpawner = $FloorSpawner
+@onready var floor_overlay: FloorOverlay = $FloorOverlay
 
 
 ## The `Arena` a node somewhere under a floor belongs to. A parent walk rather
@@ -218,7 +219,7 @@ func build_floor(doc: Dictionary) -> void:
 	# and `floor_state.floor_doc` still describe the outgoing floor here, and
 	# `_floor_loaded` is still the answer to "was there one at all".
 	var arriving_floor := int(doc["floor"])
-	floor_state.enter_floor(arriving_floor, floor_index, _floor_loaded)
+	floor_state.enter_floor(arriving_floor, floor_index, _floor_loaded, doc)
 	floor_index = arriving_floor
 	# MultiplayerSpawner can deliver an existing server roster before the
 	# reliable floor-document RPC reaches a late-joining client. The first
@@ -311,6 +312,7 @@ func sync_floor_to_peer(peer_id: int) -> void:
 	):
 		return
 	_receive_floor_document.rpc_id(peer_id, peer_id, floor_state.floor_doc.duplicate(true))
+	floor_overlay.sync_to_peer(peer_id)
 	if _floor_cleared:
 		_receive_floor_clear.rpc_id(peer_id, peer_id, floor_index)
 
