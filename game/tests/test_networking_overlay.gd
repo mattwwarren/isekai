@@ -7,13 +7,17 @@ extends GdUnitTestSuite
 ## build, late join and a reconnect with a kept arena share that one path. The
 ## offline half is `test_floor_overlay.gd`.
 
-const HEAT := {"damage_type": "heat", "intensity": 40}
+const HEAT := {FloorOverlay.TYPE_KEY: "heat", FloorOverlay.INTENSITY_KEY: 40}
 const CELL := Vector2i(2, 3)
 ## A state no server here ever holds, so a client that shows it was handed it by
 ## something other than the server's snapshot.
 const POISON := {
-	"baseline": {"damage_type": "dark", "intensity": 100},
-	"cells": [[9, 9, "dark", 100, -1]],
+	FloorOverlay.BASELINE_KEY:
+	{
+		FloorOverlay.TYPE_KEY: "dark",
+		FloorOverlay.INTENSITY_KEY: 100,
+	},
+	FloorOverlay.CELLS_KEY: [[9, 9, "dark", 100, -1]],
 }
 const CLEAR_SUBTITLE := "STEP HERE TO DESCEND"
 
@@ -92,7 +96,9 @@ func test_a_client_write_seed_or_clear_changes_nothing() -> void:
 	var client_before := _client().snapshot()
 
 	assert_int(_client().write_cells([CELL], "dark", 50, FloorOverlay.NO_EXPIRY)).is_equal(0)
-	_client().seed_from_floor(_doc_with({"damage_type": "light", "intensity": 70}))
+	_client().seed_from_floor(
+		_doc_with({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
+	)
 	_client().clear()
 
 	assert_int(_client().stored_count()).is_equal(0)
@@ -107,12 +113,18 @@ func test_a_client_build_neither_seeds_nor_clears() -> void:
 	if not await _connected_on(_doc_with(HEAT)):
 		return
 	var stale := {
-		"baseline": {"damage_type": "chill", "intensity": 10},
-		"cells": [[CELL.x, CELL.y, "shock", 5, -1]],
+		FloorOverlay.BASELINE_KEY:
+		{
+			FloorOverlay.TYPE_KEY: "chill",
+			FloorOverlay.INTENSITY_KEY: 10,
+		},
+		FloorOverlay.CELLS_KEY: [[CELL.x, CELL.y, "shock", 5, -1]],
 	}
 	assert_bool(_client().apply_snapshot(_net.client_arena.floor_index, stale)).is_true()
 
-	_net.client_arena.build_floor(_doc_with({"damage_type": "light", "intensity": 70}))
+	_net.client_arena.build_floor(
+		_doc_with({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
+	)
 
 	assert_dict(_client().snapshot()).is_equal(stale)
 
