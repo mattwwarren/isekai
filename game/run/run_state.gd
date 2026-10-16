@@ -73,7 +73,7 @@ const UPGRADE_DEFS := [
 		"id": SILVER_TONGUE_UPGRADE_ID,
 		"category": "social",
 		"name": "Silver Tongue",
-		"description": "+5 social power, +4 WIS and cheaper conversations.",
+		"description": "+5 social power and cheaper conversations.",
 	},
 	{
 		"id": "second_wind",
@@ -971,7 +971,6 @@ func _apply_upgrade_delta(player: PlayerActor, category: String, delta: int) -> 
 				spec = player.verb_controller.verb_params.get_spec(verb)
 				spec.power += 5.0 * delta
 				spec.cost = maxf(0.0, spec.cost - 1.0 * delta)
-			ActorAttributes.bump(player, ActorAttributes.WIS, 4.0 * delta)
 		"survival" when not ActorAttributes.is_replica(player):
 			player.hp_max += 20.0 * delta
 			player.hp = minf(player.hp_max, player.hp + 20.0 * delta)

@@ -3,9 +3,8 @@ extends RefCounted
 
 ## The accessors for a body's one attribute store, `Actor.attributes` (D-ATTR,
 ## RFC 0012 B2). The refresh frame's `attributes` object is the absolute writer:
-## the authority replaces the store with it whole. A level-up delta writes the
-## same dictionary through `bump`, so the next frame overwrites it, and there is
-## never a second copy of `wis` to disagree with.
+## the authority replaces the store with it whole. The store has no second
+## writer, so there is never a second copy of `wis` to disagree with.
 ##
 ## `is_replica` is where a write learns it is running on a client's copy of a
 ## server-owned body, and must leave the replicated fields to the next sync.
@@ -19,9 +18,9 @@ extends RefCounted
 ##
 ## A key the store does not hold reads `NEUTRAL`. A hostile's or boss's store
 ## is filled only from its floor document's block (`apply_spawn_block`, RFC 0012
-## B3), so a floor without one leaves it empty, and a level-up before any frame
-## leaves a store holding one key, so nothing may read `is_empty()` or `size()`
-## as "the oracle has spoken".
+## B3), so a floor without one leaves it empty, and a floor block that omits a
+## key leaves a partial store, so nothing may read `is_empty()` or `size()` as
+## "the oracle has spoken".
 
 ## The attribute an unnamed body holds. The mirror of
 ## `oracle/isekai_oracle/balance/stats.py`'s `NEUTRAL_ATTRIBUTE_VALUE`, a D-SPLIT
@@ -63,7 +62,7 @@ static func with_value(store: Dictionary, key: String, number: float) -> Diction
 ## The raw `has_multiplayer_peer()` rather than `Actor`'s connection-checked
 ## helper: a client peer that is closing only ever causes a skip.
 ##
-## Guarded callers: `bump`, and `RunState`'s scar cut and `"survival"` arm in
+## Guarded callers: `RunState`'s scar cut and its `"survival"` arm in
 ## `_apply_upgrade_delta`. That `match` has no wildcard arm, so a replica's
 ## skipped `"survival"` is a silent no-op; a future default arm would catch it.
 static func is_replica(actor: Actor) -> bool:
@@ -98,10 +97,3 @@ static func apply_spawn_block(actor: Actor, carrier: Dictionary) -> void:
 		for damage_type: String in table:
 			resist[damage_type] = float(table[damage_type])
 		actor.resist = resist
-
-
-## Adds `delta` to `actor`'s `key`, on every process but a connected client's
-## replica (`is_replica`): its copy of the store arrives by replication.
-static func bump(actor: Actor, key: String, delta: float) -> void:
-	if not is_replica(actor):
-		actor.attributes = with_value(actor.attributes, key, value(actor.attributes, key) + delta)
