@@ -132,7 +132,8 @@ class Settings(BaseSettings):
             "are offered (dark and light stay disabled, contract.common.DISABLED_DAMAGE_TYPES). Refused at startup "
             "with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted typed skill is "
             "never edited, so enabling is an operator decision taken after B4 (#700) lands and a live recording "
-            "of the flag-on prompt exists"
+            "of the flag-on prompt exists. The gate remains unavailable until tenant routing, isolated-process "
+            "allowlisting and an audited ungrant procedure are enforced by runtime configuration"
         ),
     )
     balance_gate: Literal["enforce", "record"] = Field(
@@ -438,6 +439,12 @@ class Settings(BaseSettings):
                 "ISEKAI_TYPED_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "
                 "invention prompt exists, so every skill invention would miss its fixture; "
                 "turn ISEKAI_TYPED_EFFECTS off or use ORACLE_MODEL_MODE=live"
+            )
+        if self.typed_effects and self.oracle_model_mode == "live":
+            errors.append(
+                "ISEKAI_TYPED_EFFECTS=true is unavailable: tenant routing, isolated-process allowlisting, and an "
+                "audited typed-grant ungrant procedure are not enforced by runtime configuration; keep the gate "
+                "off until those controls exist"
             )
         if (
             "oracle_offer_deadline_s" in self.model_fields_set

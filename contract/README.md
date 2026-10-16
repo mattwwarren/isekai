@@ -152,6 +152,14 @@ while it is in `DISABLED_DAMAGE_TYPES` (`oracle/isekai_oracle/contract/common.py
 
 S1 must be deployed on every reader (oracle models, game validator, persisted-row loaders) before B4 or A3 emits a typed event, and a rollback past the first typed event is unsafe.
 
+The typed-effects producer is currently unavailable: `validate_config` refuses
+`ISEKAI_TYPED_EFFECTS=true` in every deployment. Keep it off until tenant
+routing, isolated-process allowlisting and an audited ungrant migration are
+enforced by runtime configuration. Before enabling it, save a read-only
+inventory of typed rows in `skills`. A flag flip never removes a persisted
+grant; any ungrant must be a reviewed, coordinated migration with the affected
+row ids and game-side removal recorded.
+
 ## Attributes and resistance on hostiles (RFC 0012 S2)
 
 A `spawn`, a `persona` and a `boss` in a floor document may each carry two
