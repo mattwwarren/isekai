@@ -123,13 +123,20 @@ static func assert_named_fixtures(
 
 
 ## The condition vectors document (`contract/README.md`, "Condition vectors").
-## Returned as read: `_reason` is its only annotation and sits at the top level,
-## so a caller reads the rows off `["cases"]` and never meets it.
+## Annotations (`_reason`) are stripped through `ContractLoader.strip_underscore_keys`,
+## the one strip the game has, as the oracle's helper does and as the README says
+## ("stripped by the loaders"); a caller reads the rows off `["cases"]`.
 static func condition_vectors(suite: GdUnitTestSuite) -> Dictionary:
-	return load_doc(
-		suite,
-		"%s/%s" % [CONDITION_VECTORS_DIR % ContractLoader.contract_dir(), CONDITION_VECTORS_FILE]
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite,
+			(
+				"%s/%s"
+				% [CONDITION_VECTORS_DIR % ContractLoader.contract_dir(), CONDITION_VECTORS_FILE]
+			)
+		)
 	)
+	return doc if doc is Dictionary else {}
 
 
 ## A vector's flat ctx as the game evaluates it: a world field goes to `world`

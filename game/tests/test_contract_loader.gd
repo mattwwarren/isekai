@@ -175,3 +175,27 @@ func test_enums_mirror_the_schema() -> void:
 		)
 		. contains_exactly_in_any_order(expected_durations)
 	)
+
+
+## The one annotation strip (`_`-prefixed keys) the game has: `validate` runs it
+## and so does the condition-vectors loader in tests. It reaches every depth,
+## keeps a key that merely contains an underscore, leaves its input alone and
+## passes a non-container through unchanged.
+func test_strip_underscore_keys_drops_annotations_at_every_depth() -> void:
+	var doc := {
+		"_reason": "annotation",
+		"a_b": 1,
+		"nested": {"_x": 2, "kept": null},
+		"items": [{"_y": 3, "name": "n"}, "text", 4.5, null],
+	}
+	var expected := {
+		"a_b": 1,
+		"nested": {"kept": null},
+		"items": [{"name": "n"}, "text", 4.5, null],
+	}
+	assert_dict(ContractLoader.strip_underscore_keys(doc)).is_equal(expected)
+	assert_bool(doc.has("_reason")).is_true()
+	assert_bool((doc["nested"] as Dictionary).has("_x")).is_true()
+	assert_str(ContractLoader.strip_underscore_keys("text")).is_equal("text")
+	assert_float(ContractLoader.strip_underscore_keys(4.5)).is_equal(4.5)
+	assert_that(ContractLoader.strip_underscore_keys(null)).is_null()
