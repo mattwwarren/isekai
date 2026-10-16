@@ -29,13 +29,17 @@ overrun and can still leave a skill ``unreachable``. ``power_total`` and
 ``resolve_budget`` take the tier as a required keyword; ``None`` prices every
 condition as unmeasured. This is the ``skills`` -> ``balance`` import edge.
 
-A ``shape`` effect (RFC 0012 proposal) is priced ``inf`` as a fail-closed
-placeholder, the ``_mul_power`` convention for "unaffordable": it has no
-neutral and no direction, so it is never scaled and never a drawback, and a
-skill carrying one is ``unreachable`` at every budget, so none can be granted.
-That knowingly breaks ``skills/proficiency.py``'s "neutral is the least
-powerful legal value for every form" until A7 (#695) replaces the price, the
-clamps and the golden rows together.
+A ``shape`` effect (RFC 0012 A7; proposal D-NET, not yet in ARCHITECTURE.md)
+is priced ``SHAPE_PRICE_SCALE * (intensity / 100) * (radius / 12) ** 2 *
+(duration_ticks / 14000) * TIMED_DISCOUNT``: linear in intensity on the world
+scale, by area in radius, linear in how long it lasts, each over its contract
+maximum. A shape always lasts, so ``TIMED_DISCOUNT`` applies directly, and it
+carries no ``when``, so its price is the same at every tier. Its neutral is the
+clamps' lower bounds ``(1, 1, 700)``, which are also the contract's, so a
+neutral shape is legal and prices near zero; scaling rounds each field to an
+integer, since the contract fields are strict integers. It has no direction and
+so is never a drawback. The balance sim never sees a shape (D-SIM), so this
+price is the only gate on its power.
 """
 
 from __future__ import annotations
@@ -49,12 +53,22 @@ from isekai_oracle.contract.common import (
     ATTRIBUTES,
     RESOURCE_STATS_BY_RESOURCE,
     VERB_PARAMS,
+    WORLD_SCALE_MAX,
     Condition,
     Duration,
     EffectOp,
     Verb,
 )
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
+from isekai_oracle.contract.effect import (
+    SHAPE_DURATION_TICKS_MAX,
+    SHAPE_RADIUS_MAX,
+    AuraEffect,
+    ChainEffect,
+    ConvertEffect,
+    Effect,
+    ShapeEffect,
+    SimpleEffect,
+)
 from isekai_oracle.skills import clamps
 
 PATH_WEIGHT_OVERRIDES: dict[str, float] = {}
@@ -76,6 +90,13 @@ CHAIN_WINDOW_REFERENCE_MS = 1500.0
 CONVERT_RATIO_POWER = 2.0
 AURA_RADIUS_REFERENCE = 100.0
 AURA_DISPOSITION_REFERENCE = 10.0
+SHAPE_PRICE_SCALE = 20.0
+"""What a shape at every contract maximum would spend before ``TIMED_DISCOUNT`` (RFC 0012 A7).
+
+A tuning proposal, not a standing value: at the A7 clamp maximum a shape
+prices about 1.2, over tier 0's budget and within tier 1's, and at neutral
+near zero.
+"""
 
 BASE_BUDGET = 1.0
 TIER_BUDGET_STEP = 0.5
@@ -93,6 +114,9 @@ NEUTRAL_AURA_RADIUS = clamps.AURA_RADIUS_CLAMP[0]
 NEUTRAL_AURA_DISPOSITION_DELTA = max(
     clamps.AURA_DISPOSITION_DELTA_CLAMP[0], min(clamps.AURA_DISPOSITION_DELTA_CLAMP[1], 0.0)
 )
+NEUTRAL_SHAPE_RADIUS = clamps.SHAPE_RADIUS_CLAMP[0]
+NEUTRAL_SHAPE_INTENSITY = clamps.SHAPE_INTENSITY_CLAMP[0]
+NEUTRAL_SHAPE_DURATION_TICKS = clamps.SHAPE_DURATION_TICKS_CLAMP[0]
 
 # Which way along a target is the buff: +1 when raising it helps the player, -1
 # when lowering it does. Built the way ``clamps.CLAMPS`` is, and a test pins the
@@ -142,9 +166,7 @@ def normalize_effect(effect: Effect, *, tier: int | None = None) -> float:
     if isinstance(effect, ConvertEffect):
         return effect.ratio * CONVERT_RATIO_POWER
     if isinstance(effect, ShapeEffect):
-        # Placeholder, fail-closed: unaffordable until A7 (#695) replaces this
-        # price together with the shape's clamps and its golden rows.
-        return math.inf
+        return _shape_power(effect)
     if isinstance(effect, AuraEffect):
         spread = effect.radius / AURA_RADIUS_REFERENCE + abs(effect.disposition_delta) / AURA_DISPOSITION_REFERENCE
         return _conditional_discount(spread, when=effect.when, tier=tier)
@@ -157,8 +179,8 @@ def is_drawback(effect: Effect) -> bool:
 
     Neutral (a multiplier of 1.0, an addend of 0.0) is neither side. ``set`` is
     refused upstream and chain, convert, aura and shape have no direction, so
-    none of them is a drawback: a shape's placeholder ``inf`` stays on the spend
-    side, where no credit can net it down. A non-positive multiplier is clamp-illegal and priced
+    none of them is a drawback: a shape's price always stays on the spend side,
+    where no credit nets it down. A non-positive multiplier is clamp-illegal and priced
     ``inf``; it stays on the spend side so it can never net to a negative price.
     A target outside ``GOOD_DIRECTION`` raises ``KeyError``, as ``clamps.CLAMPS``
     does in ``_add_power``.
@@ -292,6 +314,22 @@ def _add_power(effect: SimpleEffect) -> float:
     return abs(effect.value / (high - low)) * ADD_SPAN_SCALE
 
 
+def _shape_power(effect: ShapeEffect) -> float:
+    """RFC 0012 A7's price: intensity, area and duration over their contract maxima, always timed.
+
+    No ``_duration_discount`` (a shape has no ``duration`` key and always
+    lasts) and no ``_conditional_discount`` (it has no ``when``), so the price
+    is tier-free.
+    """
+    return (
+        SHAPE_PRICE_SCALE
+        * (effect.intensity / WORLD_SCALE_MAX)
+        * (effect.radius / SHAPE_RADIUS_MAX) ** 2
+        * (effect.duration_ticks / SHAPE_DURATION_TICKS_MAX)
+        * TIMED_DISCOUNT
+    )
+
+
 def _at_neutral(effect: Effect) -> Effect:
     return scale_toward_neutral(effect, 0.0)
 
@@ -313,9 +351,7 @@ def scale_toward_neutral(effect: Effect, factor: float) -> Effect:
     if isinstance(effect, ConvertEffect):
         return effect.model_copy(update={"ratio": _toward(effect.ratio, NEUTRAL_CONVERT_RATIO, factor)})
     if isinstance(effect, ShapeEffect):
-        # No neutral to scale toward until A7 (#695); returned unchanged, never
-        # copied: ``model_copy(update=...)`` does not validate what it attaches.
-        return effect
+        return _shape_toward_neutral(effect, factor)
     if isinstance(effect, AuraEffect):
         return effect.model_copy(
             update={
@@ -325,6 +361,23 @@ def scale_toward_neutral(effect: Effect, factor: float) -> Effect:
         )
     msg = f"unhandled effect form {type(effect).__name__}"
     raise TypeError(msg)
+
+
+def _shape_toward_neutral(effect: ShapeEffect, factor: float) -> ShapeEffect:
+    """Each magnitude ``factor`` of the way from the clamp's lower bound, rounded to an integer (RFC 0012 A7).
+
+    ``model_copy(update=...)`` does not validate what it attaches, so every
+    field written here is an ``int`` inside its clamp: rounding a value
+    between two integers in the clamp cannot leave it. Only the three
+    magnitudes move; ``verb`` and ``damage_type`` stay as authored.
+    """
+    return effect.model_copy(
+        update={
+            "radius": round(_toward(effect.radius, NEUTRAL_SHAPE_RADIUS, factor)),
+            "intensity": round(_toward(effect.intensity, NEUTRAL_SHAPE_INTENSITY, factor)),
+            "duration_ticks": round(_toward(effect.duration_ticks, NEUTRAL_SHAPE_DURATION_TICKS, factor)),
+        }
+    )
 
 
 def _toward(current: float, neutral: float, factor: float) -> float:
@@ -337,7 +390,9 @@ def _crosses_neutral(effect: Effect) -> bool:
     Scaling such an effect raises its power instead of lowering it, and every
     value between here and neutral is out of clamp anyway, so it cannot take
     part in the shared factor -- its cheapest legal form is neutral itself.
-    A simple effect and a shape never cross: neither has a weak side here.
+    A simple effect and a shape never cross: neither has a weak side here. A
+    shape's neutral is its clamps' lower bounds, which equal the contract's,
+    so a validated shape cannot sit below neutral (RFC 0012 A7).
     """
     if isinstance(effect, SimpleEffect | ShapeEffect):
         return False
