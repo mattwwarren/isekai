@@ -25,9 +25,9 @@ UNEXPOSED_CONDITION_FIELDS = WORLD_CONDITION_FIELDS
 
 The contract's ``when`` admits the three world fields, and they are held back
 here so the derived schema and every recorded prompt hash stay byte-identical.
-Until A5 (#694) prices a world condition it costs what any conditional costs
-(``budget.CONDITIONAL_DISCOUNT``), so exposure must not land before A5. #725
-exposes them and deletes this constant. ``_condition_schema`` reads
+RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: A5 (#694) prices a world
+field at full (the balance sim models none) and flags the verdict
+``unmodeled``, so #725 may now expose them; it deletes this constant. ``_condition_schema`` reads
 ``context["properties"][field]`` from ``EventCtx``, so exposing a world field
 needs a type source the model schema does not have today.
 """
