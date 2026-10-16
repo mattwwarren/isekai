@@ -1516,10 +1516,11 @@ class TestDownedFrames:
 class TestWorldShapedFrames:
     """RFC 0012 proposal S4: the game reports the cells one ``shape`` effect wrote; the oracle logs and acks.
 
-    Not an Event: the frame never reaches ingest, credit, run folding or motif
-    detection, so it leaves no ``IngestedEvent`` row, no ``VitalCredit`` change
-    and no grant. Nothing emits it yet; a later fold (A8) is additive to this
-    log-and-ack branch.
+    Not an Event: the frame never reaches ingest, credit or motif detection, so
+    it leaves no ``VitalCredit`` change and no grant. It is folded into the
+    run's record as a claimed count (A8) only when a run is open; with none, as
+    here, it claims no ``IngestedEvent`` row either. Nothing emits it yet; the
+    fold itself is ``test_run_shaped.py``'s.
     """
 
     NUMERIC_FIELDS: ClassVar[tuple[str, ...]] = ("floor", "cell_count", "t_ticks")

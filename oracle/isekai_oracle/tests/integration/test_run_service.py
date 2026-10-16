@@ -78,6 +78,7 @@ from isekai_oracle.tests.integration.conftest import (
     run_ended_payload,
     run_row,
     seed_run,
+    stored_record,
     turn_and_commit,
     world_record_row,
 )
@@ -107,11 +108,6 @@ async def _row(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> 
     row = await run_row(session_maker, run_id)
     assert row is not None, run_id
     return row
-
-
-async def _record(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> RunRecord:
-    """``run_id``'s stored record, typed: the column is untyped JSONB."""
-    return run_record.load((await _row(session_maker, run_id)).record)
 
 
 async def _flush(session: AsyncSession) -> None:
@@ -946,7 +942,7 @@ class TestFoldNamingAcrossATurn:
         await run_service.fold_death(WORLD, death(f"npc:{old.id}"))
         await run_service.fold_death(WORLD, death(f"npc:{new.id}"))
 
-        killed = (await _record(session_maker, RUN_A))["floors"][str(FLOOR)]["killed"]
+        killed = (await stored_record(session_maker,RUN_A))["floors"][str(FLOOR)]["killed"]
         assert killed == {
             old.id: {"name": old.name, "killers": ["player"]},
             new.id: {"name": new.name, "killers": ["player"]},
@@ -975,8 +971,8 @@ class TestFoldNamingAcrossATurn:
             WORLD, DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=other, t_ms=1)
         )
 
-        assert (await _record(session_maker, RUN_A))["bravest"][BRAVEST_EVENT_ID]["name"] == "Vael"
-        assert (await _record(session_maker, RUN_B))["bravest"][BRAVEST_EVENT_ID]["name"] == "Hesk"
+        assert (await stored_record(session_maker,RUN_A))["bravest"][BRAVEST_EVENT_ID]["name"] == "Vael"
+        assert (await stored_record(session_maker,RUN_B))["bravest"][BRAVEST_EVENT_ID]["name"] == "Hesk"
 
 
 class TestRouting:
@@ -989,7 +985,7 @@ class TestRouting:
 
         await run_service.fold_events(settings.world_id, [_strike(player)])
 
-        floors = (await _record(session_maker, RUN_A))["floors"]
+        floors = (await stored_record(session_maker,RUN_A))["floors"]
         assert list(floors) == ["1"]
         assert (floors["1"]["verbs"], floors["1"]["breaks"], floors["1"]["killed"]) == ({"strike": 1}, {}, {})
         assert (await _row(session_maker, RUN_B)).record == {}
@@ -1079,7 +1075,7 @@ class TestFacts:
 
         await run_service.fold_death(settings.world_id, death(f"npc:{persona.id}"))
 
-        killed = (await _record(session_maker, RUN_A))["floors"][str(FLOOR)]["killed"]
+        killed = (await stored_record(session_maker,RUN_A))["floors"][str(FLOOR)]["killed"]
         assert killed == {persona.id: {"name": persona.name, "killers": ["player"]}}
 
     async def test_a_bravest_talked_down_and_then_killed_keeps_both_paths(
@@ -1100,7 +1096,7 @@ class TestFacts:
             settings.world_id, DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=player, t_ms=1)
         )
 
-        assert (await _record(session_maker, RUN_A))["bravest"] == {
+        assert (await stored_record(session_maker,RUN_A))["bravest"] == {
             BRAVEST_EVENT_ID: {"floor": BRAVEST_FLOOR, "name": "Hesk", "paths": ["death", "yield"]}
         }
         assert (await _row(session_maker, RUN_A)).deepest_floor == BRAVEST_FLOOR
@@ -1127,7 +1123,7 @@ class TestFacts:
 
         skill_id = await rite_granter(player, name="Answering Step")
 
-        record = await _record(session_maker, RUN_A)
+        record = await stored_record(session_maker,RUN_A)
         assert record["rites"] == {skill_id: {"name": "Answering Step", "motif": "dodge_then_strike"}}
         assert "skill_json" not in json.dumps(record)
         assert "effects" not in json.dumps(record)
@@ -1175,7 +1171,7 @@ class TestFacts:
             await seed_run(session, f"run:{world}", [player], world=world)
             for fold in order:
                 await fold(world)
-            stored.append(run_record.load((await _row(session_maker, f"run:{world}")).record))
+            stored.append(await stored_record(session_maker, f"run:{world}"))
 
         assert stored[0] == stored[1]
         assert stored[0]["floors"]["2"]["killed"] == {"persona:2:0": {"name": None, "killers": ["player"]}}
