@@ -400,7 +400,10 @@ def simulate(
 
 
 def round_history(policy: str, *, tier: int, seed: int, n: int = DEFAULT_TRIALS) -> Counter[modeled.RoundContext]:
-    """Every round-start context of ``n`` skill-less fights, counted (RFC 0012 proposal D-NET).
+    """Every round-start context of ``n`` skill-less fights, counted.
+
+    RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the baseline a hold
+    fraction is measured over.
 
     The same rolls as ``simulate(None, policy, tier=tier, seed=seed, n=n)``:
     both go through ``_tally``, and recording a context consumes no roll. So
