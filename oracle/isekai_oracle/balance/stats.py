@@ -20,12 +20,13 @@ and that lives outside this stat-level sim entirely.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Final
 
-from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Verb
+from isekai_oracle.contract.common import ATTRIBUTES, DamageType, EffectOp, Verb
 from isekai_oracle.contract.effect import Effect, SimpleEffect
+from isekai_oracle.skills import clamps
 
 ROUND_MS = 500
 """How much game time one simulated round stands for."""
@@ -118,15 +119,25 @@ five-key default would be a shape no caller ever produces, and a curve that
 later starts reading ``con`` would find it missing on the neutral body alone.
 """
 
+NO_RESIST: Mapping[DamageType, float] = MappingProxyType({})
+"""The enemy a fight runs against when the caller names no resist table: it resists nothing (RFC 0012 A3)."""
+
 
 @dataclass(frozen=True, slots=True)
 class Arena:
-    """Everything about a fight that never changes once it starts."""
+    """Everything about a fight that never changes once it starts.
+
+    ``strike_type`` and ``enemy_resist`` (RFC 0012 A3) default to an untyped
+    strike against an enemy that resists nothing, so every existing
+    construction and ``dataclasses.replace`` is unchanged.
+    """
 
     stats: Mapping[str, float]
     enemy_power: float
     telegraph_ms: float
     attributes: Mapping[str, float]
+    strike_type: DamageType | None = None
+    enemy_resist: Mapping[DamageType, float] = field(default_factory=lambda: NO_RESIST)
 
 
 def enemy_power(tier: int) -> float:
@@ -152,7 +163,41 @@ def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
     return resolved
 
 
-def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None) -> Arena:
+def strike_damage_type(effects: Sequence[Effect] | None) -> DamageType | None:
+    """The type the sim's strike carries: the last typed ``SimpleEffect`` on ``STRIKE_POWER``, in submission order.
+
+    Any such effect counts (R12), whatever its op or sign -- a negative
+    ``add`` included -- and whether or not it has a ``when``, which this sim
+    never reads. A typed effect on any other target is inert here. This is
+    the parity point B4 (#700) must match in the game.
+    """
+    typed = [
+        effect.damage_type
+        for effect in effects or ()
+        if isinstance(effect, SimpleEffect) and effect.target == STRIKE_POWER and effect.damage_type is not None
+    ]
+    return typed[-1] if typed else None
+
+
+def strike_damage_multiplier(arena: Arena) -> float:
+    """What a landed strike's HP damage is multiplied by: ``1 - resist`` for its type (RFC 0012 S2, A3).
+
+    Exactly ``1.0`` for an untyped strike, for a type the enemy's table does
+    not name, and for a type in ``clamps.DISABLED_DAMAGE_TYPES`` (no engine
+    effect until it is enabled). The contract's resist range ``[-1, 1]`` makes
+    this ``[0, 2]``.
+    """
+    if arena.strike_type is None or arena.strike_type in clamps.DISABLED_DAMAGE_TYPES:
+        return 1.0
+    return 1.0 - arena.enemy_resist.get(arena.strike_type, 0.0)
+
+
+def arena_for(
+    effects: Sequence[Effect] | None,
+    tier: int,
+    attributes: Mapping[str, float] | None = None,
+    enemy_resist: Mapping[DamageType, float] | None = None,
+) -> Arena:
     resolved = apply_effects(effects)
     # Seeded after apply_effects, and not a target path, so no Effect can reach it.
     resolved[DODGE_WINDOW_MS] = _DODGE_WINDOW_MS
@@ -161,6 +206,8 @@ def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[s
         enemy_power=enemy_power(tier),
         telegraph_ms=float(telegraph_ms(tier)),
         attributes=attributes if attributes is not None else NEUTRAL_ATTRIBUTES,
+        strike_type=strike_damage_type(effects),
+        enemy_resist=enemy_resist if enemy_resist is not None else NO_RESIST,
     )
 
 

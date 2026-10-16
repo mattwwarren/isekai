@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 
 from isekai_oracle.balance import stats
 from isekai_oracle.balance.policies import POLICIES, FightObservation, PolicyFn
-from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.common import DamageType, Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.domain.credit import GOVERNING_VERBS
 
@@ -320,6 +320,7 @@ def simulate(
     tier: int,
     seed: int,
     n: int = DEFAULT_TRIALS,
+    enemy_resist: Mapping[DamageType, float] | None = None,
 ) -> SimResult:
     """Play ``n`` fights of one policy against a tier-``tier`` enemy, with and without a skill.
 
@@ -328,9 +329,17 @@ def simulate(
     the same skill has to score the same for every actor. A caller that wants a
     body-specific fight builds its own ``stats.arena_for(..., attributes)`` and
     drives ``play`` directly.
+
+    ``enemy_resist`` (RFC 0012 A3) is a fight constant of the enemy, not a
+    body attribute: ``None`` (the default) is an enemy that resists nothing.
+    Only a landed strike's HP damage reads it, by ``stats.strike_damage_multiplier``;
+    social will damage never does, and the enemy's damage to the player has no
+    player resistance. No production caller passes a table until B4 (#700):
+    ``check.check_balance`` keeps a neutral enemy, so a typed skill scores as
+    its untyped twin there.
     """
     policy_fn = POLICIES[policy]
-    arena = stats.arena_for(skill.effects if skill is not None else None, tier)
+    arena = stats.arena_for(skill.effects if skill is not None else None, tier, enemy_resist=enemy_resist)
     roll = random.Random(seed).random
 
     tally = {outcome: 0 for outcome in FightOutcome}
@@ -481,7 +490,9 @@ def _apply_verb(
     if verb is Verb.STRIKE:
         if roll() >= strike_hit_chance(arena.stats[stats.STRIKE_COOLDOWN_TURNS]):
             return state
-        return replace(state, enemy_hp=state.enemy_hp - arena.stats[stats.STRIKE_POWER] * power_scale)
+        # The one damage step that reads resistance (RFC 0012 A3); exactly 1.0 untyped, so bit-identical.
+        damage = arena.stats[stats.STRIKE_POWER] * power_scale * stats.strike_damage_multiplier(arena)
+        return replace(state, enemy_hp=state.enemy_hp - damage)
     if verb is Verb.OBSERVE:
         return replace(state, observed=True)
     if verb is Verb.PERSUADE or verb is Verb.INTIMIDATE:
