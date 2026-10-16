@@ -391,15 +391,17 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 			floor_spawner._spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
 
 
-## The entry's own toughness, not `Actor`'s defaults: what a body can take and
-## what its strike costs are the document's call (D-FODDER). `enemy` is null on
-## every non-authority peer, where `FloorSpawner.spawn_enemy` builds no body at all.
+## The entry's own toughness and stat block, not `Actor`'s defaults: what a body
+## can take, what its strike costs (D-FODDER) and its attributes and resist (RFC
+## 0012 B3) are the document's call. `enemy` is null on every non-authority
+## peer, where `FloorSpawner.spawn_enemy` builds no body at all.
 func _apply_spawn_toughness(enemy: Actor, spawn: Dictionary) -> void:
 	if enemy == null:
 		return
 	enemy.hp_max = float(spawn["hp_max"])
 	enemy.hp = enemy.hp_max
 	enemy.verb_controller.verb_params.strike.power = float(spawn["strike_power"])
+	ActorAttributes.apply_spawn_block(enemy, spawn)
 
 
 ## The document's own top-level `checkpoint` field is required and `stairs_room`

@@ -274,5 +274,7 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 	enemy.hp = enemy.hp_max
 	enemy.will_max = float(boss["will_max"])
 	enemy.will = enemy.will_max
+	# Its own stat block, the hostile's rule (RFC 0012 B3).
+	ActorAttributes.apply_spawn_block(enemy, boss)
 	(enemy as EnemySquare).resize_body(BOSS_BODY_PX)
 	return enemy

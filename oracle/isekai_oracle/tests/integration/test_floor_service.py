@@ -6,17 +6,17 @@ without a real database.
 
 from __future__ import annotations
 
-from typing import Any
+import json
 from uuid import UUID
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import RoomKind
+from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
 from isekai_oracle.core.config import settings
-from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, writers
+from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, stat_block, writers
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.document_migration import MigrationOptions
@@ -29,7 +29,13 @@ from isekai_oracle.floors.service import (
     seed_for_world,
 )
 from isekai_oracle.tests.helpers import capture_logs, logged_events
-from isekai_oracle.tests.helpers.stat_blocks import STAT_BLOCK_KEYS
+from isekai_oracle.tests.helpers.stat_blocks import (
+    ATTRIBUTES_KEY,
+    RESIST_KEY,
+    STAT_BLOCK_KEYS,
+    attribute_envelope,
+    blockless,
+)
 from isekai_oracle.tests.integration.conftest import (
     ForUpdateCounter,
     LegacyFloorFactory,
@@ -919,10 +925,10 @@ class TestApplyBackfill:
         stored = await _stored_document(session, world, 3)
         [added] = [entry for entry in stored["personas"] if entry["id"] == replacement.id]
         [added_spawn] = [entry for entry in stored["spawns"] if entry.get("persona_id") == replacement.id]
-        assert added["attributes"] == replacement.attributes.model_dump(mode="json")
-        assert added_spawn["attributes"] == added["attributes"]
-        assert "resist" not in added
-        assert "resist" not in added_spawn
+        assert added[ATTRIBUTES_KEY] == replacement.attributes.model_dump(mode="json")
+        assert added_spawn[ATTRIBUTES_KEY] == added[ATTRIBUTES_KEY]
+        assert RESIST_KEY not in added
+        assert RESIST_KEY not in added_spawn
         others = [entry for entry in stored["personas"] if entry["id"] != replacement.id]
         other_spawns = [entry for entry in stored["spawns"] if entry.get("persona_id") != replacement.id]
         assert all(not STAT_BLOCK_KEYS & set(entry) for entry in [*others, *other_spawns])
@@ -968,12 +974,6 @@ class TestRumorPoolRoundTrip:
             assert set(persona.rumors) <= pool
 
 
-def _blockless(document: dict[str, Any]) -> bool:
-    """Whether no spawn, persona or boss in a stored or served document carries a block."""
-    boss = [document["boss"]] if "boss" in document else []
-    return all(not STAT_BLOCK_KEYS & set(body) for body in [*document["spawns"], *document["personas"], *boss])
-
-
 class TestStatBlocks:
     """RFC 0012 A2: the producer gate governs generation only; a stored floor is never edited by it."""
 
@@ -991,11 +991,43 @@ class TestStatBlocks:
             personas_module.MintContext(10, seed, 0, stat_blocks=True), world, RecordedPersonaSource(), None
         )
         assert stored == rebuilt.model_dump(mode="json")
-        assert not _blockless(stored)
-        assert "attributes" in stored["boss"]
+        assert not blockless(stored)
+        assert ATTRIBUTES_KEY in stored["boss"]
         check = validate.check_document("floor", stored)
         assert check.schema_valid, check.detail
         assert check.pydantic_valid, check.detail
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_on")
+    async def test_a_gate_on_floor_stays_inside_the_parity_files_envelope(self, session: AsyncSession) -> None:
+        """RFC 0012 B3: a block ``generate_floor`` stores agrees with ``contract/fixtures/stat_block/``.
+
+        The gate-off half is ``test_a_floor_stored_with_the_gate_off_gains_nothing_when_it_is_turned_on``
+        below. Persona blocks are outside the game mirror's scope and are not asserted.
+        """
+        world = f"{WORLD}-blocks-parity-envelope"
+        tables = json.loads((validate.FIXTURE_DIR / "stat_block" / "01_tables.json").read_text(encoding="utf-8"))
+
+        await generate_floor(session, world, 10, seed_for_world(world))
+
+        stored = await _stored_document(session, world, 10)
+        bodies = [
+            (stat_block.HOSTILE_KIND, spawn) for spawn in stored["spawns"] if spawn["actor_kind"] == ActorKind.HOSTILE
+        ]
+        bodies.append((stat_block.BOSS_KIND, stored["boss"]))
+        assert len(bodies) > 1
+        for kind, body in bodies:
+            envelope = attribute_envelope(tables, 10, kind, body["archetype"])
+            # A stored document is jsonb, which keeps keys in its own order, not the draw order.
+            assert set(body[ATTRIBUTES_KEY]) == set(tables["attribute_order"])
+            for attribute, value in body[ATTRIBUTES_KEY].items():
+                low, high = envelope[attribute]
+                assert low <= value <= high, f"{kind} {body['archetype']} {attribute}={value} not in [{low}, {high}]"
+            resist = tables["resist_by_archetype"].get(body["archetype"])
+            if resist is None:
+                assert RESIST_KEY not in body
+            else:
+                assert body[RESIST_KEY] == resist
 
     @pytest.mark.asyncio
     async def test_a_floor_stored_with_the_gate_off_gains_nothing_when_it_is_turned_on(
@@ -1006,7 +1038,7 @@ class TestStatBlocks:
         seed = seed_for_world(world)
         await generate_floor(session, world, 3, seed)
         stored = await _stored_document(session, world, 3)
-        assert _blockless(stored)
+        assert blockless(stored)
         monkeypatch.setattr(settings, "spawn_attributes", True)
 
         again = await generate_floor(session, world, 3, seed)
@@ -1021,7 +1053,7 @@ class TestStatBlocks:
         assert text_outcome is writers.PersonaTextOutcome.APPLIED
         assert name_outcome is writers.FloorNameOutcome.APPLIED
         after = await _stored_document(session, world, 3)
-        assert _blockless(after)
+        assert blockless(after)
         assert after["name"] == "The Unlit Stair"
 
     @pytest.mark.asyncio
@@ -1036,9 +1068,9 @@ class TestStatBlocks:
         result = await _migrate_floor(session, WORLD, 3)
 
         assert read is not None
-        assert _blockless(read.model_dump(mode="json"))
+        assert blockless(read.model_dump(mode="json"))
         after = result["after"]
         assert result["changed"] is True
         assert isinstance(after, dict)
-        assert _blockless(after)
-        assert _blockless(await _stored_document(session, WORLD, 3))
+        assert blockless(after)
+        assert blockless(await _stored_document(session, WORLD, 3))

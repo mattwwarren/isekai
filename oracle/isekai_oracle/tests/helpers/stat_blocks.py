@@ -16,7 +16,9 @@ from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MI
 from isekai_oracle.floors import curves, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 
-STAT_BLOCK_KEYS = frozenset({"attributes", "resist"})
+ATTRIBUTES_KEY = "attributes"
+RESIST_KEY = "resist"
+STAT_BLOCK_KEYS = frozenset({ATTRIBUTES_KEY, RESIST_KEY})
 
 
 def expected_attributes(kind: str, seed: int, floor: int, key: str, archetype: str) -> AttributeBlock:
@@ -40,6 +42,34 @@ def expected_attributes(kind: str, seed: int, floor: int, key: str, archetype: s
         for attribute in ATTRIBUTES
     }
     return AttributeBlock.model_validate(values)
+
+
+def attribute_envelope(tables: dict[str, Any], floor: int, kind: str, archetype: str) -> dict[str, tuple[int, int]]:
+    """The inclusive range each attribute may take, computed from the parity file alone (RFC 0012 B3).
+
+    ``tables`` is the already-loaded ``contract/fixtures/stat_block/01_tables.json``;
+    nothing here reads the oracle's constants, so a block that lies outside this
+    envelope disagrees with the file, wherever the disagreement is.
+    """
+    base = int(tables["base"]) + int(tables["per_floor"]) * max(0, floor - int(tables["fodder_floor_max"]))
+    if kind == stat_block.BOSS_KIND:
+        base += int(tables["boss_lift"])
+    bias: dict[str, int] = tables["bias_by_archetype"].get(archetype, {})
+    jitter = int(tables["jitter"])
+    low, high = int(tables["scale_min"]), int(tables["scale_max"])
+    return {
+        attribute: (
+            max(low, min(high, base + bias.get(attribute, 0) - jitter)),
+            max(low, min(high, base + bias.get(attribute, 0) + jitter)),
+        )
+        for attribute in tables["attribute_order"]
+    }
+
+
+def blockless(document: dict[str, Any]) -> bool:
+    """Whether no spawn, persona or boss in a stored or served document carries a block."""
+    boss = [document["boss"]] if "boss" in document else []
+    return all(not STAT_BLOCK_KEYS & set(body) for body in [*document["spawns"], *document["personas"], *boss])
 
 
 def _strip(body: dict[str, Any]) -> None:

@@ -17,10 +17,11 @@ extends RefCounted
 ## follows: a `MultiplayerSynchronizer` watches the property, not the Dictionary
 ## behind it.
 ##
-## A key the store does not hold reads `NEUTRAL`. A hostile's store stays empty
-## until RFC 0012 B3 fills it, and a level-up before any frame leaves a store
-## holding one key, so nothing may read `is_empty()` or `size()` as "the oracle
-## has spoken".
+## A key the store does not hold reads `NEUTRAL`. A hostile's or boss's store
+## is filled only from its floor document's block (`apply_spawn_block`, RFC 0012
+## B3), so a floor without one leaves it empty, and a level-up before any frame
+## leaves a store holding one key, so nothing may read `is_empty()` or `size()`
+## as "the oracle has spoken".
 
 ## The attribute an unnamed body holds. The mirror of
 ## `oracle/isekai_oracle/balance/stats.py`'s `NEUTRAL_ATTRIBUTE_VALUE`, a D-SPLIT
@@ -35,6 +36,8 @@ const CHA := "cha"
 const CON := "con"
 const LCK := "lck"
 const ATTRIBUTE_KEYS := [DEX, STR, WIS, CHA, CON, LCK]
+const ATTRIBUTES_KEY: String = ContractFloorChecks.STAT_BLOCK_KEYS[0]
+const RESIST_KEY: String = ContractFloorChecks.STAT_BLOCK_KEYS[1]
 
 
 ## `key`'s value in `store`, or `NEUTRAL` when the store does not hold it.
@@ -68,6 +71,33 @@ static func is_replica(actor: Actor) -> bool:
 		return false
 	var api := actor.multiplayer
 	return api.has_multiplayer_peer() and not api.is_server()
+
+
+## Writes a floor document's stat block onto the body it spawned (RFC 0012 B3).
+## `carrier` is the hostile spawn or boss dictionary. Its `attributes` replace
+## the store whole, as floats, and its `resist` replaces `Actor.resist`; a key
+## the carrier does not hold writes nothing, so a floor without a block leaves
+## `{}` and `{}` exactly as before. Called on the authority by `Arena` and
+## `FloorSpawner` after the spawn returns, never gated: a block a document
+## carries is always applied. A null actor and a replica (`is_replica`) are
+## no-ops, the value reaching a client by replication (D-AUTH). Emits no event
+## and logs nothing: the block reaches peers and the oracle by replication.
+static func apply_spawn_block(actor: Actor, carrier: Dictionary) -> void:
+	if actor == null or is_replica(actor):
+		return
+	if carrier.has(ATTRIBUTES_KEY):
+		var block: Dictionary = carrier[ATTRIBUTES_KEY]
+		var store := {}
+		for key: String in ATTRIBUTE_KEYS:
+			if block.has(key):
+				store[key] = float(block[key])
+		actor.attributes = store
+	if carrier.has(RESIST_KEY):
+		var resist := {}
+		var table: Dictionary = carrier[RESIST_KEY]
+		for damage_type: String in table:
+			resist[damage_type] = float(table[damage_type])
+		actor.resist = resist
 
 
 ## Adds `delta` to `actor`'s `key`, on every process but a connected client's
