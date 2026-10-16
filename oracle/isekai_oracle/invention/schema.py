@@ -13,10 +13,17 @@ import copy
 import json
 from typing import Any, cast
 
-from isekai_oracle.contract.common import TARGET_PATHS, WHEN_CONDITION_FIELDS, WORLD_CONDITION_FIELDS, EffectOp
+from isekai_oracle.contract.common import (
+    TARGET_PATHS,
+    WHEN_CONDITION_FIELDS,
+    WORLD_CONDITION_FIELDS,
+    DamageType,
+    EffectOp,
+)
 from isekai_oracle.contract.event import EventCtx
 from isekai_oracle.contract.rotation import Rotation
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.config import settings
 from isekai_oracle.skills import clamps
 
 MODEL_OWNED_FIELDS = ("name", "flavor", "effects", "costs", "decay_class")
@@ -38,12 +45,13 @@ CONDITION_FIELDS = tuple(sorted(f for f in WHEN_CONDITION_FIELDS if f not in UNE
 ``when``; the world fields are held back by ``UNEXPOSED_CONDITION_FIELDS``.
 """
 UNEXPOSED_SIMPLE_EFFECT_FIELDS = ("damage_type",)
-"""Contract fields of a simple effect the model is not shown yet (D-SCHEMA).
+"""Contract fields of a simple effect the model is not shown while nothing is offered (D-SCHEMA).
 
-RFC 0012 S1 adds ``damage_type`` to the contract and holds it back here, with
-its ``DamageType`` definition, so the derived schema and every recorded prompt
-hash stay byte-identical. A3 (#693) deletes this constant and the
-``DamageType`` pop when it exposes the field.
+RFC 0012 S1 adds ``damage_type`` to the contract. A3 (#693) gates its exposure
+rather than deleting this hold-back: while ``offered_damage_types()`` is empty
+(``ISEKAI_TYPED_EFFECTS`` off, or every type disabled) the field and its
+``DamageType`` definition are popped, so the derived schema and every recorded
+prompt hash stay byte-identical.
 """
 UNEXPOSED_EFFECT_FORMS = ("ShapeEffect",)
 """Contract effect forms the model is not shown yet (D-SCHEMA, RFC 0012 proposal S4).
@@ -53,23 +61,40 @@ S4 adds the ``shape`` form to the contract and holds its definition and its
 hash stay byte-identical. A shape is priced ``inf`` until A7 (#695) gives it a
 finite price; A7 deletes this constant, and must not expose the form before
 that price exists. The shape's ``DamageType`` reference needs nothing more:
-``DamageType`` is already popped for ``UNEXPOSED_SIMPLE_EFFECT_FIELDS``.
+popping the shape removes it, and whether ``DamageType`` itself is present
+follows ``offered_damage_types()``.
 """
+
+
+def offered_damage_types() -> tuple[DamageType, ...]:
+    """Types the model is shown (RFC 0012 A3), read at call time.
+
+    None while ``ISEKAI_TYPED_EFFECTS`` is off; otherwise the contract's types
+    not in ``clamps.DISABLED_DAMAGE_TYPES``, in declaration order. Empty means
+    the held-back shape: an empty enum would be unsatisfiable.
+    """
+    if not settings.typed_effects:
+        return ()
+    return tuple(member for member in DamageType if member not in clamps.DISABLED_DAMAGE_TYPES)
 
 
 def skill_output_schema() -> dict[str, Any]:
     """Return a fresh schema; callers cannot mutate later requests' constraints."""
+    offered = offered_damage_types()
     schema = Skill.model_json_schema(by_alias=True)
     schema["properties"] = {key: schema["properties"][key] for key in MODEL_OWNED_FIELDS}
     schema["required"] = list(MODEL_OWNED_FIELDS)
     definitions = schema["$defs"]
     definitions.pop("Provenance")
-    definitions.pop("DamageType")
+    if offered:
+        definitions["DamageType"]["enum"] = [member.value for member in offered]
+    else:
+        definitions.pop("DamageType")
     effect_branches = schema["properties"]["effects"]["items"]["anyOf"]
     for form in UNEXPOSED_EFFECT_FORMS:
         definitions.pop(form)
         effect_branches.remove({"$ref": f"#/$defs/{form}"})
-    definitions["SimpleEffect"] = _simple_effect_schema(definitions["SimpleEffect"])
+    definitions["SimpleEffect"] = _simple_effect_schema(definitions["SimpleEffect"], offered)
     definitions["EffectOp"]["enum"] = [EffectOp.ADD.value, EffectOp.MUL.value]
     context = EventCtx.model_json_schema()
     definitions.update(context["$defs"])
@@ -101,7 +126,13 @@ def rotation_output_schema(max_moves: int) -> dict[str, Any]:
     return schema
 
 
-def _simple_effect_schema(base: dict[str, Any]) -> dict[str, Any]:
+def _simple_effect_schema(base: dict[str, Any], offered: tuple[DamageType, ...]) -> dict[str, Any]:
+    """One variant per clamp group and op; ``offered`` is the caller's ``offered_damage_types()``.
+
+    Offered, ``damage_type`` is a bare ``$ref`` with no null branch (the
+    contract refuses null: omitted is the only untyped form) and stays out of
+    ``required``. Nothing offered, the field is popped (``UNEXPOSED_SIMPLE_EFFECT_FIELDS``).
+    """
     groups: dict[clamps.Clamp, list[str]] = {}
     for target in sorted(TARGET_PATHS):
         groups.setdefault(clamps.CLAMPS[target], []).append(target)
@@ -111,8 +142,11 @@ def _simple_effect_schema(base: dict[str, Any]) -> dict[str, Any]:
             if limits is None:
                 continue
             variant = copy.deepcopy(base)
-            for field in UNEXPOSED_SIMPLE_EFFECT_FIELDS:
-                variant["properties"].pop(field)
+            if offered:
+                variant["properties"]["damage_type"] = {"$ref": "#/$defs/DamageType"}
+            else:
+                for field in UNEXPOSED_SIMPLE_EFFECT_FIELDS:
+                    variant["properties"].pop(field)
             variant["properties"].update(
                 target={"type": "string", "enum": targets},
                 op={"type": "string", "const": op},
