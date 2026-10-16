@@ -485,9 +485,10 @@ class TestJudgeReply:
         for output in outputs:
             assert set(output) <= evaluation.JUDGE_KEYS
         assert set().union(*outputs) == evaluation.JUDGE_KEYS
+        # Emitted exactly where balance ran: never on a parse failure or an engine rejection.
         flags = {"balance_unmodeled", "balance_effects_condition_unmodeled"}
-        assert flags <= set(outputs[3])
-        assert all(flags.isdisjoint(output) for output in outputs[:3])
+        assert [flags <= set(output) for output in outputs] == [False, True, False, True]
+        assert [flags.isdisjoint(output) for output in outputs] == [True, False, True, False]
 
     @pytest.mark.parametrize(
         ("when", "unmodeled", "ignored", "unmodeled_count"),
