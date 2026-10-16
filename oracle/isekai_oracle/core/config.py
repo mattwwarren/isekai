@@ -136,6 +136,19 @@ class Settings(BaseSettings):
             "allowlisting and an audited ungrant procedure are enforced by runtime configuration"
         ),
     )
+    shape_effects: bool = Field(
+        default=False,
+        alias="ISEKAI_SHAPE_EFFECTS",
+        description=(
+            "Offer the model the shape effect form, inside its A7 clamps (RFC 0012 A7). Producer-only: off, the "
+            "derived schema, the prompt, the effect grammar excerpt and every prompt hash are byte-identical to "
+            "before, and a shape reply the model emits anyway is refused by the live client's schema check; the "
+            "validator, the budget and the link's capability gate judge a shape the same either way. Refused at "
+            "startup with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted shape "
+            "is never edited, so the operator turns this on only after B9 (#701) lands and a live recording of the "
+            "flag-on prompt exists"
+        ),
+    )
     balance_gate: Literal["enforce", "record"] = Field(
         default="enforce",
         alias="ISEKAI_BALANCE_GATE",
@@ -430,7 +443,8 @@ class Settings(BaseSettings):
 
         Typed effects in recorded mode is refused (RFC 0012 A3): the flag-on
         invention prompt has no recording, so every skill invention would be a
-        fixture miss.
+        fixture miss. Shape effects in recorded mode is refused for the same
+        reason (RFC 0012 A7); in live mode they start.
         """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
@@ -439,6 +453,12 @@ class Settings(BaseSettings):
                 "ISEKAI_TYPED_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "
                 "invention prompt exists, so every skill invention would miss its fixture; "
                 "turn ISEKAI_TYPED_EFFECTS off or use ORACLE_MODEL_MODE=live"
+            )
+        if self.shape_effects and self.oracle_model_mode == "recorded":
+            errors.append(
+                "ISEKAI_SHAPE_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "
+                "invention prompt exists, so every skill invention would miss its fixture; "
+                "turn ISEKAI_SHAPE_EFFECTS off or use ORACLE_MODEL_MODE=live"
             )
         if self.typed_effects and self.oracle_model_mode == "live":
             errors.append(
