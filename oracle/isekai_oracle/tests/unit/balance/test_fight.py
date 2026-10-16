@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import inspect
 import random
+from collections.abc import Mapping
 
 import pytest
 
 from isekai_oracle.balance import check, fight, modeled, policies, stats
-from isekai_oracle.contract.common import Verb
-from isekai_oracle.tests.helpers.effects import make_simple
+from isekai_oracle.contract.common import DamageType, Verb
+from isekai_oracle.tests.helpers.effects import RESIST_CHILL_HALF, RESIST_HEAT_HALF, WEAK_TO_HEAT_HALF, make_simple
 from isekai_oracle.tests.helpers.sim_history import make_round_context
 
 
@@ -678,6 +679,59 @@ def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swa
     # Bodily harm's checkpoint (80.0) is unreached at exhaustion 50.0, so no 4th draw is consumed
     # and no HP moves regardless of outcome.
     assert after.player_hp == start.player_hp
+
+
+HEAT_STRIKE = make_simple(damage_type="heat")
+"""A heat-typed ``verb.strike.power`` effect (mul 1.2): the whole strike carries heat (RFC 0012 A3)."""
+
+
+def _landed_strike(arena: stats.Arena) -> fight.RoundState:
+    return fight.resolve_round(fight.initial_state(arena), arena, always(0.0), verb=Verb.STRIKE, telegraphed=False)
+
+
+class TestStrikeResistance:
+    """RFC 0012 A3: an enemy's resist table scales the HP a typed strike takes by ``1 - resist``."""
+
+    def test_an_untyped_strike_takes_its_full_power(self) -> None:
+        arena = stats.arena_for([make_simple()], tier=0)
+
+        assert _landed_strike(arena).enemy_hp == stats.ENEMY_POOL - arena.stats[stats.STRIKE_POWER]
+
+    @pytest.mark.parametrize(("table", "share"), [(RESIST_HEAT_HALF, 0.5), (WEAK_TO_HEAT_HALF, 1.5)])
+    def test_a_typed_strike_is_scaled_by_a_matching_resist(
+        self, table: Mapping[DamageType, float], share: float
+    ) -> None:
+        arena = stats.arena_for([HEAT_STRIKE], tier=0, enemy_resist=table)
+
+        expected = stats.ENEMY_POOL - share * arena.stats[stats.STRIKE_POWER]
+        assert _landed_strike(arena).enemy_hp == pytest.approx(expected)
+
+    @pytest.mark.parametrize("table", [RESIST_CHILL_HALF, {}], ids=["unrelated", "empty"])
+    def test_a_typed_strike_against_an_unrelated_table_is_the_untyped_strike(
+        self, table: Mapping[DamageType, float]
+    ) -> None:
+        typed = _landed_strike(stats.arena_for([HEAT_STRIKE], tier=0, enemy_resist=table))
+        untyped = _landed_strike(stats.arena_for([make_simple()], tier=0))
+
+        assert typed == untyped
+
+    def test_an_untyped_strike_ignores_a_resistant_enemy(self) -> None:
+        resistant = _landed_strike(stats.arena_for([make_simple()], tier=0, enemy_resist=RESIST_HEAT_HALF))
+        neutral = _landed_strike(stats.arena_for([make_simple()], tier=0))
+
+        assert resistant == neutral
+
+    @pytest.mark.parametrize("verb", [Verb.PERSUADE, Verb.INTIMIDATE])
+    def test_social_will_damage_never_reads_resist(self, verb: Verb) -> None:
+        """The social channel is outside the type vocabulary (D-TYPE)."""
+        resistant = stats.arena_for([HEAT_STRIKE], tier=0, enemy_resist=RESIST_HEAT_HALF)
+        neutral = stats.arena_for([HEAT_STRIKE], tier=0)
+
+        def talk(arena: stats.Arena) -> fight.RoundState:
+            return fight.resolve_round(fight.initial_state(arena), arena, always(0.0), verb=verb, telegraphed=False)
+
+        assert talk(resistant) == talk(neutral)
+        assert talk(resistant).enemy_will < stats.ENEMY_POOL
 
 
 class _Recorder:

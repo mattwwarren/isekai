@@ -46,7 +46,9 @@ import jsonschema
 
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.balance.stats import PLAYER_STATS
+from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.effect import Effect, SimpleEffect
+from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 from isekai_oracle.contract.skill import Provenance, Skill
 from isekai_oracle.domain import social
 from isekai_oracle.invention.client import FixtureMissingError, ModelClient, ModelOutputError, prompt_key
@@ -129,6 +131,8 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "max_condition_depth",
         "forms",
         "form_counts",
+        "typed_effect_count",
+        "typed_effect_types",
         "engine_accepted",
         "engine_scaled_by",
         "engine_power_total",
@@ -154,6 +158,8 @@ JUDGE_KEYS: frozenset[str] = frozenset(
 """Every key ``judge_reply`` can emit; the exporter fills the absent ones with ``None``."""
 
 EFFECT_FORMS = ("simple", "chain", "convert", "aura")
+_DAMAGE_TYPE_VALUES: tuple[str, ...] = tuple(member.value for member in DamageType)
+"""The contract's type values in declaration order; a tuple so an unhashable ``damage_type`` compares, never raises."""
 
 
 class Scrubber:
@@ -295,19 +301,39 @@ def condition_depth(condition: object) -> int:
 
 
 def shape_counts(document: object) -> dict[str, object]:
-    """Achieved effect count, per-form counts, conditional-effect count and deepest condition, off the reply."""
+    """Achieved effect count, per-form counts, conditional-effect count and deepest condition, off the reply.
+
+    ``typed_effect_count`` and ``typed_effect_types`` (RFC 0012 A3) count the
+    effects whose ``damage_type`` is one of the contract's types; an explicit
+    null, a non-string or an unknown value such as ``"magic"`` does not count
+    (the validator refuses such a skill upstream). Zero typed effects is ``0``
+    and ``{}``; both are ``None`` when ``effects`` is not a list.
+    """
     effects = document.get("effects") if isinstance(document, Mapping) else None
     if not isinstance(effects, list):
-        return dict.fromkeys(("effect_count", "condition_count", "max_condition_depth", "forms", "form_counts"))
+        return dict.fromkeys(
+            (
+                "effect_count",
+                "condition_count",
+                "max_condition_depth",
+                "forms",
+                "form_counts",
+                "typed_effect_count",
+                "typed_effect_types",
+            )
+        )
     mappings = [effect for effect in effects if isinstance(effect, Mapping)]
     conditional = [effect.get("when") for effect in mappings if effect.get("when") is not None]
     forms = [str(effect.get("form", "simple")) for effect in mappings]
+    types = [kind for effect in mappings if (kind := effect.get(EVENT_DAMAGE_TYPE_FIELD)) in _DAMAGE_TYPE_VALUES]
     return {
         "effect_count": len(effects),
         "condition_count": len(conditional),
         "max_condition_depth": max((condition_depth(when) for when in conditional), default=0),
         "forms": sorted(set(forms)),
         "form_counts": {form: forms.count(form) for form in EFFECT_FORMS if form in forms},
+        "typed_effect_count": len(types),
+        "typed_effect_types": {value: types.count(value) for value in _DAMAGE_TYPE_VALUES if value in types},
     }
 
 

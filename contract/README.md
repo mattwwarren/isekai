@@ -141,11 +141,24 @@ with no `form` key), and a chain, convert or aura document carrying
 `damage_type` keeps the generic `schema` code. In the game, the validator's
 error is `<where>.damage_type: <v> is not a legal value`. A link frame has no
 per-field code and closes on the one malformed-frame code. The model-facing
-schema is derived (D-SCHEMA) and does not carry the field until RFC 0012 A3
-exposes it (`UNEXPOSED_SIMPLE_EFFECT_FIELDS` in
-`oracle/isekai_oracle/invention/schema.py`), so no prompt hash moves.
+schema is derived (D-SCHEMA) and offers the field only while the oracle's
+producer setting `ISEKAI_TYPED_EFFECTS` is on (RFC 0012 A3), and then only
+`heat`, `chill` and `shock` (`offered_damage_types()` in
+`oracle/isekai_oracle/invention/schema.py`). The setting defaults off, and off
+the schema holds the field back (`UNEXPOSED_SIMPLE_EFFECT_FIELDS`), so no
+prompt hash moves. `dark` and `light` stay contract-valid, but the oracle's
+skill validator refuses a simple effect carrying one as `damage_type_disabled`
+while it is in `DISABLED_DAMAGE_TYPES` (`oracle/isekai_oracle/contract/common.py`), whichever way the setting is.
 
 S1 must be deployed on every reader (oracle models, game validator, persisted-row loaders) before B4 or A3 emits a typed event, and a rollback past the first typed event is unsafe.
+
+The typed-effects producer is currently unavailable: `validate_config` refuses
+`ISEKAI_TYPED_EFFECTS=true` in every deployment. Keep it off until tenant
+routing, isolated-process allowlisting and an audited ungrant migration are
+enforced by runtime configuration. Before enabling it, save a read-only
+inventory of typed rows in `skills`. A flag flip never removes a persisted
+grant; any ungrant must be a reviewed, coordinated migration with the affected
+row ids and game-side removal recorded.
 
 ## Attributes and resistance on hostiles (RFC 0012 S2)
 

@@ -366,6 +366,70 @@ class TestEffectForms:
         assert "condition carried on 1, unmodeled and applied always on 1" in report
 
 
+def _typed_rows() -> list[dict[str, Any]]:
+    """A typed row the engine rejects, a typed row balance accepts, an untyped row, and a row from before A3."""
+    return [
+        engine_rejected(motif_id=MOTIF_A, typed_effect_count=1, typed_effect_types={"heat": 1}),
+        judged_row(MOTIF_A, typed_effect_count=2, typed_effect_types={"heat": 1, "shock": 1}),
+        judged_row(MOTIF_B, typed_effect_count=0, typed_effect_types={}),
+        judged_row(MOTIF_B),
+    ]
+
+
+class TestTypedEffects:
+    """RFC 0012 A3: the typed-effect rate at each rubric layer, from the two judge keys."""
+
+    def test_each_layer_counts_typed_rows_over_rows_with_a_recorded_count(self) -> None:
+        block = aggregate(_typed_rows())["typed_effects"]
+
+        assert block["not_recorded"] == 1
+        schema, engine, simulation = (
+            block[layer]["overall"] for layer in ("generation_schema", "engine", "simulation")
+        )
+        assert (schema["passed"], schema["evaluated"]) == (2, 3)
+        assert (engine["passed"], engine["evaluated"]) == (2, 3)
+        assert (simulation["passed"], simulation["evaluated"]) == (1, 2)
+        assert schema["rate"] == pytest.approx(2 / 3)
+        assert simulation["rate"] == pytest.approx(0.5)
+        assert schema["wilson_95"] == evaluation_report.wilson_interval(2, 3)
+        assert simulation["wilson_95"] == evaluation_report.wilson_interval(1, 2)
+        assert schema["of_all_calls"]["calls"] == 4
+
+    def test_rates_are_stratified_by_motif(self) -> None:
+        per_motif = aggregate(_typed_rows())["typed_effects"]["simulation"]["per_motif"]
+
+        assert (per_motif[MOTIF_A]["passed"], per_motif[MOTIF_A]["evaluated"]) == (1, 1)
+        assert (per_motif[MOTIF_B]["passed"], per_motif[MOTIF_B]["evaluated"]) == (0, 1)
+
+    def test_effects_are_counted_by_type(self) -> None:
+        assert aggregate(_typed_rows())["typed_effects"]["by_type"] == {"heat": 2, "shock": 1}
+
+    def test_rows_without_the_keys_are_not_recorded_never_zero(self) -> None:
+        block = aggregate([judged_row(), judged_row(MOTIF_B)])["typed_effects"]
+
+        assert block["not_recorded"] == 2
+        assert block["generation_schema"]["overall"]["evaluated"] == 0
+        assert block["generation_schema"]["overall"]["rate"] is None
+        assert block["by_type"] == {}
+
+    def test_the_report_has_a_typed_effects_section(self) -> None:
+        report = evaluation_report.render_markdown(aggregate(_typed_rows()))
+        section = report.split("## Typed effects\n", 1)[1].split("\n\n## ", 1)[0]
+
+        assert "2/3 evaluated" in section
+        assert "1/2 evaluated" in section
+        assert "not recorded: 1" in section
+        assert "heat 2, shock 1" in section
+        assert evaluation_report.TYPED_EFFECTS_NOTE in section
+
+    def test_the_simulator_note_says_how_the_sim_reads_a_type(self) -> None:
+        note = evaluation_report.SIMULATOR_NOTE
+
+        assert "damage_type" in note
+        assert "verb.strike.power" in note
+        assert "#700" in note
+
+
 def _power_rows() -> list[dict[str, Any]]:
     return [
         judged_row(engine_power_total=0.4, engine_budget=1.5, engine_scaled_by=1.0),

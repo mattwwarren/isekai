@@ -15,7 +15,14 @@ from isekai_oracle.contract import common
 from isekai_oracle.contract.common import Condition, Verb
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
 from isekai_oracle.skills import budget, clamps, proficiency
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_shape, make_simple
+from isekai_oracle.tests.helpers.effects import (
+    make_aura,
+    make_chain,
+    make_convert,
+    make_shape,
+    make_simple,
+    typed_and_untyped,
+)
 from isekai_oracle.tests.helpers.sim_history import condition, make_round_context, patch_history
 
 DEFAULT_BUDGET = 1.0
@@ -879,3 +886,41 @@ def test_an_effect_outside_the_union_raises(function: Callable[[Effect], object]
     """Each form is matched explicitly; nothing falls through to the aura arithmetic."""
     with pytest.raises(TypeError, match="unhandled effect form object"):
         function(cast("Effect", object()))
+
+
+class TestATypedEffectIsPricedAsItsUntypedTwin:
+    """RFC 0012 A3 (Q2): the budget reads value, op, target, duration and when; never the type."""
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"target": "verb.strike.power", "op": "mul", "value": 1.4},
+            {"target": "verb.strike.power", "op": "add", "value": -3.0},
+            {
+                "target": "verb.dodge.cost",
+                "op": "add",
+                "value": -2.0,
+                "when": {"field": "hp_pct", "op": "lt", "value": 30},
+            },
+        ],
+        ids=["buff", "drawback", "conditional"],
+    )
+    @pytest.mark.parametrize("tier", [None, 1], ids=["unmeasured", "hold-fraction"])
+    def test_price_and_drawback_are_equal(self, overrides: dict[str, object], tier: int | None) -> None:
+        """At both pricing paths of a ``when`` (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md)."""
+        typed, untyped = typed_and_untyped("heat", **overrides)
+
+        assert budget.normalize_effect(typed, tier=tier) == budget.normalize_effect(untyped, tier=tier)
+        assert budget.is_drawback(typed) is budget.is_drawback(untyped)
+        assert budget.power_total([typed], tier=tier) == budget.power_total([untyped], tier=tier)
+
+    def test_scaling_toward_neutral_keeps_the_type(self) -> None:
+        typed, untyped = typed_and_untyped("chill", target="verb.strike.power", op="mul", value=2.0)
+
+        scaled = budget.scale_toward_neutral(typed, 0.5)
+        scaled_twin = budget.scale_toward_neutral(untyped, 0.5)
+
+        assert isinstance(scaled, SimpleEffect)
+        assert isinstance(scaled_twin, SimpleEffect)
+        assert scaled.damage_type == "chill"
+        assert scaled.value == scaled_twin.value

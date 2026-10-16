@@ -333,6 +333,38 @@ class TestShapeCounts:
 
         assert set(shape.values()) == {None}
 
+    def test_typed_effects_are_counted_by_type(self) -> None:
+        """RFC 0012 A3: the typed-effect judge keys, off a parsed reply."""
+        typed = [make_simple(damage_type="heat"), make_simple(damage_type="heat"), make_simple(damage_type="shock")]
+        document = make_skill_doc([*typed, make_simple(), make_chain()])
+
+        shape = evaluation.shape_counts(document)
+
+        assert shape["typed_effect_count"] == 3
+        assert shape["typed_effect_types"] == {"heat": 2, "shock": 1}
+
+    def test_an_untyped_reply_counts_zero_and_an_empty_mapping(self) -> None:
+        shape = evaluation.shape_counts(make_skill_doc([make_simple(), make_aura()]))
+
+        assert shape["typed_effect_count"] == 0
+        assert shape["typed_effect_types"] == {}
+
+    @pytest.mark.parametrize("value", [None, 3, "magic", ["heat"]], ids=["null", "number", "unknown", "list"])
+    def test_a_null_non_string_or_unknown_type_does_not_count(self, value: object) -> None:
+        document = make_skill_doc([make_simple(), make_simple(damage_type="chill")])
+        document["effects"][0]["damage_type"] = value
+
+        shape = evaluation.shape_counts(document)
+
+        assert shape["typed_effect_count"] == 1
+        assert shape["typed_effect_types"] == {"chill": 1}
+
+    def test_a_document_without_effects_has_no_typed_counts(self) -> None:
+        shape = evaluation.shape_counts({"effects": "not a list"})
+
+        assert shape["typed_effect_count"] is None
+        assert shape["typed_effect_types"] is None
+
     @pytest.mark.parametrize(
         ("condition", "depth"),
         [
@@ -485,6 +517,7 @@ class TestJudgeReply:
         for output in outputs:
             assert set(output) <= evaluation.JUDGE_KEYS
         assert set().union(*outputs) == evaluation.JUDGE_KEYS
+        assert {"typed_effect_count", "typed_effect_types"} <= evaluation.JUDGE_KEYS
         # Emitted exactly where balance ran: never on a parse failure or an engine rejection.
         flags = {"balance_unmodeled", "balance_effects_condition_unmodeled"}
         assert [flags <= set(output) for output in outputs] == [False, True, False, True]

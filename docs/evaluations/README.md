@@ -63,7 +63,17 @@ The current reports apply this distinction:
   report's format, generated from the re-judged completion-budget capture: a
   diagnostic sample of 2 motifs and 13 calls under that harness's caps, not a
   measurement of production invention.
-
+- The typed-effects sweep (RFC 0012 A3, #693) is pending: an operator run with
+  `ISEKAI_TYPED_EFFECTS=true` against the live model. Its report's "Typed
+  effects" section gives, per layer, the share of rows carrying a
+  `damage_type`. A typed skill's balance verdict is its untyped twin's (the
+  balance check's enemy resists nothing), and implemented or reachable is not
+  measured for types: the game reads none until B4 (#700).
+- `validate_config` refuses the typed-effects setting in every deployment.
+  Before an isolated, explicitly allowlisted tenant process is enabled after
+  runtime tenant routing and ungrant controls exist, run a read-only
+  inventory of `skills.skill_json` rows carrying `damage_type` and retain the
+  grant ids; a reviewed migration is required to ungrant any affected row.
 Future transcript reviews should use the same rubric before recommending a
 prompt, model, or gameplay change.
 
@@ -94,6 +104,12 @@ uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00
   capture is a `FixtureMissingError` row, counted as a transport failure.
 - `--report` writes `aggregate.json` and `report.md` (or `--aggregate-out`,
   `--report-out`) from any rows file: a sweep's, a `capture.jsonl`, or an export.
+- The typed-effect rate (RFC 0012 A3) is read off each row's
+  `typed_effect_count`; a row without it (an unparseable reply, or one judged
+  before A3) is not recorded, never zero. Run a typed-effects sweep with
+  `ISEKAI_TYPED_EFFECTS=true` exported for `--run`, so the prompt offers the
+  field and the generation layer judges against the offered schema; off, a
+  typed reply fails that layer by design.
 - The exporter writes to the git-ignored `oracle/exports/` by default, and
   exports are not committed: they carry play-time model output. `DEFAULT_OUT`
   is ephemeral and untracked in an image (a container's `oracle/exports/` is

@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
 
 from isekai_oracle.balance import check, fight, modeled, policies, stats
-from isekai_oracle.contract.common import DecayClass, Verb
-from isekai_oracle.contract.effect import SimpleEffect
+from isekai_oracle.contract.common import DamageType, DecayClass, Verb
+from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.invention import service
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill
+from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill, typed_and_untyped
 from isekai_oracle.tests.helpers.sim_history import condition, make_round_context, patch_history, synthetic_history
 
 TRIALS = 200
@@ -185,6 +185,39 @@ def test_an_acceptance_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
         check.check_balance(skill, crossing(), n=TRIALS)
 
     assert [record for record in caplog.records if record.name == CHECK_LOGGER] == []
+
+
+def test_a_typed_skill_gets_its_untyped_twins_verdict() -> None:
+    """RFC 0012 A3: the gate's enemy resists nothing, so a type moves no verdict (R5)."""
+    typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.1)
+
+    assert check.check_balance(make_skill([typed]), crossing(), n=TRIALS) == check.check_balance(
+        make_skill([untyped]), crossing(), n=TRIALS
+    )
+
+
+def test_the_check_never_hands_the_sim_a_resist_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R5: ``enemy_resist`` has no production caller until B4 (#700); every arena the check fights resists nothing."""
+    arenas: list[stats.Arena] = []
+    real = stats.arena_for
+
+    def spy(
+        effects: Sequence[Effect] | None,
+        tier: int,
+        attributes: Mapping[str, float] | None = None,
+        enemy_resist: Mapping[DamageType, float] | None = None,
+    ) -> stats.Arena:
+        assert enemy_resist is None
+        arenas.append(real(effects, tier, attributes, enemy_resist))
+        return arenas[-1]
+
+    monkeypatch.setattr(stats, "arena_for", spy)
+
+    check.check_balance(make_skill([make_simple(damage_type="heat")]), crossing(), n=TRIALS)
+
+    assert len(arenas) == 2
+    assert [dict(arena.enemy_resist) for arena in arenas] == [{}, {}]
+    assert [arena.strike_type for arena in arenas] == [None, DamageType.HEAT]
 
 
 # RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the hold fraction, the one
@@ -566,3 +599,30 @@ def test_a_measured_last_verbs_verdict_matches_a_hand_built_gated_fight() -> Non
     assert verdict.delta == pytest.approx(skill_win_rate - baseline.win_rate)
     assert verdict.code == check.classify(verdict.delta, skill.decay_class)
     assert (verdict.unmodeled, verdict.unmodeled_fields) == (False, ())
+
+
+def test_a_gated_typed_skill_is_never_fought_against_a_resist_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R5 on the per-round path (RFC 0012 A3 with D-NET): every round's arena resists nothing."""
+    _common_low_hp(monkeypatch)
+    resists: list[Mapping[DamageType, float] | None] = []
+    real = stats.arena_for
+
+    def spy(
+        effects: Sequence[Effect] | None,
+        tier: int,
+        attributes: Mapping[str, float] | None = None,
+        enemy_resist: Mapping[DamageType, float] | None = None,
+    ) -> stats.Arena:
+        resists.append(enemy_resist)
+        return real(effects, tier, attributes, enemy_resist)
+
+    monkeypatch.setattr(stats, "arena_for", spy)
+    typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.1, when=HP_LOW)
+
+    check.check_balance(make_skill([typed]), crossing(), n=20)
+
+    assert len(resists) > 2
+    assert all(resist is None for resist in resists)
+    assert check.check_balance(make_skill([typed]), crossing(), n=TRIALS) == check.check_balance(
+        make_skill([untyped]), crossing(), n=TRIALS
+    )

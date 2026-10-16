@@ -526,6 +526,28 @@ def spawn_attributes_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "spawn_attributes", True)
 
 
+@pytest.fixture(autouse=True)
+def typed_effects_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No prompt offers the model a ``damage_type`` unless a test opts in (RFC 0012 A3).
+
+    ``balance_gate_enforced``'s reason: ``settings`` reads the process
+    environment and a local ``.env``, so a developer with
+    ``ISEKAI_TYPED_EFFECTS=true`` exported would otherwise move every prompt
+    hash, every prompt snapshot and every recorded fixture key. A test that
+    wants the field offered requests ``typed_effects_on``.
+    """
+    monkeypatch.setattr(settings, "typed_effects", False)
+
+
+@pytest.fixture
+def typed_effects_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn the producer setting on for one test: the schema and prompt offer ``damage_type`` (RFC 0012 A3).
+
+    Requested explicitly, so it instantiates after the autouse ``typed_effects_off`` pin and wins over it.
+    """
+    monkeypatch.setattr(settings, "typed_effects", True)
+
+
 class TestAuthMiddleware(BaseHTTPMiddleware):
     """Test middleware that injects a test user and tenant context into all requests.
 

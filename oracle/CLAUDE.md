@@ -387,6 +387,76 @@ same way by its `--spawn-attributes` switch, default off and byte-identical
 off, and enabling the two together is the same decision. Startup logs its
 value once at INFO.
 
+`ISEKAI_TYPED_EFFECTS` is `false` (default) or `true` (RFC 0012 A3). It gates
+the producer only. Off, the derived skill schema, the invention prompt, the
+effect grammar excerpt and every prompt hash are byte-identical to before,
+except the evolution prompt of a parent that already carries a stored
+`damage_type` (Q-B: the type is left out of the parent's rendering while
+nothing is offered); a typed reply the model emits anyway is refused as today,
+by the live client's schema check. On, the schema offers an optional
+`damage_type` (a bare `$ref`, never null) of `heat`, `chill` or `shock` on every
+simple effect, and the prompt asks for it sparingly. `dark` and `light` are
+never offered, and the validator refuses a simple effect carrying one as
+`damage_type_disabled` in both states; the disabled set is
+`contract.common.DISABLED_DAMAGE_TYPES` (beside `DamageType`, not in
+`skills.clamps`, because the sim reads it and `balance` imports nothing from
+`skills`), enabling one is a one-line edit there, and it moves the flag-on
+prompt hash. The flag-on prompt is pinned by
+`tests/fixtures/invention/prompt_snapshot_typed_effects.txt`.
+
+- Recorded mode has no capture of the flag-on prompt until the operator records
+  one, so `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` with
+  `ORACLE_MODEL_MODE=recorded` at startup.
+- The boundary is reader-first: S1 must be on every oracle and installed game
+  build before the first typed skill is granted. A granted skill's stored
+  `skill_json` keeps its `damage_type`, a pre-S1 build refuses it
+  (`extra="forbid"`), and turning the setting off or reverting the code does not
+  un-grant it, so rollback past the first granted typed skill is unsafe. It is
+  per-process, so replicas can disagree while it is flipped; startup logs it
+  once at INFO on the same line as `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an
+  operator decision taken after B4 (#700) lands and a flag-on recording exists.
+- `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment.
+  Keep it off until tenant routing, isolated-process allowlisting and an
+  audited ungrant migration are enforced by runtime configuration. Before
+  enabling that process, run this read-only dry run and save its output; the
+  stored `id`, `actor`, `granted_at`, `prompt_hash` and `skill_json` identify
+  every affected grant:
+
+  ```sql
+  SELECT id, actor, granted_at, prompt_hash, skill_json
+  FROM skills
+  WHERE EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(skill_json->'effects') AS effect
+    WHERE effect ? 'damage_type'
+  )
+  ORDER BY granted_at, id;
+  ```
+
+  If the result is non-empty, do not roll back the reader build or edit rows
+  in place. Disable the producer, keep S1 readers deployed, and use a reviewed
+  migration/ungrant procedure keyed by that saved inventory: coordinate the
+  matching game-side removal, snapshot each row, then remove the grant in one
+  audited transaction. There is no automatic ungrant on a flag flip.
+- The sim (`balance/`) reads a type only on the strike:
+  `stats.strike_damage_type` types the strike from the last `SimpleEffect` on
+  `verb.strike.power` carrying a `damage_type`, whatever its op or sign (a
+  negative `add` included) and whether or not it has a `when` (R12, the
+  parity point B4 must match). The type is the skill's for the whole fight:
+  a typed effect whose modeled `when` is gated per round
+  (`stats.conditional_arenas`) types the strike on a round its gate does not
+  hold too. A typed effect on any other target is inert there. A landed
+  strike's HP damage is multiplied by `1 - resist` for its type
+  (`stats.strike_damage_multiplier`, exactly 1.0 untyped or for a disabled
+  type); social will damage never reads resistance. Only an arena built with
+  `stats.arena_for(..., enemy_resist=...)` (or, for a gated skill,
+  `stats.conditional_arenas(..., enemy_resist=...)`, whose `arena_for_round`
+  is the `per_round` hook) and run by `fight.simulate_arena` carries a table,
+  and no production caller builds one
+  until B4: `fight.simulate`, and so `check_balance`, fights an enemy that
+  resists nothing, so a typed skill gets its untyped twin's verdict and no
+  budget or gate moves.
+
 ## Migrations
 
 Alembic lives at `oracle/alembic/`, run via `uv run alembic upgrade head`.

@@ -318,6 +318,39 @@ class TestValidationRejection:
         assert "forbidden_op" in (job.error or "")
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("damage_type", ["dark", "light"])
+    async def test_a_disabled_damage_type_is_rejected(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, damage_type: str
+    ) -> None:
+        """RFC 0012 A3 (R11): contract-valid, never granted while in ``common.DISABLED_DAMAGE_TYPES``."""
+        _serve(monkeypatch, StubClient(response_for([make_simple(value=1.02, damage_type=damage_type)])))
+
+        job = await _reload(session, await _run_one(session))
+
+        assert job.status == JobStatus.REJECTED
+        assert "damage_type_disabled" in (job.error or "")
+
+    @pytest.mark.asyncio
+    async def test_a_granted_typed_skill_keeps_its_type_in_the_stored_document(
+        self, session: AsyncSession, accept_both_tiers: list[int], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A heat-typed reply is granted and stored with its type (RFC 0012 A3).
+
+        ``StubClient`` bypasses the prompt and the client's schema check, so
+        this pins the validator, the grant and ``skill_json`` only; the flag-on
+        prompt is pinned by the snapshot tests.
+        """
+        _serve(monkeypatch, StubClient(response_for([make_simple(value=1.02, damage_type="heat")])))
+
+        job = await _reload(session, await _run_one(session))
+        granted = await session.get(GrantedSkill, job.skill_id or "")
+
+        assert job.status == JobStatus.GRANTED
+        assert accept_both_tiers
+        assert granted is not None
+        assert granted.skill_json["effects"][0]["damage_type"] == "heat"
+
+    @pytest.mark.asyncio
     async def test_an_unreachable_budget_is_a_rejection_not_a_retry(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:

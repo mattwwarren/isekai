@@ -381,14 +381,41 @@ def simulate(
     applying an *unmeasured* condition always is ``check.check_balance``'s
     decision, made by handing this a copy of the skill with that ``when``
     cleared.
+
+    The enemy here resists nothing (RFC 0012 A3), so a typed skill scores as
+    its untyped twin; that is the enemy ``check.check_balance`` judges against.
+    A fight against an enemy with a resist table -- a fight constant of the
+    enemy, not a body attribute -- is ``simulate_arena`` over
+    ``stats.arena_for(..., enemy_resist=...)``, or, for a skill with a gate,
+    over ``stats.conditional_arenas(..., enemy_resist=...)``'s ``base`` with its
+    ``arena_for_round`` as ``per_round``. No production caller builds one
+    until B4 (#700).
     """
-    policy_fn = POLICIES[policy]
     effects = skill.effects if skill is not None else None
     gated = stats.conditional_arenas(effects, tier)
     if gated is None:
-        tally, rounds = _tally(stats.arena_for(effects, tier), policy_fn, seed=seed, n=n, per_round=None)
-    else:
-        tally, rounds = _tally(gated.base, policy_fn, seed=seed, n=n, per_round=gated.arena_for_round)
+        return simulate_arena(stats.arena_for(effects, tier), policy, seed=seed, n=n)
+    return simulate_arena(gated.base, policy, seed=seed, n=n, per_round=gated.arena_for_round)
+
+
+def simulate_arena(
+    arena: stats.Arena,
+    policy: str,
+    *,
+    seed: int,
+    n: int = DEFAULT_TRIALS,
+    per_round: PerRound | None = None,
+) -> SimResult:
+    """``simulate``'s Monte Carlo over an arena the caller built (RFC 0012 A3).
+
+    ``arena`` is the base; ``per_round``, when given, picks each round's arena
+    (``play``'s hook, as ``simulate`` passes it for a gated skill).
+
+    Only a landed strike's HP damage reads ``arena.enemy_resist``, through
+    ``stats.strike_damage_multiplier``; social will damage never does, and the
+    enemy's damage to the player has no player resistance.
+    """
+    tally, rounds = _tally(arena, POLICIES[policy], seed=seed, n=n, per_round=per_round)
 
     return SimResult(
         wins=tally[FightOutcome.WIN],
@@ -566,7 +593,9 @@ def _apply_verb(
     if verb is Verb.STRIKE:
         if roll() >= strike_hit_chance(arena.stats[stats.STRIKE_COOLDOWN_TURNS]):
             return state
-        return replace(state, enemy_hp=state.enemy_hp - arena.stats[stats.STRIKE_POWER] * power_scale)
+        # The one damage step that reads resistance (RFC 0012 A3); exactly 1.0 untyped, so bit-identical.
+        damage = arena.stats[stats.STRIKE_POWER] * power_scale * stats.strike_damage_multiplier(arena)
+        return replace(state, enemy_hp=state.enemy_hp - damage)
     if verb is Verb.OBSERVE:
         return replace(state, observed=True)
     if verb is Verb.PERSUADE or verb is Verb.INTIMIDATE:

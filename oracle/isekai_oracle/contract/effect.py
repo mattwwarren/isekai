@@ -25,6 +25,7 @@ from isekai_oracle.contract.common import (
     Verb,
     refuse_resolution_fields,
 )
+from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 
 SHAPE_RADIUS_MIN = 1
 SHAPE_RADIUS_MAX = 12
@@ -77,16 +78,17 @@ class SimpleEffect(ContractModel):
 
     Optional and never null: the schema has no null branch, so omitting it is
     the only untyped form. A simple effect only; a chain, convert or aura effect
-    has no such key. Not shown to the model until RFC 0012 A3
-    (``invention.schema.UNEXPOSED_SIMPLE_EFFECT_FIELDS``).
+    has no such key. Offered to the model only while ``ISEKAI_TYPED_EFFECTS``
+    is on, and only the types outside ``common.DISABLED_DAMAGE_TYPES``
+    (RFC 0012 A3, ``invention.schema.offered_damage_types``).
     """
 
-    @field_validator("damage_type", mode="before")
+    @field_validator(EVENT_DAMAGE_TYPE_FIELD, mode="before")
     @classmethod
     def _damage_type_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch; omitted is the only untyped form."""
         if value is None:
-            msg = "damage_type must be omitted, not null: absent means untyped"
+            msg = f"{EVENT_DAMAGE_TYPE_FIELD} must be omitted, not null: absent means untyped"
             raise ValueError(msg)
         return value
 

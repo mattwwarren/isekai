@@ -31,12 +31,13 @@ is ``check``'s job, upstream: it hands the sim a copy of the skill with that
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Final
 
 from isekai_oracle.balance import modeled
-from isekai_oracle.contract.common import ATTRIBUTES, Condition, EffectOp, Verb
+from isekai_oracle.contract import common
+from isekai_oracle.contract.common import ATTRIBUTES, Condition, DamageType, EffectOp, Verb
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 
 ROUND_MS = 500
@@ -130,15 +131,25 @@ five-key default would be a shape no caller ever produces, and a curve that
 later starts reading ``con`` would find it missing on the neutral body alone.
 """
 
+NO_RESIST: Mapping[DamageType, float] = MappingProxyType({})
+"""The enemy a fight runs against when the caller names no resist table: it resists nothing (RFC 0012 A3)."""
+
 
 @dataclass(frozen=True, slots=True)
 class Arena:
-    """Everything about a fight that never changes once it starts."""
+    """Everything about a fight that never changes once it starts.
+
+    ``strike_type`` and ``enemy_resist`` (RFC 0012 A3) default to an untyped
+    strike against an enemy that resists nothing, so every existing
+    construction and ``dataclasses.replace`` is unchanged.
+    """
 
     stats: Mapping[str, float]
     enemy_power: float
     telegraph_ms: float
     attributes: Mapping[str, float]
+    strike_type: DamageType | None = None
+    enemy_resist: Mapping[DamageType, float] = field(default_factory=lambda: NO_RESIST)
 
 
 def enemy_power(tier: int) -> float:
@@ -164,7 +175,43 @@ def apply_effects(effects: Sequence[Effect] | None) -> dict[str, float]:
     return resolved
 
 
-def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None) -> Arena:
+def strike_damage_type(effects: Sequence[Effect] | None) -> DamageType | None:
+    """The type the sim's strike carries: the last typed ``SimpleEffect`` on ``STRIKE_POWER``, in submission order.
+
+    Any such effect counts (R12), whatever its op or sign -- a negative
+    ``add`` included -- and whether or not it has a ``when``: the type is the
+    skill's, fixed for the whole fight, so a gated typed effect
+    (``conditional_arenas``) types the strike on a round its gate does not
+    hold too. A typed effect on any other target is inert here. This is the
+    parity point B4 (#700) must match in the game.
+    """
+    typed = [
+        effect.damage_type
+        for effect in effects or ()
+        if isinstance(effect, SimpleEffect) and effect.target == STRIKE_POWER and effect.damage_type is not None
+    ]
+    return typed[-1] if typed else None
+
+
+def strike_damage_multiplier(arena: Arena) -> float:
+    """What a landed strike's HP damage is multiplied by: ``1 - resist`` for its type (RFC 0012 S2, A3).
+
+    Exactly ``1.0`` for an untyped strike, for a type the enemy's table does
+    not name, and for a type in ``common.DISABLED_DAMAGE_TYPES`` (no engine
+    effect until it is enabled). The contract's resist range ``[-1, 1]`` makes
+    this ``[0, 2]``.
+    """
+    if arena.strike_type is None or arena.strike_type in common.DISABLED_DAMAGE_TYPES:
+        return 1.0
+    return 1.0 - arena.enemy_resist.get(arena.strike_type, 0.0)
+
+
+def arena_for(
+    effects: Sequence[Effect] | None,
+    tier: int,
+    attributes: Mapping[str, float] | None = None,
+    enemy_resist: Mapping[DamageType, float] | None = None,
+) -> Arena:
     resolved = apply_effects(effects)
     # Seeded after apply_effects, and not a target path, so no Effect can reach it.
     resolved[DODGE_WINDOW_MS] = _DODGE_WINDOW_MS
@@ -173,6 +220,8 @@ def arena_for(effects: Sequence[Effect] | None, tier: int, attributes: Mapping[s
         enemy_power=enemy_power(tier),
         telegraph_ms=float(telegraph_ms(tier)),
         attributes=attributes if attributes is not None else NEUTRAL_ATTRIBUTES,
+        strike_type=strike_damage_type(effects),
+        enemy_resist=enemy_resist if enemy_resist is not None else NO_RESIST,
     )
 
 
@@ -184,6 +233,12 @@ class ConditionalArenas:
     the ``(index, condition)`` of each gated effect, so every memoized arena
     is ``arena_for`` over the effects that apply that round, in their original
     order: the same rules, the same order, nothing re-derived.
+
+    Every round's arena, ``base`` included, fights ``base``'s
+    ``enemy_resist`` with ``base``'s ``strike_type``, which is
+    ``strike_damage_type`` over the whole list (RFC 0012 A3, R12): a strike is
+    typed by its skill, so a gated typed effect types it on a round its gate
+    does not hold too.
     """
 
     base: Arena
@@ -199,20 +254,27 @@ class ConditionalArenas:
         if arena is None:
             off = {index for (index, _), holds in zip(self.gates, truths, strict=True) if not holds}
             applied = [effect for index, effect in enumerate(self.effects) if index not in off]
-            arena = arena_for(applied, self.tier, self.attributes)
+            arena = replace(
+                arena_for(applied, self.tier, self.attributes),
+                strike_type=self.base.strike_type,
+                enemy_resist=self.base.enemy_resist,
+            )
             self._memo[truths] = arena
         return arena
 
 
 def conditional_arenas(
-    effects: Sequence[Effect] | None, tier: int, attributes: Mapping[str, float] | None = None
+    effects: Sequence[Effect] | None,
+    tier: int,
+    attributes: Mapping[str, float] | None = None,
+    enemy_resist: Mapping[DamageType, float] | None = None,
 ) -> ConditionalArenas | None:
     """The per-round resolver for ``effects``, or ``None`` when nothing is gated (the static path).
 
     A gate is a ``SimpleEffect`` whose ``when`` is modeled and whose target is
     a ``PLAYER_STATS`` key. A modeled ``when`` on a stat the round loop never
     reads is inert either way, so it takes the static path and costs nothing
-    per round.
+    per round. ``enemy_resist`` is ``arena_for``'s (RFC 0012 A3).
     """
     listed = tuple(effects or ())
     gates = tuple(
@@ -228,7 +290,7 @@ def conditional_arenas(
     gated = {index for index, _ in gates}
     always = [effect for index, effect in enumerate(listed) if index not in gated]
     return ConditionalArenas(
-        base=arena_for(always, tier, attributes),
+        base=replace(arena_for(always, tier, attributes, enemy_resist), strike_type=strike_damage_type(listed)),
         effects=listed,
         gates=gates,
         tier=tier,

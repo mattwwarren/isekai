@@ -18,10 +18,10 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from isekai_oracle.contract import validate
+from isekai_oracle.contract import common, validate
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.effect import SimpleEffect
-from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD, Event
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, link_message_fixture, payload_of
 from isekai_oracle.tests.helpers.effects import make_simple, make_skill
@@ -39,6 +39,7 @@ COMPOSED_FIXTURES = ["04_chain.json", "05_convert.json", "06_aura.json"]
 
 
 def test_the_vocabulary_is_the_five_in_order() -> None:
+    assert EVENT_DAMAGE_TYPE_FIELD == "damage_type"
     assert [member.value for member in DamageType] == VALUES
     assert validate.load_schema("common")["$defs"]["damage_type"]["enum"] == VALUES
 
@@ -198,3 +199,18 @@ def test_a_link_event_frame_refuses_a_value_outside_the_five_at_the_payload_fiel
         error["type"] == "enum" and error["loc"] == ("event", "payload", "damage_type")
         for error in caught.value.errors()
     )
+
+
+class TestDisabledDamageTypes:
+    """RFC 0012 A3: the contract's five types, minus the two reserved for healing and necromancy."""
+
+    def test_dark_and_light_are_disabled(self) -> None:
+        assert frozenset({DamageType.DARK, DamageType.LIGHT}) == common.DISABLED_DAMAGE_TYPES
+        assert {member.value for member in common.DISABLED_DAMAGE_TYPES} == set(RESERVED)
+
+    def test_the_enabled_complement_is_heat_chill_shock_in_contract_order(self) -> None:
+        enabled = tuple(member for member in DamageType if member not in common.DISABLED_DAMAGE_TYPES)
+
+        assert enabled == (DamageType.HEAT, DamageType.CHILL, DamageType.SHOCK)
+        assert not set(enabled) & common.DISABLED_DAMAGE_TYPES
+        assert set(enabled) | common.DISABLED_DAMAGE_TYPES == set(DamageType)

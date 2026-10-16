@@ -8,8 +8,17 @@ from pathlib import Path
 import pytest
 
 from isekai_oracle.balance import stats
-from isekai_oracle.contract.common import TARGET_PATHS, Verb
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
+from isekai_oracle.contract import common
+from isekai_oracle.contract.common import TARGET_PATHS, DamageType, Verb
+from isekai_oracle.contract.floor import RESIST_MAX, RESIST_MIN
+from isekai_oracle.tests.helpers.effects import (
+    RESIST_CHILL_HALF,
+    RESIST_HEAT_HALF,
+    make_aura,
+    make_chain,
+    make_convert,
+    make_simple,
+)
 from isekai_oracle.tests.helpers.sim_history import make_round_context
 
 
@@ -208,6 +217,87 @@ def test_no_module_in_balance_spells_a_stat_key_outside_its_single_definition() 
     assert offenders == []
 
 
+class TestStrikeDamageType:
+    """RFC 0012 A3: which type the sim's strike carries. The B4 (#700) parity point (R12)."""
+
+    def test_no_typed_effect_is_an_untyped_strike(self) -> None:
+        assert stats.strike_damage_type([make_simple(), make_chain()]) is None
+        assert stats.strike_damage_type(None) is None
+
+    def test_a_typed_strike_power_effect_types_the_strike(self) -> None:
+        assert stats.strike_damage_type([make_simple(damage_type="heat")]) is DamageType.HEAT
+
+    @pytest.mark.parametrize("target", ["verb.dodge.cooldown_turns", "attr.dex"])
+    def test_a_typed_effect_on_another_target_is_inert(self, target: str) -> None:
+        effect = make_simple(target=target, op="add", value=1.0, damage_type="heat")
+
+        assert stats.strike_damage_type([effect]) is None
+
+    def test_the_last_typed_strike_power_effect_wins(self) -> None:
+        effects = [make_simple(damage_type="heat"), make_simple(), make_simple(damage_type="shock")]
+
+        assert stats.strike_damage_type(effects) is DamageType.SHOCK
+
+    def test_a_negative_add_still_types_the_strike(self) -> None:
+        """R12: the sign of the op does not matter; any typed effect on ``verb.strike.power`` counts."""
+        effect = make_simple(op="add", value=-3.0, damage_type="heat")
+
+        assert stats.strike_damage_type([effect]) is DamageType.HEAT
+
+    def test_a_conditional_effect_still_types_the_strike(self) -> None:
+        """R12: whatever its ``when``, a conditional typed effect types every strike (gated or not)."""
+        effect = make_simple(when={"field": "hp_pct", "op": "lt", "value": 30}, damage_type="heat")
+
+        assert stats.strike_damage_type([effect]) is DamageType.HEAT
+
+
+class TestStrikeDamageMultiplier:
+    def test_an_untyped_strike_is_exactly_one(self) -> None:
+        arena = stats.arena_for([make_simple()], tier=0, enemy_resist=RESIST_HEAT_HALF)
+
+        assert stats.strike_damage_multiplier(arena) == 1.0
+
+    @pytest.mark.parametrize(("resist", "expected"), [(0.5, 0.5), (RESIST_MAX, 0.0), (RESIST_MIN, 2.0), (-0.5, 1.5)])
+    def test_a_typed_strike_is_one_minus_the_resist(self, resist: float, expected: float) -> None:
+        arena = stats.arena_for([make_simple(damage_type="heat")], tier=0, enemy_resist={DamageType.HEAT: resist})
+
+        assert stats.strike_damage_multiplier(arena) == pytest.approx(expected)
+
+    def test_a_type_the_table_does_not_name_is_one(self) -> None:
+        arena = stats.arena_for([make_simple(damage_type="heat")], tier=0, enemy_resist=RESIST_CHILL_HALF)
+
+        assert stats.strike_damage_multiplier(arena) == 1.0
+
+    def test_a_disabled_type_is_one(self) -> None:
+        arena = stats.arena_for([make_simple(damage_type="dark")], tier=0, enemy_resist={DamageType.DARK: 0.5})
+
+        assert DamageType.DARK in common.DISABLED_DAMAGE_TYPES
+        assert stats.strike_damage_multiplier(arena) == 1.0
+
+    def test_enabling_a_reserved_type_is_read_at_call_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The sim reads ``common.DISABLED_DAMAGE_TYPES`` as the validator and the schema do, never a copy."""
+        arena = stats.arena_for([make_simple(damage_type="dark")], tier=0, enemy_resist={DamageType.DARK: 0.5})
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset())
+
+        assert stats.strike_damage_multiplier(arena) == pytest.approx(0.5)
+
+
+def test_arena_for_without_a_resist_is_todays_arena() -> None:
+    effects = [make_simple(damage_type="heat")]
+
+    arena = stats.arena_for(effects, tier=2)
+    untyped = stats.arena_for([make_simple()], tier=2)
+
+    assert arena.stats == untyped.stats
+    assert arena.enemy_power == untyped.enemy_power
+    assert arena.telegraph_ms == untyped.telegraph_ms
+    assert arena.attributes == untyped.attributes
+    assert untyped.strike_type is None
+    assert arena.strike_type is DamageType.HEAT
+    assert dict(arena.enemy_resist) == {}
+    assert dict(untyped.enemy_resist) == {}
+
+
 HP_LOW = {"field": "hp_pct", "op": "lt", "value": 40}
 TERRAIN_HEAT = {"field": "terrain", "op": "eq", "value": "heat"}
 
@@ -294,3 +384,38 @@ class TestConditionalArenas:
 
         assert held.enemy_power == stats.enemy_power(3)
         assert held.attributes == body
+
+    def test_a_gated_typed_effect_types_the_strike_on_every_round(self) -> None:
+        """R12 (RFC 0012 A3): the strike is typed by the skill, so a round whose gate does not hold is typed too."""
+        gated = make_simple(target="verb.strike.power", op="mul", value=1.2, when=HP_LOW, damage_type="heat")
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert arenas.base.strike_type is DamageType.HEAT
+        assert held.strike_type is DamageType.HEAT
+        assert not_held.strike_type is DamageType.HEAT
+        assert not_held.stats == stats.arena_for(None, 0).stats
+
+    def test_the_enemy_resist_reaches_every_round_arena(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="mul", value=1.2, when=HP_LOW, damage_type="heat")
+        arenas = stats.conditional_arenas([gated], 0, enemy_resist=RESIST_HEAT_HALF)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert dict(arenas.base.enemy_resist) == dict(RESIST_HEAT_HALF)
+        assert dict(held.enemy_resist) == dict(RESIST_HEAT_HALF)
+        assert dict(not_held.enemy_resist) == dict(RESIST_HEAT_HALF)
+        assert stats.strike_damage_multiplier(not_held) == pytest.approx(0.5)
+
+    def test_without_a_resist_every_round_arena_resists_nothing(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+
+        assert dict(arenas.base.enemy_resist) == {}
+        assert dict(arenas.arena_for_round(make_round_context(hp_pct=30.0)).enemy_resist) == {}
