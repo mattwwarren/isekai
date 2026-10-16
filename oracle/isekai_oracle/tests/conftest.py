@@ -548,6 +548,27 @@ def typed_effects_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "typed_effects", True)
 
 
+@pytest.fixture(autouse=True)
+def shape_effects_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No prompt offers the model a ``shape`` effect unless a test opts in (RFC 0012 A7).
+
+    ``typed_effects_off``'s reason: a developer with ``ISEKAI_SHAPE_EFFECTS=true``
+    exported would otherwise move every prompt hash, every prompt snapshot and
+    every recorded fixture key. A test that wants the form offered requests
+    ``shape_effects_on``.
+    """
+    monkeypatch.setattr(settings, "shape_effects", False)
+
+
+@pytest.fixture
+def shape_effects_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Turn the producer setting on for one test: the schema and prompt offer a ``shape`` (RFC 0012 A7).
+
+    Requested explicitly, so it instantiates after the autouse ``shape_effects_off`` pin and wins over it.
+    """
+    monkeypatch.setattr(settings, "shape_effects", True)
+
+
 class TestAuthMiddleware(BaseHTTPMiddleware):
     """Test middleware that injects a test user and tenant context into all requests.
 

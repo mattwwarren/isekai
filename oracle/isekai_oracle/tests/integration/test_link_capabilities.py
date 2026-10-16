@@ -30,6 +30,7 @@ from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, HelloMessage, OfferMessage
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.config import settings
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, world_shaped_frame
 from isekai_oracle.tests.helpers.effects import make_shape, make_simple, make_skill
@@ -231,6 +232,56 @@ class TestShapeGrants:
         assert _withheld(logs.gate) == [("grant", actor, SHAPE_ID)]
         assert await _undispatched_ids(session, actor) == [SHAPE_ID]
 
+    @pytest.mark.usefixtures("shape_effects_on")
+    async def test_the_hello_resend_withholds_the_shape_grant_with_the_flag_on(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        logs: _Logs,
+    ) -> None:
+        """RFC 0012 A7: the producer flag offers shapes to the model; the link gate still decides delivery."""
+        await _grant_plain_and_shape(grant_skill, actor)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            frames = await _reply_to(socket, hello_frame(1, actors=[actor]), 2)
+
+        assert [frame["type"] for frame in frames][:2] == ["hello", "grant"]
+        assert _granted_ids(frames) == [PLAIN_ID]
+        assert _dispatched_ids(logs.dispatch) == [PLAIN_ID]
+        assert _withheld(logs.gate) == [("grant", actor, SHAPE_ID)]
+        assert await _undispatched_ids(session, actor) == [SHAPE_ID]
+
+    @pytest.mark.usefixtures("shape_effects_on")
+    async def test_the_event_reply_withholds_the_shape_grant_with_the_flag_on(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        logs: _Logs,
+    ) -> None:
+        await _grant_plain_and_shape(grant_skill, actor)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            frames = await _reply_to(socket, _event_frame(1, actor), 2)
+
+        assert frames[0]["type"] == "ack"
+        assert _granted_ids(frames) == [PLAIN_ID]
+        assert _dispatched_ids(logs.dispatch) == [PLAIN_ID]
+        assert _withheld(logs.gate) == [("grant", actor, SHAPE_ID)]
+        assert await _undispatched_ids(session, actor) == [SHAPE_ID]
+
+    @pytest.mark.parametrize("flag", [False, True])
+    def test_skill_needs_does_not_read_the_shape_setting(self, monkeypatch: pytest.MonkeyPatch, flag: bool) -> None:
+        monkeypatch.setattr(settings, "shape_effects", flag)
+
+        assert link_capabilities.skill_needs(make_skill([make_shape()])) == SHAPE_EFFECT
+        assert link_capabilities.skill_needs(make_skill([make_simple()])) is None
+
     @pytest.fixture
     def pick_grants_plain_and_shape(
         self, actor: str, grant_skill: GrantSkillFactory, monkeypatch: pytest.MonkeyPatch
@@ -370,6 +421,31 @@ class TestShapeOfferCandidates:
         assert _withheld(logs.gate) == [("offer", actor, self.SHAPE)]
 
     async def test_an_offer_of_only_shape_candidates_arrives_exhausted(
+        self, open_link: Callable[..., LinkSocket], actor: str, logs: _Logs
+    ) -> None:
+        only_shape = [make_skill([make_shape()], id=self.SHAPE)]
+        link_service.mark_offer_ready(OFFER_ID, only_shape, actor=actor, exhausted=False)
+
+        offer = await self._offer(open_link, actor, None)
+
+        assert offer["payload"]["candidates"] == []
+        assert offer["payload"]["exhausted"] is True
+        assert _withheld(logs.gate) == [("offer", actor, self.SHAPE)]
+
+    @pytest.mark.usefixtures("shape_effects_on")
+    async def test_a_shape_candidate_is_dropped_with_the_flag_on(
+        self, open_link: Callable[..., LinkSocket], actor: str, logs: _Logs
+    ) -> None:
+        link_service.mark_offer_ready(OFFER_ID, self._mixed(), actor=actor, exhausted=False)
+
+        offer = await self._offer(open_link, actor, None)
+
+        assert [candidate["id"] for candidate in offer["payload"]["candidates"]] == [self.PLAIN_A, self.PLAIN_B]
+        assert offer["payload"]["exhausted"] is False
+        assert _withheld(logs.gate) == [("offer", actor, self.SHAPE)]
+
+    @pytest.mark.usefixtures("shape_effects_on")
+    async def test_an_offer_of_only_shape_candidates_arrives_exhausted_with_the_flag_on(
         self, open_link: Callable[..., LinkSocket], actor: str, logs: _Logs
     ) -> None:
         only_shape = [make_skill([make_shape()], id=self.SHAPE)]

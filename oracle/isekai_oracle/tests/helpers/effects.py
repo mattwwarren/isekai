@@ -13,6 +13,7 @@ from typing import Any
 from isekai_oracle.contract.common import DamageType, EffectForm, EffectOp
 from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.skills import clamps
 
 SIMPLE_DEFAULTS: dict[str, Any] = {
     "target": "verb.strike.power",
@@ -51,7 +52,24 @@ SHAPE_DEFAULTS: dict[str, Any] = {
     "intensity": 40,
     "duration_ticks": 2100,
 }
-"""A shape inside every bound (RFC 0012 proposal); the invalid ``effect`` fixtures share this base."""
+"""A shape inside every bound (RFC 0012 proposal); the invalid ``effect`` fixtures share this base.
+
+It also sits inside the A7 clamps (``skills.clamps.SHAPE_*_CLAMP``), so it is
+granted as written when its price fits.
+"""
+
+SHAPE_AT_CLAMP_MIN: dict[str, Any] = {
+    "radius": clamps.SHAPE_RADIUS_CLAMP[0],
+    "intensity": clamps.SHAPE_INTENSITY_CLAMP[0],
+    "duration_ticks": clamps.SHAPE_DURATION_TICKS_CLAMP[0],
+}
+"""A shape's three magnitudes at the A7 clamps' lower bounds: its neutral (RFC 0012 A7)."""
+SHAPE_AT_CLAMP_MAX: dict[str, Any] = {
+    "radius": clamps.SHAPE_RADIUS_CLAMP[1],
+    "intensity": clamps.SHAPE_INTENSITY_CLAMP[1],
+    "duration_ticks": clamps.SHAPE_DURATION_TICKS_CLAMP[1],
+}
+"""A shape's three magnitudes at the A7 clamps' upper bounds: clamp-legal, and over tier 0's budget."""
 
 SKILL_DEFAULTS: dict[str, Any] = {
     "id": "skill:test",

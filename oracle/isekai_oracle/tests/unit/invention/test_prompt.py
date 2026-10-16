@@ -13,14 +13,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 
+from isekai_oracle.contract import common
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.effect import ShapeEffect
 from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import (
+    SHAPE_EFFECT_STEERING,
+    SHAPE_EXAMPLE,
     STAIR_RECORD_HEADING,
+    TYPED_EFFECT_STEERING,
     BackfillPromptInput,
     ConversationPromptInput,
     PromptInput,
@@ -33,9 +40,10 @@ from isekai_oracle.invention.prompt import (
 from isekai_oracle.invention.prompt import (
     build_backfill_prompt as _build_backfill_prompt,
 )
+from isekai_oracle.invention.schema import enabled_damage_types, skill_output_schema
 from isekai_oracle.motifs import run_summary
-from isekai_oracle.skills import clamps
-from isekai_oracle.tests.helpers.effects import make_simple, make_skill
+from isekai_oracle.skills import clamps, validator
+from isekai_oracle.tests.helpers.effects import make_shape, make_simple, make_skill, make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     FORMAT_SENTENCE_START,
     TEACHER_TEXT,
@@ -43,9 +51,12 @@ from isekai_oracle.tests.helpers.invention import (
     make_teaching_prompt_input,
     prompt_system_and_user,
 )
+from isekai_oracle.tests.helpers.validation import resolve_ref
 
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "invention" / "prompt_snapshot.txt"
 FLAG_ON_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_effects.txt")
+SHAPE_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_shape_effects.txt")
+TYPED_AND_SHAPE_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_and_shape_effects.txt")
 
 EXISTING_SKILLS = [
     make_skill(name="Answering Step", flavor="The roll is already a swing."),
@@ -659,3 +670,192 @@ class TestTypedParentRendering:
 
         assert "damage_type" not in section
         assert '"id": "skill:typed-parent"' in section
+
+
+FORM_SENTENCE_OFF = 'It has no "form", "simple" or "shape" key. Only chain, convert and aura effects have "form". '
+FORM_SENTENCE_ON = 'It has no "form" or "simple" key. Only chain, convert, aura and shape effects have "form". '
+SHAPE_STEERING_RENDERED = (
+    "Shapes are rare: most skills carry none. "
+    "A shape effect marks the tiles around where its verb lands for a while. "
+    'It has "form": "shape", verb, damage_type, radius, intensity and duration_ticks, '
+    "and always carries its own damage_type, one of the damage_types listed under shape. "
+    "Give a skill at most one shape, only when the skill plainly leaves a mark behind, "
+    "and keep its numbers near the low end of the listed ranges."
+)
+SHAPE_PARENT = make_skill(
+    id="skill:shape-parent",
+    name="Scorched Step",
+    flavor="The ground remembers where it landed.",
+    effects=[make_simple(damage_type="heat"), make_shape()],
+)
+
+
+def _built() -> str:
+    return build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS))
+
+
+class TestShapeSettingOff:
+    """RFC 0012 A7 off (the autouse pin): no shape reaches the invention prompt, byte for byte."""
+
+    def test_the_excerpt_has_no_shape_key(self) -> None:
+        assert "shape" not in effect_grammar_excerpt()
+
+    def test_the_built_prompt_offers_no_shape(self) -> None:
+        system, _user = prompt_system_and_user(_built())
+
+        assert "duration_ticks" not in _built()
+        assert '"form": "shape"' not in system
+        assert FORM_SENTENCE_OFF in system
+        assert SHAPE_EFFECT_STEERING not in system
+
+
+@pytest.mark.usefixtures("shape_effects_on")
+class TestShapeSettingOn:
+    """RFC 0012 A7 on: the excerpt lists the shape's clamps, its types and one example; the system text steers."""
+
+    def test_it_matches_the_shape_snapshot(self) -> None:
+        assert _built() == SHAPE_SNAPSHOT_PATH.read_text()
+
+    def test_the_excerpt_carries_the_shape_key_exactly(self) -> None:
+        assert effect_grammar_excerpt()["shape"] == {
+            "radius": [1, 6],
+            "intensity": [1, 60],
+            "duration_ticks": [700, 7000],
+            "damage_types": ["heat", "chill", "shock"],
+            "example": SHAPE_EXAMPLE,
+        }
+        assert SHAPE_EXAMPLE == {
+            "form": "shape",
+            "verb": "strike",
+            "damage_type": "heat",
+            "radius": 2,
+            "intensity": 12,
+            "duration_ticks": 1400,
+        }
+        for key in ("radius", "intensity", "duration_ticks"):
+            assert all(type(bound) is int for bound in effect_grammar_excerpt()["shape"][key])
+
+    def test_the_excerpt_example_is_a_fresh_copy(self) -> None:
+        first = effect_grammar_excerpt()
+        first["shape"]["example"]["radius"] = 99
+
+        assert effect_grammar_excerpt()["shape"]["example"] == SHAPE_EXAMPLE
+        assert SHAPE_EXAMPLE["radius"] == 2
+
+    def test_the_example_is_legal_everywhere_it_is_judged(self) -> None:
+        schema = skill_output_schema()
+        definition = resolve_ref(schema, {"$ref": "#/$defs/ShapeEffect"})
+        jsonschema.Draft202012Validator({**definition, "$defs": schema["$defs"]}).validate(SHAPE_EXAMPLE)
+        shape = ShapeEffect.model_validate(SHAPE_EXAMPLE)
+
+        result = validator.validate(make_skill_doc([shape]), difficulty_tier=0, lineage_depth=0)
+
+        assert result.accepted is not None
+        assert result.scaled_by == 1.0
+        assert clamps.violation(shape) is None
+        assert shape.damage_type in enabled_damage_types()
+        assert shape.damage_type not in common.DISABLED_DAMAGE_TYPES
+        assert shape.verb in Verb
+
+    def test_the_example_sits_in_the_low_part_of_each_range(self) -> None:
+        """``SHAPE_EFFECT_STEERING`` asks for numbers near the low end; the example models that."""
+        for key, (low, high) in (
+            ("radius", clamps.SHAPE_RADIUS_CLAMP),
+            ("intensity", clamps.SHAPE_INTENSITY_CLAMP),
+            ("duration_ticks", clamps.SHAPE_DURATION_TICKS_CLAMP),
+        ):
+            assert low <= SHAPE_EXAMPLE[key] <= low + (high - low) / 4
+
+    def test_with_typed_off_there_is_no_top_level_damage_types(self) -> None:
+        assert "damage_types" not in effect_grammar_excerpt()
+        assert "damage_types" in effect_grammar_excerpt()["shape"]
+
+    def test_the_system_text_replaces_the_form_sentence_and_steers(self) -> None:
+        system, _user = prompt_system_and_user(_built())
+
+        assert SHAPE_EFFECT_STEERING == SHAPE_STEERING_RENDERED
+        assert FORM_SENTENCE_ON in system
+        assert FORM_SENTENCE_OFF not in system
+        assert f" {SHAPE_EFFECT_STEERING}" in system
+        assert "may also carry damage_type" not in system
+
+    @pytest.mark.parametrize("word", ["magic", "element", "spell"])
+    def test_the_prompt_names_no_banned_word(self, word: str) -> None:
+        assert word not in _built().lower()
+
+    def test_the_prompt_names_no_reserved_type(self) -> None:
+        prompt = _built()
+
+        assert '\\"dark\\"' not in prompt
+        assert '\\"light\\"' not in prompt
+
+    def test_the_user_message_is_the_setting_off_one(self) -> None:
+        _system, user = prompt_system_and_user(_built())
+        _off_system, off_user = prompt_system_and_user(SNAPSHOT_PATH.read_text())
+
+        assert user == off_user
+
+
+@pytest.mark.usefixtures("shape_effects_on", "typed_effects_on")
+class TestTypedAndShapeSettingsOn:
+    """Both producer settings on: each owns its own copy of the type list (the deliberate duplicate)."""
+
+    def test_it_matches_the_typed_and_shape_snapshot(self) -> None:
+        assert _built() == TYPED_AND_SHAPE_SNAPSHOT_PATH.read_text()
+
+    def test_the_two_type_lists_are_equal(self) -> None:
+        excerpt = effect_grammar_excerpt()
+
+        assert excerpt["damage_types"] == excerpt["shape"]["damage_types"] == ["heat", "chill", "shock"]
+
+    def test_the_typed_steering_reads_before_the_shape_steering(self) -> None:
+        system, _user = prompt_system_and_user(_built())
+
+        assert f"{TYPED_EFFECT_STEERING} {SHAPE_EFFECT_STEERING}" in system
+        assert FORM_SENTENCE_ON in system
+
+
+def test_the_four_prompt_hashes_are_pairwise_distinct(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = []
+    for typed, shape in ((False, False), (True, False), (False, True), (True, True)):
+        monkeypatch.setattr(settings, "typed_effects", typed)
+        monkeypatch.setattr(settings, "shape_effects", shape)
+        keys.append(prompt_key(_built()))
+
+    assert len(set(keys)) == 4
+    assert keys[0] == prompt_key(SNAPSHOT_PATH.read_text())
+    assert keys[1] == prompt_key(FLAG_ON_SNAPSHOT_PATH.read_text())
+
+
+def test_the_shape_excerpt_follows_the_setting_with_no_stale_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert "shape" not in effect_grammar_excerpt()
+
+    monkeypatch.setattr(settings, "shape_effects", True)
+    assert effect_grammar_excerpt()["shape"]["example"] == SHAPE_EXAMPLE
+
+    monkeypatch.setattr(settings, "shape_effects", False)
+    assert "shape" not in effect_grammar_excerpt()
+
+
+class TestShapeParentRendering:
+    """R6's edge: a parent already carrying a shape renders it whole, whichever way the setting is."""
+
+    @pytest.mark.parametrize("shape_on", [False, True], ids=["shape-off", "shape-on"])
+    def test_a_shape_parent_renders_its_shape_in_both_states(
+        self, monkeypatch: pytest.MonkeyPatch, shape_on: bool
+    ) -> None:
+        monkeypatch.setattr(settings, "shape_effects", shape_on)
+
+        section = _evolution_section(build_prompt(make_prompt_input(parent=SHAPE_PARENT)))
+
+        assert '"form": "shape"' in section
+        assert '"duration_ticks": 2100' in section
+
+    @pytest.mark.usefixtures("shape_effects_on")
+    def test_with_typed_off_the_shape_keeps_its_type_and_the_simple_effect_loses_its_own(self) -> None:
+        section = _evolution_section(build_prompt(make_prompt_input(parent=SHAPE_PARENT)))
+        document = json.loads(section.split("\n", 1)[1])
+
+        simple, shape = document["effects"]
+        assert "damage_type" not in simple
+        assert shape["damage_type"] == "heat"

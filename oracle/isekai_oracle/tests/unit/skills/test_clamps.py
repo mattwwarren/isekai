@@ -7,10 +7,25 @@ from typing import cast
 import pytest
 
 from isekai_oracle.contract import common
-from isekai_oracle.contract.common import EffectOp
-from isekai_oracle.contract.effect import Effect
-from isekai_oracle.skills import clamps
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_shape, make_simple
+from isekai_oracle.contract.common import WORLD_INTENSITY_MIN, WORLD_SCALE_MAX, EffectOp
+from isekai_oracle.contract.effect import (
+    SHAPE_DURATION_TICKS_MAX,
+    SHAPE_DURATION_TICKS_MIN,
+    SHAPE_RADIUS_MAX,
+    SHAPE_RADIUS_MIN,
+    Effect,
+)
+from isekai_oracle.skills import clamps, validator
+from isekai_oracle.tests.helpers.effects import (
+    SHAPE_AT_CLAMP_MAX,
+    SHAPE_AT_CLAMP_MIN,
+    make_aura,
+    make_chain,
+    make_convert,
+    make_shape,
+    make_simple,
+    make_skill_doc,
+)
 
 VERB_PARAM_CASES: list[tuple[str, tuple[float, float], tuple[float, float]]] = [
     ("cost", (0.4, 1.5), (-15.0, 15.0)),
@@ -160,16 +175,65 @@ def test_compositional_effect_violations(effect: Effect, legal: bool) -> None:
 
 @pytest.mark.parametrize(
     "overrides",
-    [
-        {},
-        {"radius": 1, "intensity": 1, "duration_ticks": 700},
-        {"radius": 12, "intensity": 100, "duration_ticks": 14000},
-    ],
-    ids=["inside", "lower-bounds", "upper-bounds"],
+    [{}, SHAPE_AT_CLAMP_MIN, SHAPE_AT_CLAMP_MAX],
+    ids=["shape-defaults", "clamp-minimum", "clamp-maximum"],
 )
-def test_a_shape_has_no_clamp_violation_until_a7(overrides: dict[str, int]) -> None:
-    """The contract bounds already hold on the model; A7 (#695) adds the subset clamps with the price."""
+def test_a_shape_inside_the_a7_clamps_has_no_violation(overrides: dict[str, int]) -> None:
+    """RFC 0012 A7: the clamps are a subset of the contract bounds, inclusive at both ends."""
     assert clamps.violation(make_shape(**overrides)) is None
+
+
+SHAPE_ONE_PAST_CLAMP: list[tuple[dict[str, int], str]] = [
+    ({"radius": 7}, "shape radius 7 on 'strike' is outside (1, 6)"),
+    ({"intensity": 61}, "shape intensity 61 on 'strike' is outside (1, 60)"),
+    ({"duration_ticks": 7001}, "shape duration_ticks 7001 on 'strike' is outside (700, 7000)"),
+]
+
+
+@pytest.mark.parametrize("case", SHAPE_ONE_PAST_CLAMP, ids=["radius", "intensity", "duration"])
+def test_a_shape_one_past_its_clamp_is_a_violation(case: tuple[dict[str, int], str]) -> None:
+    """Inside the contract, outside the clamp: the message interpolates the closed-enum verb, never model text."""
+    overrides, message = case
+    shape = make_shape(**overrides)
+
+    assert clamps.violation(shape) == message
+
+    result = validator.validate(make_skill_doc([shape]), difficulty_tier=3, lineage_depth=4)
+
+    assert result.accepted is None
+    assert [(error.code, error.path, error.message) for error in result.errors] == [("clamp", "effects.0", message)]
+
+
+def test_only_the_first_shape_violation_is_reported_in_radius_intensity_duration_order() -> None:
+    every_field = make_shape(radius=7, intensity=61, duration_ticks=7001)
+    intensity_and_duration = make_shape(intensity=61, duration_ticks=7001)
+
+    assert clamps.violation(every_field) == "shape radius 7 on 'strike' is outside (1, 6)"
+    assert clamps.violation(intensity_and_duration) == "shape intensity 61 on 'strike' is outside (1, 60)"
+
+
+def test_the_shape_message_names_the_verb_it_rides() -> None:
+    assert clamps.violation(make_shape(verb="soothe", radius=7)) == "shape radius 7 on 'soothe' is outside (1, 6)"
+
+
+def test_the_a7_shape_clamps_lie_within_the_contract_bounds() -> None:
+    """Invariant 1: a strict subset, with the lower bounds equal (so neutral is contract-legal)."""
+    radius_low, radius_high = clamps.SHAPE_RADIUS_CLAMP
+    intensity_low, intensity_high = clamps.SHAPE_INTENSITY_CLAMP
+    duration_low, duration_high = clamps.SHAPE_DURATION_TICKS_CLAMP
+
+    assert SHAPE_RADIUS_MIN <= radius_low <= radius_high <= SHAPE_RADIUS_MAX
+    assert WORLD_INTENSITY_MIN <= intensity_low <= intensity_high <= WORLD_SCALE_MAX
+    assert SHAPE_DURATION_TICKS_MIN <= duration_low <= duration_high <= SHAPE_DURATION_TICKS_MAX
+    assert (radius_low, intensity_low, duration_low) == (SHAPE_RADIUS_MIN, WORLD_INTENSITY_MIN, SHAPE_DURATION_TICKS_MIN)
+    for bounds in (clamps.SHAPE_RADIUS_CLAMP, clamps.SHAPE_INTENSITY_CLAMP, clamps.SHAPE_DURATION_TICKS_CLAMP):
+        assert all(type(bound) is int for bound in bounds)
+
+
+def test_a_shape_adds_no_target_path_clamp() -> None:
+    """A shape rides a verb; it adds no ``verb.shape.*`` target and no ``CLAMPS`` row."""
+    assert not any(key.startswith("verb.shape.") for key in clamps.CLAMPS)
+    assert set(clamps.CLAMPS) == common.TARGET_PATHS
 
 
 def test_an_effect_outside_the_union_raises() -> None:

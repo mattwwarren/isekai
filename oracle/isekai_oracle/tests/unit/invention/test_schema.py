@@ -17,6 +17,7 @@ from isekai_oracle.contract.common import (
     DamageType,
 )
 from isekai_oracle.contract.skill import Provenance
+from isekai_oracle.core.config import settings
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET
 from isekai_oracle.invention.messages import prompt_response_format
 from isekai_oracle.invention.parse import parse_skill_document
@@ -26,18 +27,24 @@ from isekai_oracle.invention.schema import (
     UNEXPOSED_CONDITION_FIELDS,
     UNEXPOSED_EFFECT_FORMS,
     UNEXPOSED_SIMPLE_EFFECT_FIELDS,
+    enabled_damage_types,
     offered_damage_types,
     rotation_output_schema,
+    shape_offered,
     skill_output_schema,
 )
+from isekai_oracle.skills import clamps
 from isekai_oracle.skills.clamps import CLAMPS
 from isekai_oracle.skills.validator import validate as validate_skill
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.effects import SHAPE_DEFAULTS
+from isekai_oracle.tests.helpers.validation import dangling_refs, resolve_ref
 
 SIMPLE = {"target": "verb.strike.power", "op": "mul", "value": 1.05, "when": None, "duration": "instant"}
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "invention" / "prompt_snapshot.txt"
 FLAG_ON_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_effects.txt")
+SHAPE_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_shape_effects.txt")
+TYPED_AND_SHAPE_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_and_shape_effects.txt")
 DAMAGE_TYPE_VALUES = ["heat", "chill", "shock", "dark", "light"]
 
 
@@ -265,12 +272,12 @@ class TestTheWorldConditionFieldsAreHeldBack:
         assert motif_grammar_excerpt()["context"]["fields"] == sorted(WHERE_CONDITION_FIELDS)
 
 
-class TestTheShapeFormIsHeldBack:
-    """RFC 0012 proposal S4 adds the ``shape`` form to the contract, not to the model's view of it (D-SCHEMA).
+class TestTheShapeSettingIsOff:
+    """RFC 0012 S4 added the ``shape`` form to the contract; A7 offers it only behind ``ISEKAI_SHAPE_EFFECTS``.
 
-    ``UNEXPOSED_EFFECT_FORMS`` keeps the derived schema byte-identical, so every
-    recorded prompt hash stands. A shape is priced ``inf`` until A7 (#695), which
-    deletes the hold-back once a finite price exists.
+    With the setting off (the autouse default) ``UNEXPOSED_EFFECT_FORMS`` is the
+    hold-back that keeps the derived schema byte-identical, so every recorded
+    prompt hash stands.
     """
 
     def test_the_derived_schema_is_still_the_recorded_snapshot(self) -> None:
@@ -280,6 +287,8 @@ class TestTheShapeFormIsHeldBack:
         assert skill_output_schema() == response_format["json_schema"]["schema"]
 
     def test_the_held_back_form_is_the_shape(self) -> None:
+        assert settings.shape_effects is False
+        assert shape_offered() is False
         assert UNEXPOSED_EFFECT_FORMS == ("ShapeEffect",)
 
     @pytest.mark.parametrize("needle", ['"ShapeEffect"', '"shape"', '"const": "shape"', "duration_ticks"])
@@ -307,6 +316,162 @@ class TestTheShapeFormIsHeldBack:
         assert "shape" not in excerpt
         assert all(effect.get("form") != "shape" for effect in excerpt["effect_examples"])
         assert not [target for target in CLAMPS if target.startswith("verb.shape.")]
+
+
+def _shape(**overrides: object) -> dict[str, Any]:
+    return {**SHAPE_DEFAULTS, "form": "shape"} | overrides
+
+
+@pytest.mark.usefixtures("shape_effects_on")
+class TestTheShapeSettingIsOn:
+    """RFC 0012 A7: with ``ISEKAI_SHAPE_EFFECTS`` on, the schema offers the shape form inside its clamps."""
+
+    def test_the_effects_union_gains_the_shape_branch(self) -> None:
+        branches = skill_output_schema()["properties"]["effects"]["items"]["anyOf"]
+
+        assert branches == [
+            {"$ref": "#/$defs/SimpleEffect"},
+            {"$ref": "#/$defs/ChainEffect"},
+            {"$ref": "#/$defs/ConvertEffect"},
+            {"$ref": "#/$defs/AuraEffect"},
+            {"$ref": "#/$defs/ShapeEffect"},
+        ]
+
+    def test_the_shape_ranges_are_the_a7_clamps_as_integers(self) -> None:
+        properties = skill_output_schema()["$defs"]["ShapeEffect"]["properties"]
+
+        for field, bounds in (
+            ("radius", clamps.SHAPE_RADIUS_CLAMP),
+            ("intensity", clamps.SHAPE_INTENSITY_CLAMP),
+            ("duration_ticks", clamps.SHAPE_DURATION_TICKS_CLAMP),
+        ):
+            assert properties[field]["type"] == "integer"
+            assert (properties[field]["minimum"], properties[field]["maximum"]) == bounds
+            assert type(properties[field]["minimum"]) is int
+            assert type(properties[field]["maximum"]) is int
+
+    def test_the_shape_type_resolves_to_the_enabled_types(self) -> None:
+        schema = skill_output_schema()
+        shape = resolve_ref(schema, {"$ref": "#/$defs/ShapeEffect"})
+
+        damage_type = resolve_ref(schema, shape["properties"]["damage_type"])
+
+        assert damage_type["enum"] == [
+            member.value for member in DamageType if member not in common.DISABLED_DAMAGE_TYPES
+        ]
+        assert damage_type["enum"] == [member.value for member in enabled_damage_types()]
+        assert '"dark"' not in json.dumps(schema)
+        assert '"light"' not in json.dumps(schema)
+
+    def test_with_typed_off_no_simple_variant_carries_a_type_and_no_reference_dangles(self) -> None:
+        """The trap: the shape keeps ``DamageType`` alive, and it must not leak onto a simple effect."""
+        schema = skill_output_schema()
+
+        assert offered_damage_types() == ()
+        for variant in _simple_variants(schema):
+            assert "damage_type" not in variant["properties"]
+        assert "DamageType" in schema["$defs"]
+        assert dangling_refs(schema) == []
+
+    @pytest.mark.usefixtures("typed_effects_on")
+    def test_with_both_on_the_simple_variants_and_the_shape_share_one_definition(self) -> None:
+        schema = skill_output_schema()
+
+        for variant in _simple_variants(schema):
+            assert variant["properties"]["damage_type"] == {"$ref": "#/$defs/DamageType"}
+        assert schema["$defs"]["ShapeEffect"]["properties"]["damage_type"] == {"$ref": "#/$defs/DamageType"}
+        assert dangling_refs(schema) == []
+
+    @pytest.mark.parametrize(
+        "overrides", [{}, {"radius": 1, "intensity": 1, "duration_ticks": 700}, {"radius": 6, "intensity": 60}]
+    )
+    def test_a_shape_inside_its_clamps_is_accepted(self, overrides: dict[str, Any]) -> None:
+        jsonschema.Draft202012Validator(skill_output_schema()).validate(_draft(_shape(**overrides)))
+
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            _shape(radius=7),
+            _shape(intensity=61),
+            _shape(duration_ticks=7001),
+            _shape(duration_ticks=699),
+            _shape(damage_type="dark"),
+            _shape(damage_type="light"),
+            _shape(damage_type=None),
+            _shape(damage_type="magic"),
+            {key: value for key, value in _shape().items() if key != "damage_type"},
+            {key: value for key, value in _shape().items() if key != "duration_ticks"},
+            _shape(radius=True),
+            _shape(radius=2.5),
+            _shape(intensity="12"),
+            _shape(when=None),
+        ],
+        ids=[
+            "radius-7",
+            "intensity-61",
+            "duration-7001",
+            "duration-699",
+            "dark",
+            "light",
+            "null-type",
+            "unknown-type",
+            "missing-type",
+            "missing-duration",
+            "bool",
+            "float",
+            "string",
+            "extra-key",
+        ],
+    )
+    def test_an_illegal_shape_is_refused(self, shape: dict[str, Any]) -> None:
+        assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(shape))
+
+    def test_every_type_disabled_holds_the_shape_back(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An empty enum is unsatisfiable, so the shape takes the held-back schema (Adopted Assumption 7)."""
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset(DamageType))
+        response_format = prompt_response_format(SNAPSHOT_PATH.read_text())
+
+        assert enabled_damage_types() == ()
+        assert shape_offered() is False
+        assert response_format is not None
+        assert skill_output_schema() == response_format["json_schema"]["schema"]
+
+    def test_the_offered_schema_is_the_shape_snapshot(self) -> None:
+        response_format = prompt_response_format(SHAPE_SNAPSHOT_PATH.read_text())
+
+        assert response_format is not None
+        assert skill_output_schema() == response_format["json_schema"]["schema"]
+
+    @pytest.mark.usefixtures("typed_effects_on")
+    def test_the_both_on_schema_is_the_typed_and_shape_snapshot(self) -> None:
+        response_format = prompt_response_format(TYPED_AND_SHAPE_SNAPSHOT_PATH.read_text())
+
+        assert response_format is not None
+        assert skill_output_schema() == response_format["json_schema"]["schema"]
+
+    def test_the_schema_follows_the_setting_with_no_stale_cache(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        on = skill_output_schema()
+        monkeypatch.setattr(settings, "shape_effects", False)
+        off = skill_output_schema()
+        monkeypatch.setattr(settings, "shape_effects", True)
+
+        assert "ShapeEffect" in on["$defs"]
+        assert "ShapeEffect" not in off["$defs"]
+        assert "DamageType" not in off["$defs"]
+        assert skill_output_schema() == on
+
+
+def test_the_dangling_reference_helper_cannot_pass_vacuously() -> None:
+    """``dangling_refs`` finds a reference whose target is missing, so the trap assertion above is real."""
+    schema = {
+        "$defs": {"Present": {"type": "string"}},
+        "properties": {"a": {"$ref": "#/$defs/Present"}, "b": {"items": [{"$ref": "#/$defs/Missing"}]}},
+    }
+
+    assert dangling_refs(schema) == ["#/$defs/Missing"]
+    assert resolve_ref(schema, {"$ref": "#/$defs/Present"}) == {"type": "string"}
+    with pytest.raises(AssertionError, match="Missing"):
+        resolve_ref(schema, {"$ref": "#/$defs/Missing"})
 
 
 @pytest.mark.parametrize("field", ["id", "trigger", "lineage", "provenance", "proficiency"])

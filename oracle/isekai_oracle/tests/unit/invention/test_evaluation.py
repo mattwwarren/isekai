@@ -44,7 +44,14 @@ from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.invention.schema import MODEL_OWNED_FIELDS
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.skills.budget import compute_budget
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
+from isekai_oracle.tests.helpers.effects import (
+    make_aura,
+    make_chain,
+    make_convert,
+    make_shape,
+    make_simple,
+    make_skill_doc,
+)
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
     WORLD_FLAVOR,
@@ -343,6 +350,27 @@ class TestShapeCounts:
         assert shape["typed_effect_count"] == 3
         assert shape["typed_effect_types"] == {"heat": 2, "shock": 1}
 
+    def test_a_shape_is_counted_as_its_own_form(self) -> None:
+        shape = evaluation.shape_counts(make_skill_doc([make_simple(), make_shape(), make_aura()]))
+
+        assert shape["form_counts"] == {"simple": 1, "aura": 1, "shape": 1}
+        assert shape["forms"] == ["aura", "shape", "simple"]
+        assert "shape" in evaluation.EFFECT_FORMS
+
+    def test_a_shape_is_not_a_typed_effect(self) -> None:
+        """RFC 0012 A7: a shape's type is mandatory, so it never counts toward A3's optional typed measure."""
+        typed_and_shape = evaluation.shape_counts(make_skill_doc([make_simple(damage_type="chill"), make_shape()]))
+        untyped_and_shape = evaluation.shape_counts(make_skill_doc([make_simple(), make_shape()]))
+        shape_only = evaluation.shape_counts(make_skill_doc([make_shape(damage_type="shock")]))
+
+        assert typed_and_shape["typed_effect_count"] == 1
+        assert typed_and_shape["typed_effect_types"] == {"chill": 1}
+        assert typed_and_shape["form_counts"] == {"simple": 1, "shape": 1}
+        assert untyped_and_shape["typed_effect_count"] == 0
+        assert untyped_and_shape["typed_effect_types"] == {}
+        assert shape_only["typed_effect_count"] == 0
+        assert shape_only["typed_effect_types"] == {}
+
     def test_an_untyped_reply_counts_zero_and_an_empty_mapping(self) -> None:
         shape = evaluation.shape_counts(make_skill_doc([make_simple(), make_aura()]))
 
@@ -489,6 +517,30 @@ class TestJudgeReply:
         assert isinstance(rows, list)
         assert [row["unmodeled_fields"] for row in rows] == [("terrain",), ()]
         assert [row["unmodeled"] for row in rows] == [True, False]
+
+    @pytest.mark.usefixtures("shape_effects_on")
+    def test_a_shape_reply_is_flagged_unmodeled_on_every_tier_row(self) -> None:
+        """RFC 0012 A7, through the real ``check_balance``: the sentinel reaches each ``balance_tiers`` row."""
+        judged = evaluation.judge_reply(model_reply([make_simple(), make_shape()]), CONTEXT)
+
+        assert judged["generation_schema_valid"] is True
+        assert judged["balance_unmodeled"] is True
+        rows = judged["balance_tiers"]
+        assert isinstance(rows, list)
+        assert [row["unmodeled_fields"] for row in rows] == [("shape",), ("shape",)]
+        assert [row["unmodeled"] for row in rows] == [True, True]
+        assert judged["typed_effect_count"] == 0
+        assert judged["typed_effect_types"] == {}
+
+    @pytest.mark.usefixtures("shape_effects_on")
+    def test_a_shape_beside_an_unmodeled_when_names_both_on_every_row(self) -> None:
+        reply = model_reply([make_simple(when={"field": "terrain", "op": "eq", "value": "heat"}), make_shape()])
+
+        judged = evaluation.judge_reply(reply, CONTEXT)
+
+        rows = judged["balance_tiers"]
+        assert isinstance(rows, list)
+        assert [row["unmodeled_fields"] for row in rows] == [("shape", "terrain"), ("shape", "terrain")]
 
     def test_an_accepted_zero_delta_is_an_inert_pass(self, monkeypatch: pytest.MonkeyPatch) -> None:
         inert = verdict(check.ACCEPTED, 0.0)
@@ -652,6 +704,16 @@ class TestBalanceInterpretation:
             "balance_effects_condition_ignored": 2,
             "balance_effects_condition_unmodeled": 1,
             "balance_effects_form_ignored": 2,
+        }
+
+    def test_a_shape_is_form_ignored_and_never_interpreted(self) -> None:
+        counts = evaluation.balance_interpretation([make_simple(), make_shape()])
+
+        assert counts == {
+            "balance_effects_interpreted": 1,
+            "balance_effects_condition_ignored": 0,
+            "balance_effects_condition_unmodeled": 0,
+            "balance_effects_form_ignored": 1,
         }
 
     @pytest.mark.parametrize(

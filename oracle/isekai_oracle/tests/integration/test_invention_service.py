@@ -15,6 +15,7 @@ transition is a row: ``tests/unit/conftest`` refuses a database session.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 from collections.abc import Callable, Sequence
@@ -42,7 +43,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.loader import shipped_motif
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import stream_service
-from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill_doc
+from isekai_oracle.tests.helpers.effects import make_aura, make_shape, make_simple, make_skill_doc
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
     TEACHER_TEXT,
@@ -1418,6 +1419,33 @@ class TestBalanceGateRecord:
         assert logged_list(event, "unmodeled_fields") == ["terrain"]
         assert logged_text(event, "balance_code") == DOMINANT
         assert logged_number(event, "balance_delta") == pytest.approx(0.42)
+
+    @pytest.mark.asyncio
+    async def test_the_gate_event_names_a_shape_as_unmodeled(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """RFC 0012 A7: the real verdict's ``"shape"`` sentinel reaches the event; only its code is forced.
+
+        A shape-only verdict is accepted, and an accepted verdict logs no gate
+        event, so the refusal is forced around the real check rather than by
+        ``_judge_every_tier_as``, whose stub would supply the names itself.
+        """
+        real = check.check_balance
+        monkeypatch.setattr(
+            check,
+            "check_balance",
+            lambda skill, crossing, **kw: dataclasses.replace(real(skill, crossing, **kw), code=DOMINANT, delta=0.42),
+        )
+        _serve(monkeypatch, StubClient(response_for([make_simple(), make_shape()])))
+
+        job_id, records = await _run_logged(session, actor="player:gate-shape")
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        [event] = logged_named(records, GATE_EVENT)
+        assert logged_extra_fields(event) == GATE_EVENT_FIELDS
+        assert event.__dict__["balance_unmodeled"] is True
+        assert logged_list(event, "unmodeled_fields") == ["shape"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
