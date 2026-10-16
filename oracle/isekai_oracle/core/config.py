@@ -122,6 +122,19 @@ class Settings(BaseSettings):
             "so enabling is an operator decision taken after B3 (#696) and the baseline are settled"
         ),
     )
+    typed_effects: bool = Field(
+        default=False,
+        alias="ISEKAI_TYPED_EFFECTS",
+        description=(
+            "Offer the model an optional damage_type on a simple effect (RFC 0012 A3). Producer-only: off, "
+            "the derived schema, the prompt, the effect grammar excerpt and every prompt hash are byte-identical "
+            "to before, and a typed skill the model emits anyway is refused as today; on, heat, chill and shock "
+            "are offered (dark and light stay disabled, clamps.DISABLED_DAMAGE_TYPES). Refused at startup with "
+            "ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted typed skill is "
+            "never edited, so enabling is an operator decision taken after B4 (#700) lands and a live recording "
+            "of the flag-on prompt exists"
+        ),
+    )
     balance_gate: Literal["enforce", "record"] = Field(
         default="enforce",
         alias="ISEKAI_BALANCE_GATE",
@@ -413,9 +426,19 @@ class Settings(BaseSettings):
         An offer window set explicitly may not outlast one model call. Only when
         set: the 55 s default predates the check, and a model timeout under it
         must keep starting as it always has.
+
+        Typed effects in recorded mode is refused (RFC 0012 A3): the flag-on
+        invention prompt has no recording, so every skill invention would be a
+        fixture miss.
         """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
+        if self.typed_effects and self.oracle_model_mode == "recorded":
+            errors.append(
+                "ISEKAI_TYPED_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "
+                "invention prompt exists, so every skill invention would miss its fixture; "
+                "turn ISEKAI_TYPED_EFFECTS off or use ORACLE_MODEL_MODE=live"
+            )
         if (
             "oracle_offer_deadline_s" in self.model_fields_set
             and self.oracle_offer_deadline_s > self.oracle_model_timeout_s
