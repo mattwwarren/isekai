@@ -942,7 +942,7 @@ class TestFoldNamingAcrossATurn:
         await run_service.fold_death(WORLD, death(f"npc:{old.id}"))
         await run_service.fold_death(WORLD, death(f"npc:{new.id}"))
 
-        killed = (await stored_record(session_maker,RUN_A))["floors"][str(FLOOR)]["killed"]
+        killed = (await stored_record(session_maker, RUN_A))["floors"][str(FLOOR)]["killed"]
         assert killed == {
             old.id: {"name": old.name, "killers": ["player"]},
             new.id: {"name": new.name, "killers": ["player"]},
@@ -971,8 +971,8 @@ class TestFoldNamingAcrossATurn:
             WORLD, DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=other, t_ms=1)
         )
 
-        assert (await stored_record(session_maker,RUN_A))["bravest"][BRAVEST_EVENT_ID]["name"] == "Vael"
-        assert (await stored_record(session_maker,RUN_B))["bravest"][BRAVEST_EVENT_ID]["name"] == "Hesk"
+        assert (await stored_record(session_maker, RUN_A))["bravest"][BRAVEST_EVENT_ID]["name"] == "Vael"
+        assert (await stored_record(session_maker, RUN_B))["bravest"][BRAVEST_EVENT_ID]["name"] == "Hesk"
 
 
 class TestRouting:
@@ -985,7 +985,7 @@ class TestRouting:
 
         await run_service.fold_events(settings.world_id, [_strike(player)])
 
-        floors = (await stored_record(session_maker,RUN_A))["floors"]
+        floors = (await stored_record(session_maker, RUN_A))["floors"]
         assert list(floors) == ["1"]
         assert (floors["1"]["verbs"], floors["1"]["breaks"], floors["1"]["killed"]) == ({"strike": 1}, {}, {})
         assert (await _row(session_maker, RUN_B)).record == {}
@@ -1075,7 +1075,7 @@ class TestFacts:
 
         await run_service.fold_death(settings.world_id, death(f"npc:{persona.id}"))
 
-        killed = (await stored_record(session_maker,RUN_A))["floors"][str(FLOOR)]["killed"]
+        killed = (await stored_record(session_maker, RUN_A))["floors"][str(FLOOR)]["killed"]
         assert killed == {persona.id: {"name": persona.name, "killers": ["player"]}}
 
     async def test_a_bravest_talked_down_and_then_killed_keeps_both_paths(
@@ -1096,7 +1096,7 @@ class TestFacts:
             settings.world_id, DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=player, t_ms=1)
         )
 
-        assert (await stored_record(session_maker,RUN_A))["bravest"] == {
+        assert (await stored_record(session_maker, RUN_A))["bravest"] == {
             BRAVEST_EVENT_ID: {"floor": BRAVEST_FLOOR, "name": "Hesk", "paths": ["death", "yield"]}
         }
         assert (await _row(session_maker, RUN_A)).deepest_floor == BRAVEST_FLOOR
@@ -1123,7 +1123,7 @@ class TestFacts:
 
         skill_id = await rite_granter(player, name="Answering Step")
 
-        record = await stored_record(session_maker,RUN_A)
+        record = await stored_record(session_maker, RUN_A)
         assert record["rites"] == {skill_id: {"name": "Answering Step", "motif": "dodge_then_strike"}}
         assert "skill_json" not in json.dumps(record)
         assert "effects" not in json.dumps(record)

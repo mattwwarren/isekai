@@ -158,7 +158,10 @@ class TestCounting:
         ]
 
     async def test_back_to_back_casts_with_equal_content_both_count(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
     ) -> None:
         """Only ``seq`` tells two identical casts apart; neither is a resend of the other."""
         await seed_run(session, RUN_A, [PLAYER])
@@ -169,9 +172,12 @@ class TestCounting:
         assert await _claims(session_maker) == 2
 
     async def test_another_epoch_is_another_frame(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
     ) -> None:
-        """A restarted game process resets ``seq`` to where it was; its epoch keeps its cast from reading as a resend."""
+        """A restarted game process starts ``seq`` over; its epoch keeps its cast from reading as a resend."""
         await seed_run(session, RUN_A, [PLAYER])
 
         await _send_all(open_link, [_frame(27, epoch="epoch:one"), _frame(27, epoch="epoch:two")])
@@ -179,7 +185,10 @@ class TestCounting:
         assert (await stored_record(session_maker, RUN_A))["shaped"] == {"3": {"shock": 2}}
 
     async def test_a_frame_without_an_epoch_counts_and_its_resend_does_not(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
     ) -> None:
         await seed_run(session, RUN_A, [PLAYER])
         frame = link_message_fixture("valid", "63_world_shaped_without_epoch.json")
@@ -193,7 +202,10 @@ class TestCounting:
 
 class TestWhatIsNotCounted:
     async def test_a_shaping_that_wrote_no_cell_is_acked_logged_and_neither_counted_nor_claimed(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
     ) -> None:
         await seed_run(session, RUN_A, [PLAYER])
         frame = link_message_fixture("valid", "64_world_shaped_cell_count_zero.json")
@@ -213,7 +225,10 @@ class TestWhatIsNotCounted:
         assert await _claims(session_maker) == 0
 
     async def test_nobody_but_a_player_shapes_the_record(
-        self, open_link: Callable[..., LinkSocket], session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
     ) -> None:
         await seed_run(session, RUN_A, [PLAYER])
 
@@ -362,6 +377,8 @@ class TestTheNextRotation:
 
         close = await run_service.close_run(session, WORLD, run_ended_payload(RUN_A, actors=[PLAYER]))
         previous = await turn.previous_run(session, WORLD, 1)
+        # A floor is generated one ahead, when the floor above it is entered.
+        await client.post(f"/worlds/{WORLD}/floors/{SHAPED_FLOOR - 1}/entered")
         response = await client.get(f"/worlds/{WORLD}/floors/{SHAPED_FLOOR}")
 
         assert close.rotation == 1

@@ -61,9 +61,7 @@ class TestTheFold:
         assert record["shaped"]["3"]["heat"] == run_record.MAX_SHAPED_COUNT
 
     def test_past_the_floor_cap_the_smallest_floors_survive(self) -> None:
-        record = fold_facts(
-            [fact for floor in range(run_record.MAX_SHAPED_FLOORS + 3) for fact in shaped(floor)]
-        )
+        record = fold_facts([fact for floor in range(run_record.MAX_SHAPED_FLOORS + 3) for fact in shaped(floor)])
 
         assert sorted(int(floor) for floor in record["shaped"]) == list(range(run_record.MAX_SHAPED_FLOORS))
 
