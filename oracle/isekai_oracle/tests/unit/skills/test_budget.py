@@ -461,7 +461,9 @@ class TestNetting:
         )
 
     @pytest.mark.parametrize(
-        "when", [TERRAIN_HEAT, TELEGRAPH_FAST, NEVER_HELD, {"any": []}], ids=["world", "event", "never-held", "empty-any"]
+        "when",
+        [TERRAIN_HEAT, TELEGRAPH_FAST, NEVER_HELD, {"any": []}],
+        ids=["world", "event", "never-held", "empty-any"],
     )
     def test_an_unmeasured_conditional_drawback_banks_no_credit(
         self, monkeypatch: pytest.MonkeyPatch, when: dict[str, Any]
@@ -591,9 +593,9 @@ class TestResolveWithDrawback:
             make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
         ]
         drawback = make_simple(target="verb.block.cost", op="add", value=3.0)
-        floor_total = budget.power_total([budget._at_neutral(chain) for chain in chains], tier=None) - budget.normalize_effect(
-            drawback
-        )
+        floor_total = budget.power_total(
+            [budget._at_neutral(chain) for chain in chains], tier=None
+        ) - budget.normalize_effect(drawback)
         assert floor_total > DEFAULT_BUDGET
 
         resolution = budget.resolve_budget([*chains, drawback], DEFAULT_BUDGET, tier=None)
@@ -687,7 +689,9 @@ class TestConditionalPricing:
         assert budget.normalize_effect(effect, tier=1) == budget.normalize_effect(PRICE, tier=1)
         assert budget._condition_factors(condition(when), 1) == (1.0, 0.0)
 
-    def test_a_common_measured_condition_spends_and_credits_its_fraction(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_a_common_measured_condition_spends_and_credits_its_fraction(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         _common_low_hp(monkeypatch)
 
         assert budget._condition_factors(condition(HP_LOW), 1) == (0.5, 0.5)
@@ -699,7 +703,10 @@ class TestConditionalPricing:
         """Floored for price, not flagged (``test_check_balance.TestTheUnmodeledFlag``)."""
         _rare_low_hp(monkeypatch)
 
-        assert budget._condition_factors(condition(HP_LOW), 1) == (0.25, pytest.approx(0.1))
+        spend, credit = budget._condition_factors(condition(HP_LOW), 1)
+
+        assert spend == 0.25
+        assert credit == pytest.approx(0.1)
         assert budget.normalize_effect(_priced(HP_LOW), tier=1) == pytest.approx(math.log(2.0) * 0.25)
 
     @pytest.mark.parametrize("when", [NEVER_HELD, {"any": []}], ids=["never-held", "empty-any"])
@@ -710,9 +717,7 @@ class TestConditionalPricing:
         patch_history(monkeypatch, {"dodge_strike": {DSS: 3, FRESH: 1}, "talker": {FRESH: 1}})
 
         assert budget._condition_factors(condition(when), 1) == (1.0, 0.0)
-        assert budget.normalize_effect(_priced(when), tier=1) == budget.normalize_effect(
-            _priced(TERRAIN_HEAT), tier=1
-        )
+        assert budget.normalize_effect(_priced(when), tier=1) == budget.normalize_effect(_priced(TERRAIN_HEAT), tier=1)
 
     def test_timed_times_conditional_multiplies(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _common_low_hp(monkeypatch)

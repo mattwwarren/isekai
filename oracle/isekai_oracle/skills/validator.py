@@ -113,7 +113,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
         return _rejected(skill_doc, raw_out_of_range, scaled_by=1.0, power=0.0)
 
     allowance = budget.compute_budget(difficulty_tier, lineage_depth)
-    resolution = budget.resolve_budget(skill.effects, allowance)
+    resolution = budget.resolve_budget(skill.effects, allowance, tier=difficulty_tier)
 
     if resolution.unreachable:
         unreachable = ValidationError(

@@ -107,6 +107,9 @@ class TestScaleByProficiency:
         assert scale_by_proficiency([], 50.0) == []
 
     def test_scaling_is_monotonic_in_proficiency(self) -> None:
-        totals = [budget.power_total(scale_by_proficiency(ALL_FORMS, proficiency), tier=None) for proficiency in PROFICIENCIES]
+        totals = [
+            budget.power_total(scale_by_proficiency(ALL_FORMS, proficiency), tier=None)
+            for proficiency in PROFICIENCIES
+        ]
 
         assert totals == sorted(totals)
