@@ -103,9 +103,11 @@ class BalanceVerdict:
     """Whether a skill may be granted, and the two win rates that decided it.
 
     ``unmodeled`` is set when some ``when`` was unmeasured at this verdict's
-    tier (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md);
-    ``unmodeled_fields`` names the fields it read, sorted. Two fields, because
-    an empty ``any`` is unmeasured with no field to name.
+    tier, or the skill carries a shape (RFC 0012 proposal D-NET, not yet in
+    ARCHITECTURE.md); ``unmodeled_fields`` names the fields it read and, for a
+    shape, the sentinel ``"shape"`` (``modeled.SHAPE_UNMODELED``, a code
+    constant, never model-authored), sorted. Two fields, because an empty
+    ``any`` is unmeasured with no field to name.
     """
 
     code: str
@@ -175,7 +177,8 @@ def unmeasured_field_names(condition: Condition) -> tuple[str, ...]:
     Its leaves outside the modeled set when it has any; otherwise every leaf it
     reads (a never-held ``last_verbs`` reports ``("last_verbs",)``); an empty
     ``any`` reports nothing. Filtered to ``WHEN_CONDITION_FIELDS``, so only a
-    closed-enum name can reach a log line.
+    closed-enum name can reach a log line; the only other name a verdict can
+    carry is ``_measure``'s code-constant shape sentinel (``modeled.UNMODELED_NAMES``).
     """
     outside = modeled.unmodeled_leaf_fields(condition)
     names = outside or modeled.condition_fields(condition)
@@ -208,8 +211,11 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
 
     Each unmeasured ``when`` (``is_measured`` at this tier) is cleared in the
     copy the sim plays, so the sim applies that effect always; the verdict is
-    flagged ``unmodeled`` and names the fields. The input skill is never
-    mutated, and the baseline run is untouched.
+    flagged ``unmodeled`` and names the fields. A shape (RFC 0012 A7) is
+    flagged and named ``"shape"`` too, and moves nothing in the fight: a
+    shape-only skill always passes, so the budget's price is the only gate on
+    a shape's power. The input skill is never mutated, and the baseline run is
+    untouched.
     """
     tier = crossing.difficulty_tier
     policy = policy_for(crossing.motif_id)
@@ -235,29 +241,33 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
 
 
 def _measure(skill: Skill, tier: int) -> tuple[Skill, bool, tuple[str, ...]]:
-    """The skill the sim plays, whether any ``when`` was unmeasured, and the names it read.
+    """The skill the sim plays, whether anything was unmodeled, and the names it read.
 
+    The names start from the form sentinel (``modeled.unmodeled_form_names``:
+    ``"shape"`` for a skill carrying a shape, RFC 0012 A7), then add each
+    unmeasured ``when``'s fields. The skill is copied only when a ``when`` was
+    cleared; a shape is handed to the sim as is, which ignores it.
     ``model_copy(update=...)`` does not validate, the convention
     ``budget.scale_toward_neutral`` follows; clearing a ``when`` cannot make a
     valid effect invalid.
     """
     effects: list[Effect] = []
-    unmeasured = False
-    names: set[str] = set()
+    unmeasured_when = False
+    names: set[str] = set(modeled.unmodeled_form_names(skill.effects))
     for effect in skill.effects:
         if (
             isinstance(effect, SimpleEffect | AuraEffect)
             and effect.when is not None
             and not is_measured(effect.when, tier)
         ):
-            unmeasured = True
+            unmeasured_when = True
             names.update(unmeasured_field_names(effect.when))
             effects.append(effect.model_copy(update={"when": None}))
         else:
             effects.append(effect)
-    if not unmeasured:
-        return skill, False, ()
-    return skill.model_copy(update={"effects": effects}), True, tuple(sorted(names))
+    unmodeled = unmeasured_when or bool(names)
+    sim_skill = skill.model_copy(update={"effects": effects}) if unmeasured_when else skill
+    return sim_skill, unmodeled, tuple(sorted(names))
 
 
 @cache
