@@ -41,14 +41,19 @@ static func make_taunt(actor_id: String, floor: int, boss_name: String, text: St
 
 ## A hello from the oracle, shaped like `01_hello.json` — or, with `taunts`, like
 ## `41_hello_with_taunts.json`, the reconnect resend of every taunt still armed;
-## with `account`, like `47_hello_with_account.json`. An empty list or dictionary
-## is the key's absence, which is what the schema means by none.
-static func make_hello_frame(seq: int, taunts: Array = [], account: Dictionary = {}) -> Dictionary:
+## with `account`, like `47_hello_with_account.json`; with `capabilities`, like
+## `66_hello_with_oracle_capabilities.json` (RFC 0012 proposal). An empty list or
+## dictionary is the key's absence, which is what the schema means by none.
+static func make_hello_frame(
+	seq: int, taunts: Array = [], account: Dictionary = {}, capabilities: Array = []
+) -> Dictionary:
 	var payload := {"world": TestSupport.ORACLE_WORLD, "last_ack": 0}
 	if not taunts.is_empty():
 		payload["taunts"] = taunts
 	if not account.is_empty():
 		payload["account"] = account
+	if not capabilities.is_empty():
+		payload["capabilities"] = capabilities
 	return {"type": "hello", "seq": seq, "payload": payload}
 
 
