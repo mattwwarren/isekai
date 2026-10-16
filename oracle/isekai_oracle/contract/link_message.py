@@ -50,6 +50,12 @@ proposal), game-to-oracle only. It is not an Event -- an Event is one resolved
 verb use and carries a ``verb`` -- so it never reaches credit, run folding or
 motif detection. Only a ``shape`` effect emits it; ambient seeding does not.
 Nothing emits it yet.
+
+``hello`` may carry ``capabilities``, what its sender can read (RFC 0012
+proposal): the game lists ``shape_effect`` and the oracle ``world_shaped``.
+The game writes ``world_shaped`` only to an oracle that listed it, and the
+oracle sends a ``grant`` or ``offer`` whose skill carries a ``shape`` only to a
+game that listed ``shape_effect`` (``api/link_capabilities.py``).
 """
 
 from __future__ import annotations
