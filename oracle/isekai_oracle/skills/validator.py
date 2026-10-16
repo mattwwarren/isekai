@@ -31,8 +31,17 @@ DAMAGE_TYPE_OUTSIDE_ENUM = "damage_type_outside_enum"
 
 Only a simple effect earns it: a chain, convert or aura document carrying the
 key draws the same pydantic ``enum`` error on the union's simple member, and
-keeps the generic ``schema`` code. Unreachable from a live reply until A3
-exposes the field; the derived schema refuses it first.
+keeps the generic ``schema`` code. Unreachable from a live reply: the derived
+schema refuses a value outside the offered types first, and offers none while
+``ISEKAI_TYPED_EFFECTS`` is off (RFC 0012 A3).
+"""
+DAMAGE_TYPE_DISABLED = "damage_type_disabled"
+"""A simple effect carries a contract type in ``clamps.DISABLED_DAMAGE_TYPES`` (RFC 0012 A3).
+
+Contract-valid, never offered to the model, and refused here while it stays
+disabled. Independent of ``ISEKAI_TYPED_EFFECTS`` (Q-A): heat, chill and shock
+are accepted and dark and light refused whichever way the setting is. A shape
+is not checked: it is priced ``inf`` and never grantable until A7 (#695).
 """
 
 _UNION_MEMBER_SEGMENTS = frozenset(
@@ -107,6 +116,10 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
     forbidden = _forbidden_op_errors(skill.effects)
     if forbidden:
         return _rejected(skill_doc, forbidden, scaled_by=1.0, power=0.0)
+
+    disabled = _disabled_type_errors(skill.effects)
+    if disabled:
+        return _rejected(skill_doc, disabled, scaled_by=1.0, power=0.0)
 
     raw_out_of_range = _clamp_errors(skill.effects)
     if raw_out_of_range:
@@ -220,6 +233,20 @@ def _forbidden_op_errors(effects: Sequence[Effect]) -> list[ValidationError]:
         )
         for index, effect in enumerate(effects)
         if isinstance(effect, SimpleEffect) and effect.op is EffectOp.SET
+    ]
+
+
+def _disabled_type_errors(effects: Sequence[Effect]) -> list[ValidationError]:
+    return [
+        ValidationError(
+            code=DAMAGE_TYPE_DISABLED,
+            path=f"effects.{index}.damage_type",
+            message=f"damage_type {effect.damage_type.value!r} is not granted yet ({effect.target})",
+        )
+        for index, effect in enumerate(effects)
+        if isinstance(effect, SimpleEffect)
+        and effect.damage_type is not None
+        and effect.damage_type in clamps.DISABLED_DAMAGE_TYPES
     ]
 
 

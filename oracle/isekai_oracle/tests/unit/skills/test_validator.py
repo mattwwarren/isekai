@@ -364,7 +364,12 @@ class TestDisabledDamageTypes:
         assert result.accepted is not None
 
     def test_an_over_budget_typed_skill_scales_and_keeps_its_type(self) -> None:
-        document = make_skill_doc([make_simple(target="verb.strike.power", op="mul", value=2.4, damage_type="heat")])
+        document = make_skill_doc(
+            [
+                make_simple(target="verb.strike.power", op="mul", value=2.4, damage_type="heat"),
+                make_simple(target="verb.persuade.power", op="mul", value=2.4),
+            ]
+        )
 
         result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
 
