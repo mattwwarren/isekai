@@ -69,8 +69,9 @@ The current reports apply this distinction:
   `damage_type`. A typed skill's balance verdict is its untyped twin's (the
   balance check's enemy resists nothing), and implemented or reachable is not
   measured for types: the game reads none until B4 (#700).
-- The shared production process refuses the typed-effects setting. Before an
-  isolated, explicitly allowlisted tenant process is enabled, run a read-only
+- `validate_config` refuses the typed-effects setting in every deployment.
+  Before an isolated, explicitly allowlisted tenant process is enabled after
+  runtime tenant routing and ungrant controls exist, run a read-only
   inventory of `skills.skill_json` rows carrying `damage_type` and retain the
   grant ids; a reviewed migration is required to ungrant any affected row.
 

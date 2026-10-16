@@ -415,9 +415,9 @@ prompt hash. The flag-on prompt is pinned by
   per-process, so replicas can disagree while it is flipped; startup logs it
   once at INFO on the same line as `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an
   operator decision taken after B4 (#700) lands and a flag-on recording exists.
-- The shared production process refuses `ISEKAI_TYPED_EFFECTS=true`. Until
-  tenant routing and an audited ungrant migration exist, the only allowed
-  rollout is an explicitly allowlisted tenant on an isolated process. Before
+- `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment.
+  Keep it off until tenant routing, isolated-process allowlisting and an
+  audited ungrant migration are enforced by runtime configuration. Before
   enabling that process, run this read-only dry run and save its output; the
   stored `id`, `actor`, `granted_at`, `prompt_hash` and `skill_json` identify
   every affected grant:

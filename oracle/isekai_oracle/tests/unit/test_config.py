@@ -660,14 +660,20 @@ class TestValidateConfig:
 
         assert "ORACLE_MODEL_MODE" in str(exc_info.value)
 
-    def test_typed_effects_in_live_mode_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
+    def test_typed_effects_in_live_mode_is_refused_until_rollout_controls_exist(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
         settings = test_settings_factory(
             typed_effects=True, oracle_model_mode="live", oracle_model_base_url="http://example.test/v1"
         )
 
-        warnings = settings.validate_config()
+        with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
+            settings.validate_config()
 
-        assert not any("ISEKAI_TYPED_EFFECTS" in warning for warning in warnings)
+        message = str(exc_info.value)
+        assert "tenant routing" in message
+        assert "allowlisting" in message
+        assert "ungrant" in message
 
     def test_typed_effects_in_shared_production_is_refused(
         self, test_settings_factory: Callable[..., Settings]
@@ -679,10 +685,10 @@ class TestValidateConfig:
             environment="production",
         )
 
-        with pytest.raises(ConfigurationError, match="shared production process") as exc_info:
+        with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
             settings.validate_config()
 
-        assert "allowlisted tenant" in str(exc_info.value)
+        assert "tenant routing" in str(exc_info.value)
 
     def test_recorded_mode_with_typed_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
         settings = test_settings_factory(typed_effects=False, oracle_model_mode="recorded")

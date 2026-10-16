@@ -46,8 +46,9 @@ import jsonschema
 
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.balance.stats import PLAYER_STATS
-from isekai_oracle.contract.common import DAMAGE_TYPE_FIELD, DamageType
+from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.effect import Effect, SimpleEffect
+from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 from isekai_oracle.contract.skill import Provenance, Skill
 from isekai_oracle.domain import social
 from isekai_oracle.invention.client import FixtureMissingError, ModelClient, ModelOutputError, prompt_key
@@ -324,7 +325,7 @@ def shape_counts(document: object) -> dict[str, object]:
     mappings = [effect for effect in effects if isinstance(effect, Mapping)]
     conditional = [effect.get("when") for effect in mappings if effect.get("when") is not None]
     forms = [str(effect.get("form", "simple")) for effect in mappings]
-    types = [kind for effect in mappings if (kind := effect.get(DAMAGE_TYPE_FIELD)) in _DAMAGE_TYPE_VALUES]
+    types = [kind for effect in mappings if (kind := effect.get(EVENT_DAMAGE_TYPE_FIELD)) in _DAMAGE_TYPE_VALUES]
     return {
         "effect_count": len(effects),
         "condition_count": len(conditional),

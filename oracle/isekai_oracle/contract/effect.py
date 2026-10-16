@@ -13,7 +13,6 @@ from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
 from isekai_oracle.contract.common import (
-    DAMAGE_TYPE_FIELD,
     TARGET_PATHS,
     WORLD_INTENSITY_MIN,
     WORLD_SCALE_MAX,
@@ -26,6 +25,7 @@ from isekai_oracle.contract.common import (
     Verb,
     refuse_resolution_fields,
 )
+from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 
 SHAPE_RADIUS_MIN = 1
 SHAPE_RADIUS_MAX = 12
@@ -83,12 +83,12 @@ class SimpleEffect(ContractModel):
     (RFC 0012 A3, ``invention.schema.offered_damage_types``).
     """
 
-    @field_validator(DAMAGE_TYPE_FIELD, mode="before")
+    @field_validator(EVENT_DAMAGE_TYPE_FIELD, mode="before")
     @classmethod
     def _damage_type_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch; omitted is the only untyped form."""
         if value is None:
-            msg = f"{DAMAGE_TYPE_FIELD} must be omitted, not null: absent means untyped"
+            msg = f"{EVENT_DAMAGE_TYPE_FIELD} must be omitted, not null: absent means untyped"
             raise ValueError(msg)
         return value
 

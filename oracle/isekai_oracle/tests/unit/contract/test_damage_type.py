@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from isekai_oracle.contract import common, validate
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.effect import SimpleEffect
-from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD, Event
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, link_message_fixture, payload_of
 from isekai_oracle.tests.helpers.effects import make_simple, make_skill
@@ -39,7 +39,7 @@ COMPOSED_FIXTURES = ["04_chain.json", "05_convert.json", "06_aura.json"]
 
 
 def test_the_vocabulary_is_the_five_in_order() -> None:
-    assert common.DAMAGE_TYPE_FIELD == "damage_type"
+    assert EVENT_DAMAGE_TYPE_FIELD == "damage_type"
     assert [member.value for member in DamageType] == VALUES
     assert validate.load_schema("common")["$defs"]["damage_type"]["enum"] == VALUES
 
