@@ -19,6 +19,7 @@ from isekai_oracle.tests.helpers.effects import (
     make_convert,
     make_simple,
 )
+from isekai_oracle.tests.helpers.sim_history import make_round_context
 
 
 def test_base_block_mirrors_the_game_defaults() -> None:
@@ -244,7 +245,7 @@ class TestStrikeDamageType:
         assert stats.strike_damage_type([effect]) is DamageType.HEAT
 
     def test_a_conditional_effect_still_types_the_strike(self) -> None:
-        """R12: the sim does not read ``when``, so a conditional typed effect types every strike."""
+        """R12: whatever its ``when``, a conditional typed effect types every strike (gated or not)."""
         effect = make_simple(when={"field": "hp_pct", "op": "lt", "value": 30}, damage_type="heat")
 
         assert stats.strike_damage_type([effect]) is DamageType.HEAT
@@ -288,3 +289,126 @@ def test_arena_for_without_a_resist_is_todays_arena() -> None:
     assert arena.strike_type is DamageType.HEAT
     assert dict(arena.enemy_resist) == {}
     assert dict(untyped.enemy_resist) == {}
+
+
+HP_LOW = {"field": "hp_pct", "op": "lt", "value": 40}
+TERRAIN_HEAT = {"field": "terrain", "op": "eq", "value": "heat"}
+
+
+def test_apply_effects_applies_a_when_effect_unconditionally() -> None:
+    """``apply_effects`` is the static block; per-round gating is ``conditional_arenas``'s job."""
+    conditional = make_simple(when=HP_LOW)
+
+    assert stats.apply_effects([conditional]) == stats.apply_effects([make_simple()])
+
+
+class TestConditionalArenas:
+    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` re-resolves the block per round."""
+
+    def test_no_effect_list_is_never_gated(self) -> None:
+        assert stats.conditional_arenas(None, 0) is None
+        assert stats.conditional_arenas([], 0) is None
+
+    def test_an_unconditional_skill_takes_the_static_path(self) -> None:
+        assert stats.conditional_arenas([make_simple(), make_chain()], 0) is None
+
+    def test_an_unmodeled_when_is_not_gated(self) -> None:
+        """A field the sim holds constant is applied always."""
+        assert stats.conditional_arenas([make_simple(when=TERRAIN_HEAT)], 0) is None
+        assert stats.conditional_arenas([make_simple(when={"any": [HP_LOW, TERRAIN_HEAT]})], 0) is None
+
+    def test_a_modeled_when_on_a_stat_the_sim_never_reads_is_not_gated(self) -> None:
+        assert "verb.deceive.power" not in stats.PLAYER_STATS
+        assert stats.conditional_arenas([make_simple(target="verb.deceive.power", when=HP_LOW)], 0) is None
+
+    def test_an_auras_when_is_not_gated(self) -> None:
+        assert stats.conditional_arenas([make_aura(when=HP_LOW)], 0) is None
+
+    def test_the_base_is_the_static_block_without_the_gated_effects(self) -> None:
+        always = make_simple(target="verb.strike.cooldown_turns", op="mul", value=0.5)
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+
+        arenas = stats.conditional_arenas([always, gated], 1)
+
+        assert arenas is not None
+        assert arenas.base == stats.arena_for([always], 1)
+
+    def test_a_gated_effect_applies_only_while_its_condition_holds(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert held.stats[stats.STRIKE_POWER] == 60.0
+        assert not_held.stats[stats.STRIKE_POWER] == stats.PLAYER_STATS[stats.STRIKE_POWER]
+        assert not_held == stats.arena_for(None, 0)
+
+    def test_submission_order_is_preserved_among_applied_effects(self) -> None:
+        first = make_simple(target="verb.strike.power", op="add", value=6.0, when=HP_LOW)
+        second = make_simple(target="verb.strike.power", op="mul", value=2.0)
+        arenas = stats.conditional_arenas([first, second], 0)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=10.0))
+
+        assert held.stats[stats.STRIKE_POWER] == (stats.PLAYER_STATS[stats.STRIKE_POWER] + 6.0) * 2.0
+        assert held == stats.arena_for([first, second], 0)
+
+    def test_an_equal_truth_tuple_returns_the_same_arena_object(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 2)
+        assert arenas is not None
+
+        first = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        second = arenas.arena_for_round(make_round_context(hp_pct=12.5, mana_pct=-10.0))
+
+        assert first is second
+        assert arenas.arena_for_round(make_round_context(hp_pct=95.0)) is not first
+
+    def test_the_tier_and_attributes_reach_every_round_arena(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        body = dict(stats.NEUTRAL_ATTRIBUTES) | {"dex": 80.0}
+        arenas = stats.conditional_arenas([gated], 3, body)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+
+        assert held.enemy_power == stats.enemy_power(3)
+        assert held.attributes == body
+
+    def test_a_gated_typed_effect_types_the_strike_on_every_round(self) -> None:
+        """R12 (RFC 0012 A3): the strike is typed by the skill, so a round whose gate does not hold is typed too."""
+        gated = make_simple(target="verb.strike.power", op="mul", value=1.2, when=HP_LOW, damage_type="heat")
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert arenas.base.strike_type is DamageType.HEAT
+        assert held.strike_type is DamageType.HEAT
+        assert not_held.strike_type is DamageType.HEAT
+        assert not_held.stats == stats.arena_for(None, 0).stats
+
+    def test_the_enemy_resist_reaches_every_round_arena(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="mul", value=1.2, when=HP_LOW, damage_type="heat")
+        arenas = stats.conditional_arenas([gated], 0, enemy_resist=RESIST_HEAT_HALF)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert dict(arenas.base.enemy_resist) == dict(RESIST_HEAT_HALF)
+        assert dict(held.enemy_resist) == dict(RESIST_HEAT_HALF)
+        assert dict(not_held.enemy_resist) == dict(RESIST_HEAT_HALF)
+        assert stats.strike_damage_multiplier(not_held) == pytest.approx(0.5)
+
+    def test_without_a_resist_every_round_arena_resists_nothing(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+
+        assert dict(arenas.base.enemy_resist) == {}
+        assert dict(arenas.arena_for_round(make_round_context(hp_pct=30.0)).enemy_resist) == {}

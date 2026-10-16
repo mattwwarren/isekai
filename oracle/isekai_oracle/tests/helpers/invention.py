@@ -87,7 +87,15 @@ async def _skill_count(session: AsyncSession, actor: str) -> int:
     return int(result.scalar_one())
 
 
-def verdict(code: str, delta: float) -> BalanceVerdict:
+def verdict(code: str, delta: float, *, unmodeled_fields: tuple[str, ...] = ()) -> BalanceVerdict:
+    """A stub verdict; naming ``unmodeled_fields`` flags it ``unmodeled``.
+
+    RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md.
+
+    Used where ``check.check_balance`` is replaced, so the flag can only come
+    from the stub: ``test_invention_service``'s gate-event cases and
+    ``test_evaluation``'s ``_balance_layer`` case.
+    """
     return BalanceVerdict(
         code=code,
         baseline_win_rate=0.5,
@@ -95,6 +103,8 @@ def verdict(code: str, delta: float) -> BalanceVerdict:
         delta=delta,
         band=NORMAL_BAND,
         policy="dodge_strike",
+        unmodeled=bool(unmodeled_fields),
+        unmodeled_fields=unmodeled_fields,
     )
 
 

@@ -23,27 +23,48 @@ invention replies that are bare JSON with an ``effects`` array, and the
 across the ``capture`` and ``rerun-1024`` phases). The link-message frames and
 the 2026-09-19 schema captures are not in it: nothing prices them through the
 validator.
+
+RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) prices an effect's
+``when`` by how often the condition holds in a baseline fight, so the 19
+fixtures that carry one no longer price as they did. The old file stays
+immutable and keeps pinning the 13 that carry neither a drawback nor a ``when``.
+``fixtures/budget/post_a5_resolutions.json`` holds the 19 conditional ids at
+tiers 0 and 3, one JSON line per ``(id, tier)``, priced under the pinned
+synthetic ``GOLDEN_HISTORY`` (Decisions R-C), never under the live sim: those
+rows are a function of the pricing code and that literal only.
+
+The one sim-to-fraction pin is ``EXPECTED_HOLD_FRACTIONS``, asserted against
+the live ``check.hold_fraction``. Its values depend on ``stats.ENEMY_BASE_POWER``,
+``stats.ENEMY_POWER_PER_TIER``, ``fight.DODGE_WINDOW_REFERENCE_MS``,
+``fight.MAX_ROUNDS``, ``check.CHECK_SEED`` and ``fight.DEFAULT_TRIALS`` (and on
+the policies themselves): regenerate ``EXPECTED_HOLD_FRACTIONS`` in the same
+change as a sim retune, and nothing else here.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import TypeAdapter
 
+from isekai_oracle.balance import check, modeled
 from isekai_oracle.contract import validate as contract_validate
-from isekai_oracle.contract.effect import Effect
+from isekai_oracle.contract.common import Verb, condition_leaves
+from isekai_oracle.contract.effect import AuraEffect, Effect, SimpleEffect
 from isekai_oracle.invention import client as invention_client
 from isekai_oracle.invention.evaluation import read_rows
 from isekai_oracle.skills import budget
+from isekai_oracle.tests.helpers.sim_history import History, make_round_context, patch_history
 
 BUDGETS = (0.1, 0.25, 0.5, 1.0, 1.5, 3.5)
+POST_A5_TIERS = (0, 3)
 
 GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "pre_net_resolutions.json"
+POST_A5_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a5_resolutions.json"
 SWEEP_ROWS_PATH = (
     Path(__file__).resolve().parents[5] / "docs" / "evaluations" / "2026-10-14-invention-sweep" / "sample-rows.jsonl"
 )
@@ -101,6 +122,133 @@ RECORDED_IDS = (*SKILL_IDS, *EFFECT_IDS, *INVENTION_IDS, *SWEEP_IDS)
 DRAWBACK_IDS = frozenset({"skill/01_basic", "skill/04_taught", "skill/05_lent", "effect/01_simple_add"})
 NO_DRAWBACK_IDS = tuple(fixture_id for fixture_id in RECORDED_IDS if fixture_id not in DRAWBACK_IDS)
 
+# The fixtures carrying a non-null ``when`` on some effect, and the rest.
+CONDITIONAL_IDS = (
+    "skill/02_with_lineage",
+    "skill/03_social",
+    "effect/02_simple_mul_conditional",
+    "effect/03_simple_set_while",
+    "effect/06_aura",
+    "effect/10_when_every_event_field",
+    "effect/11_when_world_fields",
+    "effect/12_aura_when_world_field",
+    "invention/be5906c01baecd64",
+    "invention/eb15d87e24de8510",
+    "sweep/A-1/capture",
+    "sweep/A-2/capture",
+    "sweep/A-3/capture",
+    "sweep/B-1/capture",
+    "sweep/B-2/rerun-1024",
+    "sweep/B-3/capture",
+    "sweep/C-1/capture",
+    "sweep/C-2/capture",
+    "sweep/C-3/capture",
+)
+UNCONDITIONAL_IDS = (
+    "skill/01_basic",
+    "skill/04_taught",
+    "skill/05_lent",
+    "effect/01_simple_add",
+    "effect/04_chain",
+    "effect/05_convert",
+    "effect/07_attr_con",
+    "effect/08_attr_lck",
+    "effect/09_simple_typed",
+    "effect/13_shape_at_lower_bounds",
+    "effect/14_shape_at_upper_bounds",
+    "effect/15_shape_shock",
+    "effect/16_shape_dark_reserved",
+    "effect/17_shape_light_reserved",
+    "invention/8fc4d9ce6f05830d",
+    "invention/by_motif/dodge_burst",
+    "invention/by_motif/dodge_then_strike",
+)
+# Neither a drawback nor a ``when``: these price exactly as the pre-netting golden says (C1).
+BYTE_IDENTICAL_IDS = tuple(fixture_id for fixture_id in NO_DRAWBACK_IDS if fixture_id not in CONDITIONAL_IDS)
+# The conditional fixtures whose ``when`` reads ``last_verbs`` somewhere.
+LAST_VERBS_IDS = (
+    "effect/10_when_every_event_field",
+    "invention/be5906c01baecd64",
+    "invention/eb15d87e24de8510",
+    "sweep/A-1/capture",
+    "sweep/A-2/capture",
+    "sweep/A-3/capture",
+    "sweep/B-1/capture",
+    "sweep/B-2/rerun-1024",
+    "sweep/B-3/capture",
+    "sweep/C-1/capture",
+    "sweep/C-2/capture",
+    "sweep/C-3/capture",
+)
+
+# Decisions R-C: the priced post-A5 goldens come from this pinned synthetic
+# history, never from the live sim. Each context differs from a fresh fight's
+# in one field, and the counts are out of 100 so every fraction is exact.
+FRESH = make_round_context()
+DODGE_STRIKE_STRIKE = make_round_context(last_verbs=(Verb.DODGE, Verb.STRIKE, Verb.STRIKE))
+LOW_HP = make_round_context(hp_pct=30.0)
+MID_HP = make_round_context(hp_pct=50.0)
+TIRED = make_round_context(exhaustion=50.0)
+LOW_WILL = make_round_context(target_will_pct=30.0)
+
+GOLDEN_HISTORY: dict[str, History] = {
+    "dodge_strike": {FRESH: 15, DODGE_STRIKE_STRIKE: 30, LOW_HP: 10, MID_HP: 40, TIRED: 5},
+    "talker": {FRESH: 60, LOW_WILL: 40},
+}
+GOLDEN_HISTORY_BY_TIER: dict[int, dict[str, History]] = {
+    # At tier 3 no baseline round sits under 40% hp: ``hp_pct lt 40`` flips from floored to unmeasured.
+    3: {"dodge_strike": {FRESH: 25, DODGE_STRIKE_STRIKE: 30, MID_HP: 40, TIRED: 5}},
+}
+
+# The live sim's fractions behind every modeled ``when`` in the recorded set:
+# ``{fixture id: {effect index: (tier 0, tier 1, tier 2, tier 3) as float.hex()}}``.
+# The only artifact a sim retune regenerates (see the module docstring).
+_NEVER = ("0x0.0p+0", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0")
+_DODGE_STRIKE_STRIKE_HELD = (
+    "0x1.3c4c660a8e97dp-2",
+    "0x1.2eeffeac53429p-2",
+    "0x1.214611a5d53bap-2",
+    "0x1.134b6d728cea8p-2",
+)
+EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
+    "skill/02_with_lineage": {
+        1: ("0x1.1df362705cecdp-2", "0x1.2b74593b20c1cp-2", "0x1.844e092f7787fp-2", "0x1.02af5608a36dep-2"),
+    },
+    "invention/be5906c01baecd64": {2: _NEVER},
+    "invention/eb15d87e24de8510": {1: _DODGE_STRIKE_STRIKE_HELD},
+    "sweep/A-1/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
+    "sweep/A-2/capture": {0: _NEVER},
+    "sweep/A-3/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
+    "sweep/B-1/capture": {0: _NEVER},
+    "sweep/B-2/rerun-1024": {
+        0: _NEVER,
+        1: _NEVER,
+        3: ("0x1.0e9d790d7ba3fp-1", "0x1.d5ff2bb4099eap-2", "0x1.2c93209aade15p-1", "0x1.01f37e1fb7f53p-1"),
+    },
+    "sweep/B-3/capture": {
+        2: _NEVER,
+        3: ("0x1.001a5930c560bp-2", "0x1.53acbd68929e1p-4", "0x1.37ede59f3ec21p-7", "0x1.cd11f5e4e2552p-10"),
+    },
+    "sweep/C-1/capture": {0: _NEVER, 1: _NEVER},
+    "sweep/C-2/capture": {1: _NEVER, 2: _NEVER},
+    "sweep/C-3/capture": {
+        1: _NEVER,
+        2: ("0x1.03c890fe5138ap-1", "0x1.c089259151a30p-2", "0x1.5bcf81d68352ap-2", "0x1.e410089b56b5cp-3"),
+    },
+}
+
+# ``(id, tier, budget)`` rows the post-A5 golden resolves ``unreachable`` and the pre-netting one did not (R-D).
+NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset(
+    {
+        ("effect/06_aura", 0, 0.5),
+        ("effect/06_aura", 3, 0.5),
+        ("effect/12_aura_when_world_field", 0, 0.5),
+        ("effect/12_aura_when_world_field", 3, 0.5),
+        ("sweep/C-2/capture", 0, 0.5),
+        ("sweep/C-2/capture", 3, 0.5),
+    }
+)
+
 
 def _effects_of_reply(reply: object) -> list[Effect] | None:
     """The effect list of a recorded model reply, or ``None`` when the reply is not a bare skill draft."""
@@ -138,11 +286,11 @@ def load_recorded_effects() -> dict[str, list[Effect]]:
     return recorded
 
 
-def snapshot(effects: Sequence[Effect]) -> dict[str, Any]:
-    """What the budget prices and resolves for these effects, floats as exact hex."""
+def snapshot(effects: Sequence[Effect], tier: int | None = None) -> dict[str, Any]:
+    """What the budget prices and resolves for these effects at ``tier``, floats as exact hex."""
     resolutions: dict[str, Any] = {}
     for allowance in BUDGETS:
-        resolution = budget.resolve_budget(effects, allowance)
+        resolution = budget.resolve_budget(effects, allowance, tier=tier)
         resolutions[str(allowance)] = {
             "scaled_by": float(resolution.scaled_by).hex(),
             "power_total": float(resolution.power_total).hex(),
@@ -150,9 +298,15 @@ def snapshot(effects: Sequence[Effect]) -> dict[str, Any]:
             "effects": [effect.model_dump(by_alias=True, mode="json") for effect in resolution.effects],
         }
     return {
-        "normalized": [float(budget.normalize_effect(effect)).hex() for effect in effects],
+        "normalized": [float(budget.normalize_effect(effect, tier=tier)).hex() for effect in effects],
         "resolutions": resolutions,
     }
+
+
+def post_a5_row(fixture_id: str, effects: Sequence[Effect], tier: int) -> dict[str, Any]:
+    """One post-A5 golden line, as it round-trips through JSON."""
+    loaded: dict[str, Any] = json.loads(json.dumps({"id": fixture_id, "tier": tier, **snapshot(effects, tier=tier)}))
+    return loaded
 
 
 def _goldens() -> dict[str, dict[str, Any]]:
@@ -161,21 +315,191 @@ def _goldens() -> dict[str, dict[str, Any]]:
     return {row["id"]: row for row in rows}
 
 
+def _post_a5_goldens() -> dict[tuple[str, int], dict[str, Any]]:
+    lines = POST_A5_GOLDENS_PATH.read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line.strip()]
+    return {(row["id"], row["tier"]): row for row in rows}
+
+
+def _whens(effects: Sequence[Effect]) -> Iterator[tuple[int, SimpleEffect | AuraEffect]]:
+    for index, effect in enumerate(effects):
+        if isinstance(effect, SimpleEffect | AuraEffect) and effect.when is not None:
+            yield index, effect
+
+
+def _reads_last_verbs(effect: SimpleEffect | AuraEffect) -> bool:
+    assert effect.when is not None
+    return any(leaf.field == "last_verbs" for leaf in condition_leaves(effect.when))
+
+
 def test_the_recorded_fixture_set_is_exactly_the_known_ids() -> None:
     assert len(RECORDED_IDS) == len(set(RECORDED_IDS)) == 36
     assert set(load_recorded_effects()) == set(RECORDED_IDS)
     assert set(_goldens()) == set(RECORDED_IDS)
+    post = _post_a5_goldens()
+    assert set(_goldens()) | {row_id for row_id, _ in post} == set(RECORDED_IDS)
+    assert set(post) == {(row_id, tier) for row_id in CONDITIONAL_IDS for tier in POST_A5_TIERS}
+
+
+def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
+    recorded = load_recorded_effects()
+    carrying = {fixture_id for fixture_id, effects in recorded.items() if any(True for _ in _whens(effects))}
+
+    assert set(UNCONDITIONAL_IDS) == set(recorded) - carrying
+    assert set(CONDITIONAL_IDS) == carrying
+    assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 17, 13)
+    assert {
+        fixture_id
+        for fixture_id in CONDITIONAL_IDS
+        if any(_reads_last_verbs(e) for _, e in _whens(recorded[fixture_id]))
+    } == set(LAST_VERBS_IDS)
+    assert DRAWBACK_IDS.isdisjoint(CONDITIONAL_IDS)
 
 
 class TestNoDrawbackIsByteIdentical:
-    @pytest.mark.parametrize("fixture_id", NO_DRAWBACK_IDS)
-    def test_no_drawback_fixtures_price_and_resolve_byte_identically(self, fixture_id: str) -> None:
+    @pytest.mark.parametrize("fixture_id", BYTE_IDENTICAL_IDS)
+    def test_unconditional_no_drawback_fixtures_price_and_resolve_byte_identically(self, fixture_id: str) -> None:
         effects = load_recorded_effects()[fixture_id]
         assert not any(budget.is_drawback(effect) for effect in effects)
 
         fresh = json.loads(json.dumps({"id": fixture_id, **snapshot(effects)}))
 
         assert fresh == _goldens()[fixture_id]
+
+
+@pytest.fixture(scope="module")
+def post_a5_rows() -> dict[tuple[str, int], dict[str, Any]]:
+    """Every conditional fixture at tiers 0 and 3, priced once under ``GOLDEN_HISTORY``.
+
+    The root ``monkeypatch`` is function-scoped, so the patch is a
+    ``MonkeyPatch.context()`` of its own, and the caches are cleared after it
+    exits so no synthetic fraction reaches the next test.
+    """
+    recorded = load_recorded_effects()
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch_history(patch, GOLDEN_HISTORY, by_tier=GOLDEN_HISTORY_BY_TIER)
+            return {
+                (fixture_id, tier): post_a5_row(fixture_id, recorded[fixture_id], tier)
+                for fixture_id in CONDITIONAL_IDS
+                for tier in POST_A5_TIERS
+            }
+    finally:
+        check.clear_hold_fraction_caches()
+
+
+class TestConditionalFixturesPostA5:
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", CONDITIONAL_IDS)
+    def test_a_conditional_fixture_prices_as_its_post_a5_golden(
+        self, post_a5_rows: dict[tuple[str, int], dict[str, Any]], fixture_id: str, tier: int
+    ) -> None:
+        assert post_a5_rows[(fixture_id, tier)] == _post_a5_goldens()[(fixture_id, tier)]
+
+    def test_the_golden_history_covers_every_branch_of_r_a(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Never-held (full), rare (floored), common (unfloored) and a tier-dependent flip, each priced."""
+        patch_history(monkeypatch, GOLDEN_HISTORY, by_tier=GOLDEN_HISTORY_BY_TIER)
+        recorded = load_recorded_effects()
+
+        def fraction(fixture_id: str, index: int, tier: int) -> float:
+            effect = recorded[fixture_id][index]
+            assert isinstance(effect, SimpleEffect | AuraEffect)
+            assert effect.when is not None
+            return check.hold_fraction(effect.when, tier)
+
+        # (a) never held, so unmeasured and priced at full
+        assert fraction("invention/be5906c01baecd64", 2, 0) == 0.0
+        # (b) 0 < f < floor, so floored
+        assert fraction("skill/02_with_lineage", 1, 0) == 0.10
+        assert fraction("sweep/B-3/capture", 3, 0) == 0.05
+        # (c) f >= floor, so priced unfloored
+        assert fraction("invention/eb15d87e24de8510", 1, 0) == 0.30
+        assert fraction("sweep/B-2/rerun-1024", 3, 0) == 0.50
+        # (d) a tier-dependent flip: floored at tier 0, unmeasured at tier 3
+        assert fraction("skill/02_with_lineage", 1, 3) == 0.0
+
+    def test_an_unmeasured_condition_prices_as_its_unconditional_twin_and_credits_nothing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Derived, not frozen: whatever the golden says, these rows must equal the twin."""
+        patch_history(monkeypatch, GOLDEN_HISTORY, by_tier=GOLDEN_HISTORY_BY_TIER)
+        goldens = _post_a5_goldens()
+        unmeasured = 0
+        for fixture_id in CONDITIONAL_IDS:
+            for index, effect in _whens(load_recorded_effects()[fixture_id]):
+                for tier in POST_A5_TIERS:
+                    assert effect.when is not None
+                    if check.is_measured(effect.when, tier):
+                        continue
+                    unmeasured += 1
+                    twin = effect.model_copy(update={"when": None})
+                    normalized = goldens[(fixture_id, tier)]["normalized"][index]
+                    assert normalized == float(budget.normalize_effect(twin, tier=tier)).hex()
+                    assert budget._credit(effect, tier) == 0.0
+
+        assert unmeasured > 0
+
+
+def test_the_hold_fractions_behind_the_goldens_are_pinned() -> None:
+    """The one sim-to-fraction pin (Decisions R-C), read off the live sim at every tier."""
+    live: dict[str, dict[int, tuple[str, str, str, str]]] = {}
+    for fixture_id in CONDITIONAL_IDS:
+        for index, effect in _whens(load_recorded_effects()[fixture_id]):
+            assert effect.when is not None
+            if not modeled.is_modeled(effect.when):
+                continue
+            t0, t1, t2, t3 = (check.hold_fraction(effect.when, tier).hex() for tier in range(4))
+            live.setdefault(fixture_id, {})[index] = (t0, t1, t2, t3)
+
+    assert live == EXPECTED_HOLD_FRACTIONS
+
+
+def test_the_unexercised_last_verbs_class_is_read_off_the_pin() -> None:
+    """Of the 12 ``last_verbs`` fixtures, those carrying a ``last_verbs`` effect no shipped bot holds at any tier.
+
+    Read from ``EXPECTED_HOLD_FRACTIONS``, so it moves only when the pin does;
+    the count is the one the PR body reports (Decisions R-A).
+    """
+    recorded = load_recorded_effects()
+    zero = _NEVER[0]
+    unexercised = {
+        fixture_id
+        for fixture_id in LAST_VERBS_IDS
+        for index, fractions in EXPECTED_HOLD_FRACTIONS.get(fixture_id, {}).items()
+        if _reads_last_verbs(_when_effect(recorded, fixture_id, index)) and set(fractions) == {zero}
+    }
+
+    assert unexercised == {
+        "invention/be5906c01baecd64",
+        "sweep/A-2/capture",
+        "sweep/B-1/capture",
+        "sweep/B-2/rerun-1024",
+        "sweep/B-3/capture",
+        "sweep/C-1/capture",
+        "sweep/C-2/capture",
+        "sweep/C-3/capture",
+    }
+
+
+def _when_effect(recorded: dict[str, list[Effect]], fixture_id: str, index: int) -> SimpleEffect | AuraEffect:
+    effect = recorded[fixture_id][index]
+    assert isinstance(effect, SimpleEffect | AuraEffect)
+    return effect
+
+
+def test_newly_unreachable_rows_are_pinned() -> None:
+    """Decisions R-D: full pricing can newly resolve ``unreachable``; the count is the PR body's."""
+    old = _goldens()
+    newly = {
+        (fixture_id, tier, allowance)
+        for (fixture_id, tier), row in _post_a5_goldens().items()
+        for allowance in BUDGETS
+        if row["resolutions"][str(allowance)]["unreachable"]
+        and not old[fixture_id]["resolutions"][str(allowance)]["unreachable"]
+    }
+
+    assert newly == NEWLY_UNREACHABLE
+    assert ("effect/06_aura", 0, 0.5) in newly
 
 
 def test_exactly_the_known_fixtures_carry_a_drawback() -> None:
@@ -193,9 +517,9 @@ def test_a_pure_drawback_fixture_now_prices_zero_and_is_unscaled(fixture_id: str
     effects = load_recorded_effects()[fixture_id]
     assert all(budget.is_drawback(effect) for effect in effects)
 
-    assert budget.power_total(effects) == 0.0
+    assert budget.power_total(effects, tier=None) == 0.0
     for allowance in BUDGETS:
-        resolution = budget.resolve_budget(effects, allowance)
+        resolution = budget.resolve_budget(effects, allowance, tier=None)
 
         assert resolution.scaled_by == 1.0
         assert resolution.power_total == 0.0

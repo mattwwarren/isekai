@@ -35,6 +35,7 @@ from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import FloorEventKind, RoomKind, SocialBreakState, Verb
+from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
@@ -127,14 +128,20 @@ def grant_skill(session: AsyncSession) -> Callable[..., Awaitable[GrantedSkill]]
     and the column all name the same motif the way a real grant does. Popping it
     is also what stops it colliding with the ``motif_id=`` keyword the
     ``GrantedSkill`` call below already binds.
+
+    ``effects`` is popped the same way, into the skill document rather than a
+    column: a test that grants a skill carrying a ``shape`` (RFC 0012 proposal)
+    names its effects, and ``skill_json=`` would collide with the keyword below.
     """
 
     async def _make(actor: str, **overrides: object) -> GrantedSkill:
         skill_id = str(overrides.pop("id", "") or f"skill:{uuid4()}")
         lineage = [str(parent) for parent in cast("Sequence[object]", overrides.pop("lineage", ()))]
         motif_id = overrides.pop("motif_id", None)
+        effects = cast("Sequence[Effect] | None", overrides.pop("effects", None))
         crossing = make_crossing(actor=actor, **({"motif_id": motif_id} if motif_id is not None else {}))
         skill = make_skill(
+            effects,
             id=skill_id,
             lineage=lineage,
             trigger=crossing.motif_id,
@@ -1197,7 +1204,11 @@ def open_link(link_app: FastAPI) -> Callable[..., LinkSocket]:
 
 
 def hello_frame(
-    seq: int, last_ack: int = 0, actors: list[str] | None = None, run: str | None = None
+    seq: int,
+    last_ack: int = 0,
+    actors: list[str] | None = None,
+    run: str | None = None,
+    capabilities: list[str] | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {"world": settings.world_id, "last_ack": last_ack}
     if actors is not None:
@@ -1205,6 +1216,9 @@ def hello_frame(
     # Omitted rather than null when absent: the contract refuses an explicit null run.
     if run is not None:
         payload["run"] = run
+    # Omitted rather than null for the same reason (RFC 0012 proposal): absent advertises nothing.
+    if capabilities is not None:
+        payload["capabilities"] = capabilities
     return {"type": "hello", "seq": seq, "payload": payload}
 
 

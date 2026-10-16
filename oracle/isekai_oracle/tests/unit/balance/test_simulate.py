@@ -136,3 +136,90 @@ def test_mean_rounds_is_the_mean_of_the_underlying_fights() -> None:
 def test_an_unknown_policy_name_is_refused() -> None:
     with pytest.raises(KeyError):
         fight.simulate(None, "no_such_policy", tier=0, seed=1, n=1)
+
+
+SIXTY = {"target": "verb.strike.power", "op": "set", "value": 60.0}
+LOW_MANA = {"field": "mana_pct", "op": "lt", "value": 30}
+TERRAIN_HEAT = {"field": "terrain", "op": "eq", "value": "heat"}
+
+
+class TestConditionsInTheSim:
+    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` is evaluated per round."""
+
+    @pytest.mark.parametrize(
+        ("policy", "tier", "seed", "expected"),
+        [
+            ("dodge_strike", 1, 7, fight.SimResult(wins=26, losses=94, yields=0, trials=TRIALS, mean_rounds=25.55)),
+            ("talker", 2, 3, fight.SimResult(wins=0, losses=82, yields=38, trials=TRIALS, mean_rounds=17.55)),
+        ],
+    )
+    def test_the_baseline_is_unchanged(self, policy: str, tier: int, seed: int, expected: fight.SimResult) -> None:
+        """Pinned on the pre-A5 loop; ``test_calibration.EXPECTED_WIN_RATES`` runs unmodified beside it."""
+        assert fight.simulate(None, policy, tier=tier, seed=seed, n=TRIALS) == expected
+
+    def test_a_skill_with_no_when_is_unchanged(self) -> None:
+        skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
+
+        assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS) == fight.SimResult(
+            wins=97, losses=23, yields=0, trials=TRIALS, mean_rounds=15.908333333333333
+        )
+
+    def test_a_skill_with_no_when_takes_the_static_arena(self) -> None:
+        skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
+        tally, rounds = fight._tally(
+            stats.arena_for(skill.effects, 1), policies.dodge_strike, seed=7, n=TRIALS, per_round=None
+        )
+
+        result = fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS)
+
+        assert (result.wins, result.losses, result.yields) == (
+            tally[fight.FightOutcome.WIN],
+            tally[fight.FightOutcome.LOSS],
+            tally[fight.FightOutcome.YIELD],
+        )
+        assert result.mean_rounds == rounds / TRIALS
+
+    def test_an_unmodeled_when_is_applied_always(self) -> None:
+        conditional = make_skill([make_simple(**SIXTY, when=TERRAIN_HEAT)])
+        twin = make_skill([make_simple(**SIXTY)])
+
+        assert fight.simulate(conditional, "dodge_strike", tier=2, seed=11, n=TRIALS) == fight.simulate(
+            twin, "dodge_strike", tier=2, seed=11, n=TRIALS
+        )
+
+    def test_a_modeled_when_sits_between_the_baseline_and_the_permanent_twin(self) -> None:
+        baseline = fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS)
+        gated = fight.simulate(
+            make_skill([make_simple(**SIXTY, when=LOW_MANA)]), "dodge_strike", tier=2, seed=11, n=TRIALS
+        )
+        permanent = fight.simulate(make_skill([make_simple(**SIXTY)]), "dodge_strike", tier=2, seed=11, n=TRIALS)
+
+        assert gated != baseline
+        assert gated != permanent
+        assert baseline.win_rate < gated.win_rate < permanent.win_rate
+
+    def test_a_last_verbs_gate_is_strictly_weaker_than_its_permanent_twin(self) -> None:
+        """``reckless`` strikes every round, so three straight strikes hold from round four on.
+
+        ``test_fight.TestThePerRoundHook`` pins the same gate on a fixed roll sequence.
+        """
+        gate = {"field": "last_verbs", "op": "eq", "value": ["strike", "strike", "strike"]}
+        gated = fight.simulate(make_skill([make_simple(**SIXTY, when=gate)]), "reckless", tier=3, seed=11, n=TRIALS)
+        permanent = fight.simulate(make_skill([make_simple(**SIXTY)]), "reckless", tier=3, seed=11, n=TRIALS)
+
+        assert gated.win_rate <= permanent.win_rate
+        assert gated.mean_rounds > permanent.mean_rounds
+
+    def test_simulate_gates_a_never_held_modeled_when_rather_than_applying_it(self) -> None:
+        """The boundary R-A must not cross: applying an unmeasured condition always is ``check_balance``'s copy.
+
+        Called directly, ``simulate`` gates every modeled ``when`` per round, so
+        one that never holds in the fight never fires and equals the baseline.
+        """
+        never = {"field": "last_verbs", "op": "eq", "value": ["observe", "observe", "observe"]}
+        skill = make_skill([make_simple(**SIXTY, when=never)])
+
+        gated = fight.simulate(skill, "dodge_strike", tier=2, seed=11, n=TRIALS)
+
+        assert gated == fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS)
+        assert gated != fight.simulate(make_skill([make_simple(**SIXTY)]), "dodge_strike", tier=2, seed=11, n=TRIALS)

@@ -1,0 +1,10 @@
+{
+  "_reason": "hello.capabilities is an array (RFC 0012 proposal), not one bare capability string",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": "shape_effect"
+  }
+}

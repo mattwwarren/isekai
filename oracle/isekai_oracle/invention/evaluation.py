@@ -44,7 +44,7 @@ from urllib.parse import urlsplit
 import httpx
 import jsonschema
 
-from isekai_oracle.balance import check
+from isekai_oracle.balance import check, modeled
 from isekai_oracle.balance.stats import PLAYER_STATS
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.effect import Effect, SimpleEffect
@@ -95,9 +95,13 @@ SIMULATED_NOW = "simulated_now"
 """``balance_source`` for a verdict this code computed, not one read off a job row."""
 
 BALANCE_INTERPRETS_COMPOSITIONAL_AND_WHEN = False
-"""Measured, not assumed: ``balance.stats.apply_effects`` resolves only a ``SimpleEffect`` whose target
-is a ``PLAYER_STATS`` key, unconditionally, so ``when``, ``duration`` and the chain, convert and aura
-forms never move a simulated fight. ``test_evaluation.TestBalanceInterpretation`` pins each half."""
+"""Measured, not assumed: the balance sim resolves only a ``SimpleEffect`` whose target is a
+``PLAYER_STATS`` key, so ``duration`` and the chain, convert and aura forms never move a simulated
+fight. Since RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) it evaluates a ``when`` per
+round only for the measured set: a condition over the modeled fields that some shipped bot holds
+(``balance.check.is_measured``); every other ``when`` is applied always and flags the verdict
+``unmodeled``. Still False, because most of what the name covers is still unseen.
+``test_evaluation.TestBalanceInterpretation`` pins each half."""
 
 _OFFER_PREFIX = "offer:"
 _ID = r"[\w-]+"
@@ -141,8 +145,11 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "balance_dominant",
         "balance_harmful",
         "balance_inert_pass",
+        "balance_unmodeled",
         "balance_effects_interpreted",
+        # legacy name: counts carried conditions
         "balance_effects_condition_ignored",
+        "balance_effects_condition_unmodeled",
         "balance_effects_form_ignored",
         "balance_sees_compositional_and_when",
     }
@@ -332,14 +339,24 @@ def shape_counts(document: object) -> dict[str, object]:
 def balance_interpretation(effects: Sequence[Effect]) -> dict[str, int]:
     """How many effects the balance simulator reads, and how many it ignores, by reason.
 
-    Interpreted is a ``SimpleEffect`` on a ``PLAYER_STATS`` key; its ``when``
-    is ignored (counted). A chain, convert or aura effect is never read
-    (counted). A simple effect on a stat the simulator lacks is neither.
+    Interpreted is a ``SimpleEffect`` on a ``PLAYER_STATS`` key. A chain,
+    convert or aura effect is never read (counted). A simple effect on a stat
+    the simulator lacks is neither.
+
+    ``balance_effects_condition_ignored`` counts interpreted effects carrying
+    a ``when``; it keeps its pre-A5 computation under its legacy name so a
+    rate compares across the A5 boundary. ``balance_effects_condition_unmodeled``
+    (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md) counts the
+    interpreted effects whose ``when`` reads a field the sim does not model:
+    static and tier-free, so a modeled condition no bot ever holds is not in
+    it. That dynamic class shows in ``balance_unmodeled`` and in each
+    ``balance_tiers`` row's ``unmodeled_fields``.
     """
     interpreted = [effect for effect in effects if isinstance(effect, SimpleEffect) and effect.target in PLAYER_STATS]
     return {
         "balance_effects_interpreted": len(interpreted),
         "balance_effects_condition_ignored": sum(1 for effect in interpreted if effect.when is not None),
+        "balance_effects_condition_unmodeled": sum(1 for effect in interpreted if modeled.unmodeled_fields([effect])),
         "balance_effects_form_ignored": sum(1 for effect in effects if not isinstance(effect, SimpleEffect)),
     }
 
@@ -485,6 +502,8 @@ def _balance_layer(skill: Skill, context: JudgeContext) -> dict[str, object]:
         "balance_dominant": harsher.code == check.DOMINANT,
         "balance_harmful": harsher.code == check.HARMFUL,
         "balance_inert_pass": accepted and all(verdict.delta == 0.0 for verdict in verdicts),
+        # The same derivation ``service._judge`` gives the gate event: the union over both tiers.
+        "balance_unmodeled": check.merge_unmodeled(verdicts)[0],
         **balance_interpretation(skill.effects),
     }
 

@@ -1,0 +1,120 @@
+"""What one socket's game can read, and the gate it puts on what the oracle sends it (RFC 0012 proposal, #739).
+
+Each side of the link lists on its ``hello`` what it can read
+(``hello.capabilities``): the game ``shape_effect``, the oracle
+``world_shaped``. The oracle puts its own list in the reply ``hello`` only when
+the game's ``hello`` carried the field, so a game from before the field gets
+the hello it always got, and the order "oracle on every instance first, then
+installed game builds" is safe for an older game against a newer oracle.
+
+A grant or an offer candidate whose skill carries a ``shape`` is withheld
+unless this socket's game declared ``shape_effect``. Nothing closes the socket
+for it: a withheld grant is never recorded as dispatched, so it stays owed in
+Postgres and every later send re-evaluates it -- the next ``hello``'s resend
+included -- while the ack bookkeeping, which walks only dispatched grants, never
+waits on it. A withheld candidate is dropped from its offer; an offer left with
+none goes out exhausted, since the contract ties ``exhausted`` to an empty list
+and the game's canned fallback owns that case.
+
+State is per socket: ``api/link.py``'s ``_Connection`` holds one of these, and
+each ``hello`` replaces what it declared, so a new connection starts with
+nothing declared. ``skill_needs`` is the one predicate; a later gated form adds
+its capability there.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+
+from isekai_oracle.contract.effect import ShapeEffect
+from isekai_oracle.contract.link_message import CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED, Capability
+from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.logging import get_logging_context
+
+LOGGER = logging.getLogger(__name__)
+
+ORACLE_ADVERTISES: tuple[Capability, ...] = (CAPABILITY_WORLD_SHAPED,)
+"""What this oracle can read, as its reply ``hello`` lists it: the ``world_shaped`` frame."""
+
+GRANT_SURFACE = "grant"
+OFFER_SURFACE = "offer"
+
+
+def skill_needs(skill: Skill) -> Capability | None:
+    """The capability a game must have declared to be sent ``skill``, or ``None`` when any game can read it.
+
+    A skill carrying a ``shape`` effect anywhere in its flat effect list needs
+    ``shape_effect``: a game from before the form refuses the whole frame.
+    """
+    if any(isinstance(effect, ShapeEffect) for effect in skill.effects):
+        return CAPABILITY_SHAPE_EFFECT
+    return None
+
+
+class GameCapabilities:
+    """The capabilities one socket's game declared on its latest ``hello``, and the sends they permit.
+
+    ``None`` means the game's hello carried no ``capabilities`` field (or none
+    has arrived yet), which advertises nothing and earns no reply field. Each
+    withheld skill is logged once per ``(surface, skill_id)`` for the socket's
+    lifetime: a resend withholds the same grant on every ``hello`` and reply.
+    """
+
+    def __init__(self, world: str) -> None:
+        self._world = world
+        self._declared: frozenset[Capability] | None = None
+        self._logged: set[tuple[str, str]] = set()
+
+    def declare(self, advertised: Sequence[Capability] | None) -> None:
+        """Replace what the game declared with what its latest ``hello`` carried; ``None`` declares nothing."""
+        self._declared = None if advertised is None else frozenset(advertised)
+
+    def reply(self) -> list[Capability] | None:
+        """The oracle's own list for its reply ``hello``, or ``None`` to leave the field out.
+
+        Sent only to a game whose own ``hello`` carried the field: that game
+        has a reader for it, and an older one would refuse the key.
+        """
+        return None if self._declared is None else list(ORACLE_ADVERTISES)
+
+    def permits(self, skill: Skill) -> bool:
+        """Whether this socket's game can read a frame carrying ``skill``."""
+        needs = skill_needs(skill)
+        return needs is None or (self._declared is not None and needs in self._declared)
+
+    def filter_grants(self, grants: Sequence[tuple[str, Skill]]) -> list[tuple[str, Skill]]:
+        """The ``(actor, skill)`` grants this game can read, in order; each one withheld is logged."""
+        kept: list[tuple[str, Skill]] = []
+        for actor, skill in grants:
+            if self._passes(GRANT_SURFACE, actor, skill):
+                kept.append((actor, skill))
+        return kept
+
+    def filter_candidates(self, actor: str, candidates: Sequence[Skill]) -> tuple[list[Skill], bool]:
+        """The offer candidates this game can read, in order, and the ``exhausted`` flag they then carry.
+
+        ``exhausted`` is recomputed from what is left: an offer whose every
+        candidate was withheld goes out as ``([], True)`` rather than not at all.
+        """
+        kept = [skill for skill in candidates if self._passes(OFFER_SURFACE, actor, skill)]
+        return kept, not kept
+
+    def _passes(self, surface: str, actor: str, skill: Skill) -> bool:
+        if self.permits(skill):
+            return True
+        key = (surface, skill.id)
+        if key not in self._logged:
+            self._logged.add(key)
+            LOGGER.info(
+                "link_capability_withheld",
+                extra={
+                    **get_logging_context(),
+                    "world": self._world,
+                    "surface": surface,
+                    "actor": actor,
+                    "skill_id": skill.id,
+                    "needs": skill_needs(skill),
+                },
+            )
+        return False

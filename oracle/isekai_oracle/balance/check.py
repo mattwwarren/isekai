@@ -7,23 +7,49 @@ their random draws and the difference between them is the skill, not the noise.
 The band is per decay class rather than global: fast decay is the narrowest
 band, normal the middle, and slow -- the closest to permanent -- the widest.
 See ``BANDS`` for the ticket's literal thresholds.
+
+Conditions (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). A modeled
+``when`` (``modeled.is_modeled``) is priced and gated by its *hold fraction*:
+the share of baseline rounds in which it holds, measured before any skill is
+simulated, from skill-less fights (``fight.round_history``) at ``CHECK_SEED``
+and ``fight.DEFAULT_TRIALS``, as pooled integer counts per policy, maximum
+over ``HOLD_POLICIES``. Baseline-only and policy-free on purpose: a fraction
+measured with the skill applied would move with the skill's own values, and
+the budget's bisection would chase it.
+
+``is_measured`` is the one predicate for "the sim can price and gate this":
+modeled, and held in at least one baseline round. Everything else is
+*unmeasured* -- an unmodeled field, a modeled condition no shipped bot ever
+satisfies at the tier, an empty ``any`` -- and is priced at full, banks no
+credit as a drawback, is applied always in the check's sim run, and flags the
+verdict ``unmodeled``. ``skills.budget`` asks it at the validator's
+``difficulty_tier`` (and treats a missing tier as unmeasured); ``check_balance``
+asks it at the crossing's tier, which ``invention.service`` and
+``invention.evaluation`` set to each tier ``balance_tiers`` names, so the flag
+describes the gate tier and a consumer that wants "any tier" merges both
+verdicts with ``merge_unmodeled``.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from functools import cache
+from functools import cache, lru_cache
 from typing import Literal
 
-from isekai_oracle.balance import fight
+from pydantic import TypeAdapter
+
+from isekai_oracle.balance import fight, modeled
 from isekai_oracle.balance.policies import DODGE_STRIKE, TALKER
-from isekai_oracle.contract.common import DecayClass, Verb
+from isekai_oracle.contract.common import WHEN_CONDITION_FIELDS, Condition, DecayClass, Verb
+from isekai_oracle.contract.effect import AuraEffect, Effect, SimpleEffect
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 
 LOGGER = logging.getLogger(__name__)
 
@@ -56,10 +82,31 @@ FAMILY_POLICIES: dict[MotifFamily, str] = {
     "other": DODGE_STRIKE,
 }
 
+HOLD_POLICIES: tuple[str, ...] = tuple(sorted(set(FAMILY_POLICIES.values())))
+"""The bots a hold fraction is measured over: exactly those ``policy_for`` can name.
+
+``policies.RECKLESS`` is deliberately outside it: no motif family maps to it
+and it exists as the calibration floor. A consequence: ``last_verbs`` of three
+strikes is held by neither of these (``dodge_strike`` dodges every third
+round, ``talker`` never strikes), so it is unmeasured although ``reckless``
+would hold it every round.
+"""
+
+HOLD_FRACTION_CACHE_MAXSIZE = 512
+"""Bounded because the key is model-authored: continuous thresholds make the key space unbounded."""
+
+_CONDITION_ADAPTER: TypeAdapter[Condition] = TypeAdapter(Condition)
+
 
 @dataclass(frozen=True)
 class BalanceVerdict:
-    """Whether a skill may be granted, and the two win rates that decided it."""
+    """Whether a skill may be granted, and the two win rates that decided it.
+
+    ``unmodeled`` is set when some ``when`` was unmeasured at this verdict's
+    tier (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md);
+    ``unmodeled_fields`` names the fields it read, sorted. Two fields, because
+    an empty ``any`` is unmeasured with no field to name.
+    """
 
     code: str
     baseline_win_rate: float
@@ -67,6 +114,8 @@ class BalanceVerdict:
     delta: float
     band: tuple[float, float]
     policy: str
+    unmodeled: bool = False
+    unmodeled_fields: tuple[str, ...] = ()
 
     @property
     def accepted(self) -> bool:
@@ -96,10 +145,77 @@ def policy_for(motif_id: str) -> str:
     return FAMILY_POLICIES[motif_family(motif_id)]
 
 
+def hold_fraction(condition: Condition, tier: int) -> float:
+    """The largest share of baseline rounds, over ``HOLD_POLICIES``, in which ``condition`` holds.
+
+    ``tier`` is clamped to ``[0, MAX_DIFFICULTY_TIER]`` before the cache, so
+    an out-of-range tier neither misses nor grows it. The key is the
+    condition's canonical dump, never an effect's identity. Lazy: a policy's
+    history is computed on the first miss at its tier and kept for the process
+    lifetime (``clear_hold_fraction_caches`` drops both caches). There is no
+    lock: concurrent cold misses recompute the same value, costing only
+    duplicate CPU.
+    """
+    clamped = min(max(tier, 0), MAX_DIFFICULTY_TIER)
+    return _hold_fraction_of(condition.model_dump_json(by_alias=True), clamped)
+
+
+def is_measured(condition: Condition, tier: int) -> bool:
+    """True when the sim can price and gate ``condition``: every leaf modeled, and held in some baseline round.
+
+    The one predicate; ``skills.budget`` and ``check_balance`` are its only
+    callers. A condition with an unmodeled leaf never computes a history.
+    """
+    return modeled.is_modeled(condition) and hold_fraction(condition, tier) > 0.0
+
+
+def unmeasured_field_names(condition: Condition) -> tuple[str, ...]:
+    """The names an unmeasured condition is flagged with, sorted.
+
+    Its leaves outside the modeled set when it has any; otherwise every leaf it
+    reads (a never-held ``last_verbs`` reports ``("last_verbs",)``); an empty
+    ``any`` reports nothing. Filtered to ``WHEN_CONDITION_FIELDS``, so only a
+    closed-enum name can reach a log line.
+    """
+    outside = modeled.unmodeled_leaf_fields(condition)
+    names = outside or modeled.condition_fields(condition)
+    return tuple(sorted(names & WHEN_CONDITION_FIELDS))
+
+
+def merge_unmodeled(verdicts: Iterable[BalanceVerdict]) -> tuple[bool, tuple[str, ...]]:
+    """The flag over several tiers' verdicts: any flagged, and the sorted union of their names.
+
+    The single derivation the gate event (``invention.service``) and the judged
+    row (``invention.evaluation``) both read, so the two cannot disagree.
+    ``service.harsher_verdict`` returns one verdict and never unions.
+    """
+    flagged = False
+    names: set[str] = set()
+    for verdict in verdicts:
+        flagged = flagged or verdict.unmodeled
+        names.update(verdict.unmodeled_fields)
+    return flagged, tuple(sorted(names))
+
+
+def clear_hold_fraction_caches() -> None:
+    """Drop every cached baseline history and hold fraction (the test suite's reset between tests)."""
+    _history.cache_clear()
+    _hold_fraction_of.cache_clear()
+
+
 def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAULT_TRIALS) -> BalanceVerdict:
+    """Simulate ``skill`` against the baseline at the crossing's tier.
+
+    Each unmeasured ``when`` (``is_measured`` at this tier) is cleared in the
+    copy the sim plays, so the sim applies that effect always; the verdict is
+    flagged ``unmodeled`` and names the fields. The input skill is never
+    mutated, and the baseline run is untouched.
+    """
+    tier = crossing.difficulty_tier
     policy = policy_for(crossing.motif_id)
-    baseline = fight.simulate(None, policy, tier=crossing.difficulty_tier, seed=CHECK_SEED, n=n)
-    with_skill = fight.simulate(skill, policy, tier=crossing.difficulty_tier, seed=CHECK_SEED, n=n)
+    sim_skill, unmodeled, unmodeled_fields = _measure(skill, tier)
+    baseline = fight.simulate(None, policy, tier=tier, seed=CHECK_SEED, n=n)
+    with_skill = fight.simulate(sim_skill, policy, tier=tier, seed=CHECK_SEED, n=n)
 
     delta = with_skill.win_rate - baseline.win_rate
     verdict = BalanceVerdict(
@@ -109,11 +225,61 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
         delta=delta,
         band=BANDS[skill.decay_class],
         policy=policy,
+        unmodeled=unmodeled,
+        unmodeled_fields=unmodeled_fields,
     )
 
     if not verdict.accepted:
         _rejected(verdict, crossing)
     return verdict
+
+
+def _measure(skill: Skill, tier: int) -> tuple[Skill, bool, tuple[str, ...]]:
+    """The skill the sim plays, whether any ``when`` was unmeasured, and the names it read.
+
+    ``model_copy(update=...)`` does not validate, the convention
+    ``budget.scale_toward_neutral`` follows; clearing a ``when`` cannot make a
+    valid effect invalid.
+    """
+    effects: list[Effect] = []
+    unmeasured = False
+    names: set[str] = set()
+    for effect in skill.effects:
+        if (
+            isinstance(effect, SimpleEffect | AuraEffect)
+            and effect.when is not None
+            and not is_measured(effect.when, tier)
+        ):
+            unmeasured = True
+            names.update(unmeasured_field_names(effect.when))
+            effects.append(effect.model_copy(update={"when": None}))
+        else:
+            effects.append(effect)
+    if not unmeasured:
+        return skill, False, ()
+    return skill.model_copy(update={"effects": effects}), True, tuple(sorted(names))
+
+
+@cache
+def _history(policy: str, tier: int) -> Counter[modeled.RoundContext]:
+    """One policy's baseline round contexts at one tier; the key space is the closed ``(policy, tier)`` product."""
+    return fight.round_history(policy, tier=tier, seed=CHECK_SEED, n=fight.DEFAULT_TRIALS)
+
+
+@lru_cache(maxsize=HOLD_FRACTION_CACHE_MAXSIZE)
+def _hold_fraction_of(canonical: str, tier: int) -> float:
+    """``hold_fraction`` keyed on the canonical dump, re-parsed on a miss: a pydantic model is unhashable."""
+    condition = _CONDITION_ADAPTER.validate_json(canonical)
+    return max(_fraction_held(condition, _history(policy, tier)) for policy in HOLD_POLICIES)
+
+
+def _fraction_held(condition: Condition, history: Counter[modeled.RoundContext]) -> float:
+    """Held rounds over all rounds, one division of pooled integer counts; each distinct context evaluated once."""
+    total = sum(history.values())
+    if total == 0:
+        return 0.0
+    held = sum(count for context, count in history.items() if modeled.evaluate_round(condition, context))
+    return held / total
 
 
 def _rejected(verdict: BalanceVerdict, crossing: MotifCrossing) -> None:

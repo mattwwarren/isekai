@@ -67,6 +67,25 @@ func client_actor_when(actor_id: String, done: Callable) -> Actor:
 	return client_arena.actor_for_id(actor_id)
 
 
+## `spawn_client_owned_player()`, then the server builds `doc`, so the floor
+## reaches a client that is already connected. False if the loopback never
+## connected; the caller asserts, as with `spawn_client_owned_player`.
+func build_after_connect(doc: Dictionary) -> bool:
+	if await spawn_client_owned_player() == null:
+		return false
+	server_arena.build_floor(doc)
+	return true
+
+
+## Whether the client's floor overlay (RFC 0012 B8) holds what the server's
+## does, on the same floor. A predicate for `pump_until`; the caller asserts.
+func overlay_synced() -> bool:
+	return (
+		client_arena.floor_index == server_arena.floor_index
+		and client_arena.floor_overlay.snapshot() == server_arena.floor_overlay.snapshot()
+	)
+
+
 ## The late-join sequence (D-JOIN): bind the server, let `build_floor` build
 ## the floor before any client exists, then connect one client, spawn its body
 ## and sync the floor to it. Returns the client's peer id, or -1 if the server
@@ -206,6 +225,24 @@ func add_hostile_beside_reach(suite: GdUnitTestSuite, spawned: Dictionary) -> En
 	hostile.global_position = server_remote.global_position + Vector2(gap, 0.0)
 	suite.assert_bool(server_arena.turn_controller.is_combat_for(server_remote)).is_false()
 	return hostile
+
+
+## The client-to-server ordering sentinel: the remote owner's own
+## `release_block`, sent after a forged RPC. It emits no Event, and once the
+## server has run it every RPC the client sent before it has run too (the
+## reliable channel is ordered), so a case asserts the forged one had no effect
+## only after this returns.
+func sentinel(suite: GdUnitTestSuite, spawned: Dictionary) -> void:
+	var server_remote: PlayerActor = spawned["server_remote"]
+	server_remote.blocking = true
+	(spawned["client_remote"] as PlayerActor).verb_controller.release_block.rpc_id(1)
+	await pump_until(func() -> bool: return not server_remote.blocking)
+	(
+		suite
+		. assert_bool(server_remote.blocking)
+		. override_failure_message("the owner's own sentinel never landed")
+		. is_false()
+	)
 
 
 ## The remote at its anchor with the turn index and its turns taken unchanged.

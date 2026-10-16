@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -17,6 +17,7 @@
 [ext_resource type="Script" path="res://run/run_bottom.gd" id="17_rbtm1"]
 [ext_resource type="Script" path="res://combat/remote_player_protocol.gd" id="18_rp01"]
 [ext_resource type="Script" path="res://run/run_account.gd" id="19_racc1"]
+[ext_resource type="Script" path="res://floors/floor_overlay.gd" id="20_flov1"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_clk01"]
 properties/0/path = NodePath(".:current_tick")
@@ -132,3 +133,9 @@ script = ExtResource("14_fltr1")
 
 [node name="FloorSpawner" type="Node" parent="." unique_id=1327581450]
 script = ExtResource("15_spwn1")
+
+; The floor overlay (RFC 0012 B8), a flat sibling of FloorState. A scene node
+; rather than a field because it carries its own snapshot RPC, which resolves by
+; path, and `/Arena/FloorOverlay` is the same path on every peer.
+[node name="FloorOverlay" type="Node" parent="." unique_id=1327581456]
+script = ExtResource("20_flov1")

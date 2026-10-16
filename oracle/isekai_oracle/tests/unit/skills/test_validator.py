@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
 
+from isekai_oracle.balance.modeled import RoundContext
 from isekai_oracle.contract import validate as contract_validate
 from isekai_oracle.contract.effect import (
     SHAPE_DURATION_OUTSIDE_RANGE,
@@ -31,6 +32,7 @@ from isekai_oracle.tests.helpers.effects import (
     make_simple,
     make_skill_doc,
 )
+from isekai_oracle.tests.helpers.sim_history import make_round_context, patch_history
 
 VALIDATOR_LOGGER = "isekai_oracle.skills.validator"
 
@@ -489,24 +491,65 @@ def test_a_chain_or_convert_error_keeps_the_schema_code(builder: Callable[[], Ef
     ],
     ids=lambda when: when["field"],
 )
-def test_a_world_field_when_is_accepted_and_costed_like_any_conditional(when: dict[str, Any]) -> None:
-    """Held back from the model until #725, so until A5 (#694) prices it, it is any conditional's price.
+def test_a_world_field_when_is_accepted_and_priced_at_full(when: dict[str, Any]) -> None:
+    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the sim models no world field, so A5 prices it at full.
 
-    Asserting the hold-back first means exposing the fields forces this test
-    to be revisited rather than silently pricing a world condition as cheap.
+    Asserting the hold-back first means exposing the fields (#725) forces this
+    test to be revisited.
     """
     assert when["field"] in UNEXPOSED_CONDITION_FIELDS
     world = validator.validate(_skill_with_when(when), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
-    event = validator.validate(
-        _skill_with_when({"field": "hp_pct", "op": "lt", "value": 30}),
-        difficulty_tier=HIGH_TIER,
-        lineage_depth=HIGH_DEPTH,
-    )
+    twin = validator.validate(make_skill_doc([make_simple()]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
 
     assert world.accepted is not None
-    assert event.accepted is not None
-    assert budget.normalize_effect(world.accepted.effects[0]) == budget.normalize_effect(event.accepted.effects[0])
-    assert world.power_total == event.power_total
+    assert twin.accepted is not None
+    assert world.errors == []
+    assert world.power_total == twin.power_total
+    assert world.power_total == budget.normalize_effect(make_simple())
+
+
+LOW_HP_ROUND = make_round_context(hp_pct=30.0)
+FRESH_ROUND = make_round_context()
+HP_LOW_WHEN = {"field": "hp_pct", "op": "lt", "value": 40}
+
+
+@pytest.mark.parametrize(
+    ("history", "factor"),
+    [
+        ({LOW_HP_ROUND: 1, FRESH_ROUND: 1}, 0.5),
+        ({LOW_HP_ROUND: 1, FRESH_ROUND: 9}, 0.25),
+        ({FRESH_ROUND: 1}, 1.0),
+    ],
+    ids=["measured", "floored", "never-held"],
+)
+def test_a_modeled_when_is_priced_by_its_hold_fraction_at_the_validators_tier(
+    monkeypatch: pytest.MonkeyPatch, history: dict[RoundContext, int], factor: float
+) -> None:
+    """``max(f, 0.25)`` of the twin for ``0 < f``; the whole twin for a condition no bot ever holds."""
+    patch_history(monkeypatch, {}, by_tier={HIGH_TIER: {"dodge_strike": history}})
+    conditional = validator.validate(
+        _skill_with_when(HP_LOW_WHEN), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+    twin = validator.validate(make_skill_doc([make_simple()]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert conditional.accepted is not None
+    assert twin.accepted is not None
+    assert conditional.power_total == pytest.approx(twin.power_total * factor)
+
+
+def test_the_validator_prices_at_its_own_difficulty_tier(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[int | None] = []
+    real = budget.resolve_budget
+
+    def spy(effects: Sequence[Effect], allowance: float, *, tier: int | None) -> budget.BudgetResolution:
+        asked.append(tier)
+        return real(effects, allowance, tier=tier)
+
+    monkeypatch.setattr(budget, "resolve_budget", spy)
+
+    validator.validate(_skill_with_when(HP_LOW_WHEN), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert asked == [HIGH_TIER]
 
 
 SHAPE_CODE_CASES = [

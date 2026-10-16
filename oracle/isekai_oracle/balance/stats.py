@@ -15,16 +15,28 @@ retuning either side means retuning both.
 
 Mana never regenerates on its own (D-MANA) -- meditation is the only refill,
 and that lives outside this stat-level sim entirely.
+
+An effect's ``when`` (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md):
+``apply_effects`` builds the static block and applies every simple effect
+regardless of its ``when``. ``conditional_arenas`` is the per-round view: a
+simple effect on a stat the round loop reads whose ``when`` is *modeled*
+(``modeled.is_modeled``) is a gate, re-resolved each round from that round's
+context; an unmodeled ``when`` is applied always, because the sim holds its
+field constant and cannot say when it holds. Deciding that a modeled ``when``
+is *unmeasured* (no shipped bot ever holds it) and must also be applied always
+is ``check``'s job, upstream: it hands the sim a copy of the skill with that
+``when`` cleared.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Final
 
-from isekai_oracle.contract.common import ATTRIBUTES, DamageType, EffectOp, Verb
+from isekai_oracle.balance import modeled
+from isekai_oracle.contract.common import ATTRIBUTES, Condition, DamageType, EffectOp, Verb
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.skills import clamps
 
@@ -167,9 +179,11 @@ def strike_damage_type(effects: Sequence[Effect] | None) -> DamageType | None:
     """The type the sim's strike carries: the last typed ``SimpleEffect`` on ``STRIKE_POWER``, in submission order.
 
     Any such effect counts (R12), whatever its op or sign -- a negative
-    ``add`` included -- and whether or not it has a ``when``, which this sim
-    never reads. A typed effect on any other target is inert here. This is
-    the parity point B4 (#700) must match in the game.
+    ``add`` included -- and whether or not it has a ``when``: the type is the
+    skill's, fixed for the whole fight, so a gated typed effect
+    (``conditional_arenas``) types the strike on a round its gate does not
+    hold too. A typed effect on any other target is inert here. This is the
+    parity point B4 (#700) must match in the game.
     """
     typed = [
         effect.damage_type
@@ -208,6 +222,79 @@ def arena_for(
         attributes=attributes if attributes is not None else NEUTRAL_ATTRIBUTES,
         strike_type=strike_damage_type(effects),
         enemy_resist=enemy_resist if enemy_resist is not None else NO_RESIST,
+    )
+
+
+@dataclass(slots=True)
+class ConditionalArenas:
+    """The stat block per round for a skill with at least one gate, memoized by the gates' truth values.
+
+    ``effects`` is the skill's whole list in submission order and ``gates``
+    the ``(index, condition)`` of each gated effect, so every memoized arena
+    is ``arena_for`` over the effects that apply that round, in their original
+    order: the same rules, the same order, nothing re-derived.
+
+    Every round's arena, ``base`` included, fights ``base``'s
+    ``enemy_resist`` with ``base``'s ``strike_type``, which is
+    ``strike_damage_type`` over the whole list (RFC 0012 A3, R12): a strike is
+    typed by its skill, so a gated typed effect types it on a round its gate
+    does not hold too.
+    """
+
+    base: Arena
+    effects: tuple[Effect, ...]
+    gates: tuple[tuple[int, Condition], ...]
+    tier: int
+    attributes: Mapping[str, float] | None
+    _memo: dict[tuple[bool, ...], Arena] = field(default_factory=dict)
+
+    def arena_for_round(self, context: modeled.RoundContext) -> Arena:
+        truths = tuple(modeled.evaluate_round(condition, context) for _, condition in self.gates)
+        arena = self._memo.get(truths)
+        if arena is None:
+            off = {index for (index, _), holds in zip(self.gates, truths, strict=True) if not holds}
+            applied = [effect for index, effect in enumerate(self.effects) if index not in off]
+            arena = replace(
+                arena_for(applied, self.tier, self.attributes),
+                strike_type=self.base.strike_type,
+                enemy_resist=self.base.enemy_resist,
+            )
+            self._memo[truths] = arena
+        return arena
+
+
+def conditional_arenas(
+    effects: Sequence[Effect] | None,
+    tier: int,
+    attributes: Mapping[str, float] | None = None,
+    enemy_resist: Mapping[DamageType, float] | None = None,
+) -> ConditionalArenas | None:
+    """The per-round resolver for ``effects``, or ``None`` when nothing is gated (the static path).
+
+    A gate is a ``SimpleEffect`` whose ``when`` is modeled and whose target is
+    a ``PLAYER_STATS`` key. A modeled ``when`` on a stat the round loop never
+    reads is inert either way, so it takes the static path and costs nothing
+    per round. ``enemy_resist`` is ``arena_for``'s (RFC 0012 A3).
+    """
+    listed = tuple(effects or ())
+    gates = tuple(
+        (index, effect.when)
+        for index, effect in enumerate(listed)
+        if isinstance(effect, SimpleEffect)
+        and effect.when is not None
+        and effect.target in PLAYER_STATS
+        and modeled.is_modeled(effect.when)
+    )
+    if not gates:
+        return None
+    gated = {index for index, _ in gates}
+    always = [effect for index, effect in enumerate(listed) if index not in gated]
+    return ConditionalArenas(
+        base=replace(arena_for(always, tier, attributes, enemy_resist), strike_type=strike_damage_type(listed)),
+        effects=listed,
+        gates=gates,
+        tier=tier,
+        attributes=attributes,
     )
 
 

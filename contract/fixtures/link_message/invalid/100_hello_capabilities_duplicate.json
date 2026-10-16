@@ -1,0 +1,13 @@
+{
+  "_reason": "hello.capabilities is uniqueItems (RFC 0012 proposal): each capability is advertised once",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": [
+      "shape_effect",
+      "shape_effect"
+    ]
+  }
+}

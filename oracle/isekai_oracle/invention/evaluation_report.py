@@ -101,11 +101,14 @@ SCHEMA_NOTE = (
     "over every call."
 )
 SIMULATOR_NOTE = (
-    "Balance interprets only a simple effect on a stat the simulator models, unconditionally: when and duration "
-    "are ignored, and chain, convert and aura effects are never interpreted. The simulator reads damage_type only "
-    "as the tag on a verb.strike.power effect against an enemy with a resist table, and the balance check's enemy "
-    "resists nothing, so a typed effect scores as its untyped twin; typed effects are not implemented in the game "
-    "until B4 #700, so implemented-or-reachable is not measured for types."
+    "Balance interprets only a simple effect on a stat the simulator models. Its when is evaluated per round "
+    "when it reads only the modeled fields (hp_pct, mana_pct, exhaustion, target_will_pct, last_verbs) and some "
+    "shipped bot holds it at the tier; any other when is unmodeled and applied always, and flags the verdict "
+    "(RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). Duration is ignored, and chain, convert and aura "
+    "effects are never interpreted. The simulator reads damage_type only as the tag on a verb.strike.power effect "
+    "against an enemy with a resist table, and the balance check's enemy resists nothing, so a typed effect scores "
+    "as its untyped twin; typed effects are not implemented in the game until B4 #700, so implemented-or-reachable "
+    "is not measured for types."
 )
 TYPED_EFFECTS_NOTE = (
     "A typed row carries at least one effect whose damage_type is a contract type (typed_effect_count above 0). "
@@ -120,7 +123,8 @@ NOT_CLAIMED = (
     "A small sample is a diagnostic reading, not a ranking of models or prompts.",
     "Balance is the stat-level simulator's verdict at the tiers balance_tiers names for the crossing (the earned "
     "tier and one deeper, capped at the maximum difficulty tier, so a teaching skill at the cap is judged at a "
-    "single tier 3). It ignores when and duration and never interprets chain, convert or aura effects.",
+    "single tier 3). It evaluates a when only over the fields it models and only when some shipped bot holds it, "
+    "applies every other when always, ignores duration, and never interprets chain, convert or aura effects.",
     "Production offer prompts carry the player's per-actor attribute profile and their existing skills; the sweep "
     "uses the untrained default profile plus --existing K golden fixture skills.",
     "A sweep makes one attempt per call with no retry, so no_usable_reply, exhaustion and deadline_hit are a "
@@ -449,7 +453,11 @@ def _effect_forms(rows: Sequence[Row]) -> dict[str, Any]:
         "rows_with_form": {form: with_form[form] for form in EFFECT_FORMS if with_form[form]},
         "balance_effects_seen": seen,
         "balance_interpreted": interpreted,
+        # Legacy key: interpreted effects carrying a when, kept with its pre-A5 meaning.
         "balance_condition_ignored": sum(int(row.get("balance_effects_condition_ignored") or 0) for row in accepted),
+        "balance_condition_unmodeled": sum(
+            int(row.get("balance_effects_condition_unmodeled") or 0) for row in accepted
+        ),
         "balance_form_ignored": form_ignored,
         "balance_not_interpreted": seen - interpreted - form_ignored,
         "simulator": SIMULATOR_NOTE,
@@ -873,7 +881,8 @@ def _form_lines(agg: Mapping[str, Any]) -> list[str]:
         _counts_line("effects by form", forms["effects_by_form"]),
         _counts_line("rows using each form", forms["rows_with_form"]),
         f"- effects on balance-evaluated rows: {forms['balance_effects_seen']}; interpreted "
-        f"{forms['balance_interpreted']} (condition ignored on {forms['balance_condition_ignored']}), form ignored "
+        f"{forms['balance_interpreted']} (condition carried on {forms['balance_condition_ignored']}, unmodeled and "
+        f"applied always on {forms['balance_condition_unmodeled']}), form ignored "
         f"{forms['balance_form_ignored']}, not interpreted {forms['balance_not_interpreted']}",
         f"- {SIMULATOR_NOTE}",
     ]
