@@ -23,17 +23,12 @@ through it. It names no stat key.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
 from isekai_oracle.contract.common import WHEN_CONDITION_FIELDS, Condition, Verb, condition_leaves
 from isekai_oracle.contract.effect import AuraEffect, Effect, SimpleEffect
 from isekai_oracle.motifs.conditions import evaluate_condition
-
-MODELED_CONDITION_FIELDS: frozenset[str] = frozenset(
-    {"hp_pct", "mana_pct", "exhaustion", "target_will_pct", "last_verbs"}
-)
-"""The ``when`` fields the sim's round state varies; ``test_modeled`` partitions ``WHEN_CONDITION_FIELDS`` with it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,13 +54,17 @@ class RoundContext:
         ``last_verbs`` is a list of plain strings, as an ``EventCtx`` dumps it:
         a tuple would never ``eq`` a contract list.
         """
-        return {
-            "hp_pct": self.hp_pct,
-            "mana_pct": self.mana_pct,
-            "exhaustion": self.exhaustion,
-            "target_will_pct": self.target_will_pct,
-            "last_verbs": [None if verb is None else str(verb) for verb in self.last_verbs],
-        }
+        mapping: dict[str, Any] = {}
+        for field in fields(self):
+            value = getattr(self, field.name)
+            if isinstance(value, tuple):
+                value = [None if verb is None else str(verb) for verb in value]
+            mapping[field.name] = value
+        return mapping
+
+
+MODELED_CONDITION_FIELDS: frozenset[str] = frozenset(field.name for field in fields(RoundContext))
+"""The ``when`` fields the sim's round state varies; ``test_modeled`` partitions ``WHEN_CONDITION_FIELDS`` with it."""
 
 
 def condition_fields(condition: Condition) -> frozenset[str]:
