@@ -398,7 +398,14 @@ SHAPE_REPLY = json.dumps(
         "flavor": "The swing leaves the lamp's heat behind it.",
         "effects": [
             {"target": "verb.strike.power", "op": "mul", "value": 1.02, "when": None, "duration": "instant"},
-            {"form": "shape", "verb": "strike", "damage_type": "heat", "radius": 2, "intensity": 12, "duration_ticks": 1400},
+            {
+                "form": "shape",
+                "verb": "strike",
+                "damage_type": "heat",
+                "radius": 2,
+                "intensity": 12,
+                "duration_ticks": 1400,
+            },
         ],
         "costs": {},
         "decay_class": "normal",

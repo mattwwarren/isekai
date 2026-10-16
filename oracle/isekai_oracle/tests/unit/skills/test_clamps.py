@@ -225,7 +225,11 @@ def test_the_a7_shape_clamps_lie_within_the_contract_bounds() -> None:
     assert SHAPE_RADIUS_MIN <= radius_low <= radius_high <= SHAPE_RADIUS_MAX
     assert WORLD_INTENSITY_MIN <= intensity_low <= intensity_high <= WORLD_SCALE_MAX
     assert SHAPE_DURATION_TICKS_MIN <= duration_low <= duration_high <= SHAPE_DURATION_TICKS_MAX
-    assert (radius_low, intensity_low, duration_low) == (SHAPE_RADIUS_MIN, WORLD_INTENSITY_MIN, SHAPE_DURATION_TICKS_MIN)
+    assert (radius_low, intensity_low, duration_low) == (
+        SHAPE_RADIUS_MIN,
+        WORLD_INTENSITY_MIN,
+        SHAPE_DURATION_TICKS_MIN,
+    )
     for bounds in (clamps.SHAPE_RADIUS_CLAMP, clamps.SHAPE_INTENSITY_CLAMP, clamps.SHAPE_DURATION_TICKS_CLAMP):
         assert all(type(bound) is int for bound in bounds)
 

@@ -97,7 +97,7 @@ class TestUnmodeledFields:
         """The sentinel is a code constant outside the ``when`` fields, so no model-authored string is ever named."""
         assert modeled.SHAPE_UNMODELED == "shape"
         assert modeled.SHAPE_UNMODELED not in WHEN_CONDITION_FIELDS
-        assert modeled.UNMODELED_NAMES == WHEN_CONDITION_FIELDS | {modeled.SHAPE_UNMODELED}
+        assert WHEN_CONDITION_FIELDS | {modeled.SHAPE_UNMODELED} == modeled.UNMODELED_NAMES
 
     def test_an_auras_when_counts_but_the_aura_form_does_not(self) -> None:
         assert modeled.unmodeled_fields([make_aura(when=TERRAIN_HEAT)]) == ("terrain",)

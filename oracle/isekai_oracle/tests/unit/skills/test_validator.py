@@ -464,7 +464,9 @@ class TestShapeValidation:
         ]
 
     @pytest.mark.parametrize(
-        "overrides", [{}, SHAPE_AT_CLAMP_MIN, {"damage_type": "shock", "verb": "soothe"}], ids=["defaults", "min", "shock"]
+        "overrides",
+        [{}, SHAPE_AT_CLAMP_MIN, {"damage_type": "shock", "verb": "soothe"}],
+        ids=["defaults", "min", "shock"],
     )
     def test_a_shape_inside_its_clamps_is_accepted(self, overrides: dict[str, Any]) -> None:
         document = make_skill_doc([make_shape(**overrides)])
@@ -488,7 +490,14 @@ class TestShapeValidation:
             ({"intensity": 61}, "clamp"),
             ({"duration_ticks": 7001}, "clamp"),
         ],
-        ids=["radius-contract", "intensity-contract", "duration-contract", "radius-clamp", "intensity-clamp", "duration-clamp"],
+        ids=[
+            "radius-contract",
+            "intensity-contract",
+            "duration-contract",
+            "radius-clamp",
+            "intensity-clamp",
+            "duration-clamp",
+        ],
     )
     def test_past_the_contract_bound_is_s4s_code_and_between_is_a_clamp(
         self, overrides: dict[str, int], code: str
