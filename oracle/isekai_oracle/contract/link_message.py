@@ -54,9 +54,10 @@ Nothing emits it yet.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import Field, TypeAdapter, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from isekai_oracle.contract.backlash import Backlash
 from isekai_oracle.contract.common import (
@@ -86,6 +87,60 @@ SLOTS_FIELD = "slots"
 SLOTS_HELD_FIELD = "held"
 SLOTS_UNLOCKED_FIELD = "unlocked"
 SLOTS_NEXT_PRICE_FIELD = "next_price"
+
+Capability = Literal["shape_effect", "world_shaped"]
+"""One thing a side of the link can read, advertised on its ``hello`` (RFC 0012 proposal).
+
+``shape_effect``: a ``grant`` or ``offer`` whose skill carries a ``shape``; the
+game lists it. ``world_shaped``: the ``world_shaped`` frame; the oracle lists
+it. Closed, so a new member is itself a reader-first change.
+"""
+CAPABILITIES: tuple[Capability, ...] = get_args(Capability)
+CAPABILITY_SHAPE_EFFECT: Capability = "shape_effect"
+CAPABILITY_WORLD_SHAPED: Capability = "world_shaped"
+
+CAPABILITIES_NULL = "capabilities_null"
+"""The pydantic error type an explicit ``capabilities: null`` raises."""
+CAPABILITIES_NOT_A_LIST = "capabilities_not_a_list"
+"""The pydantic error type a ``capabilities`` that is not an array raises."""
+CAPABILITIES_EMPTY = "capabilities_empty"
+"""The pydantic error type an empty ``capabilities`` raises: absent is the only way to advertise nothing."""
+CAPABILITY_UNKNOWN = "capability_unknown"
+"""The pydantic error type a member outside the closed enum raises, a non-string member included."""
+CAPABILITY_DUPLICATE = "capability_duplicate"
+"""The pydantic error type a repeated member raises."""
+CAPABILITY_ERROR_TYPES: frozenset[str] = frozenset(
+    {CAPABILITIES_NULL, CAPABILITIES_NOT_A_LIST, CAPABILITIES_EMPTY, CAPABILITY_UNKNOWN, CAPABILITY_DUPLICATE}
+)
+"""The pydantic error types a ``hello.capabilities`` raises, one per case.
+
+Each message is a fixed sentence and never repeats the peer's value, since the
+link logs the first error's message when it closes on a frame.
+"""
+
+
+def check_capabilities(value: object) -> object:
+    """``hello.capabilities`` before it is typed: one distinct error type per way it can be wrong.
+
+    Checked in order -- null, not a list, empty, a member outside the enum (a
+    non-string included), a repeat -- so each refusal names one case. The
+    list comes back unchanged, so the order the sender listed survives.
+    """
+    if value is None:
+        raise PydanticCustomError(
+            CAPABILITIES_NULL, "capabilities must be omitted, not null: absent advertises nothing"
+        )
+    if not isinstance(value, list):
+        raise PydanticCustomError(CAPABILITIES_NOT_A_LIST, "capabilities must be a list of capability names")
+    if not value:
+        raise PydanticCustomError(
+            CAPABILITIES_EMPTY, "capabilities must name at least one capability: omit it to advertise nothing"
+        )
+    if any(not isinstance(member, str) or member not in CAPABILITIES for member in value):
+        raise PydanticCustomError(CAPABILITY_UNKNOWN, "capabilities may name only shape_effect and world_shaped")
+    if len(set(value)) != len(value):
+        raise PydanticCustomError(CAPABILITY_DUPLICATE, "capabilities must not repeat a capability")
+    return value
 
 
 class Taunt(ContractModel):
@@ -143,6 +198,14 @@ class HelloPayload(ContractModel):
     ``taunts``, neither collapses to a value: both are optional and never
     null, and absent means a game from before the field, or an oracle that sent
     none.
+
+    ``capabilities`` lists what the sender can read (RFC 0012 proposal): the
+    game lists ``shape_effect``, the oracle ``world_shaped``. Optional and never
+    null like ``run``, and it does not collapse either: absent advertises
+    nothing and an empty list is refused, so there is one spelling of "none".
+    Each refusal draws its own error type (``CAPABILITY_ERROR_TYPES``). The
+    oracle answers with its own only when the game's hello carried the field
+    (``api/link_capabilities.py``).
     """
 
     world: NonEmptyStr
@@ -151,6 +214,13 @@ class HelloPayload(ContractModel):
     taunts: list[Taunt] = Field(default_factory=list)
     run: NonEmptyStr | None = None
     account: Account | None = None
+    capabilities: list[Capability] | None = None
+
+    @field_validator("capabilities", mode="before")
+    @classmethod
+    def _capabilities_are_well_formed(cls, value: object) -> object:
+        """The schema's null, type, ``minItems``, enum and ``uniqueItems`` rules, each with its own code."""
+        return check_capabilities(value)
 
     @field_validator("run", "account", mode="before")
     @classmethod
