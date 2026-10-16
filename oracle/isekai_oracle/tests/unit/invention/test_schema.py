@@ -9,7 +9,7 @@ from typing import Any
 import jsonschema
 import pytest
 
-from isekai_oracle.contract import validate
+from isekai_oracle.contract import common, validate
 from isekai_oracle.contract.common import (
     EVENT_CONDITION_FIELDS,
     WHERE_CONDITION_FIELDS,
@@ -30,7 +30,6 @@ from isekai_oracle.invention.schema import (
     rotation_output_schema,
     skill_output_schema,
 )
-from isekai_oracle.skills import clamps
 from isekai_oracle.skills.clamps import CLAMPS
 from isekai_oracle.skills.validator import validate as validate_skill
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
@@ -149,7 +148,7 @@ class TestTheDamageTypeSettingIsOn:
         enum = skill_output_schema()["$defs"]["DamageType"]["enum"]
 
         assert enum == ["heat", "chill", "shock"]
-        assert enum == [member.value for member in DamageType if member not in clamps.DISABLED_DAMAGE_TYPES]
+        assert enum == [member.value for member in DamageType if member not in common.DISABLED_DAMAGE_TYPES]
 
     def test_one_definition_carries_the_types_and_no_reserved_value_appears(self) -> None:
         schema = skill_output_schema()
@@ -218,13 +217,13 @@ class TestTheDamageTypeSettingIsOn:
 
     def test_enabling_a_reserved_type_is_one_constant(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The offered set is read at call time, so the constant moves the enum without a reload (R7)."""
-        monkeypatch.setattr(clamps, "DISABLED_DAMAGE_TYPES", frozenset())
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset())
 
         assert skill_output_schema()["$defs"]["DamageType"]["enum"] == DAMAGE_TYPE_VALUES
 
     def test_every_type_disabled_offers_the_setting_off_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An empty enum is unsatisfiable, so nothing offered takes the held-back shape (A10)."""
-        monkeypatch.setattr(clamps, "DISABLED_DAMAGE_TYPES", frozenset(DamageType))
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset(DamageType))
         response_format = prompt_response_format(SNAPSHOT_PATH.read_text())
 
         assert offered_damage_types() == ()

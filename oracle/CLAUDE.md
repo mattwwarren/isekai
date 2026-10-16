@@ -398,8 +398,10 @@ by the live client's schema check. On, the schema offers an optional
 simple effect, and the prompt asks for it sparingly. `dark` and `light` are
 never offered, and the validator refuses a simple effect carrying one as
 `damage_type_disabled` in both states; the disabled set is
-`clamps.DISABLED_DAMAGE_TYPES`, enabling one is a one-line edit there, and it
-moves the flag-on prompt hash. The flag-on prompt is pinned by
+`contract.common.DISABLED_DAMAGE_TYPES` (beside `DamageType`, not in
+`skills.clamps`, because the sim reads it and `balance` imports nothing from
+`skills`), enabling one is a one-line edit there, and it moves the flag-on
+prompt hash. The flag-on prompt is pinned by
 `tests/fixtures/invention/prompt_snapshot_typed_effects.txt`.
 
 - Recorded mode has no capture of the flag-on prompt until the operator records
@@ -416,13 +418,18 @@ moves the flag-on prompt hash. The flag-on prompt is pinned by
 - The sim (`balance/`) reads a type only on the strike:
   `stats.strike_damage_type` types the strike from the last `SimpleEffect` on
   `verb.strike.power` carrying a `damage_type`, whatever its op or sign (a
-  negative `add` included) and whether or not it has a `when`, which the sim
-  never reads (R12, the parity point B4 must match). A typed effect on any
-  other target is inert there. A landed strike's HP damage is multiplied by
-  `1 - resist` for its type (`stats.strike_damage_multiplier`, exactly 1.0
-  untyped or for a disabled type); social will damage never reads resistance.
-  Only an arena built with `stats.arena_for(..., enemy_resist=...)` and run by
-  `fight.simulate_arena` carries a table, and no production caller builds one
+  negative `add` included) and whether or not it has a `when` (R12, the
+  parity point B4 must match). The type is the skill's for the whole fight:
+  a typed effect whose modeled `when` is gated per round
+  (`stats.conditional_arenas`) types the strike on a round its gate does not
+  hold too. A typed effect on any other target is inert there. A landed
+  strike's HP damage is multiplied by `1 - resist` for its type
+  (`stats.strike_damage_multiplier`, exactly 1.0 untyped or for a disabled
+  type); social will damage never reads resistance. Only an arena built with
+  `stats.arena_for(..., enemy_resist=...)` (or, for a gated skill,
+  `stats.conditional_arenas(..., enemy_resist=...)`, whose `arena_for_round`
+  is the `per_round` hook) and run by `fight.simulate_arena` carries a table,
+  and no production caller builds one
   until B4: `fight.simulate`, and so `check_balance`, fights an enemy that
   resists nothing, so a typed skill gets its untyped twin's verdict and no
   budget or gate moves.

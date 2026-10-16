@@ -148,7 +148,7 @@ producer setting `ISEKAI_TYPED_EFFECTS` is on (RFC 0012 A3), and then only
 the schema holds the field back (`UNEXPOSED_SIMPLE_EFFECT_FIELDS`), so no
 prompt hash moves. `dark` and `light` stay contract-valid, but the oracle's
 skill validator refuses a simple effect carrying one as `damage_type_disabled`
-while it is in `clamps.DISABLED_DAMAGE_TYPES`, whichever way the setting is.
+while it is in `DISABLED_DAMAGE_TYPES` (`oracle/isekai_oracle/contract/common.py`), whichever way the setting is.
 
 S1 must be deployed on every reader (oracle models, game validator, persisted-row loaders) before B4 or A3 emits a typed event, and a rollback past the first typed event is unsafe.
 

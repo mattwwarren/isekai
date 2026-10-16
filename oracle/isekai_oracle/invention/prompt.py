@@ -117,7 +117,7 @@ def effect_grammar_excerpt() -> dict[str, Any]:
 
     Fresh on every call, never cached (RFC 0012 A3, R7): it reads
     ``offered_damage_types()``, a call-time view of ``ISEKAI_TYPED_EFFECTS``
-    and ``clamps.DISABLED_DAMAGE_TYPES``. The ``damage_types`` key appears only
+    and ``common.DISABLED_DAMAGE_TYPES``. The ``damage_types`` key appears only
     while something is offered (under ``sort_keys`` it renders between
     ``convert`` and ``effect_examples``), so with nothing offered the dict is
     key-for-key what it was before A3.

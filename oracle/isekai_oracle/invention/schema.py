@@ -13,6 +13,7 @@ import copy
 import json
 from typing import Any, cast
 
+from isekai_oracle.contract import common
 from isekai_oracle.contract.common import (
     TARGET_PATHS,
     WHEN_CONDITION_FIELDS,
@@ -70,12 +71,12 @@ def offered_damage_types() -> tuple[DamageType, ...]:
     """Types the model is shown (RFC 0012 A3), read at call time.
 
     Empty while ``ISEKAI_TYPED_EFFECTS`` is off; otherwise the contract's types
-    not in ``clamps.DISABLED_DAMAGE_TYPES``, in declaration order. Empty means
+    not in ``common.DISABLED_DAMAGE_TYPES``, in declaration order. Empty means
     the held-back shape: an empty enum would be unsatisfiable.
     """
     if not settings.typed_effects:
         return ()
-    return tuple(member for member in DamageType if member not in clamps.DISABLED_DAMAGE_TYPES)
+    return tuple(member for member in DamageType if member not in common.DISABLED_DAMAGE_TYPES)
 
 
 def skill_output_schema() -> dict[str, Any]:

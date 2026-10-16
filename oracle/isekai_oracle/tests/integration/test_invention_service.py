@@ -322,7 +322,7 @@ class TestValidationRejection:
     async def test_a_disabled_damage_type_is_rejected(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch, damage_type: str
     ) -> None:
-        """RFC 0012 A3 (R11): contract-valid, never granted while in ``clamps.DISABLED_DAMAGE_TYPES``."""
+        """RFC 0012 A3 (R11): contract-valid, never granted while in ``common.DISABLED_DAMAGE_TYPES``."""
         _serve(monkeypatch, StubClient(response_for([make_simple(value=1.02, damage_type=damage_type)])))
 
         job = await _reload(session, await _run_one(session))

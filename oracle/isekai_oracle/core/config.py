@@ -129,8 +129,8 @@ class Settings(BaseSettings):
             "Offer the model an optional damage_type on a simple effect (RFC 0012 A3). Producer-only: off, "
             "the derived schema, the prompt, the effect grammar excerpt and every prompt hash are byte-identical "
             "to before, and a typed skill the model emits anyway is refused as today; on, heat, chill and shock "
-            "are offered (dark and light stay disabled, clamps.DISABLED_DAMAGE_TYPES). Refused at startup with "
-            "ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted typed skill is "
+            "are offered (dark and light stay disabled, contract.common.DISABLED_DAMAGE_TYPES). Refused at startup "
+            "with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted typed skill is "
             "never edited, so enabling is an operator decision taken after B4 (#700) lands and a live recording "
             "of the flag-on prompt exists"
         ),

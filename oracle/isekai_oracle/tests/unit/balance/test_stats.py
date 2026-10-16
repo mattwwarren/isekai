@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from isekai_oracle.balance import stats
+from isekai_oracle.contract import common
 from isekai_oracle.contract.common import TARGET_PATHS, DamageType, Verb
 from isekai_oracle.contract.floor import RESIST_MAX, RESIST_MIN
-from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers.effects import (
     RESIST_CHILL_HALF,
     RESIST_HEAT_HALF,
@@ -271,8 +271,15 @@ class TestStrikeDamageMultiplier:
     def test_a_disabled_type_is_one(self) -> None:
         arena = stats.arena_for([make_simple(damage_type="dark")], tier=0, enemy_resist={DamageType.DARK: 0.5})
 
-        assert DamageType.DARK in clamps.DISABLED_DAMAGE_TYPES
+        assert DamageType.DARK in common.DISABLED_DAMAGE_TYPES
         assert stats.strike_damage_multiplier(arena) == 1.0
+
+    def test_enabling_a_reserved_type_is_read_at_call_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The sim reads ``common.DISABLED_DAMAGE_TYPES`` as the validator and the schema do, never a copy."""
+        arena = stats.arena_for([make_simple(damage_type="dark")], tier=0, enemy_resist={DamageType.DARK: 0.5})
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset())
+
+        assert stats.strike_damage_multiplier(arena) == pytest.approx(0.5)
 
 
 def test_arena_for_without_a_resist_is_todays_arena() -> None:

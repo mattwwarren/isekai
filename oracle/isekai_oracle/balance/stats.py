@@ -36,9 +36,9 @@ from types import MappingProxyType
 from typing import Final
 
 from isekai_oracle.balance import modeled
+from isekai_oracle.contract import common
 from isekai_oracle.contract.common import ATTRIBUTES, Condition, DamageType, EffectOp, Verb
 from isekai_oracle.contract.effect import Effect, SimpleEffect
-from isekai_oracle.skills import clamps
 
 ROUND_MS = 500
 """How much game time one simulated round stands for."""
@@ -197,11 +197,11 @@ def strike_damage_multiplier(arena: Arena) -> float:
     """What a landed strike's HP damage is multiplied by: ``1 - resist`` for its type (RFC 0012 S2, A3).
 
     Exactly ``1.0`` for an untyped strike, for a type the enemy's table does
-    not name, and for a type in ``clamps.DISABLED_DAMAGE_TYPES`` (no engine
+    not name, and for a type in ``common.DISABLED_DAMAGE_TYPES`` (no engine
     effect until it is enabled). The contract's resist range ``[-1, 1]`` makes
     this ``[0, 2]``.
     """
-    if arena.strike_type is None or arena.strike_type in clamps.DISABLED_DAMAGE_TYPES:
+    if arena.strike_type is None or arena.strike_type in common.DISABLED_DAMAGE_TYPES:
         return 1.0
     return 1.0 - arena.enemy_resist.get(arena.strike_type, 0.0)
 

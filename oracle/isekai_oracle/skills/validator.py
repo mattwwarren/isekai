@@ -17,6 +17,7 @@ import pydantic
 from pydantic import JsonValue
 from pydantic_core import ErrorDetails
 
+from isekai_oracle.contract import common
 from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, EffectOp
 from isekai_oracle.contract.effect import SHAPE_ERROR_TYPES, Effect, SimpleEffect
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
@@ -36,7 +37,7 @@ schema refuses a value outside the offered types first, and offers none while
 ``ISEKAI_TYPED_EFFECTS`` is off (RFC 0012 A3).
 """
 DAMAGE_TYPE_DISABLED = "damage_type_disabled"
-"""A simple effect carries a contract type in ``clamps.DISABLED_DAMAGE_TYPES`` (RFC 0012 A3).
+"""A simple effect carries a contract type in ``common.DISABLED_DAMAGE_TYPES`` (RFC 0012 A3).
 
 Contract-valid, never offered to the model, and refused here while it stays
 disabled. Independent of ``ISEKAI_TYPED_EFFECTS`` (Q-A): heat, chill and shock
@@ -243,7 +244,7 @@ def _disabled_type_errors(effects: Sequence[Effect]) -> list[ValidationError]:
         for index, effect in enumerate(effects)
         if isinstance(effect, SimpleEffect)
         and effect.damage_type is not None
-        and effect.damage_type in clamps.DISABLED_DAMAGE_TYPES
+        and effect.damage_type in common.DISABLED_DAMAGE_TYPES
     ]
 
 

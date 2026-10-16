@@ -172,6 +172,24 @@ class DamageType(enum.StrEnum):
     LIGHT = "light"
 
 
+DISABLED_DAMAGE_TYPES: frozenset[DamageType] = frozenset({DamageType.DARK, DamageType.LIGHT})
+"""Contract damage types a generated skill may not carry yet (RFC 0012 A3, D-TYPE).
+
+The contract keeps all five (``DamageType``'s reserved note): ``dark`` and
+``light`` wait for healing and necromancy (the S1 operator comment), so they
+are never offered to the model, a simple effect carrying one is refused as
+``damage_type_disabled``, and the balance sim gives one no effect. Enabling
+one is a one-line edit here, and it moves the flag-on prompt hash. The
+validator, the sim and the schema read this as
+``common.DISABLED_DAMAGE_TYPES`` at call time, never as a copied name.
+
+Defined here, beside ``DamageType``, rather than in ``skills.clamps``:
+``balance`` reads it, and ``balance`` imports nothing from ``skills``
+(``skills`` imports ``balance`` for the hold fraction, RFC 0012 proposal
+D-NET, not yet in ARCHITECTURE.md).
+"""
+
+
 class RumorAbout(enum.StrEnum):
     FLOOR = "floor"
     PERSONA = "persona"

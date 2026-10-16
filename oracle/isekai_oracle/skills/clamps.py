@@ -14,7 +14,6 @@ from isekai_oracle.contract.common import (
     ATTRIBUTES,
     RESOURCE_STATS_BY_RESOURCE,
     VERB_PARAMS,
-    DamageType,
     EffectOp,
     Verb,
 )
@@ -61,17 +60,6 @@ CONVERT_RATIO_CLAMP: Range = (0.1, 0.75)
 # Pixels, matching the game's world units.
 AURA_RADIUS_CLAMP: Range = (64.0, 320.0)
 AURA_DISPOSITION_DELTA_CLAMP: Range = (-0.5, 0.5)
-
-DISABLED_DAMAGE_TYPES: frozenset[DamageType] = frozenset({DamageType.DARK, DamageType.LIGHT})
-"""Contract damage types a generated skill may not carry yet (RFC 0012 A3, D-TYPE).
-
-The contract keeps all five (``DamageType``'s reserved note): ``dark`` and
-``light`` wait for healing and necromancy (the S1 operator comment), so they
-are never offered to the model and a simple effect carrying one is refused as
-``damage_type_disabled``. Enabling one is a one-line edit here, and it moves
-the flag-on prompt hash. The validator, the sim and the schema read this as
-``clamps.DISABLED_DAMAGE_TYPES`` at call time, never as a copied name.
-"""
 
 
 def allowed_range(target: str, op: EffectOp) -> Range | None:

@@ -89,6 +89,35 @@ def test_a_typed_skill_against_an_unrelated_table_is_its_untyped_twin() -> None:
     assert against == fight.simulate(make_skill([untyped]), "dodge_strike", tier=1, seed=7, n=TRIALS)
 
 
+HP_LOW_WHEN = {"field": "hp_pct", "op": "lt", "value": 40}
+
+
+def test_a_gated_skill_through_simulate_arena_is_simulate() -> None:
+    """``simulate``'s gated path is ``simulate_arena`` over ``conditional_arenas`` with its ``per_round`` hook."""
+    skill = make_skill([make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW_WHEN)])
+    arenas = stats.conditional_arenas(skill.effects, 1)
+    assert arenas is not None
+
+    through = fight.simulate_arena(arenas.base, "dodge_strike", seed=7, n=TRIALS, per_round=arenas.arena_for_round)
+
+    assert through == fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS)
+
+
+def test_a_gated_typed_strike_against_a_resistant_enemy_wins_less_and_lasts_longer() -> None:
+    """RFC 0012 A3 with the per-round gate (D-NET): R12 types every strike, so the resist bites every round."""
+    typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.4, when=HP_LOW_WHEN)
+    arenas = stats.conditional_arenas([typed], 0, enemy_resist=RESIST_HEAT_STRONG)
+    assert arenas is not None
+
+    resisted = fight.simulate_arena(
+        arenas.base, "reckless", seed=RESIST_SEED, n=RESIST_TRIALS, per_round=arenas.arena_for_round
+    )
+    plain = fight.simulate(make_skill([untyped]), "reckless", tier=0, seed=RESIST_SEED, n=RESIST_TRIALS)
+
+    assert resisted.win_rate < plain.win_rate
+    assert resisted.mean_rounds > plain.mean_rounds
+
+
 def test_a_resist_table_reproduces_under_the_same_seed() -> None:
     arena = stats.arena_for([make_simple(damage_type="heat")], 0, enemy_resist=RESIST_HEAT_HALF)
 

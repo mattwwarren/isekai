@@ -78,7 +78,7 @@ class SimpleEffect(ContractModel):
     Optional and never null: the schema has no null branch, so omitting it is
     the only untyped form. A simple effect only; a chain, convert or aura effect
     has no such key. Offered to the model only while ``ISEKAI_TYPED_EFFECTS``
-    is on, and only the types outside ``clamps.DISABLED_DAMAGE_TYPES``
+    is on, and only the types outside ``common.DISABLED_DAMAGE_TYPES``
     (RFC 0012 A3, ``invention.schema.offered_damage_types``).
     """
 

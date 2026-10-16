@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from isekai_oracle.balance.modeled import RoundContext
+from isekai_oracle.contract import common
 from isekai_oracle.contract import validate as contract_validate
 from isekai_oracle.contract.effect import (
     SHAPE_DURATION_OUTSIDE_RANGE,
@@ -396,8 +397,8 @@ class TestDisabledDamageTypes:
         assert [error.code for error in result.errors] == ["damage_type_disabled"]
 
     def test_enabling_a_reserved_type_is_one_constant(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The validator reads ``clamps.DISABLED_DAMAGE_TYPES`` at call time."""
-        monkeypatch.setattr(clamps, "DISABLED_DAMAGE_TYPES", frozenset())
+        """The validator reads ``common.DISABLED_DAMAGE_TYPES`` at call time."""
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset())
 
         result = validator.validate(
             make_skill_doc([make_simple(damage_type="dark")]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
