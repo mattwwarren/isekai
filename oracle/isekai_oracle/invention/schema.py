@@ -69,7 +69,7 @@ follows ``offered_damage_types()``.
 def offered_damage_types() -> tuple[DamageType, ...]:
     """Types the model is shown (RFC 0012 A3), read at call time.
 
-    None while ``ISEKAI_TYPED_EFFECTS`` is off; otherwise the contract's types
+    Empty while ``ISEKAI_TYPED_EFFECTS`` is off; otherwise the contract's types
     not in ``clamps.DISABLED_DAMAGE_TYPES``, in declaration order. Empty means
     the held-back shape: an empty enum would be unsatisfiable.
     """
