@@ -781,6 +781,112 @@ copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
   left out, since a round context always carries every modeled field), through
   `modeled.evaluate_round` over a round context built from the row's `ctx`.
 
+## Typed strikes and resistance (RFC 0012 B4)
+
+D-TYPE is an RFC 0012 proposal, not yet in ARCHITECTURE.md. B4 (#700) is the
+game's reader of a strike's type and of a hostile's `resist` (S2, B3).
+
+The Event gains one optional top-level field, `resist_applied`: the target's
+resistance to the strike's type that scaled its HP damage, a number in the
+resistance range -1 to 1 (the same range `floor.json` holds a `resist` entry
+to). The damage was multiplied by `1 - resist_applied`. It is never null, it
+requires `damage_type` (`dependentRequired`, which the oracle model and the
+game validator each write out by hand), and it never appears in `ctx`.
+
+- `damage_type` is stamped on a strike event whenever the strike carried an
+  enabled type, whatever the outcome, as `skills_fired` is.
+- `resist_applied` is stamped only on a strike that landed (outcome
+  `success`). A dodge, a jump or crouch the shape misses, a parry and a gate
+  refusal are all `fail`, and none of them computes a resistance.
+- The value is the clamped figure the damage multiplier used:
+  `clamp(resist.get(type, 0), -1, 1)`. One function (`Attack.resist_for`)
+  computes it for both, so the event cannot report a figure the damage did
+  not use. It is `0` when the target's table names no entry for the type. The
+  clamp is the identity for contract-valid data; it stops a hand-set table
+  from ever healing.
+- An untyped strike is byte-identical to before: no key added, the key order
+  unchanged, and the damage line not multiplied at all.
+- `dark` and `light` (`DISABLED_DAMAGE_TYPES`) have no engine effect yet. The
+  game neutralises them first (`Attack.engine_type`), so a strike typed with
+  one reads no resistance, takes the untyped damage, and its event carries
+  neither key.
+- A type scales HP damage only; will damage is never typed. This is an RFC
+  0012 proposal, not yet in ARCHITECTURE.md, matching the oracle's sim (only
+  `verb.strike.power` is typed there, and social will damage never reads
+  `enemy_resist`). A typed effect on `verb.persuade.power` or any other target
+  stays schema-valid and engine-inert. The wider design, social damage on the
+  gap curve and a will resistance axis, is #744's.
+- No damage rounding exists to reuse: `Actor.take_damage` and
+  `ExhaustionComponent.credit_damage` take the float as it is, so a typed
+  strike's damage stays an unrounded float, and exhaustion is credited with
+  the damage after resistance.
+
+Composition order on the strike path is unchanged: i-frames, then height, then
+parry, each a `fail` before any damage or resistance is read; then, on a blow
+that lands, the folded power, times the block column if the target is
+blocking, times `1 - resist` if the strike is typed. The type comes only from
+the authority's `SkillLedger`, never from a client's aim (D-AUTH).
+
+### The strike typing vectors
+
+`fixtures/strike_typing/01_vectors.json` is the parity point the two readers
+are held to. Like the gap curve it is a flat directory with no schema, and its
+keys are declared here:
+
+- `_reason` — annotation, stripped by the loaders.
+- `disabled` — the disabled types, `["dark", "light"]`. Each side asserts its
+  own constant against it.
+- `type_cases` — `{id, effects, expect_type}`: `effects` are simple effects in
+  submission order, each `{target, op, value, when, damage_type?}` (`when` is
+  `null` or a Condition; `duration` is omitted, and the oracle's loader fills
+  it), and `expect_type` is the type the strike carries or `null`.
+- `multiplier_cases` — `{id, damage_type?, resist, expect_multiplier}`: a
+  strike's type (absent is untyped) against a target's table.
+
+The typing rule: only a simple effect (no `form`) on `verb.strike.power`
+carrying a `damage_type` counts, whatever its op or sign, and whether or not
+its `when` holds; the last one in order wins; a typed effect on any other
+target is inert. The type is the raw one, `dark` included; neutralising a
+disabled type is the multiplier route's business. Every expected multiplier is
+exact in binary.
+
+Two differences between the readers, both outside what the rows can express:
+
+1. The oracle's sim types one candidate skill in isolation. The game counts
+   only the skills that actually fired on the resolution (trigger matched,
+   mana affordable), and across several fired skills `SkillLedger.skills_for`
+   order decides: the last non-empty type wins.
+2. Neither `scale_toward_neutral` nor proficiency scaling touches the type;
+   they scale the power fold only.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not
+copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
+
+- `oracle/isekai_oracle/tests/unit/balance/test_strike_typing_vectors.py`,
+  through `strike_typing_vectors()` in `tests/helpers/contract_fixtures.py`
+  (effects built by `make_simple`, arenas by `stats.arena_for`): every row
+  against `stats.strike_damage_type` and `stats.strike_damage_multiplier`,
+  `disabled` against `common.DISABLED_DAMAGE_TYPES`, and the directory holding
+  exactly this one file.
+- `game/tests/test_strike_typing_vectors.gd`, through
+  `ContractFixtures.strike_typing_vectors`: every type row against
+  `EffectInterpreter.strike_damage_type`, every multiplier row through
+  `Attack.engine_type`, `Attack.from_shape` and `Attack.damage_multiplier` (the
+  route the strike path takes, so `dark` reaches 1 as production reaches it),
+  `disabled` against `Attack.DISABLED_TYPES`, and the directory holding exactly
+  this one file.
+
+### Deploy order
+
+The oracle ships to every instance first, then game builds. `Event` is
+`extra="forbid"` and the game validator rejects unknown keys, so a game build
+that emits `resist_applied` to an older oracle gets the event refused, and
+`oracle/CLAUDE.md` records that such a refusal can close-loop the link (the
+capabilities paragraph). Rolling the oracle back below this build while a game
+build that sends `resist_applied` is installed is the same refusal. Exposure
+today is nil: typed skills exist only behind `ISEKAI_TYPED_EFFECTS`, which
+`validate_config` refuses in every deployment.
+
 ## The CI fixture matrix
 
 Both sides judge every golden fixture under a document-type directory and write
