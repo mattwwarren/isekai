@@ -33,9 +33,16 @@
       "description": "The type a strike carried when it resolved (D-TYPE). Optional and never null: absent on an untyped strike and on every event written before it existed, and an untyped strike behaves exactly as before.",
       "$ref": "common.json#/$defs/damage_type"
     },
+    "resist_applied": {
+      "description": "The target's resistance to the strike's type that scaled its HP damage (D-TYPE): the damage was multiplied by 1 minus this. Held to the resistance range, -1 to 1, before it scales the damage, so the figure here is the one the damage used. Optional and never null: present only on a strike that landed with a type, 0 when the target's table names no entry for the type, and absent on an untyped strike, on every strike that did not land and on every event written before it existed. Requires damage_type.",
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+    },
     "ctx": { "$ref": "#/$defs/event_ctx" }
   },
   "required": ["id", "t_ticks", "actor", "verb", "outcome", "target", "observers", "ctx"],
+  "dependentRequired": { "resist_applied": ["damage_type"] },
   "additionalProperties": false,
   "$defs": {
     "event_ctx": {

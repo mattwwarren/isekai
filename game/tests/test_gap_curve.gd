@@ -17,17 +17,7 @@ const NEUTRAL_TWIN := "oracle/isekai_oracle/balance/stats.py:95 NEUTRAL_ATTRIBUT
 ## fallback to the bundled `res://contract`, which has no such directory, fails
 ## loudly.
 func test_the_directory_holds_exactly_the_one_file() -> void:
-	var dir_path := VECTORS_DIR % ContractLoader.contract_dir()
-	var dir := DirAccess.open(dir_path)
-	(
-		assert_object(dir)
-		. override_failure_message("no vectors directory at %s; %s" % [dir_path, RETUNE])
-		. is_not_null()
-	)
-	if dir == null:
-		return
-	var names: Array = Array(dir.get_files())
-	assert_array(names).is_equal([VECTORS_FILE])
+	ContractFixtures.assert_vectors_dir_holds_only(self, VECTORS_DIR, VECTORS_FILE, RETUNE)
 
 
 ## A retune of `GAP_SCALE` that left the vectors stale fails on the scale itself,

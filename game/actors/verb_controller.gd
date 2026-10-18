@@ -301,6 +301,9 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	var effective: VerbSpec = interpreted["spec"]
 	var skill_mana_cost: float = interpreted["skill_mana_cost"]
 	var fired_skill_ids: Array = interpreted["fired_skill_ids"]
+	# D-TYPE: the type comes from the authority's ledger, never from the aim, and
+	# a disabled type is neutralised here, before anything reads a resistance.
+	var strike_type := Attack.engine_type(interpreted["strike_damage_type"])
 	# A drifting aim cannot line the shot up, so it costs reach — folded onto the
 	# same per-resolution duplicate woozy folds `cooldown_turns` onto, and gone
 	# with it the moment this resolution ends.
@@ -319,12 +322,13 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 		if _roll_the_red(effective, ctx):
 			outcome = "success"
 	if outcome == "success":
-		outcome = _apply(verb, effective, target, aim, skill_mana_cost)
+		outcome = _apply(verb, effective, target, aim, skill_mana_cost, strike_type)
 	elif verb in SOCIAL_VERBS:
 		_stamp_mana_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:
 		ctx["social_break"] = target.will_break_state
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
+	StrikeSwing.stamp(event, strike_type, target, verb == "strike" and outcome == "success")
 	EventSink.submit(event)
 	_record(verb)
 	# D-TURN: a refused decision is still the decision spent. Counted before the
@@ -361,9 +365,9 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 ## with nothing to show for the press.
 ##
 ## Stamps a breadcrumb rather than arming the flash directly, the same shape
-## `_stamp_strike`/`_stamp_social` use and for the same reason: `resolve()` runs
-## on the authority and nowhere else, so a flash armed by a call from here is a
-## flash only the authority's own process ever draws.
+## `StrikeSwing._stamp_strike`/`_stamp_social` use and for the same reason:
+## `resolve()` runs on the authority and nowhere else, so a flash armed by a call
+## from here is a flash only the authority's own process ever draws.
 ## `HitFeedbackComponent` diffs these two fields and arms the bar locally on
 ## every peer.
 func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
@@ -431,8 +435,8 @@ func _apply_woozy(effective: VerbSpec, params: ExhaustionParams) -> void:
 ## Dark energy's either/or, decided by one seeded sub-roll: the resolution either
 ## backfires into a canned backlash or hits harder, never both. The power fold
 ## lands on the same per-resolution duplicate `_apply` is about to read, so it
-## reaches `_swing`'s damage and `_social_will_damage`'s will damage alike and
-## survives nothing past this call.
+## reaches `StrikeSwing.resolve`'s damage and `_social_will_damage`'s will damage
+## alike and survives nothing past this call.
 func _surge(
 	effective: VerbSpec, params: ExhaustionParams, rng: RandomNumberGenerator, record: Dictionary
 ) -> void:
@@ -657,7 +661,12 @@ func _in_range(spec: VerbSpec, target: Actor) -> bool:
 ## from the flat charge: their cost drains per second while the stance is held
 ## (see `_physics_process`) rather than being spent on press.
 func _apply(
-	verb: String, spec: VerbSpec, target: Actor, aim: Dictionary, skill_mana_cost: float
+	verb: String,
+	spec: VerbSpec,
+	target: Actor,
+	aim: Dictionary,
+	skill_mana_cost: float,
+	strike_type: String,
 ) -> String:
 	# D-MANA: mana is spent only in combat. Out of it the verb still resolves and
 	# still emits its Event — it is simply free, the same way a held stance's
@@ -693,7 +702,9 @@ func _apply(
 			_actor.open_iframes()
 			_actor.last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 		"strike":
-			outcome = _swing(spec, target, str(aim.get("shape", "")))
+			outcome = StrikeSwing.resolve(
+				_actor, spec, target, str(aim.get("shape", "")), strike_type
+			)
 		"observe":
 			outcome = _observe(target)
 		"block":
@@ -710,67 +721,15 @@ func _apply(
 	return outcome
 
 
-## Resolution order is i-frames, then height, then the defender's guard: a dodge
-## beats anything, a read of the tell beats the shape, and a block only ever
-## softens what already reached you.
-func _swing(spec: VerbSpec, target: Actor, shape: String) -> String:
-	if target == null:
-		return "fail"
-	var attack := Attack.from_shape(shape, spec.power)
-	if target.is_iframe_active():
-		_stamp_strike(target, false)
-		return "fail"
-	if not attack.lands_on(target.height_layer):
-		_stamp_strike(target, false)
-		return "fail"
-	var guard: VerbController = target.verb_controller
-	if guard != null and guard.is_parrying() and guard.can_afford_parry():
-		guard.resolve_parry(_actor)
-		_actor.stagger(guard.verb_params.parry_stagger_ms)
-		_stamp_strike(target, false)
-		return "fail"
-	var multiplier := 1.0
-	if target.is_blocking() and guard != null:
-		multiplier = guard.modified_spec(VerbParams.BLOCK).power
-	_stamp_attacker(target)
-	var damage := attack.power * multiplier
-	target.take_damage(damage, _actor.actor_id)
-	target.exhaustion_component.credit_damage(damage, target.hp_max)
-	_stamp_strike(target, true)
-	return "success"
-
-
-## Where this body's swing reached, left on the body that swung — the mirror of
-## `_stamp_attacker`, which leaves where a blow came from on the body that took
-## it. Stamped at every reachable exit, whiffs included: an arc that only drew
-## on a hit would teach the player nothing about the swings that missed, which
-## are the ones worth learning from.
-##
-## The `target == null` guard at the top of `_swing()` stays un-stamped —
-## `_gate()`'s range check already requires a non-null target for a targeted
-## verb, so there is no swing there to report.
-func _stamp_strike(target: Actor, landed: bool) -> void:
-	_actor.last_strike_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
-	var toward := target.global_position - _actor.global_position
-	_actor.last_strike_direction = Vector2.RIGHT if toward.is_zero_approx() else toward.normalized()
-	_actor.last_strike_landed = landed
-
-
-## Where the blow came from, left on the body that took it. Only the knockback
-## lurch reads it, and only for its direction — this is not a relationship the
-## game models, it is one frame's worth of "that way".
-func _stamp_attacker(target: Actor) -> void:
-	target.last_hit_from_position = _actor.global_position
-
-
 ## What was said to this body, left on the body it was said to — the same
-## receiving-end convention `_stamp_attacker` follows, because the ring is drawn
-## by the target's own component on every peer rather than by the caster's.
+## receiving-end convention `StrikeSwing._stamp_attacker` follows, because the
+## ring is drawn by the target's own component on every peer rather than by the
+## caster's.
 ##
 ## Reachable only from inside `_apply()`'s social branch, which `resolve()` never
 ## enters on a gate failure. That is what makes "a refused verb draws nothing"
 ## (R4) true by construction instead of by a conditional somewhere downstream.
-## `target` is non-null here for the same reason it is in `_swing()`.
+## `target` is non-null here for the same reason it is in `StrikeSwing.resolve()`.
 func _stamp_social(verb: String, outcome: String, target: Actor) -> void:
 	target.last_social_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	target.last_social_verb = verb

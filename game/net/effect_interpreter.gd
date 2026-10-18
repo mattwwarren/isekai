@@ -21,7 +21,10 @@ extends RefCounted
 ##
 ## A4: only `verb.<verb>.*` targets are folded this ticket. `resource.*` and
 ## `attr.*` targets, and the chain/convert/aura forms, stay schema-valid and
-## unapplied.
+## unapplied. A simple effect's `damage_type` is never folded; B4 (#700) reads
+## it as the strike's type (`strike_damage_type`), which only a typed effect on
+## `verb.strike.power` sets, and a type on any other target is inert, will
+## included (RFC 0012 D-TYPE, a proposal not yet in ARCHITECTURE.md).
 ##
 ## Composition order (B3, D-VERBMOD): base spec -> verb modifier -> skill effects
 ## in `SkillLedger.skills_for` order -> the per-resolution backlash and
@@ -51,9 +54,15 @@ const NEUTRAL_ADDEND := 0.0
 const INT_FIELDS := ["cooldown_turns"]
 ## The contract's `verb.<verb>.*` leaves, which are `VerbSpec`'s own field names.
 const FIELDS := ["cost", "range", "cooldown_turns", "power"]
+## The one target a type rides (B4): the oracle sim's `stats.STRIKE_POWER`.
+const STRIKE_POWER_TARGET := "verb.strike.power"
 
 
-## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array}`.
+## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array,
+## "strike_damage_type": String}`. `strike_damage_type` is the raw type of the
+## last fired skill, in `SkillLedger.skills_for` order, whose effects type the
+## strike ("" when none does); neutralising a disabled type is the caller's
+## (`Attack.engine_type`).
 ## Called on the authority only, from inside `resolve`. The returned spec is the
 ## composition order in the class docstring, run top to bottom. `ctx` is the
 ## verb's event ctx; `world` is what a `when` on a world field reads
@@ -68,6 +77,7 @@ static func effective_spec(
 	var proficient_cost := folded.cost
 	var fired_skill_ids: Array = []
 	var skill_mana_cost := 0.0
+	var strike_type := ""
 	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
 		if not _trigger_matches(actor, skill):
 			continue
@@ -85,6 +95,10 @@ static func effective_spec(
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
 		for effect: Variant in skill.get("effects", []):
 			_fold(folded, verb, effect, scale, ctx, world)
+		# Proficiency and `scale_toward_neutral` scale the fold, never the type.
+		var typed := strike_damage_type(verb, skill.get("effects", []))
+		if not typed.is_empty():
+			strike_type = typed
 		skill_mana_cost += cost
 		fired_skill_ids.append(str(skill["id"]))
 		actor.last_skill_fired_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
@@ -93,7 +107,31 @@ static func effective_spec(
 		"spec": folded,
 		"skill_mana_cost": skill_mana_cost,
 		"fired_skill_ids": fired_skill_ids,
+		"strike_damage_type": strike_type,
 	}
+
+
+## The type one skill's effects give a strike: the `damage_type` of the last
+## simple effect on `verb.strike.power` that carries one, "" for none and for
+## any verb but strike. Port of the oracle sim's `stats.strike_damage_type`
+## (R12), held to it by `contract/fixtures/strike_typing/01_vectors.json`: any
+## such effect counts whatever its op or sign, and whether or not its `when`
+## holds, since the type is the skill's, not the turn's. A typed effect on any
+## other target is inert. Returns the raw type, `dark` and `light` included.
+static func strike_damage_type(verb: String, effects: Array) -> String:
+	if verb != "strike":
+		return ""
+	var typed := ""
+	for effect: Variant in effects:
+		if typeof(effect) != TYPE_DICTIONARY:
+			continue
+		var simple: Dictionary = effect
+		if simple.has("form") or str(simple.get("target", "")) != STRIKE_POWER_TARGET:
+			continue
+		var raw: Variant = simple.get(ContractVocabulary.DAMAGE_TYPE_FIELD)
+		if typeof(raw) == TYPE_STRING and not str(raw).is_empty():
+			typed = str(raw)
+	return typed
 
 
 ## The proficiency layer: one additive, unscaled offset per column, laid over a

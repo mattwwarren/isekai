@@ -64,9 +64,9 @@ func test_a_landed_strike_spawns_a_red_tinted_arc_for_the_window() -> void:
 
 func test_a_whiffed_strike_spawns_a_white_arc() -> void:
 	var params := _player.feedback_params
-	# Dodged, not out of range: the gate still passes, so `_swing()` runs and
-	# fails on the i-frame check — which is the only way to reach a post-gate
-	# strike failure from a test.
+	# Dodged, not out of range: the gate still passes, so `StrikeSwing.resolve()`
+	# runs and fails on the i-frame check — which is the only way to reach a
+	# post-gate strike failure from a test.
 	_enemy.open_iframes()
 	var before_hp := _enemy.hp
 	_strike()

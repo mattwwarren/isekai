@@ -239,10 +239,11 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 		ContractVocabulary.EVENT_OBSERVERS_FIELD,
 		ContractVocabulary.EVENT_CTX_FIELD,
 	]
-	# `skills_fired`, `actor_turn` and `damage_type` are optional rather than
-	# required so every Event written before #75, #431 and RFC 0012 S1 stays
-	# valid — the same reason `ctx.social_break` is. A missing actor turn is
-	# unknown history, not turn 0; a missing damage type is an untyped strike.
+	# `skills_fired`, `actor_turn`, `damage_type` and `resist_applied` are
+	# optional rather than required so every Event written before #75, #431 and
+	# RFC 0012 S1 and B4 stays valid — the same reason `ctx.social_break` is. A
+	# missing actor turn is unknown history, not turn 0; a missing damage type is
+	# an untyped strike; a missing resistance is one that scaled nothing.
 	if not (
 		ContractChecks
 		. shape(
@@ -251,7 +252,8 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 			[
 				ContractVocabulary.EVENT_SKILLS_FIRED_FIELD,
 				ContractVocabulary.EVENT_ACTOR_TURN_FIELD,
-				ContractVocabulary.DAMAGE_TYPE_FIELD
+				ContractVocabulary.DAMAGE_TYPE_FIELD,
+				ContractVocabulary.EVENT_RESIST_APPLIED_FIELD,
 			],
 			where,
 			errors,
@@ -276,7 +278,20 @@ func _validate_event(doc: Variant, where: String, errors: Array) -> void:
 	ContractChecks.enum_value(
 		doc, ContractVocabulary.DAMAGE_TYPE_FIELD, _damage_types, where, errors
 	)
+	_validate_resist_applied(doc, where, errors)
 	_validate_event_ctx(doc[ContractVocabulary.EVENT_CTX_FIELD], "%s.ctx" % where, errors)
+
+
+## The schema's `dependentRequired`, written out by hand because GDScript has
+## none: a resistance is a resistance to a type. `ContractChecks.number` already
+## refuses a present null, since a null is not a number.
+func _validate_resist_applied(doc: Dictionary, where: String, errors: Array) -> void:
+	var key := ContractVocabulary.EVENT_RESIST_APPLIED_FIELD
+	ContractChecks.number(
+		doc, key, ContractFloorChecks.RESIST_MIN, ContractFloorChecks.RESIST_MAX, where, errors
+	)
+	if doc.has(key) and not doc.has(ContractVocabulary.DAMAGE_TYPE_FIELD):
+		errors.append("%s: %s needs the damage_type it resisted" % [where, key])
 
 
 func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:

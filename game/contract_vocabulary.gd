@@ -13,6 +13,8 @@ const EVENT_TARGET_FIELD := "target"
 const EVENT_OBSERVERS_FIELD := "observers"
 const EVENT_SKILLS_FIRED_FIELD := "skills_fired"
 const DAMAGE_TYPE_FIELD := "damage_type"
+## The resistance that scaled a landed typed strike (RFC 0012 B4); requires `damage_type`.
+const EVENT_RESIST_APPLIED_FIELD := "resist_applied"
 const EVENT_CTX_FIELD := "ctx"
 const MINIBOSS_EVENT_KIND := "miniboss"
 const BRAVEST_ARCHETYPE := "the-bravest"

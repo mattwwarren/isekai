@@ -1,0 +1,26 @@
+{
+  "_reason": "Golden vectors for which type a strike carries and what a landed strike's HP damage is multiplied by (RFC 0012 B4, D-TYPE, RFC 0012 proposal not yet in ARCHITECTURE.md). Hand-derived from the rule, never copied from either reader's output (D-SPLIT). type_cases: a list of simple effects in submission order and the type the strike carries, null for untyped. Only a simple effect on verb.strike.power carrying a damage_type counts, whatever its op, its sign or its when; the last one wins; a typed effect on any other target is inert. The type is the raw one, dark and light included: neutralising a disabled type is the multiplier's business, not the typing rule's. Effect rows omit duration, which only the oracle model needs; its loader fills it. multiplier_cases: a strike's type (absent means untyped) against a target's resist table and the multiplier on its HP damage, 1 minus the resist for the type, 0 when the table names no entry, exactly 1 for an untyped strike and for a type in disabled. The game reaches the disabled rows through Attack.engine_type, as its strike path does; the oracle natively, through stats.strike_damage_multiplier.",
+  "disabled": ["dark", "light"],
+  "type_cases": [
+    { "id": "untyped", "effects": [{ "target": "verb.strike.power", "op": "mul", "value": 1.2, "when": null }], "expect_type": null },
+    { "id": "single_heat", "effects": [{ "target": "verb.strike.power", "op": "mul", "value": 1.2, "when": null, "damage_type": "heat" }], "expect_type": "heat" },
+    { "id": "last_wins", "effects": [{ "target": "verb.strike.power", "op": "mul", "value": 1.2, "when": null, "damage_type": "heat" }, { "target": "verb.strike.power", "op": "add", "value": 2, "when": null, "damage_type": "chill" }], "expect_type": "chill" },
+    { "id": "negative_add", "effects": [{ "target": "verb.strike.power", "op": "add", "value": -2, "when": null, "damage_type": "shock" }], "expect_type": "shock" },
+    { "id": "mul_below_one", "effects": [{ "target": "verb.strike.power", "op": "mul", "value": 0.8, "when": null, "damage_type": "chill" }], "expect_type": "chill" },
+    { "id": "set", "effects": [{ "target": "verb.strike.power", "op": "set", "value": 20, "when": null, "damage_type": "heat" }], "expect_type": "heat" },
+    { "id": "gated_by_when", "effects": [{ "target": "verb.strike.power", "op": "mul", "value": 1.2, "when": { "field": "hp_pct", "op": "lt", "value": 30 }, "damage_type": "shock" }], "expect_type": "shock" },
+    { "id": "typed_on_persuade_power", "effects": [{ "target": "verb.persuade.power", "op": "mul", "value": 1.2, "when": null, "damage_type": "heat" }], "expect_type": null },
+    { "id": "typed_on_strike_cost", "effects": [{ "target": "verb.strike.cost", "op": "add", "value": -1, "when": null, "damage_type": "heat" }], "expect_type": null },
+    { "id": "disabled_dark_is_the_raw_type", "effects": [{ "target": "verb.strike.power", "op": "mul", "value": 1.2, "when": null, "damage_type": "dark" }], "expect_type": "dark" },
+    { "id": "typed_then_untyped", "effects": [{ "target": "verb.strike.power", "op": "mul", "value": 1.2, "when": null, "damage_type": "heat" }, { "target": "verb.strike.power", "op": "add", "value": 2, "when": null }], "expect_type": "heat" }
+  ],
+  "multiplier_cases": [
+    { "id": "heat_resist_half", "damage_type": "heat", "resist": { "heat": 0.5 }, "expect_multiplier": 0.5 },
+    { "id": "heat_weak_half", "damage_type": "heat", "resist": { "heat": -0.5 }, "expect_multiplier": 1.5 },
+    { "id": "heat_immune", "damage_type": "heat", "resist": { "heat": 1 }, "expect_multiplier": 0 },
+    { "id": "heat_weak_full", "damage_type": "heat", "resist": { "heat": -1 }, "expect_multiplier": 2 },
+    { "id": "type_absent_from_table", "damage_type": "heat", "resist": { "chill": 0.5 }, "expect_multiplier": 1 },
+    { "id": "untyped", "resist": { "heat": 0.5 }, "expect_multiplier": 1 },
+    { "id": "disabled_dark", "damage_type": "dark", "resist": { "dark": 0.5 }, "expect_multiplier": 1 }
+  ]
+}

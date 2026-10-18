@@ -671,6 +671,13 @@ static func resolve_dodge(player: PlayerActor) -> Dictionary:
 	return player.verb_controller.resolve(VerbParams.DODGE, {})
 
 
+## The three dodges that complete `dodge_burst`'s pattern in history, leaving the
+## next verb as the first one that resolves with a matching trigger behind it.
+static func prime_dodge_burst(player: PlayerActor) -> void:
+	for _index in 3:
+		resolve_dodge(player)
+
+
 ## The minimal ctx the contract accepts, so a suite only states the fields it
 ## is actually asserting on.
 static func make_ctx(overrides: Dictionary = {}) -> Dictionary:
@@ -741,6 +748,16 @@ static func make_skill(overrides: Dictionary = {}) -> Dictionary:
 	for key in overrides:
 		skill[key] = overrides[key]
 	return skill
+
+
+## A `make_skill` carrying `effects`, at full proficiency so the proficiency
+## scale is 1.0 and every fold is the authored number. `overrides` lands last, so
+## a caller can still change the trigger, the costs or the effects themselves.
+static func make_effect_skill(effects: Array, overrides := {}) -> Dictionary:
+	var base := {"proficiency": 100.0, "effects": effects}
+	for key in overrides:
+		base[key] = overrides[key]
+	return make_skill(base)
 
 
 ## The shipped `dodge_burst` motif, transcribed from
