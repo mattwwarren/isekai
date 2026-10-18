@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TypedDict, overload
 
-from isekai_oracle.contract.floor import Boss, Floor
+from isekai_oracle.contract.floor import Ambient, Boss, Floor
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import PersonaSource
@@ -21,6 +21,26 @@ class _RotationField(TypedDict, total=False):
     """``rotation``, omitted at rotation 0: the contract rejects an explicit null, and zero is its absence."""
 
     rotation: int
+
+
+class _WorldFields(TypedDict, total=False):
+    """``ambient`` and ``resilience``, each omitted unless a lean sets it: the contract rejects an explicit null."""
+
+    ambient: Ambient
+    resilience: int
+
+
+def _world_fields(moves: FloorMoves) -> _WorldFields:
+    """What a lean sets on the floor, a resilience of 0 included.
+
+    RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md.
+    """
+    fields: _WorldFields = {}
+    if moves.ambient is not None:
+        fields["ambient"] = moves.ambient
+    if moves.resilience is not None:
+        fields["resilience"] = moves.resilience
+    return fields
 
 
 @overload
@@ -106,7 +126,10 @@ def build_remembered_floor_document(
     A5, ``rotation_moves.floor_moves``), already checked by the caller: its
     shift scales the hostile roster (``roster.apply_roster_shift``) and each
     lineage adds a kin persona after the floor's own, before the bravest is
-    named. ``NO_MOVES`` builds exactly what this built before the grammar.
+    named; a lean sets ``ambient`` and ``resilience`` and draws nothing (RFC
+    0012 proposal D-LEAN, not yet in ARCHITECTURE.md), and where none does
+    both keys are absent. ``NO_MOVES`` builds exactly what this built before
+    the grammar.
     Nothing here logs: a candidate built here may lose its insert race.
 
     ``context.stat_blocks`` puts an attribute block on every hostile, the boss
@@ -165,4 +188,5 @@ def build_remembered_floor_document(
         stairs_room=stairs_room,
         respawn_after_ticks=curves.RESPAWN_AFTER_TICKS_DEFAULT,
         events=floor_events,
+        **_world_fields(moves),
     )

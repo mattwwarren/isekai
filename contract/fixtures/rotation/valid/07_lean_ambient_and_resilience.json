@@ -1,0 +1,14 @@
+{
+  "_reason": "One lean with both halves: floor 2, which the previous run shaped, leans to heat at 20 and a resilience of 30",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": 20
+      },
+      "resilience": 30
+    }
+  ]
+}

@@ -237,7 +237,7 @@ def test_the_invention_package_never_reads_the_record() -> None:
 
 
 class TestShapedSection:
-    """What a run shaped, as its own unwired section (RFC 0012 proposal A8): A9 wires it into a prompt."""
+    """What a run shaped, as its own section (RFC 0012 proposal A8), wired into the rotation prompt by A9 (#705)."""
 
     def test_the_worked_example_renders_exactly(self) -> None:
         assert shaped_section(make_previous_run(SHAPED_FACTS)) == SHAPED_RENDER
@@ -306,15 +306,40 @@ class TestShapedSection:
         for floor in (1, 2, 3):
             assert run_summary.floor_section(with_shaped, floor) == run_summary.floor_section(plain, floor)
 
-    def test_no_production_module_calls_it_yet(self) -> None:
-        """Dormant until A9 wires it: no module but its own names it."""
+    def test_only_the_rotation_job_calls_it(self) -> None:
+        """A9 (#705) wires it in one place, the rotation job, beside ``stair_record``; no other module names it."""
         own = Path(run_summary.__file__).resolve()
         callers = [
-            source
+            source.relative_to(ORACLE_PACKAGE).as_posix()
             for source in sorted(ORACLE_PACKAGE.rglob("*.py"))
             if "tests" not in source.relative_to(ORACLE_PACKAGE).parts
             and source.resolve() != own
             and "shaped_section" in source.read_text()
         ]
 
-        assert callers == []
+        assert callers == ["services/generation_job_service.py"]
+
+    def test_without_its_heading_it_is_the_body_alone(self) -> None:
+        previous = make_previous_run(SHAPED_FACTS)
+
+        body = shaped_section(previous, heading=False)
+
+        assert body == "floor 1\nchill: 2\nheat: 5\n\nfloor 3\nshock: 1"
+        assert body == SHAPED_RENDER.removeprefix(f"{SHAPED_HEADING}\n\n")
+
+    def test_without_its_heading_nothing_shaped_is_still_no_section(self) -> None:
+        assert shaped_section(None, heading=False) is None
+        assert shaped_section(make_previous_run(), heading=False) is None
+        assert shaped_section(make_previous_run(WORKED_FACTS, deepest_floor=2), heading=False) is None
+
+    def test_without_its_heading_a_full_record_takes_the_same_cut(self) -> None:
+        facts = [fact for floor in range(20) for member in DamageType for fact in shaped(floor, member.value)]
+        previous = make_previous_run(facts)
+
+        whole = shaped_section(previous)
+        body = shaped_section(previous, heading=False)
+
+        assert whole is not None
+        assert body is not None
+        assert body == whole.removeprefix(f"{SHAPED_HEADING}\n\n")
+        assert len(body) == SHAPED_LIMIT_CHARS - len(f"{SHAPED_HEADING}\n\n")

@@ -4,6 +4,8 @@
 ``add_standing`` adds one persona per lineage. Both are pure post-steps on the
 draws generation already makes: a floor no move names builds byte for byte
 what it built before (``test_rotation_zero_golden.py`` pins rotation zero).
+A ``lean`` (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) sets the
+document's ``ambient`` and ``resilience`` and draws nothing.
 """
 
 from __future__ import annotations
@@ -12,13 +14,16 @@ import math
 
 import pytest
 
-from isekai_oracle.contract.common import ActorKind
-from isekai_oracle.contract.floor import Floor, Persona, Spawn
+from isekai_oracle.contract.common import ActorKind, DamageType
+from isekai_oracle.contract.floor import Ambient, Floor, Persona, Spawn
 from isekai_oracle.floors import curves, document, layout, roster, rumors
 from isekai_oracle.floors import personas as personas_module
+from isekai_oracle.floors.fill import fill_missing_fields
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.rotation_moves import FloorMoves
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build_remembered
+
+HEAT_20 = Ambient(damage_type=DamageType.HEAT, intensity=20)
 
 FLOOR = 3
 ROTATION = 1
@@ -173,3 +178,73 @@ class TestTheBuiltFloor:
         assert grown.boss == plain.boss
         neutral = [spawn for spawn in grown.spawns if spawn.actor_kind is ActorKind.NEUTRAL]
         assert len(neutral) == len(grown.personas)
+
+    def test_a_lean_sets_the_ambient_and_the_resilience(self, source: RecordedPersonaSource) -> None:
+        grown = _grown(source, FloorMoves(ambient=HEAT_20, resilience=30))
+
+        assert grown.ambient == HEAT_20
+        assert grown.resilience == 30
+        dumped = grown.model_dump(mode="json")
+        assert dumped["ambient"] == {"damage_type": "heat", "intensity": 20}
+        assert dumped["resilience"] == 30
+
+    def test_with_no_lean_both_keys_are_absent_never_null(self, source: RecordedPersonaSource) -> None:
+        dumped = _grown(source, FloorMoves(shift=0.2)).model_dump(mode="json")
+
+        assert "ambient" not in dumped
+        assert "resilience" not in dumped
+
+    def test_a_resilience_of_zero_is_present(self, source: RecordedPersonaSource) -> None:
+        dumped = _grown(source, FloorMoves(resilience=0)).model_dump(mode="json")
+
+        assert dumped["resilience"] == 0
+        assert "ambient" not in dumped
+
+    def test_an_ambient_only_lean_leaves_resilience_absent(self, source: RecordedPersonaSource) -> None:
+        dumped = _grown(source, FloorMoves(ambient=HEAT_20)).model_dump(mode="json")
+
+        assert dumped["ambient"] == {"damage_type": "heat", "intensity": 20}
+        assert "resilience" not in dumped
+
+    def test_a_lean_and_a_shift_act_independently(self, source: RecordedPersonaSource) -> None:
+        shifted = _grown(source, FloorMoves(shift=0.2))
+
+        both = _grown(source, FloorMoves(shift=0.2, ambient=HEAT_20, resilience=30))
+
+        assert both.model_copy(update={"ambient": None, "resilience": None}) == shifted
+        assert (both.ambient, both.resilience) == (HEAT_20, 30)
+
+    def test_a_lean_draws_nothing(self, source: RecordedPersonaSource) -> None:
+        """No RNG is added: every generated part is byte-identical to the floor built with no lean."""
+        plain = _grown(source, FloorMoves())
+
+        leaned = _grown(source, FloorMoves(ambient=HEAT_20, resilience=70))
+
+        expected = plain.model_dump(mode="json")
+        actual = leaned.model_dump(mode="json")
+        assert {key: value for key, value in actual.items() if key not in {"ambient", "resilience"}} == expected
+        assert actual["spawns"] == expected["spawns"]
+        assert actual["personas"] == expected["personas"]
+        assert actual["rumors"] == expected["rumors"]
+
+
+class TestFillOnReadNeverDerivesALean:
+    """``ambient`` and ``resilience`` come only from a lean at generation, never from fill-on-read."""
+
+    def test_a_stored_document_without_them_stays_without_them(self, source: RecordedPersonaSource) -> None:
+        stored = _grown(source, FloorMoves()).model_dump(mode="json")
+
+        filled, changed, _ = fill_missing_fields(stored, SEED, FLOOR)
+
+        assert not changed
+        assert "ambient" not in filled
+        assert "resilience" not in filled
+
+    def test_a_stored_lean_is_kept_as_it_is(self, source: RecordedPersonaSource) -> None:
+        stored = _grown(source, FloorMoves(ambient=HEAT_20, resilience=0)).model_dump(mode="json")
+
+        filled, changed, _ = fill_missing_fields(stored, SEED, FLOOR)
+
+        assert not changed
+        assert filled["ambient"] == {"damage_type": "heat", "intensity": 20}
+        assert filled["resilience"] == 0

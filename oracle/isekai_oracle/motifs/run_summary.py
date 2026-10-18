@@ -19,7 +19,9 @@ floor once it is left -- and it can undercount (``run_record.aggregate``).
 
 What a run shaped (RFC 0012 proposal A8) is a section of its own,
 :func:`shaped_section`, never part of :func:`render_record`, so no prompt that
-reads the record moves. It is not wired into any prompt yet: A9 wires it.
+reads the record moves. A9 (#705) wires it into one prompt, the rotation
+grammar's, through ``services.generation_job_service`` only, where it asks
+for a lean (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md).
 """
 
 from __future__ import annotations
@@ -118,15 +120,20 @@ def record_section(previous: PreviousRun | None) -> str | None:
     return rendered.removeprefix(HEADING).lstrip("\n")
 
 
-def shaped_section(previous: PreviousRun | None) -> str | None:
-    """What the previous run shaped, heading included: one ``floor n`` block of ``type: count`` lines per floor.
+def shaped_section(previous: PreviousRun | None, *, heading: bool = True) -> str | None:
+    """What the previous run shaped: one ``floor n`` block of ``type: count`` lines per floor.
 
-    RFC 0012 proposal A8; dormant until A9 wires it into a prompt. ``None``
-    when there is no previous run or it shaped nothing. Floors ascend by
-    number and types by name (``run_record.shaped_counts``), so neither the
-    arrival order nor JSONB's key order reaches the text. Cut by
-    ``SHAPED_LIMIT_CHARS`` with ``summary.bounded``: mid-line, and the deepest
-    floors are lost first.
+    RFC 0012 proposal A8; A9 (#705, RFC 0012 proposal D-LEAN, not yet in
+    ARCHITECTURE.md) wires it into the rotation prompt. ``None`` when there is
+    no previous run or it shaped nothing. Floors ascend by number and types by
+    name (``run_record.shaped_counts``), so neither the arrival order nor
+    JSONB's key order reaches the text. Cut by ``SHAPED_LIMIT_CHARS`` with
+    ``summary.bounded``: mid-line, and the deepest floors are lost first.
+
+    With ``heading`` (the default) the text opens on ``SHAPED_HEADING``.
+    Without it, it is the body alone, the heading and its blank line stripped
+    after the same cut, as ``floor_section`` and ``record_section`` give
+    theirs: the prompt wraps the body under its own heading.
     """
     if previous is None:
         return None
@@ -134,7 +141,8 @@ def shaped_section(previous: PreviousRun | None) -> str | None:
     if not shaped:
         return None
     blocks = [counts(f"floor {floor}", types) for floor, types in shaped.items()]
-    return bounded("\n\n".join([SHAPED_HEADING, *blocks]), SHAPED_LIMIT_CHARS)
+    text = bounded("\n\n".join([SHAPED_HEADING, *blocks]), SHAPED_LIMIT_CHARS)
+    return text if heading else text.removeprefix(f"{SHAPED_HEADING}\n\n")
 
 
 def _whole(record: RunRecord, deepest_floor: int) -> str:

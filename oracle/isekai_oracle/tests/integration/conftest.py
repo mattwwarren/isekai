@@ -718,15 +718,22 @@ TOUCHED_KILLER = "Old Tam"
 
 
 async def touched_record(
-    session: AsyncSession, *floors: int, world: str | None = None, killed: str | None = None
+    session: AsyncSession,
+    *floors: int,
+    world: str | None = None,
+    killed: str | None = None,
+    extra_facts: Sequence[Fact] = (),
 ) -> int:
     """Turn ``world``'s wheel by a death whose record touched ``floors``, and return the new rotation.
 
     Every floor in ``floors`` gets one ``persuade``; with ``killed``, the first
-    also records a persona of that name killed by ``TOUCHED_KILLER``. With no
-    floors the record is empty: a death that says nothing. The run
-    is seeded closed by ``death`` and the wheel is turned in its name, which
-    writes the same ``world_rotation`` audit row ``turn.previous_run`` reads.
+    also records a persona of that name killed by ``TOUCHED_KILLER``.
+    ``extra_facts`` are folded after those, so a caller can add what the run
+    shaped (``run_records.shaped``, RFC 0012 proposal D-LEAN, not yet in
+    ARCHITECTURE.md). With no floors and no extra facts the record is empty:
+    a death that says nothing. The run is seeded closed by ``death`` and the
+    wheel is turned in its name, which writes the same ``world_rotation``
+    audit row ``turn.previous_run`` reads.
 
     Unlike ``die``, it builds no floor: ``close_run`` would pre-build the new
     rotation's floor 0 through ``_open_floor_zero`` and hide a floor-0 name
@@ -738,6 +745,7 @@ async def touched_record(
         facts.append(
             PersonaKilled(floor=floors[0], persona_id=f"persona:{floors[0]}:0", name=killed, killer=TOUCHED_KILLER)
         )
+    facts.extend(extra_facts)
     run_id = f"run:touched:{uuid4().hex[:8]}"
     await seed_run(
         session,
@@ -764,15 +772,22 @@ MARA = "Mara"
 
 
 async def turn_and_queue(
-    session: AsyncSession, world: str, kind: GenerationJobKind, *floors: int, killed: str | None = MARA
+    session: AsyncSession,
+    world: str,
+    kind: GenerationJobKind,
+    *floors: int,
+    killed: str | None = MARA,
+    extra_facts: Sequence[Fact] = (),
 ) -> UUID:
     """Turn ``world``'s wheel by a death whose record touched ``floors``; return the ``kind`` job that turn queued.
 
     For the turn's own jobs (RFC 0010 A4's account, A5's rotation), so the
     caller's gate must be on. With no floors the record is empty and nobody
-    is killed.
+    is killed. ``extra_facts`` reach ``touched_record`` as they are.
     """
-    rotation = await touched_record(session, *floors, world=world, killed=killed if floors else None)
+    rotation = await touched_record(
+        session, *floors, world=world, killed=killed if floors else None, extra_facts=extra_facts
+    )
     jobs = jobs_of_kind(await generation_jobs_for(session, world), kind)
     [job] = [job for job in jobs if job.rotation == rotation]
     assert job.status == JobStatus.QUEUED
@@ -792,8 +807,9 @@ ROTATION_REPLIES = Path(__file__).resolve().parents[1] / "fixtures" / "rotation"
 def rotation_reply(name: str) -> str:
     """An authored rotation-grammar reply (RFC 0010 A5), its ``_`` annotations dropped, as the JSON a model sends.
 
-    Every file under ``fixtures/rotation/replies/`` is labelled ``_provenance``
-    "authored for #533, not a model capture": a live capture is the operator's.
+    Every file under ``fixtures/rotation/replies/`` carries a ``_provenance``
+    saying it was authored for its ticket (#533, or #705 for a lean) and is not
+    a model capture: a live capture is the operator's.
     """
     document = validate.strip_underscore_keys(json.loads((ROTATION_REPLIES / f"{name}.json").read_text()))
     return json.dumps(document)

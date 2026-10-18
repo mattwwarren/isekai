@@ -1,0 +1,13 @@
+{
+  "_reason": "lean.ambient.intensity is 41, above the lean's 40",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": 41
+      }
+    }
+  ]
+}

@@ -320,9 +320,14 @@ async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: Model
     rotation finish ``granted`` (a redrive whose write landed, even after the
     wheel moved on); a world no longer at this rotation is ``rejected`` as
     superseded; a turn with no record to grow from (a command turn, a run row
-    gone or unreadable, an empty record at depth zero) is ``rejected``. A reply
-    is judged whole by ``rotation_moves.validate_reply`` against that record,
-    and a refused one is never asked again: ``_ask`` retries transport only.
+    gone or unreadable, an empty record at depth zero) is ``rejected``; so is
+    a record that only shaped, since shaping makes no floor entry and no depth,
+    and no lean is asked. When the record shaped something, the prompt carries
+    the shaped section and asks for a lean (RFC 0012 proposal D-LEAN, not yet
+    in ARCHITECTURE.md). A reply is judged whole by
+    ``rotation_moves.validate_reply`` against that record, its lineages and
+    its shaped floors, and a refused one is never asked again: ``_ask``
+    retries transport only.
     No ``mark_refresh_due``: moves reach players only through floors generated
     after they land.
     """
@@ -342,7 +347,10 @@ async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: Model
 
     prompt = build_rotation_prompt(
         RotationPromptInput(
-            world_flavor=settings.world_flavor, stair_record=section, max_moves=rotation_moves.MOVE_BUDGET
+            world_flavor=settings.world_flavor,
+            stair_record=section,
+            max_moves=rotation_moves.MOVE_BUDGET,
+            shaped_record=run_summary.shaped_section(previous, heading=False),
         )
     )
     recorder = await _recorder(session, key, prompt, model_client)
@@ -606,7 +614,12 @@ async def _apply_moves(session: AsyncSession, key: _JobKey, reply: _MovesReply) 
     job's ``error`` and every refusal kept beside the raw reply; nothing is
     stored, and nothing asks again.
     """
-    verdict = rotation_moves.validate_reply(reply.raw, lineages=rotation_moves.record_lineages(reply.previous.record))
+    record = reply.previous.record
+    verdict = rotation_moves.validate_reply(
+        reply.raw,
+        lineages=rotation_moves.record_lineages(record),
+        shaped_floors=rotation_moves.record_shaped_floors(record),
+    )
     if verdict.accepted is None:
         primary = verdict.refusals[0].code.value
         terminal = _Terminal(

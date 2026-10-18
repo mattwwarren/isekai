@@ -1,0 +1,10 @@
+{
+  "_reason": "A lean that sets only resilience, and sets it to 0: zero is present and legal, not absent",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 3,
+      "resilience": 0
+    }
+  ]
+}

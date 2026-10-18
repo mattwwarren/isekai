@@ -1,0 +1,10 @@
+{
+  "_reason": "lean.resilience is null; an unset resilience is omitted, never null",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "resilience": null
+    }
+  ]
+}

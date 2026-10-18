@@ -1,0 +1,18 @@
+{
+  "_reason": "A lean and a roster_mix on the same floor are independent: one sets what lingers, the other the head-count",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "chill",
+        "intensity": 12
+      }
+    },
+    {
+      "op": "roster_mix",
+      "floor": 2,
+      "shift": 0.1
+    }
+  ]
+}

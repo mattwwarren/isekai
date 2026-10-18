@@ -126,7 +126,10 @@ def rotation_model_options(max_moves: int) -> dict[str, object]:
     from ``floors/`` (importing it would load ``floors.service`` with this
     module). The schema is request-side only, outside the prompt hash as the
     other kinds' are, and narrows what the model may return; the validator
-    still judges every reply.
+    still judges every reply. It always lists the lean (RFC 0012 proposal
+    D-LEAN, not yet in ARCHITECTURE.md), its types narrowed to the enabled
+    ones and its optional halves stripped of the null branch pydantic adds;
+    whether a lean may land, and whether it says anything, is the validator's.
     """
     return {
         **NON_THINKING_MODEL_OPTIONS,
