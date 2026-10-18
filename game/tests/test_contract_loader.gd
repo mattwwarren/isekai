@@ -41,12 +41,75 @@ func test_rotation_ops_and_clamp_match_the_schema() -> void:
 	var defs: Dictionary = schema["$defs"]
 	var ops: Array = []
 	for key: String in defs:
-		if (defs[key] as Dictionary).has("properties"):
-			ops.append(defs[key]["properties"]["op"]["const"])
+		var properties: Dictionary = (defs[key] as Dictionary).get("properties", {})
+		if properties.has("op"):
+			ops.append(properties["op"]["const"])
 	assert_array(ContractRotationChecks.ROTATION_OPS).contains_exactly_in_any_order(ops)
 	var shift: Dictionary = defs["roster_mix"]["properties"]["shift"]
 	assert_float(ContractRotationChecks.MAX_SHIFT).is_equal(float(shift["maximum"]))
 	assert_float(-ContractRotationChecks.MAX_SHIFT).is_equal(float(shift["minimum"]))
+
+
+## The lean's clamps (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) are
+## defined once on `ContractRotationChecks` and must be the schema's, and its
+## ambient types the vocabulary's: the game reads them from common.json.
+func test_lean_clamps_and_types_match_the_schema() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/rotation.json" % ContractLoader.contract_dir()
+	)
+	var defs: Dictionary = schema["$defs"]
+	var intensity: Dictionary = defs["lean_ambient"]["properties"]["intensity"]
+	assert_int(ContractRotationChecks.LEAN_INTENSITY_MIN).is_equal(int(intensity["minimum"]))
+	assert_int(ContractRotationChecks.LEAN_INTENSITY_MAX).is_equal(int(intensity["maximum"]))
+	var resilience: Dictionary = defs["lean"]["properties"]["resilience"]
+	assert_int(ContractRotationChecks.LEAN_RESILIENCE_MIN).is_equal(int(resilience["minimum"]))
+	assert_int(ContractRotationChecks.LEAN_RESILIENCE_MAX).is_equal(int(resilience["maximum"]))
+	var types: Array = defs["lean_ambient"]["properties"]["damage_type"]["enum"]
+	assert_array(ContractLoader.damage_types()).contains_exactly(types)
+	assert_str(ContractRotationChecks.OP_LEAN).is_equal("lean")
+
+
+## A lean says at least one thing: neither `ambient` nor `resilience` is refused.
+func test_a_lean_with_neither_half_is_refused() -> void:
+	var errors: Array = ContractLoader.validate("rotation", {"moves": [{"op": "lean", "floor": 2}]})
+	assert_array(errors).is_equal(["rotation.moves[0]: a lean needs ambient or resilience"])
+
+
+## A null half is not absent: `ambient` must be an object, `resilience` an integer.
+func test_a_lean_with_a_null_half_is_refused() -> void:
+	var null_ambient: Array = ContractLoader.validate(
+		"rotation", {"moves": [{"op": "lean", "floor": 2, "ambient": null}]}
+	)
+	assert_array(null_ambient).is_equal(["rotation.moves[0].ambient: expected an object"])
+	var null_resilience: Array = ContractLoader.validate(
+		"rotation", {"moves": [{"op": "lean", "floor": 2, "resilience": null}]}
+	)
+	assert_array(null_resilience).is_equal(["rotation.moves[0].resilience: expected an integer"])
+
+
+## A value between the lean's clamp and the floor's scale is refused with the lean's code.
+func test_a_lean_outside_its_clamps_names_its_code() -> void:
+	var lean := {
+		"op": "lean",
+		"floor": 2,
+		"ambient": {"damage_type": "heat", "intensity": 60},
+		"resilience": 90
+	}
+	(
+		assert_array(ContractLoader.validate("rotation", {"moves": [lean]}))
+		. is_equal(
+			[
+				(
+					"rotation.moves[0].ambient.intensity: %s"
+					% ContractRotationChecks.LEAN_INTENSITY_OUTSIDE_CLAMP
+				),
+				(
+					"rotation.moves[0].resilience: %s"
+					% ContractRotationChecks.LEAN_RESILIENCE_OUTSIDE_CLAMP
+				),
+			]
+		)
+	)
 
 
 ## A rotation is an object holding a `moves` array; anything else is refused
