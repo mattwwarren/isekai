@@ -11,6 +11,10 @@ extends GdUnitTestSuite
 # A3: trigger matching reads only the actor's *already-submitted* history, never
 # the verb in flight. `dodge_burst` is count: 3, so the fourth dodge is the first
 # one that resolves with the pattern already complete behind it.
+#
+# RFC 0012 B6: an `attr.*` or `resource.*` effect never folds into a verb spec.
+# A `{"turns": n}` one rides out under `timed_modifiers`, the result's sixth key;
+# what it does to the body is `test_stat_modifiers.gd`'s.
 
 ## What `_widening_skill` adds to dodge's range: large enough that a folded range
 ## cannot be mistaken for the base one.
@@ -808,6 +812,58 @@ func test_the_collected_shape_is_a_copy() -> void:
 
 	var stored: Dictionary = SkillLedger.skills_for("player:interp")[0]["effects"][0]
 	assert_int(int(stored["radius"])).is_equal(6)
+
+
+func test_an_attr_or_resource_effect_never_folds_into_a_verb_spec() -> void:
+	TestSupport.prime_dodge_burst(_player)
+	var timed := {"when": null, "duration": {"turns": 3}}
+	var effects: Array = []
+	for target: String in ["attr.dex", "resource.mana.max", "resource.hp.max"]:
+		var effect := timed.duplicate()
+		effect.merge({"target": target, "op": "add", "value": -3.0})
+		effects.append(effect)
+	assert_bool(TestSupport.grant_to(_player, effects, "skill:timed")).is_true()
+	var base := _player.verb_controller.verb_params.get_spec("dodge")
+
+	var interpreted := EffectInterpreter.effective_spec(_player, "dodge", base, {})
+
+	var folded: VerbSpec = interpreted["spec"]
+	for field: String in EffectInterpreter.FIELDS:
+		assert_float(float(folded.get(field))).is_equal(float(base.get(field)))
+	assert_array(interpreted["fired_skill_ids"]).contains_exactly(["skill:timed"])
+	assert_int((interpreted["timed_modifiers"] as Array).size()).is_equal(3)
+
+
+func test_timed_modifiers_is_an_empty_array_for_a_verb_only_skill() -> void:
+	assert_bool(SkillLedger.apply_grant("player:interp", _widening_skill())).is_true()
+	TestSupport.prime_dodge_burst(_player)
+
+	var interpreted := EffectInterpreter.effective_spec(
+		_player, "dodge", _player.verb_controller.verb_params.get_spec("dodge"), {}
+	)
+
+	assert_array(interpreted["fired_skill_ids"]).contains_exactly(["skill:test"])
+	assert_array(interpreted["timed_modifiers"]).is_equal([])
+
+
+func test_the_result_keys_are_in_order_with_timed_modifiers_sixth() -> void:
+	var interpreted := EffectInterpreter.effective_spec(
+		_player, "dodge", _player.verb_controller.verb_params.get_spec("dodge"), {}
+	)
+
+	(
+		assert_array(interpreted.keys())
+		. is_equal(
+			[
+				"spec",
+				"skill_mana_cost",
+				"fired_skill_ids",
+				"strike_damage_type",
+				"shapes",
+				"timed_modifiers",
+			]
+		)
+	)
 
 
 func _shapes_for(verb: String) -> Array:

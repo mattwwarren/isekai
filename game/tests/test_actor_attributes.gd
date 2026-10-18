@@ -294,6 +294,58 @@ func test_an_absent_key_reads_neutral() -> void:
 	)
 
 
+## RFC 0012 B6: with no timed modifier live, the effective read is the stored one.
+func test_effective_reads_the_stored_value_when_nothing_modifies_it() -> void:
+	_player.attributes = {"dex": 41.5}
+
+	assert_float(ActorAttributes.effective(_player, "dex")).is_equal(41.5)
+	assert_float(ActorAttributes.effective(_player, "str")).is_equal(50.0)
+
+
+func test_effective_is_the_base_plus_the_live_delta_clamped_to_the_scale() -> void:
+	_player.attributes = {"str": 33.0, "dex": 41.5}
+	_player.stat_modifiers = [_modifier("str", -3.0)]
+
+	assert_float(ActorAttributes.effective(_player, "str")).is_equal(30.0)
+	assert_float(ActorAttributes.effective(_player, "dex")).is_equal(41.5)
+	_player.stat_modifiers = [_modifier("str", 80.0)]
+	assert_float(ActorAttributes.effective(_player, "str")).is_equal(100.0)
+
+
+## Byte-identical for an unmodified body: the same float operations in the same
+## order as `governing_value`, over all thirteen verbs and one outside them.
+func test_governing_effective_equals_governing_value_for_an_unmodified_actor() -> void:
+	_player.attributes = FIXTURE_ATTRIBUTES.duplicate()
+	var verbs: Array = ContractLoader.verbs().duplicate()
+	verbs.append("fly")
+	assert_bool(verbs.has("deceive")).is_true()
+
+	for verb: String in verbs:
+		(
+			assert_float(ActorAttributes.governing_effective(_player, verb))
+			. override_failure_message(verb)
+			. is_equal(ActorAttributes.governing_value(_player.attributes, verb))
+		)
+	assert_float(ActorAttributes.governing_effective(_player, "fly")).is_equal(
+		ActorAttributes.NEUTRAL
+	)
+
+
+func test_governing_effective_reads_a_modified_wis_beside_the_stored_cha() -> void:
+	_player.attributes = {"wis": 80.0, "cha": 30.0}
+	_player.stat_modifiers = [_modifier("wis", -10.0)]
+
+	assert_float(ActorAttributes.governing_effective(_player, "deceive")).is_equal(50.0)
+	assert_float(ActorAttributes.governing_value(_player.attributes, "deceive")).is_equal(55.0)
+
+
+## One live timed entry on `attr.<key>`, as `StatModifiers.apply` stores it.
+func _modifier(key: String, delta: float) -> Dictionary:
+	return {
+		"skill": "skill:x", "effect": 0, "target": "attr.%s" % key, "delta": delta, "until_turn": 9
+	}
+
+
 ## All six values, each read back as a float: the frame went through a real
 ## JSON round trip on the way in, and JSON has one number type.
 func _assert_attributes(actor: Actor, expected: Dictionary) -> void:
