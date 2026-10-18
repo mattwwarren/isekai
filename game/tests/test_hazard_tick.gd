@@ -20,7 +20,8 @@ class FrameRecorder:
 ## written cell: an ambient is the baseline under every cell without a live
 ## stored entry, so no cell on an ambient floor is hazard-free.
 
-const HEAT := {"damage_type": "heat", "intensity": 40}
+const HEAT_TYPE := "heat"
+const HEAT := {"damage_type": HEAT_TYPE, "intensity": 40}
 const CELL := Vector2i(6, 4)
 ## Well clear of `CELL`, for the bodies a case keeps off the hazard.
 const AWAY := Vector2i(-6, -4)
@@ -73,7 +74,7 @@ func test_a_body_on_a_heat_cell_loses_the_gap_scaled_base_exactly() -> void:
 	HazardTick.after_beat(_arena)
 
 	assert_float(enemy.hp_max - enemy.hp).is_equal_approx(_expected(INTENSITY, {}), EPSILON)
-	assert_float(HazardTick.damage_for(INTENSITY, {}, "heat")).is_equal_approx(
+	assert_float(HazardTick.damage_for(INTENSITY, {}, HEAT_TYPE)).is_equal_approx(
 		_expected(INTENSITY, {}), EPSILON
 	)
 
@@ -411,7 +412,7 @@ func test_a_non_persona_hostile_on_the_same_cell_dies_normally() -> void:
 
 	assert_float(anonymous.hp).is_equal(0.0)
 	assert_bool(_arena.game_over._dying_non_players.has(anonymous)).is_true()
-	assert_str(anonymous.last_killer_id).is_equal(HazardTick.source_id("heat"))
+	assert_str(anonymous.last_killer_id).is_equal(HazardTick.source_id(HEAT_TYPE))
 
 
 func test_a_player_is_never_floored() -> void:
@@ -431,8 +432,8 @@ func test_a_player_is_never_floored() -> void:
 
 
 func test_a_hazard_source_is_named_and_recognised() -> void:
-	assert_str(HazardTick.source_id("heat")).is_equal("hazard:heat")
-	assert_bool(HazardTick.is_source("hazard:heat")).is_true()
+	assert_str(HazardTick.source_id(HEAT_TYPE)).is_equal("hazard:heat")
+	assert_bool(HazardTick.is_source(HazardTick.source_id(HEAT_TYPE))).is_true()
 	assert_bool(HazardTick.is_source(HazardTick.source_id("chill"))).is_true()
 	for other: String in ["", "player:1", "npc:%s" % PERSONA_ID, ROAMING_ID]:
 		assert_bool(HazardTick.is_source(other)).override_failure_message(other).is_false()
@@ -455,7 +456,7 @@ func test_a_hazard_kill_pays_the_defeat_xp_once_and_heals_nobody() -> void:
 
 	await assert_error(func() -> void: HazardTick.after_beat(_arena)).is_success()
 
-	assert_str(anonymous.last_killer_id).is_equal(HazardTick.source_id("heat"))
+	assert_str(anonymous.last_killer_id).is_equal(HazardTick.source_id(HEAT_TYPE))
 	assert_int(_arena.run_state.total_experience - xp_before).is_equal(gain)
 	assert_float(_player.hp).is_equal(50.0)
 	assert_bool(_arena.game_over._dying_non_players.has(anonymous)).is_true()
@@ -481,7 +482,7 @@ func test_a_player_downed_by_a_hazard_sends_a_valid_downed_frame() -> void:
 	assert_int(_player.downing_ordinal).is_equal(1)
 	assert_int(_downed_recorder.frames.size()).is_equal(1)
 	var frame: Dictionary = _downed_recorder.frames[0]
-	assert_str(str(frame["downed_by"])).is_equal(HazardTick.source_id("heat"))
+	assert_str(str(frame["downed_by"])).is_equal(HazardTick.source_id(HEAT_TYPE))
 	assert_array(ContractLoader.validate("downed", frame)).is_empty()
 	var wrapped := {"type": "downed", "seq": 1, "payload": frame}
 	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
@@ -501,7 +502,7 @@ func test_a_player_killed_by_a_hazard_sends_a_valid_death_frame() -> void:
 	assert_bool(_player.is_dead).is_true()
 	assert_int(_death_recorder.frames.size()).is_equal(1)
 	var frame: Dictionary = _death_recorder.frames[0]
-	assert_str(str(frame["killer"])).is_equal(HazardTick.source_id("heat"))
+	assert_str(str(frame["killer"])).is_equal(HazardTick.source_id(HEAT_TYPE))
 	assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_DEATH, frame)).is_empty()
 	var wrapped := {"type": ContractLinkChecks.TYPE_DEATH, "seq": 1, "payload": frame}
 	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
@@ -550,7 +551,7 @@ func test_a_hazard_kill_mid_fight_leaves_the_queue_and_next_actor_consistent() -
 	_player.verb_controller.resolve("observe", {"target": standing})
 
 	assert_float(doomed.hp).is_equal(0.0)
-	assert_str(doomed.last_killer_id).is_equal(HazardTick.source_id("heat"))
+	assert_str(doomed.last_killer_id).is_equal(HazardTick.source_id(HEAT_TYPE))
 	assert_bool(_arena.game_over._dying_non_players.has(doomed)).is_true()
 	await TestSupport.advance_one_physics_frame(self)
 	_assert_queue(turns, [_player])
@@ -581,7 +582,7 @@ func test_a_player_downed_on_the_verb_path_leaves_the_fight_after_one_frame() ->
 	TestSupport.resolve_dodge(_player)
 
 	assert_bool(_player.is_downed).is_true()
-	assert_str(_player.downed_by).is_equal(HazardTick.source_id("heat"))
+	assert_str(_player.downed_by).is_equal(HazardTick.source_id(HEAT_TYPE))
 	assert_object(turns._turn_player).is_same(_player)
 	await TestSupport.advance_one_physics_frame(self)
 	_assert_queue(turns, [])
@@ -602,7 +603,7 @@ func test_a_player_downed_on_the_move_path_leaves_the_fight_after_one_frame() ->
 	turns.pass_player_turn(_player)
 
 	assert_bool(_player.is_downed).is_true()
-	assert_str(_player.downed_by).is_equal(HazardTick.source_id("heat"))
+	assert_str(_player.downed_by).is_equal(HazardTick.source_id(HEAT_TYPE))
 	await TestSupport.advance_one_physics_frame(self)
 	_assert_queue(turns, [])
 
