@@ -29,6 +29,17 @@ const ATTR_PREFIX := "attr."
 const HP_MAX_TARGET := "resource.hp.max"
 const WILL_MAX_TARGET := "resource.will.max"
 const MANA_MAX_TARGET := "resource.mana.max"
+const PREPARED_SKILL_KEY := "skill"
+const PREPARED_EFFECT_KEY := "effect"
+const PREPARED_TARGET_KEY := "target"
+const PREPARED_OP_KEY := "op"
+const PREPARED_VALUE_KEY := "value"
+const PREPARED_TURNS_KEY := "turns"
+const ENTRY_SKILL_KEY := "skill"
+const ENTRY_EFFECT_KEY := "effect"
+const ENTRY_TARGET_KEY := "target"
+const ENTRY_DELTA_KEY := "delta"
+const ENTRY_UNTIL_TURN_KEY := "until_turn"
 ## The resource targets the game has a field for. The two `regen` targets stay
 ## unapplied: the game has no regen field, and D-MANA retired mana regen.
 const RESOURCE_TARGETS := [HP_MAX_TARGET, WILL_MAX_TARGET, MANA_MAX_TARGET]
@@ -71,12 +82,12 @@ static func prepare(
 	if target.begins_with(ATTR_PREFIX):
 		value = clampf(value, ATTR_ADD_MIN, ATTR_ADD_MAX)
 	return {
-		"skill": skill_id,
-		"effect": index,
-		"target": target,
-		"op": op,
-		"value": value,
-		"turns": turns,
+		PREPARED_SKILL_KEY: skill_id,
+		PREPARED_EFFECT_KEY: index,
+		PREPARED_TARGET_KEY: target,
+		PREPARED_OP_KEY: op,
+		PREPARED_VALUE_KEY: value,
+		PREPARED_TURNS_KEY: turns,
 	}
 
 
@@ -92,26 +103,30 @@ static func apply(actor: Actor, prepared: Array) -> void:
 		return
 	var entries: Array = actor.stat_modifiers.duplicate(true)
 	for modifier: Dictionary in prepared:
-		var until_turn := actor.turns_taken + int(modifier["turns"])
-		var live := _index_of(entries, str(modifier["skill"]), int(modifier["effect"]))
+		var until_turn := actor.turns_taken + int(modifier[PREPARED_TURNS_KEY])
+		var live := _index_of(
+			entries, str(modifier[PREPARED_SKILL_KEY]), int(modifier[PREPARED_EFFECT_KEY])
+		)
 		if live >= 0:
-			entries[live]["until_turn"] = until_turn
+			entries[live][ENTRY_UNTIL_TURN_KEY] = until_turn
 			continue
-		var target := str(modifier["target"])
-		var delta := float(modifier["value"])
+		var target := str(modifier[PREPARED_TARGET_KEY])
+		var delta := float(modifier[PREPARED_VALUE_KEY])
 		if target in RESOURCE_TARGETS:
 			var current := _maximum(actor, target)
-			var wanted := current * delta if str(modifier["op"]) == "mul" else current + delta
+			var wanted := (
+				current * delta if str(modifier[PREPARED_OP_KEY]) == "mul" else current + delta
+			)
 			delta = _move_maximum(actor, target, wanted - current)
 		(
 			entries
 			. append(
 				{
-					"skill": str(modifier["skill"]),
-					"effect": int(modifier["effect"]),
-					"target": target,
-					"delta": delta,
-					"until_turn": until_turn,
+					ENTRY_SKILL_KEY: str(modifier[PREPARED_SKILL_KEY]),
+					ENTRY_EFFECT_KEY: int(modifier[PREPARED_EFFECT_KEY]),
+					ENTRY_TARGET_KEY: target,
+					ENTRY_DELTA_KEY: delta,
+					ENTRY_UNTIL_TURN_KEY: until_turn,
 				}
 			)
 		)
@@ -127,7 +142,7 @@ static func expire_due(actor: Actor) -> void:
 		return
 	var kept: Array = []
 	for entry: Dictionary in actor.stat_modifiers:
-		if int(entry["until_turn"]) <= actor.turns_taken:
+		if int(entry[ENTRY_UNTIL_TURN_KEY]) <= actor.turns_taken:
 			_reverse(actor, entry)
 		else:
 			kept.append(entry)
@@ -150,8 +165,8 @@ static func attribute_delta(actor: Actor, key: String) -> float:
 	var target := ATTR_PREFIX + key
 	var total := 0.0
 	for entry: Dictionary in actor.stat_modifiers:
-		if str(entry["target"]) == target:
-			total += float(entry["delta"])
+		if str(entry[ENTRY_TARGET_KEY]) == target:
+			total += float(entry[ENTRY_DELTA_KEY])
 	return total
 
 
@@ -159,7 +174,7 @@ static func attribute_delta(actor: Actor, key: String) -> float:
 static func modifies(actor: Actor, key: String) -> bool:
 	var target := ATTR_PREFIX + key
 	for entry: Dictionary in actor.stat_modifiers:
-		if str(entry["target"]) == target:
+		if str(entry[ENTRY_TARGET_KEY]) == target:
 			return true
 	return false
 
@@ -189,15 +204,15 @@ static func _turns_of(duration: Variant) -> int:
 static func _index_of(entries: Array, skill_id: String, index: int) -> int:
 	for position: int in entries.size():
 		var entry: Dictionary = entries[position]
-		if str(entry["skill"]) == skill_id and int(entry["effect"]) == index:
+		if str(entry[ENTRY_SKILL_KEY]) == skill_id and int(entry[ENTRY_EFFECT_KEY]) == index:
 			return position
 	return -1
 
 
 static func _reverse(actor: Actor, entry: Dictionary) -> void:
-	var target := str(entry["target"])
+	var target := str(entry[ENTRY_TARGET_KEY])
 	if target in RESOURCE_TARGETS:
-		_move_maximum(actor, target, -float(entry["delta"]))
+		_move_maximum(actor, target, -float(entry[ENTRY_DELTA_KEY]))
 
 
 static func _maximum(actor: Actor, target: String) -> float:
