@@ -9,11 +9,15 @@ extends RefCounted
 ## whether an effect applies, so a phrasing that drifts cannot weaken D-GEN's
 ## validation gate.
 ##
-## The four shapes are `contract/schema/effect.json`'s `oneOf`. A
+## The five forms are `contract/schema/effect.json`'s `oneOf`. A
 ## `simple_effect` is the one with no `form` key at all, which is what tells it
-## apart from `chain`, `convert` and `aura`.
+## apart from `chain`, `convert`, `aura` and `shape`.
 
 const CONDITIONAL := "conditional"
+## What a `shape` reads as when its verb or damage type is missing or not
+## text. A real offer never gets here (the link validates the schema); it keeps
+## a partial effect from blanking the line, the bug a target-less shape had.
+const SHAPE_FALLBACK := "marks the tiles around where it lands"
 ## A `null` entry in a `last_verbs` triple: any verb at that position.
 const ANY_VERB := "_"
 const VERB_SEQUENCE_JOIN := " > "
@@ -61,7 +65,25 @@ static func _clause(effect: Dictionary) -> String:
 					_number(float(effect.get("disposition_delta", 0.0))),
 				]
 			)
+		"shape":
+			return _shape_clause(effect)
 	return _simple_clause(effect)
+
+
+## Names the verb a shape rides and the damage type it marks, and no figures:
+## radius, intensity and duration are tuning, not what the effect is (D-VITALS
+## has no stat screen). A damage type is a closed tag, so the line avoids
+## "magic", "element" and "spell" (D-TRUTH). Verb and type print as stored, like
+## `chain`'s `from` and `to`; a field that is not a non-empty String is not
+## printed, so no `null` or dump reaches the menu.
+static func _shape_clause(effect: Dictionary) -> String:
+	var verb: Variant = effect.get("verb")
+	var damage_type: Variant = effect.get("damage_type")
+	if not (verb is String and damage_type is String):
+		return SHAPE_FALLBACK
+	if String(verb).is_empty() or String(damage_type).is_empty():
+		return SHAPE_FALLBACK
+	return "%s marks the tiles around it with %s" % [String(verb), String(damage_type)]
 
 
 static func _simple_clause(effect: Dictionary) -> String:
