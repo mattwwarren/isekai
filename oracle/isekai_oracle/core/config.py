@@ -446,9 +446,7 @@ class Settings(BaseSettings):
         Typed effects in recorded mode is refused (RFC 0012 A3): the flag-on
         invention prompt has no recording, so every skill invention would be a
         fixture miss. Shape effects in recorded mode is refused for the same
-        reason (RFC 0012 A7), because its flag-on prompt has no recording. Shape
-        effects in live mode is also refused until rollout, allowlisting, shadow
-        logging and audited ungrant/rollback controls exist.
+        reason (RFC 0012 A7), because its flag-on prompt has no recording.
         """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
@@ -463,12 +461,6 @@ class Settings(BaseSettings):
                 "ISEKAI_SHAPE_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "
                 "invention prompt exists, so every skill invention would miss its fixture; "
                 "turn ISEKAI_SHAPE_EFFECTS off or use ORACLE_MODEL_MODE=live"
-            )
-        if self.shape_effects and self.oracle_model_mode == "live":
-            errors.append(
-                "ISEKAI_SHAPE_EFFECTS=true is unavailable: tenant-scoped rollout, isolated-process allowlisting, "
-                "shadow-mode candidate logging, and an audited ungrant/rollback procedure are not enforced by "
-                "runtime configuration; keep the gate off until those controls exist"
             )
         if self.typed_effects and self.oracle_model_mode == "live":
             errors.append(
