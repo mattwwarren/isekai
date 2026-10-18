@@ -12,13 +12,14 @@ import json
 
 import pytest
 
-from isekai_oracle.contract.common import SocialBreakState, Verb
+from isekai_oracle.contract.common import DamageType, SocialBreakState, Verb
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor, FloorEvent, Persona
 from isekai_oracle.contract.link_message import MAX_HELLO_ACTORS, DeathPayload
 from isekai_oracle.contract.skill import SKILL_NAME_MAX_LEN
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import (
     BravestBested,
+    CellsShaped,
     Fact,
     FloorEntry,
     PersonaKilled,
@@ -243,6 +244,14 @@ class TestCaps:
             for index in range(run_record.MAX_BRAVEST)
             for path in ("yield", "follow", run_record.PATH_KILL)
         ]
+        # Shaped floors past their cap, on the deepest (longest) floor keys the floor cap allows, by
+        # every damage type: a future ``DamageType`` member re-prices this bound on its own.
+        first_shaped = run_record.MAX_FLOORS - run_record.MAX_SHAPED_FLOORS - 3
+        facts += [
+            CellsShaped(floor=floor, damage_type=member.value)
+            for floor in range(first_shaped, run_record.MAX_FLOORS)
+            for member in DamageType
+        ]
 
         record = fold_facts(facts)
         # Counts are the one unclipped number: price each at ten digits.
@@ -250,9 +259,14 @@ class TestCaps:
             for counts in (entry["verbs"], entry["breaks"]):
                 for key in counts:
                     counts[key] = 10**10 - 1
+        for counts in record["shaped"].values():
+            for key in counts:
+                counts[key] = 10**10 - 1
         assert len(record["rites"]) == run_record.MAX_RITES
         assert len(record["bravest"]) == run_record.MAX_BRAVEST
         assert len(record["floors"]) == run_record.MAX_FLOORS
+        assert len(record["shaped"]) == run_record.MAX_SHAPED_FLOORS
+        assert all(len(counts) == len(DamageType) for counts in record["shaped"].values())
 
         assert len(json.dumps(record)) <= run_record.MAX_RECORD_CHARS
 

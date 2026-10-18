@@ -16,6 +16,10 @@ invariant the mining summary keeps.
 shallower than the deepest entered one, because the stairs down refuse until
 a floor is cleared. It means cleared *at descent time* -- D-ASCENT refills a
 floor once it is left -- and it can undercount (``run_record.aggregate``).
+
+What a run shaped (RFC 0012 proposal A8) is a section of its own,
+:func:`shaped_section`, never part of :func:`render_record`, so no prompt that
+reads the record moves. It is not wired into any prompt yet: A9 wires it.
 """
 
 from __future__ import annotations
@@ -37,6 +41,11 @@ world's own text and the account it is asked to continue.
 
 SLICE_LIMIT_CHARS = 600
 """The default bound on one floor's slice (``floor=n``)."""
+
+SHAPED_HEADING = "What was shaped on this stair"
+
+SHAPED_LIMIT_CHARS = 600
+"""The bound on :func:`shaped_section`: a hard cut, so on a full record the deepest floors are lost first."""
 
 UNNAMED_PERSONA = "an unnamed persona"
 UNNAMED_BRAVEST = "an unnamed bravest"
@@ -107,6 +116,25 @@ def record_section(previous: PreviousRun | None) -> str | None:
     if rendered == HEADING:
         return None
     return rendered.removeprefix(HEADING).lstrip("\n")
+
+
+def shaped_section(previous: PreviousRun | None) -> str | None:
+    """What the previous run shaped, heading included: one ``floor n`` block of ``type: count`` lines per floor.
+
+    RFC 0012 proposal A8; dormant until A9 wires it into a prompt. ``None``
+    when there is no previous run or it shaped nothing. Floors ascend by
+    number and types by name (``run_record.shaped_counts``), so neither the
+    arrival order nor JSONB's key order reaches the text. Cut by
+    ``SHAPED_LIMIT_CHARS`` with ``summary.bounded``: mid-line, and the deepest
+    floors are lost first.
+    """
+    if previous is None:
+        return None
+    shaped = run_record.shaped_counts(previous.record)
+    if not shaped:
+        return None
+    blocks = [counts(f"floor {floor}", types) for floor, types in shaped.items()]
+    return bounded("\n\n".join([SHAPED_HEADING, *blocks]), SHAPED_LIMIT_CHARS)
 
 
 def _whole(record: RunRecord, deepest_floor: int) -> str:

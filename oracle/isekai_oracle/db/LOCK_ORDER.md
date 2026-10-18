@@ -119,6 +119,10 @@ documents and the world's open runs without locking, then takes exactly one
 `run` row lock and commits. Holding nothing else, it cannot wait while holding
 ranks 1-6, so it cannot be half of a cycle with the transaction it rides on —
 which is also why it is never folded into that transaction as a SAVEPOINT.
+The `world_shaped` fold (`run_service.fold_shaped`) also inserts one unranked
+`ingested_event` row after the `run` lock, in the same transaction; a lost
+claim rolls the transaction back and releases the lock, and no other
+transaction takes `run` after `ingested_event`, so no cycle can form.
 
 `world_record` (RFC 0010 D-WHEEL)
 is ranked eighth, after `run` (and before `body`, rank 9, which no transaction holds with it), because the one transaction that holds

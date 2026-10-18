@@ -2,15 +2,17 @@
 
 ``world_shaped`` travels game-to-oracle only, and it is not an Event: an Event
 is one resolved verb use and carries a ``verb``, and this frame never reaches
-credit, run folding or motif detection. Only a ``shape`` effect emits it;
-ambient seeding does not. Its payload names the body whose effect it was, the
+credit or motif detection;
+the oracle folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN).
+Only a ``shape`` effect emits it; ambient seeding does not. Its payload names the body whose effect it was, the
 floor index the caster stands on, the ``damage_type`` the effect carried, the
 count of cells actually written (0 legal, no maximum), ``t_ticks`` in an
 Event's unit, and optionally the sending game process's ``epoch`` (#335),
 absent rather than null.
 
-Nothing emits it yet. These sit beside ``test_fixtures.py``'s sweep, which
-proves only that the schema and the models agree on each fixture's verdict.
+Nothing emits it yet (B9 is the first emitter). These sit beside
+``test_fixtures.py``'s sweep, which proves only that the schema and the models
+agree on each fixture's verdict.
 """
 
 from __future__ import annotations
