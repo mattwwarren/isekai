@@ -313,8 +313,8 @@ func test_exhaustion_is_credited_with_the_damage_after_resistance() -> void:
 	assert_float(_enemy.exhaustion_component.current).is_equal_approx(
 		RedRoll.damage_exhaustion_gain(6.0, HP, gain), 1e-9
 	)
-	assert_float(_enemy.exhaustion_component.current).is_not_equal_approx(
-		RedRoll.damage_exhaustion_gain(12.0, HP, gain), 1e-9
+	assert_float(_enemy.exhaustion_component.current).is_less(
+		RedRoll.damage_exhaustion_gain(12.0, HP, gain)
 	)
 
 
