@@ -42,6 +42,9 @@ signal run_ended_submitted(payload: Dictionary)
 signal world_shaped_submitted(payload: Dictionary)
 
 const RING_SIZE := 256
+## The fields unique to a `world_shaped` link payload (RFC 0012 proposal).
+const WORLD_SHAPED_FLOOR_FIELD := "floor"
+const WORLD_SHAPED_CELL_COUNT_FIELD := "cell_count"
 
 var _events: Array = []
 
@@ -150,7 +153,12 @@ func submit_run_ended(payload: Dictionary) -> bool:
 func submit_world_shaped(payload: Dictionary) -> bool:
 	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_WORLD_SHAPED, payload)
 	if not errors.is_empty():
-		push_error("world_shaped: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
+		push_error(
+			(
+				"world_shaped: %s rejected: %s"
+				% [str(payload.get(ContractVocabulary.EVENT_ACTOR_FIELD, "?")), str(errors)]
+			)
+		)
 		return false
 	print(world_shaped_log_line(payload))
 	world_shaped_submitted.emit(payload)
@@ -163,11 +171,11 @@ func world_shaped_log_line(payload: Dictionary) -> String:
 	return (
 		"link_world_shaped: actor=%s floor=%d damage_type=%s cell_count=%d t_ticks=%d"
 		% [
-			payload["actor"],
-			payload["floor"],
-			payload["damage_type"],
-			payload["cell_count"],
-			payload["t_ticks"],
+			payload[ContractVocabulary.EVENT_ACTOR_FIELD],
+			payload[WORLD_SHAPED_FLOOR_FIELD],
+			payload[ContractVocabulary.DAMAGE_TYPE_FIELD],
+			payload[WORLD_SHAPED_CELL_COUNT_FIELD],
+			payload[ContractVocabulary.EVENT_TICKS_FIELD],
 		]
 	)
 

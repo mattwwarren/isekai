@@ -52,13 +52,15 @@ static func after_resolution(
 		wrote = wrote or count > 0
 		# The type goes verbatim: `dark` and `light` included, never neutralised.
 		var payload := {
-			"actor": actor.actor_id,
-			"floor": Arena.floor_index_of(actor),
-			"damage_type": str(shape["damage_type"]),
-			"cell_count": count,
-			"t_ticks": Arena.now_tick_of(actor),
+			ContractVocabulary.EVENT_ACTOR_FIELD: actor.actor_id,
+			EventSink.WORLD_SHAPED_FLOOR_FIELD: Arena.floor_index_of(actor),
+			ContractVocabulary.DAMAGE_TYPE_FIELD: str(shape["damage_type"]),
+			EventSink.WORLD_SHAPED_CELL_COUNT_FIELD: count,
+			ContractVocabulary.EVENT_TICKS_FIELD: Arena.now_tick_of(actor),
 		}
-		EventSink.submit_world_shaped(payload)
+		var submitted := EventSink.submit_world_shaped(payload)
+		if not submitted:
+			push_error("shape_cast: world_shaped frame was rejected: %s" % str(payload))
 	if wrote:
 		arena.floor_overlay.sync_to_all_peers()
 
