@@ -471,6 +471,8 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	# (`RunState.apply_to_player`) must read the whole ceiling, not the spent one.
 	player._restore_downed_ceiling()
 	player.hp = player.hp_max
+	# A reborn body has no previous Event (RFC 0012 B10's `last_damage_type`).
+	player.verb_controller.clear_last_damage_type()
 	player.will = player.will_max
 	player.mana_component.reset()
 	# Death is one of the two things that clear exhaustion (D-EXHAUST); the other
