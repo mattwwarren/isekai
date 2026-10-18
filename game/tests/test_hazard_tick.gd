@@ -1,5 +1,14 @@
 extends GdUnitTestSuite
 
+
+class FrameRecorder:
+	extends RefCounted
+	var frames: Array = []
+
+	func _record(payload: Dictionary) -> void:
+		frames.append(payload)
+
+
 ## Typed hazards (RFC 0012 B10; D-OVERLAY, D-TYPE and D-GAP are RFC 0012
 ## proposals, not yet in ARCHITECTURE.md): once per beat (D-CLOCK), every
 ## targetable body standing on a hazardous overlay cell takes damage of that
@@ -26,17 +35,17 @@ const EPSILON := 0.000001
 
 var _arena: Arena
 var _player: PlayerActor
-var _deaths: Array = []
-var _downed: Array = []
+var _death_recorder: FrameRecorder
+var _downed_recorder: FrameRecorder
 
 
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
-	_deaths = []
-	_downed = []
-	EventSink.death_submitted.connect(_record_death)
-	EventSink.downed_submitted.connect(_record_downed)
+	_death_recorder = FrameRecorder.new()
+	_downed_recorder = FrameRecorder.new()
+	EventSink.death_submitted.connect(_death_recorder._record)
+	EventSink.downed_submitted.connect(_downed_recorder._record)
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = TestSupport.add_player_to_arena(self, _arena, "player:hazard")
@@ -44,8 +53,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
-	EventSink.death_submitted.disconnect(_record_death)
-	EventSink.downed_submitted.disconnect(_record_downed)
+	EventSink.death_submitted.disconnect(_death_recorder._record)
+	EventSink.downed_submitted.disconnect(_downed_recorder._record)
 	# A floor rebuild queues the floor it retires; let those frees land.
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -258,10 +267,10 @@ func test_a_downed_player_and_a_dead_hostile_are_skipped() -> void:
 
 	assert_float(_player.hp).is_equal(0.0)
 	assert_int(_player.downing_ordinal).is_equal(1)
-	assert_int(_downed.size()).is_equal(1)
+	assert_int(_downed_recorder.frames.size()).is_equal(1)
 	assert_float(fallen.hp).is_equal(0.0)
 	assert_str(fallen.last_killer_id).is_empty()
-	assert_array(_deaths).is_empty()
+	assert_array(_death_recorder.frames).is_empty()
 
 
 func test_two_bodies_on_one_cell_each_take_one_tick() -> void:
@@ -354,7 +363,7 @@ func test_a_persona_hostile_on_a_lethal_cell_is_floored_at_one_hp() -> void:
 	HazardTick.after_beat(_arena)
 
 	assert_float(persona.hp).is_equal(HazardTick.PERSONA_FLOOR_HP)
-	assert_array(_deaths).is_empty()
+	assert_array(_death_recorder.frames).is_empty()
 	assert_bool(_arena.game_over._dying_non_players.has(persona)).is_false()
 	assert_bool(persona.is_targetable()).is_true()
 	assert_str(persona.last_killer_id).is_empty()
@@ -389,7 +398,7 @@ func test_a_persona_npc_is_floored_the_same_way() -> void:
 	HazardTick.after_beat(_arena)
 
 	assert_float(npc.hp).is_equal(HazardTick.PERSONA_FLOOR_HP)
-	assert_array(_deaths).is_empty()
+	assert_array(_death_recorder.frames).is_empty()
 	assert_bool(npc.is_targetable()).is_true()
 
 
@@ -402,7 +411,7 @@ func test_a_non_persona_hostile_on_the_same_cell_dies_normally() -> void:
 
 	assert_float(anonymous.hp).is_equal(0.0)
 	assert_bool(_arena.game_over._dying_non_players.has(anonymous)).is_true()
-	assert_str(anonymous.last_killer_id).is_equal("hazard:heat")
+	assert_str(anonymous.last_killer_id).is_equal(HazardTick.source_id("heat"))
 
 
 func test_a_player_is_never_floored() -> void:
@@ -446,11 +455,11 @@ func test_a_hazard_kill_pays_the_defeat_xp_once_and_heals_nobody() -> void:
 
 	await assert_error(func() -> void: HazardTick.after_beat(_arena)).is_success()
 
-	assert_str(anonymous.last_killer_id).is_equal("hazard:heat")
+	assert_str(anonymous.last_killer_id).is_equal(HazardTick.source_id("heat"))
 	assert_int(_arena.run_state.total_experience - xp_before).is_equal(gain)
 	assert_float(_player.hp).is_equal(50.0)
 	assert_bool(_arena.game_over._dying_non_players.has(anonymous)).is_true()
-	assert_array(_deaths).is_empty()
+	assert_array(_death_recorder.frames).is_empty()
 	# A replicated or repeated death of the same body pays nothing more.
 	var again := _arena.run_state._record_hostile_defeat(
 		anonymous, _arena.floor_index, false, _arena.actor_for_id(anonymous.last_killer_id)
@@ -470,9 +479,9 @@ func test_a_player_downed_by_a_hazard_sends_a_valid_downed_frame() -> void:
 
 	assert_bool(_player.is_downed).is_true()
 	assert_int(_player.downing_ordinal).is_equal(1)
-	assert_int(_downed.size()).is_equal(1)
-	var frame: Dictionary = _downed[0]
-	assert_str(str(frame["downed_by"])).is_equal("hazard:heat")
+	assert_int(_downed_recorder.frames.size()).is_equal(1)
+	var frame: Dictionary = _downed_recorder.frames[0]
+	assert_str(str(frame["downed_by"])).is_equal(HazardTick.source_id("heat"))
 	assert_array(ContractLoader.validate("downed", frame)).is_empty()
 	var wrapped := {"type": "downed", "seq": 1, "payload": frame}
 	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
@@ -490,9 +499,9 @@ func test_a_player_killed_by_a_hazard_sends_a_valid_death_frame() -> void:
 	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.LET_GO)
 
 	assert_bool(_player.is_dead).is_true()
-	assert_int(_deaths.size()).is_equal(1)
-	var frame: Dictionary = _deaths[0]
-	assert_str(str(frame["killer"])).is_equal("hazard:heat")
+	assert_int(_death_recorder.frames.size()).is_equal(1)
+	var frame: Dictionary = _death_recorder.frames[0]
+	assert_str(str(frame["killer"])).is_equal(HazardTick.source_id("heat"))
 	assert_array(ContractLoader.validate(ContractLinkChecks.TYPE_DEATH, frame)).is_empty()
 	var wrapped := {"type": ContractLinkChecks.TYPE_DEATH, "seq": 1, "payload": frame}
 	assert_array(ContractLoader.validate("link_message", wrapped)).is_empty()
@@ -541,7 +550,7 @@ func test_a_hazard_kill_mid_fight_leaves_the_queue_and_next_actor_consistent() -
 	_player.verb_controller.resolve("observe", {"target": standing})
 
 	assert_float(doomed.hp).is_equal(0.0)
-	assert_str(doomed.last_killer_id).is_equal("hazard:heat")
+	assert_str(doomed.last_killer_id).is_equal(HazardTick.source_id("heat"))
 	assert_bool(_arena.game_over._dying_non_players.has(doomed)).is_true()
 	await TestSupport.advance_one_physics_frame(self)
 	_assert_queue(turns, [_player])
@@ -572,7 +581,7 @@ func test_a_player_downed_on_the_verb_path_leaves_the_fight_after_one_frame() ->
 	TestSupport.resolve_dodge(_player)
 
 	assert_bool(_player.is_downed).is_true()
-	assert_str(_player.downed_by).is_equal("hazard:heat")
+	assert_str(_player.downed_by).is_equal(HazardTick.source_id("heat"))
 	assert_object(turns._turn_player).is_same(_player)
 	await TestSupport.advance_one_physics_frame(self)
 	_assert_queue(turns, [])
@@ -593,7 +602,7 @@ func test_a_player_downed_on_the_move_path_leaves_the_fight_after_one_frame() ->
 	turns.pass_player_turn(_player)
 
 	assert_bool(_player.is_downed).is_true()
-	assert_str(_player.downed_by).is_equal("hazard:heat")
+	assert_str(_player.downed_by).is_equal(HazardTick.source_id("heat"))
 	await TestSupport.advance_one_physics_frame(self)
 	_assert_queue(turns, [])
 
@@ -695,11 +704,3 @@ func _replay(doc: Dictionary) -> Dictionary:
 		"hp": player.hp,
 		"hp_max": player.hp_max,
 	}
-
-
-func _record_death(payload: Dictionary) -> void:
-	_deaths.append(payload)
-
-
-func _record_downed(payload: Dictionary) -> void:
-	_downed.append(payload)

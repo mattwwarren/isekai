@@ -233,8 +233,7 @@ func _typed_strike(enemy: EnemySquare) -> Dictionary:
 		"damage_type": "heat",
 	}
 	if SkillLedger.skills_for(_player.actor_id).is_empty():
-		var skill := TestSupport.make_effect_skill([effect], {"id": TYPED_ID})
-		assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
+		assert_bool(TestSupport.grant_to(_player, [effect], TYPED_ID)).is_true()
 	TestSupport.prime_dodge_burst(_player)
 	_player.cooldowns.clear()
 	_player.mana_component.reset()
