@@ -147,7 +147,7 @@ func test_the_governing_attribute_is_the_riding_verbs() -> void:
 	for verb: String in ["dodge", "strike", "deceive", "persuade"]:
 		SkillLedger.clear()
 		_prime_and_grant([TestSupport.make_shape_effect({"verb": verb})])
-		_overlay().clear()
+		_overlay().end_run()
 		var event := _cast(verb, aim)
 		assert_str(event["outcome"]).override_failure_message(verb).is_equal("success")
 		by_verb[verb] = _overlay().intensity_at(_player.global_position)
@@ -314,7 +314,7 @@ func test_the_event_precedes_the_frame_and_they_share_a_tick() -> void:
 
 	for damage_type: String in ["dark", "light"]:
 		SkillLedger.clear()
-		_overlay().clear()
+		_overlay().end_run()
 		_prime_and_grant([TestSupport.make_shape_effect({"damage_type": damage_type})])
 		_cast("dodge")
 		assert_str(_frames()[0]["damage_type"]).is_equal(damage_type)
@@ -335,7 +335,7 @@ func test_the_cap_drops_the_outer_ring() -> void:
 	assert_that(_overlay().terrain_at(TestSupport.cell_center(disc[99]))).is_equal("heat")
 	assert_that(_overlay().terrain_at(TestSupport.cell_center(disc[100]))).is_null()
 
-	_overlay().clear()
+	_overlay().end_run()
 	var near: Array = disc.slice(0, 5)
 	_overlay().write_cells(_far_cells(FloorOverlay.MAX_CELLS - 5) + near, "chill", 10, -1)
 	assert_int(_overlay().stored_count()).is_equal(FloorOverlay.MAX_CELLS)
@@ -370,7 +370,7 @@ func test_two_identical_casts_leave_identical_snapshots() -> void:
 	_cast("dodge")
 	var first := _overlay().snapshot()
 
-	_overlay().clear()
+	_overlay().end_run()
 	TestSupport.set_tick(_arena, 100)
 	_cast("dodge")
 
@@ -452,7 +452,7 @@ func _cast(verb: String, aim := {}) -> Dictionary:
 ## wrote, as `[cell_count, intensity at the caster]`.
 func _cast_on(doc: Dictionary) -> Array:
 	_arena.floor_state.floor_doc = doc
-	_overlay().clear()
+	_overlay().end_run()
 	_cast("dodge")
 	var frames := _frames()
 	assert_array(frames).has_size(1)
