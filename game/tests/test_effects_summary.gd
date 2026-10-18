@@ -133,6 +133,161 @@ func test_while_and_instant_read_as_before() -> void:
 	assert_str(_with_duration("instant")).is_equal("verb.dodge.power +1")
 
 
+## #751: a `shape` effect has no `target`, so it used to read as nothing and a
+## shape-only offer's button ended `[]`. It now names the verb it rides and the
+## damage type it marks, with no figures. Stated literally, as above.
+func test_a_shape_reads_the_type_and_the_verb_it_rides() -> void:
+	var cases: Array = [
+		["persuade", "shock", "persuade marks the tiles around it with shock"],
+		["strike", "heat", "strike marks the tiles around it with heat"],
+		["dodge", "chill", "dodge marks the tiles around it with chill"],
+	]
+	for case: Array in cases:
+		var shape := TestSupport.make_shape_effect({"verb": case[0], "damage_type": case[1]})
+		var text := EffectsSummary.summarize([shape])
+
+		assert_str(text).is_equal(case[2])
+		_assert_plain(text)
+
+
+## `dark` and `light` are valid but reserved: they print as stored, no mapping.
+func test_reserved_dark_and_light_render_verbatim_without_a_crash() -> void:
+	var dark := EffectsSummary.summarize(
+		[TestSupport.make_shape_effect({"verb": "parry", "damage_type": "dark"})]
+	)
+	var light := EffectsSummary.summarize(
+		[TestSupport.make_shape_effect({"verb": "block", "damage_type": "light"})]
+	)
+
+	assert_str(dark).is_equal("parry marks the tiles around it with dark")
+	assert_str(light).is_equal("block marks the tiles around it with light")
+	_assert_plain(dark)
+	_assert_plain(light)
+
+
+## Loops the contract's own set, so a sixth damage type cannot fall silent.
+func test_every_contract_damage_type_gets_a_clause() -> void:
+	var damage_types: Array = ContractLoader.damage_types()
+	assert_array(damage_types).is_not_empty()
+	for damage_type: String in damage_types:
+		var shape := TestSupport.make_shape_effect({"damage_type": damage_type})
+		var text := EffectsSummary.summarize([shape])
+
+		assert_str(text).is_not_empty()
+		assert_str(text).contains(damage_type)
+		assert_str(text).contains("dodge")
+		_assert_plain(text)
+
+
+func test_a_shape_reads_the_same_from_every_shape_fixture() -> void:
+	var shapes := 0
+	for path: String in ContractFixtures.fixture_paths(self, "effect", "valid"):
+		var doc := ContractFixtures.load_doc(self, path)
+		# The simple fixtures carry no `form` key, so `doc["form"]` would error.
+		if doc.get("form", "") != "shape":
+			continue
+		shapes += 1
+		var text := EffectsSummary.summarize([doc])
+
+		assert_str(text).override_failure_message("%s reads blank" % path.get_file()).is_not_empty()
+		assert_str(text).contains(String(doc["verb"]))
+		assert_str(text).contains(String(doc["damage_type"]))
+		_assert_plain(text)
+	(
+		assert_int(shapes)
+		. override_failure_message("the sweep found %d shape fixtures, expected 5+" % shapes)
+		. is_greater_equal(5)
+	)
+
+
+## D-VITALS: there is no stat screen. A shape's radius, intensity and duration
+## are tuning, not the identity of the effect, so none of them reaches the line.
+func test_a_shape_line_has_no_digits_and_no_stat_words() -> void:
+	var shape := (
+		TestSupport
+		. make_shape_effect(
+			{
+				"verb": "strike",
+				"damage_type": "heat",
+				"radius": 12,
+				"intensity": 100,
+				"duration_ticks": 14000,
+			}
+		)
+	)
+	var text := EffectsSummary.summarize([shape])
+
+	assert_str(text).is_not_empty()
+	assert_str(text).contains("heat")
+	for figure: String in ["12", "100", "14000"]:
+		assert_str(text).not_contains(figure)
+	for stat_word: String in ["radius", "intensity", "duration", "tick"]:
+		assert_str(text.to_lower()).not_contains(stat_word)
+	_assert_plain(text)
+
+
+## D-TRUTH: a damage type is a closed tag, not a magic category.
+func test_a_shape_line_avoids_magic_element_and_spell() -> void:
+	var pairs: Array = [
+		["persuade", "shock"],
+		["strike", "heat"],
+		["dodge", "chill"],
+		["parry", "dark"],
+		["block", "light"],
+	]
+	var texts: Array[String] = []
+	for pair: Array in pairs:
+		var shape := TestSupport.make_shape_effect({"verb": pair[0], "damage_type": pair[1]})
+		texts.append(EffectsSummary.summarize([shape]))
+	texts.append(EffectsSummary.summarize([{"form": "shape"}]))
+
+	for text: String in texts:
+		assert_str(text).is_not_empty()
+		assert_str(text).contains("marks the tiles around")
+		for banned: String in ["magic", "element", "spell"]:
+			assert_str(text.to_lower()).not_contains(banned)
+
+
+## A real offer cannot reach the fallback (the link validates the schema), but a
+## partial effect in a test or a fixture must neither blank the line nor leak.
+func test_a_malformed_shape_never_blanks_or_leaks() -> void:
+	var no_verb := TestSupport.make_shape_effect()
+	no_verb.erase("verb")
+	var no_type := TestSupport.make_shape_effect()
+	no_type.erase("damage_type")
+	var effects: Array = [
+		{"form": "shape"},
+		no_verb,
+		no_type,
+		TestSupport.make_shape_effect({"verb": null}),
+		TestSupport.make_shape_effect({"damage_type": null}),
+		TestSupport.make_shape_effect({"verb": ""}),
+		TestSupport.make_shape_effect({"verb": 5}),
+		TestSupport.make_shape_effect({"damage_type": {"k": "v"}}),
+		TestSupport.make_shape_effect({"damage_type": ["heat"]}),
+	]
+	for effect: Dictionary in effects:
+		var text := EffectsSummary.summarize([effect])
+
+		assert_str(text).is_equal("marks the tiles around where it lands")
+		_assert_clean(text)
+		_assert_plain(text)
+
+
+func test_a_shape_joins_with_other_clauses() -> void:
+	var shape := TestSupport.make_shape_effect({"verb": "persuade", "damage_type": "shock"})
+	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
+
+	assert_str(EffectsSummary.summarize([shape, chain])).is_equal(
+		"persuade marks the tiles around it with shock, dodge chains into strike within 1 turn"
+	)
+
+	var alone := EffectsSummary.summarize([shape])
+	assert_str(alone).is_equal("persuade marks the tiles around it with shock")
+	assert_str(alone).not_contains(",")
+	assert_str(alone).is_equal(alone.strip_edges())
+
+
 ## `EffectsSummary.VERB_TRIPLE_LEN` aliases the contract's width; this guards
 ## the alias. The next test pins the width itself to `event.json`.
 func test_verb_triple_width_matches_the_contract_loader() -> void:
@@ -245,3 +400,21 @@ func _with_duration(duration: Variant) -> String:
 			]
 		)
 	)
+
+
+## A shape line is `_assert_clean` and also plain: no figure, no stat word and
+## none of the words D-TRUTH keeps off a damage type.
+func _assert_plain(text: String) -> void:
+	_assert_clean(text)
+	var digit := RegEx.create_from_string("[0-9]")
+	(
+		assert_bool(digit.search(text) == null)
+		. override_failure_message("summary carries a digit: %s" % text)
+		. is_true()
+	)
+	for word: String in ["radius", "intensity", "duration", "tick", "magic", "element", "spell"]:
+		(
+			assert_str(text.to_lower())
+			. override_failure_message("summary names '%s': %s" % [word, text])
+			. not_contains(word)
+		)
