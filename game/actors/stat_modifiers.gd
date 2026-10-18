@@ -33,7 +33,8 @@ const MANA_MAX_TARGET := "resource.mana.max"
 ## unapplied: the game has no regen field, and D-MANA retired mana regen.
 const RESOURCE_TARGETS := [HP_MAX_TARGET, WILL_MAX_TARGET, MANA_MAX_TARGET]
 ## Mirror of `oracle/isekai_oracle/skills/clamps.py`'s `_ATTR_CLAMP`: an attribute
-## is nudged by an `add` inside (-5.0, 10.0), never multiplied. D-SPLIT keeps the
+## is nudged by an `add` inside (-5.0, 10.0), never multiplied (the game half of
+## RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). D-SPLIT keeps the
 ## two runtimes independent, so retuning either side means retuning both. The
 ## resource and duration bounds are the oracle gate's alone and are not mirrored.
 const ATTR_ADD_MIN := -5.0
