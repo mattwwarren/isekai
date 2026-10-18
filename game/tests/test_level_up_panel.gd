@@ -97,6 +97,35 @@ func test_oracle_button_for_a_bare_last_verbs_leaf_shows_a_sequence() -> void:
 	)
 
 
+## #751: a shape-only candidate used to reach the button as `Name — flavor  []`,
+## because a shape has no `target` and its clause came out empty. The brackets
+## now carry the effect line, and the one wrapper pair is all that remains.
+func test_oracle_button_for_a_shape_only_offer_shows_an_effect_line() -> void:
+	LinkSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:shape")
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	var shape := ContractFixtures.load_doc(
+		self, "%s/fixtures/effect/valid/15_shape_shock.json" % ContractLoader.contract_dir()
+	)
+	shape.erase("_note")
+	var skill := TestSupport.make_skill(
+		{"id": "skill:shape", "name": "Undertow", "effects": [shape]}
+	)
+
+	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [skill]})
+
+	var text := _button_text(_screen(player), "skill:shape")
+	assert_str(text).contains("persuade marks the tiles around it with shock")
+	assert_str(text).not_contains("[]")
+	(
+		assert_int(text.count("["))
+		. override_failure_message("only the wrapper's own bracket pair may remain: %s" % text)
+		. is_equal(1)
+	)
+	assert_int(text.count("]")).is_equal(1)
+
+
 func test_oracle_buttons_grow_to_fit_a_280_char_flavor() -> void:
 	LinkSupport.connect_oracle_link()
 	var screen := _open_menu_at("player:long-flavor", Vector2(1152.0, 648.0))
