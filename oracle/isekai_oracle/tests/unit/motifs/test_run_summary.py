@@ -12,7 +12,7 @@ import itertools
 import json
 from pathlib import Path
 
-from isekai_oracle.contract.common import SocialBreakState, Verb
+from isekai_oracle.contract.common import DamageType, SocialBreakState, Verb
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import (
     BravestBested,
@@ -23,8 +23,16 @@ from isekai_oracle.domain.run_record import (
     VerbUsed,
 )
 from isekai_oracle.motifs import run_summary
-from isekai_oracle.motifs.run_summary import HEADING, RECORD_LIMIT_CHARS, SLICE_LIMIT_CHARS, render_record
-from isekai_oracle.tests.helpers.run_records import fold_facts
+from isekai_oracle.motifs.run_summary import (
+    HEADING,
+    RECORD_LIMIT_CHARS,
+    SHAPED_HEADING,
+    SHAPED_LIMIT_CHARS,
+    SLICE_LIMIT_CHARS,
+    render_record,
+    shaped_section,
+)
+from isekai_oracle.tests.helpers.run_records import fold_facts, make_previous_run, shaped
 
 WORKED_FACTS: tuple[Fact, ...] = (
     VerbUsed(floor=1, verb=Verb.STRIKE, break_state=None),
@@ -69,6 +77,23 @@ verbs
 strike: 2"""
 
 INVENTION_PACKAGE = Path(__file__).resolve().parents[3] / "invention"
+
+ORACLE_PACKAGE = Path(__file__).resolve().parents[3]
+
+SHAPED_FACTS: tuple[Fact, ...] = (
+    *shaped(3, "shock"),
+    *shaped(1, "heat", times=5),
+    *shaped(1, "chill", times=2),
+)
+
+SHAPED_RENDER = """What was shaped on this stair
+
+floor 1
+chill: 2
+heat: 5
+
+floor 3
+shock: 1"""
 
 
 def test_the_worked_example_renders_exactly() -> None:
@@ -205,5 +230,91 @@ def test_the_invention_package_never_reads_the_record() -> None:
         imported, attributes = _imports_and_attributes(source)
         assert run_summary.__name__ not in imported, source
         assert f"{run_summary.__name__}.render_record" not in imported, source
+        assert f"{run_summary.__name__}.shaped_section" not in imported, source
+        assert "run_summary.shaped_section" not in attributes, source
         assert "run_service.get_run" not in attributes, source
         assert "isekai_oracle.services.run_service.get_run" not in imported, source
+
+
+class TestShapedSection:
+    """What a run shaped, as its own unwired section (RFC 0012 proposal A8): A9 wires it into a prompt."""
+
+    def test_the_worked_example_renders_exactly(self) -> None:
+        assert shaped_section(make_previous_run(SHAPED_FACTS)) == SHAPED_RENDER
+
+    def test_the_heading_and_limit_are_the_named_constants(self) -> None:
+        assert (SHAPED_HEADING, SHAPED_LIMIT_CHARS) == ("What was shaped on this stair", 600)
+
+    def test_no_previous_run_is_no_section(self) -> None:
+        assert shaped_section(None) is None
+
+    def test_an_empty_record_is_no_section(self) -> None:
+        assert shaped_section(make_previous_run()) is None
+
+    def test_a_record_with_facts_but_nothing_shaped_is_no_section(self) -> None:
+        assert shaped_section(make_previous_run(WORKED_FACTS, deepest_floor=2)) is None
+
+    def test_floors_ascend_by_number_and_types_by_name(self) -> None:
+        previous = make_previous_run([*shaped(10, "shock"), *shaped(9, "heat"), *shaped(9, "chill"), *shaped(2)])
+
+        rendered = shaped_section(previous)
+
+        assert rendered == "\n\n".join(
+            [SHAPED_HEADING, "floor 2\nheat: 1", "floor 9\nchill: 1\nheat: 1", "floor 10\nshock: 1"]
+        )
+
+    def test_a_full_record_is_cut_mid_block_and_loses_its_deepest_floors(self) -> None:
+        """``summary.bounded`` slices hard: the cut lands inside floor 10's block, mid-line."""
+        facts = [fact for floor in range(20) for member in DamageType for fact in shaped(floor, member.value)]
+
+        rendered = shaped_section(make_previous_run(facts))
+
+        assert rendered is not None
+        assert len(rendered) == SHAPED_LIMIT_CHARS
+        assert rendered.startswith(f"{SHAPED_HEADING}\n\nfloor 0\n")
+        assert rendered.endswith("\n\nfloor 10\nchill: 1\ndark: 1\nheat: 1\nlight: 1\nshock:")
+        for deeper in range(11, 20):
+            assert f"floor {deeper}" not in rendered
+
+    def test_the_same_shapings_in_any_order_render_byte_identically(self) -> None:
+        facts = (*SHAPED_FACTS[:4], *shaped(10, "light"), *shaped(9, "dark"), *shaped(1, "chill"))
+        expected = shaped_section(make_previous_run(facts))
+
+        for permutation in itertools.permutations(facts):
+            assert shaped_section(make_previous_run(permutation)) == expected
+
+    def test_a_reordering_json_round_trip_renders_byte_identically(self) -> None:
+        """JSONB does not keep key order; ``sort_keys`` reorders the way it can (``"10"`` before ``"9"``)."""
+        previous = make_previous_run([*SHAPED_FACTS, *shaped(10, "light"), *shaped(9, "dark")])
+        reloaded = run_record.PreviousRun(
+            run_id=previous.run_id,
+            deepest_floor=previous.deepest_floor,
+            record=run_record.load(json.loads(json.dumps(previous.record, sort_keys=True))),
+        )
+
+        assert list(reloaded.record["shaped"]) != list(previous.record["shaped"])
+        assert shaped_section(reloaded) == shaped_section(previous)
+
+    def test_the_record_sections_ignore_what_was_shaped(self) -> None:
+        """No existing prompt moves: the record and floor sections render as though nothing was shaped."""
+        plain = make_previous_run(WORKED_FACTS, deepest_floor=2)
+        with_shaped = make_previous_run([*WORKED_FACTS, *SHAPED_FACTS], deepest_floor=2)
+
+        assert "shaped" in with_shaped.record
+        assert render_record(with_shaped.record, deepest_floor=2) == render_record(plain.record, deepest_floor=2)
+        assert run_summary.record_section(with_shaped) == run_summary.record_section(plain)
+        for floor in (1, 2, 3):
+            assert run_summary.floor_section(with_shaped, floor) == run_summary.floor_section(plain, floor)
+
+    def test_no_production_module_calls_it_yet(self) -> None:
+        """Dormant until A9 wires it: no module but its own names it."""
+        own = Path(run_summary.__file__).resolve()
+        callers = [
+            source
+            for source in sorted(ORACLE_PACKAGE.rglob("*.py"))
+            if "tests" not in source.relative_to(ORACLE_PACKAGE).parts
+            and source.resolve() != own
+            and "shaped_section" in source.read_text()
+        ]
+
+        assert callers == []

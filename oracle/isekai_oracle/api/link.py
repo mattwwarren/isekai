@@ -695,9 +695,10 @@ async def _dispatch_report(
     """The frames the game reports, not asks about: meditation, downing, panel resolution, return, run's end.
 
     A world shaping (RFC 0012 proposal) is handed straight on to
-    :func:`_dispatch_world_shaped`, which logs it and acks: it is not an Event,
-    so it never reaches ingest, credit, run folding or motif detection. It is an
-    early return because the trailing branch below assumes a panel resolution.
+    :func:`_dispatch_world_shaped`, which logs it, folds it into the run's record
+    as a bounded count (A8) and acks: it is not an Event, so it never reaches
+    ingest, credit or motif detection. It is an early return because the
+    trailing branch below assumes a panel resolution.
 
     A return (D-RETURN, RFC 0008) ends the body's run alive, and all this link
     does with it is what D-TAUNT asks: re-arm that body's taunt, log the frame
@@ -816,11 +817,12 @@ async def _dispatch_report(
 
 
 async def _dispatch_world_shaped(connection: _Connection, world: str, message: WorldShapedMessage) -> None:
-    """Log the cells one ``shape`` effect wrote, and ack (RFC 0012 proposal).
+    """Log the cells one ``shape`` effect wrote, fold them into the run's record, and ack (RFC 0012 proposal).
 
-    Not an Event, so no session: nothing is ingested, credited, folded into the
-    run or seen by motif detection. A later fold (A8) is additive to this
-    branch.
+    Not an Event, so no session: nothing is ingested, credited or seen by motif
+    detection. ``run_service.fold_shaped`` folds it into the run's record as a
+    bounded count (A8, D-LEAN), in a session of its own, keyed on the frame's
+    own content so a resend counts once; it never raises.
     """
     fields: dict[str, Any] = {
         "actor": message.payload.actor,
@@ -833,6 +835,18 @@ async def _dispatch_world_shaped(connection: _Connection, world: str, message: W
     if message.payload.epoch is not None:
         fields["epoch"] = message.payload.epoch
     LOGGER.info("link_world_shaped_reported", extra={**get_logging_context(), "world": world, **fields})
+    replay_key = _replay_key(
+        "world_shaped",
+        world,
+        message.payload.actor,
+        message.payload.floor,
+        message.payload.damage_type.value,
+        message.payload.cell_count,
+        message.payload.t_ticks,
+        message.seq,
+        *_epoch_parts(message.payload.epoch),
+    )
+    await run_service.fold_shaped(world, message.payload, replay_key)
     await connection.send("ack", {"seq": connection.inbound_watermark})
 
 

@@ -415,8 +415,9 @@ the schema refuses a bool or a numeric string.
 game-to-oracle only. Only a `shape` effect emits it; ambient seeding does not.
 It is not an Event (an Event is one resolved verb use and carries a `verb`), and
 the frame never reaches credit or motif detection: no motif grammar can name a
-frame, and the oracle only logs it (`link_world_shaped_reported`) and acks. Its
-payload:
+frame, and the oracle logs it (`link_world_shaped_reported`), acks it, and
+folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN).
+Its payload:
 
 - `actor`, the body whose effect it was.
 - `floor` is the floor index the caster stands on, as the other floor-scoped
