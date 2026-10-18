@@ -275,6 +275,40 @@ func test_respawn_at_the_same_checkpoint_releases_the_death_overlay() -> void:
 	assert_bool(game_over_screen.is_open()).is_false()
 
 
+## D-DEATH: nothing but the kept skill survives a death, so a timed modifier
+## (RFC 0012 B6) is gone at the respawn and every maximum it moved is back.
+func test_respawn_after_death_clears_timed_modifiers_and_their_resource_deltas() -> void:
+	var timed := {"when": null, "duration": {"turns": 50}}
+	var prepared: Array = []
+	var deltas := [
+		["attr.str", -3.0],
+		["resource.hp.max", -10.0],
+		["resource.will.max", 10.0],
+		["resource.mana.max", -20.0],
+	]
+	for index: int in deltas.size():
+		var effect := timed.duplicate()
+		effect.merge({"target": deltas[index][0], "op": "add", "value": deltas[index][1]})
+		prepared.append(StatModifiers.prepare("skill:doomed", index, effect, 1.0, {}, {}))
+	var hp_max := _player.hp_max
+	var will_max := _player.will_max
+	var max_mana := _player.mana_component.mana_params.max_mana
+	StatModifiers.apply(_player, prepared)
+	assert_int(_player.stat_modifiers.size()).is_equal(4)
+	_player.is_dead = true
+
+	_arena.game_over._respawn_player_after_death(_player)
+
+	assert_array(_player.stat_modifiers).is_empty()
+	assert_float(ActorAttributes.effective(_player, "str")).is_equal(ActorAttributes.NEUTRAL)
+	assert_float(_player.hp_max).is_equal(hp_max)
+	assert_float(_player.will_max).is_equal(will_max)
+	assert_float(_player.mana_component.mana_params.max_mana).is_equal(max_mana)
+	assert_float(_player.hp).is_equal(hp_max)
+	assert_float(_player.will).is_equal(will_max)
+	assert_float(_player.mana_component.current).is_equal(max_mana)
+
+
 ## The Event's `outcome`, which is all these tests read off a resolution.
 func _enemy_resolves(verb: String, aim: Dictionary) -> String:
 	var event: Dictionary = _enemy.verb_controller.resolve(verb, aim)

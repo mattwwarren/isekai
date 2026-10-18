@@ -15,7 +15,9 @@ extends RefCounted
 ## the attribute governing the riding verb and the floor's `resilience`: a
 ## neutral caster on a neutral floor writes about half, and the authored values
 ## are ceilings. The duration is never scaled by the gap. There is no wall filter:
-## a cell over a wall is written like any other.
+## a cell over a wall is written like any other. The attribute is the caster's
+## live one (`ActorAttributes.governing_effective`), so a timed `attr.*` modifier
+## (RFC 0012 B6) moves the gap, the firing verb's own included.
 ##
 ## Every attempted resolution reports one `world_shaped` frame per shape, with
 ## `cell_count` the number of cells actually written (0 after a failed roll or a
@@ -73,7 +75,7 @@ static func write(actor: Actor, shape: Dictionary) -> int:
 	var arena := Arena.containing(actor)
 	if arena == null or not is_instance_valid(arena.floor_overlay):
 		return 0
-	var attribute := ActorAttributes.governing_value(actor.attributes, str(shape["verb"]))
+	var attribute := ActorAttributes.governing_effective(actor, str(shape["verb"]))
 	var share := GapCurve.gap(attribute, _resilience(arena.floor_state.floor_doc))
 	var radius := written_value(int(shape["radius"]), share)
 	var intensity := written_value(int(shape["intensity"]), share)

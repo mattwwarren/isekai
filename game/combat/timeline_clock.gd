@@ -53,11 +53,15 @@ func due_action_grouped(
 
 ## Reschedules `body` one interval past the tick it acted at, and returns that
 ## tick. `not_before` floors a body that fell behind, as `due_action_plan` does.
-## Also the one place a body's own turn count moves (`Actor.turns_taken`).
+## Also the one place a body's own turn count moves (`Actor.turns_taken`), so the
+## one place its timed modifiers come due (`StatModifiers.expire_due`, RFC 0012
+## B6): a modifier ends on the body's own turns, whatever anyone else did.
 func advance(body: Actor, not_before: int = 0) -> int:
 	var acted_at := maxi(body.next_at, not_before)
 	body.next_at = acted_at + interval(body)
 	body.turns_taken += 1
+	if not body.stat_modifiers.is_empty():
+		StatModifiers.expire_due(body)
 	return acted_at
 
 

@@ -136,6 +136,75 @@ func test_a_stronger_caster_writes_more_against_the_same_floor() -> void:
 	assert_array(weak).is_equal([5, 7])
 
 
+## RFC 0012 B6 (operator resolution R1): the gap reads the effective attribute,
+## so a live timed `attr.dex` entry casts as the `dex` it leaves, and its expiry
+## gives the stored `dex` back.
+func test_a_timed_attribute_modifier_narrows_the_written_disc_and_expiry_restores_it() -> void:
+	_prime_and_grant([TestSupport.make_shape_effect()])
+	_player.attributes = {"dex": 90.0}
+	assert_array(_cast_on({})).is_equal([81, 33])
+	_player.stat_modifiers = [
+		{
+			"skill": "skill:sap",
+			"effect": 0,
+			"target": "attr.dex",
+			"delta": -80.0,
+			"until_turn": _player.turns_taken + 1,
+		}
+	]
+
+	assert_array(_cast_on({})).is_equal([5, 7])
+
+	TimelineClock.new().advance(_player)
+	assert_array(_player.stat_modifiers).is_empty()
+	assert_array(_cast_on({})).is_equal([81, 33])
+
+
+## An empty list, or an entry on an attribute that does not govern the verb,
+## writes exactly what the stored attribute always wrote.
+func test_an_actor_with_no_modifier_writes_byte_identically() -> void:
+	_prime_and_grant([TestSupport.make_shape_effect()])
+	_player.attributes = {"dex": 90.0, "str": 40.0}
+	_player.stat_modifiers = []
+	var bare := _cast_on({})
+	var bare_rows := _rows()
+	assert_float(ActorAttributes.governing_effective(_player, "dodge")).is_equal(
+		ActorAttributes.governing_value(_player.attributes, "dodge")
+	)
+	_player.stat_modifiers = [
+		{"skill": "skill:x", "effect": 0, "target": "attr.str", "delta": -5.0, "until_turn": 999}
+	]
+
+	var other := _cast_on({})
+
+	assert_array(bare).is_equal([81, 33])
+	assert_array(other).is_equal(bare)
+	assert_array(_rows()).is_equal(bare_rows)
+
+
+## `StatModifiers.apply` runs before `ShapeCast.after_resolution`, so a skill
+## carrying both a shape and `attr.dex -5` casts its shape as `dex` 45.
+func test_the_firing_cast_reads_its_own_modifier() -> void:
+	var shape := TestSupport.make_shape_effect()
+	var sap := {"target": "attr.dex", "op": "add", "value": -5.0, "when": null}
+	sap["duration"] = {"turns": 2}
+	_player.attributes = {"dex": 50.0}
+	TestSupport.prime_dodge_burst(_player)
+	assert_bool(TestSupport.grant_to(_player, [shape, sap], "skill:sapping")).is_true()
+
+	var firing := _cast_on({})
+
+	assert_int(_player.stat_modifiers.size()).is_equal(1)
+	# The modifier is still live, so the comparison cast drops it and the skill.
+	SkillLedger.clear()
+	_player.stat_modifiers = []
+	assert_bool(TestSupport.grant_to(_player, [shape])).is_true()
+	_player.attributes = {"dex": 45.0}
+	assert_array(firing).is_equal(_cast_on({}))
+	_player.attributes = {"dex": 50.0}
+	assert_array(firing).is_not_equal(_cast_on({}))
+
+
 ## Not `block` or `sprint`: they are drained while held and gate on an empty pool
 ## rather than on their cost, a different path from every other verb.
 func test_the_governing_attribute_is_the_riding_verbs() -> void:
@@ -483,6 +552,15 @@ func _frames() -> Array:
 
 func _overlay() -> FloorOverlay:
 	return _arena.floor_overlay
+
+
+## The overlay's snapshot rows without their expiry tick, which moves with the
+## run clock between casts.
+func _rows() -> Array:
+	var rows: Array = []
+	for row: Array in _overlay().snapshot()[FloorOverlay.CELLS_KEY]:
+		rows.append(row.slice(0, 4))
+	return rows
 
 
 func _on_event(event: Dictionary) -> void:

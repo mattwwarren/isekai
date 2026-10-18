@@ -470,6 +470,10 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	# before `respawn_after_death` syncs run state, whose scar clamp
 	# (`RunState.apply_to_player`) must read the whole ceiling, not the spent one.
 	player._restore_downed_ceiling()
+	# D-DEATH again: a timed modifier (RFC 0012 B6) does not outlive the death, and
+	# its maxima come back before the pools refill. After the ceiling restore; the
+	# deltas are additive, so the order matters only at the 1.0 floor.
+	StatModifiers.clear(player)
 	player.hp = player.hp_max
 	player.will = player.will_max
 	player.mana_component.reset()
