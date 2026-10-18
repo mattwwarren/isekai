@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 ## `scripts/sync-game-contract.sh` does not bundle the directory.
 
 const PLACEMENT_BOTH := "both"
+const RETUNE := "retune: regenerate contract/fixtures/condition_vectors/01_vectors.json"
 
 
 func after_test() -> void:
@@ -50,18 +51,16 @@ func _evaluate(row: Dictionary) -> bool:
 	return MotifMatcher.evaluate_condition(row["condition"], split["event"], split["world"])
 
 
-## A missing or stray file fails here rather than shrinking the suite.
+## A missing or stray file fails here rather than shrinking the suite, and a
+## fallback to the bundled `res://contract`, which has no such directory, fails
+## loudly.
 func test_the_directory_holds_exactly_the_one_file() -> void:
-	var dir_path := ContractFixtures.CONDITION_VECTORS_DIR % ContractLoader.contract_dir()
-	var dir := DirAccess.open(dir_path)
-	(
-		assert_object(dir)
-		. override_failure_message("no vectors directory at %s" % dir_path)
-		. is_not_null()
+	ContractFixtures.assert_vectors_dir_holds_only(
+		self,
+		ContractFixtures.CONDITION_VECTORS_DIR,
+		ContractFixtures.CONDITION_VECTORS_FILE,
+		RETUNE
 	)
-	if dir == null:
-		return
-	assert_array(Array(dir.get_files())).is_equal([ContractFixtures.CONDITION_VECTORS_FILE])
 
 
 func test_every_case_is_the_game_verdict() -> void:

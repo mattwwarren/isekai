@@ -16,9 +16,10 @@ extends RefCounted
 ## and take no suite.
 ##
 ## `assert_vectors_dir_holds_only` is the guard a flat vectors directory's suite
-## runs on its one file, lifted out of `test_gap_curve.gd` so the bundled
-## `res://contract` fallback fails in one place; `strike_typing_vectors` reads
-## the typed-strike vectors (RFC 0012 B4).
+## runs on its one file, so the bundled `res://contract` fallback fails in one
+## place: the gap-curve, strike-typing, condition-vectors and stat-block suites
+## all call it. `strike_typing_vectors` reads the typed-strike vectors
+## (RFC 0012 B4).
 
 const EFFECT := "effect/valid/02_simple_mul_conditional.json"
 const AURA := "effect/valid/06_aura.json"
