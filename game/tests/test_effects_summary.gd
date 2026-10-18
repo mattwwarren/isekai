@@ -114,6 +114,25 @@ func test_no_when_adds_no_parenthetical() -> void:
 	assert_str(_with_when(null)).is_equal("verb.dodge.power +1")
 
 
+## RFC 0012 A6: a chain's window and a timed duration read in whole turns, "1
+## turn" for one and "N turns" otherwise. Stated literally, as above.
+func test_a_chain_window_reads_in_turns() -> void:
+	assert_str(_chain(1)).is_equal("dodge chains into strike within 1 turn")
+	assert_str(_chain(3)).is_equal("dodge chains into strike within 3 turns")
+	_assert_clean(_chain(1))
+
+
+func test_a_timed_duration_reads_in_turns() -> void:
+	assert_str(_with_duration({"turns": 1})).is_equal("verb.dodge.power +1 for 1 turn")
+	assert_str(_with_duration({"turns": 3})).is_equal("verb.dodge.power +1 for 3 turns")
+	_assert_clean(_with_duration({"turns": 3}))
+
+
+func test_while_and_instant_read_as_before() -> void:
+	assert_str(_with_duration("while")).is_equal("verb.dodge.power +1 while held")
+	assert_str(_with_duration("instant")).is_equal("verb.dodge.power +1")
+
+
 ## `EffectsSummary.VERB_TRIPLE_LEN` aliases the contract's width; this guards
 ## the alias. The next test pins the width itself to `event.json`.
 func test_verb_triple_width_matches_the_contract_loader() -> void:
@@ -203,3 +222,26 @@ func _assert_clean(text: String) -> void:
 			. override_failure_message("summary leaks %s: %s" % [dump_char, text])
 			. not_contains(dump_char)
 		)
+
+
+func _chain(window_turns: int) -> String:
+	return EffectsSummary.summarize(
+		[{"form": "chain", "from": "dodge", "to": "strike", "window_turns": window_turns}]
+	)
+
+
+func _with_duration(duration: Variant) -> String:
+	return (
+		EffectsSummary
+		. summarize(
+			[
+				{
+					"target": "verb.dodge.power",
+					"op": "add",
+					"value": 1,
+					"duration": duration,
+					"when": null,
+				}
+			]
+		)
+	)
