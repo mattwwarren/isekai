@@ -1,11 +1,12 @@
 """The rotation grammar's validator, its stored codec and a floor's view of the moves (RFC 0010 A5, #533).
 
 ``validate_reply`` judges one model reply whole: anything outside the grammar,
-over the budget of ``MOVE_BUDGET`` moves, or naming a lineage the previous
-run's record does not show killed on that floor refuses every move in it. Every
-contract fixture under ``contract/fixtures/rotation/`` is read here through
-``doc_fixture``, so the validator and the contract cannot disagree about which
-documents are moves.
+over the budget of ``MOVE_BUDGET`` moves, naming a lineage the previous
+run's record does not show killed on that floor, or leaning a floor the record
+does not show shaped (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md)
+refuses every move in it. Every contract fixture under
+``contract/fixtures/rotation/`` is read here through ``doc_fixture``, so the
+validator and the contract cannot disagree about which documents are moves.
 """
 
 from __future__ import annotations
@@ -16,9 +17,21 @@ import logging
 import pytest
 from pydantic import JsonValue, ValidationError
 
-from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.rotation import ROSTER_SHIFT_LIMIT, AddStanding, RosterMix, Rotation, RotationMove
+from isekai_oracle.contract import common, validate
+from isekai_oracle.contract.common import DamageType, Verb
+from isekai_oracle.contract.floor import Ambient
+from isekai_oracle.contract.rotation import (
+    LEAN_INTENSITY_MAX,
+    LEAN_INTENSITY_MIN,
+    LEAN_RESILIENCE_MAX,
+    LEAN_RESILIENCE_MIN,
+    ROSTER_SHIFT_LIMIT,
+    AddStanding,
+    RosterMix,
+    Rotation,
+    RotationMove,
+)
+from isekai_oracle.core.config import settings
 from isekai_oracle.domain.run_record import PersonaKilled, VerbUsed
 from isekai_oracle.floors import rotation_moves
 from isekai_oracle.floors.rotation_moves import (
@@ -33,6 +46,7 @@ from isekai_oracle.floors.rotation_moves import (
     load_moves,
     normalise_lineage,
     record_lineages,
+    record_shaped_floors,
     validate_reply,
 )
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
@@ -43,10 +57,13 @@ from isekai_oracle.tests.helpers.logs import (
     logged_named,
     logged_number,
 )
-from isekai_oracle.tests.helpers.run_records import fold_facts
+from isekai_oracle.tests.helpers.run_records import fold_facts, shaped
 
 LINEAGES = {4: frozenset({"Oreni"})}
 """What the valid fixtures' ``add_standing`` needs: Oreni killed on floor 4."""
+
+SHAPED_FLOORS = frozenset({1, 2, 3})
+"""What the valid fixtures' ``lean`` needs: the previous run shaped floors 1 to 3."""
 
 VALID_FIXTURES = [path.name for path in validate.iter_fixtures("rotation", "valid")]
 
@@ -64,6 +81,16 @@ INVALID_CODES = {
     "11_add_standing_lineage_empty.json": RefusalCode.PARAMETER_OUTSIDE_CLAMP,
     "12_negative_floor.json": RefusalCode.PARAMETER_OUTSIDE_CLAMP,
     "13_shift_not_a_number.json": RefusalCode.MALFORMED_MOVE,
+    "14_lean_ambient_type_outside_vocabulary.json": RefusalCode.AMBIENT_OUTSIDE_VOCABULARY,
+    "15_lean_intensity_above_clamp.json": RefusalCode.INTENSITY_OUTSIDE_CLAMP,
+    "16_lean_intensity_below_clamp.json": RefusalCode.INTENSITY_OUTSIDE_CLAMP,
+    "17_lean_resilience_above_clamp.json": RefusalCode.RESILIENCE_OUTSIDE_CLAMP,
+    "18_lean_resilience_below_clamp.json": RefusalCode.RESILIENCE_OUTSIDE_CLAMP,
+    "19_lean_with_neither_field.json": RefusalCode.MALFORMED_MOVE,
+    "20_lean_ambient_partial.json": RefusalCode.MALFORMED_MOVE,
+    "21_lean_ambient_extra_key.json": RefusalCode.EXTRA_PROPERTY,
+    "22_lean_resilience_null.json": RefusalCode.MALFORMED_MOVE,
+    "23_lean_intensity_not_a_whole_number.json": RefusalCode.MALFORMED_MOVE,
 }
 
 MESSAGES = {
@@ -74,20 +101,36 @@ MESSAGES = {
     RefusalCode.PARAMETER_OUTSIDE_CLAMP: "A move carries a value outside its clamp.",
     RefusalCode.MALFORMED_MOVE: "The reply or a move is missing a field or carries one of the wrong type.",
     RefusalCode.UNKNOWN_LINEAGE: "An add_standing names nobody the record shows killed on its floor.",
+    RefusalCode.AMBIENT_OUTSIDE_VOCABULARY: "A lean names an ambient type the vocabulary does not offer.",
+    RefusalCode.INTENSITY_OUTSIDE_CLAMP: "A lean carries an ambient intensity outside 1 to 40.",
+    RefusalCode.RESILIENCE_OUTSIDE_CLAMP: "A lean carries a resilience outside 0 to 70.",
+    RefusalCode.LEAN_FLOOR_NOT_SHAPED: "A lean names a floor the record does not show shaped.",
+    RefusalCode.DUPLICATE_LEAN: "Two leans name the same floor.",
 }
 
 ROSTER: dict[str, JsonValue] = {"op": "roster_mix", "floor": 3, "shift": 0.1}
 STANDING: dict[str, JsonValue] = {"op": "add_standing", "floor": 4, "lineage": "Oreni"}
+LEAN: dict[str, JsonValue] = {
+    "op": "lean",
+    "floor": 2,
+    "ambient": {"damage_type": "heat", "intensity": 20},
+    "resilience": 30,
+}
 
 
 def _reply(document: JsonValue) -> str:
     return json.dumps(document)
 
 
-def _codes(raw: str, lineages: dict[int, frozenset[str]] | None = None) -> list[RefusalCode]:
-    return [
-        refusal.code for refusal in validate_reply(raw, lineages=LINEAGES if lineages is None else lineages).refusals
-    ]
+def _codes(
+    raw: str, lineages: dict[int, frozenset[str]] | None = None, shaped_floors: frozenset[int] = SHAPED_FLOORS
+) -> list[RefusalCode]:
+    verdict = validate_reply(raw, lineages=LINEAGES if lineages is None else lineages, shaped_floors=shaped_floors)
+    return [refusal.code for refusal in verdict.refusals]
+
+
+def _lean(floor: int = 2, damage_type: str = "heat", intensity: int = 20) -> dict[str, JsonValue]:
+    return {"op": "lean", "floor": floor, "ambient": {"damage_type": damage_type, "intensity": intensity}}
 
 
 class TestTheContractFixtures:
@@ -95,7 +138,7 @@ class TestTheContractFixtures:
     def test_every_valid_fixture_is_accepted(self, name: str) -> None:
         document = doc_fixture("rotation", "valid", name)
 
-        verdict = validate_reply(_reply(document), lineages=LINEAGES)
+        verdict = validate_reply(_reply(document), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS)
 
         assert verdict.refusals == []
         assert verdict.accepted == Rotation.model_validate(document)
@@ -105,7 +148,9 @@ class TestTheContractFixtures:
 
     @pytest.mark.parametrize(("name", "code"), sorted(INVALID_CODES.items()))
     def test_every_invalid_fixture_is_refused_whole_with_its_code(self, name: str, code: RefusalCode) -> None:
-        verdict = validate_reply(_reply(doc_fixture("rotation", "invalid", name)), lineages=LINEAGES)
+        verdict = validate_reply(
+            _reply(doc_fixture("rotation", "invalid", name)), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS
+        )
 
         assert verdict.accepted is None
         assert [refusal.code for refusal in verdict.refusals] == [code]
@@ -369,3 +414,291 @@ class TestAFloorsView:
         assert floor_moves(moves, 4) == FloorMoves(lineages=("Oreni",))
         assert isinstance(moves[0], RosterMix)
         assert isinstance(moves[1], AddStanding)
+
+    def test_a_lean_gives_its_floor_an_ambient_and_a_resilience(self) -> None:
+        moves = _moves(LEAN)
+
+        assert floor_moves(moves, 2) == FloorMoves(
+            ambient=Ambient(damage_type=DamageType.HEAT, intensity=20), resilience=30
+        )
+
+    def test_a_resilience_only_lean_leaves_the_ambient_unset(self) -> None:
+        moves = _moves({"op": "lean", "floor": 2, "resilience": 0})
+
+        assert floor_moves(moves, 2) == FloorMoves(resilience=0)
+        assert floor_moves(moves, 2) != NO_MOVES
+
+    def test_a_floor_no_lean_names_is_no_moves(self) -> None:
+        assert floor_moves(_moves(LEAN), 3) == NO_MOVES
+        assert FloorMoves() == NO_MOVES
+
+    def test_a_lean_only_floor_is_not_no_moves(self) -> None:
+        assert floor_moves(_moves(_lean()), 2) != NO_MOVES
+
+    def test_a_lean_and_a_roster_mix_on_one_floor_act_independently(self) -> None:
+        moves = _moves(_lean(floor=3), ROSTER)
+
+        assert floor_moves(moves, 3) == FloorMoves(
+            shift=0.1, ambient=Ambient(damage_type=DamageType.HEAT, intensity=20)
+        )
+
+
+class TestTheLeanRefusals:
+    """RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md: five codes of its own, each refusing the reply whole."""
+
+    @pytest.mark.parametrize("damage_type", ["dark", "light"])
+    def test_a_reserved_type_is_outside_the_vocabulary(self, damage_type: str) -> None:
+        verdict = validate_reply(
+            _reply({"moves": [_lean(damage_type=damage_type)]}), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS
+        )
+
+        assert verdict.accepted is None
+        [refusal] = verdict.refusals
+        assert (refusal.code, refusal.path) == (RefusalCode.AMBIENT_OUTSIDE_VOCABULARY, "moves.0.ambient.damage_type")
+
+    def test_a_type_outside_the_contract_is_outside_the_vocabulary(self) -> None:
+        verdict = validate_reply(
+            _reply({"moves": [_lean(damage_type="fire")]}), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS
+        )
+
+        [refusal] = verdict.refusals
+        assert (refusal.code, refusal.path) == (
+            RefusalCode.AMBIENT_OUTSIDE_VOCABULARY,
+            "moves.0.lean.ambient.damage_type",
+        )
+
+    @pytest.mark.parametrize(
+        "intensity",
+        [LEAN_INTENSITY_MIN - 1, LEAN_INTENSITY_MAX + 1, common.WORLD_SCALE_MAX, common.WORLD_SCALE_MAX + 1],
+    )
+    def test_an_intensity_outside_the_clamp_is_its_own_code(self, intensity: int) -> None:
+        """Between the clamp and S4's bound, or past S4's bound, a lean's intensity is this code, never S4's."""
+        verdict = validate_reply(
+            _reply({"moves": [_lean(intensity=intensity)]}), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS
+        )
+
+        [refusal] = verdict.refusals
+        assert (refusal.code, refusal.path) == (RefusalCode.INTENSITY_OUTSIDE_CLAMP, "moves.0.lean.ambient.intensity")
+
+    @pytest.mark.parametrize(
+        "resilience", [LEAN_RESILIENCE_MIN - 1, LEAN_RESILIENCE_MAX + 1, common.WORLD_SCALE_MAX + 1]
+    )
+    def test_a_resilience_outside_the_clamp_is_its_own_code(self, resilience: int) -> None:
+        document: JsonValue = {"moves": [{"op": "lean", "floor": 2, "resilience": resilience}]}
+
+        verdict = validate_reply(_reply(document), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS)
+
+        [refusal] = verdict.refusals
+        assert (refusal.code, refusal.path) == (RefusalCode.RESILIENCE_OUTSIDE_CLAMP, "moves.0.lean.resilience")
+
+    def test_a_shift_outside_its_clamp_keeps_the_old_code(self) -> None:
+        """The lean's mapping is keyed by its own paths, so a ``roster_mix`` still says ``parameter_outside_clamp``."""
+        assert _codes(_reply({"moves": [{**ROSTER, "shift": 0.3}]})) == [RefusalCode.PARAMETER_OUTSIDE_CLAMP]
+
+    @pytest.mark.parametrize(
+        "lean",
+        [
+            {"op": "lean", "floor": 2},
+            {"op": "lean", "floor": 2, "resilience": None},
+            {"op": "lean", "floor": 2, "ambient": None},
+            {"op": "lean", "floor": 2, "ambient": {"damage_type": "heat"}},
+            {"op": "lean", "floor": 2, "ambient": {"damage_type": "heat", "intensity": "10"}},
+            {"op": "lean", "floor": 2, "resilience": True},
+        ],
+        ids=["neither", "null-resilience", "null-ambient", "partial-ambient", "string-intensity", "bool-resilience"],
+    )
+    def test_a_lean_missing_a_half_or_carrying_the_wrong_type_is_malformed(self, lean: dict[str, JsonValue]) -> None:
+        assert _codes(_reply({"moves": [lean]})) == [RefusalCode.MALFORMED_MOVE]
+
+    def test_an_extra_key_on_the_ambient_is_an_extra_property(self) -> None:
+        lean: JsonValue = {"op": "lean", "floor": 2, "ambient": {"damage_type": "heat", "intensity": 5, "radius": 2}}
+
+        assert _codes(_reply({"moves": [lean]})) == [RefusalCode.EXTRA_PROPERTY]
+
+    def test_a_record_that_shaped_nothing_refuses_every_lean(self) -> None:
+        verdict = validate_reply(
+            _reply({"moves": [_lean(floor=1), _lean(floor=2)]}), lineages=LINEAGES, shaped_floors=frozenset()
+        )
+
+        assert verdict.accepted is None
+        assert [(refusal.code, refusal.path) for refusal in verdict.refusals] == [
+            (RefusalCode.LEAN_FLOOR_NOT_SHAPED, "moves.0.floor"),
+            (RefusalCode.LEAN_FLOOR_NOT_SHAPED, "moves.1.floor"),
+        ]
+
+    def test_with_no_shaped_floors_given_a_lean_is_refused(self) -> None:
+        """The default is fail-closed: a caller that passes no shaped floors has a record that shaped nothing."""
+        verdict = validate_reply(_reply({"moves": [_lean()]}), lineages=LINEAGES)
+
+        assert [refusal.code for refusal in verdict.refusals] == [RefusalCode.LEAN_FLOOR_NOT_SHAPED]
+
+    def test_a_lean_on_a_floor_the_record_did_not_shape_is_refused(self) -> None:
+        assert _codes(_reply({"moves": [_lean(floor=5)]})) == [RefusalCode.LEAN_FLOOR_NOT_SHAPED]
+
+    def test_two_leans_on_one_floor_are_a_duplicate(self) -> None:
+        verdict = validate_reply(
+            _reply({"moves": [_lean(), {"op": "lean", "floor": 2, "resilience": 5}]}),
+            lineages=LINEAGES,
+            shaped_floors=SHAPED_FLOORS,
+        )
+
+        assert verdict.accepted is None
+        [refusal] = verdict.refusals
+        assert (refusal.code, refusal.path) == (RefusalCode.DUPLICATE_LEAN, "moves.1.floor")
+
+    def test_leans_on_two_floors_are_accepted(self) -> None:
+        verdict = validate_reply(
+            _reply({"moves": [_lean(floor=1), _lean(floor=3)]}), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS
+        )
+
+        assert verdict.refusals == []
+        assert verdict.accepted is not None
+
+    def test_a_lean_beside_a_roster_mix_on_its_floor_is_accepted(self) -> None:
+        assert _codes(_reply({"moves": [_lean(floor=3), ROSTER]})) == []
+
+    def test_over_budget_leads_and_does_not_stop_the_lean_checks(self) -> None:
+        moves: list[JsonValue] = [_lean(floor=1), _lean(floor=5), _lean(floor=1)]
+
+        assert _codes(_reply({"moves": moves})) == [
+            RefusalCode.OVER_BUDGET,
+            RefusalCode.LEAN_FLOOR_NOT_SHAPED,
+            RefusalCode.DUPLICATE_LEAN,
+        ]
+
+    def test_an_unknown_lineage_is_listed_before_a_lean_refusal(self) -> None:
+        moves: list[JsonValue] = [_lean(floor=7), {**STANDING, "lineage": "Mara"}]
+
+        assert _codes(_reply({"moves": moves})) == [RefusalCode.UNKNOWN_LINEAGE, RefusalCode.LEAN_FLOOR_NOT_SHAPED]
+
+    def test_distinct_codes_are_logged_once_in_order_with_counts_only(self) -> None:
+        raw = _reply({"moves": [_lean(floor=9, damage_type="dark"), _lean(floor=9)]})
+
+        with capture_logs(rotation_moves.LOGGER) as records:
+            verdict = validate_reply(raw, lineages=LINEAGES, shaped_floors=SHAPED_FLOORS)
+
+        assert [refusal.code for refusal in verdict.refusals] == [
+            RefusalCode.AMBIENT_OUTSIDE_VOCABULARY,
+            RefusalCode.LEAN_FLOOR_NOT_SHAPED,
+            RefusalCode.LEAN_FLOOR_NOT_SHAPED,
+            RefusalCode.DUPLICATE_LEAN,
+        ]
+        [rejected] = logged_named(records, "rotation_rejected")
+        assert logged_extra_fields(rejected) == {"codes", "move_count", "length"}
+        assert logged_list(rejected, "codes") == [
+            "ambient_outside_vocabulary",
+            "lean_floor_not_shaped",
+            "duplicate_lean",
+        ]
+        assert logged_number(rejected, "move_count") == 2
+        assert "dark" not in repr(rejected.__dict__)
+
+    def test_the_refusal_is_the_fixed_sentence_never_what_the_model_wrote(self) -> None:
+        raw = _reply({"moves": [_lean(intensity=77)]})
+
+        [refusal] = validate_reply(raw, lineages=LINEAGES, shaped_floors=SHAPED_FLOORS).refusals
+
+        assert refusal.as_json() == {
+            "code": "intensity_outside_clamp",
+            "path": "moves.0.lean.ambient.intensity",
+            "message": MESSAGES[RefusalCode.INTENSITY_OUTSIDE_CLAMP],
+        }
+        assert "77" not in json.dumps(refusal.as_json())
+
+    def test_the_clamp_sentences_are_formatted_from_the_constants(self) -> None:
+        assert f"{LEAN_INTENSITY_MIN} to {LEAN_INTENSITY_MAX}" in MESSAGES[RefusalCode.INTENSITY_OUTSIDE_CLAMP]
+        assert f"{LEAN_RESILIENCE_MIN} to {LEAN_RESILIENCE_MAX}" in MESSAGES[RefusalCode.RESILIENCE_OUTSIDE_CLAMP]
+
+
+class TestTheVocabularyIsReadAtCallTime:
+    def test_a_newly_disabled_type_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            common, "DISABLED_DAMAGE_TYPES", frozenset({DamageType.SHOCK, DamageType.DARK, DamageType.LIGHT})
+        )
+
+        assert _codes(_reply({"moves": [_lean(damage_type="shock")]})) == [RefusalCode.AMBIENT_OUTSIDE_VOCABULARY]
+
+    def test_a_newly_enabled_type_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset({DamageType.LIGHT}))
+
+        assert _codes(_reply({"moves": [_lean(damage_type="dark")]})) == []
+
+    @pytest.mark.parametrize("typed_effects", [True, False])
+    def test_it_does_not_follow_the_typed_effects_setting(
+        self, monkeypatch: pytest.MonkeyPatch, typed_effects: bool
+    ) -> None:
+        monkeypatch.setattr(settings, "typed_effects", typed_effects)
+
+        assert _codes(_reply({"moves": [_lean(damage_type="chill")]})) == []
+        assert _codes(_reply({"moves": [_lean(damage_type="dark")]})) == [RefusalCode.AMBIENT_OUTSIDE_VOCABULARY]
+
+
+class TestRecordShapedFloors:
+    def test_a_record_that_shaped_nothing_has_no_shaped_floors(self) -> None:
+        record = fold_facts([VerbUsed(floor=2, verb=Verb.PERSUADE, break_state=None)])
+
+        assert "shaped" not in record
+        assert record_shaped_floors(record) == frozenset()
+
+    def test_every_shaped_floor_is_read_as_an_int_whatever_its_types(self) -> None:
+        record = fold_facts([*shaped(10, "heat"), *shaped(3, "dark"), *shaped(1, "light", times=2), *shaped(3)])
+
+        floors = record_shaped_floors(record)
+
+        assert floors == frozenset({1, 3, 10})
+        assert all(isinstance(floor, int) for floor in floors)
+
+    def test_a_record_built_from_it_lets_its_lean_through(self) -> None:
+        floors = record_shaped_floors(fold_facts(shaped(2, "chill")))
+
+        assert _codes(_reply({"moves": [_lean(floor=2)]}), shaped_floors=floors) == []
+        assert _codes(_reply({"moves": [_lean(floor=3)]}), shaped_floors=floors) == [RefusalCode.LEAN_FLOOR_NOT_SHAPED]
+
+
+class TestCheckMovesOnALean:
+    """The stored path's recheck mirrors the reply's lean refusals and fails closed."""
+
+    def test_an_unshaped_floor_is_refused(self) -> None:
+        refusals = check_moves(_moves(_lean(floor=5)), LINEAGES, SHAPED_FLOORS)
+
+        assert [(refusal.code, refusal.path) for refusal in refusals] == [
+            (RefusalCode.LEAN_FLOOR_NOT_SHAPED, "moves.0.floor")
+        ]
+
+    def test_with_no_shaped_floors_given_every_lean_is_refused(self) -> None:
+        assert [refusal.code for refusal in check_moves(_moves(_lean()), LINEAGES)] == [
+            RefusalCode.LEAN_FLOOR_NOT_SHAPED
+        ]
+
+    def test_a_duplicate_is_refused(self) -> None:
+        refusals = check_moves(_moves(_lean(), _lean()), LINEAGES, SHAPED_FLOORS)
+
+        assert [refusal.code for refusal in refusals] == [RefusalCode.DUPLICATE_LEAN]
+
+    def test_a_stored_reserved_type_is_refused(self) -> None:
+        """A stored ``dark`` lean is contract-valid, so it loads; the recheck refuses it."""
+        loaded = load_moves(json.dumps({"rotation": 1, "moves": [_lean(damage_type="dark")]}))
+
+        refusals = check_moves(loaded.moves, LINEAGES, SHAPED_FLOORS)
+
+        assert [(refusal.code, refusal.path) for refusal in refusals] == [
+            (RefusalCode.AMBIENT_OUTSIDE_VOCABULARY, "moves.0.ambient.damage_type")
+        ]
+
+    def test_a_valid_lean_passes(self) -> None:
+        assert check_moves(_moves(_lean(), ROSTER), LINEAGES, SHAPED_FLOORS) == []
+
+
+class TestTheLeanCodec:
+    @pytest.mark.parametrize(
+        "lean",
+        [LEAN, {"op": "lean", "floor": 2, "resilience": 0}, _lean()],
+        ids=["both", "resilience-zero", "ambient-only"],
+    )
+    def test_a_stored_lean_round_trips_with_absent_halves_left_absent(self, lean: dict[str, JsonValue]) -> None:
+        moves = _moves(lean)
+
+        stored = dump_moves(1, moves)
+
+        assert json.loads(stored) == {"rotation": 1, "moves": [lean]}
+        assert load_moves(stored) == StoredMoves(rotation=1, moves=moves)
