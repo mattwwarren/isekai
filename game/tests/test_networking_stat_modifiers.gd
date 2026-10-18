@@ -188,7 +188,9 @@ func test_modifier_entries_carry_no_peer_keyed_field() -> void:
 	var port := _net.server_peer.host.get_local_port()
 	var leaving := _net.client_api.get_unique_id()
 
-	_net.client_api.multiplayer_peer = null
+	# The client's bodies ask their closed peer for its id every frame; this case
+	# reads only the server's list, so they stop processing first.
+	_net.client_arena.process_mode = Node.PROCESS_MODE_DISABLED
 	_net.client_peer.close()
 	await _net.pump_until(func() -> bool: return not _net.server_api.get_peers().has(leaving))
 	assert_bool(_net.server_api.get_peers().has(leaving)).is_false()
