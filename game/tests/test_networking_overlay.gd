@@ -22,15 +22,20 @@ const POISON := {
 const CLEAR_SUBTITLE := "STEP HERE TO DESCEND"
 
 var _net: NetLoopback
+## Every `world_shaped` frame the sink accepted, for the live-cast cases.
+var _frames: Array = []
 
 
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
+	_frames = []
 	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:
+	if EventSink.world_shaped_submitted.is_connected(_on_world_shaped):
+		EventSink.world_shaped_submitted.disconnect(_on_world_shaped)
 	_net.teardown()
 	# A second build queues the floor it retires; let those frees land.
 	await get_tree().process_frame
@@ -41,7 +46,7 @@ func after_test() -> void:
 
 
 func test_a_live_client_reaches_the_servers_baseline() -> void:
-	if not await _connected_on(_doc_with(HEAT)):
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
 
 	assert_int(_net.client_arena.floor_index).is_equal(_net.server_arena.floor_index)
@@ -50,7 +55,7 @@ func test_a_live_client_reaches_the_servers_baseline() -> void:
 
 
 func test_a_late_joiner_receives_the_cells_written_before_it_arrived() -> void:
-	var doc := _doc_with(HEAT)
+	var doc := TestSupport.overlay_floor_doc(HEAT)
 	var build := func() -> void:
 		_net.server_arena.build_floor(doc)
 		_server().write_cells([CELL, CELL + Vector2i.RIGHT], "chill", 25, FloorOverlay.NO_EXPIRY)
@@ -63,41 +68,41 @@ func test_a_late_joiner_receives_the_cells_written_before_it_arrived() -> void:
 
 	assert_dict(_client().snapshot()).is_equal(_server().snapshot())
 	assert_int(_client().stored_count()).is_equal(2)
-	assert_that(_client().terrain_at(_inside(CELL))).is_equal("chill")
+	assert_that(_client().terrain_at(TestSupport.cell_center(CELL))).is_equal("chill")
 
 
 ## The snapshot is sent even when empty, so the floor a client leaves takes its
 ## cells with it.
 func test_a_floor_change_clears_the_clients_stale_cells() -> void:
-	if not await _connected_on(_doc_with(HEAT)):
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
 	_server().write_cells([CELL], "chill", 25, FloorOverlay.NO_EXPIRY)
 	_net.server_arena.sync_floor_to_peer(_net.client_api.get_unique_id())
 	await _net.pump_until(_net.overlay_synced)
 	assert_int(_client().stored_count()).is_equal(1)
 
-	var next := _doc_with(null)
+	var next := TestSupport.overlay_floor_doc(null)
 	next["floor"] = 1
 	_net.server_arena.build_floor(next)
 	await _net.pump_until(_net.overlay_synced)
 
 	assert_int(_net.client_arena.floor_index).is_equal(1)
 	assert_int(_client().stored_count()).is_equal(0)
-	assert_dict(_client().cell_at(_inside(CELL))).is_empty()
+	assert_dict(_client().cell_at(TestSupport.cell_center(CELL))).is_empty()
 	assert_dict(_client().cell_at(Vector2.ZERO)).is_empty()
 
 
 ## D-AUTH: a replica's overlay takes writes, seeds and clears from nobody but
 ## the server's snapshot.
 func test_a_client_write_seed_or_clear_changes_nothing() -> void:
-	if not await _connected_on(_doc_with(HEAT)):
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
 	var server_before := _server().snapshot()
 	var client_before := _client().snapshot()
 
 	assert_int(_client().write_cells([CELL], "dark", 50, FloorOverlay.NO_EXPIRY)).is_equal(0)
 	_client().seed_from_floor(
-		_doc_with({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
+		TestSupport.overlay_floor_doc({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
 	)
 	_client().clear()
 
@@ -110,7 +115,7 @@ func test_a_client_write_seed_or_clear_changes_nothing() -> void:
 ## A client builds every floor it is sent itself, from `_receive_floor_document`;
 ## that build reaches the overlay and must neither seed nor clear it.
 func test_a_client_build_neither_seeds_nor_clears() -> void:
-	if not await _connected_on(_doc_with(HEAT)):
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
 	var stale := {
 		FloorOverlay.BASELINE_KEY:
@@ -123,7 +128,7 @@ func test_a_client_build_neither_seeds_nor_clears() -> void:
 	assert_bool(_client().apply_snapshot(_net.client_arena.floor_index, stale)).is_true()
 
 	_net.client_arena.build_floor(
-		_doc_with({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
+		TestSupport.overlay_floor_doc({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
 	)
 
 	assert_dict(_client().snapshot()).is_equal(stale)
@@ -154,7 +159,7 @@ func test_a_forged_snapshot_from_a_client_changes_nothing_on_the_server() -> voi
 ## identical document without rebuilding, so only the snapshot sent beside it
 ## can overwrite what the client held.
 func test_a_reconnect_with_a_kept_arena_converges_without_a_rebuild() -> void:
-	if not await _connected_on(_doc_with(HEAT)):
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
 	var floor_root := _net.client_arena.floor_state.floor_root
 	assert_bool(_client().apply_snapshot(_net.client_arena.floor_index, POISON)).is_true()
@@ -164,7 +169,7 @@ func test_a_reconnect_with_a_kept_arena_converges_without_a_rebuild() -> void:
 	await _net.pump_until(_net.overlay_synced)
 
 	assert_dict(_client().snapshot()).is_equal(_server().snapshot())
-	assert_that(_client().terrain_at(_inside(CELL))).is_equal("chill")
+	assert_that(_client().terrain_at(TestSupport.cell_center(CELL))).is_equal("chill")
 	assert_object(_net.client_arena.floor_state.floor_root).is_same(floor_root)
 
 
@@ -172,7 +177,7 @@ func test_a_reconnect_with_a_kept_arena_converges_without_a_rebuild() -> void:
 ## clear marker, sent after it on the same ordered channel, is what proves it
 ## has arrived.
 func test_a_snapshot_for_another_floor_is_ignored() -> void:
-	if not await _connected_on(_doc_with(HEAT)):
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
 	var peer_id := _net.client_api.get_unique_id()
 	var floor := _net.server_arena.floor_index
@@ -184,6 +189,54 @@ func test_a_snapshot_for_another_floor_is_ignored() -> void:
 
 	assert_bool(_client_marked_clear()).override_failure_message("marker never landed").is_true()
 	assert_dict(_client().snapshot()).is_equal(before)
+
+
+## A live cast (RFC 0012 B9, an RFC 0012 proposal) reaches a connected client by
+## the one full snapshot `ShapeCast.after_resolution` sends once it has written,
+## never by `ShapeCast.write` alone. `cell_count` is the server's write count.
+func test_a_live_cast_reaches_a_connected_client_by_snapshot() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
+		return
+	var body := _net.server_arena.actor_for_peer(_net.client_api.get_unique_id())
+	var before := _server().stored_count()
+	EventSink.world_shaped_submitted.connect(_on_world_shaped)
+
+	ShapeCast.after_resolution(body, [TestSupport.make_shape_effect()], {"outcome": "success"}, true)
+	await _net.pump_until(_net.overlay_synced)
+
+	assert_array(_frames).has_size(1)
+	var written := int(_frames[0]["cell_count"])
+	assert_int(written).is_greater(0)
+	assert_dict(_client().snapshot()).is_equal(_server().snapshot())
+	assert_int(_server().stored_count()).is_equal(before + written)
+	assert_int(_client().stored_count()).is_equal(before + written)
+
+
+## Two shapes in one resolution converge on the client, the later one holding the
+## overlap. Convergence only: the single send is pinned in `test_shape_cast.gd`,
+## because equal state cannot tell one snapshot from two.
+func test_two_shapes_in_one_resolution_reach_the_client_together() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
+		return
+	var body := _net.server_arena.actor_for_peer(_net.client_api.get_unique_id())
+	var center := FloorOverlay.cell_of(body.global_position)
+	var shapes := [
+		TestSupport.make_shape_effect(),
+		TestSupport.make_shape_effect({"damage_type": "chill", "radius": 2}),
+	]
+
+	ShapeCast.after_resolution(body, shapes, {"outcome": "success"}, true)
+	await _net.pump_until(_net.overlay_synced)
+
+	assert_dict(_client().snapshot()).is_equal(_server().snapshot())
+	assert_that(_client().terrain_at(TestSupport.cell_center(center))).is_equal("chill")
+	var outer := TestSupport.cell_center(center + Vector2i(2, 0))
+	assert_that(_client().terrain_at(outer)).is_equal("heat")
+	assert_that(_server().terrain_at(TestSupport.cell_center(center))).is_equal("chill")
+
+
+func _on_world_shaped(payload: Dictionary) -> void:
+	_frames.append(payload)
 
 
 ## Connects, has the server build `doc`, and waits for the client's overlay to
@@ -215,16 +268,3 @@ func _server() -> FloorOverlay:
 func _client() -> FloorOverlay:
 	return _net.client_arena.floor_overlay
 
-
-## Floor 0's document with `ambient` set to `ambient`, or with none at all for
-## null.
-func _doc_with(ambient: Variant) -> Dictionary:
-	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
-	if ambient != null:
-		doc["ambient"] = ambient
-	return doc
-
-
-## A point well inside `cell`, clear of its edges.
-func _inside(cell: Vector2i) -> Vector2:
-	return (Vector2(cell) + Vector2(0.5, 0.5)) * Arena.TILE_PX

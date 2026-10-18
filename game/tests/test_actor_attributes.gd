@@ -247,6 +247,54 @@ func test_value_falls_back_to_neutral_per_key() -> void:
 	assert_float(ActorAttributes.value({}, ActorAttributes.LCK)).is_equal(50.0)
 
 
+## The governing table (RFC 0012 B9, an RFC 0012 proposal) is a port of the
+## oracle's `domain/credit.py` `GOVERNING_VERBS`, pinned here as literals so a
+## drift on this side is loud. Nothing fixture-shares it with the oracle.
+func test_governing_verbs_is_the_oracles_table_as_literals() -> void:
+	(
+		assert_dict(ActorAttributes.GOVERNING_VERBS)
+		. is_equal(
+			{
+				"dex": ["dodge", "jump", "sneak", "parry"],
+				"str": ["strike", "block", "sprint"],
+				"wis": ["observe", "crouch", "deceive"],
+				"cha": ["persuade", "intimidate", "deceive", "soothe"],
+			}
+		)
+	)
+
+
+func test_the_table_covers_all_thirteen_verbs() -> void:
+	var covered: Array = []
+	for attribute: String in ActorAttributes.GOVERNING_VERBS:
+		for verb: String in ActorAttributes.GOVERNING_VERBS[attribute]:
+			if not covered.has(verb):
+				covered.append(verb)
+	covered.sort()
+	var verbs: Array = ContractLoader.verbs().duplicate()
+	verbs.sort()
+
+	assert_array(covered).is_equal(verbs)
+	assert_array(ActorAttributes.governing_attributes("deceive")).is_equal(["wis", "cha"])
+	assert_array(ActorAttributes.GOVERNING_VERBS.keys()).is_equal(["dex", "str", "wis", "cha"])
+
+
+func test_governing_value_is_the_mean_of_every_governing_attribute() -> void:
+	var store := {"dex": 72.0, "str": 10.0}
+
+	assert_float(ActorAttributes.governing_value(store, "dodge")).is_equal(72.0)
+	assert_float(ActorAttributes.governing_value({"wis": 80, "cha": 30}, "deceive")).is_equal(55.0)
+
+
+func test_an_absent_key_reads_neutral() -> void:
+	assert_float(ActorAttributes.governing_value({}, "dodge")).is_equal(50.0)
+	assert_float(ActorAttributes.governing_value({"cha": 90.0}, "deceive")).is_equal(70.0)
+	(
+		assert_float(ActorAttributes.governing_value({"dex": 99.0}, "fly"))
+		. is_equal(ActorAttributes.NEUTRAL)
+	)
+
+
 ## All six values, each read back as a float: the frame went through a real
 ## JSON round trip on the way in, and JSON has one number type.
 func _assert_attributes(actor: Actor, expected: Dictionary) -> void:
