@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from typing import Any
 
-from isekai_oracle.contract.common import EffectForm, WHEN_CONDITION_FIELDS, Condition, Verb, condition_leaves
+from isekai_oracle.contract.common import WHEN_CONDITION_FIELDS, Condition, EffectForm, Verb, condition_leaves
 from isekai_oracle.contract.effect import AuraEffect, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.motifs.conditions import evaluate_condition
 

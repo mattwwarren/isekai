@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from isekai_oracle.contract.common import DamageType, EffectForm, EffectOp, WORLD_SCALE_MAX
+from isekai_oracle.contract.common import WORLD_SCALE_MAX, DamageType, EffectForm, EffectOp
 from isekai_oracle.contract.effect import (
     SHAPE_DURATION_TICKS_MAX,
     SHAPE_RADIUS_MAX,
