@@ -117,6 +117,11 @@ func paid_with_values() -> Array:
 	return _paid_with
 
 
+func damage_types() -> Array:
+	_ensure_loaded()
+	return _damage_types
+
+
 ## Every accessor calls this before it answers. `ContractLoader` overrides it to
 ## read common.json; on its own this script has no contract root to read from,
 ## so it says so rather than answering every accessor with an empty vocabulary.
