@@ -61,16 +61,7 @@ func after_test() -> void:
 
 ## A missing or stray file fails here rather than shrinking the suite.
 func test_the_directory_holds_exactly_the_one_file() -> void:
-	var dir_path := TABLES_DIR % ContractLoader.contract_dir()
-	var dir := DirAccess.open(dir_path)
-	(
-		assert_object(dir)
-		. override_failure_message("no stat block directory at %s; %s" % [dir_path, RETUNE])
-		. is_not_null()
-	)
-	if dir == null:
-		return
-	assert_array(Array(dir.get_files())).is_equal([TABLES_FILE])
+	ContractFixtures.assert_vectors_dir_holds_only(self, TABLES_DIR, TABLES_FILE, RETUNE)
 
 
 func test_the_constants_equal_the_files() -> void:
