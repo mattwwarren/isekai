@@ -301,6 +301,12 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 		target.is_game_over = true
 		target.game_over_reason = reason
 	if arena.run_state.end_run():
+		# The overlay is the run's (RFC 0012 B11): it ends with it. Reached by
+		# path, as `FloorState.enter_floor` does, so an arena without the node
+		# still ends.
+		var overlay := arena.get_node_or_null("FloorOverlay") as FloorOverlay
+		if overlay != null:
+			overlay.end_run()
 		_report_run_ended(player, reason)
 		_record_run_close(reason)
 	arena._sync_run_state_to_all_players()
@@ -470,7 +476,13 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	# before `respawn_after_death` syncs run state, whose scar clamp
 	# (`RunState.apply_to_player`) must read the whole ceiling, not the spent one.
 	player._restore_downed_ceiling()
+	# D-DEATH again: a timed modifier (RFC 0012 B6) does not outlive the death, and
+	# its maxima come back before the pools refill. After the ceiling restore; the
+	# deltas are additive, so the order matters only at the 1.0 floor.
+	StatModifiers.clear(player)
 	player.hp = player.hp_max
+	# A reborn body has no previous Event (RFC 0012 B10's `last_damage_type`).
+	player.verb_controller.clear_last_damage_type()
 	player.will = player.will_max
 	player.mana_component.reset()
 	# Death is one of the two things that clear exhaustion (D-EXHAUST); the other

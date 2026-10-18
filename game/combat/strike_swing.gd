@@ -22,8 +22,8 @@ extends RefCounted
 ## resistance never rescues one. On a blow that lands: the folded power, times
 ## the block column if the target is blocking, times `1 - resist` if typed.
 ##
-## No rounding: `take_damage` and `credit_damage` take the float as it is, and
-## exhaustion is credited with the damage actually dealt, after resistance.
+## No rounding: `deal` hands the float to `take_damage` and `credit_damage` as it
+## is, and exhaustion is credited with the damage actually dealt, after resistance.
 static func resolve(
 	attacker: Actor, spec: VerbSpec, target: Actor, shape: String, damage_type: String
 ) -> String:
@@ -49,10 +49,20 @@ static func resolve(
 	var damage := attack.power * multiplier
 	if attack.damage_type != "":
 		damage *= attack.damage_multiplier(target.resist)
-	target.take_damage(damage, attacker.actor_id)
-	target.exhaustion_component.credit_damage(damage, target.hp_max)
+	deal(target, damage, attacker.actor_id)
 	_stamp_strike(attacker, target, true)
 	return "success"
+
+
+## The one door HP damage goes through once it is decided, for a landed strike and
+## for a hazard tick (`HazardTick`, RFC 0012 B10) alike: the target takes it,
+## attributed to `killer_id`, and its exhaustion is credited with the same figure
+## (D-EXHAUST). Resistance is the caller's, already folded into `damage`, so this
+## has no typed branch. Returns `damage`.
+static func deal(target: Actor, damage: float, killer_id: String) -> float:
+	target.take_damage(damage, killer_id)
+	target.exhaustion_component.credit_damage(damage, target.hp_max)
+	return damage
 
 
 ## Writes the strike's type onto its Event, and the resistance it met when the

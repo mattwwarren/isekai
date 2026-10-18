@@ -58,8 +58,9 @@ static func evaluate(motif: Dictionary, window: Array) -> Array:
 ## (RFC 0012 B7). An absent datum makes its leaf a silent false under every op,
 ## `ne` included, and all/any/not stay plain boolean over it, so `not` over an
 ## absent world leaf is true: `terrain ne heat` and `not terrain eq heat`
-## differ when there is no terrain. No caller supplies a world yet, so today
-## every world leaf is false. `contract/fixtures/condition_vectors/` pins all of
+## differ when there is no terrain. The game's world comes from `WorldReader`
+## (RFC 0012 B10, an RFC 0012 proposal), which never populates
+## `opponents_in_reach`. `contract/fixtures/condition_vectors/` pins all of
 ## this, and the oracle's evaluator is held to the same file.
 static func evaluate_condition(condition: Variant, ctx: Dictionary, world: Dictionary = {}) -> bool:
 	if typeof(condition) != TYPE_DICTIONARY:
