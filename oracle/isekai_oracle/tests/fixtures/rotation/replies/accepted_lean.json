@@ -1,0 +1,17 @@
+{
+  "_provenance": {
+    "source": "authored for #705, not a model capture"
+  },
+  "_reason": "One lean on floor 3, which the previous run shaped: it leans to heat at 20 with a resilience of 30",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 3,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": 20
+      },
+      "resilience": 30
+    }
+  ]
+}

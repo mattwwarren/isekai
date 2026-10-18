@@ -140,6 +140,12 @@ def rotation_output_schema(max_moves: int) -> dict[str, Any]:
     one branch can match) and ``maxItems`` carries the budget, which the
     contract leaves out. It narrows what a model may return and replaces no
     check: ``floors.rotation_moves.validate_reply`` stays authoritative.
+
+    The lean (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) is always
+    listed, shaped run or not: "no shaping, no lean" is the validator's. Its
+    types are narrowed to ``enabled_damage_types()`` (independent of
+    ``ISEKAI_TYPED_EFFECTS``, so never an empty enum), and "at least one of
+    ``ambient`` and ``resilience``" is left to the validator too.
     """
     schema = cast("dict[str, Any]", _without_annotations(Rotation.model_json_schema()))
     moves = schema["properties"]["moves"]
@@ -148,7 +154,21 @@ def rotation_output_schema(max_moves: int) -> dict[str, Any]:
         "items": {"anyOf": moves["items"]["oneOf"]},
         "maxItems": max_moves,
     }
+    definitions = schema["$defs"]
+    definitions["DamageType"]["enum"] = [member.value for member in enabled_damage_types()]
+    _lean_halves_never_null(definitions["Lean"]["properties"])
     return schema
+
+
+def _lean_halves_never_null(properties: dict[str, Any]) -> None:
+    """Pydantic emits a ``{"type": "null"}`` branch for ``X | None = None``; the contract refuses null.
+
+    Each optional half keeps only its non-null branch: ``ambient`` a bare
+    ``$ref``, ``resilience`` the clamped integer. Both stay out of ``required``.
+    """
+    for half in ("ambient", "resilience"):
+        [branch] = [option for option in properties[half]["anyOf"] if option != {"type": "null"}]
+        properties[half] = branch
 
 
 def _simple_effect_schema(base: dict[str, Any], offered: tuple[DamageType, ...]) -> dict[str, Any]:

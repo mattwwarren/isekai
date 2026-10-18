@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/rotation.json",
   "title": "Rotation",
-  "description": "The rotation grammar: the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010). A reply is `{\"moves\": [...]}`, a list of moves, each an enumerated `op` with clamped parameters, and anything outside the grammar refuses the whole reply, never part of it. This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a grammar, backlashes are a grammar, and world moves are a grammar. Two ops ship: `roster_mix` and `add_standing`. Refused, and so not ops, until a later RFC adds to this list: (1) extra rooms; (2) a changed respawn timer; (3) a new floor event; (4) a second stair; (5) a named boss lineage. How many moves one rotation may carry is a budget, not part of this schema; the validator that enforces it belongs to a later ticket.",
+  "description": "The rotation grammar: the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010). A reply is `{\"moves\": [...]}`, a list of moves, each an enumerated `op` with clamped parameters, and anything outside the grammar refuses the whole reply, never part of it. This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a grammar, backlashes are a grammar, and world moves are a grammar. Three ops ship: `roster_mix`, `add_standing` and `lean` (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md). Refused, and so not ops, until a later RFC adds to this list: (1) extra rooms; (2) a changed respawn timer; (3) a new floor event; (4) a second stair; (5) a named boss lineage. How many moves one rotation may carry is a budget, not part of this schema; the validator that enforces it belongs to a later ticket.",
   "type": "object",
   "properties": {
     "moves": {
@@ -16,7 +16,8 @@
     "move": {
       "oneOf": [
         { "$ref": "#/$defs/roster_mix" },
-        { "$ref": "#/$defs/add_standing" }
+        { "$ref": "#/$defs/add_standing" },
+        { "$ref": "#/$defs/lean" }
       ]
     },
     "roster_mix": {
@@ -57,6 +58,47 @@
         }
       },
       "required": ["op", "floor", "lineage"],
+      "additionalProperties": false
+    },
+    "lean": {
+      "description": "Set a later floor's standing `ambient` (a type and an intensity) and its `resilience`, each inside a clamp (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md). Applied by the floor generator when the rotation's floors are built, never to a stored floor. At least one of `ambient` and `resilience` is present, and neither is ever null. That the floor is one the previous run shaped is checked against the record, not here. The clamps are tuning, strict subsets of `floor.json`'s bounds.",
+      "type": "object",
+      "properties": {
+        "op": { "const": "lean" },
+        "floor": {
+          "description": "The floor index this move applies to.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "ambient": { "$ref": "#/$defs/lean_ambient" },
+        "resilience": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 70
+        }
+      },
+      "required": ["op", "floor"],
+      "anyOf": [
+        { "required": ["ambient"] },
+        { "required": ["resilience"] }
+      ],
+      "additionalProperties": false
+    },
+    "lean_ambient": {
+      "description": "A floor's standing type and intensity as a lean sets them, mirroring `floor.json`'s `$defs/ambient` with the intensity narrowed to 1 to 40 (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md). Both keys together; a partial object, an empty object and an extra key are refused. `damage_type` is one of `common.json#/$defs/damage_type`, copied here because this schema has no cross-file `$ref`; which of them a reply may carry is the validator's, not this schema's.",
+      "type": "object",
+      "properties": {
+        "damage_type": {
+          "type": "string",
+          "enum": ["heat", "chill", "shock", "dark", "light"]
+        },
+        "intensity": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40
+        }
+      },
+      "required": ["damage_type", "intensity"],
       "additionalProperties": false
     }
   }

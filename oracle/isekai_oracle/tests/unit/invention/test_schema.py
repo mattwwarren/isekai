@@ -18,7 +18,7 @@ from isekai_oracle.contract.common import (
 )
 from isekai_oracle.contract.skill import Provenance
 from isekai_oracle.core.config import settings
-from isekai_oracle.floors.rotation_moves import MOVE_BUDGET
+from isekai_oracle.floors.rotation_moves import MOVE_BUDGET, RefusalCode, validate_reply
 from isekai_oracle.invention.messages import prompt_response_format
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import effect_grammar_excerpt, motif_grammar_excerpt
@@ -46,6 +46,15 @@ FLAG_ON_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_effects.t
 SHAPE_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_shape_effects.txt")
 TYPED_AND_SHAPE_SNAPSHOT_PATH = SNAPSHOT_PATH.with_name("prompt_snapshot_typed_and_shape_effects.txt")
 DAMAGE_TYPE_VALUES = ["heat", "chill", "shock", "dark", "light"]
+ADMITTED_BY_REQUEST_SCHEMA = {"19_lean_with_neither_field.json"}
+"""Invalid rotation fixtures the request schema admits on purpose.
+
+"At least one of ``ambient`` and ``resilience``" would need a sibling
+``anyOf`` beside a lean's ``properties``, a shape grammar converters handle
+poorly, so the request schema leaves it out: the validator
+(``floors.rotation_moves.validate_reply``) is authoritative and refuses the
+fixture as ``malformed_move``.
+"""
 
 
 def _draft(*effects: dict[str, Any]) -> dict[str, Any]:
@@ -562,9 +571,69 @@ class TestTheRotationRequestSchema:
 
     @pytest.mark.parametrize("path", validate.iter_fixtures("rotation", "invalid"), ids=lambda path: path.name)
     def test_every_invalid_fixture_is_rejected(self, path: Path) -> None:
+        """Every one but ``ADMITTED_BY_REQUEST_SCHEMA``, which only the validator refuses."""
         validator = jsonschema.Draft202012Validator(rotation_output_schema(MOVE_BUDGET))
 
-        assert not validator.is_valid(doc_fixture("rotation", "invalid", path.name))
+        valid = validator.is_valid(doc_fixture("rotation", "invalid", path.name))
+
+        assert valid is (path.name in ADMITTED_BY_REQUEST_SCHEMA)
+
+    def test_the_admitted_fixture_is_still_refused_by_the_validator(self) -> None:
+        [name] = ADMITTED_BY_REQUEST_SCHEMA
+        raw = json.dumps(doc_fixture("rotation", "invalid", name))
+
+        verdict = validate_reply(raw, lineages={}, shaped_floors=frozenset({1, 2, 3}))
+
+        assert [refusal.code for refusal in verdict.refusals] == [RefusalCode.MALFORMED_MOVE]
+
+    def test_the_lean_types_are_the_enabled_ones_and_never_the_reserved(self) -> None:
+        schema = rotation_output_schema(MOVE_BUDGET)
+
+        assert schema["$defs"]["DamageType"]["enum"] == [member.value for member in enabled_damage_types()]
+        assert schema["$defs"]["DamageType"]["enum"] == ["heat", "chill", "shock"]
+        encoded = json.dumps(schema)
+        assert '"dark"' not in encoded
+        assert '"light"' not in encoded
+
+    def test_the_lean_has_no_null_branch_and_keeps_both_halves_optional(self) -> None:
+        schema = rotation_output_schema(MOVE_BUDGET)
+        lean = schema["$defs"]["Lean"]
+
+        assert lean["properties"]["ambient"] == {"$ref": "#/$defs/LeanAmbient"}
+        assert lean["properties"]["resilience"] == {"type": "integer", "minimum": 0, "maximum": 70}
+        assert lean["required"] == ["op", "floor"]
+        assert '"null"' not in json.dumps(schema)
+        assert dangling_refs(schema) == []
+
+    def test_the_lean_ambient_is_closed_and_clamped(self) -> None:
+        ambient = rotation_output_schema(MOVE_BUDGET)["$defs"]["LeanAmbient"]
+
+        assert ambient["required"] == ["damage_type", "intensity"]
+        assert ambient["additionalProperties"] is False
+        assert ambient["properties"]["damage_type"] == {"$ref": "#/$defs/DamageType"}
+        intensity = ambient["properties"]["intensity"]
+        assert (intensity["type"], intensity["minimum"], intensity["maximum"]) == ("integer", 1, 40)
+
+    @pytest.mark.parametrize("lean", [{"resilience": None}, {"ambient": None}], ids=["resilience", "ambient"])
+    def test_a_null_half_is_rejected(self, lean: dict[str, Any]) -> None:
+        validator = jsonschema.Draft202012Validator(rotation_output_schema(MOVE_BUDGET))
+
+        assert not validator.is_valid({"moves": [{"op": "lean", "floor": 2, **lean}]})
+
+    def test_the_types_follow_the_disabled_set_at_call_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset({DamageType.SHOCK, DamageType.LIGHT}))
+
+        enum = rotation_output_schema(MOVE_BUDGET)["$defs"]["DamageType"]["enum"]
+
+        assert enum == ["heat", "chill", "dark"]
+
+    @pytest.mark.parametrize("typed_effects", [True, False])
+    def test_the_types_do_not_follow_the_typed_effects_setting(
+        self, monkeypatch: pytest.MonkeyPatch, typed_effects: bool
+    ) -> None:
+        monkeypatch.setattr(settings, "typed_effects", typed_effects)
+
+        assert rotation_output_schema(MOVE_BUDGET)["$defs"]["DamageType"]["enum"] == ["heat", "chill", "shock"]
 
     def test_it_has_no_one_of_and_no_discriminator(self) -> None:
         encoded = json.dumps(rotation_output_schema(MOVE_BUDGET))

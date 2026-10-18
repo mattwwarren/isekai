@@ -1,0 +1,13 @@
+{
+  "_reason": "lean.ambient.intensity is the string \"10\", not a whole number; the model side is strict so it refuses this as the schema and the game do",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": "10"
+      }
+    }
+  ]
+}

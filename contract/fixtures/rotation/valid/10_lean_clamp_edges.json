@@ -1,0 +1,23 @@
+{
+  "_reason": "Two leans on different floors at the clamp edges: intensity 1 and 40, resilience 0 and 70, both inclusive",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 1,
+      "ambient": {
+        "damage_type": "shock",
+        "intensity": 1
+      },
+      "resilience": 0
+    },
+    {
+      "op": "lean",
+      "floor": 3,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": 40
+      },
+      "resilience": 70
+    }
+  ]
+}

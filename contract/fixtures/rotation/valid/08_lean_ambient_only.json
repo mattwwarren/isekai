@@ -1,0 +1,13 @@
+{
+  "_reason": "A lean that sets only the ambient: floor 1 leans to chill at 5, and resilience is absent, never null",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 1,
+      "ambient": {
+        "damage_type": "chill",
+        "intensity": 5
+      }
+    }
+  ]
+}

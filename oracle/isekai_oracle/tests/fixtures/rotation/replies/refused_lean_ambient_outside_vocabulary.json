@@ -1,0 +1,16 @@
+{
+  "_provenance": {
+    "source": "authored for #705, not a model capture"
+  },
+  "_reason": "A lean on a shaped floor naming dark, a reserved type the vocabulary does not offer",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 3,
+      "ambient": {
+        "damage_type": "dark",
+        "intensity": 10
+      }
+    }
+  ]
+}

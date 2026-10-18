@@ -19,7 +19,9 @@ rotation zero never reads the record (RFC 0010 D-MEMORY). On the same miss it re
 grammar's stored moves for its rotation (``floors.turn.stored_moves``, RFC 0010
 A5), rechecks them against that record and builds the floor with them; moves
 that fail the recheck, or fail to apply, build it without them, and never fail
-the serve. A stored floor is never edited by a move.
+the serve. A stored floor is never edited by a move, so a lean (RFC 0012
+proposal D-LEAN, not yet in ARCHITECTURE.md) aimed at a floor already stored
+is inert there, as any move is.
 
 A stored document is immutable except where a writer in ``floors.writers``
 says otherwise. Generation itself stays sync and pure and stores the recorded
@@ -274,6 +276,10 @@ class _MovesNote:
                     **key.log_fields(),
                     "shift": self.moves.shift,
                     "extra_personas": len(self.moves.lineages),
+                    # A lean's enum and ints (RFC 0012 proposal D-LEAN), never model text; None where none applied.
+                    "ambient_type": None if self.moves.ambient is None else self.moves.ambient.damage_type.value,
+                    "ambient_intensity": None if self.moves.ambient is None else self.moves.ambient.intensity,
+                    "resilience": self.moves.resilience,
                 },
             )
             return
@@ -326,12 +332,19 @@ def _floor_moves(
 
     A rotation with no previous run has no record to check a lineage against,
     so none apply. Otherwise the whole stored list is rechecked: over the
-    budget, or any ``add_standing`` naming nobody the record shows killed on
-    its floor, and none of the list applies.
+    budget, any ``add_standing`` naming nobody the record shows killed on its
+    floor, or any lean the reply's check would refuse (a floor the record does
+    not show shaped, a type the vocabulary does not offer, a second lean on a
+    floor; RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md), and none of
+    the list applies.
     """
     if previous is None:
         return rotation_moves.NO_MOVES, REASON_NO_PREVIOUS_RUN
-    refusals = rotation_moves.check_moves(stored, rotation_moves.record_lineages(previous.record))
+    refusals = rotation_moves.check_moves(
+        stored,
+        rotation_moves.record_lineages(previous.record),
+        rotation_moves.record_shaped_floors(previous.record),
+    )
     if refusals:
         return rotation_moves.NO_MOVES, refusals[0].code.value
     return rotation_moves.floor_moves(stored, floor), None

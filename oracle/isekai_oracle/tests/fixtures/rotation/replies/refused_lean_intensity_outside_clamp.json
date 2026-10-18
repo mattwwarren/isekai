@@ -1,0 +1,16 @@
+{
+  "_provenance": {
+    "source": "authored for #705, not a model capture"
+  },
+  "_reason": "A lean on a shaped floor with an ambient intensity of 60: inside the floor's 1..100 scale, outside the lean's 1..40",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 3,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": 60
+      }
+    }
+  ]
+}

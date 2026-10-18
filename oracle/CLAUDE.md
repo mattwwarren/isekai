@@ -139,9 +139,12 @@ on hostiles" records the hazard.
 
 RFC 0012 proposal S4 adds the same kind of boundary three times: a floor's
 optional `ambient` and `resilience`, the `shape` effect form, and the
-game-to-oracle `world_shaped` link frame. Nothing generates `ambient` or
-`resilience` and nothing emits the frame yet; `build_floor_document`,
-fill-on-read and the writers never name either floor key. A8: the oracle folds
+game-to-oracle `world_shaped` link frame. Nothing emits the frame yet. Only a
+rotation's `lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in
+ARCHITECTURE.md; see the rotation grammar below) generates a floor's `ambient`
+or `resilience`, through `build_remembered_floor_document`'s moves; plain
+`build_floor_document`, fill-on-read, the floor migration and the writers
+never name either floor key. A8: the oracle folds
 it into the run's record as a bounded count (RFC 0012 proposal D-LEAN); see
 "What a run shaped" below. A7 (#695) lets the model invent a shape, but only
 behind `ISEKAI_SHAPE_EFFECTS` (default off; see Settings). The order is the
@@ -149,7 +152,9 @@ oracle on every instance, then installed game builds, before B9 (#701), A2
 (#690) or A9 (#705) write anything. That order is a procedure, not a
 mechanism: nothing stops an out-of-order writer, so the tickets that first emit
 `world_shaped` or grant a shape skill (B9, A7 #695, A9) own a capability gate;
-A7 relies on #739's, below, and adds none.
+A7 relies on #739's, below, and adds none. A9's lean writes only floor-document
+fields over HTTP, so its gate is waived by procedure; see "A lean's rolling
+deploy" under the rotation grammar below.
 Stored floors are never edited, so there is no migration. `contract/README.md`
 "The shape effect, the floor's ambient and resilience, and the world_shaped
 frame" records the hazard in full.
@@ -172,8 +177,9 @@ procedure because the bootstrap cannot be gated by the field it introduces:
 once any game build that sends `hello.capabilities` is installed, rolling the
 oracle back below this capability build, or running a mixed-version replica
 set, is forbidden; rollback to oracle build X is allowed only if no installed
-game build that sends `hello.capabilities` is newer than X. A7, B9 and A9 cite
-`contract/README.md` "Capabilities on hello" for their gate.
+game build that sends `hello.capabilities` is newer than X. A7 and B9 cite
+`contract/README.md` "Capabilities on hello" for their gate; A9's is waived
+(its lean is not on the link).
 
 What a run shaped (RFC 0012 proposal A8, #699): a `world_shaped` frame from a
 `player:` actor with `cell_count > 0` adds one count to the open run's record
@@ -186,8 +192,11 @@ stored, and a shaping makes no `floors` entry, so `touched` and `has_facts`
 ignore it. The count is idempotent: `run_service.fold_shaped` claims the
 frame's replay key in `ingested_event` after locking the run row, in the
 fold's own transaction, and a lost claim rolls back and logs
-`run_shaped_replayed`. A9 reads it through `run_record.shaped_counts` and
-renders it with `motifs/run_summary.shaped_section`, which nothing calls yet.
+`run_shaped_replayed`. A9 (#705) reads it through `run_record.shaped_counts`
+(`rotation_moves.record_shaped_floors`) and renders it with
+`motifs/run_summary.shaped_section(..., heading=False)`, called only by the
+rotation job (`services/generation_job_service.py`); see the rotation grammar
+below.
 Rolling deploy: an oracle that predates A8 drops `shaped` on its next fold
 write while the claim row survives, so a lost count is never retried; nothing
 emits `world_shaped` until B9 (#701), whose deploy must follow every oracle
@@ -316,8 +325,24 @@ process's `ORACLE_OFFER_DEADLINE_S`.
 The rotation grammar (RFC 0010 A5, D-GROW)
 is what the stair grows between rotations, in the contract's
 grammar (`contract/schema/rotation.json`): `roster_mix` shifts one floor's
-hostile head-count within +/-0.25, and `add_standing` adds one persona on a
-floor, kin to somebody the previous run's record shows killed there. With
+hostile head-count within +/-0.25, `add_standing` adds one persona on a
+floor, kin to somebody the previous run's record shows killed there, and
+`lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) sets
+one floor's `ambient` (a type, intensity 1..40) and `resilience` (0..70), at
+least one of the two and never null. The clamps are tuning
+(`contract/rotation.py`'s `LEAN_*` constants). A lean is valid only on a floor
+the previous run's record shows shaped (`rotation_moves.record_shaped_floors`),
+with a type the vocabulary offers (the contract's types less
+`common.DISABLED_DAMAGE_TYPES`, read at call time, independent of
+`ISEKAI_TYPED_EFFECTS`), and one per floor; a lean beside a `roster_mix` on
+the same floor is independent. The prompt asks for one only when the record
+shaped something: it carries the shaped section's body under "What was shaped
+on this stair" after the stair section, and without it the prompt is
+byte-identical (`rotation_prompt_snapshot.txt`;
+`rotation_prompt_shaped_snapshot.txt` pins the shaped one). The request
+schema always lists the op, so "no shaping, no lean" is the validator's. A
+record that only shaped has no stair section, so the job is rejected as
+`ROTATION_NO_RECORD` and no lean is asked. With
 `ISEKAI_ROTATION_MOVES` on (default off) and under the live-mode gate, a
 turn's hook enqueues one `rotation` generation job beside the account job,
 each behind a savepoint and a failure event of its own
@@ -326,8 +351,11 @@ costs the other its job and neither blocks the turn. The job asks from
 `world_flavor` and the whole previous run's record, and
 `floors.rotation_moves.validate_reply` judges the reply whole: one refusal
 (`unreadable`, `over_budget`, `op_outside_enum`, `extra_property`,
-`parameter_outside_clamp`, `malformed_move`, `unknown_lineage`) refuses every
-move, the job ends `rejected` with the primary code as its `error` and every
+`parameter_outside_clamp`, `malformed_move`, `unknown_lineage`, and the
+lean's `ambient_outside_vocabulary`, `intensity_outside_clamp`,
+`resilience_outside_clamp`, `lean_floor_not_shaped`, `duplicate_lean`)
+refuses every move, the job ends `rejected` with the primary code as its
+`error` and every
 refusal in `response_json`, and nothing asks again. At most two moves
 (`MOVE_BUDGET`) ride one rotation. Accepted moves are stored in
 `world_record.moves` as `{"rotation": N, "moves": [...]}` by a compare-and-set
@@ -336,18 +364,43 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
 - Moves reach players only through floors generated after they land:
   `generate_floor`, on a miss from rotation one, reads the moves tagged with
   its rotation, rechecks them against the previous run's record (the budget,
-  and every lineage; no previous run applies none) and builds the floor with
-  its own share. A stored floor is never edited, so a move for floor 0 (built
-  by the close) or any floor already generated is inert, and with the live
-  gate on whether floor N carries moves depends on when the job lands.
+  every lineage, and every lean against the record's shaped floors; no
+  previous run applies none) and builds the floor with its own share. A
+  stored floor is never edited, so a move for floor 0 (built by the close) or
+  any floor already generated is inert, a lean included, and with the live
+  gate on whether floor N carries moves depends on when the job lands. A
+  lean adds no draw: its keys are set on the document, absent (never null)
+  where no lean applies, so every other byte is the floor built without it.
 - Applying a move never fails a serve: moves that fail the recheck or raise
   while applying build the floor without them and log
   `rotation_moves_unapplied` (a reason and an error class, never model text);
-  a floor built with them logs `rotation_moves_applied`.
+  a floor built with them logs `rotation_moves_applied`, which carries
+  `ambient_type`, `ambient_intensity` and `resilience` (enum and integers,
+  `None` where no lean applied).
 - The setting gates only the producer: moves already stored still apply with
   it off. Adding the `rotation` kind is the rolling-deployment boundary above;
   `world_record.moves` is migration `b7d2e4f19a83`, a hard cutover (migrate,
   then route traffic).
+- A lean's rolling deploy (A9, #705, RFC 0012 proposal D-LEAN, not yet in
+  ARCHITECTURE.md): a `lean` emits nothing on the link: its only output is
+  `ambient` and `resilience` keys on a stored floor document, fetched by the
+  game over HTTP (`api/floors.py`, `X-Isekai-Token`), a path with no socket
+  and no `hello` state, so the capability-gate acceptance line is waived
+  here, as S4's README already classed floor-document fields ('A floor
+  document's `ambient` and `resilience` are not on the link and stay a
+  procedure') and as A2 shipped. No `hello` field is added. Deploy order: the
+  oracle on every instance, then installed game builds, then
+  `ISEKAI_ROTATION_MOVES` on. An older game rejects a whole floor carrying
+  `ambient` (`unexpected key`; `game/floors/floor_loader.gd` validates a
+  floor at its main load, line 324, and on refresh, line 206). A stored lean
+  persists after the flag is turned off ('stored moves still apply'), and a
+  flag-off rollback does not unship floors already carrying `ambient`, and
+  installed game builds cannot be forced to upgrade: this is the operator's
+  accepted consequence of waiving the capability-gate acceptance line for
+  HTTP floor-document fields, and no new mechanism is added for it. An older
+  oracle replica reading a stored lean fails safe (`turn.stored_moves`
+  catches the `ValidationError`, logs `rotation_moves_unreadable` and returns
+  `None`), and a mixed-version replica set is forbidden anyway.
 
 Floors turn with the world (RFC 0010 D-WHEEL).
 A row is keyed `(world, rotation, floor)`; a run that closes

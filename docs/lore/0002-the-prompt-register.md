@@ -491,3 +491,61 @@ to `prompt_snapshot.txt` (or, with typed effects on, to
 - Banned words: "tiles" and "mark" are plain words for what a shape writes;
   "ground", "power" and "terrain" are deliberately not used in the added
   sentences.
+
+## Checked against the prompts — 2026-10-18, the lean op
+
+Read against `build_rotation_prompt` in `prompt.py` as changed by #705 (RFC
+0012 A9; RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md). The text read
+is the rendering pinned in
+`oracle/isekai_oracle/tests/fixtures/floor_gen/rotation_prompt_shaped_snapshot.txt`:
+a prompt *built* for the rotation snapshot's fixed input plus a shaped section
+(floor 3 shaped by heat twice and by shock once, floor 1 by chill once), not a
+prompt sent. No rotation capture exists and none is made here; the live
+capture is pending and operator-run. With no shaped section the rotation
+prompt is byte-identical to `rotation_prompt_snapshot.txt`, which is
+unedited, so no capture re-keys and nothing below applies.
+
+- Every added word is instruction or data, not voice. The system message
+  gains a section, "## What was shaped on this stair", holding
+  `run_summary.shaped_section`'s body (`floor n` blocks of `type: count`
+  lines, data from the record), after the stair section. The format sentence
+  closes, after a single space, on: "A third kind of entry is {"op": "lean",
+  "floor": <floor number>, "ambient": {"damage_type": <one of heat, chill,
+  shock>, "intensity": <whole number from 1 to 40>}, "resilience": <whole
+  number from 0 to 70>}, which says what a floor leaned toward after the run:
+  the type and strength of what lingers on it (ambient) and how hard it is to
+  shape (resilience). Give ambient, resilience or both, leave out the one you
+  do not give, and never write null. Name only a floor listed under what was
+  shaped. A lean is one of the at most 2 entries, and a floor takes one lean
+  at most." The numbers and the type list are formatted from
+  `contract.rotation`'s `LEAN_*` constants, `MOVE_BUDGET` and
+  `enabled_damage_types()`, so none can drift from the validator. The user
+  message gains a third paragraph: "Somebody who came down the stair shaped
+  some of its floors, and the counts say how often, by type. Say what each of
+  those floors leaned toward afterwards, if it leaned at all, going by those
+  counts."
+- Rules 1 to 6: no voice line moved; `ROTATION_VOICE` is unchanged. The added
+  sentences describe no setting (rule 1), carry no genre label (rule 2), say
+  what happened ("Somebody who came down the stair shaped some of its
+  floors") rather than what kind of thing it is (rule 3), speak as nobody in
+  plain second person (rule 4), and never say design, balanced or ability
+  (rule 5). Rule 6: the shaped prompt is a new prompt with its own hash and no
+  committed capture keyed on it, and the unshaped prompt keeps its hash.
+- `ambient`, `resilience` and `lean` are the contract's data names, quoted as
+  keys the model writes, not words for the world. "Shaped" and "shape" are the
+  record's and the effect form's words for what a run did to a floor.
+- No word presents a type as magic, an element or a spell (D-TRUTH, D-TYPE),
+  and the prompt never maps a shaped type to a counter-type: it asks what a
+  floor leaned toward going by the counts, and names the three types only as
+  the list a lean may carry. "Ground", "power" and "terrain" are not used. A
+  test scans the built text (less `world_flavor`) for magic, element, spell
+  and opposite, and for the quoted and listed forms of `dark` and `light`.
+- `dark` and `light` are named nowhere in the prompt or the request schema,
+  whose type enum is `enabled_damage_types()`. A record's shaped section may
+  still print a stored `dark` or `light` count, as data from the record; the
+  validator refuses a lean naming either.
+- Reserved words: the added text uses the verb "leaned", for a floor, and
+  never the reserved noun "a leaning" (Lore 0001: the shape of the body the
+  Chorus lends you). The two sit close; if a later reading finds the verb
+  pulls a model toward the First Loan's word, the fix is a wording change
+  here, with a new snapshot, not a filter.

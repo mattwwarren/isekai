@@ -1,0 +1,12 @@
+{
+  "_reason": "lean.ambient carries a damage_type and no intensity; both keys come together",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "heat"
+      }
+    }
+  ]
+}
