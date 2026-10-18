@@ -170,9 +170,11 @@ def effect_grammar_excerpt() -> dict[str, Any]:
     ``offered_damage_types()``, a call-time view of ``ISEKAI_TYPED_EFFECTS``
     and ``common.DISABLED_DAMAGE_TYPES``. The ``damage_types`` key appears only
     while something is offered (under ``sort_keys`` it renders between
-    ``convert`` and ``effect_examples``), so with nothing offered the dict is
-    key-for-key what it was before A3. The ``shape`` key (RFC 0012 A7) appears
-    only while ``shape_offered()``, rendering between ``effect_examples`` and
+    ``convert`` and ``duration``), so with nothing offered the dict holds no
+    type list at all. The ``duration`` key (RFC 0012 A6) is unconditional: a
+    timed duration's ``turns`` range, ``{"turns": n}`` in whole turns. The
+    ``shape`` key (RFC 0012 A7) appears only while ``shape_offered()``,
+    rendering between ``effect_examples`` and
     ``simple_effect_ranges``; it carries its own ``damage_types``, so with both
     settings on the type list appears twice, once per setting, on purpose.
     """
@@ -183,7 +185,7 @@ def effect_grammar_excerpt() -> dict[str, Any]:
     excerpt: dict[str, Any] = {
         "effect_examples": [
             {"target": "verb.block.cost", "op": "add", "value": -1.0, "when": None, "duration": "instant"},
-            {"form": "chain", "from": "strike", "to": "parry", "window_ms": 400},
+            {"form": "chain", "from": "strike", "to": "parry", "window_turns": 1},
             {"form": "convert", "from": "hp", "to": "will", "ratio": 0.15},
             {"form": "aura", "radius": 96.0, "disposition_delta": 0.1, "when": None},
         ],
@@ -192,7 +194,11 @@ def effect_grammar_excerpt() -> dict[str, Any]:
             {"targets": targets, "add": list(clamp.add), **({"mul": list(clamp.mul)} if clamp.mul is not None else {})}
             for clamp, targets in groups.items()
         ],
-        "chain": {"window_ms": list(clamps.CHAIN_WINDOW_MS_CLAMP), "rules": "from and to differ; to cannot be dodge"},
+        "chain": {
+            "window_turns": list(clamps.CHAIN_WINDOW_TURNS_CLAMP),
+            "rules": "from and to differ; to cannot be dodge",
+        },
+        "duration": {"turns": list(clamps.DURATION_TURNS_CLAMP)},
         "convert": {"ratio": list(clamps.CONVERT_RATIO_CLAMP), "rules": "from and to must be different pools"},
         "aura": {
             "radius": list(clamps.AURA_RADIUS_CLAMP),

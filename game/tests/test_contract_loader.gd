@@ -262,3 +262,65 @@ func test_strip_underscore_keys_drops_annotations_at_every_depth() -> void:
 	assert_str(ContractLoader.strip_underscore_keys("text")).is_equal("text")
 	assert_float(ContractLoader.strip_underscore_keys(4.5)).is_equal(4.5)
 	assert_that(ContractLoader.strip_underscore_keys(null)).is_null()
+
+
+## RFC 0012 A6: a timed duration is `{"turns": n}`, its bounds written in three
+## places. The string branch stays at `oneOf[0]` (the enum mirror above reads
+## it); this pins the object branch and the chain's minimum to the loader's.
+func test_the_turn_bounds_mirror_the_schema() -> void:
+	var dir := ContractLoader.contract_dir()
+	var common: Dictionary = ContractLoader.read_json("%s/schema/common.json" % dir)
+	var effect: Dictionary = ContractLoader.read_json("%s/schema/effect.json" % dir)
+	var turns_branch: Dictionary = common["$defs"]["duration"]["oneOf"][1]
+	var turns: Dictionary = turns_branch["properties"]["turns"]
+	var window: Dictionary = effect["$defs"]["chain_effect"]["properties"]["window_turns"]
+
+	assert_str(String(turns_branch["type"])).is_equal("object")
+	assert_array(turns_branch["required"]).is_equal(["turns"])
+	assert_bool(turns_branch["additionalProperties"]).is_false()
+	assert_int(int(turns["minimum"])).is_equal(ContractLoader.DURATION_TURNS_MIN)
+	assert_int(int(turns["maximum"])).is_equal(ContractLoader.DURATION_TURNS_MAX)
+	assert_int(int(window["minimum"])).is_equal(ContractLoader.CHAIN_WINDOW_TURNS_MIN)
+	assert_bool(window.has("maximum")).is_false()
+
+
+func test_a_turn_count_inside_the_bounds_is_legal() -> void:
+	for turns: int in [ContractLoader.DURATION_TURNS_MIN, 3, ContractLoader.DURATION_TURNS_MAX]:
+		assert_array(ContractLoader.validate("effect", _timed({"turns": turns}))).is_empty()
+	assert_array(ContractLoader.validate("effect", _window(1))).is_empty()
+
+
+func test_an_illegal_duration_is_refused_naming_why() -> void:
+	var cases := [
+		[1500, 'effect.duration: expected instant, while, or {"turns": n}'],
+		[{"turns": 0}, "effect.duration.turns: duration_turns_outside_range (1..100)"],
+		[{"turns": 101}, "effect.duration.turns: duration_turns_outside_range (1..100)"],
+		[{"turns": null}, "effect.duration.turns: expected an integer"],
+		[{"turns": 3, "extra": 1}, "effect.duration: unexpected key extra"],
+	]
+	for case: Array in cases:
+		assert_array(ContractLoader.validate("effect", _timed(case[0]))).is_equal([case[1]])
+
+
+func test_a_chain_window_is_whole_turns_from_one() -> void:
+	assert_array(ContractLoader.validate("effect", _window(0))).is_equal(
+		["effect.window_turns: below 1.0"]
+	)
+	var legacy := {"form": "chain", "from": "dodge", "to": "strike", "window_ms": 600}
+	assert_array(ContractLoader.validate("effect", legacy)).is_equal(
+		["effect: missing required key window_turns", "effect: unexpected key window_ms"]
+	)
+
+
+func _timed(duration: Variant) -> Dictionary:
+	return {
+		"target": "verb.strike.power",
+		"op": "mul",
+		"value": 1.15,
+		"when": null,
+		"duration": duration,
+	}
+
+
+func _window(window_turns: int) -> Dictionary:
+	return {"form": "chain", "from": "dodge", "to": "strike", "window_turns": window_turns}

@@ -32,6 +32,15 @@ const SHAPE_DURATION_TICKS_MAX := 14000
 const SHAPE_RADIUS_OUTSIDE_RANGE := "shape_radius_outside_range (1..12)"
 const SHAPE_DURATION_OUTSIDE_RANGE := "shape_duration_outside_range (700..14000)"
 const SHAPE_INTENSITY_OUTSIDE_SCALE := "shape_intensity_outside_scale (1..100)"
+## Effect time in the acting body's own turns (RFC 0012 A6; RFC 0012 proposal
+## D-TICKS, not yet in ARCHITECTURE.md), inclusive. A timed `duration` is
+## `{"turns": n}`; also written in `common.json#/$defs/duration` and the oracle's
+## `contract/common.py`. A chain's `window_turns` has a minimum and no maximum,
+## as `effect.json#/$defs/chain_effect` says.
+const DURATION_TURNS_MIN := 1
+const DURATION_TURNS_MAX := 100
+const DURATION_TURNS_OUTSIDE_RANGE := "duration_turns_outside_range (1..100)"
+const CHAIN_WINDOW_TURNS_MIN := 1
 ## The `ctx` key holding the preceding-verb triple, as `event.json` names it.
 const LAST_VERBS_FIELD := "last_verbs"
 const LAST_VERBS_LEN := 3
@@ -521,11 +530,11 @@ func _validate_simple_effect(doc: Dictionary, where: String, errors: Array) -> v
 
 
 func _validate_chain_effect(doc: Dictionary, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(doc, ["form", "from", "to", "window_ms"], [], where, errors):
+	if not ContractChecks.shape(doc, ["form", "from", "to", "window_turns"], [], where, errors):
 		return
 	ContractChecks.enum_value(doc, "from", _verbs, where, errors)
 	ContractChecks.enum_value(doc, "to", _verbs, where, errors)
-	ContractChecks.integer(doc, "window_ms", 0.0, where, errors)
+	ContractChecks.integer(doc, "window_turns", float(CHAIN_WINDOW_TURNS_MIN), where, errors)
 
 
 func _validate_convert_effect(doc: Dictionary, where: String, errors: Array) -> void:
@@ -590,8 +599,20 @@ func _check_duration(doc: Dictionary, where: String, errors: Array) -> void:
 		if not duration in _duration_strings:
 			errors.append("%s.duration: %s is not a legal duration" % [where, duration])
 		return
-	if not ContractChecks.is_integer(duration) or duration < 0.0:
-		errors.append("%s.duration: expected instant, while, or a non-negative int" % where)
+	if typeof(duration) == TYPE_DICTIONARY:
+		var at := "%s.duration" % where
+		if ContractChecks.shape(duration, ["turns"], [], at, errors):
+			ContractFloorChecks.bounded_integer(
+				duration,
+				"turns",
+				[DURATION_TURNS_MIN, DURATION_TURNS_MAX],
+				DURATION_TURNS_OUTSIDE_RANGE,
+				at,
+				errors
+			)
+		return
+	# A bare integer included: the last build read one as milliseconds (RFC 0012 A6).
+	errors.append('%s.duration: expected instant, while, or {"turns": n}' % where)
 
 
 func _validate_skill(doc: Variant, where: String, errors: Array) -> void:

@@ -1,0 +1,8 @@
+{
+  "_reason": "A duration's turns is never null (RFC 0012 A6, D-TICKS proposal); \"instant\" is the way to say no duration",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": null,
+  "duration": { "turns": null }
+}

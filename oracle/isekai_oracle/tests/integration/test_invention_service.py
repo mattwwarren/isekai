@@ -1095,7 +1095,7 @@ class TestTaughtSkillFromARecordedCapture:
         assert job_id is not None
         job = await _reload(session, job_id)
         assert job.status == JobStatus.GRANTED, job.error
-        assert job.prompt_hash == "eb15d87e24de8510"
+        assert job.prompt_hash == "5bfa30be27b6b7a5"
         [call] = await model_calls_for(session, job_id)
         assert call.client_kind is ModelCallClientKind.RECORDED
         granted = await session.get(GrantedSkill, job.skill_id or "")

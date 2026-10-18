@@ -202,6 +202,18 @@ write while the claim row survives, so a lost count is never retried; nothing
 emits `world_shaped` until B9 (#701), whose deploy must follow every oracle
 instance's upgrade to A8.
 
+RFC 0012 proposal A6 (#686, D-TICKS, not yet in ARCHITECTURE.md) is a hard
+cutover, not a reader-first boundary. A simple effect's `duration` is
+`"instant"`, `"while"` or `{"turns": n}` and a chain's `window_ms` is
+`window_turns`, each in the acting body's own turns. Migration `a6d3f9c1b724`
+converts every stored skill and every `offered` invention candidate
+(`max(1, ceil(ms / 700))`); its downgrade refuses while any stored document
+carries the turn form. Restart the oracle and rebuild the game together; an
+older build rejects the other side's chain and timed skills, and a frame the
+game rejects is not applied (the game's next ack is cumulative and can still
+cover it, so the oracle may count the grant delivered until it restarts).
+`contract/README.md` "Time in effects" records it.
+
 Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
 with `ISEKAI_SPAWN_ATTRIBUTES` on (default off; see Settings). Each body's block
 is keyed on that body: a hostile on its room (`spawn-attributes`), the boss on

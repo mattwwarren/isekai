@@ -40,6 +40,7 @@ from isekai_oracle.tests.helpers.effects import (
     make_skill_doc,
 )
 from isekai_oracle.tests.helpers.invention import verdict
+from isekai_oracle.tests.helpers.legacy_effects import upgrade_legacy_rows
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 CAPTURE = REPO_ROOT / "docs" / "evaluations" / "2026-10-05-completion-budget" / "capture.jsonl"
@@ -514,7 +515,7 @@ class TestEnginePowerSpread:
 
 
 def test_committed_capture_power_within_budget() -> None:
-    rows = evaluation.rejudge_rows(evaluation.read_rows(CAPTURE))
+    rows = evaluation.rejudge_rows(upgrade_legacy_rows(evaluation.read_rows(CAPTURE)))
     accepted = [row for row in rows if row.get("engine_accepted")]
 
     assert accepted
@@ -606,9 +607,9 @@ class TestInputBlock:
 
 class TestSkillSignature:
     def test_magnitudes_names_and_conditions_are_ignored(self) -> None:
-        first = make_skill_doc([make_simple(value=1.1), make_chain(window_ms=300)], name="One")
+        first = make_skill_doc([make_simple(value=1.1), make_chain(window_turns=1)], name="One")
         second = make_skill_doc(
-            [make_simple(value=1.3, when={"field": "hp_pct", "op": "lt", "value": 40}), make_chain(window_ms=900)],
+            [make_simple(value=1.3, when={"field": "hp_pct", "op": "lt", "value": 40}), make_chain(window_turns=2)],
             name="Two",
         )
 
@@ -975,7 +976,7 @@ def test_report_and_aggregate_json_are_scrubbed(tmp_path: Path) -> None:
 
 
 def test_committed_capture_rejudges() -> None:
-    rows = evaluation.read_rows(CAPTURE)
+    rows = upgrade_legacy_rows(evaluation.read_rows(CAPTURE))
 
     agg = aggregate(evaluation.rejudge_rows(rows))
 

@@ -32,9 +32,9 @@
         "form": { "const": "chain" },
         "from": { "$ref": "common.json#/$defs/verb" },
         "to": { "$ref": "common.json#/$defs/verb" },
-        "window_ms": { "type": "integer", "minimum": 0 }
+        "window_turns": { "type": "integer", "minimum": 1 }
       },
-      "required": ["form", "from", "to", "window_ms"],
+      "required": ["form", "from", "to", "window_turns"],
       "additionalProperties": false
     },
     "convert_effect": {
@@ -91,7 +91,7 @@
       "maximum": 12
     },
     "shape_duration_ticks": {
-      "description": "How long the written cells last, in ticks (RFC 0012 proposal): a whole number from 700, one turn, to 14000, inclusive. Its own key and unit, because `common.json#/$defs/duration` is \"instant\", \"while\" or milliseconds.",
+      "description": "How long the written cells last, in ticks (RFC 0012 proposal): a whole number from 700, one turn, to 14000, inclusive. Its own key and unit, because `common.json#/$defs/duration` is \"instant\", \"while\" or {\"turns\": n}, whole turns of the acting body's own, where this field counts ticks on the run clock.",
       "type": "integer",
       "minimum": 700,
       "maximum": 14000

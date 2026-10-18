@@ -29,7 +29,7 @@ SHAPE_CLAMPS = (clamps.SHAPE_RADIUS_CLAMP, clamps.SHAPE_INTENSITY_CLAMP, clamps.
 ALL_FORMS: list[Effect] = [
     make_simple(target="verb.strike.power", op="mul", value=2.0),
     make_simple(target="attr.dex", op="add", value=8.0),
-    make_chain(window_ms=1200),
+    make_chain(window_turns=3),
     make_convert(ratio=0.7),
     make_aura(radius=300.0, disposition_delta=0.4),
 ]
@@ -87,12 +87,15 @@ class TestScaleByProficiency:
         assert 0.0 < scaled.value < 8.0
 
     def test_a_chain_window_shrinks_toward_its_floor(self) -> None:
-        effect = make_chain(window_ms=1200)
+        effect = make_chain(window_turns=3)
 
         scaled = scale_by_proficiency([effect], 0.0)[0]
 
+        # 1 + 0.6 * (3 - 1) = 2.2, rounded to a whole turn (RFC 0012 A6); no exact .5 tie to round.
         assert isinstance(scaled, ChainEffect)
-        assert clamps.CHAIN_WINDOW_MS_CLAMP[0] <= scaled.window_ms < 1200
+        assert clamps.CHAIN_WINDOW_TURNS_CLAMP[0] <= scaled.window_turns < 3
+        assert scaled.window_turns == 2
+        assert isinstance(scaled.window_turns, int)
 
     def test_a_convert_ratio_shrinks_toward_its_floor(self) -> None:
         effect = make_convert(ratio=0.7)

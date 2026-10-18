@@ -384,7 +384,8 @@ The bounds, inclusive at both ends:
   pixels an aura's `radius` is in.
 - `duration_ticks`: 700..14000 ticks (`effect.json#/$defs/shape_duration_ticks`),
   its own key and unit because `common.json#/$defs/duration` is `"instant"`,
-  `"while"` or milliseconds. 700 is one turn.
+  `"while"` or `{"turns": n}`, a count of the acting body's own turns. 700 is
+  one turn.
 - A shape's `intensity` and a floor's ambient `intensity`: 1..100
   (`common.json#/$defs/world_intensity`); 0 would be a second way to say absent.
 - `resilience`: 0..100 (`common.json#/$defs/world_scale`).
@@ -486,6 +487,43 @@ Rolling deploy:
   catches the `ValidationError`, logs `rotation_moves_unreadable` and returns
   `None`), and a mixed-version replica set is forbidden anyway.
 - Stored floors are never edited, so there is no migration.
+
+## Time in effects (RFC 0012 A6, D-TICKS)
+
+RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md: an effect's time is
+counted in the acting body's own turns, never in milliseconds.
+
+- `duration` (`common.json#/$defs/duration`) is `"instant"`, `"while"` or
+  `{"turns": n}`: `n` a whole number from 1 to 100, no other key, never null.
+  A bare integer is no longer a duration. The last build read one as
+  milliseconds, so it is refused on its type rather than read as turns.
+- A chain's `window_turns` (`effect.json#/$defs/chain_effect`) replaces
+  `window_ms`: a whole number, minimum 1, counted the same way. `window_ms` is
+  now an unknown key.
+- The oracle clamps inside those bounds (`skills/clamps.py`, tuning proposals):
+  `window_turns` 1..3 (`CHAIN_WINDOW_TURNS_CLAMP`) and a duration's `turns`
+  1..10 (`DURATION_TURNS_CLAMP`). The contract's own bound is the wider 1..100.
+- Stored skills convert once, in migration `a6d3f9c1b724`, at 700 ms to the
+  turn, rounded up with a minimum of one: `max(1, ceil(ms / 700))`. A stored
+  `duration: 0` becomes `{"turns": 1}`, so it stays timed.
+- The game says `1 turn` for one and `N turns` otherwise.
+
+### One cutover, no overlap
+
+This is not a reader-first change. Each side rejects the other's old shape: a
+new game refuses every old-oracle skill carrying a chain or a numeric
+`duration`, and an old game refuses every new-oracle skill carrying a chain or
+a timed `duration`. There is no overlap window and none is intended. Rebuild
+the game and restart the oracle together. An installed older build (an Android
+playtest client included) rejects chain and timed skills until it is rebuilt:
+the game's validator fails the document, `OracleLink.receive_frame` logs a
+`push_error`, and the grant or offer frame is not applied. The game still acks
+the next frame it does accept, and an ack is cumulative, so the oracle can
+count a grant the game never applied as delivered and will not resend it until
+the oracle restarts. The loss is narrow: a `grant` frame carries one skill, an
+`offer` frame carries up to three candidates (one stale candidate costs the
+whole offer), and `refresh` carries no skill documents. That is accepted. No
+capability member is added.
 
 ## Capabilities on hello (RFC 0012 proposal)
 

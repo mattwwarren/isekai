@@ -154,7 +154,7 @@ def _five_kept() -> tuple[Skill, list[Skill]]:
                     ]
                 },
             ),
-            make_chain(**{"from": "dodge", "to": "strike", "window_ms": 400}),
+            make_chain(**{"from": "dodge", "to": "strike", "window_turns": 1}),
             make_aura(radius=96.0, disposition_delta=0.05, when={"field": "distance", "op": "le", "value": 120}),
         ],
         id="skill:parent-eval",

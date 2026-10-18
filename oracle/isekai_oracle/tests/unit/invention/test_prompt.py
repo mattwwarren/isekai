@@ -80,7 +80,9 @@ class TestEffectGrammarExcerpt:
     def test_the_compositional_effects_carry_their_own_constants(self) -> None:
         excerpt = effect_grammar_excerpt()
 
-        assert excerpt["chain"]["window_ms"] == list(clamps.CHAIN_WINDOW_MS_CLAMP)
+        assert excerpt["chain"]["window_turns"] == list(clamps.CHAIN_WINDOW_TURNS_CLAMP) == [1, 3]
+        assert excerpt["duration"] == {"turns": list(clamps.DURATION_TURNS_CLAMP)}
+        assert excerpt["duration"]["turns"] == [1, 10]
         assert excerpt["convert"]["ratio"] == list(clamps.CONVERT_RATIO_CLAMP)
         assert excerpt["aura"]["radius"] == list(clamps.AURA_RADIUS_CLAMP)
         assert excerpt["aura"]["disposition_delta"] == list(clamps.AURA_DISPOSITION_DELTA_CLAMP)

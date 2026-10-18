@@ -87,7 +87,7 @@ def test_combinations_and_recursive_conditions_remain_available() -> None:
             ]
         }
     }
-    draft = _draft(conditional, {"form": "chain", "from": "dodge", "to": "strike", "window_ms": 300})
+    draft = _draft(conditional, {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1})
     jsonschema.Draft202012Validator(skill_output_schema()).validate(draft)
 
 
@@ -110,6 +110,42 @@ def test_combinations_and_recursive_conditions_remain_available() -> None:
 )
 def test_invalid_or_unsupported_effect_structure_is_refused(effect: dict[str, Any]) -> None:
     assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(effect))
+
+
+class TestTimeInTurns:
+    """RFC 0012 A6: the model is offered turns, inside the oracle's clamps, and never a millisecond integer."""
+
+    def test_the_duration_turns_are_the_clamp(self) -> None:
+        definitions = skill_output_schema()["$defs"]
+        turns = definitions["DurationTurns"]["properties"]["turns"]
+
+        assert (turns["type"], turns["minimum"], turns["maximum"]) == ("integer", *clamps.DURATION_TURNS_CLAMP)
+        assert definitions["DurationTurns"]["required"] == ["turns"]
+        assert definitions["DurationTurns"]["additionalProperties"] is False
+
+    def test_the_chain_window_is_the_clamp(self) -> None:
+        window = skill_output_schema()["$defs"]["ChainEffect"]["properties"]["window_turns"]
+
+        assert (window["type"], window["minimum"], window["maximum"]) == ("integer", *clamps.CHAIN_WINDOW_TURNS_CLAMP)
+        assert "window_ms" not in skill_output_schema()["$defs"]["ChainEffect"]["properties"]
+
+    def test_no_simple_variant_offers_an_integer_duration(self) -> None:
+        for variant in skill_output_schema()["$defs"]["SimpleEffect"]["anyOf"]:
+            branches = variant["properties"]["duration"]["anyOf"]
+            assert {"$ref": "#/$defs/DurationTurns"} in branches
+            assert not [branch for branch in branches if branch.get("type") == "integer"]
+
+    @pytest.mark.parametrize(
+        ("duration", "valid"),
+        [("instant", True), ("while", True), ({"turns": 10}, True), ({"turns": 11}, False), (1500, False)],
+        ids=["instant", "while", "clamp-max", "past-clamp", "bare-integer"],
+    )
+    def test_a_draft_duration_is_judged_by_the_request_schema(
+        self, duration: str | int | dict[str, int], valid: bool
+    ) -> None:
+        validator = jsonschema.Draft202012Validator(skill_output_schema())
+
+        assert validator.is_valid(_draft(SIMPLE | {"duration": duration})) is valid
 
 
 class TestTheDamageTypeSettingIsOff:
@@ -206,7 +242,7 @@ class TestTheDamageTypeSettingIsOn:
     @pytest.mark.parametrize(
         "effect",
         [
-            {"form": "chain", "from": "dodge", "to": "strike", "window_ms": 300},
+            {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1},
             {"form": "convert", "from": "hp", "to": "will", "ratio": 0.15},
             {"form": "aura", "radius": 96.0, "disposition_delta": 0.1, "when": None},
         ],

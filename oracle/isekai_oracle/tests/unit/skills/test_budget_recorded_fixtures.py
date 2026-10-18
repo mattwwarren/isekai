@@ -31,12 +31,26 @@ validator.
 RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) prices an effect's
 ``when`` by how often the condition holds in a baseline fight, so the 19
 fixtures that carry one no longer price as they did. The old file stays
-immutable and keeps pinning the 8 that carry neither a drawback, a ``when`` nor
-a shape (13 before RFC 0012 A7 took the five shape ids out).
+immutable and kept pinning the 8 that carry neither a drawback, a ``when`` nor
+a shape (13 before RFC 0012 A7 took the five shape ids out, 6 since A6 below).
 ``fixtures/budget/post_a5_resolutions.json`` holds the 19 conditional ids at
 tiers 0 and 3, one JSON line per ``(id, tier)``, priced under the pinned
 synthetic ``GOLDEN_HISTORY`` (Decisions R-C), never under the live sim: those
 rows are a function of the pricing code and that literal only.
+
+RFC 0012 A6 (#686; proposal D-TICKS, not yet in ARCHITECTURE.md) counts a
+chain's window and a timed duration in turns, so a chain prices 0.667 at its
+one-turn neutral where 100 ms priced 0.453. The nine chain-bearing ids leave
+both frozen files' pins, and so do ``effect/02`` and ``effect/11``, whose frozen
+``post_a5`` rows carry a millisecond ``duration`` the contract now refuses: their
+prices do not move, which a derived test checks against the frozen rows. The
+three re-keyed invention ids keep their old hashes in the frozen files
+(``REKEYED``). ``fixtures/budget/post_a6_resolutions.json`` holds the nine chain
+ids and the two new duration fixtures (``effect/18`` and ``effect/19``, whose
+only golden it is) at tiers 0 and 3, one JSON line per ``(id, tier)``,
+generated once through ``post_a5_row`` under ``GOLDEN_HISTORY`` and never
+regenerated. The frozen files now pin 6 unconditional ids and 10 conditional
+ones.
 
 The one sim-to-fraction pin is ``EXPECTED_HOLD_FRACTIONS``, asserted against
 the live ``check.hold_fraction``. Its values depend on ``stats.ENEMY_BASE_POWER``,
@@ -58,9 +72,10 @@ from pydantic import TypeAdapter
 
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.contract import validate as contract_validate
-from isekai_oracle.contract.common import Verb, condition_leaves
+from isekai_oracle.contract.common import DurationTurns, Verb, condition_leaves
 from isekai_oracle.contract.effect import (
     AuraEffect,
+    ChainEffect,
     Effect,
     ShapeEffect,
     SimpleEffect,
@@ -69,6 +84,7 @@ from isekai_oracle.invention import client as invention_client
 from isekai_oracle.invention.evaluation import read_rows
 from isekai_oracle.skills import budget
 from isekai_oracle.tests.helpers.effects import bare_shape_price
+from isekai_oracle.tests.helpers.legacy_effects import ms_to_turns, upgrade_legacy_reply
 from isekai_oracle.tests.helpers.sim_history import History, make_round_context, patch_history
 
 BUDGETS = (0.1, 0.25, 0.5, 1.0, 1.5, 3.5)
@@ -77,6 +93,7 @@ POST_A5_TIERS = (0, 3)
 GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "pre_net_resolutions.json"
 POST_A5_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a5_resolutions.json"
 POST_A7_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a7_resolutions.json"
+POST_A6_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a6_resolutions.json"
 SWEEP_ROWS_PATH = (
     Path(__file__).resolve().parents[5] / "docs" / "evaluations" / "2026-10-14-invention-sweep" / "sample-rows.jsonl"
 )
@@ -109,14 +126,24 @@ EFFECT_IDS = (
     "effect/15_shape_shock",
     "effect/16_shape_dark_reserved",
     "effect/17_shape_light_reserved",
+    "effect/18_simple_duration_turns",
+    "effect/19_simple_duration_turns_at_contract_max",
 )
 INVENTION_IDS = (
-    "invention/8fc4d9ce6f05830d",
-    "invention/be5906c01baecd64",
+    "invention/44b9ee98c3cebbbe",
+    "invention/5bfa30be27b6b7a5",
     "invention/by_motif/dodge_burst",
     "invention/by_motif/dodge_then_strike",
-    "invention/eb15d87e24de8510",
+    "invention/f5cd6e2da586cec6",
 )
+# RFC 0012 A6 moved every skill-invention prompt hash; the frozen golden files keep the old ids.
+REKEYED: dict[str, str] = {
+    "invention/8fc4d9ce6f05830d": "invention/44b9ee98c3cebbbe",
+    "invention/be5906c01baecd64": "invention/f5cd6e2da586cec6",
+    "invention/eb15d87e24de8510": "invention/5bfa30be27b6b7a5",
+}
+FROZEN_IDS: dict[str, str] = {new: old for old, new in REKEYED.items()}
+"""New id to the id a frozen golden file keys it by."""
 SWEEP_IDS = (
     "sweep/A-1/capture",
     "sweep/A-2/capture",
@@ -144,8 +171,8 @@ CONDITIONAL_IDS = (
     "effect/10_when_every_event_field",
     "effect/11_when_world_fields",
     "effect/12_aura_when_world_field",
-    "invention/be5906c01baecd64",
-    "invention/eb15d87e24de8510",
+    "invention/5bfa30be27b6b7a5",
+    "invention/f5cd6e2da586cec6",
     "sweep/A-1/capture",
     "sweep/A-2/capture",
     "sweep/A-3/capture",
@@ -171,7 +198,9 @@ UNCONDITIONAL_IDS = (
     "effect/15_shape_shock",
     "effect/16_shape_dark_reserved",
     "effect/17_shape_light_reserved",
-    "invention/8fc4d9ce6f05830d",
+    "effect/18_simple_duration_turns",
+    "effect/19_simple_duration_turns_at_contract_max",
+    "invention/44b9ee98c3cebbbe",
     "invention/by_motif/dodge_burst",
     "invention/by_motif/dodge_then_strike",
 )
@@ -183,15 +212,40 @@ SHAPE_IDS = (
     "effect/16_shape_dark_reserved",
     "effect/17_shape_light_reserved",
 )
-# Neither a drawback, a ``when`` nor a shape: these price exactly as the pre-netting golden says (C1).
+# The fixtures carrying a chain, repriced by RFC 0012 A6's turns (0.667 at the one-turn neutral, was 0.453).
+CHAIN_IDS = (
+    "effect/04_chain",
+    "skill/02_with_lineage",
+    "invention/44b9ee98c3cebbbe",
+    "invention/5bfa30be27b6b7a5",
+    "invention/f5cd6e2da586cec6",
+    "sweep/A-2/capture",
+    "sweep/B-1/capture",
+    "sweep/B-2/rerun-1024",
+    "sweep/B-3/capture",
+)
+# The two A6 duration fixtures: no pre-A6 golden, so ``post_a6_resolutions.json`` is their only one.
+POST_A6_ONLY_IDS = ("effect/18_simple_duration_turns", "effect/19_simple_duration_turns_at_contract_max")
+POST_A6_IDS = (*CHAIN_IDS, *POST_A6_ONLY_IDS)
+# Conditional ids whose frozen post_a5 rows carry a millisecond ``duration``: unmatched byte for byte, prices unmoved.
+DURATION_ONLY_IDS = ("effect/02_simple_mul_conditional", "effect/11_when_world_fields")
+# Neither a drawback, a ``when``, a shape nor anything A6 moved: priced exactly as the pre-netting golden says (C1).
 BYTE_IDENTICAL_IDS = tuple(
-    fixture_id for fixture_id in NO_DRAWBACK_IDS if fixture_id not in CONDITIONAL_IDS and fixture_id not in SHAPE_IDS
+    fixture_id
+    for fixture_id in NO_DRAWBACK_IDS
+    if fixture_id not in CONDITIONAL_IDS and fixture_id not in SHAPE_IDS and fixture_id not in POST_A6_IDS
+)
+# The conditional ids the frozen post_a5 file still pins byte for byte.
+POST_A5_PINNED_IDS = tuple(
+    fixture_id
+    for fixture_id in CONDITIONAL_IDS
+    if fixture_id not in POST_A6_IDS and fixture_id not in DURATION_ONLY_IDS
 )
 # The conditional fixtures whose ``when`` reads ``last_verbs`` somewhere.
 LAST_VERBS_IDS = (
     "effect/10_when_every_event_field",
-    "invention/be5906c01baecd64",
-    "invention/eb15d87e24de8510",
+    "invention/5bfa30be27b6b7a5",
+    "invention/f5cd6e2da586cec6",
     "sweep/A-1/capture",
     "sweep/A-2/capture",
     "sweep/A-3/capture",
@@ -236,8 +290,8 @@ EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "skill/02_with_lineage": {
         1: ("0x1.1df362705cecdp-2", "0x1.2b74593b20c1cp-2", "0x1.844e092f7787fp-2", "0x1.02af5608a36dep-2"),
     },
-    "invention/be5906c01baecd64": {2: _NEVER},
-    "invention/eb15d87e24de8510": {1: _DODGE_STRIKE_STRIKE_HELD},
+    "invention/f5cd6e2da586cec6": {2: _NEVER},
+    "invention/5bfa30be27b6b7a5": {1: _DODGE_STRIKE_STRIKE_HELD},
     "sweep/A-1/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
     "sweep/A-2/capture": {0: _NEVER},
     "sweep/A-3/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
@@ -268,6 +322,24 @@ NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset(
         ("effect/12_aura_when_world_field", 3, 0.5),
         ("sweep/C-2/capture", 0, 0.5),
         ("sweep/C-2/capture", 3, 0.5),
+    }
+)
+
+# ``(id, tier, budget)`` chain rows the post-A6 golden resolves ``unreachable`` and the frozen one did not (A6).
+CHAIN_NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset(
+    {
+        ("effect/04_chain", 0, 0.5),
+        ("effect/04_chain", 3, 0.5),
+        ("invention/44b9ee98c3cebbbe", 0, 0.5),
+        ("invention/44b9ee98c3cebbbe", 3, 0.5),
+        ("invention/5bfa30be27b6b7a5", 0, 0.5),
+        ("invention/5bfa30be27b6b7a5", 3, 0.5),
+        ("skill/02_with_lineage", 0, 0.5),
+        ("skill/02_with_lineage", 3, 0.5),
+        ("sweep/A-2/capture", 0, 0.5),
+        ("sweep/A-2/capture", 3, 0.5),
+        ("sweep/B-1/capture", 0, 0.5),
+        ("sweep/B-1/capture", 3, 0.5),
     }
 )
 
@@ -302,7 +374,9 @@ def load_recorded_effects() -> dict[str, list[Effect]]:
                 effects
             )
     for row in read_rows(SWEEP_ROWS_PATH):
-        effects = _effects_of_reply(row.get("response"))
+        # Dated evidence keeps its model's millisecond spelling; read it in turns (RFC 0012 A6).
+        response = row.get("response")
+        effects = _effects_of_reply(upgrade_legacy_reply(response) if isinstance(response, str) else response)
         if effects is not None:
             recorded[f"sweep/{row['case']}/{row['phase']}"] = effects
     return recorded
@@ -351,6 +425,46 @@ def _post_a7_goldens() -> dict[tuple[str, int], dict[str, Any]]:
     return keyed
 
 
+def _post_a6_goldens() -> dict[tuple[str, int], dict[str, Any]]:
+    lines = POST_A6_GOLDENS_PATH.read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line.strip()]
+    keyed = {(row["id"], row["tier"]): row for row in rows}
+    assert len(keyed) == len(rows), "a duplicate (id, tier) line would silently overwrite another"
+    return keyed
+
+
+def _frozen(fixture_id: str) -> str:
+    """The id a frozen pre-A6 golden file keys ``fixture_id`` by (RFC 0012 A6 re-keyed three)."""
+    return FROZEN_IDS.get(fixture_id, fixture_id)
+
+
+def _old_row(fixture_id: str, tier: int) -> dict[str, Any]:
+    """The frozen pre-A6 row: the post_a5 row for a conditional id, the tier-free pre-netting row for the rest."""
+    if fixture_id in CONDITIONAL_IDS:
+        return _post_a5_goldens()[(_frozen(fixture_id), tier)]
+    return _goldens()[_frozen(fixture_id)]
+
+
+def _priced_under_golden_history(fixture_ids: Sequence[str]) -> dict[tuple[str, int], dict[str, Any]]:
+    """Each id at tiers 0 and 3, priced once under ``GOLDEN_HISTORY``.
+
+    The root ``monkeypatch`` is function-scoped, so the patch is a
+    ``MonkeyPatch.context()`` of its own, and the caches are cleared after it
+    exits so no synthetic fraction reaches the next test.
+    """
+    recorded = load_recorded_effects()
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch_history(patch, GOLDEN_HISTORY, by_tier=GOLDEN_HISTORY_BY_TIER)
+            return {
+                (fixture_id, tier): post_a5_row(fixture_id, recorded[fixture_id], tier)
+                for fixture_id in fixture_ids
+                for tier in POST_A5_TIERS
+            }
+    finally:
+        check.clear_hold_fraction_caches()
+
+
 def _whens(effects: Sequence[Effect]) -> Iterator[tuple[int, SimpleEffect | AuraEffect]]:
     for index, effect in enumerate(effects):
         if isinstance(effect, SimpleEffect | AuraEffect) and effect.when is not None:
@@ -363,13 +477,35 @@ def _reads_last_verbs(effect: SimpleEffect | AuraEffect) -> bool:
 
 
 def test_the_recorded_fixture_set_is_exactly_the_known_ids() -> None:
-    assert len(RECORDED_IDS) == len(set(RECORDED_IDS)) == 36
+    assert len(RECORDED_IDS) == len(set(RECORDED_IDS)) == 38
     assert set(load_recorded_effects()) == set(RECORDED_IDS)
-    assert set(_goldens()) == set(RECORDED_IDS)
+    pre_net = {REKEYED.get(row_id, row_id) for row_id in _goldens()}
+    assert pre_net == set(RECORDED_IDS) - set(POST_A6_ONLY_IDS)
     post = _post_a5_goldens()
-    assert set(_goldens()) | {row_id for row_id, _ in post} == set(RECORDED_IDS)
-    assert set(post) == {(row_id, tier) for row_id in CONDITIONAL_IDS for tier in POST_A5_TIERS}
+    post_a6 = _post_a6_goldens()
+    assert pre_net | {REKEYED.get(row_id, row_id) for row_id, _ in post} | {row_id for row_id, _ in post_a6} == set(
+        RECORDED_IDS
+    )
+    assert {(REKEYED.get(row_id, row_id), tier) for row_id, tier in post} == {
+        (row_id, tier) for row_id in CONDITIONAL_IDS for tier in POST_A5_TIERS
+    }
     assert set(_post_a7_goldens()) == {(row_id, tier) for row_id in SHAPE_IDS for tier in POST_A5_TIERS}
+    assert set(post_a6) == {(row_id, tier) for row_id in POST_A6_IDS for tier in POST_A5_TIERS}
+
+
+def test_the_post_a6_only_ids_are_exactly_the_two_duration_fixtures() -> None:
+    """No other id lacks a pre-A6 golden, and the two are unconditional timed simple effects (RFC 0012 A6)."""
+    recorded = load_recorded_effects()
+
+    assert set(RECORDED_IDS) - {REKEYED.get(row_id, row_id) for row_id in _goldens()} == set(POST_A6_ONLY_IDS)
+    assert set(POST_A6_ONLY_IDS) <= set(UNCONDITIONAL_IDS)
+    for group in (CONDITIONAL_IDS, DRAWBACK_IDS, SHAPE_IDS, BYTE_IDENTICAL_IDS, CHAIN_IDS):
+        assert set(POST_A6_ONLY_IDS).isdisjoint(group)
+    for fixture_id, turns in zip(POST_A6_ONLY_IDS, (3, 100), strict=True):
+        (effect,) = recorded[fixture_id]
+        assert isinstance(effect, SimpleEffect)
+        assert effect.when is None
+        assert effect.duration == DurationTurns(turns=turns)
 
 
 def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
@@ -378,7 +514,11 @@ def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
 
     assert set(UNCONDITIONAL_IDS) == set(recorded) - carrying
     assert set(CONDITIONAL_IDS) == carrying
-    assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 17, 8)
+    assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 19, 6)
+    assert len(POST_A5_PINNED_IDS) == 10
+    assert {
+        fixture_id for fixture_id, effects in recorded.items() if any(isinstance(e, ChainEffect) for e in effects)
+    } == set(CHAIN_IDS)
     assert {
         fixture_id
         for fixture_id, effects in recorded.items()
@@ -406,28 +546,19 @@ class TestNoDrawbackIsByteIdentical:
 
 @pytest.fixture(scope="module")
 def post_a5_rows() -> dict[tuple[str, int], dict[str, Any]]:
-    """Every conditional fixture at tiers 0 and 3, priced once under ``GOLDEN_HISTORY``.
+    """Every conditional fixture A6 did not move, at tiers 0 and 3, priced once under ``GOLDEN_HISTORY``."""
+    return _priced_under_golden_history(POST_A5_PINNED_IDS)
 
-    The root ``monkeypatch`` is function-scoped, so the patch is a
-    ``MonkeyPatch.context()`` of its own, and the caches are cleared after it
-    exits so no synthetic fraction reaches the next test.
-    """
-    recorded = load_recorded_effects()
-    try:
-        with pytest.MonkeyPatch.context() as patch:
-            patch_history(patch, GOLDEN_HISTORY, by_tier=GOLDEN_HISTORY_BY_TIER)
-            return {
-                (fixture_id, tier): post_a5_row(fixture_id, recorded[fixture_id], tier)
-                for fixture_id in CONDITIONAL_IDS
-                for tier in POST_A5_TIERS
-            }
-    finally:
-        check.clear_hold_fraction_caches()
+
+@pytest.fixture(scope="module")
+def post_a6_rows() -> dict[tuple[str, int], dict[str, Any]]:
+    """The A6 ids, chain-bearing and new, plus the two duration-only ids, priced once under ``GOLDEN_HISTORY``."""
+    return _priced_under_golden_history((*POST_A6_IDS, *DURATION_ONLY_IDS))
 
 
 class TestConditionalFixturesPostA5:
     @pytest.mark.parametrize("tier", POST_A5_TIERS)
-    @pytest.mark.parametrize("fixture_id", CONDITIONAL_IDS)
+    @pytest.mark.parametrize("fixture_id", POST_A5_PINNED_IDS)
     def test_a_conditional_fixture_prices_as_its_post_a5_golden(
         self, post_a5_rows: dict[tuple[str, int], dict[str, Any]], fixture_id: str, tier: int
     ) -> None:
@@ -445,12 +576,12 @@ class TestConditionalFixturesPostA5:
             return check.hold_fraction(effect.when, tier)
 
         # (a) never held, so unmeasured and priced at full
-        assert fraction("invention/be5906c01baecd64", 2, 0) == 0.0
+        assert fraction("invention/f5cd6e2da586cec6", 2, 0) == 0.0
         # (b) 0 < f < floor, so floored
         assert fraction("skill/02_with_lineage", 1, 0) == 0.10
         assert fraction("sweep/B-3/capture", 3, 0) == 0.05
         # (c) f >= floor, so priced unfloored
-        assert fraction("invention/eb15d87e24de8510", 1, 0) == 0.30
+        assert fraction("invention/5bfa30be27b6b7a5", 1, 0) == 0.30
         assert fraction("sweep/B-2/rerun-1024", 3, 0) == 0.50
         # (d) a tier-dependent flip: floored at tier 0, unmeasured at tier 3
         assert fraction("skill/02_with_lineage", 1, 3) == 0.0
@@ -470,7 +601,7 @@ class TestConditionalFixturesPostA5:
                         continue
                     unmeasured += 1
                     twin = effect.model_copy(update={"when": None})
-                    normalized = goldens[(fixture_id, tier)]["normalized"][index]
+                    normalized = goldens[(_frozen(fixture_id), tier)]["normalized"][index]
                     assert normalized == float(budget.normalize_effect(twin, tier=tier)).hex()
                     assert budget._credit(effect, tier) == 0.0
 
@@ -559,7 +690,7 @@ def test_the_unexercised_last_verbs_class_is_read_off_the_pin() -> None:
     }
 
     assert unexercised == {
-        "invention/be5906c01baecd64",
+        "invention/f5cd6e2da586cec6",
         "sweep/A-2/capture",
         "sweep/B-1/capture",
         "sweep/B-2/rerun-1024",
@@ -589,6 +720,127 @@ def test_newly_unreachable_rows_are_pinned() -> None:
 
     assert newly == NEWLY_UNREACHABLE
     assert ("effect/06_aura", 0, 0.5) in newly
+
+
+def _in_turns(row: dict[str, Any]) -> dict[str, Any]:
+    """A frozen row with every millisecond ``effects[].duration`` read as ``{"turns": ceil(ms / 700)}``."""
+    converted: dict[str, Any] = json.loads(json.dumps(row))
+    for resolution in converted["resolutions"].values():
+        for effect in resolution["effects"]:
+            if isinstance(effect.get("duration"), int):
+                effect["duration"] = {"turns": ms_to_turns(effect["duration"])}
+    return converted
+
+
+def _without_id_and_durations(row: dict[str, Any]) -> dict[str, Any]:
+    stripped: dict[str, Any] = json.loads(json.dumps(row))
+    del stripped["id"]
+    for resolution in stripped["resolutions"].values():
+        for effect in resolution["effects"]:
+            effect.pop("duration", None)
+    return stripped
+
+
+class TestTimeInTurnsPostA6:
+    """RFC 0012 A6 (proposal D-TICKS): what turns moved, read against the frozen rows where one exists."""
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", POST_A6_IDS)
+    def test_an_a6_fixture_prices_as_its_post_a6_golden(
+        self, post_a6_rows: dict[tuple[str, int], dict[str, Any]], fixture_id: str, tier: int
+    ) -> None:
+        assert post_a6_rows[(fixture_id, tier)] == _post_a6_goldens()[(fixture_id, tier)]
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", DURATION_ONLY_IDS)
+    def test_a_millisecond_duration_fixture_prices_as_its_frozen_row(
+        self, post_a6_rows: dict[tuple[str, int], dict[str, Any]], fixture_id: str, tier: int
+    ) -> None:
+        """Acceptance 3: only ``effects[].duration`` differs, and it is the frozen milliseconds in turns."""
+        frozen = _post_a5_goldens()[(fixture_id, tier)]
+        fresh = post_a6_rows[(fixture_id, tier)]
+
+        assert fresh["normalized"] == frozen["normalized"]
+        for allowance in BUDGETS:
+            for field in ("scaled_by", "power_total", "unreachable"):
+                assert fresh["resolutions"][str(allowance)][field] == frozen["resolutions"][str(allowance)][field]
+        assert fresh != frozen
+        assert fresh == _in_turns(frozen)
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", CHAIN_IDS)
+    def test_every_effect_but_the_chain_prices_as_its_frozen_row(self, fixture_id: str, tier: int) -> None:
+        effects = load_recorded_effects()[fixture_id]
+        old = _old_row(fixture_id, tier)["normalized"]
+        new = _post_a6_goldens()[(fixture_id, tier)]["normalized"]
+        chains = [index for index, effect in enumerate(effects) if isinstance(effect, ChainEffect)]
+
+        assert chains
+        assert [new[i] for i in range(len(effects)) if i not in chains] == [
+            old[i] for i in range(len(effects)) if i not in chains
+        ]
+        for index in chains:
+            chain = effects[index]
+            assert isinstance(chain, ChainEffect)
+            assert float.fromhex(new[index]) == pytest.approx(0.4 + 0.8 * chain.window_turns / 3)
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize(("fixture_id", "turns"), list(zip(POST_A6_ONLY_IDS, (3, 100), strict=True)))
+    def test_a_duration_fixture_prices_at_the_timed_discount_of_its_instant_twin(
+        self, fixture_id: str, turns: int, tier: int
+    ) -> None:
+        """No pre-A6 golden exists for these two, so the formula is the pin: the turn count is unpriced."""
+        golden = _post_a6_goldens()[(fixture_id, tier)]
+        (effect,) = load_recorded_effects()[fixture_id]
+        instant = effect.model_copy(update={"duration": "instant"})
+
+        assert float.fromhex(golden["normalized"][0]) == pytest.approx(
+            budget.TIMED_DISCOUNT * budget.normalize_effect(instant, tier=tier)
+        )
+        for resolution in golden["resolutions"].values():
+            assert [effect["duration"] for effect in resolution["effects"]] == [{"turns": turns}]
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    def test_the_two_duration_fixtures_agree_apart_from_id_and_duration(self, tier: int) -> None:
+        three, hundred = (_post_a6_goldens()[(fixture_id, tier)] for fixture_id in POST_A6_ONLY_IDS)
+
+        assert _without_id_and_durations(three) == _without_id_and_durations(hundred)
+
+
+def test_chain_newly_unreachable_rows_are_pinned() -> None:
+    """RFC 0012 A6: a chain's neutral rose 0.453 -> 0.667, so a chain skill can newly resolve unreachable.
+
+    The old verdict is the post_a5 row for a conditional id and the pre-netting
+    row for the rest; the count is the PR body's. Nothing goes the other way:
+    every chain's neutral price rose, and no other effect's price moved.
+    """
+    new = _post_a6_goldens()
+    flipped = {
+        (fixture_id, tier, allowance, new_verdict)
+        for fixture_id in CHAIN_IDS
+        for tier in POST_A5_TIERS
+        for allowance in BUDGETS
+        if (new_verdict := new[(fixture_id, tier)]["resolutions"][str(allowance)]["unreachable"])
+        != _old_row(fixture_id, tier)["resolutions"][str(allowance)]["unreachable"]
+    }
+    newly = {(fixture_id, tier, allowance) for fixture_id, tier, allowance, verdict in flipped if verdict}
+    print("chain newly unreachable:", len(newly), sorted(newly))
+
+    assert newly == CHAIN_NEWLY_UNREACHABLE
+    assert newly
+    assert len(newly) == len(flipped), "no chain row became reachable"
+
+
+def test_a_reply_that_is_not_bare_json_text_is_skipped_even_upgraded() -> None:
+    """The sweep loader upgrades a reply before reading it; a fenced or missing reply is still no draft."""
+    chain = {"form": "chain", "from": "dodge", "to": "strike", "window_ms": 600}
+    fenced = "```json\n" + json.dumps({"effects": [chain]}) + "\n```"
+
+    assert _effects_of_reply(None) is None
+    assert _effects_of_reply(upgrade_legacy_reply(fenced)) is None
+    assert _effects_of_reply(upgrade_legacy_reply(json.dumps({"effects": [chain]}))) == [
+        ChainEffect.model_validate({"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1})
+    ]
 
 
 def test_exactly_the_known_fixtures_carry_a_drawback() -> None:

@@ -37,11 +37,11 @@ static func _clause(effect: Dictionary) -> String:
 	match String(effect.get("form", "")):
 		"chain":
 			return (
-				"%s chains into %s within %dms"
+				"%s chains into %s within %s"
 				% [
 					String(effect.get("from", "?")),
 					String(effect.get("to", "?")),
-					int(effect.get("window_ms", 0)),
+					_turns(int(effect.get("window_turns", 0))),
 				]
 			)
 		"convert":
@@ -85,11 +85,18 @@ static func _simple_clause(effect: Dictionary) -> String:
 
 
 ## "instant" reads as no qualifier at all: an effect that simply happens needs
-## no phrase saying so.
+## no phrase saying so. A timed duration is `{"turns": n}` (RFC 0012 A6).
 static func _duration_suffix(duration: Variant) -> String:
 	if duration is String:
 		return " while held" if String(duration) == "while" else ""
-	return " for %dms" % int(duration) if int(duration) > 0 else ""
+	if duration is Dictionary:
+		return " for %s" % _turns(int((duration as Dictionary).get("turns", 0)))
+	return ""
+
+
+## Whole turns of the acting body's own: "1 turn", otherwise "N turns".
+static func _turns(count: int) -> String:
+	return "1 turn" if count == 1 else "%d turns" % count
 
 
 ## A leaf predicate spelled out; the nested `all`/`any`/`not` trees named as

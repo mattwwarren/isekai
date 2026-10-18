@@ -1,0 +1,8 @@
+{
+  "_reason": "A duration's turns is a whole number from 1 to 100 (RFC 0012 A6, D-TICKS proposal); 0 turns is not a duration",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": null,
+  "duration": { "turns": 0 }
+}

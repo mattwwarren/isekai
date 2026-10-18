@@ -1,0 +1,8 @@
+{
+  "_reason": "A bare integer is no longer a duration (RFC 0012 A6, D-TICKS proposal): the last build read one as milliseconds, so it is refused on its type rather than read as 1500 turns",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": null,
+  "duration": 1500
+}

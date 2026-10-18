@@ -97,24 +97,45 @@ def test_an_omitted_tier_prices_a_conditional_as_its_unconditional_twin() -> Non
     assert budget.power_total([conditional], tier=None) == budget.normalize_effect(unconditional)
 
 
-@pytest.mark.parametrize("duration", ["while", 2500], ids=["while", "timed"])
-def test_duration_discount(duration: str | int) -> None:
+@pytest.mark.parametrize("duration", ["while", {"turns": 4}], ids=["while", "timed"])
+def test_duration_discount(duration: str | dict[str, int]) -> None:
     timed = make_simple(target="verb.strike.power", op="mul", value=2.0, duration=duration)
     instant = make_simple(target="verb.strike.power", op="mul", value=2.0, duration="instant")
 
     assert budget.normalize_effect(timed) == pytest.approx(budget.normalize_effect(instant) * 0.8)
 
 
-@pytest.mark.parametrize("window_ms", [100, 600, 1500])
-def test_chain_scalar_depends_on_window_ms(window_ms: int) -> None:
-    effect = make_chain(window_ms=window_ms)
+def test_the_turn_count_of_a_duration_is_unpriced() -> None:
+    """RFC 0012 A6: one turn and ten price alike, as 100 ms and 2500 ms did."""
+    one = make_simple(target="verb.strike.power", op="mul", value=2.0, duration={"turns": 1})
+    ten = make_simple(target="verb.strike.power", op="mul", value=2.0, duration={"turns": 10})
 
-    assert budget.normalize_effect(effect) == pytest.approx(0.4 + 0.8 * (window_ms / 1500))
+    assert budget.normalize_effect(one) == budget.normalize_effect(ten)
+
+
+def test_an_unhandled_duration_raises_rather_than_pricing_as_timed() -> None:
+    """Only an unvalidated copy can carry a bare integer; the discount names it instead of guessing."""
+    stale = make_simple().model_copy(update={"duration": 2500})
+
+    with pytest.raises(TypeError, match="unhandled duration 2500"):
+        budget.normalize_effect(stale)
+
+
+@pytest.mark.parametrize(
+    ("window_turns", "price"),
+    [(1, 0.6666667), (2, 0.9333333), (3, 1.2)],
+)
+def test_chain_scalar_depends_on_window_turns(window_turns: int, price: float) -> None:
+    """RFC 0012 A6: ``0.4 + 0.8 * (turns / 3)`` over the 1..3 clamp."""
+    effect = make_chain(window_turns=window_turns)
+
+    assert budget.normalize_effect(effect) == pytest.approx(0.4 + 0.8 * (window_turns / 3))
+    assert budget.normalize_effect(effect) == pytest.approx(price, abs=1e-6)
 
 
 def test_chain_scalar_at_the_window_bounds() -> None:
-    assert budget.normalize_effect(make_chain(window_ms=100)) == pytest.approx(0.4533333, abs=1e-6)
-    assert budget.normalize_effect(make_chain(window_ms=1500)) == pytest.approx(1.2)
+    assert budget.normalize_effect(make_chain(window_turns=1)) == pytest.approx(0.6666667, abs=1e-6)
+    assert budget.normalize_effect(make_chain(window_turns=3)) == pytest.approx(1.2)
 
 
 @pytest.mark.parametrize("ratio", [0.1, 0.35, 0.75])
@@ -180,9 +201,9 @@ def test_resolve_budget_bisects_when_over_but_reachable() -> None:
 
 def test_resolve_budget_unreachable_when_floor_exceeds_budget() -> None:
     effects = [
-        make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
-        make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
-        make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+        make_chain(**{"from": "dodge", "to": "strike"}, window_turns=3),
+        make_chain(**{"from": "strike", "to": "block"}, window_turns=3),
+        make_chain(**{"from": "block", "to": "parry"}, window_turns=3),
     ]
     floor_total = budget.power_total([budget._at_neutral(effect) for effect in effects], tier=None)
     assert floor_total > DEFAULT_BUDGET
@@ -213,9 +234,14 @@ def test_resolve_budget_pins_effect_that_crosses_neutral() -> None:
     assert resolution.unreachable is False
 
 
+def _chain_below_floor() -> ChainEffect:
+    """A chain under its 1-turn neutral: the contract refuses 0, so only an unvalidated copy carries it (A6)."""
+    return make_chain().model_copy(update={"window_turns": 0})
+
+
 CROSSING_CASES: list[tuple[Effect, bool]] = [
-    (make_chain(window_ms=50), True),
-    (make_chain(window_ms=600), False),
+    (_chain_below_floor(), True),
+    (make_chain(window_turns=1), False),
     (make_convert(ratio=0.05), True),
     (make_convert(ratio=0.35), False),
     (make_aura(radius=20.0), True),
@@ -234,7 +260,7 @@ def test_crosses_neutral_detects_the_weak_side_of_neutral(effect: Effect, crosse
 @pytest.mark.parametrize(
     ("weak", "neutral_field", "expected"),
     [
-        (make_chain(window_ms=50), "window_ms", 100),
+        (_chain_below_floor(), "window_turns", 1),
         (make_convert(ratio=0.05), "ratio", 0.1),
     ],
     ids=["chain", "convert"],
@@ -250,7 +276,7 @@ def test_compositional_effects_below_their_floor_are_pinned(weak: Effect, neutra
 
 
 def test_two_pinned_compositional_effects_alongside_a_scalable_one() -> None:
-    chain = make_chain(window_ms=50)
+    chain = _chain_below_floor()
     convert = make_convert(ratio=0.05)
     scalable = make_simple(target="verb.strike.power", op="mul", value=3.0)
     effects: list[Effect] = [chain, convert, scalable]
@@ -261,7 +287,7 @@ def test_two_pinned_compositional_effects_alongside_a_scalable_one() -> None:
     assert isinstance(pinned_chain, ChainEffect)
     assert isinstance(pinned_convert, ConvertEffect)
     assert isinstance(resolved_scalable, SimpleEffect)
-    assert pinned_chain.window_ms == clamps.CHAIN_WINDOW_MS_CLAMP[0]
+    assert pinned_chain.window_turns == clamps.CHAIN_WINDOW_TURNS_CLAMP[0]
     assert pinned_convert.ratio == pytest.approx(clamps.CONVERT_RATIO_CLAMP[0])
     assert 1.0 < resolved_scalable.value < 3.0
     assert resolution.power_total <= DEFAULT_BUDGET
@@ -290,7 +316,7 @@ def test_scaling_preserves_ratios() -> None:
 
 
 def test_at_neutral_reproduces_the_least_powerful_legal_form() -> None:
-    chain = budget._at_neutral(make_chain(window_ms=1200))
+    chain = budget._at_neutral(make_chain(window_turns=3))
     convert = budget._at_neutral(make_convert(ratio=0.7))
     aura = budget._at_neutral(make_aura(radius=300.0, disposition_delta=0.5))
     mul = budget._at_neutral(make_simple(target="verb.strike.power", op="mul", value=2.4))
@@ -301,7 +327,7 @@ def test_at_neutral_reproduces_the_least_powerful_legal_form() -> None:
     assert isinstance(aura, AuraEffect)
     assert isinstance(mul, SimpleEffect)
     assert isinstance(add, SimpleEffect)
-    assert chain.window_ms == clamps.CHAIN_WINDOW_MS_CLAMP[0]
+    assert chain.window_turns == clamps.CHAIN_WINDOW_TURNS_CLAMP[0]
     assert convert.ratio == pytest.approx(clamps.CONVERT_RATIO_CLAMP[0])
     assert aura.radius == pytest.approx(clamps.AURA_RADIUS_CLAMP[0])
     # 0.0 is the clamp-bounded value nearest zero, not the clamp midpoint --
@@ -385,7 +411,7 @@ DRAWBACK_CASES: list[tuple[Effect, bool]] = [
     (make_simple(target="verb.block.cost", op="add", value=0.0), False),
     (make_simple(target="verb.strike.power", op="set", value=0.0), False),
     (make_simple(target="verb.block.cost", op="set", value=12.0), False),
-    (make_chain(window_ms=1500), False),
+    (make_chain(window_turns=3), False),
     (make_convert(ratio=0.7), False),
     (make_aura(radius=300.0, disposition_delta=-0.5), False),
     (make_aura(radius=300.0, disposition_delta=0.5), False),
@@ -453,8 +479,8 @@ class TestNetting:
     def test_no_effects_price_zero(self) -> None:
         assert budget.power_total([], tier=None) == 0
 
-    @pytest.mark.parametrize("duration", ["while", 2500], ids=["while", "timed"])
-    def test_a_timed_drawback_credits_exactly_what_it_would_have_cost(self, duration: str | int) -> None:
+    @pytest.mark.parametrize("duration", ["while", {"turns": 4}], ids=["while", "timed"])
+    def test_a_timed_drawback_credits_exactly_what_it_would_have_cost(self, duration: str | dict[str, int]) -> None:
         buff = make_simple(target="verb.strike.power", op="mul", value=2.4)
         drawback = make_simple(target="verb.block.cost", op="add", value=9.0, duration=duration)
         credit = budget.normalize_effect(drawback)
@@ -570,9 +596,9 @@ class TestResolveWithDrawback:
 
     def test_a_credit_makes_reachable_a_skill_whose_buffs_alone_are_unreachable(self) -> None:
         chains: list[Effect] = [
-            make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
-            make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
-            make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+            make_chain(**{"from": "dodge", "to": "strike"}, window_turns=3),
+            make_chain(**{"from": "strike", "to": "block"}, window_turns=3),
+            make_chain(**{"from": "block", "to": "parry"}, window_turns=3),
         ]
         drawback = make_simple(target="verb.dodge.cooldown_turns", op="add", value=1.0)
         assert budget.resolve_budget(chains, DEFAULT_BUDGET, tier=None).unreachable is True
@@ -585,10 +611,11 @@ class TestResolveWithDrawback:
         assert resolution.effects[-1] is drawback
         for chain in resolution.effects[:-1]:
             assert isinstance(chain, ChainEffect)
-            assert clamps.CHAIN_WINDOW_MS_CLAMP[0] < chain.window_ms < 1500
+            # A whole turn (RFC 0012 A6): scaled below its authored 3, never below the 1-turn neutral.
+            assert clamps.CHAIN_WINDOW_TURNS_CLAMP[0] <= chain.window_turns < 3
 
     def test_a_drawback_beside_a_pinned_crossing_effect(self) -> None:
-        below_floor = make_chain(window_ms=50)
+        below_floor = _chain_below_floor()
         buff = make_simple(target="verb.strike.power", op="mul", value=3.0)
         drawback = make_simple(target="verb.block.cost", op="add", value=3.0)
         effects: list[Effect] = [below_floor, buff, drawback]
@@ -601,16 +628,16 @@ class TestResolveWithDrawback:
         assert 0.0 < resolution.scaled_by < 1.0
         assert resolution.power_total <= DEFAULT_BUDGET
         assert isinstance(pinned, ChainEffect)
-        assert pinned.window_ms == clamps.CHAIN_WINDOW_MS_CLAMP[0]
+        assert pinned.window_turns == clamps.CHAIN_WINDOW_TURNS_CLAMP[0]
         assert isinstance(scaled_buff, SimpleEffect)
         assert 1.0 < scaled_buff.value < 3.0
         assert kept is drawback
 
     def test_a_skill_still_unreachable_with_its_credit_keeps_the_drawback_in_the_floor(self) -> None:
         chains: list[Effect] = [
-            make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
-            make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
-            make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+            make_chain(**{"from": "dodge", "to": "strike"}, window_turns=3),
+            make_chain(**{"from": "strike", "to": "block"}, window_turns=3),
+            make_chain(**{"from": "block", "to": "parry"}, window_turns=3),
         ]
         drawback = make_simple(target="verb.block.cost", op="add", value=3.0)
         floor_total = budget.power_total(
@@ -624,8 +651,8 @@ class TestResolveWithDrawback:
         assert resolution.scaled_by == 0.0
         assert resolution.power_total == pytest.approx(floor_total)
         assert resolution.effects[-1] is drawback
-        assert [chain.window_ms for chain in resolution.effects[:-1] if isinstance(chain, ChainEffect)] == [
-            clamps.CHAIN_WINDOW_MS_CLAMP[0]
+        assert [chain.window_turns for chain in resolution.effects[:-1] if isinstance(chain, ChainEffect)] == [
+            clamps.CHAIN_WINDOW_TURNS_CLAMP[0]
         ] * 3
 
 
@@ -761,7 +788,7 @@ class TestTheShapePrice:
 PRICE = make_simple(target="verb.strike.power", op="mul", value=2.0)
 
 
-def _priced(when: dict[str, Any] | None, *, duration: str | int = "instant") -> SimpleEffect:
+def _priced(when: dict[str, Any] | None, *, duration: str | dict[str, int] = "instant") -> SimpleEffect:
     return make_simple(target="verb.strike.power", op="mul", value=2.0, when=when, duration=duration)
 
 
@@ -955,29 +982,41 @@ class TestTheTierKeyword:
 
 
 class TestNewlyUnreachableAuras:
-    """R9 as corrected (C2): the worked example is an unmodeled field, priced at full."""
+    """R9 as corrected (C2): the worked example is an unmodeled field, priced at full.
+
+    The pair is priced against one lineage step's budget, 1.25, not tier 0's
+    1.0: RFC 0012 A6 raised the one-turn chain's price from 0.453 (100 ms) to
+    0.667, and at 1.0 the pair no longer fits even at the old 0.6 discount.
+    """
+
+    PAIR_BUDGET = budget.compute_budget(0, 1)
 
     def _pair(self, when: dict[str, Any]) -> list[Effect]:
-        return [make_chain(window_ms=100), make_aura(radius=64.0, disposition_delta=0.0, when=when)]
+        return [make_chain(window_turns=1), make_aura(radius=64.0, disposition_delta=0.0, when=when)]
+
+    def _prices(self) -> tuple[float, float]:
+        chain = budget.normalize_effect(make_chain(window_turns=1))
+        aura = budget.normalize_effect(make_aura(radius=64.0, disposition_delta=0.0))
+        return chain, aura
 
     def test_an_aura_on_an_unmodeled_field_makes_the_pair_unreachable(self) -> None:
-        chain = budget.normalize_effect(make_chain(window_ms=100))
-        aura = budget.normalize_effect(make_aura(radius=64.0, disposition_delta=0.0))
-        assert chain + aura * 0.6 <= DEFAULT_BUDGET < chain + aura * 1.0
+        chain, aura = self._prices()
+        assert chain + aura * 0.6 <= self.PAIR_BUDGET < chain + aura * 1.0
 
-        assert budget.resolve_budget(self._pair(TELEGRAPH_FAST), DEFAULT_BUDGET, tier=0).unreachable is True
+        assert budget.resolve_budget(self._pair(TELEGRAPH_FAST), self.PAIR_BUDGET, tier=0).unreachable is True
 
     def test_an_aura_on_a_measured_modeled_field_stays_reachable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _common_low_hp(monkeypatch)
-        assert check.hold_fraction(condition(HP_LOW), 0) < 0.854
+        chain, aura = self._prices()
+        assert check.hold_fraction(condition(HP_LOW), 0) < (self.PAIR_BUDGET - chain) / aura
 
-        assert budget.resolve_budget(self._pair(HP_LOW), DEFAULT_BUDGET, tier=0).unreachable is False
+        assert budget.resolve_budget(self._pair(HP_LOW), self.PAIR_BUDGET, tier=0).unreachable is False
 
     def test_the_same_aura_never_held_is_priced_at_full_and_unreachable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """R-A makes the modeled-but-never-held case the dearest."""
         patch_history(monkeypatch, {"dodge_strike": {FRESH: 1}, "talker": {FRESH: 1}})
 
-        assert budget.resolve_budget(self._pair(HP_LOW), DEFAULT_BUDGET, tier=0).unreachable is True
+        assert budget.resolve_budget(self._pair(HP_LOW), self.PAIR_BUDGET, tier=0).unreachable is True
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,7 @@
+{
+  "_reason": "A chain's window_turns is a whole number of turns from 1 (RFC 0012 A6, D-TICKS proposal); 0 opens no window",
+  "form": "chain",
+  "from": "dodge",
+  "to": "strike",
+  "window_turns": 0
+}

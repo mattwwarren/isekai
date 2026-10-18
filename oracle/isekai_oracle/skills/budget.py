@@ -40,6 +40,14 @@ neutral shape is legal and prices near zero; scaling rounds each field to an
 integer, since the contract fields are strict integers. It has no direction and
 so is never a drawback. The balance sim never sees a shape (D-SIM), so this
 price is the only gate on its power.
+
+A chain's window and a simple effect's timed duration are whole turns of the
+acting body's own (RFC 0012 A6; RFC 0012 proposal D-TICKS, not yet in
+ARCHITECTURE.md). A chain is priced ``CHAIN_BASE_POWER + CHAIN_WINDOW_POWER *
+(window_turns / CHAIN_WINDOW_REFERENCE_TURNS)`` over the 1..3 clamp, so scaling
+it toward neutral steps among three integers. A duration's length is unpriced,
+as milliseconds were: ``"instant"`` pays in full, and ``"while"`` or any
+``{"turns": n}`` pays ``TIMED_DISCOUNT`` of it.
 """
 
 from __future__ import annotations
@@ -56,6 +64,7 @@ from isekai_oracle.contract.common import (
     WORLD_SCALE_MAX,
     Condition,
     Duration,
+    DurationTurns,
     EffectOp,
     Verb,
 )
@@ -86,7 +95,8 @@ ADD_SPAN_SCALE = 2.0
 
 CHAIN_BASE_POWER = 0.4
 CHAIN_WINDOW_POWER = 0.8
-CHAIN_WINDOW_REFERENCE_MS = 1500.0
+CHAIN_WINDOW_REFERENCE_TURNS = 3.0
+"""The window a chain prices ``CHAIN_BASE_POWER + CHAIN_WINDOW_POWER`` at: the clamp's top, 3 turns (RFC 0012 A6)."""
 CONVERT_RATIO_POWER = 2.0
 AURA_RADIUS_REFERENCE = 100.0
 AURA_DISPOSITION_REFERENCE = 10.0
@@ -106,7 +116,7 @@ BISECTION_STEPS = 8
 
 NEUTRAL_MULTIPLIER = 1.0
 NEUTRAL_ADDEND = 0.0
-NEUTRAL_CHAIN_WINDOW_MS = clamps.CHAIN_WINDOW_MS_CLAMP[0]
+NEUTRAL_CHAIN_WINDOW_TURNS = clamps.CHAIN_WINDOW_TURNS_CLAMP[0]
 NEUTRAL_CONVERT_RATIO = clamps.CONVERT_RATIO_CLAMP[0]
 NEUTRAL_AURA_RADIUS = clamps.AURA_RADIUS_CLAMP[0]
 # Disposition's power is V-shaped (abs(delta) / 10, minimized at 0), so neutral
@@ -162,7 +172,7 @@ def normalize_effect(effect: Effect, *, tier: int | None = None) -> float:
         weighted = base * _weight_for(effect.target) * _duration_discount(effect.duration)
         return _conditional_discount(weighted, when=effect.when, tier=tier)
     if isinstance(effect, ChainEffect):
-        return CHAIN_BASE_POWER + CHAIN_WINDOW_POWER * (effect.window_ms / CHAIN_WINDOW_REFERENCE_MS)
+        return CHAIN_BASE_POWER + CHAIN_WINDOW_POWER * (effect.window_turns / CHAIN_WINDOW_REFERENCE_TURNS)
     if isinstance(effect, ConvertEffect):
         return effect.ratio * CONVERT_RATIO_POWER
     if isinstance(effect, ShapeEffect):
@@ -294,7 +304,17 @@ def _weight_for(path: str) -> float:
 
 
 def _duration_discount(duration: Duration) -> float:
-    return 1.0 if duration == "instant" else TIMED_DISCOUNT
+    """``"instant"`` pays in full; ``"while"`` and every ``{"turns": n}`` pay ``TIMED_DISCOUNT`` (RFC 0012 A6).
+
+    The turn count is unpriced, as a millisecond length was. Explicit per form,
+    so an object duration never reaches a ``str`` comparison by accident.
+    """
+    if duration == "instant":
+        return 1.0
+    if duration == "while" or isinstance(duration, DurationTurns):
+        return TIMED_DISCOUNT
+    msg = f"unhandled duration {duration!r}"
+    raise TypeError(msg)
 
 
 def _conditional_discount(power: float, *, when: Condition | None, tier: int | None) -> float:
@@ -346,8 +366,9 @@ def scale_toward_neutral(effect: Effect, factor: float) -> Effect:
         neutral = NEUTRAL_MULTIPLIER if effect.op is EffectOp.MUL else NEUTRAL_ADDEND
         return effect.model_copy(update={"value": _toward(effect.value, neutral, factor)})
     if isinstance(effect, ChainEffect):
-        window_ms = _toward(effect.window_ms, NEUTRAL_CHAIN_WINDOW_MS, factor)
-        return effect.model_copy(update={"window_ms": round(window_ms)})
+        # A whole number of turns, as the contract's strict field is; it steps among the clamp's 1, 2 and 3.
+        window_turns = _toward(effect.window_turns, NEUTRAL_CHAIN_WINDOW_TURNS, factor)
+        return effect.model_copy(update={"window_turns": round(window_turns)})
     if isinstance(effect, ConvertEffect):
         return effect.model_copy(update={"ratio": _toward(effect.ratio, NEUTRAL_CONVERT_RATIO, factor)})
     if isinstance(effect, ShapeEffect):
@@ -397,7 +418,8 @@ def _crosses_neutral(effect: Effect) -> bool:
     if isinstance(effect, SimpleEffect | ShapeEffect):
         return False
     if isinstance(effect, ChainEffect):
-        return effect.window_ms < NEUTRAL_CHAIN_WINDOW_MS
+        # Unreachable for a validated chain: the contract's minimum, 1 turn, is the neutral (RFC 0012 A6).
+        return effect.window_turns < NEUTRAL_CHAIN_WINDOW_TURNS
     if isinstance(effect, ConvertEffect):
         return effect.ratio < NEUTRAL_CONVERT_RATIO
     if isinstance(effect, AuraEffect):

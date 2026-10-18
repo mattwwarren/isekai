@@ -44,7 +44,7 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 			{
 				"id": "skill:chained",
 				"name": "Undertow",
-				"effects": [{"form": "chain", "from": "dodge", "to": "strike", "window_ms": 400}],
+				"effects": [{"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}],
 			}
 		)
 	)
@@ -68,7 +68,7 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 	assert_str(_button_text(screen, "skill:simple")).contains("verb.dodge.cooldown_turns +1")
 	assert_str(_button_text(screen, "skill:chained")).contains("Undertow")
 	assert_str(_button_text(screen, "skill:chained")).contains(
-		"dodge chains into strike within 400ms"
+		"dodge chains into strike within 1 turn"
 	)
 
 

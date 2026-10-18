@@ -8,5 +8,5 @@
       { "field": "target_kind", "op": "in", "value": ["hostile", "neutral"] }
     ]
   },
-  "duration": 2500
+  "duration": { "turns": 4 }
 }
