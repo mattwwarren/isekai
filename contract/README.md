@@ -99,8 +99,17 @@ resistance on hostiles" below.
 
 `rotation.json` is the rotation grammar: a reply is `{"moves": [...]}`, each
 move a `roster_mix` (one floor's `shift`, clamped to -0.25..+0.25; positive
-toward hostile) or an `add_standing` (one floor's `lineage`, bounded like a
-persona's name). Anything outside it refuses the whole reply. Five candidates
+toward hostile), an `add_standing` (one floor's `lineage`, bounded like a
+persona's name) or a `lean` (RFC 0012 proposal D-LEAN, not yet in
+ARCHITECTURE.md: one floor's standing `ambient`, a `damage_type` and an
+`intensity` clamped to 1..40, and its `resilience`, clamped to 0..70). A lean
+carries at least one of `ambient` and `resilience`, never null, and its
+`lean_ambient` mirrors `floor.json`'s `ambient` without a cross-file `$ref`.
+The clamps are tuning, strict subsets of the floor's bounds. That a lean's
+floor is one the previous run shaped, that its type is one the vocabulary
+offers (not `dark` or `light`) and that a floor takes one lean are the
+oracle validator's (`floors/rotation_moves.py`), not the schema's. Anything
+outside it refuses the whole reply. Five candidates
 are refused by name in its description until a later RFC adds them; how many
 moves one rotation may carry is a budget the schema does not hold. It ships in
 `contract/` and is judged by both validators, but it is never bundled into the
@@ -328,9 +337,11 @@ How an absent field evaluates, and where a world field is read from, is in
 
 ## The shape effect, the floor's ambient and resilience, and the world_shaped frame (RFC 0012 proposal, S4)
 
-Three additions, all reader-first. Nothing emits the `world_shaped` frame or
-generates a floor's `ambient` or `resilience` yet; the oracle offers the model a
-`shape` effect only while `ISEKAI_SHAPE_EFFECTS` is on (A7, #695, default off).
+Three additions, all reader-first. Nothing emits the `world_shaped` frame yet.
+Only a rotation's `lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in
+ARCHITECTURE.md), produced only behind `ISEKAI_ROTATION_MOVES`, generates a
+floor's `ambient` or `resilience`; the oracle offers the model a `shape` effect
+only while `ISEKAI_SHAPE_EFFECTS` is on (A7, #695, default off).
 Existing floors, effects and events without the new keys are unchanged.
 
 **The `shape` effect** (`effect.json#/$defs/shape_effect`, the fifth `form` in
@@ -450,10 +461,30 @@ Rolling deploy:
   mechanism now exists (#739): `hello.capabilities`, below, gates a `grant` or
   `offer` whose skill carries a shape on the game having listed
   `shape_effect`, and `world_shaped` on the oracle having listed
-  `world_shaped`, both in code on both sides. B9 (#701), A7 (#695) and A9
-  (#705) cite "Capabilities on hello" for their capability-gate acceptance
-  line rather than building one. A floor document's `ambient` and
+  `world_shaped`, both in code on both sides. B9 (#701) and A7 (#695) cite
+  "Capabilities on hello" for their capability-gate acceptance line rather
+  than building one; A9 (#705)'s is waived, below. A floor document's `ambient` and
   `resilience` are not on the link and stay a procedure.
+- A9 (#705), the `lean` (RFC 0012 proposal D-LEAN, not yet in
+  ARCHITECTURE.md): a `lean` emits nothing on the link: its only output is
+  `ambient` and `resilience` keys on a stored floor document, fetched by the
+  game over HTTP (`api/floors.py`, `X-Isekai-Token`), a path with no socket
+  and no `hello` state, so the capability-gate acceptance line is waived
+  here, as S4's README already classed floor-document fields ('A floor
+  document's `ambient` and `resilience` are not on the link and stay a
+  procedure') and as A2 shipped. No `hello` field is added. Deploy order: the
+  oracle on every instance, then installed game builds, then
+  `ISEKAI_ROTATION_MOVES` on. An older game rejects a whole floor carrying
+  `ambient` (`unexpected key`; `game/floors/floor_loader.gd` validates a floor
+  at its main load, line 324, and on refresh, line 206). A stored lean
+  persists after the flag is turned off ('stored moves still apply'), and a
+  flag-off rollback does not unship floors already carrying `ambient`, and
+  installed game builds cannot be forced to upgrade: this is the operator's
+  accepted consequence of waiving the capability-gate acceptance line for
+  HTTP floor-document fields, and no new mechanism is added for it. An older
+  oracle replica reading a stored lean fails safe (`turn.stored_moves`
+  catches the `ValidationError`, logs `rotation_moves_unreadable` and returns
+  `None`), and a mixed-version replica set is forbidden anyway.
 - Stored floors are never edited, so there is no migration.
 
 ## Capabilities on hello (RFC 0012 proposal)
