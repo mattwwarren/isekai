@@ -92,8 +92,8 @@ func test_a_floor_change_clears_the_clients_stale_cells() -> void:
 	assert_dict(_client().cell_at(Vector2.ZERO)).is_empty()
 
 
-## D-AUTH: a replica's overlay takes writes, seeds and clears from nobody but
-## the server's snapshot.
+## D-AUTH: a replica's overlay takes writes, seeds, floor switches and run ends
+## from nobody but the server's snapshot.
 func test_a_client_write_seed_or_clear_changes_nothing() -> void:
 	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
@@ -106,12 +106,54 @@ func test_a_client_write_seed_or_clear_changes_nothing() -> void:
 			{FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70}
 		)
 	)
-	_client().clear()
+	_client().switch_floor(0, 1, true, TestSupport.overlay_floor_doc(null))
+	_client().end_run()
 
 	assert_int(_client().stored_count()).is_equal(0)
 	assert_dict(_client().snapshot()).is_equal(client_before)
 	assert_dict(_server().snapshot()).is_equal(server_before)
 	assert_int(_server().stored_count()).is_equal(0)
+
+
+## A floor the party left keeps its cells on the server (RFC 0012 B11); coming
+## back sends the client that floor's surviving cells as the snapshot of the
+## floor it enters (D-JOIN). The kept floors themselves never cross the wire.
+func test_returning_to_a_floor_sends_the_client_that_floors_surviving_cells() -> void:
+	var doc := TestSupport.overlay_floor_doc(HEAT)
+	if not await _connected_on(doc):
+		return
+	_server().write_cells([CELL], "chill", 25, FloorOverlay.NO_EXPIRY)
+	var away := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 1)
+	_net.server_arena.build_floor(away)
+	await _net.pump_until(_net.overlay_synced)
+	assert_int(_client().stored_count()).is_equal(0)
+
+	_net.server_arena.build_floor(doc)
+	await _net.pump_until(_net.overlay_synced)
+
+	assert_int(_net.client_arena.floor_index).is_equal(0)
+	assert_int(_server().stored_count()).is_equal(1)
+	assert_dict(_client().snapshot()).is_equal(_server().snapshot())
+	assert_that(_client().terrain_at(TestSupport.cell_center(CELL))).is_equal("chill")
+	assert_dict(_client()._kept).is_empty()
+
+
+## The run's end empties the overlay on the server, and the same snapshot path
+## that carries a write carries the empty overlay to a connected client.
+func test_a_run_end_empties_the_clients_cells() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
+		return
+	_server().write_cells([CELL], "chill", 25, FloorOverlay.NO_EXPIRY)
+	_server().sync_to_all_peers()
+	await _net.pump_until(_net.overlay_synced)
+	assert_int(_client().stored_count()).is_equal(1)
+
+	_server().end_run()
+	await _net.pump_until(_net.overlay_synced)
+
+	assert_int(_server().stored_count()).is_equal(0)
+	assert_int(_client().stored_count()).is_equal(0)
+	assert_that(_client().terrain_at(Vector2.ZERO)).is_equal("heat")
 
 
 ## A client builds every floor it is sent itself, from `_receive_floor_document`;
