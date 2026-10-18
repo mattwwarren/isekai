@@ -26,7 +26,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from typing import Any
 
-from isekai_oracle.contract.common import WHEN_CONDITION_FIELDS, Condition, Verb, condition_leaves
+from isekai_oracle.contract.common import EffectForm, WHEN_CONDITION_FIELDS, Condition, Verb, condition_leaves
 from isekai_oracle.contract.effect import AuraEffect, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.motifs.conditions import evaluate_condition
 
@@ -82,7 +82,7 @@ def is_modeled(condition: Condition) -> bool:
     return not unmodeled_leaf_fields(condition)
 
 
-SHAPE_UNMODELED = "shape"
+SHAPE_UNMODELED = EffectForm.SHAPE.value
 """The name a shape effect flags a verdict with (RFC 0012 A7; proposal D-NET, not yet in ARCHITECTURE.md).
 
 A code constant, outside ``WHEN_CONDITION_FIELDS``: a shape writes terrain on

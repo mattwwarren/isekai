@@ -58,10 +58,8 @@ from pydantic import TypeAdapter
 
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.contract import validate as contract_validate
-from isekai_oracle.contract.common import WORLD_SCALE_MAX, Verb, condition_leaves
+from isekai_oracle.contract.common import Verb, condition_leaves
 from isekai_oracle.contract.effect import (
-    SHAPE_DURATION_TICKS_MAX,
-    SHAPE_RADIUS_MAX,
     AuraEffect,
     Effect,
     ShapeEffect,
@@ -70,6 +68,7 @@ from isekai_oracle.contract.effect import (
 from isekai_oracle.invention import client as invention_client
 from isekai_oracle.invention.evaluation import read_rows
 from isekai_oracle.skills import budget
+from isekai_oracle.tests.helpers.effects import bare_shape_price
 from isekai_oracle.tests.helpers.sim_history import History, make_round_context, patch_history
 
 BUDGETS = (0.1, 0.25, 0.5, 1.0, 1.5, 3.5)
@@ -478,17 +477,6 @@ class TestConditionalFixturesPostA5:
         assert unmeasured > 0
 
 
-def _bare_shape_price(shape: ShapeEffect) -> float:
-    """The A7 price written out, in the implementation's left-to-right order so the hex matches exactly."""
-    return (
-        budget.SHAPE_PRICE_SCALE
-        * (shape.intensity / WORLD_SCALE_MAX)
-        * (shape.radius / SHAPE_RADIUS_MAX) ** 2
-        * (shape.duration_ticks / SHAPE_DURATION_TICKS_MAX)
-        * budget.TIMED_DISCOUNT
-    )
-
-
 def _the_shape(fixture_id: str) -> ShapeEffect:
     effects = load_recorded_effects()[fixture_id]
     assert len(effects) == 1
@@ -512,7 +500,7 @@ class TestShapeFixturesPostA7:
     def test_the_golden_normalized_price_is_the_bare_formula(self, fixture_id: str, tier: int) -> None:
         golden = _post_a7_goldens()[(fixture_id, tier)]
 
-        assert golden["normalized"] == [_bare_shape_price(_the_shape(fixture_id)).hex()]
+        assert golden["normalized"] == [bare_shape_price(_the_shape(fixture_id)).hex()]
 
     @pytest.mark.parametrize("tier", POST_A5_TIERS)
     @pytest.mark.parametrize("fixture_id", SHAPE_IDS)

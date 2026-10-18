@@ -38,6 +38,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from isekai_oracle.contract.common import EffectForm
 from isekai_oracle.contract.validate import iter_fixtures, strip_underscore_keys
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
@@ -178,8 +179,8 @@ def _effect_facet(effect: Mapping[str, Any]) -> str:
         return f"simple:{effect.get('target')}:{effect.get('op')}"
     if form in {"chain", "convert"}:
         return f"{form}:{effect.get('from')}:{effect.get('to')}"
-    if form == "shape":
-        return f"shape:{effect.get('verb')}:{effect.get('damage_type')}"
+    if form == EffectForm.SHAPE.value:
+        return f"{EffectForm.SHAPE.value}:{effect.get('verb')}:{effect.get('damage_type')}"
     return form
 
 

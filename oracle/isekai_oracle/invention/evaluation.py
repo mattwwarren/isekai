@@ -46,7 +46,7 @@ import jsonschema
 
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.balance.stats import PLAYER_STATS
-from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.common import DamageType, EffectForm
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 from isekai_oracle.contract.skill import Provenance, Skill
@@ -158,7 +158,7 @@ JUDGE_KEYS: frozenset[str] = frozenset(
 )
 """Every key ``judge_reply`` can emit; the exporter fills the absent ones with ``None``."""
 
-EFFECT_FORMS = ("simple", "chain", "convert", "aura", "shape")
+EFFECT_FORMS = ("simple", "chain", "convert", "aura", EffectForm.SHAPE.value)
 _DAMAGE_TYPE_VALUES: tuple[str, ...] = tuple(member.value for member in DamageType)
 """The contract's type values in declaration order; a tuple so an unhashable ``damage_type`` compares, never raises."""
 
@@ -332,7 +332,8 @@ def shape_counts(document: object) -> dict[str, object]:
     types = [
         kind
         for effect in mappings
-        if effect.get("form") != "shape" and (kind := effect.get(EVENT_DAMAGE_TYPE_FIELD)) in _DAMAGE_TYPE_VALUES
+        if effect.get("form") != EffectForm.SHAPE.value
+        and (kind := effect.get(EVENT_DAMAGE_TYPE_FIELD)) in _DAMAGE_TYPE_VALUES
     ]
     return {
         "effect_count": len(effects),

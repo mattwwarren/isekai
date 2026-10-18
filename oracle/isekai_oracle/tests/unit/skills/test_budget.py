@@ -12,10 +12,8 @@ import pytest
 
 from isekai_oracle.balance import check
 from isekai_oracle.contract import common
-from isekai_oracle.contract.common import WORLD_SCALE_MAX, Condition, Verb
+from isekai_oracle.contract.common import Condition, Verb
 from isekai_oracle.contract.effect import (
-    SHAPE_DURATION_TICKS_MAX,
-    SHAPE_RADIUS_MAX,
     AuraEffect,
     ChainEffect,
     ConvertEffect,
@@ -29,6 +27,7 @@ from isekai_oracle.skills import budget, clamps, proficiency
 from isekai_oracle.tests.helpers.effects import (
     SHAPE_AT_CLAMP_MAX,
     SHAPE_AT_CLAMP_MIN,
+    bare_shape_price,
     make_aura,
     make_chain,
     make_convert,
@@ -630,17 +629,6 @@ class TestResolveWithDrawback:
         ] * 3
 
 
-def _bare_shape_price(shape: ShapeEffect) -> float:
-    """The A7 price written out, in the implementation's left-to-right order so ``==`` holds exactly."""
-    return (
-        budget.SHAPE_PRICE_SCALE
-        * (shape.intensity / WORLD_SCALE_MAX)
-        * (shape.radius / SHAPE_RADIUS_MAX) ** 2
-        * (shape.duration_ticks / SHAPE_DURATION_TICKS_MAX)
-        * budget.TIMED_DISCOUNT
-    )
-
-
 def _shape_fields(shape: Effect) -> tuple[int, int, int]:
     assert isinstance(shape, ShapeEffect)
     return shape.radius, shape.intensity, shape.duration_ticks
@@ -667,8 +655,8 @@ class TestTheShapePrice:
     ) -> None:
         shape = make_shape(**overrides)
 
-        assert budget.normalize_effect(shape, tier=tier) == _bare_shape_price(shape)
-        assert budget.power_total([shape], tier=tier) == _bare_shape_price(shape)
+        assert budget.normalize_effect(shape, tier=tier) == bare_shape_price(shape)
+        assert budget.power_total([shape], tier=tier) == bare_shape_price(shape)
 
     def test_the_neutral_shape_prices_within_the_base_budget(self) -> None:
         """Invariant 2: the least powerful legal shape fits any budget."""

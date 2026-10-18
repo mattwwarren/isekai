@@ -10,8 +10,17 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from isekai_oracle.contract.common import DamageType, EffectForm, EffectOp
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
+from isekai_oracle.contract.common import DamageType, EffectForm, EffectOp, WORLD_SCALE_MAX
+from isekai_oracle.contract.effect import (
+    SHAPE_DURATION_TICKS_MAX,
+    SHAPE_RADIUS_MAX,
+    AuraEffect,
+    ChainEffect,
+    ConvertEffect,
+    Effect,
+    ShapeEffect,
+    SimpleEffect,
+)
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.skills import clamps
 
@@ -121,6 +130,17 @@ def make_aura(**overrides: object) -> AuraEffect:
 
 def make_shape(**overrides: object) -> ShapeEffect:
     return ShapeEffect.model_validate(SHAPE_DEFAULTS | overrides)
+
+
+def bare_shape_price(shape: ShapeEffect) -> float:
+    """The independent expected price for a shape's A7 product formula."""
+    return (
+        20.0
+        * (shape.intensity / WORLD_SCALE_MAX)
+        * (shape.radius / SHAPE_RADIUS_MAX) ** 2
+        * (shape.duration_ticks / SHAPE_DURATION_TICKS_MAX)
+        * 0.8
+    )
 
 
 def make_skill_doc(effects: Sequence[Effect] | None = None, **overrides: object) -> dict[str, Any]:
