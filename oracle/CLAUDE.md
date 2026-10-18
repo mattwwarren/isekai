@@ -505,12 +505,14 @@ list appears twice, once per setting, on purpose.
   (#739, `api/link_capabilities.py`; A7 adds no filter of its own).
 - Recorded mode has no capture of the flag-on prompt until the operator records
   one, so `validate_config` refuses `ISEKAI_SHAPE_EFFECTS=true` with
-  `ORACLE_MODEL_MODE=recorded`. In live mode it starts. Because
+  `ORACLE_MODEL_MODE=recorded`. Live mode also refuses it until tenant-scoped
+  rollout, isolated-process allowlisting, shadow-mode candidate logging and an
+  audited ungrant/rollback procedure are enforced. Because
   `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment,
   both settings on is reachable only in tests. Startup logs it once at INFO on
   the `Producer gates:` line, between `ISEKAI_TYPED_EFFECTS` and
   `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an operator decision taken after B9
-  (#701) lands and a live flag-on recording exists.
+  (#701) lands, those controls exist and a live flag-on recording exists.
 - The sim never sees a shape (no position model, D-SIM), so a shape-only skill
   always passes `check_balance` and the budget's price is the only gate on its
   power. A shape-bearing verdict is flagged `unmodeled` with the code-constant
