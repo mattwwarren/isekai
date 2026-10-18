@@ -80,4 +80,32 @@ static func resist_for(type: String, target_resist: Dictionary) -> float:
 func damage_multiplier(target_resist: Dictionary) -> float:
 	if damage_type.is_empty():
 		return 1.0
-	return 1.0 - resist_for(damage_type, target_resist)
+	return multiplier_for(damage_type, target_resist)
+
+
+## The multiplier a blow of `type` would carry against `target_resist`, with the
+## untyped guard left to the caller: 1 minus the clamped resistance. The one
+## formula `damage_multiplier` and `weakness_of` both read, so what observe
+## reveals can never drift from what a strike deals.
+static func multiplier_for(type: String, target_resist: Dictionary) -> float:
+	return 1.0 - resist_for(type, target_resist)
+
+
+## The one word observe reveals (RFC 0012 B5, D-TYPE): the type this body is most
+## weak to, "" when it has none. It is the type whose B4 multiplier is greatest
+## and above 1.0, so it names a type a strike really deals extra damage with. A
+## disabled type is skipped through `engine_type`: a `dark` weakness is legal in a
+## floor's table and B4 deals nothing extra with it, so revealing it would be a
+## lie. A tie goes to the earlier type in the contract's vocabulary, so every peer
+## reads one word from one table whatever order a replicated dictionary arrived in.
+static func weakness_of(target_resist: Dictionary) -> String:
+	var weakest := ""
+	var greatest := 1.0
+	for type: String in ContractLoader.damage_types():
+		if engine_type(type).is_empty():
+			continue
+		var multiplier := multiplier_for(type, target_resist)
+		if multiplier > greatest:
+			weakest = type
+			greatest = multiplier
+	return weakest
