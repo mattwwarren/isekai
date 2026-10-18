@@ -119,6 +119,16 @@ everything it holds, and the number it came back from is now told, body by
 body, and not only a line above (D-RETURN). What the surface does with that
 number is still to come: nothing stores it or reads it back into a rumor yet.
 
+## The Descent answers
+
+The Descent remembers what was done on a floor, and answers it. It is the same
+memory that names a floor for what happened there and fills it again once it is
+left (D-ASCENT). The doing is the body's and the answer comes back to it. The
+Chorus is neither: it watches the body, names the figure in what it did
+afterwards, and cannot act (D-CHORUS). Nothing here says what an answer is, how
+far it goes, or who gives it, and no prompt or check may require any of it
+(D-LORE).
+
 ## Voices
 
 0001 has two. The Chorus says *we*. A persona says *I*. The brief is a third:
