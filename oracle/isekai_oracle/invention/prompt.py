@@ -23,7 +23,13 @@ from isekai_oracle.contract.common import ATTRIBUTES, MotifKind, Outcome, Verb
 from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD, EventCtx
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN
-from isekai_oracle.contract.rotation import ROSTER_SHIFT_LIMIT
+from isekai_oracle.contract.rotation import (
+    LEAN_INTENSITY_MAX,
+    LEAN_INTENSITY_MIN,
+    LEAN_RESILIENCE_MAX,
+    LEAN_RESILIENCE_MIN,
+    ROSTER_SHIFT_LIMIT,
+)
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.invention.messages import chat_prompt
 from isekai_oracle.invention.schema import (
@@ -56,6 +62,13 @@ STAIR_RECORD_HEADING = "What has happened on this stair"
 Restated rather than imported: no module of this package may import the
 record's renderer (D-MEMORY), so the services render the slice and hand this
 package a string. A unit test holds the two headings equal.
+"""
+
+SHAPED_RECORD_HEADING = "What was shaped on this stair"
+"""The section what the previous run shaped is said under (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md).
+
+Mirrors ``run_summary.SHAPED_HEADING``, restated rather than imported for
+``STAIR_RECORD_HEADING``'s reason; a unit test holds the two equal.
 """
 
 
@@ -255,17 +268,24 @@ def _section(heading: str, body: str) -> str:
     return f"## {heading}\n{body}"
 
 
-def _system_message(voice: str, world_flavor: str, instruction: str, stair_record: str | None) -> str:
-    """A spoken-line system message: the voice, "The world", the stair section when there is one, the instruction.
+def _system_message(
+    voice: str, world_flavor: str, instruction: str, stair_record: str | None, shaped_record: str | None = None
+) -> str:
+    """A spoken-line system message: the voice, "The world", the record's sections when there are any, the instruction.
 
     The stair section goes after the world because the record is appended
     after ``world_flavor`` (RFC 0010 D-MEMORY), and only when ``stair_record``
     is set, so a prompt without one is byte-identical to the one built before
-    RFC 0010 A3 and every capture keyed on it stays findable (D-LLM).
+    RFC 0010 A3 and every capture keyed on it stays findable (D-LLM). The
+    shaped section follows it, only when ``shaped_record`` is set (the
+    rotation prompt's, RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md),
+    for the same reason.
     """
     sections = [voice, _section("The world", world_flavor)]
     if stair_record is not None:
         sections.append(_section(STAIR_RECORD_HEADING, stair_record))
+    if shaped_record is not None:
+        sections.append(_section(SHAPED_RECORD_HEADING, shaped_record))
     sections.append(instruction)
     return "\n\n".join(sections)
 
@@ -645,11 +665,19 @@ class RotationPromptInput:
     record to grow from is never asked. ``max_moves`` is the budget the format
     sentence states, passed in because the budget is ``floors``' and this
     package imports nothing from ``floors/``.
+
+    ``shaped_record`` is the body of the shaped section, without its heading:
+    what the previous run shaped, rendered by the services from the record
+    (``motifs/run_summary``) and handed in as a string, as ``stair_record`` is.
+    Set, the prompt says it under ``SHAPED_RECORD_HEADING`` and asks for a
+    lean (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md); ``None`` (the
+    default) builds the prompt byte for byte as it was before the lean.
     """
 
     world_flavor: str
     stair_record: str
     max_moves: int
+    shaped_record: str | None = None
 
 
 def build_rotation_prompt(prompt_input: RotationPromptInput) -> str:
@@ -664,29 +692,65 @@ def build_rotation_prompt(prompt_input: RotationPromptInput) -> str:
     so a reply outside the grammar reaches the validator and is refused there
     with its own code. The whole text is pinned by
     ``tests/fixtures/floor_gen/rotation_prompt_snapshot.txt``.
+
+    With a ``shaped_record`` three things are added and nothing moves: the
+    shaped section after the stair section, the lean's sentence after the
+    format sentence and a third user paragraph (RFC 0012 proposal D-LEAN, not
+    yet in ARCHITECTURE.md), pinned by ``rotation_prompt_shaped_snapshot.txt``.
     """
-    system = _system_message(
-        ROTATION_VOICE,
-        prompt_input.world_flavor,
-        (
-            'Return exactly one JSON object with one key, "moves", and no other output. '
-            f"The value is a list of at most {prompt_input.max_moves} entries, and an empty list is a good answer. "
-            'An entry is either {"op": "roster_mix", "floor": <floor number>, "shift": '
-            f"<number from -{ROSTER_SHIFT_LIMIT} to {ROSTER_SHIFT_LIMIT}>}}, which says a floor held more hostile "
-            'things (above zero) or fewer (below zero), or {"op": "add_standing", "floor": <floor number>, '
-            '"lineage": <name>}, which says one more person stands on a floor, kin to somebody the record says '
-            "was killed there. Use only supplied floor numbers and proper names."
-        ),
-        prompt_input.stair_record,
+    shaped = prompt_input.shaped_record
+    instruction = _rotation_instruction(prompt_input.max_moves)
+    paragraphs = [
+        "A run on the stair has ended, and word of what happened on it has gone round.",
+        "Say what the stair grew after that. Keep to what the record shows: a floor where much was lost may "
+        "hold more of what took it, and somebody killed on a floor may have kin who come to stand there.",
+    ]
+    if shaped is not None:
+        instruction = f"{instruction} {_lean_sentence(prompt_input.max_moves)}"
+        paragraphs.append(LEAN_PARAGRAPH)
+    system = _system_message(ROTATION_VOICE, prompt_input.world_flavor, instruction, prompt_input.stair_record, shaped)
+    return chat_prompt(system=system, user="\n\n".join(paragraphs))
+
+
+LEAN_PARAGRAPH = (
+    "Somebody who came down the stair shaped some of its floors, and the counts say how often, by type. "
+    "Say what each of those floors leaned toward afterwards, if it leaned at all, going by those counts."
+)
+"""The rotation prompt's third user paragraph, said only when the previous run shaped something.
+
+RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md. Checked against Lore 0002
+on 2026-10-18: the types are data, and none is mapped to a counter-type.
+"""
+
+
+def _rotation_instruction(max_moves: int) -> str:
+    """The rotation prompt's format sentence for the two ops every rotation may ask for."""
+    return (
+        'Return exactly one JSON object with one key, "moves", and no other output. '
+        f"The value is a list of at most {max_moves} entries, and an empty list is a good answer. "
+        'An entry is either {"op": "roster_mix", "floor": <floor number>, "shift": '
+        f"<number from -{ROSTER_SHIFT_LIMIT} to {ROSTER_SHIFT_LIMIT}>}}, which says a floor held more hostile "
+        'things (above zero) or fewer (below zero), or {"op": "add_standing", "floor": <floor number>, '
+        '"lineage": <name>}, which says one more person stands on a floor, kin to somebody the record says '
+        "was killed there. Use only supplied floor numbers and proper names."
     )
-    user = "\n\n".join(
-        [
-            "A run on the stair has ended, and word of what happened on it has gone round.",
-            "Say what the stair grew after that. Keep to what the record shows: a floor where much was lost may "
-            "hold more of what took it, and somebody killed on a floor may have kin who come to stand there.",
-        ]
+
+
+def _lean_sentence(max_moves: int) -> str:
+    """The lean's format sentence: its shape, its clamps and its types, each from the constant that holds it.
+
+    The types are ``enabled_damage_types()``, so a reserved type is never named.
+    """
+    types = ", ".join(member.value for member in enabled_damage_types())
+    return (
+        'A third kind of entry is {"op": "lean", "floor": <floor number>, "ambient": {"damage_type": '
+        f'<one of {types}>, "intensity": <whole number from {LEAN_INTENSITY_MIN} to {LEAN_INTENSITY_MAX}>}}, '
+        f'"resilience": <whole number from {LEAN_RESILIENCE_MIN} to {LEAN_RESILIENCE_MAX}>}}, which says what a '
+        "floor leaned toward after the run: the type and strength of what lingers on it (ambient) and how hard "
+        "it is to shape (resilience). Give ambient, resilience or both, leave out the one you do not give, and "
+        "never write null. Name only a floor listed under what was shaped. "
+        f"A lean is one of the at most {max_moves} entries, and a floor takes one lean at most."
     )
-    return chat_prompt(system=system, user=user)
 
 
 def build_conversation_prompt(prompt_input: ConversationPromptInput) -> str:
