@@ -1,0 +1,96 @@
+class_name StrikeSwing
+extends RefCounted
+
+## One strike, resolved on the authority: whether the blow reached its target,
+## what it cost the target, and the breadcrumbs the strike leaves on both bodies.
+## Stateless and static, like `GapCurve` and `RedRoll`. Moved out of
+## `VerbController` (#700), which sat at gdlint's `max-file-lines` ceiling;
+## `VerbController._apply` calls `resolve` for its strike branch and
+## `VerbController._resolve` calls `stamp` on the strike's Event.
+##
+## Typed strikes (RFC 0012 B4, D-TYPE, an RFC 0012 proposal not yet in
+## ARCHITECTURE.md): a landed blow's HP damage is multiplied by 1 minus the
+## target's resistance to the strike's type. `damage_type` here is always the
+## engine type (`Attack.engine_type`), so a disabled type arrives as "" and the
+## strike is untyped. An untyped strike's damage line is not multiplied at all.
+
+
+## Resolution order is i-frames, then height, then the defender's guard: a dodge
+## beats anything, a read of the tell beats the shape, and a block only ever
+## softens what already reached you. Each of the three is a `fail` before any
+## damage or resistance is read, so a weakness never defeats a dodge and a
+## resistance never rescues one. On a blow that lands: the folded power, times
+## the block column if the target is blocking, times `1 - resist` if typed.
+##
+## No rounding: `take_damage` and `credit_damage` take the float as it is, and
+## exhaustion is credited with the damage actually dealt, after resistance.
+static func resolve(
+	attacker: Actor, spec: VerbSpec, target: Actor, shape: String, damage_type: String
+) -> String:
+	if target == null:
+		return "fail"
+	var attack := Attack.from_shape(shape, spec.power, damage_type)
+	if target.is_iframe_active():
+		_stamp_strike(attacker, target, false)
+		return "fail"
+	if not attack.lands_on(target.height_layer):
+		_stamp_strike(attacker, target, false)
+		return "fail"
+	var guard: VerbController = target.verb_controller
+	if guard != null and guard.is_parrying() and guard.can_afford_parry():
+		guard.resolve_parry(attacker)
+		attacker.stagger(guard.verb_params.parry_stagger_ms)
+		_stamp_strike(attacker, target, false)
+		return "fail"
+	var multiplier := 1.0
+	if target.is_blocking() and guard != null:
+		multiplier = guard.modified_spec(VerbParams.BLOCK).power
+	_stamp_attacker(attacker, target)
+	var damage := attack.power * multiplier
+	if attack.damage_type != "":
+		damage *= attack.damage_multiplier(target.resist)
+	target.take_damage(damage, attacker.actor_id)
+	target.exhaustion_component.credit_damage(damage, target.hp_max)
+	_stamp_strike(attacker, target, true)
+	return "success"
+
+
+## Writes the strike's type onto its Event, and the resistance it met when the
+## blow landed. A no-op for an untyped strike, so its Event gains no key and its
+## key order is unchanged. `resist_applied` comes from `Attack.resist_for`, the
+## function the damage multiplier reads, so the Event never reports a figure the
+## damage did not use. Never on a blow that did not land: a dodge, a missed
+## height, a parry and a gate refusal read no resistance.
+static func stamp(event: Dictionary, damage_type: String, target: Actor, landed: bool) -> void:
+	if damage_type.is_empty():
+		return
+	event[ContractVocabulary.DAMAGE_TYPE_FIELD] = damage_type
+	if landed:
+		event[ContractVocabulary.EVENT_RESIST_APPLIED_FIELD] = Attack.resist_for(
+			damage_type, target.resist
+		)
+
+
+## Where this body's swing reached, left on the body that swung — the mirror of
+## `_stamp_attacker`, which leaves where a blow came from on the body that took
+## it. Stamped at every reachable exit, whiffs included: an arc that only drew
+## on a hit would teach the player nothing about the swings that missed, which
+## are the ones worth learning from.
+##
+## The `target == null` guard at the top of `resolve()` stays un-stamped —
+## `VerbController._gate()`'s range check already requires a non-null target for
+## a targeted verb, so there is no swing there to report.
+static func _stamp_strike(attacker: Actor, target: Actor, landed: bool) -> void:
+	attacker.last_strike_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
+	var toward := target.global_position - attacker.global_position
+	attacker.last_strike_direction = (
+		Vector2.RIGHT if toward.is_zero_approx() else toward.normalized()
+	)
+	attacker.last_strike_landed = landed
+
+
+## Where the blow came from, left on the body that took it. Only the knockback
+## lurch reads it, and only for its direction — this is not a relationship the
+## game models, it is one frame's worth of "that way".
+static func _stamp_attacker(attacker: Actor, target: Actor) -> void:
+	target.last_hit_from_position = attacker.global_position
