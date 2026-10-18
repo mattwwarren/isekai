@@ -807,9 +807,9 @@ ROTATION_REPLIES = Path(__file__).resolve().parents[1] / "fixtures" / "rotation"
 def rotation_reply(name: str) -> str:
     """An authored rotation-grammar reply (RFC 0010 A5), its ``_`` annotations dropped, as the JSON a model sends.
 
-    Every file under ``fixtures/rotation/replies/`` is labelled ``_provenance``
-    "authored for #533" (or "#705", for a lean) ", not a model capture": a live
-    capture is the operator's.
+    Every file under ``fixtures/rotation/replies/`` carries a ``_provenance``
+    saying it was authored for its ticket (#533, or #705 for a lean) and is not
+    a model capture: a live capture is the operator's.
     """
     document = validate.strip_underscore_keys(json.loads((ROTATION_REPLIES / f"{name}.json").read_text()))
     return json.dumps(document)
