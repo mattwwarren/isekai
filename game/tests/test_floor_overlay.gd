@@ -470,8 +470,13 @@ func test_the_overlay_does_not_change_what_a_floor_replays() -> void:
 ## writes replays the same with the overlay node as without it. Not compared
 ## against a single build: rebuilding floors legitimately repositions and
 ## re-spawns bodies, so the pair is the same route either way.
+## The floor is hazard-free, as in the test above: a heat `ambient` is a hazard
+## since RFC 0012 B10 and wears `ctx.hp_pct` and exhaustion down every beat, but
+## only on the arena that has the overlay node, so the pair would differ for that
+## reason and not for anything the overlay writes. `test_hazard_tick.gd` owns the
+## single-build hazard replay.
 func test_a_leave_and_return_replays_the_same_with_or_without_the_overlay() -> void:
-	var doc := TestSupport.overlay_floor_doc(HEAT)
+	var doc := TestSupport.overlay_floor_doc(null)
 	var with_overlay := _replay(doc, false, true)
 	var bare := _replay(doc, true, true)
 
