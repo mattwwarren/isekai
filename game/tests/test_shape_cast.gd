@@ -407,8 +407,13 @@ func test_a_cast_never_edits_the_floor_document_or_does_damage() -> void:
 
 	assert_int(_overlay().stored_count()).is_greater(0)
 	assert_dict(_arena.floor_state.floor_doc).is_equal(before)
-	assert_float(_enemy.hp).is_equal(_enemy.hp_max)
-	assert_float(_player.hp).is_equal(_player.hp_max)
+	# The cast itself does no damage. What each body lost is the one hazard tick
+	# (RFC 0012 B10) of the beat the dodge spent, on the cell written under it.
+	for body: Actor in [_enemy, _player]:
+		var at := body.global_position
+		assert_that(_overlay().terrain_at(at)).is_equal("heat")
+		var tick := HazardTick.damage_for(_overlay().intensity_at(at), body.resist, "heat")
+		assert_float(body.hp_max - body.hp).is_equal_approx(tick, 0.000001)
 
 
 # A source scan standing in for an RPC counter the engine lacks; replace it with a
