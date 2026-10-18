@@ -14,6 +14,10 @@ extends RefCounted
 ## and the shells that seat a condition in an effect's `when`, an aura's `when`
 ## or a motif's `where`. `leaf`, `split_ctx` and `motif_with_where` read no file
 ## and take no suite.
+##
+## `assert_vectors_dir_holds_only` is the guard a flat vectors directory's suite
+## runs on its one file, lifted out of `test_gap_curve.gd` so the bundled
+## `res://contract` fallback fails in one place.
 
 const EFFECT := "effect/valid/02_simple_mul_conditional.json"
 const AURA := "effect/valid/06_aura.json"
@@ -38,6 +42,28 @@ static func load_doc(suite: GdUnitTestSuite, path: String) -> Dictionary:
 	if not parsed is Dictionary:
 		return {}
 	return parsed
+
+
+## Asserts a flat vectors directory under the dev tree holds exactly
+## `file_name`: a missing or stray file fails here rather than shrinking the
+## suite, and a fallback to the bundled `res://contract`, which has no such
+## directory, fails loudly. `dir_format` takes the contract dir through `%s`, as
+## `"%s/fixtures/gap_curve"` does; `hint` says how to regenerate the file.
+static func assert_vectors_dir_holds_only(
+	suite: GdUnitTestSuite, dir_format: String, file_name: String, hint: String
+) -> void:
+	var dir_path := dir_format % ContractLoader.contract_dir()
+	var dir := DirAccess.open(dir_path)
+	(
+		suite
+		. assert_object(dir)
+		. override_failure_message("no vectors directory at %s; %s" % [dir_path, hint])
+		. is_not_null()
+	)
+	if dir == null:
+		return
+	var names: Array = Array(dir.get_files())
+	suite.assert_array(names).is_equal([file_name])
 
 
 static func fixture_paths(suite: GdUnitTestSuite, doc_type: String, kind: String) -> Array:

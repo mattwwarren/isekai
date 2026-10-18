@@ -50,29 +50,21 @@ func after_test() -> void:
 ## response window D-WINDOW removed: it is a column the fold still writes, so
 ## every case below still exercises the same trigger, gate and fold path.
 func _widening_skill(overrides: Dictionary = {}) -> Dictionary:
-	var base := {
-		"proficiency": 100.0,
-		"effects":
-		[
-			{
-				"target": "verb.dodge.range",
-				"op": "add",
-				"value": WIDENING,
-				"when": null,
-				"duration": "instant",
-			}
-		],
-	}
-	for key in overrides:
-		base[key] = overrides[key]
-	return TestSupport.make_skill(base)
-
-
-## The three dodges that complete `dodge_burst`'s pattern in history, leaving the
-## next dodge as the first one that resolves with a matching trigger behind it.
-func _prime_dodge_burst() -> void:
-	for _index in 3:
-		TestSupport.resolve_dodge(_player)
+	return (
+		TestSupport
+		. make_effect_skill(
+			[
+				{
+					"target": "verb.dodge.range",
+					"op": "add",
+					"value": WIDENING,
+					"when": null,
+					"duration": "instant",
+				}
+			],
+			overrides
+		)
+	)
 
 
 ## What the next dodge would fold to, read off `effective_spec` directly: no
@@ -99,7 +91,7 @@ func test_the_base_dodge_columns_are_what_these_tests_assume() -> void:
 
 func test_a_granted_skills_effect_widens_dodge_range_after_its_trigger_fires() -> void:
 	assert_bool(SkillLedger.apply_grant("player:interp", _widening_skill())).is_true()
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var event := TestSupport.resolve_dodge(_player)
 
@@ -128,7 +120,7 @@ func test_a_cooldown_turns_effect_changes_the_effective_cooldown() -> void:
 		}
 	)
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var interpreted := EffectInterpreter.effective_spec(
 		_player,
@@ -160,7 +152,7 @@ func test_a_cooldown_turns_skill_changes_how_many_turns_the_gate_refuses() -> vo
 		}
 	)
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var fired := TestSupport.resolve_dodge(_player)
 	_player.mana_component.reset()
@@ -193,7 +185,7 @@ func test_a_cooldown_turns_multiplier_scales_the_turn_count() -> void:
 		}
 	)
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var interpreted := EffectInterpreter.effective_spec(
 		_player,
@@ -249,7 +241,7 @@ func test_an_unsupported_cooldown_operation_is_ignored() -> void:
 
 
 func test_no_granted_skill_leaves_verb_resolution_unchanged() -> void:
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	TestSupport.resolve_dodge(_player)
 
@@ -278,7 +270,7 @@ func test_the_trigger_does_not_match_before_the_pattern_completes_in_history() -
 
 func test_a_skill_fire_stamps_the_skill_fired_breadcrumb() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 	assert_str(_player.last_skill_fired_id).is_empty()
 
 	TestSupport.resolve_dodge(_player)
@@ -289,7 +281,7 @@ func test_a_skill_fire_stamps_the_skill_fired_breadcrumb() -> void:
 
 func test_a_skill_fire_appends_the_skill_id_to_the_events_skills_fired_field() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 	var before: Dictionary = EventSink.events()[-1]
 
 	var fired := TestSupport.resolve_dodge(_player)
@@ -304,7 +296,7 @@ func test_a_skill_fire_appends_the_skill_id_to_the_events_skills_fired_field() -
 
 func test_an_unresolvable_trigger_never_fires_and_does_not_error() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill({"trigger": "no_such_motif"}))
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var event := TestSupport.resolve_dodge(_player)
 
@@ -319,7 +311,7 @@ func test_an_unresolvable_trigger_never_fires_and_does_not_error() -> void:
 
 func test_another_actors_skill_is_never_folded_into_this_ones_verb() -> void:
 	SkillLedger.apply_grant("player:other", _widening_skill())
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var event := TestSupport.resolve_dodge(_player)
 
@@ -347,7 +339,7 @@ func test_proficiency_scaling_matches_the_oracle_formula() -> void:
 		}
 	)
 	SkillLedger.apply_grant("player:interp", skill)
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var interpreted := EffectInterpreter.effective_spec(
 		_player,
@@ -366,7 +358,7 @@ func test_proficiency_scaling_matches_the_oracle_formula() -> void:
 
 func test_the_base_spec_is_never_mutated_by_a_fold() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	TestSupport.resolve_dodge(_player)
 
@@ -402,7 +394,7 @@ func test_verb_modifier_is_applied_before_a_skills_mul() -> void:
 	)
 	SkillLedger.apply_grant("player:interp", skill)
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"range": 30.0}})
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var interpreted := EffectInterpreter.effective_spec(
 		_player,
@@ -439,7 +431,7 @@ func test_a_skills_set_overrides_the_verb_modifier() -> void:
 	)
 	SkillLedger.apply_grant("player:interp", skill)
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"range": 30.0}})
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var interpreted := EffectInterpreter.effective_spec(
 		_player,
@@ -458,13 +450,13 @@ func test_a_skills_set_overrides_the_verb_modifier() -> void:
 
 ## The gate asks "can this actor afford this verb plus this skill", and the
 ## verb's real cost now includes its offset. 22 + 85 is 107 and never fires; the
-## modified 12 + 85 is 97 and does. `_prime_dodge_burst` leaves the pool near 78,
-## so it is refilled before the reading — otherwise the check would fail for the
-## wrong reason.
+## modified 12 + 85 is 97 and does. `TestSupport.prime_dodge_burst` leaves the
+## pool near 78, so it is refilled before the reading — otherwise the check would
+## fail for the wrong reason.
 func test_the_skill_mana_gate_reads_the_post_modifier_cost() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill({"costs": {"mana": 85.0}}))
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"cost": -10.0}})
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 	_player.mana_component.reset()
 
 	var interpreted := EffectInterpreter.effective_spec(
@@ -484,7 +476,7 @@ func test_the_skill_mana_gate_reads_the_post_modifier_cost() -> void:
 func test_the_base_spec_is_never_mutated_by_a_verb_modifier() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
 	_player.verb_controller.apply_verb_modifiers({"dodge": {"cooldown_turns": 2.0, "cost": -5.0}})
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	TestSupport.resolve_dodge(_player)
 
@@ -516,7 +508,7 @@ func test_an_effect_aimed_at_another_verb_is_not_folded_into_this_one() -> void:
 		}
 	)
 	SkillLedger.apply_grant("player:interp", skill)
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	TestSupport.resolve_dodge(_player)
 
@@ -543,7 +535,7 @@ func test_an_effect_whose_when_condition_is_unmet_is_not_folded() -> void:
 		}
 	)
 	SkillLedger.apply_grant("player:interp", skill)
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	TestSupport.resolve_dodge(_player)
 
@@ -588,7 +580,7 @@ func _terrain_gated_skill(when: Dictionary) -> Dictionary:
 func test_a_world_when_with_no_overlay_is_false_and_the_skill_still_resolves() -> void:
 	var skill := _terrain_gated_skill(TERRAIN_HEAT)
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 	_log = TestSupport.start_log_capture()
 	var resolved: Array = []
 
@@ -625,7 +617,7 @@ func test_a_world_when_with_no_overlay_is_false_and_the_skill_still_resolves() -
 func test_not_over_an_absent_world_field_folds_the_effect() -> void:
 	var skill := _terrain_gated_skill({"not": TERRAIN_HEAT})
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var event := TestSupport.resolve_dodge(_player)
 
@@ -643,7 +635,7 @@ func test_not_over_an_absent_world_field_folds_the_effect() -> void:
 func test_a_world_when_reads_the_world_and_never_the_event_ctx() -> void:
 	var skill := _terrain_gated_skill(TERRAIN_HEAT)
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 	var base := _player.verb_controller.verb_params.get_spec("dodge")
 
 	var from_world := EffectInterpreter.effective_spec(
@@ -671,7 +663,7 @@ func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -
 	# skill can never fire — the verb still resolves, unmodified.
 	var skill := _widening_skill({"costs": {"mana": 90.0}})
 	SkillLedger.apply_grant("player:interp", skill)
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var event := TestSupport.resolve_dodge(_player)
 
@@ -693,7 +685,7 @@ func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -
 func test_sufficient_mana_spends_both_the_verbs_own_cost_and_the_skills_flat_cost() -> void:
 	var skill := _widening_skill({"costs": {"mana": 10.0}})
 	SkillLedger.apply_grant("player:interp", skill)
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	var event := TestSupport.resolve_dodge(_player)
 
@@ -710,7 +702,7 @@ func test_a_skill_with_no_mana_cost_charges_only_the_verb() -> void:
 	# `costs: {}` and `costs: {"mana": 0}` are indistinguishable in the schema
 	# and must behave identically.
 	SkillLedger.apply_grant("player:interp", _widening_skill())
-	_prime_dodge_burst()
+	TestSupport.prime_dodge_burst(_player)
 
 	TestSupport.resolve_dodge(_player)
 
