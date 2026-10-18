@@ -13,8 +13,10 @@ suites, so none of them keeps a private copy. ``death_to_refresh_scenario``
 loads one scenario of the death-to-refresh pair (#587), a flat directory beside
 the document types that no matrix judges (``contract/README.md``).
 ``gap_curve_vectors`` loads the gap curve's golden vectors (RFC 0012 A1), the
-same kind of flat directory, and ``condition_vectors`` the shared Condition
-tree's (RFC 0012 B7).
+same kind of flat directory, ``condition_vectors`` the shared Condition
+tree's (RFC 0012 B7), and ``strike_typing_vectors`` the typed strike's (RFC
+0012 B4), its effects built by ``make_simple`` and its arenas by
+``stats.arena_for``.
 
 ``refusal`` was lifted out of ``tests/unit/contract/test_floor_stat_block.py``
 the same way, and generalised from its hard-coded ``Floor``: the shape-effect
@@ -33,7 +35,11 @@ from dataclasses import dataclass
 import pytest
 from pydantic import BaseModel, JsonValue, ValidationError
 
+from isekai_oracle.balance import stats
 from isekai_oracle.contract import validate
+from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.effect import SimpleEffect
+from isekai_oracle.tests.helpers.effects import make_simple
 
 DOWNED_FIXTURE = "23_downed.json"
 PANEL_FIXTURE = "25_panel_struggle.json"
@@ -275,6 +281,91 @@ def condition_vectors() -> tuple[ConditionVector, ...]:
             ConditionVector(id=case_id, placement=placement, condition=condition, ctx=ctx, expect=expect, motif=motif)
         )
     return tuple(cases)
+
+
+STRIKE_TYPING_DIR = validate.FIXTURE_DIR / "strike_typing"
+STRIKE_TYPING_VECTOR_FILE = "01_vectors.json"
+"""The one vector file by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+@dataclass(frozen=True)
+class StrikeTypeCase:
+    """One golden typing case: a skill's simple effects in submission order and the type its strike carries."""
+
+    id: str
+    effects: tuple[SimpleEffect, ...]
+    expect_type: str | None
+
+
+@dataclass(frozen=True)
+class StrikeMultiplierCase:
+    """One golden multiplier case: the arena a typed (or untyped) strike fights in and its HP damage multiplier.
+
+    The arena comes from ``stats.arena_for``, so its ``strike_type`` is the real
+    ``strike_damage_type`` of the row's one effect, never assembled by hand.
+    """
+
+    id: str
+    arena: stats.Arena
+    expect_multiplier: float
+
+
+@dataclass(frozen=True)
+class StrikeTypingVectors:
+    """The typed-strike vectors (RFC 0012 B4): the disabled types, the typing rows and the multiplier rows."""
+
+    disabled: tuple[str, ...]
+    type_cases: tuple[StrikeTypeCase, ...]
+    multiplier_cases: tuple[StrikeMultiplierCase, ...]
+
+
+def _type_case(raw: JsonValue) -> StrikeTypeCase:
+    assert isinstance(raw, dict)
+    case_id = raw["id"]
+    raw_effects = raw["effects"]
+    expect_type = raw["expect_type"]
+    assert isinstance(case_id, str)
+    assert isinstance(raw_effects, list)
+    assert expect_type is None or isinstance(expect_type, str)
+    effects: list[SimpleEffect] = []
+    for raw_effect in raw_effects:
+        assert isinstance(raw_effect, dict)
+        # The file omits ``duration``, which only this model needs: ``make_simple``'s defaults supply it.
+        effects.append(make_simple(**raw_effect))
+    return StrikeTypeCase(id=case_id, effects=tuple(effects), expect_type=expect_type)
+
+
+def _multiplier_case(raw: JsonValue) -> StrikeMultiplierCase:
+    assert isinstance(raw, dict)
+    case_id = raw["id"]
+    damage_type = raw.get("damage_type")
+    resist = raw["resist"]
+    assert isinstance(case_id, str)
+    assert damage_type is None or isinstance(damage_type, str)
+    assert isinstance(resist, dict)
+    effects = [make_simple(damage_type=damage_type)] if damage_type is not None else [make_simple()]
+    arena = stats.arena_for(
+        effects, tier=0, enemy_resist={DamageType(key): _number(value) for key, value in resist.items()}
+    )
+    return StrikeMultiplierCase(id=case_id, arena=arena, expect_multiplier=_number(raw["expect_multiplier"]))
+
+
+def strike_typing_vectors() -> StrikeTypingVectors:
+    """The typed-strike vectors, annotations stripped, effects and arenas built as the sim builds them."""
+    document = validate.strip_underscore_keys(json.loads((STRIKE_TYPING_DIR / STRIKE_TYPING_VECTOR_FILE).read_text()))
+    assert isinstance(document, dict)
+    disabled = document["disabled"]
+    raw_type_cases = document["type_cases"]
+    raw_multiplier_cases = document["multiplier_cases"]
+    assert isinstance(disabled, list)
+    assert all(isinstance(value, str) for value in disabled)
+    assert isinstance(raw_type_cases, list)
+    assert isinstance(raw_multiplier_cases, list)
+    return StrikeTypingVectors(
+        disabled=tuple(str(value) for value in disabled),
+        type_cases=tuple(_type_case(raw) for raw in raw_type_cases),
+        multiplier_cases=tuple(_multiplier_case(raw) for raw in raw_multiplier_cases),
+    )
 
 
 def downed_sequence(option: str) -> list[dict[str, JsonValue]]:
