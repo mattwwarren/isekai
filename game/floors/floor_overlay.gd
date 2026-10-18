@@ -179,6 +179,17 @@ func sync_to_peer(peer_id: int) -> void:
 	_receive_snapshot.rpc_id(peer_id, peer_id, Arena.floor_index_of(self), snapshot())
 
 
+## Sends every connected peer the whole overlay, one `sync_to_peer` each, on the
+## same reliable path: how a live write reaches clients (RFC 0012 B9, an RFC 0012
+## proposal), once per resolution that wrote. The authority's to send; offline
+## and on a replica it sends nothing.
+func sync_to_all_peers() -> void:
+	if not _is_networked() or not is_multiplayer_authority():
+		return
+	for peer_id in multiplayer.get_peers():
+		sync_to_peer(int(peer_id))
+
+
 ## How many cells are stored, live or not yet pruned. For the cap and for suites;
 ## the container itself is never handed out.
 func stored_count() -> int:

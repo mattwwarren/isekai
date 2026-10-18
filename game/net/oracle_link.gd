@@ -184,6 +184,7 @@ func _ready() -> void:
 	EventSink.meditate_submitted.connect(_on_meditate_submitted)
 	EventSink.returned_submitted.connect(_on_returned_submitted)
 	EventSink.run_ended_submitted.connect(_on_run_ended_submitted)
+	EventSink.world_shaped_submitted.connect(_on_world_shaped_submitted)
 
 
 ## Same argument order as `FloorLoader.configure`, and pointed at the same
@@ -772,3 +773,14 @@ func _on_run_ended_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
 	_buffer.enqueue(ContractLinkChecks.TYPE_RUN_ENDED, _with_epoch(payload))
+
+
+## Buffered like a death and stamped with this process's epoch (#335), so the
+## oracle's fold of a `shape` effect's cells into the run record (RFC 0012 A8,
+## an RFC 0012 proposal) is idempotent across a resend. A report, not a frame
+## that closes a run, so it is not in `TERMINAL_FRAME_TYPES`; whether it is
+## written at all is the capability gate's (`_flush`).
+func _on_world_shaped_submitted(payload: Dictionary) -> void:
+	if _buffer == null:
+		return
+	_buffer.enqueue(ContractLinkChecks.TYPE_WORLD_SHAPED, _with_epoch(payload))
