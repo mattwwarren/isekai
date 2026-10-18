@@ -150,9 +150,7 @@ func submit_run_ended(payload: Dictionary) -> bool:
 func submit_world_shaped(payload: Dictionary) -> bool:
 	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_WORLD_SHAPED, payload)
 	if not errors.is_empty():
-		push_error(
-			"world_shaped: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)]
-		)
+		push_error("world_shaped: %s rejected: %s" % [str(payload.get("actor", "?")), str(errors)])
 		return false
 	print(world_shaped_log_line(payload))
 	world_shaped_submitted.emit(payload)

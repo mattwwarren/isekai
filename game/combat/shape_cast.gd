@@ -51,14 +51,17 @@ static func after_resolution(
 		var count := write(actor, shape) if landed else 0
 		wrote = wrote or count > 0
 		# The type goes verbatim: `dark` and `light` included, never neutralised.
-		EventSink.submit_world_shaped(
-			{
-				"actor": actor.actor_id,
-				"floor": Arena.floor_index_of(actor),
-				"damage_type": str(shape["damage_type"]),
-				"cell_count": count,
-				"t_ticks": Arena.now_tick_of(actor),
-			}
+		(
+			EventSink
+			. submit_world_shaped(
+				{
+					"actor": actor.actor_id,
+					"floor": Arena.floor_index_of(actor),
+					"damage_type": str(shape["damage_type"]),
+					"cell_count": count,
+					"t_ticks": Arena.now_tick_of(actor),
+				}
+			)
 		)
 	if wrote:
 		arena.floor_overlay.sync_to_all_peers()

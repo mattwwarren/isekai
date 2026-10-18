@@ -102,7 +102,9 @@ func test_a_client_write_seed_or_clear_changes_nothing() -> void:
 
 	assert_int(_client().write_cells([CELL], "dark", 50, FloorOverlay.NO_EXPIRY)).is_equal(0)
 	_client().seed_from_floor(
-		TestSupport.overlay_floor_doc({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
+		TestSupport.overlay_floor_doc(
+			{FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70}
+		)
 	)
 	_client().clear()
 
@@ -128,7 +130,9 @@ func test_a_client_build_neither_seeds_nor_clears() -> void:
 	assert_bool(_client().apply_snapshot(_net.client_arena.floor_index, stale)).is_true()
 
 	_net.client_arena.build_floor(
-		TestSupport.overlay_floor_doc({FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70})
+		TestSupport.overlay_floor_doc(
+			{FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70}
+		)
 	)
 
 	assert_dict(_client().snapshot()).is_equal(stale)
@@ -201,7 +205,9 @@ func test_a_live_cast_reaches_a_connected_client_by_snapshot() -> void:
 	var before := _server().stored_count()
 	EventSink.world_shaped_submitted.connect(_on_world_shaped)
 
-	ShapeCast.after_resolution(body, [TestSupport.make_shape_effect()], {"outcome": "success"}, true)
+	ShapeCast.after_resolution(
+		body, [TestSupport.make_shape_effect()], {"outcome": "success"}, true
+	)
 	await _net.pump_until(_net.overlay_synced)
 
 	assert_array(_frames).has_size(1)
@@ -267,4 +273,3 @@ func _server() -> FloorOverlay:
 
 func _client() -> FloorOverlay:
 	return _net.client_arena.floor_overlay
-

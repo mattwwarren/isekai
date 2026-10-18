@@ -337,8 +337,9 @@ How an absent field evaluates, and where a world field is read from, is in
 
 ## The shape effect, the floor's ambient and resilience, and the world_shaped frame (RFC 0012 proposal, S4)
 
-Three additions, all reader-first. Nothing emits the `world_shaped` frame yet.
-Only a rotation's `lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in
+Three additions, all reader-first. The game emits the `world_shaped` frame from
+a `shape` effect (B9, #701, RFC 0012 proposal), while nothing on the game side
+generates a floor's `ambient` or `resilience` yet. Only a rotation's `lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in
 ARCHITECTURE.md), produced only behind `ISEKAI_ROTATION_MOVES`, generates a
 floor's `ambient` or `resilience`; the oracle offers the model a `shape` effect
 only while `ISEKAI_SHAPE_EFFECTS` is on (A7, #695, default off).
@@ -555,8 +556,12 @@ Rolling deploy (a reader-first boundary, taken once):
   `ISEKAI_SHAPE_EFFECTS` on, the model can invent a shape skill, and a grant or
   offer carrying one reaches only a game that listed `shape_effect`. A7 adds no
   filter of its own; it relies on this one, and its tests run it with the
-  setting on. The `world_shaped` gate stays dormant until B9 (#701) and A9
-  (#705) emit. Tests prove both gates.
+  setting on. The `world_shaped` gate is live from B9 (#701, RFC 0012
+  proposal): the game emits the frame from a `shape` effect, and A9 (#705)
+  reads what the oracle folds from it. Roll the B9 game build out only after
+  every oracle instance runs the A8 (#699) build: the closed capability enum
+  has no member for A8, so an oracle built between #739 and A8 passes the gate
+  but loses the counts. Tests prove both gates.
 
 Every later gated frame or form is then mechanical:
 

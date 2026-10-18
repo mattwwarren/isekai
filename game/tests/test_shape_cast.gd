@@ -87,7 +87,7 @@ func test_written_value_rounds_and_floors_at_one() -> void:
 
 
 func test_a_success_writes_the_gap_scaled_disc_on_the_run_clock() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 
 	var event := _cast("dodge")
 
@@ -113,7 +113,7 @@ func test_a_success_writes_the_gap_scaled_disc_on_the_run_clock() -> void:
 
 func test_low_resilience_writes_a_larger_and_more_intense_region_than_high() -> void:
 	_player.attributes = {"dex": 50.0}
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 
 	var low := _cast_on({"resilience": 10})
 	var high := _cast_on({"resilience": 90})
@@ -125,7 +125,7 @@ func test_low_resilience_writes_a_larger_and_more_intense_region_than_high() -> 
 
 
 func test_a_stronger_caster_writes_more_against_the_same_floor() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 
 	_player.attributes = {"dex": 90.0}
 	var strong := _cast_on({})
@@ -146,7 +146,7 @@ func test_the_governing_attribute_is_the_riding_verbs() -> void:
 	var by_verb := {}
 	for verb: String in ["dodge", "strike", "deceive", "persuade"]:
 		SkillLedger.clear()
-		_grant([TestSupport.make_shape_effect({"verb": verb})])
+		_prime_and_grant([TestSupport.make_shape_effect({"verb": verb})])
 		_overlay().clear()
 		var event := _cast(verb, aim)
 		assert_str(event["outcome"]).override_failure_message(verb).is_equal("success")
@@ -158,7 +158,7 @@ func test_the_governing_attribute_is_the_riding_verbs() -> void:
 
 
 func test_absent_resilience_reads_neutral_and_an_explicit_zero_stays_zero() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 
 	assert_array(_cast_on({})).is_equal([29, 20])
 	assert_array(_cast_on({"resilience": 0})).is_equal([81, 35])
@@ -187,7 +187,7 @@ func test_a_failed_roll_writes_nothing_and_the_event_records_the_roll() -> void:
 	var raise := {
 		"target": "verb.crouch.cost", "op": "add", "value": 10, "when": null, "duration": "instant"
 	}
-	_grant([TestSupport.make_shape_effect({"verb": "crouch"}), raise])
+	_prime_and_grant([TestSupport.make_shape_effect({"verb": "crouch"}), raise])
 	_player.cooldowns.clear()
 	TestSupport.force_red_failure(_player)
 	_order = []
@@ -208,7 +208,7 @@ func test_a_failed_roll_writes_nothing_and_the_event_records_the_roll() -> void:
 ## (the skill mana gate), so nothing is cast and only the verb's Event records the
 ## roll.
 func test_a_pool_in_the_red_fires_no_skill_so_no_shape_is_cast() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 	_player.cooldowns.clear()
 	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	_order = []
@@ -223,7 +223,7 @@ func test_a_pool_in_the_red_fires_no_skill_so_no_shape_is_cast() -> void:
 
 
 func test_a_whiffed_strike_writes_nothing_and_still_reports_zero() -> void:
-	_grant([TestSupport.make_shape_effect({"verb": "strike"})])
+	_prime_and_grant([TestSupport.make_shape_effect({"verb": "strike"})])
 	_enemy.open_iframes()
 
 	var event := _cast("strike", {"target": _enemy})
@@ -236,7 +236,9 @@ func test_a_whiffed_strike_writes_nothing_and_still_reports_zero() -> void:
 
 
 func test_a_hard_refusal_emits_nothing_and_writes_nothing() -> void:
-	_grant([TestSupport.make_shape_effect(), TestSupport.make_shape_effect({"verb": "strike"})])
+	_prime_and_grant(
+		[TestSupport.make_shape_effect(), TestSupport.make_shape_effect({"verb": "strike"})]
+	)
 
 	TestSupport.place_at_edge_gap(_enemy, _player, 500.0)
 	var out_of_range := _cast("strike", {"target": _enemy})
@@ -257,7 +259,7 @@ func test_a_hard_refusal_emits_nothing_and_writes_nothing() -> void:
 
 
 func test_out_of_combat_a_shape_casts_without_a_roll() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 	_enemy.global_position = Vector2(5000.0, 0.0)
 
 	var event := _cast("dodge")
@@ -289,7 +291,7 @@ func test_two_shape_skills_on_one_verb_give_two_frames_in_ledger_order() -> void
 
 
 func test_a_shape_on_another_verb_is_not_cast() -> void:
-	_grant([TestSupport.make_shape_effect({"verb": "strike"})])
+	_prime_and_grant([TestSupport.make_shape_effect({"verb": "strike"})])
 
 	var event := _cast("dodge")
 
@@ -299,7 +301,7 @@ func test_a_shape_on_another_verb_is_not_cast() -> void:
 
 
 func test_the_event_precedes_the_frame_and_they_share_a_tick() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 
 	var event := _cast("dodge")
 
@@ -313,7 +315,7 @@ func test_the_event_precedes_the_frame_and_they_share_a_tick() -> void:
 	for damage_type: String in ["dark", "light"]:
 		SkillLedger.clear()
 		_overlay().clear()
-		_grant([TestSupport.make_shape_effect({"damage_type": damage_type})])
+		_prime_and_grant([TestSupport.make_shape_effect({"damage_type": damage_type})])
 		_cast("dodge")
 		assert_str(_frames()[0]["damage_type"]).is_equal(damage_type)
 		assert_that(_overlay().terrain_at(_player.global_position)).is_equal(damage_type)
@@ -322,7 +324,7 @@ func test_the_event_precedes_the_frame_and_they_share_a_tick() -> void:
 func test_the_cap_drops_the_outer_ring() -> void:
 	_player.attributes = {"dex": 100.0}
 	_arena.floor_state.floor_doc = {"resilience": 0}
-	_grant([TestSupport.make_shape_effect({"radius": 12})])
+	_prime_and_grant([TestSupport.make_shape_effect({"radius": 12})])
 	var disc := ShapeCast.disc(FloorOverlay.cell_of(_player.global_position), 12)
 	var room := FloorOverlay.MAX_CELLS - 100
 	assert_int(_overlay().write_cells(_far_cells(room), "chill", 10, -1)).is_equal(room)
@@ -347,7 +349,7 @@ func test_the_cap_drops_the_outer_ring() -> void:
 
 
 func test_the_run_clock_not_the_wall_clock_stamps_expiry() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 	_overlay().seed_from_floor(TestSupport.overlay_floor_doc(SHOCK))
 	TestSupport.set_tick(_arena, 500)
 
@@ -363,7 +365,7 @@ func test_the_run_clock_not_the_wall_clock_stamps_expiry() -> void:
 
 
 func test_two_identical_casts_leave_identical_snapshots() -> void:
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 	TestSupport.set_tick(_arena, 100)
 	_cast("dodge")
 	var first := _overlay().snapshot()
@@ -384,7 +386,9 @@ func test_a_bare_fixture_without_an_arena_skips_silently() -> void:
 	_order = []
 
 	var event := TestSupport.resolve_dodge(bare)
-	ShapeCast.after_resolution(bare, [TestSupport.make_shape_effect()], {"outcome": "success"}, true)
+	ShapeCast.after_resolution(
+		bare, [TestSupport.make_shape_effect()], {"outcome": "success"}, true
+	)
 
 	assert_str(event["outcome"]).is_equal("success")
 	assert_array(event["skills_fired"]).contains_exactly(["skill:shape"])
@@ -397,7 +401,7 @@ func test_a_cast_never_edits_the_floor_document_or_does_damage() -> void:
 	doc["resilience"] = 30
 	_arena.floor_state.floor_doc = doc
 	var before := doc.duplicate(true)
-	_grant([TestSupport.make_shape_effect()])
+	_prime_and_grant([TestSupport.make_shape_effect()])
 
 	_cast("dodge")
 
@@ -428,9 +432,9 @@ func test_the_snapshot_is_sent_once_at_the_end_not_per_effect() -> void:
 	assert_bool(body.contains("sync_to_all_peers")).is_false()
 
 
-## Primes the trigger, then grants `effects` as `skill:shape`, in that order, so
-## no priming dodge fires it.
-func _grant(effects: Array) -> void:
+## `TestSupport.prime_dodge_burst`, then `TestSupport.grant_to` of `effects` as
+## `skill:shape`, in that order, so no priming dodge fires it.
+func _prime_and_grant(effects: Array) -> void:
 	TestSupport.prime_dodge_burst(_player)
 	assert_bool(TestSupport.grant_to(_player, effects)).is_true()
 

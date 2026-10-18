@@ -67,9 +67,11 @@ func test_an_invalid_payload_is_refused_and_emits_nothing() -> void:
 		PAYLOAD.merged({"actor": ""}, true),
 	]
 	for payload: Dictionary in invalid:
-		assert_bool(EventSink.submit_world_shaped(payload)).override_failure_message(
-			str(payload)
-		).is_false()
+		(
+			assert_bool(EventSink.submit_world_shaped(payload))
+			. override_failure_message(str(payload))
+			. is_false()
+		)
 
 	assert_array(_seen).is_empty()
 	assert_array(EventSink.events()).is_empty()

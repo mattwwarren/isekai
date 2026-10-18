@@ -139,7 +139,8 @@ on hostiles" records the hazard.
 
 RFC 0012 proposal S4 adds the same kind of boundary three times: a floor's
 optional `ambient` and `resilience`, the `shape` effect form, and the
-game-to-oracle `world_shaped` link frame. Nothing emits the frame yet. Only a
+game-to-oracle `world_shaped` link frame. The game now emits the frame from a
+`shape` effect (B9, #701, RFC 0012 proposal). Only a
 rotation's `lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in
 ARCHITECTURE.md; see the rotation grammar below) generates a floor's `ambient`
 or `resilience`, through `build_remembered_floor_document`'s moves; plain
@@ -198,9 +199,9 @@ fold's own transaction, and a lost claim rolls back and logs
 rotation job (`services/generation_job_service.py`); see the rotation grammar
 below.
 Rolling deploy: an oracle that predates A8 drops `shaped` on its next fold
-write while the claim row survives, so a lost count is never retried; nothing
-emits `world_shaped` until B9 (#701), whose deploy must follow every oracle
-instance's upgrade to A8.
+write while the claim row survives, so a lost count is never retried; the game
+emits `world_shaped` from B9 (#701, RFC 0012 proposal), and B9's deploy must
+follow every oracle instance's upgrade to A8.
 
 Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
 with `ISEKAI_SPAWN_ATTRIBUTES` on (default off; see Settings). Each body's block

@@ -289,9 +289,8 @@ func test_governing_value_is_the_mean_of_every_governing_attribute() -> void:
 func test_an_absent_key_reads_neutral() -> void:
 	assert_float(ActorAttributes.governing_value({}, "dodge")).is_equal(50.0)
 	assert_float(ActorAttributes.governing_value({"cha": 90.0}, "deceive")).is_equal(70.0)
-	(
-		assert_float(ActorAttributes.governing_value({"dex": 99.0}, "fly"))
-		. is_equal(ActorAttributes.NEUTRAL)
+	assert_float(ActorAttributes.governing_value({"dex": 99.0}, "fly")).is_equal(
+		ActorAttributes.NEUTRAL
 	)
 
 

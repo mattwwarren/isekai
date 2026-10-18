@@ -74,8 +74,10 @@ func test_a_stored_cell_overrides_the_baseline_and_an_expired_one_falls_back() -
 	assert_int(_overlay.write_cells([CELL], "chill", 10, 5)).is_equal(1)
 
 	assert_dict(_overlay.cell_at(inside)).is_equal({"damage_type": "chill", "intensity": 10})
-	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL + Vector2i.RIGHT))).is_equal("heat")
-	TestSupport.set_tick(_arena,5)
+	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL + Vector2i.RIGHT))).is_equal(
+		"heat"
+	)
+	TestSupport.set_tick(_arena, 5)
 	assert_dict(_overlay.cell_at(inside)).is_equal(HEAT)
 
 
@@ -85,7 +87,7 @@ func test_expiry_is_read_lazily_against_the_run_clock() -> void:
 	_overlay.write_cells([CELL], "shock", 20, 10)
 	_overlay.write_cells([lasting], "chill", 30, FloorOverlay.NO_EXPIRY)
 
-	TestSupport.set_tick(_arena,9)
+	TestSupport.set_tick(_arena, 9)
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL))).is_equal("shock")
 	# Physics frames with the tick held change nothing: there is no sweep.
 	await _advance_frames(3)
@@ -93,10 +95,10 @@ func test_expiry_is_read_lazily_against_the_run_clock() -> void:
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL))).is_equal("shock")
 
 	# `now >= expires_at_tick` is expired, as `FloorState.is_respawn_due` reads it.
-	TestSupport.set_tick(_arena,10)
+	TestSupport.set_tick(_arena, 10)
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL))).is_null()
 	assert_int(_overlay.intensity_at(TestSupport.cell_center(CELL))).is_equal(0)
-	TestSupport.set_tick(_arena,1_000_000)
+	TestSupport.set_tick(_arena, 1_000_000)
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(lasting))).is_equal("chill")
 	# Expiry itself stores nothing; the next write is what prunes.
 	assert_int(_overlay.stored_count()).is_equal(2)
@@ -111,14 +113,16 @@ func test_write_cells_counts_distinct_cells_and_the_last_write_wins() -> void:
 	assert_int(_overlay.write_cells([CELL, CELL, other], "heat", 10, -1)).is_equal(2)
 	assert_int(_overlay.write_cells([CELL], "chill", 20, -1)).is_equal(1)
 
-	assert_dict(_overlay.cell_at(TestSupport.cell_center(CELL))).is_equal({"damage_type": "chill", "intensity": 20})
+	assert_dict(_overlay.cell_at(TestSupport.cell_center(CELL))).is_equal(
+		{"damage_type": "chill", "intensity": 20}
+	)
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(other))).is_equal("heat")
 	assert_int(_overlay.stored_count()).is_equal(2)
 
 
 func test_an_empty_type_a_zero_intensity_or_a_born_expired_cell_writes_nothing() -> void:
 	_arena.build_floor(TestSupport.overlay_floor_doc({}))
-	TestSupport.set_tick(_arena,5)
+	TestSupport.set_tick(_arena, 5)
 
 	assert_int(_overlay.write_cells([CELL], "", 10, -1)).is_equal(0)
 	assert_int(_overlay.write_cells([CELL], "heat", 0, -1)).is_equal(0)
@@ -146,7 +150,7 @@ func test_expired_cells_are_pruned_before_the_cap_is_counted() -> void:
 	_overlay.write_cells(_cells(FloorOverlay.MAX_CELLS), "heat", 10, 10)
 	assert_int(_overlay.write_cells([Vector2i(-1, -1)], "heat", 10, -1)).is_equal(0)
 
-	TestSupport.set_tick(_arena,10)
+	TestSupport.set_tick(_arena, 10)
 
 	assert_int(_overlay.write_cells([Vector2i(-1, -1)], "heat", 10, -1)).is_equal(1)
 	assert_int(_overlay.stored_count()).is_equal(1)
@@ -159,7 +163,9 @@ func test_dark_and_light_are_stored_verbatim() -> void:
 	_overlay.write_cells([CELL + Vector2i.RIGHT], "light", 60, -1)
 
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL))).is_equal("dark")
-	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL + Vector2i.RIGHT))).is_equal("light")
+	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL + Vector2i.RIGHT))).is_equal(
+		"light"
+	)
 	assert_int(_overlay.intensity_at(TestSupport.cell_center(CELL + Vector2i.RIGHT))).is_equal(60)
 
 
@@ -223,7 +229,7 @@ func test_snapshot_lists_live_cells_sorted_by_x_then_y() -> void:
 	_overlay.write_cells([Vector2i(3, 1)], "heat", 10, -1)
 	_overlay.write_cells([Vector2i(1, 5), Vector2i(1, 2)], "chill", 20, 50)
 	_overlay.write_cells([Vector2i(0, 0)], "shock", 30, 4)
-	TestSupport.set_tick(_arena,4)
+	TestSupport.set_tick(_arena, 4)
 
 	(
 		assert_dict(_overlay.snapshot())
