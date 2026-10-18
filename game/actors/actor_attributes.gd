@@ -38,11 +38,45 @@ const LCK := "lck"
 const ATTRIBUTE_KEYS := [DEX, STR, WIS, CHA, CON, LCK]
 const ATTRIBUTES_KEY: String = ContractFloorChecks.STAT_BLOCK_KEYS[0]
 const RESIST_KEY: String = ContractFloorChecks.STAT_BLOCK_KEYS[1]
+## Which attributes govern which verb, in the oracle's order: a port of
+## `oracle/isekai_oracle/domain/credit.py:153` `GOVERNING_VERBS`, read by a
+## `shape` effect's gap (RFC 0012 B9, D-GAP, an RFC 0012 proposal). `deceive` is
+## under both `wis` and `cha`, and reads their mean. No fixture is shared with the
+## oracle, so `test_actor_attributes.gd` pins it as literals.
+const GOVERNING_VERBS := {
+	DEX: ["dodge", "jump", "sneak", "parry"],
+	STR: ["strike", "block", "sprint"],
+	WIS: ["observe", "crouch", "deceive"],
+	CHA: ["persuade", "intimidate", "deceive", "soothe"],
+}
 
 
 ## `key`'s value in `store`, or `NEUTRAL` when the store does not hold it.
 static func value(store: Dictionary, key: String) -> float:
 	return float(store.get(key, NEUTRAL))
+
+
+## Every attribute whose `GOVERNING_VERBS` list holds `verb`, in table order:
+## every match rather than the first, as the oracle's `governing_attributes`.
+static func governing_attributes(verb: String) -> Array:
+	var found: Array = []
+	for attribute: String in GOVERNING_VERBS:
+		if verb in GOVERNING_VERBS[attribute]:
+			found.append(attribute)
+	return found
+
+
+## The figure `verb` reads from `store`: the mean of `value` over every attribute
+## governing it, the oracle's `governing_attribute_value` rule. Total over the
+## thirteen verbs; a name outside them reads `NEUTRAL`.
+static func governing_value(store: Dictionary, verb: String) -> float:
+	var attributes := governing_attributes(verb)
+	if attributes.is_empty():
+		return NEUTRAL
+	var total := 0.0
+	for attribute: String in attributes:
+		total += value(store, attribute)
+	return total / attributes.size()
 
 
 ## A copy of `store` with `key` set to `number`; `store` itself is untouched.

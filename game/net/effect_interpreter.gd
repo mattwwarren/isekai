@@ -56,13 +56,23 @@ const INT_FIELDS := ["cooldown_turns"]
 const FIELDS := ["cost", "range", "cooldown_turns", "power"]
 ## The one target a type rides (B4): the oracle sim's `stats.STRIKE_POWER`.
 const STRIKE_POWER_TARGET := "verb.strike.power"
+## The form a terrain-writing effect carries (RFC 0012 B9, an RFC 0012 proposal).
+const SHAPE_FORM := "shape"
+## `scaled_shape`'s neutrals: the contract minimum of each column, the oracle
+## budget's `(1, 1, 700)`, so any scale in [0, 1] stays inside the contract.
+const SHAPE_NEUTRAL_RADIUS := 1
+const SHAPE_NEUTRAL_INTENSITY := 1
+const SHAPE_NEUTRAL_DURATION := 700
 
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array,
-## "strike_damage_type": String}`. `strike_damage_type` is the raw type of the
-## last fired skill, in `SkillLedger.skills_for` order, whose effects type the
-## strike ("" when none does); neutralising a disabled type is the caller's
-## (`Attack.engine_type`).
+## "strike_damage_type": String, "shapes": Array}`. `strike_damage_type` is the
+## raw type of the last fired skill, in `SkillLedger.skills_for` order, whose
+## effects type the strike ("" when none does); neutralising a disabled type is
+## the caller's (`Attack.engine_type`). `shapes` is every fired skill's `shape`
+## effect riding this verb, in ledger order, already proficiency-scaled
+## (`scaled_shape`); `ShapeCast` writes them (RFC 0012 B9, an RFC 0012 proposal).
+## A shape never moves the spec and never types the strike.
 ## Called on the authority only, from inside `resolve`. The returned spec is the
 ## composition order in the class docstring, run top to bottom. `ctx` is the
 ## verb's event ctx; `world` is what a `when` on a world field reads
@@ -78,6 +88,7 @@ static func effective_spec(
 	var fired_skill_ids: Array = []
 	var skill_mana_cost := 0.0
 	var strike_type := ""
+	var shapes: Array = []
 	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
 		if not _trigger_matches(actor, skill):
 			continue
@@ -95,6 +106,8 @@ static func effective_spec(
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
 		for effect: Variant in skill.get("effects", []):
 			_fold(folded, verb, effect, scale, ctx, world)
+			if _is_shape_for(effect, verb):
+				shapes.append(scaled_shape(effect, scale))
 		# Proficiency and `scale_toward_neutral` scale the fold, never the type.
 		var typed := strike_damage_type(verb, skill.get("effects", []))
 		if not typed.is_empty():
@@ -108,7 +121,27 @@ static func effective_spec(
 		"skill_mana_cost": skill_mana_cost,
 		"fired_skill_ids": fired_skill_ids,
 		"strike_damage_type": strike_type,
+		"shapes": shapes,
 	}
+
+
+## A copy of the `shape` effect `effect` with its three numbers moved `scale` of
+## the way from their neutrals back toward the authored values, each rounded
+## (`roundi`, half away from zero). The scale is at least `EFFECT_SCALE_MIN` and
+## the authored values are at least the neutrals, so the result stays inside the
+## contract. `verb` and `damage_type` are carried untouched (RFC 0012 B9, an
+## RFC 0012 proposal).
+static func scaled_shape(effect: Dictionary, scale: float) -> Dictionary:
+	var scaled := effect.duplicate(true)
+	var neutrals := {
+		"radius": SHAPE_NEUTRAL_RADIUS,
+		"intensity": SHAPE_NEUTRAL_INTENSITY,
+		"duration_ticks": SHAPE_NEUTRAL_DURATION,
+	}
+	for field: String in neutrals:
+		var neutral := float(neutrals[field])
+		scaled[field] = roundi(neutral + scale * (float(effect.get(field, neutral)) - neutral))
+	return scaled
 
 
 ## The type one skill's effects give a strike: the `damage_type` of the last
@@ -233,6 +266,15 @@ static func _window_for(actor_id: String, window_turns: int) -> Array:
 		window.append(event)
 	window.reverse()
 	return window
+
+
+## Whether `effect` is a `shape` riding `verb`. Any other form or verb is not
+## this resolution's to cast.
+static func _is_shape_for(effect: Variant, verb: String) -> bool:
+	if typeof(effect) != TYPE_DICTIONARY:
+		return false
+	var shape: Dictionary = effect
+	return str(shape.get("form", "")) == SHAPE_FORM and str(shape.get("verb", "")) == verb
 
 
 static func _mana_cost(skill: Dictionary) -> float:
