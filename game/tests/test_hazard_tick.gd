@@ -323,6 +323,8 @@ func test_a_non_authority_arena_applies_nothing() -> void:
 	_arena.set_multiplayer_authority(2)
 
 	HazardTick.after_beat(_arena)
+	# Back to the offline authority before any frame runs a peer-only path.
+	_arena.set_multiplayer_authority(1)
 
 	assert_float(enemy.hp).is_equal(enemy.hp_max)
 
