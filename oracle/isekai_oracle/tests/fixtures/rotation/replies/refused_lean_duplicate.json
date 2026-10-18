@@ -1,0 +1,21 @@
+{
+  "_provenance": {
+    "source": "authored for #705, not a model capture"
+  },
+  "_reason": "Two leans on floor 3, which the previous run shaped: a floor takes one lean at most",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 3,
+      "ambient": {
+        "damage_type": "chill",
+        "intensity": 8
+      }
+    },
+    {
+      "op": "lean",
+      "floor": 3,
+      "resilience": 25
+    }
+  ]
+}

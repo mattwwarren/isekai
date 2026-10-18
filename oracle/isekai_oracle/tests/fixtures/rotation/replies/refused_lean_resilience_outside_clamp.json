@@ -1,0 +1,13 @@
+{
+  "_provenance": {
+    "source": "authored for #705, not a model capture"
+  },
+  "_reason": "A lean on a shaped floor with a resilience of 90: inside the floor's 0..100 scale, outside the lean's 0..70",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 3,
+      "resilience": 90
+    }
+  ]
+}

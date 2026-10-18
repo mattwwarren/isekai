@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from types import ModuleType
 from typing import NoReturn
@@ -21,10 +22,11 @@ import pytest
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isekai_oracle.contract.common import ActorKind
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.common import ActorKind, DamageType
+from isekai_oracle.contract.floor import Ambient, Floor
 from isekai_oracle.contract.rotation import Rotation
 from isekai_oracle.core.config import settings
+from isekai_oracle.domain.run_record import Fact
 from isekai_oracle.floors import personas, roster, turn
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
@@ -45,6 +47,7 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
+from isekai_oracle.tests.helpers.run_records import shaped
 from isekai_oracle.tests.integration.conftest import (
     commit_world_record,
     floor_row,
@@ -61,7 +64,25 @@ SENTINEL = "SENTINEL-rotation-application"
 ROSTER: dict[str, JsonValue] = {"op": "roster_mix", "floor": FLOOR, "shift": 0.2}
 STANDING: dict[str, JsonValue] = {"op": "add_standing", "floor": FLOOR, "lineage": MARA}
 
-APPLIED_FIELDS = {"world", "floor", "rotation", "shift", "extra_personas"}
+LEAN: dict[str, JsonValue] = {
+    "op": "lean",
+    "floor": FLOOR,
+    "ambient": {"damage_type": "heat", "intensity": 20},
+    "resilience": 30,
+}
+SHAPED_FACTS: tuple[Fact, ...] = (*shaped(FLOOR, "heat", times=2), *shaped(FLOOR + 1, "chill"))
+"""What a shaped world's previous run shaped: floor 3 by heat and floor 4 by chill (RFC 0012 proposal D-LEAN)."""
+
+APPLIED_FIELDS = {
+    "world",
+    "floor",
+    "rotation",
+    "shift",
+    "extra_personas",
+    "ambient_type",
+    "ambient_intensity",
+    "resilience",
+}
 UNAPPLIED_FIELDS = {"world", "floor", "rotation", "reason", "move_count", "error_type"}
 
 
@@ -69,10 +90,10 @@ def _stored(rotation: int, *moves: dict[str, JsonValue]) -> StoredMoves:
     return StoredMoves(rotation=rotation, moves=Rotation.model_validate({"moves": list(moves)}).moves)
 
 
-async def _turned(session: AsyncSession, prefix: str) -> str:
-    """A world turned to rotation one by a death whose record shows Mara killed on floor 3."""
+async def _turned(session: AsyncSession, prefix: str, extra_facts: Sequence[Fact] = ()) -> str:
+    """A world turned to rotation one by a death whose record shows Mara killed on floor 3, plus ``extra_facts``."""
     world = unique_world(prefix)
-    assert await touched_record(session, FLOOR, world=world, killed=MARA) == 1
+    assert await touched_record(session, FLOOR, world=world, killed=MARA, extra_facts=extra_facts) == 1
     return world
 
 
@@ -138,6 +159,9 @@ class TestStoredMovesApply:
         assert logged_number(applied, "rotation") == 1
         assert logged_number(applied, "shift") == pytest.approx(0.2)
         assert logged_number(applied, "extra_personas") == 1
+        assert applied.__dict__["ambient_type"] is None
+        assert applied.__dict__["ambient_intensity"] is None
+        assert applied.__dict__["resilience"] is None
         assert "rotation_moves_unapplied" not in logged_events(records)
 
     async def test_the_stored_floor_carries_the_moves_and_a_second_read_serves_it(
@@ -282,6 +306,145 @@ class TestStoredMovesFailClosed:
         seed = seed_for_world(world)
         assert document == build_floor_document(world, FLOOR, seed, default_persona_source(), 0)
         assert records == []
+
+
+class TestAStoredLeanApplies:
+    """RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md: a lean reaches a floor only as it is generated."""
+
+    async def test_a_lean_sets_the_floors_ambient_and_resilience(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "leaned", SHAPED_FACTS)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, LEAN))
+        plain = await _plain(session, world)
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            leaned = await _generate(session, world)
+
+        assert leaned.ambient == Ambient(damage_type=DamageType.HEAT, intensity=20)
+        assert leaned.resilience == 30
+        assert leaned.model_copy(update={"ambient": None, "resilience": None}) == plain
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_extra_fields(applied) == APPLIED_FIELDS
+        assert logged_text(applied, "ambient_type") == "heat"
+        assert logged_number(applied, "ambient_intensity") == 20
+        assert logged_number(applied, "resilience") == 30
+        assert logged_number(applied, "shift") == 0
+        assert logged_number(applied, "extra_personas") == 0
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+        assert row.document["ambient"] == {"damage_type": "heat", "intensity": 20}
+        assert row.document["resilience"] == 30
+
+    async def test_a_resilience_of_zero_is_stored_and_served(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "leaned-zero", SHAPED_FACTS)
+        await commit_world_record(
+            session_maker, world, rotation=1, moves=_stored(1, {"op": "lean", "floor": FLOOR, "resilience": 0})
+        )
+
+        leaned = await _generate(session, world)
+        again = await _generate(session, world)
+
+        assert leaned.resilience == 0
+        assert leaned.ambient is None
+        assert again == leaned
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+        assert row.document["resilience"] == 0
+        assert "ambient" not in row.document
+
+    async def test_a_lean_on_an_already_stored_floor_leaves_it_and_a_later_floor_takes_it(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "leaned-late", SHAPED_FACTS)
+        before = await _generate(session, world)
+        stored_before = await floor_row(session, world, FLOOR, 1)
+        assert stored_before is not None
+        document_before = json.dumps(stored_before.document, sort_keys=True)
+        later = {**LEAN, "floor": FLOOR + 1}
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, LEAN, later))
+
+        after = await _generate(session, world)
+        deeper = await generate_floor(session, world, FLOOR + 1, seed_for_world(world))
+
+        assert after == before
+        assert "ambient" not in after.model_dump(mode="json")
+        stored_after = await floor_row(session, world, FLOOR, 1)
+        assert stored_after is not None
+        assert json.dumps(stored_after.document, sort_keys=True) == document_before
+        assert deeper.ambient == Ambient(damage_type=DamageType.HEAT, intensity=20)
+        assert deeper.resilience == 30
+
+    async def test_with_the_setting_off_a_stored_lean_applies(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        assert settings.rotation_moves is False
+        world = await _turned(session, "leaned-setting-off", SHAPED_FACTS)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, LEAN))
+
+        leaned = await _generate(session, world)
+
+        assert leaned.resilience == 30
+        assert await generation_jobs_of_kind(session, world, GenerationJobKind.ROTATION) == []
+
+    async def test_rotation_zero_never_reads_a_lean(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = unique_world("leaned-rotation-zero")
+        await commit_world_record(session_maker, world, rotation=0, moves=_stored(0, LEAN))
+
+        document = await _generate(session, world)
+
+        assert document == build_floor_document(world, FLOOR, seed_for_world(world), default_persona_source(), 0)
+        assert "ambient" not in document.model_dump(mode="json")
+
+
+@dataclass(frozen=True, slots=True)
+class _RefusedLean:
+    """A stored list holding a lean the recheck refuses, the record it is checked against, and the reason logged."""
+
+    extra_facts: tuple[Fact, ...]
+    moves: tuple[dict[str, JsonValue], ...]
+    reason: str
+
+
+DARK_LEAN: dict[str, JsonValue] = {"op": "lean", "floor": FLOOR, "ambient": {"damage_type": "dark", "intensity": 5}}
+SECOND_LEAN: dict[str, JsonValue] = {"op": "lean", "floor": FLOOR, "resilience": 5}
+
+
+class TestAStoredLeanFailsClosed:
+    """The stored path's recheck refuses what ``validate_reply`` would, and the floor is built without the moves."""
+
+    @pytest.mark.parametrize(
+        "refused",
+        [
+            _RefusedLean((), (LEAN,), "lean_floor_not_shaped"),
+            _RefusedLean(tuple(shaped(1)), (LEAN,), "lean_floor_not_shaped"),
+            _RefusedLean(SHAPED_FACTS, (DARK_LEAN,), "ambient_outside_vocabulary"),
+            _RefusedLean(SHAPED_FACTS, (LEAN, SECOND_LEAN), "duplicate_lean"),
+        ],
+        ids=["unshaped-record", "unshaped-floor", "reserved-type", "duplicate"],
+    )
+    async def test_a_refused_lean_applies_none_of_the_list(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], refused: _RefusedLean
+    ) -> None:
+        world = await _turned(session, "lean-refused", refused.extra_facts)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, *refused.moves))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _plain(session, world)
+        assert "ambient" not in document.model_dump(mode="json")
+        assert "resilience" not in document.model_dump(mode="json")
+        unapplied = _assert_unapplied(records, refused.reason, len(refused.moves))
+        assert unapplied.__dict__["error_type"] is None
 
 
 def _raise(*_args: object, **_kwargs: object) -> NoReturn:

@@ -7,6 +7,11 @@ The job is enqueued for real: ``turn_and_queue`` turns the wheel through
 capture the test wrote from the same builder the handler calls. Every reply is
 an authored fixture (``fixtures/rotation/replies/``) or a contract fixture,
 never a capture. Whatever goes wrong, the world keeps no moves.
+
+A ``lean`` (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) is asked for
+only when the previous run shaped something, and accepted only on a floor the
+record shows shaped: the request schema always lists it, so "no shaping, no
+lean" is the validator's.
 """
 
 from __future__ import annotations
@@ -28,10 +33,16 @@ from isekai_oracle.floors import rotation_moves, turn
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET, RefusalCode, StoredMoves, dump_moves
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import RecordedModelClient
-from isekai_oracle.invention.prompt import RotationPromptInput, build_rotation_prompt
+from isekai_oracle.invention.prompt import (
+    SHAPED_RECORD_HEADING,
+    STAIR_RECORD_HEADING,
+    RotationPromptInput,
+    build_rotation_prompt,
+)
 from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, ModelCallOutcome
+from isekai_oracle.motifs import run_summary
 from isekai_oracle.services import generation_job_service
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.invention import (
@@ -39,10 +50,18 @@ from isekai_oracle.tests.helpers.invention import (
     StubClient,
     generation_jobs_of_kind,
     model_calls_for,
+    prompt_system_and_user,
     reload_generation_job,
     write_recorded_response,
 )
-from isekai_oracle.tests.helpers.logs import assert_job_fallback, capture_logs, logged_named, logged_text
+from isekai_oracle.tests.helpers.logs import (
+    assert_job_fallback,
+    capture_logs,
+    logged_named,
+    logged_number,
+    logged_text,
+)
+from isekai_oracle.tests.helpers.run_records import shaped
 from isekai_oracle.tests.integration.conftest import (
     PARAGRAPH,
     commit_world_record,
@@ -73,11 +92,27 @@ async def _queued(session: AsyncSession, prefix: str = "rotation-world") -> tupl
     return world, await turn_and_queue(session, world, GenerationJobKind.ROTATION, FLOOR)
 
 
+SHAPED_FACTS = (*shaped(FLOOR, "heat", times=2), *shaped(1, "chill"))
+"""What the shaped world's previous run shaped: floor 3 twice by heat, floor 1 once by chill."""
+
+
+async def _queued_shaped(session: AsyncSession, prefix: str = "rotation-shaped") -> tuple[str, UUID]:
+    """``_queued``'s world, whose previous run also shaped floors 1 and 3 (``SHAPED_FACTS``)."""
+    world = unique_world(prefix)
+    return world, await turn_and_queue(session, world, GenerationJobKind.ROTATION, FLOOR, extra_facts=SHAPED_FACTS)
+
+
 async def _expected_prompt(session: AsyncSession, world: str, rotation: int) -> str:
     """The prompt the handler builds for ``rotation``'s job, from the same builder and the same record."""
     section = await stair_section(session, world, rotation)
+    previous = await turn.previous_run(session, world, rotation)
     return build_rotation_prompt(
-        RotationPromptInput(world_flavor=settings.world_flavor, stair_record=section, max_moves=MOVE_BUDGET)
+        RotationPromptInput(
+            world_flavor=settings.world_flavor,
+            stair_record=section,
+            max_moves=MOVE_BUDGET,
+            shaped_record=run_summary.shaped_section(previous, heading=False),
+        )
     )
 
 
@@ -388,3 +423,146 @@ class TestTheTurnsTwoJobs:
         [account_call] = await model_calls_for(session, account_job)
         [rotation_call] = await model_calls_for(session, rotation_job)
         assert (account_call.kind, rotation_call.kind) == (ModelCallKind.ACCOUNT, ModelCallKind.ROTATION)
+
+
+LEAN_SENTENCE_START = 'A third kind of entry is {"op": "lean"'
+"""How the lean's format sentence opens: present only when the previous run shaped something."""
+
+
+class TestALean:
+    """The rotation job asks for a lean only when a run shaped.
+
+    RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md.
+    """
+
+    async def test_a_recorded_capture_from_the_same_builder_lands_the_lean(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        world, job_id = await _queued_shaped(session)
+        prompt = await _expected_prompt(session, world, 1)
+        reply = rotation_reply("accepted_lean")
+        write_recorded_response(tmp_path, prompt, reply)
+        _serve_recorded(monkeypatch, tmp_path)
+
+        with capture_logs(turn.LOGGER, logging.INFO) as records:
+            await generation_job_service.run_generation_job(job_id)
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.GRANTED
+        assert job.response_json == {"raw": reply, "moves": _moves_json(reply)}
+        assert LEAN_SENTENCE_START in prompt_system_and_user(prompt)[0]
+        moves = Rotation.model_validate_json(reply).moves
+        assert await _stored_moves(session_maker, world) == dump_moves(1, moves)
+        [stored] = logged_named(records, "rotation_moves_stored")
+        assert logged_number(stored, "move_count") == 1
+        [call] = await model_calls_for(session, job_id)
+        assert call.prompt == prompt
+        assert call.client_kind == ModelCallClientKind.RECORDED
+
+    async def test_the_shaped_prompt_carries_the_shaped_section_after_the_stair(self, session: AsyncSession) -> None:
+        world, _ = await _queued_shaped(session)
+
+        system, user = prompt_system_and_user(await _expected_prompt(session, world, 1))
+
+        body = run_summary.shaped_section(await turn.previous_run(session, world, 1), heading=False)
+        assert body == "floor 1\nchill: 1\n\nfloor 3\nheat: 2"
+        stair = f"## {STAIR_RECORD_HEADING}\n{await stair_section(session, world, 1)}"
+        assert system.index(stair) < system.index(f"## {SHAPED_RECORD_HEADING}\n{body}")
+        assert SHAPED_RECORD_HEADING not in user
+
+    async def test_an_unshaped_record_asks_for_no_lean(self, session: AsyncSession) -> None:
+        world, _ = await _queued(session)
+        section = await stair_section(session, world, 1)
+
+        prompt = await _expected_prompt(session, world, 1)
+
+        unshaped = build_rotation_prompt(
+            RotationPromptInput(world_flavor=settings.world_flavor, stair_record=section, max_moves=MOVE_BUDGET)
+        )
+        assert prompt == unshaped
+        system, user = prompt_system_and_user(prompt)
+        assert LEAN_SENTENCE_START not in system
+        assert run_summary.SHAPED_HEADING not in system + user
+
+    async def test_with_an_unshaped_record_a_lean_is_refused_whole(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """No shaping, no lean: the request schema always lists the op, so the validator is what refuses it."""
+        world, job_id = await _queued(session)
+        reply = rotation_reply("accepted_lean")
+
+        await generation_job_service.run_generation_job(job_id, StubClient(reply))
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == RefusalCode.LEAN_FLOOR_NOT_SHAPED.value
+        assert job.response_json is not None
+        assert job.response_json["refusals"] == [
+            {
+                "code": "lean_floor_not_shaped",
+                "path": "moves.0.floor",
+                "message": rotation_moves.REFUSAL_MESSAGES[RefusalCode.LEAN_FLOOR_NOT_SHAPED],
+            }
+        ]
+        assert await _stored_moves(session_maker, world) is None
+
+    @pytest.mark.parametrize(
+        ("code", "reply"),
+        [
+            (RefusalCode.AMBIENT_OUTSIDE_VOCABULARY, "refused_lean_ambient_outside_vocabulary"),
+            (RefusalCode.INTENSITY_OUTSIDE_CLAMP, "refused_lean_intensity_outside_clamp"),
+            (RefusalCode.RESILIENCE_OUTSIDE_CLAMP, "refused_lean_resilience_outside_clamp"),
+            (RefusalCode.DUPLICATE_LEAN, "refused_lean_duplicate"),
+        ],
+        ids=lambda value: value.value if isinstance(value, RefusalCode) else value,
+    )
+    async def test_each_lean_refusal_rejects_the_job_with_its_code(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        code: RefusalCode,
+        reply: str,
+    ) -> None:
+        world, job_id = await _queued_shaped(session)
+        raw = rotation_reply(reply)
+        client = StubClient(raw)
+
+        with capture_logs(generation_job_service.LOGGER) as records:
+            await generation_job_service.run_generation_job(job_id, client)
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == code.value
+        assert client.calls == 1
+        assert job.response_json is not None
+        assert [refusal["code"] for refusal in job.response_json["refusals"]] == [code.value]
+        assert await _stored_moves(session_maker, world) is None
+        assert_job_fallback(records, JobStatus.REJECTED, code.value, kind=GenerationJobKind.ROTATION)
+
+    async def test_a_lean_on_a_floor_the_record_did_not_shape_is_refused(self, session: AsyncSession) -> None:
+        _, job_id = await _queued_shaped(session)
+        reply = json.dumps({"moves": [{"op": "lean", "floor": 2, "resilience": 10}]})
+
+        await generation_job_service.run_generation_job(job_id, StubClient(reply))
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == RefusalCode.LEAN_FLOOR_NOT_SHAPED.value
+
+    async def test_a_record_that_only_shaped_has_no_record_and_is_never_asked(self, session: AsyncSession) -> None:
+        """Shaping makes no ``floors`` entry and no depth: ``record_section`` is ``None``, so no lean is asked."""
+        world = unique_world("rotation-shaped-only")
+        job_id = await turn_and_queue(session, world, GenerationJobKind.ROTATION, extra_facts=shaped(2, "shock"))
+        client = StubClient(rotation_reply("accepted_lean"))
+
+        await generation_job_service.run_generation_job(job_id, client)
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == generation_job_service.ROTATION_NO_RECORD
+        assert client.calls == 0
+        assert await model_calls_for(session, job_id) == []
