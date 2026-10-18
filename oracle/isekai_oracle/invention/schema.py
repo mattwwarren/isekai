@@ -124,7 +124,8 @@ def skill_output_schema() -> dict[str, Any]:
     definitions.update(context["$defs"])
     definitions["LeafCondition"] = _condition_schema(context)
     definitions["Costs"]["properties"]["mana"] = {"type": "number", "minimum": 0}
-    _range(definitions["ChainEffect"]["properties"]["window_ms"], clamps.CHAIN_WINDOW_MS_CLAMP)
+    _range(definitions["ChainEffect"]["properties"]["window_turns"], clamps.CHAIN_WINDOW_TURNS_CLAMP)
+    _range(definitions["DurationTurns"]["properties"]["turns"], clamps.DURATION_TURNS_CLAMP)
     _range(definitions["ConvertEffect"]["properties"]["ratio"], clamps.CONVERT_RATIO_CLAMP)
     _range(definitions["AuraEffect"]["properties"]["radius"], clamps.AURA_RADIUS_CLAMP)
     _range(definitions["AuraEffect"]["properties"]["disposition_delta"], clamps.AURA_DISPOSITION_DELTA_CLAMP)
