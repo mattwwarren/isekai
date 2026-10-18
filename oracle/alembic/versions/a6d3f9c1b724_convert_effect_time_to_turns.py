@@ -72,6 +72,8 @@ LOGGER = logging.getLogger("isekai_oracle.migrations.effect_time_to_turns")
 MS_PER_TURN = 700
 DURATION_TURNS_MAX = 100
 UNTIMED_DURATIONS = frozenset({"instant", "while"})
+OFFERED_STATUS = "offered"
+FAILED_STATUS = "failed"
 RUN_ID_ENV = "EFFECT_TURNS_MIGRATION_RUN_ID"
 BATCH_SIZE_ENV = "EFFECT_TURNS_MIGRATION_BATCH_SIZE"
 DRY_RUN_ENV = "EFFECT_TURNS_MIGRATION_DRY_RUN"
@@ -198,11 +200,16 @@ def _rollout_options() -> tuple[str, int, bool]:
     return run_id, batch_size, dry_run
 
 
-def _batches(connection: sa.Connection, select: str, batch_size: int) -> Iterator[Sequence[sa.Row[Any]]]:
+def _batches(
+    connection: sa.Connection,
+    select: str,
+    batch_size: int,
+    parameters: Mapping[str, Any] | None = None,
+) -> Iterator[Sequence[sa.Row[Any]]]:
     """Keyset pages of ``select`` (which ends in a ``WHERE`` clause) ordered by ``id``."""
     last_id: Any = None
     while True:
-        params: dict[str, Any] = {"batch_size": batch_size}
+        params: dict[str, Any] = {**(parameters or {}), "batch_size": batch_size}
         clause = ""
         if last_id is not None:
             clause = " AND id > :after"
@@ -259,8 +266,10 @@ def _convert_skills(connection: sa.Connection, run_id: str, batch_size: int, dry
 
 
 def _convert_offers(connection: sa.Connection, run_id: str, batch_size: int, dry_run: bool, counts: _Counts) -> None:
-    select = "SELECT id, actor, motif_id, response_json FROM invention_job WHERE status = 'offered'"
-    for batch_number, rows in enumerate(_batches(connection, select, batch_size), start=1):
+    select = "SELECT id, actor, motif_id, response_json FROM invention_job WHERE status = :offered_status"
+    for batch_number, rows in enumerate(
+        _batches(connection, select, batch_size, {"offered_status": OFFERED_STATUS}), start=1
+    ):
         for row in rows:
             skill = row.response_json.get("skill") if isinstance(row.response_json, dict) else None
             effects = skill.get("effects") if isinstance(skill, dict) else None
@@ -284,10 +293,10 @@ def _convert_offers(connection: sa.Connection, run_id: str, batch_size: int, dry
                 if not dry_run:
                     connection.execute(
                         sa.text(
-                            "UPDATE invention_job SET status = 'failed', error = :error, updated_at = now()"
+                            "UPDATE invention_job SET status = :failed_status, error = :error, updated_at = now()"
                             " WHERE id = :id"
                         ),
-                        {"error": OFFER_FAILED_ERROR, "id": row.id},
+                        {"error": OFFER_FAILED_ERROR, "failed_status": FAILED_STATUS, "id": row.id},
                     )
                 continue
             counts.offers_converted += 1
@@ -306,8 +315,20 @@ def _convert_offers(connection: sa.Connection, run_id: str, batch_size: int, dry
         _log_batch("offers_migration_batch", run_id, batch_number, rows, dry_run)
 
 
+def _acquire_maintenance_lock(connection: sa.Connection) -> None:
+    """Drain grant transactions before converting either side of the grant pair.
+
+    The live grant path writes ``invention_job`` before inserting ``skills``.
+    Taking both table locks in that order waits for an in-flight grant, then
+    blocks new grants while this migration updates the tables in its own order.
+    """
+    connection.execute(sa.text("LOCK TABLE invention_job IN ACCESS EXCLUSIVE MODE"))
+    connection.execute(sa.text("LOCK TABLE skills IN ACCESS EXCLUSIVE MODE"))
+
+
 def upgrade() -> None:
     connection = op.get_bind()
+    _acquire_maintenance_lock(connection)
     run_id, batch_size, dry_run = _rollout_options()
     counts = _Counts()
     _convert_skills(connection, run_id, batch_size, dry_run, counts)
@@ -340,10 +361,10 @@ def downgrade() -> None:
         sa.text(
             "SELECT"
             " (SELECT count(*) FROM skills WHERE jsonb_path_exists(skill_json, CAST(:turn_form AS jsonpath))),"
-            " (SELECT count(*) FROM invention_job WHERE status = 'offered'"
+            " (SELECT count(*) FROM invention_job WHERE status = :offered_status"
             "  AND jsonb_path_exists(response_json, CAST(:offer_turn_form AS jsonpath)))"
         ),
-        {"turn_form": TURN_FORM, "offer_turn_form": OFFER_TURN_FORM},
+        {"turn_form": TURN_FORM, "offer_turn_form": OFFER_TURN_FORM, "offered_status": OFFERED_STATUS},
     ).one()
     if skills or offers:
         raise RuntimeError(
