@@ -1,7 +1,7 @@
 import json
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
 import pytest
@@ -11,8 +11,16 @@ from pytest_alembic.runner import MigrationContext
 from sqlalchemy import Connection, Engine
 from sqlalchemy.engine.interfaces import ReflectedColumn
 
+from isekai_oracle.contract.skill import Skill
 from isekai_oracle.models.actor_progress import ActorProgress
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
+from isekai_oracle.tests.helpers.effects import SKILL_DEFAULTS
+from isekai_oracle.tests.helpers.logs import (
+    capture_logs,
+    logged_extra_fields,
+    logged_named,
+    logged_number,
+    logged_text,
+)
 
 # Constants for migration testing
 FIRST_DIRECTIVE_INDEX = 0
@@ -153,6 +161,17 @@ ACTIVITY_LOG_INDEX_PREDECESSOR = WORLD_MOVES_REVISION
 
 ACTIVITY_LOG_WORLD_ROTATION_INDEX = "ix_activity_log_world_rotation"
 ACTIVITY_LOG_CREATED_AT_INDEX = "ix_activity_log_created_at"
+
+EFFECT_TURNS_REVISION = "a6d3f9c1b724"
+"""The revision that converts stored effect durations and chain windows to turns (RFC 0012 A6, #686)."""
+
+EFFECT_TURNS_PREDECESSOR = ACTIVITY_LOG_INDEX_REVISION
+"""Its ``down_revision``: the last schema whose stored skills may still count milliseconds."""
+
+EFFECT_TURNS_LOGGER = "isekai_oracle.migrations.effect_time_to_turns"
+EFFECT_TURNS_RUN_ID_ENV = "EFFECT_TURNS_MIGRATION_RUN_ID"
+EFFECT_TURNS_BATCH_SIZE_ENV = "EFFECT_TURNS_MIGRATION_BATCH_SIZE"
+EFFECT_TURNS_DRY_RUN_ENV = "EFFECT_TURNS_MIGRATION_DRY_RUN"
 
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
@@ -320,8 +339,8 @@ def test_backfill_model_call_survives_downgrade(alembic_runner: MigrationContext
             alembic_runner.migrate_up_to(head)
 
 
-def _simple(target: str, op: str, value: float) -> dict[str, Any]:
-    return {"target": target, "op": op, "value": value, "duration": "instant"}
+def _simple(target: str, op: str, value: float, duration: object = "instant") -> dict[str, Any]:
+    return {"target": target, "op": op, "value": value, "duration": duration}
 
 
 def _skill_doc(skill_id: str, effects: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1129,7 +1148,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [ACTIVITY_LOG_INDEX_REVISION]
+    assert alembic_runner.heads == [EFFECT_TURNS_REVISION]
 
 
 def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:
@@ -1777,3 +1796,479 @@ class TestActivityLogWorldRotationIndexMigration:
             _delete_activity_log_rows(alembic_engine, world)
             for head in alembic_runner.heads:
                 alembic_runner.migrate_up_to(head)
+
+
+def _chain(window: object, *, key: str = "window_ms") -> dict[str, Any]:
+    return {"form": "chain", "from": "dodge", "to": "strike", key: window}
+
+
+def _timed(duration: object) -> dict[str, Any]:
+    """A simple effect the contract would accept once its ``duration`` is in turns."""
+    return {**_simple("verb.strike.power", "mul", 1.2, duration), "when": None}
+
+
+def _legacy_skill(skill_id: str, effects: list[dict[str, Any]]) -> dict[str, Any]:
+    """A whole stored skill document, so a converted one can be held to ``Skill.model_validate``."""
+    return {**SKILL_DEFAULTS, "id": skill_id, "name": skill_id, "effects": effects}
+
+
+def _seed_effect_skills(alembic_engine: Engine, token: str, skills: dict[str, list[dict[str, Any]]]) -> dict[str, str]:
+    """One stored skill per name, written raw: the models describe the post-migration shape."""
+    ids = {name: f"skill:{token}:{name}" for name in skills}
+    with alembic_engine.begin() as connection:
+        for name, effects in skills.items():
+            connection.execute(
+                sa.text(
+                    "INSERT INTO skills"
+                    " (id, actor, skill_json, motif_id, crossing_json, prompt_hash, use_count, proficiency, dormant)"
+                    " VALUES (:id, :actor, CAST(:doc AS JSONB), :motif, '{}', 'hash', 0, 0, false)"
+                ),
+                {
+                    "id": ids[name],
+                    "actor": f"player:{token}",
+                    "doc": json.dumps(_legacy_skill(ids[name], effects)),
+                    "motif": f"motif:{token}:{name}",
+                },
+            )
+    return ids
+
+
+def _seed_invention_jobs(
+    alembic_engine: Engine, token: str, jobs: dict[str, tuple[str, list[dict[str, Any]]]]
+) -> dict[str, str]:
+    """One ``invention_job`` per name, ``(status, the candidate's effects)``, each with ``raw`` and ``document``."""
+    ids = {name: str(uuid4()) for name in jobs}
+    with alembic_engine.begin() as connection:
+        for name, (status, effects) in jobs.items():
+            skill = _legacy_skill(f"skill:{token}:job:{name}", effects)
+            response = {"raw": json.dumps({"effects": effects}), "document": {"effects": effects}, "skill": skill}
+            connection.execute(
+                sa.text(
+                    "INSERT INTO invention_job (id, actor, motif_id, crossing_json, status, attempts, response_json)"
+                    " VALUES (:id, :actor, :motif, '{}', :status, 1, CAST(:response AS JSONB))"
+                ),
+                {
+                    "id": ids[name],
+                    "actor": f"player:{token}",
+                    "motif": f"motif:{token}:{name}",
+                    "status": status,
+                    "response": json.dumps(response),
+                },
+            )
+    return ids
+
+
+def _invention_job(connection: Connection, job_id: str) -> sa.Row[Any]:
+    return connection.execute(
+        sa.text("SELECT status, error, response_json FROM invention_job WHERE id = :id"), {"id": job_id}
+    ).one()
+
+
+def _delete_effect_rows(alembic_engine: Engine, skill_ids: dict[str, str], job_ids: dict[str, str]) -> None:
+    """Seeded rows out first, so the restore never steps through a refusing downgrade over them."""
+    with alembic_engine.begin() as connection:
+        connection.execute(
+            sa.text("DELETE FROM skill_migration_quarantine WHERE skill_id = ANY(:ids)"),
+            {"ids": list(skill_ids.values())},
+        )
+        connection.execute(sa.text("DELETE FROM skills WHERE id = ANY(:ids)"), {"ids": list(skill_ids.values())})
+        connection.execute(
+            sa.text("DELETE FROM invention_job WHERE CAST(id AS TEXT) = ANY(:ids)"), {"ids": list(job_ids.values())}
+        )
+
+
+class TestEffectTurnsMigration:
+    """RFC 0012 A6 (#686): stored durations and chain windows move to turns at 700 ms to the turn.
+
+    Each case steps back to the predecessor, seeds raw rows, runs exactly this
+    revision, and in its ``finally`` deletes what it seeded before restoring
+    every head: the downgrade refuses while a converted document exists.
+    """
+
+    WINDOWS: ClassVar[dict[int, int]] = {100: 1, 600: 1, 700: 1, 701: 2, 900: 2, 1500: 3, 2000: 3}
+    DURATIONS: ClassVar[dict[int, int]] = {0: 1, 1: 1, 700: 1, 701: 2, 2500: 4, 70001: 100, 100000: 100}
+    MALFORMED: ClassVar[list[dict[str, Any]]] = [
+        _chain(True),
+        _chain(-5),
+        _timed(1.5),
+        _timed(-1),
+        _timed(None),
+        _timed("soon"),
+    ]
+
+    @staticmethod
+    def _run(monkeypatch: pytest.MonkeyPatch, token: str) -> str:
+        run_id = f"test-{token}"
+        monkeypatch.setenv(EFFECT_TURNS_RUN_ID_ENV, run_id)
+        return run_id
+
+    @staticmethod
+    def _restore(
+        alembic_runner: MigrationContext, alembic_engine: Engine, skill_ids: dict[str, str], job_ids: dict[str, str]
+    ) -> None:
+        _delete_effect_rows(alembic_engine, skill_ids, job_ids)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+    def test_windows_and_durations_convert_by_the_rule(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            skills = {
+                **{f"window_{ms}": [_chain(ms)] for ms in self.WINDOWS},
+                **{f"duration_{ms}": [_timed(ms)] for ms in self.DURATIONS},
+                "instant": [_timed("instant")],
+                "while": [_timed("while")],
+            }
+            skill_ids = _seed_effect_skills(alembic_engine, token, skills)
+
+            with capture_logs(logging.getLogger(EFFECT_TURNS_LOGGER), level=logging.INFO) as records:
+                alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            with alembic_engine.connect() as connection:
+                for ms, turns in self.WINDOWS.items():
+                    assert _skill_effects(connection, skill_ids[f"window_{ms}"]) == [
+                        _chain(turns, key="window_turns")
+                    ], ms
+                for ms, turns in self.DURATIONS.items():
+                    assert _skill_effects(connection, skill_ids[f"duration_{ms}"]) == [_timed({"turns": turns})], ms
+                assert _skill_effects(connection, skill_ids["instant"]) == [_timed("instant")]
+                assert _skill_effects(connection, skill_ids["while"]) == [_timed("while")]
+                for skill_id in skill_ids.values():
+                    stored = connection.execute(
+                        sa.text("SELECT skill_json FROM skills WHERE id = :id"), {"id": skill_id}
+                    ).scalar_one()
+                    Skill.model_validate(stored)
+
+            [summary] = logged_named(records, "skills_migration_summary")
+            assert summary.levelno == logging.INFO
+            assert summary.__dict__["dry_run"] is False
+            assert logged_number(summary, "converted") == len(self.WINDOWS) + len(self.DURATIONS)
+            assert logged_number(summary, "chain_windows_converted") == len(self.WINDOWS)
+            assert logged_number(summary, "durations_converted") == len(self.DURATIONS)
+            assert logged_number(summary, "durations_capped") == 2
+            assert logged_number(summary, "effects_removed") == 0
+            assert logged_number(summary, "skills_deleted") == 0
+            assert logged_extra_fields(summary) == {
+                "migration_run_id",
+                "dry_run",
+                "converted",
+                "chain_windows_converted",
+                "durations_converted",
+                "durations_capped",
+                "effects_removed",
+                "skills_deleted",
+                "offers_converted",
+                "offers_unconvertible",
+            }
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, {})
+
+    def test_an_unconvertible_only_skill_is_quarantined_and_a_mixed_one_drops_only_its_bad_effect(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            skill_ids = _seed_effect_skills(
+                alembic_engine, token, {"malformed": list(self.MALFORMED), "mixed": [_timed(2500), _timed(True)]}
+            )
+
+            with capture_logs(logging.getLogger(EFFECT_TURNS_LOGGER), level=logging.INFO) as records:
+                alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            with alembic_engine.connect() as connection:
+                assert _skill_effects(connection, skill_ids["malformed"]) is None
+                assert _skill_effects(connection, skill_ids["mixed"]) == [_timed({"turns": 4})]
+                quarantine = (
+                    connection.execute(
+                        sa.text(
+                            "SELECT skill_id, actor, motif_id, skill_json, migration_revision, migration_run_id,"
+                            " reason FROM skill_migration_quarantine WHERE skill_id = :id"
+                        ),
+                        {"id": skill_ids["malformed"]},
+                    )
+                    .mappings()
+                    .one()
+                )
+            assert quarantine["actor"] == f"player:{token}"
+            assert quarantine["motif_id"] == f"motif:{token}:malformed"
+            assert quarantine["skill_json"]["effects"] == self.MALFORMED
+            assert quarantine["migration_revision"] == EFFECT_TURNS_REVISION
+            assert quarantine["migration_run_id"] == f"test-{token}"
+            assert quarantine["reason"] == "all_effects_unconvertible_by_effect_turns_migration"
+
+            [deleted] = logged_named(records, "skill_deleted_effects_empty")
+            assert deleted.levelno == logging.WARNING
+            assert logged_extra_fields(deleted) == {"actor", "skill_id", "motif_id"}
+            assert logged_text(deleted, "actor") == f"player:{token}"
+            assert logged_text(deleted, "skill_id") == skill_ids["malformed"]
+            assert logged_text(deleted, "motif_id") == f"motif:{token}:malformed"
+            [summary] = logged_named(records, "skills_migration_summary")
+            assert logged_number(summary, "effects_removed") == len(self.MALFORMED) + 1
+            assert logged_number(summary, "skills_deleted") == 1
+            assert logged_number(summary, "converted") == 1
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, {})
+
+    def test_an_offered_candidate_converts_and_history_is_left_alone(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        job_ids: dict[str, str] = {}
+        legacy = [_chain(900), _timed(1500)]
+        try:
+            run_id = self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            job_ids = _seed_invention_jobs(
+                alembic_engine,
+                token,
+                {
+                    "offered": ("offered", legacy),
+                    "granted": ("granted", legacy),
+                    "rejected": ("rejected", legacy),
+                    "unconvertible": ("offered", [_chain(900), _timed(1.5)]),
+                },
+            )
+            with alembic_engine.connect() as connection:
+                before = {name: _invention_job(connection, job_id) for name, job_id in job_ids.items()}
+
+            with capture_logs(logging.getLogger(EFFECT_TURNS_LOGGER), level=logging.INFO) as records:
+                alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            with alembic_engine.connect() as connection:
+                after = {name: _invention_job(connection, job_id) for name, job_id in job_ids.items()}
+            offered = after["offered"].response_json
+            assert offered["skill"]["effects"] == [_chain(2, key="window_turns"), _timed({"turns": 3})]
+            assert offered["raw"] == before["offered"].response_json["raw"]
+            assert offered["document"] == before["offered"].response_json["document"]
+            assert after["offered"].status == "offered"
+            Skill.model_validate(offered["skill"])
+            for name in ("granted", "rejected"):
+                assert after[name] == before[name], name
+            unconvertible = after["unconvertible"]
+            assert unconvertible.response_json == before["unconvertible"].response_json
+            assert unconvertible.status == "failed"
+            assert unconvertible.error == "offer_unconvertible_by_effect_turns_migration"
+
+            [warning] = logged_named(records, "offer_unconvertible")
+            assert warning.levelno == logging.WARNING
+            assert logged_extra_fields(warning) == {"job_id", "actor", "motif_id", "migration_run_id"}
+            assert logged_text(warning, "job_id") == job_ids["unconvertible"]
+            assert logged_text(warning, "actor") == f"player:{token}"
+            assert logged_text(warning, "motif_id") == f"motif:{token}:unconvertible"
+            assert logged_text(warning, "migration_run_id") == run_id
+            [summary] = logged_named(records, "skills_migration_summary")
+            assert logged_number(summary, "offers_converted") == 1
+            assert logged_number(summary, "offers_unconvertible") == 1
+            assert logged_number(summary, "chain_windows_converted") == 1
+            assert logged_number(summary, "durations_converted") == 1
+        finally:
+            self._restore(alembic_runner, alembic_engine, {}, job_ids)
+
+    def test_a_generation_job_row_is_left_byte_identical(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        """``generation_job`` holds model text, never a skill document; its reply is not this migration's."""
+        world = f"world-{uuid4().hex[:8]}"
+        response = {"raw": json.dumps({"duration": 1500, "window_ms": 600}), "text": "a line"}
+        job_id = ""
+        try:
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            with alembic_engine.begin() as connection:
+                job_id = _insert_generation_job(connection, world, "persona:2:0")
+                connection.execute(
+                    sa.text("UPDATE generation_job SET response_json = CAST(:r AS JSONB) WHERE id = :id"),
+                    {"r": json.dumps(response), "id": job_id},
+                )
+
+            alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            with alembic_engine.connect() as connection:
+                stored = connection.execute(
+                    sa.text("SELECT CAST(response_json AS TEXT) FROM generation_job WHERE id = :id"), {"id": job_id}
+                ).scalar_one()
+            assert json.loads(stored) == response
+        finally:
+            with alembic_engine.begin() as connection:
+                connection.execute(sa.text("DELETE FROM generation_job WHERE world = :w"), {"w": world})
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_an_already_converted_store_is_left_as_it_is(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Idempotent by shape: a second pass, or a rolling deploy's double run, converts and writes nothing."""
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        converted = [_chain(2, key="window_turns"), _timed({"turns": 3}), _timed("instant")]
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"converted": converted})
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", converted)})
+            with alembic_engine.connect() as connection:
+                before = _invention_job(connection, job_ids["offered"])
+
+            with capture_logs(logging.getLogger(EFFECT_TURNS_LOGGER), level=logging.INFO) as records:
+                alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            with alembic_engine.connect() as connection:
+                assert _skill_effects(connection, skill_ids["converted"]) == converted
+                assert _invention_job(connection, job_ids["offered"]) == before
+            [summary] = logged_named(records, "skills_migration_summary")
+            for field in (
+                "converted",
+                "effects_removed",
+                "skills_deleted",
+                "offers_converted",
+                "offers_unconvertible",
+            ):
+                assert logged_number(summary, field) == 0, field
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids)
+
+    def test_each_store_logs_its_own_batches(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        try:
+            run_id = self._run(monkeypatch, token)
+            monkeypatch.setenv(EFFECT_TURNS_BATCH_SIZE_ENV, "2")
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {f"s{n}": [_chain(600)] for n in range(3)})
+            job_ids = _seed_invention_jobs(
+                alembic_engine, token, {f"j{n}": ("offered", [_timed(2500)]) for n in range(3)}
+            )
+
+            with capture_logs(logging.getLogger(EFFECT_TURNS_LOGGER), level=logging.INFO) as records:
+                alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            for event in ("skills_migration_batch", "offers_migration_batch"):
+                batches = logged_named(records, event)
+                assert [batch.levelno for batch in batches] == [logging.INFO, logging.INFO], event
+                assert [logged_number(batch, "batch_number") for batch in batches] == [1, 2], event
+                assert [logged_number(batch, "batch_size") for batch in batches] == [2, 1], event
+                for batch in batches:
+                    assert logged_extra_fields(batch) == {"migration_run_id", "batch_number", "batch_size", "dry_run"}
+                    assert logged_text(batch, "migration_run_id") == run_id
+                    assert batch.__dict__["dry_run"] is False
+        finally:
+            monkeypatch.delenv(EFFECT_TURNS_BATCH_SIZE_ENV, raising=False)
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids)
+
+    def test_a_dry_run_writes_nothing_and_stamps_no_revision(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            skill_ids = _seed_effect_skills(
+                alembic_engine, token, {"legacy": [_chain(900), _timed(2500)], "malformed": [_timed(True)]}
+            )
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", [_chain(900)])})
+            with alembic_engine.connect() as connection:
+                before = _invention_job(connection, job_ids["offered"])
+            monkeypatch.setenv(EFFECT_TURNS_DRY_RUN_ENV, "true")
+
+            with (
+                capture_logs(logging.getLogger(EFFECT_TURNS_LOGGER), level=logging.INFO) as records,
+                pytest.raises(RuntimeError, match="dry run complete; no Alembic revision was stamped"),
+            ):
+                alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            with alembic_engine.connect() as connection:
+                assert _skill_effects(connection, skill_ids["legacy"]) == [_chain(900), _timed(2500)]
+                assert _skill_effects(connection, skill_ids["malformed"]) == [_timed(True)]
+                assert _invention_job(connection, job_ids["offered"]) == before
+                quarantined = connection.execute(
+                    sa.text("SELECT count(*) FROM skill_migration_quarantine WHERE skill_id = ANY(:ids)"),
+                    {"ids": list(skill_ids.values())},
+                ).scalar_one()
+            assert quarantined == 0
+            assert alembic_runner.current == EFFECT_TURNS_PREDECESSOR
+            [summary] = logged_named(records, "skills_migration_summary")
+            assert summary.__dict__["dry_run"] is True
+            assert logged_number(summary, "converted") == 3
+            assert logged_number(summary, "skills_deleted") == 1
+            assert logged_number(summary, "offers_converted") == 1
+        finally:
+            monkeypatch.delenv(EFFECT_TURNS_DRY_RUN_ENV, raising=False)
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids)
+
+    def test_a_dry_run_over_an_empty_store_still_raises(
+        self, alembic_runner: MigrationContext, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        try:
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            monkeypatch.setenv(EFFECT_TURNS_DRY_RUN_ENV, "true")
+
+            with pytest.raises(RuntimeError, match="dry run complete; no Alembic revision was stamped"):
+                alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            assert alembic_runner.current == EFFECT_TURNS_PREDECESSOR
+        finally:
+            monkeypatch.delenv(EFFECT_TURNS_DRY_RUN_ENV, raising=False)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_the_downgrade_refuses_while_a_turn_form_document_exists(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Milliseconds were rounded away; with nothing converted the downgrade steps through as a no-op."""
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        try:
+            self._run(monkeypatch, token)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"window": [_chain(1, key="window_turns")]})
+            with pytest.raises(RuntimeError, match=rf"{EFFECT_TURNS_REVISION} is irreversible: 1 stored skill"):
+                alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            assert alembic_runner.current == EFFECT_TURNS_REVISION
+
+            _delete_effect_rows(alembic_engine, skill_ids, {})
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", [_timed({"turns": 2})])})
+            with pytest.raises(RuntimeError, match=r"is irreversible: 0 stored skill\(s\) and 1 offered candidate"):
+                alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            assert alembic_runner.current == EFFECT_TURNS_REVISION
+
+            _delete_effect_rows(alembic_engine, {}, job_ids)
+            history = _seed_invention_jobs(alembic_engine, token, {"granted": ("granted", [_timed({"turns": 2})])})
+            job_ids |= history
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            assert alembic_runner.current == EFFECT_TURNS_PREDECESSOR
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids)
+
+    def test_a_populated_store_with_nothing_pending_upgrades_with_no_env(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        effects = [_timed("instant"), {"form": "convert", "from": "hp", "to": "will", "ratio": 0.15}]
+        try:
+            alembic_runner.migrate_down_to(EFFECT_TURNS_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"untimed": effects})
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", effects)})
+
+            alembic_runner.migrate_up_to(EFFECT_TURNS_REVISION)
+
+            with alembic_engine.connect() as connection:
+                assert _skill_effects(connection, skill_ids["untimed"]) == effects
+                assert _invention_job(connection, job_ids["offered"]).response_json["skill"]["effects"] == effects
+            assert alembic_runner.current == EFFECT_TURNS_REVISION
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids)

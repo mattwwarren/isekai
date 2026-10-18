@@ -169,7 +169,7 @@ def test_the_duration_description_names_turns() -> None:
     description = validate.load_schema("common")["$defs"]["duration"]["description"]
 
     assert description == (
-        "\"instant\", \"while\", or {\"turns\": n}: n whole turns of the acting body's own, from 1 to 100."
+        '"instant", "while", or {"turns": n}: n whole turns of the acting body\'s own, from 1 to 100.'
     )
 
 
@@ -206,7 +206,7 @@ def _duration_ticks_bullet(lines: list[str]) -> list[str]:
 
 
 def test_the_readme_drops_the_stale_millisecond_duration() -> None:
-    """Scoped to the stale phrase and the one bullet: the README keeps ``latency_ms`` and says "never in milliseconds"."""
+    """Scoped to the stale phrase and one bullet: the README keeps ``latency_ms`` and says "never in milliseconds"."""
     text = README.read_text()
     bullet = _duration_ticks_bullet(text.splitlines())
 
