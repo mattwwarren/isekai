@@ -38,6 +38,7 @@ const ORIGIN_SCREEN_PATH := ORIGIN_LAYER + "/OriginScreen"
 ## The whole local stack, in the order it must be attached in.
 func attach_all() -> void:
 	_attach_attention_line()
+	_attach_weakness_readout()
 	_attach_social_radial()
 	_attach_warp_menu()
 	_attach_death_overlay()
@@ -65,6 +66,16 @@ func _attach_attention_line() -> void:
 	line.name = "AttentionLine"
 	line.owner_actor = _player
 	_player.add_child(line)
+
+
+## The line's twin: the word a reveal buys is the observer's own read of a body,
+## so it is attached here for the same reason, right behind the line it sits
+## beside, and never rides a replicated copy.
+func _attach_weakness_readout() -> void:
+	var readout := WeaknessReadout.new()
+	readout.name = "WeaknessReadout"
+	readout.owner_actor = _player
+	_player.add_child(readout)
 
 
 ## And again for the radial: the menu is this player's own selection, so drawing

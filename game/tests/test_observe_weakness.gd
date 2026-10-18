@@ -63,6 +63,9 @@ func test_the_readout_text_contains_no_digit_and_no_resistance_figure() -> void:
 
 	for figure: float in [-0.25, -0.5, -1.0]:
 		_enemy.resist = {"heat": figure}
+		# One scene for the three figures, so the cooldown the last observe left
+		# must not refuse the next.
+		_player.cooldowns.clear()
 		_observe()
 		var words := _readout.visible_words()
 		assert_array(words).has_size(1)
