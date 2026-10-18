@@ -415,6 +415,14 @@ prompt hash. The flag-on prompt is pinned by
   per-process, so replicas can disagree while it is flipped; startup logs it
   once at INFO on the same line as `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an
   operator decision taken after B4 (#700) lands and a flag-on recording exists.
+- The Event gained an optional `resist_applied` (RFC 0012 B4, #700): the
+  resistance that scaled a landed typed strike's HP damage, requiring
+  `damage_type`. `Event` is `extra="forbid"`, so deploy the oracle on every
+  instance first and game builds after: a game emitting it to an older oracle
+  is refused, and a refusal can close-loop the link (as the capabilities
+  paragraph under Floors records). Exposure today is nil, because
+  `validate_config` refuses `ISEKAI_TYPED_EFFECTS` in every deployment.
+  `contract/README.md` "Typed strikes and resistance" records it.
 - `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment.
   Keep it off until tenant routing, isolated-process allowlisting and an
   audited ungrant migration are enforced by runtime configuration. Before
@@ -442,8 +450,9 @@ prompt hash. The flag-on prompt is pinned by
   `stats.strike_damage_type` types the strike from the last `SimpleEffect` on
   `verb.strike.power` carrying a `damage_type`, whatever its op or sign (a
   negative `add` included) and whether or not it has a `when` (R12, the
-  parity point B4 must match). The type is the skill's for the whole fight:
-  a typed effect whose modeled `when` is gated per round
+  parity point B4 (#700) matches; the game's reader is held to the same rows
+  by `contract/fixtures/strike_typing/01_vectors.json`). The type is the
+  skill's for the whole fight: a typed effect whose modeled `when` is gated per round
   (`stats.conditional_arenas`) types the strike on a round its gate does not
   hold too. A typed effect on any other target is inert there. A landed
   strike's HP damage is multiplied by `1 - resist` for its type
@@ -452,10 +461,10 @@ prompt hash. The flag-on prompt is pinned by
   `stats.arena_for(..., enemy_resist=...)` (or, for a gated skill,
   `stats.conditional_arenas(..., enemy_resist=...)`, whose `arena_for_round`
   is the `per_round` hook) and run by `fight.simulate_arena` carries a table,
-  and no production caller builds one
-  until B4: `fight.simulate`, and so `check_balance`, fights an enemy that
-  resists nothing, so a typed skill gets its untyped twin's verdict and no
-  budget or gate moves.
+  and no production caller builds one yet: B4 (#700) landed the game's
+  reader, not a wiring of a resist table into the sim, so `fight.simulate`,
+  and so `check_balance`, still fights an enemy that resists nothing, so a
+  typed skill gets its untyped twin's verdict and no budget or gate moves.
 
 ## Migrations
 

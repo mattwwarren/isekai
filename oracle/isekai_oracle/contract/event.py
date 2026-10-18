@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from isekai_oracle.contract.common import (
     ContractModel,
@@ -31,6 +31,7 @@ EVENT_TARGET_FIELD = "target"
 EVENT_OBSERVERS_FIELD = "observers"
 EVENT_SKILLS_FIRED_FIELD = "skills_fired"
 EVENT_DAMAGE_TYPE_FIELD = "damage_type"
+EVENT_RESIST_APPLIED_FIELD = "resist_applied"
 EVENT_CTX_FIELD = "ctx"
 
 
@@ -153,4 +154,32 @@ class Event(ContractModel):
             raise ValueError(msg)
         return value
 
+    resist_applied: Annotated[float | None, Field(ge=-1, le=1)] = None
+    """The target's resistance to the strike's type that scaled its HP damage (D-TYPE). Absent means none was applied.
+
+    Defaulted rather than required, so every event written before RFC 0012 B4
+    stays valid, and never null: omitting it is the only absent form. Stamped
+    by the authority only on a strike that landed with a type, from the same
+    clamped value the damage multiplier used (``1 - resist_applied``), so it
+    is ``0.0`` when the target's table names no entry for the type. Requires
+    ``damage_type``. An event without it dumps without the key.
+    """
+
+    @field_validator("resist_applied", mode="before")
+    @classmethod
+    def _resist_applied_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only absent form."""
+        if value is None:
+            msg = f"{EVENT_RESIST_APPLIED_FIELD} must be omitted, not null: absent means no resistance was applied"
+            raise ValueError(msg)
+        return value
+
     ctx: EventCtx
+
+    @model_validator(mode="after")
+    def _resist_applied_requires_damage_type(self) -> Event:
+        """Mirrors the schema's ``dependentRequired``: a resistance is a resistance to a type."""
+        if self.resist_applied is not None and self.damage_type is None:
+            msg = f"{EVENT_RESIST_APPLIED_FIELD} requires {EVENT_DAMAGE_TYPE_FIELD}: a resistance is to a type"
+            raise ValueError(msg)
+        return self
