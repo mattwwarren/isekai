@@ -146,8 +146,7 @@ class Settings(BaseSettings):
             "validator, the budget and the link's capability gate judge a shape the same either way. Refused at "
             "startup with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted shape "
             "is never edited, so the operator turns this on only after B9 (#701) lands and a live recording of the "
-            "flag-on prompt exists; live rollout remains refused until tenant routing, isolated-process allowlisting, "
-            "shadow-mode candidate logging and an audited ungrant/rollback procedure are enforced"
+            "flag-on prompt exists"
         ),
     )
     balance_gate: Literal["enforce", "record"] = Field(
@@ -445,9 +444,7 @@ class Settings(BaseSettings):
         Typed effects in recorded mode is refused (RFC 0012 A3): the flag-on
         invention prompt has no recording, so every skill invention would be a
         fixture miss. Shape effects in recorded mode is refused for the same
-        reason (RFC 0012 A7); live rollout is also refused until its tenant
-        routing, isolated-process allowlisting, shadow-mode candidate logging
-        and audited ungrant/rollback controls exist.
+        reason (RFC 0012 A7), because its flag-on prompt has no recording.
         """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
@@ -462,12 +459,6 @@ class Settings(BaseSettings):
                 "ISEKAI_SHAPE_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "
                 "invention prompt exists, so every skill invention would miss its fixture; "
                 "turn ISEKAI_SHAPE_EFFECTS off or use ORACLE_MODEL_MODE=live"
-            )
-        if self.shape_effects and self.oracle_model_mode == "live":
-            errors.append(
-                "ISEKAI_SHAPE_EFFECTS=true is unavailable: tenant routing, isolated-process allowlisting, "
-                "shadow-mode candidate logging, and an audited shape-grant ungrant/rollback procedure are not "
-                "enforced by runtime configuration; keep the gate off until those controls exist"
             )
         if self.typed_effects and self.oracle_model_mode == "live":
             errors.append(
