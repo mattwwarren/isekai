@@ -1,0 +1,13 @@
+{
+  "_reason": "lean.ambient.intensity is 0, below the lean's 1: zero would be a second way to say absent",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": 0
+      }
+    }
+  ]
+}

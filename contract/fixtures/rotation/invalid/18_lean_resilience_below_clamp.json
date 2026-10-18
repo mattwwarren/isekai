@@ -1,0 +1,10 @@
+{
+  "_reason": "lean.resilience is -1, below the lean's 0",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "resilience": -1
+    }
+  ]
+}

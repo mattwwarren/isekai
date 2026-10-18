@@ -1,0 +1,14 @@
+{
+  "_reason": "lean.ambient carries a key the grammar does not have",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "heat",
+        "intensity": 20,
+        "radius": 3
+      }
+    }
+  ]
+}

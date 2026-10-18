@@ -1,0 +1,13 @@
+{
+  "_reason": "lean.ambient.damage_type is \"fire\", outside the damage-type vocabulary",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2,
+      "ambient": {
+        "damage_type": "fire",
+        "intensity": 20
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "_reason": "A lean carrying neither ambient nor resilience says nothing; at least one of the two is present",
+  "moves": [
+    {
+      "op": "lean",
+      "floor": 2
+    }
+  ]
+}
