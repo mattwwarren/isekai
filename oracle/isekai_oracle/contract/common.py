@@ -251,7 +251,6 @@ three places: ``common.json``'s ``world_intensity``, this module, and
 
 NonEmptyStr = Annotated[str, Field(min_length=1)]
 Percent = Annotated[float, Field(ge=0, le=PCT_MAX)]
-Duration = Literal["instant", "while"] | Annotated[int, Field(ge=0)]
 
 
 class ContractModel(BaseModel):
@@ -288,6 +287,36 @@ class ContractModel(BaseModel):
                 del data[key]
         return data
 
+
+DURATION_TURNS_MIN = 1
+"""A timed duration's lower bound, inclusive (RFC 0012 A6; RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md).
+
+Turns of the acting body's own. Written in three places: ``common.json``'s
+``duration``, this module, and ``contract_loader.gd``. A unit test ties the
+schema to these, and the drift matrix ties the game to the schema.
+"""
+DURATION_TURNS_MAX = 100
+"""A timed duration's upper bound, inclusive (RFC 0012 A6): the contract's own bound, wider than the oracle's clamp.
+
+Written in the same three places as ``DURATION_TURNS_MIN``: ``common.json``'s
+``duration``, this module, and ``contract_loader.gd``. The oracle's tighter
+``skills.clamps.DURATION_TURNS_CLAMP`` judges only what a model writes.
+"""
+
+
+class DurationTurns(ContractModel):
+    """A timed duration: ``{"turns": n}``, ``n`` whole turns of the acting body's own (RFC 0012 A6).
+
+    Strict, because a lax int accepts ``True``. A bare integer is not a
+    duration at all: the last build read one as milliseconds, so it is refused
+    on its type rather than read as turns.
+    """
+
+    turns: Annotated[int, Field(strict=True, ge=DURATION_TURNS_MIN, le=DURATION_TURNS_MAX)]
+
+
+Duration = Literal["instant", "while"] | DurationTurns
+"""``"instant"``, ``"while"`` or ``{"turns": n}`` (``common.json#/$defs/duration``)."""
 
 EVENT_CONDITION_FIELDS: frozenset[str] = frozenset(
     {

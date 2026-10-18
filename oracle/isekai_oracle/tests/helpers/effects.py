@@ -36,7 +36,7 @@ CHAIN_DEFAULTS: dict[str, Any] = {
     "form": EffectForm.CHAIN,
     "from": "dodge",
     "to": "strike",
-    "window_ms": 600,
+    "window_turns": 1,
 }
 
 CONVERT_DEFAULTS: dict[str, Any] = {

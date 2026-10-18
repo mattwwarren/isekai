@@ -1,0 +1,7 @@
+{
+  "_reason": "window_ms is the pre-A6 key; a chain's window is window_turns now (RFC 0012 A6, D-TICKS proposal), so window_ms is an unknown key and window_turns is missing",
+  "form": "chain",
+  "from": "dodge",
+  "to": "strike",
+  "window_ms": 600
+}

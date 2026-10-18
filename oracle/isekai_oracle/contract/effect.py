@@ -105,7 +105,8 @@ class ChainEffect(ContractModel):
     form: Literal[EffectForm.CHAIN]
     from_: Verb = Field(alias="from")
     to: Verb
-    window_ms: Annotated[int, Field(ge=0)]
+    window_turns: Annotated[int, Field(strict=True, ge=1)]
+    """Whole turns of the acting body's own (RFC 0012 A6; RFC 0012 proposal D-TICKS); replaces ``window_ms``."""
 
 
 class ConvertEffect(ContractModel):

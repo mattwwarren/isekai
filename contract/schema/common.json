@@ -426,10 +426,17 @@
       ]
     },
     "duration": {
-      "description": "\"instant\", \"while\", or a non-negative duration in milliseconds.",
+      "description": "\"instant\", \"while\", or {\"turns\": n}: n whole turns of the acting body's own, from 1 to 100.",
       "oneOf": [
         { "type": "string", "enum": ["instant", "while"] },
-        { "type": "integer", "minimum": 0 }
+        {
+          "type": "object",
+          "properties": {
+            "turns": { "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          "required": ["turns"],
+          "additionalProperties": false
+        }
       ]
     },
     "target_path": {

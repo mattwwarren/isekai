@@ -10,14 +10,14 @@
       "form": "chain",
       "from": "dodge",
       "to": "strike",
-      "window_ms": 600
+      "window_turns": 1
     },
     {
       "target": "verb.strike.power",
       "op": "mul",
       "value": 1.2,
       "when": { "field": "hp_pct", "op": "lt", "value": 40 },
-      "duration": 1500
+      "duration": { "turns": 3 }
     }
   ],
   "costs": { "mana": null },

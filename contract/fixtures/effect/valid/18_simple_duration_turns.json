@@ -1,0 +1,8 @@
+{
+  "_note": "RFC 0012 A6 (D-TICKS proposal): a timed simple effect, three of the acting body's own turns. 02's effect minus its condition.",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": null,
+  "duration": { "turns": 3 }
+}

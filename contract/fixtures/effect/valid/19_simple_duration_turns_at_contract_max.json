@@ -1,0 +1,8 @@
+{
+  "_note": "RFC 0012 A6 (D-TICKS proposal): 100 turns, the contract's own bound. Contract-legal and clamp-illegal: the oracle's DURATION_TURNS_CLAMP is 1..10. Equal to 18 apart from duration.",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": null,
+  "duration": { "turns": 100 }
+}

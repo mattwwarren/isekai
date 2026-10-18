@@ -21,7 +21,7 @@
           "form": "chain",
           "from": "observe",
           "to": "intimidate",
-          "window_ms": 900
+          "window_turns": 2
         }
       ],
       "costs": {},

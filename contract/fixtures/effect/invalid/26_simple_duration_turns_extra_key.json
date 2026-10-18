@@ -1,0 +1,8 @@
+{
+  "_reason": "A duration object carries turns and no other key (RFC 0012 A6, D-TICKS proposal)",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.15,
+  "when": null,
+  "duration": { "turns": 3, "extra": 1 }
+}
