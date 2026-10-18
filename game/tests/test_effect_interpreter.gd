@@ -722,6 +722,99 @@ func test_a_parry_carries_an_empty_skills_fired_list() -> void:
 	assert_array(event["skills_fired"]).is_empty()
 
 
+## RFC 0012 B9 (an RFC 0012 proposal): a fired skill's `shape` effects on the
+## resolved verb ride out under `shapes`, already proficiency-scaled.
+func test_shapes_is_empty_when_no_skill_carries_one() -> void:
+	assert_bool(SkillLedger.apply_grant("player:interp", _widening_skill())).is_true()
+	TestSupport.prime_dodge_burst(_player)
+
+	assert_array(_shapes_for("dodge")).is_equal([])
+
+
+func test_a_fired_skills_shape_for_this_verb_is_collected_in_ledger_order() -> void:
+	TestSupport.prime_dodge_burst(_player)
+	var heat := TestSupport.make_shape_effect()
+	var chill := TestSupport.make_shape_effect({"damage_type": "chill"})
+	assert_bool(TestSupport.grant_to(_player, [heat], "skill:a")).is_true()
+	assert_bool(TestSupport.grant_to(_player, [chill], "skill:b")).is_true()
+	var strike := TestSupport.make_shape_effect({"verb": "strike"})
+	assert_bool(TestSupport.grant_to(_player, [strike], "skill:c")).is_true()
+
+	assert_array(_shapes_for("dodge")).is_equal([heat, chill])
+
+
+func test_a_shape_on_a_skill_that_did_not_fire_is_not_collected() -> void:
+	assert_bool(TestSupport.grant_to(_player, [TestSupport.make_shape_effect()])).is_true()
+	# The trigger has not matched: no dodge is in history yet.
+	assert_array(_shapes_for("dodge")).is_empty()
+
+	SkillLedger.clear()
+	TestSupport.prime_dodge_burst(_player)
+	var dear := TestSupport.make_effect_skill(
+		[TestSupport.make_shape_effect()], {"id": "skill:dear", "costs": {"mana": 90.0}}
+	)
+	assert_bool(SkillLedger.apply_grant("player:interp", dear)).is_true()
+	# 22 + 90 is more than the pool: the skill mana gate skips it.
+	assert_array(_shapes_for("dodge")).is_empty()
+
+
+## `roundi` rounds half away from zero, so 1 + 0.5 * (4 - 1) = 2.5 is 3.
+func test_proficiency_scales_a_shape_toward_its_neutrals_and_rounds() -> void:
+	var half := EffectInterpreter.scaled_shape(
+		TestSupport.make_shape_effect({"radius": 4, "intensity": 1, "duration_ticks": 700}), 0.5
+	)
+	assert_int(half["radius"]).is_equal(3)
+	assert_int(half["intensity"]).is_equal(1)
+	assert_int(half["duration_ticks"]).is_equal(700)
+	var longer := EffectInterpreter.scaled_shape(TestSupport.make_shape_effect(), 0.5)
+	assert_int(longer["duration_ticks"]).is_equal(1400)
+
+	TestSupport.prime_dodge_burst(_player)
+	var novice := TestSupport.make_effect_skill(
+		[TestSupport.make_shape_effect()], {"id": "skill:novice", "proficiency": 0}
+	)
+	assert_bool(SkillLedger.apply_grant("player:interp", novice)).is_true()
+	var expected := TestSupport.make_shape_effect(
+		{"radius": 4, "intensity": 24, "duration_ticks": 1540}
+	)
+	assert_array(_shapes_for("dodge")).is_equal([expected])
+
+	SkillLedger.clear()
+	assert_bool(TestSupport.grant_to(_player, [TestSupport.make_shape_effect()])).is_true()
+	assert_array(_shapes_for("dodge")).is_equal([TestSupport.make_shape_effect()])
+
+
+func test_a_shape_never_moves_the_spec_or_types_the_strike() -> void:
+	TestSupport.prime_dodge_burst(_player)
+	var shape := TestSupport.make_shape_effect({"verb": "strike"})
+	assert_bool(TestSupport.grant_to(_player, [shape])).is_true()
+	var base := _player.verb_controller.verb_params.get_spec("strike")
+
+	var interpreted := EffectInterpreter.effective_spec(_player, "strike", base, {})
+
+	var folded: VerbSpec = interpreted["spec"]
+	for field: String in EffectInterpreter.FIELDS:
+		assert_float(float(folded.get(field))).is_equal(float(base.get(field)))
+	assert_str(interpreted["strike_damage_type"]).is_equal("")
+	assert_array(interpreted["shapes"]).is_equal([shape])
+
+
+func test_the_collected_shape_is_a_copy() -> void:
+	TestSupport.prime_dodge_burst(_player)
+	assert_bool(TestSupport.grant_to(_player, [TestSupport.make_shape_effect()])).is_true()
+
+	var collected: Dictionary = _shapes_for("dodge")[0]
+	collected["radius"] = 12
+
+	var stored: Dictionary = SkillLedger.skills_for("player:interp")[0]["effects"][0]
+	assert_int(int(stored["radius"])).is_equal(6)
+
+
+func _shapes_for(verb: String) -> Array:
+	var spec := _player.verb_controller.verb_params.get_spec(verb)
+	return EffectInterpreter.effective_spec(_player, verb, spec, TestSupport.make_ctx())["shapes"]
+
+
 func _submit(events: Array) -> void:
 	for event: Dictionary in events:
 		assert_bool(EventSink.submit(event)).is_true()

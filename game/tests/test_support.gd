@@ -760,6 +760,46 @@ static func make_effect_skill(effects: Array, overrides := {}) -> Dictionary:
 	return make_skill(base)
 
 
+## A contract-valid `shape` effect (RFC 0012 proposal): exactly its six required keys,
+## riding dodge; `overrides` lands last.
+static func make_shape_effect(overrides := {}) -> Dictionary:
+	var effect := {
+		"form": "shape",
+		"verb": "dodge",
+		"damage_type": "heat",
+		"radius": 6,
+		"intensity": 40,
+		"duration_ticks": 2100,
+	}
+	for key in overrides:
+		effect[key] = overrides[key]
+	return effect
+
+
+## Grants `actor` a full-proficiency `make_effect_skill` carrying `effects`; the
+## caller asserts the return.
+static func grant_to(actor: Actor, effects: Array, skill_id := "skill:shape") -> bool:
+	return SkillLedger.apply_grant(actor.actor_id, make_effect_skill(effects, {"id": skill_id}))
+
+
+## Floor 0's document with `ambient` set to `ambient`, or with none at all for null.
+static func overlay_floor_doc(ambient: Variant) -> Dictionary:
+	var doc := make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
+	if ambient != null:
+		doc["ambient"] = ambient
+	return doc
+
+
+## A point well inside the overlay lattice `cell`, clear of its edges.
+static func cell_center(cell: Vector2i) -> Vector2:
+	return (Vector2(cell) + Vector2(0.5, 0.5)) * Arena.TILE_PX
+
+
+## Moves `arena`'s run clock to `tick` by hand (D-CLOCK), for expiry cases.
+static func set_tick(arena: Arena, tick: int) -> void:
+	arena.turn_controller.current_tick = tick
+
+
 ## The shipped `dodge_burst` motif, transcribed from
 ## `oracle/isekai_oracle/motifs/dodge_burst.yaml` — three dodges inside three
 ## of the body's own turns. Stated here rather than read out of `MotifCatalog` so a suite that

@@ -317,8 +317,10 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	var outcome := _gate(verb, effective, target)
 	# D-RED: an unaffordable verb in combat is not refused, it is *rolled for*.
 	# The gate still says "fail" — it is a pure predicate and stays one — so the
-	# roll happens here, on the one refusal a roll can answer for.
-	if outcome == "fail" and _gate_fail_reason(verb, effective, target) == MANA_GATE_REASON:
+	# roll happens here, on the one refusal a roll can answer for. The reason is
+	# kept: a shape is attempted on a pass or a roll, never on a hard refusal.
+	var refusal := "" if outcome == "success" else _gate_fail_reason(verb, effective, target)
+	if refusal == MANA_GATE_REASON:
 		if _roll_the_red(effective, ctx):
 			outcome = "success"
 	if outcome == "success":
@@ -330,6 +332,10 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	StrikeSwing.stamp(event, strike_type, target, verb == "strike" and outcome == "success")
 	EventSink.submit(event)
+	# RFC 0012 B9 (an RFC 0012 proposal): the shapes this verb carried, after its
+	# Event and on its tick.
+	var attempted := refusal.is_empty() or refusal == MANA_GATE_REASON
+	ShapeCast.after_resolution(_actor, interpreted["shapes"], event, attempted)
 	_record(verb)
 	# D-TURN: a refused decision is still the decision spent. Counted before the
 	# turn controller runs the beat, so a hostile answering this decision reads a

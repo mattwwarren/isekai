@@ -35,7 +35,16 @@ signal returned_submitted(payload: Dictionary)
 ## own on the way out.
 signal run_ended_submitted(payload: Dictionary)
 
+## Fires once per accepted `world_shaped` frame (RFC 0012 B9, an RFC 0012
+## proposal): a `shape` effect's report of the cells it wrote. Kept out of the
+## ring: it is a fact about the world, not a verb the motif window replays. The
+## payload carries no `epoch`: the link stamps its own on the way out.
+signal world_shaped_submitted(payload: Dictionary)
+
 const RING_SIZE := 256
+## The fields unique to a `world_shaped` link payload (RFC 0012 proposal).
+const WORLD_SHAPED_FLOOR_FIELD := "floor"
+const WORLD_SHAPED_CELL_COUNT_FIELD := "cell_count"
 
 var _events: Array = []
 
@@ -136,6 +145,39 @@ func submit_run_ended(payload: Dictionary) -> bool:
 	print(run_ended_log_line(payload))
 	run_ended_submitted.emit(payload)
 	return true
+
+
+## A `shape` effect's cells, on their way up the link (RFC 0012 B9, an RFC 0012
+## proposal). Validated here for the same reason a death is. `epoch` is optional
+## on this frame, so unlike `run_ended` the payload needs no stand-in.
+func submit_world_shaped(payload: Dictionary) -> bool:
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_WORLD_SHAPED, payload)
+	if not errors.is_empty():
+		push_error(
+			(
+				"world_shaped: %s rejected: %s"
+				% [str(payload.get(ContractVocabulary.EVENT_ACTOR_FIELD, "?")), str(errors)]
+			)
+		)
+		return false
+	print(world_shaped_log_line(payload))
+	world_shaped_submitted.emit(payload)
+	return true
+
+
+## The print line `submit_world_shaped` emits, factored out for the same reason
+## `death_log_line` is.
+func world_shaped_log_line(payload: Dictionary) -> String:
+	return (
+		"link_world_shaped: actor=%s floor=%d damage_type=%s cell_count=%d t_ticks=%d"
+		% [
+			payload[ContractVocabulary.EVENT_ACTOR_FIELD],
+			payload[WORLD_SHAPED_FLOOR_FIELD],
+			payload[ContractVocabulary.DAMAGE_TYPE_FIELD],
+			payload[WORLD_SHAPED_CELL_COUNT_FIELD],
+			payload[ContractVocabulary.EVENT_TICKS_FIELD],
+		]
+	)
 
 
 ## The print line `submit_run_ended` emits, factored out for the same reason
