@@ -235,7 +235,7 @@ def test_resolve_budget_pins_effect_that_crosses_neutral() -> None:
 
 
 def _chain_below_floor() -> ChainEffect:
-    """A chain under its 1-turn neutral: the contract refuses 0, so only an unvalidated copy carries it (RFC 0012 A6)."""
+    """A chain under its 1-turn neutral: the contract refuses 0, so only an unvalidated copy carries it (A6)."""
     return make_chain().model_copy(update={"window_turns": 0})
 
 

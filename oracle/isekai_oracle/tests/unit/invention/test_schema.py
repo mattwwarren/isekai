@@ -131,7 +131,9 @@ class TestTimeInTurns:
         [("instant", True), ("while", True), ({"turns": 10}, True), ({"turns": 11}, False), (1500, False)],
         ids=["instant", "while", "clamp-max", "past-clamp", "bare-integer"],
     )
-    def test_a_draft_duration_is_judged_by_the_request_schema(self, duration: Any, valid: bool) -> None:
+    def test_a_draft_duration_is_judged_by_the_request_schema(
+        self, duration: str | int | dict[str, int], valid: bool
+    ) -> None:
         validator = jsonschema.Draft202012Validator(skill_output_schema())
 
         assert validator.is_valid(_draft(SIMPLE | {"duration": duration})) is valid
