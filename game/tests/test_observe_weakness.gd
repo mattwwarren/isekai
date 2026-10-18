@@ -197,7 +197,7 @@ func _build_scene(resist: Dictionary) -> void:
 	_player.global_position = Vector2.ZERO
 	_enemy = auto_free(TestSupport.add_enemy_to_arena(_arena, HUSK_ID, ENEMY_AT))
 	_enemy.resist = resist
-	_readout = _player.get_node_or_null("WeaknessReadout")
+	_readout = _player.get_node_or_null(WeaknessReadout.NODE_NAME)
 	(
 		assert_object(_readout)
 		. override_failure_message("the local body carries no readout")

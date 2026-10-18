@@ -15,7 +15,7 @@ const FIXTURE_FORMAT := "%s/fixtures/floor/valid/%s"
 const WEAK_FIXTURE := "09_hostile_attributes_and_resist.json"
 const PLAIN_FIXTURE := "01_basic.json"
 const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
-const READOUT := "WeaknessReadout"
+const READOUT := WeaknessReadout.NODE_NAME
 ## Well inside observe's reach, so a refusal is never a placement accident.
 const GAP_PX := 20.0
 

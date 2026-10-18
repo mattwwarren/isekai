@@ -73,7 +73,7 @@ func _attach_attention_line() -> void:
 ## beside, and never rides a replicated copy.
 func _attach_weakness_readout() -> void:
 	var readout := WeaknessReadout.new()
-	readout.name = "WeaknessReadout"
+	readout.name = WeaknessReadout.NODE_NAME
 	readout.owner_actor = _player
 	_player.add_child(readout)
 

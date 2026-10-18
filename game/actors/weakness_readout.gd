@@ -1,6 +1,8 @@
 class_name WeaknessReadout
 extends Node2D
 
+const NODE_NAME := "WeaknessReadout"
+
 ## Observe's second payoff (RFC 0012 B5, D-TYPE). While a body's reveal for this
 ## player is running, one phrase floats over it, `weak to heat`, naming the damage
 ## type a strike deals extra damage with, and never the resistance figure behind
