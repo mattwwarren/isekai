@@ -7,6 +7,13 @@ extends RefCounted
 ## `apply_spawn_block` write the same dictionary, so the next frame overwrites
 ## them and there is never a second copy of `wis` to disagree with.
 ##
+## A timed `attr.*` modifier (RFC 0012 B6) never writes the store: it lives in
+## `Actor.stat_modifiers`, and `effective` and `governing_effective` read the
+## stored base plus its live deltas. Two readers go through them today,
+## `PlayerActor.wis` and a shape's gap (`ShapeCast.write`). A reader of a body's
+## live attributes uses those two; `value(attributes, ...)` and
+## `governing_value(store, ...)` read the stored base and bypass every modifier.
+##
 ## `is_replica` is where a write learns it is running on a client's copy of a
 ## server-owned body, and must leave the replicated fields to the next sync.
 ##
@@ -76,6 +83,35 @@ static func governing_value(store: Dictionary, verb: String) -> float:
 	var total := 0.0
 	for attribute: String in attributes:
 		total += value(store, attribute)
+	return total / attributes.size()
+
+
+## `key`'s live value on `actor`: the stored value, unchanged and unclamped, when
+## no timed modifier is on `key`, so a body without one reads exactly as before;
+## otherwise the stored value plus every live delta (`StatModifiers`), clamped
+## to the attribute scale.
+static func effective(actor: Actor, key: String) -> float:
+	var stored := value(actor.attributes, key)
+	if not StatModifiers.modifies(actor, key):
+		return stored
+	return clampf(
+		stored + StatModifiers.attribute_delta(actor, key),
+		float(ContractFloorChecks.ATTRIBUTE_MIN),
+		float(ContractFloorChecks.ATTRIBUTE_MAX)
+	)
+
+
+## `governing_value` for `actor`'s live attributes: the same mean in the same
+## table order, each term read through `effective`, so an unmodified body performs
+## the same float operations and reads the same figure. `NEUTRAL` for a verb no
+## attribute governs.
+static func governing_effective(actor: Actor, verb: String) -> float:
+	var attributes := governing_attributes(verb)
+	if attributes.is_empty():
+		return NEUTRAL
+	var total := 0.0
+	for attribute: String in attributes:
+		total += effective(actor, attribute)
 	return total / attributes.size()
 
 

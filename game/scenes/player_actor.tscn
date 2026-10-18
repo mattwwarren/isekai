@@ -32,6 +32,10 @@ size = Vector2(24, 24)
 ; `attributes` is the fourth (D-ATTR): the refresh frame's six absolute values,
 ; applied on the authority and read by every peer through `ActorAttributes`.
 ; It is the store `wis` reads, so a client's own copy arrives only from here.
+; `stat_modifiers` is the fifth (RFC 0012 B6): the timed `attr.*` and
+; `resource.*` modifiers the authority applies and expires. `wis` and every
+; effective attribute read it beside `attributes`; the maxima a resource entry
+; moves already ride `hp_max`, `will_max` and `max_mana` above.
 ; Turn queue membership and input permission are server-owned too: clients
 ; must know whose movement prediction is allowed before the audit can reject it.
 ; `floor_spawner.gd::_spawn_player_node` pins each one's authority to match.
@@ -194,6 +198,9 @@ properties/47/replication_mode = 1
 properties/48/path = NodePath(".:attributes")
 properties/48/spawn = true
 properties/48/replication_mode = 1
+properties/49/path = NodePath(".:stat_modifiers")
+properties/49/spawn = true
+properties/49/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

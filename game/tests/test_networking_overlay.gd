@@ -92,8 +92,8 @@ func test_a_floor_change_clears_the_clients_stale_cells() -> void:
 	assert_dict(_client().cell_at(Vector2.ZERO)).is_empty()
 
 
-## D-AUTH: a replica's overlay takes writes, seeds and clears from nobody but
-## the server's snapshot.
+## D-AUTH: a replica's overlay takes writes, seeds, floor switches and run ends
+## from nobody but the server's snapshot.
 func test_a_client_write_seed_or_clear_changes_nothing() -> void:
 	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
 		return
@@ -106,12 +106,54 @@ func test_a_client_write_seed_or_clear_changes_nothing() -> void:
 			{FloorOverlay.TYPE_KEY: "light", FloorOverlay.INTENSITY_KEY: 70}
 		)
 	)
-	_client().clear()
+	_client().switch_floor(0, 1, true, TestSupport.overlay_floor_doc(null))
+	_client().end_run()
 
 	assert_int(_client().stored_count()).is_equal(0)
 	assert_dict(_client().snapshot()).is_equal(client_before)
 	assert_dict(_server().snapshot()).is_equal(server_before)
 	assert_int(_server().stored_count()).is_equal(0)
+
+
+## A floor the party left keeps its cells on the server (RFC 0012 B11); coming
+## back sends the client that floor's surviving cells as the snapshot of the
+## floor it enters (D-JOIN). The kept floors themselves never cross the wire.
+func test_returning_to_a_floor_sends_the_client_that_floors_surviving_cells() -> void:
+	var doc := TestSupport.overlay_floor_doc(HEAT)
+	if not await _connected_on(doc):
+		return
+	_server().write_cells([CELL], "chill", 25, FloorOverlay.NO_EXPIRY)
+	var away := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 1)
+	_net.server_arena.build_floor(away)
+	await _net.pump_until(_net.overlay_synced)
+	assert_int(_client().stored_count()).is_equal(0)
+
+	_net.server_arena.build_floor(doc)
+	await _net.pump_until(_net.overlay_synced)
+
+	assert_int(_net.client_arena.floor_index).is_equal(0)
+	assert_int(_server().stored_count()).is_equal(1)
+	assert_dict(_client().snapshot()).is_equal(_server().snapshot())
+	assert_that(_client().terrain_at(TestSupport.cell_center(CELL))).is_equal("chill")
+	assert_dict(_client()._kept).is_empty()
+
+
+## The run's end empties the overlay on the server, and the same snapshot path
+## that carries a write carries the empty overlay to a connected client.
+func test_a_run_end_empties_the_clients_cells() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(HEAT)):
+		return
+	_server().write_cells([CELL], "chill", 25, FloorOverlay.NO_EXPIRY)
+	_server().sync_to_all_peers()
+	await _net.pump_until(_net.overlay_synced)
+	assert_int(_client().stored_count()).is_equal(1)
+
+	_server().end_run()
+	await _net.pump_until(_net.overlay_synced)
+
+	assert_int(_server().stored_count()).is_equal(0)
+	assert_int(_client().stored_count()).is_equal(0)
+	assert_that(_client().terrain_at(Vector2.ZERO)).is_equal("heat")
 
 
 ## A client builds every floor it is sent itself, from `_receive_floor_document`;
@@ -239,6 +281,66 @@ func test_two_shapes_in_one_resolution_reach_the_client_together() -> void:
 	var outer := TestSupport.cell_center(center + Vector2i(2, 0))
 	assert_that(_client().terrain_at(outer)).is_equal("heat")
 	assert_that(_server().terrain_at(TestSupport.cell_center(center))).is_equal("chill")
+
+
+## RFC 0012 B10 (an RFC 0012 proposal): a peer reads the same `terrain` from the
+## replicated overlay that the authority reads, and nothing beside the cell.
+func test_a_client_reads_the_same_terrain_as_the_server() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(null)):
+		return
+	var peer_id := _net.client_api.get_unique_id()
+	var server_body := _net.server_arena.actor_for_peer(peer_id)
+	var client_body := _net.client_arena.actor_for_peer(peer_id)
+	var cell := FloorOverlay.cell_of(server_body.global_position)
+	_server().write_cells([cell], "heat", 30, FloorOverlay.NO_EXPIRY)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+	await _net.pump_until(_net.overlay_synced)
+
+	client_body.global_position = TestSupport.cell_center(cell)
+	assert_dict(WorldReader.read(server_body)).is_equal({"terrain": "heat"})
+	assert_dict(WorldReader.read(client_body)).is_equal(WorldReader.read(server_body))
+	client_body.global_position = TestSupport.cell_center(cell + Vector2i(3, 0))
+	assert_dict(WorldReader.read(client_body)).is_empty()
+
+
+## Expiry is read against the replicated run clock, so once the server's tick
+## passes the cell's expiry and reaches the client, the client reads no terrain.
+func test_a_client_reads_no_terrain_once_the_replicated_clock_passes_expiry() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(null)):
+		return
+	var peer_id := _net.client_api.get_unique_id()
+	var client_body := _net.client_arena.actor_for_peer(peer_id)
+	var cell := FloorOverlay.cell_of(client_body.global_position)
+	var expires := _net.server_arena.now_tick() + 5
+	_server().write_cells([cell], "heat", 30, expires)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+	await _net.pump_until(_net.overlay_synced)
+	assert_dict(WorldReader.read(client_body)).is_equal({"terrain": "heat"})
+
+	TestSupport.set_tick(_net.server_arena, expires)
+	await _net.pump_until(func() -> bool: return _net.client_arena.now_tick() >= expires)
+
+	assert_int(_net.client_arena.now_tick()).is_greater_equal(expires)
+	assert_dict(WorldReader.read(client_body)).is_empty()
+
+
+## D-AUTH: a hazard is the authority's to apply; a replica's tick changes no hp.
+func test_a_hazard_tick_on_a_client_arena_changes_nothing() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(null)):
+		return
+	var peer_id := _net.client_api.get_unique_id()
+	var server_body := _net.server_arena.actor_for_peer(peer_id)
+	var client_body := _net.client_arena.actor_for_peer(peer_id)
+	var cell := FloorOverlay.cell_of(server_body.global_position)
+	_server().write_cells([cell], "heat", 100, FloorOverlay.NO_EXPIRY)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+	await _net.pump_until(_net.overlay_synced)
+	client_body.global_position = TestSupport.cell_center(cell)
+	var before := [server_body.hp, client_body.hp]
+
+	HazardTick.after_beat(_net.client_arena)
+
+	assert_array([server_body.hp, client_body.hp]).is_equal(before)
 
 
 func _on_world_shaped(payload: Dictionary) -> void:

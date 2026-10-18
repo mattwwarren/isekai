@@ -1,7 +1,7 @@
 class_name FloorOverlay
 extends Node
 
-## The floor overlay at visit reach (RFC 0012 B8 / D-OVERLAY (proposal)): one
+## The floor overlay at run reach (RFC 0012 B8, B11 / D-OVERLAY (proposal)): one
 ## sparse layer of terrain over the current floor, kept off `Arena` like
 ## `FloorState` and `CorpseLedger`. A plain child node of `arena.tscn`, and a node
 ## rather than a field because it carries its own `@rpc`: its path,
@@ -10,24 +10,32 @@ extends Node
 ## A cell is one tile of the lattice `cell_of` names and holds a type, an
 ## intensity and an `expires_at_tick`. Under every cell lies the floor document's
 ## `ambient`, a baseline read wherever no live cell stands and never stored per
-## tile; it does not expire. The whole layer is cleared on floor build at visit
-## reach and re-seeded from the arriving document (`FloorState.enter_floor`).
-## Nothing here edits the floor document (D-FLOOR): the baseline is a copy.
+## tile; it does not expire. The layer is the run's, not the visit's: leaving a
+## floor sets its cells aside by floor index and coming back restores them,
+## minus whatever lapsed on the run clock while the party was away
+## (`switch_floor`, called by `FloorState.enter_floor`). The baseline is not set
+## aside: it is re-seeded from the arriving document on every build. A run's end
+## drops every cell (`end_run`), and a new run is a new `Arena` with a new node,
+## so it starts with only the floor's `ambient`. Nothing here edits the floor
+## document (D-FLOOR): the baseline is a copy. What is kept is floor state keyed
+## by floor index alone, never by actor or peer (D-SAME).
 ##
-## The authority's to write (D-AUTH). Every seed, clear and write opens with the
-## replica guard, so a client's own `build_floor` reaches this node and changes
+## The authority's to write (D-AUTH). Every seed, switch, run end and write opens
+## with the replica guard, so a client's own `build_floor` reaches this node and changes
 ## nothing. A client takes its copy only through `apply_snapshot`, fed by the one
 ## reliable snapshot `Arena.sync_floor_to_peer` sends right after the floor
 ## document, on the same ordered channel, stamped with the floor it describes.
 ## The snapshot carries no tick: a client may read a cell as live slightly longer
 ## than the authority does because the replicated run clock (`current_tick`) lags
 ## on the client, not because of the snapshot. That is presentational; the
-## authority decides any damage.
+## authority decides any damage. Only the current floor is ever sent: a floor the
+## party has left stays on the authority until the party returns, and a client
+## takes that floor's cells as the snapshot of the floor it enters (D-JOIN).
 ##
 ## Expiry is read lazily against the run clock (D-CLOCK), at the moment a cell is
 ## asked about, with `now >= expires_at_tick` expired — the convention
 ## `FloorState.is_respawn_due` reads. There is no per-frame sweep; expired cells
-## are pruned on a write and on `clear`. Nothing here emits an Event, draws from a
+## are pruned on a write and whenever the floor changes. Nothing here emits an Event, draws from a
 ## seeded stream or reads the wall clock (D-WALL), so a floor replays the same
 ## with or without this node.
 ##
@@ -35,11 +43,12 @@ extends Node
 ## `floor_state.floor_doc.get("resilience")` and picks its own default when it is
 ## absent.
 
-## A cell that stays until the next floor build clears it.
+## A cell that stays until the run ends.
 const NO_EXPIRY := -1
 ## How many cells one floor holds. Structural, not contract: a ceiling on memory
 ## and on the snapshot, not a number any document states. A write past it is
-## capped, not refused.
+## capped, not refused. The ceiling is per floor: a floor the party has left
+## keeps its own cells and they do not count against the one it stands on.
 const MAX_CELLS := 2048
 ## The ambient's own keys, which are also what `cell_at` answers with.
 const TYPE_KEY := "damage_type"
@@ -56,6 +65,10 @@ var _baseline: Dictionary = {}
 ## Lattice `Vector2i` -> `{damage_type, intensity, expires_at_tick}`. Sparse
 ## overrides of the baseline, never handed out: every read copies.
 var _cells: Dictionary = {}
+## Floor index -> that floor's `_cells`, for each floor the party has left and
+## still has live cells on. Never sent to a client, never handed out, and an
+## instance field: a `static` one would outlive the scene reload a restart does.
+var _kept: Dictionary = {}
 
 
 ## The lattice cell `position` falls in: whole tiles from the origin, floored, so
@@ -115,20 +128,49 @@ func write_cells(cells: Array, type: String, intensity: int, expires_at_tick: in
 
 ## Takes the baseline from `doc`'s `ambient`, as a copy; an absent, empty or
 ## malformed one leaves no baseline. Leaves the stored cells alone, and so prunes
-## nothing: `FloorState.enter_floor` calls `clear` first on every floor build.
+## nothing: `switch_floor` is what moves cells between floors.
 func seed_from_floor(doc: Dictionary) -> void:
 	if multiplayer.has_multiplayer_peer() and not is_multiplayer_authority():
 		return
 	_baseline = _baseline_from(doc.get(ContractFloorChecks.AMBIENT_FIELD, {}))
 
 
-## Wipes the baseline and every stored cell. Called on floor build at visit
-## reach, before the arriving floor seeds its own.
-func clear() -> void:
+## The overlay's half of a floor build (`FloorState.enter_floor`): sets aside the
+## cells of `leaving_floor`, when a floor was loaded, then restores
+## `arriving_floor`'s, then seeds the baseline from `doc`, the arriving document.
+## A cell that lapsed while its floor was left is gone on the restore, not
+## before; nothing sweeps a left floor. A rebuild of the floor the party is on
+## sets aside and restores the same cells, so they survive and only the baseline
+## is re-seeded. The other kept floors are pruned too, so what is kept stays live
+## cells.
+func switch_floor(
+	leaving_floor: int, arriving_floor: int, was_loaded: bool, doc: Dictionary
+) -> void:
 	if multiplayer.has_multiplayer_peer() and not is_multiplayer_authority():
 		return
-	_baseline = {}
+	if was_loaded:
+		_prune()
+		if _cells.is_empty():
+			_kept.erase(leaving_floor)
+		else:
+			_kept[leaving_floor] = _cells
+	_cells = _kept.get(arriving_floor, {})
+	_kept.erase(arriving_floor)
+	_prune()
+	_prune_kept()
+	seed_from_floor(doc)
+
+
+## The run is over: drops every cell, on the floor the party stands on and on
+## every floor it left, and sends the empty overlay to each connected client the
+## way a write is sent. The baseline stays, as it is the floor's own `ambient`.
+## Called by `GameOverFlow.end_game` on the authority.
+func end_run() -> void:
+	if multiplayer.has_multiplayer_peer() and not is_multiplayer_authority():
+		return
 	_cells.clear()
+	_kept.clear()
+	sync_to_all_peers()
 
 
 ## `{"baseline": {...}, "cells": [[x, y, type, intensity, expires_at_tick], ...]}`:
@@ -222,9 +264,22 @@ func _is_live_until(expires_at_tick: int) -> bool:
 
 
 func _prune() -> void:
-	for cell: Vector2i in _cells.keys():
-		if not _is_live(_cells[cell]):
-			_cells.erase(cell)
+	_prune_cells(_cells)
+
+
+## Drops the expired cells of every kept floor, and a floor left with none.
+func _prune_kept() -> void:
+	for floor: int in _kept.keys():
+		var cells: Dictionary = _kept[floor]
+		_prune_cells(cells)
+		if cells.is_empty():
+			_kept.erase(floor)
+
+
+func _prune_cells(cells: Dictionary) -> void:
+	for cell: Vector2i in cells.keys():
+		if not _is_live(cells[cell]):
+			cells.erase(cell)
 
 
 ## One snapshot row into `_cells`, if it is a well-formed cell and there is room.

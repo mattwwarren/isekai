@@ -22,10 +22,10 @@ const RESPAWN_CUT_EPSILON_PX := 2.0
 const TAUNT_CARD_PATH := NodePath("TauntLayer/TauntCard")
 
 ## The player's defence against a social verb, (1 - WIS/divisor) on incoming
-## will damage: a view of `Actor.attributes`, which the refresh frame overwrites.
+## will damage: the effective `wis` read, while the setter writes the stored base.
 var wis: float:
 	get:
-		return ActorAttributes.value(attributes, ActorAttributes.WIS)
+		return ActorAttributes.effective(self, ActorAttributes.WIS)
 	set(value):
 		attributes = ActorAttributes.with_value(attributes, ActorAttributes.WIS, value)
 

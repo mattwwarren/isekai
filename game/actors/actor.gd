@@ -92,6 +92,14 @@ var observed_by: Dictionary = {}
 ## that omits a key leaves a partial store, so `is_empty()` and `size()` never
 ## mean "the oracle has spoken".
 var attributes: Dictionary = {}
+## The timed `attr.*` and `resource.*` modifiers live on this body (RFC 0012 B6),
+## each `{skill, effect, target, delta, until_turn}`, in the order they were
+## applied. Written only on the authority, through `StatModifiers`, which expires
+## them against `turns_taken`; reassigned, never edited in place; replicated
+## wherever this body's scene lists it (the player's does). An attribute entry
+## leaves `attributes` alone and is read through `ActorAttributes.effective`;
+## `until_turn` means something only on the authority, where `turns_taken` lives.
+var stat_modifiers: Array = []
 ## This body's signed per-type resistance (RFC 0012 D-TYPE, B3): damage type
 ## (`heat`, `chill`, `shock`, ...) -> a fraction, written only on the authority
 ## from its floor document's spawn or boss block (`ActorAttributes.

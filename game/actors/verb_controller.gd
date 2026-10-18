@@ -63,6 +63,9 @@ var verb_modifiers: Dictionary = {}
 
 var _history: Array = [null, null, null]
 var _sequence := 0
+## The `damage_type` of this body's previous verb Event, "" when untyped: what a
+## `when` on `last_damage_type` reads (RFC 0012 B10, an RFC 0012 proposal).
+var _last_damage_type := ""
 
 @onready var _actor := get_parent() as Actor
 
@@ -297,7 +300,10 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# cooldown or extends a reach is what the gate and the apply both read — an
 	# effective spec that only reached `_apply` would let the gate refuse a verb
 	# the skill had already made legal.
-	var interpreted := EffectInterpreter.effective_spec(_actor, verb, spec, ctx)
+	# The world a `when` reads (RFC 0012 B10): the terrain under the body now and
+	# the type of its previous Event, read before this Event updates it.
+	var world := WorldReader.read(_actor, _last_damage_type)
+	var interpreted := EffectInterpreter.effective_spec(_actor, verb, spec, ctx, world)
 	var effective: VerbSpec = interpreted["spec"]
 	var skill_mana_cost: float = interpreted["skill_mana_cost"]
 	var fired_skill_ids: Array = interpreted["fired_skill_ids"]
@@ -325,12 +331,17 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 			outcome = "success"
 	if outcome == "success":
 		outcome = _apply(verb, effective, target, aim, skill_mana_cost, strike_type)
+		# RFC 0012 B6: the fired skills' timed `attr.*` / `resource.*` modifiers, on
+		# the skill mana cost's "only if `_apply` is reached" gate, so a refused press
+		# buys nothing. Before the shapes below, so the firing cast reads its own.
+		StatModifiers.apply(_actor, interpreted[EffectInterpreter.TIMED_MODIFIERS_KEY])
 	elif verb in SOCIAL_VERBS:
 		_stamp_mana_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:
 		ctx["social_break"] = target.will_break_state
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	StrikeSwing.stamp(event, strike_type, target, verb == "strike" and outcome == "success")
+	_last_damage_type = str(event.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))
 	EventSink.submit(event)
 	# RFC 0012 B9 (an RFC 0012 proposal): the shapes this verb carried, after its
 	# Event and on its tick.
@@ -520,6 +531,7 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 	# No fired ids: a parry is a conversion of a held block, not a requested
 	# verb, so it never runs through `EffectInterpreter` at all.
 	var event := _event("parry", "success", attacker, build_ctx(attacker), [])
+	_last_damage_type = ""
 	EventSink.submit(event)
 	_record("parry")
 	return event
@@ -541,6 +553,11 @@ func is_parrying() -> bool:
 ## How many more of this body's own turns must pass before `verb` is ready.
 func cooldown_remaining_turns(verb: String) -> int:
 	return maxi(0, int(_actor.cooldowns.get(verb, 0)) - _actor.turn_count)
+
+
+## Forgets the previous Event's type: a respawned body starts with no last Event.
+func clear_last_damage_type() -> void:
+	_last_damage_type = ""
 
 
 ## Snapshot of the state that made the verb hard or easy, taken before the cost

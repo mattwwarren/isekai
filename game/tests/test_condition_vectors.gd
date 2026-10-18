@@ -144,8 +144,8 @@ func test_every_field_has_a_true_and_a_false_leaf_case() -> void:
 		)
 
 
-## No world overlay is a silent false under every op, and `not` stays plain
-## negation over it.
+## An absent world datum (no terrain under the body, say) is a silent false under
+## every op, and `not` stays plain negation over it.
 func test_an_absent_world_datum_is_false_under_every_op() -> void:
 	var ops := {}
 	for row: Dictionary in _cases():
