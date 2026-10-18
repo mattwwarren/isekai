@@ -301,6 +301,12 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 		target.is_game_over = true
 		target.game_over_reason = reason
 	if arena.run_state.end_run():
+		# The overlay is the run's (RFC 0012 B11): it ends with it. Reached by
+		# path, as `FloorState.enter_floor` does, so an arena without the node
+		# still ends.
+		var overlay := arena.get_node_or_null("FloorOverlay") as FloorOverlay
+		if overlay != null:
+			overlay.end_run()
 		_report_run_ended(player, reason)
 		_record_run_close(reason)
 	arena._sync_run_state_to_all_players()

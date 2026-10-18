@@ -303,6 +303,30 @@ func test_out_of_fight_steps_alone_run_a_left_floor_down_to_its_refill() -> void
 	assert_object(_arena.actor_for_id(HOSTILE_ID)).is_not_null()
 
 
+## Acceptance (RFC 0012 B11): a refill restores the roster and leaves the
+## terrain. The overlay is floor state kept for the run, so a refill stands the
+## hostiles up without touching a cell; a cell lapses on the run clock alone.
+## `s` expires one tick short of the deadline the departure arms (the clock is 0
+## here), so it is gone exactly as the refill falls due; `lasting` never lapses.
+func test_a_refill_restores_the_roster_and_leaves_the_terrain() -> void:
+	_kill(HOSTILE_ID)
+	var overlay := _arena.floor_overlay
+	var lasting := Vector2i(2, 3)
+	var short_lived := Vector2i(3, 3)
+	overlay.write_cells([lasting], "chill", 10, FloorOverlay.NO_EXPIRY)
+	overlay.write_cells([short_lived], "heat", 10, 299_999)
+
+	_leave()
+	_expire(0)
+	_return()
+
+	assert_object(_arena.actor_for_id(HOSTILE_ID)).is_not_null()
+	assert_bool(_arena.floor_state.is_spawn_dead(0, HOSTILE_ID)).is_false()
+	assert_that(overlay.terrain_at(TestSupport.cell_center(lasting))).is_equal("chill")
+	assert_that(overlay.terrain_at(TestSupport.cell_center(short_lived))).is_null()
+	assert_int(overlay.stored_count()).is_equal(1)
+
+
 func _kill(actor_id: String) -> void:
 	var actor := _arena.actor_for_id(actor_id)
 	assert_object(actor).override_failure_message("no body with id %s" % actor_id).is_not_null()
