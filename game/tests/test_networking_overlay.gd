@@ -241,6 +241,66 @@ func test_two_shapes_in_one_resolution_reach_the_client_together() -> void:
 	assert_that(_server().terrain_at(TestSupport.cell_center(center))).is_equal("chill")
 
 
+## RFC 0012 B10 (an RFC 0012 proposal): a peer reads the same `terrain` from the
+## replicated overlay that the authority reads, and nothing beside the cell.
+func test_a_client_reads_the_same_terrain_as_the_server() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(null)):
+		return
+	var peer_id := _net.client_api.get_unique_id()
+	var server_body := _net.server_arena.actor_for_peer(peer_id)
+	var client_body := _net.client_arena.actor_for_peer(peer_id)
+	var cell := FloorOverlay.cell_of(server_body.global_position)
+	_server().write_cells([cell], "heat", 30, FloorOverlay.NO_EXPIRY)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+	await _net.pump_until(_net.overlay_synced)
+
+	client_body.global_position = TestSupport.cell_center(cell)
+	assert_dict(WorldReader.read(server_body)).is_equal({"terrain": "heat"})
+	assert_dict(WorldReader.read(client_body)).is_equal(WorldReader.read(server_body))
+	client_body.global_position = TestSupport.cell_center(cell + Vector2i(3, 0))
+	assert_dict(WorldReader.read(client_body)).is_empty()
+
+
+## Expiry is read against the replicated run clock, so once the server's tick
+## passes the cell's expiry and reaches the client, the client reads no terrain.
+func test_a_client_reads_no_terrain_once_the_replicated_clock_passes_expiry() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(null)):
+		return
+	var peer_id := _net.client_api.get_unique_id()
+	var client_body := _net.client_arena.actor_for_peer(peer_id)
+	var cell := FloorOverlay.cell_of(client_body.global_position)
+	var expires := _net.server_arena.now_tick() + 5
+	_server().write_cells([cell], "heat", 30, expires)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+	await _net.pump_until(_net.overlay_synced)
+	assert_dict(WorldReader.read(client_body)).is_equal({"terrain": "heat"})
+
+	TestSupport.set_tick(_net.server_arena, expires)
+	await _net.pump_until(func() -> bool: return _net.client_arena.now_tick() >= expires)
+
+	assert_int(_net.client_arena.now_tick()).is_greater_equal(expires)
+	assert_dict(WorldReader.read(client_body)).is_empty()
+
+
+## D-AUTH: a hazard is the authority's to apply; a replica's tick changes no hp.
+func test_a_hazard_tick_on_a_client_arena_changes_nothing() -> void:
+	if not await _connected_on(TestSupport.overlay_floor_doc(null)):
+		return
+	var peer_id := _net.client_api.get_unique_id()
+	var server_body := _net.server_arena.actor_for_peer(peer_id)
+	var client_body := _net.client_arena.actor_for_peer(peer_id)
+	var cell := FloorOverlay.cell_of(server_body.global_position)
+	_server().write_cells([cell], "heat", 100, FloorOverlay.NO_EXPIRY)
+	_net.server_arena.sync_floor_to_peer(peer_id)
+	await _net.pump_until(_net.overlay_synced)
+	client_body.global_position = TestSupport.cell_center(cell)
+	var before := [server_body.hp, client_body.hp]
+
+	HazardTick.after_beat(_net.client_arena)
+
+	assert_array([server_body.hp, client_body.hp]).is_equal(before)
+
+
 func _on_world_shaped(payload: Dictionary) -> void:
 	_frames.append(payload)
 

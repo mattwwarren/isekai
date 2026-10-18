@@ -422,6 +422,16 @@ func test_killer_kind_mirrors_the_oracle_labels() -> void:
 	assert_str(LocalRecord.killer_kind("")).is_equal(LocalRecord.KILLER_ENEMY)
 
 
+## A hazard death (RFC 0012 B10) is attributed `hazard:<type>` and reads as the
+## existing `enemy` kind: environmental, unblamed, no new kind.
+func test_a_hazard_killer_reads_as_an_enemy() -> void:
+	assert_str(LocalRecord.killer_kind("hazard:heat")).is_equal(LocalRecord.KILLER_ENEMY)
+	assert_str(LocalRecord.killer_kind("hazard:chill")).is_equal(LocalRecord.KILLER_ENEMY)
+	assert_str(LocalRecord.killer_kind(HazardTick.source_id("shock"))).is_equal(
+		LocalRecord.KILLER_ENEMY
+	)
+
+
 func test_a_json_file_with_only_a_version_is_not_a_record() -> void:
 	_assert_rejected("bare version", JSON.stringify({"version": 1}))
 	_assert_rejected(
