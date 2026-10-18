@@ -96,7 +96,8 @@ def test_unknown_target_path_has_no_allowed_range() -> None:
 
 
 def test_compositional_clamps_are_defined() -> None:
-    assert clamps.CHAIN_WINDOW_MS_CLAMP == (100, 1500)
+    assert clamps.CHAIN_WINDOW_TURNS_CLAMP == (1, 3)
+    assert clamps.DURATION_TURNS_CLAMP == (1, 10)
     assert clamps.CONVERT_RATIO_CLAMP == (0.1, 0.75)
     assert clamps.AURA_RADIUS_CLAMP == (64.0, 320.0)
     assert clamps.AURA_DISPOSITION_DELTA_CLAMP == (-0.5, 0.5)
@@ -139,9 +140,11 @@ def test_mul_on_an_attribute_is_a_violation() -> None:
 @pytest.mark.parametrize(
     ("effect", "legal"),
     [
-        (make_chain(window_ms=600), True),
-        (make_chain(window_ms=50), False),
-        (make_chain(window_ms=2000), False),
+        (make_chain(window_turns=1), True),
+        (make_chain(window_turns=3), True),
+        # The contract refuses 0, so only an unvalidated copy can carry it.
+        (make_chain().model_copy(update={"window_turns": 0}), False),
+        (make_chain(window_turns=4), False),
         (make_chain(**{"from": "strike", "to": "strike"}), False),
         (make_chain(**{"from": "strike", "to": "dodge"}), False),
         (make_convert(ratio=0.35), True),
@@ -154,7 +157,8 @@ def test_mul_on_an_attribute_is_a_violation() -> None:
         (make_aura(disposition_delta=-12.0), False),
     ],
     ids=[
-        "chain-legal",
+        "chain-legal-one-turn",
+        "chain-legal-three-turns",
         "chain-window-too-short",
         "chain-window-too-long",
         "chain-same-verb",
@@ -171,6 +175,29 @@ def test_mul_on_an_attribute_is_a_violation() -> None:
 )
 def test_compositional_effect_violations(effect: Effect, legal: bool) -> None:
     assert (clamps.violation(effect) is None) is legal
+
+
+def test_a_four_turn_window_is_contract_legal_and_clamp_illegal() -> None:
+    """RFC 0012 A6: the contract's minimum is 1 with no maximum; the oracle clamps to (1, 3)."""
+    assert clamps.violation(make_chain(window_turns=4)) == "window_turns 4 is outside (1, 3)"
+
+
+@pytest.mark.parametrize("turns", [1, 10], ids=["clamp-min", "clamp-max"])
+def test_a_duration_inside_the_turn_clamp_has_no_violation(turns: int) -> None:
+    assert clamps.violation(make_simple(duration={"turns": turns})) is None
+
+
+@pytest.mark.parametrize("turns", [11, 100], ids=["one-past-clamp", "contract-max"])
+def test_a_duration_past_the_turn_clamp_is_refused_naming_the_target(turns: int) -> None:
+    """A contract-legal run longer than 10 turns is still refused: the clamp judges what a model wrote."""
+    assert clamps.violation(make_simple(duration={"turns": turns})) == (
+        f"duration turns {turns} on 'verb.strike.power' is outside (1, 10)"
+    )
+
+
+@pytest.mark.parametrize("duration", ["instant", "while"])
+def test_an_untimed_duration_is_never_checked(duration: str) -> None:
+    assert clamps.violation(make_simple(duration=duration)) is None
 
 
 @pytest.mark.parametrize(

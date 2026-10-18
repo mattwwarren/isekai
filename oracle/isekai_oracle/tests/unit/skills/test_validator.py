@@ -171,9 +171,9 @@ def test_a_skill_of_only_a_drawback_is_accepted_and_priced_zero() -> None:
 
 def test_budget_unreachable_rejects() -> None:
     effects = [
-        make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
-        make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
-        make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+        make_chain(**{"from": "dodge", "to": "strike"}, window_turns=3),
+        make_chain(**{"from": "strike", "to": "block"}, window_turns=3),
+        make_chain(**{"from": "block", "to": "parry"}, window_turns=3),
     ]
     document = make_skill_doc(effects)
 
@@ -182,7 +182,7 @@ def test_budget_unreachable_rejects() -> None:
     assert result.accepted is None
     assert [error.code for error in result.errors] == ["budget_unreachable"]
     assert result.scaled_by == 0.0
-    assert result.power_total == pytest.approx(3 * (0.4 + 0.8 * (100 / 1500)))
+    assert result.power_total == pytest.approx(3 * (0.4 + 0.8 * (1 / 3)))
 
 
 def test_name_and_flavor_truncated_not_rejected() -> None:
@@ -198,16 +198,39 @@ def test_name_and_flavor_truncated_not_rejected() -> None:
 
 def test_chain_effect_normalization_and_clamp() -> None:
     legal = validator.validate(
-        make_skill_doc([make_chain(window_ms=600)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        make_skill_doc([make_chain(window_turns=1)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
     )
     illegal = validator.validate(
-        make_skill_doc([make_chain(window_ms=2000)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        make_skill_doc([make_chain(window_turns=4)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
     )
 
     assert legal.accepted is not None
-    assert legal.power_total == pytest.approx(0.4 + 0.8 * (600 / 1500))
+    assert legal.power_total == pytest.approx(0.4 + 0.8 * (1 / 3))
     assert illegal.accepted is None
     assert [error.code for error in illegal.errors] == ["clamp"]
+
+
+def test_a_contract_legal_duration_past_the_turn_clamp_is_a_clamp_error() -> None:
+    """RFC 0012 A6: 100 turns is the contract's bound; the oracle's clamp is (1, 10)."""
+    result = validator.validate(
+        make_skill_doc([make_simple(duration={"turns": 100})]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+    )
+
+    assert result.accepted is None
+    assert [(error.code, error.path) for error in result.errors] == [("clamp", "effects.0")]
+    assert result.errors[0].message == "duration turns 100 on 'verb.strike.power' is outside (1, 10)"
+
+
+def test_a_bare_integer_duration_is_a_schema_error_not_a_raise() -> None:
+    """A stale millisecond duration is refused on its type and reported, never raised (RFC 0012 A6)."""
+    document = make_skill_doc([make_simple()])
+    document["effects"][0]["duration"] = 1500
+
+    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+    assert result.accepted is None
+    assert {error.code for error in result.errors} == {"schema"}
+    assert "effects.0.SimpleEffect.duration.DurationTurns" in {error.path for error in result.errors}
 
 
 def test_convert_effect_normalization_and_clamp() -> None:
@@ -604,7 +627,7 @@ def test_a_condition_error_hides_the_other_schema_errors_on_the_same_skill() -> 
 @pytest.mark.parametrize("builder", [make_chain, make_convert], ids=["chain", "convert"])
 def test_a_chain_or_convert_error_keeps_the_schema_code(builder: Callable[[], Effect]) -> None:
     document = make_skill_doc([builder()])
-    document["effects"][0]["window_ms" if builder is make_chain else "ratio"] = "soon"
+    document["effects"][0]["window_turns" if builder is make_chain else "ratio"] = "soon"
 
     result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
 
@@ -758,9 +781,9 @@ REJECTION_CASES: list[tuple[str, dict[str, Any]]] = [
         "budget_unreachable",
         make_skill_doc(
             [
-                make_chain(**{"from": "dodge", "to": "strike"}, window_ms=1500),
-                make_chain(**{"from": "strike", "to": "block"}, window_ms=1500),
-                make_chain(**{"from": "block", "to": "parry"}, window_ms=1500),
+                make_chain(**{"from": "dodge", "to": "strike"}, window_turns=3),
+                make_chain(**{"from": "strike", "to": "block"}, window_turns=3),
+                make_chain(**{"from": "block", "to": "parry"}, window_turns=3),
             ]
         ),
     ),

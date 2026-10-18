@@ -5,7 +5,9 @@
 is bounded by its own constant instead, alongside the structural constraints
 that keep a chain or a convert meaningful. A shape (RFC 0012 A7) rides a verb
 rather than a target, adds no ``CLAMPS`` row, and is bounded by three integer
-constants inside the contract's own shape bounds.
+constants inside the contract's own shape bounds. A chain's window and a simple
+effect's timed duration are whole turns (RFC 0012 A6), each bounded by its own
+integer constant inside the contract's bound.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from isekai_oracle.contract.common import (
     ATTRIBUTES,
     RESOURCE_STATS_BY_RESOURCE,
     VERB_PARAMS,
+    DurationTurns,
     EffectOp,
     Verb,
 )
@@ -57,7 +60,13 @@ CLAMPS: dict[str, Clamp] = {
     **{f"attr.{attribute}": _ATTR_CLAMP for attribute in ATTRIBUTES},
 }
 
-CHAIN_WINDOW_MS_CLAMP: tuple[int, int] = (100, 1500)
+# A chain's window and a timed duration, in whole turns of the acting body's own
+# (RFC 0012 A6). The window is the old (100, 1500) ms bound at 700 ms to the
+# turn; the duration bound is new and sits well inside the contract's 1..100, so
+# a contract-legal 100-turn run from a model is still refused. Tuning proposals,
+# not standing values (RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md).
+CHAIN_WINDOW_TURNS_CLAMP: tuple[int, int] = (1, 3)
+DURATION_TURNS_CLAMP: tuple[int, int] = (1, 10)
 CONVERT_RATIO_CLAMP: Range = (0.1, 0.75)
 # Pixels, matching the game's world units.
 AURA_RADIUS_CLAMP: Range = (64.0, 320.0)
@@ -107,6 +116,8 @@ def _simple_violation(effect: SimpleEffect) -> str | None:
         return f"op {effect.op.value!r} is not allowed on {effect.target!r}"
     if not _in_range(effect.value, bounds):
         return f"{effect.op.value} {effect.value} on {effect.target!r} is outside {bounds}"
+    if isinstance(effect.duration, DurationTurns) and not _in_range(effect.duration.turns, DURATION_TURNS_CLAMP):
+        return f"duration turns {effect.duration.turns} on {effect.target!r} is outside {DURATION_TURNS_CLAMP}"
     return None
 
 
@@ -115,8 +126,8 @@ def _chain_violation(effect: ChainEffect) -> str | None:
         return "a chain must link two different verbs"
     if effect.to is Verb.DODGE:
         return "a chain may not open into dodge"
-    if not _in_range(effect.window_ms, CHAIN_WINDOW_MS_CLAMP):
-        return f"window_ms {effect.window_ms} is outside {CHAIN_WINDOW_MS_CLAMP}"
+    if not _in_range(effect.window_turns, CHAIN_WINDOW_TURNS_CLAMP):
+        return f"window_turns {effect.window_turns} is outside {CHAIN_WINDOW_TURNS_CLAMP}"
     return None
 
 
