@@ -69,7 +69,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -140,7 +140,8 @@ RFC 0012 proposal S4 adds the same kind of boundary three times: a floor's
 optional `ambient` and `resilience`, the `shape` effect form, and the
 game-to-oracle `world_shaped` link frame. Nothing generates `ambient` or
 `resilience` and nothing emits a shape or the frame yet; `build_floor_document`,
-fill-on-read and the writers never name either floor key. The order is the
+fill-on-read and the writers never name either floor key. A8: the oracle folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN);
+see "What a run shaped" below. The order is the
 oracle on every instance, then installed game builds, before B9 (#701), A2
 (#690) or A9 (#705) write anything. That order is a procedure, not a mechanism:
 nothing stops an out-of-order writer, so the tickets that first emit
@@ -169,6 +170,24 @@ oracle back below this capability build, or running a mixed-version replica
 set, is forbidden; rollback to oracle build X is allowed only if no installed
 game build that sends `hello.capabilities` is newer than X. A7, B9 and A9 cite
 `contract/README.md` "Capabilities on hello" for their gate.
+
+What a run shaped (RFC 0012 proposal A8, #699): a `world_shaped` frame from a
+`player:` actor with `cell_count > 0` adds one count to the open run's record
+under an optional top-level `shaped` key, `{"<floor>": {damage_type: n}}`,
+left out while nothing was shaped, so `empty_record()`, `RECORD_VERSION` and
+every stored row are unchanged and no migration exists. It keeps the
+`MAX_SHAPED_FLOORS` (64) shallowest floors by numeric order and saturates each
+count at `MAX_SHAPED_COUNT` (99,999); cells, ticks and the actor are never
+stored, and a shaping makes no `floors` entry, so `touched` and `has_facts`
+ignore it. The count is idempotent: `run_service.fold_shaped` claims the
+frame's replay key in `ingested_event` after locking the run row, in the
+fold's own transaction, and a lost claim rolls back and logs
+`run_shaped_replayed`. A9 reads it through `run_record.shaped_counts` and
+renders it with `motifs/run_summary.shaped_section`, which nothing calls yet.
+Rolling deploy: an oracle that predates A8 drops `shaped` on its next fold
+write while the claim row survives, so a lost count is never retried; nothing
+emits `world_shaped` until B9 (#701), whose deploy must follow every oracle
+instance's upgrade to A8.
 
 Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
 with `ISEKAI_SPAWN_ATTRIBUTES` on (default off; see Settings). Each body's block
@@ -544,7 +563,7 @@ RFC 0010's `run` table (RFC 0010 D-RUN)
 is outside this command entirely: `run` rows are never pruned.
 A row names its bodies' ids in `actors` but holds no per-actor credit, and its
 `record` (D-MEMORY) holds no player actor id and no build, bounded
-by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`).
+by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`), and shaped counts, bounded by `MAX_SHAPED_FLOORS` and `MAX_SHAPED_COUNT`.
 
 RFC 0011's `body` table (RFC 0011 A1, #545) is outside this command
 too: `body` rows are never pruned. Only `player:` actors ever get one (created

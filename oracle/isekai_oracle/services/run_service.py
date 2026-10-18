@@ -41,13 +41,27 @@ close re-checks floor 0 the same way, which heals a close cut off between its
 commit and that build; a swallowed build failure is acked and never resent,
 and only ``demo.seed_floor`` recovers it.
 
-**Folding** takes no host session at all (R9). Each of the three entry points
+**Folding** takes no host session at all (R9). Each of the four entry points
 -- ``fold_events`` from ``link_service.ingest_events``, ``fold_death`` from the
-link's death frame, ``fold_rite`` from ``invention.service._grant`` -- hands
-its facts to one seam, ``_fold``, which opens a short-lived session of its own,
-commits, and swallows any failure into ``run_fold_failed``. A fold therefore
-never fails the ingest, the death or the grant it rides on, and can neither
-roll back nor expire anything the host holds.
+link's death frame, ``fold_rite`` from ``invention.service._grant``,
+``fold_shaped`` from the link's ``world_shaped`` frame -- hands its facts to
+one seam, ``_fold``, which opens a short-lived session of its own, commits,
+and swallows any failure into ``run_fold_failed``. A fold therefore never
+fails the ingest, the death, the grant or the frame it rides on, and can
+neither roll back nor expire anything the host holds.
+
+**A shaping is claimed in the fold's own transaction** (RFC 0012 proposal A8,
+D-LEAN). A ``world_shaped`` frame is no Event, so no ingest has claimed it,
+and its count is the record's second counted fact. ``fold_shaped`` passes
+the frame's replay key to ``_fold`` as ``claim``: ``_apply`` locks the open
+run's row first, then inserts the key into ``ingested_event`` (an unranked row
+taken after ``run``, ``db/LOCK_ORDER.md``), and only on a won claim folds and
+commits the record and the ledger row together. A lost claim -- a resend on
+the same socket or after a reconnect, or a racing twin of the frame, which
+serializes on the run row -- rolls the transaction back, counts nothing and
+logs ``run_shaped_replayed``. No open run, a run closed under the lock, a
+zero-cell or non-player frame claim nothing; a failure rolls the claim back
+with the session, so the game's resend retries it.
 
 A fold is **routed** by world and body, never by connection (R3): the newest
 open run in the world whose bodies intersect the facts' bodies, else the
@@ -77,6 +91,7 @@ counts.
 
 from __future__ import annotations
 
+import enum
 import logging
 from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
@@ -90,7 +105,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
-from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload
+from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, WorldShapedPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
@@ -101,11 +116,20 @@ from isekai_oracle.floors import personas as floor_personas
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
 from isekai_oracle.models.run import Run, RunReason, RunTransition
+from isekai_oracle.services import credit_service
 
 LOGGER = logging.getLogger(__name__)
 
 SKIPPED_NO_OPEN_RUN = "no_open_run"
 SKIPPED_RUN_CLOSED = "run_closed"
+
+
+class _Outcome(enum.Enum):
+    """What ``_apply`` did with a fold: folded and committed it, found the run closed, or lost its claim."""
+
+    APPLIED = enum.auto()
+    CLOSED = enum.auto()
+    REPLAYED = enum.auto()
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +345,22 @@ async def fold_rite(world: str, actor: str, skill: Skill, motif_id: str) -> None
     await _fold(world, {actor}, lambda: [RiteGranted(skill_id=skill.id, name=skill.name, motif=motif_id)])
 
 
+async def fold_shaped(world: str, shaped: WorldShapedPayload, replay_key: str) -> None:
+    """Count one ``world_shaped`` frame into its actor's run, once per ``replay_key``. Never raises; no host session.
+
+    RFC 0012 proposal A8. The claim is ``_apply``'s, after the run row's lock
+    (see the module docstring); a frame ``run_record.shaped_facts`` makes
+    nothing of -- a non-player's, a zero-cell one -- opens no session and
+    claims nothing.
+    """
+    outcome = await _fold(world, {shaped.actor}, lambda: run_record.shaped_facts(shaped), claim=replay_key)
+    if outcome is _Outcome.REPLAYED:
+        LOGGER.info(
+            "run_shaped_replayed",
+            extra={**get_logging_context(), "world": world, "actor": shaped.actor, "replay_key": replay_key},
+        )
+
+
 async def get_run(session: AsyncSession, world: str, run_id: str) -> Run | None:
     """One run's row, or ``None``. The only reader of the table outside this module's own writes."""
     result = await session.execute(select(Run).where(col(Run.world) == world, col(Run.run_id) == run_id))
@@ -435,33 +475,42 @@ async def _abandon_overlapping(session: AsyncSession, world: str, run_id: str, a
     return abandoned
 
 
-async def _fold(world: str, bodies: AbstractSet[str], build: Callable[[], Iterable[Fact]]) -> None:
+async def _fold(
+    world: str, bodies: AbstractSet[str], build: Callable[[], Iterable[Fact]], claim: str | None = None
+) -> _Outcome | None:
     """The one fold seam: name the facts, route them, apply them, commit -- in a session of its own.
 
     ``build`` is called inside the guard, so even translating a frame into facts
     cannot fail the caller. No facts, no session: a batch of nobody's events
     costs nothing. Names are read from the floor documents before any lock, and
     the only lock taken is the target run's row, so this transaction never
-    waits while holding anything else.
+    waits while holding anything else. ``claim``, when set, is a replay key
+    ``_apply`` claims under that lock (``fold_shaped``).
+
+    Returns what ``_apply`` did, or ``None`` when nothing reached it: no facts,
+    no open run, or a failure.
     """
     facts: list[Fact] = []
     target: str | None = None
     try:
         facts = list(build())
         if not facts:
-            return
+            return None
         async with db_session.async_session_maker() as session:
             named = await _named(session, world, facts)
             target = await _route(session, world, bodies)
             if target is None:
                 _log_skipped(world, facts, SKIPPED_NO_OPEN_RUN)
-                return
-            if not await _apply(session, world, target, named):
+                return None
+            outcome = await _apply(session, world, target, named, claim)
+            if outcome is _Outcome.CLOSED:
                 _log_skipped(world, facts, SKIPPED_RUN_CLOSED)
+            return outcome
     except Exception:
         LOGGER.exception(
             "run_fold_failed", extra={**get_logging_context(), "world": world, "facts": len(facts), "run": target}
         )
+        return None
 
 
 async def _named(session: AsyncSession, world: str, facts: list[Fact]) -> list[Fact]:
@@ -517,8 +566,16 @@ async def _open_run_rows(session: AsyncSession, world: str) -> list[tuple[str, l
     return [(run_id, held) for run_id, held in result.all()]
 
 
-async def _apply(session: AsyncSession, world: str, run_id: str, facts: list[Fact]) -> bool:
-    """Lock ``run_id`` if it is still open, fold ``facts`` into it, commit. False when it closed meanwhile."""
+async def _apply(
+    session: AsyncSession, world: str, run_id: str, facts: list[Fact], claim: str | None = None
+) -> _Outcome:
+    """Lock ``run_id`` if it is still open, claim ``claim`` if given, fold ``facts`` into it, commit.
+
+    ``CLOSED`` when the run closed meanwhile, with nothing claimed; ``REPLAYED``
+    when the claim was already taken, rolled back so the run row's lock is
+    released and nothing is folded. Otherwise the record and the claim commit
+    together in one transaction.
+    """
     result = await session.execute(
         select(Run)
         .where(col(Run.world) == world, col(Run.run_id) == run_id, col(Run.ended_at).is_(None))
@@ -527,7 +584,12 @@ async def _apply(session: AsyncSession, world: str, run_id: str, facts: list[Fac
     )
     row: Run | None = result.scalar_one_or_none()
     if row is None:
-        return False
+        return _Outcome.CLOSED
+    if claim is not None:
+        claimed = await credit_service._claim_events(session, {claim})
+        if not claimed[claim]:
+            await session.rollback()
+            return _Outcome.REPLAYED
     record = run_record.load(row.record)
     for fact in facts:
         run_record.apply(record, fact)
@@ -537,7 +599,7 @@ async def _apply(session: AsyncSession, world: str, run_id: str, facts: list[Fac
     if deepest is not None and deepest > row.deepest_floor:
         row.deepest_floor = deepest
     await session.commit()
-    return True
+    return _Outcome.APPLIED
 
 
 def _log_skipped(world: str, facts: list[Fact], why: str) -> None:

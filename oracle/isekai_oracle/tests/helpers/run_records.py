@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from isekai_oracle.domain import run_record
-from isekai_oracle.domain.run_record import Fact, RunRecord
+from isekai_oracle.domain.run_record import CellsShaped, Fact, RunRecord
 
 
 def fold_facts(facts: Iterable[Fact]) -> RunRecord:
@@ -19,6 +19,11 @@ def fold_facts(facts: Iterable[Fact]) -> RunRecord:
     for fact in facts:
         run_record.apply(record, fact)
     return record
+
+
+def shaped(floor: int, damage_type: str = "heat", times: int = 1) -> list[Fact]:
+    """``times`` shapings of ``damage_type`` on ``floor``: what that many counted ``world_shaped`` frames add."""
+    return [CellsShaped(floor=floor, damage_type=damage_type) for _ in range(times)]
 
 
 def make_previous_run(

@@ -40,6 +40,7 @@ from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
+from isekai_oracle.domain import run_record
 from isekai_oracle.domain.credit import use_count_from_proficiency
 from isekai_oracle.domain.run_record import Fact, PersonaKilled, RunRecord, VerbUsed
 from isekai_oracle.floors import turn
@@ -678,6 +679,13 @@ async def run_row(session_maker: async_sessionmaker[AsyncSession], run_id: str) 
     async with session_maker() as fresh:
         row: Run | None = await fresh.get(Run, run_id)
         return row
+
+
+async def stored_record(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> RunRecord:
+    """``run_id``'s committed record, typed: the column is untyped JSONB. The row must exist."""
+    row = await run_row(session_maker, run_id)
+    assert row is not None, run_id
+    return run_record.load(row.record)
 
 
 def run_ended_payload(

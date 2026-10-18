@@ -47,9 +47,10 @@ receives one behaves as it did before.
 
 ``world_shaped`` reports the cells one ``shape`` effect wrote on a floor (RFC 0012
 proposal), game-to-oracle only. It is not an Event -- an Event is one resolved
-verb use and carries a ``verb`` -- so it never reaches credit, run folding or
-motif detection. Only a ``shape`` effect emits it; ambient seeding does not.
-Nothing emits it yet.
+verb use and carries a ``verb`` -- so it never reaches credit or motif
+detection; the oracle folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN).
+Only a ``shape`` effect emits it; ambient seeding does not. Nothing emits it
+yet (B9 is the first emitter).
 
 ``hello`` may carry ``capabilities``, what its sender can read (RFC 0012
 proposal): the game lists ``shape_effect`` and the oracle ``world_shaped``.
