@@ -93,6 +93,28 @@ class TestModelConfiguration:
 
         assert Settings().typed_effects is expected
 
+    def test_shape_effects_default_off(self, test_settings_factory: Callable[..., Settings]) -> None:
+        """RFC 0012 A7: the model is offered no shape until the operator turns the producer on."""
+        settings = test_settings_factory()
+
+        assert settings.shape_effects is False
+
+    @pytest.mark.parametrize(("raw", "expected"), [("true", True), ("1", True), ("false", False)])
+    def test_shape_effects_is_read_from_its_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+    ) -> None:
+        monkeypatch.setenv("ISEKAI_SHAPE_EFFECTS", raw)
+
+        assert Settings().shape_effects is expected
+
+    def test_shape_effects_in_recorded_mode_does_not_raise_at_construction(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        """The refusal is ``validate_config``'s, at startup; building ``Settings`` itself never raises."""
+        settings = test_settings_factory(shape_effects=True, oracle_model_mode="recorded")
+
+        assert settings.shape_effects is True
+
     def test_balance_gate_defaults_to_enforce(self, test_settings_factory: Callable[..., Settings]) -> None:
         """#607: a balance verdict refuses unless the operator says it only records."""
         settings = test_settings_factory()
@@ -692,6 +714,37 @@ class TestValidateConfig:
 
     def test_recorded_mode_with_typed_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
         settings = test_settings_factory(typed_effects=False, oracle_model_mode="recorded")
+
+        assert settings.validate_config() == []
+
+    def test_shape_effects_in_recorded_mode_refuses_to_start(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        """RFC 0012 A7: the flag-on prompt has no recording, so recorded mode would miss every skill fixture."""
+        settings = test_settings_factory(shape_effects=True, oracle_model_mode="recorded")
+
+        with pytest.raises(ConfigurationError, match="ISEKAI_SHAPE_EFFECTS") as exc_info:
+            settings.validate_config()
+
+        assert "ORACLE_MODEL_MODE" in str(exc_info.value)
+
+    def test_shape_effects_in_live_mode_is_refused_until_rollout_controls_exist(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        settings = test_settings_factory(
+            shape_effects=True, oracle_model_mode="live", oracle_model_base_url="http://example.test/v1"
+        )
+
+        with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
+            settings.validate_config()
+
+        message = str(exc_info.value)
+        assert "tenant routing" in message
+        assert "allowlisting" in message
+        assert "ungrant" in message
+
+    def test_recorded_mode_with_shape_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
+        settings = test_settings_factory(shape_effects=False, oracle_model_mode="recorded")
 
         assert settings.validate_config() == []
 

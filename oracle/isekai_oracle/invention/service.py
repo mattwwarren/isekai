@@ -601,7 +601,9 @@ def _log_balance_gate_recorded(context: dict[str, Any], outcome: _Outcome) -> No
 
     ``balance_unmodeled`` and ``unmodeled_fields`` are the union over both
     tiers' verdicts (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md):
-    closed-enum ``when`` field names, never model-authored text.
+    closed-enum ``when`` field names, plus the code-constant form sentinel
+    ``"shape"`` (``modeled.SHAPE_UNMODELED``, RFC 0012 A7), never
+    model-authored text.
     """
     if outcome.balance_overridden:
         LOGGER.warning(

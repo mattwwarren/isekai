@@ -265,6 +265,7 @@ class TestLifespanEvents:
             mock_settings.oracle_model_timeout_s = 300.0
             mock_settings.oracle_offer_deadline_s = 120.0
             mock_settings.spawn_attributes = gate
+            mock_settings.shape_effects = False
 
             async with lifespan(mock_app):
                 pass
@@ -298,6 +299,7 @@ class TestLifespanEvents:
             mock_settings.oracle_offer_deadline_s = 120.0
             mock_settings.spawn_attributes = not gate
             mock_settings.typed_effects = gate
+            mock_settings.shape_effects = False
 
             async with lifespan(mock_app):
                 pass
@@ -306,6 +308,45 @@ class TestLifespanEvents:
         message = line.getMessage()
         assert line.levelno == logging.INFO
         assert f"ISEKAI_TYPED_EFFECTS={gate} " in message
+        assert message.endswith(f"ISEKAI_SPAWN_ATTRIBUTES={not gate}")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("gate", [True, False])
+    async def test_lifespan_startup_logs_the_shape_effects_gate_once(self, gate: bool) -> None:
+        """RFC 0012 A7: the shape-effects producer setting rides the same line; spawn stays last."""
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            capture_logs(main_logger, logging.INFO) as records,
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+            mock_settings.oracle_model_timeout_s = 300.0
+            mock_settings.oracle_offer_deadline_s = 120.0
+            mock_settings.spawn_attributes = not gate
+            mock_settings.typed_effects = not gate
+            mock_settings.shape_effects = gate
+
+            async with lifespan(mock_app):
+                pass
+
+        (line,) = [record for record in records if "ISEKAI_SHAPE_EFFECTS" in record.getMessage()]
+        message = line.getMessage()
+        assert line.levelno == logging.INFO
+        assert message == (
+            f"Producer gates: ISEKAI_TYPED_EFFECTS={not gate} ISEKAI_SHAPE_EFFECTS={gate} "
+            f"ISEKAI_SPAWN_ATTRIBUTES={not gate}"
+        )
         assert message.endswith(f"ISEKAI_SPAWN_ATTRIBUTES={not gate}")
 
     @pytest.mark.asyncio

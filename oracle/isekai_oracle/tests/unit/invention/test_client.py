@@ -392,6 +392,49 @@ class TestATypedReply:
         assert await client.complete(prompt) == TYPED_REPLY
 
 
+SHAPE_REPLY = json.dumps(
+    {
+        "name": "A Scorched Opening",
+        "flavor": "The swing leaves the lamp's heat behind it.",
+        "effects": [
+            {"target": "verb.strike.power", "op": "mul", "value": 1.02, "when": None, "duration": "instant"},
+            {
+                "form": "shape",
+                "verb": "strike",
+                "damage_type": "heat",
+                "radius": 2,
+                "intensity": 12,
+                "duration_ticks": 1400,
+            },
+        ],
+        "costs": {},
+        "decay_class": "normal",
+    }
+)
+
+
+class TestAShapeReply:
+    """RFC 0012 A7: the client's own schema check is what refuses a shape reply while the setting is off."""
+
+    @pytest.mark.asyncio
+    async def test_it_is_refused_against_the_setting_off_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        ScriptedPost({"choices": [{"message": {"content": SHAPE_REPLY}}]}).install(monkeypatch)
+        client = LiveModelClient(base_url="http://example.test/v1", model="test")
+        prompt = chat_prompt(system="Invent a skill", user="A dodge", response_schema=skill_output_schema())
+
+        with pytest.raises(ModelOutputError, match="violates the requested skill schema"):
+            await client.complete(prompt)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("shape_effects_on")
+    async def test_it_is_returned_against_the_offered_schema(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        ScriptedPost({"choices": [{"message": {"content": SHAPE_REPLY}}]}).install(monkeypatch)
+        client = LiveModelClient(base_url="http://example.test/v1", model="test")
+        prompt = chat_prompt(system="Invent a skill", user="A dodge", response_schema=skill_output_schema())
+
+        assert await client.complete(prompt) == SHAPE_REPLY
+
+
 class TestSkillCompletionBudget:
     """The skill cap, sized by the 2026-10-05 completion-budget evaluation (#495).
 

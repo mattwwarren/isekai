@@ -8,6 +8,7 @@ The arithmetic is ``budget.scale_toward_neutral`` at a fixed factor rather than
 a second per-form implementation. That reuse is what makes the result
 clamp-safe without a re-check: neutral is the least powerful legal value for
 every form, so a factor inside ``[0, 1]`` cannot walk a value out of its range.
+A shape's neutral is its clamps' lower bounds, ``(1, 1, 700)`` (RFC 0012 A7).
 
 Nothing calls this yet. Applying it is Godot's job under D-SPLIT, and the route
 the scaled effects take to get there is a later ticket; the function and its

@@ -328,21 +328,36 @@ How an absent field evaluates, and where a world field is read from, is in
 
 ## The shape effect, the floor's ambient and resilience, and the world_shaped frame (RFC 0012 proposal, S4)
 
-Three additions, all reader-first, and nothing writes any of them yet: no
-generator emits a `shape` effect or the `world_shaped` frame, and nothing
-generates a floor's `ambient` or `resilience`. Existing floors, effects and
-events without the new keys are unchanged.
+Three additions, all reader-first. Nothing emits the `world_shaped` frame or
+generates a floor's `ambient` or `resilience` yet; the oracle offers the model a
+`shape` effect only while `ISEKAI_SHAPE_EFFECTS` is on (A7, #695, default off).
+Existing floors, effects and events without the new keys are unchanged.
 
 **The `shape` effect** (`effect.json#/$defs/shape_effect`, the fifth `form` in
 `common.json#/$defs/effect_form`) is a typed change to a floor's terrain that
 rides one of the thirteen verbs. It carries `form: "shape"`, the `verb` it
 rides, the `damage_type` its written cells carry (required and never null,
 reserved `dark` and `light` included), a `radius`, an `intensity` and a
-`duration_ticks`. A shape carries no `when`, adds no verb and no
-`verb.shape.*` target, and is not shown to the model yet: the oracle's
-`UNEXPOSED_EFFECT_FORMS` holds it back until A7 (#695) prices it. Until then a
-shape is priced `inf`, a fail-closed placeholder, so a skill carrying one ends
-`budget_unreachable` and can never be granted.
+`duration_ticks`. A shape carries no `when` and adds no verb and no
+`verb.shape.*` target. RFC 0012 A7 (#695) prices and clamps it on the oracle
+side; neither moves this contract:
+
+- Clamps (`skills/clamps.py`), a subset of the bounds below with the same lower
+  bounds: `radius` 1..6, `intensity` 1..60, `duration_ticks` 700..7000. A shape
+  inside the contract and outside a clamp is refused with code `clamp`; past
+  the contract bound it keeps S4's `shape_*_outside_*` code.
+- Price (`skills/budget.py`): `20.0 * (intensity/100) * (radius/12)**2 *
+  (duration_ticks/14000) * 0.8`, the same at every tier. Over budget, a shape
+  is scaled toward `(1, 1, 700)` with each field rounded to an integer.
+- A reserved `dark` or `light` shape is refused as `damage_type_disabled`, as a
+  simple effect's is, whichever way either producer setting is.
+- The balance sim never sees a shape, so it flags the verdict `unmodeled` with
+  the name `"shape"` and the budget's price is the only gate on its power
+  (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+- It is shown to the model only while `ISEKAI_SHAPE_EFFECTS` is on; off, the
+  oracle's `UNEXPOSED_EFFECT_FORMS` holds it back and every prompt hash stands.
+  The prices of `effect/13` to `effect/17` are pinned in the oracle's
+  `tests/fixtures/budget/post_a7_resolutions.json`.
 
 **A floor's `ambient` and `resilience`** (`floor.json`) are each optional and
 never null, and independent of each other. `ambient` is `damage_type` and
@@ -505,9 +520,12 @@ Rolling deploy (a reader-first boundary, taken once):
   mixed-version replica set, is forbidden. Rollback to oracle build X is
   allowed only if no installed game build that sends `hello.capabilities` is
   newer than X.
-- Both gates are dormant in production until A7 (#695), B9 (#701) and A9
-  (#705) emit: nothing grants or offers a shape skill yet, and nothing emits
-  `world_shaped`. Tests prove both gates.
+- The `shape_effect` gate is live once A7 (#695) is enabled: with
+  `ISEKAI_SHAPE_EFFECTS` on, the model can invent a shape skill, and a grant or
+  offer carrying one reaches only a game that listed `shape_effect`. A7 adds no
+  filter of its own; it relies on this one, and its tests run it with the
+  setting on. The `world_shaped` gate stays dormant until B9 (#701) and A9
+  (#705) emit. Tests prove both gates.
 
 Every later gated frame or form is then mechanical:
 

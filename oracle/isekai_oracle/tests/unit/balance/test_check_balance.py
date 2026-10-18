@@ -15,7 +15,14 @@ from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.invention import service
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill, typed_and_untyped
+from isekai_oracle.tests.helpers.effects import (
+    SHAPE_AT_CLAMP_MAX,
+    make_aura,
+    make_shape,
+    make_simple,
+    make_skill,
+    typed_and_untyped,
+)
 from isekai_oracle.tests.helpers.sim_history import condition, make_round_context, patch_history, synthetic_history
 
 TRIALS = 200
@@ -453,6 +460,62 @@ class TestTheUnmodeledFlag:
         assert record.__dict__["verdict"]["unmodeled"] is True
         assert record.__dict__["verdict"]["unmodeled_fields"] == ("terrain",)
 
+    def test_a_shape_rides_in_the_logged_verdict_beside_a_when_field(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """RFC 0012 A7: ``balance_rejected``'s payload is ``asdict(verdict)``, so the sentinel reaches it."""
+        _rare_low_hp(monkeypatch)
+        skill = make_skill(
+            [
+                make_simple(target="verb.strike.cooldown_turns", op="set", value=0.0, when=TERRAIN_HEAT),
+                make_shape(),
+            ]
+        )
+
+        with caplog.at_level(logging.WARNING, logger=CHECK_LOGGER):
+            check.check_balance(skill, crossing(), n=TRIALS)
+
+        [record] = [record for record in caplog.records if record.name == CHECK_LOGGER]
+        assert record.__dict__["verdict"]["unmodeled"] is True
+        assert record.__dict__["verdict"]["unmodeled_fields"] == ("shape", "terrain")
+
+    def test_a_shape_only_skill_always_passes_and_is_flagged(self) -> None:
+        """The sim never sees a shape, so the budget's price is the only gate on its power (RFC 0012 A7)."""
+        skill = make_skill([make_shape(**SHAPE_AT_CLAMP_MAX)])
+        before = skill.model_dump()
+
+        verdict = check.check_balance(skill, crossing(), n=TRIALS)
+
+        assert verdict.code == check.ACCEPTED
+        assert verdict.delta == 0.0
+        assert (verdict.unmodeled, verdict.unmodeled_fields) == (True, ("shape",))
+        assert skill.model_dump() == before
+
+    def test_a_shape_beside_an_unmeasured_when_names_both(self) -> None:
+        skill = make_skill([make_simple(when=TERRAIN_HEAT), make_shape()])
+        before = skill.model_dump()
+
+        verdict = check.check_balance(skill, crossing(), n=TRIALS)
+
+        assert (verdict.unmodeled, verdict.unmodeled_fields) == (True, ("shape", "terrain"))
+        assert skill.model_dump() == before
+
+    def test_a_skill_with_no_shape_is_unchanged(self) -> None:
+        verdict = check.check_balance(make_skill([make_simple(), make_aura()]), crossing(), n=TRIALS)
+
+        assert (verdict.unmodeled, verdict.unmodeled_fields) == (False, ())
+
+    def test_a_shape_only_skill_reaches_the_sim_as_is(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """No ``when`` was cleared, so the sim plays the skill itself, not a copy."""
+        spy = _SimulateSpy()
+        monkeypatch.setattr(fight, "simulate", spy)
+        skill = make_skill([make_simple(), make_shape()])
+
+        check.check_balance(skill, crossing(), n=20)
+
+        assert spy.skills == [None, skill]
+        assert spy.skills[1] is skill
+
     def test_the_flag_depends_on_the_gate_tier(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Held at tier 2 and never at tier 1 (Adopted Assumption 21)."""
         patch_history(
@@ -489,6 +552,14 @@ class TestMergeUnmodeled:
         bare = self._verdict(unmodeled=False, fields=(), delta=0.0)
 
         assert check.merge_unmodeled([first, second, bare]) == (True, ("last_verbs", "terrain"))
+
+    def test_the_shape_sentinel_unions_with_when_fields(self) -> None:
+        shaped = self._verdict(unmodeled=True, fields=("shape",), delta=0.0)
+        typed = self._verdict(unmodeled=True, fields=("terrain",), delta=0.01)
+        bare = self._verdict(unmodeled=False, fields=(), delta=0.0)
+
+        assert check.merge_unmodeled([shaped, bare]) == (True, ("shape",))
+        assert check.merge_unmodeled([typed, shaped]) == (True, ("shape", "terrain"))
 
     def test_a_leafless_flag_survives_with_no_names(self) -> None:
         leafless = self._verdict(unmodeled=True, fields=(), delta=0.0)

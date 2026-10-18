@@ -79,8 +79,25 @@ class TestUnmodeledFields:
 
         assert modeled.unmodeled_fields([make_simple(when=nested)]) == ("telegraph_tier",)
 
-    def test_chain_convert_and_shape_contribute_nothing(self) -> None:
-        assert modeled.unmodeled_fields([make_chain(), make_convert(), make_shape()]) == ()
+    def test_chain_and_convert_contribute_nothing(self) -> None:
+        assert modeled.unmodeled_fields([make_chain(), make_convert()]) == ()
+
+    def test_a_shape_contributes_the_shape_sentinel(self) -> None:
+        """RFC 0012 A7: the sim never sees a shape, so its form names itself, once, sorted with the ``when`` fields."""
+        assert modeled.unmodeled_fields([make_shape()]) == ("shape",)
+        assert modeled.unmodeled_fields([make_shape(), make_shape(verb="soothe")]) == ("shape",)
+        assert modeled.unmodeled_fields([make_chain(), make_shape(), make_simple(when=TERRAIN_HEAT)]) == (
+            "shape",
+            "terrain",
+        )
+        assert modeled.unmodeled_form_names([make_shape(), make_simple()]) == (modeled.SHAPE_UNMODELED,)
+        assert modeled.unmodeled_form_names([make_chain(), make_convert(), make_aura(), make_simple()]) == ()
+
+    def test_the_unmodeled_names_are_a_closed_set(self) -> None:
+        """The sentinel is a code constant outside the ``when`` fields, so no model-authored string is ever named."""
+        assert modeled.SHAPE_UNMODELED == "shape"
+        assert modeled.SHAPE_UNMODELED not in WHEN_CONDITION_FIELDS
+        assert WHEN_CONDITION_FIELDS | {modeled.SHAPE_UNMODELED} == modeled.UNMODELED_NAMES
 
     def test_an_auras_when_counts_but_the_aura_form_does_not(self) -> None:
         assert modeled.unmodeled_fields([make_aura(when=TERRAIN_HEAT)]) == ("terrain",)

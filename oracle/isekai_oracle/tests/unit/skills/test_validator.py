@@ -26,6 +26,8 @@ from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LE
 from isekai_oracle.invention.schema import UNEXPOSED_CONDITION_FIELDS
 from isekai_oracle.skills import budget, clamps, validator
 from isekai_oracle.tests.helpers.effects import (
+    SHAPE_AT_CLAMP_MAX,
+    SHAPE_AT_CLAMP_MIN,
     make_aura,
     make_chain,
     make_convert,
@@ -330,6 +332,17 @@ def either_setting(request: pytest.FixtureRequest) -> bool:
     return bool(request.param == "typed_effects_on")
 
 
+@pytest.fixture(params=["shape_effects_off", "shape_effects_on"])
+def either_shape_setting(request: pytest.FixtureRequest) -> bool:
+    """Both states of ``ISEKAI_SHAPE_EFFECTS``: the validator never reads it (RFC 0012 A7).
+
+    Varies the shape setting only (the typed one stays at its autouse off), so
+    it is a sibling of ``either_setting``, not a duplicate of it.
+    """
+    request.getfixturevalue(request.param)
+    return bool(request.param == "shape_effects_on")
+
+
 @pytest.mark.usefixtures("either_setting")
 class TestDisabledDamageTypes:
     """RFC 0012 A3: ``dark`` and ``light`` are contract-valid and never granted while disabled."""
@@ -406,15 +419,131 @@ class TestDisabledDamageTypes:
 
         assert result.accepted is not None
 
-    @pytest.mark.parametrize("name", ["16_shape_dark_reserved.json", "17_shape_light_reserved.json"])
-    def test_a_reserved_shape_is_contract_valid_and_not_judged_by_type(self, name: str) -> None:
-        """A shape is priced ``inf`` and A7's (#695); the disabled-type step reads simple effects only."""
+    def test_the_simple_effect_message_is_unchanged(self) -> None:
+        result = validator.validate(
+            make_skill_doc([make_simple(damage_type="dark")]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        )
+
+        assert [error.message for error in result.errors] == [
+            "damage_type 'dark' is not granted yet (verb.strike.power)"
+        ]
+
+
+@pytest.mark.usefixtures("either_shape_setting")
+class TestShapeValidation:
+    """RFC 0012 A7: a shape is judged by its clamps and its price, whichever way the setting is."""
+
+    @pytest.mark.parametrize(
+        ("name", "damage_type"),
+        [("16_shape_dark_reserved.json", "dark"), ("17_shape_light_reserved.json", "light")],
+    )
+    def test_a_reserved_shape_is_refused_as_a_disabled_type(self, name: str, damage_type: str) -> None:
         shape = ShapeEffect.model_validate(_fixture("effect", "valid", name))
 
         result = validator.validate(make_skill_doc([shape]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
 
-        assert "damage_type_disabled" not in {error.code for error in result.errors}
-        assert [error.code for error in result.errors] == ["budget_unreachable"]
+        assert result.accepted is None
+        assert [(error.code, error.path) for error in result.errors] == [
+            (validator.DAMAGE_TYPE_DISABLED, "effects.0.damage_type")
+        ]
+        assert result.scaled_by == 1.0
+        assert result.power_total == 0.0
+
+    @pytest.mark.parametrize("damage_type", ["dark", "light"])
+    def test_the_reserved_shape_message_names_the_verb_not_model_text(self, damage_type: str) -> None:
+        document = make_skill_doc([make_simple(), make_shape(damage_type=damage_type)])
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert [(error.code, error.path, error.message) for error in result.errors] == [
+            (
+                validator.DAMAGE_TYPE_DISABLED,
+                "effects.1.damage_type",
+                f"damage_type {damage_type!r} is not granted yet (shape on strike)",
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [{}, SHAPE_AT_CLAMP_MIN, {"damage_type": "shock", "verb": "soothe"}],
+        ids=["defaults", "min", "shock"],
+    )
+    def test_a_shape_inside_its_clamps_is_accepted(self, overrides: dict[str, Any]) -> None:
+        document = make_skill_doc([make_shape(**overrides)])
+        assert contract_validate.check_document("skill", document).pydantic_valid
+
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+        assert result.accepted is not None
+        assert result.errors == []
+        assert result.scaled_by == 1.0
+        assert result.accepted.effects == [make_shape(**overrides)]
+        assert math.isfinite(result.power_total)
+
+    @pytest.mark.parametrize(
+        ("overrides", "code"),
+        [
+            ({"radius": 13}, SHAPE_RADIUS_OUTSIDE_RANGE),
+            ({"intensity": 101}, SHAPE_INTENSITY_OUTSIDE_SCALE),
+            ({"duration_ticks": 14001}, SHAPE_DURATION_OUTSIDE_RANGE),
+            ({"radius": 7}, "clamp"),
+            ({"intensity": 61}, "clamp"),
+            ({"duration_ticks": 7001}, "clamp"),
+        ],
+        ids=[
+            "radius-contract",
+            "intensity-contract",
+            "duration-contract",
+            "radius-clamp",
+            "intensity-clamp",
+            "duration-clamp",
+        ],
+    )
+    def test_past_the_contract_bound_is_s4s_code_and_between_is_a_clamp(
+        self, overrides: dict[str, int], code: str
+    ) -> None:
+        document = make_skill_doc([make_shape()])
+        document["effects"][0].update(overrides)
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert result.accepted is None
+        assert [error.code for error in result.errors] == [code]
+
+    def test_an_over_budget_shape_is_accepted_and_scaled(self) -> None:
+        document = make_skill_doc([make_shape(**SHAPE_AT_CLAMP_MAX)])
+
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+        assert result.accepted is not None
+        assert 0.0 < result.scaled_by < 1.0
+        assert result.power_total <= budget.compute_budget(0, 0)
+        assert isinstance(scaled := result.accepted.effects[0], ShapeEffect)
+        assert clamps.violation(scaled) is None
+        assert scaled.radius <= SHAPE_AT_CLAMP_MAX["radius"]
+
+    def test_enabling_the_reserved_types_accepts_a_reserved_shape(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(common, "DISABLED_DAMAGE_TYPES", frozenset())
+
+        result = validator.validate(
+            make_skill_doc([make_shape(damage_type="dark")]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
+        )
+
+        assert result.accepted is not None
+
+    def test_a_forbidden_op_is_reported_before_a_reserved_shape(self) -> None:
+        document = make_skill_doc([make_simple(op="set", value=40.0), make_shape(damage_type="dark")])
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert [error.code for error in result.errors] == ["forbidden_op"]
+
+    def test_a_reserved_shape_is_reported_before_a_clamp(self) -> None:
+        document = make_skill_doc([make_shape(damage_type="light", radius=7)])
+
+        result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
+
+        assert [error.code for error in result.errors] == [validator.DAMAGE_TYPE_DISABLED]
 
 
 def _skill_with_when(when: dict[str, Any], *, aura: bool = False) -> dict[str, Any]:
@@ -610,24 +739,15 @@ def test_another_form_carrying_shape_keys_out_of_range_keeps_the_schema_code(bui
     assert {error.code for error in result.errors} == {"schema"}
 
 
-def test_a_valid_shape_skill_is_contract_valid_but_unreachable_at_any_budget() -> None:
-    """A shape is priced ``inf`` until A7 (#695) prices it, so no shape-bearing skill can be granted."""
-    document = make_skill_doc([make_shape()])
-    assert contract_validate.check_document("skill", document).pydantic_valid
-
-    result = validator.validate(document, difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
-
-    assert result.accepted is None
-    assert [error.code for error in result.errors] == ["budget_unreachable"]
-    assert result.power_total == 0.0
-
-
 def test_a_shape_never_reaches_the_aura_branches() -> None:
     """An implicit aura tail would read a shape's missing ``disposition_delta`` or attach one."""
     shape = make_shape()
 
     assert clamps.violation(shape) is None
-    assert budget.scale_toward_neutral(shape, 0.5) == shape
+    scaled = budget.scale_toward_neutral(shape, 0.5)
+    assert isinstance(scaled, ShapeEffect)
+    assert "disposition_delta" not in scaled.model_dump()
+    assert set(scaled.model_dump()) == set(shape.model_dump())
     assert not budget._crosses_neutral(shape)
 
 

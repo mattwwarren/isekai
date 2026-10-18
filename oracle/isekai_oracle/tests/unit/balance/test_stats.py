@@ -14,9 +14,11 @@ from isekai_oracle.contract.floor import RESIST_MAX, RESIST_MIN
 from isekai_oracle.tests.helpers.effects import (
     RESIST_CHILL_HALF,
     RESIST_HEAT_HALF,
+    SHAPE_AT_CLAMP_MAX,
     make_aura,
     make_chain,
     make_convert,
+    make_shape,
     make_simple,
 )
 from isekai_oracle.tests.helpers.sim_history import make_round_context
@@ -116,6 +118,16 @@ def test_compositional_effects_are_no_ops() -> None:
     resolved = stats.apply_effects([make_chain(), make_convert(), make_aura()])
 
     assert resolved == dict(stats.PLAYER_STATS)
+
+
+def test_a_shape_moves_nothing_in_the_sim() -> None:
+    """RFC 0012 A7: a shape writes terrain on a floor, and there is no position model here (D-SIM)."""
+    shape = make_shape(**SHAPE_AT_CLAMP_MAX)
+
+    assert stats.apply_effects([shape]) == dict(stats.PLAYER_STATS)
+    assert stats.arena_for([shape], tier=1) == stats.arena_for(None, tier=1)
+    assert stats.arena_for([make_simple(), shape], tier=1) == stats.arena_for([make_simple()], tier=1)
+    assert stats.strike_damage_type([make_simple(), make_shape(damage_type="chill")]) is None
 
 
 def test_arena_for_bundles_the_stat_block_with_the_tier_enemy() -> None:

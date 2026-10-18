@@ -19,7 +19,7 @@ from pydantic_core import ErrorDetails
 
 from isekai_oracle.contract import common
 from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, EffectOp
-from isekai_oracle.contract.effect import SHAPE_ERROR_TYPES, Effect, SimpleEffect
+from isekai_oracle.contract.effect import SHAPE_ERROR_TYPES, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Skill
 from isekai_oracle.skills import budget, clamps
@@ -38,12 +38,13 @@ schema refuses a value outside the offered types first, and offers none while
 ``ISEKAI_TYPED_EFFECTS`` is off (RFC 0012 A3).
 """
 DAMAGE_TYPE_DISABLED = "damage_type_disabled"
-"""A simple effect carries a contract type in ``common.DISABLED_DAMAGE_TYPES`` (RFC 0012 A3).
+"""A simple effect or a shape carries a contract type in ``common.DISABLED_DAMAGE_TYPES`` (RFC 0012 A3, A7).
 
 Contract-valid, never offered to the model, and refused here while it stays
-disabled. Independent of ``ISEKAI_TYPED_EFFECTS`` (Q-A): heat, chill and shock
-are accepted and dark and light refused whichever way the setting is. A shape
-is not checked: it is priced ``inf`` and never grantable until A7 (#695).
+disabled. Independent of ``ISEKAI_TYPED_EFFECTS`` and ``ISEKAI_SHAPE_EFFECTS``
+(Q-A): heat, chill and shock are accepted and dark and light refused whichever
+way either setting is. The message names a simple effect's target, or a
+shape's verb (``shape on <verb>``), never model-authored text.
 """
 
 _UNION_MEMBER_SEGMENTS = frozenset(
@@ -115,8 +116,7 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
         errors = _coded_errors(exc.errors()) or [_schema_error(detail, document) for detail in exc.errors()]
         return _rejected(skill_doc, errors, scaled_by=1.0, power=0.0)
 
-    # A forbidden op is reported first; only a skill with none is checked for a disabled type (RFC 0012 A3).
-    refused = _forbidden_op_errors(skill.effects) or _disabled_type_errors(skill.effects)
+    refused = _pre_budget_errors(skill.effects)
     if refused:
         return _rejected(skill_doc, refused, scaled_by=1.0, power=0.0)
 
@@ -235,18 +235,30 @@ def _forbidden_op_errors(effects: Sequence[Effect]) -> list[ValidationError]:
     ]
 
 
+def _pre_budget_errors(effects: Sequence[Effect]) -> list[ValidationError]:
+    """A forbidden op first; only a skill with none is checked for a disabled type (RFC 0012 A3, A7)."""
+    return _forbidden_op_errors(effects) or _disabled_type_errors(effects)
+
+
 def _disabled_type_errors(effects: Sequence[Effect]) -> list[ValidationError]:
     return [
         ValidationError(
             code=DAMAGE_TYPE_DISABLED,
             path=f"effects.{index}.{EVENT_DAMAGE_TYPE_FIELD}",
-            message=f"{EVENT_DAMAGE_TYPE_FIELD} {effect.damage_type.value!r} is not granted yet ({effect.target})",
+            message=f"{EVENT_DAMAGE_TYPE_FIELD} {effect.damage_type.value!r} is not granted yet ({_carrier(effect)})",
         )
         for index, effect in enumerate(effects)
-        if isinstance(effect, SimpleEffect)
+        if isinstance(effect, SimpleEffect | ShapeEffect)
         and effect.damage_type is not None
         and effect.damage_type in common.DISABLED_DAMAGE_TYPES
     ]
+
+
+def _carrier(effect: SimpleEffect | ShapeEffect) -> str:
+    """What a disabled-type message names: a simple effect's target, or the closed-enum verb a shape rides."""
+    if isinstance(effect, SimpleEffect):
+        return effect.target
+    return f"shape on {effect.verb.value}"
 
 
 def _clamp_errors(effects: Sequence[Effect]) -> list[ValidationError]:

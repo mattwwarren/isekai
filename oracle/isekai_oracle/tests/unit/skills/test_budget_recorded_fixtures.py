@@ -13,9 +13,13 @@ un-netted budget agree on them, and no existing row was regenerated.
 
 The five rows for the RFC 0012 proposal S4 shape fixtures (``effect/13`` to
 ``effect/17``) were appended the same way, and they bake in the placeholder
-price: a shape normalizes to ``inf`` and resolves unreachable at every budget.
-A7 (#695) replaces that price, and when it does it appends a new golden
-deliberately rather than regenerating one of these.
+price S4 shipped: a shape normalized to ``inf`` and resolved unreachable at
+every budget. Those rows stay as they are, evidence of the placeholder, and no
+longer pin anything. RFC 0012 A7 replaced that price with a finite one, and
+``fixtures/budget/post_a7_resolutions.json`` holds the five shape ids at tiers
+0 and 3, one JSON line per ``(id, tier)``, generated once through
+``post_a5_row`` and never regenerated. A shape has no ``when``, so its two tier
+rows agree apart from ``tier``.
 
 The set is the committed contract skill and effect fixtures, the recorded
 invention replies that are bare JSON with an ``effects`` array, and the
@@ -27,7 +31,8 @@ validator.
 RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) prices an effect's
 ``when`` by how often the condition holds in a baseline fight, so the 19
 fixtures that carry one no longer price as they did. The old file stays
-immutable and keeps pinning the 13 that carry neither a drawback nor a ``when``.
+immutable and keeps pinning the 8 that carry neither a drawback, a ``when`` nor
+a shape (13 before RFC 0012 A7 took the five shape ids out).
 ``fixtures/budget/post_a5_resolutions.json`` holds the 19 conditional ids at
 tiers 0 and 3, one JSON line per ``(id, tier)``, priced under the pinned
 synthetic ``GOLDEN_HISTORY`` (Decisions R-C), never under the live sim: those
@@ -54,10 +59,16 @@ from pydantic import TypeAdapter
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.contract import validate as contract_validate
 from isekai_oracle.contract.common import Verb, condition_leaves
-from isekai_oracle.contract.effect import AuraEffect, Effect, SimpleEffect
+from isekai_oracle.contract.effect import (
+    AuraEffect,
+    Effect,
+    ShapeEffect,
+    SimpleEffect,
+)
 from isekai_oracle.invention import client as invention_client
 from isekai_oracle.invention.evaluation import read_rows
 from isekai_oracle.skills import budget
+from isekai_oracle.tests.helpers.effects import bare_shape_price
 from isekai_oracle.tests.helpers.sim_history import History, make_round_context, patch_history
 
 BUDGETS = (0.1, 0.25, 0.5, 1.0, 1.5, 3.5)
@@ -65,6 +76,7 @@ POST_A5_TIERS = (0, 3)
 
 GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "pre_net_resolutions.json"
 POST_A5_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a5_resolutions.json"
+POST_A7_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a7_resolutions.json"
 SWEEP_ROWS_PATH = (
     Path(__file__).resolve().parents[5] / "docs" / "evaluations" / "2026-10-14-invention-sweep" / "sample-rows.jsonl"
 )
@@ -163,8 +175,18 @@ UNCONDITIONAL_IDS = (
     "invention/by_motif/dodge_burst",
     "invention/by_motif/dodge_then_strike",
 )
-# Neither a drawback nor a ``when``: these price exactly as the pre-netting golden says (C1).
-BYTE_IDENTICAL_IDS = tuple(fixture_id for fixture_id in NO_DRAWBACK_IDS if fixture_id not in CONDITIONAL_IDS)
+# The S4 shape fixtures, priced ``inf`` in the old file and finitely since RFC 0012 A7.
+SHAPE_IDS = (
+    "effect/13_shape_at_lower_bounds",
+    "effect/14_shape_at_upper_bounds",
+    "effect/15_shape_shock",
+    "effect/16_shape_dark_reserved",
+    "effect/17_shape_light_reserved",
+)
+# Neither a drawback, a ``when`` nor a shape: these price exactly as the pre-netting golden says (C1).
+BYTE_IDENTICAL_IDS = tuple(
+    fixture_id for fixture_id in NO_DRAWBACK_IDS if fixture_id not in CONDITIONAL_IDS and fixture_id not in SHAPE_IDS
+)
 # The conditional fixtures whose ``when`` reads ``last_verbs`` somewhere.
 LAST_VERBS_IDS = (
     "effect/10_when_every_event_field",
@@ -321,6 +343,14 @@ def _post_a5_goldens() -> dict[tuple[str, int], dict[str, Any]]:
     return {(row["id"], row["tier"]): row for row in rows}
 
 
+def _post_a7_goldens() -> dict[tuple[str, int], dict[str, Any]]:
+    lines = POST_A7_GOLDENS_PATH.read_text(encoding="utf-8").splitlines()
+    rows = [json.loads(line) for line in lines if line.strip()]
+    keyed = {(row["id"], row["tier"]): row for row in rows}
+    assert len(keyed) == len(rows), "a duplicate (id, tier) line would silently overwrite another"
+    return keyed
+
+
 def _whens(effects: Sequence[Effect]) -> Iterator[tuple[int, SimpleEffect | AuraEffect]]:
     for index, effect in enumerate(effects):
         if isinstance(effect, SimpleEffect | AuraEffect) and effect.when is not None:
@@ -339,6 +369,7 @@ def test_the_recorded_fixture_set_is_exactly_the_known_ids() -> None:
     post = _post_a5_goldens()
     assert set(_goldens()) | {row_id for row_id, _ in post} == set(RECORDED_IDS)
     assert set(post) == {(row_id, tier) for row_id in CONDITIONAL_IDS for tier in POST_A5_TIERS}
+    assert set(_post_a7_goldens()) == {(row_id, tier) for row_id in SHAPE_IDS for tier in POST_A5_TIERS}
 
 
 def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
@@ -347,7 +378,13 @@ def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
 
     assert set(UNCONDITIONAL_IDS) == set(recorded) - carrying
     assert set(CONDITIONAL_IDS) == carrying
-    assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 17, 13)
+    assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 17, 8)
+    assert {
+        fixture_id
+        for fixture_id, effects in recorded.items()
+        if any(isinstance(effect, ShapeEffect) for effect in effects)
+    } == set(SHAPE_IDS)
+    assert set(SHAPE_IDS) <= set(UNCONDITIONAL_IDS)
     assert {
         fixture_id
         for fixture_id in CONDITIONAL_IDS
@@ -438,6 +475,58 @@ class TestConditionalFixturesPostA5:
                     assert budget._credit(effect, tier) == 0.0
 
         assert unmeasured > 0
+
+
+def _the_shape(fixture_id: str) -> ShapeEffect:
+    effects = load_recorded_effects()[fixture_id]
+    assert len(effects) == 1
+    shape = effects[0]
+    assert isinstance(shape, ShapeEffect)
+    return shape
+
+
+class TestShapeFixturesPostA7:
+    """RFC 0012 A7: every S4 shape fixture is priced finitely and reachable (proposal D-NET)."""
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    def test_a_shape_fixture_prices_as_its_post_a7_golden(self, fixture_id: str, tier: int) -> None:
+        fresh = post_a5_row(fixture_id, load_recorded_effects()[fixture_id], tier)
+
+        assert fresh == _post_a7_goldens()[(fixture_id, tier)]
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    def test_the_golden_normalized_price_is_the_bare_formula(self, fixture_id: str, tier: int) -> None:
+        golden = _post_a7_goldens()[(fixture_id, tier)]
+
+        assert golden["normalized"] == [bare_shape_price(_the_shape(fixture_id)).hex()]
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    def test_every_shape_row_is_reachable_at_every_budget(self, fixture_id: str, tier: int) -> None:
+        resolutions = _post_a7_goldens()[(fixture_id, tier)]["resolutions"]
+
+        assert set(resolutions) == {str(allowance) for allowance in BUDGETS}
+        assert not any(resolution["unreachable"] for resolution in resolutions.values())
+
+    def test_the_contract_upper_bound_shape_is_priced_though_outside_the_clamps(self) -> None:
+        """``effect/14`` is contract-valid and clamp-illegal; ``resolve_budget`` prices it regardless."""
+        shape = _the_shape("effect/14_shape_at_upper_bounds")
+        assert (shape.radius, shape.intensity, shape.duration_ticks) == (12, 100, 14000)
+
+        golden = _post_a7_goldens()[("effect/14_shape_at_upper_bounds", 0)]
+
+        assert float.fromhex(golden["normalized"][0]) == pytest.approx(16.0)
+        assert golden["resolutions"]["3.5"]["unreachable"] is False
+
+    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    def test_the_two_tier_rows_agree_apart_from_the_tier(self, fixture_id: str) -> None:
+        goldens = _post_a7_goldens()
+        low = {key: value for key, value in goldens[(fixture_id, 0)].items() if key != "tier"}
+        high = {key: value for key, value in goldens[(fixture_id, 3)].items() if key != "tier"}
+
+        assert low == high
 
 
 def test_the_hold_fractions_behind_the_goldens_are_pinned() -> None:

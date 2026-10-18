@@ -10,13 +10,21 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
+from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, ShapeEffect, SimpleEffect
 from isekai_oracle.domain.skill_progress import EFFECT_SCALE_MAX, effect_scale_for_proficiency
 from isekai_oracle.skills import budget, clamps
 from isekai_oracle.skills.proficiency import scale_by_proficiency
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple
+from isekai_oracle.tests.helpers.effects import (
+    SHAPE_AT_CLAMP_MAX,
+    make_aura,
+    make_chain,
+    make_convert,
+    make_shape,
+    make_simple,
+)
 
 PROFICIENCIES = [0.0, 25.0, 50.0, 75.0, 100.0]
+SHAPE_CLAMPS = (clamps.SHAPE_RADIUS_CLAMP, clamps.SHAPE_INTENSITY_CLAMP, clamps.SHAPE_DURATION_TICKS_CLAMP)
 
 ALL_FORMS: list[Effect] = [
     make_simple(target="verb.strike.power", op="mul", value=2.0),
@@ -102,6 +110,34 @@ class TestScaleByProficiency:
         assert isinstance(scaled, AuraEffect)
         assert clamps.AURA_RADIUS_CLAMP[0] <= scaled.radius < 300.0
         assert abs(scaled.disposition_delta) < 0.4
+
+    @pytest.mark.parametrize("proficiency", PROFICIENCIES)
+    def test_a_shape_scales_toward_its_clamp_lower_bounds_and_stays_legal(self, proficiency: float) -> None:
+        """RFC 0012 A7: a shape's neutral is ``(1, 1, 700)``, so it is scaled like every other form."""
+        effect = make_shape(**SHAPE_AT_CLAMP_MAX)
+
+        scaled = scale_by_proficiency([effect], proficiency)[0]
+
+        assert isinstance(scaled, ShapeEffect)
+        assert clamps.violation(scaled) is None
+        neutral = tuple(bounds[0] for bounds in SHAPE_CLAMPS)
+        authored = (effect.radius, effect.intensity, effect.duration_ticks)
+        scaled_values = (scaled.radius, scaled.intensity, scaled.duration_ticks)
+        for value, low, high in zip(scaled_values, neutral, authored, strict=True):
+            assert type(value) is int
+            assert low <= value <= high
+        assert (scaled.verb, scaled.damage_type) == (effect.verb, effect.damage_type)
+
+    def test_an_untrained_shape_is_strictly_weaker(self) -> None:
+        effect = make_shape(**SHAPE_AT_CLAMP_MAX)
+
+        scaled = scale_by_proficiency([effect], 0.0)[0]
+
+        assert isinstance(scaled, ShapeEffect)
+        assert scaled.radius < effect.radius
+        assert scaled.intensity < effect.intensity
+        assert scaled.duration_ticks < effect.duration_ticks
+        assert budget.normalize_effect(scaled) < budget.normalize_effect(effect)
 
     def test_an_empty_effect_list_scales_to_an_empty_list(self) -> None:
         assert scale_by_proficiency([], 50.0) == []

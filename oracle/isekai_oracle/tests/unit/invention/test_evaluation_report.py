@@ -31,7 +31,14 @@ from isekai_oracle.invention.evaluation_report import (
 )
 from isekai_oracle.skills.budget import compute_budget
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
-from isekai_oracle.tests.helpers.effects import make_aura, make_chain, make_convert, make_simple, make_skill_doc
+from isekai_oracle.tests.helpers.effects import (
+    make_aura,
+    make_chain,
+    make_convert,
+    make_shape,
+    make_simple,
+    make_skill_doc,
+)
 from isekai_oracle.tests.helpers.invention import verdict
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
@@ -323,6 +330,31 @@ class TestEffectForms:
         assert forms["balance_condition_unmodeled"] == 1
         assert forms["balance_form_ignored"] == 3
         assert forms["balance_not_interpreted"] == 0
+
+    def test_a_shape_is_counted_as_its_own_form(self) -> None:
+        """RFC 0012 A7: a shape is a fifth form and is never interpreted by balance."""
+        rows = [
+            _forms_row(
+                [make_simple(), make_shape(), make_shape(verb="soothe")],
+                balance_effects_interpreted=1,
+                balance_effects_condition_ignored=0,
+                balance_effects_condition_unmodeled=0,
+                balance_effects_form_ignored=2,
+            ),
+            _forms_row(
+                [make_simple()],
+                balance_effects_interpreted=1,
+                balance_effects_condition_ignored=0,
+                balance_effects_condition_unmodeled=0,
+                balance_effects_form_ignored=0,
+            ),
+        ]
+
+        forms = aggregate(rows)["effect_forms"]
+
+        assert forms["effects_by_form"] == {"simple": 2, "shape": 2}
+        assert forms["rows_with_form"] == {"simple": 2, "shape": 1}
+        assert forms["balance_form_ignored"] == 2
         assert "simulator" in forms
 
     def test_a_row_from_before_a5_counts_no_unmodeled_condition(self) -> None:
@@ -421,6 +453,8 @@ class TestTypedEffects:
         assert "not recorded: 1" in section
         assert "heat 2, shock 1" in section
         assert evaluation_report.TYPED_EFFECTS_NOTE in section
+        assert "a shape is not a typed effect" in evaluation_report.TYPED_EFFECTS_NOTE
+        assert "shape:<verb>:<damage_type>" in evaluation_report.TYPED_EFFECTS_NOTE
 
     def test_the_simulator_note_says_how_the_sim_reads_a_type(self) -> None:
         note = evaluation_report.SIMULATOR_NOTE
@@ -428,6 +462,8 @@ class TestTypedEffects:
         assert "damage_type" in note
         assert "verb.strike.power" in note
         assert "#700" in note
+        assert "chain, convert, aura and shape effects are never interpreted" in note
+        assert "A shape's damage_type is not read by the simulator and is not counted as a typed effect." in note
 
 
 def _power_rows() -> list[dict[str, Any]]:
@@ -590,6 +626,26 @@ class TestSkillSignature:
         assert skill_signature(make_skill_doc(effects)) != skill_signature(
             make_skill_doc([make_simple(), make_chain()])
         )
+
+    def test_a_shape_facet_is_its_verb_and_type_not_its_magnitudes(self) -> None:
+        """RFC 0012 A7: ``shape:<verb>:<damage_type>``."""
+        base = make_skill_doc([make_simple(), make_shape()])
+
+        assert "shape:strike:heat" in skill_signature(base)
+        assert skill_signature(base) == skill_signature(
+            make_skill_doc([make_simple(), make_shape(radius=1, intensity=5, duration_ticks=700)])
+        )
+        assert skill_signature(base) != skill_signature(make_skill_doc([make_simple(), make_shape(verb="soothe")]))
+        assert skill_signature(base) != skill_signature(
+            make_skill_doc([make_simple(), make_shape(damage_type="chill")])
+        )
+
+    def test_two_shapes_differing_only_in_magnitudes_are_near_duplicates(self) -> None:
+        first = make_skill_doc([make_shape()], name="One")
+
+        assert near_duplicate(first, make_skill_doc([make_shape(radius=6)], name="Two")) is True
+        assert near_duplicate(first, make_skill_doc([make_shape(verb="block")], name="Two")) is False
+        assert near_duplicate(first, make_skill_doc([make_shape(damage_type="shock")], name="Two")) is False
 
     def test_the_decay_class_is_part_of_it(self) -> None:
         assert skill_signature(make_skill_doc(None, decay_class="fast")) != skill_signature(make_skill_doc(None))

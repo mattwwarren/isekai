@@ -13,14 +13,27 @@ import pytest
 from isekai_oracle.balance import check
 from isekai_oracle.contract import common
 from isekai_oracle.contract.common import Condition, Verb
-from isekai_oracle.contract.effect import AuraEffect, ChainEffect, ConvertEffect, Effect, SimpleEffect
+from isekai_oracle.contract.effect import (
+    AuraEffect,
+    ChainEffect,
+    ConvertEffect,
+    Effect,
+    ShapeEffect,
+    SimpleEffect,
+)
+from isekai_oracle.contract.skill import Skill
+from isekai_oracle.domain.skill_progress import effect_scale_for_proficiency
 from isekai_oracle.skills import budget, clamps, proficiency
 from isekai_oracle.tests.helpers.effects import (
+    SHAPE_AT_CLAMP_MAX,
+    SHAPE_AT_CLAMP_MIN,
+    bare_shape_price,
     make_aura,
     make_chain,
     make_convert,
     make_shape,
     make_simple,
+    make_skill_doc,
     typed_and_untyped,
 )
 from isekai_oracle.tests.helpers.sim_history import condition, make_round_context, patch_history
@@ -616,45 +629,133 @@ class TestResolveWithDrawback:
         ] * 3
 
 
-class TestTheShapePlaceholderPrice:
-    """A shape is priced ``inf``, fail-closed, until A7 (#695) replaces price, clamps and goldens together.
+def _shape_fields(shape: Effect) -> tuple[int, int, int]:
+    assert isinstance(shape, ShapeEffect)
+    return shape.radius, shape.intensity, shape.duration_ticks
 
-    It has no neutral and no direction, so it is never scaled, never a
-    drawback, and a skill carrying one is unreachable at every budget: it can
-    never be granted. That knowingly breaks ``skills/proficiency.py``'s
-    "neutral is the least powerful legal value for every form" until A7.
+
+SHAPE_NEUTRAL = (clamps.SHAPE_RADIUS_CLAMP[0], clamps.SHAPE_INTENSITY_CLAMP[0], clamps.SHAPE_DURATION_TICKS_CLAMP[0])
+SHAPE_HIGHS = (clamps.SHAPE_RADIUS_CLAMP[1], clamps.SHAPE_INTENSITY_CLAMP[1], clamps.SHAPE_DURATION_TICKS_CLAMP[1])
+
+
+class TestTheShapePrice:
+    """RFC 0012 A7: a shape's price, its neutral and its scaling (proposal D-NET, not yet in ARCHITECTURE.md).
+
+    Intensity is linear, radius squared (the area it marks) and duration
+    linear, with ``TIMED_DISCOUNT`` applied directly: a shape always lasts, has
+    no ``when`` and no hold fraction, so its price is the same at every tier.
     """
 
-    def test_a_shape_is_priced_unaffordable(self) -> None:
-        assert budget.normalize_effect(make_shape()) == math.inf
+    @pytest.mark.parametrize("tier", [None, 0, 3])
+    @pytest.mark.parametrize(
+        "overrides", [{}, SHAPE_AT_CLAMP_MIN, SHAPE_AT_CLAMP_MAX], ids=["defaults", "clamp-min", "clamp-max"]
+    )
+    def test_a_shape_is_priced_by_the_bare_formula_at_every_tier(
+        self, overrides: dict[str, int], tier: int | None
+    ) -> None:
+        shape = make_shape(**overrides)
 
-    @pytest.mark.parametrize("factor", [0.0, 0.25, 0.5, 1.0])
-    def test_a_shape_is_never_scaled(self, factor: float) -> None:
-        """``model_copy(update=...)`` does not validate; an aura tail would silently attach ``disposition_delta``."""
-        shape = make_shape()
+        assert budget.normalize_effect(shape, tier=tier) == bare_shape_price(shape)
+        assert budget.power_total([shape], tier=tier) == bare_shape_price(shape)
+
+    def test_the_neutral_shape_prices_within_the_base_budget(self) -> None:
+        """Invariant 2: the least powerful legal shape fits any budget."""
+        neutral = make_shape(**SHAPE_AT_CLAMP_MIN)
+
+        assert budget.normalize_effect(neutral) <= budget.BASE_BUDGET
+        assert _shape_fields(budget._at_neutral(make_shape(**SHAPE_AT_CLAMP_MAX))) == SHAPE_NEUTRAL
+
+    def test_the_clamp_maximum_overspends_tier_zero(self) -> None:
+        """Invariant 3: the budget, not the clamp alone, bounds a shape at tier 0."""
+        assert budget.normalize_effect(make_shape(**SHAPE_AT_CLAMP_MAX)) > budget.compute_budget(0, 0)
+        assert budget.normalize_effect(make_shape(**SHAPE_AT_CLAMP_MAX)) == pytest.approx(1.2)
+
+    def test_the_shape_defaults_sit_inside_the_clamps(self) -> None:
+        """Invariant 4: ``SHAPE_DEFAULTS`` is a legal, granted-as-written shape."""
+        assert clamps.violation(make_shape()) is None
+        for value, low, high in zip(_shape_fields(make_shape()), SHAPE_NEUTRAL, SHAPE_HIGHS, strict=True):
+            assert low <= value <= high
+
+    def test_the_prompt_example_shape_is_accepted_unscaled_at_tier_zero(self) -> None:
+        example = make_shape(radius=2, intensity=12, duration_ticks=1400)
+
+        price = budget.normalize_effect(example)
+
+        assert price == 20.0 * 0.12 * (2 / 12) ** 2 * (1400 / 14000) * 0.8
+        assert price == pytest.approx(0.0053, abs=1e-4)
+        resolution = budget.resolve_budget([example], budget.compute_budget(0, 0), tier=0)
+        assert resolution.scaled_by == 1.0
+        assert resolution.effects == [example]
+
+    @pytest.mark.parametrize("factor", [0.0, 1.0])
+    def test_scaling_reaches_neutral_and_the_original(self, factor: float) -> None:
+        shape = make_shape(**SHAPE_AT_CLAMP_MAX)
 
         scaled = budget.scale_toward_neutral(shape, factor)
 
-        assert scaled == shape
-        assert scaled.model_dump() == shape.model_dump()
+        assert _shape_fields(scaled) == (SHAPE_NEUTRAL if factor == 0.0 else SHAPE_HIGHS)
 
-    def test_a_shape_is_not_a_drawback(self) -> None:
-        assert budget.is_drawback(make_shape()) is False
+    @pytest.mark.parametrize("factor", [0.0, 0.1, 0.25, 0.333, 0.5, 0.75, 0.9, 1.0])
+    def test_a_scaled_shape_is_int_valid_and_inside_its_clamps(self, factor: float) -> None:
+        """``model_copy(update=...)`` does not validate, so the scaled shape must already be contract-legal."""
+        shape = make_shape(**SHAPE_AT_CLAMP_MAX)
 
-    @pytest.mark.parametrize("allowance", [0.1, 1.0, 3.5, 1000.0])
-    def test_a_skill_carrying_a_shape_is_unreachable_at_every_budget(self, allowance: float) -> None:
-        effects: list[Effect] = [make_simple(target="verb.strike.power", op="mul", value=1.05), make_shape()]
+        scaled = budget.scale_toward_neutral(shape, factor)
 
-        resolution = budget.resolve_budget(effects, allowance, tier=None)
+        assert isinstance(scaled, ShapeEffect)
+        assert all(type(value) is int for value in _shape_fields(scaled))
+        assert clamps.violation(scaled) is None
+        assert ShapeEffect.model_validate(scaled.model_dump(by_alias=True, mode="json")) == scaled
+        Skill.model_validate(make_skill_doc([scaled]))
+        assert not hasattr(scaled, "disposition_delta")
 
-        assert resolution.unreachable is True
-        assert resolution.power_total == math.inf
-        assert resolution.effects[1] == make_shape()
+    def test_the_price_is_monotone_in_the_factor(self) -> None:
+        shape = make_shape(**SHAPE_AT_CLAMP_MAX)
+        factors = [step / 20 for step in range(21)]
+
+        prices = [budget.normalize_effect(budget.scale_toward_neutral(shape, factor)) for factor in factors]
+
+        assert prices == sorted(prices)
+
+    @pytest.mark.parametrize("tier", [None, 0, 3])
+    def test_an_over_budget_shape_is_scaled_into_the_budget(self, tier: int | None) -> None:
+        allowance = budget.compute_budget(0, 0)
+
+        resolution = budget.resolve_budget([make_shape(**SHAPE_AT_CLAMP_MAX)], allowance, tier=tier)
+
+        assert resolution.unreachable is False
+        assert 0.0 < resolution.scaled_by < 1.0
+        assert resolution.power_total <= allowance
+        assert all(type(value) is int for value in _shape_fields(resolution.effects[0]))
+
+    @pytest.mark.parametrize("tier", [None, 0, 3])
+    def test_a_shape_beside_conditions_a_drawback_and_an_aura_never_reads_a_when(self, tier: int | None) -> None:
+        """``_condition_factors`` is never handed a form lacking ``.when``."""
+        effects: list[Effect] = [
+            make_shape(),
+            make_simple(when=TERRAIN_HEAT),
+            make_simple(target="verb.block.cost", op="add", value=3.0),
+            make_aura(when=TERRAIN_HEAT),
+        ]
+
+        total = budget.power_total(effects, tier=tier)
+        resolution = budget.resolve_budget(effects, 3.5, tier=tier)
+
+        assert math.isfinite(total)
+        assert resolution.unreachable is False
+
+    def test_a_shape_is_not_a_drawback_and_never_crosses_neutral(self) -> None:
+        for overrides in ({}, SHAPE_AT_CLAMP_MIN, SHAPE_AT_CLAMP_MAX):
+            assert budget.is_drawback(make_shape(**overrides)) is False
+            assert budget._crosses_neutral(make_shape(**overrides)) is False
 
     @pytest.mark.parametrize("level", [0.0, 50.0, 100.0])
-    def test_proficiency_leaves_a_shape_at_its_authored_strength(self, level: float) -> None:
-        """The recorded invariant break: a shape has no neutral to scale toward."""
-        assert proficiency.scale_by_proficiency([make_shape()], level) == [make_shape()]
+    def test_proficiency_scales_a_shape_like_any_form(self, level: float) -> None:
+        shape = make_shape(**SHAPE_AT_CLAMP_MAX)
+
+        assert proficiency.scale_by_proficiency([shape], level) == [
+            budget.scale_toward_neutral(shape, effect_scale_for_proficiency(level))
+        ]
 
 
 PRICE = make_simple(target="verb.strike.power", op="mul", value=2.0)
@@ -793,13 +894,15 @@ class TestInfinityStaysInfinite:
         assert budget._apply_factor(2.0, factor) == 2.0 * factor
 
     @pytest.mark.parametrize("tier", [None, 0, 3])
-    def test_a_shape_stays_inf_through_every_tier(self, tier: int | None) -> None:
+    def test_a_shape_is_finite_through_every_tier(self, tier: int | None) -> None:
+        """RFC 0012 A7 replaced the placeholder ``inf``: a shape beside a conditional is priced and granted."""
         effects: list[Effect] = [make_simple(when=TERRAIN_HEAT), make_shape()]
 
-        assert budget.power_total(effects, tier=tier) == math.inf
+        total = budget.power_total(effects, tier=tier)
         resolution = budget.resolve_budget(effects, 3.5, tier=tier)
-        assert resolution.unreachable is True
-        assert resolution.power_total == math.inf
+
+        assert total == budget.normalize_effect(effects[0], tier=tier) + budget.normalize_effect(effects[1])
+        assert resolution.unreachable is False
         assert resolution.effects[1] == make_shape()
 
 

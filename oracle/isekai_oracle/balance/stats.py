@@ -6,6 +6,10 @@ round loop reads. Only ``SimpleEffect`` resolves here -- ``ChainEffect``,
 ``ConvertEffect`` and ``AuraEffect`` need a state model this loop deliberately
 does not have (windows, pools feeding pools, spatial radius), so they pass
 through unapplied rather than being approximated into a number nobody can defend.
+A ``ShapeEffect`` passes through too (RFC 0012 A7): a shape effect writes
+terrain on a floor, and there is no position model here (D-SIM). A shape-only
+skill therefore always passes the balance check, flagged ``unmodeled``, and the
+budget's price is the only gate on a shape's power.
 
 The player defaults mirror ``game/resources/verb_params.gd`` and the game's own
 mana params; the telegraph table mirrors

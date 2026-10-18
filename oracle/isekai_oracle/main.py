@@ -181,10 +181,11 @@ def _log_startup_settings() -> None:
         settings.oracle_offer_deadline_s,
     )
     # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard
-    # (RFC 0012 A2, A3). One line for both producer gates, spawn last.
+    # (RFC 0012 A2, A3, A7). One line for every producer gate, spawn last.
     logger.info(
-        "Producer gates: ISEKAI_TYPED_EFFECTS=%s ISEKAI_SPAWN_ATTRIBUTES=%s",
+        "Producer gates: ISEKAI_TYPED_EFFECTS=%s ISEKAI_SHAPE_EFFECTS=%s ISEKAI_SPAWN_ATTRIBUTES=%s",
         settings.typed_effects,
+        settings.shape_effects,
         settings.spawn_attributes,
     )
 

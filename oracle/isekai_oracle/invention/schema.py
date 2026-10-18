@@ -55,46 +55,69 @@ rather than deleting this hold-back: while ``offered_damage_types()`` is empty
 prompt hash stay byte-identical.
 """
 UNEXPOSED_EFFECT_FORMS = ("ShapeEffect",)
-"""Contract effect forms the model is not shown yet (D-SCHEMA, RFC 0012 proposal S4).
+"""Contract effect forms the model is not shown while ``shape_offered()`` is False (D-SCHEMA, RFC 0012 A7).
 
-S4 adds the ``shape`` form to the contract and holds its definition and its
-``effects`` branch back here, so the derived schema and every recorded prompt
-hash stay byte-identical. A shape is priced ``inf`` until A7 (#695) gives it a
-finite price; A7 deletes this constant, and must not expose the form before
-that price exists. The shape's ``DamageType`` reference needs nothing more:
-popping the shape removes it, and whether ``DamageType`` itself is present
-follows ``offered_damage_types()``.
+S4 added the ``shape`` form to the contract; A7 priced and clamped it and
+offers it only behind ``ISEKAI_SHAPE_EFFECTS``. With the setting off (or every
+damage type disabled) this is the hold-back: the form's definition and its
+``effects`` branch are popped, so the derived schema and every recorded prompt
+hash stay byte-identical. Offered, the shape keeps ``DamageType`` alive even
+while ``offered_damage_types()`` is empty, so its ``$ref`` never dangles.
 """
 
 
-def offered_damage_types() -> tuple[DamageType, ...]:
-    """Types the model is shown (RFC 0012 A3), read at call time.
+def enabled_damage_types() -> tuple[DamageType, ...]:
+    """The contract's types not in ``common.DISABLED_DAMAGE_TYPES``, in declaration order, read at call time.
 
-    Empty while ``ISEKAI_TYPED_EFFECTS`` is off; otherwise the contract's types
-    not in ``common.DISABLED_DAMAGE_TYPES``, in declaration order. Empty means
-    the held-back shape: an empty enum would be unsatisfiable.
+    Independent of every setting: what a shape may carry once offered, and
+    what ``offered_damage_types()`` offers once typed effects are on.
+    """
+    return tuple(member for member in DamageType if member not in common.DISABLED_DAMAGE_TYPES)
+
+
+def offered_damage_types() -> tuple[DamageType, ...]:
+    """Types the model is shown on a simple effect (RFC 0012 A3), read at call time.
+
+    Empty while ``ISEKAI_TYPED_EFFECTS`` is off; otherwise ``enabled_damage_types()``.
+    Empty means the held-back shape: an empty enum would be unsatisfiable.
     """
     if not settings.typed_effects:
         return ()
-    return tuple(member for member in DamageType if member not in common.DISABLED_DAMAGE_TYPES)
+    return enabled_damage_types()
+
+
+def shape_offered() -> bool:
+    """True when the model is shown the shape form (RFC 0012 A7), read at call time.
+
+    ``ISEKAI_SHAPE_EFFECTS`` on and some type enabled: a shape's ``damage_type``
+    is required, so with every type disabled its enum would be unsatisfiable
+    and the form is held back instead.
+    """
+    return settings.shape_effects and bool(enabled_damage_types())
 
 
 def skill_output_schema() -> dict[str, Any]:
     """Return a fresh schema; callers cannot mutate later requests' constraints."""
     offered = offered_damage_types()
+    shape = shape_offered()
     schema = Skill.model_json_schema(by_alias=True)
     schema["properties"] = {key: schema["properties"][key] for key in MODEL_OWNED_FIELDS}
     schema["required"] = list(MODEL_OWNED_FIELDS)
     definitions = schema["$defs"]
     definitions.pop("Provenance")
-    if offered:
-        definitions["DamageType"]["enum"] = [member.value for member in offered]
+    # One ``DamageType`` serves both the simple variants' and the shape's ``$ref``.
+    shown_types = offered or (enabled_damage_types() if shape else ())
+    if shown_types:
+        definitions["DamageType"]["enum"] = [member.value for member in shown_types]
     else:
         definitions.pop("DamageType")
     effect_branches = schema["properties"]["effects"]["items"]["anyOf"]
-    for form in UNEXPOSED_EFFECT_FORMS:
-        definitions.pop(form)
-        effect_branches.remove({"$ref": f"#/$defs/{form}"})
+    if shape:
+        _shape_ranges(definitions["ShapeEffect"])
+    else:
+        for form in UNEXPOSED_EFFECT_FORMS:
+            definitions.pop(form)
+            effect_branches.remove({"$ref": f"#/$defs/{form}"})
     definitions["SimpleEffect"] = _simple_effect_schema(definitions["SimpleEffect"], offered)
     definitions["EffectOp"]["enum"] = [EffectOp.ADD.value, EffectOp.MUL.value]
     context = EventCtx.model_json_schema()
@@ -193,6 +216,14 @@ def _condition_schema(context: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     return {"anyOf": variants}
+
+
+def _shape_ranges(definition: dict[str, Any]) -> None:
+    """The shape's three A7 clamps on its definition, as integer ``minimum``/``maximum`` (RFC 0012 A7)."""
+    properties = definition["properties"]
+    _range(properties["radius"], clamps.SHAPE_RADIUS_CLAMP)
+    _range(properties["intensity"], clamps.SHAPE_INTENSITY_CLAMP)
+    _range(properties["duration_ticks"], clamps.SHAPE_DURATION_TICKS_CLAMP)
 
 
 def _range(schema: dict[str, Any], bounds: tuple[float, float]) -> None:

@@ -1,7 +1,8 @@
-"""Test validation helpers for API response assertions.
+"""Test validation helpers for API response assertions, and JSON Schema reference helpers.
 
 Provides reusable assertion functions for validating API responses, schemas,
-and data consistency across tests.
+and data consistency across tests. ``resolve_ref`` and ``dangling_refs`` are
+imported directly from this module, not re-exported by ``helpers``.
 
 Usage:
     from isekai_oracle.tests.helpers import assert_user_response
@@ -190,3 +191,49 @@ def assert_error_response(response_data: dict[str, Any], expected_detail: str | 
             # Handle validation error details (list of errors)
             detail_strs = [d if isinstance(d, str) else d.get("msg", "") for d in response_data["detail"]]
             assert any(expected_detail in d for d in detail_strs), f"Expected '{expected_detail}' in error details"
+
+
+_DEFS_PREFIX = "#/$defs/"
+
+
+def resolve_ref(schema: dict[str, Any], node: dict[str, Any]) -> dict[str, Any]:
+    """Follow ``{"$ref": "#/$defs/<Name>"}`` (repeatedly) to its definition in ``schema["$defs"]``.
+
+    A node with no ``$ref`` is returned as it is. A dangling target, or a
+    reference outside ``#/$defs/``, fails the test rather than resolving to
+    nothing.
+    """
+    definitions = schema.get("$defs", {})
+    seen: set[str] = set()
+    while "$ref" in node:
+        reference = node["$ref"]
+        assert isinstance(reference, str), f"$ref must be a string, got {reference!r}"
+        assert reference.startswith(_DEFS_PREFIX), f"$ref {reference!r} is not a #/$defs/ reference"
+        assert reference not in seen, f"$ref {reference!r} is circular"
+        seen.add(reference)
+        name = reference.removeprefix(_DEFS_PREFIX)
+        assert name in definitions, f"$ref {reference!r} names no definition in $defs"
+        node = definitions[name]
+    return node
+
+
+def dangling_refs(schema: dict[str, Any]) -> list[str]:
+    """Every ``$ref`` anywhere in ``schema`` whose ``#/$defs/<Name>`` target is absent, in walk order."""
+    definitions = schema.get("$defs", {})
+    dangling: list[str] = []
+
+    def walk(value: object) -> None:
+        if isinstance(value, dict):
+            reference = value.get("$ref")
+            if isinstance(reference, str) and (
+                not reference.startswith(_DEFS_PREFIX) or reference.removeprefix(_DEFS_PREFIX) not in definitions
+            ):
+                dangling.append(reference)
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(schema)
+    return dangling
