@@ -325,6 +325,10 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 			outcome = "success"
 	if outcome == "success":
 		outcome = _apply(verb, effective, target, aim, skill_mana_cost, strike_type)
+		# RFC 0012 B6: the fired skills' timed `attr.*` / `resource.*` modifiers, on
+		# the skill mana cost's "only if `_apply` is reached" gate, so a refused press
+		# buys nothing. Before the shapes below, so the firing cast reads its own.
+		StatModifiers.apply(_actor, interpreted["timed_modifiers"])
 	elif verb in SOCIAL_VERBS:
 		_stamp_mana_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:

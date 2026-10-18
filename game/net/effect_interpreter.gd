@@ -11,7 +11,8 @@ extends RefCounted
 ##
 ## Stateless and built per resolution, like `Attack` — the returned spec is a
 ## duplicate, so a fold lasts exactly one verb and the shared `verb_params`
-## resource is never edited.
+## resource is never edited. The one thing that outlasts the verb is a timed
+## modifier, and this only collects it: `StatModifiers` holds it on the body.
 ##
 ## A3: the trigger window is the actor's *already-submitted* history. The verb
 ## in flight is not spliced into its own trigger's window, because at the point
@@ -19,9 +20,13 @@ extends RefCounted
 ## several shipped motifs gate on `outcome`. A pattern that completes on this
 ## resolution therefore fires on the next qualifying one.
 ##
-## A4: only `verb.<verb>.*` targets are folded this ticket. `resource.*` and
-## `attr.*` targets, and the chain/convert/aura forms, stay schema-valid and
-## unapplied. A simple effect's `damage_type` is never folded; B4 (#700) reads
+## A4: only `verb.<verb>.*` targets are folded into the spec. Since RFC 0012 B6
+## an `attr.*` effect, and a `resource.hp.max`, `resource.will.max` or
+## `resource.mana.max` one, with a `{"turns": n}` duration is a timed modifier
+## instead (`timed_modifiers`, applied by `StatModifiers`). The same targets with
+## an `instant` or `while` duration, the two `regen` targets, and the
+## chain/convert/aura forms stay schema-valid and unapplied. A simple effect's
+## `damage_type` is never folded; B4 (#700) reads
 ## it as the strike's type (`strike_damage_type`), which only a typed effect on
 ## `verb.strike.power` sets, and a type on any other target is inert, will
 ## included (RFC 0012 D-TYPE, a proposal not yet in ARCHITECTURE.md).
@@ -66,13 +71,18 @@ const SHAPE_NEUTRAL_DURATION := 700
 
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array,
-## "strike_damage_type": String, "shapes": Array}`. `strike_damage_type` is the
+## "strike_damage_type": String, "shapes": Array, "timed_modifiers": Array}`,
+## in that key order. `strike_damage_type` is the
 ## raw type of the last fired skill, in `SkillLedger.skills_for` order, whose
 ## effects type the strike ("" when none does); neutralising a disabled type is
 ## the caller's (`Attack.engine_type`). `shapes` is every fired skill's `shape`
 ## effect riding this verb, in ledger order, already proficiency-scaled
 ## (`scaled_shape`); `ShapeCast` writes them (RFC 0012 B9, an RFC 0012 proposal).
-## A shape never moves the spec and never types the strike.
+## A shape never moves the spec and never types the strike. `timed_modifiers` is
+## every fired skill's applicable `attr.*` and `resource.*` effect, in ledger
+## then effect order, as `StatModifiers.prepare` dictionaries with every empty
+## result dropped (`[]` for a verb-only skill); `VerbController` hands them to
+## `StatModifiers.apply` once the verb reaches its apply (RFC 0012 B6).
 ## Called on the authority only, from inside `resolve`. The returned spec is the
 ## composition order in the class docstring, run top to bottom. `ctx` is the
 ## verb's event ctx; `world` is what a `when` on a world field reads
@@ -89,6 +99,7 @@ static func effective_spec(
 	var skill_mana_cost := 0.0
 	var strike_type := ""
 	var shapes: Array = []
+	var timed_modifiers: Array = []
 	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
 		if not _trigger_matches(actor, skill):
 			continue
@@ -104,10 +115,15 @@ static func effective_spec(
 			actor.last_skill_mana_gate_fail_id = str(skill["id"])
 			continue
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
-		for effect: Variant in skill.get("effects", []):
+		var effects: Array = skill.get("effects", [])
+		for index: int in effects.size():
+			var effect: Variant = effects[index]
 			_fold(folded, verb, effect, scale, ctx, world)
 			if _is_shape_for(effect, verb):
 				shapes.append(scaled_shape(effect, scale))
+			var timed := StatModifiers.prepare(str(skill["id"]), index, effect, scale, ctx, world)
+			if not timed.is_empty():
+				timed_modifiers.append(timed)
 		# Proficiency and `scale_toward_neutral` scale the fold, never the type.
 		var typed := strike_damage_type(verb, skill.get("effects", []))
 		if not typed.is_empty():
@@ -122,6 +138,7 @@ static func effective_spec(
 		"fired_skill_ids": fired_skill_ids,
 		"strike_damage_type": strike_type,
 		"shapes": shapes,
+		"timed_modifiers": timed_modifiers,
 	}
 
 
