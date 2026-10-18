@@ -468,6 +468,12 @@ class Settings(BaseSettings):
                 "audited typed-grant ungrant procedure are not enforced by runtime configuration; keep the gate "
                 "off until those controls exist"
             )
+        if self.shape_effects and self.oracle_model_mode == "live":
+            errors.append(
+                "ISEKAI_SHAPE_EFFECTS=true is unavailable: tenant routing, isolated-process allowlisting, and an "
+                "audited shape-grant ungrant procedure are not enforced by runtime configuration; keep the gate "
+                "off until those controls exist"
+            )
         if (
             "oracle_offer_deadline_s" in self.model_fields_set
             and self.oracle_offer_deadline_s > self.oracle_model_timeout_s
