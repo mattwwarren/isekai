@@ -156,6 +156,7 @@ func on_turn_consumed(deciding_body: Actor = null) -> void:
 	turn_index += 1
 	if deciding_body != null:
 		turn_controller.advance_out_of_fight(deciding_body)
+	HazardTick.after_beat(self)
 
 
 ## "Every hostile dead or non-hostile" (D-SOCIAL) — which is what makes the

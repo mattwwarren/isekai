@@ -842,9 +842,10 @@ there and `not terrain eq heat` is true. The rows `absent_world_ne_is_false` and
 absent: `target_will_pct ne 10` is true when the ctx holds `null` and false when
 it lacks the key.
 
-No world overlay exists in the game yet. `EffectInterpreter.effective_spec`
-takes a `world` mapping and its production caller passes none, so today every
-world leaf is false and its effect is skipped, silently.
+The game's production caller of `EffectInterpreter.effective_spec` passes the
+world `WorldReader.read` builds (RFC 0012 B10; see "Hazards and terrain reads"
+below). A world field with no datum is an absent key, so its leaf is false and
+its effect is skipped, silently; `opponents_in_reach` is never populated.
 
 Malformed actuals, such as a boolean under a numeric field, where Python's
 `True == 1` and GDScript disagree, are left out on purpose: no typed producer
@@ -979,6 +980,47 @@ capabilities paragraph). Rolling the oracle back below this build while a game
 build that sends `resist_applied` is installed is the same refusal. Exposure
 today is nil: typed skills exist only behind `ISEKAI_TYPED_EFFECTS`, which
 `validate_config` refuses in every deployment.
+
+## Hazards and terrain reads (RFC 0012 B10)
+
+D-OVERLAY, D-READ, D-TYPE and D-GAP are RFC 0012 proposals, not yet in
+ARCHITECTURE.md. B10 (#703) is the game's reader of the floor overlay (B8, B9):
+it populates the `world` mapping a skill's `when` reads, and it makes a typed
+cell hurt. No schema, fixture, vocabulary or prompt hash changes.
+
+What populates the world mapping (`WorldReader.read`, one static read the
+authority, a peer and the suites share):
+
+- `terrain`: the type of the live overlay cell under the acting body, else of
+  the floor's `ambient`. Present only when there is one, and only for a type the
+  engine acts on: `Attack.engine_type` neutralises `dark`, `light` and anything
+  outside the contract's set, as it does for a strike, so `terrain eq dark` is
+  false. No arena, no overlay, an expired cell with no baseline: absent.
+- `last_damage_type`: the `damage_type` of the acting body's own previous verb
+  Event, read before the current Event replaces it. An untyped Event clears it,
+  a respawn clears it, a floor change does not. It is not "the last damage
+  taken": a hazard hit emits no Event and never sets it. Authority-held, not
+  replicated.
+- `opponents_in_reach`: deliberately never populated. "Reach" is undefined for
+  it, and defining it would set a D-READ semantic the oracle's balance sim prices
+  as unmodelled, so a `when` on it is false by design.
+
+Hazards (`HazardTick`): once per turn-consuming decision (`Arena.on_turn_consumed`,
+after the run clock advances), every targetable body standing on a heat, chill
+or shock cell takes `HAZARD_BASE_DAMAGE * gap(intensity, NEUTRAL) * (1 - resist)`
+HP, with no rounding, and its exhaustion is credited with the same figure.
+`HAZARD_BASE_DAMAGE` is 10.0, a tuning proposal. The floor's `resilience` is not
+an input (it already bounded a shaped cell when it was written), and i-frames,
+height, parry and block do not apply. A body with a non-empty `persona_id` is
+never taken below 1 HP by a hazard. Authority only; a hazard emits no Event, so
+the event stream and its replay are unchanged by it.
+
+A hazard's attribution is `hazard:<type>`, for example `hazard:heat`. A player's
+`downed` frame may carry it as `downed_by` and its `death` frame as `killer`; any
+non-empty string is legal there, so no schema change. `LocalRecord.killer_kind`
+reads it as the existing `enemy` kind, as the oracle's `killer_label` reads any
+unrecognised id. A hazard kill of a hostile pays the same run-wide XP as any
+defeat, once, and heals nobody, since no player landed it.
 
 ## The CI fixture matrix
 

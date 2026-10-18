@@ -88,8 +88,9 @@ const TIMED_MODIFIERS_KEY := "timed_modifiers"
 ## Called on the authority only, from inside `resolve`. The returned spec is the
 ## composition order in the class docstring, run top to bottom. `ctx` is the
 ## verb's event ctx; `world` is what a `when` on a world field reads
-## (`MotifMatcher.evaluate_condition`, RFC 0012 B7). No caller passes a world
-## yet, so such a `when` is false and its effect is skipped.
+## (`MotifMatcher.evaluate_condition`, RFC 0012 B7). The production caller passes
+## `WorldReader.read` (RFC 0012 B10, an RFC 0012 proposal); a world field with no
+## datum is absent, so such a `when` is false and its effect is skipped.
 static func effective_spec(
 	actor: Actor, verb: String, base_spec: VerbSpec, ctx: Dictionary, world: Dictionary = {}
 ) -> Dictionary:

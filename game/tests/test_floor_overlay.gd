@@ -284,20 +284,20 @@ func test_sync_to_all_peers_offline_is_a_no_op() -> void:
 	assert_int(_overlay.stored_count()).is_equal(1)
 
 
-## R7: building the same floor with an ambient, without one, and on an arena
-## with no overlay node at all leaves the same Events on the same tick. The
-## Event id embeds the wall clock and is not replay-stable, so it is dropped
-## before the comparison; everything else must match.
+## R7: building the same floor with no `ambient`, and on an arena with no
+## overlay node at all, leaves the same Events on the same tick. The Event id
+## embeds the wall clock and is not replay-stable, so it is dropped before the
+## comparison; everything else must match. A heat `ambient` is a hazard since
+## RFC 0012 B10 and wears the player's `ctx.hp_pct` down, so it is no longer an
+## equal replay; `test_hazard_tick.gd` compares it instead.
 func test_the_overlay_does_not_change_what_a_floor_replays() -> void:
 	var plain := _replay(TestSupport.overlay_floor_doc(null), false)
-	var seeded := _replay(TestSupport.overlay_floor_doc(HEAT), false)
-	var bare := _replay(TestSupport.overlay_floor_doc(HEAT), true)
+	var bare := _replay(TestSupport.overlay_floor_doc(null), true)
 
 	assert_array(plain["events"]).is_not_empty()
 	assert_int(int(plain["tick"])).is_greater(0)
-	for other: Dictionary in [seeded, bare]:
-		assert_array(other["events"]).is_equal(plain["events"])
-		assert_int(int(other["tick"])).is_equal(int(plain["tick"]))
+	assert_array(bare["events"]).is_equal(plain["events"])
+	assert_int(int(bare["tick"])).is_equal(int(plain["tick"]))
 
 
 ## The structural half of R7: `rng_for` is stateless, so the only proof it is

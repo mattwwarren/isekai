@@ -578,9 +578,9 @@ func _terrain_gated_skill(when: Dictionary) -> Dictionary:
 	)
 
 
-## No world overlay exists in production yet, so the gated effect is a silent
-## false: nothing pushed, nothing printed, and the verb resolves with the skill
-## fired and its other effect folded.
+## No terrain under the body, so the gated effect is a silent false: nothing
+## pushed, nothing printed, and the verb resolves with the skill fired and its
+## other effect folded.
 func test_a_world_when_with_no_overlay_is_false_and_the_skill_still_resolves() -> void:
 	var skill := _terrain_gated_skill(TERRAIN_HEAT)
 	assert_bool(SkillLedger.apply_grant("player:interp", skill)).is_true()
@@ -660,6 +660,33 @@ func test_a_world_when_reads_the_world_and_never_the_event_ctx() -> void:
 		. is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
 	)
 	assert_array(from_ctx["fired_skill_ids"]).contains_exactly(["skill:test"])
+
+
+## The production call reads the terrain under the body (`WorldReader`, RFC 0012
+## B10, an RFC 0012 proposal): on a written heat cell the gated `+1` folds, beside
+## it nothing does. The ceiling is roomy so the hazard's own ticks stay small.
+func test_the_production_fold_reads_the_terrain_under_the_body() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	_player.reparent(arena.actors)
+	arena.build_floor(TestSupport.overlay_floor_doc(null))
+	var heat_cell := Vector2i(30, 30)
+	arena.floor_overlay.write_cells([heat_cell], "heat", 40, FloorOverlay.NO_EXPIRY)
+	(
+		assert_bool(SkillLedger.apply_grant("player:interp", _terrain_gated_skill(TERRAIN_HEAT)))
+		. is_true()
+	)
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
+	var folded := {}
+	for cell: Vector2i in [heat_cell, heat_cell + Vector2i.RIGHT]:
+		_player.global_position = TestSupport.cell_center(cell)
+		TestSupport.prime_dodge_burst(_player)
+		TestSupport.resolve_dodge(_player)
+		folded[cell] = _player.verb_controller.cooldown_remaining_turns("dodge") + 1
+
+	assert_int(folded[heat_cell]).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS + 1)
+	assert_int(folded[heat_cell + Vector2i.RIGHT]).is_equal(TestSupport.BASE_DODGE_COOLDOWN_TURNS)
 
 
 func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -> void:

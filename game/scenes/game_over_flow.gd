@@ -475,6 +475,8 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	# deltas are additive, so the order matters only at the 1.0 floor.
 	StatModifiers.clear(player)
 	player.hp = player.hp_max
+	# A reborn body has no previous Event (RFC 0012 B10's `last_damage_type`).
+	player.verb_controller.clear_last_damage_type()
 	player.will = player.will_max
 	player.mana_component.reset()
 	# Death is one of the two things that clear exhaustion (D-EXHAUST); the other

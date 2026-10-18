@@ -131,6 +131,10 @@ static func killer_kind(killer_id: String) -> String:
 		return KILLER_PLAYER
 	if killer_id.begins_with(_NPC_PREFIX):
 		return KILLER_NPC
+	# A hazard (`hazard:<type>`, RFC 0012 B10) is environmental and unblamed: the
+	# existing enemy kind, as the oracle's `killer_label` reads it, not a new one.
+	if HazardTick.is_source(killer_id):
+		return KILLER_ENEMY
 	return KILLER_ENEMY
 
 
