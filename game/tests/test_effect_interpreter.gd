@@ -831,7 +831,7 @@ func test_an_attr_or_resource_effect_never_folds_into_a_verb_spec() -> void:
 	for field: String in EffectInterpreter.FIELDS:
 		assert_float(float(folded.get(field))).is_equal(float(base.get(field)))
 	assert_array(interpreted["fired_skill_ids"]).contains_exactly(["skill:timed"])
-	assert_int((interpreted["timed_modifiers"] as Array).size()).is_equal(3)
+	assert_int((interpreted[EffectInterpreter.TIMED_MODIFIERS_KEY] as Array).size()).is_equal(3)
 
 
 func test_timed_modifiers_is_an_empty_array_for_a_verb_only_skill() -> void:
@@ -843,7 +843,7 @@ func test_timed_modifiers_is_an_empty_array_for_a_verb_only_skill() -> void:
 	)
 
 	assert_array(interpreted["fired_skill_ids"]).contains_exactly(["skill:test"])
-	assert_array(interpreted["timed_modifiers"]).is_equal([])
+	assert_array(interpreted[EffectInterpreter.TIMED_MODIFIERS_KEY]).is_equal([])
 
 
 func test_the_result_keys_are_in_order_with_timed_modifiers_sixth() -> void:
@@ -860,7 +860,7 @@ func test_the_result_keys_are_in_order_with_timed_modifiers_sixth() -> void:
 				"fired_skill_ids",
 				"strike_damage_type",
 				"shapes",
-				"timed_modifiers",
+				EffectInterpreter.TIMED_MODIFIERS_KEY,
 			]
 		)
 	)

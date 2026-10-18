@@ -346,7 +346,7 @@ func test_prepare_returns_value_turns_and_op_only_and_drops_empty_results() -> v
 			_timed("resource.will.max", "add", 5.0, 2),
 		]
 	)
-	var timed: Array = _interpreted("dodge")["timed_modifiers"]
+	var timed: Array = _interpreted("dodge")[EffectInterpreter.TIMED_MODIFIERS_KEY]
 	assert_int(timed.size()).is_equal(2)
 	assert_int(int(timed[0]["effect"])).is_equal(0)
 	assert_int(int(timed[1]["effect"])).is_equal(3)
@@ -482,7 +482,7 @@ func test_a_verb_only_skill_adds_nothing_and_effective_spec_returns_an_empty_tim
 	_fire()
 
 	assert_array(_player.stat_modifiers).is_empty()
-	assert_array(_interpreted("dodge")["timed_modifiers"]).is_equal([])
+	assert_array(_interpreted("dodge")[EffectInterpreter.TIMED_MODIFIERS_KEY]).is_equal([])
 
 
 func test_clear_reverses_every_resource_delta_and_empties_the_list() -> void:

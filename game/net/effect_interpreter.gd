@@ -68,6 +68,8 @@ const SHAPE_FORM := "shape"
 const SHAPE_NEUTRAL_RADIUS := 1
 const SHAPE_NEUTRAL_INTENSITY := 1
 const SHAPE_NEUTRAL_DURATION := 700
+## Result key consumed by `VerbController` and `StatModifiers`.
+const TIMED_MODIFIERS_KEY := "timed_modifiers"
 
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array,
@@ -138,7 +140,7 @@ static func effective_spec(
 		"fired_skill_ids": fired_skill_ids,
 		"strike_damage_type": strike_type,
 		"shapes": shapes,
-		"timed_modifiers": timed_modifiers,
+		TIMED_MODIFIERS_KEY: timed_modifiers,
 	}
 
 
