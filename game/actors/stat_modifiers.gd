@@ -1,0 +1,229 @@
+class_name StatModifiers
+extends RefCounted
+
+## Timed `attr.*` and `resource.*` effects (RFC 0012 B6): what a fired skill's
+## `{"turns": n}` effect on an attribute or a resource maximum does to the body,
+## and the n of the body's own turns it lasts (RFC 0012 proposal D-TICKS, not yet
+## in ARCHITECTURE.md: counted in `Actor.turns_taken`, never in milliseconds).
+##
+## Every live modifier is one entry of `Actor.stat_modifiers`,
+## `{skill, effect, target, delta, until_turn}`, keyed on the body and never on a
+## peer (RFC 0012 proposal D-SAME, not yet in ARCHITECTURE.md). An attribute
+## entry never touches `Actor.attributes`, which the refresh frame replaces whole:
+## `ActorAttributes.effective` reads the stored base plus the live deltas, so its
+## restore is exact by construction. A resource entry moves `hp_max`, `will_max`
+## or `ManaComponent.mana_params.max_mana` by the delta it records, the
+## `apply_vitals` discipline, and its expiry subtracts exactly that delta again.
+## A current value is clamped down under a shrunk maximum and never raised.
+##
+## Static, like `BacklashRemap` and `ActorAttributes`: `Actor` and `PlayerActor`
+## are at gdlint's public-method ceiling, and every piece of state lives on the
+## body. Every write reassigns the list rather than editing it in place, because
+## a `MultiplayerSynchronizer` watches the property, not the Array behind it.
+## Every write is the authority's: a null actor and a replica
+## (`ActorAttributes.is_replica`) are no-ops, the list reaching a client by
+## replication (D-AUTH). Emits no Event and logs nothing: the Event a firing verb
+## submits is unchanged, so a replay without these skills is byte-identical.
+
+const ATTR_PREFIX := "attr."
+const HP_MAX_TARGET := "resource.hp.max"
+const WILL_MAX_TARGET := "resource.will.max"
+const MANA_MAX_TARGET := "resource.mana.max"
+## The resource targets the game has a field for. The two `regen` targets stay
+## unapplied: the game has no regen field, and D-MANA retired mana regen.
+const RESOURCE_TARGETS := [HP_MAX_TARGET, WILL_MAX_TARGET, MANA_MAX_TARGET]
+## Mirror of `oracle/isekai_oracle/skills/clamps.py`'s `_ATTR_CLAMP`: an attribute
+## is nudged by an `add` inside (-5.0, 10.0), never multiplied. D-SPLIT keeps the
+## two runtimes independent, so retuning either side means retuning both. The
+## resource and duration bounds are the oracle gate's alone and are not mirrored.
+const ATTR_ADD_MIN := -5.0
+const ATTR_ADD_MAX := 10.0
+const RESOURCE_OPS := ["add", "mul"]
+## No timed modifier, and no reversal of one, takes a maximum below this.
+const MAXIMUM_FLOOR := 1.0
+
+
+## What `effect`, the `index`th of skill `skill_id`'s effects, would apply at
+## proficiency `scale`: `{skill, effect, target, op, value, turns}` with `value`
+## already scaled toward neutral (`EffectInterpreter.scale_toward_neutral`, the
+## oracle scaling drawbacks too) and an attribute's `value` clamped to the
+## `_ATTR_CLAMP` mirror. No delta and no deadline: a resource delta is read off
+## the body's current maximum in `apply`. `{}` for anything else: a form, a verb
+## or regen target, an attribute `mul` or `set`, a resource `set`, an `instant`
+## or `while` duration, and a `when` that does not hold against `ctx` and `world`
+## (`MotifMatcher.evaluate_condition`, read once, at fire time).
+static func prepare(
+	skill_id: String, index: int, effect: Variant, scale: float, ctx: Dictionary, world: Dictionary
+) -> Dictionary:
+	if typeof(effect) != TYPE_DICTIONARY or (effect as Dictionary).has("form"):
+		return {}
+	var simple: Dictionary = effect
+	var target := str(simple.get("target", ""))
+	var op := str(simple.get("op", ""))
+	var turns := _turns_of(simple.get("duration"))
+	if not _applies(target, op) or turns <= 0:
+		return {}
+	var when: Variant = simple.get("when")
+	if when != null and not MotifMatcher.evaluate_condition(when, ctx, world):
+		return {}
+	var value := EffectInterpreter.scale_toward_neutral(float(simple.get("value", 0.0)), op, scale)
+	if target.begins_with(ATTR_PREFIX):
+		value = clampf(value, ATTR_ADD_MIN, ATTR_ADD_MAX)
+	return {
+		"skill": skill_id,
+		"effect": index,
+		"target": target,
+		"op": op,
+		"value": value,
+		"turns": turns,
+	}
+
+
+## Applies `prepared` (`prepare` results, in ledger then effect order) to
+## `actor`. A (skill, effect) pair already live only has its deadline moved, so a
+## re-fire refreshes rather than stacks. A new entry lasts until
+## `turns_taken + turns`, the `BacklashRemap.apply` convention: read before this
+## decision's own turn is counted, so the turn it fires on is the first of its n
+## (D-COOLDOWN's reading). Called from `VerbController._resolve` on the same
+## "only if `_apply` is reached" gate the skill's mana cost uses.
+static func apply(actor: Actor, prepared: Array) -> void:
+	if actor == null or prepared.is_empty() or ActorAttributes.is_replica(actor):
+		return
+	var entries: Array = actor.stat_modifiers.duplicate(true)
+	for modifier: Dictionary in prepared:
+		var until_turn := actor.turns_taken + int(modifier["turns"])
+		var live := _index_of(entries, str(modifier["skill"]), int(modifier["effect"]))
+		if live >= 0:
+			entries[live]["until_turn"] = until_turn
+			continue
+		var target := str(modifier["target"])
+		var delta := float(modifier["value"])
+		if target in RESOURCE_TARGETS:
+			var current := _maximum(actor, target)
+			var wanted := current * delta if str(modifier["op"]) == "mul" else current + delta
+			delta = _move_maximum(actor, target, wanted - current)
+		(
+			entries
+			. append(
+				{
+					"skill": str(modifier["skill"]),
+					"effect": int(modifier["effect"]),
+					"target": target,
+					"delta": delta,
+					"until_turn": until_turn,
+				}
+			)
+		)
+	actor.stat_modifiers = entries
+
+
+## Drops every entry whose deadline the body's own turn count has reached, in
+## list order, reversing each resource delta. Called by `TimelineClock.advance`,
+## the one place `turns_taken` moves, so a body no clock advances keeps its
+## modifiers.
+static func expire_due(actor: Actor) -> void:
+	if actor == null or actor.stat_modifiers.is_empty() or ActorAttributes.is_replica(actor):
+		return
+	var kept: Array = []
+	for entry: Dictionary in actor.stat_modifiers:
+		if int(entry["until_turn"]) <= actor.turns_taken:
+			_reverse(actor, entry)
+		else:
+			kept.append(entry)
+	if kept.size() != actor.stat_modifiers.size():
+		actor.stat_modifiers = kept
+
+
+## Reverses every entry and empties the list: a death keeps nothing but the kept
+## skill (D-DEATH).
+static func clear(actor: Actor) -> void:
+	if actor == null or actor.stat_modifiers.is_empty() or ActorAttributes.is_replica(actor):
+		return
+	for entry: Dictionary in actor.stat_modifiers:
+		_reverse(actor, entry)
+	actor.stat_modifiers = []
+
+
+## The sum of every live delta on attribute `key`, 0.0 for none.
+static func attribute_delta(actor: Actor, key: String) -> float:
+	var target := ATTR_PREFIX + key
+	var total := 0.0
+	for entry: Dictionary in actor.stat_modifiers:
+		if str(entry["target"]) == target:
+			total += float(entry["delta"])
+	return total
+
+
+## Whether any live entry is on attribute `key`.
+static func modifies(actor: Actor, key: String) -> bool:
+	var target := ATTR_PREFIX + key
+	for entry: Dictionary in actor.stat_modifiers:
+		if str(entry["target"]) == target:
+			return true
+	return false
+
+
+## Whether `op` on `target` is one this ticket applies: an `add` on one of the
+## six attributes, or an `add` or `mul` on a maximum the game has a field for.
+static func _applies(target: String, op: String) -> bool:
+	if target.begins_with(ATTR_PREFIX):
+		return op == "add" and target.substr(ATTR_PREFIX.length()) in ActorAttributes.ATTRIBUTE_KEYS
+	return target in RESOURCE_TARGETS and op in RESOURCE_OPS
+
+
+## A `{"turns": n}` duration's n inside the contract's range, or 0 for `instant`,
+## `while` and anything else.
+static func _turns_of(duration: Variant) -> int:
+	if typeof(duration) != TYPE_DICTIONARY:
+		return 0
+	var raw: Variant = (duration as Dictionary).get("turns")
+	if not ContractChecks.is_integer(raw):
+		return 0
+	var turns := int(raw)
+	if turns < ContractLoader.DURATION_TURNS_MIN or turns > ContractLoader.DURATION_TURNS_MAX:
+		return 0
+	return turns
+
+
+static func _index_of(entries: Array, skill_id: String, index: int) -> int:
+	for position: int in entries.size():
+		var entry: Dictionary = entries[position]
+		if str(entry["skill"]) == skill_id and int(entry["effect"]) == index:
+			return position
+	return -1
+
+
+static func _reverse(actor: Actor, entry: Dictionary) -> void:
+	var target := str(entry["target"])
+	if target in RESOURCE_TARGETS:
+		_move_maximum(actor, target, -float(entry["delta"]))
+
+
+static func _maximum(actor: Actor, target: String) -> float:
+	match target:
+		HP_MAX_TARGET:
+			return actor.hp_max
+		WILL_MAX_TARGET:
+			return actor.will_max
+		_:
+			return actor.mana_component.mana_params.max_mana
+
+
+## Moves `target`'s maximum by `delta`, floored at `MAXIMUM_FLOOR`, clamps the
+## current value down under it, and returns the change actually made. Another
+## writer (the scar cut, the downed ceiling, `apply_vitals`) can move a maximum
+## while an entry is live, so the reversal floors too.
+static func _move_maximum(actor: Actor, target: String, delta: float) -> float:
+	var before := _maximum(actor, target)
+	var after := maxf(MAXIMUM_FLOOR, before + delta)
+	match target:
+		HP_MAX_TARGET:
+			actor.hp_max = after
+			actor.hp = minf(actor.hp, after)
+		WILL_MAX_TARGET:
+			actor.will_max = after
+			actor.will = minf(actor.will, after)
+		_:
+			actor.mana_component.mana_params.max_mana = after
+			actor.mana_component.current = minf(actor.mana_component.current, after)
+	return after - before
