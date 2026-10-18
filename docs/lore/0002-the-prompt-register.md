@@ -442,3 +442,52 @@ and nothing below applies.
 - Banned words: "harm" is the instruction's plain word for what a type tags;
   "power" appears only in the existing range sentence and as the data path
   `verb.strike.power`, as before.
+
+## Checked against the prompts — 2026-10-16, shape effects
+
+Read against `build_prompt` in `prompt.py` as changed by #695 (RFC 0012 A7),
+with `ISEKAI_SHAPE_EFFECTS` on. The text read is the rendering pinned in
+`oracle/isekai_oracle/tests/fixtures/invention/prompt_snapshot_shape_effects.txt`
+(typed effects off) and `prompt_snapshot_typed_and_shape_effects.txt` (both
+on): prompts *built* for the existing snapshot's fixed input, not prompts sent.
+The live capture of each is pending; the operator records them on the LAN host
+from this wording. With the setting off, the invention prompt is byte-identical
+to `prompt_snapshot.txt` (or, with typed effects on, to
+`prompt_snapshot_typed_effects.txt`) and nothing below applies.
+
+- Every added word is instruction, not voice. The sentence on which effects
+  carry `"form"` becomes "It has no "form" or "simple" key. Only chain,
+  convert, aura and shape effects have "form"." The simple-effect paragraph
+  closes, after a single space and after the typed sentences when those are on,
+  on: "Shapes are rare: most skills carry none. A shape effect marks the tiles
+  around where its verb lands for a while. It has "form": "shape", verb,
+  damage_type, radius, intensity and duration_ticks, and always carries its
+  own damage_type, one of the damage_types listed under shape. Give a skill at
+  most one shape, only when the skill plainly leaves a mark behind, and keep
+  its numbers near the low end of the listed ranges." The effect grammar
+  excerpt gains the data key `shape`: the three clamp ranges, its own
+  `damage_types` (`heat`, `chill`, `shock`) and one example, a `heat` shape on
+  `strike` with radius 2, intensity 12 and 1400 ticks, near the low end of each
+  range as the sentence asks. All of it would be true in a different game.
+- Rules 1 to 5 hold untouched: no voice line moved. The added sentences
+  describe no setting, carry no genre label, speak as nobody, and never say
+  design, balanced or ability.
+- No word presents a shape or its type as magic, an element or a spell
+  (D-TRUTH, D-TYPE), and a test scans the built prompt for all three. `dark`
+  and `light` are not named anywhere in the prompt or its schema. The example
+  sits under `shape`, not in `effect_examples`, so the examples still show
+  syntax only and do not model a shape as the norm.
+- With both settings on, `damage_types` appears twice on purpose: the
+  top-level key is the typed setting's (the simple-effect sentence reads it),
+  `shape.damage_types` the shape setting's, and each setting owns its copy so
+  the four prompt hashes stay independent. "Its own damage_type" is what keeps
+  a shape's required type from counting toward the typed sentence's "at most
+  one effect".
+- Rule 6: each flag-on prompt is a new prompt, with its own hash and no
+  committed capture keyed on it, so nothing re-keys. The evolution section
+  renders a parent's shape whole, `damage_type` included, in both states: a
+  parent already carrying a shape shows it even with the setting off, and a
+  shape in the reply is then refused by the live client's schema check.
+- Banned words: "tiles" and "mark" are plain words for what a shape writes;
+  "ground", "power" and "terrain" are deliberately not used in the added
+  sentences.

@@ -33,9 +33,10 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   either side means retuning both. The sim evaluates a `when` per round over
   the five fields its state varies (`balance/modeled.py`); a modeled `when` no
   shipped bot ever holds at the gate tier, and every unmodeled one, is applied
-  always and flags the verdict `unmodeled` — RFC 0012 proposal D-NET (not yet
-  in ARCHITECTURE.md). The hold fractions are cached per process; a sim retune
-  regenerates `EXPECTED_HOLD_FRACTIONS` in
+  always and flags the verdict `unmodeled`, and so does a shape effect, which
+  the sim never sees (it names the verdict with the sentinel `"shape"`) — RFC
+  0012 proposal D-NET (not yet in ARCHITECTURE.md). The hold fractions are
+  cached per process; a sim retune regenerates `EXPECTED_HOLD_FRACTIONS` in
   `tests/unit/skills/test_budget_recorded_fixtures.py`.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
   D-GAP. Its golden vectors are `contract/fixtures/gap_curve/`; a `GAP_SCALE`
@@ -139,12 +140,14 @@ on hostiles" records the hazard.
 RFC 0012 proposal S4 adds the same kind of boundary three times: a floor's
 optional `ambient` and `resilience`, the `shape` effect form, and the
 game-to-oracle `world_shaped` link frame. Nothing generates `ambient` or
-`resilience` and nothing emits a shape or the frame yet; `build_floor_document`,
-fill-on-read and the writers never name either floor key. The order is the
-oracle on every instance, then installed game builds, before B9 (#701), A2
-(#690) or A9 (#705) write anything. That order is a procedure, not a mechanism:
-nothing stops an out-of-order writer, so the tickets that first emit
-`world_shaped` or grant a shape skill (B9, A7 #695, A9) own a capability gate.
+`resilience` and nothing emits the frame yet; `build_floor_document`,
+fill-on-read and the writers never name either floor key. A7 (#695) lets the
+model invent a shape, but only behind `ISEKAI_SHAPE_EFFECTS` (default off; see
+Settings). The order is the oracle on every instance, then installed game
+builds, before B9 (#701), A2 (#690) or A9 (#705) write anything. That order is
+a procedure, not a mechanism: nothing stops an out-of-order writer, so the
+tickets that first emit `world_shaped` or grant a shape skill (B9, A7 #695, A9)
+own a capability gate; A7 relies on #739's, below, and adds none.
 Stored floors are never edited, so there is no migration. `contract/README.md`
 "The shape effect, the floor's ambient and resilience, and the world_shaped
 frame" records the hazard in full.
@@ -367,8 +370,9 @@ refusals are unchanged. It is for tuning only: startup warns, and production
 refuses to start. Each overridden verdict logs `invention_balance_gate_recorded`
 once, at WARNING, after the terminal write lands; the event carries
 `balance_unmodeled` and `unmodeled_fields`, the union over both tiers' verdicts
-of the `when` fields the sim could not measure (RFC 0012 proposal D-NET, not
-yet in ARCHITECTURE.md). A `record`-granted skill is not
+of the names the sim could not measure: `when` field names, plus the sentinel
+`"shape"` for a shape effect, which the sim never sees (RFC 0012 proposal
+D-NET, not yet in ARCHITECTURE.md). A `record`-granted skill is not
 marked on the `skills` row; the discriminator is `invention_job.status =
 'granted' AND balance_code <> 'balance_accepted'`, and it covers `granted` rows
 only: an `offered` or `declined` row can carry an overridden verdict too. Use a
@@ -456,6 +460,55 @@ prompt hash. The flag-on prompt is pinned by
   until B4: `fight.simulate`, and so `check_balance`, fights an enemy that
   resists nothing, so a typed skill gets its untyped twin's verdict and no
   budget or gate moves.
+
+`ISEKAI_SHAPE_EFFECTS` is `false` (default) or `true` (RFC 0012 A7). It gates
+the producer only. Off, the derived skill schema, the invention prompt, the
+effect grammar excerpt and every prompt hash are byte-identical to before
+(`invention.schema.UNEXPOSED_EFFECT_FORMS` is the hold-back), and a shape reply
+the model emits anyway is refused by the live client's schema check. On, the
+schema offers the `shape` form with its A7 clamps (`radius` 1..6, `intensity`
+1..60, `duration_ticks` 700..7000, `skills/clamps.py`) and a required
+`damage_type` of `heat`, `chill` or `shock`; the excerpt gains a `shape` key
+(the clamps, its own `damage_types`, one example near the low end) and the
+system text names the shape among the forms and asks for it rarely
+(`prompt.SHAPE_EFFECT_STEERING`). With every type disabled the form is held
+back even with the setting on. The flag-on prompt is pinned by
+`tests/fixtures/invention/prompt_snapshot_shape_effects.txt`, and with typed
+effects on too by `prompt_snapshot_typed_and_shape_effects.txt`, where the type
+list appears twice, once per setting, on purpose.
+
+- What the setting does not touch: the validator, the budget and the link's
+  capability gate judge a shape the same either way. A shape is priced
+  (`budget._shape_power`, tier-free) and scaled toward `(1, 1, 700)`; a reserved
+  `dark` or `light` shape is refused as `damage_type_disabled`; and a grant or
+  offer carrying a shape reaches only a game that declared `shape_effect`
+  (#739, `api/link_capabilities.py`; A7 adds no filter of its own).
+- Recorded mode has no capture of the flag-on prompt until the operator records
+  one, so `validate_config` refuses `ISEKAI_SHAPE_EFFECTS=true` with
+  `ORACLE_MODEL_MODE=recorded`. In live mode it starts. Because
+  `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment,
+  both settings on is reachable only in tests. Startup logs it once at INFO on
+  the `Producer gates:` line, between `ISEKAI_TYPED_EFFECTS` and
+  `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an operator decision taken after B9
+  (#701) lands and a live flag-on recording exists.
+- The sim never sees a shape (no position model, D-SIM), so a shape-only skill
+  always passes `check_balance` and the budget's price is the only gate on its
+  power. A shape-bearing verdict is flagged `unmodeled` with the code-constant
+  sentinel `"shape"` (`balance.modeled.SHAPE_UNMODELED`, never model-authored)
+  beside any `when` field names. With a shape in a skill, that sentinel can now
+  appear in three existing emissions whose key sets are unchanged:
+  `unmodeled_fields` on the `invention_balance_gate_recorded` event (whose
+  `balance_unmodeled` is then True), the `balance_rejected` verdict payload
+  (`asdict(verdict)`), and each `balance_tiers` row of an evaluation's judged
+  row, and so the row's `balance_unmodeled`. A shape-only skill is accepted, so
+  it logs no gate event.
+- A shape is not a typed effect for the evaluation's typed measure: its
+  `damage_type` is required, so `typed_effect_count`, `typed_effect_types` and
+  the report's typed rates leave it out, and its type is reported through its
+  own facet, `shape:<verb>:<damage_type>`.
+- An evolution prompt renders a parent's shape whole in both states, its
+  `damage_type` included (R6's edge); with the setting off a shape in the reply
+  is still refused by the live client's schema check.
 
 ## Migrations
 

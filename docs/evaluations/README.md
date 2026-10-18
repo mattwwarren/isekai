@@ -109,7 +109,18 @@ uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00
   before A3) is not recorded, never zero. Run a typed-effects sweep with
   `ISEKAI_TYPED_EFFECTS=true` exported for `--run`, so the prompt offers the
   field and the generation layer judges against the offered schema; off, a
-  typed reply fails that layer by design.
+  typed reply fails that layer by design. A shape is not a typed effect: its
+  `damage_type` is mandatory, so it is not counted in `typed_effect_count` or
+  the by-type counts, and is reported through its own facet
+  `shape:<verb>:<damage_type>`, not through the typed measure.
+- The shape sweep (RFC 0012 A7) is pending. Run it with
+  `ISEKAI_SHAPE_EFFECTS=true` exported for `--run` (live mode only: recorded
+  mode refuses the setting at startup), so the prompt offers the form and the
+  generation layer judges against the offered schema. A shape is counted as its
+  own form in `effects_by_form`, is never interpreted by balance
+  (`balance_effects_form_ignored`), and flags each `balance_tiers` row
+  `unmodeled` with the name `"shape"`, so `balance_unmodeled` rises with shape
+  use while the typed rate does not move.
 - The exporter writes to the git-ignored `oracle/exports/` by default, and
   exports are not committed: they carry play-time model output. `DEFAULT_OUT`
   is ephemeral and untracked in an image (a container's `oracle/exports/` is
