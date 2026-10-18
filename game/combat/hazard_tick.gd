@@ -60,9 +60,9 @@ static func damage_for(intensity: int, resist: Dictionary, type: String) -> floa
 ## not run where an ordinary lethal blow does, since a hostile's blow downs a
 ## player inside `TurnBasedCombat._consume_turn` (turn_based_combat.gd:464) before
 ## `_rotate_queue_after_turn` drops it (:465, :494-498) and a player's strike
-## kills inside `VerbController._apply` (verb_controller.gd:327) before
-## `player_action_resolved` (:347), while this runs after the rotation, from
-## `on_turn_consumed` (verb_controller.gd:351, turn_based_combat.gd:638); so a
+## kills inside `VerbController._apply` (verb_controller.gd:333) before
+## `player_action_resolved` (:354), while this runs after the rotation, from
+## `on_turn_consumed` (verb_controller.gd:358, turn_based_combat.gd:638); so a
 ## hazard-killed hostile is left exactly as a strike-killed telegraphing one,
 ## skipped by `_prepare_attacks` (:799) and `_resolve_pending_attacks` (:823), and
 ## a hazard-downed player keeps the queue front until the authority's next
