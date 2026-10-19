@@ -264,13 +264,10 @@ func _choice_text(choice: Dictionary, id: String) -> String:
 	return title if detail.is_empty() else "%s  —  %s" % [title, detail]
 
 
-## The `RunState.UPGRADE_DEFS` description for `upgrade_id`, or "" for an id
-## this build does not have.
-static func _upgrade_description(upgrade_id: String) -> String:
-	for definition: Dictionary in RunState.UPGRADE_DEFS:
-		if String(definition["id"]) == upgrade_id:
-			return String(definition.get("description", ""))
-	return ""
+## The shared `RunState` upgrade definition's description for `upgrade_id`, or
+## "" for an id this build does not have.
+func _upgrade_description(upgrade_id: String) -> String:
+	return String(arena.run_state._upgrade_definition(upgrade_id).get("description", ""))
 
 
 func _prompt_text() -> String:

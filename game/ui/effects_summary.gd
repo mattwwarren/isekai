@@ -38,6 +38,8 @@ const VERB_TRIPLE_LEN := ContractLoader.LAST_VERBS_LEN
 const NOT_APPLIED_SUFFIX := " (not applied yet)"
 ## Between a skill's effects and its mana cost on one card line.
 const MANA_SEPARATOR := "  •  "
+## The optional skill-cost field in the contract's `costs` object.
+const MANA_FIELD := "mana"
 
 
 static func summarize(effects: Array) -> String:
@@ -61,7 +63,7 @@ static func summarize_skill(skill: Dictionary) -> String:
 		parts.append(effects_line)
 	var costs: Variant = skill.get("costs", {})
 	if costs is Dictionary:
-		var mana: Variant = (costs as Dictionary).get("mana", 0)
+		var mana: Variant = (costs as Dictionary).get(MANA_FIELD, 0)
 		if (mana is float or mana is int) and float(mana) > 0.0:
 			parts.append("%s mana" % _number(float(mana)))
 	return MANA_SEPARATOR.join(parts)
