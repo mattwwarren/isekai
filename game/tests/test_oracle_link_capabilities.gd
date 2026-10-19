@@ -1,7 +1,8 @@
 extends GdUnitTestSuite
 
 ## Capability advertisement on the link hello (RFC 0012 proposal, #739). The
-## game's hello always says it reads `shape_effect`; the oracle's hello says it
+## game's hello always says it reads `shape_effect` and `mined_motif` (#781); the
+## oracle's hello says it
 ## reads `world_shaped` only when this socket's oracle can. A `world_shaped`
 ## frame is written only once the oracle on the current socket has advertised
 ## it: one buffered before the oracle's hello, or replayed on a reconnect ahead
@@ -53,11 +54,11 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-func test_the_game_hello_says_it_reads_shapes() -> void:
+func test_the_game_hello_says_it_reads_shapes_and_mined_motifs() -> void:
 	LinkSupport.connect_oracle_link()
 
 	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
-	assert_array(hello["payload"]["capabilities"]).is_equal(["shape_effect"])
+	assert_array(hello["payload"]["capabilities"]).is_equal(["shape_effect", "mined_motif"])
 	assert_array(ContractLoader.validate("link_message", hello)).is_empty()
 
 
@@ -70,7 +71,7 @@ func test_every_game_hello_carries_the_capabilities_with_actors_and_run() -> voi
 	var hellos := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_HELLO)
 	assert_array(hellos).has_size(2)
 	for hello: Dictionary in hellos:
-		assert_array(hello["payload"]["capabilities"]).is_equal(["shape_effect"])
+		assert_array(hello["payload"]["capabilities"]).is_equal(["shape_effect", "mined_motif"])
 		assert_array(ContractLoader.validate("link_message", hello)).is_empty()
 	assert_array(hellos[0]["payload"]["actors"]).is_equal(["player:1"])
 	assert_bool(hellos[1]["payload"].has("run")).is_true()

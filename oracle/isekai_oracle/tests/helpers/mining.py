@@ -27,6 +27,8 @@ from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.invention.client import FIXTURE_DIR, prompt_key
 from isekai_oracle.invention.prompt import build_mining_prompt
+from isekai_oracle.motifs.compiler import compile_motif
+from isekai_oracle.motifs.export import motif_document
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.summary import summarise
 from isekai_oracle.tests.helpers.events import make_event
@@ -92,6 +94,19 @@ def mined_document() -> dict[str, Any]:
     """
     document: dict[str, Any] = json.loads(mining_response())
     return document
+
+
+def mined_motif_document() -> dict[str, Any]:
+    """The recorded reply's motif as the pipeline stores it: ``mined:``-prefixed, compiled, dumped (#781).
+
+    The repo's recorded placeholder mining reply, put through the two steps
+    ``mining_service`` runs before it writes ``MinedMotif.document``: the
+    ``mined:`` prefix and ``compile_motif``, then the ``motif_document`` dump the
+    link sends and ``shipped.json`` is written from. Built rather than restated,
+    for ``mined_document``'s reason: ``68_grant_with_mined_motif.json`` is pinned
+    to it, so the fixture cannot drift from the reply.
+    """
+    return motif_document(compile_motif({**mined_document(), "id": MINED_MOTIF_ID}).motif)
 
 
 def malformed_probe_events() -> list[Event]:

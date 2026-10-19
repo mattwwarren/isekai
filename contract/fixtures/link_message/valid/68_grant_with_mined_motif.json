@@ -1,0 +1,49 @@
+{
+  "_reason": "Oracle to game (#781): a grant whose trigger is a model-mined motif carries that motif's document as motif, beside skill, so a game that has never seen the motif can evaluate it (D-PREDICT). The document is the repo's recorded placeholder mining reply (oracle/isekai_oracle/tests/fixtures/invention/133dde1097c69379.json) after the pipeline's mined: prefix and compile dump; an oracle test pins it to that dump. 04_grant.json is the same frame shape for a shipped trigger, with no motif",
+  "type": "grant",
+  "seq": 2,
+  "payload": {
+    "actor": "player:1",
+    "skill": {
+      "id": "skill:guard-after-the-swing",
+      "name": "Guard After the Swing",
+      "flavor": "The blade comes back up before the answer lands.",
+      "lineage": [],
+      "trigger": "mined:strike_then_parry",
+      "effects": [
+        {
+          "target": "verb.dodge.cooldown_turns",
+          "op": "add",
+          "value": 1,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "normal",
+      "provenance": {
+        "motif_id": "mined:strike_then_parry",
+        "event_ids": ["3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02"],
+        "prompt_hash": "sha256:8f1c0b2d4e6a7931"
+      },
+      "proficiency": 0
+    },
+    "motif": {
+      "id": "mined:strike_then_parry",
+      "threshold": 6.0,
+      "decay_half_life_s": 120.0,
+      "kind": "sequence",
+      "pattern": {
+        "steps": [
+          {
+            "verb": "strike"
+          },
+          {
+            "verb": "parry"
+          }
+        ],
+        "max_gap_turns": 1
+      }
+    }
+  }
+}

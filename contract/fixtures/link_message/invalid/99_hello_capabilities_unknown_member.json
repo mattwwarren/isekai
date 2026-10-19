@@ -1,5 +1,5 @@
 {
-  "_reason": "hello.capabilities is a closed enum (RFC 0012 proposal): shape_effect and world_shaped only; a new member is itself a reader-first change",
+  "_reason": "hello.capabilities is a closed enum (RFC 0012 proposal): shape_effect, world_shaped and mined_motif only; a new member is itself a reader-first change",
   "type": "hello",
   "seq": 1,
   "payload": {
