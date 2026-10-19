@@ -28,10 +28,10 @@ from dataclasses import dataclass, field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.event import Event
+from isekai_oracle.domain import social
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker, TrackedState
-from isekai_oracle.domain import social
 from isekai_oracle.motifs.window import trim_persisted, trim_to_turns, window_turns
 
 # The modules, not their names: motif_tracker_service imports motifs.tracker,

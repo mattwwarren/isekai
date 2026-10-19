@@ -269,7 +269,9 @@ class TestMaybeSchedule:
     async def test_a_short_window_schedules_nothing(self, session: AsyncSession) -> None:
         owner = actor()
 
-        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS - 1, owner))
+        job_id = await mining_service.maybe_schedule(
+            session, owner, window(mining_service.MINING_MIN_EVENTS - 1, owner)
+        )
 
         assert job_id is None
         assert await _job_count(session, owner) == 0
@@ -296,6 +298,23 @@ class TestMaybeSchedule:
 
         assert first is not None
         assert second is None
+        assert await _job_count(session, owner) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_job_in_flight_holds_off_a_window_with_enough_new_play(self, session: AsyncSession) -> None:
+        """The in-flight gate on its own: the window clears every other gate, and a queued job still wins.
+
+        The test above is refused by the watermark first, since its second
+        window holds no new own play (#773).
+        """
+        owner = actor()
+        session.add(MiningJob(actor=owner, world=WORLD, window_json=[], status=MiningJobStatus.QUEUED))
+        await session.commit()
+
+        assert (
+            await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner))
+            is None
+        )
         assert await _job_count(session, owner) == 1
 
     @pytest.mark.asyncio
@@ -356,14 +375,20 @@ class TestMaybeSchedule:
         """A mined motif is world-wide, so an enemy's habits must never become one (#773)."""
         owner = f"enemy:hollow-{uuid4().hex[:8]}"
 
-        assert await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner)) is None
+        assert (
+            await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner))
+            is None
+        )
         assert await _job_count(session, owner) == 0
 
     @pytest.mark.asyncio
     async def test_an_npc_body_is_never_mined(self, session: AsyncSession) -> None:
         owner = f"npc:persona:{uuid4().hex[:8]}"
 
-        assert await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner)) is None
+        assert (
+            await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner))
+            is None
+        )
         assert await _job_count(session, owner) == 0
 
     @pytest.mark.asyncio

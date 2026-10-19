@@ -129,14 +129,18 @@ class TestADodgeHeavyPlayer:
     """The ticket's first test: a dodge-heavy player is offered a dodge motif."""
 
     def test_the_engine_and_the_selector_offer_a_dodge_motif(self) -> None:
-        mined = [frequency_motif(motif_id=motif_id, threshold=5, verb="strike", count=2) for motif_id in STRIKE_IDS[:3]]
+        mined = [
+            frequency_motif(motif_id=motif_id, threshold=5, verb="strike", count=2) for motif_id in STRIKE_IDS[:3]
+        ]
         engine = MotifEngine([*load_shipped_motifs(), *mined])
         motifs = _with_strike_motifs(3)
 
         for event in _dodge_heavy_stream():
             engine.ingest(event)
         scores = {
-            motif_id: score for (actor, motif_id), (score, _, _) in engine._tracker.snapshot().items() if actor == PLAYER
+            motif_id: score
+            for (actor, motif_id), (score, _, _) in engine._tracker.snapshot().items()
+            if actor == PLAYER
         }
 
         for motif_id in STRIKE_IDS[:3]:
