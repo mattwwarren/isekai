@@ -800,6 +800,14 @@ static func set_tick(arena: Arena, tick: int) -> void:
 	arena.turn_controller.current_tick = tick
 
 
+## The observe window `observer` would have left on `target`, stamped the way the
+## verb does: a deadline `observed_by_ttl_ms` ticks past the run clock's reading.
+static func stamp_observed(observer: PlayerActor, target: Actor) -> void:
+	target.mark_observed_by(
+		observer.actor_id, observer.verb_controller.social_params.observed_by_ttl_ms
+	)
+
+
 ## The shipped `dodge_burst` motif, transcribed from
 ## `oracle/isekai_oracle/motifs/dodge_burst.yaml` — three dodges inside three
 ## of the body's own turns. Stated here rather than read out of `MotifCatalog` so a suite that

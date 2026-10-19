@@ -292,6 +292,37 @@ func test_the_later_of_two_fired_skills_in_ledger_order_types_the_strike() -> vo
 	assert_float(HP - _enemy.hp).is_equal(18.0)
 
 
+## RFC 0012 B5: the word observe reveals is the type a real strike deals extra
+## damage with, not a second reading of the table. Every type in the vocabulary is
+## struck for real against one table and the one that out-damages the untyped
+## baseline most is compared to `Attack.weakness_of`. `dark` carries the largest
+## weakness in the table and still deals the baseline, so never revealing it is
+## right, not an omission.
+func test_the_word_is_the_type_a_real_strike_deals_extra_damage_with() -> void:
+	var table := {"heat": 0.25, "chill": -0.5, "shock": -0.25, "dark": -1.0}
+	var baseline := _damage_from([_strike_effect()], table)
+	var damage_by_type := {}
+	var best := ""
+	var best_damage := baseline
+
+	for type: String in ContractLoader.damage_types():
+		SkillLedger.clear()
+		_reset_enemy()
+		var damage := _damage_from([_strike_effect({DAMAGE_TYPE: type})], table)
+		damage_by_type[type] = damage
+		# Strictly greater, so a tie goes to the earlier type in vocabulary order,
+		# which is where `weakness_of` breaks one.
+		if damage > best_damage:
+			best = type
+			best_damage = damage
+
+	assert_str(Attack.weakness_of(table)).is_equal(best)
+	assert_str(best).is_equal("chill")
+	assert_float(damage_by_type["chill"]).is_equal(BASE_STRIKE_POWER * 1.5)
+	assert_float(damage_by_type["shock"]).is_equal(BASE_STRIKE_POWER * 1.25)
+	assert_float(damage_by_type["dark"]).is_equal(baseline)
+
+
 ## D-AUTH: the type comes from the authority's ledger, never from what a client
 ## put in its aim.
 func test_a_client_aim_naming_a_type_is_ignored() -> void:
