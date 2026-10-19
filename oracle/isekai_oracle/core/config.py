@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Final, Literal
+from typing import Final, Literal, NamedTuple
 
 from pydantic import Field, PrivateAttr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,16 +12,25 @@ from isekai_oracle.core.storage import StorageProvider
 MIN_OFFER_DEADLINE_S = 0.25
 EFFECTS_DEV_OPT_IN_ENV: Final = "ISEKAI_EFFECTS_DEV_OPT_IN"
 
-# Per live-gated producer flag: (Settings field, env name, grant word, persistence clause).
-# One validation loop reads this, so the typed and shape gates cannot drift apart.
-_EFFECT_GATE_METADATA: Final = (
-    (
+
+class EffectGateMetadata(NamedTuple):
+    """Metadata shared by effect-gate validation and its tests."""
+
+    field_name: str
+    env_name: str
+    grant_word: str
+    persistence_clause: str
+
+
+# One validation loop and the tests read this, so the typed and shape gates cannot drift apart.
+EFFECT_GATE_METADATA: Final[tuple[EffectGateMetadata, ...]] = (
+    EffectGateMetadata(
         "typed_effects",
         "ISEKAI_TYPED_EFFECTS",
         "typed-grant",
         "a granted typed skill is never edited, and turning the flag off leaves granted skills in place",
     ),
-    (
+    EffectGateMetadata(
         "shape_effects",
         "ISEKAI_SHAPE_EFFECTS",
         "shape-grant",
@@ -552,29 +561,30 @@ class Settings(BaseSettings):
         """
         if self.oracle_model_mode != "live":
             return
-        for field, env_name, grant_word, persistence in _EFFECT_GATE_METADATA:
-            if not getattr(self, field):
+        for gate in EFFECT_GATE_METADATA:
+            if not getattr(self, gate.field_name):
                 continue
             controls = (
-                f"tenant routing, isolated-process allowlisting, and an audited {grant_word} ungrant "
+                f"tenant routing, isolated-process allowlisting, and an audited {gate.grant_word} ungrant "
                 "procedure are not enforced by runtime configuration"
             )
             if not self.effects_dev_opt_in:
                 errors.append(
-                    f"{env_name}=true with ORACLE_MODEL_MODE=live is refused without {EFFECTS_DEV_OPT_IN_ENV}=true "
+                    f"{gate.env_name}=true with ORACLE_MODEL_MODE=live is refused without "
+                    f"{EFFECTS_DEV_OPT_IN_ENV}=true "
                     f"and is unsafe in production: {controls}; this process is not tenant-isolated. Keep the "
                     f"gate off, or set {EFFECTS_DEV_OPT_IN_ENV}=true on a single-tenant development server only"
                 )
             elif self.environment == "production":
                 errors.append(
-                    f"{env_name}=true is unavailable in production (ENVIRONMENT=production), and the opt-in "
+                    f"{gate.env_name}=true is unavailable in production (ENVIRONMENT=production), and the opt-in "
                     f"does not apply: {controls}; keep the gate off until those controls exist"
                 )
             else:
                 warnings.append(
-                    f"{env_name}=true with ORACLE_MODEL_MODE=live and {EFFECTS_DEV_OPT_IN_ENV}=true - this "
+                    f"{gate.env_name}=true with ORACLE_MODEL_MODE=live and {EFFECTS_DEV_OPT_IN_ENV}=true - this "
                     "process is not tenant-isolated; the opt-in is for a single-tenant development server "
-                    f"only; production refuses to start with this flag because {controls}; {persistence}"
+                    f"only; production refuses to start with this flag because {controls}; {gate.persistence_clause}"
                 )
 
     def _validate_production_config(self, errors: list[str], warnings: list[str]) -> None:
