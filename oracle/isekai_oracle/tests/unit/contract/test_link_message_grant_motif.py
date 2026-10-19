@@ -64,6 +64,15 @@ def test_the_new_valid_frames_parse_and_round_trip(name: str) -> None:
     fixture = link_message_fixture("valid", name)
 
     LINK_MESSAGE_ADAPTER.validate_python(fixture)
+    check = validate.check_document("link_message", validate.round_trip("link_message", fixture))
+
+    # What the oracle emits is what both validators accept, not only what it reads.
+    assert check.schema_valid, check.detail
+    assert check.pydantic_valid, check.detail
+
+
+def test_a_grant_carrying_a_motif_round_trips_byte_for_byte() -> None:
+    fixture = link_message_fixture("valid", GRANT_WITH_MOTIF)
 
     assert validate.round_trip("link_message", fixture) == fixture
 

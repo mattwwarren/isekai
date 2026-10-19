@@ -53,10 +53,12 @@ Only a ``shape`` effect emits it; ambient seeding does not. Nothing emits it
 yet (B9 is the first emitter).
 
 ``hello`` may carry ``capabilities``, what its sender can read (RFC 0012
-proposal): the game lists ``shape_effect`` and the oracle ``world_shaped``.
-The game writes ``world_shaped`` only to an oracle that listed it, and the
-oracle sends a ``grant`` or ``offer`` whose skill carries a ``shape`` only to a
-game that listed ``shape_effect`` (``api/link_capabilities.py``).
+proposal): the game lists ``shape_effect`` and ``mined_motif``, and the oracle
+``world_shaped``. The game writes ``world_shaped`` only to an oracle that listed
+it, and the oracle sends a ``grant`` or ``offer`` whose skill carries a
+``shape`` only to a game that listed ``shape_effect``
+(``api/link_capabilities.py``). A ``grant`` may carry ``motif``, the document of
+a mined trigger, to a game that listed ``mined_motif``.
 """
 
 from __future__ import annotations
@@ -79,6 +81,7 @@ from isekai_oracle.contract.common import (
 )
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
+from isekai_oracle.contract.motif import Motif
 from isekai_oracle.contract.skill import Skill
 
 Seq = Annotated[int, Field(ge=1)]
@@ -95,16 +98,19 @@ SLOTS_HELD_FIELD = "held"
 SLOTS_UNLOCKED_FIELD = "unlocked"
 SLOTS_NEXT_PRICE_FIELD = "next_price"
 
-Capability = Literal["shape_effect", "world_shaped"]
+Capability = Literal["shape_effect", "world_shaped", "mined_motif"]
 """One thing a side of the link can read, advertised on its ``hello`` (RFC 0012 proposal).
 
 ``shape_effect``: a ``grant`` or ``offer`` whose skill carries a ``shape``; the
 game lists it. ``world_shaped``: the ``world_shaped`` frame; the oracle lists
-it. Closed, so a new member is itself a reader-first change.
+it. ``mined_motif``: a ``grant`` carrying ``motif``, the document of a mined
+trigger; the game lists it. Closed, so a new member is itself a reader-first
+change.
 """
 CAPABILITIES: tuple[Capability, ...] = get_args(Capability)
 CAPABILITY_SHAPE_EFFECT: Capability = "shape_effect"
 CAPABILITY_WORLD_SHAPED: Capability = "world_shaped"
+CAPABILITY_MINED_MOTIF: Capability = "mined_motif"
 
 CAPABILITIES_NULL = "capabilities_null"
 """The pydantic error type an explicit ``capabilities: null`` raises."""
@@ -144,7 +150,9 @@ def check_capabilities(value: object) -> object:
             CAPABILITIES_EMPTY, "capabilities must name at least one capability: omit it to advertise nothing"
         )
     if any(not isinstance(member, str) or member not in CAPABILITIES for member in value):
-        raise PydanticCustomError(CAPABILITY_UNKNOWN, "capabilities may name only shape_effect and world_shaped")
+        raise PydanticCustomError(
+            CAPABILITY_UNKNOWN, "capabilities may name only shape_effect, world_shaped and mined_motif"
+        )
     if len(set(value)) != len(value):
         raise PydanticCustomError(CAPABILITY_DUPLICATE, "capabilities must not repeat a capability")
     return value
@@ -207,7 +215,7 @@ class HelloPayload(ContractModel):
     none.
 
     ``capabilities`` lists what the sender can read (RFC 0012 proposal): the
-    game lists ``shape_effect``, the oracle ``world_shaped``. Optional and never
+    game lists ``shape_effect`` and ``mined_motif``, the oracle ``world_shaped``. Optional and never
     null like ``run``, and it does not collapse either: absent advertises
     nothing and an empty list is refused, so there is one spelling of "none".
     Each refusal draws its own error type (``CAPABILITY_ERROR_TYPES``). The
@@ -245,11 +253,40 @@ class AckPayload(ContractModel):
     seq: Seq
 
 
+GRANT_MOTIF_ID_MISMATCH = "grant_motif_id_mismatch"
+"""The pydantic error type a ``grant`` raises when its ``motif.id`` is not its ``skill.trigger``."""
+
+
 class GrantPayload(ContractModel):
-    """``Skill`` carries no actor of its own, so the envelope supplies it (A1)."""
+    """``Skill`` carries no actor of its own, so the envelope supplies it (A1).
+
+    ``motif`` is the document of the skill's trigger when that trigger is a
+    model-mined motif (an id beginning ``mined:``), so a game that has never
+    seen the motif can evaluate it (D-PREDICT). Optional, and never null: absent
+    means the trigger is a shipped motif, or the oracle could not resolve the
+    mined one, or the game did not list ``mined_motif`` on its ``hello``. Its
+    ``id`` equals ``skill.trigger``, which JSON Schema cannot say, so the model
+    refuses a mismatch (``GRANT_MOTIF_ID_MISMATCH``).
+    """
 
     actor: NonEmptyStr
     skill: Skill
+    motif: Motif | None = None
+
+    @field_validator("motif", mode="before")
+    @classmethod
+    def _motif_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "motif must be omitted, not null: absent means the grant carries no document"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _motif_is_the_trigger(self) -> GrantPayload:
+        if self.motif is not None and self.motif.id != self.skill.trigger:
+            raise PydanticCustomError(GRANT_MOTIF_ID_MISMATCH, "motif.id must equal skill.trigger")
+        return self
 
 
 class DeathPayload(ContractModel):
