@@ -132,11 +132,31 @@ func test_the_ascent_target_is_the_floor_above() -> void:
 
 
 func test_the_ascent_log_line_names_the_stage_the_floors_and_the_body() -> void:
-	assert_str(FloorTransitions.ascent_log_line("touch", 2, 1, "player:ada")).is_equal(
-		"floors: ascent stage=touch floor_index=2 target_floor=1 body=player:ada"
+	(
+		assert_str(
+			FloorTransitions.ascent_log_line(
+				FloorTransitions.ASCENT_STAGE_TOUCH, 2, 1, "player:ada"
+			)
+		)
+		. is_equal(
+			(
+				"floors: ascent stage=%s floor_index=2 target_floor=1 body=player:ada"
+				% FloorTransitions.ASCENT_STAGE_TOUCH
+			)
+		)
 	)
-	assert_str(FloorTransitions.ascent_log_line("refused", 0, -1, "player:ada")).is_equal(
-		"floors: ascent stage=refused floor_index=0 target_floor=-1 body=player:ada"
+	(
+		assert_str(
+			FloorTransitions.ascent_log_line(
+				FloorTransitions.ASCENT_STAGE_REFUSED, 0, -1, "player:ada"
+			)
+		)
+		. is_equal(
+			(
+				"floors: ascent stage=%s floor_index=0 target_floor=-1 body=player:ada"
+				% FloorTransitions.ASCENT_STAGE_REFUSED
+			)
+		)
 	)
 
 

@@ -30,7 +30,7 @@ func touch(body: Node2D) -> bool:
 	var player := body as PlayerActor
 	print(
 		FloorTransitions.ascent_log_line(
-			"touch",
+			FloorTransitions.ASCENT_STAGE_TOUCH,
 			arena.floor_index,
 			FloorTransitions.ascent_target(arena.floor_index),
 			player.actor_id

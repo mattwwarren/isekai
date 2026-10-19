@@ -362,7 +362,14 @@ func test_walking_onto_the_stairs_up_still_ascends() -> void:
 	_player.global_position = stairs_up.global_position
 	await _settle_overlaps()
 
-	assert_array(_capture.matching("floors: ascent stage=ascend floor_index=2")).has_size(1)
+	(
+		assert_array(
+			_capture.matching(
+				"floors: ascent stage=%s floor_index=2" % FloorTransitions.ASCENT_STAGE_ASCEND
+			)
+		)
+		. has_size(1)
+	)
 	await get_tree().process_frame
 
 
@@ -372,11 +379,31 @@ func test_an_ascent_logs_the_touch_and_then_the_ascend() -> void:
 
 	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
 
-	assert_array(_capture.matching("floors: ascent stage=touch")).is_equal(
-		["floors: ascent stage=touch floor_index=2 target_floor=1 body=player:test"]
+	(
+		assert_array(
+			_capture.matching("floors: ascent stage=%s" % FloorTransitions.ASCENT_STAGE_TOUCH)
+		)
+		. is_equal(
+			[
+				(
+					"floors: ascent stage=%s floor_index=2 target_floor=1 body=player:test"
+					% FloorTransitions.ASCENT_STAGE_TOUCH
+				)
+			]
+		)
 	)
-	assert_array(_capture.matching("floors: ascent stage=ascend")).is_equal(
-		["floors: ascent stage=ascend floor_index=2 target_floor=1 body=player:test"]
+	(
+		assert_array(
+			_capture.matching("floors: ascent stage=%s" % FloorTransitions.ASCENT_STAGE_ASCEND)
+		)
+		. is_equal(
+			[
+				(
+					"floors: ascent stage=%s floor_index=2 target_floor=1 body=player:test"
+					% FloorTransitions.ASCENT_STAGE_ASCEND
+				)
+			]
+		)
 	)
 	await get_tree().process_frame
 
@@ -387,8 +414,18 @@ func test_an_ascent_refused_on_floor_zero_is_logged() -> void:
 
 	assert_bool(_arena.floor_transitions.ascend(_player)).is_false()
 
-	assert_array(_capture.matching("floors: ascent stage=refused")).is_equal(
-		["floors: ascent stage=refused floor_index=0 target_floor=-1 body=player:test"]
+	(
+		assert_array(
+			_capture.matching("floors: ascent stage=%s" % FloorTransitions.ASCENT_STAGE_REFUSED)
+		)
+		. is_equal(
+			[
+				(
+					"floors: ascent stage=%s floor_index=0 target_floor=-1 body=player:test"
+					% FloorTransitions.ASCENT_STAGE_REFUSED
+				)
+			]
+		)
 	)
 
 

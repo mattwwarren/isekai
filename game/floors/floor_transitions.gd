@@ -18,6 +18,9 @@ extends Node
 ## floor zero is an ordinary combat floor under D-CADENCE, and only its entry
 ## room is the hub.
 const HUB_FLOOR := 0
+const ASCENT_STAGE_TOUCH := "touch"
+const ASCENT_STAGE_ASCEND := "ascend"
+const ASCENT_STAGE_REFUSED := "refused"
 ## How far beside the stairs down a body is put down rather than on top of it.
 ## The stairs down fire on overlap, so an ascent landing on them would fall
 ## straight back through, and the landing is therefore beside them. Two tiles
@@ -105,9 +108,11 @@ func ascend(player: PlayerActor) -> bool:
 		return false
 	var target_floor := ascent_target(arena.floor_index)
 	if arena.floor_index <= HUB_FLOOR:
-		print(ascent_log_line("refused", arena.floor_index, target_floor, player.actor_id))
+		print(
+			ascent_log_line(ASCENT_STAGE_REFUSED, arena.floor_index, target_floor, player.actor_id)
+		)
 		return false
-	print(ascent_log_line("ascend", arena.floor_index, target_floor, player.actor_id))
+	print(ascent_log_line(ASCENT_STAGE_ASCEND, arena.floor_index, target_floor, player.actor_id))
 	_replace_entry(_pending_ascent, player)
 	_pending_ascent.append({"floor": target_floor, "player": player})
 	arena.floor_loader.load_floor(target_floor)
