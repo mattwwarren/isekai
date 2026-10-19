@@ -57,6 +57,25 @@ func test_drive_to_steps_the_body_through_request_player_move_step_in_turn_based
 	)
 
 
+## #772: the stairs up stand 72px from the entry room's centre on both axes, which
+## a 32px step from an arbitrary start cannot land on. Closing a 12px offset by a
+## whole step overshoots to 20px the other side and back, so the bot has to count
+## anything within half a step as lined up, or it oscillates beside the trigger
+## for the rest of the run.
+func test_driving_to_an_off_grid_destination_converges_instead_of_oscillating() -> void:
+	var destination := Vector2(-72.0, -72.0)
+	_player.global_position = Vector2(-51.82588, 0.0)
+
+	for _frame in 12:
+		_bot._drive_to(destination, FullRunBot.STEP_ALIGN_PX)
+
+	(
+		assert_float(_player.global_position.distance_to(destination))
+		. override_failure_message("the bot is still %s from the stairs" % _player.global_position)
+		. is_less_equal(FullRunBot.TRIGGER_EPSILON_PX)
+	)
+
+
 ## The direct falsifier for the #346 bug: pre-fix, the held-`Input.action_press`
 ## path satisfies the edge-latched `_poll_turn_move()` exactly once and then
 ## stalls forever, so a loop of repeated bot frames would stop making progress

@@ -18,7 +18,9 @@ extends Node
 const ENTRY_ROOM_KIND := "entry"
 ## Shared-floor arrivals get separate, two-tile-spaced positions so bodies do
 ## not start stacked and collision resolution cannot push one into the entry's
-## stairs-up trigger. The west-centre slot is left open for that trigger.
+## stairs-up trigger. The north-west corner is that trigger's
+## (`FloorTransitions.STAIRS_UP_OFFSET_PX`), so the west-centre slot stands in its
+## place: eight slots either way, and the ninth player wraps as before.
 const ENTRY_PLAYER_OFFSETS := [
 	Vector2.ZERO,
 	Vector2(Arena.TILE_PX * 2.0, 0.0),
@@ -27,7 +29,7 @@ const ENTRY_PLAYER_OFFSETS := [
 	Vector2(0.0, -Arena.TILE_PX * 2.0),
 	Vector2(Arena.TILE_PX * 2.0, -Arena.TILE_PX * 2.0),
 	Vector2(-Arena.TILE_PX * 2.0, Arena.TILE_PX * 2.0),
-	Vector2(-Arena.TILE_PX * 2.0, -Arena.TILE_PX * 2.0),
+	Vector2(-Arena.TILE_PX * 2.0, 0.0),
 ]
 
 ## What `FloorSpawner.spawn_actor_id` puts in front of every hostile id and

@@ -18,14 +18,27 @@ extends Node
 ## floor zero is an ordinary combat floor under D-CADENCE, and only its entry
 ## room is the hub.
 const HUB_FLOOR := 0
-## How far beside a floor trigger a body is put down rather than on top of it.
-## Both stairs fire on overlap, so a body placed at a trigger's own centre
-## triggers it on arrival: an ascent landing on the stairs down falls straight
-## back through them, and a descent landing on the entry room's stairs up bounces
-## back to the floor it just left. Two tiles rather than one, because a driver
-## walking back to the trigger stops within `FullRunBot.TRIGGER_EPSILON_PX` of it
-## — from one tile out it is already inside that window and never moves at all.
+const ASCENT_STAGE_TOUCH := "touch"
+const ASCENT_STAGE_ASCEND := "ascend"
+const ASCENT_STAGE_REFUSED := "refused"
+## How far beside the stairs down a body is put down rather than on top of it.
+## The stairs down fire on overlap, so an ascent landing on them would fall
+## straight back through, and the landing is therefore beside them. Two tiles
+## rather than one, because a driver walking back to the trigger stops within
+## `FullRunBot.TRIGGER_EPSILON_PX` of it — from one tile out it is already inside
+## that window and never moves at all. Used for the stairs down only: the stairs
+## up sit at `STAIRS_UP_OFFSET_PX` (#772).
 const TRIGGER_STANDOFF_PX := Vector2(-Arena.TILE_PX * 2.0, 0.0)
+## Where the stairs up stand in the entry room, from its centre: the north-west
+## corner. Every door the oracle's layout can cut into the room is centred on a
+## wall, so a door's path is a cross three tiles wide (half-width 48 px) through
+## the centre, and the 32 px trigger (half 16 px) must clear it: the offset has
+## to exceed 64 px on both axes, and stay under 80 px (the room's 96 px inner
+## half-extent less the trigger's half) to remain inside the room. 72 px leaves 8
+## px either side. A fixed corner covers every door combination without having to
+## know which sides carry one (#772: the old spot, two tiles west of centre,
+## blocked the west door).
+const STAIRS_UP_OFFSET_PX := Vector2(-Arena.TILE_PX * 2.25, -Arena.TILE_PX * 2.25)
 
 var _pending_respawn: Array[Dictionary] = []
 var _pending_ascent: Array[Dictionary] = []
@@ -56,8 +69,30 @@ func place_stairs_up(doc: Dictionary, centers: Dictionary) -> void:
 	var stairs_up := StairsUp.new()
 	stairs_up.name = "StairsUp"
 	var entry_center: Vector2 = centers.get(arena._entry_room_id(doc), Vector2.ZERO)
-	stairs_up.position = entry_center + TRIGGER_STANDOFF_PX
+	stairs_up.position = stairs_up_position(entry_center)
 	arena.floor_state.floor_root.add_child(stairs_up)
+
+
+## Where the stairs up stand in an entry room centred on `entry_center`.
+static func stairs_up_position(entry_center: Vector2) -> Vector2:
+	return entry_center + STAIRS_UP_OFFSET_PX
+
+
+## The floor an ascent from `from_floor` lands on. One definition of the rule for
+## `StairsUp.touch`'s log line and `ascend` alike.
+static func ascent_target(from_floor: int) -> int:
+	return from_floor - 1
+
+
+## One line per step of an ascent (`touch`, `ascend`, or `refused`), so a
+## playtest that finds itself on the floor above can say which step sent it there.
+static func ascent_log_line(
+	stage: String, floor_index: int, target_floor: int, body: String
+) -> String:
+	return (
+		"floors: ascent stage=%s floor_index=%d target_floor=%d body=%s"
+		% [stage, floor_index, target_floor, body]
+	)
 
 
 ## Takes one player up a floor, landing them beside the floor above's stairs
@@ -71,9 +106,13 @@ func ascend(player: PlayerActor) -> bool:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority() or player == null:
 		return false
+	var target_floor := ascent_target(arena.floor_index)
 	if arena.floor_index <= HUB_FLOOR:
+		print(
+			ascent_log_line(ASCENT_STAGE_REFUSED, arena.floor_index, target_floor, player.actor_id)
+		)
 		return false
-	var target_floor := arena.floor_index - 1
+	print(ascent_log_line(ASCENT_STAGE_ASCEND, arena.floor_index, target_floor, player.actor_id))
 	_replace_entry(_pending_ascent, player)
 	_pending_ascent.append({"floor": target_floor, "player": player})
 	arena.floor_loader.load_floor(target_floor)

@@ -7,6 +7,7 @@ extends GdUnitTestSuite
 
 var _arena: Arena
 var _player: PlayerActor
+var _capture: TestSupport.LogCapture = null
 
 
 func before_test() -> void:
@@ -20,6 +21,8 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	TestSupport.stop_log_capture(_capture)
+	_capture = null
 	EventSink.clear()
 	TestSupport.assert_input_flag_clear(self)
 
@@ -301,12 +304,175 @@ func test_arriving_by_stairs_up_does_not_immediately_take_the_stairs_back_down()
 	)
 
 
+## #772: the stairs up stood on the entry room's west-door axis, so a player
+## walking out of that door fell back through them to the floor above. Floor 2's
+## entry room gets a third neighbour here, which puts a door on its west side.
+func test_walking_out_of_the_entry_rooms_west_door_does_not_take_the_stairs_up() -> void:
+	_build_floor_two_with_a_west_door()
+	var center := _arena.floor_state.entry_room_center()
+
+	_player.global_position = center + Vector2(-Arena.TILE_PX * 2.0, 0.0)
+	await _settle_overlaps()
+
+	(
+		assert_int(_arena.floor_index)
+		. override_failure_message("standing in the west doorway took the stairs up")
+		. is_equal(2)
+	)
+	assert_bool(TestSupport.find_stairs_up(_arena).get_overlapping_bodies().has(_player)).is_false()
+
+
+func test_standing_one_tile_inside_the_west_door_does_not_take_the_stairs_up() -> void:
+	_build_floor_two_with_a_west_door()
+	var center := _arena.floor_state.entry_room_center()
+
+	_player.global_position = center + Vector2(-Arena.TILE_PX, 0.0)
+	await _settle_overlaps()
+
+	assert_int(_arena.floor_index).is_equal(2)
+	assert_bool(TestSupport.find_stairs_up(_arena).get_overlapping_bodies().has(_player)).is_false()
+
+
+## The node sits where `FloorTransitions.stairs_up_position` says, so the helper
+## the geometry suite measures is the one that placed it.
+func test_the_built_stairs_up_stand_where_the_placement_helper_puts_them() -> void:
+	_build_floor_two_with_a_west_door()
+	var stairs_up := TestSupport.find_stairs_up(_arena)
+	assert_object(stairs_up).is_not_null()
+	if stairs_up == null:
+		return
+	assert_vector(stairs_up.global_position).is_equal_approx(
+		FloorTransitions.stairs_up_position(_arena.floor_state.entry_room_center()), Vector2.ONE
+	)
+	# The floor left behind is retired with `queue_free`; give the frame that runs it.
+	await get_tree().process_frame
+
+
+## A player who does walk into the stairs still ascends at once: the way out is
+## ungated (D-ASCENT), and only its position moved.
+func test_walking_onto_the_stairs_up_still_ascends() -> void:
+	_build_floor_two_with_a_west_door()
+	var stairs_up := TestSupport.find_stairs_up(_arena)
+	assert_object(stairs_up).is_not_null()
+	if stairs_up == null:
+		return
+
+	_capture = TestSupport.start_log_capture()
+
+	_player.global_position = stairs_up.global_position
+	await _settle_overlaps()
+
+	(
+		assert_array(
+			_capture.matching(
+				"floors: ascent stage=%s floor_index=2" % FloorTransitions.ASCENT_STAGE_ASCEND
+			)
+		)
+		. has_size(1)
+	)
+	await get_tree().process_frame
+
+
+func test_an_ascent_logs_the_touch_and_then_the_ascend() -> void:
+	_arena.floor_loader.load_floor(2)
+	_capture = TestSupport.start_log_capture()
+
+	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
+
+	(
+		assert_array(
+			_capture.matching("floors: ascent stage=%s" % FloorTransitions.ASCENT_STAGE_TOUCH)
+		)
+		. is_equal(
+			[
+				(
+					"floors: ascent stage=%s floor_index=2 target_floor=1 body=player:test"
+					% FloorTransitions.ASCENT_STAGE_TOUCH
+				)
+			]
+		)
+	)
+	(
+		assert_array(
+			_capture.matching("floors: ascent stage=%s" % FloorTransitions.ASCENT_STAGE_ASCEND)
+		)
+		. is_equal(
+			[
+				(
+					"floors: ascent stage=%s floor_index=2 target_floor=1 body=player:test"
+					% FloorTransitions.ASCENT_STAGE_ASCEND
+				)
+			]
+		)
+	)
+	await get_tree().process_frame
+
+
+func test_an_ascent_refused_on_floor_zero_is_logged() -> void:
+	assert_int(_arena.floor_index).is_equal(0)
+	_capture = TestSupport.start_log_capture()
+
+	assert_bool(_arena.floor_transitions.ascend(_player)).is_false()
+
+	(
+		assert_array(
+			_capture.matching("floors: ascent stage=%s" % FloorTransitions.ASCENT_STAGE_REFUSED)
+		)
+		. is_equal(
+			[
+				(
+					"floors: ascent stage=%s floor_index=0 target_floor=-1 body=player:test"
+					% FloorTransitions.ASCENT_STAGE_REFUSED
+				)
+			]
+		)
+	)
+
+
+## Floor 2's own fixture with a chamber joined to the entry room, so its three
+## neighbours open the east, south and west doors, and with its spawns emptied so
+## nothing draws the player into combat. Asserts the west door exists, so the
+## cases above cannot pass for want of a door.
+func _build_floor_two_with_a_west_door() -> void:
+	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 2)
+	assert_bool(doc.is_empty()).is_false()
+	(doc["rooms"] as Array).append({"id": "room:4", "kind": "chamber", "depth": 1, "w": 6, "h": 6})
+	(doc["edges"] as Array).append(["room:0", "room:4"])
+	doc["spawns"] = []
+	doc["personas"] = []
+	doc["rumors"] = []
+	_arena.build_floor(doc)
+	assert_int(_arena.floor_index).is_equal(2)
+	var west_pieces := -1
+	for group in _arena.floor_state.floor_root.get_node("Walls").get_children():
+		var group_name := String(group.name)
+		if group_name.contains("room-0") and group_name.ends_with("left"):
+			west_pieces = group.get_child_count()
+	(
+		assert_int(west_pieces)
+		. override_failure_message(
+			"the entry room has no west door (wall pieces: %d)" % west_pieces
+		)
+		. is_equal(2)
+	)
+
+
 ## Three physics frames: `FloorTrigger` defers its `touch` by one, and the
 ## deferred call lands on the next frame after that.
 func _settle_physics() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+
+
+## A body teleported into a trigger that was built moments ago is not reported
+## overlapping on the third physics frame, only on the fourth: the touch of the
+## positive case below was seen to land one frame after `_settle_physics` had
+## returned. The cases that stand a body in or beside a freshly built floor's
+## trigger wait twice as long, so an absence of a touch means something.
+func _settle_overlaps() -> void:
+	for _frame in 6:
+		await get_tree().physics_frame
 
 
 func _clear_the_floor() -> void:

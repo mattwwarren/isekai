@@ -27,8 +27,17 @@ func touch(body: Node2D) -> bool:
 	var arena := Arena.containing(self)
 	if arena == null:
 		return false
+	var player := body as PlayerActor
+	print(
+		FloorTransitions.ascent_log_line(
+			FloorTransitions.ASCENT_STAGE_TOUCH,
+			arena.floor_index,
+			FloorTransitions.ascent_target(arena.floor_index),
+			player.actor_id
+		)
+	)
 	_ascending = true
-	if arena.floor_transitions.ascend(body as PlayerActor):
+	if arena.floor_transitions.ascend(player):
 		return true
 	_ascending = false
 	return false
