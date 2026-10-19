@@ -163,8 +163,9 @@ S1 must be deployed on every reader (oracle models, game validator, persisted-ro
 
 The typed-effects producer is unavailable in production: `validate_config`
 refuses `ISEKAI_TYPED_EFFECTS=true` with `ORACLE_MODEL_MODE=live` when
-`ENVIRONMENT=production`, and only warns on any other environment (a
-single-tenant development server only). Keep it off in production until tenant
+`ENVIRONMENT=production`, and only warns in an allowlisted development
+environment when `ISEKAI_EFFECTS_DEV_OPT_IN=true` (a single-tenant development
+server only). Keep it off in production until tenant
 routing, isolated-process allowlisting and an audited ungrant migration are
 enforced by runtime configuration. On a dev database, rollback is a data reset.
 Before enabling it anywhere that matters, save a read-only inventory of typed
@@ -983,7 +984,8 @@ capabilities paragraph). Rolling the oracle back below this build while a game
 build that sends `resist_applied` is installed is the same refusal. Exposure
 is confined to a development server: typed skills exist only behind
 `ISEKAI_TYPED_EFFECTS`, which `validate_config` refuses in production and
-warns on elsewhere.
+warns only in an allowlisted development environment when
+`ISEKAI_EFFECTS_DEV_OPT_IN=true`.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 
