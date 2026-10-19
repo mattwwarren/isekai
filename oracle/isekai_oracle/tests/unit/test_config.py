@@ -17,6 +17,12 @@ from isekai_oracle.core.config import MIN_OFFER_DEADLINE_S, ConfigurationError, 
 from isekai_oracle.core.storage import StorageProvider
 from isekai_oracle.services import offer_service
 
+LIVE = {"oracle_model_mode": "live", "oracle_model_base_url": "http://example.test/v1"}
+EFFECT_GATES = [
+    ("typed_effects", "ISEKAI_TYPED_EFFECTS", "typed-grant"),
+    ("shape_effects", "ISEKAI_SHAPE_EFFECTS", "shape-grant"),
+]
+
 
 class TestModelConfiguration:
     """Tests for live model request settings."""
@@ -682,36 +688,6 @@ class TestValidateConfig:
 
         assert "ORACLE_MODEL_MODE" in str(exc_info.value)
 
-    def test_typed_effects_in_live_mode_is_refused_until_rollout_controls_exist(
-        self, test_settings_factory: Callable[..., Settings]
-    ) -> None:
-        settings = test_settings_factory(
-            typed_effects=True, oracle_model_mode="live", oracle_model_base_url="http://example.test/v1"
-        )
-
-        with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
-            settings.validate_config()
-
-        message = str(exc_info.value)
-        assert "tenant routing" in message
-        assert "allowlisting" in message
-        assert "ungrant" in message
-
-    def test_typed_effects_in_shared_production_is_refused(
-        self, test_settings_factory: Callable[..., Settings]
-    ) -> None:
-        settings = test_settings_factory(
-            typed_effects=True,
-            oracle_model_mode="live",
-            oracle_model_base_url="http://example.test/v1",
-            environment="production",
-        )
-
-        with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
-            settings.validate_config()
-
-        assert "tenant routing" in str(exc_info.value)
-
     def test_recorded_mode_with_typed_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
         settings = test_settings_factory(typed_effects=False, oracle_model_mode="recorded")
 
@@ -728,20 +704,104 @@ class TestValidateConfig:
 
         assert "ORACLE_MODEL_MODE" in str(exc_info.value)
 
-    def test_shape_effects_in_live_mode_is_refused_until_rollout_controls_exist(
+    def test_effect_gates_off_in_live_mode_do_not_warn(self, test_settings_factory: Callable[..., Settings]) -> None:
+        settings = test_settings_factory(environment="local", **LIVE)
+
+        warnings = settings.validate_config()
+
+        assert not any("ISEKAI_TYPED_EFFECTS" in w or "ISEKAI_SHAPE_EFFECTS" in w for w in warnings)
+
+    @pytest.mark.parametrize("environment", ["local", "test", "staging"])
+    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    def test_effect_gate_in_live_mode_warns_outside_production(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        environment: str,
+        flag_field: str,
+        env_name: str,
+        grant_word: str,
+    ) -> None:
+        """A single-tenant development server may run a live gate; it must announce itself at startup."""
+        settings = test_settings_factory(environment=environment, **{flag_field: True}, **LIVE)
+
+        warnings = settings.validate_config()
+
+        assert len(warnings) == 1
+        warning = warnings[0]
+        assert env_name in warning
+        assert "single-tenant development server only" in warning
+        assert "production refuses to start" in warning
+        assert "tenant routing" in warning
+        assert "runtime configuration" in warning
+        assert "ungrant" in warning
+        assert grant_word in warning
+        other = next(name for _, name, _ in EFFECT_GATES if name != env_name)
+        assert other not in warning
+
+    def test_both_effect_gates_in_live_mode_warn_once_each(
         self, test_settings_factory: Callable[..., Settings]
     ) -> None:
-        settings = test_settings_factory(
-            shape_effects=True, oracle_model_mode="live", oracle_model_base_url="http://example.test/v1"
-        )
+        settings = test_settings_factory(environment="local", typed_effects=True, shape_effects=True, **LIVE)
+
+        warnings = settings.validate_config()
+
+        assert len(warnings) == 2
+        assert sum("ISEKAI_TYPED_EFFECTS" in w for w in warnings) == 1
+        assert sum("ISEKAI_SHAPE_EFFECTS" in w for w in warnings) == 1
+
+    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    def test_effect_gate_in_live_mode_in_production_is_refused(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        flag_field: str,
+        env_name: str,
+        grant_word: str,
+    ) -> None:
+        settings = test_settings_factory(environment="production", **{flag_field: True}, **LIVE)
 
         with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
             settings.validate_config()
 
         message = str(exc_info.value)
+        assert env_name in message
+        assert "unavailable in production (ENVIRONMENT=production)" in message
         assert "tenant routing" in message
         assert "allowlisting" in message
         assert "ungrant" in message
+        assert grant_word in message
+        assert message.count(env_name) == 1
+        other = next(name for _, name, _ in EFFECT_GATES if name != env_name)
+        assert other not in message
+
+    @pytest.mark.parametrize("environment", ["local", "production"])
+    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    def test_effect_gate_in_recorded_mode_is_refused_in_every_environment(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        environment: str,
+        flag_field: str,
+        env_name: str,
+        grant_word: str,
+    ) -> None:
+        """The recorded refusal is about a missing recording, not about the environment."""
+        settings = test_settings_factory(environment=environment, oracle_model_mode="recorded", **{flag_field: True})
+
+        with pytest.raises(ConfigurationError, match=env_name) as exc_info:
+            settings.validate_config()
+
+        assert "ORACLE_MODEL_MODE" in str(exc_info.value)
+
+    def test_both_effect_gates_in_live_mode_in_production_are_each_refused_once(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        settings = test_settings_factory(environment="production", typed_effects=True, shape_effects=True, **LIVE)
+
+        with pytest.raises(ConfigurationError) as exc_info:
+            settings.validate_config()
+
+        message = str(exc_info.value)
+        assert message.count("ISEKAI_TYPED_EFFECTS") == 1
+        assert message.count("ISEKAI_SHAPE_EFFECTS") == 1
 
     def test_recorded_mode_with_shape_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
         settings = test_settings_factory(shape_effects=False, oracle_model_mode="recorded")
