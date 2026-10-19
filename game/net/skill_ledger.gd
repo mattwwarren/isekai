@@ -159,8 +159,14 @@ static func trim_log_line(actor: String, removed: PackedStringArray, held: int) 
 	return "ledger: %s forgot %s (oracle holds %d)" % [actor, ",".join(removed), held]
 
 
+## Also empties the mined-motif registry (`MotifCatalog.clear_mined`), which the
+## grants it holds were registered into. No production caller: it isolates
+## suites, and the `--reverse` run guards a registered id leaking into the next.
+## If production ever calls it, the oracle does not resend an acked grant, so a
+## document cleared here would not come back.
 func clear() -> void:
 	skills = []
+	MotifCatalog.clear_mined()
 
 
 func _install_synchronizer() -> void:
