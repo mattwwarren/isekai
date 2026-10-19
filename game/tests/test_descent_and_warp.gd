@@ -344,6 +344,8 @@ func test_the_built_stairs_up_stand_where_the_placement_helper_puts_them() -> vo
 	assert_vector(stairs_up.global_position).is_equal_approx(
 		FloorTransitions.stairs_up_position(_arena.floor_state.entry_room_center()), Vector2.ONE
 	)
+	# The floor left behind is retired with `queue_free`; give the frame that runs it.
+	await get_tree().process_frame
 
 
 ## A player who does walk into the stairs still ascends at once: the way out is
