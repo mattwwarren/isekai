@@ -494,7 +494,7 @@
     "outcome": "success",
     "target": "mob-1",
     "observers": [
-      "boss-1"
+      "npc:boss-1"
     ],
     "ctx": {
       "hp_pct": 80.0,
@@ -523,7 +523,7 @@
     "outcome": "success",
     "target": "mob-1",
     "observers": [
-      "boss-1"
+      "npc:boss-1"
     ],
     "ctx": {
       "hp_pct": 80.0,
@@ -552,7 +552,7 @@
     "outcome": "success",
     "target": "mob-1",
     "observers": [
-      "boss-1"
+      "npc:boss-1"
     ],
     "ctx": {
       "hp_pct": 80.0,
@@ -581,7 +581,7 @@
     "outcome": "success",
     "target": "mob-1",
     "observers": [
-      "boss-1"
+      "npc:boss-1"
     ],
     "ctx": {
       "hp_pct": 80.0,
@@ -610,7 +610,7 @@
     "outcome": "success",
     "target": "mob-1",
     "observers": [
-      "boss-1"
+      "npc:boss-1"
     ],
     "ctx": {
       "hp_pct": 80.0,
@@ -639,7 +639,7 @@
     "outcome": "success",
     "target": "mob-1",
     "observers": [
-      "boss-1"
+      "npc:boss-1"
     ],
     "ctx": {
       "hp_pct": 80.0,
@@ -668,7 +668,7 @@
     "outcome": "success",
     "target": "mob-1",
     "observers": [
-      "boss-1"
+      "npc:boss-1"
     ],
     "ctx": {
       "hp_pct": 80.0,
