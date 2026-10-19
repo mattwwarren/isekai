@@ -861,3 +861,53 @@ class TestShapeParentRendering:
         simple, shape = document["effects"]
         assert "damage_type" not in simple
         assert shape["damage_type"] == "heat"
+
+
+ANCHORED_COSTS_STEERING = (
+    "The listed numeric ranges are hard limits. "
+    "Let a first skill make a noticeable difference: combine mechanics that reinforce the player's pattern, "
+    "and use a strong value when it gives the skill a clear identity. "
+    "Pair the advantage with a concrete loss that the player will feel, "
+    "expressed as a simple effect on a verb or attribute the player's own pattern uses; "
+    "a loss on a verb the pattern never performs is not a loss. "
+    "If the advantage only applies under a condition, put the loss under the same condition, "
+    "or keep an always-on loss small. "
+    "Do not pair a rare-condition advantage with a large permanent loss, "
+    "and do not reduce the attribute that governs the very verb you are boosting. "
+    "State the loss in the flavor in plain words, "
+    "and never state a multiplier or number in the flavor that differs from the effect values. "
+    "An evolution should grow both its parent's advantage and its cost. "
+    "Include a useful simple verb effect; other effect forms may accompany it."
+)
+"""#776: the operator's ``anchored-costs`` paragraph, verbatim from the ticket.
+
+An independent literal, not an import of the prompt's text: a regenerated
+snapshot could carry a paraphrase, and this is what fails if someone "fixes"
+the snapshot instead of the text.
+"""
+OLD_STEERING_FRAGMENTS = (
+    "small advantage",
+    "1-3%",
+    "Large bonuses",
+    "Choose varied mechanics",
+    "similarly modest changes",
+)
+
+
+class TestSteeringParagraph:
+    """#776: the third system paragraph is the operator's wording, whole, in the default state.
+
+    The three flag-on snapshots cover the other setting states.
+    """
+
+    def test_the_system_prompt_carries_the_operators_paragraph_whole(self) -> None:
+        system, _user = prompt_system_and_user(build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS)))
+
+        assert system.count(ANCHORED_COSTS_STEERING) == 1
+        assert f"\n\n{ANCHORED_COSTS_STEERING}\n\n## The effect grammar you may speak\n" in system
+
+    @pytest.mark.parametrize("fragment", OLD_STEERING_FRAGMENTS)
+    def test_the_old_small_advantage_wording_is_gone(self, fragment: str) -> None:
+        system, _user = prompt_system_and_user(build_prompt(make_prompt_input(existing_skills=EXISTING_SKILLS)))
+
+        assert fragment not in system

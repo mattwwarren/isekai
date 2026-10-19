@@ -549,3 +549,65 @@ unedited, so no capture re-keys and nothing below applies.
   Chorus lends you). The two sit close; if a later reading finds the verb
   pulls a model toward the First Loan's word, the fix is a wording change
   here, with a new snapshot, not a filter.
+
+## Checked against the prompts — 2026-10-18, anchored-costs steering
+
+Read against `build_prompt` in `prompt.py` as changed by #776, which ships the
+operator's `anchored-costs` wording verbatim from the ticket. The text read is
+the rendering pinned in
+`oracle/isekai_oracle/tests/fixtures/invention/prompt_snapshot.txt` and its
+three siblings (`prompt_snapshot_typed_effects.txt`,
+`prompt_snapshot_shape_effects.txt`,
+`prompt_snapshot_typed_and_shape_effects.txt`): prompts *built* for the
+existing snapshot's fixed input, not prompts sent. A live pass against the
+model is a human follow-up; no capture of the new wording is made here.
+
+The third system paragraph is replaced whole. It was "The listed numeric
+ranges are hard limits, not recommended strength. A first skill should provide
+a small advantage: for example, about 1-3% more power, or a modest cost, timing
+or range improvement. Large bonuses fail the balance simulation. Choose varied
+mechanics and tradeoffs to express the skill's identity. An evolution should
+grow its parent's idea with similarly modest changes. Include a useful simple
+verb effect; other effect forms may accompany it." It is now the ticket's
+paragraph, from "The listed numeric ranges are hard limits." to "Include a
+useful simple verb effect; other effect forms may accompany it.", which asks
+for a noticeable advantage paired with a concrete loss on a verb or attribute
+the player's own pattern uses.
+
+- Instruction, not voice: every sentence of the new paragraph would still be
+  true in a different game. It replaces Instruction text in place, and no
+  voice line moved; the opening voice paragraph, the simple-effect paragraph
+  with its typed and shape suffixes, and the grammar excerpt are unchanged.
+- Rules 1 to 5 hold untouched. The paragraph describes no setting, carries no
+  genre label, speaks as nobody in plain imperatives, and never says design,
+  balanced or ability.
+- Banned and reserved words: a substring scan of the paragraph finds none of
+  magic, element, spell, opposite, dark, light, power, energy, design,
+  balanced, ability, mana, stamina, null, `damage_type` or shape, and no
+  reserved word; "red" appears only inside "reduce". The old paragraph's
+  "power" leaves the prompt, so "power" now appears in the system text only
+  as data paths in the grammar excerpt (`verb.strike.power` and its siblings).
+- Rule 6: the hash of every invention prompt moved, in all four setting
+  states. Four committed captures were re-keyed, not re-recorded: three
+  recorded replies (`baa28b8e5f1bfb71.json`, `de941545a7db622d.json`,
+  `e302b9ba81114153.json`, each with a `rekeyed` entry naming the old hash)
+  and the authored out-of-clamp fixture `38a528af585a8ade.json`, whose stored
+  prompt is re-rendered. The replies are old-prompt replies, unedited.
+- One divergence, logged here and left at the source (the ticket says not to
+  fix it in this change): the paragraph asks the model to "State the loss in
+  the flavor in plain words", while #771 hides a skill's flavor in the UI and
+  #767 cuts it at 280 characters, so the stated loss may not reach the player.
+- One divergence, permitted for Instruction text: the paragraph's advisory
+  framing ("a concrete loss that the player will feel", "use a strong
+  value") is closer to balance language than rule 3's "say what happened"
+  ideal. Rule 3 governs voice lines; this is instruction, rewritten because an
+  evaluation said to.
+- One divergence, logged for whoever reads the verdicts: the paragraph drops
+  "Large bonuses fail the balance simulation" and asks for "a strong value",
+  so more replies should be judged `balance_dominant` or `balance_harmful`.
+  `ISEKAI_BALANCE_GATE` is unchanged and its default stays `enforce`.
+- The paragraph adds 500 bytes to each built invention prompt.
+- No test asserts the prompt obeys this page. A pin test in `test_prompt.py`
+  holds the operator's wording verbatim, the way the typed steering sentences
+  are pinned, so a regenerated snapshot cannot carry a paraphrase; it checks
+  the words, not the register.
