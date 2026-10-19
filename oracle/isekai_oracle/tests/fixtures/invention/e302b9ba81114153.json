@@ -37,6 +37,13 @@
         "from": "be5906c01baecd64",
         "reason": "RFC 0012 A6 counts effect time in turns: the derived response schema gained DurationTurns and lost the integer duration branch, the chain's window_ms became window_turns (clamp (1, 3)), and the effect grammar excerpt gained a duration key and a window_turns chain example; every skill-invention prompt hash moved, and the prompt this reply was keyed to under #493 differs from the current one in those regions alone",
         "status": "re-keyed, not re-recorded: the response above is the reply to an older prompt with one hand edit, its chain's window_ms: 400 converted to window_turns: 1 by the migration's rule max(1, ceil(ms / 700)), because the contract no longer accepts window_ms; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+      },
+      {
+        "date": "2026-10-18",
+        "ticket": "#776",
+        "from": "f5cd6e2da586cec6",
+        "reason": "the operator's anchored-costs steering paragraph replaced the small-advantage paragraph in the invention system prompt; the prompt this reply was keyed to under #686 differs from the current one in that paragraph alone",
+        "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       }
     ]
   }
