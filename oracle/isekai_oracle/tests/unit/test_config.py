@@ -13,10 +13,11 @@ from collections.abc import Callable
 import pytest
 from pydantic import ValidationError
 
-from isekai_oracle.core.config import MIN_OFFER_DEADLINE_S, ConfigurationError, Settings
+from isekai_oracle.core.config import EFFECTS_DEV_OPT_IN_ENV, MIN_OFFER_DEADLINE_S, ConfigurationError, Settings
 from isekai_oracle.core.storage import StorageProvider
 from isekai_oracle.services import offer_service
 
+OPT_IN = "ISEKAI_EFFECTS_DEV_OPT_IN"
 LIVE = {"oracle_model_mode": "live", "oracle_model_base_url": "http://example.test/v1"}
 EFFECT_GATES = [
     ("typed_effects", "ISEKAI_TYPED_EFFECTS", "typed-grant"),
@@ -704,16 +705,23 @@ class TestValidateConfig:
 
         assert "ORACLE_MODEL_MODE" in str(exc_info.value)
 
-    def test_effect_gates_off_in_live_mode_do_not_warn(self, test_settings_factory: Callable[..., Settings]) -> None:
-        settings = test_settings_factory(environment="local", **LIVE)
+    def test_effect_gates_off_in_live_mode_do_not_warn_or_refuse(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        """Flags off: no change at all, with or without the opt-in, in any environment."""
+        for opt_in in (False, True):
+            for environment in ("local", "production"):
+                settings = test_settings_factory(environment=environment, effects_dev_opt_in=opt_in, **LIVE)
 
-        warnings = settings.validate_config()
+                warnings = settings.validate_config()
 
-        assert not any("ISEKAI_TYPED_EFFECTS" in w or "ISEKAI_SHAPE_EFFECTS" in w for w in warnings)
+                assert not any(
+                    OPT_IN in w or "ISEKAI_TYPED_EFFECTS" in w or "ISEKAI_SHAPE_EFFECTS" in w for w in warnings
+                )
 
-    @pytest.mark.parametrize("environment", ["local", "test", "staging"])
+    @pytest.mark.parametrize("environment", ["local", "production"])
     @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
-    def test_effect_gate_in_live_mode_warns_outside_production(
+    def test_effect_gate_in_live_mode_without_the_opt_in_is_refused(
         self,
         test_settings_factory: Callable[..., Settings],
         environment: str,
@@ -721,14 +729,46 @@ class TestValidateConfig:
         env_name: str,
         grant_word: str,
     ) -> None:
-        """A single-tenant development server may run a live gate; it must announce itself at startup."""
+        """Nothing relaxes without the explicit opt-in; the refusal names it and says it is unsafe in production."""
         settings = test_settings_factory(environment=environment, **{flag_field: True}, **LIVE)
+
+        with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
+            settings.validate_config()
+
+        message = str(exc_info.value)
+        assert env_name in message
+        assert OPT_IN in message
+        assert "unsafe in production" in message
+        assert "tenant routing" in message
+        assert "allowlisting" in message
+        assert "ungrant" in message
+        assert grant_word in message
+        assert message.count(env_name) == 1
+        other = next(name for _, name, _ in EFFECT_GATES if name != env_name)
+        assert other not in message
+
+    @pytest.mark.parametrize("environment", ["local", "test", "staging"])
+    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    def test_effect_gate_in_live_mode_with_the_opt_in_warns_outside_production(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        environment: str,
+        flag_field: str,
+        env_name: str,
+        grant_word: str,
+    ) -> None:
+        """The opt-in lets a development server run a live gate; it must announce itself at startup."""
+        settings = test_settings_factory(
+            environment=environment, effects_dev_opt_in=True, **{flag_field: True}, **LIVE
+        )
 
         warnings = settings.validate_config()
 
         assert len(warnings) == 1
         warning = warnings[0]
         assert env_name in warning
+        assert OPT_IN in warning
+        assert "not tenant-isolated" in warning
         assert "single-tenant development server only" in warning
         assert "production refuses to start" in warning
         assert "tenant routing" in warning
@@ -738,26 +778,52 @@ class TestValidateConfig:
         other = next(name for _, name, _ in EFFECT_GATES if name != env_name)
         assert other not in warning
 
-    def test_both_effect_gates_in_live_mode_warn_once_each(
-        self, test_settings_factory: Callable[..., Settings]
-    ) -> None:
-        settings = test_settings_factory(environment="local", typed_effects=True, shape_effects=True, **LIVE)
-
-        warnings = settings.validate_config()
-
-        assert len(warnings) == 2
-        assert sum("ISEKAI_TYPED_EFFECTS" in w for w in warnings) == 1
-        assert sum("ISEKAI_SHAPE_EFFECTS" in w for w in warnings) == 1
-
     @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
-    def test_effect_gate_in_live_mode_in_production_is_refused(
+    def test_effect_gate_warning_does_not_claim_to_enforce_tenant_scope(
         self,
         test_settings_factory: Callable[..., Settings],
         flag_field: str,
         env_name: str,
         grant_word: str,
     ) -> None:
-        settings = test_settings_factory(environment="production", **{flag_field: True}, **LIVE)
+        """Tenant-scope enforcement is out of scope: the warning says what is not true, never that it is enforced."""
+        settings = test_settings_factory(environment="local", effects_dev_opt_in=True, **{flag_field: True}, **LIVE)
+
+        (warning,) = settings.validate_config()
+
+        for claim in ("enforces", "establishes", "guarantees", "ensures single-tenant", "is single-tenant"):
+            assert claim not in warning
+        assert "not enforced by runtime configuration" in warning
+
+    def test_both_effect_gates_with_the_opt_in_warn_once_each(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        settings = test_settings_factory(
+            environment="local", effects_dev_opt_in=True, typed_effects=True, shape_effects=True, **LIVE
+        )
+
+        warnings = settings.validate_config()
+
+        assert len(warnings) == 2
+        assert sum("ISEKAI_TYPED_EFFECTS" in w for w in warnings) == 1
+        assert sum("ISEKAI_SHAPE_EFFECTS" in w for w in warnings) == 1
+        typed = next(w for w in warnings if "ISEKAI_TYPED_EFFECTS" in w)
+        shape = next(w for w in warnings if "ISEKAI_SHAPE_EFFECTS" in w)
+        assert "ISEKAI_SHAPE_EFFECTS" not in typed
+        assert "ISEKAI_TYPED_EFFECTS" not in shape
+
+    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    def test_effect_gate_with_the_opt_in_in_production_is_refused(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        flag_field: str,
+        env_name: str,
+        grant_word: str,
+    ) -> None:
+        """Production never relaxes: the opt-in does not apply when environment is exactly ``production``."""
+        settings = test_settings_factory(
+            environment="production", effects_dev_opt_in=True, **{flag_field: True}, **LIVE
+        )
 
         with pytest.raises(ConfigurationError, match="runtime configuration") as exc_info:
             settings.validate_config()
@@ -765,6 +831,7 @@ class TestValidateConfig:
         message = str(exc_info.value)
         assert env_name in message
         assert "unavailable in production (ENVIRONMENT=production)" in message
+        assert "the opt-in does not apply" in message
         assert "tenant routing" in message
         assert "allowlisting" in message
         assert "ungrant" in message
@@ -773,28 +840,12 @@ class TestValidateConfig:
         other = next(name for _, name, _ in EFFECT_GATES if name != env_name)
         assert other not in message
 
-    @pytest.mark.parametrize("environment", ["local", "production"])
-    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
-    def test_effect_gate_in_recorded_mode_is_refused_in_every_environment(
-        self,
-        test_settings_factory: Callable[..., Settings],
-        environment: str,
-        flag_field: str,
-        env_name: str,
-        grant_word: str,
-    ) -> None:
-        """The recorded refusal is about a missing recording, not about the environment."""
-        settings = test_settings_factory(environment=environment, oracle_model_mode="recorded", **{flag_field: True})
-
-        with pytest.raises(ConfigurationError, match=env_name) as exc_info:
-            settings.validate_config()
-
-        assert "ORACLE_MODEL_MODE" in str(exc_info.value)
-
-    def test_both_effect_gates_in_live_mode_in_production_are_each_refused_once(
+    def test_both_effect_gates_with_the_opt_in_in_production_are_each_refused_once(
         self, test_settings_factory: Callable[..., Settings]
     ) -> None:
-        settings = test_settings_factory(environment="production", typed_effects=True, shape_effects=True, **LIVE)
+        settings = test_settings_factory(
+            environment="production", effects_dev_opt_in=True, typed_effects=True, shape_effects=True, **LIVE
+        )
 
         with pytest.raises(ConfigurationError) as exc_info:
             settings.validate_config()
@@ -802,6 +853,65 @@ class TestValidateConfig:
         message = str(exc_info.value)
         assert message.count("ISEKAI_TYPED_EFFECTS") == 1
         assert message.count("ISEKAI_SHAPE_EFFECTS") == 1
+
+    @pytest.mark.parametrize("environment", ["prod", "Production", "production ", "PRODUCTION"])
+    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    def test_effect_gate_with_the_opt_in_only_the_exact_literal_production_refuses(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        environment: str,
+        flag_field: str,
+        env_name: str,
+        grant_word: str,
+    ) -> None:
+        """A mistyped environment is not refused (the opt-in is what gates), it starts with the warning."""
+        settings = test_settings_factory(
+            environment=environment, effects_dev_opt_in=True, **{flag_field: True}, **LIVE
+        )
+
+        warnings = settings.validate_config()
+
+        assert len(warnings) == 1
+        assert env_name in warnings[0]
+        assert OPT_IN in warnings[0]
+
+    @pytest.mark.parametrize("opt_in", [False, True])
+    @pytest.mark.parametrize("environment", ["local", "production"])
+    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    def test_effect_gate_in_recorded_mode_is_refused_with_or_without_the_opt_in(
+        self,
+        test_settings_factory: Callable[..., Settings],
+        opt_in: bool,
+        environment: str,
+        flag_field: str,
+        env_name: str,
+        grant_word: str,
+    ) -> None:
+        """The recorded refusal is about a missing recording, not about the environment or the opt-in."""
+        settings = test_settings_factory(
+            environment=environment, effects_dev_opt_in=opt_in, oracle_model_mode="recorded", **{flag_field: True}
+        )
+
+        with pytest.raises(ConfigurationError, match=env_name) as exc_info:
+            settings.validate_config()
+
+        assert "ORACLE_MODEL_MODE" in str(exc_info.value)
+
+    def test_effects_dev_opt_in_defaults_off(self, test_settings_factory: Callable[..., Settings]) -> None:
+        assert test_settings_factory().effects_dev_opt_in is False
+
+    @pytest.mark.parametrize(("raw", "expected"), [("true", True), ("1", True), ("false", False)])
+    def test_effects_dev_opt_in_is_read_from_its_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
+    ) -> None:
+        monkeypatch.setenv(OPT_IN, raw)
+
+        assert Settings().effects_dev_opt_in is expected
+
+    def test_effects_dev_opt_in_env_name_constant_is_the_settings_alias(self) -> None:
+        """The alias is a literal (mypy --strict rejects a non-literal one); this pins it to the shared constant."""
+        assert Settings.model_fields["effects_dev_opt_in"].alias == EFFECTS_DEV_OPT_IN_ENV
+        assert EFFECTS_DEV_OPT_IN_ENV == OPT_IN
 
     def test_recorded_mode_with_shape_effects_off_starts(self, test_settings_factory: Callable[..., Settings]) -> None:
         settings = test_settings_factory(shape_effects=False, oracle_model_mode="recorded")
