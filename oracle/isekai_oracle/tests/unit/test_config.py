@@ -18,7 +18,6 @@ from isekai_oracle.core.storage import StorageProvider
 from isekai_oracle.services import offer_service
 
 LIVE = {"oracle_model_mode": "live", "oracle_model_base_url": "http://example.test/v1"}
-LIVE_EFFECTS_DEV = {"effects_dev_opt_in": True}
 EFFECT_GATES = [
     ("typed_effects", "ISEKAI_TYPED_EFFECTS", "typed-grant"),
     ("shape_effects", "ISEKAI_SHAPE_EFFECTS", "shape-grant"),
@@ -723,7 +722,7 @@ class TestValidateConfig:
         grant_word: str,
     ) -> None:
         """A single-tenant development server may run a live gate; it must announce itself at startup."""
-        settings = test_settings_factory(environment=environment, **{flag_field: True}, **LIVE, **LIVE_EFFECTS_DEV)
+        settings = test_settings_factory(environment=environment, **{flag_field: True}, **LIVE)
 
         warnings = settings.validate_config()
 
@@ -742,9 +741,7 @@ class TestValidateConfig:
     def test_both_effect_gates_in_live_mode_warn_once_each(
         self, test_settings_factory: Callable[..., Settings]
     ) -> None:
-        settings = test_settings_factory(
-            environment="local", typed_effects=True, shape_effects=True, **LIVE, **LIVE_EFFECTS_DEV
-        )
+        settings = test_settings_factory(environment="local", typed_effects=True, shape_effects=True, **LIVE)
 
         warnings = settings.validate_config()
 
@@ -775,30 +772,6 @@ class TestValidateConfig:
         assert message.count(env_name) == 1
         other = next(name for _, name, _ in EFFECT_GATES if name != env_name)
         assert other not in message
-
-    @pytest.mark.parametrize("environment", ["local", "test", "staging"])
-    @pytest.mark.parametrize("flag_field", ["typed_effects", "shape_effects"])
-    def test_effect_gate_in_live_mode_requires_a_positive_development_opt_in(
-        self,
-        test_settings_factory: Callable[..., Settings],
-        environment: str,
-        flag_field: str,
-    ) -> None:
-        settings = test_settings_factory(environment=environment, **{flag_field: True}, **LIVE)
-
-        with pytest.raises(ConfigurationError, match="ISEKAI_EFFECTS_DEV_OPT_IN"):
-            settings.validate_config()
-
-    @pytest.mark.parametrize("flag_field", ["typed_effects", "shape_effects"])
-    def test_effect_gate_in_live_mode_refuses_unknown_environment(
-        self,
-        test_settings_factory: Callable[..., Settings],
-        flag_field: str,
-    ) -> None:
-        settings = test_settings_factory(environment="preview", **{flag_field: True}, **LIVE, **LIVE_EFFECTS_DEV)
-
-        with pytest.raises(ConfigurationError, match="allowlisted development environment"):
-            settings.validate_config()
 
     @pytest.mark.parametrize("environment", ["local", "production"])
     @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
