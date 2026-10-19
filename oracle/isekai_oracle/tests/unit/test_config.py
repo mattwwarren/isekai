@@ -712,7 +712,7 @@ class TestValidateConfig:
 
         assert not any("ISEKAI_TYPED_EFFECTS" in w or "ISEKAI_SHAPE_EFFECTS" in w for w in warnings)
 
-    @pytest.mark.parametrize("environment", ["dev"])
+    @pytest.mark.parametrize("environment", ["local", "test", "staging"])
     @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
     def test_effect_gate_in_live_mode_warns_outside_production(
         self,
@@ -743,7 +743,7 @@ class TestValidateConfig:
         self, test_settings_factory: Callable[..., Settings]
     ) -> None:
         settings = test_settings_factory(
-            environment="dev", typed_effects=True, shape_effects=True, **LIVE, **LIVE_EFFECTS_DEV
+            environment="local", typed_effects=True, shape_effects=True, **LIVE, **LIVE_EFFECTS_DEV
         )
 
         warnings = settings.validate_config()
@@ -776,7 +776,7 @@ class TestValidateConfig:
         other = next(name for _, name, _ in EFFECT_GATES if name != env_name)
         assert other not in message
 
-    @pytest.mark.parametrize("environment", ["dev"])
+    @pytest.mark.parametrize("environment", ["local", "test", "staging"])
     @pytest.mark.parametrize("flag_field", ["typed_effects", "shape_effects"])
     def test_effect_gate_in_live_mode_requires_a_positive_development_opt_in(
         self,
@@ -797,7 +797,7 @@ class TestValidateConfig:
     ) -> None:
         settings = test_settings_factory(environment="preview", **{flag_field: True}, **LIVE, **LIVE_EFFECTS_DEV)
 
-        with pytest.raises(ConfigurationError, match="explicit ENVIRONMENT=dev development deployment"):
+        with pytest.raises(ConfigurationError, match="allowlisted development environment"):
             settings.validate_config()
 
     @pytest.mark.parametrize("environment", ["local", "production"])
