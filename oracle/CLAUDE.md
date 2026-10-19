@@ -511,19 +511,23 @@ prompt hash. The flag-on prompt is pinned by
   instance first and game builds after: a game emitting it to an older oracle
   is refused, and a refusal can close-loop the link (as the capabilities
   paragraph under Floors records). Exposure is confined to a development
-  server, because `validate_config` refuses `ISEKAI_TYPED_EFFECTS` in
-  production and warns on any other environment with `ORACLE_MODEL_MODE=live`.
+  server that set the explicit opt-in, because `validate_config` refuses
+  `ISEKAI_TYPED_EFFECTS` by default and never in production.
   `contract/README.md` "Typed strikes and resistance" records it.
-- `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` with
-  `ORACLE_MODEL_MODE=live` in production (`ENVIRONMENT=production`) and
-  warns at startup on any other environment: the flag is for a single-tenant
-  development server only. Keep it off in production until tenant routing,
-  isolated-process allowlisting and an audited ungrant migration are enforced
-  by runtime configuration. On a dev database, rollback is a data reset; on
-  production, or any database that matters, rollback is the reviewed
-  migration below. Before enabling that process, run this read-only dry run
-  and save its output; the stored `id`, `actor`, `granted_at`, `prompt_hash`
-  and `skill_json` identify every affected grant:
+- `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` by default. It starts
+  only with `ORACLE_MODEL_MODE=live` and the explicit opt-in
+  `ISEKAI_EFFECTS_DEV_OPT_IN=true` (default false), with a startup warning
+  that this process is not tenant-isolated and the opt-in is for a
+  single-tenant development server only. It never starts when `environment`
+  is exactly `production` (no other spelling is interpreted; the opt-in is
+  what gates), and never with `ORACLE_MODEL_MODE=recorded`. Keep it off in
+  production until tenant routing, isolated-process allowlisting and an
+  audited ungrant migration are enforced by runtime configuration. On a dev
+  database, rollback is a data reset; on production, or any database that
+  matters, rollback is the reviewed migration below. Before enabling that
+  process, run this read-only dry run and save its output; the stored `id`,
+  `actor`, `granted_at`, `prompt_hash` and `skill_json` identify every
+  affected grant:
 
   ```sql
   SELECT id, actor, granted_at, prompt_hash, skill_json
@@ -585,14 +589,15 @@ list appears twice, once per setting, on purpose.
   (#739, `api/link_capabilities.py`; A7 adds no filter of its own).
 - Recorded mode has no capture of the flag-on prompt until the operator records
   one, so `validate_config` refuses `ISEKAI_SHAPE_EFFECTS=true` with
-  `ORACLE_MODEL_MODE=recorded`. Live mode refuses it in production
-  (`ENVIRONMENT=production`) until tenant-scoped rollout, isolated-process
-  allowlisting, shadow-mode candidate logging and an audited ungrant/rollback
-  procedure are enforced, and warns on any other environment (a single-tenant
-  development server only). Both settings on are reachable in live mode
-  outside production; each warns on its own. On a dev database, rolling back a
-  granted shape is a data reset. Startup logs it once at INFO on
-  the `Producer gates:` line, between `ISEKAI_TYPED_EFFECTS` and
+  `ORACLE_MODEL_MODE=recorded`. Live mode refuses it by default, and starts it
+  only with `ISEKAI_EFFECTS_DEV_OPT_IN=true` (a warning, for a single-tenant
+  development server only; this process is not tenant-isolated), never when
+  `environment` is exactly `production`, until tenant-scoped rollout,
+  isolated-process allowlisting, shadow-mode candidate logging and an audited
+  ungrant/rollback procedure are enforced. Both settings on are reachable in
+  live mode with the opt-in outside production; each warns on its own. On a
+  dev database, rolling back a granted shape is a data reset. Startup logs it
+  once at INFO on the `Producer gates:` line, between `ISEKAI_TYPED_EFFECTS` and
   `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an operator decision taken after B9
   (#701) lands, those controls exist and a live flag-on recording exists.
 - The sim never sees a shape (no position model, D-SIM), so a shape-only skill
