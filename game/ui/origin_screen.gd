@@ -229,7 +229,7 @@ func _rebuild() -> void:
 		var id := String(choice.get("id", ""))
 		var button := Button.new()
 		button.name = "Choice_%s" % id.replace(":", "_")
-		button.text = "%s  —  %s" % [choice.get("name", id), choice.get("flavor", "")]
+		button.text = _choice_text(choice, id)
 		button.clip_text = false
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.position = Vector2(28.0, y)
@@ -247,6 +247,30 @@ func _rebuild() -> void:
 	footer.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	footer.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	panel.add_child(footer)
+
+
+## The card for one answer: its name, then what choosing it does (#771). A
+## leaning reads as its upgrade's own one-line description and a rite as its
+## effects line, so both cards use the vocabulary the level-up menu does. The
+## in-world flavor stays in the catalog; D-CARD keeps this screen plain. With
+## nothing to say, the card is the name alone.
+func _choice_text(choice: Dictionary, id: String) -> String:
+	var title := String(choice.get("name", id))
+	var detail := ""
+	if _step == Step.LEANING:
+		detail = _upgrade_description(String(choice.get("upgrade", "")))
+	else:
+		detail = EffectsSummary.summarize_skill(choice)
+	return title if detail.is_empty() else "%s  —  %s" % [title, detail]
+
+
+## The `RunState.UPGRADE_DEFS` description for `upgrade_id`, or "" for an id
+## this build does not have.
+static func _upgrade_description(upgrade_id: String) -> String:
+	for definition: Dictionary in RunState.UPGRADE_DEFS:
+		if String(definition["id"]) == upgrade_id:
+			return String(definition.get("description", ""))
+	return ""
 
 
 func _prompt_text() -> String:

@@ -548,6 +548,40 @@ func test_a_pending_body_that_is_not_local_gets_no_origin_flow() -> void:
 	assert_int(_origin_screen_count(player)).is_equal(0)
 
 
+## #771: the First Loan cards say what each choice does, not the in-world flavor
+## the lore pages carry. A leaning reads as its upgrade's own one-line
+## description, so the card and the level-up menu use one vocabulary.
+func test_leaning_buttons_show_the_name_and_the_upgrade_description_not_the_flavor() -> void:
+	var screen := _open_loan()
+
+	for leaning: Dictionary in OriginCatalog.leanings():
+		var text := (screen._buttons[String(leaning["id"])] as Button).text
+		var description := ""
+		for definition: Dictionary in RunState.UPGRADE_DEFS:
+			if String(definition["id"]) == String(leaning["upgrade"]):
+				description = String(definition["description"])
+		assert_str(description).is_not_empty()
+		assert_str(text).contains(String(leaning["name"]))
+		assert_str(text).contains(description)
+		assert_str(text).not_contains(String(leaning["flavor"]))
+	assert_str((screen._buttons["leaning:swift"] as Button).text).is_equal(
+		"Swift  —  -1 turn to dodge and parry cooldowns."
+	)
+
+
+func test_rite_buttons_show_name_and_effects_not_the_flavor() -> void:
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+
+	assert_str((screen._buttons["skill:loan:borrowed-step"] as Button).text).is_equal(
+		"Borrowed Step  —  verb.dodge.cooldown_turns -1"
+	)
+	for rite: Dictionary in OriginCatalog.rites():
+		var text := (screen._buttons[String(rite["id"])] as Button).text
+		assert_str(text).contains(String(rite["name"]))
+		assert_str(text).not_contains(String(rite["flavor"]))
+
+
 func test_a_loan_line_survives_a_half_it_cannot_resolve() -> void:
 	assert_str(OriginCatalog.summary_line("", "")).is_equal("No loan taken")
 	assert_str(OriginCatalog.summary_line("leaning:swift", "skill:loan:gone")).is_equal(
