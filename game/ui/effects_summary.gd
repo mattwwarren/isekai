@@ -9,6 +9,14 @@ extends RefCounted
 ## whether an effect applies, so a phrasing that drifts cannot weaken D-GEN's
 ## validation gate.
 ##
+## One exception to "nothing here decides whether an effect applies" (#771): the
+## `chain`, `convert` and `aura` forms are schema-valid but unapplied, per the
+## `effect_interpreter.gd` header (A4), so a card must not promise them. Their
+## clauses end in `NOT_APPLIED_SUFFIX`. That is a second reading of the same
+## header, not a share of its code, and it is dropped when the game starts
+## applying a form. It is parenthetical, with no brackets, because the card text
+## is checked free of `[ ] { } "` (#660).
+##
 ## The five forms are `contract/schema/effect.json`'s `oneOf`. A
 ## `simple_effect` is the one with no `form` key at all, which is what tells it
 ## apart from `chain`, `convert`, `aura` and `shape`.
@@ -26,6 +34,10 @@ const ALTERNATIVE_JOIN := " or "
 ## the two cannot drift. `test_effects_summary.gd` guards the alias and pins
 ## the width to `event.json`.
 const VERB_TRIPLE_LEN := ContractLoader.LAST_VERBS_LEN
+## Ends the clause of a form the game does not apply yet (#771).
+const NOT_APPLIED_SUFFIX := " (not applied yet)"
+## Between a skill's effects and its mana cost on one card line.
+const MANA_SEPARATOR := "  •  "
 
 
 static func summarize(effects: Array) -> String:
@@ -37,37 +49,66 @@ static func summarize(effects: Array) -> String:
 	return ", ".join(clauses)
 
 
+## What a card says about a whole skill: its effects, then its mana cost (#771).
+## The cost shows only when `costs.mana` is a number above zero: `{}` and
+## `{"mana": 0}` read the same, as `EffectInterpreter._mana_cost` treats them.
+## A skill with no readable effects and no cost gives "".
+static func summarize_skill(skill: Dictionary) -> String:
+	var parts: Array[String] = []
+	var effects: Variant = skill.get("effects", [])
+	var effects_line := summarize(effects as Array) if effects is Array else ""
+	if not effects_line.is_empty():
+		parts.append(effects_line)
+	var costs: Variant = skill.get("costs", {})
+	if costs is Dictionary:
+		var mana: Variant = (costs as Dictionary).get("mana", 0)
+		if (mana is float or mana is int) and float(mana) > 0.0:
+			parts.append("%s mana" % _number(float(mana)))
+	return MANA_SEPARATOR.join(parts)
+
+
 static func _clause(effect: Dictionary) -> String:
 	match String(effect.get("form", "")):
 		"chain":
-			return (
-				"%s chains into %s within %s"
-				% [
-					String(effect.get("from", "?")),
-					String(effect.get("to", "?")),
-					_turns(int(effect.get("window_turns", 0))),
-				]
+			return _unapplied(
+				(
+					"%s chains into %s within %s"
+					% [
+						String(effect.get("from", "?")),
+						String(effect.get("to", "?")),
+						_turns(int(effect.get("window_turns", 0))),
+					]
+				)
 			)
 		"convert":
-			return (
-				"turns %s into %s at %s"
-				% [
-					String(effect.get("from", "?")),
-					String(effect.get("to", "?")),
-					_number(float(effect.get("ratio", 0.0))),
-				]
+			return _unapplied(
+				(
+					"turns %s into %s at %s"
+					% [
+						String(effect.get("from", "?")),
+						String(effect.get("to", "?")),
+						_number(float(effect.get("ratio", 0.0))),
+					]
+				)
 			)
 		"aura":
-			return (
-				"aura within %s shifts disposition by %s"
-				% [
-					_number(float(effect.get("radius", 0.0))),
-					_number(float(effect.get("disposition_delta", 0.0))),
-				]
+			return _unapplied(
+				(
+					"aura within %s shifts disposition by %s"
+					% [
+						_number(float(effect.get("radius", 0.0))),
+						_number(float(effect.get("disposition_delta", 0.0))),
+					]
+				)
 			)
 		"shape":
 			return _shape_clause(effect)
 	return _simple_clause(effect)
+
+
+## A clause for a form the game does not apply yet, marked as such (#771).
+static func _unapplied(clause: String) -> String:
+	return clause + NOT_APPLIED_SUFFIX
 
 
 ## Names the verb a shape rides and the damage type it marks, and no figures:

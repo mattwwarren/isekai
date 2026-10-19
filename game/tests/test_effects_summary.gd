@@ -117,8 +117,8 @@ func test_no_when_adds_no_parenthetical() -> void:
 ## RFC 0012 A6: a chain's window and a timed duration read in whole turns, "1
 ## turn" for one and "N turns" otherwise. Stated literally, as above.
 func test_a_chain_window_reads_in_turns() -> void:
-	assert_str(_chain(1)).is_equal("dodge chains into strike within 1 turn")
-	assert_str(_chain(3)).is_equal("dodge chains into strike within 3 turns")
+	assert_str(_chain(1)).is_equal("dodge chains into strike within 1 turn (not applied yet)")
+	assert_str(_chain(3)).is_equal("dodge chains into strike within 3 turns (not applied yet)")
 	_assert_clean(_chain(1))
 
 
@@ -279,13 +279,81 @@ func test_a_shape_joins_with_other_clauses() -> void:
 	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
 
 	assert_str(EffectsSummary.summarize([shape, chain])).is_equal(
-		"persuade marks the tiles around it with shock, dodge chains into strike within 1 turn"
+		(
+			"persuade marks the tiles around it with shock, "
+			+ "dodge chains into strike within 1 turn (not applied yet)"
+		)
 	)
 
 	var alone := EffectsSummary.summarize([shape])
 	assert_str(alone).is_equal("persuade marks the tiles around it with shock")
 	assert_str(alone).not_contains(",")
 	assert_str(alone).is_equal(alone.strip_edges())
+
+
+## #771: the chain, convert and aura forms are schema-valid but the game does not
+## apply them yet (`effect_interpreter.gd`, A4), so a card must not promise them.
+## The marker is parenthetical and carries none of `[ ] { } "`.
+func test_chain_convert_and_aura_are_marked_not_applied() -> void:
+	var convert := {"form": "convert", "from": "will", "to": "hp", "ratio": 0.35}
+	var aura := {"form": "aura", "radius": 120, "disposition_delta": -0.3}
+
+	var convert_text := EffectsSummary.summarize([convert])
+	var aura_text := EffectsSummary.summarize([aura])
+
+	assert_str(convert_text).is_equal("turns will into hp at 0.35 (not applied yet)")
+	assert_str(aura_text).is_equal("aura within 120 shifts disposition by -0.30 (not applied yet)")
+	_assert_clean(convert_text)
+	_assert_clean(aura_text)
+
+
+func test_applied_forms_carry_no_not_applied_marker() -> void:
+	var simple := {"target": "verb.dodge.power", "op": "add", "value": 1, "duration": "instant"}
+	var with_when := simple.duplicate()
+	with_when["when"] = {"field": "hp_pct", "op": "lt", "value": 30}
+	var shape := TestSupport.make_shape_effect()
+
+	for effect: Dictionary in [simple, with_when, shape]:
+		assert_str(EffectsSummary.summarize([effect])).not_contains("not applied")
+
+
+func test_a_mixed_summary_marks_only_the_unapplied_clause() -> void:
+	var simple := {"target": "verb.dodge.power", "op": "add", "value": 1, "duration": "instant"}
+	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
+
+	assert_str(EffectsSummary.summarize([simple, chain])).is_equal(
+		"verb.dodge.power +1, dodge chains into strike within 1 turn (not applied yet)"
+	)
+
+
+## #771: a card states what a skill costs as well as what it does. `{}` and
+## `{"mana": 0}` read the same, as `EffectInterpreter._mana_cost` treats them.
+func test_summarize_skill_appends_a_positive_mana_cost() -> void:
+	var simple := {"target": "verb.dodge.power", "op": "add", "value": 1, "duration": "instant"}
+
+	(
+		assert_str(EffectsSummary.summarize_skill({"effects": [simple], "costs": {"mana": 12}}))
+		. is_equal("verb.dodge.power +1  •  12 mana")
+	)
+	(
+		assert_str(EffectsSummary.summarize_skill({"effects": [simple], "costs": {"mana": 6.5}}))
+		. is_equal("verb.dodge.power +1  •  6.50 mana")
+	)
+	for costs: Variant in [{}, {"mana": 0}, null, "mana", 12]:
+		assert_str(EffectsSummary.summarize_skill({"effects": [simple], "costs": costs})).is_equal(
+			"verb.dodge.power +1"
+		)
+	assert_str(EffectsSummary.summarize_skill({"effects": [simple]})).is_equal(
+		"verb.dodge.power +1"
+	)
+	assert_str(EffectsSummary.summarize_skill({"effects": [], "costs": {"mana": 3}})).is_equal(
+		"3 mana"
+	)
+
+
+func test_summarize_skill_with_no_readable_effects_is_empty() -> void:
+	assert_str(EffectsSummary.summarize_skill({"effects": [{"target": ""}]})).is_empty()
+	assert_str(EffectsSummary.summarize_skill({})).is_empty()
 
 
 ## `EffectsSummary.VERB_TRIPLE_LEN` aliases the contract's width; this guards
