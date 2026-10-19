@@ -10,7 +10,12 @@ motif's own pattern reaches (``window.window_turns``), never on the clock
 (D-WALL, #442). Alongside those it keeps one superset window per actor, spanning
 the widest loaded motif's turns. That is the window that gets persisted (issue
 #44): every per-motif window is a subset of it, so reloading one row per actor
-reconstructs them all.
+reconstructs them all. For a mineable body it also keeps the newest
+``window.MINING_WINDOW_EVENTS`` own events, the play the miner reads (#773);
+those are older than every motif's reach, so no matching window ever sees them.
+
+A subject is the acting body, plus any NPC that watched (D-NPC). A player or an
+enemy that merely watched folds nothing (#773).
 """
 
 from __future__ import annotations
@@ -26,7 +31,8 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker, TrackedState
-from isekai_oracle.motifs.window import trim_to_turns, window_turns
+from isekai_oracle.domain import social
+from isekai_oracle.motifs.window import trim_persisted, trim_to_turns, window_turns
 
 # The modules, not their names: motif_tracker_service imports motifs.tracker,
 # which initialises the motifs package, which imports this module. Binding
@@ -86,7 +92,9 @@ class MotifEngine:
 
         One superset window per actor rather than one per ``(actor, motif)``:
         every motif's window is a subset of this one, so reloading it can
-        reconstruct them all (``seed_windows``).
+        reconstruct them all (``seed_windows``). A mineable body's persisted
+        window also keeps the mining floor (``window.MINING_WINDOW_EVENTS``,
+        #773), which is an event count and not folded into this value.
         """
         return self._max_window_turns
 
@@ -127,14 +135,14 @@ class MotifEngine:
         return [compiled.motif.id for compiled in added]
 
     def ingest(self, event: Event) -> IngestResult:
-        """Fold one event into every subject's windows: the actor, and anyone who watched.
+        """Fold one event into every subject's windows: the actor, and any NPC who watched.
 
         An NPC runs the player's engine (D-NPC), so watching a pattern is how it
         learns one -- ``event.observers`` names who was close enough to see, and
-        each of them accrues the event in windows of their own. The acting
-        actor's own path is unchanged: with no observers (every event written
-        before C4, and most since) ``_subjects`` is a one-element list and this
-        does exactly what it did before.
+        each NPC among them accrues the event in windows of their own. A player
+        or an enemy that only watched folds nothing: it did not play the event
+        (#773). The acting actor's own path is unchanged: with no NPC observers
+        ``_subjects`` is a one-element list.
         """
         crossings: list[MotifCrossing] = []
         hits: list[tuple[str, str]] = []
@@ -163,7 +171,12 @@ class MotifEngine:
                 if crossing is not None:
                     crossings.append(crossing)
 
-            _append_trimmed(self._persist_windows.setdefault(subject, deque()), event, self._max_window_turns)
+            _append_trimmed(
+                self._persist_windows.setdefault(subject, deque()),
+                event,
+                self._max_window_turns,
+                persisted_for=subject,
+            )
         return IngestResult(crossings=crossings, hits=hits, fires=fires)
 
     def seed(self, states: dict[tuple[str, str], TrackedState]) -> None:
@@ -259,7 +272,12 @@ class MotifEngine:
 
 
 def _subjects(event: Event) -> list[str]:
-    """Everyone this event counts for: the actor, then each distinct observer.
+    """Everyone this event counts for: the actor, then each distinct NPC observer.
+
+    Only an NPC learns by watching (D-NPC, ``social.learns_by_watching``); a
+    player or an enemy in perception range did not play the event, and folding
+    it in let a player score an enemy's strikes as its own (#773). The
+    evaluators match only one body's own steps, so no pattern is lost.
 
     Order is the actor first and observers in the order the game reported them,
     so a replay of one stream produces one sequence of crossings. De-duplicated
@@ -268,12 +286,12 @@ def _subjects(event: Event) -> list[str]:
     """
     subjects = [event.actor]
     for observer in event.observers:
-        if observer not in subjects:
+        if observer not in subjects and social.learns_by_watching(observer):
             subjects.append(observer)
     return subjects
 
 
-def _append_trimmed(window: deque[Event], event: Event, turns: int) -> None:
+def _append_trimmed(window: deque[Event], event: Event, turns: int, *, persisted_for: str | None = None) -> None:
     """Insert the event at its t_ticks-ordered position, then trim each body to ``turns`` of its own.
 
     A reconnect can replay a buffered batch older than what a live batch already folded (#105),
@@ -284,12 +302,14 @@ def _append_trimmed(window: deque[Event], event: Event, turns: int) -> None:
 
     The trim counts turns, not ticks (#442): ``trim_to_turns`` anchors each body on its own
     highest turn, so a late replayed event is measured against the body's true newest.
+    ``persisted_for`` names the owner of a persisted window, which keeps the mining floor
+    too (``trim_persisted``, #773); a per-motif matching window passes nothing.
     """
     index = len(window)
     while index > 0 and window[index - 1].t_ticks > event.t_ticks:
         index -= 1
     window.insert(index, event)
-    kept = trim_to_turns(window, turns)
+    kept = trim_to_turns(window, turns) if persisted_for is None else trim_persisted(window, turns, persisted_for)
     if len(kept) != len(window):
         window.clear()
         window.extend(kept)

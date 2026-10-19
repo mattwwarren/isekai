@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -33,6 +34,7 @@ from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.window import MINING_WINDOW_EVENTS
 from isekai_oracle.services import actor_window_service, motif_tracker_service
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
 from isekai_oracle.tests.helpers.events import interval_ticks, make_ctx, make_event
@@ -186,8 +188,12 @@ class TestTrimOnWrite:
     async def test_events_older_than_the_largest_window_in_turns_are_dropped_on_write(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """The row is a bounded window, not an event log; nothing outside every motif survives."""
-        actor = actor_factory()
+        """The row is a bounded window, not an event log; nothing outside every motif survives.
+
+        A hostile body, so the plain turn trim shows: a mineable body's row also
+        keeps the mining floor (#773, ``TestMiningFloorOnWrite``).
+        """
+        actor = f"enemy:{uuid4()}"
         engine = MotifEngine(load_shipped_motifs())
         stale, fresh = _turn_crouch(actor, 0), _turn_crouch(actor, WIDEST_WINDOW_TURNS + 1)
 
@@ -233,8 +239,11 @@ class TestTrimOnWrite:
     async def test_an_unstamped_event_is_kept_until_its_body_logs_a_stamped_one(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """Unknown history no matcher can use (D-WALL) ends the backwards walk."""
-        actor = actor_factory()
+        """Unknown history no matcher can use (D-WALL) ends the backwards walk.
+
+        A hostile body, so the mining floor does not keep the older legacy event (#773).
+        """
+        actor = f"enemy:{uuid4()}"
         engine = MotifEngine(load_shipped_motifs())
         legacy = [_unstamped_crouch(actor, 0), _unstamped_crouch(actor, 100)]
         stamped = _crouch(actor, 200, actor_turn=0)
@@ -252,8 +261,11 @@ class TestTrimOnWrite:
     async def test_a_watched_bodys_events_are_trimmed_against_that_bodys_own_turns(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """An observer's row holds another body's events (D-NPC); each body's turns count separately."""
-        watcher, actor = actor_factory(), actor_factory()
+        """An observer's row holds another body's events (D-NPC); each body's turns count separately.
+
+        The watcher is an NPC: only an NPC folds an event it merely watched (#773).
+        """
+        watcher, actor = f"npc:persona:{uuid4()}", actor_factory()
         engine = MotifEngine(load_shipped_motifs())
         own = _crouch(watcher, 0, actor_turn=0)
         watched = [
@@ -266,6 +278,45 @@ class TestTrimOnWrite:
         row = await _window_row(session, watcher)
         assert row is not None
         assert [doc["id"] for doc in row.events] == [own.id, watched[1].id, watched[2].id]
+
+
+class TestMiningFloorOnWrite:
+    """A mineable body's row keeps its newest ``MINING_WINDOW_EVENTS`` own events (#773).
+
+    The miner reads only an actor's own events and needs forty of them, which
+    nine turns could never hold. The write-through re-trims the merge of two
+    workers' views, so it has to apply the same floor the engine does or the
+    row would drop what the engine kept.
+    """
+
+    @staticmethod
+    async def _ingest_sixty_turns_on_two_engines(session: AsyncSession, actor: str) -> list[Event]:
+        events = [_turn_crouch(actor, turn) for turn in range(60)]
+        await MotifEngine(load_shipped_motifs()).ingest_batch(session, events[:30])
+        await MotifEngine(load_shipped_motifs()).ingest_batch(session, events[30:])
+        return events
+
+    @pytest.mark.asyncio
+    async def test_a_players_row_keeps_its_newest_forty_own_events_through_the_merge(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+
+        events = await self._ingest_sixty_turns_on_two_engines(session, actor)
+
+        row = await _window_row(session, actor)
+        assert row is not None
+        assert [doc["id"] for doc in row.events] == [event.id for event in events[-MINING_WINDOW_EVENTS:]]
+
+    @pytest.mark.asyncio
+    async def test_a_hostile_row_is_not_extended(self, session: AsyncSession) -> None:
+        actor = f"enemy:{uuid4()}"
+
+        events = await self._ingest_sixty_turns_on_two_engines(session, actor)
+
+        row = await _window_row(session, actor)
+        assert row is not None
+        assert [doc["id"] for doc in row.events] == [event.id for event in events[-(WIDEST_WINDOW_TURNS + 1) :]]
 
 
 class TestLoadAll:
