@@ -59,7 +59,8 @@ static func summarize_skill(skill: Dictionary) -> String:
 	var effects_line := summarize(effects as Array) if effects is Array else ""
 	if not effects_line.is_empty():
 		parts.append(effects_line)
-	var mana := EffectInterpreter._mana_cost(skill)
+	var costs: Variant = skill.get("costs", {})
+	var mana := float((costs as Dictionary).get("mana", 0.0)) if costs is Dictionary else 0.0
 	if mana > 0.0:
 		parts.append("%s mana" % _number(mana))
 	return MANA_SEPARATOR.join(parts)
