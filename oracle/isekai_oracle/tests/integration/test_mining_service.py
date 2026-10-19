@@ -35,8 +35,10 @@ from isekai_oracle.models.mining_job import MiningJob, MiningJobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.compiler import compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
+from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.window import MINING_WINDOW_EVENTS
 from isekai_oracle.services import mining_service
-from isekai_oracle.tests.helpers.events import make_event
+from isekai_oracle.tests.helpers.events import make_event, make_turn_event
 from isekai_oracle.tests.helpers.invention import StubClient, _make_job
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
 from isekai_oracle.tests.helpers.mining import (
@@ -69,13 +71,32 @@ SHIPPED_PATTERN_DOC: dict[str, Any] = {
 }
 
 
+HOSTILE = "enemy:hollow-1"
+
+
 def actor() -> str:
     return f"player:{uuid4().hex[:8]}"
 
 
-def window(count: int) -> list[Event]:
-    """A synthetic window of ``count`` events, for the scheduling gate only."""
-    return [make_event(id=f"event:{index:04d}", t_ticks=index * 100, verb="dodge") for index in range(count)]
+def window(count: int, owner: str, *, start: int = 0) -> list[Event]:
+    """A synthetic window of ``count`` of ``owner``'s own events, for the scheduling gate only.
+
+    The miner counts only the actor's own events (#773), so the window names its
+    owner. ``start`` offsets the ids and the clock, for a second window that is
+    newer than the first.
+    """
+    return [
+        make_event(id=f"event:{index:04d}", actor=owner, t_ticks=index * 100, verb="dodge")
+        for index in range(start, start + count)
+    ]
+
+
+def watched(count: int, owner: str, *, start: int = 0) -> list[Event]:
+    """``count`` events another body acted while ``owner`` watched: never ``owner``'s own play."""
+    return [
+        make_event(id=f"watched:{index:04d}", actor=HOSTILE, t_ticks=index * 100 + 50, observers=[owner])
+        for index in range(start, start + count)
+    ]
 
 
 @pytest.fixture
@@ -238,7 +259,7 @@ class TestMaybeSchedule:
         serve_motif(json.dumps(NOVEL_DOC))
         owner = actor()
 
-        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS))
+        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner))
         await mining_service.drain_jobs()
 
         assert job_id is not None
@@ -248,7 +269,7 @@ class TestMaybeSchedule:
     async def test_a_short_window_schedules_nothing(self, session: AsyncSession) -> None:
         owner = actor()
 
-        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS - 1))
+        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS - 1, owner))
 
         assert job_id is None
         assert await _job_count(session, owner) == 0
@@ -267,7 +288,7 @@ class TestMaybeSchedule:
         """One mining call per actor at a time: the second window has nothing new to say yet."""
         serve_motif(json.dumps(NOVEL_DOC))
         owner = actor()
-        events = window(mining_service.MINING_MIN_EVENTS)
+        events = window(mining_service.MINING_MIN_EVENTS, owner)
 
         first = await mining_service.maybe_schedule(session, owner, events)
         second = await mining_service.maybe_schedule(session, owner, events)
@@ -290,7 +311,7 @@ class TestMaybeSchedule:
         """
         serve_motif(json.dumps(NOVEL_DOC))
         owner = actor()
-        events = window(mining_service.MINING_MIN_EVENTS)
+        events = window(mining_service.MINING_MIN_EVENTS, owner)
 
         await mining_service.maybe_schedule(session, owner, events)
         await mining_service.drain_jobs()
@@ -306,7 +327,7 @@ class TestMaybeSchedule:
         assert no_backoff is None
         serve_motif(TimeoutError("the model never answered"))
         owner = actor()
-        events = window(mining_service.MINING_MIN_EVENTS)
+        events = window(mining_service.MINING_MIN_EVENTS, owner)
 
         await mining_service.maybe_schedule(session, owner, events)
         await mining_service.drain_jobs()
@@ -320,7 +341,7 @@ class TestMaybeSchedule:
         """``last_mined_t_ms`` is what stops the same play being mined on every batch."""
         serve_motif(json.dumps(NOVEL_DOC))
         owner = actor()
-        events = window(mining_service.MINING_MIN_EVENTS)
+        events = window(mining_service.MINING_MIN_EVENTS, owner)
 
         await mining_service.maybe_schedule(session, owner, events)
         await mining_service.drain_jobs()
@@ -329,6 +350,143 @@ class TestMaybeSchedule:
 
         assert again is None
         assert await _job_count(session, owner) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_hostile_body_is_never_mined(self, session: AsyncSession) -> None:
+        """A mined motif is world-wide, so an enemy's habits must never become one (#773)."""
+        owner = f"enemy:hollow-{uuid4().hex[:8]}"
+
+        assert await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner)) is None
+        assert await _job_count(session, owner) == 0
+
+    @pytest.mark.asyncio
+    async def test_an_npc_body_is_never_mined(self, session: AsyncSession) -> None:
+        owner = f"npc:persona:{uuid4().hex[:8]}"
+
+        assert await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner)) is None
+        assert await _job_count(session, owner) == 0
+
+    @pytest.mark.asyncio
+    async def test_an_unprefixed_actor_is_mined(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """The gate is a negative test: only ``enemy:`` and ``npc:`` ids are refused.
+
+        Production ids are always prefixed by the authority, so this is exact
+        there; an id of no known shape is treated as a body worth mining.
+        """
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = f"actor:{uuid4().hex[:8]}"
+
+        job_id = await mining_service.maybe_schedule(session, owner, window(mining_service.MINING_MIN_EVENTS, owner))
+        await mining_service.drain_jobs()
+
+        assert job_id is not None
+        assert await _job_count(session, owner) == 1
+
+    @pytest.mark.asyncio
+    async def test_events_the_actor_only_watched_do_not_count_toward_the_gate(self, session: AsyncSession) -> None:
+        owner = actor()
+        events = sorted([*window(30, owner), *watched(30, owner)], key=lambda event: event.t_ticks)
+
+        assert await mining_service.maybe_schedule(session, owner, events) is None
+        assert await _job_count(session, owner) == 0
+
+    @pytest.mark.asyncio
+    async def test_the_job_window_holds_only_the_actors_own_events(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        own = window(mining_service.MINING_MIN_EVENTS, owner)
+        events = sorted([*own, *watched(10, owner)], key=lambda event: event.t_ticks)
+
+        job_id = await mining_service.maybe_schedule(session, owner, events)
+        await mining_service.drain_jobs()
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert [doc["id"] for doc in job.window_json] == [event.id for event in own]
+
+    @pytest.mark.asyncio
+    async def test_last_mined_watermark_follows_own_events(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """A newer watched event neither sets the watermark nor re-triggers mining."""
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        own = window(mining_service.MINING_MIN_EVENTS, owner)
+
+        await mining_service.maybe_schedule(session, owner, [*own, *watched(1, owner, start=1000)])
+        await mining_service.drain_jobs()
+        again = await mining_service.maybe_schedule(session, owner, [*own, *watched(1, owner, start=2000)])
+        await mining_service.drain_jobs()
+
+        state = await _mining_state(session, owner)
+        assert state is not None
+        assert state.last_mined_t_ms == max(event.t_ticks for event in own)
+        assert again is None
+        assert await _job_count(session, owner) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_window_needs_forty_new_own_events_to_be_mined_again(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        """The persisted window always holds forty own events now, so only new ones count (#773)."""
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        minimum = mining_service.MINING_MIN_EVENTS
+
+        first = await mining_service.maybe_schedule(session, owner, window(minimum, owner))
+        await mining_service.drain_jobs()
+        too_few_new = await mining_service.maybe_schedule(session, owner, window(minimum, owner, start=10))
+        await mining_service.drain_jobs()
+        enough_new = await mining_service.maybe_schedule(session, owner, window(minimum, owner, start=minimum))
+        await mining_service.drain_jobs()
+
+        assert first is not None
+        assert too_few_new is None
+        assert enough_new is not None
+        assert await _job_count(session, owner) == 2
+
+
+def test_the_retained_depth_covers_the_gate() -> None:
+    """The engine keeps enough of a player's own events for the miner to ever fire (#773)."""
+    assert MINING_WINDOW_EVENTS >= mining_service.MINING_MIN_EVENTS
+
+
+class TestTheEnginesWindowFeedsTheMiner:
+    """The persisted window the link hands the miner reaches the gate on a player's own play (#773)."""
+
+    TURNS = 43
+
+    @pytest.mark.asyncio
+    async def test_forty_three_own_turns_make_maybe_schedule_fire_for_a_player(
+        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+    ) -> None:
+        serve_motif(json.dumps(NOVEL_DOC))
+        owner = actor()
+        engine = MotifEngine(load_shipped_motifs())
+        for turn in range(self.TURNS):
+            engine.ingest(make_turn_event(turn, actor=owner))
+
+        job_id = await mining_service.maybe_schedule(session, owner, engine.actor_windows([owner])[owner])
+        await mining_service.drain_jobs()
+
+        assert job_id is not None
+        assert await _job_count(session, owner) == 1
+
+    @pytest.mark.asyncio
+    async def test_the_same_stream_with_only_watched_events_does_not(self, session: AsyncSession) -> None:
+        """A legacy row polluted with watched play: an engine after #773 never folds these itself."""
+        owner = actor()
+        engine = MotifEngine(load_shipped_motifs())
+        engine.seed_windows(
+            {owner: [make_turn_event(turn, actor=HOSTILE, observers=[owner]) for turn in range(self.TURNS)]}
+        )
+
+        assert await mining_service.maybe_schedule(session, owner, engine.actor_windows([owner])[owner]) is None
+        assert await _job_count(session, owner) == 0
 
 
 class TestFixtureFlowToAccepted:

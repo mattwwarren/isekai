@@ -46,6 +46,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import mined_motifs_total
 from isekai_oracle.db import session as db_session
 from isekai_oracle.db.locking import lock_or_create_rows
+from isekai_oracle.domain import social
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import MINING_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
@@ -118,23 +119,38 @@ def default_model_client() -> ModelClient:
 async def maybe_schedule(session: AsyncSession, actor: str, events: Sequence[Event]) -> UUID | None:
     """Offer one actor's window to the miner, returning a job id if this one earned a call.
 
-    Three gates, cheapest first. A window shorter than ``MINING_MIN_EVENTS`` has
-    not shown enough play to mine. A window whose newest event is not newer than
-    ``last_mined_t_ms`` is play that has already been mined -- without that the
-    same window would be re-mined on every batch, which is a model call per
-    frame. And an actor with a job already in flight is left alone, because the
-    answer to the question already being asked is not in yet.
+    Only the actor's own events count: a persisted window can still hold
+    events the actor merely watched (a row written before #773), and those are
+    someone else's play. Everything below -- the gates, the watermark, the job
+    window and so the summary -- reads only ``own``.
+
+    Four gates, cheapest first. An ``enemy:`` or ``npc:`` actor is never mined
+    (``social.is_hostile_or_npc``): a mined motif is world-wide, so a hostile's
+    or an NPC's habits must not become one. Fewer than ``MINING_MIN_EVENTS``
+    own events have not shown enough play to mine. Fewer than
+    ``MINING_MIN_EVENTS`` own events newer than ``last_mined_t_ms`` is play
+    that has mostly been mined already -- the engine keeps that many own events
+    in the window permanently (``motifs.window.MINING_WINDOW_EVENTS``), so
+    without counting only new ones the same window would be re-mined on every
+    batch, which is a model call per frame. And an actor with a job already in
+    flight is left alone, because the answer to the question already being
+    asked is not in yet.
 
     The state row is locked, not merely read: two concurrent batches for one
     actor would otherwise both see no job in flight and both enqueue.
     """
-    if len(events) < MINING_MIN_EVENTS:
+    if social.is_hostile_or_npc(actor):
         return None
 
-    newest = max(event.t_ticks for event in events)
+    own = [event for event in events if event.actor == actor]
+    if len(own) < MINING_MIN_EVENTS:
+        return None
+
+    newest = max(event.t_ticks for event in own)
     locked = await lock_or_create_rows(session, ActorMiningState, ["actor"], [{"actor": actor}])
     state = locked[(actor,)]
-    if state.last_mined_t_ms is not None and newest <= state.last_mined_t_ms:
+    watermark = state.last_mined_t_ms
+    if watermark is not None and len([event for event in own if event.t_ticks > watermark]) < MINING_MIN_EVENTS:
         await session.commit()
         return None
 
@@ -146,7 +162,7 @@ async def maybe_schedule(session: AsyncSession, actor: str, events: Sequence[Eve
     # moment a call is made about it, and a job that ends up rejected or failed
     # must not leave the same window free to be asked about again immediately.
     state.last_mined_t_ms = newest
-    return await enqueue(session, actor, settings.world_id, events)
+    return await enqueue(session, actor, settings.world_id, own)
 
 
 async def enqueue(session: AsyncSession, actor: str, world: str, events: Sequence[Event]) -> UUID:
