@@ -512,12 +512,12 @@ prompt hash. The flag-on prompt is pinned by
   is refused, and a refusal can close-loop the link (as the capabilities
   paragraph under Floors records). Exposure is confined to a development
   server, because `validate_config` refuses `ISEKAI_TYPED_EFFECTS` in
-  production and warns only in an allowlisted development environment when
+  production and warns only with `ENVIRONMENT=dev` and
   `ISEKAI_EFFECTS_DEV_OPT_IN=true` with `ORACLE_MODEL_MODE=live`.
   `contract/README.md` "Typed strikes and resistance" records it.
 - `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` with
   `ORACLE_MODEL_MODE=live` in production (`ENVIRONMENT=production`) and
-  warns at startup only in an allowlisted development environment when
+  warns at startup only with `ENVIRONMENT=dev` and
   `ISEKAI_EFFECTS_DEV_OPT_IN=true`: the flag is for a single-tenant
   development server only. Keep it off in production until tenant routing,
   isolated-process allowlisting and an audited ungrant migration are enforced
@@ -590,8 +590,8 @@ list appears twice, once per setting, on purpose.
   `ORACLE_MODEL_MODE=recorded`. Live mode refuses it in production
   (`ENVIRONMENT=production`) until tenant-scoped rollout, isolated-process
   allowlisting, shadow-mode candidate logging and an audited ungrant/rollback
-  procedure are enforced, and warns only in an allowlisted development
-  environment when `ISEKAI_EFFECTS_DEV_OPT_IN=true` (a single-tenant
+  procedure are enforced, and warns only with `ENVIRONMENT=dev` and
+  `ISEKAI_EFFECTS_DEV_OPT_IN=true` (a single-tenant
   development server only). Both settings on are reachable in live mode
   outside production with that opt-in; each warns on its own. On a dev database, rolling back a
   granted shape is a data reset. Startup logs it once at INFO on

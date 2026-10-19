@@ -71,8 +71,8 @@ The current reports apply this distinction:
   measured for types: the game reads none until B4 (#700).
 - `validate_config` refuses the typed-effects and shape-effects settings with
   `ORACLE_MODEL_MODE=live` in production (`ENVIRONMENT=production`) and warns
-  only in an allowlisted development environment when
-  `ISEKAI_EFFECTS_DEV_OPT_IN=true` (a single-tenant development server only). In
+  only with `ENVIRONMENT=dev` and `ISEKAI_EFFECTS_DEV_OPT_IN=true` (a
+  single-tenant development server only). In
   production, before an isolated, explicitly allowlisted tenant process is
   enabled after runtime tenant routing and ungrant controls exist, run a
   read-only inventory of `skills.skill_json` rows carrying `damage_type` and retain the

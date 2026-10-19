@@ -15,7 +15,23 @@ MIN_OFFER_DEADLINE_S = 0.25
 Duplicated rather than imported, because ``offer_service`` imports this module
 through ``invention.service``; ``tests/unit/test_config.py`` pins the two equal."""
 
-LIVE_EFFECTS_DEVELOPMENT_ENVIRONMENTS = frozenset({"local", "test", "staging"})
+EFFECTS_DEV_OPT_IN_ENV = "ISEKAI_EFFECTS_DEV_OPT_IN"
+LIVE_EFFECTS_DEVELOPMENT_ENVIRONMENTS = frozenset({"dev"})
+
+_EFFECT_GATE_METADATA = (
+    (
+        "typed_effects",
+        "ISEKAI_TYPED_EFFECTS",
+        "typed-grant",
+        "a granted typed skill is never edited, and turning the flag off leaves granted skills in place",
+    ),
+    (
+        "shape_effects",
+        "ISEKAI_SHAPE_EFFECTS",
+        "shape-grant",
+        "a granted shape is never edited, and turning the flag off leaves granted shapes in place",
+    ),
+)
 
 
 class ConfigurationError(ValueError):
@@ -135,8 +151,8 @@ class Settings(BaseSettings):
             "to before, and a typed skill the model emits anyway is refused as today; on, heat, chill and shock "
             "are offered (dark and light stay disabled, contract.common.DISABLED_DAMAGE_TYPES). Refused at startup "
             "with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. With "
-            "ORACLE_MODEL_MODE=live, startup warns in an allowlisted development environment when "
-            "ISEKAI_EFFECTS_DEV_OPT_IN=true (for a single-tenant development server only) and refuses in "
+            "ORACLE_MODEL_MODE=live, startup warns in the explicit ENVIRONMENT=dev development deployment when "
+            f"{EFFECTS_DEV_OPT_IN_ENV}=true (for a single-tenant development server only) and refuses in "
             "production (ENVIRONMENT=production) until tenant routing, isolated-process "
             "allowlisting and an audited ungrant procedure are enforced by runtime configuration. A granted "
             "typed skill is never edited, and turning the flag off leaves granted skills in place, so enabling "
@@ -152,8 +168,8 @@ class Settings(BaseSettings):
             "before, and a shape reply the model emits anyway is refused by the live client's schema check; the "
             "validator, the budget and the link's capability gate judge a shape the same either way. Refused at "
             "startup with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. With "
-            "ORACLE_MODEL_MODE=live, startup warns in an allowlisted development environment when "
-            "ISEKAI_EFFECTS_DEV_OPT_IN=true (for a single-tenant development server only) and refuses in "
+            "ORACLE_MODEL_MODE=live, startup warns in the explicit ENVIRONMENT=dev development deployment when "
+            f"{EFFECTS_DEV_OPT_IN_ENV}=true (for a single-tenant development server only) and refuses in "
             "production (ENVIRONMENT=production) until tenant-scoped rollout, "
             "isolated-process allowlisting, shadow-mode candidate logging and an audited ungrant/rollback "
             "procedure are enforced. A granted shape is never edited, and turning the flag off leaves granted "
@@ -161,11 +177,11 @@ class Settings(BaseSettings):
             "flag-on prompt exist"
         ),
     )
-    effects_dev_opt_in: bool = Field(
+    effects_dev_opt_in: bool = Field(  # type: ignore[literal-required]
         default=False,
-        alias="ISEKAI_EFFECTS_DEV_OPT_IN",
+        alias=EFFECTS_DEV_OPT_IN_ENV,
         description=(
-            "Explicitly permit live typed or shape effects in an allowlisted development environment; "
+            "Explicitly permit live typed or shape effects in the ENVIRONMENT=dev development deployment; "
             "never permits either setting in production"
         ),
     )
@@ -522,8 +538,8 @@ class Settings(BaseSettings):
         Live mode is the only mode that can run either flag, and a granted typed
         or shape skill is never edited. Production refuses to start with one on
         until tenant routing, isolated-process allowlisting and an audited
-        ungrant procedure are enforced by runtime configuration. Only an
-        explicitly allowlisted development environment with the separate
+        ungrant procedure are enforced by runtime configuration. Only the
+        explicit ENVIRONMENT=dev development deployment with the separate
         positive opt-in becomes a startup warning; every other environment
         refuses to start. The recorded-mode refusal, which is about a missing
         recording and not about the environment, stays in
@@ -534,53 +550,28 @@ class Settings(BaseSettings):
         production = self.environment == "production"
         development = self.environment in LIVE_EFFECTS_DEVELOPMENT_ENVIRONMENTS
         opted_in = getattr(self, "effects_dev_opt_in", False)
-        if self.typed_effects:
+        for flag_field, env_name, grant_word, persistence_word in _EFFECT_GATE_METADATA:
+            if not getattr(self, flag_field):
+                continue
             if production:
                 errors.append(
-                    "ISEKAI_TYPED_EFFECTS=true is unavailable in production (ENVIRONMENT=production): "
-                    "tenant routing, isolated-process allowlisting, and an audited typed-grant ungrant "
-                    "procedure are not enforced by runtime configuration; keep the gate off until those "
-                    "controls exist"
+                    f"{env_name}=true is unavailable in production (ENVIRONMENT=production): tenant routing, "
+                    f"isolated-process allowlisting, and an audited {grant_word} ungrant procedure are not "
+                    "enforced by runtime configuration; keep the gate off until those controls exist"
                 )
             elif not development:
                 errors.append(
-                    f"ISEKAI_TYPED_EFFECTS=true is unavailable for ENVIRONMENT={self.environment}: "
-                    "live effects require an allowlisted development environment and "
-                    "ISEKAI_EFFECTS_DEV_OPT_IN=true"
+                    f"{env_name}=true is unavailable for ENVIRONMENT={self.environment}: live effects require "
+                    f"the explicit ENVIRONMENT=dev development deployment and {EFFECTS_DEV_OPT_IN_ENV}=true"
                 )
             elif not opted_in:
-                errors.append("ISEKAI_TYPED_EFFECTS=true requires ISEKAI_EFFECTS_DEV_OPT_IN=true outside production")
+                errors.append(f"{env_name}=true requires {EFFECTS_DEV_OPT_IN_ENV}=true in ENVIRONMENT=dev")
             else:
                 warnings.append(
-                    "ISEKAI_TYPED_EFFECTS=true with ORACLE_MODEL_MODE=live - for a single-tenant development "
-                    "server only; production refuses to start with this flag because tenant routing, "
-                    "isolated-process allowlisting, and an audited typed-grant ungrant procedure are not "
-                    "enforced by runtime configuration; a granted typed skill is never edited, and turning "
-                    "the flag off leaves granted skills in place"
-                )
-        if self.shape_effects:
-            if production:
-                errors.append(
-                    "ISEKAI_SHAPE_EFFECTS=true is unavailable in production (ENVIRONMENT=production): "
-                    "tenant routing, isolated-process allowlisting, and an audited shape-grant ungrant "
-                    "procedure are not enforced by runtime configuration; keep the gate off until those "
-                    "controls exist"
-                )
-            elif not development:
-                errors.append(
-                    f"ISEKAI_SHAPE_EFFECTS=true is unavailable for ENVIRONMENT={self.environment}: "
-                    "live effects require an allowlisted development environment and "
-                    "ISEKAI_EFFECTS_DEV_OPT_IN=true"
-                )
-            elif not opted_in:
-                errors.append("ISEKAI_SHAPE_EFFECTS=true requires ISEKAI_EFFECTS_DEV_OPT_IN=true outside production")
-            else:
-                warnings.append(
-                    "ISEKAI_SHAPE_EFFECTS=true with ORACLE_MODEL_MODE=live - for a single-tenant development "
-                    "server only; production refuses to start with this flag because tenant routing, "
-                    "isolated-process allowlisting, and an audited shape-grant ungrant procedure are not "
-                    "enforced by runtime configuration; a granted shape is never edited, and turning the "
-                    "flag off leaves granted shapes in place"
+                    f"{env_name}=true with ORACLE_MODEL_MODE=live - for a single-tenant development server "
+                    "only; production refuses to start with this flag because tenant routing, "
+                    f"isolated-process allowlisting, and an audited {grant_word} ungrant procedure are not "
+                    f"enforced by runtime configuration; {persistence_word}"
                 )
 
     def _validate_production_config(self, errors: list[str], warnings: list[str]) -> None:
