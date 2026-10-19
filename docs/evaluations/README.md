@@ -69,10 +69,12 @@ The current reports apply this distinction:
   `damage_type`. A typed skill's balance verdict is its untyped twin's (the
   balance check's enemy resists nothing), and implemented or reachable is not
   measured for types: the game reads none until B4 (#700).
-- `validate_config` refuses the typed-effects setting in every deployment.
-  Before an isolated, explicitly allowlisted tenant process is enabled after
-  runtime tenant routing and ungrant controls exist, run a read-only
-  inventory of `skills.skill_json` rows carrying `damage_type` and retain the
+- `validate_config` refuses the typed-effects and shape-effects settings with
+  `ORACLE_MODEL_MODE=live` in production (`ENVIRONMENT=production`) and warns
+  on any other environment (a single-tenant development server only). In
+  production, before an isolated, explicitly allowlisted tenant process is
+  enabled after runtime tenant routing and ungrant controls exist, run a
+  read-only inventory of `skills.skill_json` rows carrying `damage_type` and retain the
   grant ids; a reviewed migration is required to ungrant any affected row.
 Future transcript reviews should use the same rubric before recommending a
 prompt, model, or gameplay change.

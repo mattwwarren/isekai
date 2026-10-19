@@ -510,15 +510,20 @@ prompt hash. The flag-on prompt is pinned by
   `damage_type`. `Event` is `extra="forbid"`, so deploy the oracle on every
   instance first and game builds after: a game emitting it to an older oracle
   is refused, and a refusal can close-loop the link (as the capabilities
-  paragraph under Floors records). Exposure today is nil, because
-  `validate_config` refuses `ISEKAI_TYPED_EFFECTS` in every deployment.
+  paragraph under Floors records). Exposure is confined to a development
+  server, because `validate_config` refuses `ISEKAI_TYPED_EFFECTS` in
+  production and warns on any other environment with `ORACLE_MODEL_MODE=live`.
   `contract/README.md` "Typed strikes and resistance" records it.
-- `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment.
-  Keep it off until tenant routing, isolated-process allowlisting and an
-  audited ungrant migration are enforced by runtime configuration. Before
-  enabling that process, run this read-only dry run and save its output; the
-  stored `id`, `actor`, `granted_at`, `prompt_hash` and `skill_json` identify
-  every affected grant:
+- `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` with
+  `ORACLE_MODEL_MODE=live` in production (`ENVIRONMENT=production`) and
+  warns at startup on any other environment: the flag is for a single-tenant
+  development server only. Keep it off in production until tenant routing,
+  isolated-process allowlisting and an audited ungrant migration are enforced
+  by runtime configuration. On a dev database, rollback is a data reset; on
+  production, or any database that matters, rollback is the reviewed
+  migration below. Before enabling that process, run this read-only dry run
+  and save its output; the stored `id`, `actor`, `granted_at`, `prompt_hash`
+  and `skill_json` identify every affected grant:
 
   ```sql
   SELECT id, actor, granted_at, prompt_hash, skill_json
@@ -580,11 +585,13 @@ list appears twice, once per setting, on purpose.
   (#739, `api/link_capabilities.py`; A7 adds no filter of its own).
 - Recorded mode has no capture of the flag-on prompt until the operator records
   one, so `validate_config` refuses `ISEKAI_SHAPE_EFFECTS=true` with
-  `ORACLE_MODEL_MODE=recorded`. Live mode also refuses it until tenant-scoped
-  rollout, isolated-process allowlisting, shadow-mode candidate logging and an
-  audited ungrant/rollback procedure are enforced. Because
-  `validate_config` refuses `ISEKAI_TYPED_EFFECTS=true` in every deployment,
-  both settings on is reachable only in tests. Startup logs it once at INFO on
+  `ORACLE_MODEL_MODE=recorded`. Live mode refuses it in production
+  (`ENVIRONMENT=production`) until tenant-scoped rollout, isolated-process
+  allowlisting, shadow-mode candidate logging and an audited ungrant/rollback
+  procedure are enforced, and warns on any other environment (a single-tenant
+  development server only). Both settings on are reachable in live mode
+  outside production; each warns on its own. On a dev database, rolling back a
+  granted shape is a data reset. Startup logs it once at INFO on
   the `Producer gates:` line, between `ISEKAI_TYPED_EFFECTS` and
   `ISEKAI_SPAWN_ATTRIBUTES`. Enabling it is an operator decision taken after B9
   (#701) lands, those controls exist and a live flag-on recording exists.
