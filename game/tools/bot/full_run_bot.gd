@@ -24,6 +24,13 @@ const ROOM_EPSILON_PX := 64.0
 ## on, so a radius a step wide can park it a whole step short of the trigger.
 const TRIGGER_EPSILON_PX := 24.0
 const AXIS_TIE_PX := 8.0
+## How far off an axis the body may be and still count as lined up with it, for a
+## drive whose destination is not on the room-centre grid. A step moves the body
+## `PlayerActor.TURN_MOVE_STEP_PX`, so an offset between `AXIS_TIE_PX` and half a
+## step is overshot to the other side by the step that tries to close it, and the
+## body oscillates across the destination for ever. Half a step always converges.
+## Used for the stairs up, which stand in the entry room's corner (#772).
+const STEP_ALIGN_PX := PlayerActor.TURN_MOVE_STEP_PX * 0.5
 const DODGE_LEAD_MS := 180.0
 const MOVE_LEFT_ACTION := "move_left"
 const MOVE_RIGHT_ACTION := "move_right"
@@ -488,7 +495,7 @@ func _walk_to_stairs_up() -> void:
 			return
 	if not _walk_route():
 		return
-	_drive_to(stairs_up.global_position)
+	_drive_to(stairs_up.global_position, STEP_ALIGN_PX)
 
 
 func _stairs_up() -> StairsUp:
@@ -762,18 +769,18 @@ func _at_trigger(room_id: String) -> bool:
 	return actor.global_position.distance_to(center) <= TRIGGER_EPSILON_PX
 
 
-func _drive_to(destination: Vector2) -> void:
+func _drive_to(destination: Vector2, align_px: float = AXIS_TIE_PX) -> void:
 	var delta := destination - actor.global_position
 	if delta.length() <= TRIGGER_EPSILON_PX:
 		_release_movement()
 		return
 	if _arena != null:
-		_arena.turn_controller.request_player_move_step(actor, _step_direction(delta))
+		_arena.turn_controller.request_player_move_step(actor, _step_direction(delta, align_px))
 
 
-func _step_direction(delta: Vector2) -> Vector2:
+func _step_direction(delta: Vector2, align_px: float = AXIS_TIE_PX) -> Vector2:
 	var direction := Vector2.ZERO
-	if absf(delta.x) > AXIS_TIE_PX and absf(delta.y) > AXIS_TIE_PX:
+	if absf(delta.x) > align_px and absf(delta.y) > align_px:
 		# Align the smaller offset first. A body that was stopped at a doorway
 		# can be slightly off the corridor's centerline; taking the long axis
 		# first would drive into the wall and wait forever.
