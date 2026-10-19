@@ -248,11 +248,19 @@ def build_prompt(prompt_input: PromptInput) -> str:
             "and in tests whether the whole field value belongs to the supplied list of values."
             + (f" {TYPED_EFFECT_STEERING}" if typed else "")
             + (f" {SHAPE_EFFECT_STEERING}" if shape else ""),
-            "The listed numeric ranges are hard limits, not recommended strength. "
-            "A first skill should provide a small advantage: for example, about 1-3% more power, "
-            "or a modest cost, timing or range improvement. Large bonuses fail the balance simulation. "
-            "Choose varied mechanics and tradeoffs to express the skill's identity. "
-            "An evolution should grow its parent's idea with similarly modest changes. "
+            "The listed numeric ranges are hard limits. "
+            "Let a first skill make a noticeable difference: combine mechanics that reinforce the player's pattern, "
+            "and use a strong value when it gives the skill a clear identity. "
+            "Pair the advantage with a concrete loss that the player will feel, "
+            "expressed as a simple effect on a verb or attribute the player's own pattern uses; "
+            "a loss on a verb the pattern never performs is not a loss. "
+            "If the advantage only applies under a condition, put the loss under the same condition, "
+            "or keep an always-on loss small. "
+            "Do not pair a rare-condition advantage with a large permanent loss, "
+            "and do not reduce the attribute that governs the very verb you are boosting. "
+            "State the loss in the flavor in plain words, "
+            "and never state a multiplier or number in the flavor that differs from the effect values. "
+            "An evolution should grow both its parent's advantage and its cost. "
             "Include a useful simple verb effect; other effect forms may accompany it.",
             _section("The effect grammar you may speak", _as_json(effect_grammar_excerpt())),
         ]
