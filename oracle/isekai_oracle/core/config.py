@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal, NamedTuple
 
 from pydantic import Field, PrivateAttr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,6 +10,33 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from isekai_oracle.core.storage import StorageProvider
 
 MIN_OFFER_DEADLINE_S = 0.25
+EFFECTS_DEV_OPT_IN_ENV: Final = "ISEKAI_EFFECTS_DEV_OPT_IN"
+
+
+class EffectGateMetadata(NamedTuple):
+    """Metadata shared by effect-gate validation and its tests."""
+
+    field_name: str
+    env_name: str
+    grant_word: str
+    persistence_clause: str
+
+
+# One validation loop and the tests read this, so the typed and shape gates cannot drift apart.
+EFFECT_GATE_METADATA: Final[tuple[EffectGateMetadata, ...]] = (
+    EffectGateMetadata(
+        "typed_effects",
+        "ISEKAI_TYPED_EFFECTS",
+        "typed-grant",
+        "a granted typed skill is never edited, and turning the flag off leaves granted skills in place",
+    ),
+    EffectGateMetadata(
+        "shape_effects",
+        "ISEKAI_SHAPE_EFFECTS",
+        "shape-grant",
+        "a granted shape is never edited, and turning the flag off leaves granted shapes in place",
+    ),
+)
 """The offer window's floor: one collection poll (``offer_service.OFFER_POLL_INTERVAL_S``).
 
 Duplicated rather than imported, because ``offer_service`` imports this module
@@ -132,10 +159,14 @@ class Settings(BaseSettings):
             "the derived schema, the prompt, the effect grammar excerpt and every prompt hash are byte-identical "
             "to before, and a typed skill the model emits anyway is refused as today; on, heat, chill and shock "
             "are offered (dark and light stay disabled, contract.common.DISABLED_DAMAGE_TYPES). Refused at startup "
-            "with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted typed skill is "
-            "never edited, so enabling is an operator decision taken after B4 (#700) lands and a live recording "
-            "of the flag-on prompt exists. The gate remains unavailable until tenant routing, isolated-process "
-            "allowlisting and an audited ungrant procedure are enforced by runtime configuration"
+            "by default, and always with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on "
+            "prompt. With ORACLE_MODEL_MODE=live it starts, with a warning, only when "
+            f"{EFFECTS_DEV_OPT_IN_ENV}=true (a single-tenant development server only; this process is not "
+            "tenant-isolated), and never when ENVIRONMENT is exactly production, where tenant routing, "
+            "isolated-process allowlisting and an audited ungrant procedure are not enforced by runtime "
+            "configuration. A granted typed skill is never edited, and turning the flag off leaves granted "
+            "skills in place, so enabling is an operator decision taken after B4 (#700) lands and a live "
+            "recording of the flag-on prompt exists"
         ),
     )
     shape_effects: bool = Field(
@@ -146,11 +177,25 @@ class Settings(BaseSettings):
             "derived schema, the prompt, the effect grammar excerpt and every prompt hash are byte-identical to "
             "before, and a shape reply the model emits anyway is refused by the live client's schema check; the "
             "validator, the budget and the link's capability gate judge a shape the same either way. Refused at "
-            "startup with ORACLE_MODEL_MODE=recorded, which has no recording of the flag-on prompt. A granted shape "
-            "is never edited. Live mode also remains refused until tenant-scoped rollout, isolated-process "
-            "allowlisting, shadow-mode candidate logging and an audited ungrant/rollback procedure are enforced; "
-            "the operator turns this on only after B9 (#701), those controls and a live recording of the flag-on "
+            "startup by default, and always with ORACLE_MODEL_MODE=recorded, which has no recording of the "
+            "flag-on prompt. With ORACLE_MODEL_MODE=live it starts, with a warning, only when "
+            f"{EFFECTS_DEV_OPT_IN_ENV}=true (a single-tenant development server only; this process is not "
+            "tenant-isolated), and never when ENVIRONMENT is exactly production, where tenant routing, "
+            "isolated-process allowlisting and an audited ungrant procedure are not enforced by runtime "
+            "configuration. A granted shape is never edited, and turning the flag off leaves granted shapes "
+            "in place; the operator turns this on only after B9 (#701) and a live recording of the flag-on "
             "prompt exist"
+        ),
+    )
+    effects_dev_opt_in: bool = Field(
+        default=False,
+        alias=EFFECTS_DEV_OPT_IN_ENV,
+        description=(
+            "The one explicit opt-in that lets ISEKAI_TYPED_EFFECTS or ISEKAI_SHAPE_EFFECTS start with "
+            "ORACLE_MODEL_MODE=live. Default false: the flags are refused at startup without it. It is unsafe "
+            "in production and is never honored when ENVIRONMENT is exactly production, nor with "
+            "ORACLE_MODEL_MODE=recorded. This process is not tenant-isolated; the opt-in is for a "
+            "single-tenant development server only. With it on and a flag on, startup warns once per flag"
         ),
     )
     balance_gate: Literal["enforce", "record"] = Field(
@@ -449,6 +494,7 @@ class Settings(BaseSettings):
         invention prompt has no recording, so every skill invention would be a
         fixture miss. Shape effects in recorded mode is refused for the same
         reason (RFC 0012 A7), because its flag-on prompt has no recording.
+        The live-mode gates for these flags live in ``_validate_effect_gates_config``.
         """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
@@ -463,18 +509,6 @@ class Settings(BaseSettings):
                 "ISEKAI_SHAPE_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "
                 "invention prompt exists, so every skill invention would miss its fixture; "
                 "turn ISEKAI_SHAPE_EFFECTS off or use ORACLE_MODEL_MODE=live"
-            )
-        if self.typed_effects and self.oracle_model_mode == "live":
-            errors.append(
-                "ISEKAI_TYPED_EFFECTS=true is unavailable: tenant routing, isolated-process allowlisting, and an "
-                "audited typed-grant ungrant procedure are not enforced by runtime configuration; keep the gate "
-                "off until those controls exist"
-            )
-        if self.shape_effects and self.oracle_model_mode == "live":
-            errors.append(
-                "ISEKAI_SHAPE_EFFECTS=true is unavailable: tenant routing, isolated-process allowlisting, and an "
-                "audited shape-grant ungrant procedure are not enforced by runtime configuration; keep the gate "
-                "off until those controls exist"
             )
         if (
             "oracle_offer_deadline_s" in self.model_fields_set
@@ -510,6 +544,48 @@ class Settings(BaseSettings):
                 "ISEKAI_BALANCE_GATE=record - balance verdicts are recorded, not enforced; "
                 "dominant and harmful skills will be granted"
             )
+
+    def _validate_effect_gates_config(self, errors: list[str], warnings: list[str]) -> None:
+        """Gate the typed and shape producers in live mode on one explicit opt-in.
+
+        Live mode is the only mode that can run either flag, and a granted typed
+        or shape skill is never edited. A flag is refused at startup by default.
+        It starts, with a warning, only when ``ISEKAI_EFFECTS_DEV_OPT_IN`` is
+        true, and never when ``environment`` is exactly ``production``: the
+        opt-in does not apply there, and no other spelling of the environment
+        is interpreted. This process is not tenant-isolated and nothing here
+        enforces single-tenant scope; the opt-in is the operator's statement
+        that this is a single-tenant development server. The recorded-mode
+        refusal, which is about a missing recording and not about the
+        environment or the opt-in, stays in ``_validate_model_config``.
+        """
+        if self.oracle_model_mode != "live":
+            return
+        for gate in EFFECT_GATE_METADATA:
+            if not getattr(self, gate.field_name):
+                continue
+            controls = (
+                f"tenant routing, isolated-process allowlisting, and an audited {gate.grant_word} ungrant "
+                "procedure are not enforced by runtime configuration"
+            )
+            if not self.effects_dev_opt_in:
+                errors.append(
+                    f"{gate.env_name}=true with ORACLE_MODEL_MODE=live is refused without "
+                    f"{EFFECTS_DEV_OPT_IN_ENV}=true "
+                    f"and is unsafe in production: {controls}; this process is not tenant-isolated. Keep the "
+                    f"gate off, or set {EFFECTS_DEV_OPT_IN_ENV}=true on a single-tenant development server only"
+                )
+            elif self.environment == "production":
+                errors.append(
+                    f"{gate.env_name}=true is unavailable in production (ENVIRONMENT=production), and the opt-in "
+                    f"does not apply: {controls}; keep the gate off until those controls exist"
+                )
+            else:
+                warnings.append(
+                    f"{gate.env_name}=true with ORACLE_MODEL_MODE=live and {EFFECTS_DEV_OPT_IN_ENV}=true - this "
+                    "process is not tenant-isolated; the opt-in is for a single-tenant development server "
+                    f"only; production refuses to start with this flag because {controls}; {gate.persistence_clause}"
+                )
 
     def _validate_production_config(self, errors: list[str], warnings: list[str]) -> None:
         """Validate production environment configuration."""
@@ -561,6 +637,7 @@ class Settings(BaseSettings):
         self._validate_auth_config(errors, warnings)
         self._validate_storage_config(errors)
         self._validate_model_config(errors)
+        self._validate_effect_gates_config(errors, warnings)
 
         self._validate_oracle_token_config(warnings)
         self._validate_balance_gate_config(warnings)

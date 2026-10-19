@@ -161,11 +161,16 @@ while it is in `DISABLED_DAMAGE_TYPES` (`oracle/isekai_oracle/contract/common.py
 
 S1 must be deployed on every reader (oracle models, game validator, persisted-row loaders) before B4 or A3 emits a typed event, and a rollback past the first typed event is unsafe.
 
-The typed-effects producer is currently unavailable: `validate_config` refuses
-`ISEKAI_TYPED_EFFECTS=true` in every deployment. Keep it off until tenant
+The typed-effects producer is refused by default: `validate_config` refuses
+`ISEKAI_TYPED_EFFECTS=true`. It starts, with a warning, only with
+`ORACLE_MODEL_MODE=live` and the explicit opt-in `ISEKAI_EFFECTS_DEV_OPT_IN=true`
+(a single-tenant development server only; the process is not tenant-isolated),
+never when `environment` is exactly `production`, and never with
+`ORACLE_MODEL_MODE=recorded`. Keep it off in production until tenant
 routing, isolated-process allowlisting and an audited ungrant migration are
-enforced by runtime configuration. Before enabling it, save a read-only
-inventory of typed rows in `skills`. A flag flip never removes a persisted
+enforced by runtime configuration. On a dev database, rollback is a data reset.
+Before enabling it anywhere that matters, save a read-only inventory of typed
+rows in `skills`. A flag flip never removes a persisted
 grant; any ungrant must be a reviewed, coordinated migration with the affected
 row ids and game-side removal recorded.
 
@@ -978,8 +983,9 @@ that emits `resist_applied` to an older oracle gets the event refused, and
 `oracle/CLAUDE.md` records that such a refusal can close-loop the link (the
 capabilities paragraph). Rolling the oracle back below this build while a game
 build that sends `resist_applied` is installed is the same refusal. Exposure
-today is nil: typed skills exist only behind `ISEKAI_TYPED_EFFECTS`, which
-`validate_config` refuses in every deployment.
+is confined to a development server that set the opt-in: typed skills exist
+only behind `ISEKAI_TYPED_EFFECTS`, which `validate_config` refuses by default
+and never in production.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 
