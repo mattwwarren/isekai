@@ -23,8 +23,9 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,8 +37,9 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.motifs.compiler import CompiledMotif
+from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
+from isekai_oracle.motifs.loader import resolve_mined_motifs
 
 # The modules, not their names, for mining_service in particular: it imports
 # this module back (it calls add_mined_motif when a motif activates), so the two
@@ -73,6 +75,22 @@ class ActorDelivery:
 
     pending: dict[int, str] = field(default_factory=dict)
     sent_skill_ids: set[str] = field(default_factory=set)
+
+
+class OwedGrant(NamedTuple):
+    """One grant this link owes a game: the actor it belongs to, the skill, and its trigger's mined document.
+
+    ``motif`` is set only when ``skill.trigger`` is a ``mined:`` id whose active
+    ``mined_motif`` row resolved and compiled to a document of that same id
+    (#781), so the game can evaluate a motif it has never seen; a shipped
+    trigger carries none, and neither does a mined one that could not be
+    resolved. The capability gate may still strip it (``filter_grants``). A
+    NamedTuple, so index access and a two-field build keep working.
+    """
+
+    actor: str
+    skill: Skill
+    motif: AnyMotif | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -347,7 +365,7 @@ def apply_ack(watermark: int) -> None:
             )
 
 
-async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[tuple[str, Skill]]:
+async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[OwedGrant]:
     """Credit, detect, enqueue -- then report the grants this link has yet to dispatch.
 
     The returned grants are the ones no frame has carried yet, so a caller can
@@ -463,21 +481,19 @@ async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> li
     return fires
 
 
-async def undelivered_grants(session: AsyncSession, actors: Iterable[str]) -> list[tuple[str, Skill]]:
+async def undelivered_grants(session: AsyncSession, actors: Iterable[str]) -> list[OwedGrant]:
     """Every granted skill no ack has confirmed, dispatched or not -- what a ``hello`` resends."""
     return await _grants(session, actors, include_dispatched=True)
 
 
-async def undispatched_grants(session: AsyncSession, actors: Iterable[str]) -> list[tuple[str, Skill]]:
+async def undispatched_grants(session: AsyncSession, actors: Iterable[str]) -> list[OwedGrant]:
     """Grants no frame has carried yet; what the reply to an ``offer_choice`` and an ``event`` send."""
     return await _grants(session, actors, include_dispatched=False)
 
 
-async def _grants(
-    session: AsyncSession, actors: Iterable[str], *, include_dispatched: bool
-) -> list[tuple[str, Skill]]:
+async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispatched: bool) -> list[OwedGrant]:
     names = sorted(set(actors))
-    grants: list[tuple[str, Skill]] = []
+    owed: list[tuple[str, Skill]] = []
     if names:
         result = await session.execute(
             select(GrantedSkill).where(col(GrantedSkill.actor).in_(names)).order_by(col(GrantedSkill.id))
@@ -488,7 +504,13 @@ async def _grants(
                 continue
             if not include_dispatched and row.id in delivery.pending.values():
                 continue
-            grants.append((row.actor, Skill.model_validate(row.skill_json)))
+            owed.append((row.actor, Skill.model_validate(row.skill_json)))
+    # Resolved here, before `send_grants`' capability filter, because only this
+    # function holds the session: a grant that stays owed (held for a hello, or a
+    # shape the game cannot read) is resolved, and may warn, again on each send.
+    mined = {skill.trigger for _, skill in owed if skill.trigger.startswith(mining_service.MINED_ID_PREFIX)}
+    documents = await resolve_mined_motifs(session, mined)
+    grants = [OwedGrant(actor, skill, _mined_document(actor, skill, documents)) for actor, skill in owed]
     # The link's websocket route injects one session for the connection's
     # whole lifetime and then sits idle in `receive_text()` between frames, so
     # a read with no explicit commit leaves that session idle-in-transaction
@@ -500,6 +522,27 @@ async def _grants(
     # correct; commit matches the rest of the module's convention.
     await session.commit()
     return grants
+
+
+def _mined_document(actor: str, skill: Skill, documents: Mapping[str, AnyMotif]) -> AnyMotif | None:
+    """The document a grant of ``skill`` carries: its ``mined:`` trigger's, or ``None``.
+
+    A shipped trigger needs none (the game ships it). A ``mined:`` trigger with
+    no usable document -- no active row, a row that no longer compiles, or one
+    whose document names another id -- is sent without one rather than held, so
+    the skill still applies and only its trigger stays unresolved on the game;
+    that is logged ``link_grant_motif_unresolved``, never with model text.
+    """
+    if not skill.trigger.startswith(mining_service.MINED_ID_PREFIX):
+        return None
+    motif = documents.get(skill.trigger)
+    if motif is not None and motif.id == skill.trigger:
+        return motif
+    LOGGER.warning(
+        "link_grant_motif_unresolved",
+        extra={**get_logging_context(), "motif_id": skill.trigger, "actor": actor, "skill_id": skill.id},
+    )
+    return None
 
 
 async def _offer_windows_to_the_miner(session: AsyncSession, actors: Iterable[str]) -> None:

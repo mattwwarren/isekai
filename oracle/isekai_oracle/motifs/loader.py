@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.resources
 import logging
+from collections.abc import Collection
 from importlib.resources.abc import Traversable
 from typing import Any
 
@@ -88,6 +89,38 @@ def _warn_uncompilable(motif_id: str, exc: MotifCompileError) -> None:
         "mined_motif_uncompilable",
         extra={**get_logging_context(), "motif_id": motif_id, "reason": str(exc)},
     )
+
+
+async def resolve_mined_motifs(session: AsyncSession, motif_ids: Collection[str]) -> dict[str, AnyMotif]:
+    """The compiled document of each *active* mined motif named, keyed by its row's id, in one select (#781).
+
+    The link's lookup when it sends grants: the documents of the ``mined:``
+    triggers one send names, so a game that has never seen those motifs can
+    evaluate them. The batch, mined-only sibling of ``resolve_motif``, which is
+    not used there because its shipped half re-reads and recompiles every
+    shipped YAML for each call and its mined half is one query per id.
+
+    An id with no active row is left out, and so is a row that no longer
+    compiles, logged ``mined_motif_uncompilable`` exactly as
+    ``load_mined_motifs`` logs it. A caller checks the compiled ``id`` against
+    the id it asked for; this keys by the row. No ids, no query.
+    """
+    ids = sorted(set(motif_ids))
+    if not ids:
+        return {}
+    result = await session.execute(
+        select(MinedMotif).where(
+            col(MinedMotif.motif_id).in_(ids),
+            col(MinedMotif.status) == MinedMotifStatus.ACTIVE,
+        )
+    )
+    resolved: dict[str, AnyMotif] = {}
+    for row in result.scalars().all():
+        try:
+            resolved[row.motif_id] = compile_motif(row.document).motif
+        except MotifCompileError as exc:
+            _warn_uncompilable(row.motif_id, exc)
+    return resolved
 
 
 async def resolve_motif(session: AsyncSession, motif_id: str) -> AnyMotif:

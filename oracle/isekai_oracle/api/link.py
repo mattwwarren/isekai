@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -49,7 +50,6 @@ from isekai_oracle.contract.link_message import (
     Slots,
     WorldShapedMessage,
 )
-from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.auth import IsekaiTokenDep
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
@@ -58,6 +58,7 @@ from isekai_oracle.db.session import SessionDep
 from isekai_oracle.domain import social
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.floors import turn
+from isekai_oracle.motifs.export import motif_document
 from isekai_oracle.services import (
     backfill_service,
     body_service,
@@ -70,6 +71,7 @@ from isekai_oracle.services import (
     taunt_service,
     teaching_service,
 )
+from isekai_oracle.services.link_service import OwedGrant
 
 LOGGER = logging.getLogger(__name__)
 
@@ -184,12 +186,18 @@ class _Connection:
         await self._websocket.send_json({"type": message_type, "seq": seq, "payload": payload})
         return seq
 
-    async def send_grants(self, grants: list[tuple[str, Skill]]) -> None:
+    async def send_grants(self, grants: Sequence[OwedGrant]) -> None:
         # A grant this game cannot read is withheld before it is dispatched, so
         # it is never recorded as pending and the next send re-evaluates it.
-        for actor, skill in self.capabilities.filter_grants(grants):
+        for grant in self.capabilities.filter_grants(grants):
+            actor, skill = grant.actor, grant.skill
             document = skill.model_dump(mode="json", by_alias=True)
-            seq = await self.send("grant", {"actor": actor, "skill": document})
+            payload: dict[str, Any] = {"actor": actor, "skill": document}
+            # Only a grant the filter left its document carries the key (#781):
+            # absent, never null, for a shipped trigger or a game that cannot read it.
+            if grant.motif is not None:
+                payload["motif"] = motif_document(grant.motif)
+            seq = await self.send("grant", payload)
             link_service.record_dispatch(actor, seq, skill.id)
             # The tree viewer is told here rather than in record_dispatch,
             # which is handed a skill id and never the document a viewer has

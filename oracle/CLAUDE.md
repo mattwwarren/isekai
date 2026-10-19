@@ -164,7 +164,8 @@ On the link that capability gate now exists (#739, RFC 0012 proposal):
 `hello.capabilities`, what each side can read, with `api/link_capabilities.py`
 as the oracle's half. A `_Connection` holds what its game declared on its
 latest hello; `send_grants` withholds, and `send_offers` drops, any skill
-carrying a `shape` (`skill_needs`) unless that game declared `shape_effect`.
+carrying a `shape` (`skill_needs`) unless that game declared `shape_effect`
+(the `mined_motif` member below gates a grant's document, not the grant).
 A withheld grant is never recorded as dispatched, so it stays owed and every
 later send re-evaluates it; an offer left with no candidates goes out
 exhausted. Each refusal logs `link_capability_withheld` at INFO, once per
@@ -181,6 +182,23 @@ set, is forbidden; rollback to oracle build X is allowed only if no installed
 game build that sends `hello.capabilities` is newer than X. A7 and B9 cite
 `contract/README.md` "Capabilities on hello" for their gate; A9's is waived
 (its lean is not on the link).
+#781 adds a second member, `mined_motif`, a grant-level document rather than
+a skill-level need: `link_service._grants` resolves the stored document of
+each `mined:` trigger from `mined_motif` in one query
+(`motifs/loader.resolve_mined_motifs`) and carries it in `OwedGrant`, and
+`send_grants` adds a `motif` key, dumped by `motifs/export.motif_document`,
+only when the filtered grant still carries one. A `mined:` trigger with no
+active row, a row that no longer compiles, or a document naming another id
+sends the grant without it and logs `link_grant_motif_unresolved` at WARNING
+(`motif_id`, `actor`, `skill_id`). `GameCapabilities.filter_grants` strips the
+document for a game whose hello did not list `mined_motif` (surface
+`grant_motif`) and holds the grant, never recording it as dispatched, on a
+socket with no hello yet (surface `grant_motif_held`). Resolution runs before
+the filter, so a grant that stays owed is resolved again on each send. A
+stripped grant, and one sent without a document because its row did not
+resolve, is acked like any grant and is not resent until an oracle restart.
+The deploy order is the same, the oracle on every instance and then
+installed game builds, under the same rollback rule.
 
 What a run shaped (RFC 0012 proposal A8, #699): a `world_shaped` frame from a
 `player:` actor with `cell_count > 0` adds one count to the open run's record
