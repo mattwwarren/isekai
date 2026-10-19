@@ -114,8 +114,8 @@ async def highest_crossed(session: AsyncSession, actor: str) -> tuple[str, float
     return None if row is None else (row.motif_id, row.score)
 
 
-async def top_scored(session: AsyncSession, actor: str, limit: int) -> list[tuple[str, float]]:
-    """The actor's highest-scoring motifs, crossed or not, highest first (#141).
+async def scores_for(session: AsyncSession, actor: str) -> dict[str, float]:
+    """Every motif the actor has a score for, crossed or not, as ``{motif_id: score}`` (#141, #773).
 
     A sibling of ``highest_crossed`` rather than a widening of it, because the
     two answer different questions. A taught skill's provenance needs a motif
@@ -123,17 +123,15 @@ async def top_scored(session: AsyncSession, actor: str, limit: int) -> list[tupl
     actor has been doing, which is the whole point of offering at a level-up
     rather than waiting for a threshold.
 
-    Unlocked and ordered by score then id for the same reasons
-    ``highest_crossed`` is: advisory context for jobs about to be enqueued, and
-    a tie has to pick the same motifs twice running.
+    Every row, not the top few: ``motifs.selection.select_candidates`` ranks
+    and diversifies across them by primary verb, and one actor's rows are
+    bounded by the number of motifs. Unlocked for the same reason
+    ``highest_crossed`` is: advisory context for jobs about to be enqueued.
     """
     result = await session.execute(
-        select(MotifTrackerState.motif_id, MotifTrackerState.score)
-        .where(col(MotifTrackerState.actor) == actor)
-        .order_by(col(MotifTrackerState.score).desc(), col(MotifTrackerState.motif_id))
-        .limit(limit)
+        select(MotifTrackerState.motif_id, MotifTrackerState.score).where(col(MotifTrackerState.actor) == actor)
     )
-    return [(row.motif_id, row.score) for row in result.all()]
+    return {row.motif_id: row.score for row in result.all()}
 
 
 async def load_all(session: AsyncSession) -> dict[tuple[str, str], TrackedState]:
