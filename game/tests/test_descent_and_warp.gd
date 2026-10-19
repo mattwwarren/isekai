@@ -312,11 +312,13 @@ func test_walking_out_of_the_entry_rooms_west_door_does_not_take_the_stairs_up()
 	var center := _arena.floor_state.entry_room_center()
 
 	_player.global_position = center + Vector2(-Arena.TILE_PX * 2.0, 0.0)
-	await _settle_physics()
+	await _settle_overlaps()
 
-	assert_int(_arena.floor_index).override_failure_message(
-		"standing in the west doorway took the stairs up"
-	).is_equal(2)
+	(
+		assert_int(_arena.floor_index)
+		. override_failure_message("standing in the west doorway took the stairs up")
+		. is_equal(2)
+	)
 	assert_bool(TestSupport.find_stairs_up(_arena).get_overlapping_bodies().has(_player)).is_false()
 
 
@@ -325,7 +327,7 @@ func test_standing_one_tile_inside_the_west_door_does_not_take_the_stairs_up() -
 	var center := _arena.floor_state.entry_room_center()
 
 	_player.global_position = center + Vector2(-Arena.TILE_PX, 0.0)
-	await _settle_physics()
+	await _settle_overlaps()
 
 	assert_int(_arena.floor_index).is_equal(2)
 	assert_bool(TestSupport.find_stairs_up(_arena).get_overlapping_bodies().has(_player)).is_false()
@@ -353,10 +355,12 @@ func test_walking_onto_the_stairs_up_still_ascends() -> void:
 	if stairs_up == null:
 		return
 
-	_player.global_position = stairs_up.global_position
-	await _settle_physics()
+	_capture = TestSupport.start_log_capture()
 
-	assert_int(_arena.floor_index).is_equal(1)
+	_player.global_position = stairs_up.global_position
+	await _settle_overlaps()
+
+	assert_array(_capture.matching("floors: ascent stage=ascend floor_index=2")).has_size(1)
 	await get_tree().process_frame
 
 
@@ -407,7 +411,9 @@ func _build_floor_two_with_a_west_door() -> void:
 			west_pieces = group.get_child_count()
 	(
 		assert_int(west_pieces)
-		. override_failure_message("the entry room has no west door (wall pieces: %d)" % west_pieces)
+		. override_failure_message(
+			"the entry room has no west door (wall pieces: %d)" % west_pieces
+		)
 		. is_equal(2)
 	)
 
@@ -418,6 +424,16 @@ func _settle_physics() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+
+
+## A body teleported into a trigger that was built moments ago is not reported
+## overlapping on the third physics frame, only on the fourth: the touch of the
+## positive case below was seen to land one frame after `_settle_physics` had
+## returned. The cases that stand a body in or beside a freshly built floor's
+## trigger wait twice as long, so an absence of a touch means something.
+func _settle_overlaps() -> void:
+	for _frame in 6:
+		await get_tree().physics_frame
 
 
 func _clear_the_floor() -> void:

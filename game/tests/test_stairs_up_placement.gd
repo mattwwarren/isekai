@@ -69,7 +69,10 @@ func test_the_stairs_up_trigger_blocks_no_door_path_in_any_entry_room_shape() ->
 			(
 				assert_bool(trigger.intersects(path))
 				. override_failure_message(
-					"%s: the stairs up %s sit on the %s door path %s" % [shape["name"], trigger, side, path]
+					(
+						"%s: the stairs up %s sit on the %s door path %s"
+						% [shape["name"], trigger, side, path]
+					)
 				)
 				. is_false()
 			)
@@ -95,7 +98,10 @@ func test_the_stairs_up_trigger_stays_inside_the_entry_room() -> void:
 		(
 			assert_bool(entry_rect.encloses(trigger))
 			. override_failure_message(
-				"%s: the stairs up %s leave the entry room %s" % [shape["name"], trigger, entry_rect]
+				(
+					"%s: the stairs up %s leave the entry room %s"
+					% [shape["name"], trigger, entry_rect]
+				)
 			)
 			. is_true()
 		)
@@ -107,7 +113,9 @@ func test_every_arrival_slot_is_clear_of_the_stairs_up() -> void:
 	for offset: Vector2 in FloorState.ENTRY_PLAYER_OFFSETS:
 		(
 			assert_float(offset.distance_to(stair_at))
-			. override_failure_message("arrival slot %s lands on the stairs up at %s" % [offset, stair_at])
+			. override_failure_message(
+				"arrival slot %s lands on the stairs up at %s" % [offset, stair_at]
+			)
 			. is_greater(Arena.TILE_PX)
 		)
 
@@ -250,5 +258,7 @@ func _trigger_rect(position: Vector2) -> Rect2:
 	for child in stairs.get_children():
 		if child is CollisionShape2D:
 			size = ((child as CollisionShape2D).shape as RectangleShape2D).size
-	assert_float(size.x).override_failure_message("the stairs up have no collision box").is_greater(0.0)
+	assert_float(size.x).override_failure_message("the stairs up have no collision box").is_greater(
+		0.0
+	)
 	return Rect2(position - size * 0.5, size)
