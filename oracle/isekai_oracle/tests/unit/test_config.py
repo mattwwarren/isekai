@@ -877,7 +877,7 @@ class TestValidateConfig:
 
     @pytest.mark.parametrize("opt_in", [False, True])
     @pytest.mark.parametrize("environment", ["local", "production"])
-    @pytest.mark.parametrize(("flag_field", "env_name", "grant_word"), EFFECT_GATES)
+    @pytest.mark.parametrize(("flag_field", "env_name"), [(field, env) for field, env, _ in EFFECT_GATES])
     def test_effect_gate_in_recorded_mode_is_refused_with_or_without_the_opt_in(
         self,
         test_settings_factory: Callable[..., Settings],
@@ -885,7 +885,6 @@ class TestValidateConfig:
         environment: str,
         flag_field: str,
         env_name: str,
-        grant_word: str,
     ) -> None:
         """The recorded refusal is about a missing recording, not about the environment or the opt-in."""
         settings = test_settings_factory(
