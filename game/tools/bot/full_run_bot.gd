@@ -469,8 +469,9 @@ func _walk_to_stairs() -> void:
 
 ## The mirror of `_walk_to_stairs`, aimed at the entry room's stairs up. Driven
 ## to the trigger node's own position rather than the room centre, because the
-## stairs up deliberately stand one standoff off it (`Arena.TRIGGER_STANDOFF_PX`)
-## so an arriving player does not land on them.
+## stairs up deliberately stand off it, in the room's north-west corner
+## (`FloorTransitions.STAIRS_UP_OFFSET_PX`), so an arriving player does not land
+## on them and a player leaving by a door does not walk into them.
 func _walk_to_stairs_up() -> void:
 	var stairs_up := _stairs_up()
 	if stairs_up == null:
