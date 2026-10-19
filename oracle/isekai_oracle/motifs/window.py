@@ -7,15 +7,21 @@ hand. Deriving the window from those counts means it fits the pattern by
 construction, at any speed -- a tick-counted window did not, and silently
 trimmed away the earliest steps of a slow body's play.
 
-A window can hold several bodies' events, because a subject folds in what it
+A window can hold several bodies' events, because an NPC folds in what it
 watched (D-NPC), and a turn count means something only within one body. So the
 trim is per acting body, each counted back from that body's own highest stamped
 turn -- the highest rather than the last by ``t_ticks``, so a reconnect replay
 (#105) that lands a lower turn later on the clock does not mis-anchor it.
 
+The persisted window (``trim_persisted``) is that turn trim plus a floor in
+events: a mineable body also keeps its newest ``MINING_WINDOW_EVENTS`` own
+events, because the miner reads only an actor's own play and needs far more of
+it than any motif's turns hold (#773). Per-motif matching windows never carry
+the floor.
+
 A leaf module on purpose: ``services.actor_window_service`` trims the persisted
 window the same way, and it cannot import ``engine`` (see the import-cycle note
-there).
+there). It imports only ``contract`` and ``domain.social``.
 
 The game mirrors both functions as ``MotifMatcher.window_turns`` and
 ``EffectInterpreter._window_for`` (D-PREDICT).
@@ -27,6 +33,16 @@ from collections.abc import Sequence
 
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
+from isekai_oracle.domain import social
+
+MINING_WINDOW_EVENTS = 40
+"""How many of a mineable body's newest own events its persisted window keeps (#773).
+
+The miner counts only an actor's own events against ``MINING_MIN_EVENTS``, and
+the widest shipped motif's nine turns hold about ten of them, so without this
+floor the gate could never be reached. It must be at least that gate (a test
+pins it). Hostile and NPC bodies are never mined and never carry it.
+"""
 
 
 def window_turns(motif: SequenceMotif | ContextMotif | FrequencyMotif | SocialMotif) -> int:
@@ -54,8 +70,32 @@ def trim_to_turns(events: Sequence[Event], turns: int) -> list[Event]:
     is always kept, so a context motif's zero-turn window still holds the event
     it reads. Events from other bodies do not end the walk.
     """
+    kept = _kept_indices(events, turns)
+    return [event for index, event in enumerate(events) if index in kept]
+
+
+def trim_persisted(events: Sequence[Event], turns: int, owner: str) -> list[Event]:
+    """The persisted window of ``owner``: the turn trim, plus a mineable owner's newest own events, in order.
+
+    For a mineable ``owner`` the indices ``trim_to_turns`` keeps are unioned
+    with those of its ``MINING_WINDOW_EVENTS`` newest events with
+    ``event.actor == owner``, so nothing the turn trim keeps is ever dropped and
+    nothing is reordered. Other bodies' events never count toward the floor.
+    A hostile or NPC owner (``social.is_hostile_or_npc``) gets the plain turn
+    trim.
+    """
+    if social.is_hostile_or_npc(owner):
+        return trim_to_turns(events, turns)
+    kept = _kept_indices(events, turns)
+    own = [index for index, event in enumerate(events) if event.actor == owner]
+    kept.update(own[-MINING_WINDOW_EVENTS:])
+    return [event for index, event in enumerate(events) if index in kept]
+
+
+def _kept_indices(events: Sequence[Event], turns: int) -> set[int]:
+    """The indices ``trim_to_turns`` keeps."""
     if not events:
-        return []
+        return set()
     newest_turn: dict[str, int] = {}
     for event in events:
         if event.actor_turn is not None:
@@ -74,4 +114,4 @@ def trim_to_turns(events: Sequence[Event], turns: int) -> list[Event]:
             if anchor - event.actor_turn > turns:
                 kept.remove(index)
                 break
-    return [event for index, event in enumerate(events) if index in kept]
+    return kept

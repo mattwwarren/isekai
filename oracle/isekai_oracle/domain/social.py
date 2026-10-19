@@ -41,6 +41,28 @@ ENEMY_ACTOR_PREFIX = "enemy:"
 """Mirrors ``game/floors/floor_spawner.gd``'s own: hostile bodies are ``enemy:<...>``."""
 
 
+def learns_by_watching(actor: str) -> bool:
+    """True when ``actor`` folds an event it merely watched into its own windows.
+
+    Only an NPC does (D-NPC): it detects motifs on events within its perception
+    range. A player or an enemy that watched an event did not play it, and
+    folding it in let a player score an enemy's strikes as its own (#773).
+    """
+    return actor.startswith(NPC_ACTOR_PREFIX)
+
+
+def is_hostile_or_npc(actor: str) -> bool:
+    """True for an ``enemy:`` or ``npc:`` body, which the miner never reads (#773).
+
+    A negative test on purpose: an id with no known prefix is treated as a
+    mineable body. The authority always prefixes production ids
+    (``player:<peer>``, ``enemy:...``, ``npc:...``), so the test is exact there;
+    a mined motif is world-wide, so what it must keep out is a hostile's or an
+    NPC's habits becoming one.
+    """
+    return actor.startswith((ENEMY_ACTOR_PREFIX, NPC_ACTOR_PREFIX))
+
+
 def detect_taught_break(event: Event) -> SocialBreakState | None:
     """The break state ``event`` taught, or ``None`` if it taught nothing.
 
