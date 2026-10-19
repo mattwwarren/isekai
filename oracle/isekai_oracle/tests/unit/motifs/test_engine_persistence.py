@@ -17,6 +17,7 @@ from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
+from isekai_oracle.motifs.window import MINING_WINDOW_EVENTS
 from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 
 MOTIF_ID = "low-hp-dodge"
@@ -25,6 +26,9 @@ THRESHOLD = 1.5
 SEQUENCE_ID = "dodge-then-strike"
 SEQUENCE_GAP_TURNS = 1
 """A two-step sequence, so its derived window is exactly this one gap (#442)."""
+
+HOSTILE = "enemy:hollow-1"
+"""A body the miner never reads, so its persisted window is the plain turn trim (#773)."""
 
 
 def _motif() -> CompiledMotif:
@@ -156,15 +160,78 @@ def test_seed_windows_repopulates_each_motifs_window_trimmed_to_its_own_window_t
 
 
 def test_the_persisted_window_keeps_the_widest_motifs_turns_at_any_speed() -> None:
-    """A slow body's persisted window spans the same turns as a fast one's, however many ticks that is."""
+    """A slow body's persisted window spans the same turns as a fast one's, however many ticks that is.
+
+    A hostile body, so the pure turn trim shows: a mineable body's window also
+    keeps the mining floor (``MINING_WINDOW_EVENTS``, #773).
+    """
     engine = MotifEngine([_motif(), _sequence_motif()])
 
     for turn in range(4):
-        engine.ingest(make_turn_event(turn, speed=0.5, verb=Verb.DODGE))
+        engine.ingest(make_turn_event(turn, speed=0.5, actor=HOSTILE, verb=Verb.DODGE))
 
-    persisted = engine.actor_windows(["player"])["player"]
+    persisted = engine.actor_windows([HOSTILE])[HOSTILE]
     assert [event.actor_turn for event in persisted] == [2, 3]
     assert [event.t_ticks for event in persisted] == [2800, 4200]
+
+
+def test_a_player_persisted_window_keeps_its_newest_forty_own_events() -> None:
+    """The miner needs ``MINING_MIN_EVENTS`` of a player's own events, far past any motif's turns (#773)."""
+    engine = MotifEngine([_motif(), _sequence_motif()])
+
+    for turn in range(60):
+        engine.ingest(make_turn_event(turn, actor="player:1", verb=Verb.DODGE))
+
+    persisted = engine.actor_windows(["player:1"])["player:1"]
+    assert len(persisted) == MINING_WINDOW_EVENTS
+    assert [event.actor_turn for event in persisted] == list(range(60 - MINING_WINDOW_EVENTS, 60))
+
+
+def test_a_hostile_or_npc_persisted_window_is_not_extended() -> None:
+    """Hostile and NPC bodies are never mined, so they keep only the widest motif's turns."""
+    engine = MotifEngine([_motif(), _sequence_motif()])
+
+    for turn in range(60):
+        engine.ingest(make_turn_event(turn, actor=HOSTILE, verb=Verb.DODGE))
+        engine.ingest(make_turn_event(turn, actor="npc:1", t_ticks=turn * 700 + 350, verb=Verb.DODGE))
+        engine.ingest(make_turn_event(turn, actor="player:1", t_ticks=turn * 700 + 500, observers=["npc:1"]))
+
+    windows = engine.actor_windows([HOSTILE, "npc:1"])
+    assert [event.actor_turn for event in windows[HOSTILE]] == [58, 59]
+    assert [(event.actor, event.actor_turn) for event in windows["npc:1"]] == [
+        ("npc:1", 58),
+        ("player:1", 58),
+        ("npc:1", 59),
+        ("player:1", 59),
+    ]
+
+
+def test_the_mining_floor_does_not_widen_a_motifs_matching_window() -> None:
+    """Only the persisted superset grows: every motif still matches over its own turns."""
+    engine = MotifEngine([_motif(), _sequence_motif()])
+
+    for turn in range(60):
+        engine.ingest(make_turn_event(turn, verb=Verb.DODGE))
+
+    assert _window_turns_held(engine, "player", MOTIF_ID) == [59]
+    assert _window_turns_held(engine, "player", SEQUENCE_ID) == [58, 59]
+    assert engine.max_window_turns == SEQUENCE_GAP_TURNS
+    assert len(engine.actor_windows(["player"])["player"]) == MINING_WINDOW_EVENTS
+
+
+def test_seed_windows_with_a_forty_event_window_derives_the_same_motif_windows() -> None:
+    """Seeding the deeper persisted window re-derives exactly the matching windows a short one does."""
+    persisted = [make_turn_event(turn, ctx=make_ctx(hp_pct=10.0)) for turn in range(45)]
+    deep = MotifEngine([_motif(), _sequence_motif()])
+    short = MotifEngine([_motif(), _sequence_motif()])
+
+    deep.seed_windows({"player": persisted})
+    short.seed_windows({"player": persisted[-3:]})
+
+    for motif_id in (MOTIF_ID, SEQUENCE_ID):
+        assert [event.id for event in deep._windows[("player", motif_id)]] == [
+            event.id for event in short._windows[("player", motif_id)]
+        ]
 
 
 def test_seed_windows_does_not_touch_the_tracker() -> None:
@@ -278,9 +345,11 @@ class TestObserverWindows:
     """R1: an event an NPC *watched* folds into that NPC's own windows too (D-NPC).
 
     An NPC runs the player's engine, so watching a pattern is how it learns one.
-    The acting actor's own path is untouched -- every test above ingests events
-    with the default empty ``observers`` and still passes unmodified, which is
-    the regression guard for that half.
+    Only an NPC does: a player or an enemy that merely watched folds nothing
+    (#773, ``test_observed_events.py``). The acting actor's own path is
+    untouched -- every test above ingests events with the default empty
+    ``observers`` and still passes unmodified, which is the regression guard for
+    that half.
     """
 
     def test_an_observed_event_folds_into_the_observers_own_motif_window(self) -> None:

@@ -804,7 +804,7 @@ async def top_verbs_by_use_count(session: AsyncSession, actor: str, limit: int) 
     "Most credited" is a question about the use, not about the curve.
 
     Tie-broken on the verb id so a level-up offer picks the same motifs twice
-    running, the way ``motif_tracker_service.top_scored`` does.
+    running, the way ``motifs.selection.select_candidates`` ties on motif id.
     """
     result = await session.execute(
         select(VerbProficiency.verb)

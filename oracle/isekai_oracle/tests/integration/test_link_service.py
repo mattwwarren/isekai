@@ -1129,10 +1129,11 @@ class TestMiningIsScheduledFromIngest:
         """The engine's window, not the batch.
 
         Mining asks what an actor *keeps* doing, which is a question about the
-        accumulated window the engine holds -- already trimmed to the widest
-        loaded motif -- and not about the events that happened to arrive in this
-        frame. Here that is strictly fewer than the batch, because
-        ``crowd_intimidate``'s window is a second wide and the run spans seven.
+        accumulated window the engine holds -- the widest loaded motif's turns,
+        plus a player's newest own events up to the mining floor
+        (``MINING_WINDOW_EVENTS``, #773) -- and not about the events that
+        happened to arrive in this frame. A player's persisted window therefore
+        holds all of its own events here, up to that floor.
         """
         offered: list[tuple[str, list[str]]] = []
 

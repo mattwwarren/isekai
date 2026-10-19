@@ -13,6 +13,7 @@ from typing import Any
 from isekai_oracle.contract.event import Event
 from isekai_oracle.motifs import CompiledMotif, compile_motif
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.motifs import frequency_motif
 
 
 def _sequence(**pattern: object) -> CompiledMotif:
@@ -38,17 +39,6 @@ def _social(**pattern: object) -> CompiledMotif:
             "max_gap_turns": 6,
             **pattern,
         },
-    }
-    return compile_motif(doc)
-
-
-def _frequency(**pattern: object) -> CompiledMotif:
-    doc: dict[str, Any] = {
-        "id": "freq",
-        "kind": "frequency",
-        "threshold": 3,
-        "decay_half_life_s": 60,
-        "pattern": {"verb": "dodge", "count": 3, "span_turns": 3, **pattern},
     }
     return compile_motif(doc)
 
@@ -84,7 +74,7 @@ def test_empty_window_never_hits() -> None:
     assert _sequence().evaluate(()) is None
     assert _social().evaluate(()) is None
     assert _context().evaluate(()) is None
-    assert _frequency().evaluate(()) is None
+    assert frequency_motif().evaluate(()) is None
 
 
 def test_sequence_hits_at_exactly_the_gap() -> None:
@@ -192,7 +182,7 @@ def test_social_misses_one_turn_past_the_gap() -> None:
 
 
 def test_frequency_needs_the_full_count_inside_the_span() -> None:
-    motif = _frequency()
+    motif = frequency_motif()
 
     assert motif.evaluate((_dodge(0), _dodge(1))) is None
 
@@ -202,38 +192,38 @@ def test_frequency_needs_the_full_count_inside_the_span() -> None:
 
 
 def test_frequency_hits_at_exactly_the_span() -> None:
-    assert _frequency().evaluate((_dodge(0), _dodge(2), _dodge(3))) is not None
+    assert frequency_motif().evaluate((_dodge(0), _dodge(2), _dodge(3))) is not None
 
 
 def test_frequency_misses_one_turn_past_the_span() -> None:
-    assert _frequency().evaluate((_dodge(0), _dodge(3), _dodge(4))) is None
+    assert frequency_motif().evaluate((_dodge(0), _dodge(3), _dodge(4))) is None
 
 
 def test_frequency_span_ignores_the_clock() -> None:
     """Three consecutive turns of a slow body are one burst, however many ticks they took."""
     slow = tuple(_dodge(turn, t_ticks=turn * 4 * TICKS_PER_TURN) for turn in range(3))
 
-    assert _frequency().evaluate(slow) is not None
+    assert frequency_motif().evaluate(slow) is not None
 
 
 def test_frequency_counts_only_the_newest_events_body() -> None:
     watched = (_dodge(0, actor="guard-1"), _dodge(1, actor="guard-1"))
 
-    assert _frequency().evaluate((*watched, _dodge(1))) is None
+    assert frequency_motif().evaluate((*watched, _dodge(1))) is None
 
 
 def test_frequency_keeps_only_the_most_recent_occurrences() -> None:
     oldest = _dodge(0)
     recent = (_dodge(1), _dodge(2), _dodge(3))
 
-    hit = _frequency().evaluate((oldest, *recent))
+    hit = frequency_motif().evaluate((oldest, *recent))
 
     assert hit is not None
     assert hit.events == recent
 
 
 def test_frequency_requires_the_newest_event_to_match_the_verb() -> None:
-    assert _frequency().evaluate((_dodge(0), _dodge(1), _dodge(2), _strike(3))) is None
+    assert frequency_motif().evaluate((_dodge(0), _dodge(1), _dodge(2), _strike(3))) is None
 
 
 def test_context_matches_only_under_its_condition() -> None:

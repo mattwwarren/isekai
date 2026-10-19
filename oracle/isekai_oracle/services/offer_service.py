@@ -47,8 +47,10 @@ from isekai_oracle.models.invention_job import (
     InventionJob,
     JobStatus,
 )
+from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif
-from isekai_oracle.motifs.loader import load_shipped_motifs
+from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
+from isekai_oracle.motifs.selection import select_candidates
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service, motif_tracker_service
 
@@ -485,25 +487,49 @@ async def _candidate_crossings(session: AsyncSession, actor: str, offer_id: str)
 async def _select_candidates(session: AsyncSession, actor: str) -> list[tuple[str, float]]:
     """Which motifs to invent from, as ``(motif_id, score)`` pairs.
 
-    The tracker first. Only when it holds nothing at all for this actor does the
-    verb fallback run -- a binary switch, not a per-slot top-up: "no motif has
-    hits" is a statement about the whole tracker, and a fresh actor is the case
-    the fallback exists for.
+    The tracker first, through ``motifs.selection.select_candidates``: never a
+    motif the actor already holds a skill from, one motif per primary verb, then
+    the rest by rank (#773). Only when nothing eligible remains -- no tracker
+    rows, or every one held or unresolvable -- does the verb fallback run, and
+    it skips held motifs too. A binary switch, not a per-slot top-up: a fresh
+    actor is the case the fallback exists for.
     """
-    scored = await motif_tracker_service.top_scored(session, actor, TOP_K_MOTIFS)
-    if scored:
-        return scored
+    granted = await _granted_motif_ids(session, actor)
+    picked = select_candidates(
+        await motif_tracker_service.scores_for(session, actor),
+        await _motif_index(session),
+        limit=TOP_K_MOTIFS,
+        excluded=granted,
+    )
+    if picked:
+        return picked
 
     by_verb = _motifs_by_verb()
-    picked: list[tuple[str, float]] = []
     seen: set[str] = set()
     for verb in await credit_service.top_verbs_by_use_count(session, actor, TOP_K_MOTIFS):
         motif_id = by_verb.get(verb)
-        if motif_id is None or motif_id in seen:
+        if motif_id is None or motif_id in seen or motif_id in granted:
             continue
         seen.add(motif_id)
         picked.append((motif_id, 0.0))
     return picked
+
+
+async def _granted_motif_ids(session: AsyncSession, actor: str) -> set[str]:
+    """The motifs the actor currently holds a skill from, which an offer never re-offers (#773)."""
+    result = await session.execute(select(GrantedSkill.motif_id).where(col(GrantedSkill.actor) == actor))
+    return set(result.scalars().all())
+
+
+@cache
+def _shipped_motifs_by_id() -> dict[str, AnyMotif]:
+    return {compiled.motif.id: compiled.motif for compiled in load_shipped_motifs()}
+
+
+async def _motif_index(session: AsyncSession) -> dict[str, AnyMotif]:
+    """Every motif a tracker row can name: shipped, then active mined, by id."""
+    mined = {compiled.motif.id: compiled.motif for compiled in await load_mined_motifs(session)}
+    return {**mined, **_shipped_motifs_by_id()}
 
 
 @cache

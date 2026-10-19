@@ -26,7 +26,7 @@ from isekai_oracle.contract.motif import (
 )
 from isekai_oracle.motifs import window_turns
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.motifs.window import trim_to_turns
+from isekai_oracle.motifs.window import MINING_WINDOW_EVENTS, trim_persisted, trim_to_turns
 from isekai_oracle.tests.helpers.events import make_event, make_turn_event
 
 # The operator-confirmed window of every shipped motif, in the body's own turns
@@ -231,3 +231,59 @@ def test_another_bodys_stamped_event_does_not_evict_this_bodys_unstamped_one() -
 @pytest.mark.parametrize("turns", [0, 3])
 def test_an_empty_window_trims_to_empty(turns: int) -> None:
     assert trim_to_turns([], turns) == []
+
+
+class TestTrimPersisted:
+    """The persisted window keeps a mineable body's newest own events past the turn trim (#773).
+
+    The miner reads only an actor's own events and asks for ``MINING_MIN_EVENTS``
+    of them, which the widest shipped motif's nine turns could never hold. Hostile
+    and NPC bodies are never mined, so they keep the plain turn trim.
+    """
+
+    TURNS = 9
+
+    @staticmethod
+    def _own(actor: str, count: int) -> list[Event]:
+        return [make_turn_event(turn, actor=actor) for turn in range(count)]
+
+    def test_the_floor_is_a_positive_event_count(self) -> None:
+        assert isinstance(MINING_WINDOW_EVENTS, int)
+        assert MINING_WINDOW_EVENTS > 0
+
+    def test_a_mineable_body_keeps_its_newest_forty_own_events_in_order(self) -> None:
+        events = self._own("player:1", 60)
+
+        kept = trim_persisted(events, self.TURNS, "player:1")
+
+        assert kept == events[-MINING_WINDOW_EVENTS:]
+
+    @pytest.mark.parametrize("owner", ["enemy:hollow-1", "npc:persona:1"])
+    def test_a_hostile_or_npc_body_keeps_only_the_turn_trim(self, owner: str) -> None:
+        events = self._own(owner, 60)
+
+        kept = trim_persisted(events, self.TURNS, owner)
+
+        assert kept == trim_to_turns(events, self.TURNS)
+        assert len(kept) == self.TURNS + 1
+
+    def test_other_bodies_events_do_not_count_toward_the_floor(self) -> None:
+        watched = [make_turn_event(turn, actor="enemy:hollow-1", t_ticks=turn * 700) for turn in range(50)]
+        own = [make_turn_event(turn, actor="player:1", t_ticks=turn * 700 + 350) for turn in range(5)]
+        events = sorted([*watched, *own], key=lambda event: (event.t_ticks, event.id))
+
+        kept = trim_persisted(events, self.TURNS, "player:1")
+
+        assert [event for event in kept if event.actor == "player:1"] == own
+        assert [event for event in kept if event.actor == "enemy:hollow-1"] == watched[-(self.TURNS + 1) :]
+
+    def test_the_floor_never_drops_or_reorders_what_the_turn_trim_keeps(self) -> None:
+        watched = [make_turn_event(turn, actor="enemy:hollow-1", t_ticks=turn * 700) for turn in range(30)]
+        own = [make_turn_event(turn, actor="player:1", t_ticks=turn * 700 + 350) for turn in range(60)]
+        events = sorted([*watched, *own], key=lambda event: (event.t_ticks, event.id))
+
+        kept = trim_persisted(events, self.TURNS, "player:1")
+
+        kept_ids = {event.id for event in kept}
+        assert {event.id for event in trim_to_turns(events, self.TURNS)} <= kept_ids
+        assert kept == [event for event in events if event.id in kept_ids]

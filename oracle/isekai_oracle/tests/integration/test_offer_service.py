@@ -38,6 +38,7 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.invention.offer_progress import QUEUED, THINKING, VALIDATING, GenerationProgress
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -65,6 +66,8 @@ from isekai_oracle.tests.helpers.invention import (
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.helpers.mining import mining_events
+from isekai_oracle.tests.helpers.motifs import frequency_document
+from isekai_oracle.tests.integration.conftest import GrantSkillFactory
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 PARRY_THEN_STRIKE = "parry_then_strike"
@@ -73,6 +76,8 @@ SNEAK_OBSERVE = "sneak_observe"
 DODGE_BURST = "dodge_burst"
 """The first shipped motif, in id order, whose pattern names ``dodge`` -- which
 is what the verb fallback is specified to pick."""
+DODGE_LOW_HP = "dodge_low_hp"
+MINED_STRIKE_STREAK = "mined:strike_streak"
 
 
 @pytest.fixture(autouse=True)
@@ -281,7 +286,7 @@ class TestCandidateSelection:
     async def test_a_motif_hit_beats_the_verb_fallback_outright(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The fallback is a binary switch on an empty tracker, not a per-slot top-up."""
+        """The fallback runs only when nothing eligible remains, never as a per-slot top-up."""
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
         await _track(session, actor, SNEAK_OBSERVE, 0.5)
@@ -312,6 +317,111 @@ class TestCandidateSelection:
         exhausted = next(r for r in records if r.getMessage() == "offer_exhausted")
         assert logged_text(exhausted, "offer_id") == "offer:none"
         assert logged_text(exhausted, "actor") == actor
+
+    # One motif per primary verb, and never a motif the actor already holds a skill from (#773).
+
+    @pytest.mark.asyncio
+    async def test_it_spans_verbs_when_the_top_scores_share_one(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _track(session, actor, DODGE_BURST, 8.0)
+        await _track(session, actor, DODGE_LOW_HP, 7.0)
+        await _track(session, actor, CROWD_INTIMIDATE, 1.0)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:span", prefetch=False)
+        await _settle()
+
+        jobs = await _jobs(session, "offer:span")
+        assert {job.motif_id for job in jobs} == {DODGE_THEN_STRIKE, CROWD_INTIMIDATE, DODGE_BURST}
+
+    @pytest.mark.asyncio
+    async def test_it_does_not_reoffer_a_motif_the_actor_was_granted_a_skill_from(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await grant_skill(actor, motif_id=DODGE_THEN_STRIKE)
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:held", prefetch=False)
+        await _settle()
+
+        assert [job.motif_id for job in await _jobs(session, "offer:held")] == [PARRY_THEN_STRIKE]
+
+    @pytest.mark.asyncio
+    async def test_when_every_tracked_motif_is_granted_it_falls_back_to_the_verb_motif(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await grant_skill(actor, motif_id=DODGE_THEN_STRIKE)
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _credit(session, actor, Verb.DODGE, 12.0)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:allheld", prefetch=False)
+        await _settle()
+
+        assert [job.motif_id for job in await _jobs(session, "offer:allheld")] == [DODGE_BURST]
+
+    @pytest.mark.asyncio
+    async def test_the_fallback_skips_a_granted_verb_motif(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await grant_skill(actor, motif_id=DODGE_BURST)
+        await _credit(session, actor, Verb.DODGE, 12.0)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:fbheld", prefetch=False)
+        await _settle()
+
+        assert await _jobs(session, "offer:fbheld") == []
+
+    @pytest.mark.asyncio
+    async def test_an_active_mined_motif_is_selected_by_its_own_verb(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        document = frequency_document(motif_id=MINED_STRIKE_STREAK, threshold=5, verb="strike", count=2)
+        session.add(
+            MinedMotif(
+                world=settings.world_id,
+                actor=actor,
+                motif_id=MINED_STRIKE_STREAK,
+                document=document,
+                source_window=[],
+                prompt_hash="sha256:0000000000000000",
+                status=MinedMotifStatus.ACTIVE,
+            )
+        )
+        await session.commit()
+        await _track(session, actor, MINED_STRIKE_STREAK, 9.0)
+        await _track(session, actor, DODGE_THEN_STRIKE, 5.0)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:mined", prefetch=False)
+        await _settle()
+
+        assert {job.motif_id for job in await _jobs(session, "offer:mined")} == {
+            DODGE_THEN_STRIKE,
+            MINED_STRIKE_STREAK,
+        }
 
 
 class TestDelivery:

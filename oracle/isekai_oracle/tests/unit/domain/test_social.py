@@ -162,3 +162,26 @@ class TestSocialBestsMiniboss:
         event = _besting(Verb.PERSUADE, target=target, social_break=SocialBreakState.YIELD)
 
         assert social.social_bests_miniboss(event) is False
+
+
+class TestLearnsByWatching:
+    """Only an NPC folds an event it merely watched into its own windows (D-NPC, #773)."""
+
+    def test_an_npc_learns_by_watching(self) -> None:
+        assert social.learns_by_watching("npc:persona:1") is True
+
+    @pytest.mark.parametrize("actor", ["player:1", "enemy:hollow-1", "enemy:miniboss:e1"])
+    def test_a_player_or_hostile_does_not(self, actor: str) -> None:
+        assert social.learns_by_watching(actor) is False
+
+
+class TestIsHostileOrNpc:
+    """The miner's negative test: only ``enemy:`` and ``npc:`` ids are refused (#773)."""
+
+    @pytest.mark.parametrize("actor", ["enemy:hollow-1", "enemy:boss", "enemy:miniboss:e1", "npc:persona:1"])
+    def test_a_hostile_or_npc_body_is_one(self, actor: str) -> None:
+        assert social.is_hostile_or_npc(actor) is True
+
+    @pytest.mark.parametrize("actor", ["player:1", "player", "actor:7"])
+    def test_a_player_or_an_unprefixed_id_is_not(self, actor: str) -> None:
+        assert social.is_hostile_or_npc(actor) is False
