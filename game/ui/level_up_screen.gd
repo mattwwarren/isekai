@@ -325,18 +325,16 @@ func _explanation_text() -> String:
 
 
 ## A canned upgrade states the level it is going to; an oracle candidate has no
-## level at all — it is a skill that did not exist a moment ago — so it states
-## its flavour and what its effects do instead.
+## level at all — it is a skill that did not exist a moment ago — so it shows its
+## name and, on a second line, what its effects do and what it costs in mana.
+## Its flavor is deliberately not shown (#771): the card is for choosing, and the
+## flavor stays in the skill document, `SkillLedger` and the viewer. A candidate
+## with nothing readable to say is its name alone.
 func _choice_text(choice: Dictionary, id: String) -> String:
 	if _mode == Mode.ORACLE:
-		return (
-			"%s  —  %s  [%s]"
-			% [
-				choice.get("name", id),
-				choice.get("flavor", ""),
-				EffectsSummary.summarize(choice.get("effects", [])),
-			]
-		)
+		var title := String(choice.get("name", id))
+		var line := EffectsSummary.summarize_skill(choice)
+		return title if line.is_empty() else "%s\n%s" % [title, line]
 	var next_level := int(choice.get("next_level", int(choice.get("level", 0)) + 1))
 	return "%s  Lv.%d  —  %s" % [choice.get("name", id), next_level, choice.get("description", "")]
 

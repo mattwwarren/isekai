@@ -2,8 +2,9 @@ extends GdUnitTestSuite
 
 ## How the level-up menu draws what it was given (#142): the oracle's candidates
 ## as buttons whose text is a second reading of the Effect grammar, the canned
-## upgrades' fixed 44 px row, and a panel that grows to fit a long flavor and is
-## shrunk to fit a short viewport.
+## upgrades' fixed 44 px row, and a panel that grows to fit a long effects line
+## and is shrunk to fit a short viewport. An oracle card shows the skill's name
+## and what its effects do, never its flavor (#771).
 ##
 ## Oracle traffic goes through `LinkSupport.StubPeer`: no test here opens a real
 ## socket or reaches a model (D-LLM).
@@ -74,7 +75,7 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 
 ## #660: a `last_verbs` condition used to reach the button as a raw list dump
 ## (`[["strike", "strike", "strike"]]`). The button reads a sequence instead,
-## inside the one wrapper pair `_choice_text` adds.
+## on the card's second line.
 func test_oracle_button_for_a_bare_last_verbs_leaf_shows_a_sequence() -> void:
 	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:sequence")
@@ -92,14 +93,15 @@ func test_oracle_button_for_a_bare_last_verbs_leaf_shows_a_sequence() -> void:
 	assert_str(text).not_contains("<null>")
 	(
 		assert_int(text.count("["))
-		. override_failure_message("only the wrapper's own bracket pair may remain: %s" % text)
-		. is_equal(1)
+		. override_failure_message("the card has no wrapper bracket: %s" % text)
+		. is_equal(0)
 	)
+	assert_int(text.split("\n").size()).is_equal(2)
 
 
 ## #751: a shape-only candidate used to reach the button as `Name — flavor  []`,
-## because a shape has no `target` and its clause came out empty. The brackets
-## now carry the effect line, and the one wrapper pair is all that remains.
+## because a shape has no `target` and its clause came out empty. The card is
+## now `Name\n<effects>`, so the shape's line is its second line.
 func test_oracle_button_for_a_shape_only_offer_shows_an_effect_line() -> void:
 	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:shape")
@@ -120,15 +122,16 @@ func test_oracle_button_for_a_shape_only_offer_shows_an_effect_line() -> void:
 	assert_str(text).not_contains("[]")
 	(
 		assert_int(text.count("["))
-		. override_failure_message("only the wrapper's own bracket pair may remain: %s" % text)
-		. is_equal(1)
+		. override_failure_message("the card has no wrapper bracket: %s" % text)
+		. is_equal(0)
 	)
-	assert_int(text.count("]")).is_equal(1)
+	assert_int(text.count("]")).is_equal(0)
+	assert_int(text.split("\n").size()).is_equal(2)
 
 
-func test_oracle_buttons_grow_to_fit_a_280_char_flavor() -> void:
+func test_oracle_buttons_grow_to_fit_a_long_effects_line() -> void:
 	LinkSupport.connect_oracle_link()
-	var screen := _open_menu_at("player:long-flavor", Vector2(1152.0, 648.0))
+	var screen := _open_menu_at("player:long-effects", Vector2(1152.0, 648.0))
 
 	_deliver_three_candidates(screen)
 
@@ -138,9 +141,11 @@ func test_oracle_buttons_grow_to_fit_a_280_char_flavor() -> void:
 	var short := screen._buttons["skill:short"] as Button
 	var long_a := screen._buttons["skill:long_a"] as Button
 	var long_b := screen._buttons["skill:long_b"] as Button
-	assert_float(short.size.y).is_equal(44.0)
-	assert_float(long_a.size.y).is_greater(44.0)
-	assert_float(long_b.size.y).is_greater(44.0)
+	# The short candidate is a name line plus one effects line: two lines, 58 px.
+	assert_float(short.size.y).is_equal(LevelUpScreen.choice_height(short.text))
+	assert_float(short.size.y).is_equal(58.0)
+	assert_float(long_a.size.y).is_greater(short.size.y)
+	assert_float(long_b.size.y).is_greater(short.size.y)
 
 	assert_float(long_a.position.y).is_greater_equal(short.position.y + short.size.y)
 	assert_float(long_b.position.y).is_greater_equal(long_a.position.y + long_a.size.y)
@@ -177,6 +182,110 @@ func test_grown_oracle_panel_is_shrunk_to_a_short_viewport() -> void:
 	assert_float(panel.position.y).is_greater_equal(-0.001)
 	var hint_bottom := panel.position.y + (hint.position.y + hint.size.y) * panel.scale.y
 	assert_float(hint_bottom).is_less_equal(screen.size.y + 0.001)
+
+
+## #771: an oracle card is the skill's name, then on a second line what its
+## effects do. The flavor stays in the skill document, not on the card.
+func test_oracle_card_shows_the_name_then_the_effects_and_no_flavor() -> void:
+	var screen := _deliver_one(
+		{"id": "skill:plain", "name": "Tide Step", "flavor": "zz-flavor-sentinel"}
+	)
+
+	var text := _button_text(screen, "skill:plain")
+	var lines := text.split("\n")
+	assert_int(lines.size()).is_equal(2)
+	assert_str(lines[0]).is_equal("Tide Step")
+	assert_str(lines[1]).is_equal("verb.dodge.cooldown_turns +1")
+	assert_str(text).not_contains("zz-flavor-sentinel")
+	assert_str(text).not_contains("—")
+
+
+func test_oracle_card_adds_a_positive_mana_cost_and_omits_zero() -> void:
+	var costed := _deliver_one({"id": "skill:costed", "costs": {"mana": 12}}, "player:mana-12")
+	var free := _deliver_one({"id": "skill:free", "costs": {}}, "player:mana-none")
+	var zero := _deliver_one({"id": "skill:zero", "costs": {"mana": 0}}, "player:mana-zero")
+
+	var costed_lines := _button_text(costed, "skill:costed").split("\n")
+	assert_str(costed_lines[1]).ends_with("  •  12 mana")
+	assert_str(costed_lines[1]).is_equal("verb.dodge.cooldown_turns +1  •  12 mana")
+	assert_str(_button_text(free, "skill:free")).not_contains("mana")
+	assert_str(_button_text(zero, "skill:zero")).not_contains("mana")
+
+
+## An effect with an empty `target`, and an empty `effects` array, are both
+## rejected by `validate_skill`, so neither can arrive over the offer link. The
+## override path is the way to put such a candidate on the card.
+func test_oracle_card_with_no_readable_effects_is_the_name_alone() -> void:
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:blank")
+	var screen := _screen(player)
+	var blank := (
+		TestSupport
+		. make_skill(
+			{
+				"id": "skill:blank",
+				"name": "Blank Slate",
+				"effects":
+				[{"target": "", "op": "add", "value": 1, "duration": "instant", "when": null}],
+			}
+		)
+	)
+
+	screen.open(player, [blank], LevelUpScreen.Mode.ORACLE, "offer:blank")
+
+	assert_str(screen._choice_text(blank, "skill:blank")).is_equal("Blank Slate")
+	var button := screen._buttons["skill:blank"] as Button
+	assert_str(button.text).is_equal("Blank Slate")
+	assert_float(button.size.y).is_equal(44.0)
+	assert_str(EffectsSummary.summarize_skill(blank)).is_empty()
+
+
+## Two-line cards are 58 px, so two of them fit the base panel exactly and three
+## grow it by a few pixels rather than by a whole line.
+func test_effects_only_cards_keep_the_panel_near_its_base_size() -> void:
+	LinkSupport.connect_oracle_link()
+	var two := _open_menu_at("player:two-cards", Vector2(1152.0, 648.0))
+	(
+		LinkSupport
+		. deliver_offer(
+			_peer,
+			{
+				"offer_id": TestSupport.live_offer_id(_arena.run_level_up, two.player.actor_id),
+				"candidates":
+				[
+					TestSupport.make_skill({"id": "skill:a"}),
+					TestSupport.make_skill({"id": "skill:b"})
+				],
+			}
+		)
+	)
+
+	var two_panel := two.get_node("Panel") as ColorRect
+	assert_int(two._buttons.size()).is_equal(2)
+	assert_vector(two_panel.size).is_equal(LevelUpScreen.PANEL_SIZE)
+
+	var three := _open_menu_at("player:three-cards", Vector2(1152.0, 648.0))
+	(
+		LinkSupport
+		. deliver_offer(
+			_peer,
+			{
+				"offer_id": TestSupport.live_offer_id(_arena.run_level_up, three.player.actor_id),
+				"candidates":
+				[
+					TestSupport.make_skill({"id": "skill:a"}),
+					TestSupport.make_skill({"id": "skill:b"}),
+					TestSupport.make_skill({"id": "skill:c"}),
+				],
+			}
+		)
+	)
+
+	var three_panel := three.get_node("Panel") as ColorRect
+	assert_int(three._buttons.size()).is_equal(3)
+	assert_float(three_panel.size.y).is_greater_equal(LevelUpScreen.PANEL_SIZE.y)
+	assert_float(three_panel.size.y).is_less(
+		LevelUpScreen.PANEL_SIZE.y + LevelUpScreen.CHOICE_LINE_HEIGHT
+	)
 
 
 func test_canned_buttons_keep_the_fixed_44px_row() -> void:
@@ -279,9 +388,9 @@ func _sequence_effect() -> Dictionary:
 	}
 
 
-## One short candidate and two at the schema's 280-char flavor cap. The ids are
-## distinct because `_buttons` is keyed by id and `make_skill` defaults every
-## id to the same one.
+## One short candidate and two with a long effects line. The ids are distinct
+## because `_buttons` is keyed by id and `make_skill` defaults every id to the
+## same one.
 func _deliver_three_candidates(screen: LevelUpScreen) -> void:
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, screen.player.actor_id)
 	var short := TestSupport.make_skill({"id": "skill:short", "flavor": "Roll with it."})
@@ -291,7 +400,8 @@ func _deliver_three_candidates(screen: LevelUpScreen) -> void:
 	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": candidates})
 
 
-## A candidate whose flavor sits at the schema's 280-char cap.
+## A candidate whose effects line is about 208 characters: it wraps to three
+## lines under its name.
 func _long_skill(id: String, skill_name: String) -> Dictionary:
 	return (
 		TestSupport
@@ -299,11 +409,22 @@ func _long_skill(id: String, skill_name: String) -> Dictionary:
 			{
 				"id": id,
 				"name": skill_name,
-				"flavor": "tide ".repeat(56),
-				"effects": [_sequence_effect()],
+				"effects": [_sequence_effect(), _sequence_effect(), _sequence_effect()],
 			}
 		)
 	)
+
+
+## Delivers one oracle candidate to a fresh player's menu and returns the screen.
+## A test that needs several screens passes a distinct `actor_id` for each.
+func _deliver_one(skill_overrides: Dictionary, actor_id := "player:one") -> LevelUpScreen:
+	LinkSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, actor_id)
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	var skill := TestSupport.make_skill(skill_overrides)
+	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [skill]})
+	return _screen(player)
 
 
 func _assert_unclamped_panel(screen: LevelUpScreen) -> void:
