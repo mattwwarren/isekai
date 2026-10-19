@@ -8,10 +8,8 @@ extends GdUnitTestSuite
 # against every way the entry room's doors can fall.
 
 const ENTRY_ID := "room:0"
-const SIDES: Array[String] = ["right", "down", "left", "up"]
 ## The door a neighbour opens: `_place_beside` tries right, down, left, up, so
 ## the Nth chamber the entry room is joined to lands on the Nth side.
-const FIRST_FOUR_SIDES: Array[String] = ["right", "down", "left", "up"]
 
 
 func after_test() -> void:
@@ -24,7 +22,7 @@ func test_a_one_to_four_neighbour_entry_room_opens_exactly_that_many_doors() -> 
 		var sides := _door_sides(built)
 		sides.sort()
 		var expected: Array[String] = []
-		expected.assign(FIRST_FOUR_SIDES.slice(0, count))
+		expected.assign(FloorBuilder.SIDE_ORDER.slice(0, count))
 		expected.sort()
 		(
 			assert_array(sides)
@@ -35,7 +33,7 @@ func test_a_one_to_four_neighbour_entry_room_opens_exactly_that_many_doors() -> 
 
 func test_the_four_neighbour_entry_room_has_a_door_on_every_side() -> void:
 	var sides := _door_sides(_build(_entry_doc(4)))
-	for side in SIDES:
+	for side in FloorBuilder.SIDE_ORDER:
 		(
 			assert_bool(side in sides)
 			. override_failure_message("no door on the %s side: %s" % [side, sides])
@@ -50,13 +48,17 @@ func test_the_floor_two_shape_is_a_three_door_entry_room_with_a_west_door() -> v
 		. override_failure_message("expected a three-door entry room, got %s" % [sides])
 		. is_equal(3)
 	)
-	assert_bool("left" in sides).override_failure_message("no west door: %s" % [sides]).is_true()
+	(
+		assert_bool(FloorBuilder.SIDE_LEFT in sides)
+		. override_failure_message("no west door: %s" % [sides])
+		. is_true()
+	)
 
 
 func test_a_loop_edge_door_is_detected_like_a_tree_door() -> void:
 	var sides := _door_sides(_build(_loop_edge_doc()))
 	sides.sort()
-	assert_array(sides).is_equal(["down", "right"])
+	assert_array(sides).is_equal([FloorBuilder.SIDE_DOWN, FloorBuilder.SIDE_RIGHT])
 
 
 func test_the_stairs_up_trigger_blocks_no_door_path_in_any_entry_room_shape() -> void:
@@ -82,7 +84,7 @@ func test_the_stairs_up_trigger_blocks_no_door_even_when_all_four_are_open() -> 
 	var built := _build(_entry_doc(4))
 	var entry_rect: Rect2 = (built["room_rects"] as Dictionary)[ENTRY_ID]
 	var trigger := _trigger_rect(FloorTransitions.stairs_up_position(entry_rect.get_center()))
-	for side in SIDES:
+	for side in FloorBuilder.SIDE_ORDER:
 		(
 			assert_bool(trigger.intersects(_path_rect(entry_rect, side)))
 			. override_failure_message("the stairs up sit on the %s door path" % side)
@@ -246,7 +248,7 @@ func _door_sides(built: Dictionary) -> Array[String]:
 		var group_name := String(group.name)
 		if not group_name.contains(entry_tag):
 			continue
-		for side in SIDES:
+		for side in FloorBuilder.SIDE_ORDER:
 			if group_name.ends_with(side) and group.get_child_count() == 2:
 				sides.append(side)
 	return sides
@@ -259,11 +261,11 @@ func _path_rect(entry_rect: Rect2, side: String) -> Rect2:
 	var half := width * 0.5
 	var center := entry_rect.get_center()
 	match side:
-		"right":
+		FloorBuilder.SIDE_RIGHT:
 			return Rect2(center.x, center.y - half, entry_rect.size.x * 0.5, width)
-		"left":
+		FloorBuilder.SIDE_LEFT:
 			return Rect2(entry_rect.position.x, center.y - half, entry_rect.size.x * 0.5, width)
-		"down":
+		FloorBuilder.SIDE_DOWN:
 			return Rect2(center.x - half, center.y, width, entry_rect.size.y * 0.5)
 		_:
 			return Rect2(center.x - half, entry_rect.position.y, width, entry_rect.size.y * 0.5)
