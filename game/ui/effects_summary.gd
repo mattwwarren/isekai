@@ -38,8 +38,6 @@ const VERB_TRIPLE_LEN := ContractLoader.LAST_VERBS_LEN
 const NOT_APPLIED_SUFFIX := " (not applied yet)"
 ## Between a skill's effects and its mana cost on one card line.
 const MANA_SEPARATOR := "  •  "
-## The optional skill-cost field in the contract's `costs` object.
-const MANA_FIELD := "mana"
 
 
 static func summarize(effects: Array) -> String:
@@ -52,8 +50,8 @@ static func summarize(effects: Array) -> String:
 
 
 ## What a card says about a whole skill: its effects, then its mana cost (#771).
-## The cost shows only when `costs.mana` is a number above zero: `{}` and
-## `{"mana": 0}` read the same, as `EffectInterpreter._mana_cost` treats them.
+## The cost shows only when the interpreter's cost accessor returns above zero:
+## `{}` and `{"mana": 0}` read the same, as it treats them.
 ## A skill with no readable effects and no cost gives "".
 static func summarize_skill(skill: Dictionary) -> String:
 	var parts: Array[String] = []
@@ -61,11 +59,9 @@ static func summarize_skill(skill: Dictionary) -> String:
 	var effects_line := summarize(effects as Array) if effects is Array else ""
 	if not effects_line.is_empty():
 		parts.append(effects_line)
-	var costs: Variant = skill.get("costs", {})
-	if costs is Dictionary:
-		var mana: Variant = (costs as Dictionary).get(MANA_FIELD, 0)
-		if (mana is float or mana is int) and float(mana) > 0.0:
-			parts.append("%s mana" % _number(float(mana)))
+	var mana := EffectInterpreter._mana_cost(skill)
+	if mana > 0.0:
+		parts.append("%s mana" % _number(mana))
 	return MANA_SEPARATOR.join(parts)
 
 
