@@ -159,7 +159,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 					},
 					_damage_types,
 					Callable(self, "_validate_event"),
-					Callable(self, "_validate_skill")
+					Callable(self, "_validate_skill"),
+					Callable(self, "_validate_motif")
 				)
 			)
 		"rumor":

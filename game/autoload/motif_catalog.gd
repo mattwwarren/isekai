@@ -13,25 +13,64 @@ extends Node
 ## floor fixtures through it: there is one answer to "where is contract/", and
 ## it lives there.
 ##
-## Model-mined motifs (C3) are not here. Nothing in the oracle mines one yet, so
-## no grant a real world could deliver carries a trigger this catalog cannot
-## resolve; when C3 lands, syncing them down the link is its own ticket.
+## Model-mined motifs are not in that file. The oracle sends a mined motif's
+## document with the grant that names it (`grant.motif`, capability
+## `mined_motif`), and `OracleLink.receive_frame` registers it here
+## (`register_mined`) before the skill is applied. A registered document lives
+## for the process: a mined id's document never changes, `SkillLedger.clear`
+## empties the registry, and it is never in `motif_ids()`, which stays the
+## shipped ids only because the floor generator picks a miniboss motif from it
+## with a seeded rng. A registration is refused unless the id begins `mined:`
+## and is not a shipped id, so a frame can never shadow a shipped motif.
+
+## The prefix the oracle's miner puts on every model-mined motif id.
+const MINED_ID_PREFIX := "mined:"
 
 var _motifs: Dictionary = {}
 var _loaded := false
+var _mined: Dictionary = {}
 
 
-## The full motif document for `motif_id`, or an empty dictionary when no
-## shipped motif carries that id. Empty is the caller's cue to fold nothing —
-## an unresolvable trigger is a skill that never fires, not an error.
+## The full motif document for `motif_id`, or an empty dictionary when neither a
+## shipped motif nor a registered mined one carries that id. Shipped first.
+## Empty is the caller's cue to fold nothing — an unresolvable trigger is a
+## skill that never fires, not an error.
 func document_for(motif_id: String) -> Dictionary:
 	_ensure_loaded()
-	return _motifs.get(motif_id, {})
+	if _motifs.has(motif_id):
+		return _motifs[motif_id]
+	return _mined.get(motif_id, {})
 
 
+## The shipped motif ids only, in file order; a registered mined id is never here.
 func motif_ids() -> Array:
 	_ensure_loaded()
 	return _motifs.keys()
+
+
+## Keeps a copy of the mined motif document `doc` (already held to the contract
+## by the frame that carried it) and returns true, or refuses it and returns
+## false. The shipped-id guard is only as strong as the shipped file having
+## loaded: a mirror that cannot be read leaves no shipped id to collide with.
+## A second registration of the same id replaces the first.
+func register_mined(doc: Dictionary) -> bool:
+	_ensure_loaded()
+	var motif_id := str(doc.get("id", ""))
+	var refusal := ""
+	if not motif_id.begins_with(MINED_ID_PREFIX):
+		refusal = "not a mined: id"
+	elif _motifs.has(motif_id):
+		refusal = "collides with a shipped motif"
+	if not refusal.is_empty():
+		push_error("motif_catalog: refused runtime motif %s: %s" % [motif_id, refusal])
+		return false
+	_mined[motif_id] = doc.duplicate(true)
+	return true
+
+
+## Forgets every registered mined document; the shipped ones stay.
+func clear_mined() -> void:
+	_mined = {}
 
 
 func _ready() -> void:

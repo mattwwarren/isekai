@@ -24,7 +24,9 @@ and floor ambient suites (RFC 0012 proposal, S4) ask which pydantic error type
 an invalid fixture draws, at which ``loc``, for a model of their own.
 ``world_shaped_frame`` builds the ``world_shaped`` frame from its golden
 fixture, so the unit suite and the link route are driven with the same frame
-both validators judge.
+both validators judge. ``grant_motif_fixture`` loads the one frame of the flat
+``grant_motif`` directory (#781), a grant whose ``motif.id`` differs from its
+``skill.trigger``.
 """
 
 from __future__ import annotations
@@ -171,6 +173,23 @@ def death_to_refresh_scenario(name: str) -> DeathToRefresh:
         refresh=refresh,
         kept=tuple(str(skill_id) for skill_id in kept),
     )
+
+
+GRANT_MOTIF_DIR = validate.FIXTURE_DIR / "grant_motif"
+GRANT_MOTIF_ID_MISMATCH_FILE = "01_id_mismatch.json"
+"""The one frame by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+def grant_motif_fixture(name: str) -> dict[str, JsonValue]:
+    """One whole ``grant`` frame of the flat ``grant_motif`` directory (#781), annotations stripped.
+
+    Flat, like ``death_to_refresh``: JSON Schema cannot compare ``motif.id`` with
+    ``skill.trigger``, so the schema accepts the frame and no matrix can judge it;
+    each side's validator refuses it by name.
+    """
+    document = validate.strip_underscore_keys(json.loads((GRANT_MOTIF_DIR / name).read_text()))
+    assert isinstance(document, dict)
+    return document
 
 
 GAP_CURVE_DIR = validate.FIXTURE_DIR / "gap_curve"

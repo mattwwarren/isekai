@@ -4,6 +4,10 @@
 ``hello``. A grant or an offer candidate whose skill carries a ``shape`` is
 withheld unless the game declared ``shape_effect``; each withheld one is logged
 once per ``(surface, skill_id)`` for the socket's lifetime, and never closes it.
+
+A grant carrying the document of its mined trigger (#781) is held until the
+socket's first ``hello``, sent without the document to a game whose hello did
+not list ``mined_motif``, and sent whole to one that did.
 """
 
 from __future__ import annotations
@@ -15,11 +19,19 @@ import pytest
 
 from isekai_oracle.api import link_capabilities
 from isekai_oracle.api.link_capabilities import ORACLE_ADVERTISES, GameCapabilities, skill_needs
-from isekai_oracle.contract.link_message import CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED
+from isekai_oracle.contract.link_message import (
+    CAPABILITY_MINED_MOTIF,
+    CAPABILITY_SHAPE_EFFECT,
+    CAPABILITY_WORLD_SHAPED,
+    Capability,
+)
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.motifs.compiler import AnyMotif, compile_motif
+from isekai_oracle.services.link_service import OwedGrant
 from isekai_oracle.tests.helpers.effects import make_aura, make_shape, make_simple, make_skill
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, logged_named, logged_text
+from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
 
 WORLD = "world-1"
 ACTOR = "player:1"
@@ -33,6 +45,18 @@ def _shape_skill(skill_id: str = "skill:shape") -> Skill:
 
 def _plain_skill(skill_id: str = "skill:plain") -> Skill:
     return make_skill([make_simple()], id=skill_id)
+
+
+def _mined_skill(skill_id: str = "skill:mined") -> Skill:
+    return make_skill([make_simple()], id=skill_id, trigger=MINED_MOTIF_ID)
+
+
+def _mined_motif() -> AnyMotif:
+    return compile_motif(mined_motif_document()).motif
+
+
+def _mined_grant(skill_id: str = "skill:mined") -> OwedGrant:
+    return OwedGrant(ACTOR, _mined_skill(skill_id), _mined_motif())
 
 
 @pytest.fixture
@@ -96,9 +120,9 @@ def test_filter_grants_withholds_the_shape_grant_and_keeps_order(records: list[l
     capabilities = GameCapabilities(WORLD)
     first, shape, last = _plain_skill("skill:first"), _shape_skill(), _plain_skill("skill:last")
 
-    kept = capabilities.filter_grants([(ACTOR, first), (ACTOR, shape), ("player:2", last)])
+    kept = capabilities.filter_grants([OwedGrant(ACTOR, first), OwedGrant(ACTOR, shape), OwedGrant("player:2", last)])
 
-    assert kept == [(ACTOR, first), ("player:2", last)]
+    assert kept == [OwedGrant(ACTOR, first), OwedGrant("player:2", last)]
     withheld = logged_named(records, WITHHELD)
     assert len(withheld) == 1
     assert withheld[0].levelno == logging.INFO
@@ -114,7 +138,7 @@ def test_filter_grants_withholds_the_shape_grant_and_keeps_order(records: list[l
 def test_filter_grants_passes_everything_once_declared(records: list[logging.LogRecord]) -> None:
     capabilities = GameCapabilities(WORLD)
     capabilities.declare([CAPABILITY_SHAPE_EFFECT])
-    grants = [(ACTOR, _plain_skill()), (ACTOR, _shape_skill())]
+    grants = [OwedGrant(ACTOR, _plain_skill()), OwedGrant(ACTOR, _shape_skill())]
 
     assert capabilities.filter_grants(grants) == grants
     assert logged_named(records, WITHHELD) == []
@@ -159,12 +183,12 @@ def test_a_withheld_skill_logs_once_per_surface_for_the_socket(records: list[log
     shape = _shape_skill()
 
     for _ in range(3):
-        capabilities.filter_grants([(ACTOR, shape)])
+        capabilities.filter_grants([OwedGrant(ACTOR, shape)])
         capabilities.filter_candidates(ACTOR, [shape])
     # A later hello replaces what was declared, not what was already logged.
     capabilities.declare(None)
-    capabilities.filter_grants([(ACTOR, shape)])
-    capabilities.filter_grants([(ACTOR, _shape_skill("skill:other"))])
+    capabilities.filter_grants([OwedGrant(ACTOR, shape)])
+    capabilities.filter_grants([OwedGrant(ACTOR, _shape_skill("skill:other"))])
 
     surfaces = [(logged_text(record, "surface"), logged_text(record, "skill_id")) for record in records]
     assert surfaces == [("grant", shape.id), ("offer", shape.id), ("grant", "skill:other")]
@@ -177,3 +201,97 @@ def test_two_sockets_keep_their_own_state() -> None:
 
     assert declared.permits(_shape_skill())
     assert not silent.permits(_shape_skill())
+
+
+def _surfaces(records: list[logging.LogRecord]) -> list[tuple[str, str]]:
+    return [(logged_text(record, "surface"), logged_text(record, "skill_id")) for record in records]
+
+
+def test_a_grant_carrying_a_motif_is_held_until_a_hello(records: list[logging.LogRecord]) -> None:
+    """#781: before any hello the game's capabilities are unknown, so the document is neither sent nor stripped."""
+    capabilities = GameCapabilities(WORLD)
+    plain, mined = OwedGrant(ACTOR, _plain_skill()), _mined_grant()
+
+    kept = capabilities.filter_grants([plain, mined])
+
+    assert kept == [plain]
+    withheld = logged_named(records, WITHHELD)
+    assert _surfaces(withheld) == [("grant_motif_held", mined.skill.id)]
+    assert withheld[0].levelno == logging.INFO
+    assert logged_extra_fields(withheld[0]) == WITHHELD_FIELDS
+    assert set(get_logging_context()) <= set(withheld[0].__dict__)
+    assert logged_text(withheld[0], "world") == WORLD
+    assert logged_text(withheld[0], "actor") == ACTOR
+    assert logged_text(withheld[0], "needs") == CAPABILITY_MINED_MOTIF
+
+
+@pytest.mark.parametrize("declared", [None, [CAPABILITY_SHAPE_EFFECT]], ids=["absent", "shape_effect"])
+def test_a_game_that_did_not_list_mined_motif_gets_the_grant_without_its_document(
+    records: list[logging.LogRecord], declared: list[Capability] | None
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(declared)
+    mined = _mined_grant()
+
+    kept = capabilities.filter_grants([mined])
+
+    assert kept == [OwedGrant(ACTOR, mined.skill, None)]
+    assert kept[0].skill is mined.skill
+    withheld = logged_named(records, WITHHELD)
+    assert _surfaces(withheld) == [("grant_motif", mined.skill.id)]
+    assert logged_extra_fields(withheld[0]) == WITHHELD_FIELDS
+    assert logged_text(withheld[0], "needs") == CAPABILITY_MINED_MOTIF
+
+
+def test_a_game_that_listed_mined_motif_gets_the_document(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_MINED_MOTIF])
+    mined = _mined_grant()
+
+    assert capabilities.filter_grants([mined]) == [mined]
+    assert logged_named(records, WITHHELD) == []
+
+
+def test_a_grant_without_a_motif_is_untouched_at_every_stage(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    plain = OwedGrant(ACTOR, _plain_skill())
+
+    stages = [capabilities.filter_grants([plain])]
+    for declared in (None, [CAPABILITY_SHAPE_EFFECT], [CAPABILITY_MINED_MOTIF]):
+        capabilities.declare(declared)
+        stages.append(capabilities.filter_grants([plain]))
+
+    assert stages == [[plain]] * 4
+    assert logged_named(records, WITHHELD) == []
+
+
+def test_a_held_or_stripped_document_logs_once_per_surface(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    mined = _mined_grant()
+
+    for _ in range(3):
+        capabilities.filter_grants([mined])
+    capabilities.declare(None)
+    for _ in range(3):
+        capabilities.filter_grants([mined])
+    capabilities.filter_grants([_mined_grant("skill:mined-other")])
+
+    assert _surfaces(logged_named(records, WITHHELD)) == [
+        ("grant_motif_held", mined.skill.id),
+        ("grant_motif", mined.skill.id),
+        ("grant_motif", "skill:mined-other"),
+    ]
+
+
+def test_a_shape_skill_on_a_mined_trigger_is_withheld_whole(records: list[logging.LogRecord]) -> None:
+    """The shape gate runs first: a skill the game cannot read at all is not owed a document."""
+    capabilities = GameCapabilities(WORLD)
+    shaped = OwedGrant(
+        ACTOR, make_skill([make_shape()], id="skill:shaped-mined", trigger=MINED_MOTIF_ID), _mined_motif()
+    )
+
+    assert capabilities.filter_grants([shaped]) == []
+    capabilities.declare([CAPABILITY_MINED_MOTIF])
+    assert capabilities.filter_grants([shaped]) == []
+
+    assert _surfaces(logged_named(records, WITHHELD)) == [("grant", "skill:shaped-mined")]

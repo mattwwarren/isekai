@@ -14,7 +14,11 @@ monotonic from 1 within its own direction and never restarts on reconnect, so
 an `ack`'s own `seq` names its position in the acknowledging direction while
 `payload.seq` is the cumulative watermark it grants over the opposite one. A
 `grant` payload wraps `{actor, skill}` rather than being a bare Skill document,
-because a Skill carries no actor of its own.
+because a Skill carries no actor of its own. A `grant` may also carry `motif`,
+the document of the skill's trigger when that trigger is a mined motif (an id
+beginning `mined:`). It is optional, never null, and its `id` equals
+`skill.trigger`; JSON Schema cannot compare two fields, so both validators
+check it, and `fixtures/grant_motif/` holds the mismatch.
 
 `downed` and `panel_resolved` travel game-to-oracle only: `downed` records a
 body entering the downed state (D-DOWNED, RFC 0006) and names who emptied its
@@ -534,14 +538,16 @@ capability member is added.
 ## Capabilities on hello (RFC 0012 proposal)
 
 `hello.capabilities` is what the sender can read. It is optional and never
-null: an array of the closed enum `$defs/capability`, exactly `shape_effect`
-and `world_shaped`, with `minItems: 1` and `uniqueItems: true`. Absent is the
-only way to advertise nothing; an empty list is refused rather than read as a
-second spelling of absent.
+null: an array of the closed enum `$defs/capability`, exactly `shape_effect`,
+`world_shaped` and `mined_motif`, with `minItems: 1` and `uniqueItems: true`.
+Absent is the only way to advertise nothing; an empty list is refused rather
+than read as a second spelling of absent.
 
 - Each side lists what it can read, never what it sends. The game lists
   `shape_effect`: it can read a `grant` or `offer` whose skill carries a
   `shape`. The oracle lists `world_shaped`: it can read that frame.
+- The game also lists `mined_motif` (#781): it can read a `grant` carrying
+  `motif`, the document of the skill's mined trigger.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -568,8 +574,16 @@ Enforcement, per socket and per link session:
   out with `candidates: []` and `exhausted: true`. Each refusal logs
   `link_capability_withheld` once per `(surface, skill_id)` per socket and
   never closes.
+- Oracle, the grant's mined document (`GameCapabilities.filter_grants`). A
+  grant carrying a document goes to a game that declared `mined_motif`. To a
+  game whose hello was processed without it, the document is stripped and the
+  grant is sent anyway (not withheld like a `shape` grant). On a socket whose
+  hello has not been processed, the grant is held (not recorded as
+  dispatched) until it is. Each is logged by `link_capability_withheld`,
+  surfaces `grant_motif` and `grant_motif_held`.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
-  always lists `shape_effect`. The oracle's list is taken from its `hello` and
+  always lists `shape_effect` and `mined_motif` (`LinkCapabilities.ADVERTISED`).
+  The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
   `world_shaped`) the oracle has not listed on this socket is not written at
@@ -605,6 +619,10 @@ Rolling deploy (a reader-first boundary, taken once):
   every oracle instance runs the A8 (#699) build: the closed capability enum
   has no member for A8, so an oracle built between #739 and A8 passes the gate
   but loses the counts. Tests prove both gates.
+- `mined_motif` (#781) is a second reader-first member, and the same order and
+  rollback rule apply: a game build that lists it, against an oracle that
+  predates it, is refused with `capability_unknown` (1008) and close-loops.
+  There is no migration; `mined_motif.document` already holds the documents.
 
 Every later gated frame or form is then mechanical:
 
@@ -618,7 +636,18 @@ Every later gated frame or form is then mechanical:
    before anything emits it.
 3. Then the emitter gates on the peer's advertisement: an oracle-sent form
    through `skill_needs` in `api/link_capabilities.py`, a game-sent frame
-   through one line in `LinkCapabilities.REQUIRES`.
+   through one line in `LinkCapabilities.REQUIRES`. A grant-level document
+   rather than a skill-level need, as `mined_motif`'s `grant.motif` is, is
+   gated in `GameCapabilities.filter_grants`.
+
+### The grant's mined motif (#781)
+
+`fixtures/grant_motif/` is a flat directory beside the document types that no
+matrix judges, because JSON Schema cannot compare `motif.id` with
+`skill.trigger`: the schema accepts its one file and both validators refuse it
+by name (`grant_motif_id_mismatch`). `01_id_mismatch.json` is a whole `grant`
+link frame, `68_grant_with_mined_motif.json` with `motif.id` changed, and its
+only other key is `_reason`, an annotation stripped by both loaders.
 
 ## Shipped data
 

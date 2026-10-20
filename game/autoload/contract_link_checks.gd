@@ -89,11 +89,21 @@ const OFFER_STATUS_STATES := ["queued", "thinking", "validating"]
 const MAX_ACCOUNT_TEXT_LEN := 600
 ## What a side of the link can read, advertised on its `hello` (RFC 0012
 ## proposal): `shape_effect` a grant or offer whose skill carries a shape (the
-## game lists it), `world_shaped` that frame (the oracle lists it). Closed, so a
-## new member is itself a reader-first change; a test pins it to the schema.
+## game lists it), `world_shaped` that frame (the oracle lists it), `mined_motif`
+## a grant carrying `motif`, the document of a mined trigger (the game lists
+## it). Closed, so a new member is itself a reader-first change; a test pins it
+## to the schema.
 const CAPABILITY_SHAPE_EFFECT := "shape_effect"
 const CAPABILITY_WORLD_SHAPED := "world_shaped"
-const LINK_CAPABILITIES := [CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED]
+const CAPABILITY_MINED_MOTIF := "mined_motif"
+const LINK_CAPABILITIES := [
+	CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED, CAPABILITY_MINED_MOTIF
+]
+## The optional `grant` key carrying the document of the skill's mined trigger
+## (#781), and the message a document whose `id` is not `skill.trigger` draws,
+## spelled as the oracle model's error type.
+const GRANT_MOTIF_FIELD := "motif"
+const GRANT_MOTIF_ID_MISMATCH := "grant_motif_id_mismatch"
 ## One message per way `hello.capabilities` can be wrong, the oracle model's
 ## error types spelled the same.
 const CAPABILITIES_NULL := "capabilities_null"
@@ -112,7 +122,8 @@ static func _validate_link_message(
 	panel_vocabulary: Dictionary,
 	known_damage_types: Array,
 	validate_event: Callable,
-	validate_skill: Callable
+	validate_skill: Callable,
+	validate_motif: Callable
 ) -> void:
 	if not ContractChecks.shape(doc, ["type", "seq", "payload"], [], where, errors):
 		return
@@ -130,7 +141,7 @@ static func _validate_link_message(
 		TYPE_ACK:
 			_validate_link_ack(payload, payload_where, errors)
 		TYPE_GRANT:
-			_validate_link_grant(payload, payload_where, errors, validate_skill)
+			_validate_link_grant(payload, payload_where, errors, validate_skill, validate_motif)
 		TYPE_DEATH:
 			_validate_link_death(payload, payload_where, errors)
 		TYPE_MEDITATE:
@@ -563,14 +574,36 @@ static func _validate_link_ack(payload: Variant, where: String, errors: Array) -
 	ContractChecks.integer(payload, "seq", 1.0, where, errors)
 
 
+## A granted skill and its actor. `motif`, when present, is the document of the
+## skill's mined trigger: a motif the contract accepts, never null, whose `id`
+## equals `skill.trigger` (`GRANT_MOTIF_ID_MISMATCH`; JSON Schema cannot compare
+## two fields).
 static func _validate_link_grant(
-	payload: Variant, where: String, errors: Array, validate_skill: Callable
+	payload: Variant,
+	where: String,
+	errors: Array,
+	validate_skill: Callable,
+	validate_motif: Callable
 ) -> void:
-	if not ContractChecks.shape(payload, ["actor", "skill"], [], where, errors):
+	if not ContractChecks.shape(payload, ["actor", "skill"], [GRANT_MOTIF_FIELD], where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	if payload.has("skill"):
 		validate_skill.call(payload["skill"], "%s.skill" % where, errors)
+	if not payload.has(GRANT_MOTIF_FIELD):
+		return
+	var motif_where := "%s.%s" % [where, GRANT_MOTIF_FIELD]
+	var motif: Variant = payload[GRANT_MOTIF_FIELD]
+	validate_motif.call(motif, motif_where, errors)
+	var skill: Variant = payload.get("skill")
+	if not (motif is Dictionary and skill is Dictionary):
+		return
+	var motif_id: Variant = motif.get("id")
+	var trigger: Variant = skill.get("trigger")
+	if typeof(motif_id) != TYPE_STRING or typeof(trigger) != TYPE_STRING:
+		return
+	if motif_id != trigger:
+		errors.append("%s.id: %s" % [motif_where, GRANT_MOTIF_ID_MISMATCH])
 
 
 ## The actor reached a level and wants candidates to pick from (#141).

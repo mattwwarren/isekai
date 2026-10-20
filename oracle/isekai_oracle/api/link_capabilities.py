@@ -16,10 +16,19 @@ waits on it. A withheld candidate is dropped from its offer; an offer left with
 none goes out exhausted, since the contract ties ``exhausted`` to an empty list
 and the game's canned fallback owns that case.
 
+A grant carrying ``motif``, the document of its mined trigger (#781), goes
+whole only to a game that declared ``mined_motif``. To a game whose ``hello``
+was processed without it, the document is stripped and the grant is sent
+anyway: the skill still applies and only its trigger stays unresolved there.
+Before this socket's first ``hello`` nothing is known about the game, so such
+a grant is held -- not recorded as dispatched, like a withheld one -- until a
+``hello`` decides which of the two it gets.
+
 State is per socket: ``api/link.py``'s ``_Connection`` holds one of these, and
 each ``hello`` replaces what it declared, so a new connection starts with
-nothing declared. ``skill_needs`` is the one predicate; a later gated form adds
-its capability there.
+nothing declared. ``skill_needs`` is the one skill-level predicate, where a
+later gated skill form adds its capability; the grant-level document is gated
+in ``filter_grants``.
 """
 
 from __future__ import annotations
@@ -28,9 +37,15 @@ import logging
 from collections.abc import Sequence
 
 from isekai_oracle.contract.effect import ShapeEffect
-from isekai_oracle.contract.link_message import CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED, Capability
+from isekai_oracle.contract.link_message import (
+    CAPABILITY_MINED_MOTIF,
+    CAPABILITY_SHAPE_EFFECT,
+    CAPABILITY_WORLD_SHAPED,
+    Capability,
+)
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.services.link_service import OwedGrant
 
 LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +54,10 @@ ORACLE_ADVERTISES: tuple[Capability, ...] = (CAPABILITY_WORLD_SHAPED,)
 
 GRANT_SURFACE = "grant"
 OFFER_SURFACE = "offer"
+GRANT_MOTIF_SURFACE = "grant_motif"
+"""A grant sent without its mined document, to a game whose ``hello`` did not list ``mined_motif``."""
+GRANT_MOTIF_HELD_SURFACE = "grant_motif_held"
+"""A grant carrying a mined document, held because this socket has not sent a ``hello`` yet."""
 
 
 def skill_needs(skill: Skill) -> Capability | None:
@@ -64,10 +83,16 @@ class GameCapabilities:
     def __init__(self, world: str) -> None:
         self._world = world
         self._declared: frozenset[Capability] | None = None
+        self._hello_seen = False
         self._logged: set[tuple[str, str]] = set()
 
     def declare(self, advertised: Sequence[Capability] | None) -> None:
-        """Replace what the game declared with what its latest ``hello`` carried; ``None`` declares nothing."""
+        """Replace what the game declared with what its latest ``hello`` carried; ``None`` declares nothing.
+
+        Called on every ``hello``, with the field or without it, so it is also
+        what ends the hold on a grant carrying a mined document.
+        """
+        self._hello_seen = True
         self._declared = None if advertised is None else frozenset(advertised)
 
     def reply(self) -> list[Capability] | None:
@@ -83,12 +108,26 @@ class GameCapabilities:
         needs = skill_needs(skill)
         return needs is None or (self._declared is not None and needs in self._declared)
 
-    def filter_grants(self, grants: Sequence[tuple[str, Skill]]) -> list[tuple[str, Skill]]:
-        """The ``(actor, skill)`` grants this game can read, in order; each one withheld is logged."""
-        kept: list[tuple[str, Skill]] = []
-        for actor, skill in grants:
-            if self._passes(GRANT_SURFACE, actor, skill):
-                kept.append((actor, skill))
+    def filter_grants(self, grants: Sequence[OwedGrant]) -> list[OwedGrant]:
+        """The grants this game can read, in order; each one withheld, held or stripped is logged.
+
+        The shape gate runs first: a skill the game cannot read at all is
+        withheld whole, document and all. A grant that passes it and carries a
+        mined document is held before this socket's first ``hello``, sent
+        without the document to a game that did not list ``mined_motif``, and
+        sent whole to one that did.
+        """
+        kept: list[OwedGrant] = []
+        for grant in grants:
+            if not self._passes(GRANT_SURFACE, grant.actor, grant.skill):
+                continue
+            if grant.motif is None or self._reads_mined_motifs():
+                kept.append(grant)
+            elif not self._hello_seen:
+                self._log_once(GRANT_MOTIF_HELD_SURFACE, grant.actor, grant.skill.id, CAPABILITY_MINED_MOTIF)
+            else:
+                self._log_once(GRANT_MOTIF_SURFACE, grant.actor, grant.skill.id, CAPABILITY_MINED_MOTIF)
+                kept.append(grant._replace(motif=None))
         return kept
 
     def filter_candidates(self, actor: str, candidates: Sequence[Skill]) -> tuple[list[Skill], bool]:
@@ -100,21 +139,29 @@ class GameCapabilities:
         kept = [skill for skill in candidates if self._passes(OFFER_SURFACE, actor, skill)]
         return kept, not kept
 
+    def _reads_mined_motifs(self) -> bool:
+        return self._declared is not None and CAPABILITY_MINED_MOTIF in self._declared
+
     def _passes(self, surface: str, actor: str, skill: Skill) -> bool:
         if self.permits(skill):
             return True
-        key = (surface, skill.id)
-        if key not in self._logged:
-            self._logged.add(key)
-            LOGGER.info(
-                "link_capability_withheld",
-                extra={
-                    **get_logging_context(),
-                    "world": self._world,
-                    "surface": surface,
-                    "actor": actor,
-                    "skill_id": skill.id,
-                    "needs": skill_needs(skill),
-                },
-            )
+        self._log_once(surface, actor, skill.id, skill_needs(skill))
         return False
+
+    def _log_once(self, surface: str, actor: str, skill_id: str, needs: Capability | None) -> None:
+        """``link_capability_withheld``, once per ``(surface, skill_id)`` for this socket's lifetime."""
+        key = (surface, skill_id)
+        if key in self._logged:
+            return
+        self._logged.add(key)
+        LOGGER.info(
+            "link_capability_withheld",
+            extra={
+                **get_logging_context(),
+                "world": self._world,
+                "surface": surface,
+                "actor": actor,
+                "skill_id": skill_id,
+                "needs": needs,
+            },
+        )

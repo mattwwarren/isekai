@@ -1,0 +1,12 @@
+{
+  "_reason": "hello.capabilities is a closed enum (#781): mined_motifs is not mined_motif, so a misspelt member is refused like any unknown one rather than read as the capability it resembles",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": [
+      "mined_motifs"
+    ]
+  }
+}

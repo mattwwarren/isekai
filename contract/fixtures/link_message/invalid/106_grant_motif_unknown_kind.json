@@ -1,0 +1,49 @@
+{
+  "_reason": "grant.motif must be a motif the contract accepts (#781): telepathy is not a motif kind (motif.json's kind enum), so a document of an unknown shape is refused with the whole frame. Otherwise 68_grant_with_mined_motif.json",
+  "type": "grant",
+  "seq": 2,
+  "payload": {
+    "actor": "player:1",
+    "skill": {
+      "id": "skill:guard-after-the-swing",
+      "name": "Guard After the Swing",
+      "flavor": "The blade comes back up before the answer lands.",
+      "lineage": [],
+      "trigger": "mined:strike_then_parry",
+      "effects": [
+        {
+          "target": "verb.dodge.cooldown_turns",
+          "op": "add",
+          "value": 1,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "normal",
+      "provenance": {
+        "motif_id": "mined:strike_then_parry",
+        "event_ids": ["3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02"],
+        "prompt_hash": "sha256:8f1c0b2d4e6a7931"
+      },
+      "proficiency": 0
+    },
+    "motif": {
+      "id": "mined:strike_then_parry",
+      "threshold": 6.0,
+      "decay_half_life_s": 120.0,
+      "kind": "telepathy",
+      "pattern": {
+        "steps": [
+          {
+            "verb": "strike"
+          },
+          {
+            "verb": "parry"
+          }
+        ],
+        "max_gap_turns": 1
+      }
+    }
+  }
+}

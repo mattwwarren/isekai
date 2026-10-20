@@ -11,8 +11,10 @@ Regenerate after changing any shipped motif, from ``oracle/``::
 
     uv run python -m isekai_oracle.motifs.export > ../contract/motifs/shipped.json
 
-A one-time transform, not a runtime dependency: nothing in the running service
-imports this module.
+The mirror is a one-time transform, not a runtime dependency. The running link
+imports only ``motif_document`` (#781), to dump a model-mined motif's stored
+document onto the ``grant`` that names it the same way the shipped file is
+written.
 """
 
 from __future__ import annotations

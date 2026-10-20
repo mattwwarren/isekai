@@ -36,6 +36,7 @@ from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
+from isekai_oracle.motifs.export import motif_document
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import (
@@ -50,11 +51,13 @@ from isekai_oracle.services.body_service import BodyState
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
+from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
 from isekai_oracle.tests.integration.conftest import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
     BRAVEST_FLOOR,
     GrantSkillFactory,
+    MinedMotifRowFactory,
     _taught_jobs,
     body_row_is_locked,
     body_rows,
@@ -276,8 +279,10 @@ class TestGrantsReturned:
 
         granted = await link_service.ingest_events(session, _crossing_run(actor))
 
-        assert [(who, skill.id) for who, skill in granted] == [(actor, "skill:tide-step")]
+        assert [(grant.actor, grant.skill.id) for grant in granted] == [(actor, "skill:tide-step")]
         assert isinstance(granted[0][1], Skill)
+        # A shipped trigger: nothing to carry beside the skill (#781).
+        assert granted[0].motif is None
 
     async def test_a_repeat_call_does_not_re_offer_a_grant_already_dispatched(
         self,
@@ -379,10 +384,37 @@ class TestAckCoverageGatesDelivery:
         link_service.apply_ack(seq)
         confirmed = await link_service.undispatched_grants(session, [mine])
 
-        assert [(owner, skill.id) for owner, skill in before] == [(mine, "skill:tide-step")]
+        assert [(grant.actor, grant.skill.id) for grant in before] == [(mine, "skill:tide-step")]
         assert dispatched == []
-        assert [(owner, skill.id) for owner, skill in resendable] == [(mine, "skill:tide-step")]
+        assert [(grant.actor, grant.skill.id) for grant in resendable] == [(mine, "skill:tide-step")]
         assert confirmed == []
+
+    async def test_a_mined_trigger_comes_back_with_its_document(
+        self,
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        mined_motif_row: MinedMotifRowFactory,
+    ) -> None:
+        """#781: the grant carries the stored document of its ``mined:`` trigger, compiled, for the link to send."""
+        await mined_motif_row(actor, mined_motif_document())
+        await grant_skill(actor, id="skill:guard", motif_id=MINED_MOTIF_ID)
+
+        (grant,) = await link_service.undelivered_grants(session, [actor])
+
+        assert grant.skill.trigger == MINED_MOTIF_ID
+        assert grant.motif is not None
+        assert motif_document(grant.motif) == mined_motif_document()
+
+    async def test_a_shipped_trigger_comes_back_with_no_document(
+        self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
+
+        (grant,) = await link_service.undispatched_grants(session, [actor])
+
+        assert grant == link_service.OwedGrant(actor, grant.skill)
+        assert grant.motif is None
 
     async def test_the_outbound_seq_is_monotonic_across_the_process(self) -> None:
         first = link_service.next_seq()

@@ -31,6 +31,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
+from isekai_oracle.api import link_capabilities
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract import validate
@@ -65,6 +66,7 @@ from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.membership import Membership
+from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.run import Run, RunReason
 from isekai_oracle.models.skill import GrantedSkill
@@ -77,6 +79,7 @@ from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.run_summary import record_section
 from isekai_oracle.services import body_service, generation_job_service, link_service, run_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
+from isekai_oracle.tests.helpers.contract_fixtures import world_shaped_frame
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
@@ -91,6 +94,7 @@ from isekai_oracle.tests.helpers.invention import (
     valid_response,
     verdict,
 )
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.helpers.run_records import fold_facts
 
 DEFAULT_TEST_ORG_ID = "00000000-0000-0000-0000-000000000000"
@@ -1276,3 +1280,113 @@ def bravest_besting_frame(
 def refresh_payloads(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every refresh payload in a batch of received frames, in the order they arrived."""
     return [frame["payload"] for frame in frames if frame["type"] == "refresh"]
+
+
+# The capability-gate suites' shared reading of one link exchange (#739, #781):
+# lifted out of `test_link_capabilities.py`, which held the only copy, when the
+# grant-motif suite needed the same frames, replies and log lines.
+
+WITHHELD = "link_capability_withheld"
+DISPATCHED = "link_grant_dispatched"
+
+
+def event_frame(seq: int, actor: str) -> dict[str, Any]:
+    """One ``intimidate`` event from ``actor``, the frame whose reply carries that actor's undispatched grants."""
+    ev = make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=0)
+    return {"type": "event", "seq": seq, "payload": ev.model_dump(mode="json", by_alias=True)}
+
+
+async def reply_to(socket: LinkSocket, frame: dict[str, Any], barrier_seq: int) -> list[dict[str, Any]]:
+    """Every frame the oracle sent answering ``frame``, ended by a ``world_shaped`` barrier's own ack.
+
+    The oracle dispatches one frame at a time and only acks a ``world_shaped``,
+    so the frames ahead of the barrier's ack are the whole reply: no timeout is
+    waited out to prove nothing more came. ``barrier_seq`` must be the highest
+    seq this socket has sent, since the ack carries the cumulative watermark.
+    """
+    await socket.send(frame)
+    barrier: dict[str, Any] = world_shaped_frame()
+    barrier["seq"] = barrier_seq
+    await socket.send(barrier)
+    frames: list[dict[str, Any]] = []
+    while True:
+        received = await socket.receive_json()
+        if received["type"] == "ack" and received["payload"]["seq"] == barrier_seq:
+            return frames
+        frames.append(received)
+
+
+def of_type(frames: list[dict[str, Any]], frame_type: str) -> list[dict[str, Any]]:
+    return [frame for frame in frames if frame["type"] == frame_type]
+
+
+def granted_ids(frames: list[dict[str, Any]]) -> list[str]:
+    return [frame["payload"]["skill"]["id"] for frame in of_type(frames, "grant")]
+
+
+def withheld(records: list[logging.LogRecord]) -> list[tuple[str, str, str]]:
+    """Each ``link_capability_withheld`` line as ``(surface, actor, skill_id)``, in emission order."""
+    return [
+        (logged_text(record, "surface"), logged_text(record, "actor"), logged_text(record, "skill_id"))
+        for record in logged_named(records, WITHHELD)
+    ]
+
+
+def dispatched_ids(records: list[logging.LogRecord]) -> list[str]:
+    return [logged_text(record, "skill_id") for record in logged_named(records, DISPATCHED)]
+
+
+class LinkLogs:
+    """The gate's and the delivery bookkeeping's lines one test emitted, from the two loggers that write them."""
+
+    def __init__(self) -> None:
+        self.gate: list[logging.LogRecord] = []
+        self.dispatch: list[logging.LogRecord] = []
+
+
+@pytest.fixture
+def link_logs() -> Iterator[LinkLogs]:
+    captured = LinkLogs()
+    with (
+        capture_logs(logging.getLogger(link_capabilities.__name__), logging.INFO) as gate,
+        capture_logs(logging.getLogger(link_service.__name__), logging.INFO) as dispatch,
+    ):
+        captured.gate = gate
+        captured.dispatch = dispatch
+        yield captured
+
+
+MinedMotifRowFactory = Callable[..., Awaitable[MinedMotif]]
+
+
+@pytest.fixture
+def mined_motif_row(session: AsyncSession) -> MinedMotifRowFactory:
+    """A factory for persisted ``MinedMotif`` rows, keyed by the document's own id unless ``motif_id`` says otherwise.
+
+    The shared form of the private ``_add_row`` copies the mining and offer
+    suites still keep. ``motif_id`` is a separate keyword so a row can name an
+    id its document does not, the drift the link's grant resolution refuses.
+    """
+
+    async def _make(
+        actor: str,
+        document: dict[str, Any],
+        status: MinedMotifStatus = MinedMotifStatus.ACTIVE,
+        *,
+        motif_id: str | None = None,
+        world: str = settings.world_id,
+    ) -> MinedMotif:
+        row = MinedMotif(
+            world=world,
+            actor=actor,
+            motif_id=str(document["id"]) if motif_id is None else motif_id,
+            document=document,
+            source_window=[],
+            prompt_hash="deadbeef",
+            status=status,
+        )
+        session.add(row)
+        await session.commit()
+        return row
+
+    return _make

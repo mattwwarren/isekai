@@ -20,6 +20,9 @@ extends RefCounted
 ## place: the gap-curve, strike-typing, condition-vectors and stat-block suites
 ## all call it. `strike_typing_vectors` reads the typed-strike vectors
 ## (RFC 0012 B4).
+##
+## `link_message_fixture` reads one link frame by name, and `grant_motif_fixture`
+## the one frame of the flat `grant_motif` directory (#781).
 
 const EFFECT := "effect/valid/02_simple_mul_conditional.json"
 const AURA := "effect/valid/06_aura.json"
@@ -29,6 +32,11 @@ const CONDITION_VECTORS_DIR := "%s/fixtures/condition_vectors"
 const CONDITION_VECTORS_FILE := "01_vectors.json"
 const STRIKE_TYPING_VECTORS_DIR := "%s/fixtures/strike_typing"
 const STRIKE_TYPING_VECTORS_FILE := "01_vectors.json"
+## The grant whose `motif.id` is not its `skill.trigger` (#781): a flat directory
+## because JSON Schema cannot compare two fields, so no matrix judges it. Read
+## from the dev tree; the bundled mirror has no such directory.
+const GRANT_MOTIF_DIR := "%s/fixtures/grant_motif"
+const GRANT_MOTIF_ID_MISMATCH_FILE := "01_id_mismatch.json"
 
 
 static func load_doc(suite: GdUnitTestSuite, path: String) -> Dictionary:
@@ -150,6 +158,28 @@ static func assert_named_fixtures(
 				. override_failure_message("%s should be rejected, got no errors" % file_name)
 				. is_not_empty()
 			)
+
+
+## One golden `link_message` fixture by `kind` (`valid` or `invalid`) and file
+## name, annotations stripped, so a suite can hand it to `OracleLink.receive_frame`
+## as the wire frame it stands for or edit one key of it first.
+static func link_message_fixture(
+	suite: GdUnitTestSuite, kind: String, file_name: String
+) -> Dictionary:
+	var path := (
+		"%s/fixtures/%s/%s/%s"
+		% [ContractLoader.contract_dir(), ContractLoader.LINK_MESSAGE_DOC_TYPE, kind, file_name]
+	)
+	var doc: Variant = ContractLoader.strip_underscore_keys(load_doc(suite, path))
+	return doc if doc is Dictionary else {}
+
+
+## One whole `grant` frame of the flat `grant_motif` directory (#781), annotations
+## stripped as `link_message_fixture` strips them.
+static func grant_motif_fixture(suite: GdUnitTestSuite, file_name: String) -> Dictionary:
+	var path := "%s/%s" % [GRANT_MOTIF_DIR % ContractLoader.contract_dir(), file_name]
+	var doc: Variant = ContractLoader.strip_underscore_keys(load_doc(suite, path))
+	return doc if doc is Dictionary else {}
 
 
 ## The condition vectors document (`contract/README.md`, "Condition vectors").

@@ -1,9 +1,15 @@
-"""``load_mined_motifs``'s and ``resolve_motif``'s warn-and-skip paths, against real Postgres (C3).
+"""The mined-motif loaders' warn-and-skip paths, against real Postgres.
+
+``load_mined_motifs``, ``resolve_motif`` and ``resolve_mined_motifs`` each
+compile stored rows, and each logs and skips one that no longer compiles.
 
 Round-1 review unified ``mining_service``'s dedupe query with this loader
 specifically to trade a silent ``contextlib.suppress`` swallow for a warned
 skip -- but nothing exercised the skip itself, so a later refactor could
-reintroduce the swallow with every existing test still green.
+reintroduce the swallow with every existing test still green (C3).
+
+``resolve_mined_motifs`` is the link's batch lookup (#781): the documents of the
+``mined:`` triggers one grant send names, in one select over active rows.
 """
 
 from __future__ import annotations
@@ -13,14 +19,15 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
-from isekai_oracle.motifs.loader import load_mined_motifs, resolve_motif
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
+from isekai_oracle.models.mined_motif import MinedMotifStatus
+from isekai_oracle.motifs.loader import load_mined_motifs, resolve_mined_motifs, resolve_motif
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
+from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, _capture_statements
 
-WORLD = "loader-world"
 SHIPPED_ID = "dodge_low_hp"
+MINED_MOTIF_TABLE = "FROM mined_motif"
 
 STALE_WHERE_DOC: dict[str, Any] = {
     "id": "mined:dodge_when_moody",
@@ -39,6 +46,14 @@ VALID_DOC: dict[str, Any] = {
     "pattern": {"steps": [{"verb": "sprint"}, {"verb": "jump"}], "max_gap_turns": 1},
 }
 
+SECOND_VALID_DOC: dict[str, Any] = {
+    "id": "mined:jump_then_sprint_loader",
+    "kind": "sequence",
+    "threshold": 4,
+    "decay_half_life_s": 150,
+    "pattern": {"steps": [{"verb": "jump"}, {"verb": "sprint"}], "max_gap_turns": 1},
+}
+
 UNCOMPILABLE_DOC: dict[str, Any] = {
     "id": "mined:not_a_real_kind",
     "kind": "not_a_real_kind",
@@ -48,30 +63,13 @@ UNCOMPILABLE_DOC: dict[str, Any] = {
 }
 
 
-async def _add_row(
-    session: AsyncSession, actor: str, motif_id: str, document: dict[str, Any], status: MinedMotifStatus
-) -> None:
-    session.add(
-        MinedMotif(
-            world=WORLD,
-            actor=actor,
-            motif_id=motif_id,
-            document=document,
-            source_window=[],
-            prompt_hash="deadbeef",
-            status=status,
-        )
-    )
-    await session.commit()
-
-
 class TestUncompilableRow:
     async def test_an_uncompilable_row_is_excluded(
-        self, session: AsyncSession, actor_factory: Callable[[], str]
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
         actor = actor_factory()
-        await _add_row(session, actor, UNCOMPILABLE_DOC["id"], UNCOMPILABLE_DOC, MinedMotifStatus.ACTIVE)
-        await _add_row(session, actor, VALID_DOC["id"], VALID_DOC, MinedMotifStatus.ACTIVE)
+        await mined_motif_row(actor, UNCOMPILABLE_DOC)
+        await mined_motif_row(actor, VALID_DOC)
 
         compiled = await load_mined_motifs(session)
 
@@ -80,10 +78,10 @@ class TestUncompilableRow:
         assert UNCOMPILABLE_DOC["id"] not in ids
 
     async def test_it_logs_mined_motif_uncompilable(
-        self, session: AsyncSession, actor_factory: Callable[[], str]
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
         actor = actor_factory()
-        await _add_row(session, actor, UNCOMPILABLE_DOC["id"], UNCOMPILABLE_DOC, MinedMotifStatus.ACTIVE)
+        await mined_motif_row(actor, UNCOMPILABLE_DOC)
 
         with capture_logs(logging.getLogger("isekai_oracle.motifs.loader"), logging.WARNING) as records:
             await load_mined_motifs(session)
@@ -101,8 +99,10 @@ class TestResolveMotif:
 
         assert motif.id == SHIPPED_ID
 
-    async def test_an_active_mined_row_resolves(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
-        await _add_row(session, actor_factory(), VALID_DOC["id"], VALID_DOC, MinedMotifStatus.ACTIVE)
+    async def test_an_active_mined_row_resolves(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        await mined_motif_row(actor_factory(), VALID_DOC)
 
         motif = await resolve_motif(session, VALID_DOC["id"])
 
@@ -113,10 +113,10 @@ class TestResolveMotif:
             await resolve_motif(session, "mined:nobody_has_this_one")
 
     async def test_a_stale_row_logs_uncompilable_and_raises_lookup_error(
-        self, session: AsyncSession, actor_factory: Callable[[], str]
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
         """A row stored before the grammar narrowed is logged and skipped, never raised as a compile error."""
-        await _add_row(session, actor_factory(), STALE_WHERE_DOC["id"], STALE_WHERE_DOC, MinedMotifStatus.ACTIVE)
+        await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
 
         with (
             capture_logs(logging.getLogger("isekai_oracle.motifs.loader"), logging.WARNING) as records,
@@ -127,3 +127,67 @@ class TestResolveMotif:
         (record,) = (r for r in records if r.getMessage() == "mined_motif_uncompilable")
         assert logged_text(record, "motif_id") == STALE_WHERE_DOC["id"]
         assert "mood" not in logged_text(record, "reason")
+
+
+class TestResolveMinedMotifs:
+    """``resolve_mined_motifs``: the active rows' compiled documents by id, in one select (#781)."""
+
+    async def test_each_active_row_resolves_by_its_id(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        actor = actor_factory()
+        await mined_motif_row(actor, VALID_DOC)
+        await mined_motif_row(actor, SECOND_VALID_DOC)
+
+        resolved = await resolve_mined_motifs(session, [VALID_DOC["id"], SECOND_VALID_DOC["id"]])
+
+        assert {motif_id: motif.id for motif_id, motif in resolved.items()} == {
+            VALID_DOC["id"]: VALID_DOC["id"],
+            SECOND_VALID_DOC["id"]: SECOND_VALID_DOC["id"],
+        }
+
+    async def test_a_dropped_row_and_an_unknown_id_are_left_out(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        await mined_motif_row(actor_factory(), VALID_DOC, MinedMotifStatus.DROPPED)
+
+        resolved = await resolve_mined_motifs(session, [VALID_DOC["id"], "mined:nobody_has_this_one"])
+
+        assert resolved == {}
+
+    async def test_an_uncompilable_row_is_logged_and_left_out(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        actor = actor_factory()
+        await mined_motif_row(actor, STALE_WHERE_DOC)
+        await mined_motif_row(actor, VALID_DOC)
+
+        with capture_logs(logging.getLogger("isekai_oracle.motifs.loader"), logging.WARNING) as records:
+            resolved = await resolve_mined_motifs(session, [STALE_WHERE_DOC["id"], VALID_DOC["id"]])
+
+        assert list(resolved) == [VALID_DOC["id"]]
+        (record,) = logged_named(records, "mined_motif_uncompilable")
+        assert logged_text(record, "motif_id") == STALE_WHERE_DOC["id"]
+
+    async def test_no_ids_issue_no_query(self, session: AsyncSession, engine: AsyncEngine) -> None:
+        with _capture_statements(engine) as log:
+            resolved = await resolve_mined_motifs(session, [])
+
+        assert resolved == {}
+        assert log.matching(MINED_MOTIF_TABLE) == []
+
+    async def test_many_ids_cost_one_select(
+        self,
+        session: AsyncSession,
+        engine: AsyncEngine,
+        actor_factory: Callable[[], str],
+        mined_motif_row: MinedMotifRowFactory,
+    ) -> None:
+        actor = actor_factory()
+        await mined_motif_row(actor, VALID_DOC)
+        await mined_motif_row(actor, SECOND_VALID_DOC)
+
+        with _capture_statements(engine) as log:
+            await resolve_mined_motifs(session, [VALID_DOC["id"], SECOND_VALID_DOC["id"]])
+
+        assert len(log.matching(MINED_MOTIF_TABLE)) == 1

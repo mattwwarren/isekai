@@ -454,6 +454,11 @@ func receive_frame(frame: Variant) -> void:
 				account_received.emit(payload["account"])
 			_capabilities.note_oracle_hello(payload)
 		ContractLinkChecks.TYPE_GRANT:
+			# Registered first, so the skill can fire the moment it is applied,
+			# and on every frame that carries one, whatever `apply_grant` says: a
+			# resend of a grant the ledger already holds heals a lost document.
+			if payload.has(ContractLinkChecks.GRANT_MOTIF_FIELD):
+				MotifCatalog.register_mined(payload[ContractLinkChecks.GRANT_MOTIF_FIELD])
 			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
 		ContractLinkChecks.TYPE_EVENT:
 			push_error("link: the oracle does not send events")
