@@ -18,7 +18,7 @@ static func resolve(
 ) -> String:
 	if target == null:
 		return "fail"
-	if verb == "soothe":
+	if verb == VerbParams.SOOTHE:
 		_soothe(actor, params, target)
 		return "success"
 	target.will = maxf(0.0, target.will - _social_will_damage(actor, params, verb, spec, target))
@@ -50,11 +50,11 @@ static func _social_will_damage(
 ) -> float:
 	var factor := 1.0
 	match verb:
-		"persuade":
+		VerbParams.PERSUADE:
 			factor = 1.0 + target.disposition
-		"intimidate":
+		VerbParams.INTIMIDATE:
 			factor = 1.0 - target.disposition
-		"deceive":
+		VerbParams.DECEIVE:
 			if target.is_observed_by(actor.actor_id):
 				factor = params.deceive_observed_multiplier
 	var damage := maxf(0.0, spec.power * factor)
@@ -72,7 +72,7 @@ static func _break_will(actor: Actor, params: SocialParams, verb: String, target
 	# break lands and the banner reads it as freshly extracted.
 	target.last_extracted_rumor_text = ""
 	match verb:
-		"persuade":
+		VerbParams.PERSUADE:
 			# A yield is the one break that changes what the square *is* rather
 			# than only what it is doing, which is why it clears a floor.
 			target.disposition = maxf(target.disposition, 0.0)
@@ -84,9 +84,9 @@ static func _break_will(actor: Actor, params: SocialParams, verb: String, target
 				_extract_rumor(actor, target)
 			_focus(target, null)
 			target.enter_break_state(SocialParams.YIELD_STATE, params.yield_duration_ms)
-		"intimidate":
+		VerbParams.INTIMIDATE:
 			_break_into_flight(actor, params, target)
-		"deceive":
+		VerbParams.DECEIVE:
 			_focus(target, _nearest_ally_of(actor, target))
 			target.enter_break_state(SocialParams.BETRAY_STATE, params.betray_duration_ms)
 

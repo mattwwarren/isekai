@@ -26,6 +26,7 @@ const NPC_SCENE := "res://scenes/npc_square.tscn"
 ## prefix, so it is not free to change.
 const ENEMY_SPAWN_KIND := "enemy"
 const NPC_SPAWN_KIND := "npc"
+const NPC_ID_PREFIX := NPC_SPAWN_KIND + ":"
 ## A boss telegraphs one tier slower than its floor's hollows and stands half
 ## again as wide: the fight has to read as a different kind before it swings.
 const BOSS_TIER_BONUS := 1
@@ -361,7 +362,7 @@ func _by_id(entries: Array) -> Dictionary:
 ## matching against `_dispatch_spawns`-minted bodies and the oracle's own
 ## death/teaching lookups.
 func _npc_actor_id(persona_id: String) -> String:
-	return "npc:%s" % persona_id
+	return "%s%s" % [NPC_ID_PREFIX, persona_id]
 
 
 ## Stands up the personas a refreshed document has gained, and nothing else.
