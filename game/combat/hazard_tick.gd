@@ -90,7 +90,9 @@ static func _tick(overlay: FloorOverlay, body: Actor) -> void:
 	var intensity := int(cell.get(FloorOverlay.INTENSITY_KEY, 0))
 	var damage := _floored(body, damage_for(intensity, body.resist, type))
 	if damage > 0.0:
-		StrikeSwing.deal(body, damage, source_id(type))
+		# A hazard is not a verb, but a death frame needs one: "" lets `KillingBlow`
+		# supply its default, and the `hazard:` killer id tells the cases apart.
+		StrikeSwing.deal(body, damage, source_id(type), "", type)
 
 
 ## `damage`, cut so a persona-backed body ends at `PERSONA_FLOOR_HP` at the
