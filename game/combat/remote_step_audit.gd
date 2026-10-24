@@ -4,8 +4,9 @@ extends RefCounted
 ## The authority's judge of a remote body's steps (D-AUTH, D-TURN, #497). A
 ## remote player's position is its owning peer's prediction; this holds the one
 ## position the server has accepted for each body (its anchor) and judges every
-## displacement from it. `TurnBasedCombat` owns one and builds the context each
-## call reads; this class is pure, keyed by `actor_id`, and emits nothing.
+## displacement from it. `TurnBasedCombat` owns one and `RemotePlayerProtocol`
+## builds the context each call reads; this class is pure, keyed by `actor_id`,
+## and emits nothing.
 ##
 ## Out of a fight a displacement is a measured walk; in or into one it is held
 ## until the body's move RPC pairs it, and an illegal one is reverted. HOLD is

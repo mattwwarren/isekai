@@ -293,7 +293,7 @@ func build_floor(doc: Dictionary) -> void:
 	floor_transitions.apply_pending(floor_index)
 	# Every body was just placed by the server; the remote step audit takes those
 	# placements as accepted, so a frozen body is not reverted to the old floor.
-	turn_controller._rebase_remote_bodies()
+	turn_controller._remote_player_protocol._rebase_remote_bodies()
 	_floor_loaded = true
 	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
 		floor_loader.notify_entered(floor_index)
