@@ -184,6 +184,37 @@ func test_a_kept_skill_is_remembered_by_name() -> void:
 	assert_array(LocalRecord.open(_path).previous["rites"]).is_equal(["Answering Step"])
 
 
+## RFC 0013 B2 (#799): an anonymous hostile's death is now reported, but it has
+## no persona to remember, so the record files no `killed` entry for it.
+func test_an_anonymous_hostile_kill_files_nothing_in_the_record() -> void:
+	_arena.floor_loader.local_record = LocalRecord.open(_path)
+	# After `start_run`, which zeroes `deepest_floor` (see the class doc).
+	_arena.run_state.deepest_floor = 3
+	_arena.floor_index = 2
+	var hostile: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(
+			_arena, "enemy:room:2:0:0", Vector2(Arena.TILE_PX * 4.0, 0.0)
+		)
+	)
+	hostile.take_damage(1.0e6, "player:x")
+	assert_float(hostile.hp).is_less_equal(0.0)
+	_arena._floor_loaded = true
+	_player.hp_max = 1.0
+	_player.take_damage(1.0e6, "enemy:downer")
+	await TestSupport.finish_death(self, _arena)
+	assert_bool(_player.is_game_over).is_true()
+
+	var written := LocalRecord.open(_path)
+	assert_int(written.rotation).is_equal(1)
+	var floors: Dictionary = written.previous.get("floors", {})
+	for key: String in floors:
+		(
+			assert_bool((floors[key] as Dictionary).has("killed"))
+			. override_failure_message("floor %s filed a kill for an anonymous body" % key)
+			. is_false()
+		)
+
+
 func test_the_full_run_bot_passes_both_launches() -> void:
 	var forgetful := await _bot_run(null)
 	var seeded := (

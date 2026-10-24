@@ -460,7 +460,8 @@ func test_a_hazard_kill_pays_the_defeat_xp_once_and_heals_nobody() -> void:
 	assert_int(_arena.run_state.total_experience - xp_before).is_equal(gain)
 	assert_float(_player.hp).is_equal(50.0)
 	assert_bool(_arena.game_over._dying_non_players.has(anonymous)).is_true()
-	assert_array(_death_recorder.frames).is_empty()
+	# B2 (#799): a hostile's death is reported, whoever landed it.
+	assert_int(_death_recorder.frames.size()).is_equal(1)
 	# A replicated or repeated death of the same body pays nothing more.
 	var again := _arena.run_state._record_hostile_defeat(
 		anonymous, _arena.floor_index, false, _arena.actor_for_id(anonymous.last_killer_id)
@@ -468,6 +469,33 @@ func test_a_hazard_kill_pays_the_defeat_xp_once_and_heals_nobody() -> void:
 	assert_int(again).is_equal(0)
 	assert_int(_arena.run_state.total_experience - xp_before).is_equal(gain)
 	assert_float(_player.hp).is_equal(50.0)
+
+
+## RFC 0013 B2 (#799): a hazard kill of an anonymous hostile reports its death
+## like any other. A hazard is not a verb, so the frame says `strike` (the
+## `KillingBlow` default), the hazard's type and the `hazard:` killer that tells
+## the two cases apart; the overkill is the tick over the HP it found.
+func test_a_hazard_kill_of_an_anonymous_hostile_sends_a_frame() -> void:
+	var anonymous := _hostile_at(ROAMING_ID, CELL)
+	anonymous.hp = LAST_LEGS
+	_heat_at(CELL, SCORCHING)
+
+	HazardTick.after_beat(_arena)
+
+	assert_int(_death_recorder.frames.size()).is_equal(1)
+	if _death_recorder.frames.size() != 1:
+		return
+	var frame: Dictionary = _death_recorder.frames[0]
+	assert_str(str(frame["actor"])).is_equal(ROAMING_ID)
+	assert_str(str(frame["killer"])).is_equal(HazardTick.source_id(HEAT_TYPE))
+	assert_str(str(frame.get(ContractVocabulary.EVENT_VERB_FIELD, ""))).is_equal(VerbParams.STRIKE)
+	assert_str(str(frame.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))).is_equal(HEAT_TYPE)
+	assert_float(float(frame.get(ContractVocabulary.OVERKILL_FIELD, 0.0))).is_equal_approx(
+		_expected(SCORCHING, {}) / LAST_LEGS, EPSILON
+	)
+	assert_array(ContractLoader.validate("death", frame)).is_empty()
+	var message := {"type": "death", "seq": 1, "payload": frame}
+	assert_array(ContractLoader.validate("link_message", message)).is_empty()
 
 
 func test_a_player_downed_by_a_hazard_sends_a_valid_downed_frame() -> void:
