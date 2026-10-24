@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.balance.check import BalanceVerdict
+from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.domain.vitals import full_attribute_profile
@@ -49,6 +50,7 @@ from isekai_oracle.invention import evaluation, service
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
+from isekai_oracle.invention.schema import MODEL_OWNED_FIELDS
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
@@ -78,6 +80,12 @@ NORMAL_BAND = (-0.02, 0.15)
 
 def valid_response(**overrides: object) -> str:
     return json.dumps(make_skill_doc(None, **overrides))
+
+
+def model_reply(effects: Sequence[Effect] | None = None, **overrides: object) -> str:
+    """A reply carrying only the model-owned fields, the shape the generation schema asks for."""
+    document = make_skill_doc(effects, **overrides)
+    return json.dumps({key: document[key] for key in MODEL_OWNED_FIELDS})
 
 
 async def _skill_count(session: AsyncSession, actor: str) -> int:

@@ -14,7 +14,7 @@ import dataclasses
 import json
 import logging
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,6 @@ import pytest
 from isekai_oracle import invention
 from isekai_oracle.balance import check, stats
 from isekai_oracle.balance.check import BalanceVerdict
-from isekai_oracle.contract.effect import Effect
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import social
 from isekai_oracle.invention import evaluation, service
@@ -41,7 +40,6 @@ from isekai_oracle.invention.evaluation import CaseSpec, JudgeContext, Scrubber
 from isekai_oracle.invention.messages import prompt_response_format
 from isekai_oracle.invention.model_calls import classify_client_kind
 from isekai_oracle.invention.prompt import build_prompt
-from isekai_oracle.invention.schema import MODEL_OWNED_FIELDS
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.skills.budget import compute_budget
 from isekai_oracle.tests.helpers.effects import (
@@ -60,6 +58,7 @@ from isekai_oracle.tests.helpers.invention import (
     attached_usage,
     make_crossing,
     make_prompt_input,
+    model_reply,
     valid_response,
     verdict,
     write_recorded_response,
@@ -94,12 +93,6 @@ CASE = CaseSpec(
 def usage() -> Iterator[evaluation.Usage]:
     with attached_usage() as attached:
         yield attached
-
-
-def model_reply(effects: Sequence[Effect] | None = None, **overrides: object) -> str:
-    """A reply carrying only the model-owned fields, the shape the generation schema asks for."""
-    document = make_skill_doc(effects, **overrides)
-    return json.dumps({key: document[key] for key in MODEL_OWNED_FIELDS})
 
 
 def _referenced_names(path: Path) -> list[str]:

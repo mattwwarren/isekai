@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 import re
 import shutil
 import subprocess
@@ -30,17 +29,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import evaluation, evaluation_report, export_calls
 from isekai_oracle.invention.client import prompt_key
-from isekai_oracle.invention.schema import MODEL_OWNED_FIELDS
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER
 from isekai_oracle.skills.budget import compute_budget
-from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     LIVE_BASE_URL,
     ModelCallSpec,
     _make_job,
     _raw_model_call,
+    model_reply,
     persist_model_call,
     valid_response,
 )
@@ -88,11 +86,6 @@ EXPORT_KEYS = {
 """Section 5's literal key list: a new exported key is a deliberate edit here and to ``ROW_KEYS``."""
 IDENTITY_KEYS = ("actor", "teacher_text", "teacher_persona_id", "event_ids", "prompt")
 JOB_KEYS = ("job_status", "job_error", "job_recorded_balance_code", "job_recorded_balance_delta")
-
-
-def model_reply(**overrides: object) -> str:
-    document = make_skill_doc(None, **overrides)
-    return json.dumps({key: document[key] for key in MODEL_OWNED_FIELDS})
 
 
 async def _export(tmp_path: Path, *argv: str) -> list[dict[str, Any]]:
