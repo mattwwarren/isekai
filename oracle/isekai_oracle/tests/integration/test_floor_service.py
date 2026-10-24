@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, stat_block, writers
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
@@ -903,6 +903,7 @@ class TestApplyBackfill:
         assert stored_surviving["strike_power"] == curves.hostile_strike_power(3)
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_off")
     async def test_a_blocked_replacement_on_a_blockless_floor_brings_its_block_and_moves_nothing_else(
         self, session: AsyncSession
     ) -> None:
@@ -978,6 +979,37 @@ class TestStatBlocks:
     """RFC 0012 A2: the producer gate governs generation only; a stored floor is never edited by it."""
 
     @pytest.mark.asyncio
+    async def test_a_floor_generated_under_the_real_default_carries_blocks_everywhere(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """RFC 0013 A1: with nothing set, generation derives a block for every hostile, the boss and every persona.
+
+        Sets the setting to the class default rather than requesting ``spawn_attributes_on``, so a wrong
+        shipped default cannot hide behind the opt-in fixture.
+        """
+        monkeypatch.delenv("ISEKAI_SPAWN_ATTRIBUTES", raising=False)
+        monkeypatch.setattr(settings, "spawn_attributes", Settings.model_fields["spawn_attributes"].default)
+        world = f"{WORLD}-blocks-real-default"
+
+        await generate_floor(session, world, 10, seed_for_world(world))
+
+        stored = await _stored_document(session, world, 10)
+        hostiles = [
+            spawn
+            for spawn in stored["spawns"]
+            if spawn["actor_kind"] == ActorKind.HOSTILE and spawn.get("persona_id") is None
+        ]
+        assert hostiles
+        assert all(ATTRIBUTES_KEY in spawn for spawn in hostiles)
+        assert ATTRIBUTES_KEY in stored["boss"]
+        assert stored["personas"]
+        assert all(ATTRIBUTES_KEY in persona for persona in stored["personas"])
+        assert not blockless(stored)
+        check = validate.check_document("floor", stored)
+        assert check.schema_valid, check.detail
+        assert check.pydantic_valid, check.detail
+
+    @pytest.mark.asyncio
     @pytest.mark.usefixtures("spawn_attributes_on")
     async def test_a_gate_on_floor_is_deterministic_and_schema_valid(self, session: AsyncSession) -> None:
         """Acceptance 1: same world, same seed, same blocks; the stored document validates."""
@@ -1030,6 +1062,7 @@ class TestStatBlocks:
                 assert body[RESIST_KEY] == resist
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_off")
     async def test_a_floor_stored_with_the_gate_off_gains_nothing_when_it_is_turned_on(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1057,6 +1090,7 @@ class TestStatBlocks:
         assert after["name"] == "The Unlit Stair"
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_off")
     async def test_the_migration_fills_a_legacy_floor_without_a_block_with_the_gate_on(
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory, monkeypatch: pytest.MonkeyPatch
     ) -> None:
