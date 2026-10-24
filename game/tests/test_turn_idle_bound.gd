@@ -438,7 +438,7 @@ func test_an_accepted_run_event_answer_queues_a_host_body_last_a_refused_one_doe
 	assert_bool(_arena.complete_run_event(event, "choice:unknown", _a)).is_false()
 	assert_bool(_a.turn_idle_protected).is_true()
 	assert_array(turns._turn_queue).contains_exactly([_b])
-	assert_bool(_arena.complete_run_event(event, "leave", _a)).is_true()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _a)).is_true()
 	assert_bool(_a.turn_idle_protected).is_false()
 	assert_array(turns._turn_queue).contains_exactly([_b, _a])
 
@@ -452,7 +452,10 @@ func test_an_accepted_run_event_answer_releases_and_queues_a_remote_body_last() 
 	server.run_state.start_run(4242)
 	var event := _shop_event("event:idle:remote")
 	assert_bool(server.activate_run_event(event, server_remote)).is_true()
-	assert_bool(server.complete_run_event(event, "leave", server_remote)).is_true()
+	(
+		assert_bool(server.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, server_remote))
+		. is_true()
+	)
 	_assert_remote_queued_last(fight)
 
 

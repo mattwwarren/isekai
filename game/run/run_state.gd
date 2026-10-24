@@ -522,7 +522,7 @@ func choose_event_option(event: Dictionary, choice_id: String, player: PlayerAct
 		player.hp = player.hp_max
 		player.will = player.will_max
 		player.mana_component.reset()
-	if choice_id != "rest" and choice_id != "leave":
+	if choice_id != RunUpgrades.REST_CHOICE_ID and choice_id != RunUpgrades.LEAVE_CHOICE_ID:
 		_apply_upgrade(choice_id, player)
 	changed.emit()
 	build_changed.emit()

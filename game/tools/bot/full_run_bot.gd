@@ -598,7 +598,7 @@ func _handle_level_up() -> bool:
 		var accepted := screen.choose(choice_id)
 		if accepted:
 			_level_ups += 1
-			if choice_id != "rest":
+			if choice_id != RunUpgrades.REST_CHOICE_ID:
 				_upgrades.append(choice_id)
 		return true
 	# The fallback keeps the headless server usable if a custom player scene
@@ -612,7 +612,7 @@ func _handle_level_up() -> bool:
 	var accepted := _arena.run_level_up.choose_level_up(choice_id, actor)
 	if accepted:
 		_level_ups += 1
-		if choice_id != "rest":
+		if choice_id != RunUpgrades.REST_CHOICE_ID:
 			_upgrades.append(choice_id)
 	return true
 

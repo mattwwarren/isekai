@@ -176,7 +176,7 @@ func test_a_held_body_is_refused_every_world_acting_input_but_its_pick() -> void
 
 	var event := _shop_event("event:pick:hold")
 	assert_bool(_arena.activate_run_event(event, _guest)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _guest)).is_false()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _guest)).is_false()
 	assert_bool(_arena._pending_run_events.has(_guest.owner_peer_id)).is_true()
 	assert_str(_arena._run_event_refusal(_guest)).is_equal(TurnIdleBound.HELD_FOR_PICK_TEXT)
 	assert_str(_arena._run_event_refusal(_host)).is_equal(
@@ -186,7 +186,7 @@ func test_a_held_body_is_refused_every_world_acting_input_but_its_pick() -> void
 
 	assert_bool(_guest._level_up_screen().choose(TestSupport.canned_ids(_arena)[0])).is_true()
 
-	assert_bool(_arena.complete_run_event(event, "leave", _guest)).is_true()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _guest)).is_true()
 
 
 ## R4 with the host held, the body its peer resolves to: the refusal reaches its
@@ -213,7 +213,7 @@ func test_a_held_hosts_conversation_refusal_reaches_its_screen_with_the_reason()
 	assert_str(screen._status.text).is_equal(TurnIdleBound.HELD_FOR_PICK_TEXT)
 	var event := _shop_event("event:pick:host")
 	assert_bool(_arena.activate_run_event(event, _host)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _host)).is_false()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _host)).is_false()
 	_assert_held(turns, _host)
 	screen.close()
 
@@ -705,7 +705,7 @@ func test_a_solo_protected_owing_body_is_released_by_its_inputs_as_before() -> v
 	turns._idle_bound.protect(_host)
 	var event := _shop_event("event:pick:solo")
 	assert_bool(_arena.activate_run_event(event, _host)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _host)).is_true()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _host)).is_true()
 	assert_bool(_host.turn_idle_protected).is_false()
 
 
@@ -733,7 +733,7 @@ func test_an_undecided_protected_body_that_then_owes_is_held_only_after_its_inpu
 	assert_array(turns._idle_bound._pick_holds).contains_exactly([_guest])
 	var event := _shop_event("event:pick:corner")
 	assert_bool(_arena.activate_run_event(event, _guest)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _guest)).is_false()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _guest)).is_false()
 	_assert_held(turns, _guest)
 	_arena.conversation_client.cancel_all()
 
@@ -787,7 +787,7 @@ func test_a_held_remotes_run_event_answer_is_refused_with_the_reason_on_its_scre
 	var event_screen := client_remote.screens.run_event_screen()
 	await net.pump_until(func() -> bool: return event_screen.is_open())
 
-	assert_bool(event_screen.choose("leave")).is_true()
+	assert_bool(event_screen.choose(RunUpgrades.LEAVE_CHOICE_ID)).is_true()
 	await net.pump_until(func() -> bool: return not event_screen._status_override.is_empty())
 
 	assert_str(event_screen._status_override).is_equal(TurnIdleBound.HELD_FOR_PICK_TEXT)
@@ -795,7 +795,7 @@ func test_a_held_remotes_run_event_answer_is_refused_with_the_reason_on_its_scre
 	var choice_id := String((pick_screen.choices()[0] as Dictionary)["id"])
 	assert_bool(pick_screen.choose(choice_id)).is_true()
 	await net.pump_until(func() -> bool: return not server_remote.turn_idle_protected)
-	assert_bool(event_screen.choose("leave")).is_true()
+	assert_bool(event_screen.choose(RunUpgrades.LEAVE_CHOICE_ID)).is_true()
 	await net.pump_until(func() -> bool: return server.run_state.is_event_claimed(event_id))
 	assert_bool(server.run_state.is_event_claimed(event_id)).is_true()
 	net.teardown()

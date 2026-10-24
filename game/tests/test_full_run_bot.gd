@@ -67,13 +67,13 @@ func test_strength_is_preferred_only_when_the_choice_is_affordable() -> void:
 	var choices := [
 		{
 			"id": "executioner",
-			"category": "strength",
+			"category": RunUpgrades.STRENGTH_CATEGORY,
 			"cost_points": 1,
 			"cost_embers": 1,
 		},
 		{
 			"id": "quickstep",
-			"category": "dodge",
+			"category": RunUpgrades.DODGE_CATEGORY,
 			"cost_points": 0,
 			"cost_embers": 0,
 		},

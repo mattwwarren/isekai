@@ -72,7 +72,7 @@ static func preferred_choice(choices: Array, points: int, embers: int) -> String
 			points >= int(choice.get("cost_points", 0))
 			and embers >= int(choice.get("cost_embers", 0))
 		)
-		if affordable and String(choice.get("category", "")) == "strength":
+		if affordable and String(choice.get("category", "")) == RunUpgrades.STRENGTH_CATEGORY:
 			return id
 	for choice: Dictionary in choices:
 		var affordable := (

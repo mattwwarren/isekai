@@ -277,7 +277,7 @@ func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
 			break
 	if selected.is_empty():
 		return false
-	if choice_id != "rest":
+	if choice_id != RunUpgrades.REST_CHOICE_ID:
 		run_state._apply_upgrade(choice_id, player)
 	_spend_pending(player.actor_id)
 	run_state._restore(player)

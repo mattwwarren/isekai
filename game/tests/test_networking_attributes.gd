@@ -194,7 +194,7 @@ func test_a_client_apply_to_player_leaves_hp_max_at_the_servers_value() -> void:
 	_forget_applied_levels(client_actor)
 	(
 		assert_str(String(RunUpgrades._upgrade_definition(SECOND_WIND_UPGRADE_ID)["category"]))
-		. is_equal("survival")
+		. is_equal(RunUpgrades.SURVIVAL_CATEGORY)
 	)
 
 	_net.client_arena.run_state.upgrade_levels[SECOND_WIND_UPGRADE_ID] = 1

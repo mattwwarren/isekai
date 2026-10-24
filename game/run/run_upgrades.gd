@@ -10,40 +10,49 @@ extends RefCounted
 ## `RunState`, which owns the run snapshot they travel in, and `RunState` still
 ## applies a pick (`_apply_upgrade`).
 
+const DODGE_CATEGORY := "dodge"
+const SNEAK_CATEGORY := "sneak"
+const SPEED_CATEGORY := "speed"
+const STRENGTH_CATEGORY := "strength"
+const SOCIAL_CATEGORY := "social"
+const SURVIVAL_CATEGORY := "survival"
+const REST_CHOICE_ID := "rest"
+const LEAVE_CHOICE_ID := "leave"
+
 const UPGRADE_DEFS := [
 	{
 		"id": "quickstep",
-		"category": "dodge",
+		"category": DODGE_CATEGORY,
 		"name": "Quickstep",
 		"description": "-1 turn to dodge and parry cooldowns.",
 	},
 	{
 		"id": "shadow",
-		"category": "sneak",
+		"category": SNEAK_CATEGORY,
 		"name": "Living Shadow",
 		"description": "+18 sneak speed and quieter perception.",
 	},
 	{
 		"id": "windrunner",
-		"category": "speed",
+		"category": SPEED_CATEGORY,
 		"name": "Windrunner",
 		"description": "+30 movement speed and +300 acceleration.",
 	},
 	{
 		"id": "executioner",
-		"category": "strength",
+		"category": STRENGTH_CATEGORY,
 		"name": "Executioner",
 		"description": "+6 strike power and +10 strike reach.",
 	},
 	{
 		"id": RunState.SILVER_TONGUE_UPGRADE_ID,
-		"category": "social",
+		"category": SOCIAL_CATEGORY,
 		"name": "Silver Tongue",
 		"description": "+5 social power and cheaper conversations.",
 	},
 	{
 		"id": "second_wind",
-		"category": "survival",
+		"category": SURVIVAL_CATEGORY,
 		"name": "Second Wind",
 		"description": "+20 maximum HP and +15 maximum mana.",
 	},
@@ -89,9 +98,9 @@ static func event_choices(run_state: RunState, event: Dictionary) -> Array:
 			choices
 			. append(
 				{
-					"id": "rest",
+					"id": REST_CHOICE_ID,
 					"name": "Rest",
-					"category": "survival",
+					"category": SURVIVAL_CATEGORY,
 					"description": "Everything is already at its current ceiling.",
 					"level": RunState.MAX_UPGRADE_LEVEL,
 					"cost_points": 0,
@@ -104,9 +113,9 @@ static func event_choices(run_state: RunState, event: Dictionary) -> Array:
 			choices
 			. append(
 				{
-					"id": "leave",
+					"id": LEAVE_CHOICE_ID,
 					"name": "Leave",
-					"category": "survival",
+					"category": SURVIVAL_CATEGORY,
 					"description": "Keep your resources and leave the shop.",
 					"level": 0,
 					"cost_points": 0,
@@ -155,9 +164,9 @@ static func level_up_choices(run_state: RunState) -> Array:
 			choices
 			. append(
 				{
-					"id": "rest",
+					"id": REST_CHOICE_ID,
 					"name": "Rest",
-					"category": "survival",
+					"category": SURVIVAL_CATEGORY,
 					"description": "Every run upgrade is already at its ceiling.",
 					"level": RunState.MAX_UPGRADE_LEVEL,
 					"next_level": RunState.MAX_UPGRADE_LEVEL,
@@ -182,11 +191,11 @@ static func _apply_upgrade_delta(player: PlayerActor, category: String, delta: i
 		return
 	var spec: VerbSpec
 	match category:
-		"dodge":
+		DODGE_CATEGORY:
 			for verb: String in ["dodge", "parry"]:
 				spec = player.verb_controller.verb_params.get_spec(verb)
 				spec.cooldown_turns = maxi(0, spec.cooldown_turns - delta)
-		"sneak":
+		SNEAK_CATEGORY:
 			player.movement_component.movement_params.sneak_max_speed += 18.0 * delta
 			player.movement_component.movement_params.sneak_perception_multiplier = clampf(
 				(
@@ -196,19 +205,19 @@ static func _apply_upgrade_delta(player: PlayerActor, category: String, delta: i
 				0.1,
 				1.0
 			)
-		"speed":
+		SPEED_CATEGORY:
 			player.movement_component.movement_params.walk_accel += 300.0 * delta
 			player.movement_component.movement_params.walk_max_speed += 30.0 * delta
 			player.movement_component.movement_params.sprint_max_speed += 30.0 * delta
-		"strength":
+		STRENGTH_CATEGORY:
 			player.verb_controller.verb_params.strike.power += 6.0 * delta
 			player.verb_controller.verb_params.strike.range += 10.0 * delta
-		"social":
+		SOCIAL_CATEGORY:
 			for verb in VerbController.SOCIAL_VERBS:
 				spec = player.verb_controller.verb_params.get_spec(verb)
 				spec.power += 5.0 * delta
 				spec.cost = maxf(0.0, spec.cost - 1.0 * delta)
-		"survival" when not ActorAttributes.is_replica(player):
+		SURVIVAL_CATEGORY when not ActorAttributes.is_replica(player):
 			player.hp_max += 20.0 * delta
 			player.hp = minf(player.hp_max, player.hp + 20.0 * delta)
 			player.mana_component.mana_params.max_mana += 15.0 * delta

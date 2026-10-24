@@ -91,13 +91,15 @@ func test_a_maxed_level_up_can_be_cleared_and_dead_players_cannot_choose() -> vo
 		_arena.run_state.upgrade_levels[String(definition["id"])] = RunState.MAX_UPGRADE_LEVEL
 	TestSupport.owe_level_up(_arena, player)
 
-	assert_str(String(RunUpgrades.level_up_choices(_arena.run_state)[0]["id"])).is_equal("rest")
-	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_true()
+	assert_str(String(RunUpgrades.level_up_choices(_arena.run_state)[0]["id"])).is_equal(
+		RunUpgrades.REST_CHOICE_ID
+	)
+	assert_bool(_arena.run_level_up.choose_level_up(RunUpgrades.REST_CHOICE_ID, player)).is_true()
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 
 	TestSupport.owe_level_up(_arena, player)
 	player.is_dead = true
-	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_false()
+	assert_bool(_arena.run_level_up.choose_level_up(RunUpgrades.REST_CHOICE_ID, player)).is_false()
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
 
 
@@ -213,10 +215,13 @@ func test_an_unaffordable_shop_can_always_be_left() -> void:
 
 	var choices := RunUpgrades.event_choices(_arena.run_state, event)
 	var leave: Dictionary = choices.back()
-	assert_str(String(leave["id"])).is_equal("leave")
+	assert_str(String(leave["id"])).is_equal(RunUpgrades.LEAVE_CHOICE_ID)
 	assert_int(int(leave["cost_points"])).is_equal(0)
 	assert_int(int(leave["cost_embers"])).is_equal(0)
-	assert_bool(_arena.run_state.choose_event_option(event, "leave", null)).is_true()
+	(
+		assert_bool(_arena.run_state.choose_event_option(event, RunUpgrades.LEAVE_CHOICE_ID, null))
+		. is_true()
+	)
 	assert_bool(_arena.run_state.is_event_claimed(event["id"])).is_true()
 
 
