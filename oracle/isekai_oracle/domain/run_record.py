@@ -14,29 +14,35 @@ Shape v1, stored as JSONB on ``run.record``::
                         "killed": {persona_id: {"name": s|None, "killers": [label, ...]}}}},
      "rites": {skill_id: {"name": s, "motif": m}},
      "bravest": {event_id: {"floor": n, "name": s|None, "paths": ["yield"|"follow"|"death"]}},
-     "shaped": {"<n>": {damage_type: n}}}
+     "shaped": {"<n>": {damage_type: n}},
+     "weighted_kills": {"<n>": {"verbs": {verb: w}, "types": {damage_type: w}}}}
 
 A ``floors`` entry exists exactly when a fact touched that floor, which is what
 "entered" means here. ``shaped`` (RFC 0012 proposal A8, D-LEAN) is optional and
 left out while nothing was shaped, so a record written before it and
 ``empty_record()`` are unchanged; a shaping makes no ``floors`` entry, so it
 touches no floor and is no fact ``PreviousRun.has_facts`` counts.
+``weighted_kills`` (RFC 0013 A3, D-KILLS) follows the same rule: optional, left
+out until a player's first counted kill, and never a ``floors`` entry. Each
+kill adds its ``min(overkill, KILL_OVERKILL_CAP)`` under its verb and, when
+typed, its damage type; weights are fixed-point (multiples of 0.001, see
+``KILL_WEIGHT_SCALE``) so float addition order cannot move the stored figure.
 
 Two properties hold for every fold, and the tests pin both:
 
-* **Replay safety without a ledger of its own.** ``VerbUsed`` and
-  ``CellsShaped`` are the only counted facts. The service folds ``VerbUsed``
-  only from events ``credit_service.ingest`` newly claimed in
-  ``ingested_event``, and ``CellsShaped`` only after claiming its frame's own
-  replay key in the fold's own transaction (``run_service.fold_shaped``), so a
-  resent frame counts nothing. Every other fact is set-valued and keyed
-  (persona id, skill id, bravest event id with a set of paths), so a replay
-  writes the same value.
+* **Replay safety without a ledger of its own.** ``VerbUsed``,
+  ``CellsShaped`` and ``WeightedKill`` are the only counted facts. The service
+  folds ``VerbUsed`` only from events ``credit_service.ingest`` newly claimed in
+  ``ingested_event``, and ``CellsShaped`` and ``WeightedKill`` only after
+  claiming their frame's own replay key in the fold's own transaction
+  (``run_service.fold_shaped``, ``run_service.fold_kill``), so a resent frame
+  counts nothing. Every other fact is set-valued and keyed (persona id, skill
+  id, bravest event id with a set of paths), so a replay writes the same value.
 * **Order independence.** Lists are kept sorted and unique; two names for one
-  key settle on the smaller; and every cap keeps the N smallest keys after
-  each insert. Because a key set only grows, "the N smallest" is monotone: a
-  key evicted once never comes back, so any arrival order folds to the same
-  record.
+  key settle on the smaller; every cap keeps the N smallest keys after each
+  insert; and weights add as saturating integers. Because a key set only
+  grows, "the N smallest" is monotone: a key evicted once never comes back, so
+  any arrival order folds to the same record.
 
 The caps bound one record (D-5): the worst case, every cap full and every
 string at its longest, is held under ``MAX_RECORD_CHARS`` by a unit test.
@@ -103,6 +109,37 @@ how many frames arrived; the record bound holds with every ``shaped`` floor
 full at ten-digit counts, so this is headroom, not what keeps it.
 """
 
+KILL_OVERKILL_CAP = 5.0
+"""The most one kill can weigh, whatever its overkill (tuning, RFC 0013 D-KILLS; E1 retunes it).
+
+An overkill is the killing blow's damage over the HP the body had left, never
+below 1.0 on the wire; a wild one-shot weighs no more than five exact kills.
+"""
+
+KILL_WEIGHT_SCALE = 1000
+"""Weights are exact multiples of ``1 / KILL_WEIGHT_SCALE``: added as integer milli-units, stored as floats.
+
+Float addition is not associative, so summing raw floats would let arrival
+order move the stored figure (1.1 + 2.2 + 3.3 is 6.6 one way and
+6.6000000000000005 another). Integer milli-units add exactly; the cost is that
+an overkill is quantised to 0.001 (2.5004 is stored as 2.5).
+"""
+
+MAX_KILL_WEIGHT = 99_999.0
+"""The most one ``(floor, verb)`` or ``(floor, damage_type)`` weight in ``weighted_kills`` can hold (tuning).
+
+A clamp, not a refusal, like ``MAX_SHAPED_COUNT``; the record bound is priced
+with every weight one milli-unit under it, the longest figure it can print.
+"""
+
+MAX_KILL_FLOORS = 20
+"""Floors kept in ``weighted_kills`` per run, the shallowest first (tuning, RFC 0013 A3).
+
+Evicted by numeric floor, like ``MAX_SHAPED_FLOORS``. Sized to the headroom
+``MAX_RECORD_CHARS`` leaves (every verb and every type full is ~400 characters
+a floor); raising that bound is a cross-runtime change (``game/run/local_record.gd``).
+"""
+
 ID_MAX_LEN = 80
 """Every stored id (persona, skill, motif, floor event) is clipped to this."""
 
@@ -160,6 +197,11 @@ class BravestEntry(TypedDict):
     paths: list[str]
 
 
+class WeightedKillsEntry(TypedDict):
+    verbs: dict[str, float]
+    types: dict[str, float]
+
+
 class RunRecord(TypedDict):
     v: int
     floors: dict[str, FloorEntry]
@@ -167,6 +209,8 @@ class RunRecord(TypedDict):
     bravest: dict[str, BravestEntry]
     # Optional, not a version bump: every stored row predates it and must still load.
     shaped: NotRequired[dict[str, dict[str, int]]]
+    # Optional, not a version bump, for the same reason (RFC 0013 A3).
+    weighted_kills: NotRequired[dict[str, WeightedKillsEntry]]
 
 
 _RECORD_ADAPTER = TypeAdapter(RunRecord)
@@ -223,7 +267,23 @@ class CellsShaped:
     damage_type: str
 
 
-Fact = VerbUsed | PersonaKilled | BravestBested | RiteGranted | CellsShaped
+@dataclass(frozen=True, slots=True)
+class WeightedKill:
+    """A player killed a non-player body on ``floor`` with ``verb``, by ``overkill``. Counted (RFC 0013 A3).
+
+    ``overkill`` is the raw figure; :func:`apply` caps it at
+    ``KILL_OVERKILL_CAP``. ``damage_type`` is the plain contract string, or
+    ``None`` for an untyped blow. Neither body is kept: the record holds no
+    player actor id.
+    """
+
+    floor: int
+    verb: Verb
+    damage_type: str | None
+    overkill: float
+
+
+Fact = VerbUsed | PersonaKilled | BravestBested | RiteGranted | CellsShaped | WeightedKill
 
 
 @dataclass(frozen=True, slots=True)
@@ -316,7 +376,8 @@ def death_facts(death: DeathPayload) -> list[Fact]:
     """What one death adds: a persona killed, or a bravest bested by ``PATH_KILL``; any other body adds nothing.
 
     A player's own death is not a fact of the record -- the run's close carries
-    it. Names are left for :func:`resolve_names`.
+    it. Names are left for :func:`resolve_names`. What the death weighs as a
+    player's kill is :func:`kill_facts`', folded under a claim of its own.
     """
     persona_id = social.persona_id_from_actor(death.actor)
     if persona_id is not None:
@@ -356,6 +417,40 @@ def shaped_counts(record: RunRecord) -> dict[int, dict[str, int]]:
     return {
         floor: {name: stored[str(floor)][name] for name in sorted(stored[str(floor)])}
         for floor in sorted(int(key) for key in stored)
+    }
+
+
+def kill_facts(death: DeathPayload) -> list[Fact]:
+    """What one death weighs as a kill: one ``WeightedKill`` when a player killed a non-player, else nothing.
+
+    RFC 0013 A3 (D-KILLS). Only a player's kills count: an enemy's, an NPC's or
+    a follower's (an ``npc:`` body) and a hazard's (``hazard:<type>``, which
+    ``killer_label`` calls an enemy) add nothing, and a player's death -- even
+    at another player's hand -- is the run's close, not a kill. A death from a
+    game that predates RFC 0013 carries no ``overkill`` or ``verb`` and is no
+    figure.
+    """
+    if killer_label(death.killer) != KILLER_PLAYER or death.actor.startswith(social.PLAYER_ACTOR_PREFIX):
+        return []
+    if death.overkill is None or death.verb is None:
+        return []
+    damage_type = None if death.damage_type is None else death.damage_type.value
+    return [WeightedKill(floor=death.floor, verb=death.verb, damage_type=damage_type, overkill=death.overkill)]
+
+
+def weighted_kills(record: RunRecord) -> dict[int, WeightedKillsEntry]:
+    """What the run's player killed, as a fresh copy: ascending by integer floor, verbs and types by name.
+
+    ``{}`` when nothing was killed. The one reader of ``weighted_kills``, so no
+    caller orders string floor keys itself.
+    """
+    stored = record.get("weighted_kills", {})
+    return {
+        floor: WeightedKillsEntry(
+            verbs={name: entry["verbs"][name] for name in sorted(entry["verbs"])},
+            types={name: entry["types"][name] for name in sorted(entry["types"])},
+        )
+        for floor, entry in sorted(((int(key), value) for key, value in stored.items()), key=lambda item: item[0])
     }
 
 
@@ -407,6 +502,8 @@ def apply(record: RunRecord, fact: Fact) -> None:
         _apply_rite(record, fact)
     elif isinstance(fact, CellsShaped):
         _apply_shaped(record, fact)
+    elif isinstance(fact, WeightedKill):
+        _apply_weighted_kill(record, fact)
     else:
         assert_never(fact)
 
@@ -508,6 +605,35 @@ def _apply_shaped(record: RunRecord, fact: CellsShaped) -> None:
     counts = shaped.setdefault(str(fact.floor), {})
     counts[fact.damage_type] = min(counts.get(fact.damage_type, 0) + 1, MAX_SHAPED_COUNT)
     _trim_floor_keys(shaped, MAX_SHAPED_FLOORS)
+
+
+def _apply_weighted_kill(record: RunRecord, fact: WeightedKill) -> None:
+    """Add one kill's capped weight under its verb and type; keep the ``MAX_KILL_FLOORS`` shallowest floors.
+
+    Never a ``floors`` entry: a kill is not a floor entered. The guards come in
+    this order on purpose: ``not overkill > 0`` turns away ``nan`` (for which
+    every comparison is false), zero, negatives and ``-inf`` before ``round``
+    could raise on ``nan``; ``+inf`` is capped to ``KILL_OVERKILL_CAP``; and a
+    positive figure too small to reach one milli-unit leaves no empty key.
+    """
+    overkill = fact.overkill
+    if not overkill > 0:
+        return
+    milli = round(min(overkill, KILL_OVERKILL_CAP) * KILL_WEIGHT_SCALE)
+    if milli == 0:
+        return
+    kills = record.setdefault("weighted_kills", {})
+    entry = kills.setdefault(str(fact.floor), WeightedKillsEntry(verbs={}, types={}))
+    _add_weight(entry["verbs"], fact.verb.value, milli)
+    if fact.damage_type is not None:
+        _add_weight(entry["types"], fact.damage_type, milli)
+    _trim_floor_keys(kills, MAX_KILL_FLOORS)
+
+
+def _add_weight(weights: dict[str, float], key: str, milli: int) -> None:
+    """Add ``milli`` milli-units to ``weights[key]`` exactly, saturating at ``MAX_KILL_WEIGHT``."""
+    total = round(weights.get(key, 0.0) * KILL_WEIGHT_SCALE) + milli
+    weights[key] = min(total, round(MAX_KILL_WEIGHT * KILL_WEIGHT_SCALE)) / KILL_WEIGHT_SCALE
 
 
 def _floor_entry(record: RunRecord, floor: int) -> FloorEntry | None:

@@ -31,9 +31,7 @@ def weighted_kill(
     floor: int, verb: Verb = Verb.STRIKE, damage_type: str | None = None, overkill: float = 1.0, times: int = 1
 ) -> list[Fact]:
     """``times`` player kills on ``floor`` by ``verb``: what that many counted ``death`` frames add (RFC 0013 A3)."""
-    return [
-        WeightedKill(floor=floor, verb=verb, damage_type=damage_type, overkill=overkill) for _ in range(times)
-    ]
+    return [WeightedKill(floor=floor, verb=verb, damage_type=damage_type, overkill=overkill) for _ in range(times)]
 
 
 def make_previous_run(

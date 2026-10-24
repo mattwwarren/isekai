@@ -277,9 +277,8 @@ class TestCaps:
         # A weight is at most ``MAX_KILL_WEIGHT`` in milli-units: one under it has the longest repr.
         longest_weight = run_record.MAX_KILL_WEIGHT - 0.001
         for kills in record["weighted_kills"].values():
-            for weights in (kills["verbs"], kills["types"]):
-                for key in weights:
-                    weights[key] = longest_weight
+            kills["verbs"] = dict.fromkeys(kills["verbs"], longest_weight)
+            kills["types"] = dict.fromkeys(kills["types"], longest_weight)
         assert len(record["rites"]) == run_record.MAX_RITES
         assert len(record["bravest"]) == run_record.MAX_BRAVEST
         assert len(record["floors"]) == run_record.MAX_FLOORS

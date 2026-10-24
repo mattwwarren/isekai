@@ -205,7 +205,10 @@ class TestNotAFloor:
 class TestStorage:
     def test_load_round_trips_the_weighted_kills_key(self) -> None:
         record = fold_facts(
-            [*weighted_kill(3, Verb.STRIKE, "heat", overkill=8.7), VerbUsed(floor=3, verb=Verb.STRIKE, break_state=None)]
+            [
+                *weighted_kill(3, Verb.STRIKE, "heat", overkill=8.7),
+                VerbUsed(floor=3, verb=Verb.STRIKE, break_state=None),
+            ]
         )
 
         loaded = run_record.load(json.loads(json.dumps(record)))
@@ -271,24 +274,33 @@ class TestTheBuilder:
         [fact] = run_record.kill_facts(_death())
 
         assert fact == WeightedKill(floor=3, verb=Verb.STRIKE, damage_type="heat", overkill=2.5)
+        assert isinstance(fact, WeightedKill)
         assert type(fact.damage_type) is str
 
     def test_the_fact_carries_the_raw_figure_and_the_fold_caps_it(self) -> None:
         [fact] = run_record.kill_facts(_death(overkill=9.0))
 
+        assert isinstance(fact, WeightedKill)
         assert fact.overkill == 9.0
         assert fold_facts([fact])["weighted_kills"]["3"]["verbs"] == {"strike": run_record.KILL_OVERKILL_CAP}
 
     def test_an_untyped_kill_has_no_type(self) -> None:
         [fact] = run_record.kill_facts(_without("damage_type"))
 
+        assert isinstance(fact, WeightedKill)
         assert fact.damage_type is None
 
     @pytest.mark.parametrize(
         ("fixture", "expected"),
         [
-            ("70_death_overkill_untyped.json", WeightedKill(floor=3, verb=Verb.STRIKE, damage_type=None, overkill=4.2)),
-            ("71_death_overkill_typed.json", WeightedKill(floor=3, verb=Verb.STRIKE, damage_type="heat", overkill=2.5)),
+            (
+                "70_death_overkill_untyped.json",
+                WeightedKill(floor=3, verb=Verb.STRIKE, damage_type=None, overkill=4.2),
+            ),
+            (
+                "71_death_overkill_typed.json",
+                WeightedKill(floor=3, verb=Verb.STRIKE, damage_type="heat", overkill=2.5),
+            ),
             ("72_death_overkill_exact.json", WeightedKill(floor=3, verb=Verb.STRIKE, damage_type=None, overkill=1.0)),
         ],
     )
@@ -347,7 +359,11 @@ class TestTheBuilder:
 
 class TestNoBuildInTheRecord:
     def test_a_record_with_kills_holds_no_skill_effect_proficiency_or_player(self) -> None:
-        facts = [fact for victim in ("enemy:husk:1", "npc:persona:3:0") for fact in run_record.kill_facts(_death(actor=victim))]
+        facts = [
+            fact
+            for victim in ("enemy:husk:1", "npc:persona:3:0")
+            for fact in run_record.kill_facts(_death(actor=victim))
+        ]
         record = fold_facts(facts)
 
         assert "weighted_kills" in record

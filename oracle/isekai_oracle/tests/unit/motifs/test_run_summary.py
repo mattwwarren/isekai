@@ -358,7 +358,7 @@ RUMOR_SEED = 17
 
 
 class TestWeightedKillsDoNotRender:
-    """What a run's player killed (RFC 0013 A3, D-KILLS) reaches no D-MEMORY reader: every rendering is byte-identical."""
+    """What a run's player killed (RFC 0013 A3, D-KILLS) reaches no D-MEMORY reader: every render is unchanged."""
 
     def test_the_record_and_its_slices_render_as_though_nothing_was_killed(self) -> None:
         plain = fold_facts(WORKED_FACTS)
@@ -388,9 +388,7 @@ class TestWeightedKillsDoNotRender:
             plain_shaped.record
         )
         for floor in (1, 2, 9):
-            pool = rumors.generate_rumor_pool(
-                floor, RUMOR_SEED, None, layout.generate_layout(floor, RUMOR_SEED).rooms
-            )
+            pool = rumors.generate_rumor_pool(floor, RUMOR_SEED, None, layout.generate_layout(floor, RUMOR_SEED).rooms)
             assert rumors.mint_record_rumors(pool, floor, RUMOR_SEED, with_kills) == rumors.mint_record_rumors(
                 pool, floor, RUMOR_SEED, plain
             )
