@@ -26,6 +26,7 @@ from isekai_oracle.domain.run_record import (
     RiteGranted,
     RunRecord,
     VerbUsed,
+    WeightedKill,
 )
 from isekai_oracle.services import teaching_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
@@ -115,6 +116,8 @@ class TestOrderIndependence:
         RiteGranted(skill_id="skill:a", name="First", motif="m1"),
         BravestBested(floor=5, event_id=BRAVEST_EVENT_ID, name=None, path="death"),
         BravestBested(floor=5, event_id=BRAVEST_EVENT_ID, name="Hesk", path="yield"),
+        WeightedKill(floor=2, verb=Verb.STRIKE, damage_type="heat", overkill=1.1),
+        WeightedKill(floor=2, verb=Verb.STRIKE, damage_type=None, overkill=2.2),
     )
 
     def test_any_permutation_folds_to_identical_json(self) -> None:
@@ -252,6 +255,15 @@ class TestCaps:
             for floor in range(first_shaped, run_record.MAX_FLOORS)
             for member in DamageType
         ]
+        # Kill floors past their cap the same way (RFC 0013 A3), by every verb and every type: a future
+        # ``Verb`` or ``DamageType`` member re-prices this bound on its own.
+        first_killed = run_record.MAX_FLOORS - run_record.MAX_KILL_FLOORS - 3
+        facts += [
+            WeightedKill(floor=floor, verb=verb, damage_type=member.value, overkill=run_record.KILL_OVERKILL_CAP)
+            for floor in range(first_killed, run_record.MAX_FLOORS)
+            for verb in Verb
+            for member in DamageType
+        ]
 
         record = fold_facts(facts)
         # Counts are the one unclipped number: price each at ten digits.
@@ -262,11 +274,20 @@ class TestCaps:
         for counts in record["shaped"].values():
             for key in counts:
                 counts[key] = 10**10 - 1
+        # A weight is at most ``MAX_KILL_WEIGHT`` in milli-units: one under it has the longest repr.
+        longest_weight = run_record.MAX_KILL_WEIGHT - 0.001
+        for kills in record["weighted_kills"].values():
+            kills["verbs"] = dict.fromkeys(kills["verbs"], longest_weight)
+            kills["types"] = dict.fromkeys(kills["types"], longest_weight)
         assert len(record["rites"]) == run_record.MAX_RITES
         assert len(record["bravest"]) == run_record.MAX_BRAVEST
         assert len(record["floors"]) == run_record.MAX_FLOORS
         assert len(record["shaped"]) == run_record.MAX_SHAPED_FLOORS
         assert all(len(counts) == len(DamageType) for counts in record["shaped"].values())
+        assert len(record["weighted_kills"]) == run_record.MAX_KILL_FLOORS
+        assert all(len(kills["verbs"]) == len(Verb) for kills in record["weighted_kills"].values())
+        assert all(len(kills["types"]) == len(DamageType) for kills in record["weighted_kills"].values())
+        assert json.dumps(longest_weight) == "99998.999"
 
         assert len(json.dumps(record)) <= run_record.MAX_RECORD_CHARS
 
