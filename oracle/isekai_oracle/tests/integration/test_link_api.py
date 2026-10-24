@@ -3045,6 +3045,27 @@ class TestTauntFrames:
         assert taught.teacher_persona_id.startswith("chorus:")
 
     @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_game_shaped_bravest_kill_frame_drives_the_taunt_and_the_chorus_reward(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """The frame RFC 0013 B2 (#799) sends for the bravest, overkill pair included (fixture 44's twin)."""
+        await floor_with_bravest(session, settings.world_id)
+        frame = _bravest_death_frame(1, actor)
+        frame["payload"]["overkill"] = 2.5
+        frame["payload"]["verb"] = "strike"
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(frame)
+            assert (await socket.receive_json())["type"] == "ack"
+        await taunt_service.drain_jobs()
+
+        assert [job.bravest_actor for job in await _taunt_jobs(session, actor)] == [BRAVEST_ACTOR]
+        [taught] = await _taught_jobs(session, actor)
+        assert taught.teacher_persona_id is not None
+        assert taught.teacher_persona_id.startswith("chorus:")
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_yield_break_on_the_bravest_also_enqueues_a_taught_reward(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
     ) -> None:

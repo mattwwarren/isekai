@@ -50,7 +50,7 @@ from isekai_oracle.contract.link_message import BOUGHT_SLOT_FIELD, KEPT_SKILLS_F
 from isekai_oracle.tests.helpers.effects import make_simple
 
 LEGACY_DEATH_FIELDS = frozenset({"actor", "floor", "killer", "t_ms"})
-"""The four keys a death from before RFC 0013 carries, and all the game's emitter sends until B2 (#799)."""
+"""The four keys a death from before RFC 0013 carries; the oracle model still accepts a death with only these."""
 DEATH_REQUIRED_FIELDS = LEGACY_DEATH_FIELDS | {"overkill", "verb"}
 """What the schema requires on a death: the original four and RFC 0013 S1's overkill pair."""
 DEATH_OPTIONAL_FIELDS = frozenset({KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch", "damage_type"})

@@ -125,6 +125,12 @@ var last_parry_at_ms := 0
 ## Who landed the killing blow, stamped by `take_damage` for the arena to report
 ## up the link. Meaningful only once this body is down or dead.
 var last_killer_id := ""
+## What that killing blow measured (RFC 0013 B2, D-OVERKILL): its overkill, verb
+## and damage type, stamped by `take_damage` at the same edge. The authority's
+## alone (D-AUTH): in no scene's replication config, never computed on a remote
+## client, and null until this body is down or dead. A player's is the downing
+## blow, kept until its death reports it and cleared at a co-op rebirth.
+var killing_blow: KillingBlow = null
 ## D-DOWNED: emptied HP downs a player rather than killing it. Only ever set on
 ## a `PlayerActor` (D-BRAVEST: every other body dies at the blow); the field
 ## stays on `Actor` because the scene replication configs of all three body
@@ -562,15 +568,37 @@ func perception_multiplier() -> float:
 ##
 ## A player emptied of HP is downed (D-DOWNED). Every other body dies at the
 ## blow, with no downed window (D-BRAVEST: hostiles have no downed state).
-func take_damage(amount: float, killer_id: String = "") -> void:
-	var was_alive := hp > 0.0
+##
+## `blow_verb` and `blow_type` describe the blow for the death frame (RFC 0013
+## B2, D-OVERKILL): the verb that landed it ("" when none, which reports
+## `strike`) and its engine damage type ("" when untyped). Measured at the same
+## edge as the killer, against the HP the body had before this blow.
+func take_damage(
+	amount: float, killer_id: String = "", blow_verb: String = "", blow_type: String = ""
+) -> void:
+	var hp_before := hp
+	var was_alive := hp_before > 0.0
 	hp = maxf(0.0, hp - amount)
 	if was_alive and hp <= 0.0:
 		last_killer_id = killer_id
+		_measure_killing_blow(amount, hp_before, blow_verb, blow_type)
 		if self is PlayerActor:
 			_on_downed(killer_id)
 		else:
 			_on_death()
+
+
+## Stamps `killing_blow`, on the authority only (D-AUTH). Read through the arena
+## rather than this body, because a player body's own authority can name its
+## owning peer. A body in no arena is a bare fixture and measures; offline the
+## arena is the authority.
+func _measure_killing_blow(
+	amount: float, hp_before: float, blow_verb: String, blow_type: String
+) -> void:
+	var arena := Arena.containing(self)
+	if arena != null and not arena.is_multiplayer_authority():
+		return
+	killing_blow = KillingBlow.measure(amount, hp_before, blow_verb, blow_type)
 
 
 ## The one edge, not the state: a body already at zero being hit again is not a

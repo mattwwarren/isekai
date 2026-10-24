@@ -72,10 +72,13 @@ untyped kill and never null.
 The three readers hold the pair to different bars on purpose. The schema
 requires `overkill` and `verb` on a new message. The oracle's `DeathPayload`
 leaves both optional, so a frame from a game build that predates RFC 0013
-still ingests and A3 reads the absent figure as "no figure". The game's
-validator types both but tolerates their absence until B2 (#799), because the
-game's emitter (`_report_persona_death`) does not send them yet; B2 makes it
-send them and flips the game validator to require them. Every fixture carries
+still ingests and A3 reads the absent figure as "no figure". Since B2 (#799)
+the game's emitter (`_report_persona_death`) sends the pair on every death it
+reports, a player's, a persona-backed body's or any hostile body's, and the
+game's validator requires both. A player's figure is its downing blow
+(D-DOWNED); a hazard kill reports verb `strike`, the hazard's type and a
+`hazard:<type>` killer; a death with no blow on record reports `overkill` 1.0
+and verb `strike`, untyped. Every fixture carries
 the pair, so no invalid fixture omits either key: the oracle model would call
 such a frame valid while the schema called it invalid, and the matrices would
 drift. A pre-RFC-0013 frame is exercised only by the oracle's model-level test
@@ -715,8 +718,8 @@ schema:
 - `skills` — `{id: proficiency}`, every skill the body holds, in grant order.
 - `body` — `{slots, unlocked, last_seen_floor}`, the body before the death.
 - `death` — the whole `death` link frame the game sends. It carries
-  `overkill` and `verb` like every death fixture (RFC 0013 S1, the `death`
-  paragraphs above).
+  `overkill` and `verb` like every death fixture and every death the game
+  sends (RFC 0013 S1 and B2, the `death` paragraphs above).
 - `refresh` — the whole `refresh` link frame the oracle sends after the ack.
 - `kept` — the ids the oracle kept, in named order. It is the one stated
   expectation both sides assert; neither recomputes it from `named` and
