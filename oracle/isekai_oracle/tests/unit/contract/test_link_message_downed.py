@@ -28,8 +28,6 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DownedOption
 from isekai_oracle.contract.link_message import (
-    BOUGHT_SLOT_FIELD,
-    KEPT_SKILLS_FIELD,
     LINK_MESSAGE_ADAPTER,
     DeathPayload,
     DownedPayload,
@@ -37,6 +35,8 @@ from isekai_oracle.contract.link_message import (
     PanelResolvedPayload,
 )
 from isekai_oracle.tests.helpers.contract_fixtures import (
+    DEATH_OPTIONAL_FIELDS,
+    DEATH_REQUIRED_FIELDS,
     DOWNED_FIXTURE,
     PANEL_FIXTURE,
     downed_sequence,
@@ -46,8 +46,6 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
 
 DOWNED_OPTIONS = {"struggle", "aggress", "escape", "call_out", "let_go"}
 PAID_WITH = {"hp_max", "skill", "scar"}
-DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
-OPTIONAL_DEATH_FIELDS = {KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch"}
 OPTIONAL_DOWNED_FIELDS = {"downing_ordinal"}
 OPTIONAL_PANEL_FIELDS = {"paid_with", "skill_id", "epoch"}
 BELOW_MINIMUM = "is less than the minimum of 0"
@@ -334,20 +332,22 @@ def test_a_downed_frame_without_an_ordinal_still_validates_and_goes_out_without_
     assert validate.round_trip("link_message", document) == document
 
 
-def test_the_death_frame_is_frozen_except_for_kept_skills_bought_slot_and_epoch() -> None:
+def test_the_death_frame_carries_nothing_the_downed_state_reports() -> None:
     """A death from downed is the ordinary death frame; its shape is frozen and this is the pin.
 
     RFC 0011's optional ``kept_skills`` and ``bought_slot`` and #335's
-    optional ``epoch`` are the three fields it has grown, and none grew for this
+    optional ``epoch`` are three fields it has grown, and none grew for this
     pairing -- two for the kept-skills death path, one for replay dedup across a
     game restart: nothing the downed state reports rides the death frame.
+    RFC 0013 S1's ``overkill``, ``verb`` and ``damage_type`` describe the killing
+    blow, the death report's own data, not downed-state data.
     """
     death_schema = validate.load_schema("link_message")["$defs"]["death"]
 
-    assert set(death_schema["properties"]) == DEATH_REQUIRED_FIELDS | OPTIONAL_DEATH_FIELDS
+    assert set(death_schema["properties"]) == DEATH_REQUIRED_FIELDS | DEATH_OPTIONAL_FIELDS
     assert set(death_schema["required"]) == DEATH_REQUIRED_FIELDS
     assert death_schema["additionalProperties"] is False
-    assert set(DeathPayload.model_fields) == DEATH_REQUIRED_FIELDS | OPTIONAL_DEATH_FIELDS
+    assert set(DeathPayload.model_fields) == DEATH_REQUIRED_FIELDS | DEATH_OPTIONAL_FIELDS
 
 
 def test_the_existing_death_fixture_still_passes() -> None:

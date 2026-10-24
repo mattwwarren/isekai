@@ -1,0 +1,13 @@
+{
+  "_reason": "Game to oracle: an untyped kill (RFC 0013 S1, D-OVERKILL). The killing strike landed 4.2 times the HP the body had left, a figure the authority computed once at the death edge; the blow carried no damage type, so damage_type is absent, never null",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": 4.2,
+    "verb": "strike"
+  }
+}

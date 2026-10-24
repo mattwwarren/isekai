@@ -68,7 +68,9 @@ The current reports apply this distinction:
   effects" section gives, per layer, the share of rows carrying a
   `damage_type`. A typed skill's balance verdict is its untyped twin's (the
   balance check's enemy resists nothing), and implemented or reachable is not
-  measured for types: the game reads none until B4 (#700).
+  measured for types: the game has read them since B4 (#700, PR #749), but this
+  sweep does not run the game, so it says nothing about whether a type is applied
+  or reached in play.
 - `validate_config` refuses the typed-effects and shape-effects settings by
   default. They are allowed live only with the explicit
   `ISEKAI_EFFECTS_DEV_OPT_IN=true` opt-in (a single-tenant development server

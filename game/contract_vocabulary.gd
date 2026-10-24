@@ -12,6 +12,7 @@ const EVENT_OUTCOME_FIELD := "outcome"
 const EVENT_TARGET_FIELD := "target"
 const EVENT_OBSERVERS_FIELD := "observers"
 const EVENT_SKILLS_FIRED_FIELD := "skills_fired"
+const OVERKILL_FIELD := "overkill"
 const DAMAGE_TYPE_FIELD := "damage_type"
 ## The resistance that scaled a landed typed strike (RFC 0012 B4); requires `damage_type`.
 const EVENT_RESIST_APPLIED_FIELD := "resist_applied"

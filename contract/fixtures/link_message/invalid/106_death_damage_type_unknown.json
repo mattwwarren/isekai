@@ -1,0 +1,14 @@
+{
+  "_reason": "damage_type is a closed tag (D-TYPE); acid is not in the vocabulary",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": 1.0,
+    "verb": "strike",
+    "damage_type": "acid"
+  }
+}

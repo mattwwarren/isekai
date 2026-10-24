@@ -1,0 +1,13 @@
+{
+  "_reason": "overkill is the killing blow's damage over the HP the body had before it, never below 1.0: a blow that killed took at least what was left (RFC 0013 D-OVERKILL)",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": 0.99,
+    "verb": "strike"
+  }
+}

@@ -107,8 +107,8 @@ godot --path game -- --touch
 When touch mode is active during a turn-based fight, the step pad and named
 buttons replace the readable action panel while using the same turn resolver.
 
-The legacy `--realtime` switch remains only for internal regression harnesses; it
-is not a supported player mode.
+There is no real-time mode: the `--realtime` switch was deleted (#421, PR #448),
+and the regression harnesses run turn-based too.
 
 To run the real game with a no-input startup observer and print the
 player/input/camera/collision trace, use the game-only diagnostic driver. It
@@ -196,9 +196,9 @@ click): event choices buy run upgrades with points and embers, while the `B`
 panel shows those upgrades alongside skills invented by the oracle. Defeating
 hostiles and clearing floors also award XP; when the meter fills, each player
 owes their own level-up choice (three seeded upgrade options) that only that
-player's turn waits on; a choice left unmade for a minute is taken for them as
-the first upgrade offered (never while they are downed or still choosing their
-origin). A cleared floor pays
+player's turn waits on. The choice has no clock: it stays open until that player
+picks (#672, PR #716), and only the wait for the model is bounded (see the
+level-up wait paragraph under "Run the demo"). A cleared floor pays
 more resources, so a build can specialize in dodge, sneak, speed, strength,
 social power, or survival rather than taking every bonus.
 
@@ -297,7 +297,9 @@ default location is under the user cache directory so repeated local exports
 can update an installed client; set `GODOT_ANDROID_KEYSTORE_DEBUG_PATH` and
 `GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD` to choose another keystore. If its
 alias is not `androiddebugkey`, also set
-`GODOT_ANDROID_KEYSTORE_DEBUG_USER`. CI runs the game tests only. The separate
+`GODOT_ANDROID_KEYSTORE_DEBUG_USER`. The `CI` workflow
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs six jobs: `oracle`,
+`viewer`, `scripts`, `game`, `loop` and `contract`. The separate
 [`Release builds` workflow](.github/workflows/release.yml)
 runs on `v*` tags or manual dispatch and uploads desktop binaries plus an arm64
 Android debug APK for a playtest device.

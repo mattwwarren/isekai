@@ -709,11 +709,11 @@ func test_another_bodys_pending_level_up_does_not_freeze_the_remote() -> void:
 	var fight := await _net.fight(self, false)
 	if fight.is_empty():
 		return
-	var turns := _net.server_arena.turn_controller
+	var protocol := _net.server_arena.turn_controller._remote_player_protocol
 	var server_remote: PlayerActor = fight["server_remote"]
 	var taken := server_remote.turns_taken
 	TestSupport.owe_level_up(_net.server_arena, fight["server_host"])
-	assert_bool(turns._audit_context(server_remote)[RemoteStepAudit.CTX_FROZEN]).is_false()
+	assert_bool(protocol._audit_context(server_remote)[RemoteStepAudit.CTX_FROZEN]).is_false()
 
 	await _net.displace(fight, NetLoopback.STEP)
 	await _net.advance_frames(self, 1)

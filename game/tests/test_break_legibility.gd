@@ -121,8 +121,8 @@ func test_extract_banner_includes_the_rumors_own_text() -> void:
 	)
 
 
-## `_break_will()`'s persuade branch extracts a rumor the same way
-## `_break_into_flight()` does — "the acceptance criterion names both verbs,
+## `SocialResolution._break_will()`'s persuade branch extracts a rumor the same way
+## `SocialResolution._break_into_flight()` does — "the acceptance criterion names both verbs,
 ## and only intimidate ever did" (see its own comment) — so a yield against a
 ## rumor-bearing target grows the same second banner line an extract does.
 func test_persuade_yield_banner_includes_the_rumors_own_text() -> void:

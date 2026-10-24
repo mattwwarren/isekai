@@ -291,11 +291,12 @@ func test_a_rejoining_body_is_not_frozen_by_the_departed_bodys_pick() -> void:
 		return
 	var server := net.server_arena
 	var turns := server.turn_controller
+	var protocol := turns._remote_player_protocol
 	var server_remote: PlayerActor = fight["server_remote"]
 	var actor_id := server_remote.actor_id
 	var peer_id := server_remote.owner_peer_id
 	TestSupport.owe_level_up(server, server_remote)
-	assert_bool(turns._audit_context(server_remote)[RemoteStepAudit.CTX_FROZEN]).is_true()
+	assert_bool(protocol._audit_context(server_remote)[RemoteStepAudit.CTX_FROZEN]).is_true()
 
 	server.despawn_player(peer_id)
 	await net.pump_until(
@@ -319,7 +320,7 @@ func test_a_rejoining_body_is_not_frozen_by_the_departed_bodys_pick() -> void:
 
 	assert_str(rejoined.actor_id).is_equal(actor_id)
 	assert_int(server.run_level_up.pending_for(actor_id)).is_equal(0)
-	assert_bool(turns._audit_context(rejoined)[RemoteStepAudit.CTX_FROZEN]).is_false()
+	assert_bool(protocol._audit_context(rejoined)[RemoteStepAudit.CTX_FROZEN]).is_false()
 	assert_bool(turns.can_player_act(rejoined)).is_true()
 	net.teardown()
 

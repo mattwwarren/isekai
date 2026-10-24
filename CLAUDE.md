@@ -58,16 +58,36 @@ cross-cutting config.
 
 ## Merge gate
 
-This repo has no branch protection. The merge gate is a green set of Actions
-checks on the PR: every job in the `CI` workflow
+This repo has no branch protection. The standing merge gate is a green set of
+Actions checks on the PR: every job in the `CI` workflow
 (`.github/workflows/ci.yml` — `oracle`, `viewer`, `scripts`, `game`, `loop`,
 `contract`). `scripts/ci-local.sh` reproduces the `oracle`, `viewer`,
-`scripts` and `game` jobs locally, in step parity with `ci.yml`; run it from a
-worktree that already contains the merge with main. `scripts/ci-local.sh`
-requires `shellcheck` on PATH; provision it with `uv tool install
-shellcheck-py`. The operator merges every PR in this repo; no agent runs
-`gh pr merge`, with or without `--auto` — see `.claude/commands/ship-it.md`
-Step 4.
+`scripts` and `game` jobs locally, in step parity with `ci.yml`; the
+`contract` job's checks are the tail of its `game` job, so only `loop` has no
+twin there. `scripts/ci-local.sh` requires `shellcheck` on PATH; provision it
+with `uv tool install shellcheck-py`.
+
+Interim gate, while the account's Actions minutes are exhausted. No workflow
+job starts, so the Actions gate cannot be met. The merge gate is then both
+`scripts/ci-local.sh` and `scripts/loop-test.sh`, each green, run from a
+worktree that already contains the merge with main. `loop-test.sh` is the
+local twin of the `loop` job. It needs docker (`scripts/db-up.sh` starts a
+Postgres container), plus `uv`, `curl` and `godot` on PATH. In a fresh
+worktree run `godot --headless --path game --import` first, unless
+`ci-local.sh` already ran there. `SKIP_DB_UP=1` is CI-only and refused
+locally; if port 5432 is busy, use `HOST_PORT=5433` (README "Run the loop
+test"). The Postgres container name is fixed, so concurrent worktrees share
+one container.
+
+Actions is back in force when `gh pr checks <n>` shows the `CI` jobs pending
+or passing, not all failing in seconds with "The job was not started because
+recent account payments have failed...". From then on the Actions checks are
+the gate again and the two scripts are an optional pre-check. Until then a
+red Actions check carrying that billing annotation is not a code failure, and
+a green local run does not make it one; any other red check still blocks.
+
+The operator merges every PR in this repo; no agent runs `gh pr merge`, with
+or without `--auto` — see `.claude/commands/ship-it.md` Step 4.
 
 ## Toolchain
 

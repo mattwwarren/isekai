@@ -320,12 +320,26 @@ class DeathPayload(ContractModel):
     process's frame from a resend of an earlier one. It rides the frame rather
     than a hello, so a resend carries the identical value whichever connection
     it lands on. Optional: absent means a game from before #335.
+
+    ``overkill``, ``verb`` and ``damage_type`` describe the killing blow (RFC
+    0013 S1, D-OVERKILL): its damage over the HP the body had before it, never
+    below 1.0 and computed once by the authority at the death edge (D-AUTH);
+    its verb; and the type it carried, absent for an untyped kill. The schema
+    requires ``overkill`` and ``verb`` on a new message, but this model leaves
+    both optional on purpose: installed game builds cannot be forced to
+    upgrade (``oracle/CLAUDE.md``), so absent ``overkill`` and ``verb`` mean a
+    game from before RFC 0013 and the frame still ingests. A reader of the
+    figure (A3, #800) reads ``None`` as "no figure". None of the three is ever
+    null.
     """
 
     actor: NonEmptyStr
     floor: Annotated[int, Field(ge=0)]
     killer: NonEmptyStr
     t_ms: Annotated[int, Field(ge=0)]
+    overkill: Annotated[float, Field(strict=True, ge=1.0)] | None = None
+    verb: Verb | None = None
+    damage_type: DamageType | None = None
     kept_skills: Annotated[list[NonEmptyStr], Field(max_length=MAX_KEPT_SKILLS)] = Field(default_factory=list)
     bought_slot: bool = False
     epoch: NonEmptyStr | None = None
@@ -359,6 +373,15 @@ class DeathPayload(ContractModel):
         """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
             msg = "epoch must be omitted, not null: absent means a game from before #335"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("overkill", "verb", "damage_type", mode="before")
+    @classmethod
+    def _killing_blow_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "overkill, verb and damage_type must be omitted, not null: absent means a game from before RFC 0013"
             raise ValueError(msg)
         return value
 

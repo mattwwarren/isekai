@@ -1,0 +1,13 @@
+{
+  "_reason": "the killing verb is an explicit null; the verb enum has no null and no none value, and a game that has no verb leaves the key out",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": 1.0,
+    "verb": null
+  }
+}

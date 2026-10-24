@@ -1,0 +1,14 @@
+{
+  "_reason": "damage_type is an explicit null; an untyped kill leaves the key out, never null, as an untyped strike's event does",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": 1.0,
+    "verb": "strike",
+    "damage_type": null
+  }
+}

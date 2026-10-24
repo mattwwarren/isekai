@@ -928,7 +928,7 @@ func _add_enemy(actor_id: String, at: Vector2) -> EnemySquare:
 	return body
 
 
-## A break as `_break_will` leaves it, without the verb: the state, a long
+## A break as `SocialResolution._break_will` leaves it, without the verb: the state, a long
 ## deadline on the clock (D-WALL), and whom the break points at.
 func _seed_break(body: Actor, state: String, target: Actor) -> void:
 	body.will_break_state = state

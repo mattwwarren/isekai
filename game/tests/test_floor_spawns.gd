@@ -252,7 +252,7 @@ func test_a_backfill_replacement_does_not_land_on_a_standing_body() -> void:
 	spawn["room"] = HOSTILE_ROOM_ID
 	spawn["persona_id"] = "persona:2:0"
 	refreshed["spawns"].append(spawn)
-	_arena.apply_refresh(refreshed)
+	_arena.floor_spawner.apply_refresh(refreshed)
 
 	var replacement := _first_npc()
 	assert_bool(replacement != null).override_failure_message("no replacement spawned").is_true()
