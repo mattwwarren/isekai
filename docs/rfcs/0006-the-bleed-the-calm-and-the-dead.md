@@ -1,7 +1,7 @@
 # RFC 0006 — The bleed, the calm, and the dead
 
 **Date:** 2026-09-20
-**Status:** accepted — 2026-09-21
+**Status:** shipped — accepted 2026-09-21; [v0.3.0](https://github.com/mattwwarren/isekai/milestone/3) closed, issues #247–#263; C1 #263 merged
 **Project:** isekai (異世界)
 **Milestone:** [v0.3.0 — The bleed, the calm, and the dead](https://github.com/mattwwarren/isekai/milestone/3)
 **Issues:** #247–#263

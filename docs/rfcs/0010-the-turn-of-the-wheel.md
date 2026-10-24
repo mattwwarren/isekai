@@ -1,10 +1,10 @@
 # RFC 0010 — The turn of the wheel
 
 **Date:** 2026-09-25
-**Status:** settled on review 2026-10-05 — awaiting `/sprint-buildout`
+**Status:** shipped — settled on review 2026-10-05; [v0.7.0](https://github.com/mattwwarren/isekai/milestone/8), issues #522–#538; C1 #538 merged (#603); open remainder: epics #522, #523, #524, #525 (milestone still open)
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.7.0 — The turn of the wheel](https://github.com/mattwwarren/isekai/milestone/8)
+**Issues:** Epics #522–#525 (I–IV), tickets #526–#538; #283 pulled in
 
 ## Summary
 

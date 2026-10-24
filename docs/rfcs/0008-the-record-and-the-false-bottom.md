@@ -1,7 +1,7 @@
 # RFC 0008 — The record and the false bottom
 
 **Date:** 2026-09-24
-**Status:** draft
+**Status:** shipped — [v0.5.0](https://github.com/mattwwarren/isekai/milestone/5) closed, issues #384–#397; C1 #397 merged
 **Project:** isekai (異世界)
 **Milestone:** [v0.5.0 — The record and the false bottom](https://github.com/mattwwarren/isekai/milestone/5)
 **Issues:** #384–#397

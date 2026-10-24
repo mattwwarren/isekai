@@ -1,7 +1,7 @@
 # RFC 0004 — The curve, the red, and the war
 
 **Date:** 2026-09-14
-**Status:** approved 2026-09-15 by the operator (merged in #172; filed as milestone v0.2.0)
+**Status:** shipped — approved 2026-09-15 (#172); [v0.2.0](https://github.com/mattwwarren/isekai/milestone/2) closed, issues #173–#194; open remainder: the backlash pool A6 #193 and B7 #194 (open, in "Debt & bugs"); B6 #192 closed not planned
 **Project:** isekai (異世界)
 **Milestone:** [v0.2.0 — The curve, the red, and the war](https://github.com/mattwwarren/isekai/milestone/2)
 **Issues:** Epics #173 (I), #174 (II), #175 (III), #176 (IV). Tickets S1 #177, S2 #178, S4 #179, A1 #180, B1 #181, C1 #182, A4 #183, B4 #184, A2 #185, B2 #186, B5 #187, A3 #188, B3 #189, S3 #190, A5 #191, B6 #192, A6 #193, B7 #194.

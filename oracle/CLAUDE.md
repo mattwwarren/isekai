@@ -234,7 +234,7 @@ cover it, so the oracle may count the grant delivered until it restarts).
 `contract/README.md` "Time in effects" records it.
 
 Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
-with `ISEKAI_SPAWN_ATTRIBUTES` on (default off; see Settings). Each body's block
+unless `ISEKAI_SPAWN_ATTRIBUTES` is `false` (default on; see Settings). Each body's block
 is keyed on that body: a hostile on its room (`spawn-attributes`), the boss on
 its room (`boss-attributes`), a persona on her id (`persona-attributes`), and
 her neutral spawn copies hers (`personas.spawn_for`). None of those streams is
@@ -250,22 +250,23 @@ the drafted replacement holds. The game twin (B3, #696) lives in
 `game/floors/local_floor_generator.gd`: it re-types the bias and resist tables
 and the curve constants (`curves.ATTRIBUTE_BASE`, `ATTRIBUTE_PER_FLOOR`,
 `BOSS_ATTRIBUTE_LIFT`), gated like the producer by the game's
-`--spawn-attributes` launch switch (default off; off, its floors are
-byte-identical to before). Its parity vectors are
+`--spawn-attributes` launch switch, which is independent of the oracle's
+setting and stays default off (off, its floors are byte-identical to before),
+so the two defaults now differ. Its parity vectors are
 `contract/fixtures/stat_block/01_tables.json`, held to this side's constants by
 `tests/unit/floors/test_stat_block_parity.py`. Python's `randint` is still not
 bit-portable to Godot, so the draws do not port: only the tables and constants
-do. Enabling both gates is the operator's decision after the attribute
-baseline report.
+do. The oracle gate ships on (RFC 0013 A1, proposal D-SPAWNATTR, not yet in
+ARCHITECTURE.md); the mirror gate is independent and stays off.
 
-Rolling deploy: turning the gate on is the reader-first boundary above, taken
-by the operator rather than by a deploy. Flip it only after every oracle
-replica and every installed game build is S2 (#728) or later; it is a
-per-process setting, so flipping it across replicas is itself a rolling change,
-and startup logs its value once at INFO on every replica. A stored floor is
-never edited, so turning the gate off again, or rolling back to a pre-S2
-oracle, does not remove a block already written: that floor is unreadable
-there (the floor route answers 503). `apply_backfill` can add a block-carrying
+Rolling deploy: shipping the gate on makes an ordinary oracle deploy cross the
+reader-first boundary above. Before deploying this build, every installed game
+build must be S2 (#728) or later, or the deploy must set
+`ISEKAI_SPAWN_ATTRIBUTES=false`. The setting is per-process, so a mixed-replica
+rollout is itself a rolling change, and startup logs its value once at INFO on
+every replica. A stored floor is never edited, so turning the gate off again,
+or rolling back to a pre-S2 oracle, does not remove a block already written:
+that floor is unreadable there (the floor route answers 503). `apply_backfill` can add a block-carrying
 replacement to a floor generated before A2, so an old floor can carry one too.
 Before rolling back below S2, check whether any `floor_record.document` carries
 `attributes` or `resist`, and require 0 rows:
@@ -483,17 +484,16 @@ only: an `offered` or `declined` row can carry an overridden verdict too. Use a
 disposable database only: a granted skill can carry across runs (D-DEATH,
 D-RETURN), and flipping back to `enforce` does not undo it.
 
-`ISEKAI_SPAWN_ATTRIBUTES` is `false` (default) or `true` (RFC 0012 A2). It
+`ISEKAI_SPAWN_ATTRIBUTES` is `true` (default) or `false` (RFC 0012 A2, shipped
+on by RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md). It
 gates the producer only: on, a newly generated floor's hostiles, boss and
 personas, and a backfilled replacement, carry an attribute block and their
 archetype's resistance; off, generation is byte-identical to before. Stored
 floors, readers, validators and fill-on-read behave the same either way.
-Because a written block is never edited, enabling it is an operator decision
-taken after the attribute baseline report; see the rolling deploy note under
-Floors before flipping it. The game's offline mirror (B3, #696) is gated the
-same way by its `--spawn-attributes` switch, default off and byte-identical
-off, and enabling the two together is the same decision. Startup logs its
-value once at INFO.
+Because a written block is never edited, see the rolling deploy note under
+Floors before deploying with it on. The game's offline mirror (B3, #696) is
+gated separately by its `--spawn-attributes` switch, which is still default off
+and byte-identical off. Startup logs the oracle's value once at INFO.
 
 `ISEKAI_TYPED_EFFECTS` is `false` (default) or `true` (RFC 0012 A3). It gates
 the producer only. Off, the derived skill schema, the invention prompt, the
