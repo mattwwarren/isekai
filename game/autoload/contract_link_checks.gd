@@ -76,7 +76,6 @@ const MAX_HELLO_ACTORS := 8
 const MAX_KEPT_SKILLS := 5
 const KEPT_SKILLS_FIELD := "kept_skills"
 const BOUGHT_SLOT_FIELD := "bought_slot"
-const OVERKILL_FIELD := "overkill"
 const ATTRIBUTES_FIELD := "attributes"
 const SLOTS_FIELD := "slots"
 const SLOTS_HELD_FIELD := "held"
@@ -355,7 +354,7 @@ static func _validate_link_death(
 		payload,
 		["actor", "floor", "killer", "t_ms"],
 		[
-			OVERKILL_FIELD,
+			ContractVocabulary.OVERKILL_FIELD,
 			ContractVocabulary.EVENT_VERB_FIELD,
 			ContractVocabulary.DAMAGE_TYPE_FIELD,
 			KEPT_SKILLS_FIELD,
@@ -370,7 +369,7 @@ static func _validate_link_death(
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.non_empty_string(payload, "killer", where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
-	ContractChecks.number(payload, OVERKILL_FIELD, 1.0, INF, where, errors)
+	ContractChecks.number(payload, ContractVocabulary.OVERKILL_FIELD, 1.0, INF, where, errors)
 	ContractChecks.enum_value(
 		payload, ContractVocabulary.EVENT_VERB_FIELD, known_verbs, where, errors
 	)
