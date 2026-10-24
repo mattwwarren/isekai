@@ -23,7 +23,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER
 from isekai_oracle.contract.motif import Motif
-from isekai_oracle.contract.rotation import Rotation
+from isekai_oracle.contract.rotation import StoredRotation
 from isekai_oracle.contract.rumor import Rumor
 from isekai_oracle.contract.skill import Skill
 
@@ -59,7 +59,7 @@ _ADAPTERS: dict[str, TypeAdapter[Any]] = {
     "decay_debt": TypeAdapter(DecayDebt),
     "decay_distribution": TypeAdapter(DecayDistribution),
     "link_message": LINK_MESSAGE_ADAPTER,
-    "rotation": TypeAdapter(Rotation),
+    "rotation": TypeAdapter(StoredRotation),
 }
 
 

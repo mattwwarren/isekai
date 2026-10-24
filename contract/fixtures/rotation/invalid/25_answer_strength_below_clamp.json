@@ -1,0 +1,11 @@
+{
+  "_reason": "answer.strength is 0, below the clamp's minimum of 1; an answer that decays to 0 is dropped, never stored",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 0
+    }
+  ]
+}

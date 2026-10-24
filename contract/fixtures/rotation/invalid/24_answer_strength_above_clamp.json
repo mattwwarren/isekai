@@ -1,0 +1,11 @@
+{
+  "_reason": "answer.strength is 4, above the clamp's maximum of 3",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 4
+    }
+  ]
+}

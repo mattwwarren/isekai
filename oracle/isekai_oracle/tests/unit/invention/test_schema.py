@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,7 @@ from isekai_oracle.invention.schema import (
 from isekai_oracle.skills import clamps
 from isekai_oracle.skills.clamps import CLAMPS
 from isekai_oracle.skills.validator import validate as validate_skill
-from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, is_stored_only
 from isekai_oracle.tests.helpers.effects import SHAPE_DEFAULTS
 from isekai_oracle.tests.helpers.validation import dangling_refs, resolve_ref
 
@@ -55,6 +56,17 @@ poorly, so the request schema leaves it out: the validator
 (``floors.rotation_moves.validate_reply``) is authoritative and refuses the
 fixture as ``malformed_move``.
 """
+OFFERED_VALID = [
+    path
+    for path in validate.iter_fixtures("rotation", "valid")
+    if not is_stored_only(doc_fixture("rotation", "valid", path.name))
+]
+"""Valid rotation fixtures a model reply may carry: every one but the stored-only ``answer`` documents."""
+STORED_ONLY_VALID = [path for path in validate.iter_fixtures("rotation", "valid") if path not in OFFERED_VALID]
+"""Valid rotation fixtures only the stored grammar admits (RFC 0013 proposal D-ANSWER): never offered to the model."""
+REQUEST_SCHEMA_PIN = SNAPSHOT_PATH.parents[1] / "floor_gen" / "rotation_request_schema.json"
+REQUEST_SCHEMA_SHA256 = "4aede1427c0e3cef9aa877c77a3d33d14201a027737c8c832c77353809061ce8"
+"""The pinned request schema's digest, measured before the ``answer`` op landed (RFC 0013 S2)."""
 
 
 def _draft(*effects: dict[str, Any]) -> dict[str, Any]:
@@ -563,11 +575,36 @@ def test_conditions_match_runtime_operand_types(condition: dict[str, Any], valid
 class TestTheRotationRequestSchema:
     """RFC 0010 A5: the request schema derived from the contract's ``Rotation``. It narrows; it replaces no check."""
 
-    @pytest.mark.parametrize("path", validate.iter_fixtures("rotation", "valid"), ids=lambda path: path.name)
+    @pytest.mark.parametrize("path", OFFERED_VALID, ids=lambda path: path.name)
     def test_every_valid_fixture_is_accepted(self, path: Path) -> None:
+        """Every offered one; the stored-only ``answer`` documents are refused below."""
         validator = jsonschema.Draft202012Validator(rotation_output_schema(MOVE_BUDGET))
 
         validator.validate(doc_fixture("rotation", "valid", path.name))
+
+    @pytest.mark.parametrize("path", STORED_ONLY_VALID, ids=lambda path: path.name)
+    def test_a_stored_only_fixture_is_rejected_by_the_request_schema(self, path: Path) -> None:
+        """RFC 0013 proposal D-ANSWER: an ``answer`` is derived and stored, never offered to the model."""
+        validator = jsonschema.Draft202012Validator(rotation_output_schema(MOVE_BUDGET))
+
+        assert not validator.is_valid(doc_fixture("rotation", "valid", path.name))
+
+    def test_the_request_schema_is_pinned_whole(self) -> None:
+        """Captured before the ``answer`` op landed: the stored grammar grew, the model-facing schema did not."""
+        schema = rotation_output_schema(MOVE_BUDGET)
+        dumped = json.dumps(schema, indent=2, sort_keys=True)
+
+        assert json.loads(REQUEST_SCHEMA_PIN.read_text()) == schema
+        assert REQUEST_SCHEMA_PIN.read_text() == dumped + "\n"
+        assert hashlib.sha256(dumped.encode()).hexdigest() == REQUEST_SCHEMA_SHA256
+
+    def test_the_request_schema_has_three_ops_and_no_answer(self) -> None:
+        schema = rotation_output_schema(MOVE_BUDGET)
+
+        refs = [branch["$ref"] for branch in schema["properties"]["moves"]["items"]["anyOf"]]
+        assert refs == ["#/$defs/RosterMix", "#/$defs/AddStanding", "#/$defs/Lean"]
+        assert "Answer" not in schema["$defs"]
+        assert "answer" not in json.dumps(schema)
 
     @pytest.mark.parametrize("path", validate.iter_fixtures("rotation", "invalid"), ids=lambda path: path.name)
     def test_every_invalid_fixture_is_rejected(self, path: Path) -> None:

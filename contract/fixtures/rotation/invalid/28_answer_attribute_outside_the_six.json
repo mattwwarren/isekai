@@ -1,0 +1,11 @@
+{
+  "_reason": "answer.attribute is \"mana\", not one of the six attributes",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "mana",
+      "strength": 2
+    }
+  ]
+}

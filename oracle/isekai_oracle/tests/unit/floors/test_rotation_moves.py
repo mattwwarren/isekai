@@ -27,9 +27,11 @@ from isekai_oracle.contract.rotation import (
     LEAN_RESILIENCE_MIN,
     ROSTER_SHIFT_LIMIT,
     AddStanding,
+    Answer,
     RosterMix,
     Rotation,
     RotationMove,
+    StoredRotation,
 )
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.run_record import PersonaKilled, VerbUsed
@@ -49,7 +51,7 @@ from isekai_oracle.floors.rotation_moves import (
     record_shaped_floors,
     validate_reply,
 )
-from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, is_stored_only
 from isekai_oracle.tests.helpers.logs import (
     capture_logs,
     logged_extra_fields,
@@ -65,7 +67,17 @@ LINEAGES = {4: frozenset({"Oreni"})}
 SHAPED_FLOORS = frozenset({1, 2, 3})
 """What the valid fixtures' ``lean`` needs: the previous run shaped floors 1 to 3."""
 
-VALID_FIXTURES = [path.name for path in validate.iter_fixtures("rotation", "valid")]
+
+def _offered(kind: str) -> list[str]:
+    """The ``kind`` fixtures a model reply may carry: those with no stored-only op (RFC 0013 proposal D-ANSWER)."""
+    return [
+        path.name
+        for path in validate.iter_fixtures("rotation", kind)
+        if not is_stored_only(doc_fixture("rotation", kind, path.name))
+    ]
+
+
+VALID_FIXTURES = _offered("valid")
 
 INVALID_CODES = {
     "01_shift_above_clamp.json": RefusalCode.PARAMETER_OUTSIDE_CLAMP,
@@ -144,7 +156,7 @@ class TestTheContractFixtures:
         assert verdict.accepted == Rotation.model_validate(document)
 
     def test_every_invalid_fixture_has_a_code(self) -> None:
-        assert sorted(INVALID_CODES) == [path.name for path in validate.iter_fixtures("rotation", "invalid")]
+        assert sorted(INVALID_CODES) == _offered("invalid")
 
     @pytest.mark.parametrize(("name", "code"), sorted(INVALID_CODES.items()))
     def test_every_invalid_fixture_is_refused_whole_with_its_code(self, name: str, code: RefusalCode) -> None:
@@ -359,7 +371,7 @@ class TestRecordLineages:
 
 
 def _moves(*documents: dict[str, JsonValue]) -> list[RotationMove]:
-    return Rotation.model_validate({"moves": list(documents)}).moves
+    return StoredRotation.model_validate({"moves": list(documents)}).moves
 
 
 class TestTheStoredCodec:
@@ -702,3 +714,105 @@ class TestTheLeanCodec:
 
         assert json.loads(stored) == {"rotation": 1, "moves": [lean]}
         assert load_moves(stored) == StoredMoves(rotation=1, moves=moves)
+
+
+ANSWER: dict[str, JsonValue] = {"op": "answer", "verb": "strike", "attribute": "con", "strength": 2}
+"""A stored answer (RFC 0013 proposal D-ANSWER): strike opposed by con, outside the move budget."""
+
+NEVER_OFFERED = {
+    ("valid", "12_answer_without_damage_type.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("valid", "13_answer_with_damage_type.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("valid", "14_answer_beside_both_offered_moves.json"): [RefusalCode.OVER_BUDGET, RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "24_answer_strength_above_clamp.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "25_answer_strength_below_clamp.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "26_answer_strength_not_a_whole_number.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "27_answer_verb_outside_the_thirteen.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "28_answer_attribute_outside_the_six.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "29_answer_damage_type_outside_vocabulary.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "30_answer_damage_type_null.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "31_answer_missing_strength.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+    ("invalid", "32_answer_carries_a_floor.json"): [RefusalCode.OP_OUTSIDE_ENUM],
+}
+"""Every stored-only fixture and the exact codes ``validate_reply`` refuses it with, in order.
+
+The raw list is counted against the budget before the offered ``Rotation``
+refuses the unknown tag, so fixture 14's three entries are over the budget too.
+"""
+
+
+class TestAnswerIsNeverOffered:
+    """RFC 0013 proposal D-ANSWER: an answer is derived and stored, never offered, and outside the move budget."""
+
+    def test_the_table_is_every_stored_only_fixture(self) -> None:
+        stored_only = {
+            (kind, path.name)
+            for kind in ("valid", "invalid")
+            for path in validate.iter_fixtures("rotation", kind)
+            if is_stored_only(doc_fixture("rotation", kind, path.name))
+        }
+
+        assert stored_only == set(NEVER_OFFERED)
+
+    @pytest.mark.parametrize(
+        ("kind", "name", "codes"),
+        [
+            pytest.param(kind, name, codes, id=f"{kind}/{name}")
+            for (kind, name), codes in sorted(NEVER_OFFERED.items())
+        ],
+    )
+    def test_a_reply_carrying_an_answer_is_refused_whole(self, kind: str, name: str, codes: list[RefusalCode]) -> None:
+        verdict = validate_reply(
+            _reply(doc_fixture("rotation", kind, name)), lineages=LINEAGES, shaped_floors=SHAPED_FLOORS
+        )
+
+        assert verdict.accepted is None
+        assert [refusal.code for refusal in verdict.refusals] == codes
+
+    def test_beside_two_offered_moves_the_answer_is_refused_at_its_own_index(self) -> None:
+        verdict = validate_reply(
+            _reply(doc_fixture("rotation", "valid", "14_answer_beside_both_offered_moves.json")),
+            lineages=LINEAGES,
+            shaped_floors=SHAPED_FLOORS,
+        )
+
+        assert [(refusal.code, refusal.path) for refusal in verdict.refusals] == [
+            (RefusalCode.OVER_BUDGET, "moves"),
+            (RefusalCode.OP_OUTSIDE_ENUM, "moves.2"),
+        ]
+
+    def test_an_answer_is_outside_the_budget(self) -> None:
+        moves = _moves(ROSTER, ROSTER, ANSWER)
+
+        assert len(moves) == MOVE_BUDGET + 1
+        assert check_moves(moves, LINEAGES) == []
+
+    def test_the_offered_moves_still_count_against_the_budget(self) -> None:
+        moves = _moves(ROSTER, ROSTER, ROSTER, ANSWER)
+
+        assert [refusal.code for refusal in check_moves(moves, LINEAGES)] == [RefusalCode.OVER_BUDGET]
+
+    def test_an_answer_alone_adds_no_refusal(self) -> None:
+        assert check_moves(_moves(ANSWER), LINEAGES) == []
+
+    def test_an_answer_beside_a_lean_on_a_shaped_floor_adds_no_refusal(self) -> None:
+        assert check_moves(_moves(_lean(), ANSWER), LINEAGES, SHAPED_FLOORS) == []
+
+    @pytest.mark.parametrize(
+        "answer", [ANSWER, {**ANSWER, "damage_type": "heat", "strength": 3}], ids=["untyped", "typed"]
+    )
+    def test_a_stored_answer_round_trips(self, answer: dict[str, JsonValue]) -> None:
+        moves = _moves(ROSTER, answer)
+
+        stored = dump_moves(1, moves)
+
+        assert json.loads(stored) == {"rotation": 1, "moves": [ROSTER, answer]}
+        assert load_moves(stored) == StoredMoves(rotation=1, moves=moves)
+        assert isinstance(load_moves(stored).moves[1], Answer)
+
+    @pytest.mark.parametrize("floor", range(6))
+    def test_an_answer_leaves_every_floors_view_unchanged(self, floor: int) -> None:
+        without = _moves(ROSTER, STANDING, _lean())
+
+        with_answer = _moves(ROSTER, STANDING, _lean(), ANSWER)
+
+        assert floor_moves(with_answer, floor) == floor_moves(without, floor)

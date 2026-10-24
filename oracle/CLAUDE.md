@@ -421,6 +421,19 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   oracle replica reading a stored lean fails safe (`turn.stored_moves`
   catches the `ValidationError`, logs `rotation_moves_unreadable` and returns
   `None`), and a mixed-version replica set is forbidden anyway.
+- An `answer` (RFC 0013 S2, proposal D-ANSWER, not yet in ARCHITECTURE.md) is
+  a fourth, stored-only op: derived from the dead run's record at a wipe (A4,
+  to come), never offered. `contract/rotation.py` splits the unions: `Rotation`
+  (the model's reply, and so the request schema and `validate_reply`) keeps
+  the three offered ops, so a reply carrying an answer is refused as
+  `op_outside_enum` and the request schema and prompt hash do not move;
+  `RotationMove` and `StoredRotation` (the contract adapter, `StoredMoves`)
+  carry all four. `check_moves`' budget does not count an answer, and
+  `floor_moves` ignores one until A5. An older oracle reading a stored answer
+  fails safe like the lean above.
+- The opposition table (RFC 0013 S2, proposal D-OPPOSE) is
+  `common.json#/$defs/opposition`, read through `contract/opposition.py`
+  (`opposition_table()`, cached; `opposing_attribute()`), never restated.
 
 Floors turn with the world (RFC 0010 D-WHEEL).
 A row is keyed `(world, rotation, floor)`; a run that closes

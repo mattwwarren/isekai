@@ -32,6 +32,12 @@ The death payload and its field sets (``LEGACY_DEATH``, ``DEATH``,
 ``LEGACY_DEATH_FIELDS``, ``DEATH_REQUIRED_FIELDS``, ``DEATH_OPTIONAL_FIELDS``)
 were lifted out of three death suites that each held a private copy, when RFC
 0013 S1 (#793) added ``overkill``, ``verb`` and ``damage_type`` to the frame.
+
+``is_stored_only`` classifies a rotation fixture by whether it carries an op
+the stored grammar has and the offered one does not (``STORED_ONLY_OPS``, the
+``answer`` of RFC 0013 S2, proposal D-ANSWER). Three suites split the rotation
+fixtures by it -- the request schema's, the reply validator's and the answer's
+own -- so it lives here rather than as a private copy in each.
 """
 
 from __future__ import annotations
@@ -81,6 +87,16 @@ def doc_fixture(doc_type: str, kind: str, name: str) -> dict[str, JsonValue]:
     document = validate.strip_underscore_keys(json.loads(path.read_text()))
     assert isinstance(document, dict)
     return document
+
+
+STORED_ONLY_OPS = frozenset({"answer"})
+"""Ops the stored grammar has and a model reply may not carry (RFC 0013 proposal D-ANSWER)."""
+
+
+def is_stored_only(document: JsonValue) -> bool:
+    """True when any move in ``document`` is a stored-only op; a non-object or a non-list ``moves`` is False."""
+    moves = document.get("moves") if isinstance(document, dict) else None
+    return isinstance(moves, list) and any(isinstance(m, dict) and m.get("op") in STORED_ONLY_OPS for m in moves)
 
 
 def link_message_fixture(kind: str, name: str) -> dict[str, JsonValue]:

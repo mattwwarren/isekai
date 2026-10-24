@@ -92,6 +92,10 @@ class TestTheSnapshot:
     def test_it_is_deterministic(self) -> None:
         assert build_rotation_prompt(SNAPSHOT_INPUT) == build_rotation_prompt(SNAPSHOT_INPUT)
 
+    def test_the_rotation_prompt_hash_is_pinned(self) -> None:
+        """RFC 0013 S2: the literal key, measured before the ``answer`` op landed, which must not move it."""
+        assert prompt_key(build_rotation_prompt(SNAPSHOT_INPUT)) == "4cf0466f3dddcb06"
+
     def test_the_snapshots_stair_body_is_what_the_renderer_makes(self) -> None:
         """The pin cannot drift from ``run_summary``: its body is ``record_section`` of the stated facts."""
         assert record_section(make_previous_run(STAIR_FACTS, deepest_floor=FLOOR)) == STAIR_BODY

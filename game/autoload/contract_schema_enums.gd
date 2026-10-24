@@ -30,6 +30,7 @@ var _social_break_states: Array = []
 var _downed_options: Array = []
 var _paid_with: Array = []
 var _damage_types: Array = []
+var _opposition: Dictionary = {}
 
 
 func verbs() -> Array:
@@ -122,6 +123,14 @@ func damage_types() -> Array:
 	return _damage_types
 
 
+## The opposition table (RFC 0013 proposal D-OPPOSE, not yet in ARCHITECTURE.md):
+## governing attribute to opposing attribute, common.json's `$defs/opposition`
+## `const`, read rather than restated. The strike (B1) reads it.
+func opposition() -> Dictionary:
+	_ensure_loaded()
+	return _opposition
+
+
 ## Every accessor calls this before it answers. `ContractLoader` overrides it to
 ## read common.json; on its own this script has no contract root to read from,
 ## so it says so rather than answering every accessor with an empty vocabulary.
@@ -153,6 +162,7 @@ func _load_vocabulary(schema: Dictionary) -> void:
 	_damage_types = _schema_enum(schema, ContractVocabulary.DAMAGE_TYPE_FIELD)
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
+	_opposition = _schema_const_dict(schema, "opposition")
 
 
 func _schema_enum(schema: Dictionary, defs_key: String) -> Array:
@@ -165,6 +175,22 @@ func _schema_enum(schema: Dictionary, defs_key: String) -> Array:
 		push_error("contract: $defs.%s has no enum" % defs_key)
 		return []
 	return entry["enum"]
+
+
+func _schema_const_dict(schema: Dictionary, defs_key: String) -> Dictionary:
+	var defs: Variant = schema["$defs"]
+	if typeof(defs) != TYPE_DICTIONARY or not defs.has(defs_key):
+		push_error("contract: common.json has no $defs.%s" % defs_key)
+		return {}
+	var entry: Variant = defs[defs_key]
+	if (
+		typeof(entry) != TYPE_DICTIONARY
+		or not entry.has("const")
+		or typeof(entry["const"]) != TYPE_DICTIONARY
+	):
+		push_error("contract: $defs.%s has no object const" % defs_key)
+		return {}
+	return entry["const"]
 
 
 func _schema_oneof_enum(schema: Dictionary, defs_key: String, branch_index: int) -> Array:

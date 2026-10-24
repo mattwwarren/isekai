@@ -156,12 +156,56 @@ game: `scripts/sync-game-contract.sh` copies neither `rotation.json` nor
 `link_message.json`, and the game's rotation ops are defined once on
 `ContractRotationChecks` with a test that pins them to the schema.
 
+A fourth op, `answer` (RFC 0013 S2, proposal D-ANSWER, not yet in
+ARCHITECTURE.md), is derived and stored, never offered. At a wipe the oracle
+derives it from the dead run's record with no model call: `verb`, the dead
+run's dominant killing verb by overkill-weighted kills (D-KILLS, proposal);
+`attribute`, the one opposing that verb's governing attribute in the opposition
+table below (any of the six at the schema level); `strength`, a whole number
+from 1 to 3; and `damage_type`, present only when typed kills dominated and
+never null. It names no floor and sits outside the move budget (D-GROW,
+proposal) and `ISEKAI_ROTATION_MOVES`. `rotation.json` is the stored grammar,
+so its one `move` `oneOf` has four branches, but the model-facing request
+schema is still the three offered ops: the oracle derives it from the offered
+Pydantic `Rotation` (`StoredRotation` carries all four), and a model reply that
+carries an `answer` is refused as `op_outside_enum`. The prompt and its hash
+are unchanged. Deriving an answer (A4) and what a floor does with one (A5) come
+later; this ticket ships only the shape, both validators and the budget
+exclusion in `floors/rotation_moves.check_moves`.
+
+Rolling deploy: an oracle that predates this build fails safe on a stored
+answer. `turn.stored_moves` (`floors/turn.py`) catches the `ValidationError`,
+logs `rotation_moves_unreadable` and returns `None`, so the floor is built
+without moves. A mixed-version replica set is forbidden, as for the lean. The
+game judges an answer only as a contract fixture; it never receives one.
+
 Clamp ranges (per-target `mul`/`add` bounds on verb, resource, attribute, and
 compositional effect parameters) are enforced by the oracle's
 `skills.clamps`/`skills.validator` layer at validation time — `set` is
 forbidden outright for every target path, not range-limited — not by the JSON
 Schema or Pydantic contract models. A schema-valid document can still be
 clamp-illegal.
+
+## The opposition table (RFC 0013 S2, proposal D-OPPOSE)
+
+`common.json#/$defs/opposition` is the one opposition table: which attribute
+opposes a governing attribute, keyed by the governing attribute and valued by
+the opposing one, both keys of `floor.json`'s `attribute_block`. Not yet in
+ARCHITECTURE.md. It is a `const`, and this RFC fills exactly one row, `str` to
+`con`. No document validates against it, so the `const` is pinned by tests on
+both sides (`oracle/isekai_oracle/tests/unit/contract/test_opposition.py`,
+`game/tests/test_contract_loader.gd`), not by any schema check.
+
+Both sides read this table rather than restating it. The oracle's reader is
+`isekai_oracle.contract.opposition` (`opposition_table()`,
+`opposing_attribute()`), which reads the `const` through
+`validate.load_schema`; the game's is `ContractLoader.opposition()`, loaded
+from the bundled `common.json` with the rest of the vocabulary. Its consumers
+come later: a plain strike's HP damage reading the gap curve between the
+attacker's governing attribute and the target's opposing one (B1, the game),
+the sim's twin of that strike (A2), and the `answer` op's derived `attribute`
+(A4). The strike multiplier's factor and any later row are tuning, not
+contract.
 
 ## The damage type vocabulary (RFC 0012 S1)
 

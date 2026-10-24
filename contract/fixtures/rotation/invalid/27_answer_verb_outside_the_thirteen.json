@@ -1,0 +1,11 @@
+{
+  "_reason": "answer.verb is \"bash\", not one of the thirteen fixed verbs",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "bash",
+      "attribute": "con",
+      "strength": 2
+    }
+  ]
+}
