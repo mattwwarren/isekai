@@ -263,7 +263,7 @@ func test_a_refresh_naming_an_unknown_verb_is_rejected_and_emits_nothing() -> vo
 
 ## The live push (`45_refresh_with_taunt.json`). `refresh_requested` still fires
 ## for a taunt-only refresh — the arena re-reads its floor on every refresh, and a
-## re-read that finds nothing new is a no-op (`Arena.apply_refresh`).
+## re-read that finds nothing new is a no-op (`FloorSpawner.apply_refresh`).
 func test_a_refresh_carrying_a_taunt_emits_taunt_received() -> void:
 	LinkSupport.connect_oracle_link()
 	var seen: Array = []

@@ -55,7 +55,7 @@ func is_in_the_hub(player: PlayerActor) -> bool:
 	var arena := _arena()
 	if arena == null or player == null or arena.floor_index != HUB_FLOOR:
 		return false
-	var entry_room_id := arena._entry_room_id(arena.floor_state.floor_doc)
+	var entry_room_id := arena.floor_spawner._entry_room_id(arena.floor_state.floor_doc)
 	var entry_rect: Rect2 = arena.floor_state.room_rects.get(entry_room_id, Rect2())
 	return entry_rect.has_point(player.global_position)
 
@@ -68,7 +68,7 @@ func place_stairs_up(doc: Dictionary, centers: Dictionary) -> void:
 		return
 	var stairs_up := StairsUp.new()
 	stairs_up.name = "StairsUp"
-	var entry_center: Vector2 = centers.get(arena._entry_room_id(doc), Vector2.ZERO)
+	var entry_center: Vector2 = centers.get(arena.floor_spawner._entry_room_id(doc), Vector2.ZERO)
 	stairs_up.position = stairs_up_position(entry_center)
 	arena.floor_state.floor_root.add_child(stairs_up)
 

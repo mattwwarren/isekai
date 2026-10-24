@@ -2,7 +2,19 @@ class_name RemotePlayerProtocol
 extends Node
 
 ## The reliable client move request and the replicated permission that make a
-## remote player's predicted steps settle in the same order on every peer.
+## remote player's predicted steps settle in the same order on every peer, and
+## the server-side step audit that judges each remote body's displacement
+## against its accepted position (D-AUTH, #497). `TurnBasedCombat` keeps the
+## audit's state (`_step_audit`) and its non-move decision gate; this node
+## builds the context each judgement reads, reverts what it refuses, and sends
+## the owning peer its correction.
+
+const REMOTE_STEP_RELEASED_OFF_TURN := "released_off_turn"
+
+## The parent clock. Its `_arena` is assigned in `TurnBasedCombat._ready`, which
+## runs after this child's, so it is read through `_turns` at call time, never
+## cached here.
+@onready var _turns := get_parent() as TurnBasedCombat
 
 
 func sync_turn_permissions() -> void:
@@ -38,7 +50,7 @@ func receive_legacy_move_request(actor_id: String, sender_id: int) -> void:
 	var player := arena.actor_for_peer(sender_id) as PlayerActor
 	if SenderGuard.refuses_claim(player, actor_id, sender_id, "request_player_move"):
 		return
-	if turns._is_audited(player) and not turns._pair_remote_move(player):
+	if _is_audited(player) and not _pair_remote_move(player):
 		return
 	turns._begin_or_join_battle(player, true)
 	turns._finish_player_move(player)
@@ -57,7 +69,7 @@ func request_remote_player_move_step(
 	if SenderGuard.refuses_claim(player, actor_id, sender_id, "request_remote_player_move_step"):
 		return
 	player.global_position = predicted_position
-	var accepted := turns._pair_remote_move(player)
+	var accepted := _pair_remote_move(player)
 	if accepted:
 		turns._begin_or_join_battle(player)
 		turns._finish_player_move(player)
@@ -97,3 +109,139 @@ func _acknowledge_remote_player_move(
 	if player == null or player.owner_peer_id != multiplayer.get_unique_id():
 		return
 	player._acknowledge_remote_move(sequence, accepted, server_position, queued, input_allowed)
+
+
+func _pair_remote_move(player: PlayerActor) -> bool:
+	# A move RPC is a decision request: it releases before the audit reads combat.
+	var released := _turns._release_idle(player, TurnIdleBound.REASON_DECISION)
+	var audit_result := _audit_remote_step(player, false)
+	if str(audit_result.get(RemoteStepAudit.KEY_KIND, "")) == RemoteStepAudit.KIND_REVERT:
+		if released:
+			_turns._begin_or_join_battle(player)
+		return false
+	var join := _turns._may_join_now(player)
+	if not _turns._may_decide_now(player) and not join:
+		return false
+	var anchor := _turns._step_audit.anchor_of(player.actor_id, player.global_position)
+	var fighting_at_anchor := (
+		player.is_targetable() and _turns._opponent_within_reach(player, anchor)
+	)
+	# Refused off its turn like the host's releasing step (R6), and before
+	# `settle_decision` moves the anchor past anything left to revert.
+	if released and fighting_at_anchor and not _turns._may_decide_now(player):
+		var result := _turns._step_audit.settle_non_move(player.actor_id, player.global_position)
+		_revert_remote_step(player, result, REMOTE_STEP_RELEASED_OFF_TURN)
+		_turns._begin_or_join_battle(player)
+		return false
+	var credit_ok := fighting_at_anchor or join
+	_turns._step_audit.settle_decision(player.actor_id, player.global_position, credit_ok)
+	return true
+
+
+func _is_audited(player: PlayerActor) -> bool:
+	if (
+		player == null
+		or _turns._arena == null
+		or not _turns.enabled
+		or not _turns.is_multiplayer_authority()
+	):
+		return false
+	return multiplayer.has_multiplayer_peer() and not player.is_multiplayer_authority()
+
+
+func _audit_remote_players() -> void:
+	if not _turns.enabled or _turns._arena == null or not multiplayer.has_multiplayer_peer():
+		return
+	_turns._step_audit.tick()
+	var present: Array[String] = []
+	for child in _turns._arena.actors.get_children():
+		if child is PlayerActor and _is_audited(child as PlayerActor):
+			var player := child as PlayerActor
+			present.append(player.actor_id)
+			_audit_remote_step(player)
+	_turns._step_audit.forget_missing(present)
+
+
+func _audit_remote_step(player: PlayerActor, pair_opener := true) -> Dictionary:
+	if not _is_audited(player):
+		return {}
+	var id := player.actor_id
+	var at := player.global_position
+	var ctx := _audit_context(player)
+	var from := _turns._step_audit.anchor_of(id, at)
+	var result := _turns._step_audit.judge(id, at, ctx)
+	match str(result[RemoteStepAudit.KEY_KIND]):
+		RemoteStepAudit.KIND_WALK:
+			var steps := int(result[RemoteStepAudit.KEY_STEPS])
+			# Released first, so the walk is billed in the released state (R9c).
+			var released := steps > 0 and _turns._release_idle(player, TurnIdleBound.REASON_STEP)
+			for _step: int in steps:
+				_turns._arena.on_turn_consumed(player)
+			if released:
+				_turns._begin_or_join_battle(player)
+		RemoteStepAudit.KIND_REVERT:
+			var reason := "off_turn"
+			if bool(ctx[RemoteStepAudit.CTX_FROZEN]):
+				reason = "frozen"
+			elif at.distance_to(from) > RemoteStepAudit.LEASH_PX:
+				reason = "over_leash"
+			_revert_remote_step(player, result, reason)
+		_:
+			if (
+				pair_opener
+				and _turns._step_audit.is_held(id)
+				and not _turns._battle_running()
+				and not bool(ctx[RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR])
+				and bool(ctx[RemoteStepAudit.CTX_ENDS_IN_COMBAT])
+			):
+				_turns._step_audit.settle_decision(id, at, false)
+				_turns._begin_or_join_battle(player)
+				_turns._finish_player_move(player)
+	return result
+
+
+func _audit_context(player: PlayerActor) -> Dictionary:
+	var free_rebase := player.is_dead or player.is_game_over or not _turns._arena.is_floor_loaded()
+	var anchor := _turns._step_audit.anchor_of(player.actor_id, player.global_position)
+	# A protected body is judged as the same body unprotected (#635).
+	var present := player.is_targetable() or player.turn_idle_protected
+	return {
+		RemoteStepAudit.CTX_FREE_REBASE: free_rebase,
+		RemoteStepAudit.CTX_FROZEN:
+		not free_rebase and (player.is_downed or _turns._pick_owed(player)),
+		RemoteStepAudit.CTX_FIGHTING_AT_ANCHOR:
+		present and _turns._opponent_within_reach(player, anchor),
+		RemoteStepAudit.CTX_ENDS_IN_COMBAT:
+		present and _turns._opponent_within_reach(player, player.global_position),
+		RemoteStepAudit.CTX_MAY_DECIDE: _turns._may_decide_now(player),
+		RemoteStepAudit.CTX_MAY_JOIN: _turns._may_join_now(player),
+	}
+
+
+func _revert_remote_step(player: PlayerActor, result: Dictionary, reason: String) -> void:
+	var to: Vector2 = result[RemoteStepAudit.KEY_TO]
+	player.global_position = to
+	player.velocity = Vector2.ZERO
+	if not bool(result[RemoteStepAudit.KEY_NOTIFY]):
+		return
+	push_warning("step audit: reverted %s (%s)" % [player.actor_id, reason])
+	if _turns._arena.run_state._peer_is_connected(player.owner_peer_id):
+		_correct_remote_position.rpc_id(player.owner_peer_id, player.actor_id, to)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _correct_remote_position(actor_id: String, to: Vector2) -> void:
+	if _turns.is_multiplayer_authority() or _turns._arena == null:
+		return
+	var player := _turns._arena.actor_for_id(actor_id) as PlayerActor
+	if player != null and player.is_multiplayer_authority():
+		player._apply_position_correction(to)
+
+
+func _rebase_remote_bodies() -> void:
+	if _turns._arena == null:
+		return
+	for child in _turns._arena.actors.get_children():
+		if child is PlayerActor and _is_audited(child as PlayerActor):
+			var player := child as PlayerActor
+			_turns._step_audit.rebase(player.actor_id, player.global_position, true)

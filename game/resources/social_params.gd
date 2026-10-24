@@ -63,7 +63,7 @@ static func is_standing_break_state(state: String) -> bool:
 ## `social_params.<state>_duration_ms` field directly the way every existing
 ## `enter_break_state` call does. Extract shares flee's duration -- it is the
 ## same exit, taken by a square that had something to give up on the way out
-## -- matching `VerbController._break_into_flight`'s own reuse of
+## -- matching `SocialResolution._break_into_flight`'s own reuse of
 ## flee_duration_ms for both states.
 static func duration_ms_for(state: String, params: SocialParams) -> int:
 	match state:

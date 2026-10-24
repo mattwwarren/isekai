@@ -147,15 +147,19 @@ func test_a_mana_gated_social_press_reports_mana_and_keeps_the_fail_outcome() ->
 
 ## R6, pinned rather than left as a comment. `SocialRing` carries a
 ## dissipate-on-fail branch for the will-break/resistance ticket that will make a
-## post-gate social failure reachable; today `_social()` cannot return anything
-## but "success" against a non-null target, so that branch is deliberately dead
-## code rather than a bug to chase down here.
+## post-gate social failure reachable; today `SocialResolution.resolve()` cannot
+## return anything but "success" against a non-null target, so that branch is
+## deliberately dead code rather than a bug to chase down here.
 func test_dissipate_branch_is_reachable_only_by_a_post_gate_fail_today() -> void:
 	for verb: String in _SOCIAL_VERBS:
 		_reset_caster()
 		_reset_target()
-		var outcome: String = _player.verb_controller._social(
-			verb, _player.verb_controller.verb_params.get_spec(verb), _enemy
+		var outcome: String = SocialResolution.resolve(
+			_player,
+			_player.verb_controller.social_params,
+			verb,
+			_player.verb_controller.verb_params.get_spec(verb),
+			_enemy
 		)
 		(
 			assert_str(outcome)

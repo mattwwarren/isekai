@@ -144,10 +144,10 @@ func _hijack(player: PlayerActor, params: DownedPanelParams) -> void:
 
 ## Where a downing-cost hijack's attention points (D-SOCIAL, settled P5,
 ## #376): follow, flee and extract walk with whoever downed the body, the
-## same convention `VerbController._soothe` aims at the caster with; betray
-## has no caster here, so it falls back to `VerbController._nearest_ally_of`'s
+## same convention `SocialResolution._soothe` aims at the caster with; betray
+## has no caster here, so it falls back to `SocialResolution._nearest_ally_of`'s
 ## own disposition-band peer search; yield leaves attention unset, matching
-## `VerbController._break_will`'s own persuade/yield branch.
+## `SocialResolution._break_will`'s own persuade/yield branch.
 func _hijack_attention_target(player: PlayerActor, state: String) -> void:
 	match state:
 		SocialParams.FOLLOW_STATE, SocialParams.FLEE_STATE, SocialParams.EXTRACT_STATE:
