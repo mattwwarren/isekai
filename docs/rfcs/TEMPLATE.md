@@ -1,5 +1,12 @@
 # RFC NNNN — <Title>
 
+**Status:** <draft | approved | filed | shipped> — <evidence>
+
+<Status vocabulary. Use exactly one of these four words, then an evidence clause after the dash.
+`draft`: under design. `approved`: design agreed. `filed`: milestone vX filed, issues #a–#b
+(link the milestone). `shipped`: C1 merged and the milestone closed; if any item is still open,
+name it by issue number. Delete this paragraph in a real RFC.>
+
 ## Summary
 
 <Two or three paragraphs. What changes and why.>
