@@ -16,6 +16,7 @@ from typing import NoReturn
 
 import pytest
 
+from isekai_oracle.balance import check
 from isekai_oracle.invention import evaluation, export_calls
 from isekai_oracle.tests.helpers.export_calls import GOLDEN_PATH, golden_joins, stub_judge
 from isekai_oracle.tests.helpers.invention import FakeClock
@@ -187,7 +188,7 @@ class TestRowsFrom:
 
     def test_no_rejudge_never_simulates(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(export_calls, "judge_reply", _never)
-        monkeypatch.setattr(evaluation.check, "check_balance", _never)
+        monkeypatch.setattr(check, "check_balance", _never)
 
         rows = export_calls.rows_from(golden_joins(), rejudge=False)
 

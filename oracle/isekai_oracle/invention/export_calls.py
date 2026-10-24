@@ -1,7 +1,7 @@
 """Export play-time model calls to the evaluation row shape, so a playtest can be scored (#659).
 
 ``python -m isekai_oracle.invention.export_calls [--out FILE] [--since ISO] [--actor A]
-[--job UUID ...] [--offer-id ID ...] [--include-non-live] [--force]``
+[--job UUID ...] [--offer-id ID ...] [--include-non-live] [--force] [--no-rejudge]``
 
 A sibling of ``invention.record``: it reads ``model_call`` rows of the four
 invention-family kinds, joined to their ``invention_job`` (and an evolution's
@@ -17,6 +17,17 @@ play time (``job_recorded_balance_*``); ``malformed`` rows are labelled, not
 re-judged, because the table stores a truncated partial and a returned
 reply that did not parse the same way. The table has no finish reason,
 usage or request options, so those are ``None`` and named in ``unrecorded``.
+
+The re-judge is the slow part. Each judged ``ok`` reply is balance-checked at
+2 tiers x 2 sims x ``fight.DEFAULT_TRIALS`` (1000) fights of up to
+``MAX_ROUNDS`` (120) rounds, about 0.4-1.1 s of CPU per judged row (269 rows
+took ~115 s on 2026-10-24). Before the first simulation ``main`` prints the
+count and that estimate to stderr, then a progress line every 25 judged rows
+or 5 s, and a closing line; stdout carries only the final ``wrote`` line.
+``--no-rejudge`` skips it and costs about the SELECT: a row that would have
+been judged gets ``rejudge_skipped="rejudge disabled by --no-rejudge"`` and
+null judge fields, and ``balance_source="recorded"`` only on a job's final
+attempt with a recorded verdict, which stays in ``job_recorded_balance_*``.
 
 The job-level fields (``job_status``, ``job_error``, ``job_recorded_balance_*``)
 ride only on the job's final attempt: its latest row by
@@ -41,10 +52,11 @@ import argparse
 import asyncio
 import dataclasses
 import sys
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 from uuid import UUID
 
 from sqlalchemy import Select, Subquery, func, select
@@ -70,6 +82,13 @@ from isekai_oracle.models.skill import GrantedSkill
 
 RECORDED = "recorded"
 """``balance_source`` when the verdict is the one the job row kept, because the reply could not be re-judged."""
+NO_REJUDGE = "rejudge disabled by --no-rejudge"
+"""``rejudge_skipped`` on a row ``--no-rejudge`` kept from the re-judge; a natural reason takes precedence."""
+PROGRESS_EVERY_ROWS = 25
+PROGRESS_EVERY_SECONDS = 5.0
+SECONDS_PER_ROW_LOW = 0.4
+SECONDS_PER_ROW_HIGH = 1.1
+"""The CPU one judged reply costs (2 tiers x 2 sims x ``fight.DEFAULT_TRIALS`` fights), for the stderr estimate."""
 KINDS = (ModelCallKind.INVENTION, ModelCallKind.TEACHING, ModelCallKind.EVOLUTION, ModelCallKind.OFFER)
 ORACLE_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = ORACLE_ROOT.parent
@@ -313,6 +332,61 @@ def _job_fields(join: CallJoin, offer_keys: Mapping[str, str]) -> dict[str, Any]
     return fields
 
 
+class Progress:
+    """The re-judge's stderr reporter: a count notice, a line every so often, and a closing line.
+
+    Nothing is printed, and the clock is never read, when no row will be
+    judged. The clock and the stream are injected so a test drives the cadence
+    without sleeping.
+    """
+
+    def __init__(self, stream: TextIO, clock: Callable[[], float] = time.monotonic) -> None:
+        self._stream = stream
+        self._clock = clock
+        self._total = 0
+        self._done = 0
+        self._start = 0.0
+        self._last = 0.0
+
+    def _print(self, line: str) -> None:
+        print(f"export_calls: {line}", file=self._stream, flush=True)
+
+    def begin(self, total: int, rows: int) -> None:
+        """Announce ``total`` rows to re-judge, of ``rows`` exported, before the first simulation."""
+        self._total = total
+        if total == 0:
+            return
+        self._start = self._last = self._clock()
+        low, high = round(total * SECONDS_PER_ROW_LOW), round(total * SECONDS_PER_ROW_HIGH)
+        self._print(
+            f"re-judging {total} of {rows} row(s), about {SECONDS_PER_ROW_LOW:g}-{SECONDS_PER_ROW_HIGH:g} s of CPU"
+            f" each (~{low}-{high} s); pass --no-rejudge to skip"
+        )
+
+    def advance(self) -> None:
+        """One row judged; a line every ``PROGRESS_EVERY_ROWS`` rows or ``PROGRESS_EVERY_SECONDS``."""
+        self._done += 1
+        now = self._clock()
+        if self._done % PROGRESS_EVERY_ROWS == 0 or now - self._last >= PROGRESS_EVERY_SECONDS:
+            self._last = now
+            self._print(f"re-judged {self._done}/{self._total}")
+
+    def finish(self) -> None:
+        if self._total == 0:
+            return
+        elapsed = self._clock() - self._start
+        self._print(f"re-judged {self._done} row(s) in {elapsed:.1f} s")
+
+    def skipped(self, count: int) -> None:
+        """The ``--no-rejudge`` line: ``count`` rows the default path would have simulated."""
+        if count == 0:
+            return
+        self._print(
+            f"--no-rejudge: {count} row(s) not re-judged; judge fields are null"
+            " (a job's recorded verdict is in job_recorded_balance_* on its final attempt)"
+        )
+
+
 def _skip_reason(join: CallJoin, row: Mapping[str, Any]) -> str | None:
     if join.job is None:
         return "job not recorded"
@@ -325,14 +399,29 @@ def _skip_reason(join: CallJoin, row: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _judge_fields(join: CallJoin, row: Mapping[str, Any]) -> dict[str, Any]:
-    """The current code's verdict on an ``ok`` reply, judged on the stored text before it is scrubbed."""
+def _has_recorded_verdict(join: CallJoin) -> bool:
+    """The job's recorded verdict rides this row: it is the final attempt and the job kept a code."""
+    return join.final_attempt and join.job is not None and join.job["balance_code"] is not None
+
+
+def _will_judge(join: CallJoin, row: Mapping[str, Any]) -> bool:
+    """Whether the default path hands this row to ``judge_reply``."""
+    return bool(row["reply_received"]) and _skip_reason(join, row) is None
+
+
+def _judge_fields(join: CallJoin, row: Mapping[str, Any], *, rejudge: bool = True) -> dict[str, Any]:
+    """The current code's verdict on an ``ok`` reply, judged on the stored text before it is scrubbed.
+
+    ``rejudge=False`` (``--no-rejudge``) labels a row that would have been
+    judged with ``NO_REJUDGE`` instead; a natural skip reason keeps precedence.
+    """
     if not row["reply_received"]:
         return {}
     reason = _skip_reason(join, row)
+    if reason is None and not rejudge:
+        reason = NO_REJUDGE
     if reason is not None:
-        recorded = join.final_attempt and join.job is not None and join.job["balance_code"] is not None
-        return {"rejudge_skipped": reason, "balance_source": RECORDED if recorded else None}
+        return {"rejudge_skipped": reason, "balance_source": RECORDED if _has_recorded_verdict(join) else None}
     context = JudgeContext(
         motif_id=str(row["motif_id"]),
         prompt_hash=str(row["prompt_hash"]),
@@ -343,16 +432,33 @@ def _judge_fields(join: CallJoin, row: Mapping[str, Any]) -> dict[str, Any]:
     return {**judge_reply(str(row["response"]), context), "balance_source": SIMULATED_NOW}
 
 
-def rows_from(joins: Sequence[CallJoin]) -> list[dict[str, Any]]:
-    """The exported rows, each with exactly ``ROW_KEYS``; pure, so it is tested without a database."""
+def rows_from(
+    joins: Sequence[CallJoin], *, rejudge: bool = True, progress: Progress | None = None
+) -> list[dict[str, Any]]:
+    """The exported rows, each with exactly ``ROW_KEYS``; pure, so it is tested without a database.
+
+    The call and job fields are built first, so the rows to re-judge are
+    counted before the first simulation and ``progress`` can announce them.
+    """
     offer_keys = _offer_keys(joins)
     rows: list[dict[str, Any]] = []
     for join in joins:
         row: dict[str, Any] = dict.fromkeys(ROW_KEYS)
         row.update(_call_fields(join))
         row.update(_job_fields(join, offer_keys))
-        row.update(_judge_fields(join, row))
         rows.append(row)
+    judged = [_will_judge(join, row) for join, row in zip(joins, rows, strict=True)]
+    if progress is not None:
+        if rejudge:
+            progress.begin(sum(judged), len(joins))
+        else:
+            progress.skipped(sum(judged))
+    for join, row, will_judge in zip(joins, rows, judged, strict=True):
+        row.update(_judge_fields(join, row, rejudge=rejudge))
+        if progress is not None and rejudge and will_judge:
+            progress.advance()
+    if progress is not None:
+        progress.finish()
     return rows
 
 
@@ -370,6 +476,15 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--offer-id", action="append", default=[], help="only this offer's calls (repeatable)")
     parser.add_argument("--include-non-live", action="store_true", help="also export recorded and stub calls")
     parser.add_argument("--force", action="store_true", help="overwrite --out, or write it inside the checkout")
+    parser.add_argument(
+        "--no-rejudge",
+        action="store_true",
+        help=(
+            f"skip the balance re-simulation (about {SECONDS_PER_ROW_LOW:g}-{SECONDS_PER_ROW_HIGH:g} s per judged"
+            f" reply); emit rejudge_skipped='{NO_REJUDGE}' and keep the job's recorded verdict in"
+            " job_recorded_balance_*"
+        ),
+    )
     return parser
 
 
@@ -413,7 +528,8 @@ def main(argv: list[str] | None = None) -> int:
     joins, without_final = asyncio.run(_export(_filters(args)))
     scrub = Scrubber(*{str(join.call["base_url"]) for join in joins if join.call["base_url"]})
     out.parent.mkdir(parents=True, exist_ok=True)
-    write_rows(out, rows_from(joins), scrub)
+    progress = Progress(sys.stderr)
+    write_rows(out, rows_from(joins, rejudge=not args.no_rejudge, progress=progress), scrub)
     if without_final:
         print(
             f"{without_final} job(s) exported without job-level fields: final attempt excluded by the filters",
