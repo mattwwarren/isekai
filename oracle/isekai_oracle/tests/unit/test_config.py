@@ -77,12 +77,12 @@ class TestModelConfiguration:
 
         assert Settings().rotation_moves is expected
 
-    def test_spawn_attributes_default_on(self) -> None:
-        """RFC 0013 A1: generation derives attribute blocks unless ``ISEKAI_SPAWN_ATTRIBUTES=false``.
+    def test_spawn_attributes_default_off(self) -> None:
+        """RFC 0013 A1: generation derives attribute blocks only after explicit rollout.
 
         Read off the field, not the live value, so a dev ``.env`` or CI env cannot move it.
         """
-        assert Settings.model_fields[SPAWN_ATTRIBUTES_FIELD].default is True
+        assert Settings.model_fields[SPAWN_ATTRIBUTES_FIELD].default is False
 
     @pytest.mark.parametrize(
         ("raw", "expected"), [("true", True), ("1", True), ("false", False), ("0", False), ("False", False)]

@@ -506,17 +506,15 @@ def balance_gate_enforced(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def spawn_attributes_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Hold the pre-flip, gate-off shape in every test unless a test opts in (RFC 0012 A2).
+    """Hold the gate-off shape in every test unless a test opts in (RFC 0012 A2).
 
-    The shipped default is on (RFC 0013 A1), so this pin is what keeps the
-    golden digests and the gate-off tests stable, whatever a developer has
-    exported: ``settings`` reads the process environment and a local ``.env``,
-    so ``ISEKAI_SPAWN_ATTRIBUTES`` set either way would otherwise move every
-    golden digest and every test that compares a generated persona to one
-    built by hand. The shipped default itself is asserted by ``test_config.py``
-    and by ``TestStatBlocks`` in ``test_floor_service.py``. A test that wants
-    blocks requests ``spawn_attributes_on``; a test that asserts the gate is
-    off requests this fixture explicitly, which survives a later pin removal.
+    The pin keeps golden digests and gate-off tests stable, whatever a developer
+    has exported: ``settings`` reads the process environment and a local
+    ``.env``, so ``ISEKAI_SPAWN_ATTRIBUTES`` set either way would otherwise
+    move every golden digest and every test that compares a generated persona
+    to one built by hand. The shipped default is asserted by ``test_config.py``.
+    A test that wants blocks requests ``spawn_attributes_on``; a test that
+    asserts the gate is off requests this fixture explicitly.
     """
     monkeypatch.setattr(settings, "spawn_attributes", False)
 
@@ -526,7 +524,6 @@ def spawn_attributes_on(monkeypatch: pytest.MonkeyPatch) -> None:
     """Turn the producer gate on for one test: generation derives blocks (RFC 0012 A2).
 
     Requested explicitly, so it instantiates after the autouse ``spawn_attributes_off`` pin and wins over it.
-    It does not test the shipped default; ``TestStatBlocks`` does, without this fixture.
     """
     monkeypatch.setattr(settings, "spawn_attributes", True)
 
