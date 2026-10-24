@@ -28,8 +28,6 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DownedOption
 from isekai_oracle.contract.link_message import (
-    BOUGHT_SLOT_FIELD,
-    KEPT_SKILLS_FIELD,
     LINK_MESSAGE_ADAPTER,
     DeathPayload,
     DownedPayload,

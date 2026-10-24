@@ -22,7 +22,12 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, DeathPayload
+from isekai_oracle.contract.link_message import (
+    BOUGHT_SLOT_FIELD,
+    KEPT_SKILLS_FIELD,
+    LINK_MESSAGE_ADAPTER,
+    DeathPayload,
+)
 from isekai_oracle.tests.helpers.contract_fixtures import (
     DEATH,
     DEATH_OPTIONAL_FIELDS,
@@ -200,13 +205,15 @@ def test_a_reserved_damage_type_is_accepted_on_both_sides(damage_type: str) -> N
 
 @pytest.mark.parametrize("name", NEW_VALID)
 def test_a_new_valid_death_round_trips_unchanged(name: str) -> None:
+    """Unchanged but for ``kept_skills`` and ``bought_slot``, which go out at their defaults as they always have."""
     document = link_message_fixture("valid", name)
+    expected = {**document, "payload": {**payload_of(document), KEPT_SKILLS_FIELD: [], BOUGHT_SLOT_FIELD: False}}
 
     check = validate.check_document("link_message", document)
 
     assert check.schema_valid, check.detail
     assert check.pydantic_valid, check.detail
-    assert validate.round_trip("link_message", document) == document
+    assert validate.round_trip("link_message", document) == expected
 
 
 def test_the_typed_kill_carries_its_type_and_the_untyped_one_none() -> None:
@@ -218,12 +225,17 @@ def test_the_typed_kill_carries_its_type_and_the_untyped_one_none() -> None:
 
 
 PINNED_INVALID: list[tuple[str, str, str, str]] = [
-    ("100_death_overkill_below_one.json", "overkill", "0.99 is less than the minimum of 1.0", "greater than or equal to 1"),
+    (
+        "100_death_overkill_below_one.json",
+        "overkill",
+        "0.99 is less than the minimum of 1.0",
+        "greater than or equal to 1",
+    ),
     ("101_death_overkill_null.json", "overkill", "None is not of type 'number'", NOT_NULL),
     ("102_death_overkill_not_a_number.json", "overkill", "'3.0' is not of type 'number'", "a valid number"),
     ("103_death_verb_unknown.json", "verb", "'fireball' is not one of", "Input should be 'dodge'"),
-    ("104_death_verb_null.json", "verb", "None is not one of", NOT_NULL),
-    ("105_death_damage_type_null.json", "damage_type", "None is not one of", NOT_NULL),
+    ("104_death_verb_null.json", "verb", "None is not of type 'string'", NOT_NULL),
+    ("105_death_damage_type_null.json", "damage_type", "None is not of type 'string'", NOT_NULL),
     ("106_death_damage_type_unknown.json", "damage_type", "'acid' is not one of", "Input should be 'heat'"),
 ]
 
