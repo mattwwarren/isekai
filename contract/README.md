@@ -237,18 +237,18 @@ and nothing in the contract checks one against the other. B3 applied the
 hostile spawn's and the boss's blocks to their bodies and left persona and
 neutral-spawn blocks unread; see "Applying a spawn's stat block" below.
 
-The oracle generates both (A2, #690) only with its producer setting
-`ISEKAI_SPAWN_ATTRIBUTES` on; it is off by default, and off it writes neither
-key. On, every hostile spawn, the boss and every persona of a newly generated
+The oracle generates both (A2, #690) unless its producer setting
+`ISEKAI_SPAWN_ATTRIBUTES` is `false`; it ships on (RFC 0013 A1, proposal
+D-SPAWNATTR, not yet in ARCHITECTURE.md), and off it writes neither key. On,
+every hostile spawn, the boss and every persona of a newly generated
 floor carry a block, each derived from that body's own key, and a persona's
 neutral spawn carries her persona's values. A hostile or boss carries `resist`
 only when its archetype resists something; no persona does. Only `heat`,
 `chill` and `shock` are ever derived; `dark` and `light` never are. A floor
 stored without a block is never given one. The game's offline mirror (B3) is
-gated the same way, by its `--spawn-attributes` switch (parsed key
-`spawn_attributes`): off by default, and off it generates byte-identical
-floors with neither key. Enabling either is the operator's decision after the
-attribute baseline report.
+gated by its own `--spawn-attributes` switch (parsed key
+`spawn_attributes`), independent of the oracle's setting: off by default, unlike
+the oracle's, and off it generates byte-identical floors with neither key.
 
 A value off the scale and a value out of the range are refused with distinct
 signals. On the oracle, pydantic reports `type == "attribute_outside_scale"`
@@ -271,9 +271,10 @@ refuses a stored floor carrying one: an older oracle's models forbid unknown
 keys (`extra="forbid"`) and answer the floor route with an error, and an
 installed older game build's `ContractChecks.shape` reports `unexpected key`,
 which D-JOIN makes a floor that fails at once. Nothing may write a block until
-this build is on every oracle and every installed game: the oracle writes one
-only once an operator turns `ISEKAI_SPAWN_ATTRIBUTES` on (A2, #690), so that
-setting is the boundary, and it stays off until then.
+this build is on every oracle and every installed game: this build's oracle
+writes one by default (A2, #690; shipped on by RFC 0013 A1), so deploying the
+oracle crosses the boundary. Every installed game build must be S2 (#728) or
+later first, or the deploy sets `ISEKAI_SPAWN_ATTRIBUTES=false`.
 
 ## Typed conditions (RFC 0012 S3)
 
@@ -815,10 +816,10 @@ block lands whichever switch produced it. It emits no event and logs nothing.
   floors it generates (3 to 10 in play; the bundled floors 0 to 2 carry none)
   only under the `--spawn-attributes` launch switch (parsed key
   `spawn_attributes`, `GameBootstrap.SPAWN_ATTRIBUTES_KEY`). It is off by
-  default, like the oracle's `ISEKAI_SPAWN_ATTRIBUTES`, and off its floors are
-  byte-identical to a build without it. It is host only: a client never loads
-  a floor, and under `--oracle` the oracle's own setting governs. Enabling both
-  is the operator's decision after the attribute baseline report.
+  default, unlike the oracle's `ISEKAI_SPAWN_ATTRIBUTES`, which now ships on,
+  and off its floors are byte-identical to a build without it. It is host only:
+  a client never loads a floor, and under `--oracle` the oracle's own setting
+  governs.
 - On, the mirror is deterministic from the seed: each body draws from its own
   stream keyed on its kind and room (`spawn-attributes:<room>`,
   `boss-attributes:<room>`), so a block shifts no draw the floor already makes

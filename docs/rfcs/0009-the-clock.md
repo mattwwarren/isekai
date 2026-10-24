@@ -1,7 +1,7 @@
 # RFC 0009 — The clock
 
 **Date:** 2026-09-25
-**Status:** items 1–5 settled with the operator, 2026-09-25; item 6 taken under delegation, open to override
+**Status:** shipped — design settled with the operator 2026-09-25 (item 6 taken under delegation); [v0.6.0](https://github.com/mattwwarren/isekai/milestone/7) closed, issues #411–#422; C1 #422 merged
 **Project:** isekai (異世界)
 **Milestone:** [v0.6.0 — The clock](https://github.com/mattwwarren/isekai/milestone/7)
 **Issues:** #411–#422

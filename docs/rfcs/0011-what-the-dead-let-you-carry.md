@@ -1,10 +1,10 @@
 # RFC 0011 — What the dead let you carry
 
 **Date:** 2026-10-05
-**Status:** settled in design 2026-10-05 — settle item 6 awaits the operator's confirmation, then `/sprint-buildout`
+**Status:** shipped — settled in design 2026-10-05; [v0.8.0](https://github.com/mattwwarren/isekai/milestone/9), issues #542–#550; C1 #550 merged (#629); open remainder: epics #542 and #543 (milestone still open)
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.8.0 — What the dead let you carry](https://github.com/mattwwarren/isekai/milestone/9)
+**Issues:** Epics #542, #543; tickets #544–#550; #486 pulled in
 
 ## Summary
 

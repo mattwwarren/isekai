@@ -75,13 +75,16 @@ class TestModelConfiguration:
 
         assert Settings().rotation_moves is expected
 
-    def test_spawn_attributes_default_off(self, test_settings_factory: Callable[..., Settings]) -> None:
-        """RFC 0012 A2: generation writes no attribute block until the operator turns the producer on."""
-        settings = test_settings_factory()
+    def test_spawn_attributes_default_on(self) -> None:
+        """RFC 0013 A1: generation derives attribute blocks unless ``ISEKAI_SPAWN_ATTRIBUTES=false``.
 
-        assert settings.spawn_attributes is False
+        Read off the field, not the live value, so a dev ``.env`` or CI env cannot move it.
+        """
+        assert Settings.model_fields["spawn_attributes"].default is True
 
-    @pytest.mark.parametrize(("raw", "expected"), [("true", True), ("1", True), ("false", False)])
+    @pytest.mark.parametrize(
+        ("raw", "expected"), [("true", True), ("1", True), ("false", False), ("0", False), ("False", False)]
+    )
     def test_spawn_attributes_is_read_from_its_env_var(
         self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
     ) -> None:

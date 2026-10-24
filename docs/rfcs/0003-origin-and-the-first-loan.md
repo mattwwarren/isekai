@@ -1,10 +1,10 @@
 # RFC 0003 — Origin, lore, and the First Loan
 
 **Date:** 2026-09-13
-**Status:** approved design
+**Status:** shipped — no milestone; built directly in #148 before buildout and restated as D-LOAN, D-SEED and D-BODY
 **Project:** isekai (異世界)
-**Milestone:** _(filled by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** none — built before buildout (#148)
+**Issues:** none — built before buildout (#148)
 
 ## Summary
 
@@ -269,4 +269,4 @@ close in spirit and not quite the same claim.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: none — built before buildout (#148)

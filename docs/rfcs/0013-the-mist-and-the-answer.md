@@ -1,7 +1,7 @@
 # RFC 0013 — The mist and the answer
 
 **Date:** 2026-10-24
-**Status:** draft — awaiting the operator
+**Status:** filed — [v0.10.0](https://github.com/mattwwarren/isekai/milestone/11), issues #789–#805; RFC merged in #806; C1 #805 open; #757, #782, #783, #784, #786 pulled in
 **Project:** isekai (異世界)
 **Milestone:** [v0.10.0 — The mist and the answer](https://github.com/mattwwarren/isekai/milestone/11)
 **Issues:** #789–#792 (epics), #793–#805 (tickets); #757, #782, #783, #784, #786 pulled in
