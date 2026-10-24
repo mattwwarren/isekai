@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
-from isekai_oracle.core.config import SPAWN_ATTRIBUTES_ENV, settings
+from isekai_oracle.core.config import SPAWN_ATTRIBUTES_ENV, SPAWN_ATTRIBUTES_FIELD, Settings, settings
 from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, stat_block, writers
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.document import build_remembered_floor_document
@@ -979,17 +979,17 @@ class TestStatBlocks:
     """RFC 0012 A2: the producer gate governs generation only; a stored floor is never edited by it."""
 
     @pytest.mark.asyncio
-    async def test_a_floor_generated_with_an_explicit_rollout_carries_blocks_everywhere(
+    async def test_a_floor_generated_under_the_real_default_carries_blocks_everywhere(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """RFC 0013 A1: an explicit rollout derives a block for every hostile, the boss and every persona.
+        """RFC 0013 A1: with nothing set, generation derives a block for every hostile, the boss and every persona.
 
-        Set the environment variable explicitly rather than requesting ``spawn_attributes_on``, so this exercises
-        the deployment-facing setting.
+        Sets the setting to the class default rather than requesting ``spawn_attributes_on``, so a wrong
+        shipped default cannot hide behind the opt-in fixture.
         """
-        monkeypatch.setenv(SPAWN_ATTRIBUTES_ENV, "true")
-        monkeypatch.setattr(settings, "spawn_attributes", True)
-        world = f"{WORLD}-blocks-explicit-rollout"
+        monkeypatch.delenv(SPAWN_ATTRIBUTES_ENV, raising=False)
+        monkeypatch.setattr(settings, SPAWN_ATTRIBUTES_FIELD, Settings.model_fields[SPAWN_ATTRIBUTES_FIELD].default)
+        world = f"{WORLD}-blocks-real-default"
 
         await generate_floor(session, world, 10, seed_for_world(world))
 
