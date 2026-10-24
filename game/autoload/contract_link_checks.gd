@@ -350,20 +350,16 @@ static func _validate_link_returned(payload: Variant, where: String, errors: Arr
 static func _validate_link_death(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_damage_types: Array
 ) -> void:
-	if not ContractChecks.shape(
-		payload,
-		["actor", "floor", "killer", "t_ms"],
-		[
-			ContractVocabulary.OVERKILL_FIELD,
-			ContractVocabulary.EVENT_VERB_FIELD,
-			ContractVocabulary.DAMAGE_TYPE_FIELD,
-			KEPT_SKILLS_FIELD,
-			BOUGHT_SLOT_FIELD,
-			"epoch",
-		],
-		where,
-		errors
-	):
+	var optional_keys := [
+		ContractVocabulary.OVERKILL_FIELD,
+		ContractVocabulary.EVENT_VERB_FIELD,
+		ContractVocabulary.DAMAGE_TYPE_FIELD,
+		KEPT_SKILLS_FIELD,
+		BOUGHT_SLOT_FIELD,
+		"epoch",
+	]
+	var required_keys := ["actor", "floor", "killer", "t_ms"]
+	if not ContractChecks.shape(payload, required_keys, optional_keys, where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
