@@ -223,6 +223,26 @@ the skill completion cap is 768 tokens (1.5 x 512), not 512, because a
 five-kept-skills evolution prompt truncated at 512 in 1 of 9 in-scope calls and
 its 1024-token re-run finished at 390 tokens.
 
+### D-TYPE — One closed type vocabulary, four uses
+A `damage_type` enum of six entries or fewer is a strike's or effect's tag, a
+body's signed resistance, a terrain cell's type and a readable condition field.
+An untyped strike or effect behaves exactly as before. The model-facing schema
+is derived (D-SCHEMA), and the prompt hash moves only when the field is exposed
+to the model. Nothing here is called magic and no fourteenth verb exists
+(D-VERBS, D-TRUTH).
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
+### D-READ — A condition reads a closed enum of typed fields
+This changes the grammar D-GEN names. Each field has its own value type; the
+any-JSON slot is removed and the response schema derives from the enum
+(D-SCHEMA). The event-context fields known before a verb resolves are legal in
+a Motif's `where` and an Effect's `when`; the two fields populated only once
+the verb resolves are legal in `where` only; world fields are legal in `when`
+only, because the oracle replays events without world state (D-PREDICT). No
+condition reads an attribute. An unknown field is a validation failure and is
+never silently false.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
 ### D-BUDGET — Scale, do not reject
 Each motif earns a power budget from its difficulty. Effects that exceed the
 budget are scaled down proportionally rather than rejected. Only schema and
@@ -232,6 +252,14 @@ effect form, so scaling iterates toward the budget, and a skill whose effects
 all sit at their clamp floors while still over budget is rejected with the
 distinct code `budget_unreachable`.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+
+### D-NET — The gate nets signed effects and prices the unmodeled in full
+Budget power is netted by a per-target good-direction table; a drawback pays for
+power within its own skill and is never scaled toward neutral, and an overrun
+scales the buff side (D-BUDGET unchanged in spirit: scale, do not reject). The
+simulator evaluates the conditions it models and prices every condition it
+cannot evaluate at full power, flagged `unmodeled` in the recorded verdict.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ### D-SIM — Two simulators with different jobs
 The oracle's balance check is a seeded stat-level Monte Carlo over verb
@@ -278,12 +306,15 @@ gives effects: enumerated ops, clamped parameters, and a whole-reply refusal
 for anything outside the grammar, so one refused move refuses every move, the
 raw reply is kept as provenance, and nothing retries. A per-rotation budget on
 moves, two today and tuning rather than contract, is a count and not D-BUDGET's
-scaling: a reply over it is refused, never scaled down. Two ops ship,
-`roster_mix`, which shifts a floor's hostile head-count within a clamp, and
+scaling: a reply over it is refused, never scaled down. Three ops ship,
+`roster_mix`, which shifts a floor's hostile head-count within a clamp,
 `add_standing`, one extra standing whose `lineage` must name a persona the
-record shows killed on that floor; every other candidate (extra rooms, a
-changed respawn timer, a new floor event, a second stair, a named boss lineage)
-is listed as refused until a later RFC adds to the list. Validated moves are
+record shows killed on that floor, and `lean` (D-LEAN), which sets a later
+floor's `ambient` and `resilience` inside clamps and counts against the same
+per-rotation budget; every other candidate (extra rooms, a changed respawn
+timer, a new floor event, a second stair, a named boss lineage, and any terrain,
+overlay or cell stored in the record or on a floor) is listed as refused until
+a later RFC adds to the list. Validated moves are
 stored against the rotation and the generator applies them to each floor of it
 as that floor is generated, so a move lands on floors generated after it does;
 floor 0 is built right after the turn commits and in practice carries none, and
@@ -292,6 +323,21 @@ nothing is ever applied to a stored floor. The ask sits behind a setting,
 moves apply either way. This extends D-GEN and D-BACKLASH and mints no verb,
 and D-GEN is unchanged: this is a third grammar under it, not a widening.
 See [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions).
+Reworded by [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions)
+(#708): replaces the sentence that named two ops and the refused list in
+"(extra rooms, ... a named boss lineage)": a third op, `lean`, ships, and any
+terrain, overlay or cell stored in the record or on a floor is added to the
+refused list. Everything else is unchanged.
+
+### D-LEAN — Across rotations the world leans and nothing is carried
+This rewords D-GROW's refused list. The record (D-MEMORY) names, per floor and
+type, what the previous run shaped, as bounded counts. The rotation grammar
+gains one op, `lean`, that sets a later floor's `ambient` and `resilience`
+inside clamps; it shares the per-rotation move budget, sits behind
+`ISEKAI_ROTATION_MOVES`, applies only to floors generated after it lands, and a
+refused reply refuses the whole reply as D-GROW already has it. No terrain,
+overlay or cell is ever stored in the record or on a floor.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ## World and voice
 
