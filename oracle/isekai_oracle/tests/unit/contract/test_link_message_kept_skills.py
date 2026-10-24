@@ -29,10 +29,14 @@ from isekai_oracle.contract.link_message import (
     MAX_KEPT_SKILLS,
     DeathPayload,
 )
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
+from isekai_oracle.tests.helpers.contract_fixtures import (
+    DEATH,
+    DEATH_REQUIRED_FIELDS,
+    LEGACY_DEATH,
+    link_message_fixture,
+    payload_of,
+)
 
-DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
-DEATH: dict[str, JsonValue] = {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
 FIVE_IDS: list[JsonValue] = ["skill:one", "skill:two", "skill:three", "skill:four", "skill:five"]
 KEEP_BY_SLOTS = "keeps the first ids named, up to the slots the body holds"
 """RFC 0011 A2's keep rule, the one phrase the schema description and the model docstring share."""
@@ -59,10 +63,12 @@ def test_the_schema_and_the_model_name_the_same_death_fields() -> None:
     assert "kept_skill" not in DeathPayload.model_fields
 
 
-def test_only_the_original_four_fields_are_required() -> None:
+def test_only_the_original_four_and_the_overkill_pair_are_required() -> None:
     death_schema = validate.load_schema("link_message")["$defs"]["death"]
 
-    assert set(death_schema["required"]) == DEATH_REQUIRED_FIELDS, "kept_skills and bought_slot are optional"
+    assert set(death_schema["required"]) == DEATH_REQUIRED_FIELDS, (
+        "kept_skills, bought_slot, epoch and damage_type are optional"
+    )
 
 
 def test_the_schema_bounds_kept_skills_and_types_bought_slot() -> None:
@@ -110,7 +116,7 @@ def test_a_death_parsed_without_either_key_holds_the_empty_answers() -> None:
 
 
 def test_the_order_the_player_named_them_in_survives() -> None:
-    death = DeathPayload.model_validate({**DEATH, KEPT_SKILLS_FIELD: ["skill:b", "skill:a"]})
+    death = DeathPayload.model_validate({**LEGACY_DEATH, KEPT_SKILLS_FIELD: ["skill:b", "skill:a"]})
 
     assert getattr(death, KEPT_SKILLS_FIELD) == ["skill:b", "skill:a"]
 
@@ -133,13 +139,13 @@ def test_six_kept_skills_are_refused_on_both_sides() -> None:
 def test_an_explicit_null_is_refused(field: str) -> None:
     """Pydantic would read a null as the default; the schema never would, so a validator closes the gap."""
     with pytest.raises(ValidationError, match="must be omitted, not null"):
-        DeathPayload.model_validate({**DEATH, field: None})
+        DeathPayload.model_validate({**LEGACY_DEATH, field: None})
 
 
 def test_the_legacy_kept_skill_key_is_refused() -> None:
     """No shim: a game still sending RFC 0007 S2's single key is off-contract, not read as keeping nothing."""
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        DeathPayload.model_validate({**DEATH, "kept_skill": "skill:x"})
+        DeathPayload.model_validate({**LEGACY_DEATH, "kept_skill": "skill:x"})
 
 
 PINNED_INVALID: list[tuple[str, tuple[str | int, ...], str, str]] = [

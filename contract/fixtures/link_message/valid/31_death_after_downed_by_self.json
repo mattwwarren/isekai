@@ -1,11 +1,13 @@
 {
-  "_reason": "Game to oracle: a bleed downed the body and then ended it, so the death frame's killer is its own id, matching the downed frame's downed_by",
+  "_reason": "Game to oracle: a bleed downed the body and then ended it, so the death frame's killer is its own id, matching the downed frame's downed_by. Its verb strike is a placeholder: how a bleed with no killing verb maps to one is B2's (#799) decision",
   "type": "death",
   "seq": 24,
   "payload": {
     "actor": "player:1",
     "floor": 3,
     "killer": "player:1",
-    "t_ms": 439500
+    "t_ms": 439500,
+    "overkill": 1.0,
+    "verb": "strike"
   }
 }

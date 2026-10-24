@@ -1,0 +1,14 @@
+{
+  "_reason": "Game to oracle: a typed kill (RFC 0013 S1, D-OVERKILL). The killing strike carried heat and landed 2.5 times the HP the body had left, so the report names the type beside the verb and the figure",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": 2.5,
+    "verb": "strike",
+    "damage_type": "heat"
+  }
+}

@@ -190,7 +190,7 @@ func test_with_no_slots_one_name_sends_the_one_id_frame() -> void:
 	var frame: Dictionary = _deaths[-1]
 	var captured: Dictionary = _fixture("37_death_keeps_a_skill.json")["payload"]
 	var keys: Array = frame.keys()
-	var captured_keys: Array = captured.keys()
+	var captured_keys: Array = ContractFixtures.without_unsent_death_keys(captured.keys())
 	keys.sort()
 	captured_keys.sort()
 	assert_array(keys).is_equal(captured_keys)

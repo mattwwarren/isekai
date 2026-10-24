@@ -6,6 +6,8 @@
     "actor": "enemy:miniboss:0",
     "floor": 5,
     "killer": "player:1",
-    "t_ms": 318920
+    "t_ms": 318920,
+    "overkill": 1.0,
+    "verb": "strike"
   }
 }

@@ -7,6 +7,8 @@
     "floor": 3,
     "killer": "npc:persona:3:0",
     "panel_option": "struggle",
-    "t_ms": 428900
+    "t_ms": 428900,
+    "overkill": 1.0,
+    "verb": "strike"
   }
 }

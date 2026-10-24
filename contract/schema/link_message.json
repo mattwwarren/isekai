@@ -163,13 +163,20 @@
       "additionalProperties": false
     },
     "death": {
-      "description": "A body on the floor fell (C4). `actor` is the dying body's own id -- a bravest's death is worth reporting too, not only a persona-backed one's (D-BRAVEST, RFC 0008). `killer` is whoever landed the blow. `kept_skills` names the skills the dying body keeps into its next run, each at the proficiency it held (D-DEATH, RFC 0011): skill ids, unique, at most five, and optional -- absent and `[]` both mean the body kept nothing, and it is never null. Order is significant: the list is read first to last, and the oracle keeps the first ids named, up to the slots the body holds, that it finds held; an id it does not find held is dropped and a later one never takes its place. `bought_slot` is true when the body is paying to keep one more skill than the slots it holds, so the list is then one longer than its slots; it is optional, absent means false, and it is never null. The oracle buys the slot and keeps every id only when the body has bested floor five's bravest, holds fewer slots than the most there are, and the proficiency of the skills not kept covers the price; otherwise it refuses the whole purchase and keeps only the first ids named, up to the slots the body already held. A `refresh` naming the actor carries `slots`, the authority on how many the body now holds. The single `kept_skill` of RFC 0007 S2 is no longer a property and is refused as an unknown key. `epoch` names the sending game process's own link epoch (#335): the game's `seq` restarts at 1 with its process, so the oracle folds `epoch` into the frame's replay key to tell a restarted process's frame from a resend. It rides the frame, never a hello, so a resend carries the identical value on whichever connection it lands; absent means a game from before #335, and it is never null.",
+      "description": "A body on the floor fell (C4). `actor` is the dying body's own id -- a bravest's death is worth reporting too, not only a persona-backed one's (D-BRAVEST, RFC 0008). `killer` is whoever landed the blow. `kept_skills` names the skills the dying body keeps into its next run, each at the proficiency it held (D-DEATH, RFC 0011): skill ids, unique, at most five, and optional -- absent and `[]` both mean the body kept nothing, and it is never null. Order is significant: the list is read first to last, and the oracle keeps the first ids named, up to the slots the body holds, that it finds held; an id it does not find held is dropped and a later one never takes its place. `bought_slot` is true when the body is paying to keep one more skill than the slots it holds, so the list is then one longer than its slots; it is optional, absent means false, and it is never null. The oracle buys the slot and keeps every id only when the body has bested floor five's bravest, holds fewer slots than the most there are, and the proficiency of the skills not kept covers the price; otherwise it refuses the whole purchase and keeps only the first ids named, up to the slots the body already held. A `refresh` naming the actor carries `slots`, the authority on how many the body now holds. The single `kept_skill` of RFC 0007 S2 is no longer a property and is refused as an unknown key. `epoch` names the sending game process's own link epoch (#335): the game's `seq` restarts at 1 with its process, so the oracle folds `epoch` into the frame's replay key to tell a restarted process's frame from a resend. It rides the frame, never a hello, so a resend carries the identical value on whichever connection it lands; absent means a game from before #335, and it is never null. Every hostile death is reported, not only a persona-backed one's and not only the bravest's, and each report carries `overkill`, `verb` and, for a typed kill, `damage_type` (D-OVERKILL, RFC 0013). `overkill` is the killing blow's damage over the HP the body had before it, never below 1.0, computed once by the authority (D-AUTH) at the death edge, so a remote client never computes it. `verb` is the verb of the killing blow. `damage_type` is the type the killing blow carried: absent for an untyped kill and never null. The schema requires `overkill` and `verb` on a new message; the oracle's model alone still accepts a frame without them, so a game from before RFC 0013 sends neither `overkill` nor `verb` and is not refused.",
       "type": "object",
       "properties": {
         "actor": { "type": "string", "minLength": 1 },
         "floor": { "type": "integer", "minimum": 0 },
         "killer": { "type": "string", "minLength": 1 },
         "t_ms": { "type": "integer", "minimum": 0 },
+        "overkill": {
+          "description": "The killing blow's damage over the HP the body had before it, never below 1.0 (1.0 is an exact kill), computed once by the authority at the death edge (D-AUTH, RFC 0013 D-OVERKILL); a remote client never computes it. There is no maximum on the wire: the cap the run's record applies is the oracle's tuning.",
+          "type": "number",
+          "minimum": 1.0
+        },
+        "verb": { "$ref": "common.json#/$defs/verb" },
+        "damage_type": { "$ref": "common.json#/$defs/damage_type" },
         "kept_skills": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
@@ -179,7 +186,7 @@
         "bought_slot": { "type": "boolean" },
         "epoch": { "type": "string", "minLength": 1 }
       },
-      "required": ["actor", "floor", "killer", "t_ms"],
+      "required": ["actor", "floor", "killer", "t_ms", "overkill", "verb"],
       "additionalProperties": false
     },
     "meditate": {

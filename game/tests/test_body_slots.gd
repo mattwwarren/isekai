@@ -886,7 +886,9 @@ func _let_go_buying_a_slot() -> int:
 	assert_array(frame.get(ContractLinkChecks.KEPT_SKILLS_FIELD, [])).is_equal(BOUGHT_NAMES)
 	assert_bool(frame.get(ContractLinkChecks.BOUGHT_SLOT_FIELD, false)).is_true()
 	var recorded := _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")
-	var expected_keys: Array = (recorded["payload"] as Dictionary).keys()
+	var expected_keys: Array = ContractFixtures.without_unsent_death_keys(
+		(recorded["payload"] as Dictionary).keys()
+	)
 	expected_keys.sort()
 	var keys := frame.keys()
 	keys.sort()
