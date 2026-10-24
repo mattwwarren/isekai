@@ -8,9 +8,9 @@ is the one floor read that turns a teacher's id into the voice doing the teachin
 
 Two teachers share the path. A persona teaches from its own crossed motifs and
 its own text. Floor five's bravest (D-BRAVEST) teaches from the motif its floor
-document names, once per body: talked down, it teaches in its own name; killed,
-the Chorus teaches in its stead -- D-CHORUS's one exception, recorded in
-ARCHITECTURE.md on 2026-09-28 and carried by D-BRAVEST.
+document names, once per body: talked down, it teaches in its own name; killed
+by a player body, the Chorus teaches in its stead -- D-CHORUS's one exception,
+recorded in ARCHITECTURE.md on 2026-09-28 and carried by D-BRAVEST.
 
 The body (RFC 0011 A1, ``body_service``) is what "once" is counted
 against: the claim is keyed on the body's ordinal, a won claim marks the body's
@@ -47,6 +47,12 @@ CHORUS_TEACHER_PREFIX = "chorus:"
 
 DEATH_BREAK_STATE = "death"
 """The ``break_state`` a kill records: not a ``SocialBreakState``, because no verb broke anything."""
+
+SKIP_ALREADY_BESTED = "already_bested"
+"""A skip's ``reason`` when the body had already bested this bravest."""
+
+SKIP_KILLER_NOT_A_PLAYER = "killer_not_a_player"
+"""A skip's ``reason`` when the bravest's killer is no player body (a hazard, an enemy, an NPC, the bravest itself)."""
 
 BRAVEST_FLOOR = 5
 """D-BRAVEST's reward is reserved for the first bravest floor."""
@@ -105,21 +111,28 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
 async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: DeathPayload) -> UUID | None:
     """Queue the rite the Chorus teaches whoever killed floor five's bravest, or ``None``.
 
-    ``death.killer`` is the one credited: a kill has one killer on the wire,
-    and co-op credit is not this path's to invent. The frame carries no
-    ``Event`` and no telegraph tier of its own, so the tier is the floor's
-    (``curves.telegraph_tier``), the same base every hostile's tier builds on.
-    The teacher is the Chorus, named for the bravest it speaks for, and it
-    brings no text: the bravest is dead and says nothing.
+    ``death.killer`` is the one credited, and only a player body is: a kill has
+    one killer on the wire, and co-op credit is not this path's to invent. A
+    hazard, an enemy, an NPC or the dying body itself bests nothing
+    (D-BRAVEST), so that kill returns ``None`` before any claim or write. The
+    frame carries no ``Event`` and no telegraph tier of its own, so the tier is
+    the floor's (``curves.telegraph_tier``), the same base every hostile's tier
+    builds on. The teacher is the Chorus, named for the bravest it speaks for,
+    and it brings no text: the bravest is dead and says nothing.
     """
     event_id = social.miniboss_event_id_from_actor(death.actor)
     if event_id is None or death.floor != BRAVEST_FLOOR:
+        return None
+    if not body_service.has_body(death.killer):
+        _log_skipped(
+            actor=death.killer, event_id=event_id, break_state=DEATH_BREAK_STATE, reason=SKIP_KILLER_NOT_A_PLAYER
+        )
         return None
     bravest = await _bravest(session, world, death.floor, event_id)
     if bravest is None or bravest.motif_id is None or bravest.name is None:
         return None
     if not await _claim_bested(session, world, death.killer, event_id):
-        _log_skipped(actor=death.killer, event_id=event_id, break_state=DEATH_BREAK_STATE)
+        _log_skipped(actor=death.killer, event_id=event_id, break_state=DEATH_BREAK_STATE, reason=SKIP_ALREADY_BESTED)
         return None
 
     teacher = f"{CHORUS_TEACHER_PREFIX}{_slug(bravest.name)}"
@@ -152,7 +165,7 @@ async def _enqueue_bravest_teaching(
     if bravest is None or bravest.motif_id is None:
         return None
     if not await _claim_bested(session, settings.world_id, event.actor, event_id):
-        _log_skipped(actor=event.actor, event_id=event_id, break_state=break_state.value)
+        _log_skipped(actor=event.actor, event_id=event_id, break_state=break_state.value, reason=SKIP_ALREADY_BESTED)
         return None
 
     job_id = await invention_service.enqueue_taught(
@@ -283,9 +296,15 @@ def _log_enqueued(job_id: UUID, *, actor: str, teacher: str, break_state: str) -
     )
 
 
-def _log_skipped(*, actor: str, event_id: str, break_state: str) -> None:
-    """Debug, not info: a player besting a bravest it already bested is expected traffic."""
+def _log_skipped(*, actor: str, event_id: str, break_state: str, reason: str) -> None:
+    """Debug, not info: a body besting a bravest twice, or a hazard or enemy killing one, is expected traffic."""
     LOGGER.debug(
         "teaching_enqueue_skipped",
-        extra={**get_logging_context(), "actor": actor, "event_id": event_id, "break_state": break_state},
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "event_id": event_id,
+            "break_state": break_state,
+            "reason": reason,
+        },
     )
