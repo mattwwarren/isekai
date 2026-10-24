@@ -1,0 +1,12 @@
+{
+  "_reason": "answer.damage_type is null; an answer with no dominant type omits the key, never null",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 2,
+      "damage_type": null
+    }
+  ]
+}

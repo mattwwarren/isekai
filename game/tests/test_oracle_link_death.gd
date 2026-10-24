@@ -117,7 +117,14 @@ func test_a_submitted_return_is_a_no_op_offline_and_a_legal_stamped_frame_online
 
 ## A death as `GameOverFlow` reports it — no epoch, which the link adds.
 func _death_payload(t_ms: int) -> Dictionary:
-	return {"actor": "player:1", "floor": 2, "killer": "npc:persona:2:0", "t_ms": t_ms}
+	return {
+		"actor": "player:1",
+		"floor": 2,
+		"killer": "npc:persona:2:0",
+		"t_ms": t_ms,
+		"overkill": 1.0,
+		"verb": "strike",
+	}
 
 
 ## A panel resolution as `GameOverFlow` reports it — no epoch, which the link adds.

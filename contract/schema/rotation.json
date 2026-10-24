@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/rotation.json",
   "title": "Rotation",
-  "description": "The rotation grammar: the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010). A reply is `{\"moves\": [...]}`, a list of moves, each an enumerated `op` with clamped parameters, and anything outside the grammar refuses the whole reply, never part of it. This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a grammar, backlashes are a grammar, and world moves are a grammar. Three ops ship: `roster_mix`, `add_standing` and `lean` (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md). Refused, and so not ops, until a later RFC adds to this list: (1) extra rooms; (2) a changed respawn timer; (3) a new floor event; (4) a second stair; (5) a named boss lineage. How many moves one rotation may carry is a budget, not part of this schema; the validator that enforces it belongs to a later ticket.",
+  "description": "The rotation grammar: the only vocabulary a turn of the wheel may use to grow the stair (RFC 0010). A reply is `{\"moves\": [...]}`, a list of moves, each an enumerated `op` with clamped parameters, and anything outside the grammar refuses the whole reply, never part of it. This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a grammar, backlashes are a grammar, and world moves are a grammar. Three ops ship: `roster_mix`, `add_standing` and `lean` (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md). A fourth op, `answer`, is derived rather than offered (RFC 0013 proposal D-ANSWER, not yet in ARCHITECTURE.md): at a wipe the oracle derives it from the dead run's record with no model call, stores it and applies it like the other three, and it is never offered to the model, so a reply that carries one is refused. It sits outside the move budget and `ISEKAI_ROTATION_MOVES`. Refused, and so not ops, until a later RFC adds to this list: (1) extra rooms; (2) a changed respawn timer; (3) a new floor event; (4) a second stair; (5) a named boss lineage. How many moves one rotation may carry is a budget, not part of this schema; the validator that enforces it belongs to a later ticket.",
   "type": "object",
   "properties": {
     "moves": {
@@ -17,7 +17,8 @@
       "oneOf": [
         { "$ref": "#/$defs/roster_mix" },
         { "$ref": "#/$defs/add_standing" },
-        { "$ref": "#/$defs/lean" }
+        { "$ref": "#/$defs/lean" },
+        { "$ref": "#/$defs/answer" }
       ]
     },
     "roster_mix": {
@@ -99,6 +100,50 @@
         }
       },
       "required": ["damage_type", "intensity"],
+      "additionalProperties": false
+    },
+    "answer": {
+      "description": "The world's answer to a wipe (RFC 0013 proposal D-ANSWER, not yet in ARCHITECTURE.md). It is derived by the oracle from the dead run's record at a wipe, with no model call, stored as a rotation move, and applied by the floor generator to floors generated afterward. It is never offered to the model, so a reply that carries one is refused as an op outside the grammar. It sits outside the move budget and `ISEKAI_ROTATION_MOVES`, and it leaves personas and the offline mirror unchanged. `verb` is the dead run's dominant killing verb: the verb with the most overkill-weighted kills across the run. `attribute` is the attribute that opposes that verb's governing attribute in the contract's opposition table (`common.json` `$defs/opposition`); at the schema level it is any of the six attributes, and the table governs only which one the oracle derives. `strength` is a whole number from 1 to 3 giving the size of the answer: the oracle sets it from the dominant verb's share of all weighted kills against named tuning thresholds, the floor generator scales its archetype-weight tilt and its attribute raise by it, and 3 is the maximum; an answer that is not re-derived on a later wipe carries forward one step weaker and is dropped at 0, so a stored answer always has a strength of 1 to 3. `damage_type` is optional and never null: it is present only when typed kills dominate the dead run's weighted kills, it names the dominant damage type, and the floor generator raises resistance to it. `verb`, `attribute` and `damage_type` are copied from `common.json` and `floor.json` because this schema has no cross-file `$ref`. The clamp on `strength` is tuning.",
+      "type": "object",
+      "properties": {
+        "op": { "const": "answer" },
+        "verb": {
+          "description": "The dead run's dominant killing verb: the verb with the most overkill-weighted kills across the run. One of the thirteen fixed verbs, copied from `common.json#/$defs/verb`.",
+          "type": "string",
+          "enum": [
+            "dodge",
+            "strike",
+            "block",
+            "parry",
+            "sprint",
+            "jump",
+            "crouch",
+            "sneak",
+            "observe",
+            "persuade",
+            "intimidate",
+            "deceive",
+            "soothe"
+          ]
+        },
+        "attribute": {
+          "description": "The attribute that opposes the verb's governing attribute in the opposition table. Any of the six attributes at the schema level; the table only governs which one the oracle derives. Copied from the keys of `floor.json`'s `attribute_block`.",
+          "type": "string",
+          "enum": ["dex", "str", "wis", "cha", "con", "lck"]
+        },
+        "strength": {
+          "description": "The size of the answer, a whole number from 1 to 3, 3 the maximum. Set from the dominant verb's share of all weighted kills; carried forward one step weaker on a later wipe that does not re-derive it, and dropped at 0.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "damage_type": {
+          "description": "The dominant damage type, present only when typed kills dominate the dead run's weighted kills. Never null: an answer with no dominant type omits the key. Copied from `common.json#/$defs/damage_type`.",
+          "type": "string",
+          "enum": ["heat", "chill", "shock", "dark", "light"]
+        }
+      },
+      "required": ["op", "verb", "attribute", "strength"],
       "additionalProperties": false
     }
   }

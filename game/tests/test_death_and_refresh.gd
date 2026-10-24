@@ -55,8 +55,10 @@ func test_the_reported_death_is_a_legal_link_payload() -> void:
 	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
 
 
-## An anonymous body was never a persona, so there is nothing for the oracle to
-## write a replacement for.
+## An anonymous body that is not hostile (a default `NPCSquare` is neutral) was
+## never a persona and is no hostile defeat, so there is nothing to report: no
+## replacement to write, no kill to record. A hostile one is reported since B2
+## (#799); see `test_death_overkill_report.gd`.
 func test_an_anonymous_npc_reports_no_death() -> void:
 	var npc: NPCSquare = auto_free(
 		TestSupport.add_npc_to_arena(_arena, "npc:room:0:1", Vector2.ZERO)
@@ -213,6 +215,15 @@ func test_a_downed_players_aggress_kills_its_downer_at_the_blow() -> void:
 	)
 	assert_bool(player.is_downed).is_true()
 	assert_bool(player.is_dead).is_false()
+	# B2 (#799): the hostile's death is reported, named for the downed body that
+	# landed it; aggress is a panel option, not a verb, so it reports `strike`.
+	assert_int(_deaths.size()).is_equal(1)
+	if _deaths.size() != 1:
+		return
+	assert_str(str(_deaths[0]["actor"])).is_equal(enemy.actor_id)
+	assert_str(str(_deaths[0]["killer"])).is_equal(player.actor_id)
+	assert_str(str(_deaths[0].get("verb", ""))).is_equal(VerbParams.STRIKE)
+	assert_array(ContractLoader.validate("death", _deaths[0])).is_empty()
 
 
 func test_a_refresh_frame_is_a_legal_link_message() -> void:

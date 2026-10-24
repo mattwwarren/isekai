@@ -90,6 +90,11 @@
       "type": "string",
       "enum": ["heat", "chill", "shock", "dark", "light"]
     },
+    "opposition": {
+      "description": "The opposition table (RFC 0013 proposal D-OPPOSE, not yet in ARCHITECTURE.md): which attribute opposes a governing attribute. It is keyed by the governing attribute and valued by the opposing attribute, both being keys of `floor.json`'s `attribute_block`. A plain strike's HP damage reads the gap curve between the attacker's governing attribute and the target's opposing one, and the rotation `answer` op derives its `attribute` from the same table; the oracle and the game each read this one table rather than restating it. This RFC fills exactly one row, `str` to `con`. The strike multiplier's factor of 2 and any later row are tuning, not contract.",
+      "type": "object",
+      "const": { "str": "con" }
+    },
     "world_scale": {
       "description": "A whole number from 0 to 100, inclusive at both ends, on the same scale as `floor.json`'s `attribute_score` (RFC 0012 proposal). The one shared definition of the world scale: a shape's intensity, a floor's ambient intensity and a floor's resilience all point here, so they cannot diverge.",
       "type": "integer",

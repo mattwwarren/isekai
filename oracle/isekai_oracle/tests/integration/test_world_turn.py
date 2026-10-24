@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN, Account, DeathPayload
-from isekai_oracle.contract.rotation import Rotation
+from isekai_oracle.contract.rotation import StoredRotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import fill as floor_fill
@@ -1001,7 +1001,7 @@ class TestTheRotationHook:
         assert logged_named(records, "rotation_job_enqueue_failed") == []
 
 
-MOVES = Rotation.model_validate(
+MOVES = StoredRotation.model_validate(
     {"moves": [{"op": "roster_mix", "floor": 3, "shift": 0.2}, {"op": "add_standing", "floor": 3, "lineage": "Mara"}]}
 ).moves
 

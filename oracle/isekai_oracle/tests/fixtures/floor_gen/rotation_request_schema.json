@@ -1,0 +1,128 @@
+{
+  "$defs": {
+    "AddStanding": {
+      "additionalProperties": false,
+      "properties": {
+        "floor": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lineage": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "op": {
+          "const": "add_standing",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "floor",
+        "lineage"
+      ],
+      "type": "object"
+    },
+    "DamageType": {
+      "enum": [
+        "heat",
+        "chill",
+        "shock"
+      ],
+      "type": "string"
+    },
+    "Lean": {
+      "additionalProperties": false,
+      "properties": {
+        "ambient": {
+          "$ref": "#/$defs/LeanAmbient"
+        },
+        "floor": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "lean",
+          "type": "string"
+        },
+        "resilience": {
+          "maximum": 70,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "floor"
+      ],
+      "type": "object"
+    },
+    "LeanAmbient": {
+      "additionalProperties": false,
+      "properties": {
+        "damage_type": {
+          "$ref": "#/$defs/DamageType"
+        },
+        "intensity": {
+          "maximum": 40,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "damage_type",
+        "intensity"
+      ],
+      "type": "object"
+    },
+    "RosterMix": {
+      "additionalProperties": false,
+      "properties": {
+        "floor": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "op": {
+          "const": "roster_mix",
+          "type": "string"
+        },
+        "shift": {
+          "maximum": 0.25,
+          "minimum": -0.25,
+          "type": "number"
+        }
+      },
+      "required": [
+        "op",
+        "floor",
+        "shift"
+      ],
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "moves": {
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/RosterMix"
+          },
+          {
+            "$ref": "#/$defs/AddStanding"
+          },
+          {
+            "$ref": "#/$defs/Lean"
+          }
+        ]
+      },
+      "maxItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "moves"
+  ],
+  "type": "object"
+}

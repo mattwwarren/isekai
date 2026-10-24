@@ -1,0 +1,10 @@
+{
+  "_reason": "answer has no strength; strength is required",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con"
+    }
+  ]
+}

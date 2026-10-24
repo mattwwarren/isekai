@@ -27,13 +27,14 @@ from isekai_oracle.contract.rotation import (
     LEAN_RESILIENCE_MIN,
     ROSTER_SHIFT_LIMIT,
     AddStanding,
+    Answer,
     Lean,
     RosterMix,
     Rotation,
 )
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 
-OPS = {"roster_mix", "add_standing", "lean"}
+OPS = {"roster_mix", "add_standing", "lean", "answer"}
 LEAN_TAG = "RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md"
 LEAN: dict[str, JsonValue] = {
     "op": "lean",
@@ -77,6 +78,15 @@ INVALID_DETAILS = {
     "21_lean_ambient_extra_key.json": "Extra inputs are not permitted",
     "22_lean_resilience_null.json": "must be omitted, not null",
     "23_lean_intensity_not_a_whole_number.json": "Input should be a valid integer",
+    "24_answer_strength_above_clamp.json": "less than or equal to 3",
+    "25_answer_strength_below_clamp.json": "greater than or equal to 1",
+    "26_answer_strength_not_a_whole_number.json": "Input should be a valid integer",
+    "27_answer_verb_outside_the_thirteen.json": "Input should be 'dodge', 'strike'",
+    "28_answer_attribute_outside_the_six.json": "Input should be 'dex', 'str'",
+    "29_answer_damage_type_outside_vocabulary.json": "Input should be 'heat', 'chill', 'shock', 'dark' or 'light'",
+    "30_answer_damage_type_null.json": "must be omitted, not null",
+    "31_answer_missing_strength.json": "Field required",
+    "32_answer_carries_a_floor.json": "Extra inputs are not permitted",
 }
 
 
@@ -98,7 +108,7 @@ def test_the_schema_ops_equal_the_model_ops() -> None:
         for definition in defs.values()
         if "op" in definition.get("properties", {})
     }
-    model_ops = {get_args(model.model_fields["op"].annotation)[0] for model in (RosterMix, AddStanding, Lean)}
+    model_ops = {get_args(model.model_fields["op"].annotation)[0] for model in (RosterMix, AddStanding, Lean, Answer)}
 
     assert schema_ops == model_ops == OPS
 

@@ -43,6 +43,7 @@ from isekai_oracle.contract.rotation import (
     LEAN_RESILIENCE_MIN,
     ROSTER_SHIFT_LIMIT,
     AddStanding,
+    Answer,
     Lean,
     RosterMix,
     Rotation,
@@ -279,8 +280,13 @@ def check_moves(
     number, an ``add_standing`` naming nobody killed on its floor is
     ``unknown_lineage``, and a lean is refused as ``validate_reply`` refuses
     one. ``shaped_floors`` defaults to nothing shaped, which refuses every lean.
+
+    An ``answer`` (RFC 0013 proposal D-ANSWER, not yet in ARCHITECTURE.md) is
+    derived, not offered, and sits outside the budget, so only the offered
+    moves are counted; no record check reads one.
     """
-    return _budget(len(moves)) + _record_refusals(moves, lineages, shaped_floors)
+    offered = sum(1 for move in moves if not isinstance(move, Answer))
+    return _budget(offered) + _record_refusals(moves, lineages, shaped_floors)
 
 
 def record_lineages(record: RunRecord) -> dict[int, frozenset[str]]:

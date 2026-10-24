@@ -342,23 +342,27 @@ static func _validate_link_returned(payload: Variant, where: String, errors: Arr
 ## D-OVERKILL): its damage over the HP the body had before it, at least 1.0 and
 ## computed once by the authority; its verb; and its type, absent for an untyped
 ## kill. A null is refused (`null` is not a number and not in either vocabulary).
-## The schema requires `overkill` and `verb`, but this validator only types them
-## until B2 (#799): `_report_persona_death` (`game/scenes/game_over_flow.gd`)
-## does not send them yet, so requiring them here would make
-## `EventSink.submit_death` refuse every death the game reports. B2 makes the
-## emitter send both and moves them into the required list.
+## `overkill` and `verb` are required, as the schema requires them: since B2
+## (#799) `_report_persona_death` (`game/scenes/game_over_flow.gd`) sends both
+## on every death. The oracle's model still accepts their absence (a frame from
+## an older game build), which is why no invalid fixture omits them.
 static func _validate_link_death(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_damage_types: Array
 ) -> void:
 	var optional_keys := [
-		ContractVocabulary.OVERKILL_FIELD,
-		ContractVocabulary.EVENT_VERB_FIELD,
 		ContractVocabulary.DAMAGE_TYPE_FIELD,
 		KEPT_SKILLS_FIELD,
 		BOUGHT_SLOT_FIELD,
 		"epoch",
 	]
-	var required_keys := ["actor", "floor", "killer", "t_ms"]
+	var required_keys := [
+		"actor",
+		"floor",
+		"killer",
+		"t_ms",
+		ContractVocabulary.OVERKILL_FIELD,
+		ContractVocabulary.EVENT_VERB_FIELD,
+	]
 	if not ContractChecks.shape(payload, required_keys, optional_keys, where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)

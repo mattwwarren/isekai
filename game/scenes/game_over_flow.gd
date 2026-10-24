@@ -180,7 +180,9 @@ func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictiona
 		DownedResolver.AGGRESS:
 			var downer := arena.actor_for_id(player.downed_by)
 			if downer != null and downer != player and downer.is_targetable():
-				downer.take_damage(params.aggress_damage, player.actor_id)
+				# Aggress is a panel option, not one of the thirteen verbs (D-VERBS),
+				# so a kill by it reports `strike` (RFC 0013 B2).
+				downer.take_damage(params.aggress_damage, player.actor_id, VerbParams.STRIKE)
 		DownedResolver.ESCAPE:
 			# Disengages only this body (D-ORDER): the fight ends only if nobody
 			# else is still queued in it, and escaping spends nobody else's turn.
@@ -481,6 +483,9 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	# deltas are additive, so the order matters only at the 1.0 floor.
 	StatModifiers.clear(player)
 	player.hp = player.hp_max
+	# The blow that downed the life just ended (RFC 0013 B2) does not describe the
+	# next one; its death frame has already reported it.
+	player.killing_blow = null
 	# A reborn body has no previous Event (RFC 0012 B10's `last_damage_type`).
 	player.verb_controller.clear_last_damage_type()
 	player.will = player.will_max
@@ -530,28 +535,43 @@ func _sweep_finished_fades() -> void:
 	_dying_non_players = waiting
 
 
-## A persona-backed body that fell is the oracle's business: it owes the floor a
-## replacement (C4). Reported from here rather than from `Actor` because the
-## floor index is the arena's, and an anonymous non-player body is deliberately
-## silent — there is no persona behind it to replace.
+## The one `death` emitter. Reported from here rather than from `Actor` because
+## the floor index is the arena's. Three kinds of body report:
 ##
-## Widened by one clause for players, who never carry a persona: a player's
-## death is where the oracle learns what that body keeps (D-DEATH, RFC 0007 B3).
+## - a persona-backed body, which owes the floor a replacement (C4);
+## - a player, who never carries a persona: its death is where the oracle learns
+##   what that body keeps (D-DEATH, RFC 0007 B3);
+## - any body hostile at its death (RFC 0013 B2, the clause
+##   `RunState._record_hostile_defeat` credits), floor five's bravest included,
+##   so the kill reaches the oracle's record. An anonymous neutral or friendly
+##   body stays silent: no persona to replace and no defeat to record.
+##
 ## A non-player's frame leaves at the killing blow itself (D-BRAVEST).
 ## `kept_skills` rides only when a let go named any, in the order named (RFC 0011),
 ## and `bought_slot` only when that let go bought a slot — the
 ## contract refuses an empty string or null, so nothing kept is the key's
 ## absence. The list goes as a plain `Array`: the contract check refuses a
-## `PackedStringArray`. A player's killer is the blow that downed it; one with
-## no such blow on record names itself, the convention a bleed-out already
-## reports under.
+## `PackedStringArray`. A player's killer is the blow that downed it. A body
+## with no killer on record names itself, the convention a bleed-out already
+## reports under, since `EventSink.submit_death` refuses an empty killer.
+##
+## Every frame carries the killing blow's `overkill` and `verb`, and its
+## `damage_type` when typed (RFC 0013 B2, D-OVERKILL), as `Actor.take_damage`
+## measured them on the authority; a death with no blow on record reports
+## `KillingBlow.unmeasured()`.
 func _report_persona_death(actor: Actor) -> void:
 	var is_player := actor is PlayerActor
-	if actor.persona_id.is_empty() and not is_player:
+	if (
+		not is_player
+		and actor.persona_id.is_empty()
+		and actor.disposition_kind() != Actor.DISPOSITION_HOSTILE
+	):
 		return
 	var killer := actor.last_killer_id
-	if is_player and killer.is_empty():
-		killer = actor.downed_by if not actor.downed_by.is_empty() else actor.actor_id
+	if killer.is_empty():
+		killer = (
+			actor.downed_by if is_player and not actor.downed_by.is_empty() else actor.actor_id
+		)
 	_note_for_record(actor)
 	var payload := {
 		"actor": actor.actor_id,
@@ -559,6 +579,8 @@ func _report_persona_death(actor: Actor) -> void:
 		"killer": killer,
 		"t_ms": _arena().now_tick(),
 	}
+	var blow := actor.killing_blow if actor.killing_blow != null else KillingBlow.unmeasured()
+	payload.merge(blow.report_fields())
 	var player := actor as PlayerActor
 	if is_player and not player._pending_death_kept_skill_ids.is_empty():
 		payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = Array(player._pending_death_kept_skill_ids)
@@ -577,6 +599,10 @@ func _note_for_record(actor: Actor) -> void:
 	if record == null or not record.is_armed():
 		return
 	if not actor is PlayerActor:
+		# A hostile with no persona reports its death too (RFC 0013 B2), but the
+		# record keeps persona names only.
+		if actor.persona_id.is_empty():
+			return
 		var kind := LocalRecord.killer_kind(actor.last_killer_id)
 		record.note_death(_arena().floor_index, actor.persona_id, actor.persona_name, kind)
 		return
@@ -611,11 +637,12 @@ func _report_persona_downed(player: PlayerActor, downing_ordinal: int) -> void:
 
 
 ## One downed panel option, reported where the downing it follows would be.
-## Deliberately *not* gated on `persona_id` the way `_report_persona_death` is:
-## that gate is C4's backfill bookkeeping — a persona-backed body that falls owes
-## the floor a replacement, an anonymous one is deliberately silent — while every
-## body that resolves a panel option is a player, and a player never carries a
-## persona. Gating here would drop every frame this reporter exists to send.
+## Deliberately *not* gated on `persona_id` the way `_report_persona_death`'s
+## non-player branch is: that gate is C4's backfill bookkeeping plus the hostile
+## defeats RFC 0013 B2 reports — an anonymous neutral body stays silent — while
+## every body that resolves a panel option is a player, and a player never
+## carries a persona. Gating here would drop every frame this reporter exists to
+## send.
 ##
 ## Names its payer on every paid frame (D-SACRIFICE), and the paying skill
 ## exactly when a skill paid, the pairing the contract requires. `cost` is in
