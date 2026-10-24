@@ -12,6 +12,7 @@ const FLOOR_INDEX := 2
 const EPSILON := 0.000001
 const KILLER := "player:1"
 const DOWNER := "enemy:x"
+const HEAT_TYPE := "heat"
 ## Off the player at the origin and inside the strike's reach.
 const NEAR := Vector2(20.0, 0.0)
 
@@ -70,11 +71,11 @@ func test_a_large_overkill_reports_damage_over_hp_before() -> void:
 func test_a_typed_kill_reports_its_damage_type() -> void:
 	var enemy := _hostile("enemy:typed", 10.0)
 
-	enemy.take_damage(30.0, KILLER, VerbParams.STRIKE, "heat")
+	enemy.take_damage(30.0, KILLER, VerbParams.STRIKE, HEAT_TYPE)
 
 	var frame := _only_frame()
 	assert_float(float(frame.get("overkill", 0.0))).is_equal_approx(3.0, EPSILON)
-	assert_str(str(frame.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))).is_equal("heat")
+	assert_str(str(frame.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))).is_equal(HEAT_TYPE)
 
 
 ## The figure is the damage actually dealt, after resistance: 12 power at half
@@ -83,16 +84,16 @@ func test_a_typed_strike_through_strikeswing_reports_the_resisted_damage() -> vo
 	var player := TestSupport.add_player_to_arena(self, _arena, KILLER)
 	player.global_position = Vector2.ZERO
 	var enemy := _hostile("enemy:resists", 4.0)
-	enemy.resist = {"heat": 0.5}
+	enemy.resist = {HEAT_TYPE: 0.5}
 	var spec: VerbSpec = player.verb_controller.verb_params.get_spec(VerbParams.STRIKE)
 
-	var outcome := StrikeSwing.resolve(player, spec, enemy, "", "heat")
+	var outcome := StrikeSwing.resolve(player, spec, enemy, "", HEAT_TYPE)
 
 	assert_str(outcome).is_equal("success")
 	var frame := _only_frame()
 	assert_float(float(frame.get("overkill", 0.0))).is_equal_approx(spec.power * 0.5 / 4.0, EPSILON)
 	assert_str(str(frame.get("verb", ""))).is_equal(VerbParams.STRIKE)
-	assert_str(str(frame.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))).is_equal("heat")
+	assert_str(str(frame.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))).is_equal(HEAT_TYPE)
 	assert_str(str(frame.get("killer", ""))).is_equal(KILLER)
 
 
