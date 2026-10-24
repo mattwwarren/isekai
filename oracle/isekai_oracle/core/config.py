@@ -142,13 +142,14 @@ class Settings(BaseSettings):
         ),
     )
     spawn_attributes: bool = Field(
-        default=False,
+        default=True,
         alias="ISEKAI_SPAWN_ATTRIBUTES",
         description=(
             "Derive the attribute block and resistance a hostile, boss or persona spawns with (RFC 0012 A2). "
-            "Producer-only: off, floors are generated with neither, byte-identical to before; stored floors, "
-            "readers, validators and fill-on-read are unaffected either way. A written block is never edited, "
-            "so enabling is an operator decision taken after B3 (#696) and the baseline are settled"
+            "On by default (RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md); false is the off "
+            "switch, under which floors are generated with neither, byte-identical to before. Producer-only: "
+            "stored floors, readers, validators and fill-on-read are unaffected either way. A written block is "
+            "never edited, and an older game build refuses a stored floor carrying one"
         ),
     )
     typed_effects: bool = Field(
