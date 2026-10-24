@@ -268,82 +268,6 @@ func _play_frame() -> void:
 	_play_current_floor()
 
 
-## The room path is a pure graph walk. It first uses the tree edges whose
-## centers the builder placed in a straight line; loop edges are kept as a
-## fallback for hand-authored documents whose embedding does not expose that
-## invariant. This means generated floors provide enough information to play
-## without hard-coding their room count or layout.
-static func room_route(
-	floor_doc: Dictionary, room_centers: Dictionary, start_id: String, goal_id: String
-) -> Array[String]:
-	if start_id.is_empty() or goal_id.is_empty() or not room_centers.has(start_id):
-		return []
-	if not room_centers.has(goal_id):
-		return []
-	if start_id == goal_id:
-		return [start_id]
-	var aligned := _room_adjacency(floor_doc, room_centers, true)
-	var route := _bfs(aligned, start_id, goal_id)
-	if not route.is_empty():
-		return route
-	return _bfs(_room_adjacency(floor_doc, room_centers, false), start_id, goal_id)
-
-
-## The policy visits the entry, every other room in document order, then the
-## stairs room last. Walking every room is intentionally a little wasteful: it
-## verifies that a generated floor's graph, corridors, spawns, events and ending
-## are all reachable without embedding a second list of expected rooms in CI.
-##
-## Keyed on `stairs_room` rather than the boss, which only a boss floor has
-## (D-CADENCE) — the stairs are on every floor, and they are the ending the walk
-## is actually checking is reachable.
-static func run_room_ids(floor_doc: Dictionary) -> Array[String]:
-	var entry_id := ""
-	var stairs_id := String(floor_doc.get("stairs_room", ""))
-	var ordinary: Array[String] = []
-	for room: Dictionary in floor_doc.get("rooms", []):
-		var room_id := String(room.get("id", ""))
-		if room_id.is_empty():
-			continue
-		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
-			entry_id = room_id
-		elif room_id != stairs_id:
-			ordinary.append(room_id)
-	var result: Array[String] = []
-	if not entry_id.is_empty():
-		result.append(entry_id)
-	result.append_array(ordinary)
-	if not stairs_id.is_empty() and not result.has(stairs_id):
-		result.append(stairs_id)
-	return result
-
-
-## Select the strength branch when it is actually legal, otherwise take the
-## first affordable option. Shop choices arrive before the first floor reward,
-## so a strong-arm bot must be able to leave a shop rather than deadlock on a
-## choice it cannot pay for.
-static func preferred_choice(choices: Array, points: int, embers: int) -> String:
-	var fallback := ""
-	for choice: Dictionary in choices:
-		var id := String(choice.get("id", ""))
-		if fallback.is_empty():
-			fallback = id
-		var affordable := (
-			points >= int(choice.get("cost_points", 0))
-			and embers >= int(choice.get("cost_embers", 0))
-		)
-		if affordable and String(choice.get("category", "")) == "strength":
-			return id
-	for choice: Dictionary in choices:
-		var affordable := (
-			points >= int(choice.get("cost_points", 0))
-			and embers >= int(choice.get("cost_embers", 0))
-		)
-		if affordable:
-			return String(choice.get("id", ""))
-	return fallback
-
-
 func _begin_floor() -> void:
 	# A floor index that went down is the ascent having landed. Counted here
 	# rather than in `ascend`'s caller because the trigger's return is
@@ -352,7 +276,7 @@ func _begin_floor() -> void:
 		_ascents += 1
 	_last_floor = _arena.floor_index
 	_stairs_room_id = String(_arena.floor_state.floor_doc.get("stairs_room", ""))
-	_target_rooms = run_room_ids(_arena.floor_state.floor_doc)
+	_target_rooms = FullRunPolicy.run_room_ids(_arena.floor_state.floor_doc)
 	_target_index = 0
 	_route.clear()
 	_route_index = 0
@@ -396,12 +320,12 @@ func _play_current_floor() -> void:
 		# being targeted. Clear a reachable blocker while the route is incomplete;
 		# this does not turn the bot into a room-wide sweep because the target must
 		# already be inside the real strike range.
-		var nearby_enemy := _nearest_hostile_in_range()
+		var nearby_enemy := FullRunTargets.nearest_hostile_in_range(_arena, actor)
 		if nearby_enemy != null:
 			_fight(nearby_enemy)
 		return
 
-	var enemy := _hostile_in_room(target_room)
+	var enemy := FullRunTargets.hostile_in_room(_arena, target_room)
 	if enemy != null:
 		_fight(enemy)
 		return
@@ -427,7 +351,7 @@ func _play_current_floor() -> void:
 ## The room list is exhaustive. If something is still standing, route to its
 ## room rather than silently declaring a generated floor unplayable.
 func _play_past_the_room_list() -> void:
-	var remaining := _nearest_hostile()
+	var remaining := FullRunTargets.nearest_hostile(_arena, actor)
 	if remaining != null:
 		var room_id := _room_for_position(remaining.global_position)
 		if room_id.is_empty():
@@ -563,7 +487,7 @@ func _step_off_checkpoint(checkpoint_room: String) -> void:
 ## shares an edge with it.
 func _checkpoint_neighbour(checkpoint_room: String) -> String:
 	var floor_doc := _arena.floor_state.floor_doc
-	var route := room_route(
+	var route := FullRunPolicy.room_route(
 		floor_doc, _arena.floor_state.room_centers, checkpoint_room, _entry_room_id()
 	)
 	if route.size() >= 2:
@@ -635,14 +559,14 @@ func _set_route_to(target_room: String) -> void:
 	var start_room := _bot_room_id
 	if start_room.is_empty():
 		start_room = _nearest_room_id(actor.global_position)
-	_route = room_route(
+	_route = FullRunPolicy.room_route(
 		_arena.floor_state.floor_doc, _arena.floor_state.room_centers, start_room, target_room
 	)
 	_route_index = 0
 
 
 func _fight(enemy: EnemySquare) -> void:
-	var incoming := _imminent_enemy()
+	var incoming := FullRunTargets.imminent_enemy(_arena, actor)
 	if incoming != null:
 		_release_movement()
 		actor.request_battle_action("dodge")
@@ -666,7 +590,7 @@ func _handle_level_up() -> bool:
 			# (LISTENING_DEADLINE_MS, GRANT_TIMEOUT_MS) own re-rendering this
 			# screen (D-AUTH bounded waits) -- the bot just waits its turn.
 			return true
-		var choice_id := preferred_choice(
+		var choice_id := FullRunPolicy.preferred_choice(
 			choices, _arena.run_state.upgrade_points, _arena.run_state.embers
 		)
 		if choice_id.is_empty():
@@ -680,7 +604,7 @@ func _handle_level_up() -> bool:
 	# The fallback keeps the headless server usable if a custom player scene
 	# omits the visual layer; the ordinary scene always exercises the screen.
 	var choices := RunUpgrades.level_up_choices(_arena.run_state)
-	var choice_id := preferred_choice(
+	var choice_id := FullRunPolicy.preferred_choice(
 		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
 	)
 	if choice_id.is_empty():
@@ -703,7 +627,7 @@ func _handle_event_screen() -> bool:
 	if event.is_empty():
 		return true
 	var choices := RunUpgrades.event_choices(_arena.run_state, event)
-	var choice_id := preferred_choice(
+	var choice_id := FullRunPolicy.preferred_choice(
 		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
 	)
 	if choice_id.is_empty():
@@ -805,65 +729,6 @@ func _release_movement() -> void:
 		Input.action_release(action)
 
 
-func _hostile_in_room(room_id: String) -> EnemySquare:
-	var rect: Rect2 = _arena.floor_state.room_rects.get(room_id, Rect2())
-	for child in _arena.actors.get_children():
-		if not child is EnemySquare:
-			continue
-		var enemy := child as EnemySquare
-		if enemy.is_targetable() and enemy.disposition_kind() == Actor.DISPOSITION_HOSTILE:
-			if rect.has_point(enemy.global_position):
-				return enemy
-	return null
-
-
-func _nearest_hostile_in_range() -> EnemySquare:
-	var nearest: EnemySquare = null
-	var best := actor.verb_controller.verb_params.strike.range
-	for child in _arena.actors.get_children():
-		if not child is EnemySquare:
-			continue
-		var enemy := child as EnemySquare
-		if not enemy.is_targetable() or enemy.disposition_kind() != Actor.DISPOSITION_HOSTILE:
-			continue
-		var distance := actor.edge_distance_to(enemy)
-		if distance <= best:
-			best = distance
-			nearest = enemy
-	return nearest
-
-
-func _nearest_hostile() -> EnemySquare:
-	var nearest: EnemySquare = null
-	var best := INF
-	for child in _arena.actors.get_children():
-		if not child is EnemySquare:
-			continue
-		var enemy := child as EnemySquare
-		if not enemy.is_targetable() or enemy.disposition_kind() != Actor.DISPOSITION_HOSTILE:
-			continue
-		var distance := actor.global_position.distance_to(enemy.global_position)
-		if distance < best:
-			best = distance
-			nearest = enemy
-	return nearest
-
-
-func _imminent_enemy() -> EnemySquare:
-	for child in _arena.actors.get_children():
-		if not child is EnemySquare:
-			continue
-		var enemy := child as EnemySquare
-		if (
-			enemy.is_targetable()
-			and enemy.disposition_kind() == Actor.DISPOSITION_HOSTILE
-			and enemy.is_telegraphing_at(actor)
-			and enemy.telegraph_remaining_ms() <= DODGE_LEAD_MS
-		):
-			return enemy
-	return null
-
-
 func _unclaimed_event_in_room(room_id: String) -> Dictionary:
 	for event: Dictionary in _arena.floor_state.floor_doc.get("events", []):
 		if String(event.get("room", "")) != room_id:
@@ -911,58 +776,6 @@ func _record_room(room_id: String) -> void:
 	var marker := "%d:%s" % [_arena.floor_index, room_id]
 	if not _path.has(marker):
 		_path.append(marker)
-
-
-static func _room_adjacency(
-	floor_doc: Dictionary, centers: Dictionary, aligned_only: bool
-) -> Dictionary:
-	var adjacency: Dictionary = {}
-	for room: Dictionary in floor_doc.get("rooms", []):
-		adjacency[String(room.get("id", ""))] = []
-	for edge: Array in floor_doc.get("edges", []):
-		if edge.size() < 2:
-			continue
-		var left := String(edge[0])
-		var right := String(edge[1])
-		if not centers.has(left) or not centers.has(right):
-			continue
-		if aligned_only:
-			var left_center: Vector2 = centers[left]
-			var right_center: Vector2 = centers[right]
-			if not (
-				is_equal_approx(left_center.x, right_center.x)
-				or is_equal_approx(left_center.y, right_center.y)
-			):
-				continue
-		(adjacency[left] as Array).append(right)
-		(adjacency[right] as Array).append(left)
-	return adjacency
-
-
-static func _bfs(adjacency: Dictionary, start_id: String, goal_id: String) -> Array[String]:
-	if not adjacency.has(start_id) or not adjacency.has(goal_id):
-		return []
-	var queue: Array[String] = [start_id]
-	var previous: Dictionary = {start_id: ""}
-	var head := 0
-	while head < queue.size():
-		var current := queue[head]
-		head += 1
-		if current == goal_id:
-			break
-		for next: String in adjacency.get(current, []):
-			if previous.has(next):
-				continue
-			previous[next] = current
-			queue.append(next)
-	if not previous.has(goal_id):
-		return []
-	var result: Array[String] = []
-	var cursor := goal_id
-	while not cursor.is_empty():
-		result.push_front(cursor)
-		cursor = String(previous[cursor])
-	return result
 
 
 func _finish(success: bool, reason: String) -> void:

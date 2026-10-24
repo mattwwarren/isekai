@@ -14,7 +14,7 @@ func after_test() -> void:
 func test_generated_floor_rooms_have_a_deterministic_play_order() -> void:
 	var first := LocalFloorGenerator.build("world-1", 8, 4242)
 	var repeated := LocalFloorGenerator.build("world-1", 8, 4242)
-	var ids := FullRunBot.run_room_ids(first)
+	var ids := FullRunPolicy.run_room_ids(first)
 	var expected: Array[String] = []
 	var stairs_id := String(first["stairs_room"])
 	for room: Dictionary in first["rooms"]:
@@ -22,7 +22,7 @@ func test_generated_floor_rooms_have_a_deterministic_play_order() -> void:
 			expected.append(String(room["id"]))
 	expected.append(stairs_id)
 
-	assert_array(ids).is_equal(FullRunBot.run_room_ids(repeated))
+	assert_array(ids).is_equal(FullRunPolicy.run_room_ids(repeated))
 	assert_array(ids).is_equal(expected)
 	assert_int(ids.size()).is_equal(first["rooms"].size())
 	assert_str(ids[0]).is_equal("room:0")
@@ -35,7 +35,7 @@ func test_generated_floor_rooms_have_a_deterministic_play_order() -> void:
 func test_the_play_order_ends_at_the_stairs_on_boss_and_bossless_floors_alike() -> void:
 	for floor: int in [0, 4, 7, 10, 13, 20]:
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
-		var ids := FullRunBot.run_room_ids(doc)
+		var ids := FullRunPolicy.run_room_ids(doc)
 		var stairs_id := String(doc["stairs_room"])
 
 		(
@@ -51,10 +51,10 @@ func test_generated_floor_graph_has_a_route_between_every_play_target() -> void:
 	for floor in [0, 1, 3, 8, 10, 24]:
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 		var built := FloorBuilder.build(doc)
-		var ids := FullRunBot.run_room_ids(doc)
+		var ids := FullRunPolicy.run_room_ids(doc)
 		for start_index in ids.size():
 			for goal_index in ids.size():
-				var route := FullRunBot.room_route(
+				var route := FullRunPolicy.room_route(
 					doc, built["room_centers"], ids[start_index], ids[goal_index]
 				)
 				assert_bool(route.size() >= 1).is_true()
@@ -79,8 +79,8 @@ func test_strength_is_preferred_only_when_the_choice_is_affordable() -> void:
 		},
 	]
 
-	assert_str(FullRunBot.preferred_choice(choices, 1, 1)).is_equal("executioner")
-	assert_str(FullRunBot.preferred_choice(choices, 0, 0)).is_equal("quickstep")
+	assert_str(FullRunPolicy.preferred_choice(choices, 1, 1)).is_equal("executioner")
+	assert_str(FullRunPolicy.preferred_choice(choices, 0, 0)).is_equal("quickstep")
 
 
 func test_same_seed_produces_the_same_room_routes() -> void:
@@ -88,15 +88,15 @@ func test_same_seed_produces_the_same_room_routes() -> void:
 	var second := LocalFloorGenerator.build("world-1", 12, 991)
 	var first_built := FloorBuilder.build(first)
 	var second_built := FloorBuilder.build(second)
-	var first_ids := FullRunBot.run_room_ids(first)
-	var second_ids := FullRunBot.run_room_ids(second)
+	var first_ids := FullRunPolicy.run_room_ids(first)
+	var second_ids := FullRunPolicy.run_room_ids(second)
 
 	assert_array(first_ids).is_equal(second_ids)
 	for index in first_ids.size():
-		var first_route := FullRunBot.room_route(
+		var first_route := FullRunPolicy.room_route(
 			first, first_built["room_centers"], first_ids[0], first_ids[index]
 		)
-		var second_route := FullRunBot.room_route(
+		var second_route := FullRunPolicy.room_route(
 			second, second_built["room_centers"], second_ids[0], second_ids[index]
 		)
 		assert_array(first_route).is_equal(second_route)
