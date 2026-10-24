@@ -70,7 +70,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -220,6 +220,35 @@ Rolling deploy: an oracle that predates A8 drops `shaped` on its next fold
 write while the claim row survives, so a lost count is never retried; the game
 emits `world_shaped` from B9 (#701, RFC 0012 proposal), and B9's deploy must
 follow every oracle instance's upgrade to A8.
+
+What killed the dead (RFC 0013 A3, #800, D-KILLS, not yet in ARCHITECTURE.md;
+its restatement is the RFC's ticket at `docs/rfcs/0013-the-mist-and-the-answer.md:334`):
+a `death` frame whose killer is a `player:` body and whose victim is not
+(`run_record.kill_facts`; hostiles, the boss, personas and the bravest all
+count) adds `min(overkill, KILL_OVERKILL_CAP)` (5.0, tuning) to the open run's
+record under an optional top-level `weighted_kills` key,
+`{"<floor>": {"verbs": {verb: w}, "types": {damage_type: w}}}`, under the
+killing verb and, when the blow was typed, its damage type. Kills by an enemy,
+an NPC, a follower (an `npc:` body) or a hazard (`hazard:<type>`) add nothing,
+nor does a player's death, and a frame without `overkill` or `verb` (a game
+from before RFC 0013) is no figure. Weights add as integer milli-units
+(`KILL_WEIGHT_SCALE`), so the fold is order independent and an overkill is
+quantised to 0.001; each saturates at `MAX_KILL_WEIGHT` (99,999.0) and the
+`MAX_KILL_FLOORS` (20) shallowest floors are kept, sized to the headroom
+`MAX_RECORD_CHARS` leaves (raising that bound is a cross-runtime change to
+`game/run/local_record.gd`). Like `shaped`, the key is left out until the
+first counted kill, so `empty_record()`, `RECORD_VERSION` and every stored row
+are unchanged and no migration exists, and a kill makes no `floors` entry, so
+`touched`, `has_facts` and every D-MEMORY rendering are byte-unchanged; A4
+reads it through `run_record.weighted_kills`. The weight is idempotent:
+`run_service.fold_kill` claims the frame's `"death_kill"` replay key in
+`ingested_event` after locking the run row, in a second fold of its own beside
+`fold_death`'s unclaimed persona and bravest facts, and a lost claim rolls
+back and logs `run_kill_replayed` (`actor` is the killer, `victim` the body
+that fell). Rolling deploy: an oracle that predates A3 drops `weighted_kills`
+on its next fold write while the claim row survives, so a lost weight is never
+retried; ship this build to every oracle instance before any game build with
+B2 (#799) sends the figures.
 
 RFC 0012 proposal A6 (#686, D-TICKS, not yet in ARCHITECTURE.md) is a hard
 cutover, not a reader-first boundary. A simple effect's `duration` is
@@ -460,10 +489,12 @@ every instance before any game build sends the fields (B2, #799):
 `DeathPayload` is `extra="forbid"`, so an older oracle refuses the frame, and a
 refused `death` can close-loop the link. `death` is the trusted wipe signal
 behind a run's death close and the wheel's turn (RFC 0010 D-RUN, D-WHEEL) and
-feeds the run's record (`run_service.fold_death`), so a refused death also
-stalls the run's close. The schema requires `overkill` and `verb`, but the
-model leaves both optional so a frame from a game build that predates the
-change still ingests; A3 (#800) must read an absent figure as "no figure".
+feeds the run's record (`run_service.fold_death`, `run_service.fold_kill`), so
+a refused death also stalls the run's close. The schema requires `overkill`
+and `verb`, but the model leaves both optional so a frame from a game build
+that predates the change still ingests; A3 (#800) reads an absent figure as
+"no figure" (`run_record.kill_facts` returns nothing; see "What killed the
+dead" above).
 `contract/README.md` "Overkill, the killing verb and damage type on `death`"
 records it.
 
@@ -728,7 +759,7 @@ RFC 0010's `run` table (RFC 0010 D-RUN)
 is outside this command entirely: `run` rows are never pruned.
 A row names its bodies' ids in `actors` but holds no per-actor credit, and its
 `record` (D-MEMORY) holds no player actor id and no build, bounded
-by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`), and shaped counts, bounded by `MAX_SHAPED_FLOORS` and `MAX_SHAPED_COUNT`.
+by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`), shaped counts, bounded by `MAX_SHAPED_FLOORS` and `MAX_SHAPED_COUNT`, and kill weights, bounded by `MAX_KILL_FLOORS` and `MAX_KILL_WEIGHT`.
 
 RFC 0011's `body` table (RFC 0011 A1, #545) is outside this command
 too: `body` rows are never pruned. Only `player:` actors ever get one (created
