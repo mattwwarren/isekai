@@ -1119,6 +1119,26 @@ curve, and attributes reach the game in the refresh frame's `attributes`
 object. Until that ships, every verb uses D-RED's single curve.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 
+### D-GAP — One gap curve serves perception, interaction and shaping
+A single bounded function of an actor's attribute and the opposition's:
+monotone, one half at equality, `gap(a, b) + gap(b, a) = 1`, its scale tuning
+and not contract. It exists once in the game and once in the oracle's balance
+code with shared golden vectors. A typed effect inherits the governing attribute
+of the verb it rides, so there is no new mapping table. This does not change
+D-RED's odds; RFC 0005's relative red may call the same function.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
+### D-OVERLAY — The floor has one authority-owned, replicated overlay, in tiers
+Cells carry `(type, intensity, expires_at_tick)` on the run clock; only a
+`shape` effect and the floor's `ambient` write it. It is replicated and
+snapshotted to late joiners (D-JOIN), is part of the replay harness (D-WALL),
+and never edits a stored floor (D-FLOOR). A left floor's cells are set aside and
+restored when the party returns, minus whatever lapsed on the run clock while it
+was away, and the end of the run drops every cell. D-ASCENT's refill restores
+the roster and not the terrain. The `shape` effect is one form in the Effect
+grammar, clamped and budgeted like the others.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
 ## Project scope & identity
 
 ### D-NAME — isekai
