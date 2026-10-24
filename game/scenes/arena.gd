@@ -421,7 +421,7 @@ func activate_run_event(event: Dictionary, player: PlayerActor) -> bool:
 	if _event_room_has_hostile(event_room):
 		return false
 	var peer_id := player.owner_peer_id
-	var choices := run_state.event_choices(event)
+	var choices := RunUpgrades.event_choices(run_state, event)
 	_pending_run_events[peer_id] = {
 		"event": event.duplicate(true),
 		"event_id": event_id,

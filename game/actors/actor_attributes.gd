@@ -133,8 +133,8 @@ static func with_value(store: Dictionary, key: String, number: float) -> Diction
 ## The raw `has_multiplayer_peer()` rather than `Actor`'s connection-checked
 ## helper: a client peer that is closing only ever causes a skip.
 ##
-## Guarded callers: `RunState`'s scar cut and its `"survival"` arm in
-## `_apply_upgrade_delta`. That `match` has no wildcard arm, so a replica's
+## Guarded callers: `RunState`'s scar cut and the `"survival"` arm in
+## `RunUpgrades._apply_upgrade_delta`. That `match` has no wildcard arm, so a replica's
 ## skipped `"survival"` is a silent no-op; a future default arm would catch it.
 static func is_replica(actor: Actor) -> bool:
 	if not actor.is_inside_tree():

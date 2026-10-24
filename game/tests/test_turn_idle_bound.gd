@@ -709,7 +709,9 @@ func test_the_panel_stays_hidden_on_neutral_ground_and_over_another_screen() -> 
 	menu._process(0.0)
 	assert_bool(menu.is_open()).is_true()
 	var event := _shop_event("event:idle:screen")
-	_a.screens.run_event_screen().open_event(event, _arena.run_state.event_choices(event), _a)
+	_a.screens.run_event_screen().open_event(
+		event, RunUpgrades.event_choices(_arena.run_state, event), _a
+	)
 	menu._process(0.0)
 	assert_bool(menu.is_open()).is_false()
 	_a.screens.run_event_screen().close()

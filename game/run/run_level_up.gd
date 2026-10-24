@@ -17,7 +17,7 @@ extends Node
 ##
 ## The oracle's offers are tracked here too (#142), on the authority and nowhere
 ## else: one live offer per actor, the deadlines that bound every leg of it, and
-## the canned `UPGRADE_DEFS` as the fallback whenever an answer does not come.
+## the canned `RunUpgrades.UPGRADE_DEFS` as the fallback whenever an answer does not come.
 ## The menu is the only path a player has to spend a pending level-up, so every
 ## wait here has a stated maximum and something to fall back to; the listening
 ## wait is clamped to `MIN_LISTENING_WAIT_S`..`MAX_LISTENING_WAIT_S` however the
@@ -265,7 +265,7 @@ func experience_percent() -> float:
 func level_up_choices() -> Array:
 	var run_state := _run_state()
 	var rng := run_state.rng_for("level-up:%d" % run_state.level)
-	var pool: Array = RunState.UPGRADE_DEFS.duplicate(true)
+	var pool: Array = RunUpgrades.UPGRADE_DEFS.duplicate(true)
 	for index in range(pool.size() - 1, 0, -1):
 		var swap_index := rng.randi_range(0, index)
 		var swapped: Variant = pool[index]

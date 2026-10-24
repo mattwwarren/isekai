@@ -702,7 +702,7 @@ func _handle_event_screen() -> bool:
 		event = _active_event()
 	if event.is_empty():
 		return true
-	var choices := _arena.run_state.event_choices(event)
+	var choices := RunUpgrades.event_choices(_arena.run_state, event)
 	var choice_id := preferred_choice(
 		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
 	)
@@ -877,7 +877,7 @@ func _active_event() -> Dictionary:
 	for event: Dictionary in _arena.floor_state.floor_doc.get("events", []):
 		if _arena.run_state.is_event_claimed(String(event.get("id", ""))):
 			continue
-		if _arena.run_state.event_choices(event).size() > 0:
+		if RunUpgrades.event_choices(_arena.run_state, event).size() > 0:
 			return event
 	return {}
 

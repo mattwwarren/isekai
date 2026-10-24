@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
 ## The level-up menu asks the oracle what this player has earned, and falls back
-## to the canned `UPGRADE_DEFS` only when there is no answer (#142). This suite
+## to the canned `RunUpgrades.UPGRADE_DEFS` only when there is no answer (#142). This suite
 ## covers the request/answer protocol (the prefetch, an exhausted answer, the
 ## offer slot's TTL, one offer per player), the happy path from a choice to its
 ## grant, and the canned upgrades' own effects (Quickstep, the level-up heal).
