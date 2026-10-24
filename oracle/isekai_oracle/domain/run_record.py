@@ -72,6 +72,7 @@ from isekai_oracle.domain import social
 from isekai_oracle.domain.credit import SOCIAL_VERBS
 
 RECORD_VERSION = 1
+WEIGHTED_KILLS_KEY = "weighted_kills"
 
 MAX_FLOORS = 256
 """Floors kept per run, the shallowest first."""
@@ -444,7 +445,7 @@ def weighted_kills(record: RunRecord) -> dict[int, WeightedKillsEntry]:
     ``{}`` when nothing was killed. The one reader of ``weighted_kills``, so no
     caller orders string floor keys itself.
     """
-    stored = record.get("weighted_kills", {})
+    stored = record.get(WEIGHTED_KILLS_KEY, {})
     return {
         floor: WeightedKillsEntry(
             verbs={name: entry["verbs"][name] for name in sorted(entry["verbs"])},
@@ -622,7 +623,7 @@ def _apply_weighted_kill(record: RunRecord, fact: WeightedKill) -> None:
     milli = round(min(overkill, KILL_OVERKILL_CAP) * KILL_WEIGHT_SCALE)
     if milli == 0:
         return
-    kills = record.setdefault("weighted_kills", {})
+    kills = record.setdefault(WEIGHTED_KILLS_KEY, {})
     entry = kills.setdefault(str(fact.floor), WeightedKillsEntry(verbs={}, types={}))
     _add_weight(entry["verbs"], fact.verb.value, milli)
     if fact.damage_type is not None:
