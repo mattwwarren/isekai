@@ -15,8 +15,9 @@ A decision reaches this file one of two ways, and each entry names which.
   [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md),
   [RFC 0007](docs/rfcs/0007-the-price-of-standing.md),
   [RFC 0009](docs/rfcs/0009-the-clock.md),
-  [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md), and
-  [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md).
+  [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md),
+  [RFC 0011](docs/rfcs/0011-what-the-dead-let-you-carry.md), and
+  [RFC 0012](docs/rfcs/0012-the-world-that-answers.md).
 - **Recorded directly.** A decision found during ticket hardening, implementation,
   or a playtest does not need an RFC written around it. It is recorded here with
   a `Recorded directly` line giving the date, the evidence (commit, ticket,
@@ -178,6 +179,14 @@ a height layer in the top-down view. Sneak scales the perception radius of
 enemies and NPCs.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+### D-NOTICE — A hostile notices through the target's perception multiplier
+This restates D-VERBS. A hostile's aggro radius toward a body is scaled by that
+body's `perception_multiplier()`, which already folds sneak and crouch, so sneak
+does what D-VERBS says it does. It mints no mechanic and reads no attribute;
+attribute-scaled notice through the gap curve is a later ticket and not this
+decision.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
 ### D-MOTIF — Motifs are data, from two sources
 Shipped motifs live in YAML in the motif grammar. Model-mined motifs come
 back from the model in that same grammar and compile through the identical
@@ -222,6 +231,26 @@ the skill completion cap is 768 tokens (1.5 x 512), not 512, because a
 five-kept-skills evolution prompt truncated at 512 in 1 of 9 in-scope calls and
 its 1024-token re-run finished at 390 tokens.
 
+### D-TYPE — One closed type vocabulary, four uses
+A `damage_type` enum of six entries or fewer is a strike's or effect's tag, a
+body's signed resistance, a terrain cell's type and a readable condition field.
+An untyped strike or effect behaves exactly as before. The model-facing schema
+is derived (D-SCHEMA), and the prompt hash moves only when the field is exposed
+to the model. Nothing here is called magic and no fourteenth verb exists
+(D-VERBS, D-TRUTH).
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
+### D-READ — A condition reads a closed enum of typed fields
+This changes the grammar D-GEN names. Each field has its own value type; the
+any-JSON slot is removed and the response schema derives from the enum
+(D-SCHEMA). The event-context fields known before a verb resolves are legal in
+a Motif's `where` and an Effect's `when`; the two fields populated only once
+the verb resolves are legal in `where` only; world fields are legal in `when`
+only, because the oracle replays events without world state (D-PREDICT). No
+condition reads an attribute. An unknown field is a validation failure and is
+never silently false.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
 ### D-BUDGET — Scale, do not reject
 Each motif earns a power budget from its difficulty. Effects that exceed the
 budget are scaled down proportionally rather than rejected. Only schema and
@@ -231,6 +260,14 @@ effect form, so scaling iterates toward the budget, and a skill whose effects
 all sit at their clamp floors while still over budget is rejected with the
 distinct code `budget_unreachable`.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+
+### D-NET — The gate nets signed effects and prices the unmodeled in full
+Budget power is netted by a per-target good-direction table; a drawback pays for
+power within its own skill and is never scaled toward neutral, and an overrun
+scales the buff side (D-BUDGET unchanged in spirit: scale, do not reject). The
+simulator evaluates the conditions it models and prices every condition it
+cannot evaluate at full power, flagged `unmodeled` in the recorded verdict.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ### D-SIM — Two simulators with different jobs
 The oracle's balance check is a seeded stat-level Monte Carlo over verb
@@ -277,12 +314,15 @@ gives effects: enumerated ops, clamped parameters, and a whole-reply refusal
 for anything outside the grammar, so one refused move refuses every move, the
 raw reply is kept as provenance, and nothing retries. A per-rotation budget on
 moves, two today and tuning rather than contract, is a count and not D-BUDGET's
-scaling: a reply over it is refused, never scaled down. Two ops ship,
-`roster_mix`, which shifts a floor's hostile head-count within a clamp, and
+scaling: a reply over it is refused, never scaled down. Three ops ship,
+`roster_mix`, which shifts a floor's hostile head-count within a clamp,
 `add_standing`, one extra standing whose `lineage` must name a persona the
-record shows killed on that floor; every other candidate (extra rooms, a
-changed respawn timer, a new floor event, a second stair, a named boss lineage)
-is listed as refused until a later RFC adds to the list. Validated moves are
+record shows killed on that floor, and `lean` (D-LEAN), which sets a later
+floor's `ambient` and `resilience` inside clamps and counts against the same
+per-rotation budget; every other candidate (extra rooms, a changed respawn
+timer, a new floor event, a second stair, a named boss lineage, and any terrain,
+overlay or cell stored in the record or on a floor) is listed as refused until
+a later RFC adds to the list. Validated moves are
 stored against the rotation and the generator applies them to each floor of it
 as that floor is generated, so a move lands on floors generated after it does;
 floor 0 is built right after the turn commits and in practice carries none, and
@@ -291,6 +331,21 @@ nothing is ever applied to a stored floor. The ask sits behind a setting,
 moves apply either way. This extends D-GEN and D-BACKLASH and mints no verb,
 and D-GEN is unchanged: this is a third grammar under it, not a widening.
 See [RFC 0010](docs/rfcs/0010-the-turn-of-the-wheel.md#resolved-decisions).
+Reworded by [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions)
+(#708): replaces the sentence that named two ops and the refused list in
+"(extra rooms, ... a named boss lineage)": a third op, `lean`, ships, and any
+terrain, overlay or cell stored in the record or on a floor is added to the
+refused list. Everything else is unchanged.
+
+### D-LEAN — Across rotations the world leans and nothing is carried
+This rewords D-GROW's refused list. The record (D-MEMORY) names, per floor and
+type, what the previous run shaped, as bounded counts. The rotation grammar
+gains one op, `lean`, that sets a later floor's `ambient` and `resilience`
+inside clamps; it shares the per-rotation move budget, sits behind
+`ISEKAI_ROTATION_MOVES`, applies only to floors generated after it lands, and a
+refused reply refuses the whole reply as D-GROW already has it. No terrain,
+overlay or cell is ever stored in the record or on a floor.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ## World and voice
 
@@ -356,6 +411,14 @@ sentence: a war between good and evil that nobody wins, the player as one more
 entrant, and the dungeon naming what you do as the only way anyone has
 mattered. It mints no new cosmology and, like all lore, gates nothing (D-LORE).
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-SOURCE — The body is the source, and the Descent answers
+A world-changing effect is a typed effect on one of the Thirteen, paid in mana
+and rolled in the red like any verb (D-MANA, D-RED). The Chorus names the figure
+and never acts (D-CHORUS unchanged). One lore paragraph says the Descent
+remembers what was done on a floor; it mints no mechanic and gates nothing
+(D-LORE).
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ### D-ACCOUNT — The account above is written by the world and shown on a screen
 In live mode, each turn queues one account generation job. When its
@@ -517,6 +580,16 @@ events by that body's own turns. Nothing in a motif is measured in ticks.
 See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions); the motif rule
 landed in #431 (PR #444) and #442 (PR #458).
 
+### D-TICKS — Effect time is counted in turns
+This restates D-WALL and D-COOLDOWN for effects. An effect's `duration` is
+`"instant"`, `"while"` or `{"turns": n}`, n whole turns of the acting body's
+own, 1 to 100. A chain effect's window is `window_turns`, a whole number of
+turns, which the oracle clamps to 1 to 3 (tuning, not contract). Both count
+turns only, never milliseconds. Stored millisecond values convert once, one way,
+at `max(1, ceil(ms / 700))`, the rule D-COOLDOWN used. `shape.duration_ticks`
+(D-OVERLAY) is on the run clock, in ticks, and stays separate.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
 ### D-ORDER — The clock tracks every player in a fight
 Turn order with more than one player in a fight is resolved on the authority,
 in one queue, by the same rule that governs one: a second player is another
@@ -581,6 +654,19 @@ spent on the player's account. Only the wait for the model (D-WALL, D-AUTH) is
 bounded: the listening wait, the grant wait, and the offer TTL of a request not
 yet presented.
 D-BOTTOM's 300 ticks is a remote screen's own counter and is not cited as one.
+
+### D-ALIVE — The level-up wait stays a block and stops being silent
+The owed-pick gate is unchanged, and the pick window on a presented menu is
+outside this decision: D-ORDER governs it. The oracle reports an offer's state
+(queued, thinking, validating) and its observed latency over the link; the game
+shows the state in the plain register (D-CARD). The latency is presentation
+only and no gameplay decision reads it; D-WALL keeps only its existing
+wait-bound carve-out. The prefetch point is a fixed point in the XP bar, tuning
+and not contract; RFC 0012's draft text derived the prefetch lead from the
+latency, and this entry does not. The menu is the tracker's top three with no
+top-up (`_select_candidates` stays a binary switch). The wait keeps its D-AUTH
+bound and its canned fallback.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ### D-INPUT — Every input surface feeds one resolver
 Keyboard, the desktop action panel, and the touch surface submit the same
@@ -747,6 +833,15 @@ reports on (#549); the maximum is mirrored by the `kept_skills` schema's
 `maxItems`, so raising it also changes the contract. A body is keyed on
 `player:<peer_id>`, so a bought slot is only as durable as that id, until #499
 and #503 settle player identity.
+
+D-SAME — A drop is not a death. A reconnect is the same body in principle, by
+D-KEEP's own wording that a body ends at a death that keeps nothing. The
+identity mechanism stays with #499 and #503. All new state is keyed on the
+existing actor id; there is no peer-keyed durability, and the overlay is floor
+state, not body state. Until #499 lands a reconnect still loses stats and
+skills, as it does today.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+This note adds no clause to D-KEEP and rewords none of it.
 
 ### D-EMBER — An ember is what the dead spend to answer a call-out
 D-CHORUS already defines an ember as one of the dead paying a death for you,
@@ -1023,6 +1118,26 @@ odds fall at a slope set by its governing attribute, luck shifts the whole
 curve, and attributes reach the game in the refresh frame's `attributes`
 object. Until that ships, every verb uses D-RED's single curve.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-GAP — One gap curve serves perception, interaction and shaping
+A single bounded function of an actor's attribute and the opposition's:
+monotone, one half at equality, `gap(a, b) + gap(b, a) = 1`, its scale tuning
+and not contract. It exists once in the game and once in the oracle's balance
+code with shared golden vectors. A typed effect inherits the governing attribute
+of the verb it rides, so there is no new mapping table. This does not change
+D-RED's odds; RFC 0005's relative red may call the same function.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
+### D-OVERLAY — The floor has one authority-owned, replicated overlay, in tiers
+Cells carry `(type, intensity, expires_at_tick)` on the run clock; only a
+`shape` effect and the floor's `ambient` write it. It is replicated and
+snapshotted to late joiners (D-JOIN), is part of the replay harness (D-WALL),
+and never edits a stored floor (D-FLOOR). A left floor's cells are set aside and
+restored when the party returns, minus whatever lapsed on the run clock while it
+was away, and the end of the run drops every cell. D-ASCENT's refill restores
+the roster and not the terrain. The `shape` effect is one form in the Effect
+grammar, clamped and budgeted like the others.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ## Project scope & identity
 
