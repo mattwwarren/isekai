@@ -1,0 +1,12 @@
+{
+  "_reason": "answer carries a floor; an answer applies to floors generated afterward and names none, so floor is an extra key",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 2,
+      "floor": 3
+    }
+  ]
+}

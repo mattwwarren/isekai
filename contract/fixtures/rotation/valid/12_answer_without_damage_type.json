@@ -1,0 +1,11 @@
+{
+  "_reason": "An answer with no dominant damage type omits damage_type; derived and stored, never offered to the model",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 2
+    }
+  ]
+}

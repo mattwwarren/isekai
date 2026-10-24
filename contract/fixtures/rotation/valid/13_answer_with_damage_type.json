@@ -1,0 +1,12 @@
+{
+  "_reason": "An answer naming the dominant damage type, at strength 3, the upper edge of the clamp",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 3,
+      "damage_type": "heat"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "_reason": "An answer at strength 1, the lower edge, beside a roster_mix and an add_standing: it sits outside the two-move budget",
+  "moves": [
+    {
+      "op": "roster_mix",
+      "floor": 3,
+      "shift": 0.2
+    },
+    {
+      "op": "add_standing",
+      "floor": 4,
+      "lineage": "Oreni"
+    },
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 1
+    }
+  ]
+}
