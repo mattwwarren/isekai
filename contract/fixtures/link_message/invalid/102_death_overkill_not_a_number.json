@@ -1,0 +1,13 @@
+{
+  "_reason": "overkill is a number on the wire, never a numeric string: the oracle does not coerce \"3.0\" into a figure",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "npc:persona:3:0",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": "3.0",
+    "verb": "strike"
+  }
+}

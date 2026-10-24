@@ -1,0 +1,13 @@
+{
+  "_reason": "Game to oracle: an exact kill of a hostile with no persona (RFC 0013 S1, D-OVERKILL). Every hostile death is reported, not only a persona-backed one's; the blow took exactly the HP the body had left, so overkill is 1.0, the inclusive floor",
+  "type": "death",
+  "seq": 12,
+  "payload": {
+    "actor": "enemy:hollow-3",
+    "floor": 3,
+    "killer": "player:1",
+    "t_ms": 318920,
+    "overkill": 1.0,
+    "verb": "strike"
+  }
+}

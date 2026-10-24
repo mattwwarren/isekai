@@ -27,12 +27,15 @@ from isekai_oracle.contract.link_message import (
     DeathPayload,
     PanelResolvedPayload,
 )
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
+from isekai_oracle.tests.helpers.contract_fixtures import (
+    DEATH_REQUIRED_FIELDS,
+    LEGACY_DEATH,
+    link_message_fixture,
+    payload_of,
+)
 
 EPOCH = "epoch:abc123"
-DEATH_REQUIRED_FIELDS = {"actor", "floor", "killer", "t_ms"}
 PANEL_REQUIRED_FIELDS = {"actor", "floor", "option", "outcome", "cost", "hp_max", "t_ms"}
-DEATH: dict[str, JsonValue] = {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
 PANEL: dict[str, JsonValue] = {
     "actor": "player:1",
     "floor": 3,
@@ -92,13 +95,13 @@ def test_a_frame_omitting_epoch_dumps_without_the_key(name: str) -> None:
 
 
 def test_a_frame_parsed_without_epoch_holds_none() -> None:
-    assert DeathPayload.model_validate(DEATH).epoch is None
+    assert DeathPayload.model_validate(LEGACY_DEATH).epoch is None
     assert PanelResolvedPayload.model_validate(PANEL).epoch is None
 
 
 @pytest.mark.parametrize(
     ("model", "payload"),
-    [(DeathPayload, DEATH), (PanelResolvedPayload, PANEL)],
+    [(DeathPayload, LEGACY_DEATH), (PanelResolvedPayload, PANEL)],
 )
 def test_an_explicit_null_epoch_is_refused(
     model: type[DeathPayload] | type[PanelResolvedPayload], payload: dict[str, JsonValue]

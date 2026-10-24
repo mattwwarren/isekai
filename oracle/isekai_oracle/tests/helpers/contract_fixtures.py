@@ -27,6 +27,11 @@ fixture, so the unit suite and the link route are driven with the same frame
 both validators judge. ``grant_motif_fixture`` loads the one frame of the flat
 ``grant_motif`` directory (#781), a grant whose ``motif.id`` differs from its
 ``skill.trigger``.
+
+The death payload and its field sets (``LEGACY_DEATH``, ``DEATH``,
+``LEGACY_DEATH_FIELDS``, ``DEATH_REQUIRED_FIELDS``, ``DEATH_OPTIONAL_FIELDS``)
+were lifted out of three death suites that each held a private copy, when RFC
+0013 S1 (#793) added ``overkill``, ``verb`` and ``damage_type`` to the frame.
 """
 
 from __future__ import annotations
@@ -41,7 +46,19 @@ from isekai_oracle.balance import stats
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.effect import SimpleEffect
+from isekai_oracle.contract.link_message import BOUGHT_SLOT_FIELD, KEPT_SKILLS_FIELD
 from isekai_oracle.tests.helpers.effects import make_simple
+
+LEGACY_DEATH_FIELDS = frozenset({"actor", "floor", "killer", "t_ms"})
+"""The four keys a death from before RFC 0013 carries, and all the game's emitter sends until B2 (#799)."""
+DEATH_REQUIRED_FIELDS = LEGACY_DEATH_FIELDS | {"overkill", "verb"}
+"""What the schema requires on a death: the original four and RFC 0013 S1's overkill pair."""
+DEATH_OPTIONAL_FIELDS = frozenset({KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch", "damage_type"})
+"""The death keys neither the schema nor the model requires."""
+LEGACY_DEATH: dict[str, JsonValue] = {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
+"""A death from before RFC 0013: the oracle's model still accepts it, the schema no longer does."""
+DEATH: dict[str, JsonValue] = {**LEGACY_DEATH, "overkill": 1.0, "verb": "strike"}
+"""``LEGACY_DEATH`` with the overkill pair, the smallest death both validators accept."""
 
 DOWNED_FIXTURE = "23_downed.json"
 PANEL_FIXTURE = "25_panel_struggle.json"
