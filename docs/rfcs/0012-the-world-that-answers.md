@@ -1,7 +1,7 @@
 # RFC 0012 — The world that answers
 
 **Date:** 2026-10-14
-**Status:** draft — awaiting the operator
+**Status:** shipped — [v0.9.0](https://github.com/mattwwarren/isekai/milestone/10), issues #674–#708 (+#472 pulled in); C1 #708 merged (#788); open remainder: E1 #707 and epic #676 (milestone still open)
 **Project:** isekai (異世界)
 **Milestone:** [v0.9.0 — The world that answers](https://github.com/mattwwarren/isekai/milestone/10)
 **Issues:** #674–#678 (epics), #679–#708 (tickets); #472 pulled in
