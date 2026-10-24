@@ -7,10 +7,11 @@ extends Node2D
 ## real attention and, until this ticket, spent it invisibly — the ring is that
 ## spend given a shape, and its colour is what says which of the four it was.
 ##
-## The dissipating branch is deliberately unreachable today: `_social()` cannot
-## return anything but `"success"` against a non-null target, so nothing gets
-## past the gate and then fails. It is kept wired for the will-break/resistance
-## ticket that will make a post-gate social failure real — see
+## The dissipating branch is deliberately unreachable today:
+## `SocialResolution.resolve()` cannot return anything but `"success"` against a
+## non-null target, so nothing gets past the gate and then fails. It is kept
+## wired for the will-break/resistance ticket that will make a post-gate social
+## failure real — see
 ## `test_dissipate_branch_is_reachable_only_by_a_post_gate_fail_today`.
 
 const DRAW_LAYER := 1

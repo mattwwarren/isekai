@@ -121,7 +121,7 @@ func test_intimidate_above_half_hp_with_a_rumor_extracts_it() -> void:
 
 ## Every other break-state test here targets an `EnemySquare`, whose overridden
 ## `set_attention()` keeps `attack_target` in sync — so none of them exercises
-## the base `Actor.set_attention()` that `_focus()` actually depends on for a
+## the base `Actor.set_attention()` that `SocialResolution._focus()` actually depends on for a
 ## `PlayerActor`, which has no such field to sync. B2's "one scripted
 ## intimidate from the test enemy" wisdom-defense stub (ticket Comment 1).
 func test_intimidate_breaks_a_players_will_via_the_base_set_attention() -> void:

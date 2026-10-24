@@ -402,7 +402,7 @@ func mark_observed_by(id: String, ttl_ms: int) -> void:
 
 ## What "paying attention to" costs beyond the field itself — plain for most
 ## bodies. A subtype whose attention also drives other state (EnemySquare's
-## `attack_target`) overrides this so `_focus()` never has to know which kind
+## `attack_target`) overrides this so `SocialResolution._focus()` never has to know which kind
 ## of `Actor` it is aiming.
 func set_attention(on: Actor) -> void:
 	attention_id = "" if on == null else on.actor_id

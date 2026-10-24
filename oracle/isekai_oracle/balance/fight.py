@@ -137,7 +137,7 @@ DARK_ENERGY_POWER_MULTIPLIER = 1.5
 BACKLASH_ROUNDS = 2
 
 SOCIAL_FACTORS: Mapping[Verb, float] = {
-    # Ported from game/actors/verb_controller.gd::_social_will_damage. That function
+    # Ported from game/actors/social_resolution.gd::_social_will_damage. That function
     # only applies a WIS-defence multiplier when the target `is PlayerActor`; the
     # player always attacks the enemy here, never the reverse, so no defence
     # multiplier applies -- the disposition factor is the whole formula.

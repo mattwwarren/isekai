@@ -452,7 +452,7 @@ func _apply_woozy(effective: VerbSpec, params: ExhaustionParams) -> void:
 ## Dark energy's either/or, decided by one seeded sub-roll: the resolution either
 ## backfires into a canned backlash or hits harder, never both. The power fold
 ## lands on the same per-resolution duplicate `_apply` is about to read, so it
-## reaches `StrikeSwing.resolve`'s damage and `_social_will_damage`'s will damage
+## reaches `StrikeSwing.resolve`'s damage and `SocialResolution._social_will_damage`'s will damage
 ## alike and survives nothing past this call.
 func _surge(
 	effective: VerbSpec, params: ExhaustionParams, rng: RandomNumberGenerator, record: Dictionary
@@ -708,7 +708,7 @@ func _apply(
 	_actor.cooldowns[verb] = _actor.turn_count + spec.cooldown_turns
 	if verb in SOCIAL_VERBS:
 		var was_hostile := target != null and target.disposition_kind() == Actor.DISPOSITION_HOSTILE
-		var social_outcome := _social(verb, spec, target)
+		var social_outcome := SocialResolution.resolve(_actor, social_params, verb, spec, target)
 		_stamp_social(verb, social_outcome, target)
 		if (
 			was_hostile
@@ -768,128 +768,6 @@ func _observe(target: Actor) -> String:
 		return "fail"
 	target.mark_observed_by(_actor.actor_id, social_params.observed_by_ttl_ms)
 	return "success"
-
-
-## D-SOCIAL: a social verb spends the same power column a strike reads for hp,
-## against will instead — except soothe, which buys disposition and never
-## empties anything. Will at zero is a decision, not a death.
-func _social(verb: String, spec: VerbSpec, target: Actor) -> String:
-	if target == null:
-		return "fail"
-	if verb == "soothe":
-		_soothe(target)
-		return "success"
-	target.will = maxf(0.0, target.will - _social_will_damage(verb, spec, target))
-	if target.will <= 0.0:
-		_break_will(verb, target)
-	return "success"
-
-
-## The only social verb that cannot break a will. Enough accumulated goodwill
-## makes the square come along instead — which is not a break, but runs on the
-## same clock as one.
-func _soothe(target: Actor) -> void:
-	var gain := social_params.soothe_disposition_gain
-	target.disposition = clampf(target.disposition + gain, -1.0, 1.0)
-	if target.is_will_broken():
-		return
-	if target.disposition >= social_params.follow_disposition_threshold:
-		_focus(target, _actor)
-		target.last_extracted_rumor_text = ""
-		target.enter_break_state(SocialParams.FOLLOW_STATE, social_params.follow_duration_ms)
-
-
-## Power times how the target already feels about you: a hostile square is easy
-## to threaten and hard to talk round, and a friendly one is the reverse.
-## Deceive reads the target's own attention instead of its disposition, and the
-## player's WIS defends against all three.
-func _social_will_damage(verb: String, spec: VerbSpec, target: Actor) -> float:
-	var factor := 1.0
-	match verb:
-		"persuade":
-			factor = 1.0 + target.disposition
-		"intimidate":
-			factor = 1.0 - target.disposition
-		"deceive":
-			if target.is_observed_by(_actor.actor_id):
-				factor = social_params.deceive_observed_multiplier
-	var damage := maxf(0.0, spec.power * factor)
-	if target is PlayerActor:
-		var defence := 1.0 - (target as PlayerActor).wis / social_params.wis_divisor
-		damage *= maxf(0.0, defence)
-	return damage
-
-
-## Which verb emptied the bar picks what the square does next (D-SOCIAL). Will
-## comes back full in every branch — `enter_break_state` is what restores it.
-func _break_will(verb: String, target: Actor) -> void:
-	# Cleared before the branch that might restamp it, so what one break took out
-	# of this pocket cannot still be hanging off the body when the next, unrelated
-	# break lands and the banner reads it as freshly extracted.
-	target.last_extracted_rumor_text = ""
-	match verb:
-		"persuade":
-			# A yield is the one break that changes what the square *is* rather
-			# than only what it is doing, which is why it clears a floor.
-			target.disposition = maxf(target.disposition, 0.0)
-			target.dialogue_affordance_open = true
-			# A square talked round gives up what it knows, the same as one
-			# threatened into it (`_break_into_flight`): the acceptance criterion
-			# names both verbs, and only intimidate ever did.
-			if target.has_rumor():
-				_extract_rumor(target)
-			_focus(target, null)
-			target.enter_break_state(SocialParams.YIELD_STATE, social_params.yield_duration_ms)
-		"intimidate":
-			_break_into_flight(target)
-		"deceive":
-			_focus(target, _nearest_ally_of(target))
-			target.enter_break_state(SocialParams.BETRAY_STATE, social_params.betray_duration_ms)
-
-
-## Intimidate's two branches: a square already hurt just runs, and one that is
-## not gives up what it knows on the way out — unless it knows nothing, in
-## which case it runs too.
-func _break_into_flight(target: Actor) -> void:
-	_focus(target, _actor)
-	if target.hp_percent() >= social_params.extract_hp_pct and target.has_rumor():
-		_extract_rumor(target)
-		target.enter_break_state(SocialParams.EXTRACT_STATE, social_params.flee_duration_ms)
-		return
-	target.enter_break_state(SocialParams.FLEE_STATE, social_params.flee_duration_ms)
-
-
-## One rumor, moved out of the target's pocket and into the caster's — and
-## stamped back onto the target as plain text, because the banner that reads it
-## is drawn by the body that gave the rumor up rather than by the one that took
-## it (the same receiving-end convention `_stamp_social` follows).
-func _extract_rumor(target: Actor) -> void:
-	var rumor := target.take_rumor()
-	_actor.rumors.append(rumor)
-	target.last_extracted_rumor_text = str(rumor.get("text", ""))
-
-
-## A break state is a change of focus as much as a change of behaviour, and
-## `attention_id` is what an observer's line reads — so the two move together.
-## `Actor.set_attention` (overridden on `EnemySquare` to also keep
-## `attack_target` in sync) owns what "focus" means for a given body, so this
-## has no reason to know which kind of `Actor` it is aiming.
-func _focus(target: Actor, on: Actor) -> void:
-	target.set_attention(on)
-
-
-## Who a betrayed body turns on: the nearest body on its own side — its own
-## disposition band — other than the deceiver, measured from the betrayed body
-## rather than from the deceiver, since it is the one that has to walk there. A
-## deceived square turns on another hostile; a deceived player turns on another
-## neutral body, never a monster (D-SOCIAL: a player's will breaks exactly as
-## any body's does). Same search `Actor.nearest_peer_in_range` already
-## generalizes for the player's aim and the enemy's own target search.
-func _nearest_ally_of(target: Actor) -> Actor:
-	var side := target.disposition_kind()
-	return target.nearest_peer_in_range(
-		INF, func(other: Actor) -> bool: return other == _actor or other.disposition_kind() != side
-	)
 
 
 ## `fired_skill_ids` rides the Event up the link so the oracle can credit those
