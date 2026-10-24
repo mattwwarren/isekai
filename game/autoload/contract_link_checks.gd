@@ -143,7 +143,7 @@ static func _validate_link_message(
 		TYPE_GRANT:
 			_validate_link_grant(payload, payload_where, errors, validate_skill, validate_motif)
 		TYPE_DEATH:
-			_validate_link_death(payload, payload_where, errors)
+			_validate_link_death(payload, payload_where, errors, known_verbs, known_damage_types)
 		TYPE_MEDITATE:
 			_validate_link_meditate(payload, payload_where, errors)
 		TYPE_REFRESH:
@@ -338,11 +338,22 @@ static func _validate_link_returned(payload: Variant, where: String, errors: Arr
 ## GDScript spelling, so `_validate_kept_skills` checks size and repeats by hand.
 ## `epoch` names the sending game process's own link epoch (#335), which the
 ## oracle folds into this frame's replay key — optional and never null too.
-static func _validate_link_death(payload: Variant, where: String, errors: Array) -> void:
+## `overkill`, `verb` and `damage_type` describe the killing blow (RFC 0013 S1,
+## D-OVERKILL): its damage over the HP the body had before it, at least 1.0 and
+## computed once by the authority; its verb; and its type, absent for an untyped
+## kill. A null is refused (`null` is not a number and not in either vocabulary).
+## The schema requires `overkill` and `verb`, but this validator only types them
+## until B2 (#799): `_report_persona_death` (`game/scenes/game_over_flow.gd`)
+## does not send them yet, so requiring them here would make
+## `EventSink.submit_death` refuse every death the game reports. B2 makes the
+## emitter send both and moves them into the required list.
+static func _validate_link_death(
+	payload: Variant, where: String, errors: Array, known_verbs: Array, known_damage_types: Array
+) -> void:
 	if not ContractChecks.shape(
 		payload,
 		["actor", "floor", "killer", "t_ms"],
-		[KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch"],
+		["overkill", "verb", "damage_type", KEPT_SKILLS_FIELD, BOUGHT_SLOT_FIELD, "epoch"],
 		where,
 		errors
 	):
@@ -351,6 +362,9 @@ static func _validate_link_death(payload: Variant, where: String, errors: Array)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.non_empty_string(payload, "killer", where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
+	ContractChecks.number(payload, "overkill", 1.0, INF, where, errors)
+	ContractChecks.enum_value(payload, "verb", known_verbs, where, errors)
+	ContractChecks.enum_value(payload, "damage_type", known_damage_types, where, errors)
 	_validate_kept_skills(payload, where, errors)
 	ContractChecks.bool_value(payload, BOUGHT_SLOT_FIELD, where, errors)
 	ContractChecks.non_empty_string(payload, "epoch", where, errors)

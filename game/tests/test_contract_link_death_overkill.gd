@@ -23,32 +23,38 @@ func _errors(extra: Dictionary) -> Array:
 
 
 func test_the_new_valid_death_fixtures_are_accepted() -> void:
-	ContractFixtures.assert_named_fixtures(
-		self,
-		"valid",
-		[
-			"70_death_overkill_untyped.json",
-			"71_death_overkill_typed.json",
-			"72_death_overkill_exact.json",
-		],
-		true
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"valid",
+			[
+				"70_death_overkill_untyped.json",
+				"71_death_overkill_typed.json",
+				"72_death_overkill_exact.json",
+			],
+			true
+		)
 	)
 
 
 func test_the_new_invalid_death_fixtures_are_rejected() -> void:
-	ContractFixtures.assert_named_fixtures(
-		self,
-		"invalid",
-		[
-			"100_death_overkill_below_one.json",
-			"101_death_overkill_null.json",
-			"102_death_overkill_not_a_number.json",
-			"103_death_verb_unknown.json",
-			"104_death_verb_null.json",
-			"105_death_damage_type_null.json",
-			"106_death_damage_type_unknown.json",
-		],
-		false
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"invalid",
+			[
+				"100_death_overkill_below_one.json",
+				"101_death_overkill_null.json",
+				"102_death_overkill_not_a_number.json",
+				"103_death_verb_unknown.json",
+				"104_death_verb_null.json",
+				"105_death_damage_type_null.json",
+				"106_death_damage_type_unknown.json",
+			],
+			false
+		)
 	)
 
 
