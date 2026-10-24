@@ -41,14 +41,15 @@ close re-checks floor 0 the same way, which heals a close cut off between its
 commit and that build; a swallowed build failure is acked and never resent,
 and only ``demo.seed_floor`` recovers it.
 
-**Folding** takes no host session at all (R9). Each of the four entry points
--- ``fold_events`` from ``link_service.ingest_events``, ``fold_death`` from the
-link's death frame, ``fold_rite`` from ``invention.service._grant``,
-``fold_shaped`` from the link's ``world_shaped`` frame -- hands its facts to
-one seam, ``_fold``, which opens a short-lived session of its own, commits,
-and swallows any failure into ``run_fold_failed``. A fold therefore never
-fails the ingest, the death, the grant or the frame it rides on, and can
-neither roll back nor expire anything the host holds.
+**Folding** takes no host session at all (R9). Each of the five entry points
+-- ``fold_events`` from ``link_service.ingest_events``, ``fold_death`` and
+``fold_kill`` from the link's death frame, ``fold_rite`` from
+``invention.service._grant``, ``fold_shaped`` from the link's ``world_shaped``
+frame -- hands its facts to one seam, ``_fold``, which opens a short-lived
+session of its own, commits, and swallows any failure into
+``run_fold_failed``. A fold therefore never fails the ingest, the death, the
+grant or the frame it rides on, and can neither roll back nor expire anything
+the host holds.
 
 **A shaping is claimed in the fold's own transaction** (RFC 0012 proposal A8,
 D-LEAN). A ``world_shaped`` frame is no Event, so no ingest has claimed it,
@@ -62,6 +63,15 @@ serializes on the run row -- rolls the transaction back, counts nothing and
 logs ``run_shaped_replayed``. No open run, a run closed under the lock, a
 zero-cell or non-player frame claim nothing; a failure rolls the claim back
 with the session, so the game's resend retries it.
+
+**A kill's weight is claimed the same way** (RFC 0013 A3, D-KILLS). A
+``death`` frame's persona and bravest facts are set-valued and folded
+unclaimed by ``fold_death``, but its weight -- the player's capped overkill --
+is the record's third counted fact. ``fold_kill`` folds it in a second fold of
+its own under the frame's ``"death_kill"`` replay key, claimed after the run
+lock exactly as ``fold_shaped``'s is, and a lost claim logs
+``run_kill_replayed``. Only a player's kill of a non-player body with both
+figures present (``run_record.kill_facts``) opens a session or claims anything.
 
 A fold is **routed** by world and body, never by connection (R3): the newest
 open run in the world whose bodies intersect the facts' bodies, else the
@@ -326,10 +336,35 @@ async def fold_death(world: str, death: DeathPayload) -> None:
     """Fold a persona's or a bravest's death, routed by its killer. Never raises; takes no host session.
 
     The killer is the body to route by: the victim's ``npc:`` or
-    ``enemy:miniboss:`` id is never one of a run's bodies. A replayed death
-    re-applies identical values, so it needs no ledger.
+    ``enemy:miniboss:`` id is never one of a run's bodies. It folds only the
+    death's set-valued facts: a replayed death re-applies identical values, so
+    it needs no ledger. The kill's counted weight is :func:`fold_kill`'s.
     """
     await _fold(world, {death.killer}, lambda: run_record.death_facts(death))
+
+
+async def fold_kill(world: str, death: DeathPayload, replay_key: str) -> None:
+    """Weigh one player's kill into the killer's run, once per ``replay_key``. Never raises; no host session.
+
+    RFC 0013 A3 (D-KILLS). Routed by the killer, like :func:`fold_death`, and
+    claimed like :func:`fold_shaped` (see the module docstring); a death
+    ``run_record.kill_facts`` makes nothing of -- not a player's kill, a
+    player's own death, a frame without its figures -- opens no session and
+    claims nothing. ``death.actor`` is the victim, so the replay log names the
+    killer as its ``actor``.
+    """
+    outcome = await _fold(world, {death.killer}, lambda: run_record.kill_facts(death), claim=replay_key)
+    if outcome is _Outcome.REPLAYED:
+        LOGGER.info(
+            "run_kill_replayed",
+            extra={
+                **get_logging_context(),
+                "world": world,
+                "actor": death.killer,
+                "replay_key": replay_key,
+                "victim": death.actor,
+            },
+        )
 
 
 async def fold_rite(world: str, actor: str, skill: Skill, motif_id: str) -> None:
@@ -485,7 +520,7 @@ async def _fold(
     costs nothing. Names are read from the floor documents before any lock, and
     the only lock taken is the target run's row, so this transaction never
     waits while holding anything else. ``claim``, when set, is a replay key
-    ``_apply`` claims under that lock (``fold_shaped``).
+    ``_apply`` claims under that lock (``fold_shaped``, ``fold_kill``).
 
     Returns what ``_apply`` did, or ``None`` when nothing reached it: no facts,
     no open run, or a failure.

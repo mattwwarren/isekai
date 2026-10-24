@@ -629,9 +629,7 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
         await backfill_service.schedule_backfill(session, world, message.payload)
     # Scheduled before the re-arm, which names a different body: the
     # killer's taunt fires, and the one who died has its own re-armed.
-    death_replay_key = _replay_key(
-        "death",
-        world,
+    death_key_parts = (
         message.payload.actor,
         message.payload.floor,
         message.payload.killer,
@@ -639,6 +637,7 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
         message.seq,
         *_epoch_parts(message.payload.epoch),
     )
+    death_replay_key = _replay_key("death", world, *death_key_parts)
     await taunt_service.schedule_taunt_for_death(session, world, message.payload)
     await taunt_service.rearm_taunt(
         session,
@@ -663,6 +662,10 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
     # The run's record: a persona killed, or a bravest bested by death. In a
     # session of its own, so nothing above is touched, and it never raises.
     await run_service.fold_death(world, message.payload)
+    # A player's kill also weighs its overkill into the record (RFC 0013 A3,
+    # D-KILLS): a counted fact, so it is claimed under a key of its own kind,
+    # never the "death" key `apply_player_death` claims for a player's death.
+    await run_service.fold_kill(world, message.payload, _replay_key("death_kill", world, *death_key_parts))
     fields: dict[str, Any] = {
         "actor": message.payload.actor,
         "floor": message.payload.floor,
