@@ -12,8 +12,9 @@ extends Node
 ##
 ## A plain child of `arena.tscn` reached as `arena.floor_spawner`, the same
 ## shape `FloorTransitions` and `FloorState` use. The arena still owns the floor
-## load, the roster and the population; this owns only the act of standing a
-## body up.
+## load and the triggers; this owns standing a floor's roster up: dispatching a
+## document's spawns, placing each body clear of the others, and standing up the
+## personas a refreshed document has gained.
 
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
@@ -45,7 +46,7 @@ const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## mints. Built from `ENEMY_SPAWN_KIND` so the id's kind segment and the payload
 ## kind cannot drift.
 const HOSTILE_ID_PREFIX := ENEMY_SPAWN_KIND + ":"
-## The step candidates `Arena._first_clear_position` tries, in order, from any
+## The step candidates `FloorSpawner._first_clear_position` tries, in order, from any
 ## spawn origin when a body already stands there. The entry room keeps its
 ## neutral social spawns one tile off the arrival point so the player's first
 ## physics tick does not resolve an overlap and look like unsolicited movement.
@@ -87,10 +88,9 @@ static func miniboss_actor_id(event_id: String) -> String:
 func spawn_actor_id(
 	spawn: Dictionary, room_id: String, entry: int, index: int, hostile: bool
 ) -> String:
-	var arena := _arena()
 	var persona_id: Variant = spawn.get("persona_id")
 	if not hostile and persona_id != null and not String(persona_id).is_empty():
-		return arena._npc_actor_id(String(persona_id))
+		return _npc_actor_id(String(persona_id))
 	var kind := ENEMY_SPAWN_KIND if hostile else NPC_SPAWN_KIND
 	return "%s:%s:%d:%d" % [kind, room_id, entry, index]
 
@@ -278,3 +278,212 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 	ActorAttributes.apply_spawn_block(enemy, boss)
 	(enemy as EnemySquare).resize_body(BOSS_BODY_PX)
 	return enemy
+
+
+## Hostiles become `EnemySquare`s and everything else an `NPCSquare`; `count` is
+## per entry, not per floor, so a document that asks for two bodies gets two.
+## Non-entry bodies stand in a row centred on their room a tile apart, and step
+## to the first clear spot when another body already stands there (#611). Entry
+## bodies use the safe candidate row so they cannot overlap the arriving player.
+## Positions are decided here, on the authority, from the document, the
+## dead-spawn record and the bodies already placed, and travel in the spawn
+## payload, which is how peers agree.
+##
+## Placement itself is `spawn_position_for`'s. A floor refilled by its leave
+## timer (D-ASCENT) re-enters through this same path rather than standing bodies
+## up beside it: a roster stood back up somewhere the build would not have put
+## it is a different floor wearing the same document.
+func _dispatch_spawns(doc: Dictionary) -> void:
+	var arena := _arena()
+	var personas := _by_id(doc["personas"])
+	var rumor_pool := _by_id(doc.get("rumors", []))
+	var spawns: Array = doc["spawns"]
+	var entry_room_id := _entry_room_id(doc)
+	for entry in spawns.size():
+		var spawn: Dictionary = spawns[entry]
+		var room_id := String(spawn["room"])
+		for index in int(spawn["count"]):
+			var hostile := String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND
+			var full_id := spawn_actor_id(spawn, room_id, entry, index, hostile)
+			# What was killed here stays killed. The floor document is the same
+			# on every descent, so without this the walk back down would be the
+			# same fight again.
+			if arena.floor_state.is_spawn_dead(arena.floor_index, full_id):
+				continue
+			var at := _spawn_position_for(spawn, index, entry_room_id, full_id)
+			if hostile:
+				var enemy := spawn_enemy(
+					at, int(spawn["telegraph_tier"]), full_id, String(spawn["archetype"])
+				)
+				arena._apply_spawn_toughness(enemy, spawn)
+				continue
+			_spawn_npc(at, personas.get(spawn["persona_id"], {}), full_id, rumor_pool)
+
+
+func _spawn_miniboss(at: Vector2, event: Dictionary) -> Actor:
+	var arena := _arena()
+	var event_id := String(event.get("id", ""))
+	var actor_id := FloorSpawner.miniboss_actor_id(event_id)
+	if arena.floor_state.is_spawn_dead(arena.floor_index, actor_id):
+		return null
+	var room_id := String(event.get("room", ""))
+	var enemy := spawn_enemy(
+		_first_clear_position(at + Vector2(52.0, 0.0), room_id, true, actor_id),
+		mini(arena.floor_index / 3 + 1, 6),
+		actor_id,
+		ContractVocabulary.BRAVEST_ARCHETYPE
+	)
+	if enemy == null:
+		return null
+	enemy.persona_name = String(event.get("name", ""))
+	enemy.hp_max = 80.0 + arena.floor_index * 20.0
+	enemy.hp = enemy.hp_max
+	enemy.will_max = float(event.get("will_max", 60.0 + arena.floor_index * 10.0))
+	enemy.will = enemy.will_max
+	(enemy as EnemySquare).resize_body(30.0)
+	return enemy
+
+
+## The floor's personas or its rumor pool, keyed for the id -> object resolution
+## `NPCSquare` does when a persona is applied (R4). One function for both,
+## because both are a list of objects with an `id` and nothing about the keying
+## differs.
+func _by_id(entries: Array) -> Dictionary:
+	var by_id: Dictionary = {}
+	for entry: Dictionary in entries:
+		by_id[entry["id"]] = entry
+	return by_id
+
+
+## The one place that mints a persona-backed NPC's `actor_id`, so a change to
+## the composite's shape cannot land in `FloorSpawner.spawn_actor_id` without
+## also landing in `apply_refresh` — both key off this exact string when
+## matching against `_dispatch_spawns`-minted bodies and the oracle's own
+## death/teaching lookups.
+func _npc_actor_id(persona_id: String) -> String:
+	return "npc:%s" % persona_id
+
+
+## Stands up the personas a refreshed document has gained, and nothing else.
+##
+## Deliberately not a rebuild: `build_floor` tears down every body on the floor,
+## which mid-fight would be far worse than a stale roster. A persona already
+## spawned is skipped, and one already killed stays dead — the same
+## `FloorState` dead-spawn record that survives a descent.
+func apply_refresh(doc: Dictionary) -> void:
+	var arena := _arena()
+	if not arena.is_multiplayer_authority() or int(doc["floor"]) != arena.floor_index:
+		return
+	var personas := _by_id(doc["personas"])
+	var rumor_pool := _by_id(doc.get("rumors", []))
+	var standing := _spawned_npc_ids()
+	var spawns: Array = doc["spawns"]
+	for entry in spawns.size():
+		var spawn: Dictionary = spawns[entry]
+		var persona_id: Variant = spawn.get("persona_id")
+		if persona_id == null or String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND:
+			continue
+		var full_id := _npc_actor_id(String(persona_id))
+		if standing.has(full_id) or arena.floor_state.is_spawn_dead(arena.floor_index, full_id):
+			continue
+		var center: Vector2 = arena.floor_state.room_centers.get(
+			String(spawn["room"]), Vector2.ZERO
+		)
+		var room_id := String(spawn["room"])
+		_spawn_npc(
+			_spawn_position_for_room(room_id, center, full_id, true),
+			personas.get(persona_id, {}),
+			full_id,
+			rumor_pool
+		)
+
+
+func _entry_room_id(doc: Dictionary) -> String:
+	for room: Dictionary in doc.get("rooms", []):
+		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
+			return String(room["id"])
+	return ""
+
+
+## Where one body of a spawn entry stands. `entry_room_id` is a caller-hoisted
+## argument rather than a re-derive-per-call: `_dispatch_spawns` calls this once
+## per body in a loop, and `_entry_room_id` is an O(rooms) scan over the floor
+## document.
+func _spawn_position_for(
+	spawn: Dictionary, index: int, entry_room_id: String, actor_id: String
+) -> Vector2:
+	var arena := _arena()
+	var room_id := String(spawn["room"])
+	var center: Vector2 = arena.floor_state.room_centers.get(room_id, Vector2.ZERO)
+	if room_id == entry_room_id:
+		return _spawn_position_for_room(room_id, center, actor_id)
+	var count := int(spawn["count"])
+	var row_position := center + Vector2((index - (count - 1) / 2.0) * Arena.TILE_PX, 0.0)
+	return _first_clear_position(row_position, room_id, true, actor_id)
+
+
+## A room's stand-point for a body that has no row of its own. The entry room is
+## a safe-room concern rather than the generic centred row: the player arrives at
+## the centre, and CharacterBody2D collision resolution moves an overlapping
+## player even when its input and velocity are both zero, so entry candidates
+## stay tile-spaced from the player and from one another. Elsewhere the centre is
+## the answer, unless `avoid_standing_bodies` asks for the first clear spot from
+## it. The boss leaves it false: it stands at its room's centre by design.
+func _spawn_position_for_room(
+	room_id: String, center: Vector2, actor_id := "", avoid_standing_bodies := false
+) -> Vector2:
+	var arena := _arena()
+	var entry_room_id := _entry_room_id(arena.floor_state.floor_doc)
+	if room_id == entry_room_id:
+		return _first_clear_position(center, room_id, false, actor_id)
+	if avoid_standing_bodies:
+		return _first_clear_position(center, room_id, true, actor_id)
+	return center
+
+
+## The #153 rule, as a predicate: no body stands within a tile of `spot`.
+func _is_spot_clear(spot: Vector2) -> bool:
+	var arena := _arena()
+	for child in arena.actors.get_children():
+		if child is Actor and (child as Actor).global_position.distance_to(spot) < Arena.TILE_PX:
+			return false
+	return true
+
+
+## The first candidate from `origin` that no body stands within a tile of, tried
+## in `FloorSpawner.ENTRY_SPAWN_OFFSETS` order. `include_origin` is the mode: true
+## tries `origin` itself first and keeps every candidate inside its room (any
+## room); false is the entry room's rule, where `origin` is the arrival point and
+## is never a candidate. The warning names a spot that ran out of candidates; the
+## body is still placed, never dropped.
+func _first_clear_position(
+	origin: Vector2, room_id: String, include_origin: bool, actor_id: String
+) -> Vector2:
+	var arena := _arena()
+	if include_origin and _is_spot_clear(origin):
+		return origin
+	var rect: Rect2 = arena.floor_state.room_rects.get(room_id, Rect2())
+	var bounded := include_origin and rect.has_area()
+	var bounds := rect.grow(-Arena.TILE_PX * 0.5)
+	for offset: Vector2 in FloorSpawner.ENTRY_SPAWN_OFFSETS:
+		var candidate := origin + offset
+		if bounded and not bounds.has_point(candidate):
+			continue
+		if _is_spot_clear(candidate):
+			return candidate
+	push_warning("arena: no clear spot in %s for %s" % [room_id, actor_id])
+	if include_origin:
+		return origin
+	return origin + FloorSpawner.ENTRY_SPAWN_OFFSETS[0]
+
+
+## Which NPC bodies are on the floor right now, read off the tree rather than
+## tracked in a field: the tree is the thing that would have to be wrong for a
+## duplicate to appear, so asking it directly cannot go stale.
+func _spawned_npc_ids() -> Dictionary:
+	var arena := _arena()
+	var ids: Dictionary = {}
+	for child in arena.actors.get_children():
+		if child is NPCSquare:
+			ids[(child as NPCSquare).actor_id] = true
+	return ids

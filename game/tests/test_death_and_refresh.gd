@@ -256,7 +256,7 @@ func test_apply_refresh_spawns_only_personas_it_has_not_already_seen() -> void:
 	_arena.build_floor(_floor_doc())
 	var before := _npc_ids()
 
-	_arena.apply_refresh(_floor_doc_with_replacement())
+	_arena.floor_spawner.apply_refresh(_floor_doc_with_replacement())
 
 	var after := _npc_ids()
 	assert_int(after.size()).is_equal(before.size() + 1)
@@ -267,7 +267,7 @@ func test_apply_refresh_carrying_nothing_new_spawns_nothing() -> void:
 	_arena.build_floor(_floor_doc())
 	var before := _npc_ids()
 
-	_arena.apply_refresh(_floor_doc())
+	_arena.floor_spawner.apply_refresh(_floor_doc())
 
 	assert_array(_npc_ids()).is_equal(before)
 
@@ -284,7 +284,7 @@ func test_apply_refresh_does_not_stand_a_dead_persona_back_up() -> void:
 	# be counted as leaks. Nothing else holds a reference to it by this point.
 	npc.free()
 
-	_arena.apply_refresh(_floor_doc())
+	_arena.floor_spawner.apply_refresh(_floor_doc())
 
 	assert_array(_npc_ids()).not_contains(["npc:persona:0:0"])
 

@@ -202,7 +202,7 @@ func test_a_build_reseeds_the_baseline_and_keeps_the_floors_cells_and_a_refresh_
 	_arena.build_floor(doc)
 	_overlay.write_cells([CELL], "chill", 10, -1)
 
-	_arena.apply_refresh(TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0))
+	_arena.floor_spawner.apply_refresh(TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0))
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL))).is_equal("chill")
 	assert_that(_overlay.terrain_at(Vector2.ZERO)).is_equal("heat")
 

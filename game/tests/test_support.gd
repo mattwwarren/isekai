@@ -288,7 +288,7 @@ static func make_persona(persona_id: String, name: String) -> Dictionary:
 
 
 ## One floor-document `spawns` entry for an anonymous hostile body, the shape
-## `Arena._dispatch_spawns` reads. `persona_id` is present and null rather than
+## `FloorSpawner._dispatch_spawns` reads. `persona_id` is present and null rather than
 ## absent: the floor schema requires the key on every spawn and lets only its
 ## value be null, which is what an anonymous body is.
 ##
