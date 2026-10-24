@@ -196,6 +196,7 @@ class TestDeterminismAndKeys:
 
 
 class TestTheGate:
+    @pytest.mark.usefixtures("spawn_attributes_off")
     def test_the_field_functions_derive_with_the_gate_off(self) -> None:
         """The gate is the callers' decision; the derivation itself never reads it."""
         assert stat_block.derivation_enabled() is False
@@ -256,8 +257,8 @@ class TestTheFreshBody:
     so at the shipped 50 baseline the opening hostiles are AHEAD of a fresh
     player. That does not hold D-FODDER for a fresh body. This ticket keeps 50
     and reports both baselines; retuning toward the fresh body is the
-    operator's choice before enabling ``ISEKAI_SPAWN_ATTRIBUTES``, not this
-    ticket's.
+    a separate tuning decision, now that ``ISEKAI_SPAWN_ATTRIBUTES`` ships on
+    (RFC 0013 A1), not this ticket's.
     """
 
     def test_a_fresh_body_is_six_equal_untrained_values_below_the_base(self) -> None:

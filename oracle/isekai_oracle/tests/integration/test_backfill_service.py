@@ -526,6 +526,7 @@ class TestTheReplacementsStatBlock:
         assert "resist" not in spawn
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("spawn_attributes_off")
     async def test_with_the_gate_off_neither_carries_a_key(
         self, session: AsyncSession, serve_persona: Callable[..., StubClient]
     ) -> None:

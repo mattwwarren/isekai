@@ -82,6 +82,7 @@ async def _legacy_row(session: AsyncSession, world: str, floor: int, rotation: i
 
 
 class TestRotationZeroIsUntouched:
+    @pytest.mark.usefixtures("spawn_attributes_off")
     @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))
     async def test_a_stored_rotation_zero_floor_is_the_golden_document(
         self, session: AsyncSession, floor: int, golden: str
