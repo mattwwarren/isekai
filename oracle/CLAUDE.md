@@ -453,6 +453,19 @@ of them instead: `X-Isekai-Token`, checked against the `ORACLE_TOKEN` setting
 by `core/auth.py`'s `require_isekai_token`. Empty disables the check for local
 development and warns at startup. C1's socket handshake reuses the same token.
 
+The `death` frame's `overkill`, `verb` and `damage_type` (RFC 0013 S1, #793,
+D-OVERKILL) are a reader-first boundary of the same kind. Deploy the oracle on
+every instance before any game build sends the fields (B2, #799):
+`DeathPayload` is `extra="forbid"`, so an older oracle refuses the frame, and a
+refused `death` can close-loop the link. `death` is the trusted wipe signal
+behind a run's death close and the wheel's turn (RFC 0010 D-RUN, D-WHEEL) and
+feeds the run's record (`run_service.fold_death`), so a refused death also
+stalls the run's close. The schema requires `overkill` and `verb`, but the
+model leaves both optional so a frame from a game build that predates the
+change still ingests; A3 (#800) must read an absent figure as "no figure".
+`contract/README.md` "Overkill, the killing verb and damage type on `death`"
+records it.
+
 ## D-LLM: recorded models only
 
 Live mode targets LM Studio's OpenAI-compatible endpoint with qwen3.8-27b

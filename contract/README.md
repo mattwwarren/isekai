@@ -57,6 +57,38 @@ for a resend of an earlier one. It rides the frame, not the `hello`, so a
 resend carries the identical value on whichever connection it lands. Absent
 means a game from before #335; it is never null.
 
+Overkill, the killing verb and damage type on `death` (RFC 0013 S1, #793):
+every hostile death is reported, not only a persona-backed one's and not only
+the bravest's, and the report describes the killing blow (D-OVERKILL).
+`overkill` is the blow's damage over the HP the body had before it, a number
+never below 1.0 (1.0 is an exact kill) with no maximum on the wire; the cap the
+run's record applies is the oracle's tuning (A3, #800). It is computed once by
+the authority at the death edge (D-AUTH), and a remote client never computes
+it. `verb` is the blow's verb, one of the thirteen (`common.json`
+`$defs.verb`). `damage_type` is the type the blow carried (`common.json`
+`$defs.damage_type`, `dark` and `light` reserved but valid), absent for an
+untyped kill and never null.
+
+The three readers hold the pair to different bars on purpose. The schema
+requires `overkill` and `verb` on a new message. The oracle's `DeathPayload`
+leaves both optional, so a frame from a game build that predates RFC 0013
+still ingests and A3 reads the absent figure as "no figure". The game's
+validator types both but tolerates their absence until B2 (#799), because the
+game's emitter (`_report_persona_death`) does not send them yet; B2 makes it
+send them and flips the game validator to require them. Every fixture carries
+the pair, so no invalid fixture omits either key: the oracle model would call
+such a frame valid while the schema called it invalid, and the matrices would
+drift. A pre-RFC-0013 frame is exercised only by the oracle's model-level test
+(`test_link_message_death_overkill.py`).
+
+The rolling deploy is reader-first. Ship the oracle on every instance before
+any game build sends the fields: `DeathPayload` is `extra="forbid"`, so an
+older oracle refuses a `death` carrying them, and a refused frame can
+close-loop the link (as "Capabilities on hello" records). `death` is the
+trusted wipe signal behind a run's death close and the wheel's turn (RFC 0010
+D-RUN, D-WHEEL) and it feeds the run's record (`run_service.fold_death`), so a
+refused death also stalls the run's close.
+
 `offer_status` travels oracle-to-game only and tells the game where an offer
 it asked for stands while it waits: `offer_id`, a `state` of `queued`,
 `thinking` or `validating`, and an optional `latency_ms`. `latency_ms` is the
@@ -681,7 +713,9 @@ schema:
 - `_reason` — annotation, stripped by both loaders.
 - `skills` — `{id: proficiency}`, every skill the body holds, in grant order.
 - `body` — `{slots, unlocked, last_seen_floor}`, the body before the death.
-- `death` — the whole `death` link frame the game sends.
+- `death` — the whole `death` link frame the game sends. It carries
+  `overkill` and `verb` like every death fixture (RFC 0013 S1, the `death`
+  paragraphs above).
 - `refresh` — the whole `refresh` link frame the oracle sends after the ack.
 - `kept` — the ids the oracle kept, in named order. It is the one stated
   expectation both sides assert; neither recomputes it from `named` and
