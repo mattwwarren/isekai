@@ -37,8 +37,8 @@ scripts/game-tests.sh -a tests/test_networking_authority.gd \
 ```
 
 This covers both the visible D-pad behavior and the late-join ordering bug. The
-2026-09-19 run passed 39/39 cases. The adjacent floor/spawn/battle suites also
-passed 52/52 cases:
+runner's own summary reports the case total; no count is pinned here, because
+it drifts with every suite change. The adjacent floor/spawn/battle suites:
 
 ```bash
 scripts/game-tests.sh \
