@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 # `hp_max`, `will_max` and `ManaComponent:mana_params:max_mana` already carry
 # the maxima it moves. A client never applies, expires or clears one itself
 # (`ActorAttributes.is_replica`). Entries are keyed on the body, never on a
-# peer (RFC 0012 proposal D-SAME, not yet in ARCHITECTURE.md). Player-scoped:
+# peer (D-SAME in ARCHITECTURE.md). Player-scoped:
 # the hostile scene replicates neither list nor `max_mana`, which D-AUTH makes
 # harmless.
 #

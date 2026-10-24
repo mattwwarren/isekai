@@ -50,7 +50,7 @@ func test_rotation_ops_and_clamp_match_the_schema() -> void:
 	assert_float(-ContractRotationChecks.MAX_SHIFT).is_equal(float(shift["minimum"]))
 
 
-## The lean's clamps (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) are
+## The lean's clamps (D-LEAN in ARCHITECTURE.md) are
 ## defined once on `ContractRotationChecks` and must be the schema's, and its
 ## ambient types the vocabulary's: the game reads them from common.json.
 func test_lean_clamps_and_types_match_the_schema() -> void:

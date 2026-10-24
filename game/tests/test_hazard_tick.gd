@@ -9,8 +9,8 @@ class FrameRecorder:
 		frames.append(payload)
 
 
-## Typed hazards (RFC 0012 B10; D-OVERLAY, D-TYPE and D-GAP are RFC 0012
-## proposals, not yet in ARCHITECTURE.md): once per beat (D-CLOCK), every
+## Typed hazards (RFC 0012 B10; D-OVERLAY, D-TYPE and D-GAP are in
+## ARCHITECTURE.md): once per beat (D-CLOCK), every
 ## targetable body standing on a hazardous overlay cell takes damage of that
 ## cell's type, on the authority only (D-AUTH). The cases drive
 ## `HazardTick.after_beat` directly or through the real turn-consuming decision
