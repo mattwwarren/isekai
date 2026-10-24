@@ -8,8 +8,8 @@ extends RefCounted
 ## `VerbController._apply` calls `resolve` for its strike branch and
 ## `VerbController._resolve` calls `stamp` on the strike's Event.
 ##
-## Typed strikes (RFC 0012 B4, D-TYPE, an RFC 0012 proposal not yet in
-## ARCHITECTURE.md): a landed blow's HP damage is multiplied by 1 minus the
+## Typed strikes (RFC 0012 B4, D-TYPE in ARCHITECTURE.md):
+## a landed blow's HP damage is multiplied by 1 minus the
 ## target's resistance to the strike's type. `damage_type` here is always the
 ## engine type (`Attack.engine_type`), so a disabled type arrives as "" and the
 ## strike is untyped. An untyped strike's damage line is not multiplied at all.

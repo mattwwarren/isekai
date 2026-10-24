@@ -32,8 +32,8 @@ const SHAPE_DURATION_TICKS_MAX := 14000
 const SHAPE_RADIUS_OUTSIDE_RANGE := "shape_radius_outside_range (1..12)"
 const SHAPE_DURATION_OUTSIDE_RANGE := "shape_duration_outside_range (700..14000)"
 const SHAPE_INTENSITY_OUTSIDE_SCALE := "shape_intensity_outside_scale (1..100)"
-## Effect time in the acting body's own turns (RFC 0012 A6; RFC 0012 proposal
-## D-TICKS, not yet in ARCHITECTURE.md), inclusive. A timed `duration` is
+## Effect time in the acting body's own turns (RFC 0012 A6; D-TICKS in
+## ARCHITECTURE.md), inclusive. A timed `duration` is
 ## `{"turns": n}`; also written in `common.json#/$defs/duration` and the oracle's
 ## `contract/common.py`. A chain's `window_turns` has a minimum and no maximum,
 ## as `effect.json#/$defs/chain_effect` says.
