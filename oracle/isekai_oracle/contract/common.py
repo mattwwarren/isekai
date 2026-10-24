@@ -185,8 +185,7 @@ validator, the sim and the schema read this as
 
 Defined here, beside ``DamageType``, rather than in ``skills.clamps``:
 ``balance`` reads it, and ``balance`` imports nothing from ``skills``
-(``skills`` imports ``balance`` for the hold fraction, RFC 0012 proposal
-D-NET, not yet in ARCHITECTURE.md).
+(``skills`` imports ``balance`` for the hold fraction, D-NET in ARCHITECTURE.md).
 """
 
 
@@ -289,7 +288,7 @@ class ContractModel(BaseModel):
 
 
 DURATION_TURNS_MIN = 1
-"""A timed duration's lower bound, inclusive (RFC 0012 A6; RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md).
+"""A timed duration's lower bound, inclusive (RFC 0012 A6; D-TICKS in ARCHITECTURE.md).
 
 Turns of the acting body's own. Written in three places: ``common.json``'s
 ``duration``, this module, and ``contract_loader.gd``. A unit test ties the

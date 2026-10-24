@@ -3,8 +3,8 @@
 This extends D-GEN and D-BACKLASH a third time: verbs are fixed, effects are a
 grammar, backlashes are a grammar, and world moves are a grammar. A reply is
 ``{"moves": [...]}``, and anything outside the grammar refuses the whole reply.
-Three ops ship, ``roster_mix``, ``add_standing`` and ``lean`` (RFC 0012
-proposal D-LEAN, not yet in ARCHITECTURE.md). Extra rooms, a changed respawn
+Three ops ship, ``roster_mix``, ``add_standing`` and ``lean`` (D-LEAN in
+ARCHITECTURE.md). Extra rooms, a changed respawn
 timer, a new floor event, a second stair and a named boss lineage are refused
 until a later RFC adds them. How many moves one rotation may carry is a
 budget, not part of this shape.
@@ -32,7 +32,7 @@ ROSTER_SHIFT_LIMIT = 0.25
 """The clamp on ``roster_mix.shift``, inclusive at both ends."""
 
 LEAN_INTENSITY_MIN = 1
-"""A lean's lowest ambient intensity, inclusive (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md).
+"""A lean's lowest ambient intensity, inclusive (D-LEAN in ARCHITECTURE.md).
 
 Tuning, and a strict subset of S4's ambient bound (``common.WORLD_INTENSITY_MIN``
 to ``WORLD_SCALE_MAX``, 1 to 100). Written in four places: ``rotation.json``'s
@@ -80,7 +80,7 @@ class AddStanding(ContractModel):
 class LeanAmbient(ContractModel):
     """A floor's standing type and intensity as a lean sets them.
 
-    RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md:
+    D-LEAN (ARCHITECTURE.md):
     ``floor.Ambient`` with the intensity narrowed to the lean's clamp. Both
     keys together. ``damage_type`` is any of the contract's five; which of them
     a reply may carry is ``floors.rotation_moves``', not the contract's.
@@ -91,7 +91,7 @@ class LeanAmbient(ContractModel):
 
 
 class Lean(ContractModel):
-    """Set a later floor's standing ambient and its resilience (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md).
+    """Set a later floor's standing ambient and its resilience (D-LEAN in ARCHITECTURE.md).
 
     Applied by the floor generator when the rotation's floors are built, never
     to a stored floor. At least one of ``ambient`` and ``resilience`` is
