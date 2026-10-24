@@ -10,7 +10,7 @@ extends GdUnitTestSuite
 ## point — a real `Stairs` overlap, the real gate, the real load path.
 ##
 ## The floor's roster and its boss are recorded dead before it is built
-## (`TestSupport.record_roster_dead`), so this suite pays for the walking and the
+## (`FloorFixtures.record_roster_dead`), so this suite pays for the walking and the
 ## question, not for the fighting: `test_full_run_bot_bossless_descent.gd` owns
 ## combat on the same descent path.
 ##
@@ -39,7 +39,7 @@ func before_test() -> void:
 	add_child(_arena)
 	_arena.run_state.start_run(1)
 	_arena.floor_loader.configure("", _WORLD, "", _LOCAL_SEED)
-	TestSupport.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR)
+	FloorFixtures.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR)
 	_arena.floor_loader.load_floor(RunBottom.BOTTOM_FLOOR)
 	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR)
 	assert_bool(_arena.floor_state.floor_doc.has("boss")).is_true()

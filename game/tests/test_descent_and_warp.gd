@@ -121,7 +121,7 @@ func test_party_descent_does_not_bounce_back_up_on_entry_collision() -> void:
 
 	assert_bool(_stairs().touch(_player)).is_true()
 	assert_int(_arena.floor_index).is_equal(1)
-	var stairs_up := TestSupport.find_stairs_up(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	assert_object(stairs_up).is_not_null()
 
 	await _settle_physics()
@@ -227,14 +227,14 @@ func test_warping_twice_before_either_resolves_leaves_one_pending_entry() -> voi
 func test_stairs_up_do_not_exist_on_floor_zero() -> void:
 	assert_int(_arena.floor_index).is_equal(0)
 	(
-		assert_object(TestSupport.find_stairs_up(_arena))
+		assert_object(FloorFixtures.find_stairs_up(_arena))
 		. override_failure_message("floor zero was given stairs up to nowhere")
 		. is_null()
 	)
 
 	_arena.floor_loader.load_floor(1)
 
-	var stairs_up := TestSupport.find_stairs_up(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	assert_object(stairs_up).is_not_null()
 	if stairs_up == null:
 		return
@@ -253,7 +253,7 @@ func test_taking_stairs_up_from_floor_two_builds_floor_one_and_places_the_player
 	_arena.floor_loader.load_floor(2)
 	assert_int(_arena.floor_index).is_equal(2)
 
-	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
+	assert_bool(FloorFixtures.find_stairs_up(_arena).touch(_player)).is_true()
 
 	assert_int(_arena.floor_index).is_equal(1)
 	assert_str(_arena.last_floor_error()).is_empty()
@@ -290,7 +290,7 @@ func test_arriving_on_a_new_floor_via_descent_does_not_immediately_trigger_its_o
 ## is clear, so a body put exactly on it would be sent straight back down.
 func test_arriving_by_stairs_up_does_not_immediately_take_the_stairs_back_down() -> void:
 	_arena.floor_loader.load_floor(2)
-	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
+	assert_bool(FloorFixtures.find_stairs_up(_arena).touch(_player)).is_true()
 	assert_int(_arena.floor_index).is_equal(1)
 	_clear_the_floor()
 	assert_bool(_arena.is_floor_cleared()).is_true()
@@ -319,7 +319,10 @@ func test_walking_out_of_the_entry_rooms_west_door_does_not_take_the_stairs_up()
 		. override_failure_message("standing in the west doorway took the stairs up")
 		. is_equal(2)
 	)
-	assert_bool(TestSupport.find_stairs_up(_arena).get_overlapping_bodies().has(_player)).is_false()
+	(
+		assert_bool(FloorFixtures.find_stairs_up(_arena).get_overlapping_bodies().has(_player))
+		. is_false()
+	)
 
 
 func test_standing_one_tile_inside_the_west_door_does_not_take_the_stairs_up() -> void:
@@ -330,14 +333,17 @@ func test_standing_one_tile_inside_the_west_door_does_not_take_the_stairs_up() -
 	await _settle_overlaps()
 
 	assert_int(_arena.floor_index).is_equal(2)
-	assert_bool(TestSupport.find_stairs_up(_arena).get_overlapping_bodies().has(_player)).is_false()
+	(
+		assert_bool(FloorFixtures.find_stairs_up(_arena).get_overlapping_bodies().has(_player))
+		. is_false()
+	)
 
 
 ## The node sits where `FloorTransitions.stairs_up_position` says, so the helper
 ## the geometry suite measures is the one that placed it.
 func test_the_built_stairs_up_stand_where_the_placement_helper_puts_them() -> void:
 	_build_floor_two_with_a_west_door()
-	var stairs_up := TestSupport.find_stairs_up(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	assert_object(stairs_up).is_not_null()
 	if stairs_up == null:
 		return
@@ -352,7 +358,7 @@ func test_the_built_stairs_up_stand_where_the_placement_helper_puts_them() -> vo
 ## ungated (D-ASCENT), and only its position moved.
 func test_walking_onto_the_stairs_up_still_ascends() -> void:
 	_build_floor_two_with_a_west_door()
-	var stairs_up := TestSupport.find_stairs_up(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	assert_object(stairs_up).is_not_null()
 	if stairs_up == null:
 		return
@@ -377,7 +383,7 @@ func test_an_ascent_logs_the_touch_and_then_the_ascend() -> void:
 	_arena.floor_loader.load_floor(2)
 	_capture = TestSupport.start_log_capture()
 
-	assert_bool(TestSupport.find_stairs_up(_arena).touch(_player)).is_true()
+	assert_bool(FloorFixtures.find_stairs_up(_arena).touch(_player)).is_true()
 
 	(
 		assert_array(

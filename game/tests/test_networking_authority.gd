@@ -252,7 +252,7 @@ func test_a_remote_peer_builds_the_checkpoint_marker() -> void:
 	_net.server_arena.build_floor(floor_doc)
 
 	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
-	var client_checkpoint := TestSupport.find_checkpoint(_net.client_arena)
+	var client_checkpoint := FloorFixtures.find_checkpoint(_net.client_arena)
 	assert_object(client_checkpoint).is_not_null()
 	if client_checkpoint == null:
 		return

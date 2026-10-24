@@ -3,7 +3,8 @@ extends RefCounted
 
 ## Shared construction for the B1 suites. Not a test suite itself — gdUnit4
 ## only collects `GdUnitTestSuite` subclasses. The stub oracle link and its
-## frame builders live in `LinkSupport`.
+## frame builders live in `LinkSupport`, the floor-document fixtures in
+## `FloorFixtures`, and the whole-tree source sweeps' walk in `SourceSweep`.
 
 const PLAYER_SCENE := "res://scenes/player_actor.tscn"
 const ENEMY_SCENE := "res://scenes/enemy_square.tscn"
@@ -15,9 +16,10 @@ const ARENA_SCENE := "res://scenes/arena.tscn"
 ## measure from it (layout bounds, spawn-order regression, approach budget) need
 ## the calibration value, not the bootstrap wiring that used to carry it.
 const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
-## `FloorSpawner.spawn_actor_id`'s id for the one hostile `make_hostile_spawn("room:1",
-## 0, 1, ...)` puts in `room:1`'s first entry and first index -- the fixture
-## `make_two_room_floor_doc` (`test_meditation.gd`, `test_neutral_ground.gd`,
+## `FloorSpawner.spawn_actor_id`'s id for the one hostile
+## `FloorFixtures.make_hostile_spawn("room:1", 0, 1, ...)` puts in `room:1`'s first
+## entry and first index -- the fixture `FloorFixtures.make_two_room_floor_doc`
+## (`test_meditation.gd`, `test_neutral_ground.gd`,
 ## `test_downed_ratchet.gd`) and `test_floor_respawn.gd` build with that exact call.
 ## Hoisted here once the three had each redefined it identically, so a mint-side
 ## format change is one constant to fix rather than three fixtures to notice
@@ -56,43 +58,6 @@ const BASE_DODGE_COOLDOWN_TURNS := 1
 
 ## Bumped once per `add_hostile_group` call so every call mints fresh ids.
 static var _hostile_group_ordinal := 0
-
-
-## Every `.gd` file under `path`, appended to `found`, except anything under a
-## `skipped` prefix. The whole-tree source sweeps (`test_no_wall_clock_in_gameplay`,
-## `test_verb_id_literals`) share this walk.
-static func collect_gd_files(path: String, skipped: Array, found: Array[String]) -> void:
-	for skipped_path: String in skipped:
-		if path.begins_with(skipped_path):
-			return
-	var dir := DirAccess.open(path)
-	if dir == null:
-		return
-	for file_name: String in dir.get_files():
-		if file_name.ends_with(".gd"):
-			found.append(path.path_join(file_name))
-	for dir_name: String in dir.get_directories():
-		collect_gd_files(path.path_join(dir_name), skipped, found)
-
-
-## `[code, comment]`: everything before the first `#` outside a string literal,
-## and everything from it on (empty when the line has none).
-static func split_comment(line: String) -> Array[String]:
-	var quote := ""
-	var index := 0
-	while index < line.length():
-		var character := line[index]
-		if not quote.is_empty():
-			if character == "\\":
-				index += 1
-			elif character == quote:
-				quote = ""
-		elif character == '"' or character == "'":
-			quote = character
-		elif character == "#":
-			return [line.substr(0, index), line.substr(index)]
-		index += 1
-	return [line, ""]
 
 
 static func make_player(actor_id: String = "player:test") -> PlayerActor:
@@ -287,76 +252,6 @@ static func make_persona(persona_id: String, name: String) -> Dictionary:
 	}
 
 
-## One floor-document `spawns` entry for an anonymous hostile body, the shape
-## `FloorSpawner._dispatch_spawns` reads. `persona_id` is present and null rather than
-## absent: the floor schema requires the key on every spawn and lets only its
-## value be null, which is what an anonymous body is.
-##
-## The toughness defaults are `Actor`'s own, so a suite that does not care about
-## D-FODDER reads as it always did. A suite asserting the document's toughness
-## actually reaches the body must pass values that are *not* the defaults,
-## or the assertion passes whether or not anything reads the spawn entry.
-static func make_hostile_spawn(
-	room_id: String = "room:0",
-	telegraph_tier: int = 0,
-	count: int = 1,
-	hp_max: int = 100,
-	strike_power: int = 12
-) -> Dictionary:
-	return {
-		"room": room_id,
-		"actor_kind": "hostile",
-		"archetype": "husk",
-		"telegraph_tier": telegraph_tier,
-		"count": count,
-		"persona_id": null,
-		"hp_max": hp_max,
-		"strike_power": strike_power,
-	}
-
-
-## Floor `floor`'s two-room document: an entry room and a chamber, one hostile
-## in the chamber. The checkpoint stands in the entry room on purpose: on floor
-## zero that is the hub (D-HUB), which is the only place a meditation lands
-## before a floor has been cleared. The hostile stands a room away so it cannot
-## put the player in combat by proximity alone.
-static func make_two_room_floor_doc(floor: int) -> Dictionary:
-	return {
-		"id": "floor:test:%d" % floor,
-		"world": "test",
-		"floor": floor,
-		"seed": 1,
-		"rooms":
-		[
-			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
-			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
-		],
-		"edges": [["room:0", "room:1"]],
-		"spawns": [make_hostile_spawn("room:1", 0, 1)],
-		"personas": [],
-		"rumors": [],
-		"checkpoint": "room:0",
-		"heal_on_kill": 1.0,
-		"stairs_room": "room:1",
-		"respawn_after_ticks": 300_000,
-	}
-
-
-## The checkpoint on the floor currently built into `arena`, or null. Three
-## suites had each grown their own identical private copy of this lookup; a
-## fourth belongs here rather than beside them.
-static func find_checkpoint(arena: Arena) -> Checkpoint:
-	return arena.find_child("Checkpoint", true, false) as Checkpoint
-
-
-## The stairs up on the floor currently built into `arena`, or null on floor
-## zero, which has none (D-ASCENT). Sibling of `find_checkpoint`, and named
-## rather than matched: `"Stairs"` is the way down and a pattern that caught both
-## would answer the wrong question.
-static func find_stairs_up(arena: Arena) -> StairsUp:
-	return arena.find_child("StairsUp", true, false) as StairsUp
-
-
 ## The silent counterpart to `ContractFixtures.load_doc`, which asserts through the suite:
 ## promoted here so the three floor suites do not each hand-roll fixture I/O.
 ## Returns an empty dictionary when the path is unreadable or not an object —
@@ -370,38 +265,6 @@ static func make_floor_doc(path: String) -> Dictionary:
 	if not parsed is Dictionary:
 		return {}
 	return parsed
-
-
-## `floor`'s hostiles and any boss, fallen under `_dispatch_spawns`' ids, as `_load_local` reads it.
-static func record_roster_dead(arena: Arena, floor: int) -> void:
-	var loader := arena.floor_loader
-	var doc := make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % floor)
-	if doc.is_empty():
-		assert(loader._local_seed != 0, "configure the loader's seed: 0 falls back to the world's")
-		doc = LocalFloorGenerator.build(loader._world_id, floor, loader._local_seed)
-	if doc.has("boss"):
-		arena.floor_state.record_dead_spawn(floor, FloorSpawner.BOSS_ACTOR_ID)
-	for entry: int in doc["spawns"].size():
-		var spawn: Dictionary = doc["spawns"][entry]
-		var hostile: bool = spawn["actor_kind"] == FloorSpawner.HOSTILE_ACTOR_KIND
-		for index in int(spawn["count"]) if hostile else 0:
-			var id := arena.floor_spawner.spawn_actor_id(spawn, spawn["room"], entry, index, true)
-			arena.floor_state.record_dead_spawn(floor, id)
-
-
-## Every `contract/fixtures/floor/valid/*.json` path, sorted so a suite that
-## iterates them reports failures in a stable order.
-static func floor_fixture_paths() -> Array:
-	var dir_path := "%s/fixtures/floor/valid" % ContractLoader.contract_dir()
-	var dir := DirAccess.open(dir_path)
-	if dir == null:
-		return []
-	var paths: Array = []
-	for file_name in dir.get_files():
-		if file_name.ends_with(".json"):
-			paths.append("%s/%s" % [dir_path, file_name])
-	paths.sort()
-	return paths
 
 
 ## A bar's fill/track colour, read back off the theme override `_style_bars()`
