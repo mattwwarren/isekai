@@ -662,6 +662,7 @@ async def _dispatch_death(connection: _Connection, session: SessionDep, world: s
     # The run's record: a persona killed, or a bravest bested by death. In a
     # session of its own, so nothing above is touched, and it never raises.
     await run_service.fold_death(world, message.payload)
+    await run_service.fold_kill(world, message.payload, _replay_key("death_kill", world, *death_key_parts))
     fields: dict[str, Any] = {
         "actor": message.payload.actor,
         "floor": message.payload.floor,
