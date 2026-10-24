@@ -323,8 +323,8 @@ async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: Model
     gone or unreadable, an empty record at depth zero) is ``rejected``; so is
     a record that only shaped, since shaping makes no floor entry and no depth,
     and no lean is asked. When the record shaped something, the prompt carries
-    the shaped section and asks for a lean (RFC 0012 proposal D-LEAN, not yet
-    in ARCHITECTURE.md). A reply is judged whole by
+    the shaped section and asks for a lean (D-LEAN in ARCHITECTURE.md).
+    A reply is judged whole by
     ``rotation_moves.validate_reply`` against that record, its lineages and
     its shaped floors, and a refused one is never asked again: ``_ask``
     retries transport only.

@@ -8,8 +8,7 @@ previous run's record shows killed on the move's own floor, and that a
 ``lean`` names a floor the record shows shaped, carries an ambient type the
 vocabulary offers, and is the only lean on its floor -- and refuses a reply
 whole, as ``skills.validator`` refuses a skill: one bad move and none of them
-land. RFC 0010 D-GROW; the lean is RFC 0012 proposal D-LEAN, not yet in
-ARCHITECTURE.md.
+land. RFC 0010 D-GROW; the lean is D-LEAN (ARCHITECTURE.md).
 
 Pure: no I/O, and it imports no service. Its one import outside ``floors/``,
 the domain and the contract is ``invention.parse.strip_wrapper``, a leaf, so a
@@ -333,8 +332,8 @@ def load_moves(stored: str) -> StoredMoves:
 class FloorMoves:
     """What the moves mean for one floor: its roster shift, the lineage of each persona it gains, and its lean.
 
-    ``ambient`` and ``resilience`` are what a lean sets (RFC 0012 proposal
-    D-LEAN, not yet in ARCHITECTURE.md), ``None`` where none does, so a floor
+    ``ambient`` and ``resilience`` are what a lean sets (D-LEAN in
+    ARCHITECTURE.md), ``None`` where none does, so a floor
     no lean names still equals ``NO_MOVES``.
     """
 
