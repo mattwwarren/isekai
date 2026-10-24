@@ -11,8 +11,6 @@ from isekai_oracle.core.storage import StorageProvider
 
 MIN_OFFER_DEADLINE_S = 0.25
 EFFECTS_DEV_OPT_IN_ENV: Final = "ISEKAI_EFFECTS_DEV_OPT_IN"
-SPAWN_ATTRIBUTES_ENV: Final = "ISEKAI_SPAWN_ATTRIBUTES"
-SPAWN_ATTRIBUTES_FIELD: Final = "spawn_attributes"
 
 
 class EffectGateMetadata(NamedTuple):
@@ -144,13 +142,12 @@ class Settings(BaseSettings):
         ),
     )
     spawn_attributes: bool = Field(
-        default=False,
-        alias=SPAWN_ATTRIBUTES_ENV,
+        default=True,
+        alias="ISEKAI_SPAWN_ATTRIBUTES",
         description=(
             "Derive the attribute block and resistance a hostile, boss or persona spawns with (RFC 0012 A2). "
-            "Off by default; true is the operator-controlled rollout switch (RFC 0013 A1, proposal D-SPAWNATTR, "
-            "not yet in ARCHITECTURE.md). Off, floors are generated with neither key, byte-identical to before. "
-            "Producer-only: "
+            "On by default (RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md); false is the off "
+            "switch, under which floors are generated with neither, byte-identical to before. Producer-only: "
             "stored floors, readers, validators and fill-on-read are unaffected either way. A written block is "
             "never edited, and an older game build refuses a stored floor carrying one"
         ),

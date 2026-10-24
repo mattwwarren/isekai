@@ -17,8 +17,6 @@ from isekai_oracle.core.config import (
     EFFECT_GATE_METADATA,
     EFFECTS_DEV_OPT_IN_ENV,
     MIN_OFFER_DEADLINE_S,
-    SPAWN_ATTRIBUTES_ENV,
-    SPAWN_ATTRIBUTES_FIELD,
     ConfigurationError,
     EffectGateMetadata,
     Settings,
@@ -77,12 +75,12 @@ class TestModelConfiguration:
 
         assert Settings().rotation_moves is expected
 
-    def test_spawn_attributes_default_off(self) -> None:
-        """RFC 0013 A1: generation derives attribute blocks only after explicit rollout.
+    def test_spawn_attributes_default_on(self) -> None:
+        """RFC 0013 A1: generation derives attribute blocks unless ``ISEKAI_SPAWN_ATTRIBUTES=false``.
 
         Read off the field, not the live value, so a dev ``.env`` or CI env cannot move it.
         """
-        assert Settings.model_fields[SPAWN_ATTRIBUTES_FIELD].default is False
+        assert Settings.model_fields["spawn_attributes"].default is True
 
     @pytest.mark.parametrize(
         ("raw", "expected"), [("true", True), ("1", True), ("false", False), ("0", False), ("False", False)]
@@ -90,7 +88,7 @@ class TestModelConfiguration:
     def test_spawn_attributes_is_read_from_its_env_var(
         self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
     ) -> None:
-        monkeypatch.setenv(SPAWN_ATTRIBUTES_ENV, raw)
+        monkeypatch.setenv("ISEKAI_SPAWN_ATTRIBUTES", raw)
 
         assert Settings().spawn_attributes is expected
 

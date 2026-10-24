@@ -257,8 +257,8 @@ class TestTheFreshBody:
     so at the shipped 50 baseline the opening hostiles are AHEAD of a fresh
     player. That does not hold D-FODDER for a fresh body. This ticket keeps 50
     and reports both baselines; retuning toward the fresh body is the
-    a separate tuning decision, independent of the explicit
-    ``ISEKAI_SPAWN_ATTRIBUTES`` rollout (RFC 0013 A1), not this ticket's.
+    a separate tuning decision, now that ``ISEKAI_SPAWN_ATTRIBUTES`` ships on
+    (RFC 0013 A1), not this ticket's.
     """
 
     def test_a_fresh_body_is_six_equal_untrained_values_below_the_base(self) -> None:
