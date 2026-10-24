@@ -580,6 +580,16 @@ events by that body's own turns. Nothing in a motif is measured in ticks.
 See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions); the motif rule
 landed in #431 (PR #444) and #442 (PR #458).
 
+### D-TICKS — Effect time is counted in turns
+This restates D-WALL and D-COOLDOWN for effects. An effect's `duration` is
+`"instant"`, `"while"` or `{"turns": n}`, n whole turns of the acting body's
+own, 1 to 100. A chain effect's window is `window_turns`, a whole number of
+turns, which the oracle clamps to 1 to 3 (tuning, not contract). Both count
+turns only, never milliseconds. Stored millisecond values convert once, one way,
+at `max(1, ceil(ms / 700))`, the rule D-COOLDOWN used. `shape.duration_ticks`
+(D-OVERLAY) is on the run clock, in ticks, and stays separate.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
 ### D-ORDER — The clock tracks every player in a fight
 Turn order with more than one player in a fight is resolved on the authority,
 in one queue, by the same rule that governs one: a second player is another
@@ -644,6 +654,19 @@ spent on the player's account. Only the wait for the model (D-WALL, D-AUTH) is
 bounded: the listening wait, the grant wait, and the offer TTL of a request not
 yet presented.
 D-BOTTOM's 300 ticks is a remote screen's own counter and is not cited as one.
+
+### D-ALIVE — The level-up wait stays a block and stops being silent
+The owed-pick gate is unchanged, and the pick window on a presented menu is
+outside this decision: D-ORDER governs it. The oracle reports an offer's state
+(queued, thinking, validating) and its observed latency over the link; the game
+shows the state in the plain register (D-CARD). The latency is presentation
+only and no gameplay decision reads it; D-WALL keeps only its existing
+wait-bound carve-out. The prefetch point is a fixed point in the XP bar, tuning
+and not contract; RFC 0012's draft text derived the prefetch lead from the
+latency, and this entry does not. The menu is the tracker's top three with no
+top-up (`_select_candidates` stays a binary switch). The wait keeps its D-AUTH
+bound and its canned fallback.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ### D-INPUT — Every input surface feeds one resolver
 Keyboard, the desktop action panel, and the touch surface submit the same
