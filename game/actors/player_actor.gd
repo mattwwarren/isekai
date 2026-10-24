@@ -181,7 +181,7 @@ func _physics_process(_delta: float) -> void:
 	# alone — the deadline is the authority's to judge (`is_will_broken`), and
 	# `VerbController._tick_break_expiry` clears this string when it passes.
 	if not will_break_state.is_empty():
-		_tick_break_state()
+		PlayerBreakDriver.tick(self)
 		_predicted_position = position
 		return
 	# Every decision goes through the arena's turn resolver (D-TURN, D-INPUT), so
@@ -634,7 +634,7 @@ func _on_beat_playback_started(_duration_ms: int, _turn_number: int) -> void:
 
 
 ## A stale `true` from before this break started would eat the break's first
-## turn-based step (see `_break_step_toward_or_away`'s own latch note).
+## turn-based step (see `PlayerBreakDriver._break_step_toward_or_away`'s own latch note).
 func _on_break_entered() -> void:
 	_turn_move_held = false
 	_betray_request_latched = false
@@ -646,130 +646,6 @@ func _leave_break_state() -> void:
 	super()
 	_turn_move_held = false
 	_betray_request_latched = false
-
-
-## What a broken player's body does with the break, dispatched the way
-## `EnemySquare._tick_break_state` dispatches a square's. Every state with
-## nowhere to go holds still and gives its turn up.
-func _tick_break_state() -> void:
-	match will_break_state:
-		SocialParams.FLEE_STATE, SocialParams.EXTRACT_STATE:
-			_break_step_toward_or_away(_attention_target(), true)
-		SocialParams.FOLLOW_STATE:
-			_tick_following()
-		SocialParams.BETRAY_STATE:
-			_tick_betrayal()
-		_:
-			_hold_still_and_pass_broken_turn()
-
-
-## The four break branches with nowhere to go all give up the same way — held
-## still, turn passed rather than left open (D-ORDER).
-func _hold_still_and_pass_broken_turn() -> void:
-	movement_component.input_direction = Vector2.ZERO
-	movement_component.hard_stop()
-	_pass_broken_turn()
-
-
-## One move toward (or, fleeing, away from) `target`: one board step through
-## the same request a movement key makes (D-INPUT), and only on this body's own
-## turn (D-TURN). A body outside an arena has no turn to take and holds still.
-##
-## The step shares `_turn_move_held` with `_poll_turn_move`'s own edge
-## latch: a step fires once, then holds until it stops being this player's
-## turn. Out of combat `is_player_turn` never goes false on its own, so a break
-## there takes exactly one step and holds for the rest of the break — the
-## latch only clears again at `_on_break_entered`/`_leave_break_state` (the
-## authority) or `_track_break_transition` (a replicated change). In an
-## active fight the phase change after a real step clears it before the
-## player's next turn, so the chase continues turn over turn.
-func _break_step_toward_or_away(target: Actor, flee: bool) -> void:
-	if target == null:
-		_hold_still_and_pass_broken_turn()
-		return
-	var arena := Arena.containing(self)
-	if arena == null:
-		_hold_still_and_pass_broken_turn()
-		return
-	movement_component.input_direction = Vector2.ZERO
-	movement_component.hard_stop()
-	if not arena.turn_controller.is_player_turn(self):
-		_turn_move_held = false
-		return
-	if _turn_move_held:
-		return
-	var toward := (target.global_position - global_position).normalized()
-	if toward.is_zero_approx():
-		_hold_still_and_pass_broken_turn()
-		return
-	_turn_move_held = true
-	arena.turn_controller.request_player_move_step(self, -toward if flee else toward)
-
-
-func _tick_following() -> void:
-	var target := _attention_target()
-	if (
-		target == null
-		or edge_distance_to(target) <= verb_controller.social_params.follow_distance_px
-	):
-		_hold_still_and_pass_broken_turn()
-		return
-	_break_step_toward_or_away(target, false)
-
-
-## Walks at the body it was turned on and swings once in reach, through the same
-## request a strike press makes — the authority still gates it (D-AUTH). A
-## landed or refused swing is the turn's decision, so it needs no pass.
-func _tick_betrayal() -> void:
-	var target := _attention_target()
-	if target == null:
-		_hold_still_and_pass_broken_turn()
-		return
-	if edge_distance_to(target) <= verb_controller.modified_spec(VerbParams.STRIKE).range:
-		if _betray_may_request():
-			request_battle_action(VerbParams.STRIKE, target)
-			if _betray_uses_beat_latch():
-				_betray_request_latched = true
-		return
-	_betray_request_latched = false
-	_break_step_toward_or_away(target, false)
-
-
-## Keeps a refused swing from also spending a reliable RPC every physics frame it
-## stays in reach. The server is the gate either way (D-AUTH); this only saves
-## the network. Where this body reads its own cooldown it is edge-triggered on
-## that; a remote client's `cooldowns` and `turn_count` do not replicate, so it
-## reads 0 there, and its `is_player_turn` answers true whenever in combat
-## (`TurnBasedCombat.is_player_turn`), so neither can throttle. It asks once per
-## beat instead. The beat is the turn-native tick (D-TURN) with no wall-clock
-## retry; how a cooldown counts in turns is D-TURN's open question, so nothing
-## here decides it (D-COOLDOWN).
-func _betray_may_request() -> bool:
-	if _betray_uses_beat_latch():
-		return not _betray_request_latched
-	return verb_controller.cooldown_remaining_turns(VerbParams.STRIKE) <= 0
-
-
-## A disabled controller never emits a beat, so the latch would never re-arm;
-## that peer (a bare fixture) keeps the local read, as do the host and offline.
-func _betray_uses_beat_latch() -> bool:
-	if not _has_active_multiplayer_peer() or multiplayer.is_server():
-		return false
-	var arena := Arena.containing(self)
-	return arena != null and arena.turn_controller.enabled
-
-
-## A broken turn with nowhere to go is passed, not held open, or it would stall
-## the shared queue (D-ORDER). A no-op outside a turn-based fight.
-func _pass_broken_turn() -> void:
-	var arena := Arena.containing(self)
-	var turn_based_combat := (
-		arena != null
-		and arena.turn_controller.enabled
-		and arena.turn_controller.is_combat_for(self)
-	)
-	if turn_based_combat and arena.turn_controller.is_player_turn(self):
-		arena.turn_controller.pass_player_turn(self)
 
 
 func request_battle_action(
