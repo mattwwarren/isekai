@@ -179,6 +179,14 @@ a height layer in the top-down view. Sneak scales the perception radius of
 enemies and NPCs.
 See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
 
+### D-NOTICE — A hostile notices through the target's perception multiplier
+This restates D-VERBS. A hostile's aggro radius toward a body is scaled by that
+body's `perception_multiplier()`, which already folds sneak and crouch, so sneak
+does what D-VERBS says it does. It mints no mechanic and reads no attribute;
+attribute-scaled notice through the gap curve is a later ticket and not this
+decision.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+
 ### D-MOTIF — Motifs are data, from two sources
 Shipped motifs live in YAML in the motif grammar. Model-mined motifs come
 back from the model in that same grammar and compile through the identical
@@ -403,6 +411,14 @@ sentence: a war between good and evil that nobody wins, the player as one more
 entrant, and the dungeon naming what you do as the only way anyone has
 mattered. It mints no new cosmology and, like all lore, gates nothing (D-LORE).
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+
+### D-SOURCE — The body is the source, and the Descent answers
+A world-changing effect is a typed effect on one of the Thirteen, paid in mana
+and rolled in the red like any verb (D-MANA, D-RED). The Chorus names the figure
+and never acts (D-CHORUS unchanged). One lore paragraph says the Descent
+remembers what was done on a floor; it mints no mechanic and gates nothing
+(D-LORE).
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
 
 ### D-ACCOUNT — The account above is written by the world and shown on a screen
 In live mode, each turn queues one account generation job. When its
