@@ -122,10 +122,11 @@ cd -
 git worktree remove ../ship-it-merge-check
 ```
 
-A failing `ci-local.sh` job or a failing `loop-test.sh` blocks the hand-off,
-and so does a failing Actions check once Actions is back in force: stop and
-report the failing job by name; do not retry past the failure. A red Actions
-check carrying the billing annotation is not a failure of the PR.
+While Actions is out, a failing `ci-local.sh` job or a failing `loop-test.sh`
+blocks the hand-off: stop and report the failing job by name; do not retry
+past the failure. Once Actions is back in force, local failures are optional
+pre-check results and only a failing Actions check blocks the hand-off. A red
+Actions check carrying the billing annotation is not a failure of the PR.
 
 Once the gate is green, that is ship-it's done state for this step: both
 scripts green (interim) or the PR's Actions checks green (restored). The PR
