@@ -136,8 +136,8 @@ resistance on hostiles" below.
 `rotation.json` is the rotation grammar: a reply is `{"moves": [...]}`, each
 move a `roster_mix` (one floor's `shift`, clamped to -0.25..+0.25; positive
 toward hostile), an `add_standing` (one floor's `lineage`, bounded like a
-persona's name) or a `lean` (RFC 0012 proposal D-LEAN, not yet in
-ARCHITECTURE.md: one floor's standing `ambient`, a `damage_type` and an
+persona's name) or a `lean` (D-LEAN in ARCHITECTURE.md:
+one floor's standing `ambient`, a `damage_type` and an
 `intensity` clamped to 1..40, and its `resilience`, clamped to 0..70). A lean
 carries at least one of `ambient` and `resilience`, never null, and its
 `lean_ambient` mirrors `floor.json`'s `ambient` without a cross-file `$ref`.
@@ -301,8 +301,7 @@ the event and world fields, fourteen; `red` and `social_break` do not exist yet
 when it runs. No top-level Event key is a condition field: `verb`, `outcome`,
 `actor_turn`, `damage_type` and the rest are never handed to either evaluator,
 only `ctx` is. An attribute (`attr.dex`, `dex`) is an unknown field: no condition
-reads an attribute (D-READ). D-READ and D-TYPE are RFC 0012 proposals, not yet in
-`ARCHITECTURE.md`.
+reads an attribute (D-READ). D-READ and D-TYPE are in ARCHITECTURE.md (RFC 0012).
 
 Value types, grouped as the leaf `oneOf` groups them:
 
@@ -345,7 +344,7 @@ and code, and `MotifCompileError.code` carries the first one.
 The world fields are held back from the model-facing schema
 (`UNEXPOSED_CONDITION_FIELDS` in `oracle/isekai_oracle/invention/schema.py`), so
 the derived schema and every prompt hash are unchanged. #725 exposes them. A5
-(#694, RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md) prices them: the
+(#694, D-NET in ARCHITECTURE.md) prices them: the
 oracle's balance sim models no world field, so a world-field `when` is priced
 at its unconditional twin's full price, banks no credit as a drawback, is
 applied always in the balance check, and flags the verdict `unmodeled`. The
@@ -381,8 +380,8 @@ How an absent field evaluates, and where a world field is read from, is in
 
 Three additions, all reader-first. The game emits the `world_shaped` frame from
 a `shape` effect (B9, #701, RFC 0012 proposal), while nothing on the game side
-generates a floor's `ambient` or `resilience` yet. Only a rotation's `lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in
-ARCHITECTURE.md), produced only behind `ISEKAI_ROTATION_MOVES`, generates a
+generates a floor's `ambient` or `resilience` yet. Only a rotation's `lean` (A9, #705, D-LEAN in ARCHITECTURE.md),
+produced only behind `ISEKAI_ROTATION_MOVES`, generates a
 floor's `ambient` or `resilience`; the oracle offers the model a `shape` effect
 only while `ISEKAI_SHAPE_EFFECTS` is on (A7, #695, default off).
 Existing floors, effects and events without the new keys are unchanged.
@@ -407,7 +406,7 @@ side; neither moves this contract:
   simple effect's is, whichever way either producer setting is.
 - The balance sim never sees a shape, so it flags the verdict `unmodeled` with
   the name `"shape"` and the budget's price is the only gate on its power
-  (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+  (D-NET in ARCHITECTURE.md).
 - It is shown to the model only while `ISEKAI_SHAPE_EFFECTS` is on; off, the
   oracle's `UNEXPOSED_EFFECT_FORMS` holds it back and every prompt hash stands.
   The prices of `effect/13` to `effect/17` are pinned in the oracle's
@@ -509,8 +508,8 @@ Rolling deploy:
   "Capabilities on hello" for their capability-gate acceptance line rather
   than building one; A9 (#705)'s is waived, below. A floor document's `ambient` and
   `resilience` are not on the link and stay a procedure.
-- A9 (#705), the `lean` (RFC 0012 proposal D-LEAN, not yet in
-  ARCHITECTURE.md): a `lean` emits nothing on the link: its only output is
+- A9 (#705), the `lean` (D-LEAN in ARCHITECTURE.md):
+  a `lean` emits nothing on the link: its only output is
   `ambient` and `resilience` keys on a stored floor document, fetched by the
   game over HTTP (`api/floors.py`, `X-Isekai-Token`), a path with no socket
   and no `hello` state, so the capability-gate acceptance line is waived
@@ -533,7 +532,7 @@ Rolling deploy:
 
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
-RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md: an effect's time is
+D-TICKS (ARCHITECTURE.md): an effect's time is
 counted in the acting body's own turns, never in milliseconds.
 
 - `duration` (`common.json#/$defs/duration`) is `"instant"`, `"while"` or
@@ -893,8 +892,8 @@ evaluator (`oracle/isekai_oracle/motifs/conditions.py`) reads it whole: its one
 mapping equals the game's event ctx union its world. The game splits it, world
 fields to the world mapping and every other key, `red` and `social_break`
 included, to the event ctx, because `MotifMatcher.evaluate_condition` takes the
-two separately. That split is a game-runtime API. A5 (#694, RFC 0012 proposal
-D-NET, not yet in ARCHITECTURE.md) needs no oracle-side split: the balance
+two separately. That split is a game-runtime API. A5 (#694, D-NET in
+ARCHITECTURE.md) needs no oracle-side split: the balance
 sim's evaluator reads a round context carrying only the five modeled event
 fields, never a world key, so a world leaf there is absent and false under
 every op, as these rows pin. A world leaf reads only the world source in the
@@ -946,7 +945,7 @@ copy it into `game/contract/`; a reader takes it from the dev tree. Its readers:
 
 ## Typed strikes and resistance (RFC 0012 B4)
 
-D-TYPE is an RFC 0012 proposal, not yet in ARCHITECTURE.md. B4 (#700) is the
+D-TYPE is in ARCHITECTURE.md (RFC 0012). B4 (#700) is the
 game's reader of a strike's type and of a hostile's `resist` (S2, B3).
 
 The Event gains one optional top-level field, `resist_applied`: the target's
@@ -1053,8 +1052,8 @@ and never in production.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 
-D-OVERLAY, D-READ, D-TYPE and D-GAP are RFC 0012 proposals, not yet in
-ARCHITECTURE.md. B10 (#703) is the game's reader of the floor overlay (B8, B9):
+D-OVERLAY, D-READ, D-TYPE and D-GAP are in ARCHITECTURE.md (RFC 0012).
+B10 (#703) is the game's reader of the floor overlay (B8, B9):
 it populates the `world` mapping a skill's `when` reads, and it makes a typed
 cell hurt. No schema, fixture, vocabulary or prompt hash changes.
 
