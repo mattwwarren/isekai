@@ -100,6 +100,7 @@ uv run python $S --run --n 5 --base-url URL --model ID  # N inventions per shipp
 uv run python $S --offer --batches 10 --base-url URL --model ID
 uv run python $S --report --rows ROWS --rejudge --rows-out OUT.jsonl
 uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00
+uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00 --no-rejudge
 ```
 
 - `--model` must equal an id the server lists; it defaults to the
@@ -130,3 +131,13 @@ uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00
   exports are not committed: they carry play-time model output. `DEFAULT_OUT`
   is ephemeral and untracked in an image (a container's `oracle/exports/` is
   lost with the container), so pass `--out` naming a mounted path to keep one.
+- The exporter re-judges each `ok` reply under the current code, and that is
+  its slow part: about 0.4-1.1 s of CPU per judged row (2 tiers x 2 sims x
+  1000 fights; 269 rows took ~115 s). Before the first simulation it prints
+  the count and that estimate to stderr, then a progress line every 25 judged
+  rows or 5 s, and a closing line; stdout carries only the final `wrote` line.
+  `--no-rejudge` skips the re-judge and costs about the query: a row that
+  would have been judged gets null judge fields and `rejudge_skipped` =
+  `rejudge disabled by --no-rejudge`, and `balance_source` is `recorded` only
+  on a job's final attempt that has a recorded verdict. The verdict itself is
+  in `job_recorded_balance_*`, which only a job's final attempt carries.
