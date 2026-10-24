@@ -18,7 +18,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID
 
 import pytest
@@ -26,6 +26,7 @@ from sqlalchemy import event, func, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from isekai_oracle.balance import check
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import evaluation, evaluation_report, export_calls
 from isekai_oracle.invention.client import prompt_key
@@ -226,7 +227,10 @@ class TestJobFields:
         assert str(job_id) not in filtered_err
         assert [row["final_attempt"] for row in both] == [False, True]
         assert both[1]["job_recorded_balance_code"] == "x"
-        assert unfiltered_err == ""
+        assert "job(s) exported without" not in unfiltered_err
+        notice, *rest = unfiltered_err.strip().splitlines()
+        assert notice.startswith("export_calls: re-judging 1 of 2 row(s)")
+        assert all(line.startswith("export_calls: re-judg") for line in rest)
 
 
 class TestExportedValues:
@@ -447,6 +451,80 @@ class TestExportedValues:
         assert agg["engine"]["overall"]["evaluated"] == 1
         assert agg["play_export"]["rows"] == 1
         assert agg["evidence"]["sources"] == {"play-export": 1}
+
+
+def _never(*_args: object, **_kwargs: object) -> NoReturn:
+    pytest.fail("--no-rejudge must not simulate")
+
+
+class TestRejudgeNotice:
+    """The re-judge is announced on stderr, and ``--no-rejudge`` skips it (#807); stdout and the file never change."""
+
+    @pytest.mark.asyncio
+    async def test_main_prints_the_rejudge_notice_to_stderr(
+        self, session: AsyncSession, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        await persist_model_call(session, SPEC)
+        await persist_model_call(session, SPEC)
+
+        rows = await _export(tmp_path)
+
+        captured = capsys.readouterr()
+        out = tmp_path / "play-calls.jsonl"
+        assert "re-judging 2 of 2 row(s)" in captured.err
+        assert "re-judged 2 row(s) in" in captured.err
+        assert "--no-rejudge:" not in captured.err
+        assert "not re-judged" not in captured.err
+        assert captured.out == f"export_calls: wrote 2 row(s) to {out}\n"
+        assert "re-judg" not in out.read_text(encoding="utf-8")
+        assert [row["balance_source"] for row in rows] == ["simulated_now", "simulated_now"]
+
+    @pytest.mark.asyncio
+    async def test_no_rejudge_flag_end_to_end(
+        self, session: AsyncSession, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        recorded = dataclasses.replace(SPEC, balance_code="balance_accepted", balance_delta=0.05)
+        job_a = await persist_model_call(session, recorded)
+        await persist_model_call(session, dataclasses.replace(recorded, job_id=job_a, attempt=2))
+        await persist_model_call(session, SPEC)
+        await persist_model_call(session, dataclasses.replace(SPEC, outcome=ModelCallOutcome.MALFORMED, response="{"))
+        await persist_model_call(session, dataclasses.replace(SPEC, outcome=ModelCallOutcome.TIMEOUT, response=None))
+
+        rows = await _export(tmp_path, "--no-rejudge")
+
+        captured = capsys.readouterr()
+        a1, a2, b, malformed, timeout = rows
+        for row in (a1, a2, b):
+            assert row["outcome"] == "ok"
+            assert row["rejudge_skipped"] == export_calls.NO_REJUDGE
+            assert all(row[key] is None for key in evaluation.JUDGE_KEYS)
+        assert [row["balance_source"] for row in (a1, a2, b)] == [None, "recorded", None]
+        assert (a1["final_attempt"], a2["final_attempt"]) == (False, True)
+        assert a2["job_recorded_balance_code"] == "balance_accepted"
+        assert (malformed["outcome"], timeout["outcome"]) == ("malformed", "timeout")
+        assert malformed["rejudge_skipped"] is None
+        assert timeout["rejudge_skipped"] is None
+        assert captured.out == f"export_calls: wrote 5 row(s) to {tmp_path / 'play-calls.jsonl'}\n"
+        assert "--no-rejudge: 3 row(s) not re-judged" in captured.err
+        assert "re-judging" not in captured.err
+        agg = evaluation_report.aggregate(rows)
+        for sources in (agg["evidence"]["balance_sources"], agg["play_export"]["balance_sources"]):
+            assert sources["recorded"] == 1
+            assert sources[evaluation.NOT_RECORDED] == 4
+
+    @pytest.mark.asyncio
+    async def test_no_rejudge_does_not_simulate(
+        self, session: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The ticket's "under 10 s", pinned structurally: with the simulation unreachable, the export completes."""
+        await persist_model_call(session, SPEC)
+        await persist_model_call(session, dataclasses.replace(SPEC, kind=ModelCallKind.TEACHING))
+        monkeypatch.setattr(check, "check_balance", _never)
+        monkeypatch.setattr(export_calls, "judge_reply", _never)
+
+        rows = await _export(tmp_path, "--no-rejudge")
+
+        assert [row["rejudge_skipped"] for row in rows] == [export_calls.NO_REJUDGE] * 2
 
 
 @pytest.mark.asyncio
