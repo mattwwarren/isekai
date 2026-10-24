@@ -744,6 +744,50 @@ class TestTheBestedMark:
         assert await teaching_service.peek_body_has_bested_bravest(session, killer) is False
 
 
+class TestOnlyAPlayerBodyBestsTheBravest:
+    """D-BRAVEST: the rite goes to the body that bested it, and only a player has one."""
+
+    @pytest.mark.parametrize(
+        "killer",
+        ["hazard:lava", "enemy:grunt-1", "npc:persona:5:0", BRAVEST_ACTOR],
+        ids=["hazard", "enemy", "npc", "the_bravest_itself"],
+    )
+    async def test_a_killer_that_is_no_player_body_bests_nothing(
+        self,
+        engine: AsyncEngine,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        killer: str,
+    ) -> None:
+        await floor_with_bravest(session, WORLD)
+
+        with (
+            capture_logs(teaching_service.LOGGER, level=logging.DEBUG) as records,
+            _capture_statements(engine) as log,
+        ):
+            assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer)) is None
+
+        assert log.statements == []
+        assert await committed_claim(session_maker, _key(killer, 0)) is False
+        assert await _jobs(session_maker, killer) == 0
+        assert await body_rows(session_maker, killer) == []
+        [skipped] = logged_named(records, "teaching_enqueue_skipped")
+        assert logged_text(skipped, "actor") == killer
+        assert logged_text(skipped, "reason") == teaching_service.SKIP_KILLER_NOT_A_PLAYER
+        assert logged_text(skipped, "event_id") == BRAVEST_EVENT_ID
+        assert logged_text(skipped, "break_state") == teaching_service.DEATH_BREAK_STATE
+        assert skipped.levelno == logging.DEBUG
+
+    async def test_a_non_player_kill_of_a_later_bravest_logs_nothing(self, session: AsyncSession) -> None:
+        """The killer guard follows the floor guard: a later bravest is not this path's, whoever killed it."""
+        later = death(BRAVEST_ACTOR, 15).model_copy(update={"killer": "hazard:lava"})
+
+        with capture_logs(teaching_service.LOGGER, level=logging.DEBUG) as records:
+            assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, later) is None
+
+        assert logged_named(records, "teaching_enqueue_skipped") == []
+
+
 class TestTheMarkSurvivesTheWheel:
     async def test_a_body_that_bested_rotation_zeros_bravest_is_still_unlocked_in_rotation_one(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
