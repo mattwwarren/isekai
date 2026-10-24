@@ -834,6 +834,15 @@ reports on (#549); the maximum is mirrored by the `kept_skills` schema's
 `player:<peer_id>`, so a bought slot is only as durable as that id, until #499
 and #503 settle player identity.
 
+D-SAME — A drop is not a death. A reconnect is the same body in principle, by
+D-KEEP's own wording that a body ends at a death that keeps nothing. The
+identity mechanism stays with #499 and #503. All new state is keyed on the
+existing actor id; there is no peer-keyed durability, and the overlay is floor
+state, not body state. Until #499 lands a reconnect still loses stats and
+skills, as it does today.
+See [RFC 0012](docs/rfcs/0012-the-world-that-answers.md#resolved-decisions).
+This note adds no clause to D-KEEP and rewords none of it.
+
 ### D-EMBER — An ember is what the dead spend to answer a call-out
 D-CHORUS already defines an ember as one of the dead paying a death for you,
 and the run already accrues them per floor clear and per miniboss. A call-out
