@@ -59,7 +59,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from typing import NotRequired, TypedDict, assert_never
+from typing import Final, NotRequired, TypedDict, assert_never
 
 from pydantic import TypeAdapter
 
@@ -72,7 +72,7 @@ from isekai_oracle.domain import social
 from isekai_oracle.domain.credit import SOCIAL_VERBS
 
 RECORD_VERSION = 1
-WEIGHTED_KILLS_KEY = "weighted_kills"
+WEIGHTED_KILLS_KEY: Final = "weighted_kills"
 
 MAX_FLOORS = 256
 """Floors kept per run, the shallowest first."""
