@@ -886,7 +886,7 @@ static func back_date_grant(arena: Arena, actor_id: String) -> void:
 ## The ids of the canned upgrades a menu would show right now.
 static func canned_ids(arena: Arena) -> Array:
 	var ids: Array = []
-	for choice: Dictionary in arena.run_level_up.level_up_choices():
+	for choice: Dictionary in RunUpgrades.level_up_choices(arena.run_state):
 		ids.append(String(choice["id"]))
 	return ids
 

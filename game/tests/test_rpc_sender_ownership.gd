@@ -227,7 +227,7 @@ func test_a_remote_origin_and_level_up_choice_naming_another_body_is_refused() -
 	assert_bool(run_state._origin_pending_for(server_remote)).is_true()
 	TestSupport.owe_level_up(_net.server_arena, server_host)
 	TestSupport.owe_level_up(_net.server_arena, server_remote)
-	var choice := String(_net.server_arena.run_level_up.level_up_choices()[0]["id"])
+	var choice := String(RunUpgrades.level_up_choices(_net.server_arena.run_state)[0]["id"])
 	var client_run := _net.client_arena.run_state
 
 	client_run._request_origin_choice.rpc_id(1, server_host.actor_id, "leaning:swift", _RITE)

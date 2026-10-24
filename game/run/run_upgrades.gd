@@ -2,9 +2,10 @@ class_name RunUpgrades
 extends RefCounted
 
 ## The run's upgrade catalogue and the menus derived from it: the canned
-## `UPGRADE_DEFS`, the choices a run event offers, and what one upgrade level
-## does to a body. Stateless and static, like `SocialResolution`. Moved out of
-## `RunState` (#813), which sat near gdlint's `max-file-lines` ceiling; the
+## `UPGRADE_DEFS`, the choices a run event or a canned level-up offers, and what
+## one upgrade level does to a body. Stateless and static, like
+## `SocialResolution`. Moved out of `RunState` and `RunLevelUp` (#813), which
+## both sat near gdlint's `max-file-lines` ceiling; the
 ## counters these read — `upgrade_levels`, `MAX_UPGRADE_LEVEL` — stay on
 ## `RunState`, which owns the run snapshot they travel in, and `RunState` still
 ## applies a pick (`_apply_upgrade`).
@@ -110,6 +111,56 @@ static func event_choices(run_state: RunState, event: Dictionary) -> Array:
 					"level": 0,
 					"cost_points": 0,
 					"cost_embers": 0,
+				}
+			)
+		)
+	return choices
+
+
+## A level-up is a moment to choose how the run is taking shape. The same
+## upgrade definitions used by rooms are sampled from a seed, so the choices
+## are reproducible without becoming a fixed class tree.
+static func level_up_choices(run_state: RunState) -> Array:
+	var rng := run_state.rng_for("level-up:%d" % run_state.level)
+	var pool: Array = UPGRADE_DEFS.duplicate(true)
+	for index in range(pool.size() - 1, 0, -1):
+		var swap_index := rng.randi_range(0, index)
+		var swapped: Variant = pool[index]
+		pool[index] = pool[swap_index]
+		pool[swap_index] = swapped
+
+	var choices: Array = []
+	for definition: Dictionary in pool:
+		var id := String(definition["id"])
+		var current_level := int(run_state.upgrade_levels.get(id, 0))
+		if current_level >= RunState.MAX_UPGRADE_LEVEL:
+			continue
+		(
+			choices
+			. append(
+				{
+					"id": id,
+					"name": definition["name"],
+					"category": definition["category"],
+					"description": definition["description"],
+					"level": current_level,
+					"next_level": current_level + 1,
+				}
+			)
+		)
+		if choices.size() >= 3:
+			break
+	if choices.is_empty():
+		(
+			choices
+			. append(
+				{
+					"id": "rest",
+					"name": "Rest",
+					"category": "survival",
+					"description": "Every run upgrade is already at its ceiling.",
+					"level": RunState.MAX_UPGRADE_LEVEL,
+					"next_level": RunState.MAX_UPGRADE_LEVEL,
 				}
 			)
 		)

@@ -679,7 +679,7 @@ func _handle_level_up() -> bool:
 		return true
 	# The fallback keeps the headless server usable if a custom player scene
 	# omits the visual layer; the ordinary scene always exercises the screen.
-	var choices := _arena.run_level_up.level_up_choices()
+	var choices := RunUpgrades.level_up_choices(_arena.run_state)
 	var choice_id := preferred_choice(
 		choices, _arena.run_state.upgrade_points, _arena.run_state.embers
 	)

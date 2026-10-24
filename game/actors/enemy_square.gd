@@ -52,7 +52,10 @@ func _physics_process(_delta: float) -> void:
 	var arena := Arena.containing(self)
 	if (
 		arena != null
-		and (arena.run_level_up.holds_world() or arena.turn_controller.should_pause_enemy(self))
+		and (
+			LevelUpPickHolds.holds_world(arena.run_level_up)
+			or arena.turn_controller.should_pause_enemy(self)
+		)
 	):
 		_stop_moving()
 		movement_component.hard_stop()

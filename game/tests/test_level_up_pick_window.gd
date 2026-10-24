@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ## but its pick until its last owed pick is answered. Alone, it is not held.
 ##
 ## The hold poller runs once an authority physics frame: each case drives it with
-## direct `RunLevelUp._poll_pick_holds()` calls, plus real frames where the
+## direct `LevelUpPickHolds._poll_pick_holds()` calls, plus real frames where the
 ## node's own loop must agree. The listening and grant deadlines stay on the wall
 ## clock (`RunLevelUp`'s `# wall-clock: round-trip (D-AUTH)` marks), so those are
 ## back-dated stamps. Oracle traffic goes through `LinkSupport.StubPeer`: no case
@@ -341,7 +341,7 @@ func test_a_downed_owing_body_holds_neither_the_beat_nor_the_squares() -> void:
 
 	await TestSupport.advance_one_physics_frame(self)
 
-	assert_bool(_arena.run_level_up.any_pending()).is_false()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_false()
 	assert_bool(turns._turn_queue.has(_host)).is_false()
 	assert_bool(turns.can_player_act(_guest)).is_true()
 	assert_bool(turns.can_player_act(_host)).is_false()
@@ -351,11 +351,11 @@ func test_an_origin_pending_body_does_not_count_in_any_pending() -> void:
 	TestSupport.owe_level_up(_arena, _host)
 	_arena.run_state.origin_pending_players[_host.actor_id] = true
 
-	assert_bool(_arena.run_level_up.any_pending()).is_false()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_false()
 
 	_arena.run_state._forget_origin_for(_host)
 
-	assert_bool(_arena.run_level_up.any_pending()).is_true()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_true()
 
 
 ## The squares freeze for a pick only while no up body is free to act. A body
@@ -364,22 +364,22 @@ func test_the_world_is_held_only_while_no_up_body_is_free_to_act() -> void:
 	var level_up := _arena.run_level_up
 	TestSupport.owe_level_up(_arena, _host)
 	_guest.is_game_over = true
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 	_guest.is_game_over = false
-	assert_bool(level_up.holds_world()).is_false()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_false()
 	_guest.turn_idle_protected = true
-	assert_bool(level_up.holds_world()).is_false()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_false()
 	_guest.turn_idle_protected = false
 
 	var answers := _arena.run_state.bottom_answers
 	answers[_guest.actor_id] = {"state": RunBottom.RETURNED, "floor": 3}
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 	answers.erase(_guest.actor_id)
 	TestSupport.down_player(self, _guest, 50.0)
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 	_guest.is_downed = false
 	TestSupport.owe_level_up(_arena, _guest)
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 
 
 func test_a_body_owing_a_pick_never_lets_a_standing_hostile_run() -> void:
@@ -390,7 +390,7 @@ func test_a_body_owing_a_pick_never_lets_a_standing_hostile_run() -> void:
 		if child is EnemySquare:
 			enemy = child as EnemySquare
 
-	assert_bool(_arena.run_level_up.holds_world()).is_false()
+	assert_bool(LevelUpPickHolds.holds_world(_arena.run_level_up)).is_false()
 	assert_bool(turns.should_pause_enemy(enemy)).is_true()
 
 
@@ -912,7 +912,7 @@ func _co_op_level_up_run(arena: Arena, host: PlayerActor, guest: PlayerActor) ->
 	var turns := TestSupport.two_body_fight(self, arena, host, guest)
 	arena.run_state.add_experience(100)
 	arena.run_level_up._present_level_up_screens()
-	arena.run_level_up._poll_pick_holds()
+	LevelUpPickHolds._poll_pick_holds(arena.run_level_up)
 	assert_array(turns._turn_queue).is_empty()
 	assert_int(turns.turn_index).is_equal(0)
 	var seen: Array = []
@@ -945,7 +945,7 @@ func _strip_screen(player: PlayerActor) -> void:
 
 ## One authority physics frame of the pick-hold poller.
 func _poll() -> void:
-	_arena.run_level_up._poll_pick_holds()
+	LevelUpPickHolds._poll_pick_holds(_arena.run_level_up)
 
 
 ## Five idle-bound budgets of polls: far past any wait a pick ever had.

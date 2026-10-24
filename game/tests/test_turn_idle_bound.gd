@@ -562,7 +562,7 @@ func test_a_pick_answer_releases_and_queues_a_remote_body_last() -> void:
 	var server_remote: PlayerActor = fight["server_remote"]
 	server.run_state.start_run(4242)
 	TestSupport.owe_level_up(server, server_remote)
-	var choice := String(server.run_level_up.level_up_choices()[0]["id"])
+	var choice := String(RunUpgrades.level_up_choices(server.run_state)[0]["id"])
 	_net.client_arena.run_level_up._request_level_up_choice.rpc_id(
 		1, server_remote.actor_id, choice
 	)
@@ -597,7 +597,7 @@ func test_a_parked_pick_is_never_spent_and_the_body_stays_protected() -> void:
 	TestSupport.owe_level_up(_arena, _a)
 	_a.hp = 10.0
 	for _frame: int in 5 * TurnIdleBound.budget():
-		_arena.run_level_up._poll_pick_holds()
+		LevelUpPickHolds._poll_pick_holds(_arena.run_level_up)
 	assert_int(_arena.run_level_up.pending_for(_a.actor_id)).is_equal(1)
 	assert_float(_a.hp).is_equal(10.0)
 	assert_bool(_a.turn_idle_protected).is_true()
