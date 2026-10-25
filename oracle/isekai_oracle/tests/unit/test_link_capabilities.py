@@ -12,6 +12,10 @@ not list ``mined_motif``, and sent whole to one that did.
 A refresh's ``skills`` (#784) reaches only a game that listed
 ``skill_proficiency``; for any other game, before its first ``hello``
 included, every entry is withheld and logged once per skill per socket.
+
+A grant stripped of its document is marked ``motif_stripped`` so it stays
+owed (#786), and ``reports_grants`` says whether the game declared
+``grant_report``, the one member the oracle never lists back.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from isekai_oracle.api.link_capabilities import (
     skill_needs,
 )
 from isekai_oracle.contract.link_message import (
+    CAPABILITY_GRANT_REPORT,
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
@@ -38,7 +43,7 @@ from isekai_oracle.contract.link_message import (
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.motifs.compiler import AnyMotif, compile_motif
-from isekai_oracle.services.link_service import OwedGrant
+from isekai_oracle.services.link_service import DEGRADED_MOTIF_STRIPPED, OwedGrant
 from isekai_oracle.tests.helpers.effects import make_aura, make_shape, make_simple, make_skill
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, logged_named, logged_text
 from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
@@ -245,7 +250,7 @@ def test_a_game_that_did_not_list_mined_motif_gets_the_grant_without_its_documen
 
     kept = capabilities.filter_grants([mined])
 
-    assert kept == [OwedGrant(ACTOR, mined.skill, None)]
+    assert kept == [OwedGrant(ACTOR, mined.skill, None, DEGRADED_MOTIF_STRIPPED)]
     assert kept[0].skill is mined.skill
     withheld = logged_named(records, WITHHELD)
     assert _surfaces(withheld) == [("grant_motif", mined.skill.id)]
@@ -394,4 +399,45 @@ def test_the_surface_name_is_pinned_and_the_reply_is_unchanged() -> None:
     capabilities.declare([CAPABILITY_SKILL_PROFICIENCY])
 
     assert SKILL_PROFICIENCY_SURFACE == "skill_proficiency"
+    assert capabilities.reply() == [CAPABILITY_WORLD_SHAPED]
+
+
+def test_a_grant_sent_whole_or_held_carries_no_marker() -> None:
+    """Only the strip decides a grant goes out without a document the oracle holds (#786)."""
+    capable = GameCapabilities(WORLD)
+    capable.declare([CAPABILITY_MINED_MOTIF])
+    plain, mined = OwedGrant(ACTOR, _plain_skill()), _mined_grant()
+    before_hello = GameCapabilities(WORLD)
+
+    assert [grant.degraded for grant in capable.filter_grants([plain, mined])] == [None, None]
+    assert [grant.degraded for grant in before_hello.filter_grants([plain, mined])] == [None]
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [None, [CAPABILITY_SHAPE_EFFECT, CAPABILITY_MINED_MOTIF, CAPABILITY_SKILL_PROFICIENCY]],
+    ids=["absent", "other_members"],
+)
+def test_a_game_reports_grants_only_when_it_listed_grant_report(declared: list[Capability] | None) -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    assert capabilities.reports_grants() is False, "nothing is declared before a hello"
+    capabilities.declare(declared)
+    assert capabilities.reports_grants() is False
+
+
+def test_reporting_follows_the_latest_hello() -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    capabilities.declare([CAPABILITY_GRANT_REPORT])
+    assert capabilities.reports_grants() is True
+    capabilities.declare([CAPABILITY_MINED_MOTIF])
+    assert capabilities.reports_grants() is False
+
+
+def test_grant_report_is_never_advertised_back() -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_SHAPE_EFFECT, CAPABILITY_MINED_MOTIF, CAPABILITY_GRANT_REPORT])
+
+    assert ORACLE_ADVERTISES == (CAPABILITY_WORLD_SHAPED,)
     assert capabilities.reply() == [CAPABILITY_WORLD_SHAPED]
