@@ -17,12 +17,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from isekai_oracle.models.mined_motif import MinedMotifStatus
-from isekai_oracle.motifs.loader import load_mined_motifs, resolve_mined_motifs, resolve_motif
+from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
+from isekai_oracle.motifs.loader import UnknownMotifError, load_mined_motifs, resolve_mined_motifs, resolve_motif
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
 from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, _capture_statements
@@ -100,11 +101,15 @@ class TestResolveMotif:
 
         assert motif.id == VALID_DOC["id"]
 
-    async def test_no_row_raises_lookup_error(self, session: AsyncSession) -> None:
-        with pytest.raises(LookupError):
+    async def test_no_row_raises_unknown_motif_error(self, session: AsyncSession) -> None:
+        with pytest.raises(UnknownMotifError) as raised:
             await resolve_motif(session, "mined:nobody_has_this_one")
 
-    async def test_a_stale_row_logs_uncompilable_and_raises_lookup_error(
+        assert isinstance(raised.value, LookupError)
+        assert raised.value.motif_id == "mined:nobody_has_this_one"
+        assert "mined:nobody_has_this_one" in str(raised.value)
+
+    async def test_a_stale_row_logs_uncompilable_and_raises_unknown_motif_error(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
         """A row stored before the grammar narrowed is logged and skipped, never raised as a compile error."""
@@ -112,13 +117,58 @@ class TestResolveMotif:
 
         with (
             capture_logs(logging.getLogger("isekai_oracle.motifs.loader"), logging.WARNING) as records,
-            pytest.raises(LookupError),
+            pytest.raises(UnknownMotifError) as raised,
         ):
             await resolve_motif(session, STALE_WHERE_DOC["id"])
 
         (record,) = (r for r in records if r.getMessage() == "mined_motif_uncompilable")
         assert logged_text(record, "motif_id") == STALE_WHERE_DOC["id"]
         assert "mood" not in logged_text(record, "reason")
+        assert isinstance(raised.value, LookupError)
+        assert raised.value.motif_id == STALE_WHERE_DOC["id"]
+        assert STALE_WHERE_DOC["id"] in str(raised.value)
+        assert "mood" not in str(raised.value)
+
+
+class TestReadsNeverWrite:
+    """Every loader read leaves a stale row ``active``: only a job that owns its session retires one (#726)."""
+
+    async def _status(self, session: AsyncSession, row_id: UUID) -> MinedMotifStatus:
+        session.expire_all()
+        row = await session.get(MinedMotif, row_id)
+        assert row is not None
+        return row.status
+
+    async def test_resolve_motif_leaves_a_stale_row_active(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        row = await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
+
+        with pytest.raises(UnknownMotifError):
+            await resolve_motif(session, STALE_WHERE_DOC["id"])
+        await session.commit()
+
+        assert await self._status(session, row.id) == MinedMotifStatus.ACTIVE
+
+    async def test_load_mined_motifs_leaves_a_stale_row_active(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        row = await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
+
+        await load_mined_motifs(session)
+        await session.commit()
+
+        assert await self._status(session, row.id) == MinedMotifStatus.ACTIVE
+
+    async def test_resolve_mined_motifs_leaves_a_stale_row_active(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        row = await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
+
+        await resolve_mined_motifs(session, [STALE_WHERE_DOC["id"]])
+        await session.commit()
+
+        assert await self._status(session, row.id) == MinedMotifStatus.ACTIVE
 
 
 class TestResolveMinedMotifs:

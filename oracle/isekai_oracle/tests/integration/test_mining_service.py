@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -29,7 +29,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import ModelOutputError
 from isekai_oracle.models.actor_mining_state import ActorMiningState
-from isekai_oracle.models.invention_job import JobStatus
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.mining_job import MiningJob, MiningJobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
@@ -39,7 +39,9 @@ from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.window import MINING_WINDOW_EVENTS
 from isekai_oracle.services import mining_service
 from isekai_oracle.tests.helpers.events import make_event, make_turn_event
-from isekai_oracle.tests.helpers.invention import StubClient, _make_job
+from isekai_oracle.tests.helpers.invention import StubClient, _make_job, valid_response
+from isekai_oracle.tests.helpers.invention import _run_one as _run_invention
+from isekai_oracle.tests.helpers.invention import _serve as _serve_invention
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
 from isekai_oracle.tests.helpers.mining import (
     MINED_MOTIF_ID,
@@ -48,6 +50,8 @@ from isekai_oracle.tests.helpers.mining import (
     mining_events,
     mining_response,
 )
+from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
+from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory
 
 WORLD = "mining-world"
 
@@ -1102,3 +1106,122 @@ class TestRedriveRacingAGenuinelyInFlightWorker:
 
         assert (await _reload(session, job_id)).status == MiningJobStatus.DROPPED
         assert "mining_job_claim_lost" in logged_events(records)
+
+
+STALE_AT_NOVEL_ID: dict[str, Any] = {**STALE_WHERE_DOC, "id": NOVEL_DOC["id"]}
+"""A stored row under ``NOVEL_DOC``'s id that no longer compiles: skipped by the dedupe, still holding the index."""
+
+
+async def _rows_for(session: AsyncSession, motif_id: str) -> list[MinedMotif]:
+    session.expire_all()
+    result = await session.execute(
+        select(MinedMotif).where(col(MinedMotif.motif_id) == motif_id).order_by(col(MinedMotif.created_at))
+    )
+    return list(result.scalars().all())
+
+
+class TestStaleActiveRow:
+    """A stale ``active`` row no longer holds its id against a valid re-proposal (#726).
+
+    The dedupe skips the stale row, so the miner may propose its id again, and
+    the partial unique index still refuses the insert. ``_accept`` retires the
+    one colliding row if it does not compile and retries the insert once; a
+    stale row nothing collides with is left alone (R1).
+    """
+
+    async def test_a_re_proposed_id_is_accepted_over_its_stale_holder(
+        self,
+        session: AsyncSession,
+        serve_motif: Callable[..., StubClient],
+        mined_motif_row: MinedMotifRowFactory,
+    ) -> None:
+        stale = await mined_motif_row(actor(), STALE_AT_NOVEL_ID)
+        client = serve_motif(json.dumps(NOVEL_DOC))
+
+        with capture_logs(logging.getLogger("isekai_oracle"), logging.INFO) as records:
+            job_id = await mining_service.enqueue(session, actor(), WORLD, mining_events())
+            await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
+        rows = await _rows_for(session, str(NOVEL_DOC["id"]))
+        assert {row.id: row.status for row in rows} == {
+            stale.id: MinedMotifStatus.DROPPED,
+            next(row.id for row in rows if row.id != stale.id): MinedMotifStatus.ACTIVE,
+        }
+        (active,) = (row for row in rows if row.status == MinedMotifStatus.ACTIVE)
+        assert compile_motif(active.document).motif.id == NOVEL_DOC["id"]
+        assert "mined_motif_retired" in logged_events(records)
+        assert "mined_motif_duplicate" not in logged_events(records)
+        # The retry is a database retry, not a model retry.
+        assert client.calls == 1
+
+    async def test_an_invention_job_that_retired_the_row_first_leaves_mining_nothing_to_retire(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        serve_motif: Callable[..., StubClient],
+        mined_motif_row: MinedMotifRowFactory,
+    ) -> None:
+        stale = await mined_motif_row(actor(), STALE_AT_NOVEL_ID)
+        invention = _serve_invention(monkeypatch, StubClient(valid_response()))
+        invention_job = await _run_invention(session, actor=actor(), motif_id=NOVEL_DOC["id"])
+        serve_motif(json.dumps(NOVEL_DOC))
+
+        with capture_logs(logging.getLogger("isekai_oracle"), logging.INFO) as records:
+            job_id = await mining_service.enqueue(session, actor(), WORLD, mining_events())
+            await mining_service.drain_jobs()
+
+        session.expire_all()
+        invention_row = await session.get(InventionJob, invention_job)
+        assert invention_row is not None
+        assert invention_row.status == JobStatus.FAILED
+        assert invention.calls == 0
+        assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
+        statuses = {row.id: row.status for row in await _rows_for(session, str(NOVEL_DOC["id"]))}
+        assert statuses[stale.id] == MinedMotifStatus.DROPPED
+        assert list(statuses.values()).count(MinedMotifStatus.ACTIVE) == 1
+        assert "mined_motif_retired" not in logged_events(records)
+
+    async def test_a_stale_row_under_another_id_is_left_alone(
+        self,
+        session: AsyncSession,
+        serve_motif: Callable[..., StubClient],
+        mined_motif_row: MinedMotifRowFactory,
+    ) -> None:
+        unrelated = await mined_motif_row(actor(), STALE_WHERE_DOC)
+        serve_motif(json.dumps(NOVEL_DOC))
+
+        job_id = await mining_service.enqueue(session, actor(), WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
+        (row,) = await _rows_for(session, str(STALE_WHERE_DOC["id"]))
+        assert row.id == unrelated.id
+        assert row.status == MinedMotifStatus.ACTIVE
+
+    async def test_the_insert_is_retried_once_only(
+        self,
+        session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+        serve_motif: Callable[..., StubClient],
+        mined_motif_row: MinedMotifRowFactory,
+    ) -> None:
+        """A retire that claims success but frees nothing collides again and ends a lost race, not a loop."""
+        retires: list[list[str]] = []
+
+        async def claims_to_retire(_session: AsyncSession, motif_ids: Collection[str]) -> list[str]:
+            retires.append(list(motif_ids))
+            return list(motif_ids)
+
+        monkeypatch.setattr(mining_service, "retire_uncompilable_mined_motifs", claims_to_retire)
+        await mined_motif_row(actor(), STALE_AT_NOVEL_ID)
+        client = serve_motif(json.dumps(NOVEL_DOC))
+
+        job_id = await mining_service.enqueue(session, actor(), WORLD, mining_events())
+        await mining_service.drain_jobs()
+
+        job = await _reload(session, job_id)
+        assert job.status == MiningJobStatus.DROPPED
+        assert job.error == f"{NOVEL_DOC['id']} lost a race to another acceptance"
+        assert retires == [[NOVEL_DOC["id"]]]
+        assert client.calls == 1
