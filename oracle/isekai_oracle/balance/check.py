@@ -8,7 +8,7 @@ The band is per decay class rather than global: fast decay is the narrowest
 band, normal the middle, and slow -- the closest to permanent -- the widest.
 See ``BANDS`` for the ticket's literal thresholds.
 
-Conditions (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). A modeled
+Conditions (D-NET in ARCHITECTURE.md). A modeled
 ``when`` (``modeled.is_modeled``) is priced and gated by its *hold fraction*:
 the share of baseline rounds in which it holds, measured before any skill is
 simulated, from skill-less fights (``fight.round_history``) at ``CHECK_SEED``
@@ -103,8 +103,8 @@ class BalanceVerdict:
     """Whether a skill may be granted, and the two win rates that decided it.
 
     ``unmodeled`` is set when some ``when`` was unmeasured at this verdict's
-    tier, or the skill carries a shape (RFC 0012 proposal D-NET, not yet in
-    ARCHITECTURE.md); ``unmodeled_fields`` names the fields it read and, for a
+    tier, or the skill carries a shape (D-NET in ARCHITECTURE.md);
+    ``unmodeled_fields`` names the fields it read and, for a
     shape, the sentinel ``"shape"`` (``modeled.SHAPE_UNMODELED``, a code
     constant, never model-authored), sorted. Two fields, because an empty
     ``any`` is unmeasured with no field to name.

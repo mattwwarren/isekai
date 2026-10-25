@@ -4,7 +4,7 @@
 ``add_standing`` adds one persona per lineage. Both are pure post-steps on the
 draws generation already makes: a floor no move names builds byte for byte
 what it built before (``test_rotation_zero_golden.py`` pins rotation zero).
-A ``lean`` (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) sets the
+A ``lean`` (D-LEAN in ARCHITECTURE.md) sets the
 document's ``ambient`` and ``resilience`` and draws nothing.
 """
 

@@ -9,7 +9,7 @@ Neutral is the *least powerful legal* value, not zero, which is why it always
 sits inside the clamp range: scaling toward it can never walk a value out of
 bounds.
 
-Effects are signed (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+Effects are signed (D-NET in ARCHITECTURE.md).
 ``GOOD_DIRECTION`` says which way along each target is the buff; an effect that
 moves its target the other way is a *drawback* (``is_drawback``). A buff is
 priced by its magnitude and a drawback pays that same magnitude back, so a
@@ -17,8 +17,8 @@ skill's total is the buffs' spend less the drawbacks' credit, floored at zero.
 An overrun scales the buff side only: a drawback is held at its authored value,
 never scaled toward neutral, and can only make a skill cheaper to reach.
 
-A ``when`` is priced by how often it holds (RFC 0012 proposal D-NET, not yet
-in ARCHITECTURE.md). A condition the balance sim measures
+A ``when`` is priced by how often it holds (D-NET in ARCHITECTURE.md).
+A condition the balance sim measures
 (``balance.check.is_measured`` at the tier) spends ``max(f,
 HOLD_FRACTION_FLOOR)`` of its unconditional twin's price, ``f`` being its hold
 fraction, and credits an unfloored ``f`` of it as a drawback. Anything
@@ -29,7 +29,7 @@ overrun and can still leave a skill ``unreachable``. ``power_total`` and
 ``resolve_budget`` take the tier as a required keyword; ``None`` prices every
 condition as unmeasured. This is the ``skills`` -> ``balance`` import edge.
 
-A ``shape`` effect (RFC 0012 A7; proposal D-NET, not yet in ARCHITECTURE.md)
+A ``shape`` effect (RFC 0012 A7; D-NET in ARCHITECTURE.md)
 is priced ``SHAPE_PRICE_SCALE * (intensity / 100) * (radius / 12) ** 2 *
 (duration_ticks / 14000) * TIMED_DISCOUNT``: linear in intensity on the world
 scale, by area in radius, linear in how long it lasts, each over its contract
@@ -42,8 +42,8 @@ so is never a drawback. The balance sim never sees a shape (D-SIM), so this
 price is the only gate on its power.
 
 A chain's window and a simple effect's timed duration are whole turns of the
-acting body's own (RFC 0012 A6; RFC 0012 proposal D-TICKS, not yet in
-ARCHITECTURE.md). A chain is priced ``CHAIN_BASE_POWER + CHAIN_WINDOW_POWER *
+acting body's own (RFC 0012 A6; D-TICKS in ARCHITECTURE.md).
+A chain is priced ``CHAIN_BASE_POWER + CHAIN_WINDOW_POWER *
 (window_turns / CHAIN_WINDOW_REFERENCE_TURNS)`` over the 1..3 clamp, so scaling
 it toward neutral steps among three integers. A duration's length is unpriced,
 as milliseconds were: ``"instant"`` pays in full, and ``"while"`` or any
@@ -84,7 +84,7 @@ PATH_WEIGHT_OVERRIDES: dict[str, float] = {}
 DEFAULT_PATH_WEIGHT = 1.0
 
 HOLD_FRACTION_FLOOR = 0.25
-"""The least share of its price a measured condition spends (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+"""The least share of its price a measured condition spends (D-NET in ARCHITECTURE.md).
 
 A tuning proposal, not a standing value. It applies only to ``0 < f < 0.25``:
 ``f == 0`` is unmeasured and spends the whole price, so the price jumps fourfold
@@ -267,7 +267,7 @@ def compute_budget(difficulty_tier: int, lineage_depth: int) -> float:
 def _credit(effect: Effect, tier: int | None) -> float:
     """What a drawback pays back: an unconditional one, exactly what a buff of the same size would spend.
 
-    One seam on purpose (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+    One seam on purpose (D-NET in ARCHITECTURE.md).
     A conditional one credits its unconditional twin's price times the
     unfloored hold fraction, and nothing at all when its condition is
     unmeasured: a drawback gated by what the sim cannot evaluate, or what no

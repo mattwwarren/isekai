@@ -351,7 +351,7 @@ def test_apply_effects_applies_a_when_effect_unconditionally() -> None:
 
 
 class TestConditionalArenas:
-    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` re-resolves the block per round."""
+    """D-NET (ARCHITECTURE.md): a modeled ``when`` re-resolves the block per round."""
 
     def test_no_effect_list_is_never_gated(self) -> None:
         assert stats.conditional_arenas(None, 0) is None

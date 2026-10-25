@@ -2,8 +2,8 @@
 
 A reply is ``{"moves": [...]}``: each move an enumerated ``op`` with clamped
 parameters, and anything outside the grammar refuses the whole reply. Three ops
-ship, ``roster_mix``, ``add_standing`` and ``lean`` (RFC 0012 proposal D-LEAN,
-not yet in ARCHITECTURE.md); five candidates are refused by name.
+ship, ``roster_mix``, ``add_standing`` and ``lean`` (D-LEAN in
+ARCHITECTURE.md); five candidates are refused by name.
 ``shift`` and the move ``floor`` are typed strictly on the model side, because
 ``validate.check_document`` validates in lax mode and a lax ``float`` would take
 the string ``"0.1"`` that the schema and the game both refuse.
@@ -238,7 +238,7 @@ def _without(key: str) -> dict[str, JsonValue]:
 
 
 class TestTheLean:
-    """RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md: a later floor's standing ambient and resilience."""
+    """D-LEAN (ARCHITECTURE.md): a later floor's standing ambient and resilience."""
 
     def test_the_description_names_three_ops_and_the_proposal(self) -> None:
         description = validate.load_schema("rotation")["description"]

@@ -258,7 +258,7 @@ def test_the_check_never_hands_the_sim_an_enemy_attribute_block(monkeypatch: pyt
     assert all(arena.enemy_attributes is None for arena in arenas)
 
 
-# RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the hold fraction, the one
+# D-NET (ARCHITECTURE.md): the hold fraction, the one
 # measurement predicate, and the unmodeled flag on the verdict.
 
 FRESH = make_round_context()

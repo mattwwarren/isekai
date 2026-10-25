@@ -11,7 +11,7 @@ Randomness enters through one injected ``Roll`` so a whole simulation is
 reproducible from its seed, and so a test can pin a formula without hunting for
 a seed that happens to produce the branch it wants.
 
-An effect's ``when`` (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md) is
+An effect's ``when`` (D-NET in ARCHITECTURE.md) is
 evaluated over the modeled round state only (``modeled.RoundContext``), still
 with no position model: ``play``'s optional ``per_round`` hook takes each
 round's starting context and returns the arena that round resolves against.
@@ -476,7 +476,7 @@ def simulate_arena(
 def round_history(policy: str, *, tier: int, seed: int, n: int = DEFAULT_TRIALS) -> Counter[modeled.RoundContext]:
     """Every round-start context of ``n`` skill-less fights, counted.
 
-    RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the baseline a hold
+    D-NET (ARCHITECTURE.md): the baseline a hold
     fraction is measured over.
 
     The same rolls as ``simulate(None, policy, tier=tier, seed=seed, n=n)``:

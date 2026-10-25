@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-## The game's twin of the oracle's strike typing (RFC 0012 B4, D-TYPE, an RFC
-## 0012 proposal not yet in ARCHITECTURE.md), held to the golden vectors in
+## The game's twin of the oracle's strike typing (RFC 0012 B4, D-TYPE in
+## ARCHITECTURE.md), held to the golden vectors in
 ## `contract/fixtures/strike_typing/01_vectors.json`. The oracle asserts the
 ## same file in `test_strike_typing_vectors.py` against
 ## `stats.strike_damage_type` and `stats.strike_damage_multiplier`, so a change to

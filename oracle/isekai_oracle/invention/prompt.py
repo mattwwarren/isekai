@@ -65,7 +65,7 @@ package a string. A unit test holds the two headings equal.
 """
 
 SHAPED_RECORD_HEADING = "What was shaped on this stair"
-"""The section what the previous run shaped is said under (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md).
+"""The section what the previous run shaped is said under (D-LEAN in ARCHITECTURE.md).
 
 Mirrors ``run_summary.SHAPED_HEADING``, restated rather than imported for
 ``STAIR_RECORD_HEADING``'s reason; a unit test holds the two equal.
@@ -292,7 +292,7 @@ def _system_message(
     is set, so a prompt without one is byte-identical to the one built before
     RFC 0010 A3 and every capture keyed on it stays findable (D-LLM). The
     shaped section follows it, only when ``shaped_record`` is set (the
-    rotation prompt's, RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md),
+    rotation prompt's, D-LEAN in ARCHITECTURE.md),
     for the same reason.
     """
     sections = [voice, _section("The world", world_flavor)]
@@ -684,7 +684,7 @@ class RotationPromptInput:
     what the previous run shaped, rendered by the services from the record
     (``motifs/run_summary``) and handed in as a string, as ``stair_record`` is.
     Set, the prompt says it under ``SHAPED_RECORD_HEADING`` and asks for a
-    lean (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md); ``None`` (the
+    lean (D-LEAN in ARCHITECTURE.md); ``None`` (the
     default) builds the prompt byte for byte as it was before the lean.
     """
 
@@ -709,8 +709,8 @@ def build_rotation_prompt(prompt_input: RotationPromptInput) -> str:
 
     With a ``shaped_record`` three things are added and nothing moves: the
     shaped section after the stair section, the lean's sentence after the
-    format sentence and a third user paragraph (RFC 0012 proposal D-LEAN, not
-    yet in ARCHITECTURE.md), pinned by ``rotation_prompt_shaped_snapshot.txt``.
+    format sentence and a third user paragraph (D-LEAN in ARCHITECTURE.md),
+    pinned by ``rotation_prompt_shaped_snapshot.txt``.
     """
     shaped = prompt_input.shaped_record
     instruction = _rotation_instruction(prompt_input.max_moves)
@@ -732,7 +732,7 @@ LEAN_PARAGRAPH = (
 )
 """The rotation prompt's third user paragraph, said only when the previous run shaped something.
 
-RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md. Checked against Lore 0002
+D-LEAN (ARCHITECTURE.md). Checked against Lore 0002
 on 2026-10-18: the types are data, and none is mapped to a counter-type.
 """
 

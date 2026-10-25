@@ -3,12 +3,12 @@ extends RefCounted
 
 ## Timed `attr.*` and `resource.*` effects (RFC 0012 B6): what a fired skill's
 ## `{"turns": n}` effect on an attribute or a resource maximum does to the body,
-## and the n of the body's own turns it lasts (RFC 0012 proposal D-TICKS, not yet
-## in ARCHITECTURE.md: counted in `Actor.turns_taken`, never in milliseconds).
+## and the n of the body's own turns it lasts (D-TICKS in ARCHITECTURE.md:
+## counted in `Actor.turns_taken`, never in milliseconds).
 ##
 ## Every live modifier is one entry of `Actor.stat_modifiers`,
 ## `{skill, effect, target, delta, until_turn}`, keyed on the body and never on a
-## peer (RFC 0012 proposal D-SAME, not yet in ARCHITECTURE.md). An attribute
+## peer (D-SAME in ARCHITECTURE.md). An attribute
 ## entry never touches `Actor.attributes`, which the refresh frame replaces whole:
 ## `ActorAttributes.effective` reads the stored base plus the live deltas, so its
 ## restore is exact by construction. A resource entry moves `hp_max`, `will_max`
@@ -45,7 +45,7 @@ const ENTRY_UNTIL_TURN_KEY := "until_turn"
 const RESOURCE_TARGETS := [HP_MAX_TARGET, WILL_MAX_TARGET, MANA_MAX_TARGET]
 ## Mirror of `oracle/isekai_oracle/skills/clamps.py`'s `_ATTR_CLAMP`: an attribute
 ## is nudged by an `add` inside (-5.0, 10.0), never multiplied (the game half of
-## RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). D-SPLIT keeps the
+## D-NET in ARCHITECTURE.md). D-SPLIT keeps the
 ## two runtimes independent, so retuning either side means retuning both. The
 ## resource and duration bounds are the oracle gate's alone and are not mirrored.
 const ATTR_ADD_MIN := -5.0

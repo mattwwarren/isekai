@@ -20,7 +20,7 @@ retuning either side means retuning both.
 Mana never regenerates on its own (D-MANA) -- meditation is the only refill,
 and that lives outside this stat-level sim entirely.
 
-An effect's ``when`` (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md):
+An effect's ``when`` (D-NET in ARCHITECTURE.md):
 ``apply_effects`` builds the static block and applies every simple effect
 regardless of its ``when``. ``conditional_arenas`` is the per-round view: a
 simple effect on a stat the round loop reads whose ``when`` is *modeled*

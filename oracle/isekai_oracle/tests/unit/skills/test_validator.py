@@ -645,7 +645,7 @@ def test_a_chain_or_convert_error_keeps_the_schema_code(builder: Callable[[], Ef
     ids=lambda when: when["field"],
 )
 def test_a_world_field_when_is_accepted_and_priced_at_full(when: dict[str, Any]) -> None:
-    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the sim models no world field, so A5 prices it at full.
+    """D-NET (ARCHITECTURE.md): the sim models no world field, so A5 prices it at full.
 
     Asserting the hold-back first means exposing the fields (#725) forces this
     test to be revisited.
