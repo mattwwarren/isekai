@@ -170,7 +170,9 @@ func validate(doc_type: String, doc: Variant) -> Array:
 				clean, "backlash", errors, _backlash_ops, _verbs
 			)
 		"rotation":
-			ContractRotationChecks._validate_rotation(clean, "rotation", errors, _damage_types)
+			ContractRotationChecks._validate_rotation(
+				clean, "rotation", errors, _damage_types, _verbs
+			)
 		ContractLinkChecks.TYPE_DEATH:
 			ContractLinkChecks._validate_link_death(
 				clean, ContractLinkChecks.TYPE_DEATH, errors, _verbs, _damage_types

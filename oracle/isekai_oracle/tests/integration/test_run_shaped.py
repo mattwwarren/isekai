@@ -14,15 +14,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Any
 
 import pytest
 from httpx import AsyncClient
 from pydantic import JsonValue
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from isekai_oracle.contract.link_message import WorldShapedPayload
@@ -30,13 +28,15 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
 from isekai_oracle.floors import turn
-from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.run import RunReason
 from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of, world_shaped_frame
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
 from isekai_oracle.tests.integration.conftest import (
     LinkSocket,
+    _acked,
+    _claims,
+    _send_all,
     committed_claim,
     hello_frame,
     run_ended_payload,
@@ -53,13 +53,6 @@ RUN_A = "run:a"
 SHAPED_FLOOR = 3
 ENDED_AT = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
 LINK_LOGGER = "isekai_oracle.api.link"
-RUN_SERVICE_LOGGER = "isekai_oracle.services.run_service"
-
-
-@pytest.fixture
-def run_logs() -> Iterator[list[logging.LogRecord]]:
-    with capture_logs(logging.getLogger(RUN_SERVICE_LOGGER), logging.INFO) as captured:
-        yield captured
 
 
 def _frame(seq: int, **payload: JsonValue) -> dict[str, JsonValue]:
@@ -90,29 +83,6 @@ def _key(frame: dict[str, JsonValue]) -> str:
 
 def _payload(frame: dict[str, JsonValue]) -> WorldShapedPayload:
     return WorldShapedPayload.model_validate(payload_of(frame))
-
-
-async def _claims(session_maker: async_sessionmaker[AsyncSession]) -> int:
-    """Every committed ``ingested_event`` row: nothing but this test's folds writes one here."""
-    async with session_maker() as observer:
-        count = (await observer.execute(select(func.count()).select_from(IngestedEvent))).scalar_one()
-    return int(count)
-
-
-async def _acked(socket: LinkSocket, frame: dict[str, JsonValue]) -> dict[str, Any]:
-    """Send ``frame`` and return its ack, skipping anything the oracle sends ahead of it."""
-    await socket.send(frame)
-    while (reply := await socket.receive_json())["type"] != "ack":
-        pass
-    return reply
-
-
-async def _send_all(open_link: Callable[..., LinkSocket], frames: list[dict[str, JsonValue]]) -> None:
-    """One connection, every frame in order, each acked."""
-    async with open_link() as socket:
-        assert await socket.accepted()
-        for frame in frames:
-            await _acked(socket, frame)
 
 
 class TestCounting:

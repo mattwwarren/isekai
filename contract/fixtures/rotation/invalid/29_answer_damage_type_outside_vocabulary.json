@@ -1,0 +1,12 @@
+{
+  "_reason": "answer.damage_type is \"acid\", not one of the contract's five damage types",
+  "moves": [
+    {
+      "op": "answer",
+      "verb": "strike",
+      "attribute": "con",
+      "strength": 2,
+      "damage_type": "acid"
+    }
+  ]
+}

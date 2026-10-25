@@ -327,7 +327,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# kept: a shape is attempted on a pass or a roll, never on a hard refusal.
 	var refusal := "" if outcome == "success" else _gate_fail_reason(verb, effective, target)
 	if refusal == MANA_GATE_REASON:
-		if _roll_the_red(effective, ctx):
+		if _roll_the_red(verb, effective, ctx):
 			outcome = "success"
 	if outcome == "success":
 		outcome = _apply(verb, effective, target, aim, skill_mana_cost, strike_type)
@@ -404,7 +404,7 @@ func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
 ## then the success/failure roll, then dark energy on a success or bodily harm
 ## on a failure. A correct formula rolled in the wrong order desyncs every later
 ## draw in the same resolution even though no single number is wrong.
-func _roll_the_red(effective: VerbSpec, ctx: Dictionary) -> bool:
+func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 	var mana := _actor.mana_component
 	var exhaustion := _actor.exhaustion_component
 	var params := exhaustion.exhaustion_params
@@ -436,7 +436,8 @@ func _roll_the_red(effective: VerbSpec, ctx: Dictionary) -> bool:
 			# cost, which was never spent. Self-inflicted, so the killer is self.
 			# Deliberately does not call `credit_damage` (RFC 0006 A2b) — this is
 			# self-harm, not a landed strike, mirroring `fight._resolve_red_failure`.
-			_actor.take_damage(maxf(0.0, -mana.current), _actor.actor_id)
+			# If it kills, the attempted `verb` is the killing blow's (RFC 0013 B2).
+			_actor.take_damage(maxf(0.0, -mana.current), _actor.actor_id, verb)
 	ctx["red"] = record
 	return success
 

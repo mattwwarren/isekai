@@ -49,7 +49,7 @@ static func resolve(
 	var damage := attack.power * multiplier
 	if attack.damage_type != "":
 		damage *= attack.damage_multiplier(target.resist)
-	deal(target, damage, attacker.actor_id)
+	deal(target, damage, attacker.actor_id, attack.verb, attack.damage_type)
 	_stamp_strike(attacker, target, true)
 	return "success"
 
@@ -59,8 +59,14 @@ static func resolve(
 ## attributed to `killer_id`, and its exhaustion is credited with the same figure
 ## (D-EXHAUST). Resistance is the caller's, already folded into `damage`, so this
 ## has no typed branch. Returns `damage`.
-static func deal(target: Actor, damage: float, killer_id: String) -> float:
-	target.take_damage(damage, killer_id)
+##
+## `blow_verb` and `blow_type` are what the target's killing blow reports if this
+## one empties it (RFC 0013 B2, `KillingBlow`): "" for the verb means none on
+## record, and `blow_type` is the engine type, "" when untyped.
+static func deal(
+	target: Actor, damage: float, killer_id: String, blow_verb: String, blow_type: String
+) -> float:
+	target.take_damage(damage, killer_id, blow_verb, blow_type)
 	target.exhaustion_component.credit_damage(damage, target.hp_max)
 	return damage
 

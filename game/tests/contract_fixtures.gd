@@ -37,11 +37,6 @@ const STRIKE_TYPING_VECTORS_FILE := "01_vectors.json"
 ## from the dev tree; the bundled mirror has no such directory.
 const GRANT_MOTIF_DIR := "%s/fixtures/grant_motif"
 const GRANT_MOTIF_ID_MISMATCH_FILE := "01_id_mismatch.json"
-## The death keys every fixture carries (RFC 0013 S1, #793) that the game's
-## emitter does not send yet: `_report_persona_death` sends the original four
-## and the kept-skills keys. B2 (#799) makes the emitter send them and deletes
-## this constant and `without_unsent_death_keys`.
-const DEATH_KEYS_NOT_YET_SENT := ["overkill", "verb"]
 
 
 static func load_doc(suite: GdUnitTestSuite, path: String) -> Dictionary:
@@ -177,12 +172,6 @@ static func link_message_fixture(
 	)
 	var doc: Variant = ContractLoader.strip_underscore_keys(load_doc(suite, path))
 	return doc if doc is Dictionary else {}
-
-
-## A death fixture's keys less `DEATH_KEYS_NOT_YET_SENT`, for the suites that
-## compare a reported death frame's keys with a fixture's.
-static func without_unsent_death_keys(keys: Array) -> Array:
-	return keys.filter(func(key: Variant) -> bool: return not key in DEATH_KEYS_NOT_YET_SENT)
 
 
 ## One whole `grant` frame of the flat `grant_motif` directory (#781), annotations

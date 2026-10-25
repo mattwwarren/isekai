@@ -13,7 +13,10 @@ extends RefCounted
 const OP_ROSTER_MIX := "roster_mix"
 const OP_ADD_STANDING := "add_standing"
 const OP_LEAN := "lean"
-const ROTATION_OPS := [OP_ROSTER_MIX, OP_ADD_STANDING, OP_LEAN]
+## Derived and stored, never offered to the model (RFC 0013 proposal D-ANSWER,
+## not yet in ARCHITECTURE.md); the game judges its shape like the other three.
+const OP_ANSWER := "answer"
+const ROTATION_OPS := [OP_ROSTER_MIX, OP_ADD_STANDING, OP_LEAN, OP_ANSWER]
 ## `roster_mix.shift` is clamped to the inclusive range -0.25 to +0.25.
 const MAX_SHIFT := 0.25
 ## A lean's clamps (D-LEAN in ARCHITECTURE.md):
@@ -26,10 +29,15 @@ const LEAN_RESILIENCE_MAX := 70
 const LEAN_INTENSITY_OUTSIDE_CLAMP := "lean_intensity_outside_clamp (1..40)"
 const LEAN_RESILIENCE_OUTSIDE_CLAMP := "lean_resilience_outside_clamp (0..70)"
 const LEAN_NEEDS_A_HALF := "a lean needs ambient or resilience"
+## An answer's strength clamp (RFC 0013 proposal D-ANSWER): tuning, 1 to 3
+## inclusive. A test pins it to rotation.json.
+const ANSWER_STRENGTH_MIN := 1
+const ANSWER_STRENGTH_MAX := 3
+const ANSWER_STRENGTH_OUTSIDE_CLAMP := "answer_strength_outside_clamp (1..3)"
 
 
 static func _validate_rotation(
-	doc: Variant, where: String, errors: Array, damage_types: Array
+	doc: Variant, where: String, errors: Array, damage_types: Array, verbs: Array
 ) -> void:
 	if not ContractChecks.shape(doc, ["moves"], [], where, errors):
 		return
@@ -40,11 +48,11 @@ static func _validate_rotation(
 		errors.append("%s.moves: expected an array" % where)
 		return
 	for index in moves.size():
-		_validate_move(moves[index], "%s.moves[%d]" % [where, index], errors, damage_types)
+		_validate_move(moves[index], "%s.moves[%d]" % [where, index], errors, damage_types, verbs)
 
 
 static func _validate_move(
-	move: Variant, where: String, errors: Array, damage_types: Array
+	move: Variant, where: String, errors: Array, damage_types: Array, verbs: Array
 ) -> void:
 	if typeof(move) != TYPE_DICTIONARY:
 		errors.append("%s: expected an object" % where)
@@ -60,6 +68,8 @@ static func _validate_move(
 			_validate_add_standing(move, where, errors)
 		OP_LEAN:
 			_validate_lean(move, where, errors, damage_types)
+		OP_ANSWER:
+			_validate_answer(move, where, errors, damage_types, verbs)
 
 
 ## Positive shifts the floor's roster toward hostile; negative toward standing.
@@ -124,3 +134,29 @@ static func _validate_lean_ambient(
 		where,
 		errors
 	)
+
+
+## The world's answer to a wipe (RFC 0013 proposal D-ANSWER, not yet in
+## ARCHITECTURE.md): a verb, the attribute opposing it, a strength in the clamp
+## and, only when typed kills dominated, a damage type. No floor: it applies to
+## floors generated afterward. `enum_value` refuses a null `damage_type`, which
+## is never null, as the schema does. Any of the six attributes is legal here;
+## the opposition table governs only which one the oracle derives.
+static func _validate_answer(
+	move: Dictionary, where: String, errors: Array, damage_types: Array, verbs: Array
+) -> void:
+	if not ContractChecks.shape(
+		move, ["op", "verb", "attribute", "strength"], ["damage_type"], where, errors
+	):
+		return
+	ContractChecks.enum_value(move, "verb", verbs, where, errors)
+	ContractChecks.enum_value(move, "attribute", ContractFloorChecks.ATTRIBUTE_KEYS, where, errors)
+	ContractFloorChecks.bounded_integer(
+		move,
+		"strength",
+		[ANSWER_STRENGTH_MIN, ANSWER_STRENGTH_MAX],
+		ANSWER_STRENGTH_OUTSIDE_CLAMP,
+		where,
+		errors
+	)
+	ContractChecks.enum_value(move, "damage_type", damage_types, where, errors)

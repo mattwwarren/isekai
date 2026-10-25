@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from isekai_oracle.contract.common import ActorKind, DamageType
 from isekai_oracle.contract.floor import Ambient, Floor
-from isekai_oracle.contract.rotation import Rotation
+from isekai_oracle.contract.rotation import StoredRotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.run_record import Fact
 from isekai_oracle.floors import personas, roster, turn
@@ -87,7 +87,7 @@ UNAPPLIED_FIELDS = {"world", "floor", "rotation", "reason", "move_count", "error
 
 
 def _stored(rotation: int, *moves: dict[str, JsonValue]) -> StoredMoves:
-    return StoredMoves(rotation=rotation, moves=Rotation.model_validate({"moves": list(moves)}).moves)
+    return StoredMoves(rotation=rotation, moves=StoredRotation.model_validate({"moves": list(moves)}).moves)
 
 
 async def _turned(session: AsyncSession, prefix: str, extra_facts: Sequence[Fact] = ()) -> str:

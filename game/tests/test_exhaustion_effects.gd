@@ -265,6 +265,27 @@ func test_bodily_harms_self_damage_does_not_also_credit_the_damage_channel() -> 
 	)
 
 
+## RFC 0013 B2 (#799): a backlash that empties the bar is the killing blow of
+## the verb that was attempted, untyped and self-inflicted. 20 deficit into 5 HP.
+func test_a_lethal_bodily_harm_backlash_reports_the_attempted_verb() -> void:
+	_arm_failure(_params.bodily_harm_at + 1.0)
+	_player.mana_component.current = -20.0
+	_player.hp = 5.0
+
+	var event: Dictionary = _player.verb_controller.resolve(VerbParams.DODGE, {})
+
+	assert_str(event["outcome"]).is_equal("fail")
+	assert_bool(_player.is_downed).is_true()
+	var blow: KillingBlow = _player.killing_blow
+	assert_object(blow).is_not_null()
+	if blow == null:
+		return
+	assert_float(blow.overkill).is_equal_approx(4.0, 0.0001)
+	assert_str(blow.verb).is_equal(VerbParams.DODGE)
+	assert_str(blow.damage_type).is_empty()
+	assert_str(_player.last_killer_id).is_equal(_player.actor_id)
+
+
 ## An unaffordable verb at zero deficit: the pool cannot pay, and the curve makes
 ## the roll a certainty.
 func _arm_success(exhaustion: float) -> void:

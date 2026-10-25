@@ -123,6 +123,9 @@ The `world_shaped` fold (`run_service.fold_shaped`) also inserts one unranked
 `ingested_event` row after the `run` lock, in the same transaction; a lost
 claim rolls the transaction back and releases the lock, and no other
 transaction takes `run` after `ingested_event`, so no cycle can form.
+The kill fold (`run_service.fold_kill`, RFC 0013 A3) takes the same two in the
+same order: the `run` row, then the unranked `ingested_event` row of the
+death's `"death_kill"` key, in a transaction of its own.
 
 `world_record` (RFC 0010 D-WHEEL)
 is ranked eighth, after `run` (and before `body`, rank 9, which no transaction holds with it), because the one transaction that holds

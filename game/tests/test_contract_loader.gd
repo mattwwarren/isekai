@@ -123,6 +123,84 @@ func test_a_rotation_document_needs_its_moves_array() -> void:
 	)
 
 
+## The opposition table (RFC 0013 proposal D-OPPOSE, not yet in ARCHITECTURE.md)
+## is read from common.json, not restated: it is the schema's `const`, one row,
+## `str` opposed by `con`, every key and value one of the six attributes.
+func test_the_opposition_table_is_the_schemas() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/common.json" % ContractLoader.contract_dir()
+	)
+	var table: Dictionary = ContractLoader.opposition()
+	assert_dict(table).is_equal(schema["$defs"]["opposition"]["const"])
+	assert_int(table.size()).is_equal(1)
+	assert_str(table["str"]).is_equal("con")
+	for key: String in table:
+		assert_array(ContractFloorChecks.ATTRIBUTE_KEYS).contains([key, table[key]])
+
+
+## The table follows the schema it is loaded from: a doctored common.json moves
+## it, so a hardcoded `{"str": "con"}` would fail here. A fresh instance of the
+## vocabulary script keeps the shared `ContractLoader` state untouched.
+func test_the_opposition_follows_the_loaded_schema() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/common.json" % ContractLoader.contract_dir()
+	)
+	var doctored: Dictionary = (schema as Dictionary).duplicate(true)
+	doctored["$defs"]["opposition"]["const"] = {"str": "dex"}
+	var enums: Node = load("res://autoload/contract_schema_enums.gd").new()
+	enums.call("_load_vocabulary", doctored)
+	assert_dict(enums.get("_opposition")).is_equal({"str": "dex"})
+	enums.free()
+
+
+## An answer's clamp (RFC 0013 proposal D-ANSWER, not yet in ARCHITECTURE.md)
+## is defined once on `ContractRotationChecks` and must be the schema's, and its
+## attributes the floor's six.
+func test_an_answer_pins_its_clamp_to_the_schema() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/rotation.json" % ContractLoader.contract_dir()
+	)
+	var answer: Dictionary = schema["$defs"]["answer"]
+	var strength: Dictionary = answer["properties"]["strength"]
+	assert_int(ContractRotationChecks.ANSWER_STRENGTH_MIN).is_equal(int(strength["minimum"]))
+	assert_int(ContractRotationChecks.ANSWER_STRENGTH_MAX).is_equal(int(strength["maximum"]))
+	var attributes: Array = answer["properties"]["attribute"]["enum"]
+	assert_array(attributes).contains_exactly(ContractFloorChecks.ATTRIBUTE_KEYS)
+	assert_array(answer["properties"]["verb"]["enum"]).contains_exactly(ContractLoader.verbs())
+	assert_str(ContractRotationChecks.OP_ANSWER).is_equal("answer")
+
+
+## Each refusal of an answer names its field, as the oracle's does.
+func test_answer_refusals_name_the_field() -> void:
+	var where := "rotation.moves[0]"
+	var outside := "%s.strength: %s" % [where, ContractRotationChecks.ANSWER_STRENGTH_OUTSIDE_CLAMP]
+	assert_array(_answer_errors({"strength": 0})).is_equal([outside])
+	assert_array(_answer_errors({"strength": 4})).is_equal([outside])
+	assert_array(_answer_errors({"strength": 1.5})).is_equal(
+		["%s.strength: expected an integer" % where]
+	)
+	assert_array(_answer_errors({"verb": "bash"})).is_equal(
+		["%s.verb: bash is not a legal value" % where]
+	)
+	assert_array(_answer_errors({"attribute": "mana"})).is_equal(
+		["%s.attribute: mana is not a legal value" % where]
+	)
+	assert_array(_answer_errors({"damage_type": null})).is_equal(
+		["%s.damage_type: %s is not a legal value" % [where, str(null)]]
+	)
+	var missing: Dictionary = {"op": "answer", "verb": "strike", "attribute": "con"}
+	assert_array(ContractLoader.validate("rotation", {"moves": [missing]})).is_equal(
+		["%s: missing required key strength" % where]
+	)
+
+
+## A one-answer rotation with `change` laid over strike, con, strength 2.
+func _answer_errors(change: Dictionary) -> Array:
+	var answer: Dictionary = {"op": "answer", "verb": "strike", "attribute": "con", "strength": 2}
+	answer.merge(change, true)
+	return ContractLoader.validate("rotation", {"moves": [answer]})
+
+
 ## The backlash ops (#327) are defined once on `ContractBacklashChecks`, and the
 ## list must be the schema's `backlash_op` enum — a pin against a typo in an
 ## `OP_*` constant, or a reviewer re-typing a raw literal at a dispatch site.

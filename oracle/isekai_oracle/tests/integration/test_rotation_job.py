@@ -27,7 +27,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from isekai_oracle.contract.link_message import Account
-from isekai_oracle.contract.rotation import Rotation
+from isekai_oracle.contract.rotation import Rotation, StoredRotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import rotation_moves, turn
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET, RefusalCode, StoredMoves, dump_moves
@@ -389,7 +389,7 @@ class TestThePreconditions:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         world, job_id = await _queued(session)
-        landed = StoredMoves(rotation=1, moves=Rotation.model_validate_json(rotation_reply(ACCEPTED)).moves)
+        landed = StoredMoves(rotation=1, moves=StoredRotation.model_validate_json(rotation_reply(ACCEPTED)).moves)
         await commit_world_record(session_maker, world, rotation=1, moves=landed)
         client = StubClient(json.dumps({"moves": []}))
 

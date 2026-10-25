@@ -27,6 +27,12 @@ mono_crash.*.json
 # gdUnit4 test-run output
 game/reports/
 
+# Stray `gdlint --dump-default-config` output (no leading dot). It lands in the cwd and,
+# untracked, fails the review fix loop's clean-worktree check (codex_fix_dirty_start).
+# The real configs are the dot-prefixed .gdlintrc files, which stay tracked.
+/gdlintrc
+game/**/gdlintrc
+
 # Export artifacts written by scripts/export-android.sh and scripts/build-desktop.sh
 builds/
 

@@ -2,14 +2,14 @@ extends GdUnitTestSuite
 
 # `death.overkill`, `death.verb` and `death.damage_type` (RFC 0013 S1,
 # D-OVERKILL): the killing blow's damage over the HP the body had before it,
-# never below 1.0, its verb and, for a typed kill, its type. The schema requires
-# `overkill` and `verb`; the game's validator only types them until B2 (#799)
-# makes the emitter send them, so a bare four-key death still validates here.
+# never below 1.0, its verb and, for a typed kill, its type. The schema and,
+# since B2 (#799) made the emitter send them, the game's validator both require
+# `overkill` and `verb`, so a bare four-key death is refused here.
 # The directory sweep in `test_contract_link_message.gd` holds the verdicts;
 # this suite names the new fixtures and the exact refusal each case draws.
 
-## The four keys the game's emitter sends today, mirroring
-## `test_contract_link_message.gd`'s death base.
+## The four keys every death carries from before RFC 0013, mirroring
+## `test_contract_link_message.gd`'s death base; `PAIR` completes it.
 const BASE := {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
 const PAIR := {"overkill": 1.0, "verb": "strike"}
 
@@ -58,10 +58,19 @@ func test_the_new_invalid_death_fixtures_are_rejected() -> void:
 	)
 
 
-## The S1 interim: the emitter sends neither key yet, so the game validator
-## tolerates their absence. B2 (#799) flips this to a refusal.
-func test_a_bare_four_key_death_still_validates() -> void:
-	assert_array(ContractLoader.validate("death", BASE)).is_empty()
+## B2 (#799): the emitter sends both keys on every death, so the game validator
+## requires them, as the schema does. The oracle's model still accepts their
+## absence (contract/README.md), which is why no invalid fixture omits them.
+func test_a_bare_four_key_death_is_refused() -> void:
+	assert_array(ContractLoader.validate("death", BASE)).is_equal(
+		["death: missing required key overkill", "death: missing required key verb"]
+	)
+	assert_array(ContractLoader.validate("death", BASE.merged({"overkill": 1.0}))).is_equal(
+		["death: missing required key verb"]
+	)
+	assert_array(ContractLoader.validate("death", BASE.merged({"verb": "strike"}))).is_equal(
+		["death: missing required key overkill"]
+	)
 
 
 func test_the_overkill_pair_and_a_damage_type_validate() -> void:

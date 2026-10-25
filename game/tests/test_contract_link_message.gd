@@ -106,7 +106,14 @@ func test_the_death_fixtures_breaking_the_kept_skills_grammar_are_rejected() -> 
 ## pass, and six, a repeat, the retired single `kept_skill`, or a non-boolean
 ## `bought_slot` each fail naming the rule they broke.
 func test_a_death_frame_is_held_to_the_kept_skills_bounds() -> void:
-	var base := {"actor": "player:1", "floor": 3, "killer": "npc:persona:3:0", "t_ms": 428000}
+	var base := {
+		"actor": "player:1",
+		"floor": 3,
+		"killer": "npc:persona:3:0",
+		"t_ms": 428000,
+		"overkill": 1.0,
+		"verb": "strike",
+	}
 	var five := ["skill:a", "skill:b", "skill:c", "skill:d", "skill:e"]
 	(
 		assert_array(

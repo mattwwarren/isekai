@@ -24,6 +24,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
+from pydantic import JsonValue
 from sqlalchemy import event, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
@@ -923,6 +924,20 @@ async def committed_claim(session_maker: async_sessionmaker[AsyncSession], key: 
     return int(count) == 1
 
 
+async def _claims(session_maker: async_sessionmaker[AsyncSession]) -> int:
+    """Every committed ``ingested_event`` row: nothing but this test's folds writes one here."""
+    async with session_maker() as observer:
+        count = (await observer.execute(select(func.count()).select_from(IngestedEvent))).scalar_one()
+    return int(count)
+
+
+@pytest.fixture
+def run_logs() -> Iterator[list[logging.LogRecord]]:
+    """Every line ``run_service`` logged at INFO or above during the test."""
+    with capture_logs(logging.getLogger(run_service.__name__), logging.INFO) as captured:
+        yield captured
+
+
 @dataclass(frozen=True, slots=True)
 class BodyStamps:
     """Which of a seeded body's moments are set, one argument so ``seed_body`` stays at five parameters.
@@ -1198,6 +1213,22 @@ class LinkSocket(AsgiConnection):
         assert message["type"] == "websocket.send", message
         document: dict[str, Any] = json.loads(message["text"])
         return document
+
+
+async def _acked(socket: LinkSocket, frame: dict[str, JsonValue]) -> dict[str, Any]:
+    """Send ``frame`` and return its ack, skipping anything the oracle sends ahead of it."""
+    await socket.send(frame)
+    while (reply := await socket.receive_json())["type"] != "ack":
+        pass
+    return reply
+
+
+async def _send_all(open_link: Callable[..., LinkSocket], frames: list[dict[str, JsonValue]]) -> None:
+    """One connection, every frame in order, each acked."""
+    async with open_link() as socket:
+        assert await socket.accepted()
+        for frame in frames:
+            await _acked(socket, frame)
 
 
 @pytest.fixture
