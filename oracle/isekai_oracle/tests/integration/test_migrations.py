@@ -10,9 +10,9 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from alembic.runtime.migration import MigrationContext as AlembicMigrationContext
+from pydantic import ValidationError
 from pytest_alembic.runner import MigrationContext
 from sqlalchemy import Connection, Engine
-from pydantic import ValidationError
 from sqlalchemy.engine.interfaces import ReflectedColumn
 
 from isekai_oracle.contract.common import LeafCondition
@@ -25,6 +25,7 @@ from isekai_oracle.tests.helpers.effects import SKILL_DEFAULTS
 from isekai_oracle.tests.helpers.logs import (
     capture_logs,
     logged_extra_fields,
+    logged_list,
     logged_named,
     logged_number,
     logged_text,
@@ -2523,11 +2524,11 @@ class TestHpPctThresholdMigration:
                     assert stored == [_when_effect(_hp("lt", self.FRACTIONS[value]))], value
                     assert stored is not None
                     assert type(stored[0]["when"]["value"]) is int, value
-                for n, value in enumerate(self.UNTOUCHED):
+                for n, kept in enumerate(self.UNTOUCHED):
                     stored = _skill_effects(connection, skill_ids[f"untouched_{n}"])
-                    assert stored == [_when_effect(_hp("lt", value))], value
+                    assert stored == [_when_effect(_hp("lt", kept))], kept
                     assert stored is not None
-                    assert type(stored[0]["when"]["value"]) is type(value), value
+                    assert type(stored[0]["when"]["value"]) is type(kept), kept
         finally:
             self._restore(alembic_runner, alembic_engine, skill_ids, {}, {})
 
@@ -2797,7 +2798,13 @@ class TestHpPctThresholdMigration:
                 batches = logged_named(records, event)
                 assert all(batch.levelno == logging.INFO for batch in batches), event
                 for batch in batches:
-                    assert logged_extra_fields(batch) == {"migration_run_id", "batch_number", "batch_size", "dry_run"}
+                    assert logged_extra_fields(batch) == {
+                        "migration_run_id",
+                        "batch_number",
+                        "batch_size",
+                        "rewritten_ids",
+                        "dry_run",
+                    }
                     assert logged_text(batch, "migration_run_id") == run_id
                     assert batch.__dict__["dry_run"] is False
             skill_batches = logged_named(records, "hp_pct_skills_batch")
@@ -2806,6 +2813,8 @@ class TestHpPctThresholdMigration:
                 range(1, len(skill_batches) + 1)
             )
             assert all(logged_number(batch, "batch_size") <= 2 for batch in skill_batches)
+            rewritten = [skill_id for batch in skill_batches for skill_id in logged_list(batch, "rewritten_ids")]
+            assert sorted(rewritten) == sorted(skill_ids.values()), "each batch names the rows it rewrote"
         finally:
             monkeypatch.delenv(HP_PCT_BATCH_SIZE_ENV, raising=False)
             self._restore(alembic_runner, alembic_engine, skill_ids, {}, {})
