@@ -1,0 +1,19 @@
+{
+  "_reason": "Oracle to game (#784): a refresh carrying the proficiency of the skills the body holds, absolute and update-only, sent only to a game that listed skill_proficiency. Growth on one body, so it names the actor. 0.0 is a skill the oracle holds at zero; 90.9 displays as 91%",
+  "type": "refresh",
+  "seq": 9,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skills": [
+      {
+        "id": "skill:tide-step",
+        "proficiency": 0.0
+      },
+      {
+        "id": "skill:answering-step",
+        "proficiency": 90.9
+      }
+    ]
+  }
+}

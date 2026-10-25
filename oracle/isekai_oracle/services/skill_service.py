@@ -85,8 +85,11 @@ class SkillProficiencyDelta:
 
     ``use_count`` and ``proficiency`` are the row's values *after* the update --
     a snapshot, not an increment -- matching ``ProficiencyDelta``'s convention.
-    ``credit`` is what this single fire contributed, and ``dormant`` is the row's
-    state at the moment it was credited, which is what set the multiplier.
+    ``proficiency_before`` is the row's figure just ahead of this one fire, so a
+    skill credited twice in a batch has each fire's own step; the link's push
+    rule compares the two (#784). ``credit`` is what this single fire
+    contributed, and ``dormant`` is the row's state at the moment it was
+    credited, which is what set the multiplier.
     """
 
     skill_id: str
@@ -96,6 +99,7 @@ class SkillProficiencyDelta:
     proficiency: float
     credit: float
     dormant: bool
+    proficiency_before: float
 
 
 async def skills_for(session: AsyncSession, actor: str) -> list[Skill]:
@@ -115,6 +119,20 @@ async def skills_for(session: AsyncSession, actor: str) -> list[Skill]:
     ]
     LOGGER.info("skills_for_listed", extra={**get_logging_context(), "actor": actor, "skills": len(skills)})
     return skills
+
+
+async def proficiencies_for(session: AsyncSession, actor: str) -> list[tuple[str, float]]:
+    """Every skill granted to ``actor`` as ``(id, proficiency)``, in id order (#784).
+
+    The lean read behind the link's ``refresh.skills`` push: the live column
+    and nothing else, so unlike ``skills_for`` it validates no ``skill_json``.
+    """
+    result = await session.execute(
+        select(col(GrantedSkill.id), col(GrantedSkill.proficiency))
+        .where(col(GrantedSkill.actor) == actor)
+        .order_by(col(GrantedSkill.id))
+    )
+    return [(skill_id, proficiency) for skill_id, proficiency in result.all()]
 
 
 async def dormant_skill_ids(session: AsyncSession, actor: str) -> list[str]:
@@ -219,6 +237,7 @@ async def credit_fires(session: AsyncSession, fires: Sequence[SkillFire]) -> lis
     for fire in fires:
         for row in by_trigger[(fire.actor, fire.motif_id)]:
             was_dormant = row.dormant
+            proficiency_before = row.proficiency
             credit = fire_credit(fire.event, dormant=was_dormant)
             row.use_count += credit
             row.proficiency = skill_proficiency_from_use_count(row.use_count)
@@ -233,6 +252,7 @@ async def credit_fires(session: AsyncSession, fires: Sequence[SkillFire]) -> lis
                     proficiency=row.proficiency,
                     credit=credit,
                     dormant=was_dormant,
+                    proficiency_before=proficiency_before,
                 )
             )
             credited.append((fire, row))

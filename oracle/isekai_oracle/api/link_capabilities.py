@@ -1,8 +1,8 @@
 """What one socket's game can read, and the gate it puts on what the oracle sends it (RFC 0012 proposal, #739).
 
 Each side of the link lists on its ``hello`` what it can read
-(``hello.capabilities``): the game ``shape_effect``, the oracle
-``world_shaped``. The oracle puts its own list in the reply ``hello`` only when
+(``hello.capabilities``): the game ``shape_effect``, ``mined_motif`` and
+``skill_proficiency``, the oracle ``world_shaped``. The oracle puts its own list in the reply ``hello`` only when
 the game's ``hello`` carried the field, so a game from before the field gets
 the hello it always got, and the order "oracle on every instance first, then
 installed game builds" is safe for an older game against a newer oracle.
@@ -24,6 +24,13 @@ Before this socket's first ``hello`` nothing is known about the game, so such
 a grant is held -- not recorded as dispatched, like a withheld one -- until a
 ``hello`` decides which of the two it gets.
 
+A refresh's ``skills`` (#784), the absolute proficiency of a body's skills,
+goes only to a game that declared ``skill_proficiency``
+(``filter_proficiencies``). For any other game, before its first ``hello``
+included, every entry is withheld and the refresh goes out without the field
+(or not at all, when nothing else rides it). The skill rows are still read for
+such a game so each withheld skill is logged once per socket.
+
 State is per socket: ``api/link.py``'s ``_Connection`` holds one of these, and
 each ``hello`` replaces what it declared, so a new connection starts with
 nothing declared. ``skill_needs`` is the one skill-level predicate, where a
@@ -40,6 +47,7 @@ from isekai_oracle.contract.effect import ShapeEffect
 from isekai_oracle.contract.link_message import (
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_SHAPE_EFFECT,
+    CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_WORLD_SHAPED,
     Capability,
 )
@@ -58,6 +66,8 @@ GRANT_MOTIF_SURFACE = "grant_motif"
 """A grant sent without its mined document, to a game whose ``hello`` did not list ``mined_motif``."""
 GRANT_MOTIF_HELD_SURFACE = "grant_motif_held"
 """A grant carrying a mined document, held because this socket has not sent a ``hello`` yet."""
+SKILL_PROFICIENCY_SURFACE = "skill_proficiency"
+"""A skill's proficiency left off a refresh, for a game whose latest ``hello`` did not list ``skill_proficiency``."""
 
 
 def skill_needs(skill: Skill) -> Capability | None:
@@ -138,6 +148,22 @@ class GameCapabilities:
         """
         kept = [skill for skill in candidates if self._passes(OFFER_SURFACE, actor, skill)]
         return kept, not kept
+
+    def filter_proficiencies(self, actor: str, entries: Sequence[tuple[str, float]]) -> list[tuple[str, float]]:
+        """``actor``'s ``(skill_id, proficiency)`` entries this game can read: all of them, or none (#784).
+
+        A game that did not declare ``skill_proficiency`` -- no ``hello`` yet
+        included -- gets none, and each entry withheld is logged once per skill
+        for this socket.
+        """
+        if self._reads_skill_proficiency():
+            return list(entries)
+        for skill_id, _proficiency in entries:
+            self._log_once(SKILL_PROFICIENCY_SURFACE, actor, skill_id, CAPABILITY_SKILL_PROFICIENCY)
+        return []
+
+    def _reads_skill_proficiency(self) -> bool:
+        return self._declared is not None and CAPABILITY_SKILL_PROFICIENCY in self._declared
 
     def _reads_mined_motifs(self) -> bool:
         return self._declared is not None and CAPABILITY_MINED_MOTIF in self._declared

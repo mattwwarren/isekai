@@ -32,6 +32,15 @@ signal offer_received(offer_id: String, actor_id: String, candidates: Array, exh
 ## socket, not what is standing on a floor.
 signal vitals_received(actor_id: String, vitals: Dictionary)
 
+## The oracle's skills push changed `changed` of one body's ledger entries
+## (#784): `SkillLedger.apply_proficiencies` already applied it, since the ledger
+## is this game's, not a floor's. What depends on the figures standing on a
+## floor — the downed afford-or-die re-check (R3.1) — is emitted rather than run
+## here for `vitals_received`'s reason: this node owns the socket, not what is
+## standing on a floor. Not emitted for a re-send, an unheld id or a refresh
+## without `skills`.
+signal proficiency_landed(actor_id: String, changed: int)
+
 ## The credit engine has trained one body's verbs (D-VERBMOD, RFC 0004 B3). An
 ## absolute, complete set of per-verb offsets, already clamped on the oracle.
 ## Emitted rather than applied here for `vitals_received`'s reason: this node
@@ -472,9 +481,16 @@ func receive_frame(frame: Variant) -> void:
 			push_error("link: the oracle does not send panel resolutions")
 		ContractLinkChecks.TYPE_REFRESH:
 			refresh_requested.emit(int(payload["floor"]))
-			# `actor` is guaranteed alongside `vitals`, `verbs`, `attributes` and
-			# `slots` alike by the schema's own dependentRequired, already
-			# enforced by the validate() above.
+			# `actor` is guaranteed alongside `vitals`, `verbs`, `attributes`,
+			# `slots` and `skills` alike by the schema's own dependentRequired,
+			# already enforced by the validate() above.
+			var landed := 0
+			# Applied before the slots block, so `slots_received` subscribers read
+			# the fresh ledger, as a grant applies its skill (#784).
+			if payload.has(ContractLinkChecks.SKILLS_FIELD):
+				landed = SkillLedger.apply_proficiencies(
+					str(payload["actor"]), payload[ContractLinkChecks.SKILLS_FIELD]
+				)
 			if payload.has("vitals"):
 				vitals_received.emit(str(payload["actor"]), payload["vitals"])
 			if payload.has("verbs"):
@@ -488,6 +504,10 @@ func receive_frame(frame: Variant) -> void:
 				# Reconciled first, so every subscriber reads the settled ledger.
 				_reconcile_bought_keep(str(payload["actor"]), slots)
 				slots_received.emit(str(payload["actor"]), slots)
+			# After every sibling application of this frame, so a death the
+			# downed re-check causes lands on the settled ledger and slots.
+			if landed > 0:
+				proficiency_landed.emit(str(payload["actor"]), landed)
 			_emit_taunts(payload)
 		ContractLinkChecks.TYPE_OFFER:
 			_emit_offer(payload)

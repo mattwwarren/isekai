@@ -22,7 +22,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from isekai_oracle.contract.common import SocialBreakState
@@ -33,7 +32,6 @@ from isekai_oracle.services import credit_service, taunt_service
 from isekai_oracle.tests.helpers.contract_fixtures import (
     DEATH_TO_REFRESH_SCENARIOS,
     death_to_refresh_scenario,
-    link_message_fixture,
     payload_of,
 )
 from isekai_oracle.tests.integration.conftest import (
@@ -45,11 +43,14 @@ from isekai_oracle.tests.integration.conftest import (
     _held,
     _seed_actor_progress,
     _seed_vitals,
+    ack_then_refresh,
     body_rows,
     bravest_besting_frame,
     damage_frame,
     floor_with_bravest,
+    golden_frame,
     hello_frame,
+    next_is_hello,
     refresh_payloads,
     seed_body,
     slot_purchase_rows,
@@ -63,15 +64,6 @@ KEEPS_NOTHING = "38_death_keeps_nothing.json"
 KEEPS_TWO_AND_BUYS = "53_death_keeps_two_with_bought_slot.json"
 
 
-def _death(fixture: str, *, seq: int | None = None, **payload: JsonValue) -> dict[str, Any]:
-    """A golden death frame with its payload edited by keyword, so no new frame builder is needed."""
-    frame = link_message_fixture("valid", fixture)
-    frame["payload"] = {**payload_of(frame), **payload}
-    if seq is not None:
-        frame["seq"] = seq
-    return frame
-
-
 def _slots(held: int, *, unlocked: bool) -> dict[str, Any]:
     return {"held": held, "unlocked": unlocked, "next_price": slot_price(held) if held < SLOT_MAX else 0.0}
 
@@ -83,28 +75,13 @@ async def _grant_fixture_skills(grant_skill: GrantSkillFactory, *, discard: floa
     await grant_skill(PLAYER, id="skill:discarded", proficiency=discard)
 
 
-async def _ack_then_refresh(socket: LinkSocket, frame: dict[str, Any]) -> dict[str, Any]:
-    await socket.send(frame)
-    assert (await socket.receive_json())["type"] == "ack"
-    refresh = await socket.receive_json()
-    assert refresh["type"] == "refresh"
-    payload: dict[str, Any] = refresh["payload"]
-    return payload
-
-
-async def _next_is_hello(socket: LinkSocket, seq: int) -> None:
-    """Nothing was queued: a hello's reply is the next frame read."""
-    await socket.send(hello_frame(seq))
-    assert (await socket.receive_json())["type"] == "hello"
-
-
 class TestAfterAPlayerDeath:
     async def test_the_ack_comes_first_then_a_refresh_naming_the_actor(
         self, open_link: Callable[..., LinkSocket]
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, _death(KEEPS_NOTHING))
+            payload = await ack_then_refresh(socket, golden_frame(KEEPS_NOTHING))
 
         assert payload["actor"] == PLAYER
 
@@ -113,7 +90,7 @@ class TestAfterAPlayerDeath:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, _death(KEEPS_NOTHING))
+            payload = await ack_then_refresh(socket, golden_frame(KEEPS_NOTHING))
 
         assert payload["slots"] == _slots(1, unlocked=False)
         assert [row.ordinal for row in await body_rows(session_maker, PLAYER)] == [0, 1]
@@ -124,10 +101,10 @@ class TestAfterAPlayerDeath:
         """``floor=None``: the death floor would make the game re-fetch a floor it is not on."""
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, _death(KEEPS_ONE))
+            payload = await ack_then_refresh(socket, golden_frame(KEEPS_ONE))
 
         assert payload["floor"] == await credit_service.get_last_seen_floor(session, PLAYER)
-        assert payload["floor"] != _death(KEEPS_ONE)["payload"]["floor"]
+        assert payload["floor"] != golden_frame(KEEPS_ONE)["payload"]["floor"]
         assert "vitals" not in payload
         assert "verbs" not in payload
         assert "attributes" not in payload
@@ -145,7 +122,7 @@ class TestAfterAPlayerDeath:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, _death(KEEPS_TWO_AND_BUYS))
+            payload = await ack_then_refresh(socket, golden_frame(KEEPS_TWO_AND_BUYS))
 
         [row] = await body_rows(session_maker, PLAYER)
         assert row.slots == 2
@@ -160,7 +137,7 @@ class TestAfterAPlayerDeath:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, _death(KEEPS_TWO_AND_BUYS))
+            payload = await ack_then_refresh(socket, golden_frame(KEEPS_TWO_AND_BUYS))
 
         assert payload["slots"] == _slots(1, unlocked=False)
 
@@ -173,14 +150,14 @@ class TestAfterAPlayerDeath:
     ) -> None:
         await _grant_fixture_skills(grant_skill, discard=slot_price(1))
         await seed_body(session, PLAYER, stamps=BESTED)
-        frame = _death(KEEPS_TWO_AND_BUYS)
+        frame = golden_frame(KEEPS_TWO_AND_BUYS)
 
         async with open_link() as socket:
             assert await socket.accepted()
-            first = await _ack_then_refresh(socket, frame)
+            first = await ack_then_refresh(socket, frame)
         async with open_link() as socket:
             assert await socket.accepted()
-            second = await _ack_then_refresh(socket, frame)
+            second = await ack_then_refresh(socket, frame)
 
         assert first["slots"] == second["slots"] == _slots(2, unlocked=True)
         assert [row.slots for row in await body_rows(session_maker, PLAYER)] == [2]
@@ -216,7 +193,7 @@ class TestGoldenDeathToRefresh:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, scenario.death)
+            payload = await ack_then_refresh(socket, scenario.death)
 
         expected = payload_of(scenario.refresh)
         assert payload == expected, scenario.why(f"the oracle refreshed with {payload}")
@@ -237,9 +214,9 @@ class TestNoRefreshForOtherDeaths:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_death(KEEPS_TWO_AND_BUYS, actor=npc))
+            await socket.send(golden_frame(KEEPS_TWO_AND_BUYS, actor=npc))
             assert (await socket.receive_json())["type"] == "ack"
-            await _next_is_hello(socket, 29)
+            await next_is_hello(socket, 29)
 
 
 @pytest.mark.usefixtures("parked_invention_jobs")
@@ -257,8 +234,8 @@ class TestAfterABravestKill:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(
-                socket, _death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
+            payload = await ack_then_refresh(
+                socket, golden_frame(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
             )
 
         assert payload["actor"] == PLAYER
@@ -279,8 +256,8 @@ class TestAfterABravestKill:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(
-                socket, _death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
+            payload = await ack_then_refresh(
+                socket, golden_frame(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
             )
 
         rows = [
@@ -295,14 +272,14 @@ class TestAfterABravestKill:
     ) -> None:
         """The refresh is an absolute value, so a resend after a dropped socket is safe."""
         await floor_with_bravest(session, settings.world_id)
-        frame = _death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
+        frame = golden_frame(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER)
 
         async with open_link() as socket:
             assert await socket.accepted()
-            first = await _ack_then_refresh(socket, frame)
+            first = await ack_then_refresh(socket, frame)
         async with open_link() as socket:
             assert await socket.accepted()
-            second = await _ack_then_refresh(socket, frame)
+            second = await ack_then_refresh(socket, frame)
 
         assert first["slots"] == second["slots"] == _slots(1, unlocked=True)
 
@@ -313,9 +290,9 @@ class TestAfterABravestKill:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER))
+            await socket.send(golden_frame(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=PLAYER))
             assert (await socket.receive_json())["type"] == "ack"
-            await _next_is_hello(socket, 29)
+            await next_is_hello(socket, 29)
 
         assert all(row.bested_bravest_at is None for row in await body_rows(session_maker, PLAYER))
 
@@ -328,9 +305,9 @@ class TestAfterABravestKill:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(_death(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=killer))
+            await socket.send(golden_frame(KEEPS_NOTHING, actor=BRAVEST_ACTOR, floor=5, killer=killer))
             assert (await socket.receive_json())["type"] == "ack"
-            await _next_is_hello(socket, 29)
+            await next_is_hello(socket, 29)
 
 
 @pytest.mark.usefixtures("parked_invention_jobs")
@@ -355,7 +332,7 @@ class TestAfterABravestTalkedDown:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, bravest_besting_frame(1, actor, state))
+            payload = await ack_then_refresh(socket, bravest_besting_frame(1, actor, state))
 
         assert payload["actor"] == actor
         assert payload["actor"] != BRAVEST_ACTOR
@@ -375,7 +352,7 @@ class TestAfterABravestTalkedDown:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            payload = await _ack_then_refresh(socket, bravest_besting_frame(1, actor, SocialBreakState.YIELD))
+            payload = await ack_then_refresh(socket, bravest_besting_frame(1, actor, SocialBreakState.YIELD))
 
         rows = [
             (row.ordinal, row.slots, row.bested_bravest_at is not None)
@@ -393,10 +370,10 @@ class TestAfterABravestTalkedDown:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            first = await _ack_then_refresh(socket, frame)
+            first = await ack_then_refresh(socket, frame)
         async with open_link() as socket:
             assert await socket.accepted()
-            second = await _ack_then_refresh(socket, frame)
+            second = await ack_then_refresh(socket, frame)
 
         assert first["slots"] == second["slots"] == _slots(1, unlocked=True)
 
@@ -410,10 +387,10 @@ class TestAfterABravestTalkedDown:
             assert await socket.accepted()
             await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
             assert (await socket.receive_json())["type"] == "ack"
-            payload = await _ack_then_refresh(
+            payload = await ack_then_refresh(
                 socket, bravest_besting_frame(2, actor, SocialBreakState.YIELD, hp_pct=60.0, t_ticks=1000)
             )
-            await _next_is_hello(socket, 3)
+            await next_is_hello(socket, 3)
 
         assert "vitals" in payload
         assert payload["slots"] == _slots(1, unlocked=True)
@@ -428,7 +405,7 @@ class TestAfterABravestTalkedDown:
             assert await socket.accepted()
             await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD))
             assert (await socket.receive_json())["type"] == "ack"
-            await _next_is_hello(socket, 2)
+            await next_is_hello(socket, 2)
 
         assert all(row.bested_bravest_at is None for row in await body_rows(session_maker, actor))
 
@@ -442,7 +419,7 @@ class TestAfterABravestTalkedDown:
             assert await socket.accepted()
             await socket.send(bravest_besting_frame(1, "enemy:rival", SocialBreakState.YIELD))
             assert (await socket.receive_json())["type"] == "ack"
-            await _next_is_hello(socket, 2)
+            await next_is_hello(socket, 2)
 
     async def test_a_bravest_that_fled_sends_nothing(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
@@ -454,7 +431,7 @@ class TestAfterABravestTalkedDown:
             assert await socket.accepted()
             await socket.send(bravest_besting_frame(1, actor, SocialBreakState.FLEE))
             assert (await socket.receive_json())["type"] == "ack"
-            await _next_is_hello(socket, 2)
+            await next_is_hello(socket, 2)
 
     async def test_a_later_floors_bravest_sends_nothing(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
@@ -466,7 +443,7 @@ class TestAfterABravestTalkedDown:
             assert await socket.accepted()
             await socket.send(bravest_besting_frame(1, actor, SocialBreakState.YIELD, floor=15))
             assert (await socket.receive_json())["type"] == "ack"
-            await _next_is_hello(socket, 2)
+            await next_is_hello(socket, 2)
 
 
 class TestSlotsOutsideADeath:
@@ -511,7 +488,7 @@ class TestHelloGating:
             assert await socket.accepted()
             await socket.send(hello_frame(1, actors=[actor]))
             assert (await socket.receive_json())["type"] == "hello"
-            await _next_is_hello(socket, 2)
+            await next_is_hello(socket, 2)
 
     @pytest.mark.parametrize(
         ("slots", "bested"),
@@ -544,7 +521,7 @@ class TestHelloGating:
             assert await socket.accepted()
             await socket.send(hello_frame(1, actors=["npc:persona:x:0"]))
             assert (await socket.receive_json())["type"] == "hello"
-            await _next_is_hello(socket, 2)
+            await next_is_hello(socket, 2)
 
     async def test_a_non_player_never_carries_slots(
         self, open_link: Callable[..., LinkSocket], session: AsyncSession

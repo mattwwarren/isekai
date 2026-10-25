@@ -815,7 +815,9 @@ func build_summary(player: PlayerActor) -> Array[String]:
 		summary.append("Scars %d (-%d max HP)" % [scars, scars * 8])
 	if player != null:
 		for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
-			summary.append("LLM: %s (%.0f%%)" % [skill["name"], float(skill["proficiency"])])
+			# `roundi`, not printf: `%.0f` rounds a tie to even, and the displayed
+			# percent is half away from zero on both sides of the link (#784).
+			summary.append("LLM: %s (%d%%)" % [skill["name"], roundi(float(skill["proficiency"]))])
 	return summary
 
 

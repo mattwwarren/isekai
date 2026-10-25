@@ -1,0 +1,23 @@
+{
+  "_reason": "A refresh whose skills names skill:tide-step twice, at different proficiencies (#784). JSON Schema cannot compare items by a key, so the schema accepts this frame and no matrix judges it; each side's validator refuses it by name with skills_duplicate_id. Otherwise 73_refresh_with_skills.json",
+  "type": "refresh",
+  "seq": 9,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skills": [
+      {
+        "id": "skill:tide-step",
+        "proficiency": 12.5
+      },
+      {
+        "id": "skill:answering-step",
+        "proficiency": 90.9
+      },
+      {
+        "id": "skill:tide-step",
+        "proficiency": 40.0
+      }
+    ]
+  }
+}

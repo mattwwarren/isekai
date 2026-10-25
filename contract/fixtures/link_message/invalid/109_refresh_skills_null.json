@@ -1,0 +1,10 @@
+{
+  "_reason": "skills is optional but never null (#784): absent is how a refresh says it carries no proficiency",
+  "type": "refresh",
+  "seq": 9,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skills": null
+  }
+}

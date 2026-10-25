@@ -17,6 +17,11 @@ restart the counter and the delivery maps empty out together, so the next
 resent at fresh seq numbers. That is safe by construction rather than by luck:
 the game applies a grant idempotently by skill id, so over-resending after a
 restart costs exactly as little as resending after a reconnect.
+
+A credited fire also decides whether its actor is owed a skills push
+(``refresh.skills``, #784): when a skill's displayed percent moved or the skill
+left zero, the actor is marked in ``pending_actor_skills``, and the reply drain
+in ``api/link.py`` claims it for the actors its own socket hosts.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.domain.rounding import round_half_away_from_zero
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif
@@ -140,6 +146,13 @@ class _LinkState:
     losing it to a restart costs only the live push -- ``hello`` resends the
     stored row.
     """
+    pending_actor_skills: set[str] = field(default_factory=set)
+    """Actors whose skills' proficiency moved enough to push and whose
+    ``refresh.skills`` no connection has carried yet (#784). Claimed per socket,
+    like the taunts, by the actors that socket hosts. Losing it to a restart
+    costs only the live push: the next ``hello`` sends every hello actor's
+    figures from Postgres.
+    """
 
 
 _STATE = _LinkState()
@@ -167,6 +180,7 @@ def reset() -> None:
     _STATE.pending_offers.clear()
     _STATE.pending_actor_growth.clear()
     _STATE.pending_actor_taunts.clear()
+    _STATE.pending_actor_skills.clear()
     _STATE.outbound_seq = 0
 
 
@@ -261,6 +275,55 @@ def take_actor_taunt_due(actors: Iterable[str] | None = None) -> list[str]:
     due = sorted(_STATE.pending_actor_taunts if actors is None else _STATE.pending_actor_taunts.intersection(actors))
     _STATE.pending_actor_taunts.difference_update(due)
     return due
+
+
+def mark_actor_skills_due(actor: str) -> None:
+    """Note that ``actor``'s skills' proficiency should be pushed to a connected game (#784).
+
+    Marked by a credited fire that moved a skill's displayed percent or took it
+    off zero (``_mark_skills_due``), and by the post-ack sacrifice push when its
+    send failed, so the next reply retries it.
+    """
+    _STATE.pending_actor_skills.add(actor)
+
+
+def actor_skills_due() -> list[str]:
+    """Every actor still owed a skills push, in id order. Read-only; ``take_actor_skills_due`` clears."""
+    return sorted(_STATE.pending_actor_skills)
+
+
+def take_actor_skills_due(actors: Iterable[str] | None = None) -> list[str]:
+    """Every actor owed a skills push, claimed by the caller about to send them.
+
+    Scoped by ``actors`` the way ``take_actor_taunt_due`` is: a skills push
+    belongs to the connection that hosts the body, not to whichever socket
+    sends the next frame. A push lost to a dying socket is not re-queued: the
+    figures are absolute, so the next push or the next ``hello`` heals it.
+    """
+    due = sorted(_STATE.pending_actor_skills if actors is None else _STATE.pending_actor_skills.intersection(actors))
+    _STATE.pending_actor_skills.difference_update(due)
+    return due
+
+
+def _proficiency_push_due(delta: skill_service.SkillProficiencyDelta) -> bool:
+    """Whether one credited fire owes its actor a skills push (#784).
+
+    Pushed when the displayed percent (``round_half_away_from_zero``, the
+    game's ``roundi``) moved, or when the skill left zero. The second clause is
+    D-SACRIFICE's: any skill above zero can pay, and the game gates on
+    ``proficiency > 0.0`` with no tolerance, so its ledger must never read 0.0
+    for a skill the oracle holds above zero. A drained row re-earns 0.5 only
+    after dozens of fires, and the percent rule alone would push none of them.
+    """
+    before, after = delta.proficiency_before, delta.proficiency
+    return round_half_away_from_zero(before) != round_half_away_from_zero(after) or before <= 0.0 < after
+
+
+def _mark_skills_due(deltas: Sequence[skill_service.SkillProficiencyDelta]) -> None:
+    """Mark each actor one of ``deltas`` owes a skills push (#784)."""
+    for delta in deltas:
+        if _proficiency_push_due(delta):
+            mark_actor_skills_due(delta.actor)
 
 
 def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, actor: str, exhausted: bool) -> None:
@@ -423,7 +486,8 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # oracle, through the same path a natively-detected crossing takes.
     fires = await _skill_fires_for(session, credited_events)
     if fires:
-        await skill_service.credit_fires(session, fires)
+        skill_deltas = await skill_service.credit_fires(session, fires)
+        _mark_skills_due(skill_deltas)
 
     actors = {event.actor for event in events}
     for actor in actors:
