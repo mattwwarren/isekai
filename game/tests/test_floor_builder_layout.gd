@@ -115,8 +115,8 @@ func test_tree_edges_stay_single_segment_runs() -> void:
 
 
 ## The fixtures' graphs are sparse enough that a loop edge's chosen elbow never
-## lands in a room it does not belong to, so this doc is built here rather than
-## added to `contract/fixtures/`: four rooms in a square, and the loop edge
+## lands in a room it does not belong to, so this doc comes from `FloorFixtures`
+## rather than `contract/fixtures/`: four rooms in a square, and the loop edge
 ## across the diagonal turns at whichever corner of it is another room's centre.
 ## Both elbow orders cross a third room, so `_crossings` cannot dodge it and the
 ## trim is the only thing that can keep the corridor out.
