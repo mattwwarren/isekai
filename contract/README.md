@@ -677,29 +677,43 @@ the game and restart the oracle together. An installed older build (an Android
 playtest client included) rejects chain and timed skills until it is rebuilt:
 the game's validator fails the document, `OracleLink.receive_frame` logs a
 `push_error`, and the grant or offer frame is not applied. The game still acks
-the next frame it does accept, and an ack is cumulative, so the oracle can
-count a grant the game never applied as delivered and will not resend it until
-the oracle restarts. The loss is narrow: a `grant` frame carries one skill, an
-`offer` frame carries up to three candidates (one stale candidate costs the
-whole offer), and `refresh` carries no skill documents. That is accepted. No
-capability member is added.
+the next frame it does accept, and an ack is cumulative, so an installed build
+that does not list `grant_report` still lets the oracle count a grant it never
+applied as delivered, and the oracle will not resend it until it restarts. A
+game that lists `grant_report` (#786) reports that refusal (`outcome`
+`refused`, `reason` `frame_invalid`), the oracle keeps the grant owed and
+resends it complete at the next `hello`, at most 3 hello dispatches, and then
+marks it undeliverable with one WARNING; see "Grant reports (#786)". What
+remains is narrow and applies only to a build that predates `grant_report`: a
+`grant` frame carries one skill, an `offer` frame carries up to three
+candidates (one stale candidate costs the whole offer), and `refresh` carries
+no skill documents. That is accepted. The A6 cutover itself adds no capability
+member; `grant_report` (#786) is a separate, later one.
 
 ## Capabilities on hello (RFC 0012 proposal)
 
 `hello.capabilities` is what the sender can read. It is optional and never
 null: an array of the closed enum `$defs/capability`, exactly `shape_effect`,
-`world_shaped`, `mined_motif` and `skill_proficiency`, with `minItems: 1` and
-`uniqueItems: true`.
+`world_shaped`, `mined_motif`, `skill_proficiency` and `grant_report`, with
+`minItems: 1` and `uniqueItems: true`.
 Absent is the only way to advertise nothing; an empty list is refused rather
 than read as a second spelling of absent.
 
-- Each side lists what it can read, never what it sends. The game lists
-  `shape_effect`: it can read a `grant` or `offer` whose skill carries a
-  `shape`. The oracle lists `world_shaped`: it can read that frame.
+- Each side lists what it can read, never what it sends, with one exception,
+  `grant_report` (below). The game lists `shape_effect`: it can read a `grant`
+  or `offer` whose skill carries a `shape`. The oracle lists `world_shaped`: it
+  can read that frame.
 - The game also lists `mined_motif` (#781): it can read a `grant` carrying
   `motif`, the document of the skill's mined trigger.
 - The game also lists `skill_proficiency` (#784): it can read a `refresh`
   carrying `skills`.
+- The game also lists `grant_report` (#786): it will send a `grant_report` for
+  every `grant` it is sent. This is the one member that says what a side sends
+  rather than what it reads, because the oracle cannot learn that a game
+  reports from anything else. The oracle does not list it back, and
+  `LinkCapabilities.REQUIRES` has no line for it: an oracle that predates the
+  member refuses the whole `hello` with `capability_unknown`, so a report never
+  reaches an oracle that cannot read it.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -740,8 +754,8 @@ Enforcement, per socket and per link session:
   each withheld skill is logged by `link_capability_withheld`, surface
   `skill_proficiency`, once per skill per socket.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
-  always lists `shape_effect`, `mined_motif` and `skill_proficiency`
-  (`LinkCapabilities.ADVERTISED`).
+  always lists `shape_effect`, `mined_motif`, `skill_proficiency` and
+  `grant_report` (`LinkCapabilities.ADVERTISED`).
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -789,6 +803,13 @@ Rolling deploy (a reader-first boundary, taken once):
   build, or running a mixed-version replica set, is forbidden; rollback to
   oracle build X is allowed only if no installed game build that lists
   `skill_proficiency` is newer than X. There is no migration.
+- `grant_report` (#786) is a fourth reader-first member, and the same order and
+  rollback rule apply: a game build that lists it, against an oracle that
+  predates it, is refused with `capability_unknown` (1008) and close-loops.
+  Once any installed game build lists it, rolling the oracle back below this
+  build, or running a mixed-version replica set, is forbidden; rollback to
+  oracle build X is allowed only if no installed game build that lists
+  `grant_report` is newer than X. There is no migration.
 
 Every later gated frame or form is then mechanical:
 
@@ -806,6 +827,10 @@ Every later gated frame or form is then mechanical:
    rather than a skill-level need, as `mined_motif`'s `grant.motif` is, is
    gated in `GameCapabilities.filter_grants`; a refresh field is gated in
    `GameCapabilities.filter_proficiencies`.
+
+A reporting member such as `grant_report` is the exception to steps 2 and 3:
+the game lists it to say what it will send, the oracle does not list it back,
+and there is no `REQUIRES` line, because the declaration itself is the gate.
 
 ### The grant's mined motif (#781)
 
@@ -856,6 +881,71 @@ last payable skill was drained dies through the nothing-left door.
 the displayed percent is half away from zero, Godot's `roundi` and the oracle's
 `round_half_away_from_zero`, and both sides assert every case, as D-GAP holds
 the gap curve.
+
+### What an ack covers (#786)
+
+An `ack` is a cumulative received watermark, not an applied one. A game that
+refuses a frame (it fails `link_message` validation, so
+`OracleLink.receive_frame` logs a `push_error` and returns before
+`note_inbound`) still acks the next frame it accepts, and that ack covers the
+refused frame's seq. So an `ack` never says a `grant` took effect. For a game
+that listed `grant_report` on its latest `hello`, the oracle therefore never
+counts a grant delivered because of an `ack` or a `hello`'s `last_ack`; only an
+`applied` `grant_report` from a connection that hosts the grant's actor does.
+For any other game, a socket that has sent no `hello` yet included, the `ack`
+keeps today's meaning.
+
+### Grant reports (#786)
+
+`grant_report` (game to oracle) says what the game did with one `grant` frame:
+`{actor, skill_id, grant_seq, outcome}`, plus `reason` exactly when `outcome`
+is `refused` (never null). `grant_seq` is the oracle's own outbound `seq` of
+the grant frame, not an ack watermark. `outcome` is `applied` (the game holds
+the skill, a resend of a held skill included) or `refused`, with `reason`
+`frame_invalid` (the frame failed validation), `apply_failed` (defensive) or
+`motif_refused` (the skill applied but the game refused the mined motif
+document, so its trigger is unresolved). The game sends one per grant frame,
+only when it listed `grant_report`, and the oracle acks it like any other
+game-to-oracle frame.
+
+Matching. The oracle matches a report on `(actor, skill_id, grant_seq)` against
+the dispatch it is still waiting on. An `applied` report from a connection that
+hosts the actor settles a complete grant. A degraded dispatch (a stripped
+document, or a `mined:` trigger with no stored row) stays owed even when
+applied. A `refused` report keeps the grant owed, and the next `hello` resends
+it complete, with its document, never stripped. A report that matches nothing
+(a replay, a superseded dispatch, an oracle restart), one from a socket that
+never listed `grant_report`, and one from a connection that does not host the
+actor each change nothing and are logged at INFO (`link_grant_report_ignored`).
+
+The cap. A grant that stays owed for a failure (`motif_stripped`,
+`motif_unresolved`, `refused`, or `unreported`, a capable game's grant with no
+report) is tracked per `(actor, skill_id)` and resent at `hello`, never on an
+event or pick reply. The cap bounds hello dispatches to a connection that hosts
+the actor to 3 (`MAX_DEGRADED_HELLOS`): the grant is sent 3 times in total when
+its first dispatch is at a hello, and 4 times when its first dispatch was on an
+event reply. The next hello does not send it: the oracle marks it
+undeliverable, logs `link_grant_undeliverable` once at WARNING and increments
+`link_grants_undeliverable_total`, once per grant per process. The
+`GrantedSkill` row stays stored, and no other grant is held behind it. An
+undeliverable grant whose reason is `motif_stripped` or `motif_unresolved` is
+sent again, complete, if its document later resolves; a `refused` or
+`unreported` one is not sent again until the oracle restarts, because nothing
+in a hello identifies a game build. A restart clears the tracking and resends
+everything as a first dispatch, which is safe because the game applies a grant
+idempotently by skill id.
+
+Residuals. A grant dispatched before the socket's first `hello` has declared
+nothing, so an `ack` settles it as before; in production that window is one
+reconnect replay of buffered events. A game that predates `grant_report` keeps
+today's behavior and its refusals stay uncounted. A reconnect replays unacked
+reports ahead of the new `hello`; the oracle ignores them as `undeclared` and
+the hello's resend is reported again, which costs one idempotent resend.
+
+Prerequisite. Hello resend and ack release are limited to the actors a socket
+hosts (#849, merged; see the paragraph on grant resend near the top of this
+file), which is what makes the cap count only dispatches to a socket that can
+answer.
 
 ## Shipped data
 

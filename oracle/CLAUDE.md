@@ -239,9 +239,22 @@ document for a game whose hello did not list `mined_motif` (surface
 socket with no hello yet (surface `grant_motif_held`). Resolution runs before
 the filter, so a grant that stays owed is resolved again on each send. A
 stripped grant, and one sent without a document because its row did not
-resolve, is acked like any grant and is not resent until an oracle restart.
-The deploy order is the same, the oracle on every instance and then
-installed game builds, under the same rollback rule.
+resolve, stays owed: it is tracked per `(actor, skill_id)`
+(`ActorDelivery.attempts`, reasons `motif_stripped` and `motif_unresolved`), an
+ack settles its seq but not the skill, and a hello resends it complete once the
+document can go whole. After 3 hello dispatches (`MAX_DEGRADED_HELLOS`: 3 sends
+in total when the first dispatch is at a hello, 4 when it was on an event
+reply) it is marked undeliverable, with one `link_grant_undeliverable` WARNING
+and one `link_grants_undeliverable_total` increment; the `GrantedSkill` row
+stays stored. The deploy order is the same, the oracle on every instance and
+then installed game builds, under the same rollback rule. #786 adds a fourth
+member, `grant_report`, declared by the game and never advertised back: for a
+game that lists it an ack never makes a grant delivered, only an `applied`
+`grant_report` from a connection that hosts the actor does. A `refused` report
+(`frame_invalid`, `apply_failed`, `motif_refused`) keeps the grant owed and
+resent complete (`link_grant_refused` WARNING, `link_grant_reports_total`), a
+grant with no report is flagged `unreported`, and refused and unreported grants
+share the same cap. Same reader-first order and rollback rule.
 #784 adds a third member, `skill_proficiency`: a `refresh` may carry
 `skills`, the absolute `{id, proficiency}` set of the skills its `actor`
 holds (at least one entry, never null, ids unique, `skills_duplicate_id`),
@@ -326,8 +339,10 @@ converts every stored skill and every `offered` invention candidate
 (`max(1, ceil(ms / 700))`); its downgrade refuses while any stored document
 carries the turn form. Restart the oracle and rebuild the game together; an
 older build rejects the other side's chain and timed skills, and a frame the
-game rejects is not applied (the game's next ack is cumulative and can still
-cover it, so the oracle may count the grant delivered until it restarts).
+game rejects is not applied (for a game that does not list `grant_report` the
+game's next ack is cumulative and can still cover it, so the oracle may count
+the grant delivered until it restarts; a game that lists it reports the
+refusal and the oracle resends).
 `contract/README.md` "Time in effects" records it.
 
 Only generation writes a block (RFC 0012 A2, `floors/stat_block.py`), and only
