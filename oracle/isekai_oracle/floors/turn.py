@@ -41,17 +41,16 @@ the account's compare-and-set, tagged with the job's rotation, and
 clears them with the account.
 
 **The answer** (RFC 0013 A4, proposal D-ANSWER, not yet in ARCHITECTURE.md).
-A turn with a run (a ``death`` close's) settles the world's answer only when
-the explicit per-world ``ISEKAI_ANSWER_ROLLOUT`` mode is ``enabled`` (or
-derives without writing in ``shadow`` mode). ``_settle_answer`` reads the
-run's record and the previous rotation's stored answer, derives the new one
-(``floors.answer.next_answer``: a fresh derivation whole, else the previous one
-step weaker) and writes it as the new rotation's moves, all inside one
-savepoint with the catch outside it, so a failed read or write logs
-``world_answer_failed`` and the turn still commits. The stored answer is logged
-as ``world_answer_stored`` by ``log_turned``, after the commit. ``apply_moves``
-carries it beside the model's moves when the rotation job lands. A command
-turn neither derives nor carries.
+A turn with a run (a ``death`` close's) unconditionally settles the world's
+answer. ``_settle_answer`` reads the run's record and the previous rotation's
+stored answer, derives the new one (``floors.answer.next_answer``: a fresh
+derivation whole, else the previous one step weaker) and writes it as the new
+rotation's moves, all inside one savepoint with the catch outside it, so a
+failed read or write logs ``world_answer_failed`` and the turn still commits.
+The stored answer is logged as ``world_answer_stored`` by ``log_turned``, after
+the commit, and its before/after payload is appended to ``activity_log`` in the
+same transaction. ``apply_moves`` carries it beside the model's moves when the
+rotation job lands. A command turn neither derives nor carries.
 
 **Who may wait.** Three readers, and only one of them waits:
 
@@ -109,7 +108,6 @@ import asyncio
 import dataclasses
 import enum
 import logging
-import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
@@ -171,20 +169,11 @@ WORLD_ROTATION_RESOURCE = WORLD_ROTATION_RESOURCE_TYPE
 """The audit row's ``resource_type``, defined beside the index whose predicate names it."""
 OPERATION_TURN = "turn"
 """The audit row's ``operation`` for a turn: written by ``turn_world``, read by ``previous_run``."""
+ANSWER_SETTLEMENT_RESOURCE_TYPE = "world_answer"
+"""The append-only activity-log resource type for an A4 answer settlement."""
+OPERATION_ANSWER_SETTLEMENT = "answer_settlement"
+"""The answer settlement operation stored beside the before/after payload."""
 HOOK_TRANSACTION_ERROR = "enqueue_turn_work must not commit or roll back the session"
-
-ANSWER_ROLLOUT_ENV = "ISEKAI_ANSWER_ROLLOUT"
-ANSWER_ROLLOUT_DISABLED = "disabled"
-ANSWER_ROLLOUT_SHADOW = "shadow"
-ANSWER_ROLLOUT_ENABLED = "enabled"
-ANSWER_ROLLOUT_MODES = frozenset({ANSWER_ROLLOUT_DISABLED, ANSWER_ROLLOUT_SHADOW, ANSWER_ROLLOUT_ENABLED})
-"""World-scoped answer rollout modes, configured as ``world=mode,...``.
-
-An omitted world is disabled. An explicit ``*=mode`` is the optional default
-for worlds without a specific entry. Shadow derives inside the same savepoint
-but does not write; enabled writes the derived answer. Invalid entries fail
-closed.
-"""
 
 SHIPPED_ACCOUNT = (
     "But we are only delaying the inevitable. No one makes it past floor 5. And the monsters always come back."
@@ -236,10 +225,6 @@ class WriteOutcome(enum.StrEnum):
 
     APPLIED = "applied"
     SUPERSEDED = "superseded"
-
-
-class UnreadableRunRecordError(RuntimeError):
-    """The close cannot safely mutate an answer from an unreadable run record."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -576,9 +561,9 @@ async def _read_run_record(session: AsyncSession, outcome: TurnOutcome) -> run_r
     One SELECT of ``Run.record``; ``close_run`` already holds the run's row
     lock, so the record is the one every fold before the close committed. A
     broken record logs ``world_answer_record_unreadable`` (counts only,
-    never the stored text) and aborts answer settlement, so the previous
-    answer is preserved and the close can be repaired and retried; the name
-    is not ``previous_run``'s ``previous_run_unreadable``.
+    never the stored text) and returns ``None`` to answer settlement, so the
+    previous answer decays and the close still commits; the name is not
+    ``previous_run``'s ``previous_run_unreadable``.
     """
     raw: dict[str, object] | None = (
         await session.execute(
@@ -601,12 +586,10 @@ async def _read_run_record(session: AsyncSession, outcome: TurnOutcome) -> run_r
                 "error_count": exc.error_count(),
             },
         )
-        raise UnreadableRunRecordError from None
+        return None
 
 
-async def _settle_answer(
-    session: AsyncSession, outcome: TurnOutcome, *, persist: bool = True
-) -> answer.SettledAnswer | None:
+async def _settle_answer(session: AsyncSession, outcome: TurnOutcome) -> answer.SettledAnswer | None:
     """Derive the new rotation's answer and store it as the rotation's moves (RFC 0013 A4). No commit.
 
     ``_enqueue_turn_job``'s shape on the host session: every statement --
@@ -614,37 +597,24 @@ async def _settle_answer(
     SQL error propagate) and the write -- runs inside one savepoint, with the
     ``try`` outside it. Postgres aborts a transaction after a failed statement,
     so a Python ``try`` alone would not do. Ordinary failures roll back to the
-    savepoint, log ``world_answer_failed`` and cost at most this one answer;
-    an unreadable run record is re-raised after logging so the close itself
-    rolls back and can be repaired and retried. Nothing stored when nothing
-    derives or carries: the column keeps a value tagged with an older
-    rotation, which no reader of the new one sees. With ``persist=False`` the
-    same work is shadowed without writing. The world row is already locked by
-    ``turn_world``'s UPDATE, so the compare-and-set always lands.
+    savepoint, log ``world_answer_failed`` and cost at most this one answer.
+    Nothing is stored when nothing derives or carries: the column keeps a
+    value tagged with an older rotation, which no reader of the new one sees.
+    The world row is already locked by ``turn_world``'s UPDATE, so the
+    compare-and-set always lands. A successful settlement also stages its
+    append-only before/after audit row in this transaction.
     """
     try:
         async with session.begin_nested():
             record = await _read_run_record(session, outcome)
             previous = rotation_moves.stored_answer(await stored_moves(session, outcome.world, outcome.previous) or ())
             settled = answer.next_answer(record, previous)
-            if (
-                persist
-                and settled is not None
-                and not await _store_moves(session, outcome.world, outcome.rotation, [settled.answer])
+            if settled is not None and not await _store_moves(
+                session, outcome.world, outcome.rotation, [settled.answer]
             ):
                 settled = None
-    except UnreadableRunRecordError:
-        LOGGER.exception(
-            "world_answer_failed",
-            extra={
-                **get_logging_context(),
-                "world": outcome.world,
-                "rotation": outcome.rotation,
-                "run": outcome.run,
-                "error_type": UnreadableRunRecordError.__name__,
-            },
-        )
-        raise
+            if settled is not None:
+                _add_answer_settlement_audit(session, outcome, previous=previous, settled=settled)
     except Exception as exc:
         LOGGER.exception(
             "world_answer_failed",
@@ -657,26 +627,7 @@ async def _settle_answer(
             },
         )
         return None
-    else:
-        return settled if persist else None
-
-
-def answer_rollout(world: str) -> str:
-    """Return the explicit rollout mode for ``world``; missing or invalid means disabled."""
-    default = ANSWER_ROLLOUT_DISABLED
-    for binding in os.environ.get(ANSWER_ROLLOUT_ENV, "").split(","):
-        configured_world, separator, mode = binding.partition("=")
-        if not separator:
-            continue
-        configured_world = configured_world.strip()
-        mode = mode.strip()
-        if mode not in ANSWER_ROLLOUT_MODES:
-            mode = ANSWER_ROLLOUT_DISABLED
-        if configured_world == "*":
-            default = mode
-        elif configured_world == world:
-            return mode
-    return default
+    return settled
 
 
 def model_jobs_on() -> bool:
@@ -836,13 +787,13 @@ async def turn_world(
     raised would roll back the close, the rotation raise and the flag together;
     neither hook (the account's, the rotation grammar's) raises.
 
-    A turn with a ``run`` settles the world's answer only for an enabled or
-    shadow world rollout (RFC 0013 A4, ``_settle_answer``) before the audit
-    row is staged, behind its own savepoint. An unreadable record raises after
-    logging so the close can be repaired and retried. The outcome carries what
-    an enabled rollout stored (``answer``, ``answer_carried``). The run's
-    death close is the only production caller with a run; a command turn
-    (``run=None``) neither derives nor carries.
+    A turn with a ``run`` unconditionally settles the world's answer (RFC 0013
+    A4, ``_settle_answer``) before the audit row is staged, behind its own
+    savepoint. An unreadable record is a non-fatal derivation miss, so the
+    previous answer decays and the close still commits. The outcome carries
+    what was stored (``answer``, ``answer_carried``). The run's death close is
+    the only production caller with a run; a command turn (``run=None``)
+    neither derives nor carries.
     """
     await _ensure_row(session, world)
     raised = await session.execute(
@@ -867,9 +818,8 @@ async def turn_world(
         .values(turning=False)
         .execution_options(synchronize_session=False)
     )
-    rollout = answer_rollout(world)
-    if run is not None and rollout != ANSWER_ROLLOUT_DISABLED:
-        settled = await _settle_answer(session, outcome, persist=rollout == ANSWER_ROLLOUT_ENABLED)
+    if run is not None:
+        settled = await _settle_answer(session, outcome)
         if settled is not None:
             outcome = dataclasses.replace(outcome, answer=settled.answer, answer_carried=settled.carried)
     _add_rotation_audit(
@@ -937,6 +887,33 @@ def _add_rotation_audit(
                 "source": source,
                 "run": run,
                 "operator": context.get("user_id") or ("operator" if run is None else None),
+                "timestamp": datetime.now(UTC).isoformat(),
+            },
+        )
+    )
+
+
+def _add_answer_settlement_audit(
+    session: AsyncSession,
+    outcome: TurnOutcome,
+    *,
+    previous: Answer | None,
+    settled: answer.SettledAnswer,
+) -> None:
+    """Stage the append-only answer before/after audit in the close transaction."""
+    session.add(
+        ActivityLog(
+            id=uuid4(),
+            action=ActivityAction.UPDATE,
+            resource_type=ANSWER_SETTLEMENT_RESOURCE_TYPE,
+            details={
+                "operation": OPERATION_ANSWER_SETTLEMENT,
+                "world": outcome.world,
+                "rotation": outcome.rotation,
+                "run": outcome.run,
+                "carried": settled.carried,
+                "before": None if previous is None else previous.model_dump(mode="json"),
+                "after": settled.answer.model_dump(mode="json"),
                 "timestamp": datetime.now(UTC).isoformat(),
             },
         )
