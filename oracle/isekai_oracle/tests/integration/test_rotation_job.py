@@ -27,7 +27,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from isekai_oracle.contract.link_message import Account
-from isekai_oracle.contract.rotation import Rotation, StoredRotation
+from isekai_oracle.contract.rotation import Answer, Rotation, StoredRotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import rotation_moves, turn
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET, RefusalCode, StoredMoves, dump_moves
@@ -566,3 +566,73 @@ class TestALean:
         assert job.error == generation_job_service.ROTATION_NO_RECORD
         assert client.calls == 0
         assert await model_calls_for(session, job_id) == []
+
+
+ANSWER = Answer.model_validate({"op": "answer", "verb": "strike", "attribute": "con", "strength": 2})
+"""An answer a wipe stored for the rotation (RFC 0013 A4): derived, never offered, and no reason to skip the model."""
+
+
+class TestAStoredAnswer:
+    """RFC 0013 A4 (#802): an answer-only store is not the model's moves landing, so the job still asks."""
+
+    async def test_an_answer_only_store_still_asks_the_model_and_keeps_the_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world, job_id = await _queued(session)
+        await commit_world_record(session_maker, world, rotation=1, moves=StoredMoves(rotation=1, moves=[ANSWER]))
+        reply = rotation_reply(ACCEPTED)
+        client = StubClient(reply)
+
+        await generation_job_service.run_generation_job(job_id, client)
+
+        assert (await reload_generation_job(session, job_id)).status == JobStatus.GRANTED
+        assert client.calls == 1
+        moves = Rotation.model_validate_json(reply).moves
+        assert await turn.stored_moves(session, world, 1) == (*moves, ANSWER)
+
+    async def test_an_answer_beside_an_empty_reply_still_finishes_without_a_second_call(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """The model's ``()`` beside the answer: a redrive asks once more (rare and bounded), and lands it again."""
+        world, job_id = await _queued(session)
+        await commit_world_record(session_maker, world, rotation=1, moves=StoredMoves(rotation=1, moves=[ANSWER]))
+        client = StubClient(json.dumps({"moves": []}))
+
+        await generation_job_service.run_generation_job(job_id, client)
+
+        assert (await reload_generation_job(session, job_id)).status == JobStatus.GRANTED
+        assert client.calls == 1
+        assert await turn.stored_moves(session, world, 1) == (ANSWER,)
+
+    async def test_a_late_job_for_an_earlier_rotation_never_clobbers_a_newer_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world, job_id = await _queued(session)
+        newer = StoredMoves(rotation=2, moves=[ANSWER])
+        await commit_world_record(session_maker, world, rotation=2, moves=newer)
+        client = StubClient(rotation_reply(ACCEPTED))
+
+        await generation_job_service.run_generation_job(job_id, client)
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == generation_job_service.ROTATION_SUPERSEDED
+        assert client.calls == 0
+        assert await _stored_moves(session_maker, world) == dump_moves(2, [ANSWER])
+
+    async def test_a_job_superseded_during_the_call_keeps_the_newer_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world, job_id = await _queued(session)
+        gated = GatedClient(rotation_reply(ACCEPTED))
+
+        task = asyncio.create_task(generation_job_service.run_generation_job(job_id, gated))
+        await asyncio.wait_for(gated.entered.wait(), POLL_BOUND_S)
+        await commit_world_record(session_maker, world, rotation=2, moves=StoredMoves(rotation=2, moves=[ANSWER]))
+        gated.release()
+        await task
+
+        job = await reload_generation_job(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == generation_job_service.ROTATION_SUPERSEDED
+        assert await _stored_moves(session_maker, world) == dump_moves(2, [ANSWER])

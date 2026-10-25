@@ -4,10 +4,12 @@ Overrides autouse fixtures from parent conftest to allow running
 unit tests without database dependencies.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterator
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from isekai_oracle.contract import opposition
 
 # Import the settings fixtures (they don't require database)
 from isekai_oracle.tests.fixtures.settings import (  # noqa: F401
@@ -27,6 +29,19 @@ async def reset_db() -> None:
 @pytest.fixture(autouse=True)
 async def default_auth_user_in_org() -> None:
     """Override the parent default_auth_user_in_org fixture to be a no-op for unit tests."""
+
+
+@pytest.fixture(autouse=True)
+def fresh_opposition_table() -> Iterator[None]:
+    """Clear the cached opposition table before and after each test, so a doctored one never reaches a later test.
+
+    RFC 0013 S2, proposal D-OPPOSE. Autouse, so it is set up before and torn
+    down after any ``monkeypatch`` a test requests: the after-clear runs once
+    the real ``load_schema`` is back (``tests/helpers/opposition.py`` doctors it).
+    """
+    opposition.opposition_table.cache_clear()
+    yield
+    opposition.opposition_table.cache_clear()
 
 
 @pytest.fixture
