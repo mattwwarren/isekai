@@ -15,7 +15,7 @@ import json
 from collections.abc import Iterable
 
 import pytest
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DamageType, Verb
@@ -347,7 +347,7 @@ class TestTheProducedAnswerIsTheContracts:
         ],
     )
     def test_both_validators_accept_it_and_the_offered_grammar_refuses_it(self, derived: Answer) -> None:
-        document = {"moves": [derived.model_dump(mode="json")]}
+        document: JsonValue = {"moves": [derived.model_dump(mode="json")]}
 
         check = validate.check_document("rotation", document)
         assert check.schema_valid, check.detail
