@@ -222,7 +222,9 @@ class TestWriteFailures:
     ) -> None:
         """FAILED is written first, so a retire that raises cannot reopen the redrive loop."""
 
-        async def broken_retire(_session: AsyncSession, _motif_ids: Collection[str]) -> list[str]:
+        async def broken_retire(
+            _session: AsyncSession, _motif_ids: Collection[str], _job_context: dict[str, object]
+        ) -> list[str]:
             msg = "the retire could not reach the database"
             raise RuntimeError(msg)
 

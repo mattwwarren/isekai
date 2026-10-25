@@ -1208,7 +1208,9 @@ class TestStaleActiveRow:
         """A retire that claims success but frees nothing collides again and ends a lost race, not a loop."""
         retires: list[list[str]] = []
 
-        async def claims_to_retire(_session: AsyncSession, motif_ids: Collection[str]) -> list[str]:
+        async def claims_to_retire(
+            _session: AsyncSession, motif_ids: Collection[str], _job_context: dict[str, object]
+        ) -> list[str]:
             retires.append(list(motif_ids))
             return list(motif_ids)
 

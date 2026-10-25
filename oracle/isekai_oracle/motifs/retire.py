@@ -12,20 +12,26 @@ it.
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.motifs.compiler import MotifCompileError, compile_motif
 
 LOGGER = logging.getLogger(__name__)
+MINED_MOTIF_RETIRE_RESOURCE = "mined_motif_retire"
 
 
-async def retire_uncompilable_mined_motifs(session: AsyncSession, motif_ids: Collection[str]) -> list[str]:
+async def retire_uncompilable_mined_motifs(
+    session: AsyncSession,
+    motif_ids: Collection[str],
+    job_context: Mapping[str, object] | None = None,
+) -> list[str]:
     """Drop each ``active`` row under ``motif_ids`` that no longer compiles; return the ids retired, in order.
 
     ``motif_ids`` is required, and there is no "every row" form: a job may
@@ -41,8 +47,11 @@ async def retire_uncompilable_mined_motifs(session: AsyncSession, motif_ids: Col
     ``db/LOCK_ORDER.md``: each update is one row, in ``(motif_id, id)`` order.
 
     Does not commit. The caller owns the transaction, and a rollback undoes the
-    retire with whatever else the caller rolls back. ``DROPPED`` releases the
-    partial unique index ``uq_mined_motif_active_motif_id``.
+    retire and its durable ``activity_log`` audit with whatever else the caller
+    rolls back. ``DROPPED`` releases the partial unique index
+    ``uq_mined_motif_active_motif_id``. ``job_context`` is recorded in the
+    audit; direct maintenance callers may omit it and get the ambient logging
+    context instead.
 
     "No longer compiles" is judged by the grammar this build is running, and
     the retire makes that judgement durable: it assumes the running grammar is
@@ -70,6 +79,21 @@ async def retire_uncompilable_mined_motifs(session: AsyncSession, motif_ids: Col
             )
             if dropped.rowcount == 1:
                 retired.append(row.motif_id)
+                session.add(
+                    ActivityLog(
+                        action=ActivityAction.UPDATE,
+                        resource_type=MINED_MOTIF_RETIRE_RESOURCE,
+                        resource_id=row.id,
+                        details={
+                            "motif_row_id": str(row.id),
+                            "motif_id": row.motif_id,
+                            "before": {"status": MinedMotifStatus.ACTIVE.value},
+                            "after": {"status": MinedMotifStatus.DROPPED.value},
+                            "reason": str(exc),
+                            "job_context": dict(job_context) if job_context is not None else get_logging_context(),
+                        },
+                    )
+                )
                 LOGGER.warning(
                     "mined_motif_retired",
                     extra={**get_logging_context(), "motif_id": row.motif_id, "reason": str(exc)},

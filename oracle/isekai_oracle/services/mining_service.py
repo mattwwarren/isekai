@@ -508,7 +508,7 @@ async def _accept(
     motif = acceptance.compiled.motif
     landing = await _land(session, accepted, acceptance)
     # Once, never a loop: a second collision is a real winner, not a stale holder.
-    if landing is _Landing.COLLIDED and await _release_stale_holder(session, motif.id):
+    if landing is _Landing.COLLIDED and await _release_stale_holder(session, motif.id, context):
         landing = await _land(session, accepted, acceptance)
 
     if landing is _Landing.CLAIM_LOST:
@@ -566,14 +566,14 @@ async def _land(session: AsyncSession, accepted: _Terminal, acceptance: _Accepta
     return _Landing.LANDED
 
 
-async def _release_stale_holder(session: AsyncSession, motif_id: str) -> bool:
+async def _release_stale_holder(session: AsyncSession, motif_id: str, context: dict[str, Any]) -> bool:
     """Retire the stored row holding ``motif_id`` if it no longer compiles; return whether one was retired.
 
     Only the one id the insert collided on (R1): never a sweep of every stale
     row. Commits only when it retired something; a compilable holder is left
     alone and reported as ``False``, which ``_accept`` reads as a true race.
     """
-    retired = await retire_uncompilable_mined_motifs(session, [motif_id])
+    retired = await retire_uncompilable_mined_motifs(session, [motif_id], context)
     if retired:
         await session.commit()
     return bool(retired)

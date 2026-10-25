@@ -460,7 +460,7 @@ async def _release_refused_motif(session: AsyncSession, motif_id: str, context: 
     every read; the next job blocked on the id retires it.
     """
     try:
-        await retire_uncompilable_mined_motifs(session, [motif_id])
+        await retire_uncompilable_mined_motifs(session, [motif_id], context)
         await session.commit()
     except Exception:
         LOGGER.exception("mined_motif_retire_failed", extra=context)

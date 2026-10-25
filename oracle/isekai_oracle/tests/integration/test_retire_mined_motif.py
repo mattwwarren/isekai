@@ -13,8 +13,11 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlmodel import col
 
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
@@ -35,6 +38,36 @@ OTHER_STALE_DOC: dict[str, Any] = {**STALE_WHERE_DOC, "id": "mined:dodge_when_mo
 
 
 class TestRetire:
+    async def test_a_successful_retire_persists_its_audit(
+        self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
+    ) -> None:
+        row = await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
+        context = {"job_id": "job-726", "actor": "actor-726", "attempts": 0}
+
+        assert await retire_uncompilable_mined_motifs(session, [STALE_WHERE_DOC["id"]], context) == [
+            STALE_WHERE_DOC["id"]
+        ]
+        await session.commit()
+
+        audit = (
+            await session.execute(
+                select(ActivityLog).where(
+                    col(ActivityLog.resource_type) == "mined_motif_retire",
+                    col(ActivityLog.resource_id) == row.id,
+                )
+            )
+        ).scalar_one()
+        assert audit.action == ActivityAction.UPDATE
+        assert audit.details == {
+            "motif_row_id": str(row.id),
+            "motif_id": STALE_WHERE_DOC["id"],
+            "before": {"status": MinedMotifStatus.ACTIVE.value},
+            "after": {"status": MinedMotifStatus.DROPPED.value},
+            "reason": audit.details["reason"],
+            "job_context": context,
+        }
+        assert "mood" not in audit.details["reason"]
+
     async def test_a_stale_active_row_it_names_is_dropped(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
@@ -127,6 +160,14 @@ class TestTheCallerOwnsTheTransaction:
         await session.rollback()
 
         assert await mined_motif_status(session, row_id) == MinedMotifStatus.ACTIVE
+        assert (
+            await session.execute(
+                select(ActivityLog).where(
+                    col(ActivityLog.resource_type) == "mined_motif_retire",
+                    col(ActivityLog.resource_id) == row_id,
+                )
+            )
+        ).scalar_one_or_none() is None
 
     async def test_a_committed_retire_releases_the_id(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
