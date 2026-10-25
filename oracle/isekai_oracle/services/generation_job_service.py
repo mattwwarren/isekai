@@ -316,9 +316,11 @@ async def _account_job(session: AsyncSession, key: _JobKey, model_client: ModelC
 async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: ModelClient | None) -> _Outcome:
     """Ask what the stair grew after the turn's run, and store it as the rotation's moves (RFC 0010 A5).
 
-    In order, each check before any call: moves already stored for this
-    rotation finish ``granted`` (a redrive whose write landed, even after the
-    wheel moved on); a world no longer at this rotation is ``rejected`` as
+    In order, each check before any call: the model's moves already stored for
+    this rotation finish ``granted`` (a redrive whose write landed, even after
+    the wheel moved on) -- an answer alone is not those moves, since the wipe
+    stores it before this job runs (RFC 0013 A4), so an answer-only store
+    still asks; a world no longer at this rotation is ``rejected`` as
     superseded; a turn with no record to grow from (a command turn, a run row
     gone or unreadable, an empty record at depth zero) is ``rejected``; so is
     a record that only shaped, since shaping makes no floor entry and no depth,
@@ -331,7 +333,10 @@ async def _rotation_job(session: AsyncSession, key: _JobKey, model_client: Model
     No ``mark_refresh_due``: moves reach players only through floors generated
     after they land.
     """
-    if await turn.stored_moves(session, key.world, key.rotation) is not None:
+    stored = await turn.stored_moves(session, key.world, key.rotation)
+    # Why: a death close stores the rotation's answer (RFC 0013 A4) before this job runs, so "anything stored"
+    # would skip the model on every wipe with kills; only the model's own moves, or its "no moves", have landed.
+    if rotation_moves.offered_moves_settled(stored):
         # A redrive of a job whose world write already landed: finished, with no second call.
         return _Outcome(
             _Terminal(key.job_id, JobStatus.GRANTED), _context(key, 0) | {"reason": ROTATION_ALREADY_APPLIED}
