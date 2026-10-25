@@ -113,10 +113,13 @@ from isekai_oracle.tests.integration.conftest import (
     floor_row,
     floor_with_bravest,
     golden_frame,
+    granted_ids,
     hello_frame,
+    of_type,
     patch_accepting_balance,
     persona_response,
     refresh_payloads,
+    reply_to,
     run_ended_payload,
     run_row,
     seed_body,
@@ -375,12 +378,11 @@ class TestGrantDelivery:
             await socket.receive_json()
             grant = await socket.receive_json()
             await socket.send({"type": "ack", "seq": 2, "payload": {"seq": grant["seq"]}})
-            await socket.send(hello_frame(3, actors=[actor]))
-            reply = await socket.receive_json()
-            with pytest.raises(TimeoutError):
-                await socket.receive_json()
+            # Naming the actor also draws its growth snapshot, so the reply is read whole rather than waited out.
+            frames = await reply_to(socket, hello_frame(3, actors=[actor]), 4)
 
-        assert reply["type"] == "hello"
+        assert len(of_type(frames, "hello")) == 1
+        assert granted_ids(frames) == []
 
     async def test_a_hello_with_a_real_last_ack_stops_the_resend(
         self,
@@ -404,12 +406,11 @@ class TestGrantDelivery:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(hello_frame(1, last_ack=grant["seq"], actors=[actor]))
-            reply = await socket.receive_json()
-            with pytest.raises(TimeoutError):
-                await socket.receive_json()
+            # Naming the actor also draws its growth snapshot, so the reply is read whole rather than waited out.
+            frames = await reply_to(socket, hello_frame(1, last_ack=grant["seq"], actors=[actor]), 2)
 
-        assert reply["type"] == "hello"
+        assert len(of_type(frames, "hello")) == 1
+        assert granted_ids(frames) == []
 
     async def test_a_grant_is_not_marked_delivered_at_dispatch(
         self,

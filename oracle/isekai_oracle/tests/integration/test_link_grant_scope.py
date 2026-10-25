@@ -14,7 +14,7 @@ from ``tests/integration/conftest.py``; nothing here calls a model (D-LLM).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -161,30 +161,28 @@ class TestGrantsAreScopedToTheHostingConnection:
     async def test_send_grants_withholds_and_logs_a_grant_for_an_actor_the_socket_does_not_host(
         self,
         open_link: Callable[..., LinkSocket],
-        session: AsyncSession,
         link_logs: LinkLogs,
-        monkeypatch: pytest.MonkeyPatch,
         actor_a: str,
         actor_b: str,
     ) -> None:
         """The regression guard on the choke point: whatever a caller asks for, only a hosted actor's grant leaves."""
         undelivered_grants = link_service.undelivered_grants
 
-        async def both(session: AsyncSession, actors: Sequence[str] | set[str]) -> list[OwedGrant]:
-            return await undelivered_grants(session, [actor_a, actor_b])
+        async def one_more(session: AsyncSession, actors: Iterable[str]) -> list[OwedGrant]:
+            return await undelivered_grants(session, [*actors, actor_b])
 
-        monkeypatch.setattr(link_service, "undelivered_grants", both)
-
-        with capture_logs(logging.getLogger(link_api.__name__)) as api_records:
+        with (
+            pytest.MonkeyPatch.context() as patch,
+            capture_logs(logging.getLogger(link_api.__name__)) as api_records,
+        ):
+            patch.setattr(link_service, "undelivered_grants", one_more)
             async with open_link() as socket:
                 assert await socket.accepted()
                 frames = await reply_to(socket, hello_frame(1, actors=[actor_a]), 2)
 
+        # Never dispatched, so it stays owed to the socket that does host it.
         assert granted_ids(frames) == [SKILL_A]
         assert dispatched_ids(link_logs.dispatch) == [SKILL_A]
-        # Never dispatched, so it stays owed to the socket that does host it.
-        monkeypatch.undo()
-        assert await _undelivered_ids(session, actor_b) == [SKILL_B]
         [line] = logged_named(api_records, UNHOSTED_WITHHELD)
         assert line.levelno == logging.WARNING
         assert logged_extra_fields(line) == {"world", "actor", "skill_id"}

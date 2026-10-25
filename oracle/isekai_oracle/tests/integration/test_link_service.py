@@ -364,7 +364,7 @@ class TestAckCoverageGatesDelivery:
         actor_factory: Callable[[], str],
         grant_skill: GrantSkillFactory,
     ) -> None:
-        """The outbound seq is one counter for every socket, so a watermark settles only the actors its sender hosts."""
+        """The outbound seq is one counter for every socket: a watermark settles only the actors its sender hosts."""
         mine, theirs = actor_factory(), actor_factory()
         await grant_skill(mine, id="skill:tide-step", motif_id=CROWD)
         seq = link_service.next_seq()
