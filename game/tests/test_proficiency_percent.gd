@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
 ## The displayed proficiency percent (#784): a skill's proficiency rounded half
-## away from zero, Godot's `roundi`, which the Build screen line shows. The
+## away from zero, Godot's `roundi`, which the Build screen row shows. The
 ## oracle decides when to push a skill's figure by the same rounding
 ## (`round_half_away_from_zero`), and the shared golden vectors in
 ## `contract/fixtures/proficiency_percent/` hold the two equal, as D-GAP holds
@@ -13,7 +13,7 @@ const VECTORS_FILE := "01_vectors.json"
 const HINT := "the displayed-percent vectors; see contract/README.md"
 ## `"%.0f" % p` at the exact halves, measured on Godot 4.7.2: printf rounds a tie
 ## to even. A pin, so an engine upgrade that changes it fails loudly. Nothing
-## depends on it: the Build line rounds with `roundi`.
+## depends on it: the Build row rounds with `roundi`.
 const PRINTF_ZERO_DECIMALS := [[0.5, "0"], [1.5, "2"], [2.5, "2"], [90.5, "90"], [99.5, "100"]]
 
 var _player: PlayerActor
@@ -45,13 +45,15 @@ func test_roundi_gives_every_golden_percent() -> void:
 		)
 
 
-func test_the_build_line_shows_every_golden_percent() -> void:
-	var run: RunState = auto_free(RunState.new())
+func test_the_build_row_shows_every_golden_percent() -> void:
 	for case: Dictionary in _cases():
 		SkillLedger.clear()
 		LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", float(case["proficiency"]))
-		assert_array(run.build_summary(_player)).contains(
-			["LLM: Tide Step (%d%%)" % int(case["percent"])]
+		(
+			assert_str(
+				SkillReadout.percent_text(LedgerSupport.skill_of(_player.actor_id, "skill:tide"))
+			)
+			. is_equal("%d%%" % int(case["percent"]))
 		)
 
 

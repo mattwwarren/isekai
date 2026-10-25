@@ -272,15 +272,18 @@ func test_the_trigger_does_not_match_before_the_pattern_completes_in_history() -
 	)
 
 
-func test_a_skill_fire_stamps_the_skill_fired_breadcrumb() -> void:
+## The breadcrumb is stamped where the effects apply (`VerbController._resolve`
+## reaching `_apply`), not inside `effective_spec`; the refused-verb and
+## multi-skill cases are `test_skill_fire_notice.gd`'s (#782).
+func test_an_applied_skill_stamps_the_fire_breadcrumb() -> void:
 	SkillLedger.apply_grant("player:interp", _widening_skill())
 	TestSupport.prime_dodge_burst(_player)
-	assert_str(_player.last_skill_fired_id).is_empty()
+	assert_int(_player.skill_fire_seq).is_equal(0)
 
 	TestSupport.resolve_dodge(_player)
 
-	assert_str(_player.last_skill_fired_id).is_equal("skill:test")
-	assert_int(_player.last_skill_fired_at_ms).is_greater(0)
+	assert_int(_player.skill_fire_seq).is_equal(1)
+	assert_array(Array(_player.recent_skill_fires)).is_equal(["skill:test"])
 
 
 func test_a_skill_fire_appends_the_skill_id_to_the_events_skills_fired_field() -> void:
@@ -305,7 +308,8 @@ func test_an_unresolvable_trigger_never_fires_and_does_not_error() -> void:
 	var event := TestSupport.resolve_dodge(_player)
 
 	assert_array(event["skills_fired"]).is_empty()
-	assert_str(_player.last_skill_fired_id).is_empty()
+	assert_int(_player.skill_fire_seq).is_equal(0)
+	assert_bool(_player.recent_skill_fires.is_empty()).is_true()
 	(
 		assert_float(_next_dodge_spec().range)
 		. override_failure_message("a trigger no catalog resolves folds nothing")

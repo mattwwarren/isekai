@@ -57,13 +57,12 @@ func test_the_effect_scale_reads_the_pushed_figure() -> void:
 	)
 
 
-func test_the_build_line_shows_the_pushed_percent() -> void:
+func test_the_build_row_shows_the_pushed_percent() -> void:
 	_grant_fixture_skills()
-	var run: RunState = auto_free(RunState.new())
 
 	OracleLink.receive_frame(_fixture())
 
-	assert_array(run.build_summary(_player)).contains(["LLM: Tide Step (91%)"])
+	assert_str(SkillReadout.percent_text(LedgerSupport.skill_of(ACTOR, ANSWERING))).is_equal("91%")
 
 
 func test_the_pushed_skill_becomes_sacrificeable() -> void:
@@ -89,14 +88,13 @@ func test_a_slot_buy_becomes_possible() -> void:
 ## R2.2: a skill the oracle holds above zero is payable however small the figure.
 func test_a_sub_half_figure_is_payable_and_shows_zero_percent() -> void:
 	LedgerSupport.grant_skill(self, ACTOR, TIDE, 0.0)
-	var run: RunState = auto_free(RunState.new())
 
 	OracleLink.receive_frame(_skills_frame([{"id": TIDE, "proficiency": 0.2}]))
 
 	assert_float(LedgerSupport.proficiency_of(ACTOR, TIDE)).is_equal(0.2)
 	assert_array(_player.sacrificeable_skill_ids()).contains([TIDE])
 	assert_bool(_player.can_sacrifice_skill(TIDE)).is_true()
-	assert_array(run.build_summary(_player)).contains(["LLM: Tide Step (0%)"])
+	assert_str(SkillReadout.percent_text(LedgerSupport.skill_of(ACTOR, TIDE))).is_equal("0%")
 
 
 ## No tolerance: `is_equal_approx(0.0, 1.05e-6)` is true, so an approximate apply
