@@ -26,7 +26,9 @@ an invalid fixture draws, at which ``loc``, for a model of their own.
 fixture, so the unit suite and the link route are driven with the same frame
 both validators judge. ``grant_motif_fixture`` loads the one frame of the flat
 ``grant_motif`` directory (#781), a grant whose ``motif.id`` differs from its
-``skill.trigger``.
+``skill.trigger``. ``skills_duplicate_id_fixture`` loads the one frame of the
+flat ``skills_duplicate_id`` directory (#784), a refresh whose ``skills`` names
+one id twice; both loaders read through ``flat_frame_fixture``.
 
 The death payload and its field sets (``LEGACY_DEATH``, ``DEATH``,
 ``LEGACY_DEATH_FIELDS``, ``DEATH_REQUIRED_FIELDS``, ``DEATH_OPTIONAL_FIELDS``)
@@ -44,6 +46,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -213,6 +216,13 @@ GRANT_MOTIF_ID_MISMATCH_FILE = "01_id_mismatch.json"
 """The one frame by name, not by glob: a missing file is a ``FileNotFoundError``."""
 
 
+def flat_frame_fixture(directory: Path, name: str) -> dict[str, JsonValue]:
+    """One whole link frame of a flat fixture directory beside the document types, annotations stripped."""
+    document = validate.strip_underscore_keys(json.loads((directory / name).read_text()))
+    assert isinstance(document, dict)
+    return document
+
+
 def grant_motif_fixture(name: str) -> dict[str, JsonValue]:
     """One whole ``grant`` frame of the flat ``grant_motif`` directory (#781), annotations stripped.
 
@@ -220,9 +230,22 @@ def grant_motif_fixture(name: str) -> dict[str, JsonValue]:
     ``skill.trigger``, so the schema accepts the frame and no matrix can judge it;
     each side's validator refuses it by name.
     """
-    document = validate.strip_underscore_keys(json.loads((GRANT_MOTIF_DIR / name).read_text()))
-    assert isinstance(document, dict)
-    return document
+    return flat_frame_fixture(GRANT_MOTIF_DIR, name)
+
+
+SKILLS_DUPLICATE_ID_DIR = validate.FIXTURE_DIR / "skills_duplicate_id"
+SKILLS_DUPLICATE_ID_FILE = "01_duplicate_id.json"
+"""The one frame by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+def skills_duplicate_id_fixture(name: str) -> dict[str, JsonValue]:
+    """One whole ``refresh`` frame of the flat ``skills_duplicate_id`` directory (#784), annotations stripped.
+
+    Flat for ``grant_motif``'s reason: JSON Schema cannot compare items by a key,
+    so the schema accepts a ``skills`` list that names one id twice and no
+    matrix can judge it; each side's validator refuses it by name.
+    """
+    return flat_frame_fixture(SKILLS_DUPLICATE_ID_DIR, name)
 
 
 GAP_CURVE_DIR = validate.FIXTURE_DIR / "gap_curve"

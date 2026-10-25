@@ -65,6 +65,7 @@ from isekai_oracle.tests.integration.conftest import (
     floor_with_bravest,
     run_row,
     seed_run,
+    skills_fired_event,
     turn_and_commit,
 )
 from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
@@ -1009,10 +1010,6 @@ class TestSkillsFiredCredit:
     def _no_invention(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(invention_service, "enqueue", _no_enqueue)
 
-    @staticmethod
-    def _fire_event(actor: str, skill_ids: list[str]) -> Event:
-        return make_event(actor=actor, verb=Verb.DODGE, skills_fired=skill_ids)
-
     async def test_an_events_skills_fired_ids_credit_the_named_skills(
         self,
         session: AsyncSession,
@@ -1023,7 +1020,7 @@ class TestSkillsFiredCredit:
         assert crowd_engine is not None
         skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
-        await link_service.ingest_events(session, [self._fire_event(actor, ["skill:tide-step"])])
+        await link_service.ingest_events(session, [skills_fired_event(actor, ["skill:tide-step"])])
 
         await session.refresh(skill)
         assert skill.use_count > 0.0
@@ -1038,7 +1035,7 @@ class TestSkillsFiredCredit:
         assert crowd_engine is not None
         skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
-        await link_service.ingest_events(session, [self._fire_event(actor, [])])
+        await link_service.ingest_events(session, [skills_fired_event(actor, [])])
 
         await session.refresh(skill)
         assert skill.use_count == pytest.approx(0.0)
@@ -1053,7 +1050,7 @@ class TestSkillsFiredCredit:
         assert crowd_engine is not None
         skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
 
-        await link_service.ingest_events(session, [self._fire_event(actor, ["skill:never-granted"])])
+        await link_service.ingest_events(session, [skills_fired_event(actor, ["skill:never-granted"])])
 
         await session.refresh(skill)
         assert skill.use_count == pytest.approx(0.0)
@@ -1071,7 +1068,7 @@ class TestSkillsFiredCredit:
         """
         assert crowd_engine is not None
         skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
-        events = [self._fire_event(actor, ["skill:tide-step"])]
+        events = [skills_fired_event(actor, ["skill:tide-step"])]
 
         await link_service.ingest_events(session, events)
         await session.refresh(skill)
@@ -1094,7 +1091,7 @@ class TestSkillsFiredCredit:
         my_skill = await grant_skill(mine, id="skill:mine", motif_id=CROWD)
         their_skill = await grant_skill(theirs, id="skill:theirs", motif_id=CROWD)
 
-        await link_service.ingest_events(session, [self._fire_event(mine, ["skill:mine", "skill:theirs"])])
+        await link_service.ingest_events(session, [skills_fired_event(mine, ["skill:mine", "skill:theirs"])])
 
         await session.refresh(my_skill)
         await session.refresh(their_skill)
@@ -1117,7 +1114,7 @@ class TestSkillsFiredCredit:
         my_skill = await grant_skill(mine, id="skill:mine", motif_id=CROWD)
         await grant_skill(theirs, id="skill:theirs", motif_id=CROWD)
 
-        await link_service.ingest_events(session, [self._fire_event(mine, ["skill:theirs"])])
+        await link_service.ingest_events(session, [skills_fired_event(mine, ["skill:theirs"])])
 
         await session.refresh(my_skill)
         assert my_skill.use_count == pytest.approx(0.0)
