@@ -62,7 +62,8 @@ from isekai_oracle.models.invention_job import (
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.motifs.loader import resolve_motif
+from isekai_oracle.motifs.loader import UnknownMotifError, resolve_motif
+from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.services import credit_service, motif_tracker_service, run_service, stream_service
 from isekai_oracle.skills import validator
@@ -399,10 +400,20 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
     Swallows its own failures the way ``credit_service._generate_floors_below``
     does: this runs detached from whatever produced the crossing, so an
     exception here has no caller left to inform.
+
+    One failure is not a crash: a crossing naming a motif the prompt build
+    cannot resolve (``UnknownMotifError``: a stale mined row, or none) ends the
+    job ``failed`` through ``_fail_unknown_motif`` (#726). Through the crash
+    handler alone the row stayed ``running``, and every boot's
+    ``redrive_unfinished`` re-ran it into the same refusal. Anything that
+    helper raises still lands in the crash handler below.
     """
     async with db_session.async_session_maker() as session:
         try:
-            await _work(session, job_id, model_client)
+            try:
+                await _work(session, job_id, model_client)
+            except UnknownMotifError as exc:
+                await _fail_unknown_motif(session, job_id, exc)
         except Exception:
             LOGGER.exception("invention_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
             with contextlib.suppress(Exception):
@@ -411,6 +422,50 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
             # Every exit, a failed claim commit included. A task that bailed at
             # the claim never owned the job, so this ignores it.
             offer_progress.progress.finish(job_id)
+
+
+async def _fail_unknown_motif(session: AsyncSession, job_id: UUID, exc: UnknownMotifError) -> None:
+    """End a job the prompt build refused for its motif ``failed``, then retire the motif's stale row.
+
+    ``_work`` has already committed the claim (``running``) and raised before
+    any model call, so ``attempts`` is 0 and there is no prompt hash. The
+    rollback is hygiene: the refusal was raised in Python, so the transaction
+    is open, not aborted. ``actor`` is re-read off the row because ``_work``
+    held it only as a local; a row gone since reads as ``""``, and the
+    compare-and-swap below then affects nothing and logs the lost claim.
+
+    ``failed`` is written first, and the retire second in a transaction of its
+    own (``_release_refused_motif``), so a retire that raises cannot leave the
+    job redrivable. A raise from the terminal write itself is left to
+    ``run_job``'s crash handler, as for every other terminal write.
+    """
+    await session.rollback()
+    actor = (await session.execute(select(InventionJob.actor).where(col(InventionJob.id) == job_id))).scalar()
+    context = _job_context(job_id, actor or "", exc.motif_id, 0)
+    claimed = await _terminate(session, _JudgedJob(job_id=job_id, attempts=0), JobStatus.FAILED, error=str(exc))
+    if claimed:
+        LOGGER.info("invention_job_failed", extra=context | {"error": str(exc)})
+    else:
+        LOGGER.warning("invention_job_claim_lost", extra=context)
+    await _release_refused_motif(session, exc.motif_id, context)
+
+
+async def _release_refused_motif(session: AsyncSession, motif_id: str, context: dict[str, Any]) -> None:
+    """Retire ``motif_id``'s stale row, if it has one, so the miner may use the id again; best-effort.
+
+    Runs whether or not this task kept its claim: the row not compiling is a
+    fact about the row, not about who owns the job. An id with no row, or a
+    row that still compiles, is a no-op. A failure is logged and swallowed,
+    because the job is already terminal and the stale row stays skipped on
+    every read; the next job blocked on the id retires it.
+    """
+    try:
+        await retire_uncompilable_mined_motifs(session, [motif_id], context)
+        await session.commit()
+    except Exception:
+        LOGGER.exception("mined_motif_retire_failed", extra=context)
+        with contextlib.suppress(Exception):
+            await session.rollback()
 
 
 def _job_kind(parent_skill_id: str | None, teacher_persona_id: str | None, offer_id: str | None) -> ModelCallKind:
@@ -464,6 +519,10 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     redrive enqueues a fresh waiter here, so a stale one is offer rank for one
     more window and then lapses to default; if its row was retired meanwhile,
     the same re-check skips the call.
+
+    A crossing whose motif the prompt build cannot resolve raises
+    ``UnknownMotifError`` out of here, after the claim and before any model
+    call; ``run_job`` ends that job ``failed`` (#726).
     """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status != JobStatus.QUEUED:
@@ -763,10 +822,12 @@ class _JudgedJob:
 
     job_id: UUID
     attempts: int
-    prompt_hash: str
+    prompt_hash: str = ""
     """The hash the job's own row already carries, gathered here because
     ``_grant`` copies it onto the ``GrantedSkill`` row it writes. Read by
-    ``_grant`` alone; ``_terminate`` never rewrites the column."""
+    ``_grant`` alone; ``_terminate`` never rewrites the column. Empty for a job
+    refused before its prompt was built; ``_grant`` is never reached by such a
+    job."""
     response_json: dict[str, Any] | None = None
     balance_code: str | None = None
     balance_delta: float | None = None

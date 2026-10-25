@@ -121,6 +121,9 @@ uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00 -
   `damage_type` is mandatory, so it is not counted in `typed_effect_count` or
   the by-type counts, and is reported through its own facet
   `shape:<verb>:<damage_type>`, not through the typed measure.
+- `flavor_at_cap` is true on a row whose parsed reply carries a `flavor` of `SKILL_FLAVOR_MAX_LEN` (280) characters or more, read before the validator's truncation; a row without a recorded value (an unparseable reply, a flavor that is not a string, or a row judged before #767) is not recorded, never false. The validator logs the same condition as `skill_prose_at_cap` at INFO (`field`, `length`, `limit`, `skill_id`). The aggregate's `engine.flavor_at_cap` is the rate over the parsed rows that recorded it.
+- `flavor_at_cap` sits in the aggregate's `engine` block but is a generation-layer, prose-length observation: it says nothing about whether the engine accepted the skill. An at-cap length is not proof of a cut, because the strict schema stops a longer flavor at the cap and an honest 280-character flavor reads the same.
+- The committed captures hold 81 flavor strings and none at the cap (longest 218), so they neither confirm nor refute a shipped rate; the 60-call prompt trial behind #767 is not committed, and no rate is claimed here.
 - The shape sweep (RFC 0012 A7) is pending. Run it with
   `ISEKAI_SHAPE_EFFECTS=true` exported for `--run` (live mode only: recorded
   mode refuses the setting at startup), so the prompt offers the form and the

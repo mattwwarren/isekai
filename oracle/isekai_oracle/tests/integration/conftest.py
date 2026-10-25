@@ -25,7 +25,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from pydantic import JsonValue
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
@@ -41,6 +41,7 @@ from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
+from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session
 from isekai_oracle.domain import run_record
@@ -79,6 +80,7 @@ from isekai_oracle.models.world_record import WorldRecord
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.run_summary import record_section
+from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import body_service, generation_job_service, link_service, run_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of, world_shaped_frame
@@ -1471,3 +1473,54 @@ def mined_motif_row(session: AsyncSession) -> MinedMotifRowFactory:
         return row
 
     return _make
+
+
+async def mined_motif_status(session: AsyncSession, row_id: UUID) -> MinedMotifStatus:
+    """One ``mined_motif`` row's status as the table holds it now, past anything this session cached.
+
+    Takes the id, not the row: ``expire_all`` expires a held row's ``id`` too,
+    and reading it back outside an awaited call is a ``MissingGreenlet``.
+    """
+    session.expire_all()
+    row: MinedMotif | None = await session.get(MinedMotif, row_id)
+    assert row is not None
+    return row.status
+
+
+@pytest.fixture
+def stolen_claim(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> None:
+    """Move the job row back to ``queued`` just before its terminal write, as a redrive reset would.
+
+    The real compare-and-swap then runs against a row that is no longer
+    ``running`` and affects zero rows, which is the lost-claim case reached
+    deterministically rather than by racing two tasks. Shared by the invention
+    suites (#726): a refused stale motif loses its claim the same way.
+    """
+    real_terminate = invention_service._terminate
+    real_grant = invention_service._grant
+
+    async def steal(job_id: UUID) -> None:
+        await session.execute(
+            update(InventionJob).where(col(InventionJob.id) == job_id).values(status=JobStatus.QUEUED)
+        )
+        await session.commit()
+
+    async def terminate(
+        work_session: AsyncSession, judged: invention_service._JudgedJob, status: JobStatus, *, error: str | None
+    ) -> bool:
+        await steal(judged.job_id)
+        return await real_terminate(work_session, judged, status, error=error)
+
+    async def grant(
+        work_session: AsyncSession,
+        judged: invention_service._JudgedJob,
+        crossing: MotifCrossing,
+        skill: Skill,
+        *,
+        from_status: JobStatus = JobStatus.RUNNING,
+    ) -> bool:
+        await steal(judged.job_id)
+        return await real_grant(work_session, judged, crossing, skill, from_status=from_status)
+
+    monkeypatch.setattr(invention_service, "_terminate", terminate)
+    monkeypatch.setattr(invention_service, "_grant", grant)

@@ -133,16 +133,17 @@ func test_the_full_run_bot_clears_a_bossless_floor_and_descends_at_the_stairs_ro
 	assert_int(_arena.floor_index).is_equal(start_floor + 1)
 
 
-## Pins the #201 impl-block resolution: FullRunBot._process() ticks on the
-## variable _process tick while Arena.evaluate_floor_clear() (arena.gd:139)
-## only runs on the fixed physics tick, so a frame can legitimately see
-## "nothing left standing, floor not yet flagged clear" without that being a
-## real failure. Calls the private _play_current_floor() directly (house
-## precedent: test_first_loan.gd and test_mana_component.gd call private
-## _process()/_physics_process() the same way) so the race reproduces
-## deterministically — no physics tick ever runs here, so is_floor_cleared()
-## can never flip true on its own, and the grace window is the only thing
-## standing between "nothing standing" and a declared failure.
+## Pins the #201 impl-block resolution: the bot can legitimately see "nothing
+## left standing, floor not yet flagged clear" on the tick its own attack lands
+## the last kill, because `Arena.evaluate_floor_clear()` flags the clear on the
+## next `Arena._physics_process`. The grace window absorbs that, and it counts
+## bot calls, each of which is now a physics tick (#829). Calls the private
+## _play_current_floor() directly (house precedent: test_first_loan.gd and
+## test_mana_component.gd call private _process()/_physics_process() the same
+## way) so the race reproduces deterministically -- no physics tick ever runs
+## here, so is_floor_cleared() can never flip true on its own, and the grace
+## window is the only thing standing between "nothing standing" and a declared
+## failure.
 func test_the_bot_waits_out_the_grace_window_before_declaring_a_floor_not_clear() -> void:
 	for enemy in _arena.actors.get_children():
 		if enemy is EnemySquare:
@@ -558,6 +559,100 @@ func test_the_physics_frame_and_process_frame_pair_advances_the_physics_tick_cou
 	)
 
 
+## Pins the root cause of #829: the bot used to tick on the variable-rate,
+## uncapped `_process`, so several bot frames could run between two physics
+## ticks and see "nothing standing, arena not yet clear" in a different order
+## from the replay. It must tick on the physics callback only, so its decisions
+## (and `FULL_RUN_CLEAR`) land on the same tick the arena clears the floor.
+func test_the_bot_ticks_on_the_physics_callback_only() -> void:
+	(
+		assert_bool(_bot.is_physics_processing())
+		. override_failure_message("the bot is not ticking on _physics_process")
+		. is_true()
+	)
+	(
+		assert_bool(_bot.is_processing())
+		. override_failure_message("the bot still ticks on the variable-rate _process")
+		. is_false()
+	)
+
+
+## The arena must evaluate the floor clear before the bot looks, on every tick,
+## whatever order the two were added to the tree (D-AUTH: the authority makes
+## the call and the bot only observes it). Tree order alone would silently lose
+## that if a suite added the bot first, so the bot carries a later physics
+## priority. The enemies are dead before the tick, so the bot must see the flag
+## on that same tick and spend no grace; `_floor_clear_grace == 0` is valid only
+## for this pre-freed scenario. The await pair can span more than one physics
+## tick, which would let a bot that ran first catch up on the next one, so the
+## order itself is read at the moment the arena flags the clear: the bot must
+## not have ticked since the test started.
+func test_the_bot_runs_after_the_arena_whatever_the_tree_order() -> void:
+	(
+		assert_int(_bot.process_physics_priority)
+		. override_failure_message("the bot does not run after the arena in a physics tick")
+		. is_greater(_arena.process_physics_priority)
+	)
+
+	var bot_frames_at_clear: Array[int] = []
+	_arena.floor_clear.connect(func() -> void: bot_frames_at_clear.append(_bot._frame))
+	var bot_frame_before := _bot._frame
+	move_child(_bot, 0)
+	for enemy in _arena.actors.get_children():
+		if enemy is EnemySquare:
+			enemy.free()
+	await TestSupport.advance_one_physics_frame(self)
+
+	(
+		assert_array(bot_frames_at_clear)
+		. override_failure_message("the arena should flag the clear exactly once")
+		. has_size(1)
+	)
+	(
+		assert_int(bot_frames_at_clear[0])
+		. override_failure_message("the bot ticked before the arena flagged the clear")
+		. is_equal(bot_frame_before)
+	)
+
+	(
+		assert_bool(_arena.is_floor_cleared())
+		. override_failure_message("the arena did not flag the floor clear on the tick")
+		. is_true()
+	)
+	(
+		assert_int(_bot._floors_cleared)
+		. override_failure_message("the bot ran before the arena flagged the clear")
+		. is_equal(1)
+	)
+	(
+		assert_int(_bot._floor_clear_grace)
+		. override_failure_message("the bot spent grace on a clear the arena had already flagged")
+		. is_equal(0)
+	)
+
+
+## Regression pin for the unit change (#829): the bot's frame counter, which
+## `--bot-frames` bounds, counts physics ticks. Equality holds because both
+## counters are read over the same window after a completed process pass and
+## `_frame` increments once per physics callback unconditionally. Not a
+## discriminator against the old `_process` tick (the await pair keeps process
+## frames and physics ticks mostly 1:1); the callback pin above carries that.
+func test_the_bots_frame_counter_counts_physics_ticks() -> void:
+	const _TICKS_TO_AWAIT := 8
+	await TestSupport.advance_one_physics_frame(self)
+	var start_tick := Engine.get_physics_frames()
+	var start_frame := _bot._frame
+
+	for _tick in _TICKS_TO_AWAIT:
+		await TestSupport.advance_one_physics_frame(self)
+
+	(
+		assert_int(_bot._frame - start_frame)
+		. override_failure_message("the bot's frame counter drifted from the physics tick count")
+		. is_equal(Engine.get_physics_frames() - start_tick)
+	)
+
+
 ## Coverage for the early-exit path the main descent test's loop takes when
 ## `_bot._finished` flips true before the floor advances (#307): the failure
 ## message must name the bot's own reason rather than just restating the tick
@@ -568,7 +663,7 @@ func test_the_physics_frame_and_process_frame_pair_advances_the_physics_tick_cou
 ## outer loop or its failure-message text at all.
 func test_the_descent_assertion_names_the_bots_reason_when_it_finishes_early() -> void:
 	_bot.actor = null
-	_bot._process(0.0)
+	_bot._physics_process(0.0)
 	(
 		assert_bool(_bot._finished)
 		. override_failure_message("expected setting actor to null to finish the bot early")

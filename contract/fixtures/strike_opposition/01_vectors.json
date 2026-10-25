@@ -1,0 +1,28 @@
+{
+  "_reason": "Golden vectors for what a landed plain strike's HP damage is multiplied by for opposition (RFC 0013 A2 and B1, proposal D-OPPOSE, not yet in ARCHITECTURE.md): factor times gap(attacker's governing attribute, target's opposing attribute), the opposing attribute read from common.json's opposition table. Hand-derived as factor times the already-pinned gap_curve rows (each rounded to 12 decimals there, so each multiplier is within 1e-12 of the true product), never copied from either reader's output (D-SPLIT). opposition_cases: an attacker's str against a target's con and the opposition multiplier; a null target_con is a target with no attribute block, which is exactly 1, and only this list may carry one. Every row with a non-null target_con has its reverse row (attacker_str and target_con swapped) and the two sum to 2; an equal row is its own reverse. combined_cases: the same opposition multiplier composed with the typed one of strike_typing (1 minus the resist for the strike's type, exactly 1 for a disabled type), the product the HP damage is scaled by. The factor is tuning, not contract: a retune regenerates this file in the same change.",
+  "factor": 2.0,
+  "governing": "str",
+  "opposing": "con",
+  "tolerance": 1e-9,
+  "decimals": 12,
+  "opposition_cases": [
+    { "id": "equal_neutral", "attacker_str": 50.0, "target_con": 50.0, "expect_multiplier": 1.0 },
+    { "id": "equal_zero", "attacker_str": 0.0, "target_con": 0.0, "expect_multiplier": 1.0 },
+    { "id": "equal_hundred", "attacker_str": 100.0, "target_con": 100.0, "expect_multiplier": 1.0 },
+    { "id": "no_block", "attacker_str": 100.0, "target_con": null, "expect_multiplier": 1.0 },
+    { "id": "strong_vs_neutral", "attacker_str": 100.0, "target_con": 50.0, "expect_multiplier": 1.761594155956 },
+    { "id": "weak_vs_neutral", "attacker_str": 50.0, "target_con": 100.0, "expect_multiplier": 0.238405844044 },
+    { "id": "extreme_lead", "attacker_str": 100.0, "target_con": 0.0, "expect_multiplier": 1.964027580076 },
+    { "id": "extreme_deficit", "attacker_str": 0.0, "target_con": 100.0, "expect_multiplier": 0.035972419924 },
+    { "id": "ten_lead", "attacker_str": 60.0, "target_con": 50.0, "expect_multiplier": 1.197375320224 },
+    { "id": "ten_deficit", "attacker_str": 50.0, "target_con": 60.0, "expect_multiplier": 0.802624679776 },
+    { "id": "fractional_lead", "attacker_str": 42.25, "target_con": 30.5, "expect_multiplier": 1.230767512782 },
+    { "id": "fractional_deficit", "attacker_str": 30.5, "target_con": 42.25, "expect_multiplier": 0.769232487218 }
+  ],
+  "combined_cases": [
+    { "id": "strong_heat_resist_half", "attacker_str": 100.0, "target_con": 50.0, "damage_type": "heat", "resist": 0.5, "expect_multiplier": 0.880797077978 },
+    { "id": "weak_heat_weak_half", "attacker_str": 50.0, "target_con": 100.0, "damage_type": "heat", "resist": -0.5, "expect_multiplier": 0.357608766066 },
+    { "id": "equal_heat_resist_half", "attacker_str": 50.0, "target_con": 50.0, "damage_type": "heat", "resist": 0.5, "expect_multiplier": 0.5 },
+    { "id": "strong_disabled_dark", "attacker_str": 100.0, "target_con": 50.0, "damage_type": "dark", "resist": 0.5, "expect_multiplier": 1.761594155956 }
+  ]
+}

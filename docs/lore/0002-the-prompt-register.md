@@ -589,10 +589,13 @@ the player's own pattern uses.
   as data paths in the grammar excerpt (`verb.strike.power` and its siblings).
 - Rule 6: the hash of every invention prompt moved, in all four setting
   states. Four committed captures were re-keyed, not re-recorded: three
-  recorded replies (`baa28b8e5f1bfb71.json`, `de941545a7db622d.json`,
-  `e302b9ba81114153.json`, each with a `rekeyed` entry naming the old hash)
-  and the authored out-of-clamp fixture `38a528af585a8ade.json`, whose stored
-  prompt is re-rendered. The replies are old-prompt replies, unedited.
+  recorded replies (`68c0e50cd1b0e982.json`, `1bab70c09fe3f04b.json`,
+  `4ea9ba3c1c568199.json`, each with a `rekeyed` entry naming the old hash)
+  and the authored out-of-clamp fixture `392cf38ee11b16d3.json`, whose stored
+  prompt is re-rendered. The replies are old-prompt replies, unedited. #795
+  re-keyed these four again (schema change, not a voice edit); the old names
+  were `baa28b8e5f1bfb71`, `de941545a7db622d`, `e302b9ba81114153`,
+  `38a528af585a8ade`.
 - One divergence, logged here and left at the source (the ticket says not to
   fix it in this change): the paragraph asks the model to "State the loss in
   the flavor in plain words", while #771 hides a skill's flavor in the UI and

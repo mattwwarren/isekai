@@ -25,6 +25,7 @@ import pytest
 from isekai_oracle import invention
 from isekai_oracle.balance import check, stats
 from isekai_oracle.balance.check import BalanceVerdict
+from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import social
 from isekai_oracle.invention import evaluation, service
@@ -550,6 +551,34 @@ class TestJudgeReply:
 
         assert judged["engine_budget"] == compute_budget(1, len(lineage))
 
+    @pytest.mark.parametrize(
+        ("length", "at_cap"),
+        [(SKILL_FLAVOR_MAX_LEN - 1, False), (SKILL_FLAVOR_MAX_LEN, True), (SKILL_FLAVOR_MAX_LEN + 20, True)],
+        ids=["under", "at", "over"],
+    )
+    def test_flavor_at_cap_is_the_parsed_flavors_length_against_the_cap(self, length: int, at_cap: bool) -> None:
+        judged = evaluation.judge_reply(model_reply(flavor="F" * length), CONTEXT)
+
+        assert judged["flavor_at_cap"] is at_cap
+
+    def test_flavor_at_cap_is_not_recorded_for_an_unparseable_reply(self) -> None:
+        judged = evaluation.judge_reply("I would rather not.", CONTEXT)
+
+        assert "flavor_at_cap" not in judged
+
+    @pytest.mark.parametrize("flavor", [None, 280, ["F" * 280]], ids=["absent", "number", "list"])
+    def test_flavor_at_cap_is_not_recorded_without_a_string_flavor(self, flavor: object) -> None:
+        reply = json.loads(model_reply())
+        if flavor is None:
+            del reply["flavor"]
+        else:
+            reply["flavor"] = flavor
+
+        judged = evaluation.judge_reply(json.dumps(reply), CONTEXT)
+
+        assert judged["parse_ok"] is True
+        assert "flavor_at_cap" not in judged
+
     def test_judge_keys_is_exactly_what_judge_reply_emits(self) -> None:
         outputs = [
             evaluation.judge_reply("not json", CONTEXT),
@@ -562,7 +591,7 @@ class TestJudgeReply:
         for output in outputs:
             assert set(output) <= evaluation.JUDGE_KEYS
         assert set().union(*outputs) == evaluation.JUDGE_KEYS
-        assert {"typed_effect_count", "typed_effect_types"} <= evaluation.JUDGE_KEYS
+        assert {"typed_effect_count", "typed_effect_types", "flavor_at_cap"} <= evaluation.JUDGE_KEYS
         # Emitted exactly where balance ran: never on a parse failure or an engine rejection.
         flags = {"balance_unmodeled", "balance_effects_condition_unmodeled"}
         assert [flags <= set(output) for output in outputs] == [False, True, False, True]
@@ -602,7 +631,7 @@ class TestJudgeReply:
 
 
 REPLY_FIXTURES = sorted([*FIXTURE_DIR.glob("*.json"), *(FIXTURE_DIR / BY_MOTIF_DIRNAME).glob("*.json")])
-FENCED_FIXTURES = ("38a528af585a8ade.json", "ae35ea88daf0b0ad.json")
+FENCED_FIXTURES = ("392cf38ee11b16d3.json", "ae35ea88daf0b0ad.json")
 
 
 def _fixture_motif(path: Path) -> str:
@@ -638,7 +667,7 @@ def test_judge_matches_production_judge(path: Path, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.parametrize(
     ("name", "flag"),
-    [("e302b9ba81114153.json", ("last_verbs",)), ("baa28b8e5f1bfb71.json", ())],
+    [("4ea9ba3c1c568199.json", ("last_verbs",)), ("68c0e50cd1b0e982.json", ())],
     ids=["observe-persuade-strike", "dodge-strike-strike"],
 )
 def test_a_recorded_last_verbs_reply_is_flagged_only_when_no_bot_holds_it(

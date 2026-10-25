@@ -49,6 +49,27 @@ propose the entry — never mint it on the way past.
 Each subdir keeps its own tooling; nothing at the repo root but docs and
 cross-cutting config.
 
+## Deployment model
+
+isekai is single-tenant. One oracle process serves one world, and one
+database holds that world: D-WHEEL (ARCHITECTURE.md) says "A world is the
+oracle instance's one world". There are no tenants. `oracle/` still carries
+the fastapi-template's organization, membership and document code, but nothing
+the game stores references an organization. So:
+
+- A schema or data migration runs over the whole database, by design. There
+  is no tenant to scope it to.
+- A setting that changes generated floors (`ISEKAI_SPAWN_ATTRIBUTES`) is a
+  deployment switch for the instance, not a per-tenant rollout.
+- Per-tenant gating, tenant allowlists and tenant-scoped shadow modes are not
+  applicable. A review finding that asks for one is settled by citing this
+  section. Tenant-free data-safety asks (a dry run, an audit row, a rollback
+  path) are not waived.
+- The mixed-version risk is between the game build and the oracle build. The
+  reader-first deploy order covers it: ship the oracle on every instance
+  before any game build that sends the new field (`contract/README.md`,
+  "Capabilities on hello", "Rolling deploy").
+
 ## Non-negotiables
 
 - Verbs are fixed (thirteen, D-VERBS). The model invents skills and effects

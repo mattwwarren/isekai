@@ -151,10 +151,15 @@ savepoint of its own the view offers (`TurnWorkSession.savepoint`), which can
 only undo itself. The account job's write-back, `floors.turn.apply_account`,
 is a single-row `world_record` `UPDATE ... WHERE rotation = :n` in the job's
 own session after the handler's earlier commit, holding nothing else. The
-rotation job's write-back, `floors.turn.apply_moves` (RFC 0010 A5), is the
-same single-row `UPDATE ... WHERE rotation = :n` of one column, `moves`, in
-the job's own session, holding nothing else. Floor generation reads `moves`
-with a plain `SELECT` (`floors.turn.stored_moves`) and takes no lock on it.
+rotation job's write-back, `floors.turn.apply_moves` (RFC 0010 A5), takes the
+`world_record` row with `SELECT ... FOR UPDATE` first, reads `moves` back to
+keep the rotation's stored answer (RFC 0013 A4), and then runs the same
+single-row `UPDATE ... WHERE rotation = :n` of one column, `moves`, in the
+job's own session; that row lock is the only one its transaction takes. The
+answer itself is written inside the death close's turn, under the
+`world_record` row lock `turn_world`'s raise already holds, after `run`: it
+takes no lock of its own. Floor generation reads `moves` with a plain
+`SELECT` (`floors.turn.stored_moves`) and takes no lock on it.
 
 `body` (RFC 0011 A1, #545) is ranked ninth, after `world_record`.
 The rank is a statement about order, not about any transaction that holds it

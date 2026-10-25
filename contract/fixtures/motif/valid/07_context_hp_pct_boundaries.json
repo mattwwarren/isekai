@@ -1,0 +1,17 @@
+{
+  "id": "motif:dodge-at-the-hp-pct-boundaries",
+  "kind": "context",
+  "threshold": 4,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "dodge",
+    "where": {
+      "any": [
+        { "field": "hp_pct", "op": "le", "value": 0 },
+        { "field": "hp_pct", "op": "eq", "value": 1 },
+        { "field": "hp_pct", "op": "in", "value": [0, 1, 100] },
+        { "field": "hp_pct", "op": "le", "value": 100 }
+      ]
+    }
+  }
+}

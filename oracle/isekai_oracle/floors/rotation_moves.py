@@ -19,6 +19,11 @@ the rotation job gets it; ``check_moves`` judges moves already stored, when a
 floor of the rotation is generated (``floors.service``), so a stored value
 that never passed this module's checks -- one written by hand, or over the
 budget -- is refused there too, and fails closed.
+
+The stored list can also carry an ``answer`` (RFC 0013 proposal D-ANSWER, not
+yet in ARCHITECTURE.md), which ``floors.answer`` derives at a wipe and
+``floors.turn`` stores; this module only judges and reads it back
+(``stored_answer``, ``offered_moves_settled``), and never derives one.
 """
 
 from __future__ import annotations
@@ -282,10 +287,30 @@ def check_moves(
 
     An ``answer`` (RFC 0013 proposal D-ANSWER, not yet in ARCHITECTURE.md) is
     derived, not offered, and sits outside the budget, so only the offered
-    moves are counted; no record check reads one.
+    moves are counted; no record check reads one. A4 (``floors.answer``)
+    derives it; this module only judges.
     """
     offered = sum(1 for move in moves if not isinstance(move, Answer))
     return _budget(offered) + _record_refusals(moves, lineages, shaped_floors)
+
+
+def stored_answer(moves: Sequence[RotationMove]) -> Answer | None:
+    """The first ``answer`` among stored ``moves`` (RFC 0013 A4), or ``None``. One answer slot: a wipe stores one."""
+    return next((move for move in moves if isinstance(move, Answer)), None)
+
+
+def offered_moves_settled(stored: Sequence[RotationMove] | None) -> bool:
+    """Whether the model's moves for a rotation have landed: the rotation job's redrive guard (RFC 0013 A4).
+
+    Nothing stored has not. ``()`` has: the model said the stair grew nothing.
+    A list holding only an ``answer`` has not, because the wipe stores the
+    answer before the job runs, and treating it as landed would skip every
+    model call after a wipe with kills. Any offered move, beside an answer or
+    not, has.
+    """
+    if stored is None:
+        return False
+    return not stored or any(not isinstance(move, Answer) for move in stored)
 
 
 def record_lineages(record: RunRecord) -> dict[int, frozenset[str]]:

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN, Account, DeathPayload
-from isekai_oracle.contract.rotation import StoredRotation
+from isekai_oracle.contract.rotation import Answer, StoredRotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import fill as floor_fill
@@ -1113,3 +1113,88 @@ class TestApplyMoves:
         row = await world_record_row(session_maker, WORLD)
         assert row is not None
         assert (row.rotation, row.moves) == (0, None)
+
+
+ANSWER = Answer.model_validate({"op": "answer", "verb": "strike", "attribute": "con", "strength": 2})
+"""An answer a wipe stored (RFC 0013 A4): the model's moves must land beside it, never over it."""
+
+
+class TestApplyMovesKeepsTheAnswer:
+    """RFC 0013 A4 (#802): ``apply_moves`` carries the wipe's answer for its rotation beside the model's moves."""
+
+    async def test_a_stored_answer_for_the_rotation_is_carried_after_the_moves(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=StoredMoves(rotation=1, moves=[ANSWER]))
+
+        with capture_logs(TURN_LOGGER, logging.INFO) as records:
+            outcome = await turn.apply_moves(session, WORLD, 1, MOVES)
+
+        assert outcome is turn.WriteOutcome.APPLIED
+        assert await turn.stored_moves(session, WORLD, 1) == (*MOVES, ANSWER)
+        [stored] = logged_named(records, "rotation_moves_stored")
+        assert logged_number(stored, "move_count") == len(MOVES)
+
+    async def test_an_answer_tagged_with_another_rotation_is_not_carried(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=2, moves=StoredMoves(rotation=1, moves=[ANSWER]))
+
+        await turn.apply_moves(session, WORLD, 2, MOVES)
+
+        assert await turn.stored_moves(session, WORLD, 2) == tuple(MOVES)
+
+    async def test_with_nothing_stored_the_moves_are_written_as_given(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1)
+
+        await turn.apply_moves(session, WORLD, 1, MOVES)
+
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert row.moves == dump_moves(1, MOVES)
+
+    async def test_moves_that_already_carry_an_answer_are_written_as_given(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        other = Answer.model_validate({"op": "answer", "verb": "block", "attribute": "con", "strength": 1})
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=StoredMoves(rotation=1, moves=[ANSWER]))
+
+        await turn.apply_moves(session, WORLD, 1, [*MOVES, other])
+
+        assert await turn.stored_moves(session, WORLD, 1) == (*MOVES, other)
+
+    async def test_an_empty_reply_keeps_the_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        await commit_world_record(session_maker, WORLD, rotation=1, moves=StoredMoves(rotation=1, moves=[ANSWER]))
+
+        await turn.apply_moves(session, WORLD, 1, [])
+
+        assert await turn.stored_moves(session, WORLD, 1) == (ANSWER,)
+
+    async def test_a_superseded_write_keeps_the_newer_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        newer = StoredMoves(rotation=2, moves=[ANSWER])
+        await commit_world_record(session_maker, WORLD, rotation=2, moves=newer)
+
+        assert await turn.apply_moves(session, WORLD, 1, MOVES) is turn.WriteOutcome.SUPERSEDED
+
+        row = await world_record_row(session_maker, WORLD)
+        assert row is not None
+        assert row.moves == dump_moves(2, [ANSWER])
+
+
+class TestTheTurnOutcomesAnswer:
+    def test_an_outcome_built_without_one_has_no_answer(self) -> None:
+        outcome = turn.TurnOutcome(world=WORLD, previous=0, rotation=1)
+
+        assert (outcome.answer, outcome.answer_carried) == (None, False)
+
+    async def test_a_command_turn_carries_no_answer(self, session: AsyncSession) -> None:
+        outcome = await turn.turn_world(session, WORLD)
+        await session.commit()
+
+        assert outcome.answer is None

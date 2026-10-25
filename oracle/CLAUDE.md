@@ -37,7 +37,17 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   the sim never sees (it names the verdict with the sentinel `"shape"`) —
   D-NET (ARCHITECTURE.md). The hold fractions are
   cached per process; a sim retune regenerates `EXPECTED_HOLD_FRACTIONS` in
-  `tests/unit/skills/test_budget_recorded_fixtures.py`.
+  `tests/unit/skills/test_budget_recorded_fixtures.py`. A landed strike's HP
+  damage is multiplied by `fight.STRIKE_OPPOSITION_FACTOR` (2.0) times
+  `gap(arena.attributes['str'], arena.enemy_attributes['con'])`, the opposing
+  attribute read through `opposition.opposing_attribute`
+  (`fight.strike_opposition_multiplier`, RFC 0013 A2, proposal D-OPPOSE, not
+  yet in ARCHITECTURE.md), before the typed multiplier. It is exactly 1.0 for
+  an arena with no `enemy_attributes` (the default, `None`), and no production
+  caller builds one yet, so `check_balance`, the gate and every pinned verdict
+  are unchanged (proposal D-RECORDGATE). Its golden vectors are
+  `contract/fixtures/strike_opposition/`; a factor retune edits them in the
+  same change.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
   D-GAP. Its golden vectors are `contract/fixtures/gap_curve/`; a `GAP_SCALE`
   retune edits them in the same change.
@@ -59,6 +69,39 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   Socket.IO for browsers" is satisfied by adding none until the tree viewer
   needs one.
 
+## Deployment model
+
+One oracle process serves one world, and the database holds only that world
+(D-WHEEL: "A world is the oracle instance's one world"). `settings.world_id`
+(`ISEKAI_WORLD_ID`, default `world-1`) names it, and `core/worlds.py`'s
+`require_known_world` and the link in `api/link.py` refuse any other name. There
+are no tenants. The template's `core/tenants`, `api/organizations` and
+`api/memberships` remain, but `TenantIsolationMiddleware` is not installed in
+`main.py`, the game routes are exempt from it, and the only tables with an
+`organization_id` are the template's `document` and `membership`. So:
+
+- A migration runs over the whole database by design; `a6d3f9c1b724` and
+  `b3f1e6d20a47` scan whole tables and update by row id, and the later ones
+  take an operator actor allowlist, never a tenant. An operator's actor
+  allowlist or dry run in a migration is a data-safety control, not a tenant
+  scope.
+- A setting that changes generated floors, `ISEKAI_SPAWN_ATTRIBUTES` above all,
+  is a per-process deployment switch, not a per-tenant rollout.
+- Per-tenant gating, tenant allowlists and tenant-scoped shadow modes are not
+  applicable. A finding that asks for one is settled by citing this section.
+  Dry runs, audit rows and rollback paths that do not depend on a tenant still
+  apply.
+- The mixed-version risk is between the game build and the oracle build. The
+  reader-first deploy order covers it: the oracle on every instance first,
+  then installed game builds (`contract/README.md`, "Capabilities on hello",
+  "Rolling deploy"; "Floors" below).
+
+Two Settings entries, `ISEKAI_TYPED_EFFECTS` and `ISEKAI_SHAPE_EFFECTS`, still
+say to keep the flag off in production "until tenant routing" or "tenant-scoped
+rollout" is enforced. That is a standing condition on those two dev-only flags,
+unchanged here, and it does not make tenant gating a requirement for any other
+change.
+
 ## Module map
 
 - `api/` — FastAPI routers (admin, documents, floors, health, link, memberships, organizations, ping, users)
@@ -67,7 +110,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784)
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
 - `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
@@ -477,7 +520,7 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   `None`), and a mixed-version replica set is forbidden anyway.
 - An `answer` (RFC 0013 S2, proposal D-ANSWER, not yet in ARCHITECTURE.md) is
   a fourth, stored-only op: derived from the dead run's record at a wipe (A4,
-  to come), never offered. `contract/rotation.py` splits the unions: `Rotation`
+  `floors/answer.py`; see "The world's answer" below), never offered. `contract/rotation.py` splits the unions: `Rotation`
   (the model's reply, and so the request schema and `validate_reply`) keeps
   the three offered ops, so a reply carrying an answer is refused as
   `op_outside_enum` and the request schema and prompt hash do not move;
@@ -488,6 +531,54 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
 - The opposition table (RFC 0013 S2, proposal D-OPPOSE) is
   `common.json#/$defs/opposition`, read through `contract/opposition.py`
   (`opposition_table()`, cached; `opposing_attribute()`), never restated.
+  Its first consumer is the sim's strike (`fight.strike_opposition_multiplier`,
+  A2). A test that doctors the table uses `tests/helpers/opposition.py`'s
+  `doctored_load_schema` and the `fresh_opposition_table` fixture of
+  `tests/unit/conftest.py` (not autouse; activate it with
+  `pytest.mark.usefixtures`), which clears the cache before and after.
+
+The world's answer (RFC 0013 A4, #802, proposals D-ANSWER and D-KILLS, not yet
+in ARCHITECTURE.md) is derived at a wipe, with no model call and under neither
+`ISEKAI_ROTATION_MOVES` nor the live-mode gate. A run's first `death` close
+turns the wheel, and `floors.turn.turn_world`, for a turn with a run, settles
+the answer in the close's own transaction (`_settle_answer`): it reads the
+run's record and the previous rotation's stored answer, and
+`floors/answer.next_answer` derives the new one from the record's
+`weighted_kills` (read through `run_record.weighted_kills`, already capped by
+A3, never re-capped). The dominant verb is every floor's weight summed in
+integer milli-units, a tie broken by verb name; `attribute` opposes that
+verb's first governing attribute (`domain.credit.GOVERNING_VERBS`) that has an
+opposition row, so today only `str`-governed verbs (strike, block, sprint)
+answer, with `con`, and any other dominant verb derives none; `strength` is the
+verb's share of every kill, 3 at `ANSWER_SHARE_STRONG` (0.75) or more, 2 at
+`ANSWER_SHARE_FIRM` (0.5) or more, else 1; `damage_type` is present only when
+the top type's weight is at least `ANSWER_TYPE_DOMINANCE` (0.5) of every kill,
+and never null. The three are tuning in `floors/answer.py`; a verb or type key
+outside the vocabulary is skipped. One answer slot per world: a fresh
+derivation replaces the previous answer whole, a carried damage type included;
+with none (no kills, no opposing row, an unreadable record), the previous is
+carried as the same move one strength step weaker and dropped at 0. The answer
+is written as the new rotation's `world_record.moves` (`[answer]`), and nothing
+is written when nothing derives or carries: the older-tagged value is inert.
+A `returned` close, a replay and a command turn store none.
+
+- Every statement of the step, the two reads and the write, runs inside one
+  savepoint with the `try` outside it (`_enqueue_turn_job`'s shape), because
+  Postgres aborts the transaction after a failed statement: a failure logs
+  `world_answer_failed` (ERROR; `world`, `rotation`, `run`, `error_type`), costs
+  that one answer, and the close, the raise and the audit row commit. A broken
+  record logs `world_answer_record_unreadable` (WARNING, counts only) and
+  decays the previous. The stored answer is logged as `world_answer_stored`
+  (INFO; `verb`, `attribute`, `strength`, `damage_type`, `carried`,
+  `rotation`, `world`, `run`) by `turn.log_turned`, after the close commits.
+- The model's moves land beside it: `apply_moves` locks the world row, reads
+  the stored value and writes the moves with the rotation's answer kept after
+  them, and the rotation job's redrive guard
+  (`rotation_moves.offered_moves_settled`) treats an answer-only store as not
+  yet landed, so a wipe with kills still asks the model. A model reply of no
+  moves beside an answer is the one case a redrive asks again.
+- `floor_moves` still ignores an answer, so floors build as before; what a
+  floor does with one is A5 (#803). Floor 0 never reads stored moves.
 
 Floors turn with the world (RFC 0010 D-WHEEL).
 A row is keyed `(world, rotation, floor)`; a run that closes

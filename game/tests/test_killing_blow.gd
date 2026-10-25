@@ -73,6 +73,65 @@ func test_unmeasured_is_the_exact_untyped_default() -> void:
 	assert_bool(blow.report_fields().has(ContractVocabulary.DAMAGE_TYPE_FIELD)).is_false()
 
 
+# --- The mist (RFC 0013 B3, #801) ---------------------------------------------
+
+
+## The one test that pins the starting value; E1 retunes it here and every
+## branch case below derives from the constant.
+func test_the_mist_threshold_starts_at_three() -> void:
+	assert_float(KillingBlow.MIST_OVERKILL_THRESHOLD).is_equal(3.0)
+
+
+func test_a_full_hp_blow_at_the_threshold_dissolves() -> void:
+	var hp := 10.0
+	var blow := KillingBlow.measure(hp * KillingBlow.MIST_OVERKILL_THRESHOLD, hp, "", "", hp)
+
+	assert_bool(blow.from_full_hp).is_true()
+	assert_bool(blow.dissolves_to_mist()).is_true()
+
+
+func test_a_full_hp_blow_just_below_the_threshold_does_not() -> void:
+	var hp := 10.0
+	var damage := hp * KillingBlow.MIST_OVERKILL_THRESHOLD - 0.1
+	var blow := KillingBlow.measure(damage, hp, "", "", hp)
+
+	assert_bool(blow.from_full_hp).is_true()
+	assert_bool(blow.dissolves_to_mist()).is_false()
+
+
+func test_an_exact_kill_and_a_large_overkill_from_full_hp() -> void:
+	assert_bool(KillingBlow.measure(10.0, 10.0, "", "", 10.0).dissolves_to_mist()).is_false()
+	assert_bool(KillingBlow.measure(100.0, 10.0, "", "", 10.0).dissolves_to_mist()).is_true()
+
+
+## A finishing blow on a body that had already been hit is not its first hit,
+## however large the overkill.
+func test_a_blow_on_a_damaged_body_never_dissolves_at_any_overkill() -> void:
+	var blow := KillingBlow.measure(1.0e6, 10.0, "", "", 100.0)
+
+	assert_bool(blow.from_full_hp).is_false()
+	assert_bool(blow.dissolves_to_mist()).is_false()
+
+
+func test_a_blow_with_no_maximum_given_or_unmeasured_never_dissolves() -> void:
+	var no_maximum := KillingBlow.measure(30.0, 10.0)
+
+	assert_bool(no_maximum.from_full_hp).is_false()
+	assert_bool(no_maximum.dissolves_to_mist()).is_false()
+	assert_bool(KillingBlow.unmeasured().from_full_hp).is_false()
+	assert_bool(KillingBlow.unmeasured().dissolves_to_mist()).is_false()
+
+
+## The full-HP fact is the authority's, like the number: the death frame gains
+## no key from it.
+func test_the_full_hp_fact_stays_out_of_the_report() -> void:
+	var fields := KillingBlow.measure(30.0, 10.0, VerbParams.STRIKE, "", 10.0).report_fields()
+
+	assert_array(fields.keys()).is_equal(
+		[ContractVocabulary.OVERKILL_FIELD, ContractVocabulary.EVENT_VERB_FIELD]
+	)
+
+
 func test_every_verb_the_game_sends_is_in_the_contract_enum() -> void:
 	var payload := {"actor": "enemy:1", "floor": 1, "killer": "player:1", "t_ms": 0}
 	payload.merge(KillingBlow.measure(10.0, 10.0).report_fields())
