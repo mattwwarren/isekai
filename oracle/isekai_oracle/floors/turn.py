@@ -227,6 +227,10 @@ class WriteOutcome(enum.StrEnum):
     SUPERSEDED = "superseded"
 
 
+class UnreadableRunRecordError(RuntimeError):
+    """The run record could not safely participate in answer settlement."""
+
+
 @dataclass(frozen=True, slots=True)
 class RotationPeek:
     """A world's stored rotation and turning flag, as one read saw them."""
@@ -561,8 +565,8 @@ async def _read_run_record(session: AsyncSession, outcome: TurnOutcome) -> run_r
     One SELECT of ``Run.record``; ``close_run`` already holds the run's row
     lock, so the record is the one every fold before the close committed. A
     broken record logs ``world_answer_record_unreadable`` (counts only,
-    never the stored text) and returns ``None`` to answer settlement, so the
-    previous answer decays and the close still commits; the name is not
+    never the stored text) and raises ``UnreadableRunRecordError`` so answer
+    settlement fails without writing a new rotation value; the name is not
     ``previous_run``'s ``previous_run_unreadable``.
     """
     raw: dict[str, object] | None = (
@@ -586,7 +590,7 @@ async def _read_run_record(session: AsyncSession, outcome: TurnOutcome) -> run_r
                 "error_count": exc.error_count(),
             },
         )
-        return None
+        raise UnreadableRunRecordError from None
 
 
 async def _settle_answer(session: AsyncSession, outcome: TurnOutcome) -> answer.SettledAnswer | None:
@@ -600,21 +604,52 @@ async def _settle_answer(session: AsyncSession, outcome: TurnOutcome) -> answer.
     savepoint, log ``world_answer_failed`` and cost at most this one answer.
     Nothing is stored when nothing derives or carries: the column keeps a
     value tagged with an older rotation, which no reader of the new one sees.
+    An unreadable record is a settlement failure rather than a derivation
+    miss: the previous answer is left untouched and an audit records the
+    absent after-state. A previous answer that decays below the minimum is
+    likewise audited with an explicit null after-state.
     The world row is already locked by ``turn_world``'s UPDATE, so the
     compare-and-set always lands. A successful settlement also stages its
     append-only before/after audit row in this transaction.
     """
+    previous: Answer | None = None
     try:
         async with session.begin_nested():
-            record = await _read_run_record(session, outcome)
             previous = rotation_moves.stored_answer(await stored_moves(session, outcome.world, outcome.previous) or ())
+            record = await _read_run_record(session, outcome)
             settled = answer.next_answer(record, previous)
             if settled is not None and not await _store_moves(
                 session, outcome.world, outcome.rotation, [settled.answer]
             ):
                 settled = None
-            if settled is not None:
-                _add_answer_settlement_audit(session, outcome, previous=previous, settled=settled)
+            if previous is not None or settled is not None:
+                _add_answer_settlement_audit(
+                    session,
+                    outcome,
+                    previous=previous,
+                    settled=settled,
+                    reason="strength_exhaustion" if settled is None else ("decay" if settled.carried else "derived"),
+                )
+    except UnreadableRunRecordError:
+        LOGGER.exception(
+            "world_answer_failed",
+            extra={
+                **get_logging_context(),
+                "world": outcome.world,
+                "rotation": outcome.rotation,
+                "run": outcome.run,
+                "error_type": UnreadableRunRecordError.__name__,
+            },
+        )
+        if previous is not None:
+            _add_answer_settlement_audit(
+                session,
+                outcome,
+                previous=previous,
+                settled=None,
+                reason="unreadable_record",
+            )
+        return None
     except Exception as exc:
         LOGGER.exception(
             "world_answer_failed",
@@ -627,7 +662,8 @@ async def _settle_answer(session: AsyncSession, outcome: TurnOutcome) -> answer.
             },
         )
         return None
-    return settled
+    else:
+        return settled
 
 
 def model_jobs_on() -> bool:
@@ -789,8 +825,8 @@ async def turn_world(
 
     A turn with a ``run`` unconditionally settles the world's answer (RFC 0013
     A4, ``_settle_answer``) before the audit row is staged, behind its own
-    savepoint. An unreadable record is a non-fatal derivation miss, so the
-    previous answer decays and the close still commits. The outcome carries
+    savepoint. An unreadable record is a settlement failure: it leaves the
+    previous answer untouched and the close still commits. The outcome carries
     what was stored (``answer``, ``answer_carried``). The run's death close is
     the only production caller with a run; a command turn (``run=None``)
     neither derives nor carries.
@@ -898,7 +934,8 @@ def _add_answer_settlement_audit(
     outcome: TurnOutcome,
     *,
     previous: Answer | None,
-    settled: answer.SettledAnswer,
+    settled: answer.SettledAnswer | None,
+    reason: str,
 ) -> None:
     """Stage the append-only answer before/after audit in the close transaction."""
     session.add(
@@ -911,9 +948,10 @@ def _add_answer_settlement_audit(
                 "world": outcome.world,
                 "rotation": outcome.rotation,
                 "run": outcome.run,
-                "carried": settled.carried,
+                "carried": False if settled is None else settled.carried,
+                "reason": reason,
                 "before": None if previous is None else previous.model_dump(mode="json"),
-                "after": settled.answer.model_dump(mode="json"),
+                "after": None if settled is None else settled.answer.model_dump(mode="json"),
                 "timestamp": datetime.now(UTC).isoformat(),
             },
         )

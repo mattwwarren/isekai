@@ -452,7 +452,7 @@ UNREADABLE_RECORD = {"v": 1, "floors": "SENTINEL-not-a-mapping", "rites": {}, "b
 
 
 class TestAnUnreadableRecord:
-    async def test_it_decays_the_previous_answer_and_still_commits(
+    async def test_it_preserves_the_previous_answer_without_writing_a_new_rotation(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         await die(session, "run:first", record=_record(weighted_kill(1, Verb.STRIKE, "shock", 2.0)))
@@ -462,7 +462,7 @@ class TestAnUnreadableRecord:
             await _close(session, RUN)
 
         assert await _stored(session_maker) == StoredMoves(
-            rotation=2, moves=[_answer(strength=2, damage_type="shock")]
+            rotation=1, moves=[_answer(strength=3, damage_type="shock")]
         )
         [unreadable] = logged_named(records, "world_answer_record_unreadable")
         assert unreadable.levelno == logging.WARNING
@@ -473,7 +473,21 @@ class TestAnUnreadableRecord:
         assert logged_number(unreadable, "error_count") >= 1
         _assert_context_spread(unreadable)
         assert all("SENTINEL-not-a-mapping" not in str(record.__dict__) for record in records)
-        assert logged_named(records, "world_answer_failed") == []
+        [failed] = logged_named(records, "world_answer_failed")
+        assert failed.__dict__["error_type"] == "UnreadableRunRecordError"
+        audits = (
+            (
+                await session.execute(
+                    select(ActivityLog).where(ActivityLog.resource_type == turn.ANSWER_SETTLEMENT_RESOURCE_TYPE)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(audits) == 2
+        assert audits[-1].details["reason"] == "unreadable_record"
+        assert audits[-1].details["before"] == _answer(strength=3, damage_type="shock").model_dump(mode="json")
+        assert audits[-1].details["after"] is None
 
 
 class TestTheLogs:
@@ -509,6 +523,7 @@ class TestTheLogs:
             "rotation": 1,
             "run": RUN,
             "carried": False,
+            "reason": "derived",
             "before": None,
             "after": CORE_ANSWER.model_dump(mode="json"),
             "timestamp": audits[0].details["timestamp"],
@@ -522,6 +537,25 @@ class TestTheLogs:
 
         [stored] = logged_named(records, "world_answer_stored")
         assert stored.__dict__["damage_type"] is None
+
+    async def test_answer_retirement_audits_an_explicit_null_after_state(self, session: AsyncSession) -> None:
+        await die(session, "run:first", record=CORE)
+        await die(session, "run:second", record=fold_facts(STAIR))
+
+        await die(session, "run:third", record=fold_facts(STAIR))
+
+        audits = (
+            (
+                await session.execute(
+                    select(ActivityLog).where(ActivityLog.resource_type == turn.ANSWER_SETTLEMENT_RESOURCE_TYPE)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert audits[-1].details["reason"] == "strength_exhaustion"
+        assert audits[-1].details["before"] == _answer(strength=1, damage_type="shock").model_dump(mode="json")
+        assert audits[-1].details["after"] is None
 
     async def test_a_turn_that_stores_nothing_logs_no_answer(self, session: AsyncSession) -> None:
         with capture_logs(turn.LOGGER, logging.INFO) as records:
