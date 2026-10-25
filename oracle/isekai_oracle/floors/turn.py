@@ -552,7 +552,7 @@ async def _store_moves(session: AsyncSession, world: str, rotation: int, moves: 
 
 
 async def _read_run_record(session: AsyncSession, outcome: TurnOutcome) -> run_record.RunRecord | None:
-    """The turning run's record, or ``None`` with no run, no row, or a record that will not read. No lock.
+    """The turning run's record, or ``None`` with no row (or no run) or a record that will not read. No lock.
 
     One SELECT of ``Run.record``; ``close_run`` already holds the run's row
     lock, so the record is the one every fold before the close committed. A
@@ -560,8 +560,6 @@ async def _read_run_record(session: AsyncSession, outcome: TurnOutcome) -> run_r
     the stored text) and reads as none, so the previous answer decays; the
     name is not ``previous_run``'s ``previous_run_unreadable``.
     """
-    if outcome.run is None:
-        return None
     raw: dict[str, object] | None = (
         await session.execute(
             select(col(Run.record)).where(col(Run.world) == outcome.world, col(Run.run_id) == outcome.run)

@@ -429,6 +429,24 @@ class TestAFailedStepNeverCostsTheClose:
         assert logged_text(failed, "error_type") == type(failed.exc_info[1]).__name__
 
 
+class TestAWriteThatDoesNotLand:
+    async def test_a_compare_and_set_that_finds_no_row_stores_and_logs_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Unreachable under the row lock ``turn_world``'s raise holds, and read as nothing stored if it ever were."""
+
+        async def not_landed(*_args: object) -> bool:
+            return False
+
+        monkeypatch.setattr(turn, "_store_moves", not_landed)
+
+        with capture_logs(turn.LOGGER, logging.INFO) as records:
+            await die(session, RUN, record=CORE)
+
+        await _assert_close_committed(session, session_maker)
+        assert not {"world_answer_stored", "world_answer_failed"} & logged_events(records)
+
+
 UNREADABLE_RECORD = {"v": 1, "floors": "SENTINEL-not-a-mapping", "rites": {}, "bravest": {}}
 """A stored record ``run_record.load`` refuses; its text must never reach a log line."""
 
