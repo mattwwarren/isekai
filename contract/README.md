@@ -200,12 +200,16 @@ Both sides read this table rather than restating it. The oracle's reader is
 `isekai_oracle.contract.opposition` (`opposition_table()`,
 `opposing_attribute()`), which reads the `const` through
 `validate.load_schema`; the game's is `ContractLoader.opposition()`, loaded
-from the bundled `common.json` with the rest of the vocabulary. A plain
-strike's HP damage reads it in the game (B1): `StrikeSwing.opposition_multiplier`
-takes the gap curve between the attacker's governing attribute and the target's
-opposing one. The sim's twin of that strike (A2) and the `answer` op's derived
-`attribute` (A4) come later. The strike multiplier's factor and any later row
-are tuning, not contract.
+from the bundled `common.json` with the rest of the vocabulary. Its consumers:
+a plain strike's HP damage reading the gap curve between the attacker's
+governing attribute and the target's opposing one (B1, landed in the game:
+`StrikeSwing.opposition_multiplier`), the sim's twin of that strike (A2,
+landed: `fight.strike_opposition_multiplier`, held to
+`fixtures/strike_opposition/01_vectors.json` by
+`oracle/isekai_oracle/tests/unit/balance/test_strike_opposition_vectors.py`;
+see "The strike opposition vectors" below), and the `answer` op's derived
+`attribute` (A4, still to come). The strike multiplier's factor and any later
+row are tuning, not contract.
 
 ## The damage type vocabulary (RFC 0012 S1)
 
@@ -1097,6 +1101,65 @@ build that sends `resist_applied` is installed is the same refusal. Exposure
 is confined to a development server that set the opt-in: typed skills exist
 only behind `ISEKAI_TYPED_EFFECTS`, which `validate_config` refuses by default
 and never in production.
+
+## The strike opposition vectors (RFC 0013 A2, proposal D-OPPOSE)
+
+`fixtures/strike_opposition/01_vectors.json` is the parity point for what a
+landed plain strike's HP damage is multiplied by for opposition:
+`factor * gap(attacker's governing attribute, target's opposing attribute)`,
+the opposing attribute read from the opposition table above. D-OPPOSE is an
+RFC 0013 proposal, not yet in ARCHITECTURE.md. It is a new file rather than an
+extension of the gap curve or strike typing vectors, so the RFC 0012 vectors
+stay byte-stable. Like them it is a flat directory with no schema, and its keys
+are declared here:
+
+- `_reason` — annotation, stripped by the loaders.
+- `factor` — the multiplier's factor, `2.0`, so an even fight is exactly 1.
+  Tuning, not contract; each side asserts its own constant against it
+  (`fight.STRIKE_OPPOSITION_FACTOR` in the oracle).
+- `governing` and `opposing` — `"str"` and `"con"`, the table row the rows
+  read. Each side asserts its table and its strike's governing attribute
+  against them.
+- `tolerance` — the bound a twin must meet, `1e-9`, as for the gap curve.
+- `decimals` — `12`, the gap curve's rounding, which these rows carry.
+- `opposition_cases` — `{id, attacker_str, target_con, expect_multiplier}`.
+  `target_con` may be `null` here, and only here: a target with no attribute
+  block, whose multiplier is exactly 1. Never read a null as a `con` of 0.
+- `combined_cases` — `{id, attacker_str, target_con, damage_type, resist,
+  expect_multiplier}`: the opposition multiplier composed with the strike
+  typing multiplier (`1 - resist` for the strike's type, exactly 1 for a
+  disabled type). `target_con` is always a number, `resist` the scalar resist
+  the target's table names for `damage_type`, and `expect_multiplier` the
+  product the HP damage is scaled by.
+
+Every value is hand-derived as `factor` times a row of
+`fixtures/gap_curve/01_vectors.json` (times the typed multiplier for a
+combined row), never copied from either reader's output (D-SPLIT). Because the
+gap rows are rounded to 12 decimals, each multiplier is within `1e-12` of the
+true product. The pairing rule: every opposition row with a non-null
+`target_con` has a reverse row (its `attacker_str` is the row's `target_con`
+and its `target_con` the row's `attacker_str`), and the two multipliers sum to
+2.0; an equal row is its own reverse (1.0 + 1.0). Equal rows and the no-block
+row expect exactly 1.0.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not
+copy it into `game/contract/`; a reader takes it from the dev tree. A retune of
+the factor regenerates this file in the same change. Its readers:
+
+- `oracle/isekai_oracle/tests/unit/balance/test_strike_opposition_vectors.py`,
+  through `strike_opposition_vectors()` in `tests/helpers/contract_fixtures.py`
+  (arenas built by `tests/helpers/effects.py`'s `opposed_arena`, a null
+  `target_con` as `enemy_attributes=None`): every opposition row against
+  `fight.strike_opposition_multiplier` within `1e-12` (exactly, for a row of
+  1.0), the pairing rule on the file and on the sim (exactly 2.0), every
+  combined row against `strike_opposition_multiplier *
+  stats.strike_damage_multiplier` within `tolerance`, `factor`, `governing`
+  and `opposing` against the sim and the table, and the directory holding
+  exactly this one file.
+- The game's twin is B1 (#798), landed. It does not read this file: its
+  `game/tests/test_strike_opposition.gd` derives the multiplier from
+  `fixtures/gap_curve/01_vectors.json` times the factor. Pinning this file on
+  the game side is still to do, and adds no copy of it.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

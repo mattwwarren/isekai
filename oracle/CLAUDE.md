@@ -37,7 +37,17 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   the sim never sees (it names the verdict with the sentinel `"shape"`) —
   D-NET (ARCHITECTURE.md). The hold fractions are
   cached per process; a sim retune regenerates `EXPECTED_HOLD_FRACTIONS` in
-  `tests/unit/skills/test_budget_recorded_fixtures.py`.
+  `tests/unit/skills/test_budget_recorded_fixtures.py`. A landed strike's HP
+  damage is multiplied by `fight.STRIKE_OPPOSITION_FACTOR` (2.0) times
+  `gap(arena.attributes['str'], arena.enemy_attributes['con'])`, the opposing
+  attribute read through `opposition.opposing_attribute`
+  (`fight.strike_opposition_multiplier`, RFC 0013 A2, proposal D-OPPOSE, not
+  yet in ARCHITECTURE.md), before the typed multiplier. It is exactly 1.0 for
+  an arena with no `enemy_attributes` (the default, `None`), and no production
+  caller builds one yet, so `check_balance`, the gate and every pinned verdict
+  are unchanged (proposal D-RECORDGATE). Its golden vectors are
+  `contract/fixtures/strike_opposition/`; a factor retune edits them in the
+  same change.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
   D-GAP. Its golden vectors are `contract/fixtures/gap_curve/`; a `GAP_SCALE`
   retune edits them in the same change.
@@ -463,6 +473,11 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
 - The opposition table (RFC 0013 S2, proposal D-OPPOSE) is
   `common.json#/$defs/opposition`, read through `contract/opposition.py`
   (`opposition_table()`, cached; `opposing_attribute()`), never restated.
+  Its first consumer is the sim's strike (`fight.strike_opposition_multiplier`,
+  A2). A test that doctors the table uses `tests/helpers/opposition.py`'s
+  `doctored_load_schema` and the `fresh_opposition_table` fixture of
+  `tests/unit/conftest.py` (not autouse; activate it with
+  `pytest.mark.usefixtures`), which clears the cache before and after.
 
 Floors turn with the world (RFC 0010 D-WHEEL).
 A row is keyed `(world, rotation, floor)`; a run that closes

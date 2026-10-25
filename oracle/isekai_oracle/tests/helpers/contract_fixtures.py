@@ -16,7 +16,9 @@ the document types that no matrix judges (``contract/README.md``).
 same kind of flat directory, ``condition_vectors`` the shared Condition
 tree's (RFC 0012 B7), and ``strike_typing_vectors`` the typed strike's (RFC
 0012 B4), its effects built by ``make_simple`` and its arenas by
-``stats.arena_for``.
+``stats.arena_for``. ``strike_opposition_vectors`` loads the strike opposition
+multiplier's (RFC 0013 A2), its arenas built by ``opposed_arena``; a null
+``target_con`` is an enemy with no attribute block, never a ``con`` of 0.
 
 ``refusal`` was lifted out of ``tests/unit/contract/test_floor_stat_block.py``
 the same way, and generalised from its hard-coded ``Floor``: the shape-effect
@@ -53,7 +55,7 @@ from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.contract.effect import SimpleEffect
 from isekai_oracle.contract.link_message import BOUGHT_SLOT_FIELD, KEPT_SKILLS_FIELD
-from isekai_oracle.tests.helpers.effects import make_simple
+from isekai_oracle.tests.helpers.effects import make_simple, opposed_arena
 
 LEGACY_DEATH_FIELDS = frozenset({"actor", "floor", "killer", "t_ms"})
 """The four keys a death from before RFC 0013 carries; the oracle model still accepts a death with only these."""
@@ -417,6 +419,134 @@ def strike_typing_vectors() -> StrikeTypingVectors:
         disabled=tuple(str(value) for value in disabled),
         type_cases=tuple(_type_case(raw) for raw in raw_type_cases),
         multiplier_cases=tuple(_multiplier_case(raw) for raw in raw_multiplier_cases),
+    )
+
+
+STRIKE_OPPOSITION_DIR = validate.FIXTURE_DIR / "strike_opposition"
+STRIKE_OPPOSITION_VECTOR_FILE = "01_vectors.json"
+"""The one vector file by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+@dataclass(frozen=True)
+class OppositionCase:
+    """One golden opposition row: an attacker's ``str``, a target's ``con`` and the strike's opposition multiplier.
+
+    ``target_con`` is ``None`` for a target with no attribute block, and then
+    ``arena.enemy_attributes`` is ``None`` too. The raw numbers are kept beside
+    the arena, so a test can pair a row with its reverse and quote it.
+    """
+
+    id: str
+    attacker_str: float
+    target_con: float | None
+    arena: stats.Arena
+    expect_multiplier: float
+
+
+@dataclass(frozen=True)
+class CombinedCase:
+    """One golden row of the opposition multiplier composed with the typed one (RFC 0013 A2, RFC 0012 A3).
+
+    The arena's one effect is a ``verb.strike.power`` effect of ``damage_type``,
+    and its resist table names ``resist`` for that type only.
+    """
+
+    id: str
+    attacker_str: float
+    target_con: float
+    damage_type: str
+    resist: float
+    arena: stats.Arena
+    expect_multiplier: float
+
+
+@dataclass(frozen=True)
+class StrikeOppositionVectors:
+    """The strike opposition vectors and the numbers the file declares about them.
+
+    ``factor`` is the ``fight.STRIKE_OPPOSITION_FACTOR`` they were derived at;
+    ``governing`` and ``opposing`` the opposition table's row they read;
+    ``tolerance`` the bound a twin must meet; ``decimals`` how far each
+    expected value was rounded.
+    """
+
+    factor: float
+    governing: str
+    opposing: str
+    tolerance: float
+    decimals: int
+    opposition_cases: tuple[OppositionCase, ...]
+    combined_cases: tuple[CombinedCase, ...]
+
+
+def _opposition_case(raw: JsonValue) -> OppositionCase:
+    assert isinstance(raw, dict)
+    case_id = raw["id"]
+    assert isinstance(case_id, str)
+    attacker_str = _number(raw["attacker_str"])
+    raw_con = raw["target_con"]
+    # A null is no attribute block, passed through before ``_number``: coerced to 0.0 it would be a weak enemy.
+    target_con = None if raw_con is None else _number(raw_con)
+    return OppositionCase(
+        id=case_id,
+        attacker_str=attacker_str,
+        target_con=target_con,
+        arena=opposed_arena(attacker_str, target_con),
+        expect_multiplier=_number(raw["expect_multiplier"]),
+    )
+
+
+def _combined_case(raw: JsonValue) -> CombinedCase:
+    assert isinstance(raw, dict)
+    case_id = raw["id"]
+    damage_type = raw["damage_type"]
+    assert isinstance(case_id, str)
+    assert isinstance(damage_type, str)
+    attacker_str = _number(raw["attacker_str"])
+    # Only an opposition row may name no block: ``_number`` asserts on a null here.
+    target_con = _number(raw["target_con"])
+    resist = _number(raw["resist"])
+    arena = opposed_arena(
+        attacker_str,
+        target_con,
+        [make_simple(damage_type=damage_type)],
+        enemy_resist={DamageType(damage_type): resist},
+    )
+    return CombinedCase(
+        id=case_id,
+        attacker_str=attacker_str,
+        target_con=target_con,
+        damage_type=damage_type,
+        resist=resist,
+        arena=arena,
+        expect_multiplier=_number(raw["expect_multiplier"]),
+    )
+
+
+def strike_opposition_vectors() -> StrikeOppositionVectors:
+    """The strike opposition vectors, annotations stripped, arenas built as the sim builds them."""
+    document = validate.strip_underscore_keys(
+        json.loads((STRIKE_OPPOSITION_DIR / STRIKE_OPPOSITION_VECTOR_FILE).read_text())
+    )
+    assert isinstance(document, dict)
+    governing = document["governing"]
+    opposing = document["opposing"]
+    decimals = document["decimals"]
+    raw_opposition_cases = document["opposition_cases"]
+    raw_combined_cases = document["combined_cases"]
+    assert isinstance(governing, str)
+    assert isinstance(opposing, str)
+    assert isinstance(decimals, int)
+    assert isinstance(raw_opposition_cases, list)
+    assert isinstance(raw_combined_cases, list)
+    return StrikeOppositionVectors(
+        factor=_number(document["factor"]),
+        governing=governing,
+        opposing=opposing,
+        tolerance=_number(document["tolerance"]),
+        decimals=decimals,
+        opposition_cases=tuple(_opposition_case(raw) for raw in raw_opposition_cases),
+        combined_cases=tuple(_combined_case(raw) for raw in raw_combined_cases),
     )
 
 
