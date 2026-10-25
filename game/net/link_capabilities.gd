@@ -7,7 +7,10 @@ extends RefCounted
 ## `shape_effect`, a grant or offer whose skill carries a shape,
 ## `mined_motif`, a grant carrying the document of its mined trigger (#781), and
 ## `skill_proficiency`, a refresh carrying its skills' proficiency (#784), and
-## the oracle lists `world_shaped`.
+## the oracle lists `world_shaped`. This game also lists `grant_report` (#786),
+## the one member that says what it will send rather than what it reads: a
+## `grant_report` for every grant it is sent. No `REQUIRES` line gates it, since
+## an oracle that predates the member refuses the whole hello.
 ##
 ## A frame named in `REQUIRES` is written only once the oracle has listed the
 ## capability it maps to on this socket; `OracleLink._flush`, the one transmit
@@ -21,17 +24,21 @@ extends RefCounted
 ## skip is logged once however many flushes see it, a flush cut short by a
 ## failed write included.
 
-## What this game can read, sent on every hello.
+## What this game can read, and that it reports its grants, sent on every hello.
 const ADVERTISED := [
 	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
 	ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 	ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
+	ContractLinkChecks.CAPABILITY_GRANT_REPORT,
 ]
 ## Frame type to the capability the oracle must have advertised for it to be written.
 const REQUIRES := {
 	ContractLinkChecks.TYPE_WORLD_SHAPED: ContractLinkChecks.CAPABILITY_WORLD_SHAPED,
 }
 
+## What this game build declares, `ADVERTISED` unless a suite models an older
+## build. Not touched by `reset`: it describes the build, not the session.
+var advertised: Array = ADVERTISED.duplicate()
 var _oracle: Array = []
 var _logged: Dictionary = {}
 
@@ -58,7 +65,13 @@ func permits(frame_type: String) -> bool:
 
 ## The `capabilities` value this game's hello carries.
 func hello_field() -> Array:
-	return ADVERTISED.duplicate()
+	return advertised.duplicate()
+
+
+## Whether this game reports every grant it is sent (#786): it declares
+## `grant_report`, so it sends one, whatever the oracle listed.
+func reports_grants() -> bool:
+	return advertised.has(ContractLinkChecks.CAPABILITY_GRANT_REPORT)
 
 
 ## True the first time the frame at `seq` is skipped in this session, so its
