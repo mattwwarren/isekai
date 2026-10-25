@@ -219,15 +219,25 @@ loads the next floor:
 scripts/gameplay-test.sh
 ```
 
-The script starts at generated floor 3, clears one floor for two seeds, and
-replays each seed to compare the deterministic route and choices. Adjust the
-scope without changing the game code, for example:
+The script plays the default seed set `42 43 2 1:1:4`: seeds 42, 43 and 2
+start at generated floor 3 and clear one floor, and `1:1:4` is seed 1 from
+floor 1 for four floors. Seed 2 and `1:1:4` are the two runs that once stuck
+navigating (#459). Each `SEEDS` entry is `SEED[:START_FLOOR[:RUN_FLOORS]]`, and
+a part left out takes `START_FLOOR` / `RUN_FLOORS`. Every seed is replayed at
+`--fixed-fps` (`FIXED_FPS`, default 60; empty also means 60) to compare the
+deterministic route and choices, then played once more at `FIXED_FPS_ALT`
+(default 30; empty or `0` skips it), which must match too, because a run must
+not depend on the frame rate. The first seed is also played without
+`--fixed-fps`, `GAMEPLAY_REPEAT` times (default 2), and every unfixed run must
+match the others and the fixed signature. Adjust the scope without changing the
+game code, for example:
 
 ```
 START_FLOOR=0 RUN_FLOORS=3 SEEDS="42" scripts/gameplay-test.sh
+SEEDS="42 2:3 1:1:4" FIXED_FPS_ALT= scripts/gameplay-test.sh
 ```
 
-`REPLAY=0` runs each seed once. Conversation remains a separate recorded-oracle
+`REPLAY=0` runs each seed once, with no replay and no alternate fps leg. Conversation remains a separate recorded-oracle
 test because free-form model output is not a deterministic gameplay action.
 
 ## Export a build

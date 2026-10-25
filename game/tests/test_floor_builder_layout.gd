@@ -20,6 +20,31 @@ const CORNER_ROOM := "room:0"
 const DIAGONAL_A := "room:1"
 const DIAGONAL_B := "room:2"
 
+## A body's box, as the walk across a tree edge is measured (#459).
+const BODY_PX := 24.0
+## The generated floors the walkability sweep builds, by seed: a dozen in a row,
+## then the seeds other suites pin (`test_floor_spawns`, `test_solo_run`,
+## `test_full_run_bot`), each for floors one to ten.
+const SWEEP_SEEDS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4242, 12345, 991]
+const SWEEP_FLOORS := 10
+## How many bundled `floors/local/floor_<n>.json` the sweep also walks.
+const BUNDLED_FLOORS := 3
+
+## The hub room of world-1 floor 3 at seed 2 has six tree children, two more
+## than it has sides (#459). The doc built from it is that hub and those six
+## leaves, each `[id, w, h]` copied from `LocalFloorGenerator.build("world-1", 3,
+## 2)`, so two of the six runs have to go through a room placed before them.
+const HUB_ROOM := "room:0"
+const HUB_SIZE := [6, 6]
+const HUB_LEAVES := [
+	["room:1", 9, 8],
+	["room:2", 6, 5],
+	["room:4", 7, 7],
+	["room:5", 11, 6],
+	["room:7", 5, 5],
+	["room:9", 7, 7],
+]
+
 
 func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
@@ -140,6 +165,130 @@ func test_a_loop_edge_is_trimmed_out_of_a_third_room_it_turns_inside_of() -> voi
 			. override_failure_message("%s runs under %s at %s" % [segment.name, CORNER_ROOM, rect])
 			. is_false()
 		)
+
+
+## #459: a tree edge is a straight run from one room's centre to the other's, and
+## the bot (or a player) walks exactly that line. Seed 2's floor 3 pushed
+## `room:7` past `room:5` and ran its corridor into `room:5`'s doorless up wall,
+## which cut off the checkpoint and the stairs. Nothing a run crosses may be a
+## wall, on any floor the game builds.
+func test_every_tree_edge_can_be_walked_centre_to_centre() -> void:
+	var blocked: Array[String] = []
+	for case: Dictionary in _walkable_cases():
+		blocked.append_array(_blocked_tree_edges(String(case["label"]), case["doc"]))
+	(
+		assert_array(blocked)
+		. override_failure_message("tree edges a body cannot walk:\n%s" % "\n".join(blocked))
+		. is_empty()
+	)
+
+
+## A run that has to go past a room placed before it goes through it, never
+## beside it: the room must sit on the run's centre line, and both walls it
+## faces get a door, listed under the run's group. A run that only grazes a
+## room's wall ring would leave a corridor a body cannot fit down.
+func test_a_run_through_a_third_room_opens_a_door_on_both_of_its_facing_walls() -> void:
+	var doc := _hub_of_six()
+	var built := _build(doc)
+	var rects: Dictionary = built["room_rects"]
+	var doors: Dictionary = built["door_gaps"]
+	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
+	var problems: Array[String] = []
+	var through_rooms := 0
+	for group: Node in corridors.get_children():
+		var opened: Array = doors.get(String(group.name), [])
+		through_rooms += maxi(0, opened.size() - 2)
+		for segment: Node in group.get_children():
+			var rect := Rect2((segment as Control).position, (segment as Control).size)
+			for room_id: String in rects:
+				var ring := (rects[room_id] as Rect2).grow(Arena.TILE_PX)
+				if ring.intersects(rect) and not opened.has(room_id):
+					problems.append("%s crosses %s with no door listed" % [group.name, room_id])
+	problems.append_array(_blocked_tree_edges("hub of six", doc))
+	(
+		assert_int(through_rooms)
+		. override_failure_message("no run went through a third room, so the case proves nothing")
+		. is_greater(0)
+	)
+	assert_array(problems).override_failure_message("\n".join(problems)).is_empty()
+
+
+## The other side of the push fix: a floor whose every room fit at the nominal
+## corridor length, with no run past another room, embeds where it always did.
+## Pinned rather than compared build to build, which the determinism case does.
+func test_floors_that_never_needed_a_push_keep_their_embedding() -> void:
+	var pinned := {
+		"01_basic.json":
+		{
+			"room:0": Vector2(0.0, 0.0),
+			"room:1": Vector2(320.0, 0.0),
+			"room:2": Vector2(0.0, 272.0),
+			"room:3": Vector2(736.0, 0.0),
+		},
+		"02_deeper_floor.json":
+		{
+			"room:0": Vector2(0.0, 0.0),
+			"room:1": Vector2(336.0, 0.0),
+			"room:2": Vector2(0.0, 272.0),
+			"room:3": Vector2(656.0, 0.0),
+			"room:4": Vector2(0.0, 592.0),
+			"room:5": Vector2(384.0, 592.0),
+		},
+	}
+	for file_name: String in pinned:
+		var built := _build(_doc(FloorFixtures.floor_fixture_path(file_name)))
+		(
+			assert_dict(built["room_centers"])
+			. override_failure_message("%s moved: %s" % [file_name, built["room_centers"]])
+			. is_equal(pinned[file_name])
+		)
+
+
+## Every floor the walkability case builds, labelled for its failure message.
+func _walkable_cases() -> Array[Dictionary]:
+	var cases: Array[Dictionary] = []
+	for run_seed: int in SWEEP_SEEDS:
+		for floor: int in range(1, SWEEP_FLOORS + 1):
+			(
+				cases
+				. append(
+					{
+						"label": "seed %d floor %d" % [run_seed, floor],
+						"doc": LocalFloorGenerator.build("world-1", floor, run_seed),
+					}
+				)
+			)
+	for floor: int in BUNDLED_FLOORS:
+		var path := FloorLoader.LOCAL_FLOOR_PATH % floor
+		cases.append({"label": path, "doc": _doc(path)})
+	return cases
+
+
+## The tree edges of `doc` (its first `rooms - 1` edges, `_place_tree_edges`'
+## spanning tree) whose centre-to-centre walk hits a wall, one line each.
+func _blocked_tree_edges(label: String, doc: Dictionary) -> Array[String]:
+	var built := _build(doc)
+	var centers: Dictionary = built["room_centers"]
+	var edges: Array = doc["edges"]
+	var blocked: Array[String] = []
+	for index in mini(edges.size(), (doc["rooms"] as Array).size() - 1):
+		var a := String(edges[index][0])
+		var b := String(edges[index][1])
+		var walls := FloorFixtures.wall_rects_crossed(
+			built["root"], centers[a], centers[b], BODY_PX
+		)
+		if not walls.is_empty():
+			blocked.append("%s: %s -> %s hits %s" % [label, a, b, walls])
+	return blocked
+
+
+func _hub_of_six() -> Dictionary:
+	var rooms: Array = [{"id": HUB_ROOM, "w": HUB_SIZE[0], "h": HUB_SIZE[1]}]
+	var edges: Array = []
+	for leaf: Array in HUB_LEAVES:
+		rooms.append({"id": leaf[0], "w": leaf[1], "h": leaf[2]})
+		edges.append([HUB_ROOM, leaf[0]])
+	return {"rooms": rooms, "edges": edges}
 
 
 func _doc(path: String) -> Dictionary:

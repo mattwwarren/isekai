@@ -18,8 +18,12 @@ const CORRIDOR_LENGTH_TILES := 3
 const ROOM_PADDING_TILES := 1
 ## How far a room may be pushed out along a side when every side is blocked at
 ## the nominal corridor length. Bounded because a document that cannot be
-## embedded at all should fail loudly rather than loop.
-const MAX_PUSH_STEPS := 24
+## embedded at all should fail loudly rather than loop. A room is only accepted
+## when its run is walkable (#459), which turns more candidates down than room
+## clearance alone did, so the bound is wide enough that a 1000-floor sweep of
+## the largest floors reaches the stacking fallback at most once; at 24 it
+## reached it on 191 of them.
+const MAX_PUSH_STEPS := 96
 
 const SIDE_RIGHT := "right"
 const SIDE_DOWN := "down"
@@ -117,6 +121,7 @@ static func _place_tree_edges(
 	door_sides: Dictionary
 ) -> Array:
 	var loop_edges: Array = []
+	var runs: Array[Rect2] = []
 	for edge: Array in edges:
 		var a := String(edge[0])
 		var b := String(edge[1])
@@ -127,52 +132,104 @@ static func _place_tree_edges(
 		var fresh := b if rects.has(a) else a
 		if not rects.has(anchor) or not sizes.has(fresh):
 			continue
-		var placement := _place_beside(rects[anchor], sizes[fresh], rects)
+		var placement := _place_beside(anchor, rects[anchor], sizes[fresh], rects, runs)
 		rects[fresh] = placement["rect"]
+		runs.append(placement["corridor"])
+		var side: String = placement["anchor_side"]
 		var group := _new_group(corridors, corridor_group_name(a, b))
 		_add_segment(group, placement["corridor"])
-		_open_door(
-			wall_openings, door_gaps, door_sides, group.name, anchor, placement["anchor_side"]
-		)
-		_open_door(
-			wall_openings,
-			door_gaps,
-			door_sides,
-			group.name,
-			fresh,
-			_opposite(placement["anchor_side"])
-		)
+		_open_door(wall_openings, door_gaps, door_sides, group.name, anchor, side)
+		_open_door(wall_openings, door_gaps, door_sides, group.name, fresh, _opposite(side))
+		# A room the run goes through is walked in one wall and out the other.
+		# `door_sides` keeps one wall per room and group, so a through room records
+		# the far one; it is not an endpoint of this edge, and the endpoints' walls
+		# are what `door_sides` answers for.
+		for through: String in placement["through"]:
+			_open_door(wall_openings, door_gaps, door_sides, group.name, through, _opposite(side))
+			_open_door(wall_openings, door_gaps, door_sides, group.name, through, side)
 	return loop_edges
 
 
 ## The first side of right/down/left/up whose padded bounds clear every placed
-## room. When no side is free at the nominal corridor length the room is pushed
-## one tile further out and the four sides are tried again, so a dense graph
-## still embeds instead of stacking rooms on top of each other.
-static func _place_beside(anchor: Rect2, size: Vector2, rects: Dictionary) -> Dictionary:
+## room and every earlier run, and whose own run is walkable. When no side is
+## free at the nominal corridor length the room is pushed one tile further out
+## and the four sides are tried again, so a dense graph still embeds instead of
+## stacking rooms on top of each other.
+##
+## A pushed room's run can reach past a room placed before it (a hub with more
+## tree children than sides, #459). It may cross that third room only straight
+## through it, on the room's own centre line, where `_place_tree_edges` cuts a
+## door in both walls it faces; a run that would cross off-centre, or graze a
+## wall, is rejected and the push goes on. `"through"` lists the rooms crossed.
+static func _place_beside(
+	anchor_id: String, anchor: Rect2, size: Vector2, rects: Dictionary, runs: Array[Rect2]
+) -> Dictionary:
 	var pad := ROOM_PADDING_TILES * Arena.TILE_PX
 	for step in MAX_PUSH_STEPS:
 		var gap_px := (CORRIDOR_LENGTH_TILES + step) * Arena.TILE_PX
 		for side: String in SIDE_ORDER:
 			var center := _center_beside(anchor, size, side, gap_px)
 			var candidate := _rect_at(center, size)
-			if _is_clear(candidate.grow(pad), rects):
-				return {
-					"rect": candidate,
-					"anchor_side": side,
-					"corridor": _straight_corridor(anchor, candidate, side),
-				}
+			var padded := candidate.grow(pad)
+			if not _is_clear(padded, rects) or _hits_any(padded, runs):
+				continue
+			var corridor := _straight_corridor(anchor, candidate, side)
+			var crossing := _rooms_run_passes_through(corridor, side, anchor_id, rects, pad)
+			if not crossing["ok"]:
+				continue
+			return {
+				"rect": candidate,
+				"anchor_side": side,
+				"corridor": corridor,
+				"through": crossing["through"],
+			}
 	# Every side blocked at every distance is a document no embedding satisfies;
 	# stacking it far out beats dropping the room and silently losing its spawns.
 	var fallback_center := _center_beside(
 		anchor, size, SIDE_RIGHT, (CORRIDOR_LENGTH_TILES + MAX_PUSH_STEPS) * Arena.TILE_PX
 	)
 	var fallback := _rect_at(fallback_center, size)
+	var through: Array[String] = []
 	return {
 		"rect": fallback,
 		"anchor_side": SIDE_RIGHT,
 		"corridor": _straight_corridor(anchor, fallback, SIDE_RIGHT),
+		"through": through,
 	}
+
+
+## Which placed rooms `corridor`, a straight run leaving `anchor_id` on `side`,
+## goes through, and whether every one of them can take it. A room counts once
+## its wall ring (its rect grown by `pad`) touches the run. It can take the run
+## only when its centre is on the run's centre line, which is the anchor's, so
+## its centred doors line up with the corridor, and the run spans it wall to
+## wall. Anything else, a graze or an off-centre crossing, is `"ok": false`.
+static func _rooms_run_passes_through(
+	corridor: Rect2, side: String, anchor_id: String, rects: Dictionary, pad: float
+) -> Dictionary:
+	var horizontal := side == SIDE_RIGHT or side == SIDE_LEFT
+	var line := corridor.get_center()
+	var through: Array[String] = []
+	for room_id: String in rects:
+		if room_id == anchor_id:
+			continue
+		var room: Rect2 = rects[room_id]
+		if not room.grow(pad).intersects(corridor):
+			continue
+		var center := room.get_center()
+		var on_line := (
+			is_equal_approx(center.y, line.y) if horizontal else is_equal_approx(center.x, line.x)
+		)
+		var spans := (
+			corridor.position.x <= room.position.x and room.end.x <= corridor.end.x
+			if horizontal
+			else corridor.position.y <= room.position.y and room.end.y <= corridor.end.y
+		)
+		if not on_line or not spans:
+			through.clear()
+			return {"ok": false, "through": through}
+		through.append(room_id)
+	return {"ok": true, "through": through}
 
 
 ## An edge whose endpoints are both already placed cannot be a straight run, so
@@ -352,6 +409,15 @@ static func _is_clear(candidate: Rect2, rects: Dictionary) -> bool:
 		if (rects[room_id] as Rect2).intersects(candidate):
 			return false
 	return true
+
+
+## Whether `candidate` overlaps any earlier tree run: a room placed across one
+## would stand a wall in a corridor already walked.
+static func _hits_any(candidate: Rect2, runs: Array[Rect2]) -> bool:
+	for run: Rect2 in runs:
+		if run.intersects(candidate):
+			return true
+	return false
 
 
 static func _rect_at(center: Vector2, size: Vector2) -> Rect2:

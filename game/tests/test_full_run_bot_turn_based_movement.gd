@@ -76,6 +76,99 @@ func test_driving_to_an_off_grid_destination_converges_instead_of_oscillating() 
 	)
 
 
+## #459: a room of odd tile height has its centre on a half tile, 16px off the
+## 32px grid the body stands on. With the default lined-up margin under half a
+## step, the step that closes the 16px overshoots to 16px the other side, and the
+## body oscillates across the row with x frozen (seed 1, `room:4`, h=9).
+func test_driving_to_a_half_tile_room_centre_converges() -> void:
+	var destination := Vector2(384.0, 592.0)
+	_player.global_position = Vector2(0.0, 544.0)
+
+	for _frame in 20:
+		_bot._drive_to(destination)
+
+	(
+		assert_float(_player.global_position.x)
+		. override_failure_message("x never advanced: %s" % _player.global_position)
+		. is_greater(0.0)
+	)
+	(
+		assert_float(_player.global_position.distance_to(destination))
+		. override_failure_message(
+			"the bot is still %s from the room centre" % _player.global_position
+		)
+		. is_less_equal(FullRunBot.ROOM_EPSILON_PX)
+	)
+
+
+## #459: a persona that never moves stood in floor 2's row, and the bot pushed
+## into it until the stall guard failed the run. A body in the way is stepped
+## round: a sidestep, a few steps on the old heading, then the route again.
+func test_a_body_in_the_way_is_walked_around() -> void:
+	var destination := Vector2(704.0, 0.0)
+	_player.collision_mask = PhysicsLayers.ACTOR_AND_WALL
+	auto_free(TestSupport.add_static_blocker(_arena, Vector2(276.0, 0.0)))
+	await TestSupport.advance_one_physics_frame(self)
+
+	for _frame in 30:
+		_bot._drive_to(destination)
+
+	(
+		assert_float(_player.global_position.distance_to(destination))
+		. override_failure_message("the body stopped at %s" % _player.global_position)
+		. is_less_equal(FullRunBot.TRIGGER_EPSILON_PX)
+	)
+
+
+## A step that slides a few pixels into a body still reports `moved`
+## (`MovementComponent.turn_step` counts anything over 0.001px), and
+## depenetration drift keeps it doing so. Blocked is what the body did not
+## cover, so the second decision against a body 8px ahead is a sidestep.
+func test_a_partial_slide_against_a_body_counts_as_blocked() -> void:
+	_player.collision_mask = PhysicsLayers.ACTOR_AND_WALL
+	auto_free(TestSupport.add_static_blocker(_arena, Vector2(32.0, 0.0)))
+	await TestSupport.advance_one_physics_frame(self)
+
+	for _frame in 2:
+		_bot._drive_to(Vector2(704.0, 0.0))
+
+	(
+		assert_float(absf(_player.global_position.y))
+		. override_failure_message(
+			"the body kept pushing at the blocker: %s" % _player.global_position
+		)
+		. is_equal_approx(PlayerActor.TURN_MOVE_STEP_PX, 0.5)
+	)
+
+
+## The detour is bounded: boxed in on all four sides, the bot sidesteps up to
+## its cap and stops, and the room-arrival stall guard fails the run loud under
+## its ordinary reason rather than the bot sidestepping for ever.
+func test_a_detour_with_no_way_round_gives_up_and_the_stall_guard_fails_loud() -> void:
+	var target_room := "room:far"
+	_arena.floor_state.room_centers = {target_room: Vector2(704.0, 0.0)}
+	_player.collision_mask = PhysicsLayers.ACTOR_AND_WALL
+	for at: Vector2 in [Vector2(26, 0), Vector2(-26, 0), Vector2(0, 26), Vector2(0, -26)]:
+		auto_free(TestSupport.add_static_blocker(_arena, at))
+	await TestSupport.advance_one_physics_frame(self)
+
+	for _frame in FullRunBot.ROOM_ARRIVAL_STALL_FRAMES + 2:
+		_bot._advance_to_room_or_stall(target_room, FullRunBot.STUCK_NAVIGATING)
+		if _bot._finished:
+			break
+
+	(
+		assert_str(String(_bot.last_result.get("reason", "")))
+		. override_failure_message("the bot never failed loud: %s" % _bot.last_result)
+		. is_equal("%s:%s" % [FullRunBot.STUCK_NAVIGATING, target_room])
+	)
+	(
+		assert_int(_bot._detour_sidesteps)
+		. override_failure_message("the detour was not bounded")
+		. is_equal(FullRunBot.DETOUR_SIDESTEPS_MAX)
+	)
+
+
 ## The direct falsifier for the #346 bug: pre-fix, the held-`Input.action_press`
 ## path satisfies the edge-latched `_poll_turn_move()` exactly once and then
 ## stalls forever, so a loop of repeated bot frames would stop making progress

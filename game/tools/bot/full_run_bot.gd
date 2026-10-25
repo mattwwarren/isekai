@@ -30,8 +30,22 @@ const AXIS_TIE_PX := 8.0
 ## `PlayerActor.TURN_MOVE_STEP_PX`, so an offset between `AXIS_TIE_PX` and half a
 ## step is overshot to the other side by the step that tries to close it, and the
 ## body oscillates across the destination for ever. Half a step always converges.
-## Used for the stairs up, which stand in the entry room's corner (#772).
+## Used for the stairs up, which stand in the entry room's corner (#772), and by
+## default for every drive: a room of odd tile height has its centre on a half
+## tile, 16px off the grid the body stands on (#459).
 const STEP_ALIGN_PX := PlayerActor.TURN_MOVE_STEP_PX * 0.5
+## A step that covers less than this was blocked. Measured rather than read off
+## `request_player_move_step`'s return, which is true for any displacement over
+## 0.001px: a body sliding into another, or drifting on depenetration, reports
+## "moved" for ever while going nowhere (#459).
+const BLOCKED_STEP_PX := PlayerActor.TURN_MOVE_STEP_PX * 0.5
+## How many steps on the blocked heading a detour takes, once it has sidestepped,
+## before it hands back to the route. Enough to clear a body's width and more.
+const DETOUR_CLEAR_STEPS := 3
+## Sidesteps a detour may spend, both sides counted. Past it the detour gives up
+## and the room-arrival stall guard fails the run loud, so a body boxed in never
+## turns into an endless dance.
+const DETOUR_SIDESTEPS_MAX := 4
 const DODGE_LEAD_MS := 180.0
 ## Later than the default priority (0) the Arena runs at, so on every physics
 ## tick the arena flags a floor clear before the bot looks for one (D-AUTH: the
@@ -151,6 +165,15 @@ var _meditate_arrival_frames := 0
 ## `Checkpoint` records a touch only on a `body_entered` edge (unlike `Stairs`, it
 ## does not re-poll the overlap), so a body already on it has to leave and re-enter.
 var _meditate_stepped_off := false
+## The detour round a body in the way (#459): a persona that never moves, or any
+## other body a step runs into out of combat. Latched on the blocked step, it
+## sidesteps along `_detour_side` (flipping once when that is blocked too), then
+## keeps `_detour_heading` for `DETOUR_CLEAR_STEPS` landed steps.
+var _detour_active := false
+var _detour_heading := Vector2.ZERO
+var _detour_side := Vector2.ZERO
+var _detour_sidesteps := 0
+var _detour_progress := 0
 
 
 func _ready() -> void:
@@ -289,6 +312,7 @@ func _begin_floor() -> void:
 	_floor_clear_grace = 0
 	_meditate_arrival_frames = 0
 	_meditate_stepped_off = false
+	_end_detour()
 	_path.append("floor:%d" % _arena.floor_index)
 	print(
 		(
@@ -300,6 +324,7 @@ func _begin_floor() -> void:
 
 
 func _replan_from_current_position() -> void:
+	_end_detour()
 	if _arena == null or _target_rooms.is_empty():
 		return
 	var nearest := _nearest_room_id(actor.global_position)
@@ -698,16 +723,68 @@ func _at_trigger(room_id: String) -> bool:
 	return actor.global_position.distance_to(center) <= TRIGGER_EPSILON_PX
 
 
-func _drive_to(destination: Vector2, align_px: float = AXIS_TIE_PX) -> void:
+## One step toward `destination`, or on round a body in the way. A step that
+## lands counts, and so does any step in combat, where a blocked move is still a
+## decision the turn clock spends. A blocked step out of combat starts a detour.
+func _drive_to(destination: Vector2, align_px: float = STEP_ALIGN_PX) -> void:
 	var delta := destination - actor.global_position
 	if delta.length() <= TRIGGER_EPSILON_PX:
+		_end_detour()
 		_release_movement()
 		return
-	if _arena != null:
-		_arena.turn_controller.request_player_move_step(actor, _step_direction(delta, align_px))
+	if _arena == null:
+		return
+	var in_combat := _arena.turn_controller.is_combat_for(actor)
+	var direction := _detour_heading if _detour_active else _step_direction(delta, align_px)
+	var landed := _step(direction)
+	if landed:
+		if _detour_active:
+			_detour_progress += 1
+			if _detour_progress >= DETOUR_CLEAR_STEPS:
+				_end_detour()
+		return
+	if in_combat:
+		return
+	_sidestep(direction)
 
 
-func _step_direction(delta: Vector2, align_px: float = AXIS_TIE_PX) -> Vector2:
+## A sidestep off a blocked `heading`, latching the detour on its first block.
+## The side is the heading's perpendicular, flipped once when that is blocked
+## too. Past `DETOUR_SIDESTEPS_MAX` it stops trying: the detour stays latched on
+## its heading, and `_advance_to_room_or_stall`'s guard fails the run loud.
+func _sidestep(heading: Vector2) -> void:
+	if not _detour_active:
+		_detour_active = true
+		_detour_heading = heading
+		_detour_side = Vector2(-heading.y, heading.x)
+	_detour_progress = 0
+	for _attempt in 2:
+		if _detour_sidesteps >= DETOUR_SIDESTEPS_MAX:
+			return
+		_detour_sidesteps += 1
+		if _step(_detour_side):
+			return
+		_detour_side = -_detour_side
+
+
+## One turn-gated step, true when the body covered at least `BLOCKED_STEP_PX`.
+## `request_player_move_step`'s own return is deliberately ignored: see
+## `BLOCKED_STEP_PX`.
+func _step(direction: Vector2) -> bool:
+	var before := actor.global_position
+	_arena.turn_controller.request_player_move_step(actor, direction)
+	return actor.global_position.distance_to(before) >= BLOCKED_STEP_PX
+
+
+func _end_detour() -> void:
+	_detour_active = false
+	_detour_heading = Vector2.ZERO
+	_detour_side = Vector2.ZERO
+	_detour_sidesteps = 0
+	_detour_progress = 0
+
+
+func _step_direction(delta: Vector2, align_px: float = STEP_ALIGN_PX) -> Vector2:
 	var direction := Vector2.ZERO
 	if absf(delta.x) > align_px and absf(delta.y) > align_px:
 		# Align the smaller offset first. A body that was stopped at a doorway
