@@ -215,6 +215,15 @@ class HelloPayload(ContractModel):
     ``MAX_HELLO_ACTORS``, a listen server's practical body count -- each named
     actor costs about 3 queries on hello, so the worst case stays around 24.
 
+    ``actors`` also scopes the resend of undelivered grants on a hello, and
+    which actors a ``last_ack`` (or an ``ack`` frame) can release; the outbound
+    seq is one counter shared by every socket, so a watermark settles only the
+    bodies its sender hosts (#849). That rule is not in the wire shape. A hello
+    that names no actors resends no grants. A grant that was never dispatched
+    also rides its body's next event reply; one that was dispatched and not
+    acked is not resent by an event reply, so it waits for the next hello that
+    names the body.
+
     ``taunts`` carries the taunt fired for each actor this run (D-TAUNT). It
     collapses absent and empty into one value for ``actors``'s reason: both
     mean no taunt has fired.
