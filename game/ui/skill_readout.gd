@@ -126,30 +126,35 @@ static func notices_between(before: Array, after: Array, settled: Dictionary) ->
 	return lines
 
 
-static func _step_line(skill: Dictionary, step: int, held: Array) -> String:
+static func _step_line(skill: Dictionary, step: int, before: Array) -> String:
 	var boundary := step * STEP_PERCENT
-	if boundary == EVOLVE_READY_PERCENT and not _has_evolved(str(skill["id"]), held):
+	if boundary == EVOLVE_READY_PERCENT and not _has_evolved(str(skill["id"]), before):
 		return EVOLVE_READY_NOTICE % [skill["name"], boundary]
 	return STEP_NOTICE % [skill["name"], boundary]
 
 
-## The parent `skill` evolved from, when its last `lineage` id is held in
-## `before`; `{}` otherwise.
-static func _held_parent(skill: Dictionary, before: Array) -> Dictionary:
+## The id `skill` evolved from: the last of its `lineage`, oldest first in the
+## contract, or "" for a first-generation skill.
+static func _parent_id(skill: Dictionary) -> String:
 	var lineage: Variant = skill.get("lineage", [])
 	if not lineage is Array or (lineage as Array).is_empty():
-		return {}
-	return find_skill(before, str((lineage as Array).back()))
+		return ""
+	return str((lineage as Array).back())
 
 
-## Whether a held skill already names `skill_id` as its parent. The oracle
+## The parent `skill` evolved from, when it is held in `before`; `{}` otherwise.
+static func _held_parent(skill: Dictionary, before: Array) -> Dictionary:
+	var parent_id := _parent_id(skill)
+	return {} if parent_id.is_empty() else find_skill(before, parent_id)
+
+
+## Whether a skill in `before` already evolved from `skill_id`. The oracle
 ## evolves a skill once (`skill_service.py`, `evolved_at`), so a skill climbing
 ## back to 75 after a drain says plain "reached 75%" rather than promise an
-## evolution the oracle will not grant again.
-static func _has_evolved(skill_id: String, held: Array) -> bool:
-	for other: Dictionary in held:
-		var lineage: Variant = other.get("lineage", [])
-		if lineage is Array and not (lineage as Array).is_empty():
-			if str((lineage as Array).back()) == skill_id:
-				return true
+## evolution the oracle will not grant again. Read off `before`, so a step to 75
+## and the evolution landing in the same scan still say "can now evolve" first.
+static func _has_evolved(skill_id: String, before: Array) -> bool:
+	for other: Dictionary in before:
+		if _parent_id(other) == skill_id:
+			return true
 	return false
