@@ -21,6 +21,21 @@ construction rather than by luck: the game applies a grant idempotently by
 skill id, so over-resending after a restart costs exactly as little as
 resending after a reconnect.
 
+A grant is final only once the game is known to hold it whole (#786). For a
+game whose latest ``hello`` declared ``grant_report`` that is an ``applied``
+``grant_report`` from a connection hosting the actor, never an ack: an ack is
+a cumulative received watermark and also covers a frame the game refused. For
+any other game it is an ack, as before. Either way a dispatch the oracle
+itself degraded (its mined document stripped by the capability gate, or a
+``mined:`` trigger with no stored row) stays owed. Every item that stays owed
+for a failure (``motif_stripped``, ``motif_unresolved``, ``refused``,
+``unreported``) is tracked per ``(actor, skill_id)`` in
+``ActorDelivery.attempts`` and resent only at a ``hello``, at most
+``MAX_DEGRADED_HELLOS`` hello dispatches to a hosting connection; then it is
+marked undeliverable with one WARNING and one counter increment. The
+``GrantedSkill`` row is never touched, and nothing pins a watermark. A restart
+empties the tracking and the counts with the rest of the delivery state.
+
 A credited fire also decides whether its actor is owed a skills push
 (``refresh.skills``, #784): when a skill's displayed percent moved or the skill
 left zero, the actor is marked in ``pending_actor_skills``, and the reply drain
@@ -40,9 +55,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
+from isekai_oracle.contract.link_message import GRANT_REPORT_APPLIED, GrantReportPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
 from isekai_oracle.domain.rounding import round_half_away_from_zero
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
@@ -75,19 +92,92 @@ Eviction is oldest-first and logged, never silent.
 """
 
 
+DEGRADED_MOTIF_STRIPPED = "motif_stripped"
+"""A dispatch the capability gate sent without the mined document the oracle holds (``filter_grants``)."""
+DEGRADED_MOTIF_UNRESOLVED = "motif_unresolved"
+"""A dispatch of a ``mined:`` trigger whose stored row did not resolve, so it went without a document."""
+REASON_REFUSED = "refused"
+"""An item the game reported refused (``grant_report``, #786)."""
+REASON_UNREPORTED = "unreported"
+"""An item a ``grant_report``-capable game was sent and never reported on."""
+DEGRADED_REASONS = frozenset({DEGRADED_MOTIF_STRIPPED, DEGRADED_MOTIF_UNRESOLVED})
+"""The two reasons the oracle knows of itself; only these are retried after the cap, once the grant can go whole.
+
+All four reason strings are oracle-internal, never contract: the closed set of
+``reason`` values on ``link_grant_undeliverable`` and its counter.
+"""
+
+MAX_DEGRADED_HELLOS = 3
+"""Hello dispatches to a hosting connection an item that stays owed for a failure may take (#786).
+
+3 sends in total when its first dispatch is at a hello, 4 when it was on an
+event or pick reply, which never counts. The next hello marks it undeliverable.
+"""
+
+REPORT_SETTLED = "settled"
+REPORT_KEPT_OWED = "kept_owed"
+REPORT_WRONG_HOST = "wrong_host"
+REPORT_UNMATCHED = "unmatched"
+REPORT_UNDECLARED = "undeclared"
+"""The five dispositions of a ``grant_report``; the last three change nothing and log ``link_grant_report_ignored``."""
+_IGNORED_DISPOSITIONS = frozenset({REPORT_WRONG_HOST, REPORT_UNMATCHED, REPORT_UNDECLARED})
+
+
+@dataclass(frozen=True, slots=True)
+class DispatchInfo:
+    """What one dispatch was, fixed when it is written (#786).
+
+    ``degraded`` is the oracle's own marker for a grant that went out without
+    the document it holds (``DEGRADED_MOTIF_STRIPPED``,
+    ``DEGRADED_MOTIF_UNRESOLVED``), or ``None``. ``awaiting_report`` is true
+    when the receiving game declared ``grant_report``, so only its report can
+    settle the dispatch. ``hello_attempt`` is true for a dispatch on the hello
+    path to a connection that hosts the actor, the only kind the cap counts.
+    """
+
+    degraded: str | None = None
+    awaiting_report: bool = False
+    hello_attempt: bool = False
+
+
+@dataclass(slots=True)
+class GrantAttempts:
+    """One ``(actor, skill_id)`` item's tracking (#786): its hello dispatches, why it is still owed, and the cap.
+
+    Created once, at the item's first dispatch, and dropped when a complete
+    dispatch of it is settled. ``reason`` is ``None`` until the item stays owed
+    for a failure. ``undeliverable`` is the once-flag that guards the one
+    WARNING and counter increment per item per process.
+    """
+
+    hello_resends: int = 0
+    reason: str | None = None
+    undeliverable: bool = False
+
+
 @dataclass(slots=True)
 class ActorDelivery:
-    """What one actor's grants are still owed, and what an ack has confirmed.
+    """What one actor's grants are still owed, and what has confirmed them.
 
     ``pending`` is keyed by the outbound seq the grant was dispatched at, so a
     cumulative ack can settle several at once. A skill leaves ``pending`` for
-    ``sent_skill_ids`` only when an ack covers that seq -- never at dispatch,
-    which is the whole point: a grant written into a socket that then died was
-    never delivered, and the oracle has to be able to tell the difference.
+    ``sent_skill_ids`` only when that dispatch is confirmed -- by an ack
+    covering its seq, or, for a dispatch to a game that declared
+    ``grant_report``, only by an ``applied`` report (#786) -- and only when the
+    dispatch was complete; never at dispatch, which is the whole point: a
+    grant written into a socket that then died was never delivered, and the
+    oracle has to be able to tell the difference.
+
+    ``dispatches`` holds each pending seq's ``DispatchInfo``, with the same
+    lifecycle as ``pending``. ``attempts`` holds each item's ``GrantAttempts``.
+    Both are process-lifetime like the rest: a restart empties them and the
+    counts with them.
     """
 
     pending: dict[int, str] = field(default_factory=dict)
     sent_skill_ids: set[str] = field(default_factory=set)
+    dispatches: dict[int, DispatchInfo] = field(default_factory=dict)
+    attempts: dict[str, GrantAttempts] = field(default_factory=dict)
 
 
 class OwedGrant(NamedTuple):
@@ -99,11 +189,16 @@ class OwedGrant(NamedTuple):
     trigger carries none, and neither does a mined one that could not be
     resolved. The capability gate may still strip it (``filter_grants``). A
     NamedTuple, so index access and a two-field build keep working.
+
+    ``degraded`` marks a grant that will go out without the document the oracle
+    holds or should hold (#786): ``DEGRADED_MOTIF_UNRESOLVED`` from
+    ``_grants``, ``DEGRADED_MOTIF_STRIPPED`` from the capability gate.
     """
 
     actor: str
     skill: Skill
     motif: AnyMotif | None = None
+    degraded: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,49 +478,231 @@ def take_ready_offers(actors: Iterable[str]) -> list[OfferReady]:
     return ready
 
 
-def record_dispatch(actor: str, seq: int, skill_id: str) -> None:
-    """Note that ``skill_id`` went out at ``seq``, still unconfirmed.
+def record_dispatch(actor: str, seq: int, skill_id: str, dispatch: DispatchInfo | None = None) -> None:
+    """Note that ``skill_id`` went out at ``seq``, still unconfirmed, as ``dispatch`` describes.
 
     A resend supersedes its own earlier dispatch: the old seq is dropped, so a
     late ack covering it cannot mark delivered a skill whose newer frame is
     still waiting to be confirmed.
 
     Called only for an ``actor`` the dispatching connection hosts
-    (``_Connection.send_grants`` withholds the rest), so a per-item attempt
-    counter (#786) belongs here: a dispatch counted is a dispatch to a socket
-    that hosts the body.
+    (``_Connection.send_grants`` withholds the rest), so the per-item attempt
+    counter (#786) lives here: a dispatch counted is a dispatch to a socket
+    that hosts the body. A hello dispatch increments it, after the frame was
+    written; a degraded one sets the item's ``reason`` to its marker, and a
+    complete one leaves the reason as it is. ``dispatch`` defaults to a plain
+    ack-mode dispatch.
     """
+    info = DispatchInfo() if dispatch is None else dispatch
     delivery = _delivery_for(actor)
     for existing, existing_id in list(delivery.pending.items()):
         if existing_id == skill_id:
             del delivery.pending[existing]
+            delivery.dispatches.pop(existing, None)
     delivery.pending[seq] = skill_id
+    delivery.dispatches[seq] = info
+    attempts = delivery.attempts.setdefault(skill_id, GrantAttempts())
+    if info.hello_attempt:
+        attempts.hello_resends += 1
+    if info.degraded is not None:
+        attempts.reason = info.degraded
     LOGGER.info(
         "link_grant_dispatched",
-        extra={**get_logging_context(), "actor": actor, "skill_id": skill_id, "seq": seq},
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "skill_id": skill_id,
+            "seq": seq,
+            "degraded": info.degraded,
+            "awaiting_report": info.awaiting_report,
+        },
     )
 
 
 def apply_ack(watermark: int, actors: Iterable[str]) -> None:
-    """Settle every grant dispatched to ``actors`` at or below ``watermark``.
+    """Settle every grant dispatched to ``actors`` at or below ``watermark``, unless it awaits a report.
 
     Cumulative over the actors given. The outbound seq is a property of the
     direction, one process-wide counter shared by every socket, so a watermark
     from one connection also covers seqs that went to another connection for a
     different body. It may only settle the actors its sender hosts, which is why
     ``actors`` is required: a global sweep is the bug it exists to prevent.
+
+    An ack is a received watermark, not an applied one (#786): it also covers a
+    frame the game refused. So a dispatch to a game that declared
+    ``grant_report`` is skipped and stays pending for its report, and a
+    degraded dispatch is settled without becoming final (``_settle``).
     """
     for actor in sorted(set(actors)):
         delivery = _STATE.delivery.get(actor)
         if delivery is None:
             continue
         for seq in sorted(seq for seq in delivery.pending if seq <= watermark):
-            skill_id = delivery.pending.pop(seq)
-            delivery.sent_skill_ids.add(skill_id)
-            LOGGER.info(
-                "link_grant_confirmed",
-                extra={**get_logging_context(), "actor": actor, "skill_id": skill_id, "watermark": watermark},
-            )
+            if _dispatch_of(delivery, seq).awaiting_report:
+                continue
+            _settle(actor, delivery, seq, via="ack", watermark=watermark)
+
+
+def _dispatch_of(delivery: ActorDelivery, seq: int) -> DispatchInfo:
+    return delivery.dispatches.get(seq) or DispatchInfo()
+
+
+def _settle(actor: str, delivery: ActorDelivery, seq: int, *, via: str, watermark: int | None) -> DispatchInfo:
+    """Confirm the dispatch at ``seq``: a complete one is final, a degraded one stays owed (#786).
+
+    Shared by an ack (``via="ack"``) and an applied report (``via="report"``,
+    no watermark). A complete dispatch moves the skill into
+    ``sent_skill_ids`` and drops its tracking; a degraded one leaves the skill
+    owed with its marker as the item's reason, to be resent at a hello.
+    """
+    skill_id = delivery.pending.pop(seq)
+    info = delivery.dispatches.pop(seq, None) or DispatchInfo()
+    if info.degraded is None:
+        delivery.sent_skill_ids.add(skill_id)
+        delivery.attempts.pop(skill_id, None)
+    else:
+        delivery.attempts.setdefault(skill_id, GrantAttempts()).reason = info.degraded
+    LOGGER.info(
+        "link_grant_confirmed",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "skill_id": skill_id,
+            "watermark": watermark,
+            "via": via,
+            "degraded": info.degraded,
+        },
+    )
+    return info
+
+
+def _at_cap(delivery: ActorDelivery, skill_id: str) -> bool:
+    """Whether the item is undeliverable, or owed for a failure with ``MAX_DEGRADED_HELLOS`` hello dispatches spent.
+
+    The one threshold comparison, pure: ``grant_send_allowed`` blocks on it, and
+    ``_grants`` reads it to stop warning about an item at the cap.
+    """
+    attempts = delivery.attempts.get(skill_id)
+    if attempts is None:
+        return False
+    return attempts.undeliverable or (attempts.reason is not None and attempts.hello_resends >= MAX_DEGRADED_HELLOS)
+
+
+def grant_send_allowed(actor: str, skill_id: str, degraded: str | None) -> bool:
+    """Whether ``send_grants`` may dispatch this grant now; the only place an item becomes undeliverable (#786).
+
+    Called for each grant that survived the hosted-actor filter and the
+    capability gate, immediately before the send, because it has side effects:
+    a pending dispatch still awaiting a report it never got flags the item
+    ``unreported`` (a degraded dispatch keeps its own reason), and the first
+    call at the cap sets ``undeliverable``, logs ``link_grant_undeliverable``
+    once at WARNING and counts it. An undeliverable item is sent again only
+    when its reason is one the oracle knows of itself and the grant can now go
+    whole (``degraded is None``); a ``refused`` or ``unreported`` one waits for
+    a restart.
+    """
+    delivery = _delivery_for(actor)
+    attempts = delivery.attempts.get(skill_id)
+    if attempts is None:
+        return True
+    if _lost_a_report(delivery, skill_id):
+        attempts.reason = REASON_UNREPORTED
+    if attempts.undeliverable:
+        return attempts.reason in DEGRADED_REASONS and degraded is None
+    if not _at_cap(delivery, skill_id):
+        return True
+    attempts.undeliverable = True
+    reason = attempts.reason or REASON_UNREPORTED
+    LOGGER.warning(
+        "link_grant_undeliverable",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "skill_id": skill_id,
+            "reason": reason,
+            "hello_resends": attempts.hello_resends,
+        },
+    )
+    link_grants_undeliverable_total.labels(world=settings.world_id, reason=reason).inc()
+    return False
+
+
+def _lost_a_report(delivery: ActorDelivery, skill_id: str) -> bool:
+    """Whether a complete dispatch of ``skill_id`` is still pending on a report that never came."""
+    return any(
+        pending_id == skill_id
+        and _dispatch_of(delivery, seq).awaiting_report
+        and _dispatch_of(delivery, seq).degraded is None
+        for seq, pending_id in delivery.pending.items()
+    )
+
+
+def apply_grant_report(report: GrantReportPayload, *, hosted: bool, declared: bool) -> str:
+    """Apply one ``grant_report`` (#786) and return its disposition; every call counts once and logs one line.
+
+    ``declared`` is whether the reporting socket's latest hello listed
+    ``grant_report``, and ``hosted`` whether that connection hosts
+    ``report.actor``. The report is matched on ``(actor, skill_id,
+    grant_seq)`` against the pending dispatch it names, which must be awaiting
+    a report: anything else (a replay, a superseded dispatch, an oracle
+    restart, an ack-mode dispatch) is ``unmatched``. Only a matched report from
+    a hosting connection acts: ``applied`` settles the dispatch (``settled``,
+    or ``kept_owed`` for a degraded one) and ``refused`` keeps the item owed for
+    a complete resend at the next hello (``kept_owed``, ``link_grant_refused``).
+    """
+    delivery = _STATE.delivery.get(report.actor)
+    if not declared:
+        disposition = REPORT_UNDECLARED
+    elif delivery is None or not _awaits(delivery, report):
+        disposition = REPORT_UNMATCHED
+    elif not hosted:
+        disposition = REPORT_WRONG_HOST
+    elif report.outcome == GRANT_REPORT_APPLIED:
+        info = _settle(report.actor, delivery, report.grant_seq, via="report", watermark=None)
+        disposition = REPORT_SETTLED if info.degraded is None else REPORT_KEPT_OWED
+    else:
+        disposition = _refuse(delivery, report)
+    if disposition in _IGNORED_DISPOSITIONS:
+        LOGGER.info(
+            "link_grant_report_ignored",
+            extra={
+                **get_logging_context(),
+                "actor": report.actor,
+                "skill_id": report.skill_id,
+                "grant_seq": report.grant_seq,
+                "outcome": report.outcome,
+                "disposition": disposition,
+            },
+        )
+    link_grant_reports_total.labels(world=settings.world_id, outcome=report.outcome, disposition=disposition).inc()
+    return disposition
+
+
+def _awaits(delivery: ActorDelivery, report: GrantReportPayload) -> bool:
+    return (
+        delivery.pending.get(report.grant_seq) == report.skill_id
+        and _dispatch_of(delivery, report.grant_seq).awaiting_report
+    )
+
+
+def _refuse(delivery: ActorDelivery, report: GrantReportPayload) -> str:
+    """A matched, hosted refusal: drop the dispatch and keep the item owed as ``refused``; its count is unchanged."""
+    delivery.pending.pop(report.grant_seq)
+    delivery.dispatches.pop(report.grant_seq, None)
+    attempts = delivery.attempts.setdefault(report.skill_id, GrantAttempts())
+    attempts.reason = REASON_REFUSED
+    LOGGER.warning(
+        "link_grant_refused",
+        extra={
+            **get_logging_context(),
+            "actor": report.actor,
+            "skill_id": report.skill_id,
+            "grant_seq": report.grant_seq,
+            "reason": report.reason,
+            "hello_resends": attempts.hello_resends,
+        },
+    )
+    return REPORT_KEPT_OWED
 
 
 async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[OwedGrant]:
@@ -611,7 +888,9 @@ async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispa
             delivery = _delivery_for(row.actor)
             if row.id in delivery.sent_skill_ids:
                 continue
-            if not include_dispatched and row.id in delivery.pending.values():
+            # A tracked item (#786) goes out only at a hello, where it is
+            # resolved again and may go out complete.
+            if not include_dispatched and (row.id in delivery.pending.values() or _tracked(delivery, row.id)):
                 continue
             owed.append((row.actor, Skill.model_validate(row.skill_json)))
     # Resolved here, before `send_grants`' capability filter, because only this
@@ -619,7 +898,7 @@ async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispa
     # shape the game cannot read) is resolved, and may warn, again on each send.
     mined = {skill.trigger for _, skill in owed if skill.trigger.startswith(mining_service.MINED_ID_PREFIX)}
     documents = await resolve_mined_motifs(session, mined)
-    grants = [OwedGrant(actor, skill, _mined_document(actor, skill, documents)) for actor, skill in owed]
+    grants = [_owed_grant(actor, skill, documents) for actor, skill in owed]
     # The link's websocket route injects one session for the connection's
     # whole lifetime and then sits idle in `receive_text()` between frames, so
     # a read with no explicit commit leaves that session idle-in-transaction
@@ -633,24 +912,46 @@ async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispa
     return grants
 
 
-def _mined_document(actor: str, skill: Skill, documents: Mapping[str, AnyMotif]) -> AnyMotif | None:
+def _tracked(delivery: ActorDelivery, skill_id: str) -> bool:
+    attempts = delivery.attempts.get(skill_id)
+    return attempts is not None and attempts.reason is not None
+
+
+def _owed_grant(actor: str, skill: Skill, documents: Mapping[str, AnyMotif]) -> OwedGrant:
+    """One owed grant, its document resolved and, for a ``mined:`` trigger left without one, marked (#786).
+
+    Resolved on every call, the item at the cap included, because resolution is
+    what lets a complete grant go later; only the warning stops at the cap.
+    """
+    warn = not _at_cap(_delivery_for(actor), skill.id)
+    motif = _mined_document(actor, skill, documents, warn=warn)
+    unresolved = motif is None and skill.trigger.startswith(mining_service.MINED_ID_PREFIX)
+    return OwedGrant(actor, skill, motif, DEGRADED_MOTIF_UNRESOLVED if unresolved else None)
+
+
+def _mined_document(
+    actor: str, skill: Skill, documents: Mapping[str, AnyMotif], *, warn: bool = True
+) -> AnyMotif | None:
     """The document a grant of ``skill`` carries: its ``mined:`` trigger's, or ``None``.
 
     A shipped trigger needs none (the game ships it). A ``mined:`` trigger with
     no usable document -- no active row, a row that no longer compiles, or one
     whose document names another id -- is sent without one rather than held, so
     the skill still applies and only its trigger stays unresolved on the game;
-    that is logged ``link_grant_motif_unresolved``, never with model text.
+    that is logged ``link_grant_motif_unresolved``, never with model text,
+    unless ``warn`` is false: an item at the cap logs only its one
+    ``link_grant_undeliverable`` (#786).
     """
     if not skill.trigger.startswith(mining_service.MINED_ID_PREFIX):
         return None
     motif = documents.get(skill.trigger)
     if motif is not None and motif.id == skill.trigger:
         return motif
-    LOGGER.warning(
-        "link_grant_motif_unresolved",
-        extra={**get_logging_context(), "motif_id": skill.trigger, "actor": actor, "skill_id": skill.id},
-    )
+    if warn:
+        LOGGER.warning(
+            "link_grant_motif_unresolved",
+            extra={**get_logging_context(), "motif_id": skill.trigger, "actor": actor, "skill_id": skill.id},
+        )
     return None
 
 
