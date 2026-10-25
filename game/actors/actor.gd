@@ -236,13 +236,25 @@ var last_rest_at_ms := 0
 ## breadcrumb above is: a skill folds on the authority and nothing else, and
 ## whatever draws it draws on every peer.
 ##
-## Deliberately named apart from `last_mana_gate_fail_*` above, which is
-## verb-keyed and scoped to the four social verbs. This pair is skill-keyed and
-## answers a different question: not "was the pool too empty for this verb" but
-## "was it too empty for this verb *plus* this specific skill's own cost", which
-## refuses only that skill's fire and lets the verb resolve unchanged.
-var last_skill_fired_at_ms := 0
-var last_skill_fired_id := ""
+## `skill_fire_seq` counts every skill whose effects applied on this body, one
+## per skill rather than one per verb, and never resets for the body's life.
+## `recent_skill_fires` holds the last `EffectInterpreter.FIRE_RING_SIZE` of
+## those skill ids, oldest first. Both are stamped by `EffectInterpreter.
+## stamp_applied` when `VerbController._resolve` reaches `_apply`, so a refused
+## verb stamps nothing (#782). A counter rather than a timestamp, so a second
+## fire inside the same millisecond is still a change a peer can diff; a ring
+## rather than one id, so several skills on one verb, or several resolutions
+## between two sync ticks, all reach the peer. Both ride one synchronizer, so
+## they arrive together.
+##
+## The mana-gate pair is deliberately named apart from `last_mana_gate_fail_*`
+## above, which is verb-keyed and scoped to the four social verbs. This pair is
+## skill-keyed and answers a different question: not "was the pool too empty
+## for this verb" but "was it too empty for this verb *plus* this specific
+## skill's own cost", which refuses only that skill's fire and lets the verb
+## resolve unchanged.
+var skill_fire_seq := 0
+var recent_skill_fires := PackedStringArray()
 var last_skill_mana_gate_fail_at_ms := 0
 var last_skill_mana_gate_fail_id := ""
 
