@@ -62,8 +62,8 @@ ANSWER_STRENGTH_MIN = 1
 
 Tuning. A stored answer is always 1 to 3: one that decays to 0 is dropped,
 never stored. Written in four places: ``rotation.json``'s ``answer``, this
-module, ``contract_rotation_checks.gd`` and the answer derivation to come
-(RFC 0013 A4), which reads it from here.
+module, ``contract_rotation_checks.gd`` and the answer derivation
+(``floors/answer.py``, RFC 0013 A4), which reads it from here.
 """
 ANSWER_STRENGTH_MAX = 3
 """An answer's highest strength, inclusive: tuning, written where ``ANSWER_STRENGTH_MIN`` is."""

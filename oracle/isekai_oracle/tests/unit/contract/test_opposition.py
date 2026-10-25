@@ -4,7 +4,8 @@
 governing one. No document validates against it, so its ``const`` is pinned
 here and in the game's ``test_contract_loader.gd``, not by any schema check.
 The oracle reads the table from the contract rather than restating it: a
-doctored ``load_schema`` moves the answer.
+doctored ``load_schema`` (``tests/helpers/opposition.py``) moves the answer.
+The cached table is cleared around every unit test by ``tests/unit/conftest.py``.
 """
 
 from __future__ import annotations
@@ -16,9 +17,6 @@ import pytest
 
 from isekai_oracle.contract import common, opposition, validate
 from isekai_oracle.tests.helpers.opposition import doctored_load_schema
-
-pytestmark = pytest.mark.usefixtures("fresh_opposition_table")
-"""Every test starts and ends on a cleared table cache, so a doctored one never reaches a later test."""
 
 
 def test_the_table_has_exactly_one_row_str_to_con() -> None:

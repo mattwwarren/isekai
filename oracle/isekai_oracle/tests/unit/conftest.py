@@ -31,16 +31,13 @@ async def default_auth_user_in_org() -> None:
     """Override the parent default_auth_user_in_org fixture to be a no-op for unit tests."""
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def fresh_opposition_table() -> Iterator[None]:
-    """Clear the cached table before and after each test, so a doctored one never reaches a later test.
+    """Clear the cached opposition table before and after each test, so a doctored one never reaches a later test.
 
-    The order against ``monkeypatch`` does not matter: the parent conftest's
-    autouse fixtures already take ``monkeypatch``, so it is set up first and
-    undone last, and a clear only empties the cache, never refills it, so the
-    next read is from whatever ``load_schema`` is then in place. Not autouse:
-    a suite that doctors the opposition table (``tests/helpers/opposition.py``)
-    asks for it with ``pytest.mark.usefixtures("fresh_opposition_table")``.
+    RFC 0013 S2, proposal D-OPPOSE. Autouse, so it is set up before and torn
+    down after any ``monkeypatch`` a test requests: the after-clear runs once
+    the real ``load_schema`` is back (``tests/helpers/opposition.py`` doctors it).
     """
     opposition.opposition_table.cache_clear()
     yield

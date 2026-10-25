@@ -47,8 +47,10 @@ from isekai_oracle.floors.rotation_moves import (
     floor_moves,
     load_moves,
     normalise_lineage,
+    offered_moves_settled,
     record_lineages,
     record_shaped_floors,
+    stored_answer,
     validate_reply,
 )
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, is_stored_only
@@ -816,3 +818,43 @@ class TestAnswerIsNeverOffered:
         with_answer = _moves(ROSTER, STANDING, _lean(), ANSWER)
 
         assert floor_moves(with_answer, floor) == floor_moves(without, floor)
+
+
+class TestTheStoredAnswerReaders:
+    """RFC 0013 A4 (#802): A4 derives the answer at a wipe; this module only reads it back and judges.
+
+    ``check_moves`` keeping an answer outside the budget is pinned above
+    (``test_an_answer_is_outside_the_budget``, two offered moves beside it, and
+    ``test_the_offered_moves_still_count_against_the_budget``, three); these
+    are the two readers the wipe and the rotation job's redrive guard share.
+    """
+
+    def test_stored_answer_is_the_first_answer(self) -> None:
+        second = {**ANSWER, "verb": "block"}
+
+        found = stored_answer(_moves(ROSTER, ANSWER, second))
+
+        assert found == Answer.model_validate(ANSWER)
+
+    @pytest.mark.parametrize("moves", [[], [ROSTER], [ROSTER, STANDING, _lean()]], ids=["none", "one", "three"])
+    def test_moves_with_no_answer_have_none(self, moves: list[dict[str, JsonValue]]) -> None:
+        assert stored_answer(_moves(*moves)) is None
+
+    def test_nothing_stored_is_not_settled(self) -> None:
+        assert offered_moves_settled(None) is False
+
+    def test_a_stored_empty_reply_is_settled(self) -> None:
+        """The model said the stair grew nothing: the job's write landed."""
+        assert offered_moves_settled(()) is True
+
+    def test_an_answer_only_store_is_not_settled(self) -> None:
+        """The wipe stored the answer; the model's moves have not landed yet."""
+        assert offered_moves_settled(tuple(_moves(ANSWER))) is False
+
+    @pytest.mark.parametrize(
+        "moves",
+        [[ROSTER], [ROSTER, ANSWER], [ANSWER, STANDING]],
+        ids=["offered", "offered-then-answer", "answer-first"],
+    )
+    def test_any_offered_move_is_settled(self, moves: list[dict[str, JsonValue]]) -> None:
+        assert offered_moves_settled(tuple(_moves(*moves))) is True

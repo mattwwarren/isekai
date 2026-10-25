@@ -169,9 +169,13 @@ so its one `move` `oneOf` has four branches, but the model-facing request
 schema is still the three offered ops: the oracle derives it from the offered
 Pydantic `Rotation` (`StoredRotation` carries all four), and a model reply that
 carries an `answer` is refused as `op_outside_enum`. The prompt and its hash
-are unchanged. Deriving an answer (A4) and what a floor does with one (A5) come
-later; this ticket ships only the shape, both validators and the budget
-exclusion in `floors/rotation_moves.check_moves`.
+are unchanged. S2 shipped the shape, both validators and the budget exclusion
+in `floors/rotation_moves.check_moves`. A4 (#802, proposals D-ANSWER and
+D-KILLS, not yet in ARCHITECTURE.md) derives it: a run's first `death` close
+folds the record's `weighted_kills` (`oracle/isekai_oracle/floors/answer.py`)
+and stores one answer in `world_record.moves` for the new rotation, with no
+model call; an unreinforced answer carries forward one strength step weaker
+and is dropped at 0. What a floor does with one (A5) comes later.
 
 Rolling deploy: an oracle that predates this build fails safe on a stored
 answer. `turn.stored_moves` (`floors/turn.py`) catches the `ValidationError`,
@@ -208,8 +212,9 @@ landed: `fight.strike_opposition_multiplier`, held to
 `fixtures/strike_opposition/01_vectors.json` by
 `oracle/isekai_oracle/tests/unit/balance/test_strike_opposition_vectors.py`;
 see "The strike opposition vectors" below), and the `answer` op's derived
-`attribute` (A4, still to come). The strike multiplier's factor and any later
-row are tuning, not contract.
+`attribute` (A4, `oracle/isekai_oracle/floors/answer.py`: the attribute
+opposing the dominant killing verb's first governing attribute with a row).
+The strike multiplier's factor and any later row are tuning, not contract.
 
 ## The damage type vocabulary (RFC 0012 S1)
 

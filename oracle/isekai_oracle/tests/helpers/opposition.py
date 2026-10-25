@@ -2,12 +2,11 @@
 
 ``doctored_load_schema`` is a ``load_schema`` whose ``common`` carries a table
 of the test's choosing, so a suite can show the table is read from the contract
-rather than restated. ``opposition.opposition_table`` is cached, so a test that
-doctors it also clears the cache: ``tests/unit/conftest.py``'s
-``fresh_opposition_table`` fixture, activated with
-``pytest.mark.usefixtures("fresh_opposition_table")``. Lifted out of
-``tests/unit/contract/test_opposition.py``, which held the only copy, when the
-sim's strike (RFC 0013 A2) became the second suite to doctor the table.
+rather than restated. Shared by the table's own suite, the sim's strike (RFC
+0013 A2) and the answer derivation (A4, ``floors.answer``), so no two suites
+doctor the schema two different ways. ``opposition.opposition_table`` is cached;
+``tests/unit/conftest.py``'s autouse ``fresh_opposition_table`` clears it around
+every unit test.
 """
 
 from __future__ import annotations
