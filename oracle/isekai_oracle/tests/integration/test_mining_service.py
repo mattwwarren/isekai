@@ -1135,7 +1135,7 @@ class TestStaleActiveRow:
         serve_motif: Callable[..., StubClient],
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
-        stale = await mined_motif_row(actor(), STALE_AT_NOVEL_ID)
+        stale_id = (await mined_motif_row(actor(), STALE_AT_NOVEL_ID)).id
         client = serve_motif(json.dumps(NOVEL_DOC))
 
         with capture_logs(logging.getLogger("isekai_oracle"), logging.INFO) as records:
@@ -1144,11 +1144,10 @@ class TestStaleActiveRow:
 
         assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
         rows = await _rows_for(session, str(NOVEL_DOC["id"]))
-        assert {row.id: row.status for row in rows} == {
-            stale.id: MinedMotifStatus.DROPPED,
-            next(row.id for row in rows if row.id != stale.id): MinedMotifStatus.ACTIVE,
-        }
-        (active,) = (row for row in rows if row.status == MinedMotifStatus.ACTIVE)
+        (stale,) = (row for row in rows if row.id == stale_id)
+        (active,) = (row for row in rows if row.id != stale_id)
+        assert stale.status == MinedMotifStatus.DROPPED
+        assert active.status == MinedMotifStatus.ACTIVE
         assert compile_motif(active.document).motif.id == NOVEL_DOC["id"]
         assert "mined_motif_retired" in logged_events(records)
         assert "mined_motif_duplicate" not in logged_events(records)
@@ -1162,7 +1161,7 @@ class TestStaleActiveRow:
         serve_motif: Callable[..., StubClient],
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
-        stale = await mined_motif_row(actor(), STALE_AT_NOVEL_ID)
+        stale_id = (await mined_motif_row(actor(), STALE_AT_NOVEL_ID)).id
         invention = _serve_invention(monkeypatch, StubClient(valid_response()))
         invention_job = await _run_invention(session, actor=actor(), motif_id=NOVEL_DOC["id"])
         serve_motif(json.dumps(NOVEL_DOC))
@@ -1178,7 +1177,7 @@ class TestStaleActiveRow:
         assert invention.calls == 0
         assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
         statuses = {row.id: row.status for row in await _rows_for(session, str(NOVEL_DOC["id"]))}
-        assert statuses[stale.id] == MinedMotifStatus.DROPPED
+        assert statuses[stale_id] == MinedMotifStatus.DROPPED
         assert list(statuses.values()).count(MinedMotifStatus.ACTIVE) == 1
         assert "mined_motif_retired" not in logged_events(records)
 
@@ -1188,7 +1187,7 @@ class TestStaleActiveRow:
         serve_motif: Callable[..., StubClient],
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
-        unrelated = await mined_motif_row(actor(), STALE_WHERE_DOC)
+        unrelated_id = (await mined_motif_row(actor(), STALE_WHERE_DOC)).id
         serve_motif(json.dumps(NOVEL_DOC))
 
         job_id = await mining_service.enqueue(session, actor(), WORLD, mining_events())
@@ -1196,7 +1195,7 @@ class TestStaleActiveRow:
 
         assert (await _reload(session, job_id)).status == MiningJobStatus.ACCEPTED
         (row,) = await _rows_for(session, str(STALE_WHERE_DOC["id"]))
-        assert row.id == unrelated.id
+        assert row.id == unrelated_id
         assert row.status == MinedMotifStatus.ACTIVE
 
     async def test_the_insert_is_retried_once_only(

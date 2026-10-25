@@ -1425,6 +1425,18 @@ def mined_motif_row(session: AsyncSession) -> MinedMotifRowFactory:
     return _make
 
 
+async def mined_motif_status(session: AsyncSession, row_id: UUID) -> MinedMotifStatus:
+    """One ``mined_motif`` row's status as the table holds it now, past anything this session cached.
+
+    Takes the id, not the row: ``expire_all`` expires a held row's ``id`` too,
+    and reading it back outside an awaited call is a ``MissingGreenlet``.
+    """
+    session.expire_all()
+    row: MinedMotif | None = await session.get(MinedMotif, row_id)
+    assert row is not None
+    return row.status
+
+
 @pytest.fixture
 def stolen_claim(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> None:
     """Move the job row back to ``queued`` just before its terminal write, as a redrive reset would.

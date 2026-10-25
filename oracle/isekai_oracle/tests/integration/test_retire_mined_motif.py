@@ -12,15 +12,14 @@ import inspect
 import logging
 from collections.abc import Callable
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
+from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
-from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, _capture_statements
+from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, _capture_statements, mined_motif_status
 
 MINED_MOTIF_TABLE = "mined_motif"
 
@@ -35,50 +34,43 @@ VALID_DOC: dict[str, Any] = {
 OTHER_STALE_DOC: dict[str, Any] = {**STALE_WHERE_DOC, "id": "mined:dodge_when_moody_elsewhere"}
 
 
-async def _status(session: AsyncSession, row_id: UUID) -> MinedMotifStatus:
-    session.expire_all()
-    row = await session.get(MinedMotif, row_id)
-    assert row is not None
-    return row.status
-
-
 class TestRetire:
     async def test_a_stale_active_row_it_names_is_dropped(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
-        row = await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
+        row_id = (await mined_motif_row(actor_factory(), STALE_WHERE_DOC)).id
 
         retired = await retire_uncompilable_mined_motifs(session, [STALE_WHERE_DOC["id"]])
         await session.commit()
 
         assert retired == [STALE_WHERE_DOC["id"]]
-        assert await _status(session, row.id) == MinedMotifStatus.DROPPED
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.DROPPED
 
     async def test_a_valid_active_row_it_names_is_untouched(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
-        row = await mined_motif_row(actor_factory(), VALID_DOC)
+        row_id = (await mined_motif_row(actor_factory(), VALID_DOC)).id
 
         retired = await retire_uncompilable_mined_motifs(session, [VALID_DOC["id"]])
         await session.commit()
 
         assert retired == []
-        assert await _status(session, row.id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.ACTIVE
 
     async def test_a_stale_row_it_does_not_name_is_untouched(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
         """The narrowing that makes a sweep impossible: only the ids a caller is blocked on are judged."""
         actor = actor_factory()
-        named = await mined_motif_row(actor, STALE_WHERE_DOC)
-        unnamed = await mined_motif_row(actor, OTHER_STALE_DOC)
+        named_id = (await mined_motif_row(actor, STALE_WHERE_DOC)).id
+        unnamed_id = (await mined_motif_row(actor, OTHER_STALE_DOC)).id
 
         retired = await retire_uncompilable_mined_motifs(session, [STALE_WHERE_DOC["id"]])
         await session.commit()
 
         assert retired == [STALE_WHERE_DOC["id"]]
-        assert await _status(session, named.id) == MinedMotifStatus.DROPPED
-        assert await _status(session, unnamed.id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, named_id) == MinedMotifStatus.DROPPED
+        assert await mined_motif_status(session, unnamed_id) == MinedMotifStatus.ACTIVE
 
     async def test_no_ids_issue_no_query(
         self,
@@ -87,14 +79,14 @@ class TestRetire:
         actor_factory: Callable[[], str],
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
-        row = await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
+        row_id = (await mined_motif_row(actor_factory(), STALE_WHERE_DOC)).id
 
         with _capture_statements(engine) as log:
             retired = await retire_uncompilable_mined_motifs(session, [])
 
         assert retired == []
         assert log.matching(MINED_MOTIF_TABLE) == []
-        assert await _status(session, row.id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.ACTIVE
 
     async def test_an_already_dropped_stale_row_is_not_rewritten(
         self,
@@ -129,12 +121,12 @@ class TestTheCallerOwnsTheTransaction:
     async def test_a_rollback_undoes_the_retire(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
     ) -> None:
-        row = await mined_motif_row(actor_factory(), STALE_WHERE_DOC)
+        row_id = (await mined_motif_row(actor_factory(), STALE_WHERE_DOC)).id
 
         assert await retire_uncompilable_mined_motifs(session, [STALE_WHERE_DOC["id"]]) == [STALE_WHERE_DOC["id"]]
         await session.rollback()
 
-        assert await _status(session, row.id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.ACTIVE
 
     async def test_a_committed_retire_releases_the_id(
         self, session: AsyncSession, actor_factory: Callable[[], str], mined_motif_row: MinedMotifRowFactory
@@ -145,9 +137,9 @@ class TestTheCallerOwnsTheTransaction:
 
         await retire_uncompilable_mined_motifs(session, [STALE_WHERE_DOC["id"]])
         await session.commit()
-        replacement = await mined_motif_row(actor, VALID_DOC, motif_id=STALE_WHERE_DOC["id"])
+        replacement_id = (await mined_motif_row(actor, VALID_DOC, motif_id=STALE_WHERE_DOC["id"])).id
 
-        assert await _status(session, replacement.id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, replacement_id) == MinedMotifStatus.ACTIVE
 
     def test_the_ids_are_required(self) -> None:
         """No "every row" form exists: a caller must name the ids it is blocked on (R1).

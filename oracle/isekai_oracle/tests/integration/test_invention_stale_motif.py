@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from isekai_oracle.invention import offer_progress, service
 from isekai_oracle.invention.offer_progress import GenerationProgress
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
+from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.models.model_call import ModelCallClientKind
 from isekai_oracle.tests.helpers.invention import (
     FakeClock,
@@ -38,7 +38,7 @@ from isekai_oracle.tests.helpers.invention import (
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
-from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory
+from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, mined_motif_status
 
 STALE_ID = str(STALE_WHERE_DOC["id"])
 MISSING_ID = "mined:nobody_has_this_one"
@@ -52,13 +52,6 @@ VALID_DOC: dict[str, Any] = {
 }
 
 SERVICE_LOGGER = logging.getLogger(service.__name__)
-
-
-async def _status(session: AsyncSession, row_id: UUID) -> MinedMotifStatus:
-    session.expire_all()
-    row = await session.get(MinedMotif, row_id)
-    assert row is not None
-    return row.status
 
 
 async def _run_logged(session: AsyncSession, **crossing: object) -> tuple[UUID, list[logging.LogRecord]]:
@@ -82,7 +75,7 @@ class TestAStaleMotifFailsTheJob:
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
         actor = actor_factory()
-        row = await mined_motif_row(actor, STALE_WHERE_DOC)
+        row_id = (await mined_motif_row(actor, STALE_WHERE_DOC)).id
 
         job_id, records = await _run_logged(session, actor=actor, motif_id=STALE_ID)
 
@@ -93,7 +86,7 @@ class TestAStaleMotifFailsTheJob:
         assert job.attempts == 0
         assert stub.calls == 0
         assert await model_calls_for(session, job_id) == []
-        assert await _status(session, row.id) == MinedMotifStatus.DROPPED
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.DROPPED
         assert "invention_job_crashed" not in logged_events(records)
 
     async def test_it_logs_the_failure_with_the_jobs_context(
@@ -124,8 +117,8 @@ class TestAStaleMotifFailsTheJob:
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
         actor = actor_factory()
-        valid = await mined_motif_row(actor, VALID_DOC)
-        stale = await mined_motif_row(actor, STALE_WHERE_DOC)
+        valid_id = (await mined_motif_row(actor, VALID_DOC)).id
+        stale_id = (await mined_motif_row(actor, STALE_WHERE_DOC)).id
 
         job_id = await _run_one(session, actor=actor, motif_id=MISSING_ID)
 
@@ -134,8 +127,8 @@ class TestAStaleMotifFailsTheJob:
         assert job.error is not None
         assert MISSING_ID in job.error
         assert stub.calls == 0
-        assert await _status(session, valid.id) == MinedMotifStatus.ACTIVE
-        assert await _status(session, stale.id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, valid_id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, stale_id) == MinedMotifStatus.ACTIVE
 
     async def test_an_offer_candidate_fails_and_its_progress_marker_is_cleared(
         self,
@@ -167,7 +160,7 @@ class TestNotRedrivenAfterRestart:
     ) -> None:
         """The restart shape the ticket names: a process died with the job ``running``."""
         actor = actor_factory()
-        row = await mined_motif_row(actor, STALE_WHERE_DOC)
+        row_id = (await mined_motif_row(actor, STALE_WHERE_DOC)).id
         # ``_make_job`` rather than an inline row, as ``TestRedriveAfterRestart`` builds it: shorter by a clause.
         job_id = await _make_job(
             session,
@@ -190,7 +183,7 @@ class TestNotRedrivenAfterRestart:
         assert (await _reload(session, job_id)).status == JobStatus.FAILED
         assert stub.calls == 0
         assert await model_calls_for(session, job_id) == []
-        assert await _status(session, row.id) == MinedMotifStatus.DROPPED
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.DROPPED
 
 
 class TestALostClaim:
@@ -203,7 +196,7 @@ class TestALostClaim:
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
         actor = actor_factory()
-        row = await mined_motif_row(actor, STALE_WHERE_DOC)
+        row_id = (await mined_motif_row(actor, STALE_WHERE_DOC)).id
 
         job_id, records = await _run_logged(session, actor=actor, motif_id=STALE_ID)
 
@@ -214,7 +207,7 @@ class TestALostClaim:
         assert logged_text(record, "motif_id") == STALE_ID
         assert logged_events(records).isdisjoint({"invention_job_crashed", "invention_job_failed"})
         # The staleness is a fact about the row, not about who owns the job.
-        assert await _status(session, row.id) == MinedMotifStatus.DROPPED
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.DROPPED
         assert stub.calls == 0
 
 
@@ -235,7 +228,7 @@ class TestWriteFailures:
 
         monkeypatch.setattr(service, "retire_uncompilable_mined_motifs", broken_retire)
         actor = actor_factory()
-        row = await mined_motif_row(actor, STALE_WHERE_DOC)
+        row_id = (await mined_motif_row(actor, STALE_WHERE_DOC)).id
 
         job_id, records = await _run_logged(session, actor=actor, motif_id=STALE_ID)
 
@@ -243,7 +236,7 @@ class TestWriteFailures:
         (record,) = logged_named(records, "mined_motif_retire_failed")
         assert logged_text(record, "motif_id") == STALE_ID
         assert "invention_job_crashed" not in logged_events(records)
-        assert await _status(session, row.id) == MinedMotifStatus.ACTIVE
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.ACTIVE
         assert stub.calls == 0
 
     async def test_a_failed_terminal_write_is_left_to_the_crash_handler(
