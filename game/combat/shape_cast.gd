@@ -2,8 +2,8 @@ class_name ShapeCast
 extends RefCounted
 
 ## Where a `shape` effect stops being a document and writes the floor (RFC 0012
-## B9; D-SOURCE, D-OVERLAY and D-GAP are RFC 0012 proposals, not yet in
-## ARCHITECTURE.md). A shape rides its verb: `EffectInterpreter.effective_spec`
+## B9; D-SOURCE, D-OVERLAY and D-GAP are in ARCHITECTURE.md).
+## A shape rides its verb: `EffectInterpreter.effective_spec`
 ## collects the fired skills' shapes on the resolved verb, already
 ## proficiency-scaled, and `VerbController` hands them here straight after the
 ## verb's own Event is submitted.

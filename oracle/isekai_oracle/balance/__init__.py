@@ -3,8 +3,8 @@
 Sits after ``skills/`` -- a document is already schema-clean, clamp-clean and
 inside its power budget by the time anything here asks whether it is *fun*.
 That is pipeline order, not import order: ``skills.budget`` imports
-``balance.check`` to price a condition by its hold fraction (RFC 0012 proposal
-D-NET, not yet in ARCHITECTURE.md), and nothing here imports ``skills``, which
+``balance.check`` to price a condition by its hold fraction (D-NET in
+ARCHITECTURE.md), and nothing here imports ``skills``, which
 ``test_modeled`` holds in a fresh interpreter.
 """
 

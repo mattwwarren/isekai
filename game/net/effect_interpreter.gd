@@ -29,7 +29,7 @@ extends RefCounted
 ## `damage_type` is never folded; B4 (#700) reads
 ## it as the strike's type (`strike_damage_type`), which only a typed effect on
 ## `verb.strike.power` sets, and a type on any other target is inert, will
-## included (RFC 0012 D-TYPE, a proposal not yet in ARCHITECTURE.md).
+## included (D-TYPE in ARCHITECTURE.md).
 ##
 ## Composition order (B3, D-VERBMOD): base spec -> verb modifier -> skill effects
 ## in `SkillLedger.skills_for` order -> the per-resolution backlash and

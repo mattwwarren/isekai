@@ -21,7 +21,7 @@ What a run shaped (RFC 0012 proposal A8) is a section of its own,
 :func:`shaped_section`, never part of :func:`render_record`, so no prompt that
 reads the record moves. A9 (#705) wires it into one prompt, the rotation
 grammar's, through ``services.generation_job_service`` only, where it asks
-for a lean (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md).
+for a lean (D-LEAN in ARCHITECTURE.md).
 """
 
 from __future__ import annotations
@@ -123,8 +123,8 @@ def record_section(previous: PreviousRun | None) -> str | None:
 def shaped_section(previous: PreviousRun | None, *, heading: bool = True) -> str | None:
     """What the previous run shaped: one ``floor n`` block of ``type: count`` lines per floor.
 
-    RFC 0012 proposal A8; A9 (#705, RFC 0012 proposal D-LEAN, not yet in
-    ARCHITECTURE.md) wires it into the rotation prompt. ``None`` when there is
+    RFC 0012 A8; A9 (#705, D-LEAN in ARCHITECTURE.md)
+    wires it into the rotation prompt. ``None`` when there is
     no previous run or it shaped nothing. Floors ascend by number and types by
     name (``run_record.shaped_counts``), so neither the arrival order nor
     JSONB's key order reaches the text. Cut by ``SHAPED_LIMIT_CHARS`` with

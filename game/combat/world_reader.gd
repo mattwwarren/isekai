@@ -2,7 +2,7 @@ class_name WorldReader
 extends RefCounted
 
 ## The `world` mapping a skill's `when` reads (RFC 0012 B10; D-OVERLAY, D-READ
-## and D-TYPE are RFC 0012 proposals, not yet in ARCHITECTURE.md): the thin join
+## and D-TYPE are in ARCHITECTURE.md): the thin join
 ## between the floor overlay under a body (`FloorOverlay`, B8) and the evaluator
 ## that takes a world (`MotifMatcher.evaluate_condition`, B7). One static read,
 ## so the authority, a peer and the suites build the mapping the same way.

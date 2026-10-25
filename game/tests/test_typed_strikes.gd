@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-# Typed strikes and resistance (RFC 0012 B4, D-TYPE, an RFC 0012 proposal not yet
-# in ARCHITECTURE.md). A strike carries the type of the last typed effect on
+# Typed strikes and resistance (RFC 0012 B4, D-TYPE in ARCHITECTURE.md).
+# A strike carries the type of the last typed effect on
 # `verb.strike.power` among the skills that fired, and a landed blow's HP damage
 # is multiplied by 1 minus the target's resistance to it. Everything here runs on
 # the authority inside `VerbController.resolve` (D-AUTH), so the suite drives

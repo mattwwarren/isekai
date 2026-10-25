@@ -495,7 +495,7 @@ to `prompt_snapshot.txt` (or, with typed effects on, to
 ## Checked against the prompts — 2026-10-18, the lean op
 
 Read against `build_rotation_prompt` in `prompt.py` as changed by #705 (RFC
-0012 A9; RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md). The text read
+0012 A9; D-LEAN in ARCHITECTURE.md). The text read
 is the rendering pinned in
 `oracle/isekai_oracle/tests/fixtures/floor_gen/rotation_prompt_shaped_snapshot.txt`:
 a prompt *built* for the rotation snapshot's fixed input plus a shaped section

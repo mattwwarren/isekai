@@ -8,7 +8,7 @@ capture the test wrote from the same builder the handler calls. Every reply is
 an authored fixture (``fixtures/rotation/replies/``) or a contract fixture,
 never a capture. Whatever goes wrong, the world keeps no moves.
 
-A ``lean`` (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) is asked for
+A ``lean`` (D-LEAN in ARCHITECTURE.md) is asked for
 only when the previous run shaped something, and accepted only on a floor the
 record shows shaped: the request schema always lists it, so "no shaping, no
 lean" is the validator's.
@@ -432,7 +432,7 @@ LEAN_SENTENCE_START = 'A third kind of entry is {"op": "lean"'
 class TestALean:
     """The rotation job asks for a lean only when a run shaped.
 
-    RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md.
+    D-LEAN (ARCHITECTURE.md).
     """
 
     async def test_a_recorded_capture_from_the_same_builder_lands_the_lean(

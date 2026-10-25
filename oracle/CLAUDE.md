@@ -18,8 +18,8 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   budget nets signed effects: a per-target good-direction table
   (`budget.GOOD_DIRECTION`) marks an effect that moves its target the bad way
   as a drawback, which credits its own price back against the buffs, floored at
-  zero; an overrun scales the buff side only — RFC 0012 proposal D-NET (not yet
-  in ARCHITECTURE.md). A `when` is priced by its hold fraction `f`, the share of
+  zero; an overrun scales the buff side only — D-NET (ARCHITECTURE.md).
+  A `when` is priced by its hold fraction `f`, the share of
   baseline rounds it holds in (`balance.check.hold_fraction`, max over
   `HOLD_POLICIES`, at the validator's `difficulty_tier`): a measured condition
   spends `max(f, HOLD_FRACTION_FLOOR)` and credits `f`; an unmeasured one (an
@@ -34,8 +34,8 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   the five fields its state varies (`balance/modeled.py`); a modeled `when` no
   shipped bot ever holds at the gate tier, and every unmodeled one, is applied
   always and flags the verdict `unmodeled`, and so does a shape effect, which
-  the sim never sees (it names the verdict with the sentinel `"shape"`) — RFC
-  0012 proposal D-NET (not yet in ARCHITECTURE.md). The hold fractions are
+  the sim never sees (it names the verdict with the sentinel `"shape"`) —
+  D-NET (ARCHITECTURE.md). The hold fractions are
   cached per process; a sim retune regenerates `EXPECTED_HOLD_FRACTIONS` in
   `tests/unit/skills/test_budget_recorded_fixtures.py`.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
@@ -141,8 +141,8 @@ RFC 0012 proposal S4 adds the same kind of boundary three times: a floor's
 optional `ambient` and `resilience`, the `shape` effect form, and the
 game-to-oracle `world_shaped` link frame. The game now emits the frame from a
 `shape` effect (B9, #701, RFC 0012 proposal). Only a
-rotation's `lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in
-ARCHITECTURE.md; see the rotation grammar below) generates a floor's `ambient`
+rotation's `lean` (A9, #705, D-LEAN in ARCHITECTURE.md;
+see the rotation grammar below) generates a floor's `ambient`
 or `resilience`, through `build_remembered_floor_document`'s moves; plain
 `build_floor_document`, fill-on-read, the floor migration and the writers
 never name either floor key. A8: the oracle folds
@@ -250,7 +250,7 @@ on its next fold write while the claim row survives, so a lost weight is never
 retried; ship this build to every oracle instance before any game build with
 B2 (#799) sends the figures.
 
-RFC 0012 proposal A6 (#686, D-TICKS, not yet in ARCHITECTURE.md) is a hard
+RFC 0012 A6 (#686, D-TICKS in ARCHITECTURE.md) is a hard
 cutover, not a reader-first boundary. A simple effect's `duration` is
 `"instant"`, `"while"` or `{"turns": n}` and a chain's `window_ms` is
 `window_turns`, each in the acting body's own turns. Migration `a6d3f9c1b724`
@@ -376,7 +376,7 @@ is what the stair grows between rotations, in the contract's
 grammar (`contract/schema/rotation.json`): `roster_mix` shifts one floor's
 hostile head-count within +/-0.25, `add_standing` adds one persona on a
 floor, kin to somebody the previous run's record shows killed there, and
-`lean` (A9, #705, RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) sets
+`lean` (A9, #705, D-LEAN in ARCHITECTURE.md) sets
 one floor's `ambient` (a type, intensity 1..40) and `resilience` (0..70), at
 least one of the two and never null. The clamps are tuning
 (`contract/rotation.py`'s `LEAN_*` constants). A lean is valid only on a floor
@@ -430,8 +430,8 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   it off. Adding the `rotation` kind is the rolling-deployment boundary above;
   `world_record.moves` is migration `b7d2e4f19a83`, a hard cutover (migrate,
   then route traffic).
-- A lean's rolling deploy (A9, #705, RFC 0012 proposal D-LEAN, not yet in
-  ARCHITECTURE.md): a `lean` emits nothing on the link: its only output is
+- A lean's rolling deploy (A9, #705, D-LEAN in ARCHITECTURE.md):
+  a `lean` emits nothing on the link: its only output is
   `ambient` and `resilience` keys on a stored floor document, fetched by the
   game over HTTP (`api/floors.py`, `X-Isekai-Token`), a path with no socket
   and no `hello` state, so the capability-gate acceptance line is waived
@@ -576,8 +576,8 @@ refuses to start. Each overridden verdict logs `invention_balance_gate_recorded`
 once, at WARNING, after the terminal write lands; the event carries
 `balance_unmodeled` and `unmodeled_fields`, the union over both tiers' verdicts
 of the names the sim could not measure: `when` field names, plus the sentinel
-`"shape"` for a shape effect, which the sim never sees (RFC 0012 proposal
-D-NET, not yet in ARCHITECTURE.md). A `record`-granted skill is not
+`"shape"` for a shape effect, which the sim never sees (D-NET in
+ARCHITECTURE.md). A `record`-granted skill is not
 marked on the `skills` row; the discriminator is `invention_job.status =
 'granted' AND balance_code <> 'balance_accepted'`, and it covers `granted` rows
 only: an `offered` or `declined` row can carry an overridden verdict too. Use a

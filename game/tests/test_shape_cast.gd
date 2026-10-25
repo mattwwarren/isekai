@@ -1,8 +1,8 @@
 extends GdUnitTestSuite
 
 # A `shape` effect writes the floor overlay, bounded by the gap (RFC 0012 B9;
-# D-SOURCE, D-OVERLAY and D-GAP are RFC 0012 proposals, not yet in
-# ARCHITECTURE.md). A shape rides its verb: on a success the caster writes a
+# D-SOURCE, D-OVERLAY and D-GAP are in ARCHITECTURE.md).
+# A shape rides its verb: on a success the caster writes a
 # Euclidean disc of cells, nearest first, scaled by `GapCurve.gap(governing
 # attribute, floor resilience)`; every attempted resolution reports one
 # `world_shaped` frame per shape, `cell_count` 0 when nothing was written; a hard

@@ -98,7 +98,7 @@ SIMULATED_NOW = "simulated_now"
 BALANCE_INTERPRETS_COMPOSITIONAL_AND_WHEN = False
 """Measured, not assumed: the balance sim resolves only a ``SimpleEffect`` whose target is a
 ``PLAYER_STATS`` key, so ``duration`` and the chain, convert, aura and shape forms never move a
-simulated fight. Since RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) it evaluates a
+simulated fight. Since RFC 0012 A5 (D-NET in ARCHITECTURE.md) it evaluates a
 ``when`` per round only for the measured set: a condition over the modeled fields that some shipped
 bot holds (``balance.check.is_measured``). A ``when`` outside the measured set is applied always and
 flags the verdict ``unmodeled``, and so does a shape effect (RFC 0012 A7), which never moves a
@@ -356,7 +356,7 @@ def balance_interpretation(effects: Sequence[Effect]) -> dict[str, int]:
     ``balance_effects_condition_ignored`` counts interpreted effects carrying
     a ``when``; it keeps its pre-A5 computation under its legacy name so a
     rate compares across the A5 boundary. ``balance_effects_condition_unmodeled``
-    (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md) counts the
+    (D-NET in ARCHITECTURE.md) counts the
     interpreted effects whose ``when`` reads a field the sim does not model:
     static and tier-free, so a modeled condition no bot ever holds is not in
     it. That dynamic class shows in ``balance_unmodeled`` and in each

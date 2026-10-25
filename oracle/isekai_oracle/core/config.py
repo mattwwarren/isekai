@@ -137,7 +137,7 @@ class Settings(BaseSettings):
         description=(
             "Ask the model, after each turn of the wheel, what the stair grew (RFC 0010 A5, the rotation grammar), "
             "and, when the previous run shaped floors, how each leaned (a lean sets a later floor's ambient and "
-            "resilience; RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md); only in live model mode. Off, no "
+            "resilience; D-LEAN in ARCHITECTURE.md); only in live model mode. Off, no "
             "rotation job is queued; moves already stored, a lean included, still apply"
         ),
     )

@@ -1,6 +1,6 @@
 """What the balance sim models of an effect's ``when``, and the round it evaluates one over.
 
-RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md. The stat-level sim varies
+D-NET (ARCHITECTURE.md). The stat-level sim varies
 exactly five event-context fields from one round to the next:
 ``MODELED_CONDITION_FIELDS``. A ``when`` that reads only those is evaluated per
 simulated round. Every other ``when`` field -- the event fields the sim holds
@@ -83,7 +83,7 @@ def is_modeled(condition: Condition) -> bool:
 
 
 SHAPE_UNMODELED = EffectForm.SHAPE.value
-"""The name a shape effect flags a verdict with (RFC 0012 A7; proposal D-NET, not yet in ARCHITECTURE.md).
+"""The name a shape effect flags a verdict with (RFC 0012 A7; D-NET in ARCHITECTURE.md).
 
 A code constant, outside ``WHEN_CONDITION_FIELDS``: a shape writes terrain on
 a floor and the sim has no position model, so it never sees one.

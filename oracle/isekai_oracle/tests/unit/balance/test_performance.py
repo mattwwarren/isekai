@@ -142,7 +142,7 @@ HISTORY_KEY_CEILING = 10_000
 
 @pytest.mark.slow
 def test_a_thousand_gated_fights_finish_inside_the_budget() -> None:
-    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the per-round gate's own cost."""
+    """D-NET (ARCHITECTURE.md): the per-round gate's own cost."""
     skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.5, when=HP_LOW)])
     results: list[fight.SimResult] = []
 
