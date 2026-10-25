@@ -211,13 +211,7 @@ def _invalid_threshold_values(node: object) -> int:
         return 0
     value = node["value"]
     items = value if isinstance(value, list) else [value]
-    return sum(
-        1
-        for item in items
-        if isinstance(item, int | float)
-        and not isinstance(item, bool)
-        and not (item == 0 or item >= PERCENT_THRESHOLD_MIN)
-    )
+    return sum(1 for item in items if _is_number(item) and not (item == 0 or item >= PERCENT_THRESHOLD_MIN))
 
 
 def _rewrite_effects(effects: list[Any]) -> tuple[list[Any], _Tally]:
