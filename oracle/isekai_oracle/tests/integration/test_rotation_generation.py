@@ -22,15 +22,15 @@ import pytest
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isekai_oracle.contract.common import ActorKind, DamageType
+from isekai_oracle.contract.common import ATTRIBUTES, ActorKind, DamageType
 from isekai_oracle.contract.floor import Ambient, Floor
-from isekai_oracle.contract.rotation import StoredRotation
+from isekai_oracle.contract.rotation import Answer, StoredRotation
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.run_record import Fact
 from isekai_oracle.floors import personas, roster, turn
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
-from isekai_oracle.floors.rotation_moves import StoredMoves
+from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves, StoredMoves, floor_moves
 from isekai_oracle.floors.service import (
     default_persona_source,
     generate_floor,
@@ -73,6 +73,12 @@ LEAN: dict[str, JsonValue] = {
 SHAPED_FACTS: tuple[Fact, ...] = (*shaped(FLOOR, "heat", times=2), *shaped(FLOOR + 1, "chill"))
 """What a shaped world's previous run shaped: floor 3 by heat and floor 4 by chill (RFC 0012 proposal D-LEAN)."""
 
+ANSWER: dict[str, JsonValue] = {"op": "answer", "verb": "strike", "attribute": "con", "strength": 3, "damage_type": "heat"}
+"""A stored answer (RFC 0013 A4) at full strength and typed: a con raise and a heat raise once A5 applies it."""
+ANSWER_MOVE = Answer.model_validate(ANSWER)
+
+ANSWER_FIELDS = {"answer_strength", "answer_attribute", "answer_damage_type"}
+"""The world's answer on both moves logs (RFC 0013 A5): an int and two enum values, ``None`` where none applied."""
 APPLIED_FIELDS = {
     "world",
     "floor",
@@ -82,8 +88,9 @@ APPLIED_FIELDS = {
     "ambient_type",
     "ambient_intensity",
     "resilience",
+    *ANSWER_FIELDS,
 }
-UNAPPLIED_FIELDS = {"world", "floor", "rotation", "reason", "move_count", "error_type"}
+UNAPPLIED_FIELDS = {"world", "floor", "rotation", "reason", "move_count", "error_type", *ANSWER_FIELDS}
 
 
 def _stored(rotation: int, *moves: dict[str, JsonValue]) -> StoredMoves:
@@ -97,15 +104,34 @@ async def _turned(session: AsyncSession, prefix: str, extra_facts: Sequence[Fact
     return world
 
 
-async def _plain(session: AsyncSession, world: str, rotation: int = 1) -> Floor:
-    """The floor ``generate_floor`` builds with no moves at all, from the same builder and the same record."""
+async def _built(
+    session: AsyncSession, world: str, moves: FloorMoves, rotation: int = 1, *, stat_blocks: bool = False
+) -> Floor:
+    """The floor ``generate_floor`` builds with ``moves``, from the same builder, the same record and the same gate."""
     previous = await turn.previous_run(session, world, rotation)
     return build_remembered_floor_document(
-        personas.MintContext(FLOOR, seed_for_rotation(seed_for_world(world), rotation), rotation),
+        personas.MintContext(FLOOR, seed_for_rotation(seed_for_world(world), rotation), rotation, stat_blocks),
         world,
         default_persona_source(),
         previous,
+        moves=moves,
     )
+
+
+async def _plain(session: AsyncSession, world: str, rotation: int = 1, *, stat_blocks: bool = False) -> Floor:
+    """The floor ``generate_floor`` builds with no moves at all, gate off unless ``stat_blocks``."""
+    return await _built(session, world, NO_MOVES, rotation, stat_blocks=stat_blocks)
+
+
+async def _answered(session: AsyncSession, world: str, answer: Answer, rotation: int = 1) -> Floor:
+    """The floor ``generate_floor`` builds under ``answer`` alone, gate on (RFC 0013 A5).
+
+    Module-local, like ``_plain``, rather than shared with ``test_run_answer.py``'s
+    ``_expected_floor_zero``: this one builds ``FLOOR`` of a ``unique_world``
+    turned by ``touched_record``, that one floor 0 of the suite's one world
+    turned by a death close.
+    """
+    return await _built(session, world, FloorMoves(answer=answer), rotation, stat_blocks=True)
 
 
 async def _generate(session: AsyncSession, world: str) -> Floor:
@@ -503,3 +529,224 @@ class TestAnApplicationErrorNeverFailsTheServe:
         world_row = await world_record_row(session_maker, world)
         assert world_row is not None
         assert SENTINEL not in (world_row.moves or "")
+
+
+def _assert_answer_logged(record: logging.LogRecord) -> None:
+    """The answer's three log fields: an int and two enum values, never model text."""
+    strength = record.__dict__["answer_strength"]
+    attribute = record.__dict__["answer_attribute"]
+    damage_type = record.__dict__["answer_damage_type"]
+    assert type(strength) is int
+    assert strength == ANSWER_MOVE.strength
+    assert type(attribute) is str
+    assert attribute == "con"
+    assert attribute in ATTRIBUTES
+    assert type(damage_type) is str
+    assert damage_type == DamageType.HEAT.value
+    assert SENTINEL not in repr(record.__dict__)
+
+
+def _assert_no_answer_logged(record: logging.LogRecord) -> None:
+    assert {field: record.__dict__[field] for field in ANSWER_FIELDS} == dict.fromkeys(ANSWER_FIELDS)
+
+
+def _bodies(document: dict[str, object]) -> list[dict[str, object]]:
+    """Every spawn, persona and the boss of a stored document: where a block would sit."""
+    spawns = document["spawns"]
+    people = document["personas"]
+    assert isinstance(spawns, list)
+    assert isinstance(people, list)
+    boss = document.get("boss")
+    return [*spawns, *people, *([boss] if isinstance(boss, dict) else [])]
+
+
+@pytest.mark.usefixtures("spawn_attributes_on")
+class TestStoredAnswerApplies:
+    """RFC 0013 A5 (#803): a stored answer reaches a floor as it is generated, independent of the recheck."""
+
+    async def test_an_answer_only_store_builds_the_answered_floor(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "answered")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ANSWER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            answered = await _generate(session, world)
+        again = await _generate(session, world)
+
+        assert answered == await _answered(session, world, ANSWER_MOVE)
+        assert answered != await _plain(session, world, stat_blocks=True)
+        assert all(
+            spawn.resist is not None and DamageType.HEAT in spawn.resist
+            for spawn in answered.spawns
+            if spawn.actor_kind is ActorKind.HOSTILE
+        )
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+        assert Floor.model_validate(row.document) == answered
+        assert again == answered
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_extra_fields(applied) == APPLIED_FIELDS
+        assert logged_number(applied, "shift") == 0.0
+        assert logged_number(applied, "extra_personas") == 0
+        _assert_answer_logged(applied)
+        assert "rotation_moves_unapplied" not in logged_events(records)
+
+    async def test_an_answer_beside_a_roster_mix_and_an_add_standing_applies_all_three(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "answered-grown")
+        stored = _stored(1, ROSTER, STANDING, ANSWER)
+        await commit_world_record(session_maker, world, rotation=1, moves=stored)
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            grown = await _generate(session, world)
+
+        assert grown == await _built(session, world, floor_moves(stored.moves, FLOOR), stat_blocks=True)
+        assert grown.personas[-1].lineage == MARA
+        answered = await _answered(session, world, ANSWER_MOVE)
+        assert _hostile_total(grown) == _round_half_up(_hostile_total(answered) * 1.2)
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_number(applied, "shift") == pytest.approx(0.2)
+        assert logged_number(applied, "extra_personas") == 1
+        _assert_answer_logged(applied)
+
+    async def test_a_refused_list_keeps_the_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "answered-stranger")
+        stranger = {**STANDING, "lineage": "Oreni"}
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, stranger, ANSWER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _answered(session, world, ANSWER_MOVE)
+        assert document != await _plain(session, world, stat_blocks=True)
+        unapplied = _assert_unapplied(records, "unknown_lineage", 3)
+        assert unapplied.__dict__["error_type"] is None
+        _assert_answer_logged(unapplied)
+
+    async def test_a_list_over_the_budget_keeps_the_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "answered-over-budget")
+        await commit_world_record(
+            session_maker, world, rotation=1, moves=_stored(1, ROSTER, ROSTER, STANDING, ANSWER)
+        )
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _answered(session, world, ANSWER_MOVE)
+        _assert_answer_logged(_assert_unapplied(records, "over_budget", 4))
+
+    async def test_a_rotation_with_no_previous_run_keeps_the_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = unique_world("answered-no-previous")
+        await turn_and_commit(session_maker, world)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, ANSWER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document == await _answered(session, world, ANSWER_MOVE)
+        _assert_answer_logged(_assert_unapplied(records, "no_previous_run", 2))
+
+    async def test_an_answer_never_edits_an_already_stored_floor(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """D-FLOOR: the answer acts at generation time only."""
+        world = await _turned(session, "answered-already-stored")
+        before = await _generate(session, world)
+        stored_before = await floor_row(session, world, FLOOR, 1)
+        assert stored_before is not None
+        document_before = json.dumps(stored_before.document, sort_keys=True)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, STANDING, ANSWER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            after = await _generate(session, world)
+
+        assert after == before
+        assert records == []
+        stored_after = await floor_row(session, world, FLOOR, 1)
+        assert stored_after is not None
+        assert json.dumps(stored_after.document, sort_keys=True) == document_before
+
+    async def test_rotation_zero_never_reads_an_answer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = unique_world("answered-rotation-zero")
+        await commit_world_record(session_maker, world, rotation=0, moves=_stored(0, ROSTER, ANSWER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        seed = seed_for_world(world)
+        assert document == build_floor_document(world, FLOOR, seed, default_persona_source(), 0, stat_blocks=True)
+        assert records == []
+
+    async def test_an_application_error_drops_the_answer_with_the_moves(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """R5: the rebuild has no moves at all, so the answer goes with them and is logged as none."""
+        world = await _turned(session, "answered-application-error")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, ANSWER))
+        plain = await _plain(session, world, stat_blocks=True)
+        monkeypatch.setattr(roster, "apply_roster_shift", _raise)
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert document.model_dump(mode="json") == plain.model_dump(mode="json")
+        unapplied = _assert_unapplied(records, "application_error", 2)
+        assert logged_text(unapplied, "error_type") == "ValueError"
+        _assert_no_answer_logged(unapplied)
+
+
+@pytest.mark.usefixtures("spawn_attributes_off")
+class TestAnAnswerNeedsTheGate:
+    """R1: with ``ISEKAI_SPAWN_ATTRIBUTES`` off no part of a stored answer applies, and the floor is byte-identical.
+
+    ``spawn_attributes_off`` is requested explicitly, so this pin survives a
+    later removal of the autouse one.
+    """
+
+    async def test_an_answer_only_store_builds_the_plain_floor_and_logs_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "answer-gate-off")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ANSWER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        plain = await _plain(session, world)
+        assert document.model_dump(mode="json") == plain.model_dump(mode="json")
+        assert records == []
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+        assert all("attributes" not in body and "resist" not in body for body in _bodies(row.document))
+
+    async def test_an_answer_beside_a_roster_mix_applies_only_the_mix(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "answer-gate-off-grown")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, ANSWER))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        expected = await _built(session, world, floor_moves(_stored(1, ROSTER).moves, FLOOR))
+        assert document.model_dump(mode="json") == expected.model_dump(mode="json")
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_extra_fields(applied) == APPLIED_FIELDS
+        assert logged_number(applied, "shift") == pytest.approx(0.2)
+        _assert_no_answer_logged(applied)
+        row = await floor_row(session, world, FLOOR, 1)
+        assert row is not None
+        assert all("attributes" not in body and "resist" not in body for body in _bodies(row.document))
