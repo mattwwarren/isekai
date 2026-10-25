@@ -3,14 +3,14 @@ extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
 ## grant, death, meditate, refresh, the four offer messages, downed,
-## panel_resolved, returned, run_ended and world_shaped. Split out of
+## panel_resolved, returned, run_ended, world_shaped and grant_report. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
 ## like. Stateless: the verb list and the event/skill validators that some of
 ## these payloads need are loader state, so they arrive as arguments rather than
 ## being reached back for.
 
-## The link envelope's sixteen types live in link_message.json, not in the shared
+## The link envelope's seventeen types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them. Each spelling is
 ## defined exactly once here (#278) and every dispatch site elsewhere in the
 ## game references the constant identifier, the way `ContractBacklashChecks`'s
@@ -31,6 +31,7 @@ const TYPE_PANEL_RESOLVED := "panel_resolved"
 const TYPE_RETURNED := "returned"
 const TYPE_RUN_ENDED := "run_ended"
 const TYPE_WORLD_SHAPED := "world_shaped"
+const TYPE_GRANT_REPORT := "grant_report"
 const LINK_MESSAGE_TYPES := [
 	TYPE_HELLO,
 	TYPE_EVENT,
@@ -48,6 +49,7 @@ const LINK_MESSAGE_TYPES := [
 	TYPE_RETURNED,
 	TYPE_RUN_ENDED,
 	TYPE_WORLD_SHAPED,
+	TYPE_GRANT_REPORT,
 ]
 ## The keys of the one `panel_vocabulary` Dictionary `_validate_link_message`
 ## takes in place of three panel-only arrays, which kept it under gdlint's
@@ -97,18 +99,38 @@ const MAX_ACCOUNT_TEXT_LEN := 600
 ## game lists it), `world_shaped` that frame (the oracle lists it), `mined_motif`
 ## a grant carrying `motif`, the document of a mined trigger (the game lists
 ## it), `skill_proficiency` a refresh carrying `skills` (#784, the game lists
-## it). Closed, so a new member is itself a reader-first change; a test pins it
-## to the schema, in the schema's order.
+## it), `grant_report` the game will send a `grant_report` for every grant it is
+## sent (#786, the game lists it, and it names what a side sends rather than
+## what it reads). Closed, so a new member is itself a reader-first change; a
+## test pins it to the schema, in the schema's order.
 const CAPABILITY_SHAPE_EFFECT := "shape_effect"
 const CAPABILITY_WORLD_SHAPED := "world_shaped"
 const CAPABILITY_MINED_MOTIF := "mined_motif"
 const CAPABILITY_SKILL_PROFICIENCY := "skill_proficiency"
+const CAPABILITY_GRANT_REPORT := "grant_report"
 const LINK_CAPABILITIES := [
 	CAPABILITY_SHAPE_EFFECT,
 	CAPABILITY_WORLD_SHAPED,
 	CAPABILITY_MINED_MOTIF,
 	CAPABILITY_SKILL_PROFICIENCY,
+	CAPABILITY_GRANT_REPORT,
 ]
+## What the game did with one `grant` (#786): `applied` when it holds the skill
+## after the call, `refused` otherwise, with a closed `reason` exactly then.
+const GRANT_REPORT_APPLIED := "applied"
+const GRANT_REPORT_REFUSED := "refused"
+const GRANT_REPORT_OUTCOMES := [GRANT_REPORT_APPLIED, GRANT_REPORT_REFUSED]
+## `frame_invalid` the whole grant frame failed validation; `apply_failed` it
+## validated but the skill is not held (defensive); `motif_refused` the skill
+## applied but its mined motif document was refused, so its trigger is unresolved.
+const REASON_FRAME_INVALID := "frame_invalid"
+const REASON_APPLY_FAILED := "apply_failed"
+const REASON_MOTIF_REFUSED := "motif_refused"
+const GRANT_REPORT_REASONS := [REASON_FRAME_INVALID, REASON_APPLY_FAILED, REASON_MOTIF_REFUSED]
+## The two ways the reason rule can be broken, spelled as the oracle model's
+## error types (JSON Schema says it with `if`/`then`/`else`).
+const GRANT_REPORT_REASON_MISSING := "grant_report_reason_missing"
+const GRANT_REPORT_REASON_UNEXPECTED := "grant_report_reason_unexpected"
 ## The optional `grant` key carrying the document of the skill's mined trigger
 ## (#781), and the message a document whose `id` is not `skill.trigger` draws,
 ## spelled as the oracle model's error type.
@@ -183,6 +205,64 @@ static func _validate_link_message(
 			_validate_link_run_ended(payload, payload_where, errors)
 		TYPE_WORLD_SHAPED:
 			_validate_link_world_shaped(payload, payload_where, errors, known_damage_types)
+		TYPE_GRANT_REPORT:
+			_validate_link_grant_report(payload, payload_where, errors)
+
+
+## What the game did with one `grant` frame (#786): game to oracle only, and not
+## an Event. `actor`, `skill_id` and `grant_seq` (the oracle's own outbound seq of
+## the grant frame) name the grant; `reason` is present exactly when `outcome` is
+## `refused`, and never null. Registered as a public doc type too, so
+## `OracleLink` validates a report before it enqueues one.
+static func _validate_link_grant_report(payload: Variant, where: String, errors: Array) -> void:
+	var required := ["actor", "skill_id", "grant_seq", "outcome"]
+	if not ContractChecks.shape(payload, required, ["reason"], where, errors):
+		return
+	ContractChecks.non_empty_string(payload, "actor", where, errors)
+	ContractChecks.non_empty_string(payload, "skill_id", where, errors)
+	ContractChecks.integer(payload, "grant_seq", 1.0, where, errors)
+	ContractChecks.enum_value(payload, "outcome", GRANT_REPORT_OUTCOMES, where, errors)
+	ContractChecks.enum_value(payload, "reason", GRANT_REPORT_REASONS, where, errors)
+	var outcome: Variant = payload.get("outcome")
+	if outcome == GRANT_REPORT_REFUSED and not payload.has("reason"):
+		errors.append("%s: %s" % [where, GRANT_REPORT_REASON_MISSING])
+	elif outcome == GRANT_REPORT_APPLIED and payload.has("reason"):
+		errors.append("%s: %s" % [where, GRANT_REPORT_REASON_UNEXPECTED])
+
+
+## What a `grant_report` echoes of the grant `frame` names (#786): its `actor`,
+## its `skill.id` and its own `seq` as `grant_seq`, or `{}` when the frame cannot
+## name a grant. Trusts nothing in the frame beyond these checks, and copies
+## nothing else, so an invalid frame can still be reported on; the oracle matches
+## the three against its own pending record, so a garbled id simply fails to match.
+static func grant_report_identity(frame: Variant) -> Dictionary:
+	if not (frame is Dictionary and frame.get("type") == TYPE_GRANT):
+		return {}
+	var seq: Variant = frame.get("seq")
+	var payload: Variant = frame.get("payload")
+	if not (ContractChecks.is_integer(seq) and seq >= 1 and payload is Dictionary):
+		return {}
+	var actor: Variant = payload.get("actor")
+	var skill: Variant = payload.get("skill")
+	var skill_id: Variant = skill.get("id") if skill is Dictionary else null
+	if not (_is_name(actor) and _is_name(skill_id)):
+		return {}
+	return {"actor": actor, "skill_id": skill_id, "grant_seq": int(seq)}
+
+
+## Why a grant that validated is refused, or `""` when it applied (#786): not
+## held after the call is `apply_failed` (defensive), held with its mined motif
+## document refused is `motif_refused`. A resend of a held skill is applied.
+static func grant_refusal_reason(held: bool, motif_registered: bool) -> String:
+	if not held:
+		return REASON_APPLY_FAILED
+	if not motif_registered:
+		return REASON_MOTIF_REFUSED
+	return ""
+
+
+static func _is_name(value: Variant) -> bool:
+	return typeof(value) == TYPE_STRING and not (value as String).is_empty()
 
 
 ## A `shape` effect wrote cells on a floor (RFC 0012 proposal): game to oracle

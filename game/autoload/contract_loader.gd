@@ -208,6 +208,10 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractLinkChecks._validate_link_world_shaped(
 				clean, ContractLinkChecks.TYPE_WORLD_SHAPED, errors, _damage_types
 			)
+		ContractLinkChecks.TYPE_GRANT_REPORT:
+			ContractLinkChecks._validate_link_grant_report(
+				clean, ContractLinkChecks.TYPE_GRANT_REPORT, errors
+			)
 		_:
 			errors.append("unknown document type: %s" % doc_type)
 	return errors
