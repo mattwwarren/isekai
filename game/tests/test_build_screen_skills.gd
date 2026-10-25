@@ -69,6 +69,11 @@ func test_every_row_is_reachable_by_scrolling() -> void:
 		. is_greater(bar.page)
 	)
 	assert_int(scroll.horizontal_scroll_mode).is_equal(ScrollContainer.SCROLL_MODE_DISABLED)
+	# The wrapping label and the rows take the scroll area's width, less its bar,
+	# rather than collapsing to a word a line.
+	var usable := scroll.size.x - bar.size.x
+	assert_float(screen._content.size.x).is_equal_approx(usable, 1.0)
+	assert_float(screen.skill_rows()[0].size.x).is_equal_approx(usable, 1.0)
 	for row: Control in screen.skill_rows():
 		scroll.ensure_control_visible(row)
 		await get_tree().process_frame
