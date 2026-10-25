@@ -467,6 +467,49 @@ class TestTypedEffects:
         assert "A shape's damage_type is not read by the simulator and is not counted as a typed effect." in note
 
 
+class TestFlavorAtCap:
+    """#767: the share of parsed replies whose flavor reached the schema cap, from the one judge key."""
+
+    @staticmethod
+    def _rows() -> list[dict[str, Any]]:
+        return [
+            judged_row(MOTIF_A, flavor_at_cap=True),
+            judged_row(MOTIF_A, flavor_at_cap=False),
+            judged_row(MOTIF_B, flavor_at_cap=False),
+            judged_row(MOTIF_B),
+            judged_row(MOTIF_B, flavor_at_cap=None),
+            {"motif_id": MOTIF_A, "response": "nope", "generation_schema_valid": False, "parse_ok": False},
+        ]
+
+    def test_the_rate_counts_only_parsed_rows_that_recorded_a_boolean(self) -> None:
+        rate = aggregate(self._rows())["engine"]["flavor_at_cap"]
+
+        assert (rate["passed"], rate["evaluated"]) == (1, 3)
+        assert rate["rate"] == pytest.approx(1 / 3)
+        assert rate["wilson_95"] == evaluation_report.wilson_interval(1, 3)
+        assert rate["of_all_calls"]["calls"] == 6
+
+    def test_rows_without_the_key_are_not_recorded_never_zero(self) -> None:
+        rate = aggregate([judged_row(), judged_row(MOTIF_B, flavor_at_cap=None)])["engine"]["flavor_at_cap"]
+
+        assert rate["evaluated"] == 0
+        assert rate["passed"] == 0
+        assert rate["rate"] is None
+
+    def test_the_report_has_the_line_and_the_note(self) -> None:
+        report = evaluation_report.render_markdown(aggregate(self._rows()))
+        section = report.split("## Engine contract\n", 1)[1].split("\n\n## ", 1)[0]
+
+        assert "- flavor at the cap (a possible cut-off): 1/3 evaluated, rate 0.3333" in section
+        assert "of all calls" in section
+        assert f"- {evaluation_report.FLAVOR_CAP_NOTE}" in section
+        assert "not proof of a cut" in evaluation_report.FLAVOR_CAP_NOTE
+        assert "never zero" in evaluation_report.FLAVOR_CAP_NOTE
+
+    def test_the_schema_version_is_unchanged(self) -> None:
+        assert aggregate(self._rows())["schema_version"] == 1
+
+
 def _power_rows() -> list[dict[str, Any]]:
     return [
         judged_row(engine_power_total=0.4, engine_budget=1.5, engine_scaled_by=1.0),
