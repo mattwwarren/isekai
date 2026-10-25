@@ -63,8 +63,8 @@ func test_scalar_leaf_values_render_unchanged() -> void:
 	assert_str(_with_when({"field": "target_kind", "op": "eq", "value": "hostile"})).is_equal(
 		"verb.dodge.power +1 (target_kind eq hostile)"
 	)
-	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 0.5})).is_equal(
-		"verb.dodge.power +1 (hp_pct lt %s)" % str(0.5)
+	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 12.5})).is_equal(
+		"verb.dodge.power +1 (hp_pct lt %s)" % str(12.5)
 	)
 	assert_str(_with_when({"field": "in_combat", "op": "eq", "value": true})).is_equal(
 		"verb.dodge.power +1 (in_combat eq true)"
