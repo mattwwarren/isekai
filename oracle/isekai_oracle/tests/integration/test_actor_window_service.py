@@ -38,7 +38,7 @@ from isekai_oracle.motifs.window import MINING_WINDOW_EVENTS
 from isekai_oracle.services import actor_window_service, motif_tracker_service
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
 from isekai_oracle.tests.helpers.events import interval_ticks, make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import ForUpdateCounter
+from isekai_oracle.tests.integration.support.statements import ForUpdateCounter
 
 DODGE_STRIKE = "dodge_then_strike"
 DODGE_STRIKE_THRESHOLD = 12.0

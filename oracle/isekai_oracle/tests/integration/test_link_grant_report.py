@@ -12,7 +12,7 @@ connection, then it is undeliverable with one WARNING and one counter
 increment. A game that did not declare the member keeps the ack's old meaning.
 
 Driven over ASGI with the shared frame and log readers
-(``tests/integration/conftest.py``); nothing here calls a model (D-LLM).
+(``tests/integration/support/``); nothing here calls a model (D-LLM).
 """
 
 from __future__ import annotations
@@ -34,24 +34,25 @@ from isekai_oracle.services import link_service
 from isekai_oracle.tests.helpers.contract_fixtures import grant_report_frame, link_message_fixture
 from isekai_oracle.tests.helpers.logs import logged_extra_fields, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
-from isekai_oracle.tests.integration.conftest import (
+from isekai_oracle.tests.integration.support.grant_reports import (
     ANSWER_ACK,
     ANSWER_APPLIED,
     ANSWER_REFUSED,
     ANSWER_SILENT,
-    GrantSkillFactory,
-    LinkLogs,
-    LinkSocket,
-    MinedMotifRowFactory,
     counter_value,
+    hello_reply,
+    hello_rounds,
+)
+from isekai_oracle.tests.integration.support.link_frames import (
+    LinkLogs,
     event_frame,
     granted_ids,
     hello_frame,
-    hello_reply,
-    hello_rounds,
     of_type,
     reply_to,
 )
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, MinedMotifRowFactory
 
 CAPABLE = ["shape_effect", "mined_motif", "skill_proficiency", "grant_report"]
 """What a game that reports its grants lists on its ``hello``."""

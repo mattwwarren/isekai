@@ -84,41 +84,30 @@ from isekai_oracle.tests.helpers.invention import (
     verdict,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import (
-    BESTED,
+from isekai_oracle.tests.integration.support.bodies import BESTED, body_rows, seed_body
+from isekai_oracle.tests.integration.support.credit import _fire, _seed_vitals, _vital
+from isekai_oracle.tests.integration.support.floors import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
-    FLOOR,
-    KILLER,
-    PARAGRAPH,
-    VITALS_FLOOR,
-    GrantSkillFactory,
-    LinkSocket,
-    _fire,
-    _held,
-    _seed_vitals,
-    _taught_jobs,
-    _vital,
-    body_rows,
-    bravest_besting_frame,
-    commit_world_record,
-    damage_frame,
     floor_row,
     floor_with_bravest,
+)
+from isekai_oracle.tests.integration.support.invention import _taught_jobs, patch_accepting_balance, persona_response
+from isekai_oracle.tests.integration.support.link_frames import (
+    VITALS_FLOOR,
+    bravest_besting_frame,
+    damage_frame,
     golden_frame,
     granted_ids,
     hello_frame,
     of_type,
-    patch_accepting_balance,
-    persona_response,
     refresh_payloads,
     reply_to,
-    run_ended_payload,
-    run_row,
-    seed_body,
-    seed_run,
-    world_record_row,
 )
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.runs import FLOOR, KILLER, run_ended_payload, run_row, seed_run
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, _held
+from isekai_oracle.tests.integration.support.wheel import PARAGRAPH, commit_world_record, world_record_row
 from isekai_oracle.tests.integration.test_taunt_service import LINE as TAUNT_LINE
 from isekai_oracle.tests.integration.test_taunt_service import TAUNT_FLOOR
 

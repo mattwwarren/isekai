@@ -33,18 +33,11 @@ from isekai_oracle.services import backfill_service, run_service, taunt_service
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 from isekai_oracle.tests.helpers.logs import logged_named, logged_text
 from isekai_oracle.tests.helpers.run_records import fold_facts
-from isekai_oracle.tests.integration.conftest import (
-    LinkSocket,
-    _acked,
-    _send_all,
-    committed_claim,
-    hello_frame,
-    run_ended_payload,
-    run_row,
-    seed_run,
-    stair_section,
-    stored_record,
-)
+from isekai_oracle.tests.integration.support.credit import committed_claim
+from isekai_oracle.tests.integration.support.link_frames import hello_frame
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket, _acked, _send_all
+from isekai_oracle.tests.integration.support.runs import run_ended_payload, run_row, seed_run, stored_record
+from isekai_oracle.tests.integration.support.wheel import stair_section
 
 WORLD = settings.world_id
 PLAYER = "player:1"

@@ -52,16 +52,15 @@ from isekai_oracle.services import credit_service
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import (
-    ForUpdateCounter,
-    _capture_statements,
-    _floor_records,
+from isekai_oracle.tests.integration.support.credit import (
     _progress,
     _seed_actor_progress,
     _seed_verb,
     _seed_vitals,
     _stamps,
 )
+from isekai_oracle.tests.integration.support.floors import _floor_records
+from isekai_oracle.tests.integration.support.statements import ForUpdateCounter, _capture_statements
 
 GATE_TIMEOUT_SECONDS = 10.0
 LEDGER_STATEMENT_MARKER = "ingested_event"

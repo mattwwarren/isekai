@@ -31,7 +31,7 @@ from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker
 from isekai_oracle.services import actor_window_service
 from isekai_oracle.services.motif_tracker_service import highest_crossed, load_all, scores_for, write_through
 from isekai_oracle.tests.helpers.events import LONG_GAP_MS, make_ctx, make_event
-from isekai_oracle.tests.integration.conftest import ForUpdateCounter
+from isekai_oracle.tests.integration.support.statements import ForUpdateCounter
 
 CROWD = "crowd_intimidate"
 CROWD_THRESHOLD = 6.0

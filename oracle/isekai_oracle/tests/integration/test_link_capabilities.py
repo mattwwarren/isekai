@@ -14,7 +14,7 @@ out exhausted. Nothing here closes the socket.
 
 Driven over ASGI like ``test_link_api.py``; nothing here calls a model (D-LLM).
 The frame builders, the reply reader and the log readers live in
-``tests/integration/conftest.py``, shared with ``test_link_grant_motif.py``, and
+``tests/integration/support/``, shared with ``test_link_grant_motif.py``, and
 an owed grant is an ``OwedGrant`` (#781), read by name rather than unpacked.
 """
 
@@ -35,10 +35,8 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, world_shaped_frame
 from isekai_oracle.tests.helpers.effects import make_shape, make_simple, make_skill
-from isekai_oracle.tests.integration.conftest import (
-    GrantSkillFactory,
+from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
-    LinkSocket,
     dispatched_ids,
     event_frame,
     granted_ids,
@@ -48,6 +46,8 @@ from isekai_oracle.tests.integration.conftest import (
     reply_to,
     withheld,
 )
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 SHAPE_EFFECT = "shape_effect"
 WORLD_SHAPED = "world_shaped"

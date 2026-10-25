@@ -50,18 +50,11 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
-from isekai_oracle.tests.integration.conftest import (
-    BESTED,
-    FLOOR,
-    GrantSkillFactory,
-    _fire,
-    _job_count,
-    _seed_vitals,
-    _vital,
-    body_rows,
-    death,
-    seed_body,
-)
+from isekai_oracle.tests.integration.support.bodies import BESTED, body_rows, seed_body
+from isekai_oracle.tests.integration.support.credit import _fire, _seed_vitals, _vital
+from isekai_oracle.tests.integration.support.invention import _job_count
+from isekai_oracle.tests.integration.support.runs import FLOOR, death
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 OTHER_MOTIF = "parry_then_strike"

@@ -17,7 +17,7 @@ document can go whole, at most ``MAX_DEGRADED_HELLOS`` hello dispatches; the
 next hello marks it undeliverable with one WARNING. Nothing is held behind it.
 
 Driven over ASGI like ``test_link_capabilities.py``, with the same shared
-frame and log readers (``tests/integration/conftest.py``); the stored document
+frame and log readers (``tests/integration/support/``); the stored document
 is the repo's recorded placeholder mining reply, and nothing here calls a model
 (D-LLM).
 """
@@ -39,25 +39,21 @@ from isekai_oracle.services import link_service
 from isekai_oracle.tests.helpers.effects import make_simple, make_skill
 from isekai_oracle.tests.helpers.logs import logged_extra_fields, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
-from isekai_oracle.tests.integration.conftest import (
-    ANSWER_ACK,
-    GrantSkillFactory,
+from isekai_oracle.tests.integration.support.grant_reports import ANSWER_ACK, counter_value, hello_reply, hello_rounds
+from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
-    LinkSocket,
-    MinedMotifRowFactory,
-    _capture_statements,
-    counter_value,
     dispatched_ids,
     event_frame,
     granted_ids,
     hello_frame,
-    hello_reply,
-    hello_rounds,
     of_type,
     proficiency_withheld,
     reply_to,
     withheld,
 )
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, MinedMotifRowFactory
+from isekai_oracle.tests.integration.support.statements import _capture_statements
 
 MINED_MOTIF = "mined_motif"
 SHAPE_EFFECT = "shape_effect"

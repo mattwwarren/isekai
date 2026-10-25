@@ -20,7 +20,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import _make_job
-from isekai_oracle.tests.integration.conftest import PROMPT_HASH, GrantSkillFactory
+from isekai_oracle.tests.integration.support.skills import PROMPT_HASH, GrantSkillFactory
 
 pytestmark = pytest.mark.asyncio
 

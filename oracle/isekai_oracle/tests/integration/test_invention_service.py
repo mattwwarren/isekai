@@ -69,7 +69,8 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire
+from isekai_oracle.tests.integration.support.credit import _fire
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 GRANTABLE_MOTIF = "dodge_then_strike"
 MALFORMED_MOTIF = "parry_then_strike"

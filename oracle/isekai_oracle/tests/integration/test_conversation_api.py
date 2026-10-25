@@ -25,7 +25,8 @@ from isekai_oracle.models.model_call import ModelCall, ModelCallKind, ModelCallO
 from isekai_oracle.motifs.run_summary import floor_section
 from isekai_oracle.services import conversation_service
 from isekai_oracle.tests.helpers.invention import StubClient, prompt_system_and_user
-from isekai_oracle.tests.integration.conftest import touched_record, turn_and_commit
+from isekai_oracle.tests.integration.support.runs import touched_record
+from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 
 pytestmark = pytest.mark.asyncio
 

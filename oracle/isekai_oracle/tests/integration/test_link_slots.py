@@ -34,27 +34,20 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
     death_to_refresh_scenario,
     payload_of,
 )
-from isekai_oracle.tests.integration.conftest import (
-    BESTED,
-    BRAVEST_ACTOR,
-    OPEN,
-    GrantSkillFactory,
-    LinkSocket,
-    _held,
-    _seed_actor_progress,
-    _seed_vitals,
+from isekai_oracle.tests.integration.support.bodies import BESTED, OPEN, body_rows, seed_body, slot_purchase_rows
+from isekai_oracle.tests.integration.support.credit import _seed_actor_progress, _seed_vitals
+from isekai_oracle.tests.integration.support.floors import BRAVEST_ACTOR, floor_with_bravest
+from isekai_oracle.tests.integration.support.link_frames import (
     ack_then_refresh,
-    body_rows,
     bravest_besting_frame,
     damage_frame,
-    floor_with_bravest,
     golden_frame,
     hello_frame,
     next_is_hello,
     refresh_payloads,
-    seed_body,
-    slot_purchase_rows,
 )
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, _held
 
 PLAYER = "player:1"
 """The actor every golden death fixture (37, 38, 53) names."""

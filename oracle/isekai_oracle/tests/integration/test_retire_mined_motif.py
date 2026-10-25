@@ -22,7 +22,8 @@ from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
-from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, _capture_statements, mined_motif_status
+from isekai_oracle.tests.integration.support.skills import MinedMotifRowFactory, mined_motif_status
+from isekai_oracle.tests.integration.support.statements import _capture_statements
 
 MINED_MOTIF_TABLE = "mined_motif"
 

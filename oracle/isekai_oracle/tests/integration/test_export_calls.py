@@ -43,7 +43,7 @@ from isekai_oracle.tests.helpers.invention import (
     persist_model_call,
     valid_response,
 )
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 SPEC = ModelCallSpec(client_kind=ModelCallClientKind.LIVE)
 REPO_ROOT = Path(__file__).resolve().parents[4]

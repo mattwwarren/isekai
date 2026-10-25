@@ -22,7 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import turn
-from isekai_oracle.tests.integration.conftest import _capture_statements, die
+from isekai_oracle.tests.integration.support.runs import die
+from isekai_oracle.tests.integration.support.statements import _capture_statements
 
 TURN_INDEX_NAME = "ix_activity_log_world_rotation"
 """Spelled out, not imported from the model, so renaming the model's constant cannot make the test pass by itself."""

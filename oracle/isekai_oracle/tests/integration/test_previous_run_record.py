@@ -30,14 +30,8 @@ from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
 from isekai_oracle.tests.helpers.run_records import fold_facts
-from isekai_oracle.tests.integration.conftest import (
-    KILLER,
-    die,
-    run_ended_payload,
-    run_row,
-    seed_run,
-    turn_and_commit,
-)
+from isekai_oracle.tests.integration.support.runs import KILLER, die, run_ended_payload, run_row, seed_run
+from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 
 OTHER_WORLD = "another-world"
 

@@ -53,21 +53,25 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
-from isekai_oracle.tests.integration.conftest import (
+from isekai_oracle.tests.integration.support.floors import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
     BRAVEST_FLOOR,
+    floor_with_bravest,
+)
+from isekai_oracle.tests.integration.support.invention import persona_response
+from isekai_oracle.tests.integration.support.runs import (
     FLOOR,
     KILLER,
-    PARAGRAPH,
     T_MS,
-    commit_world_record,
     death,
-    floor_with_bravest,
-    persona_response,
     run_ended_payload,
     run_row,
     seed_run,
+)
+from isekai_oracle.tests.integration.support.wheel import (
+    PARAGRAPH,
+    commit_world_record,
     turn_and_commit,
     world_record_row,
 )

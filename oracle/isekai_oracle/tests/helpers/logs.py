@@ -64,6 +64,15 @@ def logged_extra_fields(record: logging.LogRecord) -> set[str]:
     return set(record.__dict__) - _STANDARD_RECORD_FIELDS - set(get_logging_context())
 
 
+def extra_log_fields(record: logging.LogRecord) -> set[str]:
+    """Every ``extra`` key a log line carried, ``get_logging_context()``'s included.
+
+    For asserting a line's field set exactly. ``logged_extra_fields``, above,
+    is the variant that also drops the context keys.
+    """
+    return set(record.__dict__) - _STANDARD_RECORD_FIELDS
+
+
 def logged_text(record: logging.LogRecord, field: str) -> str:
     """One string ``extra`` field off a record.
 

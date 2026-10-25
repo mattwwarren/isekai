@@ -25,18 +25,16 @@ from isekai_oracle.services.credit_service import ingest
 from isekai_oracle.services.retention_service import PruneOptions, PruneReport, StaleActor, prune_stale_actors
 from isekai_oracle.tests.helpers import capture_logs, make_ctx, make_event
 from isekai_oracle.tests.helpers.logs import logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import (
-    ForUpdateCounter,
-    _capture_statements,
-    _floor_records,
+from isekai_oracle.tests.integration.support.credit import (
     _progress,
     _seed_actor_progress,
     _seed_verb,
     _seed_vitals,
     _seed_window,
     _stamps,
-    _stored_document,
 )
+from isekai_oracle.tests.integration.support.floors import _floor_records, _stored_document
+from isekai_oracle.tests.integration.support.statements import ForUpdateCounter, _capture_statements
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
 STALE = NOW - timedelta(days=31)

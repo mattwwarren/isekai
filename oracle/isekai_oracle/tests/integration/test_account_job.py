@@ -47,15 +47,12 @@ from isekai_oracle.tests.helpers.logs import (
     logged_named,
     logged_text,
 )
-from isekai_oracle.tests.integration.conftest import (
-    KILLER,
+from isekai_oracle.tests.integration.support.invention import persona_response
+from isekai_oracle.tests.integration.support.runs import KILLER, die, run_ended_payload, seed_run
+from isekai_oracle.tests.integration.support.wheel import (
     MARA,
     PARAGRAPH,
     commit_world_record,
-    die,
-    persona_response,
-    run_ended_payload,
-    seed_run,
     stair_section,
     turn_and_commit,
     turn_and_queue,

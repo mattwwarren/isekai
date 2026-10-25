@@ -34,7 +34,9 @@ from isekai_oracle.tests.helpers.invention import (
     model_calls_for,
     verdict,
 )
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory, _fire, _job_count
+from isekai_oracle.tests.integration.support.credit import _fire
+from isekai_oracle.tests.integration.support.invention import _job_count
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 
 @pytest.fixture(autouse=True)

@@ -67,7 +67,7 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.helpers.mining import mining_events
 from isekai_oracle.tests.helpers.motifs import frequency_document
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 PARRY_THEN_STRIKE = "parry_then_strike"

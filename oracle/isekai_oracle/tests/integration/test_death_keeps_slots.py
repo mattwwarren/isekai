@@ -36,21 +36,12 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
-from isekai_oracle.tests.integration.conftest import (
-    BESTED,
-    BRAVEST_EVENT_ID,
-    FLOOR,
-    GrantSkillFactory,
-    _capture_statements,
-    _held,
-    _seed_vitals,
-    _vital,
-    body_rows,
-    committed_claim,
-    death,
-    seed_body,
-    slot_purchase_rows,
-)
+from isekai_oracle.tests.integration.support.bodies import BESTED, body_rows, seed_body, slot_purchase_rows
+from isekai_oracle.tests.integration.support.credit import _seed_vitals, _vital, committed_claim
+from isekai_oracle.tests.integration.support.floors import BRAVEST_EVENT_ID
+from isekai_oracle.tests.integration.support.runs import FLOOR, death
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, _held
+from isekai_oracle.tests.integration.support.statements import _capture_statements
 
 ActorFactory = Callable[[], str]
 

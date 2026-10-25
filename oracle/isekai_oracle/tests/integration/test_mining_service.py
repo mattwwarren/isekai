@@ -51,7 +51,7 @@ from isekai_oracle.tests.helpers.mining import (
     mining_response,
 )
 from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
-from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory
+from isekai_oracle.tests.integration.support.skills import MinedMotifRowFactory
 
 WORLD = "mining-world"
 

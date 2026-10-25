@@ -62,10 +62,10 @@ from isekai_oracle.tests.helpers.logs import (
     logged_text,
 )
 from isekai_oracle.tests.helpers.run_records import shaped
-from isekai_oracle.tests.integration.conftest import (
+from isekai_oracle.tests.integration.support.invention import persona_response
+from isekai_oracle.tests.integration.support.wheel import (
     PARAGRAPH,
     commit_world_record,
-    persona_response,
     rotation_reply,
     stair_section,
     turn_and_commit,
