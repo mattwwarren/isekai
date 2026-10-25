@@ -3,6 +3,9 @@
 Every required field carries a valid default so a test names only the fields it
 cares about. Overrides are merged as raw values and validated by Pydantic, so a
 bad override fails the same way a bad wire document would.
+
+``opposed_arena`` is the one builder for a sim arena whose strike reads the
+opposition (RFC 0013 A2): a body's ``str`` against an enemy's ``con``.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from isekai_oracle.balance import stats
 from isekai_oracle.contract.common import WORLD_SCALE_MAX, DamageType, EffectForm, EffectOp
 from isekai_oracle.contract.effect import (
     SHAPE_DURATION_TICKS_MAX,
@@ -114,6 +118,29 @@ def make_simple(**overrides: object) -> SimpleEffect:
 def typed_and_untyped(damage_type: str = "heat", **overrides: object) -> tuple[SimpleEffect, SimpleEffect]:
     """A typed simple effect and its untyped twin, equal in every other field (RFC 0012 A3)."""
     return make_simple(damage_type=damage_type, **overrides), make_simple(**overrides)
+
+
+def opposed_arena(
+    str_: float,
+    con: float | None,
+    effects: Sequence[Effect] | None = None,
+    *,
+    tier: int = 0,
+    enemy_resist: Mapping[DamageType, float] | None = None,
+) -> stats.Arena:
+    """A fight of a body with ``str_`` against an enemy with ``con`` (RFC 0013 A2); ``con=None`` is no attribute block.
+
+    Both blocks are the neutral six with the one attribute overridden, so the
+    real opposition lookup runs over a whole body, built through
+    ``stats.arena_for`` as a direct caller builds one.
+    """
+    return stats.arena_for(
+        effects,
+        tier,
+        attributes={**stats.NEUTRAL_ATTRIBUTES, "str": str_},
+        enemy_resist=enemy_resist,
+        enemy_attributes=None if con is None else {**stats.NEUTRAL_ATTRIBUTES, "con": con},
+    )
 
 
 def make_chain(**overrides: object) -> ChainEffect:
