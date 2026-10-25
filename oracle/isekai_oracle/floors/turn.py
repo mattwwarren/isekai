@@ -40,6 +40,18 @@ the account's compare-and-set, tagged with the job's rotation, and
 ``stored_moves`` reads them for that rotation's floor generation. ``reset``
 clears them with the account.
 
+**The answer** (RFC 0013 A4, proposal D-ANSWER, not yet in ARCHITECTURE.md).
+A turn with a run (a ``death`` close's) also settles the world's answer to the
+wipe, with no model call and under neither gate: ``_settle_answer`` reads the
+run's record and the previous rotation's stored answer, derives the new one
+(``floors.answer.next_answer``: a fresh derivation whole, else the previous one
+step weaker) and writes it as the new rotation's moves, all inside one
+savepoint with the catch outside it, so a failed read or write logs
+``world_answer_failed`` and the turn still commits. The stored answer is logged
+as ``world_answer_stored`` by ``log_turned``, after the commit. ``apply_moves``
+carries it beside the model's moves when the rotation job lands. A command
+turn neither derives nor carries.
+
 **Who may wait.** Three readers, and only one of them waits:
 
 * ``peek_rotation`` -- one SELECT; no row is ``(0, False)``.
@@ -113,12 +125,12 @@ from sqlalchemy.sql import Executable
 from sqlmodel import col
 
 from isekai_oracle.contract.link_message import Account
-from isekai_oracle.contract.rotation import RotationMove
+from isekai_oracle.contract.rotation import Answer, RotationMove
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record
-from isekai_oracle.floors import rotation_moves
+from isekai_oracle.floors import answer, rotation_moves
 from isekai_oracle.models.activity_log import (
     DETAILS_OPERATION,
     DETAILS_ROTATION,
@@ -186,7 +198,10 @@ class TurnOutcome:
 
     ``run`` is the run that turned it (``None`` for a command turn), and
     ``jobs`` the generation jobs the turn's hook enqueued in its transaction,
-    for the caller to start once that transaction has committed.
+    for the caller to start once that transaction has committed. ``answer``
+    is the answer the turn stored for the new rotation (RFC 0013 A4), and
+    ``answer_carried`` whether it was the previous one decayed rather than
+    freshly derived; ``log_turned`` reports both after the commit.
     """
 
     world: str
@@ -194,6 +209,8 @@ class TurnOutcome:
     rotation: int
     run: str | None = None
     jobs: tuple[UUID, ...] = ()
+    answer: Answer | None = None
+    answer_carried: bool = False
 
 
 class WriteOutcome(enum.StrEnum):
@@ -460,7 +477,8 @@ async def stored_moves(session: AsyncSession, world: str, rotation: int) -> tupl
     grew nothing. A value that will not read back logs
     ``rotation_moves_unreadable`` (counts only, never the stored text) and is
     ``None``, because a floor read must not fail over it. A SQL error is not
-    caught: it propagates like ``previous_run``'s.
+    caught: it propagates like ``previous_run``'s, which is why the turn's
+    answer step reads it inside its savepoint (``_settle_answer``).
     """
     stored: str | None = (
         await session.execute(select(col(WorldRecord.moves)).where(col(WorldRecord.world) == world))
@@ -484,22 +502,28 @@ async def stored_moves(session: AsyncSession, world: str, rotation: int) -> tupl
 async def apply_moves(session: AsyncSession, world: str, rotation: int, moves: Sequence[RotationMove]) -> WriteOutcome:
     """Write ``moves`` as ``world``'s moves for ``rotation``, only while the world is still at it. Commits.
 
-    ``apply_account``'s compare-and-set (RFC 0010 A5): one ``UPDATE ... WHERE
-    rotation = :rotation RETURNING``, so a late job for an earlier turn never
-    writes over a later one, and no row back is ``SUPERSEDED`` with nothing
-    written. Only ``moves`` moves. ``moves`` must already have passed
-    ``rotation_moves.validate_reply`` (the job validates it first); the stored
-    value is tagged with ``rotation`` so a floor of a later rotation never
-    reads it. Logs ``rotation_moves_stored`` once it lands.
+    ``apply_account``'s compare-and-set (RFC 0010 A5), through ``_store_moves``:
+    one ``UPDATE ... WHERE rotation = :rotation RETURNING``, so a late job for
+    an earlier turn never writes over a later one, and no row back is
+    ``SUPERSEDED`` with nothing written. Only ``moves`` moves. ``moves`` must
+    already have passed ``rotation_moves.validate_reply`` (the job validates it
+    first); the stored value is tagged with ``rotation`` so a floor of a later
+    rotation never reads it. Logs ``rotation_moves_stored`` once it lands, with
+    ``move_count`` the offered moves.
+
+    The wipe stores the rotation's answer before this job runs (RFC 0013 A4),
+    so the write keeps it: the world row is locked first (``SELECT ... FOR
+    UPDATE``, rank 8 of ``db/LOCK_ORDER.md``, the only lock this transaction
+    takes), the stored value read back through ``stored_moves``, and an answer
+    tagged with ``rotation`` written after ``moves`` -- unless ``moves`` already
+    carry one, which are written as given.
     """
-    landed = await session.execute(
-        update(WorldRecord)
-        .where(col(WorldRecord.world) == world, col(WorldRecord.rotation) == rotation)
-        .values(moves=rotation_moves.dump_moves(rotation, moves))
-        .returning(col(WorldRecord.world))
-        .execution_options(synchronize_session=False)
-    )
-    applied = landed.first() is not None
+    await session.execute(select(col(WorldRecord.rotation)).where(col(WorldRecord.world) == world).with_for_update())
+    stored = await stored_moves(session, world, rotation)
+    kept = None
+    if stored is not None and rotation_moves.stored_answer(moves) is None:
+        kept = rotation_moves.stored_answer(stored)
+    applied = await _store_moves(session, world, rotation, [*moves] if kept is None else [*moves, kept])
     await session.commit()
     if not applied:
         return WriteOutcome.SUPERSEDED
@@ -508,6 +532,97 @@ async def apply_moves(session: AsyncSession, world: str, rotation: int, moves: S
         extra={**get_logging_context(), "world": world, "rotation": rotation, "move_count": len(moves)},
     )
     return WriteOutcome.APPLIED
+
+
+async def _store_moves(session: AsyncSession, world: str, rotation: int, moves: Sequence[RotationMove]) -> bool:
+    """Write ``moves`` tagged with ``rotation`` while the world is still at it; whether a row came back. No commit.
+
+    The compare-and-set both ``apply_moves`` and the turn's answer step
+    (``_settle_answer``) write through: the row lock and the check in one
+    ``UPDATE ... WHERE rotation = :rotation RETURNING``.
+    """
+    landed = await session.execute(
+        update(WorldRecord)
+        .where(col(WorldRecord.world) == world, col(WorldRecord.rotation) == rotation)
+        .values(moves=rotation_moves.dump_moves(rotation, moves))
+        .returning(col(WorldRecord.world))
+        .execution_options(synchronize_session=False)
+    )
+    return landed.first() is not None
+
+
+async def _read_run_record(session: AsyncSession, outcome: TurnOutcome) -> run_record.RunRecord | None:
+    """The turning run's record, or ``None`` with no run, no row, or a record that will not read. No lock.
+
+    One SELECT of ``Run.record``; ``close_run`` already holds the run's row
+    lock, so the record is the one every fold before the close committed. A
+    broken record logs ``world_answer_record_unreadable`` (counts only, never
+    the stored text) and reads as none, so the previous answer decays; the
+    name is not ``previous_run``'s ``previous_run_unreadable``.
+    """
+    if outcome.run is None:
+        return None
+    raw: dict[str, object] | None = (
+        await session.execute(
+            select(col(Run.record)).where(col(Run.world) == outcome.world, col(Run.run_id) == outcome.run)
+        )
+    ).scalar_one_or_none()
+    if raw is None:
+        return None
+    try:
+        return run_record.load(raw)
+    except ValidationError as exc:
+        # Counts only: ``str(exc)`` and ``exc.errors()`` echo the stored record back.
+        LOGGER.warning(
+            "world_answer_record_unreadable",
+            extra={
+                **get_logging_context(),
+                "world": outcome.world,
+                "rotation": outcome.rotation,
+                "run": outcome.run,
+                "error_count": exc.error_count(),
+            },
+        )
+        return None
+
+
+async def _settle_answer(session: AsyncSession, outcome: TurnOutcome) -> answer.SettledAnswer | None:
+    """Derive the new rotation's answer and store it as the rotation's moves (RFC 0013 A4). Never raises, no commit.
+
+    ``_enqueue_turn_job``'s shape on the host session: every statement --
+    the record's SELECT, the previous answer's SELECT (``stored_moves`` lets a
+    SQL error propagate) and the write -- runs inside one savepoint, with the
+    ``try`` outside it. Postgres aborts a transaction after a failed statement,
+    so a Python ``try`` alone would not do; here a failure rolls back to the
+    savepoint, logs ``world_answer_failed`` and costs at most this one answer,
+    and the turn commits. Nothing stored when nothing derives or carries: the
+    column keeps a value tagged with an older rotation, which no reader of the
+    new one sees. The world row is already locked by ``turn_world``'s UPDATE,
+    so the compare-and-set always lands.
+    """
+    try:
+        async with session.begin_nested():
+            record = await _read_run_record(session, outcome)
+            previous = rotation_moves.stored_answer(await stored_moves(session, outcome.world, outcome.previous) or ())
+            settled = answer.next_answer(record, previous)
+            if settled is not None and not await _store_moves(
+                session, outcome.world, outcome.rotation, [settled.answer]
+            ):
+                settled = None
+    except Exception as exc:
+        LOGGER.exception(
+            "world_answer_failed",
+            extra={
+                **get_logging_context(),
+                "world": outcome.world,
+                "rotation": outcome.rotation,
+                "run": outcome.run,
+                "error_type": type(exc).__name__,
+            },
+        )
+        return None
+    else:
+        return settled
 
 
 def model_jobs_on() -> bool:
@@ -666,6 +781,13 @@ async def turn_world(
     (``jobs``); the caller starts them only after its own commit. A hook that
     raised would roll back the close, the rotation raise and the flag together;
     neither hook (the account's, the rotation grammar's) raises.
+
+    A turn with a ``run`` then settles the world's answer (RFC 0013 A4,
+    ``_settle_answer``) before the audit row is staged, behind its own
+    savepoint, so it never raises either; the outcome carries what it stored
+    (``answer``, ``answer_carried``). The run's death close is the only
+    production caller with a run; a command turn (``run=None``) neither
+    derives nor carries.
     """
     await _ensure_row(session, world)
     raised = await session.execute(
@@ -690,6 +812,10 @@ async def turn_world(
         .values(turning=False)
         .execution_options(synchronize_session=False)
     )
+    if run is not None:
+        settled = await _settle_answer(session, outcome)
+        if settled is not None:
+            outcome = dataclasses.replace(outcome, answer=settled.answer, answer_carried=settled.carried)
     _add_rotation_audit(
         session,
         operation=OPERATION_TURN,
@@ -762,7 +888,12 @@ def _add_rotation_audit(
 
 
 def log_turned(outcome: TurnOutcome, *, source: str, run: str | None = None) -> None:
-    """``world_turned``, after the turn's transaction has committed."""
+    """``world_turned``, after the turn's transaction has committed, then ``world_answer_stored`` if it stored one.
+
+    The answer is logged here, not where it is written, so the event never
+    claims an answer the close's commit did not make durable (RFC 0013 A4).
+    Enums, ints and a bool only.
+    """
     LOGGER.info(
         "world_turned",
         extra={
@@ -772,6 +903,23 @@ def log_turned(outcome: TurnOutcome, *, source: str, run: str | None = None) -> 
             "run": run,
             "previous_rotation": outcome.previous,
             "rotation": outcome.rotation,
+        },
+    )
+    stored = outcome.answer
+    if stored is None:
+        return
+    LOGGER.info(
+        "world_answer_stored",
+        extra={
+            **get_logging_context(),
+            "verb": stored.verb.value,
+            "attribute": stored.attribute,
+            "strength": stored.strength,
+            "damage_type": None if stored.damage_type is None else stored.damage_type.value,
+            "carried": outcome.answer_carried,
+            "rotation": outcome.rotation,
+            "world": outcome.world,
+            "run": outcome.run,
         },
     )
 
