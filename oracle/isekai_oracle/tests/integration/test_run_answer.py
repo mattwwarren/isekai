@@ -324,7 +324,7 @@ class TestTheAnswerAndTheModelsMoves:
     async def test_a_floor_under_an_answer_only_rotation_serves_with_no_unapplied_warning(
         self, session: AsyncSession
     ) -> None:
-        """Floor 1, generated after the close: floor 0 is built by the close itself (see ``TestTheAnswerReachesFloorZero``)."""
+        """Floor 1, generated after the close; ``TestTheAnswerReachesFloorZero`` covers floor 0."""
         await die(session, RUN, record=_record(STAIR, CORE_FACTS))
         assert await turn.stored_moves(session, WORLD, 1) == (CORE_ANSWER,)
 
@@ -353,7 +353,7 @@ async def _expected_floor_zero(session: AsyncSession, moves: FloorMoves, *, stat
 
 
 class TestTheAnswerReachesFloorZero:
-    """RFC 0013 A5 (#803): the close stores the answer before it builds the new rotation's floor 0, so floor 0 takes it.
+    """RFC 0013 A5 (#803): the close stores the answer before it builds the next rotation's floor 0, which takes it.
 
     Under the producer gate only (R1): with ``ISEKAI_SPAWN_ATTRIBUTES`` off the
     floor is the one built with no moves at all.
@@ -382,9 +382,11 @@ class TestTheAnswerReachesFloorZero:
             assert spawn.attributes.con == min(
                 ATTRIBUTE_SCALE_MAX, plain["attributes"].con + stat_block.ANSWER_ATTRIBUTE_STEP * CORE_ANSWER.strength
             )
-            assert spawn.resist[DamageType.SHOCK] == plain.get("resist", {}).get(
-                DamageType.SHOCK, 0.0
-            ) + stat_block.ANSWER_RESIST_STEP * CORE_ANSWER.strength
+            assert (
+                spawn.resist[DamageType.SHOCK]
+                == plain.get("resist", {}).get(DamageType.SHOCK, 0.0)
+                + stat_block.ANSWER_RESIST_STEP * CORE_ANSWER.strength
+            )
         assert asked == []
 
     @pytest.mark.usefixtures("spawn_attributes_off")

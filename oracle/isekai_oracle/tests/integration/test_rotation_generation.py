@@ -73,7 +73,13 @@ LEAN: dict[str, JsonValue] = {
 SHAPED_FACTS: tuple[Fact, ...] = (*shaped(FLOOR, "heat", times=2), *shaped(FLOOR + 1, "chill"))
 """What a shaped world's previous run shaped: floor 3 by heat and floor 4 by chill (RFC 0012 proposal D-LEAN)."""
 
-ANSWER: dict[str, JsonValue] = {"op": "answer", "verb": "strike", "attribute": "con", "strength": 3, "damage_type": "heat"}
+ANSWER: dict[str, JsonValue] = {
+    "op": "answer",
+    "verb": "strike",
+    "attribute": "con",
+    "strength": 3,
+    "damage_type": "heat",
+}
 """A stored answer (RFC 0013 A4) at full strength and typed: a con raise and a heat raise once A5 applies it."""
 ANSWER_MOVE = Answer.model_validate(ANSWER)
 
@@ -631,9 +637,7 @@ class TestStoredAnswerApplies:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         world = await _turned(session, "answered-over-budget")
-        await commit_world_record(
-            session_maker, world, rotation=1, moves=_stored(1, ROSTER, ROSTER, STANDING, ANSWER)
-        )
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, ROSTER, ROSTER, STANDING, ANSWER))
 
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)

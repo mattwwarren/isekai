@@ -134,6 +134,10 @@ def build_remembered_floor_document(
 
     ``context.stat_blocks`` puts an attribute block on every hostile, the boss
     and every persona and her spawn (RFC 0012 A2); off, none of them carries one.
+    ``moves.answer``, the world's answer (RFC 0013 A5), applies only with it:
+    it tilts the chambers' archetypes and raises the hostiles' and the boss's
+    blocks (``roster.generate_roster``), before any shift scales the counts.
+    Off, it is ignored whole and the floor is the one built without it.
 
     The rumor pool is built before the personas because a persona holds rumor
     ids drawn from its own floor's pool -- there is nothing else for it to hold.
@@ -143,7 +147,7 @@ def build_remembered_floor_document(
     """
     floor, seed, rotation = context.floor, context.seed, context.rotation
     graph = layout.generate_layout(floor, seed)
-    hostiles, boss = roster.generate_roster(floor, seed, graph, stat_blocks=context.stat_blocks)
+    hostiles, boss = roster.generate_roster(floor, seed, graph, stat_blocks=context.stat_blocks, answer=moves.answer)
     if moves.shift:
         hostiles = roster.apply_roster_shift(hostiles, moves.shift)
     # The descent ends at the farthest chamber either way; a boss floor just

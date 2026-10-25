@@ -76,7 +76,11 @@ def test_a_gate_off_answer_builds_the_golden_document(floor: int, golden: str) -
     answer = Answer(op="answer", verb=Verb.STRIKE, attribute="con", strength=3, damage_type=DamageType.HEAT)
 
     document = build_remembered_floor_document(
-        MintContext(floor, SEED, 0, stat_blocks=False), WORLD, RecordedPersonaSource(), None, moves=FloorMoves(answer=answer)
+        MintContext(floor, SEED, 0, stat_blocks=False),
+        WORLD,
+        RecordedPersonaSource(),
+        None,
+        moves=FloorMoves(answer=answer),
     )
 
     assert _digest(document.model_dump(mode="json")) == golden

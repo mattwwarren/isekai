@@ -208,10 +208,16 @@ class TestTheAttributeRaise:
     ) -> None:
         answer = _answer(attribute, strength)
         pairs = [
-            (stat_block.hostile_fields(SEED, 3, ROOM, archetype), stat_block.hostile_fields(SEED, 3, ROOM, archetype, answer=answer))
+            (
+                stat_block.hostile_fields(SEED, 3, ROOM, archetype),
+                stat_block.hostile_fields(SEED, 3, ROOM, archetype, answer=answer),
+            )
             for archetype in roster.HOSTILE_ARCHETYPES
         ] + [
-            (stat_block.boss_fields(SEED, 10, ROOM, archetype), stat_block.boss_fields(SEED, 10, ROOM, archetype, answer=answer))
+            (
+                stat_block.boss_fields(SEED, 10, ROOM, archetype),
+                stat_block.boss_fields(SEED, 10, ROOM, archetype, answer=answer),
+            )
             for archetype in roster.BOSS_ARCHETYPES
         ]
 
@@ -349,7 +355,9 @@ class TestPersonasNeverSeeIt:
 
 
 class TestTheShape:
-    @pytest.mark.parametrize("damage_type", [None, "heat", "chill", "shock"], ids=["untyped", "heat", "chill", "shock"])
+    @pytest.mark.parametrize(
+        "damage_type", [None, "heat", "chill", "shock"], ids=["untyped", "heat", "chill", "shock"]
+    )
     @pytest.mark.parametrize("strength", STRENGTHS)
     @pytest.mark.parametrize("seed", SEEDS)
     @pytest.mark.parametrize("floor", [1, 5, 10, 20, 30])
@@ -357,7 +365,12 @@ class TestTheShape:
         self, source: RecordedPersonaSource, floor: int, seed: int, strength: int, damage_type: str | None
     ) -> None:
         built = _build_remembered(
-            floor, source, None, seed=seed, stat_blocks=True, moves=FloorMoves(answer=_answer("con", strength, damage_type))
+            floor,
+            source,
+            None,
+            seed=seed,
+            stat_blocks=True,
+            moves=FloorMoves(answer=_answer("con", strength, damage_type)),
         )
         dump = built.model_dump(mode="json")
 
