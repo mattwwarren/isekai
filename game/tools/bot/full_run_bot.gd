@@ -14,6 +14,7 @@ extends Node
 
 signal finished(success: bool, reason: String)
 
+## Physics ticks, not rendered frames: the bot ticks on `_physics_process` (#829).
 const DEFAULT_FRAMES := 18000
 const DEFAULT_SEED := 1
 const DEFAULT_FLOORS := 3
@@ -32,24 +33,26 @@ const AXIS_TIE_PX := 8.0
 ## Used for the stairs up, which stand in the entry room's corner (#772).
 const STEP_ALIGN_PX := PlayerActor.TURN_MOVE_STEP_PX * 0.5
 const DODGE_LEAD_MS := 180.0
+## Later than the default priority (0) the Arena runs at, so on every physics
+## tick the arena flags a floor clear before the bot looks for one (D-AUTH: the
+## authority decides, the bot observes). Tree order already puts the arena first
+## in `GameBootstrap`; the priority keeps that true whatever the add order.
+const BOT_PHYSICS_PRIORITY := 1
 const MOVE_LEFT_ACTION := "move_left"
 const MOVE_RIGHT_ACTION := "move_right"
 const MOVE_UP_ACTION := "move_up"
 const MOVE_DOWN_ACTION := "move_down"
 
-## Arena.evaluate_floor_clear() (arena.gd:139) only runs on the fixed physics
-## tick; this bot ticks on the variable _process tick (#201). A frame can
-## legitimately see "nothing left standing, arena not yet flagged clear" —
-## this is how many of the bot's own frames the arena gets to catch up before
-## the run is declared genuinely stuck.
+## `Arena.evaluate_floor_clear()` flags a clear on `Arena._physics_process`, and
+## this bot ticks on `_physics_process` after the arena (`BOT_PHYSICS_PRIORITY`),
+## so a kill the bot lands on tick N is flagged on tick N+1, before the bot looks
+## again (#201, #829). The bot can therefore see "nothing left standing, arena not
+## yet flagged clear" for at most one tick; this is how many of its own ticks the
+## arena gets to catch up before the run is declared genuinely stuck.
 ##
-## The count is of _process ticks, not physics ticks, so it is a margin rather
-## than a guarantee: under load the fixed-step accumulator can run no physics
-## step across several process frames. Counting real physics ticks would stop
-## the grace test from driving _play_current_floor() directly without a tree
-## tick, so the margin is sized generously instead (a few physics ticks even at
-## a badly degraded process:physics ratio) and stays far inside every run's
-## frame budget.
+## The count is of physics ticks, one per call of `_play_current_floor()`, and the
+## arena evaluates before the bot on every one of them, so the margin is a
+## guarantee: 20 ticks is 20 arena evaluations against a need of at most one.
 const FLOOR_CLEAR_GRACE_FRAMES := 20
 
 ## Sibling to FLOOR_CLEAR_GRACE_FRAMES, for a different failure shape (#370):
@@ -69,11 +72,11 @@ const STUCK_RELOCATING := "stuck-relocating"
 const STUCK_MEDITATING := "meditation-not-fired"
 const STUCK_NO_CHECKPOINT := "no-checkpoint"
 
-## How many of the bot's own frames the arena gets to answer once the body stands
-## on the checkpoint's centre before the walk is declared a failure (#337).
+## How many of the bot's own physics ticks the arena gets to answer once the body
+## stands on the checkpoint's centre before the walk is declared a failure (#337).
 ## `Checkpoint.touch` is a deferred call off a physics `body_entered` edge and the
 ## refusal is silent, so "nothing happened" is only knowable after a margin. Sized
-## like `FLOOR_CLEAR_GRACE_FRAMES`, for the same process-vs-physics-tick reason.
+## like `FLOOR_CLEAR_GRACE_FRAMES`.
 const MEDITATION_GRACE_FRAMES := 20
 
 const MOVE_ACTIONS: Array[String] = [
@@ -84,6 +87,7 @@ const MOVE_ACTIONS: Array[String] = [
 ]
 
 var actor: PlayerActor = null
+## The tick budget (`--bot-frames`): physics ticks, despite the name.
 var frame_count := DEFAULT_FRAMES
 var seed_value := DEFAULT_SEED
 var floors_to_clear := DEFAULT_FLOORS
@@ -150,6 +154,7 @@ var _meditate_stepped_off := false
 
 
 func _ready() -> void:
+	process_physics_priority = BOT_PHYSICS_PRIORITY
 	_rng.seed = seed_value
 	floors_to_clear = maxi(1, floors_to_clear)
 	if not EventSink.meditate_submitted.is_connected(_on_meditate_submitted):
@@ -162,7 +167,7 @@ func _exit_tree() -> void:
 		EventSink.meditate_submitted.disconnect(_on_meditate_submitted)
 
 
-func _process(_delta: float) -> void:
+func _physics_process(_delta: float) -> void:
 	if _finished:
 		return
 	_frame += 1

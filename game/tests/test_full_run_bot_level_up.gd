@@ -119,7 +119,7 @@ func test_handle_level_up_accepts_the_oracles_offered_candidate() -> void:
 ## `bot._arena` is set directly rather than left for `_prepare_frame()` to
 ## discover, the same reach-into-private-state precedent the rest of this
 ## suite's helpers already follow -- no frame advances between this and the
-## `_handle_level_up()` call under test, so `_process()` never runs to set it
+## `_handle_level_up()` call under test, so `_physics_process()` never runs to set it
 ## itself.
 func _add_bot(player: PlayerActor) -> FullRunBot:
 	var bot: FullRunBot = auto_free(FullRunBot.new())
