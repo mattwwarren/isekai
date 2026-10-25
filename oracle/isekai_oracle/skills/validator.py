@@ -151,11 +151,22 @@ def validate(skill_doc: Mapping[str, JsonValue], *, difficulty_tier: int, lineag
 
 
 def _truncate_prose(skill_doc: Mapping[str, JsonValue]) -> dict[str, Any]:
-    """Trim an overlong name or flavor before Pydantic sees it -- length is truncated, never refused."""
+    """Trim an overlong name or flavor before Pydantic sees it -- length is truncated, never refused.
+
+    A value that reaches its limit is logged at INFO as ``skill_prose_at_cap`` (#767) and still
+    accepted. A live reply arrives at exactly the limit, because the strict schema stops the string
+    there, so the record marks a possible cut, not proof of one: an honest value of that length
+    logs too.
+    """
     document: dict[str, Any] = dict(skill_doc)
     for field, limit in _PROSE_LIMITS:
         value = document.get(field)
         if isinstance(value, str):
+            if len(value) >= limit:
+                LOGGER.info(
+                    "skill_prose_at_cap",
+                    extra={"field": field, "length": len(value), "limit": limit, "skill_id": skill_doc.get("id")},
+                )
             document[field] = value[:limit]
     return document
 
