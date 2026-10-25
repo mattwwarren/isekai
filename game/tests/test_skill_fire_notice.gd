@@ -18,7 +18,9 @@ var _opponent: EnemySquare
 var _net: NetLoopback = null
 
 
-## The opponent puts the caster in combat, as in `test_effect_interpreter.gd`.
+## The opponent puts the caster in combat, as in `test_effect_interpreter.gd`,
+## and is kept quiet (`test_hit_feedback.gd`'s `_spawn_quiet_enemy`): a strike
+## of its own would float a damage number into the pool these cases read.
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
@@ -28,6 +30,7 @@ func before_test() -> void:
 	add_child(_player)
 	_opponent = auto_free(TestSupport.make_enemy("enemy:interp"))
 	add_child(_opponent)
+	_opponent.set_physics_process(false)
 	_player.global_position = Vector2.ZERO
 	_opponent.global_position = Vector2(40.0, 0.0)
 

@@ -1,0 +1,155 @@
+class_name SkillReadout
+extends RefCounted
+
+## How a held skill reads on screen (#782): its displayed percent, its Build row,
+## the line that floats when it fires, and the notices a change to it earns.
+##
+## Purely presentational, like `EffectsSummary`, whose `summarize_skill` is the
+## effects text here so a row, a fire line and a level-up card read a skill the
+## same way. Every string is a number or a name taken from the ledger or a grant
+## filled into a fixed template below: nothing here is generated (D-GEN), and it
+## is the game speaking on its own screen (D-CARD).
+##
+## Evolution is the oracle's (D-PREDICT). The game only reads it back: an
+## evolution reaches the ledger as an ordinary grant of a child whose last
+## `lineage` id is the parent, and the parent is kept. So the names here say
+## "reached" and "evolved into", and decide nothing.
+
+## The width of one proficiency step: a notice fires at 25, 50, 75 and 100.
+const STEP_PERCENT := 25
+const MAX_STEP := 4
+## A presentation echo of the oracle's `EVOLUTION_THRESHOLD = 75.0`
+## (`oracle/isekai_oracle/domain/skill_progress.py`). The oracle is the source of
+## what 75 means; if the two drift, that is a contract question, not a fix here.
+const EVOLVE_READY_PERCENT := 75
+const PERCENT_TEXT := "%d%%"
+## The skill's name, then the step's band boundary (not the exact new percent,
+## which the Build row shows): "Tide Step reached 50%".
+const STEP_NOTICE := "%s reached %d%%"
+## In place of `STEP_NOTICE` when the highest step reached is the
+## `EVOLVE_READY_PERCENT` one and the skill has not evolved yet.
+const EVOLVE_READY_NOTICE := "%s reached %d%% and can now evolve"
+## The parent's name, then the child's: "Tide Step evolved into Riptide".
+const EVOLVED_NOTICE := "%s evolved into %s"
+## The skill's name, then its `EffectsSummary.summarize_skill` line.
+const FIRE_LINE := "%s: %s"
+## A row's effects text when the summary reads nothing.
+const NO_EFFECTS := "no readable effects"
+
+
+## The displayed percent: `roundi`, half away from zero, the #784 rule on both
+## sides of the link. `%.0f` would round a tie to even.
+static func percent(skill: Dictionary) -> int:
+	return roundi(float(skill.get("proficiency", 0.0)))
+
+
+static func percent_text(skill: Dictionary) -> String:
+	return PERCENT_TEXT % percent(skill)
+
+
+## The card's effects line (`EffectsSummary.summarize_skill`), or `NO_EFFECTS`.
+static func effects_text(skill: Dictionary) -> String:
+	var summary := EffectsSummary.summarize_skill(skill)
+	return NO_EFFECTS if summary.is_empty() else summary
+
+
+## One `{id, name, percent_text, effects_text}` per skill `actor_id` holds, in
+## ledger order: what a Build row shows.
+static func rows_for(actor_id: String) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for skill: Dictionary in SkillLedger.skills_for(actor_id):
+		(
+			rows
+			. append(
+				{
+					"id": str(skill["id"]),
+					"name": str(skill["name"]),
+					"percent_text": percent_text(skill),
+					"effects_text": effects_text(skill),
+				}
+			)
+		)
+	return rows
+
+
+## What floats over a body when `skill` fires: `FIRE_LINE`, or the bare name when
+## the skill has no readable effects and no cost.
+static func fire_line(skill: Dictionary) -> String:
+	var name := str(skill.get("name", ""))
+	var summary := EffectsSummary.summarize_skill(skill)
+	return name if summary.is_empty() else FIRE_LINE % [name, summary]
+
+
+## The entry in `skills` with id `skill_id`, or `{}`.
+static func find_skill(skills: Array, skill_id: String) -> Dictionary:
+	for skill: Dictionary in skills:
+		if str(skill.get("id", "")) == skill_id:
+			return skill
+	return {}
+
+
+## Which whole step a displayed percent sits in, 0 below 25 and at most
+## `MAX_STEP`.
+static func step_of(displayed_percent: int) -> int:
+	return clampi(floori(displayed_percent / float(STEP_PERCENT)), 0, MAX_STEP)
+
+
+## The notices one body's ledger change earns, from its previous entries
+## (`before`) to its current ones (`after`), both ledger-ordered arrays of skill
+## dictionaries. `settled` is a set (id to `true`, only key presence is read) of
+## the ids the watcher has held long enough to trust; anything else is silent.
+##
+## - A skill held in both whose step rose gets one line, for the highest step it
+##   reached, however many it jumped. A fall gets nothing. The 75 step says
+##   "can now evolve" unless a skill in `before` already evolved from it.
+## - A new skill whose `lineage` ends in an id held in `before` and settled is
+##   that parent's evolution. Any other new skill gets nothing.
+##
+## Step lines first, then evolutions, each in ledger order.
+static func notices_between(before: Array, after: Array, settled: Dictionary) -> Array[String]:
+	var lines: Array[String] = []
+	var evolutions: Array[String] = []
+	for skill: Dictionary in after:
+		var skill_id := str(skill["id"])
+		var previous := find_skill(before, skill_id)
+		if previous.is_empty():
+			var parent := _held_parent(skill, before)
+			if not parent.is_empty() and settled.has(str(parent["id"])):
+				evolutions.append(EVOLVED_NOTICE % [parent["name"], skill["name"]])
+			continue
+		if not settled.has(skill_id):
+			continue
+		var reached := step_of(percent(skill))
+		if reached > step_of(percent(previous)):
+			lines.append(_step_line(skill, reached, before))
+	lines.append_array(evolutions)
+	return lines
+
+
+static func _step_line(skill: Dictionary, step: int, held: Array) -> String:
+	var boundary := step * STEP_PERCENT
+	if boundary == EVOLVE_READY_PERCENT and not _has_evolved(str(skill["id"]), held):
+		return EVOLVE_READY_NOTICE % [skill["name"], boundary]
+	return STEP_NOTICE % [skill["name"], boundary]
+
+
+## The parent `skill` evolved from, when its last `lineage` id is held in
+## `before`; `{}` otherwise.
+static func _held_parent(skill: Dictionary, before: Array) -> Dictionary:
+	var lineage: Variant = skill.get("lineage", [])
+	if not lineage is Array or (lineage as Array).is_empty():
+		return {}
+	return find_skill(before, str((lineage as Array).back()))
+
+
+## Whether a held skill already names `skill_id` as its parent. The oracle
+## evolves a skill once (`skill_service.py`, `evolved_at`), so a skill climbing
+## back to 75 after a drain says plain "reached 75%" rather than promise an
+## evolution the oracle will not grant again.
+static func _has_evolved(skill_id: String, held: Array) -> bool:
+	for other: Dictionary in held:
+		var lineage: Variant = other.get("lineage", [])
+		if lineage is Array and not (lineage as Array).is_empty():
+			if str((lineage as Array).back()) == skill_id:
+				return true
+	return false
