@@ -1,0 +1,136 @@
+class_name FullRunPolicy
+extends RefCounted
+
+## The full-run bot's pure policy: which rooms a floor walk visits, the room
+## route between two of them, and which offered choice the bot takes. Stateless
+## and static, and unit-tested directly by `test_full_run_bot.gd`. Moved out of
+## `FullRunBot` (#813), which sat near gdlint's `max-file-lines` ceiling; the bot
+## that drives a body along these answers stays there.
+
+
+## The room path is a pure graph walk. It first uses the tree edges whose
+## centers the builder placed in a straight line; loop edges are kept as a
+## fallback for hand-authored documents whose embedding does not expose that
+## invariant. This means generated floors provide enough information to play
+## without hard-coding their room count or layout.
+static func room_route(
+	floor_doc: Dictionary, room_centers: Dictionary, start_id: String, goal_id: String
+) -> Array[String]:
+	if start_id.is_empty() or goal_id.is_empty() or not room_centers.has(start_id):
+		return []
+	if not room_centers.has(goal_id):
+		return []
+	if start_id == goal_id:
+		return [start_id]
+	var aligned := _room_adjacency(floor_doc, room_centers, true)
+	var route := _bfs(aligned, start_id, goal_id)
+	if not route.is_empty():
+		return route
+	return _bfs(_room_adjacency(floor_doc, room_centers, false), start_id, goal_id)
+
+
+## The policy visits the entry, every other room in document order, then the
+## stairs room last. Walking every room is intentionally a little wasteful: it
+## verifies that a generated floor's graph, corridors, spawns, events and ending
+## are all reachable without embedding a second list of expected rooms in CI.
+##
+## Keyed on `stairs_room` rather than the boss, which only a boss floor has
+## (D-CADENCE) — the stairs are on every floor, and they are the ending the walk
+## is actually checking is reachable.
+static func run_room_ids(floor_doc: Dictionary) -> Array[String]:
+	var entry_id := ""
+	var stairs_id := String(floor_doc.get("stairs_room", ""))
+	var ordinary: Array[String] = []
+	for room: Dictionary in floor_doc.get("rooms", []):
+		var room_id := String(room.get("id", ""))
+		if room_id.is_empty():
+			continue
+		if String(room.get("kind", "")) == FloorState.ENTRY_ROOM_KIND:
+			entry_id = room_id
+		elif room_id != stairs_id:
+			ordinary.append(room_id)
+	var result: Array[String] = []
+	if not entry_id.is_empty():
+		result.append(entry_id)
+	result.append_array(ordinary)
+	if not stairs_id.is_empty() and not result.has(stairs_id):
+		result.append(stairs_id)
+	return result
+
+
+## Select the strength branch when it is actually legal, otherwise take the
+## first affordable option. Shop choices arrive before the first floor reward,
+## so a strong-arm bot must be able to leave a shop rather than deadlock on a
+## choice it cannot pay for.
+static func preferred_choice(choices: Array, points: int, embers: int) -> String:
+	var fallback := ""
+	for choice: Dictionary in choices:
+		var id := String(choice.get("id", ""))
+		if fallback.is_empty():
+			fallback = id
+		var affordable := (
+			points >= int(choice.get("cost_points", 0))
+			and embers >= int(choice.get("cost_embers", 0))
+		)
+		if affordable and String(choice.get("category", "")) == RunUpgrades.STRENGTH_CATEGORY:
+			return id
+	for choice: Dictionary in choices:
+		var affordable := (
+			points >= int(choice.get("cost_points", 0))
+			and embers >= int(choice.get("cost_embers", 0))
+		)
+		if affordable:
+			return String(choice.get("id", ""))
+	return fallback
+
+
+static func _room_adjacency(
+	floor_doc: Dictionary, centers: Dictionary, aligned_only: bool
+) -> Dictionary:
+	var adjacency: Dictionary = {}
+	for room: Dictionary in floor_doc.get("rooms", []):
+		adjacency[String(room.get("id", ""))] = []
+	for edge: Array in floor_doc.get("edges", []):
+		if edge.size() < 2:
+			continue
+		var left := String(edge[0])
+		var right := String(edge[1])
+		if not centers.has(left) or not centers.has(right):
+			continue
+		if aligned_only:
+			var left_center: Vector2 = centers[left]
+			var right_center: Vector2 = centers[right]
+			if not (
+				is_equal_approx(left_center.x, right_center.x)
+				or is_equal_approx(left_center.y, right_center.y)
+			):
+				continue
+		(adjacency[left] as Array).append(right)
+		(adjacency[right] as Array).append(left)
+	return adjacency
+
+
+static func _bfs(adjacency: Dictionary, start_id: String, goal_id: String) -> Array[String]:
+	if not adjacency.has(start_id) or not adjacency.has(goal_id):
+		return []
+	var queue: Array[String] = [start_id]
+	var previous: Dictionary = {start_id: ""}
+	var head := 0
+	while head < queue.size():
+		var current := queue[head]
+		head += 1
+		if current == goal_id:
+			break
+		for next: String in adjacency.get(current, []):
+			if previous.has(next):
+				continue
+			previous[next] = current
+			queue.append(next)
+	if not previous.has(goal_id):
+		return []
+	var result: Array[String] = []
+	var cursor := goal_id
+	while not cursor.is_empty():
+		result.push_front(cursor)
+		cursor = String(previous[cursor])
+	return result

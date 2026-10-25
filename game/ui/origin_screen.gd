@@ -264,10 +264,10 @@ func _choice_text(choice: Dictionary, id: String) -> String:
 	return title if detail.is_empty() else "%s  —  %s" % [title, detail]
 
 
-## The `RunState.UPGRADE_DEFS` description for `upgrade_id`, or "" for an id
+## The `RunUpgrades.UPGRADE_DEFS` description for `upgrade_id`, or "" for an id
 ## this build does not have.
 static func _upgrade_description(upgrade_id: String) -> String:
-	for definition: Dictionary in RunState.UPGRADE_DEFS:
+	for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 		if String(definition["id"]) == upgrade_id:
 			return String(definition.get("description", ""))
 	return ""

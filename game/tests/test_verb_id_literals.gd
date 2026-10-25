@@ -21,7 +21,7 @@ func after_test() -> void:
 func test_no_gameplay_script_passes_a_literal_verb_to_modified_spec() -> void:
 	var offenders: Array[String] = []
 	var scripts: Array[String] = []
-	TestSupport.collect_gd_files(ROOT, SKIPPED, scripts)
+	SourceSweep.collect_gd_files(ROOT, SKIPPED, scripts)
 	for file_path: String in scripts:
 		var text := FileAccess.get_file_as_string(file_path)
 		for line: int in literal_calls(text):
@@ -45,7 +45,7 @@ func test_no_gameplay_script_passes_a_literal_verb_to_modified_spec() -> void:
 ## would pass the test above for the wrong reason.
 func test_the_sweep_actually_reads_the_games_scripts() -> void:
 	var scripts: Array[String] = []
-	TestSupport.collect_gd_files(ROOT, SKIPPED, scripts)
+	SourceSweep.collect_gd_files(ROOT, SKIPPED, scripts)
 	assert_int(scripts.size()).is_greater(100)
 	assert_bool(scripts.has("res://actors/verb_controller.gd")).is_true()
 
@@ -69,7 +69,7 @@ func literal_calls(text: String) -> Array[int]:
 	var found: Array[int] = []
 	var lines := text.split("\n")
 	for index: int in lines.size():
-		var code := TestSupport.split_comment(lines[index])[0]
+		var code := SourceSweep.split_comment(lines[index])[0]
 		if _literal_call.search(code) != null:
 			found.append(index + 1)
 	return found

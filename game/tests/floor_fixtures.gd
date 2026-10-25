@@ -1,0 +1,111 @@
+class_name FloorFixtures
+extends RefCounted
+
+## The floor-document fixtures the floor suites share: one anonymous hostile
+## spawn entry, the two-room floor built around it, the checkpoint and stairs up
+## a built floor stands, the roster recorded dead, and every valid contract floor
+## fixture's path. Not a test suite itself; `scripts/game-tests.sh` excludes it.
+## Lives apart from `TestSupport` so that file stays under gdlint's
+## `max-file-lines` (#813); `TestSupport.make_floor_doc` stays there.
+
+
+## One floor-document `spawns` entry for an anonymous hostile body, the shape
+## `FloorSpawner._dispatch_spawns` reads. `persona_id` is present and null rather than
+## absent: the floor schema requires the key on every spawn and lets only its
+## value be null, which is what an anonymous body is.
+##
+## The toughness defaults are `Actor`'s own, so a suite that does not care about
+## D-FODDER reads as it always did. A suite asserting the document's toughness
+## actually reaches the body must pass values that are *not* the defaults,
+## or the assertion passes whether or not anything reads the spawn entry.
+static func make_hostile_spawn(
+	room_id: String = "room:0",
+	telegraph_tier: int = 0,
+	count: int = 1,
+	hp_max: int = 100,
+	strike_power: int = 12
+) -> Dictionary:
+	return {
+		"room": room_id,
+		"actor_kind": "hostile",
+		"archetype": "husk",
+		"telegraph_tier": telegraph_tier,
+		"count": count,
+		"persona_id": null,
+		"hp_max": hp_max,
+		"strike_power": strike_power,
+	}
+
+
+## Floor `floor`'s two-room document: an entry room and a chamber, one hostile
+## in the chamber. The checkpoint stands in the entry room on purpose: on floor
+## zero that is the hub (D-HUB), which is the only place a meditation lands
+## before a floor has been cleared. The hostile stands a room away so it cannot
+## put the player in combat by proximity alone.
+static func make_two_room_floor_doc(floor: int) -> Dictionary:
+	return {
+		"id": "floor:test:%d" % floor,
+		"world": "test",
+		"floor": floor,
+		"seed": 1,
+		"rooms":
+		[
+			{"id": "room:0", "kind": "entry", "depth": 0, "w": 12, "h": 8},
+			{"id": "room:1", "kind": "chamber", "depth": 1, "w": 12, "h": 8},
+		],
+		"edges": [["room:0", "room:1"]],
+		"spawns": [make_hostile_spawn("room:1", 0, 1)],
+		"personas": [],
+		"rumors": [],
+		"checkpoint": "room:0",
+		"heal_on_kill": 1.0,
+		"stairs_room": "room:1",
+		"respawn_after_ticks": 300_000,
+	}
+
+
+## The checkpoint on the floor currently built into `arena`, or null. Three
+## suites had each grown their own identical private copy of this lookup; a
+## fourth belongs here rather than beside them.
+static func find_checkpoint(arena: Arena) -> Checkpoint:
+	return arena.find_child("Checkpoint", true, false) as Checkpoint
+
+
+## The stairs up on the floor currently built into `arena`, or null on floor
+## zero, which has none (D-ASCENT). Sibling of `find_checkpoint`, and named
+## rather than matched: `"Stairs"` is the way down and a pattern that caught both
+## would answer the wrong question.
+static func find_stairs_up(arena: Arena) -> StairsUp:
+	return arena.find_child("StairsUp", true, false) as StairsUp
+
+
+## `floor`'s hostiles and any boss, fallen under `_dispatch_spawns`' ids, as `_load_local` reads it.
+static func record_roster_dead(arena: Arena, floor: int) -> void:
+	var loader := arena.floor_loader
+	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % floor)
+	if doc.is_empty():
+		assert(loader._local_seed != 0, "configure the loader's seed: 0 falls back to the world's")
+		doc = LocalFloorGenerator.build(loader._world_id, floor, loader._local_seed)
+	if doc.has("boss"):
+		arena.floor_state.record_dead_spawn(floor, FloorSpawner.BOSS_ACTOR_ID)
+	for entry: int in doc["spawns"].size():
+		var spawn: Dictionary = doc["spawns"][entry]
+		var hostile: bool = spawn["actor_kind"] == FloorSpawner.HOSTILE_ACTOR_KIND
+		for index in int(spawn["count"]) if hostile else 0:
+			var id := arena.floor_spawner.spawn_actor_id(spawn, spawn["room"], entry, index, true)
+			arena.floor_state.record_dead_spawn(floor, id)
+
+
+## Every `contract/fixtures/floor/valid/*.json` path, sorted so a suite that
+## iterates them reports failures in a stable order.
+static func floor_fixture_paths() -> Array:
+	var dir_path := "%s/fixtures/floor/valid" % ContractLoader.contract_dir()
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return []
+	var paths: Array = []
+	for file_name in dir.get_files():
+		if file_name.ends_with(".json"):
+			paths.append("%s/%s" % [dir_path, file_name])
+	paths.sort()
+	return paths

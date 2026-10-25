@@ -29,7 +29,7 @@ func after_test() -> void:
 
 
 func test_the_checkpoint_has_a_marker_after_the_floor_loads() -> void:
-	var checkpoint := TestSupport.find_checkpoint(_arena)
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
 	assert_object(checkpoint).is_not_null()
 	if checkpoint == null:
 		return
@@ -55,9 +55,9 @@ func test_the_checkpoint_has_a_marker_after_the_floor_loads() -> void:
 func test_the_checkpoint_accent_differs_from_both_stairs_accents() -> void:
 	_arena.floor_loader.load_floor(1)
 
-	var checkpoint := TestSupport.find_checkpoint(_arena)
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
 	var stairs := _arena.find_child("Stairs", true, false) as Stairs
-	var stairs_up := TestSupport.find_stairs_up(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	assert_object(checkpoint).is_not_null()
 	assert_object(stairs).is_not_null()
 	assert_object(stairs_up).is_not_null()
@@ -89,7 +89,7 @@ func test_the_marker_is_on_every_floor_built() -> void:
 		_arena.floor_loader.load_floor(floor_index)
 		await get_tree().process_frame
 		assert_int(_arena.floor_index).is_equal(floor_index)
-		var checkpoint := TestSupport.find_checkpoint(_arena)
+		var checkpoint := FloorFixtures.find_checkpoint(_arena)
 		(
 			assert_object(checkpoint)
 			. override_failure_message("floor %d has no checkpoint" % floor_index)
@@ -101,7 +101,7 @@ func test_the_marker_is_on_every_floor_built() -> void:
 
 
 func test_the_marker_is_freed_with_the_floor() -> void:
-	var old_checkpoint := TestSupport.find_checkpoint(_arena)
+	var old_checkpoint := FloorFixtures.find_checkpoint(_arena)
 	assert_object(old_checkpoint).is_not_null()
 	if old_checkpoint == null:
 		return
@@ -113,7 +113,7 @@ func test_the_marker_is_freed_with_the_floor() -> void:
 
 	assert_bool(is_instance_valid(old_checkpoint)).is_false()
 	assert_bool(is_instance_valid(old_marker)).is_false()
-	var new_checkpoint := TestSupport.find_checkpoint(_arena)
+	var new_checkpoint := FloorFixtures.find_checkpoint(_arena)
 	assert_object(new_checkpoint).is_not_null()
 	if new_checkpoint == null:
 		return
@@ -128,7 +128,7 @@ func test_the_marker_is_freed_with_the_floor() -> void:
 ## The marker is presentation only: the touch still records the checkpoint
 ## (D-DEATH's return point) and still reports the first touch as landing.
 func test_touch_behaviour_is_unchanged_by_the_marker() -> void:
-	var checkpoint := TestSupport.find_checkpoint(_arena)
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
 	assert_object(checkpoint).is_not_null()
 	if checkpoint == null:
 		return

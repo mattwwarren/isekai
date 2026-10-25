@@ -336,13 +336,13 @@ func test_a_downed_owing_body_does_not_hold_a_non_hostile_square() -> void:
 	TestSupport.owe_level_up(_arena, _player)
 	TestSupport.down_player(self, _player, 50.0)
 
-	assert_bool(_arena.run_level_up.any_pending()).is_false()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_false()
 	var before := _enemy._elapsed_ms
 	_enemy._physics_process(0.0)
 	assert_float(_enemy._elapsed_ms).is_greater(before)
 
 	_player.is_downed = false
-	assert_bool(_arena.run_level_up.any_pending()).is_true()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_true()
 	before = _enemy._elapsed_ms
 	_enemy._physics_process(0.0)
 	assert_float(_enemy._elapsed_ms).is_equal(before)

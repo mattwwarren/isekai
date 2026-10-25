@@ -126,7 +126,7 @@ func choices() -> Array:
 		return _choices_override
 	if arena == null:
 		return []
-	return arena.run_level_up.level_up_choices()
+	return RunUpgrades.level_up_choices(arena.run_state)
 
 
 ## The subset of choices() this menu can actually accept right now: empty

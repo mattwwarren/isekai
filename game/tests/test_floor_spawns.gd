@@ -239,7 +239,7 @@ func test_personas_in_a_two_hostile_room_stand_clear_and_the_row_keeps_its_offse
 ## room's centre is where a hostile already stands, so the replacement has to
 ## step off it rather than land on it.
 func test_a_backfill_replacement_does_not_land_on_a_standing_body() -> void:
-	var doc := TestSupport.make_two_room_floor_doc(2)
+	var doc := FloorFixtures.make_two_room_floor_doc(2)
 	_arena.build_floor(doc)
 	var hostiles := _enemies_in_room(doc, HOSTILE_ROOM_ID)
 	assert_int(hostiles.size()).is_equal(1)
@@ -472,7 +472,7 @@ func test_the_fodder_floors_run_two_rooms_longer() -> void:
 ## document at all.
 func test_a_dispatched_hostile_carries_the_spawn_entrys_toughness() -> void:
 	var doc := _fixture("01_basic.json")
-	doc["spawns"] = [TestSupport.make_hostile_spawn("room:1", 0, 1, 55, 7)]
+	doc["spawns"] = [FloorFixtures.make_hostile_spawn("room:1", 0, 1, 55, 7)]
 	_arena.build_floor(doc)
 
 	var hostiles := _enemies_in_room(doc, "room:1")
@@ -492,7 +492,7 @@ func test_a_dispatched_hostile_carries_the_spawn_entrys_toughness() -> void:
 ## were broken.
 func test_the_fodder_body_dies_in_three_and_kills_a_fresh_player_in_twelve() -> void:
 	var doc := _fixture("01_basic.json")
-	doc["spawns"] = [TestSupport.make_hostile_spawn("room:1", 0, 1, 30, 9)]
+	doc["spawns"] = [FloorFixtures.make_hostile_spawn("room:1", 0, 1, 30, 9)]
 	_arena.build_floor(doc)
 	var hostiles := _enemies_in_room(doc, "room:1")
 	assert_int(hostiles.size()).is_equal(1)

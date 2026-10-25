@@ -39,8 +39,8 @@ func before_test() -> void:
 	add_child(_arena)
 	_arena.run_state.start_run(SEED)
 	_arena.floor_loader.configure("", WORLD, "", LOCAL_SEED)
-	TestSupport.record_roster_dead(_arena, 0)
-	TestSupport.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR)
+	FloorFixtures.record_roster_dead(_arena, 0)
+	FloorFixtures.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR)
 	_arena.floor_loader.load_floor(RunBottom.BOTTOM_FLOOR)
 	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR)
 	_player = _add_player(ACTOR, 1)
@@ -115,7 +115,7 @@ func test_nothing_is_sent_until_the_body_stands_in_floor_zeros_entry_room() -> v
 	_tick()
 	assert_array(_returned).is_empty()
 
-	TestSupport.record_roster_dead(_arena, 5)
+	FloorFixtures.record_roster_dead(_arena, 5)
 	_arena.floor_loader.load_floor(5)
 	_tick()
 	assert_array(_returned).is_empty()
@@ -188,7 +188,7 @@ func test_one_body_returned_and_one_gone_on_keeps_the_run_active() -> void:
 	_tick()
 	assert_str(_arena.run_bottom.state_for(_player)).is_equal(RunBottom.RETURNED)
 
-	TestSupport.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR + 1)
+	FloorFixtures.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR + 1)
 	_arena.build_floor(LocalFloorGenerator.build(WORLD, RunBottom.BOTTOM_FLOOR + 1, LOCAL_SEED))
 	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR + 1)
 
@@ -297,7 +297,7 @@ func _answer(player: PlayerActor, choice: String) -> void:
 
 
 ## Puts the loader online at `UNREACHABLE_ORACLE`, keeping the suite's world and
-## seed so `TestSupport.record_roster_dead` still reaches the generator. Call it
+## seed so `FloorFixtures.record_roster_dead` still reaches the generator. Call it
 ## before the first `_answer`: the first clear asks every body present, and the
 ## ask records the flag then. While online, every `Arena.build_floor` (the hub,
 ## floor eleven) fires `FloorLoader.notify_entered`'s real POST at the

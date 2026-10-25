@@ -414,12 +414,12 @@ func _record_meditate(payload: Dictionary) -> void:
 
 
 ## Rebuilds the arena onto `floor`, leaving the player standing in its entry
-## room -- which is where the checkpoint of `TestSupport.make_two_room_floor_doc`
+## room -- which is where the checkpoint of `FloorFixtures.make_two_room_floor_doc`
 ## stands too, so the hub half of `Arena.is_neutral_ground` is reachable through
 ## the one trigger meditation actually has.
 func _build(floor: int) -> void:
-	_arena.build_floor(TestSupport.make_two_room_floor_doc(floor))
-	_checkpoint = TestSupport.find_checkpoint(_arena)
+	_arena.build_floor(FloorFixtures.make_two_room_floor_doc(floor))
+	_checkpoint = FloorFixtures.find_checkpoint(_arena)
 	assert_object(_checkpoint).is_not_null()
 
 
