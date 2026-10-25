@@ -88,6 +88,27 @@ static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> E
 	return enemy
 
 
+## A body that never moves, on the actor layer at `at`: the stand-in for a
+## persona NPC planted in the bot's way (#459). A 24x24 box, a body's size, that
+## collides with nothing itself. Added to `arena` rather than `arena.actors`,
+## because loops over `arena.actors` expect every child there to be an `Actor`.
+## The caller wraps the return value in `auto_free()`, as with
+## `add_enemy_to_arena`.
+static func add_static_blocker(arena: Arena, at: Vector2) -> CharacterBody2D:
+	var blocker := CharacterBody2D.new()
+	blocker.name = "StaticBlocker"
+	blocker.collision_layer = PhysicsLayers.ACTOR
+	blocker.collision_mask = 0
+	var shape := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = Vector2(24.0, 24.0)
+	shape.shape = box
+	blocker.add_child(shape)
+	arena.add_child(blocker, true)
+	blocker.global_position = at
+	return blocker
+
+
 ## `count` hostiles of one archetype and speed, all at `at`, one
 ## `add_enemy_to_arena` call each — the horde fixture (D-GROUP). The ordinal in
 ## each id is bumped once per call, so two calls for the same archetype in one
