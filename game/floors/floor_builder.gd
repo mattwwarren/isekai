@@ -36,14 +36,16 @@ const WALL_COLOR := Color(0.11, 0.11, 0.13, 1)
 
 
 ## `{"root": Node2D, "room_centers": {id: Vector2}, "room_rects": {id: Rect2},
-## "door_gaps": {corridor group name: [room id]}}`.
+## "door_gaps": {corridor group name: [room id]},
+## "door_sides": {corridor group name: {room id: side}}}`.
 ##
 ## `room_centers` is returned rather than re-derived by the caller because
 ## `Arena` needs a room id -> world position lookup to place spawns, and this
 ## pass is the one place that position is known — a second embedding in
 ## `arena.gd` would be a second source of truth for the same geometry.
 ## `room_rects` and `door_gaps` fall out of the same pass and are what the
-## layout suite asserts on, for the same reason.
+## layout suite asserts on, for the same reason. `door_sides` exists because
+## `door_gaps` names the rooms a corridor opened a door on but not which wall.
 static func build(floor_doc: Dictionary) -> Dictionary:
 	var rooms: Array = floor_doc.get("rooms", [])
 	var edges: Array = floor_doc.get("edges", [])
@@ -66,11 +68,14 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 	var rects: Dictionary = {}
 	var wall_openings: Dictionary = {}
 	var door_gaps: Dictionary = {}
+	var door_sides: Dictionary = {}
 	if not rooms.is_empty():
 		rects[rooms[0]["id"]] = _rect_at(Vector2.ZERO, sizes[rooms[0]["id"]])
 
-	var loop_edges := _place_tree_edges(edges, sizes, rects, corridors, wall_openings, door_gaps)
-	_route_loop_edges(loop_edges, rects, corridors, wall_openings, door_gaps)
+	var loop_edges := _place_tree_edges(
+		edges, sizes, rects, corridors, wall_openings, door_gaps, door_sides
+	)
+	_route_loop_edges(loop_edges, rects, corridors, wall_openings, door_gaps, door_sides)
 	_draw_rooms(rooms, rects, room_layer)
 	_draw_walls(rooms, rects, wall_openings, wall_layer)
 
@@ -83,6 +88,7 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 		"room_rects": rects,
 		"floor_rect": _floor_rect(rects, corridors),
 		"door_gaps": door_gaps,
+		"door_sides": door_sides,
 	}
 
 
@@ -106,7 +112,8 @@ static func _place_tree_edges(
 	rects: Dictionary,
 	corridors: Node2D,
 	wall_openings: Dictionary,
-	door_gaps: Dictionary
+	door_gaps: Dictionary,
+	door_sides: Dictionary
 ) -> Array:
 	var loop_edges: Array = []
 	for edge: Array in edges:
@@ -123,8 +130,17 @@ static func _place_tree_edges(
 		rects[fresh] = placement["rect"]
 		var group := _new_group(corridors, corridor_group_name(a, b))
 		_add_segment(group, placement["corridor"])
-		_open_door(wall_openings, door_gaps, group.name, anchor, placement["anchor_side"])
-		_open_door(wall_openings, door_gaps, group.name, fresh, _opposite(placement["anchor_side"]))
+		_open_door(
+			wall_openings, door_gaps, door_sides, group.name, anchor, placement["anchor_side"]
+		)
+		_open_door(
+			wall_openings,
+			door_gaps,
+			door_sides,
+			group.name,
+			fresh,
+			_opposite(placement["anchor_side"])
+		)
 	return loop_edges
 
 
@@ -167,7 +183,8 @@ static func _route_loop_edges(
 	rects: Dictionary,
 	corridors: Node2D,
 	wall_openings: Dictionary,
-	door_gaps: Dictionary
+	door_gaps: Dictionary,
+	door_sides: Dictionary
 ) -> void:
 	for edge: Array in loop_edges:
 		var a := String(edge[0])
@@ -190,8 +207,12 @@ static func _route_loop_edges(
 		var group := _new_group(corridors, corridor_group_name(a, b))
 		_add_segment(group, _trim(chosen[0], blockers, first_is_horizontal))
 		_add_segment(group, _trim(chosen[1], blockers, not first_is_horizontal))
-		_open_door(wall_openings, door_gaps, group.name, a, _side_facing(a_rect, chosen[0]))
-		_open_door(wall_openings, door_gaps, group.name, b, _side_facing(b_rect, chosen[1]))
+		_open_door(
+			wall_openings, door_gaps, door_sides, group.name, a, _side_facing(a_rect, chosen[0])
+		)
+		_open_door(
+			wall_openings, door_gaps, door_sides, group.name, b, _side_facing(b_rect, chosen[1])
+		)
 
 
 ## Two axis-aligned runs meeting at a corner. Horizontal-first turns at
@@ -370,9 +391,12 @@ static func _wall_opening_key(room_id: String, side: String) -> String:
 ## Records that `room_id`'s `side` wall carries a door, and which corridor group
 ## cut it — the layout suite asserts the loop edge opened one on both of its
 ## endpoint rooms, and `_draw_walls` reads the same record to leave the hole.
+## `door_sides` keeps the wall too, per group and room, since the composite
+## `wall_openings` key cannot be split back apart: room ids contain `:`.
 static func _open_door(
 	wall_openings: Dictionary,
 	door_gaps: Dictionary,
+	door_sides: Dictionary,
 	group_name: String,
 	room_id: String,
 	side: String
@@ -385,6 +409,10 @@ static func _open_door(
 	var opened: Array = door_gaps[group_name]
 	if not opened.has(room_id):
 		opened.append(room_id)
+	if not door_sides.has(group_name):
+		door_sides[group_name] = {}
+	var group_sides: Dictionary = door_sides[group_name]
+	group_sides[room_id] = side
 
 
 static func _draw_rooms(rooms: Array, rects: Dictionary, room_layer: Node2D) -> void:
