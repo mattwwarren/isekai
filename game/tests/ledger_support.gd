@@ -1,12 +1,22 @@
 class_name LedgerSupport
 extends RefCounted
 
-## Ledger and downed-panel setup a suite shares: `grant_skill` puts one skill at
-## a stated proficiency on an actor's ledger, `proficiency_of` reads it back,
-## and `PanelRecorder` collects every `panel_resolved` frame the game submits.
+## Ledger, downed-panel and floating-text setup a suite shares:
+## - `grant_skill` puts one skill at a stated proficiency on an actor's ledger,
+##   and `grant_many` puts a numbered batch of distinct skills there.
+## - `proficiency_of` and `skill_of` read a held skill back.
+## - `PanelRecorder` collects every `panel_resolved` frame the game submits.
+## - `floating_texts` reads the `DamageNumbers` pool: the text of every live
+##   floating label, damage numbers, rested lines, skill fire lines and skill
+##   notices alike.
 ## Not a test suite itself; `scripts/game-tests.sh` excludes it. Lives apart
 ## from `TestSupport` so that file does not regrow toward gdlint's
 ## `max-file-lines`.
+
+## The proficiencies `grant_many` cycles through: each one pins a displayed
+## percent that rounding could get wrong (0.4 to 0%, 24.6 to 25%, 74.5 to 75%,
+## 90.5 to 91%) or a step boundary (50, 100).
+const MANY_PROFICIENCIES := [0.4, 24.6, 50.0, 74.5, 90.5, 100.0]
 
 
 ## Grants `skill_id` to `actor_id` at `proficiency` and asserts the grant landed.
@@ -19,13 +29,64 @@ static func grant_skill(
 	suite.assert_bool(SkillLedger.apply_grant(actor_id, skill)).is_true()
 
 
+## Grants `count` distinct skills to `actor_id`: `skill:s00` named `Skill 00`,
+## and so on, each adding `index + 1` to dodge's range so every effects line
+## differs, at the proficiencies `MANY_PROFICIENCIES` cycles through. Asserts
+## every grant landed and returns the granted ledger entries in ledger order.
+static func grant_many(suite: GdUnitTestSuite, actor_id: String, count: int) -> Array:
+	var ids: Array[String] = []
+	for index: int in count:
+		var skill_id := "skill:s%02d" % index
+		var skill := (
+			TestSupport
+			. make_effect_skill(
+				[
+					{
+						"target": "verb.dodge.range",
+						"op": "add",
+						"value": float(index + 1),
+						"when": null,
+						"duration": "instant",
+					}
+				],
+				{
+					"id": skill_id,
+					"name": "Skill %02d" % index,
+					"proficiency": MANY_PROFICIENCIES[index % MANY_PROFICIENCIES.size()],
+				}
+			)
+		)
+		suite.assert_bool(SkillLedger.apply_grant(actor_id, skill)).is_true()
+		ids.append(skill_id)
+	var granted: Array = []
+	for skill: Dictionary in SkillLedger.skills_for(actor_id):
+		if ids.has(str(skill["id"])):
+			granted.append(skill)
+	return granted
+
+
 ## `actor_id`'s proficiency in `skill_id` as the ledger holds it, or -1.0 when
 ## the actor does not hold the skill.
 static func proficiency_of(actor_id: String, skill_id: String) -> float:
+	var skill := skill_of(actor_id, skill_id)
+	return -1.0 if skill.is_empty() else float(skill["proficiency"])
+
+
+## `actor_id`'s ledger entry for `skill_id`, or `{}` when the actor does not
+## hold the skill.
+static func skill_of(actor_id: String, skill_id: String) -> Dictionary:
 	for skill: Dictionary in SkillLedger.skills_for(actor_id):
 		if str(skill["id"]) == skill_id:
-			return float(skill["proficiency"])
-	return -1.0
+			return skill
+	return {}
+
+
+## The text of every live `DamageNumbers` label, in pool order (oldest first).
+static func floating_texts() -> Array:
+	var texts: Array = []
+	for label in DamageNumbers.live_labels():
+		texts.append(label.text)
+	return texts
 
 
 ## Appends every `panel_resolved` payload `EventSink` submits to the array it was

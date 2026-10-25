@@ -44,6 +44,9 @@ var _prev_parry_at_ms := 0
 var _prev_mana_gate_fail_at_ms := 0
 var _prev_death_words_stamp_at_ms := 0
 var _prev_rest_at_ms := 0
+## `Actor.skill_fire_seq` as last seen (#782). Seeded in `_ready` like the rest,
+## so a late joiner handed a body that already fired does not replay its fires.
+var _prev_skill_fire_seq := 0
 ## The authority's mist verdict as last seen (RFC 0013 B3). Seeded in `_ready`
 ## like the rest, so a late joiner handed a body already dissolving does not
 ## replay a dissolve it missed.
@@ -79,6 +82,7 @@ func _ready() -> void:
 	_prev_mana_gate_fail_at_ms = _actor.last_mana_gate_fail_at_ms
 	_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 	_prev_rest_at_ms = _actor.last_rest_at_ms
+	_prev_skill_fire_seq = _actor.skill_fire_seq
 	_prev_dissolves_to_mist = _actor.dissolves_to_mist
 
 
@@ -101,6 +105,10 @@ func _process(_delta: float) -> void:
 	if _actor.last_rest_at_ms != _prev_rest_at_ms:
 		_prev_rest_at_ms = _actor.last_rest_at_ms
 		_say_rested()
+	if _actor.skill_fire_seq != _prev_skill_fire_seq:
+		var fresh := _actor.skill_fire_seq - _prev_skill_fire_seq
+		_prev_skill_fire_seq = _actor.skill_fire_seq
+		_say_skills_fired(fresh)
 	if _actor.dissolves_to_mist != _prev_dissolves_to_mist:
 		_prev_dissolves_to_mist = _actor.dissolves_to_mist
 		if _actor.dissolves_to_mist:
@@ -199,6 +207,31 @@ func _say_rested() -> void:
 	DamageNumbers.request_text(
 		_actor, "Rested.", feedback_params.rested_text_color, feedback_params.rested_text_fade_ms
 	)
+
+
+## One line per skill whose effects applied since the last frame (#782): the
+## last `fresh` ids of the replicated ring, each looked up in the replicated
+## ledger and floated as `SkillReadout.fire_line`, one row above the last. An id
+## this peer's ledger does not hold is skipped. Drawn over any body that fires,
+## enemies and NPCs included, since they run the player's engine (D-NPC).
+func _say_skills_fired(fresh: int) -> void:
+	if HitStop.is_headless_server() or fresh <= 0:
+		return
+	var ring := _actor.recent_skill_fires
+	var held := SkillLedger.skills_for(_actor.actor_id)
+	var row := 0
+	for index: int in range(ring.size() - mini(fresh, ring.size()), ring.size()):
+		var skill := SkillReadout.find_skill(held, ring[index])
+		if skill.is_empty():
+			continue
+		DamageNumbers.request_text(
+			_actor,
+			SkillReadout.fire_line(skill),
+			feedback_params.skill_fire_text_color,
+			feedback_params.skill_fire_text_fade_ms,
+			row
+		)
+		row += 1
 
 
 func _on_struck(amount: float) -> void:

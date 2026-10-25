@@ -4,13 +4,22 @@ extends Control
 ## A deliberately plain build readout. The game is about discovering a build
 ## through play, so this exposes the choices and the model-invented skills
 ## without pretending there is a traditional skill tree to click through.
+##
+## One scroll area holds the header, summary and slot lines (the `_content`
+## label) and then one row per held skill (#782): its name, its displayed
+## proficiency and its effects line, from `SkillReadout.rows_for`. It scrolls,
+## so a body holding dozens of skills can still read every one.
 
 const PANEL_SIZE := Vector2(560.0, 430.0)
 const PANEL_COLOR := Color(0.08, 0.09, 0.12, 0.96)
+const MUTED_COLOR := Color(0.72, 0.75, 0.82)
 
 var arena: Arena = null
 var player: PlayerActor = null
 var _content: Label = null
+var _panel: ColorRect = null
+var _scroll: ScrollContainer = null
+var _rows: VBoxContainer = null
 
 
 func _ready() -> void:
@@ -27,6 +36,7 @@ func toggle() -> void:
 	visible = not visible
 	if visible:
 		refresh()
+		_focus_scroll()
 
 
 func refresh() -> void:
@@ -60,6 +70,65 @@ func refresh() -> void:
 		lines.append("")
 		lines.append_array(slot_lines)
 	_content.text = "\n".join(lines)
+	_rebuild_rows()
+
+
+## The skill rows, in ledger order.
+func skill_rows() -> Array[Control]:
+	var rows: Array[Control] = []
+	if _rows == null:
+		return rows
+	for child: Node in _rows.get_children():
+		rows.append(child as Control)
+	return rows
+
+
+func skill_scroll() -> ScrollContainer:
+	return _scroll
+
+
+## Old rows are freed now rather than queued: a run-state sync refreshes this
+## screen while it is hidden, and a queued row would sit outside the tree until
+## the next idle frame. Safe because nothing inside a row calls back into here.
+func _rebuild_rows() -> void:
+	for child: Node in _rows.get_children():
+		child.free()
+	var rows := SkillReadout.rows_for(player.actor_id)
+	for index: int in rows.size():
+		_rows.add_child(_row(index, rows[index]))
+
+
+func _row(index: int, row: Dictionary) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = "Row_%d" % index
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := HBoxContainer.new()
+	head.name = "Head"
+	box.add_child(head)
+	var title := _label("Name", str(row["name"]), 16)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	head.add_child(_label("Proficiency", str(row["percent_text"]), 16))
+	var effects := _label("Effects", str(row["effects_text"]), 13)
+	effects.add_theme_color_override("font_color", MUTED_COLOR)
+	effects.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	effects.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(effects)
+	return box
+
+
+func _label(node_name: String, text: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.name = node_name
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	return label
+
+
+## Keyboard scrolling needs focus; wheel and drag work without it.
+func _focus_scroll() -> void:
+	if _scroll != null and _scroll.is_inside_tree():
+		_scroll.grab_focus()
 
 
 func _unhandled_input(input: InputEvent) -> void:
@@ -72,8 +141,9 @@ func _unhandled_input(input: InputEvent) -> void:
 func _fit_viewport() -> void:
 	position = Vector2.ZERO
 	size = get_viewport_rect().size
-	if _content != null and _content.get_parent() != null:
-		_content.get_parent().position = (size - PANEL_SIZE) * 0.5
+	# Before `_build` on the first call, from `_ready`.
+	if _panel != null:
+		_panel.position = (size - PANEL_SIZE) * 0.5
 
 
 func _build() -> void:
@@ -84,12 +154,31 @@ func _build() -> void:
 	panel.position = (size - PANEL_SIZE) * 0.5
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
+	_panel = panel
+	# In `ConversationScreen`'s transcript shape: vertical only, one VBox inside.
+	_scroll = ScrollContainer.new()
+	_scroll.name = "SkillScroll"
+	_scroll.position = Vector2(28.0, 24.0)
+	_scroll.size = PANEL_SIZE - Vector2(56.0, 100.0)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.focus_mode = Control.FOCUS_ALL
+	panel.add_child(_scroll)
+	var body := VBoxContainer.new()
+	body.name = "SkillBody"
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	_scroll.add_child(body)
 	_content = Label.new()
-	_content.position = Vector2(28.0, 24.0)
-	_content.size = PANEL_SIZE - Vector2(56.0, 72.0)
+	_content.name = "Content"
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.add_theme_font_size_override("font_size", 17)
 	_content.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	panel.add_child(_content)
+	body.add_child(_content)
+	_rows = VBoxContainer.new()
+	_rows.name = "SkillRows"
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rows.add_theme_constant_override("separation", 8)
+	body.add_child(_rows)
 	var hint := Label.new()
 	hint.text = "B or Close to return"
 	hint.position = Vector2(28.0, PANEL_SIZE.y - 40.0)
@@ -110,3 +199,4 @@ func open() -> void:
 		_build()
 	visible = true
 	refresh()
+	_focus_scroll()

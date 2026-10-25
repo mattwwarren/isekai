@@ -368,7 +368,7 @@ func test_a_killed_anonymous_enemy_gets_no_last_words_text() -> void:
 	await _settle()
 
 	(
-		assert_array(_floating_texts())
+		assert_array(LedgerSupport.floating_texts())
 		. override_failure_message("an anonymous death owes exactly one number and no line")
 		. is_equal([expected])
 	)
@@ -450,14 +450,7 @@ func _actor_ids() -> Array:
 
 
 func _has_floating_text(text: String) -> bool:
-	return _floating_texts().has(text)
-
-
-func _floating_texts() -> Array:
-	var texts: Array = []
-	for label in DamageNumbers.live_labels():
-		texts.append(label.text)
-	return texts
+	return LedgerSupport.floating_texts().has(text)
 
 
 ## The Event's `outcome`, which is all these cases read off a resolution.

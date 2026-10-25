@@ -39,6 +39,7 @@ const ORIGIN_SCREEN_PATH := ORIGIN_LAYER + "/OriginScreen"
 func attach_all() -> void:
 	_attach_attention_line()
 	_attach_weakness_readout()
+	_attach_skill_notices()
 	_attach_social_radial()
 	_attach_warp_menu()
 	_attach_death_overlay()
@@ -76,6 +77,17 @@ func _attach_weakness_readout() -> void:
 	readout.name = WeaknessReadout.NODE_NAME
 	readout.owner_actor = _player
 	_player.add_child(readout)
+
+
+## The body's own proficiency steps and evolutions (#782). A plain `Node`, so its
+## place in the order does not matter; local for the reason the two above are:
+## a notice is this player's news, and a replicated copy would announce it to
+## every peer.
+func _attach_skill_notices() -> void:
+	var notices := SkillNotices.new()
+	notices.name = "SkillNotices"
+	notices.owner_actor = _player
+	_player.add_child(notices)
 
 
 ## And again for the radial: the menu is this player's own selection, so drawing
