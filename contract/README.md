@@ -119,6 +119,17 @@ and resilience, and the world_shaped frame" below.
 hello. Both are optional and never null: absent means a game from before the
 field, or an oracle that sent none.
 
+Grant resend and ack release are scoped to the bodies a socket hosts (#849):
+`hello.actors` plus the actors seen on that socket's event frames. The outbound
+`seq` is one counter shared by every socket, so a `hello`'s `last_ack` or an
+`ack` frame settles only those actors' pending grants, and the `hello` resend
+covers only them. A hello that names no actors gets no grant resend. The game's
+behavior is unchanged, since it already registers its hosted bodies in
+`hello.actors`. Mixed-version note: an old game that hosts a body but sends no
+`actors` stops getting hello resends. A grant never dispatched to that body
+still arrives on its next event reply, but a grant dispatched and not acked is
+not resent until a hello names the body.
+
 `run_ended` closes a run however it ends. It names the `run` the game sent on
 its `hello`, a `reason` of `death` or `returned` (the oracle's own `abandoned`
 close never travels), the `deepest_floor` any of its bodies reached, the

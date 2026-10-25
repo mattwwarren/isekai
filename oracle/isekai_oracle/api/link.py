@@ -110,6 +110,10 @@ class _Connection:
     through it, so a skill carrying a ``shape`` reaches only a game that
     declared ``shape_effect`` (``api/link_capabilities.py``), and a refresh's
     ``skills`` (#784) only a game that declared ``skill_proficiency``.
+
+    The actors it hosts also scope grants (#849): a grant is dispatched only for
+    a hosted actor, the ``hello`` resend covers only them, and an ack or a
+    ``hello``'s ``last_ack`` settles only them.
     """
 
     def __init__(self, websocket: WebSocket, world: str) -> None:
@@ -190,9 +194,27 @@ class _Connection:
         return seq
 
     async def send_grants(self, grants: Sequence[OwedGrant]) -> None:
+        # A grant for an actor this socket does not host is never dispatched: the
+        # outbound seq is shared by every socket, so it would be recorded as
+        # pending against a connection that cannot ack it (#849). Every caller
+        # already scopes by hosting; this is the choke point that keeps it so.
+        hosted: list[OwedGrant] = []
+        for grant in grants:
+            if grant.actor in self._actors:
+                hosted.append(grant)
+                continue
+            LOGGER.warning(
+                "link_grant_unhosted_withheld",
+                extra={
+                    **get_logging_context(),
+                    "world": self._world,
+                    "actor": grant.actor,
+                    "skill_id": grant.skill.id,
+                },
+            )
         # A grant this game cannot read is withheld before it is dispatched, so
         # it is never recorded as pending and the next send re-evaluates it.
-        for grant in self.capabilities.filter_grants(grants):
+        for grant in self.capabilities.filter_grants(hosted):
             actor, skill = grant.actor, grant.skill
             document = skill.model_dump(mode="json", by_alias=True)
             payload: dict[str, Any] = {"actor": actor, "skill": document}
@@ -231,6 +253,15 @@ class _Connection:
         by an ack, exactly like every other grant.
         """
         await self.send_grants(await link_service.undispatched_grants(session, self._actors))
+
+    async def send_undelivered_grants(self, session: AsyncSession) -> None:
+        """Resend every grant no ack has covered, for the actors this socket hosts (#849).
+
+        The ``hello`` twin of ``send_undispatched_grants``: it also resends a grant
+        that was dispatched and never acked, which is what a reconnect needs. Scoped
+        by hosting, so a ``hello`` naming no actors resends nothing.
+        """
+        await self.send_grants(await link_service.undelivered_grants(session, self._actors))
 
     async def send_refreshes(self, session: AsyncSession) -> list[str]:
         """Hand over every floor whose document has moved, and every body that grew.
@@ -553,7 +584,7 @@ async def _dispatch(
         return
 
     if isinstance(message, AckMessage):
-        link_service.apply_ack(message.payload.seq)
+        link_service.apply_ack(message.payload.seq, connection._actors)
         # A game with a level-up menu listening sends nothing else, so the ack is
         # its poll for a ready offer (#609), and for where an unanswered one
         # stands (#687). Only offers and their statuses are drained here.
@@ -600,9 +631,10 @@ async def _dispatch_hello(connection: _Connection, session: SessionDep, world: s
     """
     # The game's own receive_frame() treats hello/ack symmetrically as an
     # ack; the oracle must too, or a grant dispatched between hellos never
-    # leaves `pending` until the connection drops and reopens (Risk-1).
-    link_service.apply_ack(message.payload.last_ack)
+    # leaves `pending` until the connection drops and reopens (Risk-1). The ack
+    # is scoped to the actors this hello declares, so they are declared first.
     connection.declare_actors(message.payload.actors)
+    link_service.apply_ack(message.payload.last_ack, connection._actors)
     connection.capabilities.declare(message.payload.capabilities)
     await _bind_run(connection, session, world, message)
     hello: dict[str, Any] = {"world": world, "last_ack": connection.inbound_watermark}
@@ -626,8 +658,7 @@ async def _dispatch_hello(connection: _Connection, session: SessionDep, world: s
     if reply is not None:
         hello["capabilities"] = reply
     await connection.send("hello", hello)
-    actors = await link_service.actors_with_undelivered_grants(session)
-    await connection.send_grants(await link_service.undelivered_grants(session, actors))
+    await connection.send_undelivered_grants(session)
     await connection.send_hello_vitals(session, message.payload.actors)
     await connection.send_refreshes(session)
     await connection.send_offers()

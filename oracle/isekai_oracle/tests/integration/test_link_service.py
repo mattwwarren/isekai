@@ -354,9 +354,43 @@ class TestAckCoverageGatesDelivery:
 
         assert await link_service.undelivered_grants(session, [actor]) != []
 
-        link_service.apply_ack(seq)
+        link_service.apply_ack(seq, [actor])
 
         assert await link_service.undelivered_grants(session, [actor]) == []
+
+    async def test_an_ack_covering_the_seq_does_not_settle_an_actor_the_caller_does_not_host(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        """The outbound seq is one counter for every socket: a watermark settles only the actors its sender hosts."""
+        mine, theirs = actor_factory(), actor_factory()
+        await grant_skill(mine, id="skill:tide-step", motif_id=CROWD)
+        seq = link_service.next_seq()
+        link_service.record_dispatch(mine, seq, "skill:tide-step")
+
+        link_service.apply_ack(seq, [theirs])
+
+        assert await link_service.undelivered_grants(session, [mine]) != []
+
+        link_service.apply_ack(seq, [mine])
+
+        assert await link_service.undelivered_grants(session, [mine]) == []
+
+    async def test_an_ack_for_no_actors_settles_nothing(
+        self,
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
+        seq = link_service.next_seq()
+        link_service.record_dispatch(actor, seq, "skill:tide-step")
+
+        link_service.apply_ack(seq, [])
+
+        assert await link_service.undelivered_grants(session, [actor]) != []
 
     async def test_an_ack_short_of_the_grants_seq_leaves_it_undelivered(
         self,
@@ -374,7 +408,7 @@ class TestAckCoverageGatesDelivery:
         seq = link_service.next_seq()
         link_service.record_dispatch(actor, seq, "skill:tide-step")
 
-        link_service.apply_ack(earlier)
+        link_service.apply_ack(earlier, [actor])
 
         assert await link_service.undelivered_grants(session, [actor]) != []
 
@@ -397,7 +431,7 @@ class TestAckCoverageGatesDelivery:
         # Dispatched but unconfirmed: a hello still resends it, an event or a pick's reply does not.
         resendable = await link_service.undelivered_grants(session, [mine])
 
-        link_service.apply_ack(seq)
+        link_service.apply_ack(seq, [mine])
         confirmed = await link_service.undispatched_grants(session, [mine])
 
         assert [(grant.actor, grant.skill.id) for grant in before] == [(mine, "skill:tide-step")]
@@ -572,17 +606,18 @@ class TestGrantsSessionHygiene:
         assert _in_transaction(session) is False
 
     async def test_undelivered_grants_does_not_leave_the_session_idle_in_transaction(
-        self, session: AsyncSession, actor: str
+        self, session: AsyncSession
     ) -> None:
-        """Regression for the ``hello`` path: with no ``GrantedSkill`` row for any
-        actor yet, ``actors_with_undelivered_grants`` returns an empty list, and
-        ``_grants`` used to short-circuit on that before ever reaching its commit --
-        leaving the select ``actors_with_undelivered_grants`` itself issued idle in
-        an open transaction for the rest of the connection's life.
+        """Regression for the ``hello`` path: a hello that names no actors used to
+        short-circuit ``_grants`` before it reached its commit, leaving whatever the
+        connection's session had already opened idle in a transaction for the rest of
+        the connection's life. The commit is unconditional, so even an empty actor set
+        closes it.
         """
-        actors = await link_service.actors_with_undelivered_grants(session)
+        await session.execute(select(func.count()).select_from(GrantedSkill))
+        assert _in_transaction(session) is True
 
-        await link_service.undelivered_grants(session, actors)
+        await link_service.undelivered_grants(session, [])
 
         assert _in_transaction(session) is False
 
