@@ -29,6 +29,21 @@ LOGGER = logging.getLogger(__name__)
 MOTIFS_PACKAGE = "isekai_oracle.motifs"
 
 
+class UnknownMotifError(LookupError):
+    """``resolve_motif`` found the id in neither source, or only as a stored row that no longer compiles.
+
+    A ``LookupError`` still, so every caller that caught the plain one keeps
+    working; typed so the invention job can tell a refused motif from any other
+    failure and end its job ``failed`` rather than through the crash handler
+    (#726). ``motif_id`` is the id asked for. The message names it and nothing
+    else, never the stale document's contents.
+    """
+
+    def __init__(self, motif_id: str) -> None:
+        self.motif_id = motif_id
+        super().__init__(f"{motif_id!r} is neither a shipped nor an active mined motif")
+
+
 def load_yaml_motif(resource: Traversable) -> dict[str, Any]:
     doc = yaml.safe_load(resource.read_text())
     if not isinstance(doc, dict):
@@ -70,6 +85,9 @@ async def load_mined_motifs(session: AsyncSession) -> list[CompiledMotif]:
     and refusing to start the oracle because one historical motif went stale
     would take the whole service down over a row nothing is waiting for. The
     shipped loader raises instead, and rightly: that is a packaging error.
+
+    Reads never write: a skipped row stays ``active`` here. Only a job that owns
+    its session and is blocked on that one id retires it (``motifs/retire.py``).
     """
     result = await session.execute(
         select(MinedMotif).where(col(MinedMotif.status) == MinedMotifStatus.ACTIVE).order_by(col(MinedMotif.motif_id))
@@ -129,15 +147,16 @@ async def resolve_motif(session: AsyncSession, motif_id: str) -> AnyMotif:
     Shipped first because a shipped id can never be taken by a mined one (the
     miner is handed every shipped id as already-named, and dedupe refuses a
     collision), so the order is a cheap-path choice rather than a precedence
-    rule. Raises ``LookupError`` if neither source has it, matching
-    ``shipped_motif`` -- a crossing naming a motif nothing can produce is a bug,
-    not a condition to paper over.
+    rule. Raises ``UnknownMotifError`` (a ``LookupError``, matching
+    ``shipped_motif``) if neither source has it -- a crossing naming a motif
+    nothing can produce is a bug, not a condition to paper over.
 
     A stored row that no longer compiles (the grammar narrowed under it, as
     RFC 0012 S3's typed conditions did) is logged ``mined_motif_uncompilable``
     exactly as ``load_mined_motifs`` logs it, and then takes the no-row path:
-    the caller sees the same ``LookupError`` as for an id with no row, never a
-    compile error raised across a shared path.
+    the caller sees the same ``UnknownMotifError`` as for an id with no row,
+    never a compile error raised across a shared path. The row is left
+    ``active``; retiring it is the calling job's decision (``motifs/retire.py``).
     """
     try:
         return shipped_motif(motif_id)
@@ -151,11 +170,10 @@ async def resolve_motif(session: AsyncSession, motif_id: str) -> AnyMotif:
         )
     )
     row = result.scalars().first()
-    msg = f"{motif_id!r} is neither a shipped nor an active mined motif"
     if row is None:
-        raise LookupError(msg)
+        raise UnknownMotifError(motif_id)
     try:
         return compile_motif(row.document).motif
     except MotifCompileError as exc:
         _warn_uncompilable(row.motif_id, exc)
-        raise LookupError(msg) from exc
+        raise UnknownMotifError(motif_id) from exc

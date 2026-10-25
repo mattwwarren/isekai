@@ -18,7 +18,9 @@ size = Vector2(24, 24)
 ; Actor's default 100 for both. attributes and resist are the floor document's
 ; stat block (RFC 0012 B3), written by the server after the spawn returns the
 ; same way, so a remote client and a late joiner read the server's values; with
-; no block in the document both stay empty.
+; no block in the document both stay empty. dissolves_to_mist is the server's
+; mist verdict at the killing blow (RFC 0013 B3, D-OVERKILL): the verdict rides
+; the sync, the overkill it was decided from does not (D-AUTH).
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_4l6qd"]
 properties/0/path = NodePath(".:position")
 properties/0/spawn = true
@@ -143,6 +145,9 @@ properties/39/replication_mode = 1
 properties/40/path = NodePath(".:resist")
 properties/40/spawn = true
 properties/40/replication_mode = 1
+properties/41/path = NodePath(".:dissolves_to_mist")
+properties/41/spawn = true
+properties/41/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")

@@ -28,8 +28,9 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
-from isekai_oracle.balance import modeled, stats
+from isekai_oracle.balance import gap, modeled, stats
 from isekai_oracle.balance.policies import POLICIES, FightObservation, PolicyFn
+from isekai_oracle.contract import opposition
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.domain.credit import GOVERNING_VERBS
@@ -90,6 +91,15 @@ scale, keeping ``RED_CHANCE_FLOOR`` at its exact midpoint -- a body that has
 never trained the verb it is gambling on is as far below the flat curve as a
 mastered one is above it. Mirrored by the game (#192) and tuned at hardening --
 a D-SPLIT parity requirement.
+"""
+
+STRIKE_OPPOSITION_FACTOR: float = 2.0
+"""What the gap curve is scaled by on a landed strike's HP damage (RFC 0013 A2, proposal D-OPPOSE).
+
+Two, so an even fight (``gap`` exactly 0.5) multiplies by exactly 1.0 and the
+multiplier spans ``(0, 2)``. Tuning, not contract: the game's plain strike (B1)
+mirrors it -- a D-SPLIT parity requirement -- and a retune edits
+``contract/fixtures/strike_opposition/`` in the same change.
 """
 
 RED_LUCK_SHIFT_PER_POINT = 0.004
@@ -230,6 +240,32 @@ def governing_attributes(verb: Verb) -> tuple[str, ...]:
     order.
     """
     return tuple(attribute for attribute, verbs in GOVERNING_VERBS.items() if verb in verbs)
+
+
+def strike_opposition_multiplier(arena: stats.Arena) -> float:
+    """What a landed strike's HP damage is multiplied by for opposition (RFC 0013 A2, proposal D-OPPOSE).
+
+    ``STRIKE_OPPOSITION_FACTOR * gap(attacker, target)``: the attacker's
+    governing attribute for the strike, read from ``arena.attributes``, against
+    the attribute the contract's opposition table opposes it with, read from
+    ``arena.enemy_attributes``. The governing attribute is derived
+    (``governing_attributes``) and the opposing one read
+    (``opposition.opposing_attribute``), never restated here.
+
+    Exactly ``1.0``, with no ``gap`` call, for an enemy with no attribute block
+    (``enemy_attributes is None``), for a block that lacks the opposing
+    attribute, and where the table has no row for the governing one -- so every
+    arena built without a block fights exactly as before. Exactly ``1.0`` too
+    for equal attributes, since ``gap(a, a) == 0.5``. A non-finite attribute
+    raises ``ValueError`` (``gap.gap``).
+    """
+    if arena.enemy_attributes is None:
+        return 1.0
+    governing = governing_attributes(Verb.STRIKE)[0]
+    opposing = opposition.opposing_attribute(governing)
+    if opposing is None or opposing not in arena.enemy_attributes:
+        return 1.0
+    return STRIKE_OPPOSITION_FACTOR * gap.gap(arena.attributes[governing], arena.enemy_attributes[opposing])
 
 
 def governing_attribute_value(verb: Verb, attributes: Mapping[str, float]) -> float:
@@ -390,6 +426,14 @@ def simulate(
     over ``stats.conditional_arenas(..., enemy_resist=...)``'s ``base`` with its
     ``arena_for_round`` as ``per_round``. No production caller builds one
     until B4 (#700).
+
+    The enemy here has no attribute block either (RFC 0013 A2), so a strike
+    reads no opposition and every verdict ``check.check_balance`` reaches is
+    the one it reached before (proposal D-RECORDGATE). A fight against an enemy
+    with attributes is ``simulate_arena`` over
+    ``stats.arena_for(..., enemy_attributes=...)``, or over
+    ``stats.conditional_arenas(..., enemy_attributes=...)``'s ``base`` with its
+    ``arena_for_round``; no production caller builds one yet.
     """
     effects = skill.effects if skill is not None else None
     gated = stats.conditional_arenas(effects, tier)
@@ -413,7 +457,10 @@ def simulate_arena(
 
     Only a landed strike's HP damage reads ``arena.enemy_resist``, through
     ``stats.strike_damage_multiplier``; social will damage never does, and the
-    enemy's damage to the player has no player resistance.
+    enemy's damage to the player has no player resistance. A landed strike's
+    HP damage alone also reads ``arena.attributes`` against
+    ``arena.enemy_attributes``, through ``strike_opposition_multiplier``
+    (RFC 0013 A2).
     """
     tally, rounds = _tally(arena, POLICIES[policy], seed=seed, n=n, per_round=per_round)
 
@@ -593,8 +640,15 @@ def _apply_verb(
     if verb is Verb.STRIKE:
         if roll() >= strike_hit_chance(arena.stats[stats.STRIKE_COOLDOWN_TURNS]):
             return state
-        # The one damage step that reads resistance (RFC 0012 A3); exactly 1.0 untyped, so bit-identical.
-        damage = arena.stats[stats.STRIKE_POWER] * power_scale * stats.strike_damage_multiplier(arena)
+        # The one damage step that reads opposition (RFC 0013 A2) and resistance (RFC 0012 A3), in that
+        # order, as the game's strike (B1) does. Each is exactly 1.0 when absent -- no enemy attribute
+        # block, an untyped strike -- so a fight without them is bit-identical.
+        damage = (
+            arena.stats[stats.STRIKE_POWER]
+            * power_scale
+            * strike_opposition_multiplier(arena)
+            * stats.strike_damage_multiplier(arena)
+        )
         return replace(state, enemy_hp=state.enemy_hp - damage)
     if verb is Verb.OBSERVE:
         return replace(state, observed=True)

@@ -13,7 +13,8 @@ an id and both scoring would fold into the same window key in
 ``motifs.engine`` and double-count every hit; two dropped rows sharing one are
 just history.
 
-Not in ``db/LOCK_ORDER.md``: rows are inserted once and never updated as part
+Not in ``db/LOCK_ORDER.md``: rows are inserted once; the only update is a
+single-row ``active`` to ``dropped`` retire (``motifs/retire.py``), never part
 of a multi-key batch.
 """
 
@@ -30,7 +31,8 @@ from isekai_oracle.models.base import TimestampedTable
 
 
 class MinedMotifStatus(enum.StrEnum):
-    """Whether this candidate is scoring, or is kept only as a record of a refusal."""
+    """Whether this candidate is scoring, or is kept only as a record of a refusal,
+    or retired because it no longer compiles."""
 
     ACTIVE = "active"
     DROPPED = "dropped"

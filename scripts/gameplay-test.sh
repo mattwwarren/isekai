@@ -12,6 +12,15 @@
 # the first seed is also played twice with --fixed-fps omitted, so physics
 # steps on real elapsed time. Those two runs must match each other and the
 # fixed-fps signature: a run is a function of its seed, not of the wall clock.
+#
+# GAMEPLAY_REPEAT=N plays that unfixed leg N times instead of twice (default 2).
+# A race that shows in a few runs in ten slips past a pair, so soak it:
+# `SEEDS=43 GAMEPLAY_REPEAT=20 scripts/gameplay-test.sh` plays seed 43 twice
+# fixed, then twenty times unfixed, and fails unless all twenty match each other
+# and the fixed signature. Every run is played and the count is reported, so a
+# flake's rate is visible. Unfixed, a run costs up to BOT_FRAMES/60 seconds of
+# wall time, so a large N takes minutes; keep a foreground call under the
+# 10-minute cap, or run it in the background.
 set -euo pipefail
 
 GAMEPLAY_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,6 +35,15 @@ GAMEPLAY_MAX_FPS="${MAX_FPS:-0}"
 GAMEPLAY_FIXED_FPS="${FIXED_FPS:-60}"
 GAMEPLAY_SEEDS="${SEEDS:-42 43}"
 GAMEPLAY_REPLAY="${REPLAY:-1}"
+GAMEPLAY_REPEAT="${GAMEPLAY_REPEAT:-2}"
+
+case "${GAMEPLAY_REPEAT}" in
+  '' | *[!0-9]* | 0)
+    echo "gameplay-test: GAMEPLAY_REPEAT must be a positive integer, got '${GAMEPLAY_REPEAT}'" >&2
+    exit 2
+    ;;
+  *) ;;
+esac
 
 # The second argument is the --fixed-fps value; empty omits the flag entirely.
 gameplay_run_once() {
@@ -136,12 +154,22 @@ for gameplay_seed in "${gameplay_seed_list[@]}"; do
     if [ "${gameplay_seed}" = "${gameplay_unfixed_seed}" ]; then
       gameplay_run_once "${gameplay_seed}" ""
       gameplay_unfixed_signature="${GAMEPLAY_LAST_SIGNATURE}"
-      gameplay_run_once "${gameplay_seed}" ""
-      if [ "${GAMEPLAY_LAST_SIGNATURE}" != "${gameplay_unfixed_signature}" ]; then
-        echo "gameplay-test: replay diverged for seed ${gameplay_seed} without --fixed-fps" >&2
+      gameplay_unfixed_identical=1
+      for ((gameplay_run = 2; gameplay_run <= GAMEPLAY_REPEAT; gameplay_run++)); do
+        gameplay_run_once "${gameplay_seed}" ""
+        if [ "${GAMEPLAY_LAST_SIGNATURE}" = "${gameplay_unfixed_signature}" ]; then
+          gameplay_unfixed_identical=$((gameplay_unfixed_identical + 1))
+        else
+          echo "gameplay-test: unfixed run ${gameplay_run}/${GAMEPLAY_REPEAT} diverged from run 1 for seed ${gameplay_seed}" >&2
+          echo "  run 1: ${gameplay_unfixed_signature}" >&2
+          echo "  run ${gameplay_run}: ${GAMEPLAY_LAST_SIGNATURE}" >&2
+        fi
+      done
+      if [ "${gameplay_unfixed_identical}" -ne "${GAMEPLAY_REPEAT}" ]; then
+        echo "gameplay-test: replay diverged for seed ${gameplay_seed} without --fixed-fps (${gameplay_unfixed_identical} of ${GAMEPLAY_REPEAT} identical)" >&2
         exit 1
       fi
-      echo "gameplay-test: replay matched for seed ${gameplay_seed} without --fixed-fps"
+      echo "gameplay-test: replay matched for seed ${gameplay_seed} without --fixed-fps (${gameplay_unfixed_identical} of ${GAMEPLAY_REPEAT} identical)"
       if [ "${gameplay_unfixed_signature}" != "${gameplay_first_signature}" ]; then
         echo "gameplay-test: seed ${gameplay_seed} played differently with and without --fixed-fps" >&2
         echo "  fixed:   ${gameplay_first_signature}" >&2

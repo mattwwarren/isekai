@@ -15,6 +15,9 @@ from typing import Any, cast
 
 from isekai_oracle.contract import common
 from isekai_oracle.contract.common import (
+    HP_PCT_MODEL_DESCRIPTION,
+    PERCENT_THRESHOLD_FIELDS,
+    PERCENT_THRESHOLD_MIN,
     TARGET_PATHS,
     WHEN_CONDITION_FIELDS,
     WORLD_CONDITION_FIELDS,
@@ -129,7 +132,9 @@ def skill_output_schema() -> dict[str, Any]:
     _range(definitions["ConvertEffect"]["properties"]["ratio"], clamps.CONVERT_RATIO_CLAMP)
     _range(definitions["AuraEffect"]["properties"]["radius"], clamps.AURA_RADIUS_CLAMP)
     _range(definitions["AuraEffect"]["properties"]["disposition_delta"], clamps.AURA_DISPOSITION_DELTA_CLAMP)
-    return cast("dict[str, Any]", _without_annotations(schema))
+    stripped = cast("dict[str, Any]", _without_annotations(schema))
+    _describe_percent_thresholds(stripped["$defs"]["LeafCondition"])
+    return stripped
 
 
 def rotation_output_schema(max_moves: int) -> dict[str, Any]:
@@ -213,6 +218,10 @@ def _condition_schema(context: dict[str, Any]) -> dict[str, Any]:
         value = dict(context["properties"][field])
         if value.get("type") in {"number", "integer"}:
             value = {"type": "number"}
+        if field in PERCENT_THRESHOLD_FIELDS:
+            # D-PCT narrowed for the model (D-SCHEMA): 1..100, so the field forms a group of its own.
+            value = {"type": "number"}
+            _range(value, (PERCENT_THRESHOLD_MIN, common.PCT_MAX))
         value = cast("dict[str, Any]", _without_annotations(value))
         groups.setdefault(json.dumps(value, sort_keys=True), []).append(field)
     variants = []
@@ -237,6 +246,20 @@ def _condition_schema(context: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     return {"anyOf": variants}
+
+
+def _describe_percent_thresholds(leaf_schema: dict[str, Any]) -> None:
+    """Re-add the one description the model sees on each ``hp_pct`` value, after the annotations are stripped.
+
+    D-PCT (RFC 0013 S3): the model wrote ``hp_pct ge 0.5`` as if the field were
+    a fraction. ``_without_annotations`` drops every ``description``, so this
+    runs on the stripped schema; it touches only the branches whose field enum
+    is a percent-threshold field (the ``in`` branch carries it on the array).
+    """
+    for branch in leaf_schema["anyOf"]:
+        properties = branch["properties"]
+        if set(properties["field"]["enum"]) <= PERCENT_THRESHOLD_FIELDS:
+            properties["value"]["description"] = HP_PCT_MODEL_DESCRIPTION
 
 
 def _shape_ranges(definition: dict[str, Any]) -> None:

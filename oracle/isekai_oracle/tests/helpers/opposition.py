@@ -1,10 +1,12 @@
-"""A doctored opposition table, for tests that move the answer by moving the contract (RFC 0013 S2, D-OPPOSE).
+"""The one home for the opposition table's test doubles (RFC 0013 S2, proposal D-OPPOSE, not yet in ARCHITECTURE.md).
 
-``contract.opposition`` reads its table through ``validate.load_schema``, so a
-test replaces that one call rather than restating the table. Shared by the
-table's own suite and the answer derivation's (``floors.answer``), so the two
-cannot doctor the schema two different ways. The cached table is cleared
-around every unit test by ``tests/unit/conftest.py``'s ``fresh_opposition_table``.
+``doctored_load_schema`` is a ``load_schema`` whose ``common`` carries a table
+of the test's choosing, so a suite can show the table is read from the contract
+rather than restated. Shared by the table's own suite, the sim's strike (RFC
+0013 A2) and the answer derivation (A4, ``floors.answer``), so no two suites
+doctor the schema two different ways. ``opposition.opposition_table`` is cached;
+``tests/unit/conftest.py``'s autouse ``fresh_opposition_table`` clears it around
+every unit test.
 """
 
 from __future__ import annotations

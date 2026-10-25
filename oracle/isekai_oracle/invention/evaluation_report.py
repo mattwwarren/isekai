@@ -96,6 +96,12 @@ POWER_NOTE = (
     "engine_power_total is the post-scaling total, bounded by compute_budget(tier, lineage_depth) (engine_budget "
     "on each row): a reply that overspent was scaled down, so overshoot shows only in the share scaled below 1.0."
 )
+FLAVOR_CAP_NOTE = (
+    "flavor_at_cap is len(flavor) >= SKILL_FLAVOR_MAX_LEN on a parsed reply, read before the validator truncates. "
+    "The strict schema stops a longer flavor at the cap, so an at-cap length is not proof of a cut: an honest "
+    "flavor of exactly that length counts too. A row without the key (an unparseable reply, a flavor that is not "
+    "a string, or a row judged before #767) is not recorded, never zero."
+)
 SCHEMA_NOTE = (
     "LiveModelClient refuses a draft that violates the requested schema in-client (ModelOutputError), so a live "
     "schema violation is a no_usable_reply call outside this layer's evaluated count; of_all_calls is the rate "
@@ -397,9 +403,11 @@ def _engine(rows: Sequence[Row], strata: Mapping[str, Any]) -> dict[str, Any]:
     accepted = _engine_ok(rows)
     scaled = _numbers(accepted, "engine_scaled_by")
     below = sum(1 for value in scaled if value < 1.0)
+    recorded = [row for row in _parsed(rows) if isinstance(row.get("flavor_at_cap"), bool)]
     return {
         **strata["engine"],
         "parse_failed": _count(rows, lambda row: _judged(row) and row.get("parse_ok") is False),
+        "flavor_at_cap": _rate(_count(recorded, lambda row: _is(row, "flavor_at_cap")), len(recorded), len(rows)),
         "power_total": _spread(_numbers(accepted, "engine_power_total")),
         "power_total_per_motif": {
             motif: _spread(_numbers(_engine_ok(motif_rows), "engine_power_total"))
@@ -854,6 +862,8 @@ def _layer_sections(agg: Mapping[str, Any]) -> list[str]:
         "",
         *_layer_lines(engine),
         f"- parse failed: {engine['parse_failed']}",
+        _rate_line("flavor at the cap (a possible cut-off)", engine["flavor_at_cap"]),
+        f"- {FLAVOR_CAP_NOTE}",
         _spread_line("engine power total over accepted rows", engine["power_total"]),
         f"- {POWER_NOTE}",
         f"- scaled below 1.0: {engine['scaled_by']['below_one']} of {engine['scaled_by']['n']} accepted "

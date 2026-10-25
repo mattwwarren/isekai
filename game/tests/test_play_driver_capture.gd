@@ -646,6 +646,35 @@ func test_downings_argument_parses_the_count_and_ignores_other_arguments() -> vo
 	assert_int(driver._downings_target).is_equal(1)
 
 
+## #801: `--kill-enemy-overkill=X` names the multiple of `hp_max` the scripted
+## enemy kill deals, so a capture can show the mist. Pure, like the downings
+## parse; anything that is not a positive multiple keeps today's 2.0.
+func test_kill_enemy_overkill_argument_parses_the_multiple_and_defaults_to_two() -> void:
+	var parse := func(argument: String) -> float:
+		return PLAY_DRIVER_SCRIPT.kill_enemy_overkill_from_argument(argument)
+	assert_float(parse.call("--kill-enemy-overkill=4")).is_equal(4.0)
+	assert_float(parse.call("--kill-enemy-overkill=3.5")).is_equal(3.5)
+	assert_float(parse.call("--kill-enemy-frame=60")).is_equal(2.0)
+	assert_float(parse.call("--kill-enemy-overkill=0")).is_equal(2.0)
+	assert_float(parse.call("--kill-enemy-overkill=-3")).is_equal(2.0)
+	assert_float(parse.call("--kill-enemy-overkill=")).is_equal(2.0)
+	assert_float(parse.call("")).is_equal(2.0)
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	assert_float(driver._kill_enemy_overkill).is_equal(2.0)
+
+
+## Every existing `--kill-enemy-frame=` capture must stay a plain fade: the
+## default multiple sits below the mist threshold, and the kill tail covers the
+## longer of the two spans.
+func test_the_default_kill_enemy_overkill_stays_below_the_mist_threshold() -> void:
+	var driver: Node = auto_free(PLAY_DRIVER_SCRIPT.new())
+	assert_float(driver._kill_enemy_overkill).is_less(KillingBlow.MIST_OVERKILL_THRESHOLD)
+	(
+		assert_int(PLAY_DRIVER_SCRIPT._KILL_TAIL_FRAMES * 1000 / PLAY_DRIVER_SCRIPT._CAPTURE_FPS)
+		. is_greater_equal(GameOverFlow.MIST_DISSOLVE_MS)
+	)
+
+
 ## #357: a driver mid-way through a two-downing capture, its first downing stood
 ## back up by a landed struggle. Shared by the re-arm cases below.
 func _driver_after_a_first_standing_downing(arena: Arena, player: PlayerActor) -> Node:

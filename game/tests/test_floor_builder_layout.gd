@@ -13,8 +13,9 @@ const LOOP_FIXTURE := "02_deeper_floor.json"
 const LOOP_EDGE_A := "room:1"
 const LOOP_EDGE_B := "room:4"
 
-# `_square_of_rooms()`'s own three rooms: the loop edge runs across the square's
-# diagonal, from `DIAGONAL_A` to `DIAGONAL_B`, and turns inside `CORNER_ROOM`.
+# `FloorFixtures.make_square_of_rooms_doc()`'s own four rooms: the loop edge runs
+# across the square's diagonal, from `DIAGONAL_A` to `DIAGONAL_B`, and turns
+# inside `CORNER_ROOM`.
 const CORNER_ROOM := "room:0"
 const DIAGONAL_A := "room:1"
 const DIAGONAL_B := "room:2"
@@ -75,7 +76,7 @@ func test_every_room_has_a_center_and_every_edge_has_one_corridor_group() -> voi
 ## already placed cannot be a straight run, so it routes as two segments and
 ## opens a door on each endpoint room.
 func test_a_loop_edge_routes_as_a_two_segment_group_with_a_door_on_each_end() -> void:
-	var built := _build(_doc(_fixture_path(LOOP_FIXTURE)))
+	var built := _build(_doc(FloorFixtures.floor_fixture_path(LOOP_FIXTURE)))
 	var group_name := FloorBuilder.corridor_group_name(LOOP_EDGE_A, LOOP_EDGE_B)
 	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
 	var group: Node = corridors.get_node_or_null(group_name)
@@ -99,7 +100,7 @@ func test_a_loop_edge_routes_as_a_two_segment_group_with_a_door_on_each_end() ->
 ## Every tree edge is a straight run between two rooms placed adjacent to each
 ## other, so it stays a single segment — the counterpart to the loop edge above.
 func test_tree_edges_stay_single_segment_runs() -> void:
-	var doc := _doc(_fixture_path(LOOP_FIXTURE))
+	var doc := _doc(FloorFixtures.floor_fixture_path(LOOP_FIXTURE))
 	var built := _build(doc)
 	var loop_name := FloorBuilder.corridor_group_name(LOOP_EDGE_A, LOOP_EDGE_B)
 	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
@@ -114,13 +115,13 @@ func test_tree_edges_stay_single_segment_runs() -> void:
 
 
 ## The fixtures' graphs are sparse enough that a loop edge's chosen elbow never
-## lands in a room it does not belong to, so this doc is built here rather than
-## added to `contract/fixtures/`: four rooms in a square, and the loop edge
+## lands in a room it does not belong to, so this doc comes from `FloorFixtures`
+## rather than `contract/fixtures/`: four rooms in a square, and the loop edge
 ## across the diagonal turns at whichever corner of it is another room's centre.
 ## Both elbow orders cross a third room, so `_crossings` cannot dodge it and the
 ## trim is the only thing that can keep the corridor out.
 func test_a_loop_edge_is_trimmed_out_of_a_third_room_it_turns_inside_of() -> void:
-	var built := _build(_square_of_rooms())
+	var built := _build(FloorFixtures.make_square_of_rooms_doc())
 	var corner_rect: Rect2 = (built["room_rects"] as Dictionary)[CORNER_ROOM]
 	var group_name := FloorBuilder.corridor_group_name(DIAGONAL_A, DIAGONAL_B)
 	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
@@ -139,28 +140,6 @@ func test_a_loop_edge_is_trimmed_out_of_a_third_room_it_turns_inside_of() -> voi
 			. override_failure_message("%s runs under %s at %s" % [segment.name, CORNER_ROOM, rect])
 			. is_false()
 		)
-
-
-## Rooms placed right, down, and right-of-down by the ordered walk, so the fourth
-## edge is a loop edge across the square's diagonal.
-func _square_of_rooms() -> Dictionary:
-	var rooms: Array = []
-	for index in 4:
-		rooms.append({"id": "room:%d" % index, "w": 4, "h": 4})
-	return {
-		"rooms": rooms,
-		"edges":
-		[
-			["room:0", "room:1"],
-			["room:0", "room:2"],
-			["room:2", "room:3"],
-			["room:1", "room:2"],
-		],
-	}
-
-
-func _fixture_path(file_name: String) -> String:
-	return "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
 
 
 func _doc(path: String) -> Dictionary:

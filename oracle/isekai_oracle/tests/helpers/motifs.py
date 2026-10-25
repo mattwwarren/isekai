@@ -12,6 +12,20 @@ from typing import Any
 
 from isekai_oracle.motifs import CompiledMotif, compile_motif
 
+STALE_WHERE_DOC: dict[str, Any] = {
+    "id": "mined:dodge_when_moody",
+    "kind": "context",
+    "threshold": 3.0,
+    "decay_half_life_s": 120.0,
+    "pattern": {"verb": "dodge", "where": {"field": "mood", "op": "eq", "value": "angry"}},
+}
+"""A ``where`` the pre-S3 grammar accepted (any string field) and the typed grammar refuses.
+
+The stale mined row every suite seeds when it needs one that no longer
+compiles: the loader's warn-and-skip, the retire writer, and the invention and
+mining jobs that meet it (#726).
+"""
+
 
 def frequency_document(
     *,
