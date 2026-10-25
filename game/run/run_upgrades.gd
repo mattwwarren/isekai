@@ -18,6 +18,7 @@ const SOCIAL_CATEGORY := "social"
 const SURVIVAL_CATEGORY := "survival"
 const REST_CHOICE_ID := "rest"
 const LEAVE_CHOICE_ID := "leave"
+const SHOP_EVENT_KIND := "shop"
 
 const UPGRADE_DEFS := [
 	{
@@ -71,7 +72,7 @@ static func event_choices(run_state: RunState, event: Dictionary) -> Array:
 		pool[swap_index] = swapped
 
 	var choices: Array = []
-	var upgrade_limit := 2 if kind == "shop" else 3
+	var upgrade_limit := 2 if kind == SHOP_EVENT_KIND else 3
 	for definition: Dictionary in pool:
 		if choices.size() >= upgrade_limit:
 			break
@@ -88,8 +89,8 @@ static func event_choices(run_state: RunState, event: Dictionary) -> Array:
 					"category": category,
 					"description": definition["description"],
 					"level": level,
-					"cost_points": 1 if kind == "shop" else 0,
-					"cost_embers": 1 if kind == "shop" else 0,
+					"cost_points": 1 if kind == SHOP_EVENT_KIND else 0,
+					"cost_embers": 1 if kind == SHOP_EVENT_KIND else 0,
 				}
 			)
 		)
@@ -108,7 +109,7 @@ static func event_choices(run_state: RunState, event: Dictionary) -> Array:
 				}
 			)
 		)
-	if kind == "shop":
+	if kind == SHOP_EVENT_KIND:
 		(
 			choices
 			. append(
