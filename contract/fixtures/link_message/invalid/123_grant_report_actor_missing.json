@@ -1,0 +1,10 @@
+{
+  "_reason": "grant_report.actor is required (#786): it names the grant's actor",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "skill_id": "skill:mined-1",
+    "grant_seq": 12,
+    "outcome": "applied"
+  }
+}

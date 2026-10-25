@@ -1,0 +1,12 @@
+{
+  "_reason": "grant_report.reason is never null (#786); omission is how an applied report says it has none",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "actor": "player:1",
+    "skill_id": "skill:mined-1",
+    "grant_seq": 12,
+    "outcome": "refused",
+    "reason": null
+  }
+}
