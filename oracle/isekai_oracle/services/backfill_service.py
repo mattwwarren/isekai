@@ -34,7 +34,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_death import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social

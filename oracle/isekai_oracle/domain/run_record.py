@@ -66,7 +66,9 @@ from pydantic import TypeAdapter
 from isekai_oracle.contract.common import SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor
-from isekai_oracle.contract.link_message import MAX_HELLO_ACTORS, DeathPayload, WorldShapedPayload
+from isekai_oracle.contract.link_death import DeathPayload
+from isekai_oracle.contract.link_report import WorldShapedPayload
+from isekai_oracle.contract.link_session import MAX_HELLO_ACTORS
 from isekai_oracle.contract.skill import SKILL_NAME_MAX_LEN
 from isekai_oracle.domain import social
 from isekai_oracle.domain.credit import SOCIAL_VERBS

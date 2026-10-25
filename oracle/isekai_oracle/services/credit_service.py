@@ -31,7 +31,8 @@ from sqlmodel import SQLModel, col
 
 from isekai_oracle.contract.common import EffectOp, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.link_message import Attributes, MeditatePayload, VerbModifier, Vitals
+from isekai_oracle.contract.link_growth import Attributes, VerbModifier, Vitals
+from isekai_oracle.contract.link_report import MeditatePayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
@@ -478,8 +479,8 @@ async def credit_meditation(session: AsyncSession, payload: MeditatePayload) -> 
 
     **Not idempotent, by design.** A meditation carries no event id and claims
     nothing in ``ingested_event``, so calling this twice credits twice. The
-    once-per-``(actor, floor)`` bound belongs to the link: ``api/link.py``'s
-    ``_Connection.claim_meditation`` holds it per run through the ledger
+    once-per-``(actor, floor)`` bound belongs to the link: ``api/link_connection.py``'s
+    ``LinkConnection.claim_meditation`` holds it per run through the ledger
     (RFC 0010 D-RUN), and per
     socket when no run is open. This function itself still claims nothing and
     is still not idempotent; any other caller -- a backfill, a bot harness --
@@ -507,7 +508,7 @@ async def credit_meditation(session: AsyncSession, payload: MeditatePayload) -> 
                 CALM_CREDIT_PER_MEDITATION,
                 # A descriptive label, not a claim: this function writes nothing
                 # to the ledger (the link's per-run key is a different string,
-                # ``link._replay_key``) and nothing reads this back.
+                # ``link_replay.replay_key``) and nothing reads this back.
                 f"meditate|{payload.actor}|{payload.floor}",
             )
         ],

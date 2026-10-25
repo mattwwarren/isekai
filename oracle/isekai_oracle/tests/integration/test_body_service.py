@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_death import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.floors import turn
@@ -54,29 +54,26 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
-from isekai_oracle.tests.integration.conftest import (
+from isekai_oracle.tests.integration.support.bodies import (
     BESTED,
+    ENDED,
+    ENDED_AND_BESTED,
+    body_row_is_locked,
+    body_rows,
+    seed_body,
+)
+from isekai_oracle.tests.integration.support.credit import _seed_vitals, _vital, committed_claim
+from isekai_oracle.tests.integration.support.floors import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
     BRAVEST_FLOOR,
-    ENDED,
-    ENDED_AND_BESTED,
-    T_MS,
-    GrantSkillFactory,
-    _capture_statements,
-    _job_count,
-    _seed_vitals,
-    _vital,
-    body_row_is_locked,
-    body_rows,
-    committed_claim,
-    death,
     floor_with_bravest,
-    run_ended_payload,
-    seed_body,
-    seed_run,
-    turn_and_commit,
 )
+from isekai_oracle.tests.integration.support.invention import _job_count
+from isekai_oracle.tests.integration.support.runs import T_MS, death, run_ended_payload, seed_run
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
+from isekai_oracle.tests.integration.support.statements import _capture_statements
+from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 
 pytestmark = pytest.mark.usefixtures("parked_invention_jobs")
 

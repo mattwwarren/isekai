@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES, OfferStatusState
+from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, OfferStatusState
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings

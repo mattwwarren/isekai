@@ -18,13 +18,8 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
-    MAX_ACCOUNT_TEXT_LEN,
-    MAX_HELLO_ACTORS,
-    Account,
-    HelloPayload,
-    RunEndedPayload,
-)
+from isekai_oracle.contract.link_report import RunEndedPayload
+from isekai_oracle.contract.link_session import MAX_ACCOUNT_TEXT_LEN, MAX_HELLO_ACTORS, Account, HelloPayload
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 RUN = "run:epoch:abc123:7"

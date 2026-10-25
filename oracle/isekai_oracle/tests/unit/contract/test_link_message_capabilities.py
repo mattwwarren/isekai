@@ -23,7 +23,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
+from isekai_oracle.contract.link_capability import (
     CAPABILITIES_EMPTY,
     CAPABILITIES_NOT_A_LIST,
     CAPABILITIES_NULL,
@@ -35,12 +35,10 @@ from isekai_oracle.contract.link_message import (
     CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_UNKNOWN,
     CAPABILITY_WORLD_SHAPED,
-    LINK_MESSAGE_ADAPTER,
-    AckMessage,
     Capability,
-    HelloMessage,
-    HelloPayload,
 )
+from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, AckMessage, HelloMessage
+from isekai_oracle.contract.link_session import HelloPayload
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of, refusal
 
 CAPABILITIES_LOC = ("payload", "capabilities")

@@ -14,7 +14,8 @@ import pytest
 
 from isekai_oracle.contract.common import DamageType, SocialBreakState, Verb
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor, FloorEvent, Persona
-from isekai_oracle.contract.link_message import MAX_HELLO_ACTORS, DeathPayload
+from isekai_oracle.contract.link_death import DeathPayload
+from isekai_oracle.contract.link_session import MAX_HELLO_ACTORS
 from isekai_oracle.contract.skill import SKILL_NAME_MAX_LEN
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import (

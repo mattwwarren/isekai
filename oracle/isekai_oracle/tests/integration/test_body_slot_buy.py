@@ -23,16 +23,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.services import body_service
 from isekai_oracle.services.body_service import SlotPurchase
-from isekai_oracle.tests.integration.conftest import (
+from isekai_oracle.tests.integration.support.bodies import (
     BESTED,
     ENDED_AND_BESTED,
     OPEN,
     BodyStamps,
-    _capture_statements,
     body_rows,
     seed_body,
     slot_purchase_rows,
 )
+from isekai_oracle.tests.integration.support.statements import _capture_statements
 
 ActorFactory = Callable[[], str]
 

@@ -205,7 +205,7 @@ frame" records the hazard in full.
 
 On the link that capability gate now exists (#739, RFC 0012 proposal):
 `hello.capabilities`, what each side can read, with `api/link_capabilities.py`
-as the oracle's half. A `_Connection` holds what its game declared on its
+as the oracle's half. A `LinkConnection` holds what its game declared on its
 latest hello; `send_grants` withholds, and `send_offers` drops, any skill
 carrying a `shape` (`skill_needs`) unless that game declared `shape_effect`
 (the `mined_motif` member below gates a grant's document, not the grant).

@@ -21,13 +21,8 @@ from isekai_oracle.floors.document import build_floor_document
 from isekai_oracle.floors.service import default_persona_source, seed_for_world
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events
-from isekai_oracle.tests.integration.conftest import (
-    LegacyFloorFactory,
-    _record_count,
-    _stored_document,
-    commit_world_record,
-    turn_and_commit,
-)
+from isekai_oracle.tests.integration.support.floors import LegacyFloorFactory, _record_count, _stored_document
+from isekai_oracle.tests.integration.support.wheel import commit_world_record, turn_and_commit
 
 FLOOR = 6
 """The floor the stat-block cases store and read, the same floor the legacy cases above use."""

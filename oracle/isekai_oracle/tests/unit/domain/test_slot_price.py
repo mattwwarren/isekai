@@ -11,7 +11,7 @@ from itertools import pairwise
 
 import pytest
 
-from isekai_oracle.contract.link_message import MAX_KEPT_SKILLS
+from isekai_oracle.contract.link_death import MAX_KEPT_SKILLS
 from isekai_oracle.domain.skill_progress import SLOT_MAX, SLOT_PRICE_BASE, SLOT_PRICE_GROWTH, slot_price
 
 BUYABLE = range(1, SLOT_MAX)

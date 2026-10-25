@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from isekai_oracle.contract.common import SocialBreakState
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import FloorEvent
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_death import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
@@ -237,7 +237,7 @@ async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id:
 
 
 def _bravest_bested_key(world: str, actor: str, event_id: str, ordinal: int) -> str:
-    """A ledger key for one body besting one bravest, JSON-joined like ``api/link.py``'s ``_replay_key``.
+    """A ledger key for one body besting one bravest, JSON-joined like ``api/link_replay.py``'s ``replay_key``.
 
     Actor and event ids both carry colons, so a colon-joined key could alias;
     a JSON list keeps each field its own element. ``world`` is in it because

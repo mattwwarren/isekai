@@ -36,12 +36,8 @@ from isekai_oracle.tests.helpers.stat_blocks import (
     attribute_envelope,
     blockless,
 )
-from isekai_oracle.tests.integration.conftest import (
-    ForUpdateCounter,
-    LegacyFloorFactory,
-    _record_count,
-    _stored_document,
-)
+from isekai_oracle.tests.integration.support.floors import LegacyFloorFactory, _record_count, _stored_document
+from isekai_oracle.tests.integration.support.statements import ForUpdateCounter
 
 WORLD = "world-1"
 OTHER_WORLD = "world-2"

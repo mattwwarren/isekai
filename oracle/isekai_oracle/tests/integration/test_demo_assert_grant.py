@@ -18,7 +18,7 @@ from httpx import AsyncClient
 
 from isekai_oracle.core.config import settings
 from isekai_oracle.demo import assert_grant
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 pytestmark = pytest.mark.asyncio
 

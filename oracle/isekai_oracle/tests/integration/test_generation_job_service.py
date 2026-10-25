@@ -68,18 +68,15 @@ from isekai_oracle.tests.helpers.logs import (
     JOB_CONTEXT_FIELDS,
     assert_job_fallback,
     capture_logs,
+    extra_log_fields,
     logged_events,
     logged_named,
     logged_number,
     logged_text,
 )
-from isekai_oracle.tests.integration.conftest import (
-    FLOOR,
-    _stored_document,
-    extra_log_fields,
-    persona_response,
-    touched_record,
-)
+from isekai_oracle.tests.integration.support.floors import _stored_document
+from isekai_oracle.tests.integration.support.invention import persona_response
+from isekai_oracle.tests.integration.support.runs import FLOOR, touched_record
 
 WORLD = "generation-job-world"
 

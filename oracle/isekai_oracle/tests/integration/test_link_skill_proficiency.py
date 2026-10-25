@@ -41,11 +41,9 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import link_service, skill_service
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, logged_named, logged_text
-from isekai_oracle.tests.integration.conftest import (
+from isekai_oracle.tests.integration.support.link_frames import (
     WITHHELD,
-    GrantSkillFactory,
     LinkLogs,
-    LinkSocket,
     ack_then_refresh,
     damage_frame,
     event_frame,
@@ -58,6 +56,8 @@ from isekai_oracle.tests.integration.conftest import (
     skills_fired_frame,
     withheld,
 )
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 DECLARED = ["shape_effect", "mined_motif", "skill_proficiency"]
 UNDECLARED: list[list[str] | None] = [None, ["shape_effect", "mined_motif"]]

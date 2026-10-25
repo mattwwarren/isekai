@@ -18,7 +18,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import Vitals
+from isekai_oracle.contract.link_growth import Vitals
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture
 
 POOL_KEYS = {"hp_max_bonus", "will_max_bonus", "mana_max_bonus"}

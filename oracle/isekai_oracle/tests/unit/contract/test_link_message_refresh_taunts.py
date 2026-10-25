@@ -12,7 +12,8 @@ from __future__ import annotations
 import inspect
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import HelloPayload, RefreshPayload, Taunt
+from isekai_oracle.contract.link_growth import RefreshPayload
+from isekai_oracle.contract.link_session import HelloPayload, Taunt
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 VALID_FIXTURE = "45_refresh_with_taunt.json"

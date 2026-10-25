@@ -27,13 +27,9 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DownedOption
-from isekai_oracle.contract.link_message import (
-    LINK_MESSAGE_ADAPTER,
-    DeathPayload,
-    DownedPayload,
-    LinkMessage,
-    PanelResolvedPayload,
-)
+from isekai_oracle.contract.link_death import DeathPayload
+from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, LinkMessage
+from isekai_oracle.contract.link_report import DownedPayload, PanelResolvedPayload
 from isekai_oracle.tests.helpers.contract_fixtures import (
     DEATH_OPTIONAL_FIELDS,
     DEATH_REQUIRED_FIELDS,

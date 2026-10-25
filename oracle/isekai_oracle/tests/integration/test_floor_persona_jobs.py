@@ -66,17 +66,15 @@ from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind
 from isekai_oracle.tests.helpers.invention import floor_name_jobs, generation_jobs_for, jobs_of_kind
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import (
-    FLOOR,
+from isekai_oracle.tests.helpers.logs import capture_logs, extra_log_fields, logged_number, logged_text
+from isekai_oracle.tests.integration.support.floors import (
     LegacyFloorFactory,
     _record_count,
     _stored_document,
-    extra_log_fields,
     floor_row,
-    touched_record,
-    turn_and_commit,
 )
+from isekai_oracle.tests.integration.support.runs import FLOOR, touched_record
+from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 
 WORLD = "persona-jobs-world"
 

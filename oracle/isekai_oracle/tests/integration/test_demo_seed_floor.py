@@ -23,7 +23,8 @@ from isekai_oracle.demo.seed_floor import RECORDED_LOOP_FIXTURE_INITIATOR, RECOR
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
-from isekai_oracle.tests.integration.conftest import floor_row, turn_and_commit
+from isekai_oracle.tests.integration.support.floors import floor_row
+from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 
 pytestmark = pytest.mark.asyncio
 

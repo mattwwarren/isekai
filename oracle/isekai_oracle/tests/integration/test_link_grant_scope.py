@@ -8,7 +8,7 @@ of every actor, including ones written to another socket. A socket now hosts
 what its latest ``hello`` names plus the actors its event frames report.
 
 Driven over ASGI like ``test_link_capabilities.py``, with the shared readers
-from ``tests/integration/conftest.py``; nothing here calls a model (D-LLM).
+from ``tests/integration/support/``; nothing here calls a model (D-LLM).
 """
 
 from __future__ import annotations
@@ -24,17 +24,17 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.services import link_service
 from isekai_oracle.services.link_service import OwedGrant
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, logged_named, logged_text
-from isekai_oracle.tests.integration.conftest import (
+from isekai_oracle.tests.integration.support.link_frames import (
     DISPATCHED,
-    GrantSkillFactory,
     LinkLogs,
-    LinkSocket,
     dispatched_ids,
     granted_ids,
     hello_frame,
     of_type,
     reply_to,
 )
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 SKILL_A = "skill:scope-a"
 SKILL_B = "skill:scope-b"

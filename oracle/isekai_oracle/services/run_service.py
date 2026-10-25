@@ -121,7 +121,8 @@ from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
-from isekai_oracle.contract.link_message import DeathPayload, RunEndedPayload, WorldShapedPayload
+from isekai_oracle.contract.link_death import DeathPayload
+from isekai_oracle.contract.link_report import RunEndedPayload, WorldShapedPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session

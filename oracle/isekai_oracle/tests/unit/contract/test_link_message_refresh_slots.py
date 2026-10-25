@@ -16,7 +16,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
+from isekai_oracle.contract.link_growth import (
     SLOTS_FIELD,
     SLOTS_HELD_FIELD,
     SLOTS_NEXT_PRICE_FIELD,

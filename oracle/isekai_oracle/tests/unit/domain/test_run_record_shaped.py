@@ -16,7 +16,7 @@ from typing import cast
 import pytest
 
 from isekai_oracle.contract.common import DamageType, Verb
-from isekai_oracle.contract.link_message import WorldShapedPayload
+from isekai_oracle.contract.link_report import WorldShapedPayload
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import CellsShaped, Fact, VerbUsed
 from isekai_oracle.tests.helpers.run_records import fold_facts, make_previous_run, shaped

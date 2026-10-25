@@ -21,7 +21,7 @@ from sqlmodel import col
 from isekai_oracle.contract.common import Outcome, RoomKind, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_death import DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.floors import fill as floor_fill
@@ -35,13 +35,9 @@ from isekai_oracle.services import link_service, taunt_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import (
-    BRAVEST_ACTOR,
-    BRAVEST_EVENT_ID,
-    death,
-    floor_with_bravest,
-    persona_response,
-)
+from isekai_oracle.tests.integration.support.floors import BRAVEST_ACTOR, BRAVEST_EVENT_ID, floor_with_bravest
+from isekai_oracle.tests.integration.support.invention import persona_response
+from isekai_oracle.tests.integration.support.runs import death
 
 TAUNT_FLOOR = 5
 BRAVEST_NAME = "Hesk"

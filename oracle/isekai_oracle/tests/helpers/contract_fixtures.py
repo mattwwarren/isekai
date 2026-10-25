@@ -61,7 +61,7 @@ from isekai_oracle.balance import stats
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, DamageType
 from isekai_oracle.contract.effect import SimpleEffect
-from isekai_oracle.contract.link_message import BOUGHT_SLOT_FIELD, KEPT_SKILLS_FIELD
+from isekai_oracle.contract.link_death import BOUGHT_SLOT_FIELD, KEPT_SKILLS_FIELD
 from isekai_oracle.tests.helpers.effects import make_simple, opposed_arena
 
 LEGACY_DEATH_FIELDS = frozenset({"actor", "floor", "killer", "t_ms"})

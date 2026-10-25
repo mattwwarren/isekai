@@ -22,7 +22,7 @@ from typing import Any
 from isekai_oracle.contract.common import ATTRIBUTES, MotifKind, Outcome, Verb
 from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD, EventCtx
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, PERSONA_TEXT_MAX_LEN
-from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN
+from isekai_oracle.contract.link_session import MAX_ACCOUNT_TEXT_LEN
 from isekai_oracle.contract.rotation import (
     LEAN_INTENSITY_MAX,
     LEAN_INTENSITY_MIN,

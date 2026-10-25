@@ -38,7 +38,7 @@ from isekai_oracle.tests.helpers.invention import (
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
-from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, mined_motif_status
+from isekai_oracle.tests.integration.support.skills import MinedMotifRowFactory, mined_motif_status
 
 STALE_ID = str(STALE_WHERE_DOC["id"])
 MISSING_ID = "mined:nobody_has_this_one"

@@ -30,7 +30,7 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.link_message import OfferStatusState
+from isekai_oracle.contract.link_offer import OfferStatusState
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.core.logging import PLAIN_LOG_FORMAT, PlainExtrasFormatter
 from isekai_oracle.db import session as db_session
@@ -67,7 +67,7 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.helpers.mining import mining_events
 from isekai_oracle.tests.helpers.motifs import frequency_document
-from isekai_oracle.tests.integration.conftest import GrantSkillFactory
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 PARRY_THEN_STRIKE = "parry_then_strike"

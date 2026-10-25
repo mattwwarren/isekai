@@ -47,7 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.decay import DecayDistribution
-from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload
+from isekai_oracle.contract.link_death import KEPT_SKILLS_FIELD, DeathPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import skill_proficiency_updates_total

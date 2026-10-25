@@ -20,7 +20,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from isekai_oracle.contract.link_message import MAX_OFFER_CANDIDATES, MAX_OFFER_STATUS_LATENCY_MS, OfferStatusState
+from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, MAX_OFFER_STATUS_LATENCY_MS, OfferStatusState
 from isekai_oracle.invention.offer_progress import (
     LATENCY_WINDOW,
     QUEUED,

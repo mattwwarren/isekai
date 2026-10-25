@@ -21,12 +21,8 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
-    GRANT_MOTIF_ID_MISMATCH,
-    LINK_MESSAGE_ADAPTER,
-    GrantMessage,
-    GrantPayload,
-)
+from isekai_oracle.contract.link_growth import GRANT_MOTIF_ID_MISMATCH, GrantPayload
+from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, GrantMessage
 from isekai_oracle.contract.motif import ContextMotif
 from isekai_oracle.tests.helpers.contract_fixtures import (
     GRANT_MOTIF_DIR,

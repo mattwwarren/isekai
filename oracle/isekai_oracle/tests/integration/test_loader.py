@@ -25,7 +25,8 @@ from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.motifs.loader import UnknownMotifError, load_mined_motifs, resolve_mined_motifs, resolve_motif
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
-from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, _capture_statements, mined_motif_status
+from isekai_oracle.tests.integration.support.skills import MinedMotifRowFactory, mined_motif_status
+from isekai_oracle.tests.integration.support.statements import _capture_statements
 
 SHIPPED_ID = "dodge_low_hp"
 MINED_MOTIF_TABLE = "FROM mined_motif"

@@ -23,7 +23,7 @@ from httpx import AsyncClient
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isekai_oracle.contract.link_message import WorldShapedPayload
+from isekai_oracle.contract.link_report import WorldShapedPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord
@@ -32,18 +32,10 @@ from isekai_oracle.models.run import RunReason
 from isekai_oracle.services import run_service
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of, world_shaped_frame
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
-from isekai_oracle.tests.integration.conftest import (
-    LinkSocket,
-    _acked,
-    _claims,
-    _send_all,
-    committed_claim,
-    hello_frame,
-    run_ended_payload,
-    run_row,
-    seed_run,
-    stored_record,
-)
+from isekai_oracle.tests.integration.support.credit import _claims, committed_claim
+from isekai_oracle.tests.integration.support.link_frames import hello_frame
+from isekai_oracle.tests.integration.support.link_socket import LinkSocket, _acked, _send_all
+from isekai_oracle.tests.integration.support.runs import run_ended_payload, run_row, seed_run, stored_record
 
 WORLD = settings.world_id
 PLAYER = "player:1"

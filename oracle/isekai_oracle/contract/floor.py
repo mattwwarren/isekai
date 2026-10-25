@@ -108,7 +108,7 @@ Resilience = Annotated[int, Field(strict=True), AfterValidator(_within_resilienc
 class AttributeBlock(ContractModel):
     """The six attributes a spawn, persona or boss carries so a gap has another side (RFC 0012 S2, D-GAP).
 
-    All six together, for ``link_message.Attributes``'s reason: a block naming
+    All six together, for ``link_growth.Attributes``'s reason: a block naming
     only some could not be told apart from one reporting the rest as zero.
     Absolute whole numbers on the 0..100 scale, not bonuses over a base.
     """
