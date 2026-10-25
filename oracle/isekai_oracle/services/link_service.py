@@ -486,7 +486,7 @@ def record_dispatch(actor: str, seq: int, skill_id: str, dispatch: DispatchInfo 
     still waiting to be confirmed.
 
     Called only for an ``actor`` the dispatching connection hosts
-    (``_Connection.send_grants`` withholds the rest), so the per-item attempt
+    (``LinkConnection.send_grants`` withholds the rest), so the per-item attempt
     counter (#786) lives here: a dispatch counted is a dispatch to a socket
     that hosts the body. A hello dispatch increments it, after the frame was
     written; a degraded one sets the item's ``reason`` to its marker, and a

@@ -237,7 +237,7 @@ async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id:
 
 
 def _bravest_bested_key(world: str, actor: str, event_id: str, ordinal: int) -> str:
-    """A ledger key for one body besting one bravest, JSON-joined like ``api/link.py``'s ``_replay_key``.
+    """A ledger key for one body besting one bravest, JSON-joined like ``api/link_replay.py``'s ``replay_key``.
 
     Actor and event ids both carry colons, so a colon-joined key could alias;
     a JSON list keeps each field its own element. ``world`` is in it because

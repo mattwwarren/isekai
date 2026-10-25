@@ -39,7 +39,7 @@ reaches the cap. ``grant_report`` (#786) is the one member a game declares to
 say what it will send rather than what it reads: that it reports every grant
 it is sent. ``reports_grants`` reads it, and the oracle never lists it back.
 
-State is per socket: ``api/link.py``'s ``_Connection`` holds one of these, and
+State is per socket: ``api/link_connection.py``'s ``LinkConnection`` holds one of these, and
 each ``hello`` replaces what it declared, so a new connection starts with
 nothing declared. ``skill_needs`` is the one skill-level predicate, where a
 later gated skill form adds its capability; the grant-level document is gated
