@@ -11,7 +11,6 @@ Integration rather than unit because every step of that sequence is a write:
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable, Sequence
 from typing import Any, cast
@@ -52,6 +51,7 @@ from isekai_oracle.services import (
     teaching_service,
 )
 from isekai_oracle.services.body_service import BodyState
+from isekai_oracle.services.link_service import LINK_CROSSING_SKIP_REASON_HELD_MOTIF, LINK_CROSSING_SKIPPED_HELD
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import LONG_GAP_MS, make_ctx, make_event, make_turn_event
 from isekai_oracle.tests.helpers.logs import (
@@ -63,7 +63,7 @@ from isekai_oracle.tests.helpers.logs import (
 )
 from isekai_oracle.tests.helpers.mining import (
     MINED_MOTIF_ID,
-    REPLAY_FIXTURE_DIR,
+    expected_crossings,
     mined_motif_document,
     mining_events,
 )
@@ -1660,8 +1660,7 @@ class TestRunFold:
 
 def _expected_crossing_pairs() -> list[tuple[str, str]]:
     """The recorded stream's crossings as ``(actor, motif_id)``, in the order ``test_replay`` pins."""
-    raw: list[dict[str, Any]] = json.loads((REPLAY_FIXTURE_DIR / "expected_crossings.json").read_text())
-    return [(str(doc["actor"]), str(doc["motif_id"])) for doc in raw]
+    return [(str(doc["actor"]), str(doc["motif_id"])) for doc in expected_crossings()]
 
 
 class TestCrossingSkipsHeldMotif:
@@ -1741,12 +1740,12 @@ class TestCrossingSkipsHeldMotif:
         with capture_logs(link_service.LOGGER, logging.INFO) as records:
             await link_service.ingest_events(session, mining_events())
 
-        [skipped] = logged_named(records, "link_crossing_skipped_held")
+        [skipped] = logged_named(records, LINK_CROSSING_SKIPPED_HELD)
         assert skipped.levelno == logging.INFO
         assert logged_text(skipped, "actor") == "player"
         assert logged_text(skipped, "motif_id") == CROWD
         assert logged_number(skipped, "score") > 0
-        assert logged_text(skipped, "reason") == "held_motif"
+        assert logged_text(skipped, "reason") == LINK_CROSSING_SKIP_REASON_HELD_MOTIF
         [ingested] = logged_named(records, "link_events_ingested")
         assert logged_number(ingested, "crossings") == len(_expected_crossing_pairs())
         assert logged_number(ingested, "crossings_skipped") == 1
@@ -1777,7 +1776,7 @@ class TestCrossingSkipsHeldMotif:
             await link_service.ingest_events(session, later)
 
         assert enqueued == []
-        assert len(logged_named(records, "link_crossing_skipped_held")) == 1
+        assert len(logged_named(records, LINK_CROSSING_SKIPPED_HELD)) == 1
 
     async def test_a_skipped_crossing_enqueues_again_after_the_skill_is_gone(
         self,

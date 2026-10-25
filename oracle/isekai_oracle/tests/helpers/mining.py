@@ -61,6 +61,12 @@ def mining_events() -> list[Event]:
     return [Event.model_validate(doc) for doc in raw]
 
 
+def expected_crossings() -> list[dict[str, Any]]:
+    """The recorded stream's expected crossings, in replay order."""
+    crossings: list[dict[str, Any]] = json.loads((REPLAY_FIXTURE_DIR / "expected_crossings.json").read_text())
+    return crossings
+
+
 def shipped_motif_ids() -> list[str]:
     return sorted(compiled.motif.id for compiled in load_shipped_motifs())
 

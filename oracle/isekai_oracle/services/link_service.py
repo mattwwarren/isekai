@@ -58,6 +58,9 @@ from isekai_oracle.services import credit_service, mining_service, run_service, 
 
 LOGGER = logging.getLogger(__name__)
 
+LINK_CROSSING_SKIPPED_HELD = "link_crossing_skipped_held"
+LINK_CROSSING_SKIP_REASON_HELD_MOTIF = "held_motif"
+
 MAX_PENDING_OFFERS = 32
 """The most ready offers held for a connection that has not claimed them yet (#613).
 
@@ -539,13 +542,13 @@ async def _partition_held_crossings(
         if crossing.motif_id in held[crossing.actor]:
             skipped.append(crossing)
             LOGGER.info(
-                "link_crossing_skipped_held",
+                LINK_CROSSING_SKIPPED_HELD,
                 extra={
                     **get_logging_context(),
                     "actor": crossing.actor,
                     "motif_id": crossing.motif_id,
                     "score": crossing.score,
-                    "reason": "held_motif",
+                    "reason": LINK_CROSSING_SKIP_REASON_HELD_MOTIF,
                 },
             )
         else:
