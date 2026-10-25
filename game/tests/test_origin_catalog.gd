@@ -49,7 +49,7 @@ func test_every_rite_starts_unearned() -> void:
 
 func test_every_leaning_names_an_upgrade_this_build_applies() -> void:
 	var known: Array = []
-	for definition: Dictionary in RunState.UPGRADE_DEFS:
+	for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 		known.append(String(definition["id"]))
 	for leaning: Dictionary in OriginCatalog.leanings():
 		(

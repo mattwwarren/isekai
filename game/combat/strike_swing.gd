@@ -12,15 +12,23 @@ extends RefCounted
 ## a landed blow's HP damage is multiplied by 1 minus the
 ## target's resistance to the strike's type. `damage_type` here is always the
 ## engine type (`Attack.engine_type`), so a disabled type arrives as "" and the
-## strike is untyped. An untyped strike's damage line is not multiplied at all.
+## strike is untyped.
+##
+## Opposition (RFC 0013 B1, D-OPPOSE, an RFC 0013 proposal not yet in
+## ARCHITECTURE.md): a landed blow's HP damage is also multiplied by
+## `2 * gap(attacker str, target con)`, the pair coming from the contract's
+## opposition table. Equal attributes make the factor exactly 1.0, and a body
+## that holds none reads neutral on both sides, so such a strike deals what it
+## dealt before. Hazards and every other caller of `deal` never reach it.
 
 
 ## Resolution order is i-frames, then height, then the defender's guard: a dodge
 ## beats anything, a read of the tell beats the shape, and a block only ever
 ## softens what already reached you. Each of the three is a `fail` before any
-## damage or resistance is read, so a weakness never defeats a dodge and a
-## resistance never rescues one. On a blow that lands: the folded power, times
-## the block column if the target is blocking, times `1 - resist` if typed.
+## damage, attribute or resistance is read, so a weakness never defeats a dodge
+## and a resistance never rescues one. On a blow that lands: the folded power,
+## times the block column if the target is blocking, times `2 * gap(str, con)`
+## (D-OPPOSE), times `1 - resist` if typed.
 ##
 ## No rounding: `deal` hands the float to `take_damage` and `credit_damage` as it
 ## is, and exhaustion is credited with the damage actually dealt, after resistance.
@@ -47,11 +55,35 @@ static func resolve(
 		multiplier = guard.modified_spec(VerbParams.BLOCK).power
 	_stamp_attacker(attacker, target)
 	var damage := attack.power * multiplier
+	damage *= opposition_multiplier(attacker, target)
 	if attack.damage_type != "":
 		damage *= attack.damage_multiplier(target.resist)
 	deal(target, damage, attacker.actor_id, attack.verb, attack.damage_type)
 	_stamp_strike(attacker, target, true)
 	return "success"
+
+
+## What `attacker`'s governing attribute against `target`'s opposing one scales a
+## strike by, read off the contract's opposition table (`ContractLoader.opposition`,
+## `{"str": "con"}`). Both reads are live (`ActorAttributes.effective`), so a timed
+## `attr.*` modifier moves the gap, and a missing key reads neutral.
+static func opposition_multiplier(attacker: Actor, target: Actor) -> float:
+	return opposition_multiplier_in(ContractLoader.opposition(), attacker, target)
+
+
+## `opposition_multiplier` against an explicit `table`: every attribute that
+## governs a strike and has a row opposes the table's named attribute on `target`,
+## and an empty table is exactly 1.0. The seam a test uses to prove the row is
+## read, not restated.
+static func opposition_multiplier_in(table: Dictionary, attacker: Actor, target: Actor) -> float:
+	var multiplier := 1.0
+	for governing: String in ActorAttributes.governing_attributes(VerbParams.STRIKE):
+		if table.has(governing):
+			multiplier *= Attack.gap_multiplier(
+				ActorAttributes.effective(attacker, governing),
+				ActorAttributes.effective(target, str(table[governing]))
+			)
+	return multiplier
 
 
 ## The one door HP damage goes through once it is decided, for a landed strike and

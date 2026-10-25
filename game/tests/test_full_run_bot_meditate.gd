@@ -124,7 +124,7 @@ func test_meditation_still_precedes_the_stairs_when_it_is_the_last_floor_to_clea
 ## when the floor clears has to leave and come back before anything happens.
 func test_a_body_already_standing_on_the_checkpoint_steps_off_and_back() -> void:
 	_stand_on_floor(false)
-	var checkpoint := TestSupport.find_checkpoint(_arena)
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
 	assert_object(checkpoint).is_not_null()
 	_player.global_position = checkpoint.global_position
 	for _tick in 4:
@@ -162,7 +162,7 @@ func test_default_never_meditates() -> void:
 
 func test_a_floor_with_no_checkpoint_trigger_fails_loud() -> void:
 	_stand_on_floor(true)
-	TestSupport.find_checkpoint(_arena).free()
+	FloorFixtures.find_checkpoint(_arena).free()
 	_start_bot(_FLOOR, 5)
 
 	await _run_until(func() -> bool: return false)
@@ -183,7 +183,7 @@ func test_meditation_that_never_fires_fails_loud() -> void:
 	_stand_on_floor(true)
 	await TestSupport.advance_one_physics_frame(self)
 	assert_bool(_arena.is_floor_cleared()).is_true()
-	var checkpoint := TestSupport.find_checkpoint(_arena)
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
 	var checkpoint_room := checkpoint.room_id
 	var blocker: EnemySquare = auto_free(
 		TestSupport.add_enemy_to_arena(
@@ -214,7 +214,7 @@ func _record_meditate(payload: Dictionary) -> void:
 ## suite pays for the walking and not for the fighting.
 func _stand_on_floor(roster_dead: bool) -> void:
 	if roster_dead:
-		TestSupport.record_roster_dead(_arena, _FLOOR)
+		FloorFixtures.record_roster_dead(_arena, _FLOOR)
 	_arena.floor_loader.load_floor(_FLOOR)
 	assert_int(_arena.floor_index).is_equal(_FLOOR)
 	_remove_the_personas()
@@ -261,7 +261,7 @@ func _run_until(done: Callable) -> void:
 	for _tick in _MAX_PHYSICS_TICKS:
 		await get_tree().physics_frame
 		await get_tree().process_frame
-		var checkpoint := TestSupport.find_checkpoint(_arena)
+		var checkpoint := FloorFixtures.find_checkpoint(_arena)
 		if checkpoint != null and not checkpoint.overlaps_body(_player):
 			_saw_clear_of_checkpoint = true
 		if done.call() or _bot._finished:

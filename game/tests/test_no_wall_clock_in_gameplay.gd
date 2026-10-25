@@ -27,7 +27,7 @@ func after_test() -> void:
 func test_every_wall_clock_read_in_the_game_says_why() -> void:
 	var offenders: Array[String] = []
 	var scripts: Array[String] = []
-	TestSupport.collect_gd_files(ROOT, SKIPPED, scripts)
+	SourceSweep.collect_gd_files(ROOT, SKIPPED, scripts)
 	for file_path: String in scripts:
 		var text := FileAccess.get_file_as_string(file_path)
 		for line: int in unmarked_reads(text):
@@ -51,7 +51,7 @@ func test_every_wall_clock_read_in_the_game_says_why() -> void:
 ## would pass the test above for the wrong reason.
 func test_the_sweep_actually_reads_the_games_scripts() -> void:
 	var scripts: Array[String] = []
-	TestSupport.collect_gd_files(ROOT, SKIPPED, scripts)
+	SourceSweep.collect_gd_files(ROOT, SKIPPED, scripts)
 	assert_int(scripts.size()).is_greater(100)
 	assert_bool(scripts.has("res://actors/verb_controller.gd")).is_true()
 
@@ -91,7 +91,7 @@ func unmarked_reads(text: String) -> Array[int]:
 	var previous_comment := ""
 	var lines := text.split("\n")
 	for index: int in lines.size():
-		var split := TestSupport.split_comment(lines[index])
+		var split := SourceSweep.split_comment(lines[index])
 		if _reads_wall_clock(split[0]) and not _is_marked(split[1], previous_comment):
 			found.append(index + 1)
 		previous_comment = split[1]

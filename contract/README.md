@@ -200,12 +200,12 @@ Both sides read this table rather than restating it. The oracle's reader is
 `isekai_oracle.contract.opposition` (`opposition_table()`,
 `opposing_attribute()`), which reads the `const` through
 `validate.load_schema`; the game's is `ContractLoader.opposition()`, loaded
-from the bundled `common.json` with the rest of the vocabulary. Its consumers
-come later: a plain strike's HP damage reading the gap curve between the
-attacker's governing attribute and the target's opposing one (B1, the game),
-the sim's twin of that strike (A2), and the `answer` op's derived `attribute`
-(A4). The strike multiplier's factor and any later row are tuning, not
-contract.
+from the bundled `common.json` with the rest of the vocabulary. A plain
+strike's HP damage reads it in the game (B1): `StrikeSwing.opposition_multiplier`
+takes the gap curve between the attacker's governing attribute and the target's
+opposing one. The sim's twin of that strike (A2) and the `answer` op's derived
+`attribute` (A4) come later. The strike multiplier's factor and any later row
+are tuning, not contract.
 
 ## The damage type vocabulary (RFC 0012 S1)
 
@@ -1030,10 +1030,11 @@ game validator each write out by hand), and it never appears in `ctx`.
   strike's damage stays an unrounded float, and exhaustion is credited with
   the damage after resistance.
 
-Composition order on the strike path is unchanged: i-frames, then height, then
-parry, each a `fail` before any damage or resistance is read; then, on a blow
-that lands, the folded power, times the block column if the target is
-blocking, times `1 - resist` if the strike is typed. The type comes only from
+Composition order on the strike path: i-frames, then height, then parry, each a
+`fail` before any damage or resistance is read; then, on a blow that lands, the
+folded power, times the block column if the target is blocking, times
+`2 * gap(attacker str, target con)` through the opposition table, times
+`1 - resist` if the strike is typed. The type comes only from
 the authority's `SkillLedger`, never from a client's aim (D-AUTH).
 
 ### The strike typing vectors

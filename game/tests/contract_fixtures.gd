@@ -32,6 +32,8 @@ const CONDITION_VECTORS_DIR := "%s/fixtures/condition_vectors"
 const CONDITION_VECTORS_FILE := "01_vectors.json"
 const STRIKE_TYPING_VECTORS_DIR := "%s/fixtures/strike_typing"
 const STRIKE_TYPING_VECTORS_FILE := "01_vectors.json"
+const GAP_CURVE_VECTORS_DIR := "%s/fixtures/gap_curve"
+const GAP_CURVE_VECTORS_FILE := "01_vectors.json"
 ## The grant whose `motif.id` is not its `skill.trigger` (#781): a flat directory
 ## because JSON Schema cannot compare two fields, so no matrix judges it. Read
 ## from the dev tree; the bundled mirror has no such directory.
@@ -212,6 +214,22 @@ static func strike_typing_vectors(suite: GdUnitTestSuite) -> Dictionary:
 					STRIKE_TYPING_VECTORS_DIR % ContractLoader.contract_dir(),
 					STRIKE_TYPING_VECTORS_FILE
 				]
+			)
+		)
+	)
+	return doc if doc is Dictionary else {}
+
+
+## The gap curve vectors document (`contract/README.md`, "The gap curve vectors"),
+## annotations stripped as `condition_vectors` strips them; a caller reads
+## `["vectors"]`, `["tolerance"]` and `["scale"]`.
+static func gap_curve_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite,
+			(
+				"%s/%s"
+				% [GAP_CURVE_VECTORS_DIR % ContractLoader.contract_dir(), GAP_CURVE_VECTORS_FILE]
 			)
 		)
 	)

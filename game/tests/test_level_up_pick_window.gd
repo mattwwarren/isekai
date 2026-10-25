@@ -7,7 +7,7 @@ extends GdUnitTestSuite
 ## but its pick until its last owed pick is answered. Alone, it is not held.
 ##
 ## The hold poller runs once an authority physics frame: each case drives it with
-## direct `RunLevelUp._poll_pick_holds()` calls, plus real frames where the
+## direct `LevelUpPickHolds._poll_pick_holds()` calls, plus real frames where the
 ## node's own loop must agree. The listening and grant deadlines stay on the wall
 ## clock (`RunLevelUp`'s `# wall-clock: round-trip (D-AUTH)` marks), so those are
 ## back-dated stamps. Oracle traffic goes through `LinkSupport.StubPeer`: no case
@@ -176,7 +176,7 @@ func test_a_held_body_is_refused_every_world_acting_input_but_its_pick() -> void
 
 	var event := _shop_event("event:pick:hold")
 	assert_bool(_arena.activate_run_event(event, _guest)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _guest)).is_false()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _guest)).is_false()
 	assert_bool(_arena._pending_run_events.has(_guest.owner_peer_id)).is_true()
 	assert_str(_arena._run_event_refusal(_guest)).is_equal(TurnIdleBound.HELD_FOR_PICK_TEXT)
 	assert_str(_arena._run_event_refusal(_host)).is_equal(
@@ -186,7 +186,7 @@ func test_a_held_body_is_refused_every_world_acting_input_but_its_pick() -> void
 
 	assert_bool(_guest._level_up_screen().choose(TestSupport.canned_ids(_arena)[0])).is_true()
 
-	assert_bool(_arena.complete_run_event(event, "leave", _guest)).is_true()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _guest)).is_true()
 
 
 ## R4 with the host held, the body its peer resolves to: the refusal reaches its
@@ -213,7 +213,7 @@ func test_a_held_hosts_conversation_refusal_reaches_its_screen_with_the_reason()
 	assert_str(screen._status.text).is_equal(TurnIdleBound.HELD_FOR_PICK_TEXT)
 	var event := _shop_event("event:pick:host")
 	assert_bool(_arena.activate_run_event(event, _host)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _host)).is_false()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _host)).is_false()
 	_assert_held(turns, _host)
 	screen.close()
 
@@ -341,7 +341,7 @@ func test_a_downed_owing_body_holds_neither_the_beat_nor_the_squares() -> void:
 
 	await TestSupport.advance_one_physics_frame(self)
 
-	assert_bool(_arena.run_level_up.any_pending()).is_false()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_false()
 	assert_bool(turns._turn_queue.has(_host)).is_false()
 	assert_bool(turns.can_player_act(_guest)).is_true()
 	assert_bool(turns.can_player_act(_host)).is_false()
@@ -351,11 +351,11 @@ func test_an_origin_pending_body_does_not_count_in_any_pending() -> void:
 	TestSupport.owe_level_up(_arena, _host)
 	_arena.run_state.origin_pending_players[_host.actor_id] = true
 
-	assert_bool(_arena.run_level_up.any_pending()).is_false()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_false()
 
 	_arena.run_state._forget_origin_for(_host)
 
-	assert_bool(_arena.run_level_up.any_pending()).is_true()
+	assert_bool(LevelUpPickHolds.any_pending(_arena.run_level_up)).is_true()
 
 
 ## The squares freeze for a pick only while no up body is free to act. A body
@@ -364,22 +364,22 @@ func test_the_world_is_held_only_while_no_up_body_is_free_to_act() -> void:
 	var level_up := _arena.run_level_up
 	TestSupport.owe_level_up(_arena, _host)
 	_guest.is_game_over = true
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 	_guest.is_game_over = false
-	assert_bool(level_up.holds_world()).is_false()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_false()
 	_guest.turn_idle_protected = true
-	assert_bool(level_up.holds_world()).is_false()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_false()
 	_guest.turn_idle_protected = false
 
 	var answers := _arena.run_state.bottom_answers
 	answers[_guest.actor_id] = {"state": RunBottom.RETURNED, "floor": 3}
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 	answers.erase(_guest.actor_id)
 	TestSupport.down_player(self, _guest, 50.0)
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 	_guest.is_downed = false
 	TestSupport.owe_level_up(_arena, _guest)
-	assert_bool(level_up.holds_world()).is_true()
+	assert_bool(LevelUpPickHolds.holds_world(level_up)).is_true()
 
 
 func test_a_body_owing_a_pick_never_lets_a_standing_hostile_run() -> void:
@@ -390,7 +390,7 @@ func test_a_body_owing_a_pick_never_lets_a_standing_hostile_run() -> void:
 		if child is EnemySquare:
 			enemy = child as EnemySquare
 
-	assert_bool(_arena.run_level_up.holds_world()).is_false()
+	assert_bool(LevelUpPickHolds.holds_world(_arena.run_level_up)).is_false()
 	assert_bool(turns.should_pause_enemy(enemy)).is_true()
 
 
@@ -705,7 +705,7 @@ func test_a_solo_protected_owing_body_is_released_by_its_inputs_as_before() -> v
 	turns._idle_bound.protect(_host)
 	var event := _shop_event("event:pick:solo")
 	assert_bool(_arena.activate_run_event(event, _host)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _host)).is_true()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _host)).is_true()
 	assert_bool(_host.turn_idle_protected).is_false()
 
 
@@ -733,7 +733,7 @@ func test_an_undecided_protected_body_that_then_owes_is_held_only_after_its_inpu
 	assert_array(turns._idle_bound._pick_holds).contains_exactly([_guest])
 	var event := _shop_event("event:pick:corner")
 	assert_bool(_arena.activate_run_event(event, _guest)).is_true()
-	assert_bool(_arena.complete_run_event(event, "leave", _guest)).is_false()
+	assert_bool(_arena.complete_run_event(event, RunUpgrades.LEAVE_CHOICE_ID, _guest)).is_false()
 	_assert_held(turns, _guest)
 	_arena.conversation_client.cancel_all()
 
@@ -787,7 +787,7 @@ func test_a_held_remotes_run_event_answer_is_refused_with_the_reason_on_its_scre
 	var event_screen := client_remote.screens.run_event_screen()
 	await net.pump_until(func() -> bool: return event_screen.is_open())
 
-	assert_bool(event_screen.choose("leave")).is_true()
+	assert_bool(event_screen.choose(RunUpgrades.LEAVE_CHOICE_ID)).is_true()
 	await net.pump_until(func() -> bool: return not event_screen._status_override.is_empty())
 
 	assert_str(event_screen._status_override).is_equal(TurnIdleBound.HELD_FOR_PICK_TEXT)
@@ -795,7 +795,7 @@ func test_a_held_remotes_run_event_answer_is_refused_with_the_reason_on_its_scre
 	var choice_id := String((pick_screen.choices()[0] as Dictionary)["id"])
 	assert_bool(pick_screen.choose(choice_id)).is_true()
 	await net.pump_until(func() -> bool: return not server_remote.turn_idle_protected)
-	assert_bool(event_screen.choose("leave")).is_true()
+	assert_bool(event_screen.choose(RunUpgrades.LEAVE_CHOICE_ID)).is_true()
 	await net.pump_until(func() -> bool: return server.run_state.is_event_claimed(event_id))
 	assert_bool(server.run_state.is_event_claimed(event_id)).is_true()
 	net.teardown()
@@ -912,7 +912,7 @@ func _co_op_level_up_run(arena: Arena, host: PlayerActor, guest: PlayerActor) ->
 	var turns := TestSupport.two_body_fight(self, arena, host, guest)
 	arena.run_state.add_experience(100)
 	arena.run_level_up._present_level_up_screens()
-	arena.run_level_up._poll_pick_holds()
+	LevelUpPickHolds._poll_pick_holds(arena.run_level_up)
 	assert_array(turns._turn_queue).is_empty()
 	assert_int(turns.turn_index).is_equal(0)
 	var seen: Array = []
@@ -945,7 +945,7 @@ func _strip_screen(player: PlayerActor) -> void:
 
 ## One authority physics frame of the pick-hold poller.
 func _poll() -> void:
-	_arena.run_level_up._poll_pick_holds()
+	LevelUpPickHolds._poll_pick_holds(_arena.run_level_up)
 
 
 ## Five idle-bound budgets of polls: far past any wait a pick ever had.

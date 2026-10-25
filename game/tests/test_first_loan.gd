@@ -557,7 +557,7 @@ func test_leaning_buttons_show_the_name_and_the_upgrade_description_not_the_flav
 	for leaning: Dictionary in OriginCatalog.leanings():
 		var text := (screen._buttons[String(leaning["id"])] as Button).text
 		var description := ""
-		for definition: Dictionary in RunState.UPGRADE_DEFS:
+		for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 			if String(definition["id"]) == String(leaning["upgrade"]):
 				description = String(definition["description"])
 		assert_str(description).is_not_empty()

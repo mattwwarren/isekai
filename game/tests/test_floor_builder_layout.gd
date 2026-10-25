@@ -25,7 +25,7 @@ func after_test() -> void:
 
 
 func test_the_same_document_always_embeds_to_the_same_room_positions() -> void:
-	for path: String in TestSupport.floor_fixture_paths():
+	for path: String in FloorFixtures.floor_fixture_paths():
 		var doc := _doc(path)
 		var first := _build(doc)
 		var second := _build(doc)
@@ -37,7 +37,7 @@ func test_the_same_document_always_embeds_to_the_same_room_positions() -> void:
 
 
 func test_no_two_rooms_overlap() -> void:
-	for path: String in TestSupport.floor_fixture_paths():
+	for path: String in FloorFixtures.floor_fixture_paths():
 		var built := _build(_doc(path))
 		var rects: Dictionary = built["room_rects"]
 		var ids: Array = rects.keys()
@@ -53,7 +53,7 @@ func test_no_two_rooms_overlap() -> void:
 
 
 func test_every_room_has_a_center_and_every_edge_has_one_corridor_group() -> void:
-	for path: String in TestSupport.floor_fixture_paths():
+	for path: String in FloorFixtures.floor_fixture_paths():
 		var doc := _doc(path)
 		var built := _build(doc)
 		var centers: Dictionary = built["room_centers"]

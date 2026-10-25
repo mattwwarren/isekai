@@ -274,7 +274,7 @@ func test_the_downed_panels_struggle_button_shows_a_lower_chance_after_a_second_
 
 
 func _build(floor: int) -> void:
-	_arena.build_floor(TestSupport.make_two_room_floor_doc(floor))
+	_arena.build_floor(FloorFixtures.make_two_room_floor_doc(floor))
 
 
 func _record_downed(payload: Dictionary) -> void:
