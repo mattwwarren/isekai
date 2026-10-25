@@ -25,6 +25,7 @@ const SIDE_RIGHT := "right"
 const SIDE_DOWN := "down"
 const SIDE_LEFT := "left"
 const SIDE_UP := "up"
+const DOOR_SIDES_KEY := "door_sides"
 ## The order a tree edge tries: the first side whose padded bounds are clear
 ## wins. Fixed rather than searched, because "deterministic" is the whole
 ## contract this file owes its two callers.
@@ -88,7 +89,7 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 		"room_rects": rects,
 		"floor_rect": _floor_rect(rects, corridors),
 		"door_gaps": door_gaps,
-		"door_sides": door_sides,
+		DOOR_SIDES_KEY: door_sides,
 	}
 
 

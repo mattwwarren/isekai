@@ -110,7 +110,7 @@ func test_no_door_in_a_thousand_floors_is_on_a_wall_that_does_not_face_its_edge(
 		var doc := LocalFloorGenerator.build(SWEEP_WORLD, floor_index, seed)
 		var built := FloorBuilder.build(doc)
 		var rects: Dictionary = built["room_rects"]
-		var sides: Dictionary = built["door_sides"]
+		var sides: Dictionary = built[FloorBuilder.DOOR_SIDES_KEY]
 		var floor_aligned := false
 		var tree_edge_count: int = (doc["rooms"] as Array).size() - 1
 		for edge_index in (doc["edges"] as Array).size():
@@ -161,7 +161,7 @@ func _assert_door_sides(
 	built: Dictionary, a: String, b: String, a_side: String, b_side: String, label: String
 ) -> void:
 	var group_name := FloorBuilder.corridor_group_name(a, b)
-	var sides: Dictionary = (built["door_sides"] as Dictionary).get(group_name, {})
+	var sides: Dictionary = (built[FloorBuilder.DOOR_SIDES_KEY] as Dictionary).get(group_name, {})
 	var rects: Dictionary = built["room_rects"]
 	assert_str(sides.get(a, "")).override_failure_message("%s: door on %s" % [label, a]).is_equal(
 		a_side
