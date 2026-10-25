@@ -35,7 +35,7 @@ from sqlmodel import col
 from isekai_oracle.api import link as link_api
 from isekai_oracle.api.link_capabilities import SKILL_PROFICIENCY_SURFACE
 from isekai_oracle.core.config import settings
-from isekai_oracle.domain.credit import use_count_from_proficiency
+from isekai_oracle.domain.skill_progress import use_count_from_proficiency
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -293,7 +293,8 @@ class TestTheHelloSnapshot:
             frames = await reply_to(socket, hello_frame(1, actors=[named, bare], capabilities=DECLARED), 2)
 
         (payload,) = _skills_payloads(frames)
-        assert set(payload) == {"floor", "actor", SKILLS}
+        # The snapshot is the hello's growth refresh, which always carries a player body's slots.
+        assert set(payload) == {"floor", "actor", "slots", SKILLS}
         assert payload["actor"] == named
         assert payload[SKILLS] == await _stored(session, named)
         # A body with no skill rows gets no extra frame.
