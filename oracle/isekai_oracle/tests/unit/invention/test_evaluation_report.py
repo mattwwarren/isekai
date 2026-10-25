@@ -375,7 +375,7 @@ class TestEffectForms:
         assert forms["balance_condition_unmodeled"] == 0
 
     def test_the_report_no_longer_says_when_is_ignored_wholesale(self) -> None:
-        """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` is evaluated per round."""
+        """D-NET (ARCHITECTURE.md): a modeled ``when`` is evaluated per round."""
         prose = " ".join([evaluation_report.SIMULATOR_NOTE, *evaluation_report.NOT_CLAIMED])
 
         assert "when and duration are ignored" not in prose

@@ -675,7 +675,7 @@ class TestBalanceInterpretation:
     """What the simulator reads, measured rather than asserted by a literal."""
 
     def test_the_static_block_applies_a_when_and_per_round_gating_is_conditional_arenas(self) -> None:
-        """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` is gated per round."""
+        """D-NET (ARCHITECTURE.md): a modeled ``when`` is gated per round."""
         conditional = make_simple(when={"field": "hp_pct", "op": "lt", "value": 40})
 
         assert stats.apply_effects([conditional]) == stats.apply_effects([make_simple()])

@@ -309,7 +309,7 @@ class TestStoredMovesFailClosed:
 
 
 class TestAStoredLeanApplies:
-    """RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md: a lean reaches a floor only as it is generated."""
+    """D-LEAN (ARCHITECTURE.md): a lean reaches a floor only as it is generated."""
 
     async def test_a_lean_sets_the_floors_ambient_and_resilience(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]

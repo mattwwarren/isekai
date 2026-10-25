@@ -1,6 +1,6 @@
 """Builders for the balance sim's round contexts and hold-fraction histories.
 
-RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the sim evaluates an
+D-NET (ARCHITECTURE.md): the sim evaluates an
 effect's ``when`` over a per-round ``RoundContext``, and the budget prices a
 modeled condition by the fraction of baseline rounds in which it holds. These
 are the one home for the test-side builders of both, so ``test_modeled``,

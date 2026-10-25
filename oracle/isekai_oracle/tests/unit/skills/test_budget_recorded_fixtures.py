@@ -1,6 +1,6 @@
 """The budget over every recorded effect list: what netting must and must not move (D-BUDGET).
 
-RFC 0012 proposal D-NET (not yet in ARCHITECTURE.md) nets a skill's priced
+D-NET (ARCHITECTURE.md) nets a skill's priced
 total by a per-target good-direction table. A skill with no drawback must price
 and resolve byte-identically to before. ``fixtures/budget/pre_net_resolutions.json``
 holds, one JSON line per recorded fixture, what the *un-netted* budget priced
@@ -28,7 +28,7 @@ across the ``capture`` and ``rerun-1024`` phases). The link-message frames and
 the 2026-09-19 schema captures are not in it: nothing prices them through the
 validator.
 
-RFC 0012 A5 (proposal D-NET, not yet in ARCHITECTURE.md) prices an effect's
+RFC 0012 A5 (D-NET in ARCHITECTURE.md) prices an effect's
 ``when`` by how often the condition holds in a baseline fight, so the 19
 fixtures that carry one no longer price as they did. The old file stays
 immutable and kept pinning the 8 that carry neither a drawback, a ``when`` nor
@@ -38,7 +38,7 @@ tiers 0 and 3, one JSON line per ``(id, tier)``, priced under the pinned
 synthetic ``GOLDEN_HISTORY`` (Decisions R-C), never under the live sim: those
 rows are a function of the pricing code and that literal only.
 
-RFC 0012 A6 (#686; proposal D-TICKS, not yet in ARCHITECTURE.md) counts a
+RFC 0012 A6 (#686; D-TICKS in ARCHITECTURE.md) counts a
 chain's window and a timed duration in turns, so a chain prices 0.667 at its
 one-turn neutral where 100 ms priced 0.453. The nine chain-bearing ids leave
 both frozen files' pins, and so do ``effect/02`` and ``effect/11``, whose frozen

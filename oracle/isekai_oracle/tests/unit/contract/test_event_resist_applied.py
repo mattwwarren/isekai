@@ -5,7 +5,7 @@ and never in ``ctx``, and only beside a ``damage_type`` (the schema's
 ``dependentRequired``). The authority stamps it from the same clamped value
 its damage multiplier used, so it is ``0.0`` when the target's table names no
 entry, and leaves it off an untyped strike and every strike that did not
-land. D-TYPE is an RFC 0012 proposal, not yet in ARCHITECTURE.md.
+land. D-TYPE is in ARCHITECTURE.md (RFC 0012).
 
 Beside ``test_fixtures.py``'s sweep for the same reason ``test_damage_type.py``
 is: the sweep proves the schema and the models agree on each fixture's verdict,

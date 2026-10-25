@@ -1,4 +1,4 @@
-"""The rotation prompt when the previous run shaped something (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md).
+"""The rotation prompt when the previous run shaped something (D-LEAN in ARCHITECTURE.md).
 
 A sibling of ``test_rotation_prompt.py``, which stays unedited: with no shaped
 section the prompt is byte-identical to its snapshot, and that file's
