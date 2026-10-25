@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import inspect
 import json
-import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +38,17 @@ from isekai_oracle.tests.helpers.effects import (
     make_simple,
     make_skill_doc,
 )
+from isekai_oracle.tests.helpers.evaluation_rows import (
+    IDENTITY,
+    IPV4,
+    MOTIF_A,
+    MOTIF_B,
+    engine_rejected,
+    judged_row,
+    named,
+    offer_row,
+    walk_keys,
+)
 from isekai_oracle.tests.helpers.invention import verdict
 from isekai_oracle.tests.helpers.legacy_effects import upgrade_legacy_rows
 
@@ -46,70 +56,6 @@ REPO_ROOT = Path(__file__).resolve().parents[5]
 CAPTURE = REPO_ROOT / "docs" / "evaluations" / "2026-10-05-completion-budget" / "capture.jsonl"
 ADDRESS = "192.0.2.10"
 BASE_URL = f"http://{ADDRESS}:1234/v1"
-MOTIF_A, MOTIF_B = "dodge_then_strike", "sneak_observe"
-
-
-def judged_row(motif_id: str = MOTIF_A, **keys: object) -> dict[str, Any]:
-    """A live sweep row that reached every layer and passed each one, overridden by ``keys``."""
-    base: dict[str, Any] = {
-        "case": f"run-{motif_id}",
-        "phase": "capture",
-        "motif_id": motif_id,
-        "request_options": dict(SKILL_MODEL_OPTIONS),
-        "widening": None,
-        "transport_completed": True,
-        "reply_received": True,
-        "response": "{}",
-        "finish_reason": "stop",
-        "usage": {"prompt_tokens": 100, "completion_tokens": 50},
-        "prompt_tokens": 100,
-        "completion_tokens": 50,
-        "tokens_per_second": 10.0,
-        "seconds": 5.0,
-        "generation_schema_valid": True,
-        "parse_ok": True,
-        "engine_accepted": True,
-        "engine_power_total": 1.0,
-        "engine_scaled_by": 1.0,
-        "engine_budget": 1.5,
-        "engine_errors": {},
-        "balance_accepted": True,
-        "balance_code": check.ACCEPTED,
-        "balance_tier_codes": [check.ACCEPTED, check.ACCEPTED],
-        "balance_delta": 0.05,
-        "balance_dominant": False,
-        "balance_harmful": False,
-        "balance_inert_pass": False,
-    }
-    return base | keys
-
-
-def engine_rejected(**keys: object) -> dict[str, Any]:
-    return (
-        judged_row(
-            engine_accepted=False,
-            engine_power_total=0.0,
-            engine_errors={"schema": ["effects: bad"]},
-            balance_accepted=None,
-            balance_code=None,
-            balance_tier_codes=None,
-            balance_delta=None,
-            balance_dominant=None,
-            balance_harmful=None,
-            balance_inert_pass=None,
-        )
-        | keys
-    )
-
-
-def _walk_keys(value: object) -> Iterator[str]:
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            yield str(key)
-            yield from _walk_keys(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _walk_keys(item)
 
 
 class TestStatistics:
@@ -707,21 +653,6 @@ class TestNearDuplicate:
         assert list(inspect.signature(near_duplicate).parameters) == ["first", "second"]
 
 
-def _offer_row(response: str, **keys: object) -> dict[str, Any]:
-    base: dict[str, Any] = {
-        "offer_key": "offer:sweep:0:000",
-        "batch": 0,
-        "slot_priority": "offer",
-        "batch_wall_s": 20.0,
-        "existing_stems": ["01_basic"],
-    }
-    return judged_row(response=response) | base | keys
-
-
-def _named(effects: Sequence[Effect] | None, name: str) -> str:
-    return json.dumps(make_skill_doc(effects, name=name))
-
-
 @pytest.fixture
 def default_window(monkeypatch: pytest.MonkeyPatch) -> float:
     """The aggregating process's offer window at its field default, whatever a dev ``.env`` or CI env says."""
@@ -742,9 +673,9 @@ class TestOfferMetrics:
         current = doc_fixture("skill", "valid", "01_basic.json")
         current_effects_doc = json.dumps({**current, "name": "Fresh Name"})
         rows = [
-            _offer_row(_named([make_aura()], "Lantern Ward")),
-            _offer_row(_named([make_aura()], "Second Ward"), balance_accepted=False),
-            _offer_row(current_effects_doc),
+            offer_row(named([make_aura()], "Lantern Ward")),
+            offer_row(named([make_aura()], "Second Ward"), balance_accepted=False),
+            offer_row(current_effects_doc),
         ]
 
         batch = offer_metrics(rows)["per_batch"][0]
@@ -762,7 +693,7 @@ class TestOfferMetrics:
         assert batch["near_duplicate_of_current"] == 1
 
     def test_a_name_collision_is_counted(self) -> None:
-        rows = [_offer_row(_named([make_aura()], "Ward")), _offer_row(_named([make_convert()], "ward"))]
+        rows = [offer_row(named([make_aura()], "Ward")), offer_row(named([make_convert()], "ward"))]
 
         batch = offer_metrics(rows)["per_batch"][0]
 
@@ -771,7 +702,7 @@ class TestOfferMetrics:
         assert batch["distinct_deliverable"] == 1
 
     def test_current_skills_not_recorded_is_never_zero(self) -> None:
-        rows = [{k: v for k, v in _offer_row(_named(None, "A")).items() if k != "existing_stems"}]
+        rows = [{k: v for k, v in offer_row(named(None, "A")).items() if k != "existing_stems"}]
 
         metrics = offer_metrics(rows)
 
@@ -782,8 +713,8 @@ class TestOfferMetrics:
         """Unstamped rows: the window falls back to the aggregating process's setting."""
         late = default_window + 1
         rows = [
-            _offer_row(_named(None, "A"), batch_wall_s=late),
-            _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=1.0),
+            offer_row(named(None, "A"), batch_wall_s=late),
+            offer_row(named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=1.0),
         ]
 
         metrics = offer_metrics(rows)
@@ -795,9 +726,9 @@ class TestOfferMetrics:
     def test_exhaustion_is_reported_under_both_gates(self) -> None:
         refused = {"balance_accepted": False}
         rows = [
-            _offer_row(_named(None, "A"), **refused),
-            _offer_row(_named([make_aura()], "B"), **refused),
-            _offer_row("nope", offer_key="offer:sweep:0:001", batch=1, engine_accepted=False, balance_accepted=None),
+            offer_row(named(None, "A"), **refused),
+            offer_row(named([make_aura()], "B"), **refused),
+            offer_row("nope", offer_key="offer:sweep:0:001", batch=1, engine_accepted=False, balance_accepted=None),
         ]
 
         metrics = offer_metrics(rows)
@@ -807,7 +738,7 @@ class TestOfferMetrics:
         assert (second["exhausted_record"], second["exhausted_enforce"]) == (True, True)
         assert metrics["exhausted_record"] == 1
         assert metrics["exhausted_enforce"] == 2
-        assert "exhausted" not in set(_walk_keys(metrics))
+        assert "exhausted" not in set(walk_keys(metrics))
 
     def test_the_gate_note_names_the_production_default(self) -> None:
         note = offer_metrics([])["gate_note"]
@@ -818,8 +749,8 @@ class TestOfferMetrics:
 
     def test_a_resumed_batch_is_left_out_of_timing(self, default_window: float) -> None:
         rows = [
-            _offer_row(_named(None, "A"), batch_wall_s=default_window + 5, batch_resumed=True),
-            _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=3.0),
+            offer_row(named(None, "A"), batch_wall_s=default_window + 5, batch_resumed=True),
+            offer_row(named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=3.0),
         ]
 
         metrics = offer_metrics(rows)
@@ -835,9 +766,9 @@ class TestOfferWindow:
     def test_a_stamped_window_wins_over_the_process_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
         rows = [
-            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
-            _offer_row(
-                _named(None, "B"),
+            offer_row(named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
+            offer_row(
+                named(None, "B"),
                 offer_key="offer:sweep:0:001",
                 batch=1,
                 **{BATCH_DEADLINE_S: 300.0},
@@ -858,7 +789,7 @@ class TestOfferWindow:
 
     def test_an_unstamped_batch_falls_back_to_the_process_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 120.0)
-        rows = [_offer_row(_named(None, "A"), batch_wall_s=121.0)]
+        rows = [offer_row(named(None, "A"), batch_wall_s=121.0)]
 
         agg = aggregate(rows)
         metrics = agg["offer"]
@@ -871,9 +802,9 @@ class TestOfferWindow:
 
     def test_mixed_windows_are_all_reported(self, default_window: float) -> None:
         rows = [
-            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: default_window}, batch_wall_s=100.0),
-            _offer_row(
-                _named(None, "B"),
+            offer_row(named(None, "A"), **{BATCH_DEADLINE_S: default_window}, batch_wall_s=100.0),
+            offer_row(
+                named(None, "B"),
                 offer_key="offer:sweep:0:001",
                 batch=1,
                 **{BATCH_DEADLINE_S: 300.0},
@@ -891,8 +822,8 @@ class TestOfferWindow:
     def test_a_stamped_batch_beside_a_timed_unstamped_one_reports_both(self, default_window: float) -> None:
         """The unstamped batch was read against the fallback, so that window is reported too."""
         rows = [
-            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
-            _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=100.0),
+            offer_row(named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
+            offer_row(named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=100.0),
         ]
 
         metrics = offer_metrics(rows)
@@ -903,7 +834,7 @@ class TestOfferWindow:
 
     def test_a_stamped_resumed_batch_keeps_its_window_out_of_timing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
-        rows = [_offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=400.0, batch_resumed=True)]
+        rows = [offer_row(named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=400.0, batch_resumed=True)]
 
         metrics = offer_metrics(rows)
 
@@ -915,7 +846,7 @@ class TestOfferWindow:
     def test_play_export_offers_are_unstamped_and_untimed(self, default_window: float) -> None:
         exported = {
             key: value
-            for key, value in _offer_row(_named(None, "A"), offer_key="offer-001", source="play-export").items()
+            for key, value in offer_row(named(None, "A"), offer_key="offer-001", source="play-export").items()
             if key != "batch_wall_s"
         }
 
@@ -929,10 +860,10 @@ class TestOfferWindow:
 
 def test_filtered_final_attempt_has_no_aggregate_key() -> None:
     """A job whose final row a filter dropped contributes nothing offer-level (R36)."""
-    dropped = _offer_row(
-        _named(None, "A"), offer_key="offer-001", source="play-export", final_attempt=False, job_status=None
+    dropped = offer_row(
+        named(None, "A"), offer_key="offer-001", source="play-export", final_attempt=False, job_status=None
     )
-    kept = _offer_row(_named(None, "B"), offer_key="offer-002", source="play-export", final_attempt=True)
+    kept = offer_row(named(None, "B"), offer_key="offer-002", source="play-export", final_attempt=True)
 
     agg = aggregate([dropped, kept])
 
@@ -946,13 +877,13 @@ def test_filtered_final_attempt_has_no_aggregate_key() -> None:
 class TestOfferLabel:
     """Offer mode is labelled as reproduced rather than driven, in both artifacts (R18)."""
 
-    @pytest.mark.parametrize("rows", [[], [_offer_row(_named(None, "A"))]])
+    @pytest.mark.parametrize("rows", [[], [offer_row(named(None, "A"))]])
     def test_the_label_is_always_in_the_aggregate(self, rows: list[dict[str, Any]]) -> None:
         assert aggregate(rows)["offer"]["label"] == evaluation_report.OFFER_LABEL
         assert "reproduced rather than driven" in evaluation_report.OFFER_LABEL
 
     def test_the_label_opens_the_offer_section(self) -> None:
-        report = evaluation_report.render_markdown(aggregate([_offer_row(_named(None, "A"))]))
+        report = evaluation_report.render_markdown(aggregate([offer_row(named(None, "A"))]))
 
         section = report.split("## Offer batches", 1)[1]
         assert section.index(evaluation_report.OFFER_LABEL) < section.index("requested")
@@ -996,7 +927,7 @@ class TestRenderMarkdown:
             assert heading in report
 
     def test_the_near_duplicate_heuristic_is_labelled(self) -> None:
-        report = evaluation_report.render_markdown(aggregate([_offer_row(_named(None, "A"))]))
+        report = evaluation_report.render_markdown(aggregate([offer_row(named(None, "A"))]))
 
         assert evaluation_report.HEURISTIC_NOTE in report
         assert "perceive" in evaluation_report.HEURISTIC_NOTE
@@ -1038,8 +969,6 @@ SAMPLE_DIR = REPO_ROOT / "docs" / "evaluations" / "2026-10-14-invention-sweep"
 SAMPLE_ROWS = SAMPLE_DIR / "sample-rows.jsonl"
 SAMPLE_AGGREGATE = SAMPLE_DIR / "sample-aggregate.json"
 SAMPLE_REPORT = REPO_ROOT / "docs" / "evaluations" / "2026-10-14-invention-sweep.md"
-IPV4 = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
-IDENTITY = re.compile(r"\b(player|npc|persona):")
 
 
 class TestSampleArtifacts:
