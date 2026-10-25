@@ -4,10 +4,11 @@ A condition leaf names one event-context or world field, an op that field
 holds, and a value of that field's type. A motif's ``where`` is evaluated over a
 recorded event's ``ctx``, so it admits the eleven pre-resolution event fields
 plus ``red`` and ``social_break``; an effect's ``when`` is evaluated before the
-verb resolves, so it admits the eleven plus the three world fields. Four codes
+verb resolves, so it admits the eleven plus the three world fields. Five codes
 tell the failures apart: an unknown field, a wrong value type (or an op the
-field does not hold), a world field under ``where`` and a resolution field
-under ``when``.
+field does not hold), a threshold on ``hp_pct`` that is not a percent (D-PCT,
+RFC 0013 S3), a world field under ``where`` and a resolution field under
+``when``.
 
 These tests sit beside ``test_fixtures.py``'s generic sweep rather than inside
 it, as ``test_damage_type.py`` does: the sweep proves the schema and the models
@@ -28,6 +29,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import (
+    CONDITION_PCT_THRESHOLD,
     CONDITION_RESOLUTION_FIELD_IN_WHEN,
     CONDITION_UNKNOWN_FIELD,
     CONDITION_VALUE_TYPE,
@@ -41,10 +43,11 @@ from isekai_oracle.contract.common import (
     LeafCondition,
 )
 from isekai_oracle.contract.event import EventCtx
+from isekai_oracle.contract.effect import SimpleEffect
 from isekai_oracle.contract.motif import ContextMotif
 from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
+from isekai_oracle.tests.helpers.contract_fixtures import condition_refusals, doc_fixture
 from isekai_oracle.tests.helpers.effects import make_aura, make_simple, make_skill
 from isekai_oracle.tests.helpers.events import make_ctx
 
@@ -88,6 +91,7 @@ ALL_FIELDS = sorted(WHERE_CONDITION_FIELDS | WHEN_CONDITION_FIELDS)
 ERROR_CODES = (
     CONDITION_UNKNOWN_FIELD,
     CONDITION_VALUE_TYPE,
+    CONDITION_PCT_THRESHOLD,
     CONDITION_WORLD_FIELD_IN_WHERE,
     CONDITION_RESOLUTION_FIELD_IN_WHEN,
 )
@@ -174,7 +178,7 @@ class TestTheEnumMirrorsTheSchema:
 
         assert _strip_descriptions(red_roll) == _strip_descriptions(ctx_red)
 
-    def test_the_four_codes_are_pairwise_distinct(self) -> None:
+    def test_the_five_codes_are_pairwise_distinct(self) -> None:
         assert len(set(ERROR_CODES)) == len(ERROR_CODES)
 
 
@@ -198,6 +202,13 @@ class TestDescriptionsArePinned:
         description = validate.load_schema("common")["$defs"]["red_roll"]["description"]
 
         assert "Mirrors `event.json`'s `ctx.red`" in description
+
+    def test_hp_pct_threshold_is_a_percent(self) -> None:
+        description = validate.load_schema("common")["$defs"]["hp_pct_threshold"]["description"]
+
+        assert "a percent from 0 to 100" in description
+        assert "exactly 0, or a number of at least 1" in description
+        assert "D-PCT" in description
 
 
 @pytest.mark.parametrize(("field", "op", "value"), _valid_cases(), ids=str)
@@ -266,6 +277,120 @@ def test_the_op_message_names_the_op_and_the_field() -> None:
     (error,) = caught.value.errors()
 
     assert error["msg"] == "Op lt is not legal on condition field target_kind."
+
+
+NUMBER_OPS = ("eq", "ne", "lt", "le", "gt", "ge")
+PERCENT_THRESHOLDS: list[JsonValue] = [0, 0.0, 1, 1.0, 2.5, 100, 150]
+"""Exactly 0 or at least 1, above 100 included: the contract sets no upper bound on a threshold."""
+NOT_PERCENT_THRESHOLDS: list[JsonValue] = [0.5, 0.0001, 0.99, -5, -0.5]
+"""A fraction strictly between 0 and 1, or a negative: neither 0 nor at least 1."""
+PCT_THRESHOLD_MESSAGE = "A threshold on condition field hp_pct is a percent: exactly 0, or at least 1."
+PCT_FIXTURES = (
+    "28_when_hp_pct_fraction_lt.json",
+    "29_when_hp_pct_fraction_in.json",
+    "30_when_hp_pct_negative.json",
+)
+PCT_MOTIF_FIXTURE = "09_where_hp_pct_fraction.json"
+
+
+def _all_placements(leaf: dict[str, JsonValue]) -> list[tuple[str, dict[str, JsonValue]]]:
+    return [("effect", _effect_doc(leaf)), ("effect", _aura_doc(leaf)), ("motif", _motif_doc(leaf))]
+
+
+class TestAPercentThreshold:
+    """D-PCT (RFC 0013 S3): a threshold on ``hp_pct`` is exactly 0 or at least 1, under every op and ``in`` item."""
+
+    @pytest.mark.parametrize("op", NUMBER_OPS)
+    @pytest.mark.parametrize("value", PERCENT_THRESHOLDS, ids=str)
+    def test_a_percent_is_accepted_under_every_op_and_placement(self, op: str, value: JsonValue) -> None:
+        leaf = _leaf("hp_pct", op, value)
+
+        LeafCondition.model_validate(leaf)
+        for doc_type, document in _all_placements(leaf):
+            check = validate.check_document(doc_type, document)
+            assert check.schema_valid, check.detail
+            assert check.pydantic_valid, check.detail
+            dumped = validate.check_document(doc_type, validate.round_trip(doc_type, document))
+            assert dumped.schema_valid, dumped.detail
+            assert dumped.pydantic_valid, dumped.detail
+
+    def test_percents_are_accepted_as_in_items(self) -> None:
+        leaf = _leaf("hp_pct", "in", PERCENT_THRESHOLDS)
+
+        LeafCondition.model_validate(leaf)
+        for doc_type, document in _all_placements(leaf):
+            check = validate.check_document(doc_type, document)
+            assert check.schema_valid, check.detail
+            assert check.pydantic_valid, check.detail
+
+    @pytest.mark.parametrize("op", NUMBER_OPS)
+    @pytest.mark.parametrize("value", NOT_PERCENT_THRESHOLDS, ids=str)
+    def test_a_fraction_or_a_negative_is_refused_with_its_own_code(self, op: str, value: JsonValue) -> None:
+        self._assert_refused(_leaf("hp_pct", op, value))
+
+    @pytest.mark.parametrize("items", [[10, 0.25], [0.5], [-5], [0, 1, -0.5]], ids=str)
+    def test_one_bad_in_item_refuses_the_leaf(self, items: list[JsonValue]) -> None:
+        self._assert_refused(_leaf("hp_pct", "in", items))
+
+    def test_the_message_is_a_fixed_sentence_that_never_carries_the_value(self) -> None:
+        with pytest.raises(ValidationError) as caught:
+            LeafCondition.model_validate(_leaf("hp_pct", "ge", 0.4375))
+        (error,) = caught.value.errors()
+
+        assert error["msg"] == PCT_THRESHOLD_MESSAGE
+        assert "0.4375" not in error["msg"]
+
+    @pytest.mark.parametrize(("op", "value"), [("lt", "low"), ("eq", True), ("in", 30)], ids=str)
+    def test_a_value_that_is_not_a_number_is_still_a_value_type_failure(self, op: str, value: JsonValue) -> None:
+        with pytest.raises(ValidationError) as caught:
+            LeafCondition.model_validate(_leaf("hp_pct", op, value))
+
+        assert _error_types(caught.value) == {CONDITION_VALUE_TYPE}
+
+    @pytest.mark.parametrize("field", ["mana_pct", "exhaustion", "target_will_pct"])
+    def test_the_rule_is_hp_pct_only(self, field: str) -> None:
+        leaf = _leaf(field, "lt", 0.5)
+
+        LeafCondition.model_validate(leaf)
+        for doc_type, document in _legal_documents(field, leaf):
+            check = validate.check_document(doc_type, document)
+            assert check.schema_valid, check.detail
+            assert check.pydantic_valid, check.detail
+
+    @pytest.mark.parametrize("name", PCT_FIXTURES)
+    def test_each_effect_fixture_draws_exactly_the_pct_code_at_when(self, name: str) -> None:
+        refusals = condition_refusals(SimpleEffect, "effect", name)
+
+        assert len(refusals) == 1, refusals
+        ((kind, loc),) = refusals
+        assert kind == CONDITION_PCT_THRESHOLD
+        assert loc[0] == "when"
+
+    def test_the_motif_fixture_draws_exactly_the_pct_code_at_the_bad_leaf(self) -> None:
+        refusals = condition_refusals(ContextMotif, "motif", PCT_MOTIF_FIXTURE)
+
+        assert len(refusals) == 1, refusals
+        ((kind, loc),) = refusals
+        assert kind == CONDITION_PCT_THRESHOLD
+        assert loc[:5] == ("pattern", "where", "AllCondition", "all", 0)
+
+    def test_no_older_code_appears_for_the_pct_fixtures(self) -> None:
+        older = set(ERROR_CODES) - {CONDITION_PCT_THRESHOLD}
+        drawn = {kind for name in PCT_FIXTURES for kind, _ in condition_refusals(SimpleEffect, "effect", name)}
+        drawn |= {kind for kind, _ in condition_refusals(ContextMotif, "motif", PCT_MOTIF_FIXTURE)}
+
+        assert drawn == {CONDITION_PCT_THRESHOLD}
+        assert not drawn & older
+
+    @staticmethod
+    def _assert_refused(leaf: dict[str, JsonValue]) -> None:
+        with pytest.raises(ValidationError) as caught:
+            LeafCondition.model_validate(leaf)
+        assert _error_types(caught.value) == {CONDITION_PCT_THRESHOLD}
+        for doc_type, document in _all_placements(leaf):
+            check = validate.check_document(doc_type, document)
+            assert check.schema_valid is False, f"{doc_type}: {check.detail}"
+            assert check.pydantic_valid is False, f"{doc_type}: {check.detail}"
 
 
 UNKNOWN_FIELDS = ["mood", "attr.dex", "dex", "", "verb", "outcome", "actor_turn", "damage_type"]
@@ -353,6 +478,10 @@ class TestAResolutionFieldIsLegalUnderWhereOnly:
 
 
 GRID_VALUES: list[JsonValue] = [
+    0,
+    0.5,
+    1,
+    100,
     30,
     2.5,
     -5,

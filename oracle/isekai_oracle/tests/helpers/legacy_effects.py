@@ -6,6 +6,13 @@ test that re-judges one runs it through ``upgrade_legacy_reply`` first, with the
 same rule migration ``a6d3f9c1b724`` applies to stored skills: ``max(1,
 ceil(ms / 700))`` turns, a duration capped at the contract's 100.
 
+They also keep any ``hp_pct`` threshold written as a fraction (D-PCT, RFC 0013
+S3, #795). ``upgrade_legacy_reply`` reads one with the rule migration
+``d8a2f4c6b150`` applies to stored skills, offered candidates and mined motifs:
+inside every effect's ``when``, at any depth, an ``hp_pct`` value strictly
+between 0 and 1 (scalar or ``in`` item) becomes ``round(value * 100)`` and a
+negative one becomes 0. A bool is not a number and is left alone.
+
 Only the JSON span changes. The span is found exactly as production finds it
 (``invention.parse.strip_wrapper``'s fence and brace search), and any fence or
 prose around it is kept byte for byte: ``judge_reply`` judges the generation
@@ -22,7 +29,7 @@ from typing import Any, TypeGuard
 
 from pydantic import JsonValue
 
-from isekai_oracle.contract.common import DURATION_TURNS_MAX
+from isekai_oracle.contract.common import DURATION_TURNS_MAX, PCT_MAX
 from isekai_oracle.invention.parse import _FENCE, strip_wrapper
 
 MS_PER_TURN = 700
@@ -38,7 +45,44 @@ def _is_ms(value: JsonValue) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _percent_threshold(value: JsonValue) -> JsonValue:
+    """Migration ``d8a2f4c6b150``'s rule for one threshold: a fraction to a percent, a negative to 0."""
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return value
+    if value < 0:
+        return 0
+    if 0 < value < 1:
+        return round(value * PCT_MAX)
+    return value
+
+
+def _upgrade_condition(node: JsonValue) -> JsonValue:
+    """A ``when`` tree with every ``hp_pct`` threshold read as a percent; any other node as it was."""
+    if not isinstance(node, dict):
+        return node
+    for key in ("all", "any"):
+        branches = node.get(key)
+        if isinstance(branches, list):
+            return node | {key: [_upgrade_condition(branch) for branch in branches]}
+    if "not" in node:
+        return node | {"not": _upgrade_condition(node["not"])}
+    if node.get("field") == "hp_pct" and "value" in node:
+        value = node["value"]
+        converted = [_percent_threshold(item) for item in value] if isinstance(value, list) else _percent_threshold(value)
+        return node | {"value": converted}
+    return node
+
+
 def _upgrade_effect(effect: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """One effect with its legacy time key and its ``hp_pct`` thresholds converted in place; anything else as it was."""
+    upgraded = _upgrade_time(effect)
+    when = upgraded.get("when")
+    if when is not None:
+        upgraded = upgraded | {"when": _upgrade_condition(when)}
+    return upgraded
+
+
+def _upgrade_time(effect: dict[str, JsonValue]) -> dict[str, JsonValue]:
     """One effect with its legacy time key converted in place in the key order; anything else as it was."""
     window = effect.get("window_ms")
     if effect.get("form") == "chain" and _is_ms(window):
@@ -87,7 +131,7 @@ def _json_span(reply: str) -> tuple[int, int] | None:
 
 
 def upgrade_legacy_reply(reply: str) -> str:
-    """``reply`` with every chain ``window_ms`` and every integer ``duration`` in turns; the wrapper untouched."""
+    """``reply`` with legacy time in turns and fractional ``hp_pct`` thresholds as percents; the wrapper untouched."""
     span = _json_span(reply)
     if span is None:
         return reply

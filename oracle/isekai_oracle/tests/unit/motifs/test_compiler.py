@@ -125,6 +125,12 @@ CONDITION_REJECTIONS: list[tuple[str, dict[str, Any], str, str]] = [
         "condition_value_type",
         "The value of a condition on enemies_in_range is not the type that field holds.",
     ),
+    (
+        "fraction threshold on hp_pct",
+        {"field": "hp_pct", "op": "ge", "value": 0.5},
+        "condition_pct_threshold",
+        "A threshold on condition field hp_pct is a percent: exactly 0, or at least 1.",
+    ),
 ]
 
 

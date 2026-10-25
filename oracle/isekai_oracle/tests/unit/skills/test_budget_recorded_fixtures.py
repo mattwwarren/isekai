@@ -56,7 +56,9 @@ RFC 0012 A6, then #776, moved every skill-invention prompt hash: #776's
 steering paragraph re-keyed the three invention ids once more without changing
 their replies, so their prices do not move. ``post_a6_resolutions.json`` stays
 byte-immutable and keeps the A6 ids; its loader maps them to the current ones
-(``A6_REKEYED``), as ``REKEYED`` does for the older frozen files.
+(``A6_REKEYED``), as ``REKEYED`` does for the older frozen files. #795 (D-PCT)
+re-keyed the three ids again, by a response-schema change alone; the map values
+are always the current ids, so only they moved.
 
 The one sim-to-fraction pin is ``EXPECTED_HOLD_FRACTIONS``, asserted against
 the live ``check.hold_fraction``. Its values depend on ``stats.ENEMY_BASE_POWER``,
@@ -136,25 +138,25 @@ EFFECT_IDS = (
     "effect/19_simple_duration_turns_at_contract_max",
 )
 INVENTION_IDS = (
-    "invention/baa28b8e5f1bfb71",
+    "invention/1bab70c09fe3f04b",
+    "invention/4ea9ba3c1c568199",
+    "invention/68c0e50cd1b0e982",
     "invention/by_motif/dodge_burst",
     "invention/by_motif/dodge_then_strike",
-    "invention/de941545a7db622d",
-    "invention/e302b9ba81114153",
 )
-# RFC 0012 A6, then #776, moved every skill-invention prompt hash; the frozen golden files keep the pre-A6 ids.
+# RFC 0012 A6, then #776 and #795, moved every skill-invention prompt hash; the frozen golden files keep the pre-A6 ids.
 REKEYED: dict[str, str] = {
-    "invention/8fc4d9ce6f05830d": "invention/de941545a7db622d",
-    "invention/be5906c01baecd64": "invention/e302b9ba81114153",
-    "invention/eb15d87e24de8510": "invention/baa28b8e5f1bfb71",
+    "invention/8fc4d9ce6f05830d": "invention/1bab70c09fe3f04b",
+    "invention/be5906c01baecd64": "invention/4ea9ba3c1c568199",
+    "invention/eb15d87e24de8510": "invention/68c0e50cd1b0e982",
 }
 FROZEN_IDS: dict[str, str] = {new: old for old, new in REKEYED.items()}
 """New id to the id a frozen golden file keys it by."""
-# #776 moved the three hashes again after ``post_a6_resolutions.json`` was generated; that file keeps the A6 ids.
+# #776 and #795 moved the three hashes again after ``post_a6_resolutions.json`` was generated; it keeps the A6 ids.
 A6_REKEYED: dict[str, str] = {
-    "invention/44b9ee98c3cebbbe": "invention/de941545a7db622d",
-    "invention/5bfa30be27b6b7a5": "invention/baa28b8e5f1bfb71",
-    "invention/f5cd6e2da586cec6": "invention/e302b9ba81114153",
+    "invention/44b9ee98c3cebbbe": "invention/1bab70c09fe3f04b",
+    "invention/5bfa30be27b6b7a5": "invention/68c0e50cd1b0e982",
+    "invention/f5cd6e2da586cec6": "invention/4ea9ba3c1c568199",
 }
 SWEEP_IDS = (
     "sweep/A-1/capture",
@@ -183,8 +185,8 @@ CONDITIONAL_IDS = (
     "effect/10_when_every_event_field",
     "effect/11_when_world_fields",
     "effect/12_aura_when_world_field",
-    "invention/baa28b8e5f1bfb71",
-    "invention/e302b9ba81114153",
+    "invention/68c0e50cd1b0e982",
+    "invention/4ea9ba3c1c568199",
     "sweep/A-1/capture",
     "sweep/A-2/capture",
     "sweep/A-3/capture",
@@ -212,7 +214,7 @@ UNCONDITIONAL_IDS = (
     "effect/17_shape_light_reserved",
     "effect/18_simple_duration_turns",
     "effect/19_simple_duration_turns_at_contract_max",
-    "invention/de941545a7db622d",
+    "invention/1bab70c09fe3f04b",
     "invention/by_motif/dodge_burst",
     "invention/by_motif/dodge_then_strike",
 )
@@ -228,9 +230,9 @@ SHAPE_IDS = (
 CHAIN_IDS = (
     "effect/04_chain",
     "skill/02_with_lineage",
-    "invention/de941545a7db622d",
-    "invention/baa28b8e5f1bfb71",
-    "invention/e302b9ba81114153",
+    "invention/1bab70c09fe3f04b",
+    "invention/68c0e50cd1b0e982",
+    "invention/4ea9ba3c1c568199",
     "sweep/A-2/capture",
     "sweep/B-1/capture",
     "sweep/B-2/rerun-1024",
@@ -256,8 +258,8 @@ POST_A5_PINNED_IDS = tuple(
 # The conditional fixtures whose ``when`` reads ``last_verbs`` somewhere.
 LAST_VERBS_IDS = (
     "effect/10_when_every_event_field",
-    "invention/baa28b8e5f1bfb71",
-    "invention/e302b9ba81114153",
+    "invention/68c0e50cd1b0e982",
+    "invention/4ea9ba3c1c568199",
     "sweep/A-1/capture",
     "sweep/A-2/capture",
     "sweep/A-3/capture",
@@ -302,8 +304,8 @@ EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "skill/02_with_lineage": {
         1: ("0x1.1df362705cecdp-2", "0x1.2b74593b20c1cp-2", "0x1.844e092f7787fp-2", "0x1.02af5608a36dep-2"),
     },
-    "invention/e302b9ba81114153": {2: _NEVER},
-    "invention/baa28b8e5f1bfb71": {1: _DODGE_STRIKE_STRIKE_HELD},
+    "invention/4ea9ba3c1c568199": {2: _NEVER},
+    "invention/68c0e50cd1b0e982": {1: _DODGE_STRIKE_STRIKE_HELD},
     "sweep/A-1/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
     "sweep/A-2/capture": {0: _NEVER},
     "sweep/A-3/capture": {0: _DODGE_STRIKE_STRIKE_HELD},
@@ -342,10 +344,10 @@ CHAIN_NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset(
     {
         ("effect/04_chain", 0, 0.5),
         ("effect/04_chain", 3, 0.5),
-        ("invention/de941545a7db622d", 0, 0.5),
-        ("invention/de941545a7db622d", 3, 0.5),
-        ("invention/baa28b8e5f1bfb71", 0, 0.5),
-        ("invention/baa28b8e5f1bfb71", 3, 0.5),
+        ("invention/1bab70c09fe3f04b", 0, 0.5),
+        ("invention/1bab70c09fe3f04b", 3, 0.5),
+        ("invention/68c0e50cd1b0e982", 0, 0.5),
+        ("invention/68c0e50cd1b0e982", 3, 0.5),
         ("skill/02_with_lineage", 0, 0.5),
         ("skill/02_with_lineage", 3, 0.5),
         ("sweep/A-2/capture", 0, 0.5),
@@ -590,12 +592,12 @@ class TestConditionalFixturesPostA5:
             return check.hold_fraction(effect.when, tier)
 
         # (a) never held, so unmeasured and priced at full
-        assert fraction("invention/e302b9ba81114153", 2, 0) == 0.0
+        assert fraction("invention/4ea9ba3c1c568199", 2, 0) == 0.0
         # (b) 0 < f < floor, so floored
         assert fraction("skill/02_with_lineage", 1, 0) == 0.10
         assert fraction("sweep/B-3/capture", 3, 0) == 0.05
         # (c) f >= floor, so priced unfloored
-        assert fraction("invention/baa28b8e5f1bfb71", 1, 0) == 0.30
+        assert fraction("invention/68c0e50cd1b0e982", 1, 0) == 0.30
         assert fraction("sweep/B-2/rerun-1024", 3, 0) == 0.50
         # (d) a tier-dependent flip: floored at tier 0, unmeasured at tier 3
         assert fraction("skill/02_with_lineage", 1, 3) == 0.0
@@ -704,7 +706,7 @@ def test_the_unexercised_last_verbs_class_is_read_off_the_pin() -> None:
     }
 
     assert unexercised == {
-        "invention/e302b9ba81114153",
+        "invention/4ea9ba3c1c568199",
         "sweep/A-2/capture",
         "sweep/B-1/capture",
         "sweep/B-2/rerun-1024",

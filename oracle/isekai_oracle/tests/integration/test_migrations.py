@@ -1,6 +1,9 @@
+import importlib.util
 import json
 import logging
 from collections.abc import Sequence
+from pathlib import Path
+from types import ModuleType
 from typing import Any, ClassVar
 from uuid import uuid4
 
@@ -9,10 +12,15 @@ import sqlalchemy as sa
 from alembic.runtime.migration import MigrationContext as AlembicMigrationContext
 from pytest_alembic.runner import MigrationContext
 from sqlalchemy import Connection, Engine
+from pydantic import ValidationError
 from sqlalchemy.engine.interfaces import ReflectedColumn
 
+from isekai_oracle.contract.common import LeafCondition
+from isekai_oracle.contract.effect import AuraEffect, SimpleEffect
+from isekai_oracle.contract.motif import ContextMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.models.actor_progress import ActorProgress
+from isekai_oracle.motifs.compiler import MotifCompileError, compile_motif
 from isekai_oracle.tests.helpers.effects import SKILL_DEFAULTS
 from isekai_oracle.tests.helpers.logs import (
     capture_logs,
@@ -172,6 +180,20 @@ EFFECT_TURNS_LOGGER = "isekai_oracle.migrations.effect_time_to_turns"
 EFFECT_TURNS_RUN_ID_ENV = "EFFECT_TURNS_MIGRATION_RUN_ID"
 EFFECT_TURNS_BATCH_SIZE_ENV = "EFFECT_TURNS_MIGRATION_BATCH_SIZE"
 EFFECT_TURNS_DRY_RUN_ENV = "EFFECT_TURNS_MIGRATION_DRY_RUN"
+
+HP_PCT_REVISION = "d8a2f4c6b150"
+"""The revision that converts stored fractional and negative ``hp_pct`` thresholds (D-PCT, RFC 0013 S3, #795)."""
+
+HP_PCT_PREDECESSOR = EFFECT_TURNS_REVISION
+"""Its ``down_revision``: the last schema whose stored conditions may hold a fraction where a percent belongs."""
+
+HP_PCT_LOGGER = "isekai_oracle.migrations.hp_pct_percent_thresholds"
+HP_PCT_RUN_ID_ENV = "HP_PCT_MIGRATION_RUN_ID"
+HP_PCT_BATCH_SIZE_ENV = "HP_PCT_MIGRATION_BATCH_SIZE"
+HP_PCT_DRY_RUN_ENV = "HP_PCT_MIGRATION_DRY_RUN"
+HP_PCT_MIGRATION_FILE = (
+    Path(__file__).parents[3] / "alembic" / "versions" / "d8a2f4c6b150_convert_fractional_hp_pct_thresholds.py"
+)
 
 
 def test_upgrade(alembic_runner: MigrationContext) -> None:
@@ -1148,7 +1170,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [EFFECT_TURNS_REVISION]
+    assert alembic_runner.heads == [HP_PCT_REVISION]
 
 
 def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:
@@ -2272,3 +2294,692 @@ class TestEffectTurnsMigration:
             assert alembic_runner.current == EFFECT_TURNS_REVISION
         finally:
             self._restore(alembic_runner, alembic_engine, skill_ids, job_ids)
+
+
+def _hp(op: str, value: object) -> dict[str, Any]:
+    return {"field": "hp_pct", "op": op, "value": value}
+
+
+def _when_effect(when: object) -> dict[str, Any]:
+    """A post-A6 simple effect (``{"turns": 1}``) carrying ``when``, so only the threshold can refuse it."""
+    return {**_timed({"turns": 1}), "when": when}
+
+
+def _aura(when: object) -> dict[str, Any]:
+    """The shape of ``contract/fixtures/effect/valid/06_aura.json`` with ``when`` swapped in."""
+    return {"form": "aura", "radius": 120, "disposition_delta": -0.3, "when": when}
+
+
+def _context_pattern(where: object) -> dict[str, Any]:
+    return {**WINDOWED_PATTERNS["context"][1], "where": where}
+
+
+def _seed_hp_pct_motifs(
+    alembic_engine: Engine, token: str, motifs: dict[str, tuple[str, str, dict[str, Any]]]
+) -> dict[str, str]:
+    """One mined motif per name, ``(status, kind, pattern)``, with no ``window_ticks`` (post-``c7a5d92e1f38``)."""
+    ids = {name: f"mined:{token}:hp:{name}" for name in motifs}
+    with alembic_engine.begin() as connection:
+        for name, (status, kind, pattern) in motifs.items():
+            connection.execute(
+                sa.text(
+                    "INSERT INTO mined_motif (world, actor, motif_id, document, source_window, prompt_hash, status)"
+                    " VALUES ('w', :actor, :motif, CAST(:doc AS JSONB), '[]', 'hash', :status)"
+                ),
+                {
+                    "actor": f"player:{token}",
+                    "motif": ids[name],
+                    "doc": json.dumps(_windowed_document(ids[name], kind, pattern, None)),
+                    "status": status,
+                },
+            )
+    return ids
+
+
+def _delete_hp_pct_motifs(alembic_engine: Engine, ids: dict[str, str]) -> None:
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM mined_motif WHERE motif_id = ANY(:ids)"), {"ids": list(ids.values())})
+
+
+def _hp_pct_migration() -> ModuleType:
+    """The version file loaded by path: ``oracle/alembic/versions`` is not a package."""
+    spec = importlib.util.spec_from_file_location("hp_pct_migration", HP_PCT_MIGRATION_FILE)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _stored_skill(connection: Connection, skill_id: str) -> dict[str, Any]:
+    document: dict[str, Any] = connection.execute(
+        sa.text("SELECT skill_json FROM skills WHERE id = :id"), {"id": skill_id}
+    ).scalar_one()
+    return document
+
+
+def _first_when_value(skill: Skill) -> object:
+    """The value of the first effect's ``when`` leaf, narrowed through the effect and condition unions."""
+    effect = skill.effects[0]
+    assert isinstance(effect, SimpleEffect | AuraEffect)
+    assert isinstance(effect.when, LeafCondition)
+    return effect.when.value
+
+
+def _is_int_zero(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value == 0
+
+
+class TestHpPctThresholdMigration:
+    """D-PCT (RFC 0013 S3, #795): stored ``hp_pct`` thresholds become percents once, before the strict reader.
+
+    Each case steps back to the predecessor, seeds raw rows in their post-A6
+    shape, runs exactly this revision, and in its ``finally`` deletes what it
+    seeded before restoring every head. The downgrade is a no-op, so stepping
+    back never refuses.
+    """
+
+    FRACTIONS: ClassVar[dict[float, int]] = {0.5: 50, 0.25: 25, 0.29: 29, 0.999: 100, 0.004: 0}
+    UNTOUCHED: ClassVar[list[object]] = [0, 0.0, 1, 1.0, 12.5, 100, 150, True]
+    NEGATIVES: ClassVar[list[float]] = [-5, -0.5, -0.0001]
+    OPS: ClassVar[list[str]] = ["eq", "ne", "lt", "le", "gt", "ge"]
+    NESTED: ClassVar[dict[str, Any]] = {
+        "all": [{"any": [_hp("lt", 0.3), {"not": _hp("ge", 0.2)}]}, {"field": "mana_pct", "op": "lt", "value": 0.5}]
+    }
+    NESTED_AFTER: ClassVar[dict[str, Any]] = {
+        "all": [{"any": [_hp("lt", 30), {"not": _hp("ge", 20)}]}, {"field": "mana_pct", "op": "lt", "value": 0.5}]
+    }
+    SUMMARY_FIELDS: ClassVar[set[str]] = {
+        "migration_run_id",
+        "dry_run",
+        "leaves_rewritten",
+        "leaves_clamped",
+        "skills_rewritten",
+        "offers_rewritten",
+        "motifs_rewritten",
+        "leaves_left_invalid",
+    }
+
+    @staticmethod
+    def _run(monkeypatch: pytest.MonkeyPatch, token: str) -> str:
+        run_id = f"test-{token}"
+        monkeypatch.setenv(HP_PCT_RUN_ID_ENV, run_id)
+        return run_id
+
+    @staticmethod
+    def _restore(
+        alembic_runner: MigrationContext,
+        alembic_engine: Engine,
+        skill_ids: dict[str, str],
+        job_ids: dict[str, str],
+        motif_ids: dict[str, str],
+    ) -> None:
+        _delete_effect_rows(alembic_engine, skill_ids, job_ids)
+        _delete_hp_pct_motifs(alembic_engine, motif_ids)
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+    @staticmethod
+    def _migrate(alembic_runner: MigrationContext) -> list[logging.LogRecord]:
+        with capture_logs(logging.getLogger(HP_PCT_LOGGER), level=logging.INFO) as records:
+            alembic_runner.migrate_up_to(HP_PCT_REVISION)
+        return records
+
+    def test_a_stored_fraction_reads_back_as_a_percent(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R1: a stored ``ge 0.5`` reads back as ``ge 50`` and validates on the strict reader."""
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        effects = [_when_effect(_hp("ge", 0.5))]
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            with pytest.raises(ValidationError):
+                Skill.model_validate(_legacy_skill("seed", effects))
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"fraction": effects})
+
+            self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                stored = _stored_skill(connection, skill_ids["fraction"])
+            assert stored["effects"][0]["when"] == _hp("ge", 50)
+            assert _first_when_value(Skill.model_validate(stored)) == 50
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, {}, {})
+
+    def test_a_stored_negative_is_clamped_to_0_in_every_store(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """R3: a negative threshold reads back as 0 in a skill, an offered candidate and a mined motif."""
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        motif_ids: dict[str, str] = {}
+        effects = [_when_effect(_hp("ge", -5))]
+        where = {"all": [_hp("ge", -5), {"field": "enemies_in_range", "op": "ge", "value": 1}]}
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"negative": effects})
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", effects)})
+            motif_ids = _seed_hp_pct_motifs(
+                alembic_engine, token, {"context": ("active", "context", _context_pattern(where))}
+            )
+            with alembic_engine.connect() as connection:
+                seeded_skill = _stored_skill(connection, skill_ids["negative"])
+                seeded_offer = _invention_job(connection, job_ids["offered"]).response_json["skill"]
+                seeded_motif = _mined_document(connection, motif_ids["context"])
+            with pytest.raises(ValidationError):
+                Skill.model_validate(seeded_skill)
+            with pytest.raises(ValidationError):
+                Skill.model_validate(seeded_offer)
+            with pytest.raises(ValidationError):
+                ContextMotif.model_validate(seeded_motif)
+            with pytest.raises(MotifCompileError) as refused:
+                compile_motif(seeded_motif)
+            assert refused.value.code == "condition_pct_threshold"
+
+            self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                skill = _stored_skill(connection, skill_ids["negative"])
+                offer = _invention_job(connection, job_ids["offered"]).response_json["skill"]
+                motif = _mined_document(connection, motif_ids["context"])
+            assert skill["effects"][0]["when"] == _hp("ge", 0)
+            assert _first_when_value(Skill.model_validate(skill)) == 0
+            assert offer["effects"][0]["when"] == _hp("ge", 0)
+            assert _first_when_value(Skill.model_validate(offer)) == 0
+            assert motif["pattern"]["where"]["all"][0] == _hp("ge", 0)
+            assert _is_int_zero(motif["pattern"]["where"]["all"][0]["value"])
+            ContextMotif.model_validate(motif)
+            compile_motif(motif)
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids, motif_ids)
+
+    def test_fractions_convert_by_the_rule_and_percents_are_left_alone(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        fractions = list(self.FRACTIONS)
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(
+                alembic_engine,
+                token,
+                {
+                    **{f"fraction_{n}": [_when_effect(_hp("lt", value))] for n, value in enumerate(fractions)},
+                    **{f"untouched_{n}": [_when_effect(_hp("lt", value))] for n, value in enumerate(self.UNTOUCHED)},
+                },
+            )
+
+            self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                for n, value in enumerate(fractions):
+                    stored = _skill_effects(connection, skill_ids[f"fraction_{n}"])
+                    assert stored == [_when_effect(_hp("lt", self.FRACTIONS[value]))], value
+                    assert stored is not None
+                    assert type(stored[0]["when"]["value"]) is int, value
+                for n, value in enumerate(self.UNTOUCHED):
+                    stored = _skill_effects(connection, skill_ids[f"untouched_{n}"])
+                    assert stored == [_when_effect(_hp("lt", value))], value
+                    assert stored is not None
+                    assert type(stored[0]["when"]["value"]) is type(value), value
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, {}, {})
+
+    def test_a_negative_is_clamped_to_the_integer_0_under_every_op_and_at_any_depth(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        listed = [-5, -0.5, -0.0001, 0.25, 20, 0, 150]
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(
+                alembic_engine,
+                token,
+                {
+                    **{
+                        f"negative_{n}": [_when_effect(_hp(op, value)) for op in self.OPS]
+                        for n, value in enumerate(self.NEGATIVES)
+                    },
+                    "listed": [_when_effect(_hp("in", listed))],
+                    "nested": [_when_effect({"any": [{"not": _hp("lt", -1)}]})],
+                    "aura": [_aura(_hp("gt", -5))],
+                    "negative_zero": [_when_effect(_hp("ge", -0.0))],
+                },
+            )
+
+            self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                for n in range(len(self.NEGATIVES)):
+                    stored = _skill_effects(connection, skill_ids[f"negative_{n}"])
+                    assert stored == [_when_effect(_hp(op, 0)) for op in self.OPS], n
+                    assert stored is not None
+                    assert all(_is_int_zero(effect["when"]["value"]) for effect in stored), n
+                assert _skill_effects(connection, skill_ids["listed"]) == [
+                    _when_effect(_hp("in", [0, 0, 0, 25, 20, 0, 150]))
+                ]
+                assert _skill_effects(connection, skill_ids["nested"]) == [
+                    _when_effect({"any": [{"not": _hp("lt", 0)}]})
+                ]
+                assert _skill_effects(connection, skill_ids["aura"]) == [_aura(_hp("gt", 0))]
+                assert _skill_effects(connection, skill_ids["negative_zero"]) == [_when_effect(_hp("ge", 0))]
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, {}, {})
+
+    def test_trees_lists_and_other_fields(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        other_fields = [
+            _when_effect({"field": "mana_pct", "op": "lt", "value": 0.5}),
+            _when_effect({"field": "mana_pct", "op": "lt", "value": -1}),
+            _when_effect({"field": "target_will_pct", "op": "lt", "value": 0.5}),
+        ]
+        composed = [_chain(2, key="window_turns"), {"form": "convert", "from": "hp", "to": "will", "ratio": 0.15}]
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(
+                alembic_engine,
+                token,
+                {
+                    "nested": [_when_effect(self.NESTED)],
+                    "listed": [_when_effect(_hp("in", [0.1, 20, 0.5, 0, "x"]))],
+                    "other_fields": other_fields,
+                    "aura": [_aura(_hp("le", 0.4))],
+                    "composed": [*composed, _when_effect(_hp("ge", 0.5))],
+                },
+            )
+
+            self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                assert _skill_effects(connection, skill_ids["nested"]) == [_when_effect(self.NESTED_AFTER)]
+                assert _skill_effects(connection, skill_ids["listed"]) == [
+                    _when_effect(_hp("in", [10, 20, 50, 0, "x"]))
+                ]
+                assert _skill_effects(connection, skill_ids["other_fields"]) == other_fields
+                assert _skill_effects(connection, skill_ids["aura"]) == [_aura(_hp("le", 40))]
+                assert _skill_effects(connection, skill_ids["composed"]) == [
+                    *composed,
+                    _when_effect(_hp("ge", 50)),
+                ]
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, {}, {})
+
+    def test_offers_and_mined_motifs_are_rewritten_and_history_is_left_alone(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        job_ids: dict[str, str] = {}
+        motif_ids: dict[str, str] = {}
+        effects = [_when_effect(_hp("ge", 0.5)), _aura(_hp("lt", 0.3))]
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            job_ids = _seed_invention_jobs(
+                alembic_engine, token, {"offered": ("offered", effects), "granted": ("granted", effects)}
+            )
+            motif_ids = _seed_hp_pct_motifs(
+                alembic_engine,
+                token,
+                {
+                    "active": ("active", "context", _context_pattern(_hp("lt", 0.3))),
+                    "dropped": ("dropped", "context", _context_pattern(self.NESTED)),
+                    "sequence": ("active", "sequence", WINDOWED_PATTERNS["sequence"][1]),
+                },
+            )
+            with alembic_engine.connect() as connection:
+                before = {name: _invention_job(connection, job_id) for name, job_id in job_ids.items()}
+                sequence_before = _mined_document(connection, motif_ids["sequence"])
+
+            self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                after = {name: _invention_job(connection, job_id) for name, job_id in job_ids.items()}
+                active = _mined_document(connection, motif_ids["active"])
+                dropped = _mined_document(connection, motif_ids["dropped"])
+                sequence = _mined_document(connection, motif_ids["sequence"])
+            offered = after["offered"].response_json
+            assert offered["skill"]["effects"] == [_when_effect(_hp("ge", 50)), _aura(_hp("lt", 30))]
+            assert offered["raw"] == before["offered"].response_json["raw"]
+            assert offered["document"] == before["offered"].response_json["document"]
+            assert after["offered"].status == "offered"
+            Skill.model_validate(offered["skill"])
+            assert after["granted"] == before["granted"]
+            assert active["pattern"]["where"] == _hp("lt", 30)
+            assert dropped["pattern"]["where"] == self.NESTED_AFTER
+            ContextMotif.model_validate(active)
+            ContextMotif.model_validate(dropped)
+            assert sequence == sequence_before
+        finally:
+            self._restore(alembic_runner, alembic_engine, {}, job_ids, motif_ids)
+
+    def test_every_seeded_store_reads_back_through_its_real_reader(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """After the run, no numeric ``hp_pct`` threshold is left for a shared read path to raise on."""
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        motif_ids: dict[str, str] = {}
+        skills = {
+            "fractions": [_when_effect(_hp("lt", value)) for value in self.FRACTIONS],
+            "negatives": [_when_effect(_hp(op, -5)) for op in self.OPS],
+            "boundaries": [_when_effect(_hp("lt", value)) for value in (0, 0.0, 1, 1.0, 12.5, 100, 150)],
+            "nested": [_when_effect(self.NESTED)],
+            "listed": [_when_effect(_hp("in", [-5, -0.5, 0.25, 20, 0, 150]))],
+            "aura": [_aura(_hp("gt", -5)), _aura(_hp("le", 0.4))],
+        }
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, skills)
+            job_ids = _seed_invention_jobs(
+                alembic_engine,
+                token,
+                {f"offered_{name}": ("offered", effects) for name, effects in skills.items()},
+            )
+            motif_ids = _seed_hp_pct_motifs(
+                alembic_engine,
+                token,
+                {
+                    "active": ("active", "context", _context_pattern({"all": [_hp("ge", -5), self.NESTED]})),
+                    "dropped": ("dropped", "context", _context_pattern(_hp("in", [0.25, -1, 50]))),
+                },
+            )
+
+            self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                for skill_id in skill_ids.values():
+                    Skill.model_validate(_stored_skill(connection, skill_id))
+                for job_id in job_ids.values():
+                    Skill.model_validate(_invention_job(connection, job_id).response_json["skill"])
+                for motif_id in motif_ids.values():
+                    document = _mined_document(connection, motif_id)
+                    ContextMotif.model_validate(document)
+                    compile_motif(document)
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids, motif_ids)
+
+    def test_the_summary_counts_what_was_seeded(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        motif_ids: dict[str, str] = {}
+        # name: (effects, leaves rewritten, leaves clamped)
+        skills: dict[str, tuple[list[dict[str, Any]], int, int]] = {
+            "fraction": ([_when_effect(_hp("ge", 0.5))], 1, 0),
+            "negative": ([_when_effect(_hp("lt", -5)), _aura(_hp("gt", -1))], 0, 2),
+            "mixed_in": ([_when_effect(_hp("in", [-5, 0.25, 20]))], 1, 1),
+            "nested": ([_when_effect(self.NESTED)], 2, 0),
+            "valid": ([_when_effect(_hp("lt", 30)), _when_effect(_hp("eq", 0))], 0, 0),
+        }
+        jobs: dict[str, tuple[str, list[dict[str, Any]], int, int]] = {
+            "offered": ("offered", [_when_effect(_hp("le", 0.4)), _when_effect(_hp("ne", -2))], 1, 1),
+            "granted": ("granted", [_when_effect(_hp("ge", 0.5))], 0, 0),
+        }
+        motifs: dict[str, tuple[str, str, dict[str, Any], int, int]] = {
+            "active": (
+                "active",
+                "context",
+                _context_pattern({"all": [_hp("ge", -5), {"field": "enemies_in_range", "op": "ge", "value": 1}]}),
+                0,
+                1,
+            ),
+            "dropped": ("dropped", "context", _context_pattern(_hp("lt", 0.3)), 1, 0),
+            "sequence": ("active", "sequence", WINDOWED_PATTERNS["sequence"][1], 0, 0),
+        }
+        tallies = [
+            *((rewritten, clamped) for _, rewritten, clamped in skills.values()),
+            *((rewritten, clamped) for _, _, rewritten, clamped in jobs.values()),
+            *((rewritten, clamped) for _, _, _, rewritten, clamped in motifs.values()),
+        ]
+        try:
+            run_id = self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(
+                alembic_engine, token, {name: effects for name, (effects, _, _) in skills.items()}
+            )
+            job_ids = _seed_invention_jobs(
+                alembic_engine, token, {name: (status, effects) for name, (status, effects, _, _) in jobs.items()}
+            )
+            motif_ids = _seed_hp_pct_motifs(
+                alembic_engine,
+                token,
+                {name: (status, kind, pattern) for name, (status, kind, pattern, _, _) in motifs.items()},
+            )
+
+            records = self._migrate(alembic_runner)
+
+            [summary] = logged_named(records, "hp_pct_migration_summary")
+            assert summary.levelno == logging.INFO
+            assert logged_extra_fields(summary) == self.SUMMARY_FIELDS
+            assert logged_text(summary, "migration_run_id") == run_id
+            assert summary.__dict__["dry_run"] is False
+            assert logged_number(summary, "leaves_rewritten") == sum(rewritten for rewritten, _ in tallies) == 6
+            assert logged_number(summary, "leaves_clamped") == sum(clamped for _, clamped in tallies) == 5
+            assert logged_number(summary, "skills_rewritten") == sum(1 for _, r, c in skills.values() if r or c) == 4
+            assert logged_number(summary, "offers_rewritten") == 1
+            assert logged_number(summary, "motifs_rewritten") == 2
+            assert logged_number(summary, "leaves_left_invalid") == 0
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids, motif_ids)
+
+    def test_each_store_logs_its_own_batches(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        try:
+            run_id = self._run(monkeypatch, token)
+            monkeypatch.setenv(HP_PCT_BATCH_SIZE_ENV, "2")
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(
+                alembic_engine, token, {f"s{n}": [_when_effect(_hp("ge", 0.5))] for n in range(3)}
+            )
+
+            records = self._migrate(alembic_runner)
+
+            for event in ("hp_pct_skills_batch", "hp_pct_offers_batch", "hp_pct_motifs_batch"):
+                batches = logged_named(records, event)
+                assert all(batch.levelno == logging.INFO for batch in batches), event
+                for batch in batches:
+                    assert logged_extra_fields(batch) == {"migration_run_id", "batch_number", "batch_size", "dry_run"}
+                    assert logged_text(batch, "migration_run_id") == run_id
+                    assert batch.__dict__["dry_run"] is False
+            skill_batches = logged_named(records, "hp_pct_skills_batch")
+            assert len(skill_batches) >= 2
+            assert [logged_number(batch, "batch_number") for batch in skill_batches] == list(
+                range(1, len(skill_batches) + 1)
+            )
+            assert all(logged_number(batch, "batch_size") <= 2 for batch in skill_batches)
+        finally:
+            monkeypatch.delenv(HP_PCT_BATCH_SIZE_ENV, raising=False)
+            self._restore(alembic_runner, alembic_engine, skill_ids, {}, {})
+
+    def test_a_second_run_changes_nothing_and_the_downgrade_is_a_no_op(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        motif_ids: dict[str, str] = {}
+        effects = [_when_effect(_hp("ge", 0.5)), _aura(_hp("gt", -5)), _when_effect(_hp("in", [0.25, -1, 30]))]
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"seeded": effects})
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", effects)})
+            motif_ids = _seed_hp_pct_motifs(
+                alembic_engine, token, {"context": ("active", "context", _context_pattern(self.NESTED))}
+            )
+            alembic_runner.migrate_up_to(HP_PCT_REVISION)
+            with alembic_engine.connect() as connection:
+                first = (
+                    _stored_skill(connection, skill_ids["seeded"]),
+                    _invention_job(connection, job_ids["offered"]),
+                    _mined_document(connection, motif_ids["context"]),
+                )
+
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            assert alembic_runner.current == HP_PCT_PREDECESSOR
+            with alembic_engine.connect() as connection:
+                downgraded = (
+                    _stored_skill(connection, skill_ids["seeded"]),
+                    _invention_job(connection, job_ids["offered"]),
+                    _mined_document(connection, motif_ids["context"]),
+                )
+            assert downgraded == first
+
+            records = self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                second = (
+                    _stored_skill(connection, skill_ids["seeded"]),
+                    _invention_job(connection, job_ids["offered"]),
+                    _mined_document(connection, motif_ids["context"]),
+                )
+            assert second == first
+            [summary] = logged_named(records, "hp_pct_migration_summary")
+            for field in self.SUMMARY_FIELDS - {"migration_run_id", "dry_run"}:
+                assert logged_number(summary, field) == 0, field
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids, motif_ids)
+
+    def test_a_dry_run_counts_writes_nothing_and_stamps_no_revision(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        motif_ids: dict[str, str] = {}
+        effects = [_when_effect(_hp("ge", 0.5)), _when_effect(_hp("lt", -5))]
+        try:
+            self._run(monkeypatch, token)
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"seeded": effects})
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", effects)})
+            motif_ids = _seed_hp_pct_motifs(
+                alembic_engine, token, {"context": ("active", "context", _context_pattern(_hp("ge", -5)))}
+            )
+            with alembic_engine.connect() as connection:
+                before = (
+                    _stored_skill(connection, skill_ids["seeded"]),
+                    _invention_job(connection, job_ids["offered"]),
+                    _mined_document(connection, motif_ids["context"]),
+                )
+            monkeypatch.setenv(HP_PCT_DRY_RUN_ENV, "true")
+
+            with (
+                capture_logs(logging.getLogger(HP_PCT_LOGGER), level=logging.INFO) as records,
+                pytest.raises(RuntimeError, match="dry run complete; no Alembic revision was stamped"),
+            ):
+                alembic_runner.migrate_up_to(HP_PCT_REVISION)
+
+            with alembic_engine.connect() as connection:
+                after = (
+                    _stored_skill(connection, skill_ids["seeded"]),
+                    _invention_job(connection, job_ids["offered"]),
+                    _mined_document(connection, motif_ids["context"]),
+                )
+            assert after == before
+            assert alembic_runner.current == HP_PCT_PREDECESSOR
+            [summary] = logged_named(records, "hp_pct_migration_summary")
+            assert summary.__dict__["dry_run"] is True
+            assert logged_number(summary, "leaves_rewritten") == 2
+            assert logged_number(summary, "leaves_clamped") == 3
+            assert logged_number(summary, "skills_rewritten") == 1
+            assert logged_number(summary, "offers_rewritten") == 1
+            assert logged_number(summary, "motifs_rewritten") == 1
+            assert logged_number(summary, "leaves_left_invalid") == 0
+        finally:
+            monkeypatch.delenv(HP_PCT_DRY_RUN_ENV, raising=False)
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids, motif_ids)
+
+    def test_a_populated_store_with_nothing_pending_upgrades_with_no_env(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        token = uuid4().hex[:8]
+        skill_ids: dict[str, str] = {}
+        job_ids: dict[str, str] = {}
+        motif_ids: dict[str, str] = {}
+        effects = [_when_effect(_hp("lt", 30)), _when_effect(_hp("in", [0, 1, 100])), _aura(_hp("eq", 0))]
+        try:
+            alembic_runner.migrate_down_to(HP_PCT_PREDECESSOR)
+            skill_ids = _seed_effect_skills(alembic_engine, token, {"valid": effects})
+            job_ids = _seed_invention_jobs(alembic_engine, token, {"offered": ("offered", effects)})
+            motif_ids = _seed_hp_pct_motifs(
+                alembic_engine, token, {"context": ("active", "context", _context_pattern(_hp("le", 25)))}
+            )
+
+            records = self._migrate(alembic_runner)
+
+            with alembic_engine.connect() as connection:
+                assert _skill_effects(connection, skill_ids["valid"]) == effects
+                assert _invention_job(connection, job_ids["offered"]).response_json["skill"]["effects"] == effects
+                assert _mined_document(connection, motif_ids["context"])["pattern"]["where"] == _hp("le", 25)
+            assert alembic_runner.current == HP_PCT_REVISION
+            [summary] = logged_named(records, "hp_pct_migration_summary")
+            for field in self.SUMMARY_FIELDS - {"migration_run_id", "dry_run"}:
+                assert logged_number(summary, field) == 0, field
+        finally:
+            self._restore(alembic_runner, alembic_engine, skill_ids, job_ids, motif_ids)
+
+
+class TestHpPctPureRules:
+    """The raise-before-stamp guard, through the version file's pure functions.
+
+    No realistic stored row leaves a numeric ``hp_pct`` threshold the rewrite
+    cannot repair, so the guard's input is tested here rather than by seeding.
+    """
+
+    @pytest.mark.parametrize(
+        ("node", "count"),
+        [
+            (_hp("ge", 0.5), 1),
+            (_hp("ge", -5), 1),
+            (_hp("in", [0.5, -1, 20, 0.25]), 3),
+            ({"all": [{"not": _hp("lt", 0.3)}, {"any": [_hp("gt", -0.0001)]}]}, 2),
+            (_hp("ge", 0), 0),
+            (_hp("ge", 1), 0),
+            (_hp("ge", 100), 0),
+            (_hp("eq", True), 0),
+            (_hp("eq", "x"), 0),
+            (_hp("in", [0, 1, 100, "x", None]), 0),
+            ({"field": "mana_pct", "op": "lt", "value": 0.5}, 0),
+            ({"all": [_hp("lt", 30), {"not": _hp("ge", 50)}]}, 0),
+        ],
+        ids=str,
+    )
+    def test_the_verifier_counts_every_numeric_value_that_is_not_a_percent(self, node: object, count: int) -> None:
+        assert _hp_pct_migration()._invalid_threshold_values(node) == count
+
+    def test_the_verifier_is_independent_of_the_rewriter(self) -> None:
+        module = _hp_pct_migration()
+        node = {"all": [_hp("lt", 0.3), _hp("in", [-5, 0.5])]}
+
+        rewritten, rewritten_leaves, clamped_leaves = module._rewrite_condition(node)
+
+        assert module._invalid_threshold_values(node) == 3
+        assert module._invalid_threshold_values(rewritten) == 0
+        assert (rewritten_leaves, clamped_leaves) == (2, 1)
+
+    def test_the_guard_passes_on_zero_and_raises_naming_the_count(self) -> None:
+        module = _hp_pct_migration()
+
+        module._require_none_left_invalid(0)
+        with pytest.raises(RuntimeError, match=r"left 2 hp_pct threshold\(s\).*no Alembic revision was stamped"):
+            module._require_none_left_invalid(2)

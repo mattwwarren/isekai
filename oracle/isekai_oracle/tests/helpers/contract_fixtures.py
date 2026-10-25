@@ -22,6 +22,9 @@ tree's (RFC 0012 B7), and ``strike_typing_vectors`` the typed strike's (RFC
 the same way, and generalised from its hard-coded ``Floor``: the shape-effect
 and floor ambient suites (RFC 0012 proposal, S4) ask which pydantic error type
 an invalid fixture draws, at which ``loc``, for a model of their own.
+``condition_refusals`` keeps only the condition codes of ``refusal``'s list,
+because a bad leaf under a ``Condition`` union also draws ``missing`` and
+``extra_forbidden`` noise from the three branch models (#795).
 ``world_shaped_frame`` builds the ``world_shaped`` frame from its golden
 fixture, so the unit suite and the link route are driven with the same frame
 both validators judge. ``grant_motif_fixture`` loads the one frame of the flat
@@ -50,7 +53,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 from isekai_oracle.balance import stats
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.common import CONDITION_ERROR_TYPES, DamageType
 from isekai_oracle.contract.effect import SimpleEffect
 from isekai_oracle.contract.link_message import BOUGHT_SLOT_FIELD, KEPT_SKILLS_FIELD
 from isekai_oracle.tests.helpers.effects import make_simple
@@ -117,6 +120,11 @@ def refusal(model: type[BaseModel], doc_type: str, name: str) -> list[tuple[str,
     with pytest.raises(ValidationError) as caught:
         model.model_validate(doc_fixture(doc_type, "invalid", name))
     return [(error["type"], tuple(error["loc"])) for error in caught.value.errors()]
+
+
+def condition_refusals(model: type[BaseModel], doc_type: str, name: str) -> list[tuple[str, tuple[int | str, ...]]]:
+    """``refusal`` narrowed to the condition codes (``CONDITION_ERROR_TYPES``), the union noise dropped."""
+    return [(kind, loc) for kind, loc in refusal(model, doc_type, name) if kind in CONDITION_ERROR_TYPES]
 
 
 def world_shaped_frame(**payload: JsonValue) -> dict[str, JsonValue]:
