@@ -2,13 +2,12 @@
 
 Proposal D-ANSWER and D-KILLS, not yet in ARCHITECTURE.md. The first
 ``death`` close of a run turns the wheel (``floors.turn.turn_world``), and the
-turn derives the answer from the dead run's ``weighted_kills``
-(``floors.answer``) and stores it in ``world_record.moves`` tagged with the new
-rotation, inside the close's own transaction, behind one savepoint with the
-catch outside it, so neither a Python error nor a failed statement ever costs
-the close. A ``returned`` close, a replay and a command turn store nothing. No
-model is ever asked (D-LLM): the answer is derived, under neither
-``ISEKAI_ROTATION_MOVES`` nor the live-mode gate.
+the enabled per-world answer rollout derives the answer from the dead run's
+``weighted_kills`` (``floors.answer``) and stores it in ``world_record.moves``
+tagged with the new rotation, inside the close's own transaction, behind one
+savepoint with the catch outside it. A ``returned`` close, a replay and a
+command turn store nothing. No model is ever asked (D-LLM): the answer is
+derived independently of ``ISEKAI_ROTATION_MOVES`` and the live-mode gate.
 
 Real Postgres. Single wipes close through ``die`` in this test's world;
 multi-wipe chains turn a ``unique_world`` through ``touched_record``, which
@@ -68,6 +67,12 @@ RUN = "run:wiped"
 STORED_FIELDS = {"verb", "attribute", "strength", "damage_type", "carried", "rotation", "world", "run"}
 FAILED_FIELDS = {"world", "rotation", "run", "error_type"}
 UNREADABLE_FIELDS = {"world", "rotation", "run", "error_count"}
+
+
+@pytest.fixture(autouse=True)
+def enabled_answer_rollout(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The answer behavior under test opts its isolated worlds into persistence."""
+    monkeypatch.setenv(turn.ANSWER_ROLLOUT_ENV, f"*={turn.ANSWER_ROLLOUT_ENABLED}")
 
 
 def _answer(verb: str = "strike", strength: int = 3, damage_type: str | None = None) -> Answer:
@@ -452,17 +457,18 @@ UNREADABLE_RECORD = {"v": 1, "floors": "SENTINEL-not-a-mapping", "rites": {}, "b
 
 
 class TestAnUnreadableRecord:
-    async def test_it_derives_nothing_and_carries_the_decayed_previous(
+    async def test_it_preserves_the_previous_answer_and_rolls_back_for_repair(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         await die(session, "run:first", record=_record(weighted_kill(1, Verb.STRIKE, "shock", 2.0)))
 
         with capture_logs(turn.LOGGER, logging.INFO) as records:
             await seed_run(session, RUN, [KILLER], record=UNREADABLE_RECORD)
-            await _close(session, RUN)
+            with pytest.raises(turn.UnreadableRunRecordError):
+                await _close(session, RUN)
 
         assert await _stored(session_maker) == StoredMoves(
-            rotation=2, moves=[_answer(strength=2, damage_type="shock")]
+            rotation=1, moves=[_answer(strength=3, damage_type="shock")]
         )
         [unreadable] = logged_named(records, "world_answer_record_unreadable")
         assert unreadable.levelno == logging.WARNING
@@ -473,9 +479,10 @@ class TestAnUnreadableRecord:
         assert logged_number(unreadable, "error_count") >= 1
         _assert_context_spread(unreadable)
         assert all("SENTINEL-not-a-mapping" not in str(record.__dict__) for record in records)
-        [stored] = logged_named(records, "world_answer_stored")
-        assert stored.__dict__["carried"] is True
-        assert logged_named(records, "world_answer_failed") == []
+        [failed] = logged_named(records, "world_answer_failed")
+        assert failed.levelno == logging.ERROR
+        assert failed.exc_info is not None
+        assert logged_text(failed, "error_type") == turn.UnreadableRunRecordError.__name__
 
 
 class TestTheLogs:
