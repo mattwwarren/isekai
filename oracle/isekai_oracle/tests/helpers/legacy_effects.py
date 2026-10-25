@@ -68,13 +68,15 @@ def _upgrade_condition(node: JsonValue) -> JsonValue:
         return node | {"not": _upgrade_condition(node["not"])}
     if node.get("field") == "hp_pct" and "value" in node:
         value = node["value"]
-        converted = [_percent_threshold(item) for item in value] if isinstance(value, list) else _percent_threshold(value)
+        converted = (
+            [_percent_threshold(item) for item in value] if isinstance(value, list) else _percent_threshold(value)
+        )
         return node | {"value": converted}
     return node
 
 
 def _upgrade_effect(effect: dict[str, JsonValue]) -> dict[str, JsonValue]:
-    """One effect with its legacy time key and its ``hp_pct`` thresholds converted in place; anything else as it was."""
+    """One effect with its legacy time key and its ``hp_pct`` thresholds converted; anything else as it was."""
     upgraded = _upgrade_time(effect)
     when = upgraded.get("when")
     if when is not None:

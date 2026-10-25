@@ -42,8 +42,8 @@ from isekai_oracle.contract.common import (
     Condition,
     LeafCondition,
 )
-from isekai_oracle.contract.event import EventCtx
 from isekai_oracle.contract.effect import SimpleEffect
+from isekai_oracle.contract.event import EventCtx
 from isekai_oracle.contract.motif import ContextMotif
 from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.motifs.loader import load_shipped_motifs

@@ -402,7 +402,9 @@ class TestTheHpPctThresholdIsAPercent:
     def test_the_request_schema_judges_a_hp_pct_threshold(self, value: float, valid: bool) -> None:
         leaf = {"field": "hp_pct", "op": "lt", "value": value}
 
-        assert jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(SIMPLE | {"when": leaf})) is valid
+        assert (
+            jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(SIMPLE | {"when": leaf})) is valid
+        )
 
 
 class TestTheShapeSettingIsOff:

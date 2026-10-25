@@ -144,7 +144,7 @@ INVENTION_IDS = (
     "invention/by_motif/dodge_burst",
     "invention/by_motif/dodge_then_strike",
 )
-# RFC 0012 A6, then #776 and #795, moved every skill-invention prompt hash; the frozen golden files keep the pre-A6 ids.
+# RFC 0012 A6, then #776 and #795, moved every skill-invention prompt hash; the frozen goldens keep the pre-A6 ids.
 REKEYED: dict[str, str] = {
     "invention/8fc4d9ce6f05830d": "invention/1bab70c09fe3f04b",
     "invention/be5906c01baecd64": "invention/4ea9ba3c1c568199",

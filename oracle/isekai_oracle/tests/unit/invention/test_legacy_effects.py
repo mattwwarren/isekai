@@ -14,6 +14,7 @@ import json
 from typing import Any
 
 import pytest
+from pydantic import JsonValue
 
 from isekai_oracle.invention.parse import strip_wrapper
 from isekai_oracle.tests.helpers.legacy_effects import ms_to_turns, upgrade_legacy_reply, upgrade_legacy_rows
@@ -140,11 +141,11 @@ def test_rows_upgrade_only_the_response_text() -> None:
     assert rows[0]["response"] == reply, "the input rows are not mutated"
 
 
-def _hp(op: str, value: Any) -> dict[str, Any]:
+def _hp(op: str, value: JsonValue) -> dict[str, JsonValue]:
     return {"field": "hp_pct", "op": op, "value": value}
 
 
-def _conditional(when: Any, **extra: Any) -> dict[str, Any]:
+def _conditional(when: JsonValue, **extra: JsonValue) -> dict[str, JsonValue]:
     return {"target": "verb.dodge.power", "op": "add", "value": 1, "when": when, "duration": "instant", **extra}
 
 
@@ -164,7 +165,7 @@ def _whens(reply: str) -> list[Any]:
     ],
     ids=str,
 )
-def test_a_fraction_becomes_a_percent_and_a_negative_becomes_0(before: Any, after: Any) -> None:
+def test_a_fraction_becomes_a_percent_and_a_negative_becomes_0(before: JsonValue, after: JsonValue) -> None:
     """Migration ``d8a2f4c6b150``'s rule (D-PCT, #795), read into a dated capture."""
     op = "in" if isinstance(before, list) else "ge"
     reply = json.dumps({"effects": [_conditional(_hp(op, before))]})
@@ -173,7 +174,7 @@ def test_a_fraction_becomes_a_percent_and_a_negative_becomes_0(before: Any, afte
 
 
 @pytest.mark.parametrize("value", [0, 0.0, 1, 30, 100, 150, True, "low", [0, 1, 100]], ids=str)
-def test_a_percent_or_a_non_number_is_left_alone(value: Any) -> None:
+def test_a_percent_or_a_non_number_is_left_alone(value: JsonValue) -> None:
     op = "in" if isinstance(value, list) else "lt"
     reply = json.dumps({"effects": [_conditional(_hp(op, value))]})
 
@@ -181,7 +182,9 @@ def test_a_percent_or_a_non_number_is_left_alone(value: Any) -> None:
 
 
 def test_hp_pct_is_converted_at_any_depth_and_in_an_aura_when() -> None:
-    nested = {"all": [{"any": [_hp("lt", 0.3), {"not": _hp("ge", 0.2)}]}, {"field": "mana_pct", "op": "lt", "value": 0.5}]}
+    nested: JsonValue = {
+        "all": [{"any": [_hp("lt", 0.3), {"not": _hp("ge", 0.2)}]}, {"field": "mana_pct", "op": "lt", "value": 0.5}]
+    }
     aura = {"form": "aura", "radius": 120, "disposition_delta": -0.3, "when": _hp("gt", -5)}
     reply = json.dumps({"effects": [_conditional(nested), aura]})
 
