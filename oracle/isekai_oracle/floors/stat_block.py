@@ -18,6 +18,15 @@ per-archetype table over ``heat``, ``chill`` and ``shock`` only. ``dark`` and
 ``resist`` key at all, never ``{}``; and the field functions return only the
 keys they derive, because the contract refuses an explicit null.
 
+The world's answer (RFC 0013 A5, proposal D-ANSWER, not yet in ARCHITECTURE.md)
+is a post-step on a hostile's or the boss's fields (``apply_answer``), after the
+six keyed draws: it raises the answered attribute by ``ANSWER_ATTRIBUTE_STEP``
+per strength and, for a typed answer, that type's resistance by
+``ANSWER_RESIST_STEP`` per strength, each clamped to the contract's range. It
+draws nothing, so every stream is the one it was. ``persona_fields`` takes no
+answer: personas never see one. Whether an answer reaches these functions at
+all is the roster's call, made on the gate (``roster.generate_roster``).
+
 The field functions are pure and ungated: callers decide whether to call them.
 ``derivation_enabled`` is the one reader of ``ISEKAI_SPAWN_ATTRIBUTES``, read at
 the two production sites that build a ``MintContext`` (``floors.service`` and
@@ -41,7 +50,14 @@ import random
 from typing import TypedDict
 
 from isekai_oracle.contract.common import ATTRIBUTES, DamageType
-from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN, AttributeBlock, Resist
+from isekai_oracle.contract.floor import (
+    ATTRIBUTE_SCALE_MAX,
+    ATTRIBUTE_SCALE_MIN,
+    RESIST_MAX,
+    AttributeBlock,
+    Resist,
+)
+from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import curves
 from isekai_oracle.floors.keyed_rng import keyed_random
@@ -54,6 +70,17 @@ ATTRIBUTE_JITTER = 4
 """Each attribute is drawn uniformly within this many points either side of base plus bias."""
 ATTRIBUTE_BIAS_MAX = 3
 """The largest single bias, so any one value sits within ``ATTRIBUTE_BIAS_MAX + ATTRIBUTE_JITTER`` (7) of base."""
+
+ANSWER_ATTRIBUTE_STEP = 3
+"""Points an answer adds to its attribute per strength (RFC 0013 A5): +3 at strength 1, +9 at 3.
+
+Starting tuning, reversible; E1 (#804) retunes it. Oracle-only: the game's
+offline mirror derives no answer, so there is no parity vector to move."""
+ANSWER_RESIST_STEP = 0.125
+"""Resistance a typed answer adds to its type per strength (RFC 0013 A5): +0.125 at 1, +0.375 at 3.
+
+Binary-exact, so the sums land exactly. Starting tuning, reversible; E1 (#804)
+retunes it."""
 
 # Starting tuning values, reversible: each entry sums to zero, so an archetype
 # leans without being stronger overall. Deliberately not restricted to the
@@ -96,14 +123,46 @@ def derivation_enabled() -> bool:
     return settings.spawn_attributes
 
 
-def hostile_fields(seed: int, floor: int, room_id: str, archetype: str) -> StatBlockFields:
-    """An ordinary hostile's block and resistance, keyed on its room."""
-    return _fields(keyed_random(seed, floor, HOSTILE_KIND, room_id), archetype, curves.attribute_base(floor))
+def hostile_fields(
+    seed: int, floor: int, room_id: str, archetype: str, answer: Answer | None = None
+) -> StatBlockFields:
+    """An ordinary hostile's block and resistance, keyed on its room, raised by ``answer`` if there is one."""
+    fields = _fields(keyed_random(seed, floor, HOSTILE_KIND, room_id), archetype, curves.attribute_base(floor))
+    return fields if answer is None else apply_answer(fields, answer)
 
 
-def boss_fields(seed: int, floor: int, boss_room: str, archetype: str) -> StatBlockFields:
-    """The boss's block and resistance, keyed on its room and lifted onto the boss curve."""
-    return _fields(keyed_random(seed, floor, BOSS_KIND, boss_room), archetype, curves.boss_attribute_base(floor))
+def boss_fields(
+    seed: int, floor: int, boss_room: str, archetype: str, answer: Answer | None = None
+) -> StatBlockFields:
+    """The boss's block and resistance, keyed on its room, lifted onto the boss curve and raised by ``answer``."""
+    fields = _fields(keyed_random(seed, floor, BOSS_KIND, boss_room), archetype, curves.boss_attribute_base(floor))
+    return fields if answer is None else apply_answer(fields, answer)
+
+
+def apply_answer(fields: StatBlockFields, answer: Answer) -> StatBlockFields:
+    """``fields`` raised by the world's answer (RFC 0013 A5), a copy; ``fields`` itself is left as it was.
+
+    The answered attribute gains ``ANSWER_ATTRIBUTE_STEP`` per strength,
+    clamped to the attribute scale. A typed answer adds ``ANSWER_RESIST_STEP``
+    per strength to that type's resistance, creating the key when the
+    archetype resisted nothing of it and clamping at ``RESIST_MAX``; a raise
+    only goes up, so there is no lower clamp. An untyped answer leaves
+    ``resist`` exactly as it was, an absent key included. A hand-written
+    ``dark`` or ``light`` answer raises like any other type: ``Resist``
+    accepts all five, and ``floors.answer`` never derives one. ``fields``
+    must carry ``attributes``, which every gate-on hostile and boss does.
+    """
+    raised = fields.copy()
+    values = fields["attributes"].model_dump()
+    values[answer.attribute] = _clamp(values[answer.attribute] + answer.strength * ANSWER_ATTRIBUTE_STEP)
+    raised["attributes"] = AttributeBlock.model_validate(values)
+    if answer.damage_type is not None:
+        resist = dict(fields.get("resist", {}))
+        resist[answer.damage_type] = min(
+            RESIST_MAX, resist.get(answer.damage_type, 0.0) + answer.strength * ANSWER_RESIST_STEP
+        )
+        raised["resist"] = resist
+    return raised
 
 
 def persona_fields(seed: int, floor: int, persona_id: str, archetype: str) -> StatBlockFields:

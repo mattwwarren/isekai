@@ -15,6 +15,7 @@ from collections.abc import Sequence
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Boss, Spawn
+from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.floors import curves, layout, rumors, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.layout import Layout
@@ -37,8 +38,26 @@ BOSS_ARCHETYPES = (
 )
 
 
+ANSWER_TILT_STEP = 1
+"""Weight an answer adds per strength to each hostile archetype leaning on its attribute (RFC 0013 A5).
+
+Flat: an archetype whose bias (``stat_block.ATTRIBUTE_BIAS_BY_ARCHETYPE``) on
+the answered attribute is positive weighs ``1 + ANSWER_TILT_STEP * strength``,
+every other weighs 1, so every archetype stays possible. Starting tuning,
+reversible; E1 (#804) retunes it."""
+
+
+def archetype_weights(answer: Answer) -> tuple[int, ...]:
+    """Each of ``HOSTILE_ARCHETYPES``' draw weight under ``answer``, in that order: the tilt (RFC 0013 A5)."""
+    tilted = 1 + ANSWER_TILT_STEP * answer.strength
+    return tuple(
+        tilted if stat_block.ATTRIBUTE_BIAS_BY_ARCHETYPE.get(archetype, {}).get(answer.attribute, 0) > 0 else 1
+        for archetype in HOSTILE_ARCHETYPES
+    )
+
+
 def generate_roster(
-    floor: int, seed: int, graph: Layout, *, stat_blocks: bool = False
+    floor: int, seed: int, graph: Layout, *, stat_blocks: bool = False, answer: Answer | None = None
 ) -> tuple[list[Spawn], Boss | None]:
     """Populate ``graph``'s chambers, and name a boss if the cadence puts one here.
 
@@ -48,22 +67,37 @@ def generate_roster(
     With ``stat_blocks`` every hostile and the boss carry an attribute block
     and their archetype's resistance (RFC 0012 A2, ``stat_block``), each keyed
     on its own room. The shared ``rng`` still makes exactly one draw per
-    chamber, the archetype, in room order, so a gate-on roster is the gate-off
-    one plus its blocks.
-    """
-    rng = random.Random(seed ^ floor ^ ROSTER_SALT)
+    chamber, the archetype, in room order, so a gate-on roster with no answer
+    is the gate-off one plus its blocks.
 
-    spawns = [
-        _hostile_spawn(floor, seed, room.id, rng.choice(HOSTILE_ARCHETYPES), stat_blocks=stat_blocks)
-        for room in graph.rooms
-        if room.kind is RoomKind.CHAMBER
-    ]
+    ``answer`` is the world's answer (RFC 0013 A5), and it applies only with
+    ``stat_blocks``: with the gate off it is ignored whole, so a gate-off
+    roster is byte-identical whatever the world answered (R1). With both, each
+    chamber's archetype is one weighted draw (``archetype_weights``), still
+    exactly one draw per chamber, and every hostile and the boss carry the
+    answer's raises (``stat_block.apply_answer``). A weighted draw consumes
+    the stream differently from a uniform one (``choices`` takes ``random()``,
+    ``choice`` takes bits), so a floor under any answer redraws every
+    chamber's archetype against the floor with none. The boss's archetype is
+    not tilted: it is a pure function of ``(seed, floor)`` (D-TAUNT).
+    """
+    answer = answer if stat_blocks else None
+    rng = random.Random(seed ^ floor ^ ROSTER_SALT)
+    weights = None if answer is None else archetype_weights(answer)
+
+    spawns: list[Spawn] = []
+    for room in graph.rooms:
+        if room.kind is not RoomKind.CHAMBER:
+            continue
+        archetype = _draw(rng, weights)
+        blocks: stat_block.StatBlockFields = (
+            stat_block.hostile_fields(seed, floor, room.id, archetype, answer=answer) if stat_blocks else {}
+        )
+        spawns.append(_hostile_spawn(floor, room.id, archetype, blocks))
     if not curves.is_boss_floor(floor):
         return spawns, None
     name, archetype = _boss_identity(seed, floor, graph.boss_room)
-    blocks: stat_block.StatBlockFields = (
-        stat_block.boss_fields(seed, floor, graph.boss_room, archetype) if stat_blocks else {}
-    )
+    blocks = stat_block.boss_fields(seed, floor, graph.boss_room, archetype, answer=answer) if stat_blocks else {}
     boss = Boss(
         name=name,
         room=graph.boss_room,
@@ -76,11 +110,15 @@ def generate_roster(
     return spawns, boss
 
 
-def _hostile_spawn(floor: int, seed: int, room_id: str, archetype: str, *, stat_blocks: bool) -> Spawn:
-    """One chamber's hostile pack; ``archetype`` is the shared stream's draw, already made."""
-    blocks: stat_block.StatBlockFields = (
-        stat_block.hostile_fields(seed, floor, room_id, archetype) if stat_blocks else {}
-    )
+def _draw(rng: random.Random, weights: tuple[int, ...] | None) -> str:
+    """One chamber's archetype: one draw from the shared stream, uniform with no answer, weighted with one."""
+    if weights is None:
+        return rng.choice(HOSTILE_ARCHETYPES)
+    return rng.choices(HOSTILE_ARCHETYPES, weights=weights)[0]
+
+
+def _hostile_spawn(floor: int, room_id: str, archetype: str, blocks: stat_block.StatBlockFields) -> Spawn:
+    """One chamber's hostile pack; ``archetype`` is the shared stream's draw and ``blocks`` its fields, both made."""
     return Spawn(
         room=room_id,
         actor_kind=ActorKind.HOSTILE,

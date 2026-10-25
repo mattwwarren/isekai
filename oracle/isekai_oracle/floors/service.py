@@ -19,7 +19,12 @@ rotation zero never reads the record (RFC 0010 D-MEMORY). On the same miss it re
 grammar's stored moves for its rotation (``floors.turn.stored_moves``, RFC 0010
 A5), rechecks them against that record and builds the floor with them; moves
 that fail the recheck, or fail to apply, build it without them, and never fail
-the serve. A stored floor is never edited by a move, so a lean
+the serve. The world's answer (RFC 0013 A5), stored beside them by the wipe,
+is read before the recheck and survives a refusal; it applies only under the
+producer gate (``MintContext.stat_blocks``), and off it is dropped whole, so
+the floor is byte-identical to one with no answer. Floor 0 of a rotation is
+built by the close after the answer is stored, so it takes the answer too. A
+stored floor is never edited by a move, so a lean
 (D-LEAN in ARCHITECTURE.md) aimed at a floor already stored
 is inert there, as any move is.
 
@@ -37,7 +42,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any
 from uuid import UUID
@@ -261,6 +266,10 @@ class _MovesNote:
     ``reason`` is ``None`` when the moves applied; otherwise why none did:
     ``REASON_NO_PREVIOUS_RUN``, a ``rotation_moves.RefusalCode`` value, or
     ``REASON_APPLICATION_ERROR`` with the exception's class in ``error_type``.
+    A refused list can still carry the world's answer (RFC 0013 A5), which
+    applied: ``moves`` is then the answer alone, logged on the unapplied
+    event. ``move_count`` is ``len(stored)``, so it counts a stored answer,
+    where ``turn``'s ``rotation_moves_stored`` counts offered moves only.
     """
 
     moves: rotation_moves.FloorMoves
@@ -280,6 +289,7 @@ class _MovesNote:
                     "ambient_type": None if self.moves.ambient is None else self.moves.ambient.damage_type.value,
                     "ambient_intensity": None if self.moves.ambient is None else self.moves.ambient.intensity,
                     "resilience": self.moves.resilience,
+                    **self._answer_fields(),
                 },
             )
             return
@@ -291,8 +301,20 @@ class _MovesNote:
                 "reason": self.reason,
                 "move_count": self.move_count,
                 "error_type": self.error_type,
+                **self._answer_fields(),
             },
         )
+
+    def _answer_fields(self) -> dict[str, int | str | None]:
+        """The answer that applied (RFC 0013 A5): an int and two enum values, never model text; None where none did."""
+        answer = self.moves.answer
+        if answer is None:
+            return {"answer_strength": None, "answer_attribute": None, "answer_damage_type": None}
+        return {
+            "answer_strength": answer.strength,
+            "answer_attribute": answer.attribute,
+            "answer_damage_type": None if answer.damage_type is None else answer.damage_type.value,
+        }
 
 
 def _build_with_moves(
@@ -310,16 +332,26 @@ def _build_with_moves(
     error while rechecking or applying moves builds the floor again without
     them: a stored move never fails a floor serve (R5). ``Exception`` only,
     never ``BaseException``, so a cancellation still cancels.
+
+    The world's answer (RFC 0013 A5) survives a refused list (``_floor_moves``
+    keeps it), so a refused list with an answer builds with the answer alone
+    and logs the refusal. With the producer gate off (``context.stat_blocks``)
+    the answer is dropped here, before anything is built or logged, so an
+    answer-only list builds and logs exactly what no moves would (R1); the
+    roster ignores it too, so the floor is byte-identical either way. The
+    application-error rebuild drops it with everything else.
     """
     note: _MovesNote | None = None
     if stored:
         try:
             moves, reason = _floor_moves(stored, previous, context.floor)
+            if not context.stat_blocks:
+                moves = replace(moves, answer=None)
+            if moves != rotation_moves.NO_MOVES:
+                built = build_remembered_floor_document(context, world, persona_source, previous, moves=moves)
+                return built, _MovesNote(moves, len(stored), reason)
             if reason is not None:
                 note = _MovesNote(moves, len(stored), reason)
-            elif moves != rotation_moves.NO_MOVES:
-                built = build_remembered_floor_document(context, world, persona_source, previous, moves=moves)
-                return built, _MovesNote(moves, len(stored))
         except Exception as exc:
             note = _MovesNote(rotation_moves.NO_MOVES, len(stored), REASON_APPLICATION_ERROR, type(exc).__name__)
     return build_remembered_floor_document(context, world, persona_source, previous), note
@@ -336,17 +368,23 @@ def _floor_moves(
     floor, or any lean the reply's check would refuse (a floor the record does
     not show shaped, a type the vocabulary does not offer, a second lean on a
     floor; D-LEAN in ARCHITECTURE.md), and none of
-    the list applies.
+    the list's offered moves applies.
+
+    The world's answer (RFC 0013 A5) is read before the recheck and kept on
+    both refusal paths: it is derived, not offered, needs no previous run and
+    has no record check, so a refused list never voids it. Those paths return
+    the answer alone (``NO_MOVES`` when none is stored).
     """
+    held = rotation_moves.FloorMoves(answer=rotation_moves.stored_answer(stored))
     if previous is None:
-        return rotation_moves.NO_MOVES, REASON_NO_PREVIOUS_RUN
+        return held, REASON_NO_PREVIOUS_RUN
     refusals = rotation_moves.check_moves(
         stored,
         rotation_moves.record_lineages(previous.record),
         rotation_moves.record_shaped_floors(previous.record),
     )
     if refusals:
-        return rotation_moves.NO_MOVES, refusals[0].code.value
+        return held, refusals[0].code.value
     return rotation_moves.floor_moves(stored, floor), None
 
 

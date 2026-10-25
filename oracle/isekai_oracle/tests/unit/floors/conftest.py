@@ -17,6 +17,7 @@ from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import document, personas
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves
 
 SEED = 20260905
 WORLD = "world-1"
@@ -47,8 +48,9 @@ def _build_remembered(
     seed = cast(int, options.pop("seed", SEED))
     rotation = cast(int, options.pop("rotation", 1))
     stat_blocks = cast(bool, options.pop("stat_blocks", False))
+    moves = cast(FloorMoves, options.pop("moves", NO_MOVES))
     return document.build_remembered_floor_document(
-        personas.MintContext(floor, seed, rotation, stat_blocks), WORLD, source, previous
+        personas.MintContext(floor, seed, rotation, stat_blocks), WORLD, source, previous, moves=moves
     )
 
 

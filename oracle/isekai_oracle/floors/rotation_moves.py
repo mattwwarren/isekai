@@ -24,6 +24,8 @@ The stored list can also carry an ``answer`` (RFC 0013 proposal D-ANSWER, not
 yet in ARCHITECTURE.md), which ``floors.answer`` derives at a wipe and
 ``floors.turn`` stores; this module only judges and reads it back
 (``stored_answer``, ``offered_moves_settled``), and never derives one.
+``floor_moves`` carries it into every floor's view (``FloorMoves.answer``),
+where generation applies it under the producer gate (RFC 0013 A5).
 """
 
 from __future__ import annotations
@@ -288,7 +290,9 @@ def check_moves(
     An ``answer`` (RFC 0013 proposal D-ANSWER, not yet in ARCHITECTURE.md) is
     derived, not offered, and sits outside the budget, so only the offered
     moves are counted; no record check reads one. A4 (``floors.answer``)
-    derives it; this module only judges.
+    derives it; this module only judges. A refusal here voids the offered
+    moves, never the answer: ``floors.service`` reads the answer before this
+    check and keeps it on every refusal path (RFC 0013 A5).
     """
     offered = sum(1 for move in moves if not isinstance(move, Answer))
     return _budget(offered) + _record_refusals(moves, lineages, shaped_floors)
@@ -361,17 +365,21 @@ def load_moves(stored: str) -> StoredMoves:
 
 @dataclass(frozen=True, slots=True)
 class FloorMoves:
-    """What the moves mean for one floor: its roster shift, the lineage of each persona it gains, and its lean.
+    """What the moves mean for one floor: its roster shift, each new persona's lineage, its lean and the answer.
 
     ``ambient`` and ``resilience`` are what a lean sets (D-LEAN in
     ARCHITECTURE.md), ``None`` where none does, so a floor
-    no lean names still equals ``NO_MOVES``.
+    no lean names still equals ``NO_MOVES``. ``answer`` is the world's answer
+    (RFC 0013 A5), the same on every floor of the rotation because it names
+    none, and ``None`` with no answer stored; generation applies it only under
+    the producer gate (``roster.generate_roster``).
     """
 
     shift: float = 0.0
     lineages: tuple[str, ...] = ()
     ambient: Ambient | None = None
     resilience: int | None = None
+    answer: Answer | None = None
 
 
 NO_MOVES = FloorMoves()
@@ -379,9 +387,11 @@ NO_MOVES = FloorMoves()
 
 
 def floor_moves(moves: Sequence[RotationMove], floor: int) -> FloorMoves:
-    """``floor``'s view of ``moves``: its shifts summed and clamped, its lineages in move order, and its lean.
+    """``floor``'s view of ``moves``: shifts summed and clamped, lineages in move order, its lean and the answer.
 
     One lean per floor: ``check_moves`` refuses a second before this is read.
+    The answer names no floor, so every floor's view carries the first one
+    stored (``stored_answer``).
     """
     shift = sum(move.shift for move in moves if isinstance(move, RosterMix) and move.floor == floor)
     lineages = tuple(
@@ -393,6 +403,7 @@ def floor_moves(moves: Sequence[RotationMove], floor: int) -> FloorMoves:
         lineages=lineages,
         ambient=_lean_ambient(lean),
         resilience=None if lean is None else lean.resilience,
+        answer=stored_answer(moves),
     )
 
 
