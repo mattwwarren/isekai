@@ -30,7 +30,12 @@ in the close's own transaction, taking ``world_record`` (rank 8) after ``run``
 candidate raise none. A failure in the turn rolls the close back with it, so
 the game's resend retries both. Under the live-mode gate the turn also
 enqueues one ``account`` generation job in that transaction (RFC 0010 A4),
-behind a savepoint, so a failed enqueue never rolls the close back. After the
+behind a savepoint, so a failed enqueue never rolls the close back. Under no
+gate, the turn also derives the world's answer from this run's record and
+stores it for the new rotation (RFC 0013 A4, ``floors.turn._settle_answer``),
+behind a savepoint of its own, so a failed derivation never rolls the close
+back either; a ``returned`` close and a replay never reach the turn, so they
+store none, and ``world_answer_stored`` is logged after the commit. After the
 commit, the turn's jobs are handed to the registered scheduler
 (``floors.service.schedule_turn_jobs``), so the account's model call is
 detached and never holds the close, and then the new rotation's floor 0
