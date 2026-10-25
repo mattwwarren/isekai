@@ -18,8 +18,12 @@ const CORRIDOR_LENGTH_TILES := 3
 const ROOM_PADDING_TILES := 1
 ## How far a room may be pushed out along a side when every side is blocked at
 ## the nominal corridor length. Bounded because a document that cannot be
-## embedded at all should fail loudly rather than loop.
-const MAX_PUSH_STEPS := 24
+## embedded at all should fail loudly rather than loop. A room is only accepted
+## when its run is walkable (#459), which turns more candidates down than room
+## clearance alone did, so the bound is wide enough that a 1000-floor sweep of
+## the largest floors reaches the stacking fallback at most once; at 24 it
+## reached it on 191 of them.
+const MAX_PUSH_STEPS := 96
 
 const SIDE_RIGHT := "right"
 const SIDE_DOWN := "down"
