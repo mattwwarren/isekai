@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from isekai_oracle.balance import stats
-from isekai_oracle.contract.common import WORLD_SCALE_MAX, DamageType, EffectForm, EffectOp
+from isekai_oracle.contract.common import ATTRIBUTES, WORLD_SCALE_MAX, DamageType, EffectForm, EffectOp
 from isekai_oracle.contract.effect import (
     SHAPE_DURATION_TICKS_MAX,
     SHAPE_RADIUS_MAX,
@@ -110,6 +110,11 @@ WEAK_TO_HEAT_HALF: Mapping[DamageType, float] = {DamageType.HEAT: -0.5}
 RESIST_CHILL_HALF: Mapping[DamageType, float] = {DamageType.CHILL: 0.5}
 """A table that names a type other than heat, so a heat-typed strike is unaffected by it."""
 
+STR_ATTRIBUTE = ATTRIBUTES[1]
+"""The contract's canonical name for strength, used by opposed-arena test builders."""
+CON_ATTRIBUTE = ATTRIBUTES[4]
+"""The contract's canonical name for constitution, used by opposed-arena test builders."""
+
 
 def make_simple(**overrides: object) -> SimpleEffect:
     return SimpleEffect.model_validate(SIMPLE_DEFAULTS | overrides)
@@ -137,9 +142,9 @@ def opposed_arena(
     return stats.arena_for(
         effects,
         tier,
-        attributes={**stats.NEUTRAL_ATTRIBUTES, "str": str_},
+        attributes={**stats.NEUTRAL_ATTRIBUTES, STR_ATTRIBUTE: str_},
         enemy_resist=enemy_resist,
-        enemy_attributes=None if con is None else {**stats.NEUTRAL_ATTRIBUTES, "con": con},
+        enemy_attributes=None if con is None else {**stats.NEUTRAL_ATTRIBUTES, CON_ATTRIBUTE: con},
     )
 
 

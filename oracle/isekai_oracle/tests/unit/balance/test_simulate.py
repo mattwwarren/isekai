@@ -9,9 +9,11 @@ import pytest
 from isekai_oracle.balance import fight, policies, stats
 from isekai_oracle.contract.common import DamageType
 from isekai_oracle.tests.helpers.effects import (
+    CON_ATTRIBUTE,
     RESIST_CHILL_HALF,
     RESIST_HEAT_HALF,
     RESIST_HEAT_STRONG,
+    STR_ATTRIBUTE,
     make_simple,
     make_skill,
     opposed_arena,
@@ -108,8 +110,8 @@ def test_a_strong_body_wins_more_and_faster_than_a_weak_one_against_the_same_ene
 def test_a_gated_skill_carries_the_enemy_attribute_block_to_every_round() -> None:
     """``conditional_arenas(..., enemy_attributes=...)``'s ``base`` and ``arena_for_round`` both fight the block."""
     skill = make_skill([make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW_WHEN)])
-    body = {**stats.NEUTRAL_ATTRIBUTES, "str": 50.0}
-    sturdy = {**stats.NEUTRAL_ATTRIBUTES, "con": 100.0}
+    body = {**stats.NEUTRAL_ATTRIBUTES, STR_ATTRIBUTE: 50.0}
+    sturdy = {**stats.NEUTRAL_ATTRIBUTES, CON_ATTRIBUTE: 100.0}
     blocked = stats.conditional_arenas(skill.effects, 1, body, enemy_attributes=sturdy)
     unblocked = stats.conditional_arenas(skill.effects, 1, body)
     assert blocked is not None

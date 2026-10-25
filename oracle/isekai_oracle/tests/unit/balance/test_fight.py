@@ -14,6 +14,7 @@ from isekai_oracle.contract.common import DamageType, Verb
 from isekai_oracle.tests.helpers.effects import (
     RESIST_CHILL_HALF,
     RESIST_HEAT_HALF,
+    STR_ATTRIBUTE,
     WEAK_TO_HEAT_HALF,
     make_simple,
     opposed_arena,
@@ -793,8 +794,8 @@ class TestStrikeOpposition:
         assert start.enemy_hp - plain.enemy_hp == pytest.approx(arena.stats[stats.STRIKE_POWER] * STRONG_VS_NEUTRAL)
 
     def test_an_enemy_block_without_the_opposing_attribute_is_no_block(self) -> None:
-        body = {**stats.NEUTRAL_ATTRIBUTES, "str": 100.0}
-        arena = stats.arena_for(None, tier=0, attributes=body, enemy_attributes={"str": 50.0})
+        body = {**stats.NEUTRAL_ATTRIBUTES, STR_ATTRIBUTE: 100.0}
+        arena = stats.arena_for(None, tier=0, attributes=body, enemy_attributes={STR_ATTRIBUTE: 50.0})
 
         assert fight.strike_opposition_multiplier(arena) == 1.0
 
