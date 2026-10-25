@@ -583,7 +583,10 @@ func test_the_bot_ticks_on_the_physics_callback_only() -> void:
 ## that if a suite added the bot first, so the bot carries a later physics
 ## priority. The enemies are dead before the tick, so the bot must see the flag
 ## on that same tick and spend no grace; `_floor_clear_grace == 0` is valid only
-## for this pre-freed scenario.
+## for this pre-freed scenario. The await pair can span more than one physics
+## tick, which would let a bot that ran first catch up on the next one, so the
+## order itself is read at the moment the arena flags the clear: the bot must
+## not have ticked since the test started.
 func test_the_bot_runs_after_the_arena_whatever_the_tree_order() -> void:
 	(
 		assert_int(_bot.process_physics_priority)
@@ -591,11 +594,25 @@ func test_the_bot_runs_after_the_arena_whatever_the_tree_order() -> void:
 		. is_greater(_arena.process_physics_priority)
 	)
 
+	var bot_frames_at_clear: Array[int] = []
+	_arena.floor_clear.connect(func() -> void: bot_frames_at_clear.append(_bot._frame))
+	var bot_frame_before := _bot._frame
 	move_child(_bot, 0)
 	for enemy in _arena.actors.get_children():
 		if enemy is EnemySquare:
 			enemy.free()
 	await TestSupport.advance_one_physics_frame(self)
+
+	(
+		assert_array(bot_frames_at_clear)
+		. override_failure_message("the arena should flag the clear exactly once")
+		. has_size(1)
+	)
+	(
+		assert_int(bot_frames_at_clear[0])
+		. override_failure_message("the bot ticked before the arena flagged the clear")
+		. is_equal(bot_frame_before)
+	)
 
 	(
 		assert_bool(_arena.is_floor_cleared())
