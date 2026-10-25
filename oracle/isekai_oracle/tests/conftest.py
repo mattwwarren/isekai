@@ -480,7 +480,7 @@ def fresh_stream_state() -> Generator[None]:
 def fresh_hold_fractions() -> Generator[None]:
     """The balance check's hold-fraction caches are process-lifetime state; a test must not inherit another's.
 
-    RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md. Root-level and autouse
+    D-NET (ARCHITECTURE.md). Root-level and autouse
     for ``fresh_stream_state``'s reason: ``tests/unit`` and
     ``tests/integration`` both price conditional effects. Being autouse, it is
     set up before and torn down after any ``monkeypatch`` a test requests, so a

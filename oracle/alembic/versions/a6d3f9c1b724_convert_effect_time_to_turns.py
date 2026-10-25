@@ -1,6 +1,6 @@
 """convert stored effect durations and chain windows to turns
 
-RFC 0012 A6 (#686; RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md). An
+RFC 0012 A6 (#686; D-TICKS in ARCHITECTURE.md). An
 effect's time is counted in the acting body's own turns:
 
 - A simple effect's integer ``duration`` (milliseconds) becomes

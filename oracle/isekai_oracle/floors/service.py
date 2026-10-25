@@ -19,8 +19,8 @@ rotation zero never reads the record (RFC 0010 D-MEMORY). On the same miss it re
 grammar's stored moves for its rotation (``floors.turn.stored_moves``, RFC 0010
 A5), rechecks them against that record and builds the floor with them; moves
 that fail the recheck, or fail to apply, build it without them, and never fail
-the serve. A stored floor is never edited by a move, so a lean (RFC 0012
-proposal D-LEAN, not yet in ARCHITECTURE.md) aimed at a floor already stored
+the serve. A stored floor is never edited by a move, so a lean
+(D-LEAN in ARCHITECTURE.md) aimed at a floor already stored
 is inert there, as any move is.
 
 A stored document is immutable except where a writer in ``floors.writers``
@@ -335,7 +335,7 @@ def _floor_moves(
     budget, any ``add_standing`` naming nobody the record shows killed on its
     floor, or any lean the reply's check would refuse (a floor the record does
     not show shaped, a type the vocabulary does not offer, a second lean on a
-    floor; RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md), and none of
+    floor; D-LEAN in ARCHITECTURE.md), and none of
     the list applies.
     """
     if previous is None:

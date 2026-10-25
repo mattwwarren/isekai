@@ -5,8 +5,8 @@ extends GdUnitTestSuite
 # modifier on the body (`Actor.stat_modifiers`): the attribute reads its stored
 # base plus the delta through `ActorAttributes.effective`, the maximum moves by a
 # recorded delta, and both come back exactly once the body has taken n of its
-# own turns (`TimelineClock.advance`; RFC 0012 proposal D-TICKS, not yet in
-# ARCHITECTURE.md). Everything runs on the authority inside
+# own turns (`TimelineClock.advance`; D-TICKS in ARCHITECTURE.md).
+# Everything runs on the authority inside
 # `VerbController.resolve` (D-AUTH), so these drive `resolve` directly.
 #
 # These bodies are bare: no `Arena`, so no clock advances them and the cases

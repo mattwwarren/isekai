@@ -173,7 +173,7 @@ TERRAIN_HEAT = {"field": "terrain", "op": "eq", "value": "heat"}
 
 
 class TestConditionsInTheSim:
-    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a modeled ``when`` is evaluated per round."""
+    """D-NET (ARCHITECTURE.md): a modeled ``when`` is evaluated per round."""
 
     @pytest.mark.parametrize(
         ("policy", "tier", "seed", "expected"),

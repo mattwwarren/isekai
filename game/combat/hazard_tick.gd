@@ -1,8 +1,8 @@
 class_name HazardTick
 extends RefCounted
 
-## Typed hazards (RFC 0012 B10; D-OVERLAY, D-TYPE and D-GAP are RFC 0012
-## proposals, not yet in ARCHITECTURE.md). Once per beat, every targetable body
+## Typed hazards (RFC 0012 B10; D-OVERLAY, D-TYPE and D-GAP are in
+## ARCHITECTURE.md). Once per beat, every targetable body
 ## standing on a hazardous cell of the floor overlay takes damage of that cell's
 ## type. A beat is one turn-consuming decision (D-TURN, D-CLOCK), so the one call
 ## is `Arena.on_turn_consumed`, after the run clock has advanced: a cell expiring

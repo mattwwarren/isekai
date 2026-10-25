@@ -1,6 +1,6 @@
 """What the balance sim models of an effect's ``when``, and the round context it evaluates one over.
 
-RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the sim varies exactly
+D-NET (ARCHITECTURE.md): the sim varies exactly
 five event fields round to round (``hp_pct``, ``mana_pct``, ``exhaustion``,
 ``target_will_pct``, ``last_verbs``). Every other ``when`` field, and every
 world field, is unmodeled: the sim holds it constant, so an effect gated on it

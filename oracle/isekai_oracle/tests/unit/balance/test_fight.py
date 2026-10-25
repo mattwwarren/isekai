@@ -751,7 +751,7 @@ def _dodge_strike_intent(round_index: int) -> Verb:
 
 
 class TestLastVerbs:
-    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the three preceding intents, most recent first."""
+    """D-NET (ARCHITECTURE.md): the three preceding intents, most recent first."""
 
     def test_a_fresh_fight_has_played_nothing(self) -> None:
         assert fight.initial_state(ARENA).last_verbs == (None, None, None)

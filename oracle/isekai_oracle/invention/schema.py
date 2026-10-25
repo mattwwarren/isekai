@@ -33,7 +33,7 @@ UNEXPOSED_CONDITION_FIELDS = WORLD_CONDITION_FIELDS
 
 The contract's ``when`` admits the three world fields, and they are held back
 here so the derived schema and every recorded prompt hash stay byte-identical.
-RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: A5 (#694) prices a world
+D-NET (ARCHITECTURE.md): A5 (#694) prices a world
 field at full (the balance sim models none) and flags the verdict
 ``unmodeled``, so #725 may now expose them; it deletes this constant. ``_condition_schema`` reads
 ``context["properties"][field]`` from ``EventCtx``, so exposing a world field
@@ -141,7 +141,7 @@ def rotation_output_schema(max_moves: int) -> dict[str, Any]:
     contract leaves out. It narrows what a model may return and replaces no
     check: ``floors.rotation_moves.validate_reply`` stays authoritative.
 
-    The lean (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md) is always
+    The lean (D-LEAN in ARCHITECTURE.md) is always
     listed, shaped run or not: "no shaping, no lean" is the validator's. Its
     types are narrowed to ``enabled_damage_types()`` (independent of
     ``ISEKAI_TYPED_EFFECTS``, so never an empty enum), and "at least one of

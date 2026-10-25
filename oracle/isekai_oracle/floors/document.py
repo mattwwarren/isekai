@@ -33,7 +33,7 @@ class _WorldFields(TypedDict, total=False):
 def _world_fields(moves: FloorMoves) -> _WorldFields:
     """What a lean sets on the floor, a resilience of 0 included.
 
-    RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md.
+    D-LEAN (ARCHITECTURE.md).
     """
     fields: _WorldFields = {}
     if moves.ambient is not None:
@@ -126,8 +126,8 @@ def build_remembered_floor_document(
     A5, ``rotation_moves.floor_moves``), already checked by the caller: its
     shift scales the hostile roster (``roster.apply_roster_shift``) and each
     lineage adds a kin persona after the floor's own, before the bravest is
-    named; a lean sets ``ambient`` and ``resilience`` and draws nothing (RFC
-    0012 proposal D-LEAN, not yet in ARCHITECTURE.md), and where none does
+    named; a lean sets ``ambient`` and ``resilience`` and draws nothing
+    (D-LEAN in ARCHITECTURE.md), and where none does
     both keys are absent. ``NO_MOVES`` builds exactly what this built before
     the grammar.
     Nothing here logs: a candidate built here may lose its insert race.

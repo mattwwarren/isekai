@@ -3,7 +3,7 @@
 ``validate_reply`` judges one model reply whole: anything outside the grammar,
 over the budget of ``MOVE_BUDGET`` moves, naming a lineage the previous
 run's record does not show killed on that floor, or leaning a floor the record
-does not show shaped (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md)
+does not show shaped (D-LEAN in ARCHITECTURE.md)
 refuses every move in it. Every contract fixture under
 ``contract/fixtures/rotation/`` is read here through ``doc_fixture``, so the
 validator and the contract cannot disagree about which documents are moves.
@@ -456,7 +456,7 @@ class TestAFloorsView:
 
 
 class TestTheLeanRefusals:
-    """RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md: five codes of its own, each refusing the reply whole."""
+    """D-LEAN (ARCHITECTURE.md): five codes of its own, each refusing the reply whole."""
 
     @pytest.mark.parametrize("damage_type", ["dark", "light"])
     def test_a_reserved_type_is_outside_the_vocabulary(self, damage_type: str) -> None:
