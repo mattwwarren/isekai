@@ -202,14 +202,14 @@ Both sides read this table rather than restating it. The oracle's reader is
 `validate.load_schema`; the game's is `ContractLoader.opposition()`, loaded
 from the bundled `common.json` with the rest of the vocabulary. Its consumers:
 a plain strike's HP damage reading the gap curve between the attacker's
-governing attribute and the target's opposing one (B1, the game, still to
-come), the sim's twin of that strike (A2, landed:
-`fight.strike_opposition_multiplier`, held to
+governing attribute and the target's opposing one (B1, landed in the game:
+`StrikeSwing.opposition_multiplier`), the sim's twin of that strike (A2,
+landed: `fight.strike_opposition_multiplier`, held to
 `fixtures/strike_opposition/01_vectors.json` by
 `oracle/isekai_oracle/tests/unit/balance/test_strike_opposition_vectors.py`;
 see "The strike opposition vectors" below), and the `answer` op's derived
-`attribute` (A4). The strike multiplier's factor and any later row are tuning,
-not contract.
+`attribute` (A4, still to come). The strike multiplier's factor and any later
+row are tuning, not contract.
 
 ## The damage type vocabulary (RFC 0012 S1)
 
@@ -1035,10 +1035,11 @@ game validator each write out by hand), and it never appears in `ctx`.
   strike's damage stays an unrounded float, and exhaustion is credited with
   the damage after resistance.
 
-Composition order on the strike path is unchanged: i-frames, then height, then
-parry, each a `fail` before any damage or resistance is read; then, on a blow
-that lands, the folded power, times the block column if the target is
-blocking, times `1 - resist` if the strike is typed. The type comes only from
+Composition order on the strike path: i-frames, then height, then parry, each a
+`fail` before any damage or resistance is read; then, on a blow that lands, the
+folded power, times the block column if the target is blocking, times
+`2 * gap(attacker str, target con)` through the opposition table, times
+`1 - resist` if the strike is typed. The type comes only from
 the authority's `SkillLedger`, never from a client's aim (D-AUTH).
 
 ### The strike typing vectors
@@ -1156,8 +1157,10 @@ the factor regenerates this file in the same change. Its readers:
   stats.strike_damage_multiplier` within `tolerance`, `factor`, `governing`
   and `opposing` against the sim and the table, and the directory holding
   exactly this one file.
-- The game's twin is B1 (#798), not yet landed; it pins this same file and
-  shape, and whichever of A2 and B1 merges second adds no copy.
+- The game's twin is B1 (#798), landed. It does not read this file: its
+  `game/tests/test_strike_opposition.gd` derives the multiplier from
+  `fixtures/gap_curve/01_vectors.json` times the factor. Pinning this file on
+  the game side is still to do, and adds no copy of it.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

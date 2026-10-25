@@ -137,7 +137,7 @@ func test_the_pick_never_expires_whatever_the_wait() -> void:
 	var screen := TestSupport.open_level_up(_arena, player)
 
 	for _frame: int in 5 * TurnIdleBound.physics_frames(RunLevelUp.LISTENING_DEADLINE_MS):
-		_arena.run_level_up._poll_pick_holds()
+		LevelUpPickHolds._poll_pick_holds(_arena.run_level_up)
 
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
 	assert_bool(screen.is_open()).is_true()

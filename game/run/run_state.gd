@@ -44,44 +44,6 @@ const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 const BODY_SLOTS_KEY := "body_slots"
 const LEVEL_UPS_PENDING_KEY := "level_ups_pending"
-const UPGRADE_DEFS := [
-	{
-		"id": "quickstep",
-		"category": "dodge",
-		"name": "Quickstep",
-		"description": "-1 turn to dodge and parry cooldowns.",
-	},
-	{
-		"id": "shadow",
-		"category": "sneak",
-		"name": "Living Shadow",
-		"description": "+18 sneak speed and quieter perception.",
-	},
-	{
-		"id": "windrunner",
-		"category": "speed",
-		"name": "Windrunner",
-		"description": "+30 movement speed and +300 acceleration.",
-	},
-	{
-		"id": "executioner",
-		"category": "strength",
-		"name": "Executioner",
-		"description": "+6 strike power and +10 strike reach.",
-	},
-	{
-		"id": SILVER_TONGUE_UPGRADE_ID,
-		"category": "social",
-		"name": "Silver Tongue",
-		"description": "+5 social power and cheaper conversations.",
-	},
-	{
-		"id": "second_wind",
-		"category": "survival",
-		"name": "Second Wind",
-		"description": "+20 maximum HP and +15 maximum mana.",
-	},
-]
 
 var run_seed := 0
 ## Stable for this run so event ids remain retryable, but changes when a new
@@ -362,73 +324,6 @@ func _restore(player: PlayerActor, hp := true, mana := true, will := false) -> v
 		player.will = player.will_max
 
 
-func event_choices(event: Dictionary) -> Array:
-	var event_id := String(event.get("id", ""))
-	var kind := String(event.get("kind", ""))
-	var rng := rng_for(event_id)
-	var pool: Array = UPGRADE_DEFS.duplicate(true)
-	for index in range(pool.size() - 1, 0, -1):
-		var swap_index := rng.randi_range(0, index)
-		var swapped: Variant = pool[index]
-		pool[index] = pool[swap_index]
-		pool[swap_index] = swapped
-
-	var choices: Array = []
-	var upgrade_limit := 2 if kind == "shop" else 3
-	for definition: Dictionary in pool:
-		if choices.size() >= upgrade_limit:
-			break
-		var category := String(definition["category"])
-		var level := int(upgrade_levels.get(String(definition["id"]), 0))
-		if level >= MAX_UPGRADE_LEVEL:
-			continue
-		(
-			choices
-			. append(
-				{
-					"id": definition["id"],
-					"name": definition["name"],
-					"category": category,
-					"description": definition["description"],
-					"level": level,
-					"cost_points": 1 if kind == "shop" else 0,
-					"cost_embers": 1 if kind == "shop" else 0,
-				}
-			)
-		)
-	if choices.is_empty():
-		(
-			choices
-			. append(
-				{
-					"id": "rest",
-					"name": "Rest",
-					"category": "survival",
-					"description": "Everything is already at its current ceiling.",
-					"level": MAX_UPGRADE_LEVEL,
-					"cost_points": 0,
-					"cost_embers": 0,
-				}
-			)
-		)
-	if kind == "shop":
-		(
-			choices
-			. append(
-				{
-					"id": "leave",
-					"name": "Leave",
-					"category": "survival",
-					"description": "Keep your resources and leave the shop.",
-					"level": 0,
-					"cost_points": 0,
-					"cost_embers": 0,
-				}
-			)
-		)
-	return choices
-
-
 func _arm_origin_for(player: PlayerActor) -> bool:
 	var arena := _arena()
 	if (
@@ -512,7 +407,7 @@ func choose_origin(player: PlayerActor, leaning_id: String, rite_id: String) -> 
 	if leaning.is_empty() or rite.is_empty():
 		return false
 	var upgrade_id := String(leaning.get("upgrade", ""))
-	if _upgrade_definition(upgrade_id).is_empty():
+	if RunUpgrades._upgrade_definition(upgrade_id).is_empty():
 		push_error("origin: leaning %s names unknown upgrade %s" % [leaning_id, upgrade_id])
 		return false
 	# The grant first: a rejected skill document must not leave the run holding
@@ -605,22 +500,12 @@ func _forgo_origin_for(player: PlayerActor) -> bool:
 	return true
 
 
-## The `UPGRADE_DEFS` entry carrying `upgrade_id`, or an empty dictionary. The
-## lookup exists so a leaning that names an upgrade this build does not have is
-## refused loudly rather than silently recording a level nothing reads.
-func _upgrade_definition(upgrade_id: String) -> Dictionary:
-	for definition: Dictionary in UPGRADE_DEFS:
-		if String(definition["id"]) == upgrade_id:
-			return definition
-	return {}
-
-
 func choose_event_option(event: Dictionary, choice_id: String, player: PlayerActor) -> bool:
 	var event_id := String(event.get("id", ""))
 	if not active or event_id.is_empty() or claimed_events.has(event_id):
 		return false
 	var selected: Dictionary = {}
-	for choice: Dictionary in event_choices(event):
+	for choice: Dictionary in RunUpgrades.event_choices(self, event):
 		if String(choice["id"]) == choice_id:
 			selected = choice
 			break
@@ -637,7 +522,7 @@ func choose_event_option(event: Dictionary, choice_id: String, player: PlayerAct
 		player.hp = player.hp_max
 		player.will = player.will_max
 		player.mana_component.reset()
-	if choice_id != "rest" and choice_id != "leave":
+	if choice_id != RunUpgrades.REST_CHOICE_ID and choice_id != RunUpgrades.LEAVE_CHOICE_ID:
 		_apply_upgrade(choice_id, player)
 	changed.emit()
 	build_changed.emit()
@@ -723,12 +608,14 @@ func apply_to_player(player: PlayerActor) -> void:
 	if player == null:
 		return
 	var previous: Dictionary = player.get_meta("run_upgrade_levels", {})
-	for definition: Dictionary in UPGRADE_DEFS:
+	for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 		var id := String(definition["id"])
 		var level := int(upgrade_levels.get(id, 0))
 		var old_level := int(previous.get(id, 0))
 		if level != old_level:
-			_apply_upgrade_delta(player, String(definition["category"]), level - old_level)
+			RunUpgrades._apply_upgrade_delta(
+				player, String(definition["category"]), level - old_level
+			)
 	var old_scars := int(player.get_meta("run_scars", 0))
 	if scars != old_scars and not ActorAttributes.is_replica(player):
 		player.hp_max = maxf(SCAR_FLOOR_HP, player.hp_max - SCAR_HP_CUT * float(scars - old_scars))
@@ -918,7 +805,7 @@ func build_summary(player: PlayerActor) -> Array[String]:
 		summary.append(OriginCatalog.summary_line(origin_leaning, origin_rite))
 	if player != null and level_ups_pending.has(player.actor_id):
 		summary.append("Choose %d level-up reward(s)" % int(level_ups_pending[player.actor_id]))
-	for definition: Dictionary in UPGRADE_DEFS:
+	for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 		var level := int(upgrade_levels.get(String(definition["id"]), 0))
 		if level > 0:
 			summary.append("%s %d/%d" % [definition["name"], level, MAX_UPGRADE_LEVEL])
@@ -938,44 +825,6 @@ func _apply_upgrade(choice_id: String, player: PlayerActor) -> void:
 		return
 	upgrade_levels[choice_id] = current + 1
 	apply_to_player(player)
-
-
-func _apply_upgrade_delta(player: PlayerActor, category: String, delta: int) -> void:
-	if delta == 0:
-		return
-	var spec: VerbSpec
-	match category:
-		"dodge":
-			for verb: String in ["dodge", "parry"]:
-				spec = player.verb_controller.verb_params.get_spec(verb)
-				spec.cooldown_turns = maxi(0, spec.cooldown_turns - delta)
-		"sneak":
-			player.movement_component.movement_params.sneak_max_speed += 18.0 * delta
-			player.movement_component.movement_params.sneak_perception_multiplier = clampf(
-				(
-					player.movement_component.movement_params.sneak_perception_multiplier
-					- 0.05 * delta
-				),
-				0.1,
-				1.0
-			)
-		"speed":
-			player.movement_component.movement_params.walk_accel += 300.0 * delta
-			player.movement_component.movement_params.walk_max_speed += 30.0 * delta
-			player.movement_component.movement_params.sprint_max_speed += 30.0 * delta
-		"strength":
-			player.verb_controller.verb_params.strike.power += 6.0 * delta
-			player.verb_controller.verb_params.strike.range += 10.0 * delta
-		"social":
-			for verb in VerbController.SOCIAL_VERBS:
-				spec = player.verb_controller.verb_params.get_spec(verb)
-				spec.power += 5.0 * delta
-				spec.cost = maxf(0.0, spec.cost - 1.0 * delta)
-		"survival" when not ActorAttributes.is_replica(player):
-			player.hp_max += 20.0 * delta
-			player.hp = minf(player.hp_max, player.hp + 20.0 * delta)
-			player.mana_component.mana_params.max_mana += 15.0 * delta
-			player.mana_component.current = player.mana_component.mana_params.max_mana
 
 
 ## A seeded draw stream for `key`, stable across processes and replays: the run

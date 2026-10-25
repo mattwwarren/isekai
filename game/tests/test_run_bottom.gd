@@ -101,7 +101,7 @@ func test_a_refilled_floor_ten_re_clears_with_no_second_reward_and_no_second_ask
 ## Floor twenty is past the offline cap, so it is built straight from the
 ## generator and the descent off it is served as the oracle's.
 func test_a_floor_twenty_boss_clear_asks_nobody_and_its_stairs_open() -> void:
-	TestSupport.record_roster_dead(_arena, 20)
+	FloorFixtures.record_roster_dead(_arena, 20)
 	_arena.build_floor(LocalFloorGenerator.build(WORLD, 20, LOCAL_SEED))
 	assert_int(_arena.floor_index).is_equal(20)
 	assert_bool(_arena.floor_state.floor_doc.has("boss")).is_true()
@@ -750,7 +750,7 @@ func test_a_client_arena_never_asks() -> void:
 
 
 ## Puts `arena`'s loader online at `UNREACHABLE_ORACLE`, keeping the suite's world
-## and seed so `TestSupport.record_roster_dead` still reaches the generator. Call
+## and seed so `FloorFixtures.record_roster_dead` still reaches the generator. Call
 ## it after the floor under test is built: the ask records the flag when it asks,
 ## and it asks every body present at the first clear. While online, every
 ## `Arena.build_floor` fires `FloorLoader.notify_entered`'s real POST at the
@@ -792,7 +792,7 @@ func _label_text(screen: BottomScreen, label_name: String) -> String:
 
 
 func _stand_on_bottom_floor(actor_id: String) -> PlayerActor:
-	TestSupport.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR)
+	FloorFixtures.record_roster_dead(_arena, RunBottom.BOTTOM_FLOOR)
 	_arena.floor_loader.load_floor(RunBottom.BOTTOM_FLOOR)
 	assert_int(_arena.floor_index).is_equal(RunBottom.BOTTOM_FLOOR)
 	assert_bool(_arena.floor_state.floor_doc.has("boss")).is_true()

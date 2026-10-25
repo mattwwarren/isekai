@@ -42,7 +42,7 @@ func test_shared_party_arrival_spreads_players_clear_of_stairs_up() -> void:
 	var second_player: PlayerActor = auto_free(TestSupport.make_player("player:second"))
 	_arena.actors.add_child(second_player, true)
 	_arena.build_floor(_floor_doc(1))
-	var stairs_up := TestSupport.find_stairs_up(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	assert_object(stairs_up).is_not_null()
 
 	assert_float(_player.global_position.distance_to(second_player.global_position)).is_greater(
@@ -398,7 +398,7 @@ func _floor_doc(floor: int, respawn_after_ticks := 300_000) -> Dictionary:
 	# Toughness unlike `Actor`'s defaults, so a rebuild that ignored the document
 	# would be visible rather than coincidentally right (D-FODDER).
 	doc["spawns"] = [
-		TestSupport.make_hostile_spawn("room:1", 0, 1, HOSTILE_HP_MAX, HOSTILE_STRIKE_POWER),
+		FloorFixtures.make_hostile_spawn("room:1", 0, 1, HOSTILE_HP_MAX, HOSTILE_STRIKE_POWER),
 		_persona_spawn("persona:0:0"),
 	]
 	doc["personas"] = [TestSupport.make_persona("persona:0:0", "Oreni")]

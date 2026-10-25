@@ -1,7 +1,8 @@
 """The strike opposition multiplier's golden vectors (RFC 0013 A2, proposal D-OPPOSE), held against the sim.
 
 ``contract/fixtures/strike_opposition/01_vectors.json`` is the parity point the
-game's plain strike (B1, not yet landed) is to be held to; this suite holds the
+game's plain strike (B1, landed, but derived from the ``gap_curve`` rows rather
+than from this file) is to be held to; this suite holds the
 oracle's ``fight.strike_opposition_multiplier``, and its composition with
 ``stats.strike_damage_multiplier``, to the same rows, so a change to either
 side that forgets the other fails on one side rather than drifting (D-SPLIT).

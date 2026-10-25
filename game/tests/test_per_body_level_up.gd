@@ -375,13 +375,13 @@ func test_a_snapshot_without_the_key_leaves_the_counts_alone() -> void:
 func test_start_run_clears_every_bodys_pick() -> void:
 	_present_after(100)
 	var level_up := _arena.run_level_up
-	level_up._poll_pick_holds()
+	LevelUpPickHolds._poll_pick_holds(level_up)
 	level_up._presented_menu[_guest.actor_id] = {"choices": [], "mode": 0, "offer_id": ""}
 
 	_arena.run_state.start_run(999)
 
 	assert_bool(_arena.run_state.level_ups_pending.is_empty()).is_true()
-	level_up._poll_pick_holds()
+	LevelUpPickHolds._poll_pick_holds(level_up)
 	assert_bool(level_up._presented_menu.is_empty()).is_true()
 
 

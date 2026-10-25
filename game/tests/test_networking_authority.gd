@@ -252,7 +252,7 @@ func test_a_remote_peer_builds_the_checkpoint_marker() -> void:
 	_net.server_arena.build_floor(floor_doc)
 
 	await _net.pump_until(func() -> bool: return _net.client_arena.is_floor_loaded())
-	var client_checkpoint := TestSupport.find_checkpoint(_net.client_arena)
+	var client_checkpoint := FloorFixtures.find_checkpoint(_net.client_arena)
 	assert_object(client_checkpoint).is_not_null()
 	if client_checkpoint == null:
 		return
@@ -293,12 +293,12 @@ func test_a_remote_event_is_answered_by_the_owner_and_validated_on_the_server() 
 	# The owner id is part of the request, but ownership is checked against the
 	# actual sender on the server before any resource can be spent.
 	_net.client_arena.run_state._request_run_event_choice.rpc_id(
-		1, "player:someone-else", String(event["id"]), "leave"
+		1, "player:someone-else", String(event["id"]), RunUpgrades.LEAVE_CHOICE_ID
 	)
 	await get_tree().process_frame
 	assert_bool(_net.server_arena.run_state.is_event_claimed(String(event["id"]))).is_false()
 
-	assert_bool(screen.choose("leave")).is_true()
+	assert_bool(screen.choose(RunUpgrades.LEAVE_CHOICE_ID)).is_true()
 	await _net.pump_until(
 		func() -> bool: return _net.server_arena.run_state.is_event_claimed(String(event["id"]))
 	)
@@ -387,7 +387,7 @@ func test_a_remote_event_request_after_server_cancellation_closes_the_screen() -
 		return
 
 	_net.server_arena._pending_run_events.erase(peer_id)
-	assert_bool(screen.choose("leave")).is_true()
+	assert_bool(screen.choose(RunUpgrades.LEAVE_CHOICE_ID)).is_true()
 	await _net.pump_until(func() -> bool: return not screen.is_open())
 	assert_bool(screen.is_open()).is_false()
 

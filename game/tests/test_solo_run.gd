@@ -75,9 +75,9 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 	_arena.run_state.record_defeat("enemy:two", 0)
 	assert_int(_arena.run_state.level).is_equal(2)
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
-	assert_int(_arena.run_level_up.level_up_choices().size()).is_equal(3)
+	assert_int(RunUpgrades.level_up_choices(_arena.run_state).size()).is_equal(3)
 
-	var choice: Dictionary = _arena.run_level_up.level_up_choices()[0]
+	var choice: Dictionary = RunUpgrades.level_up_choices(_arena.run_state)[0]
 	var choice_id := String(choice["id"])
 	assert_bool(_arena.run_level_up.choose_level_up(choice_id, player)).is_true()
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
@@ -87,17 +87,19 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 func test_a_maxed_level_up_can_be_cleared_and_dead_players_cannot_choose() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:level-cap"))
 	_arena.actors.add_child(player, true)
-	for definition: Dictionary in RunState.UPGRADE_DEFS:
+	for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 		_arena.run_state.upgrade_levels[String(definition["id"])] = RunState.MAX_UPGRADE_LEVEL
 	TestSupport.owe_level_up(_arena, player)
 
-	assert_str(String(_arena.run_level_up.level_up_choices()[0]["id"])).is_equal("rest")
-	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_true()
+	assert_str(String(RunUpgrades.level_up_choices(_arena.run_state)[0]["id"])).is_equal(
+		RunUpgrades.REST_CHOICE_ID
+	)
+	assert_bool(_arena.run_level_up.choose_level_up(RunUpgrades.REST_CHOICE_ID, player)).is_true()
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 
 	TestSupport.owe_level_up(_arena, player)
 	player.is_dead = true
-	assert_bool(_arena.run_level_up.choose_level_up("rest", player)).is_false()
+	assert_bool(_arena.run_level_up.choose_level_up(RunUpgrades.REST_CHOICE_ID, player)).is_false()
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
 
 
@@ -190,7 +192,7 @@ func test_a_firepit_choice_restores_the_player_and_adds_a_build_upgrade() -> voi
 		"title": "The Blue Fire",
 		"text": "Rest.",
 	}
-	var choice: Dictionary = _arena.run_state.event_choices(event)[0]
+	var choice: Dictionary = RunUpgrades.event_choices(_arena.run_state, event)[0]
 
 	assert_bool(_arena.run_state.choose_event_option(event, choice["id"], player)).is_true()
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
@@ -211,12 +213,15 @@ func test_an_unaffordable_shop_can_always_be_left() -> void:
 	_arena.run_state.upgrade_points = 0
 	_arena.run_state.embers = 0
 
-	var choices := _arena.run_state.event_choices(event)
+	var choices := RunUpgrades.event_choices(_arena.run_state, event)
 	var leave: Dictionary = choices.back()
-	assert_str(String(leave["id"])).is_equal("leave")
+	assert_str(String(leave["id"])).is_equal(RunUpgrades.LEAVE_CHOICE_ID)
 	assert_int(int(leave["cost_points"])).is_equal(0)
 	assert_int(int(leave["cost_embers"])).is_equal(0)
-	assert_bool(_arena.run_state.choose_event_option(event, "leave", null)).is_true()
+	(
+		assert_bool(_arena.run_state.choose_event_option(event, RunUpgrades.LEAVE_CHOICE_ID, null))
+		. is_true()
+	)
 	assert_bool(_arena.run_state.is_event_claimed(event["id"])).is_true()
 
 
