@@ -48,18 +48,24 @@ func request(actor: Actor, amount: float, pool: String, color: Color) -> void:
 	_display(actor, "%d" % roundi(amount), pool, color, feedback_params.number_fade_ms)
 
 
-func request_text(actor: Actor, text: String, color: Color, duration_ms: int) -> void:
-	_display(actor, text, "death", color, duration_ms)
+## A line of text over `actor`. `row` lifts it `row` times
+## `feedback_params.text_row_step_px` above the usual spot, so lines raised in
+## the same moment (several skills on one verb, #782) stack instead of overlapping.
+func request_text(actor: Actor, text: String, color: Color, duration_ms: int, row: int = 0) -> void:
+	_display(actor, text, "death", color, duration_ms, row)
 
 
-func _display(actor: Actor, text: String, pool: String, color: Color, duration_ms: int) -> void:
+func _display(
+	actor: Actor, text: String, pool: String, color: Color, duration_ms: int, row: int = 0
+) -> void:
 	if actor == null:
 		return
 	var label := _claim()
 	label.text = text
 	label.set_meta("pool", pool)
 	label.add_theme_color_override("font_color", color)
-	label.position = actor.global_position + Vector2(0.0, -NUMBER_CLEARANCE_PX)
+	var lift := NUMBER_CLEARANCE_PX + row * feedback_params.text_row_step_px
+	label.position = actor.global_position + Vector2(0.0, -lift)
 	label.modulate.a = 1.0
 	_animate(label, duration_ms)
 
