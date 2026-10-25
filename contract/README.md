@@ -47,7 +47,10 @@ refused, so the game and the oracle must ship together. `refresh` may carry
 the body has bested floor five's bravest) and `next_price` (the next slot's
 price in proficiency points, meaningful only when `unlocked` and `held` is
 below 5), all three required together. Like `vitals`, `verbs`, `attributes` and
-`backlashes`, it needs the refresh's `actor`.
+`backlashes`, it needs the refresh's `actor`. `refresh` may also carry `skills`
+(#784), the oracle's absolute proficiency of the skills its `actor` holds, only
+to a game that listed `skill_proficiency`; see "Skill proficiency on refresh"
+below.
 
 `death` and `panel_resolved` may each carry an optional `epoch`: the sending
 game process's own link epoch (#335). The game keeps its outbound `seq` in
@@ -618,7 +621,8 @@ capability member is added.
 
 `hello.capabilities` is what the sender can read. It is optional and never
 null: an array of the closed enum `$defs/capability`, exactly `shape_effect`,
-`world_shaped` and `mined_motif`, with `minItems: 1` and `uniqueItems: true`.
+`world_shaped`, `mined_motif` and `skill_proficiency`, with `minItems: 1` and
+`uniqueItems: true`.
 Absent is the only way to advertise nothing; an empty list is refused rather
 than read as a second spelling of absent.
 
@@ -627,6 +631,8 @@ than read as a second spelling of absent.
   `shape`. The oracle lists `world_shaped`: it can read that frame.
 - The game also lists `mined_motif` (#781): it can read a `grant` carrying
   `motif`, the document of the skill's mined trigger.
+- The game also lists `skill_proficiency` (#784): it can read a `refresh`
+  carrying `skills`.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -660,8 +666,15 @@ Enforcement, per socket and per link session:
   hello has not been processed, the grant is held (not recorded as
   dispatched) until it is. Each is logged by `link_capability_withheld`,
   surfaces `grant_motif` and `grant_motif_held`.
+- Oracle, a refresh's `skills` (`GameCapabilities.filter_proficiencies`). It
+  goes only to a game that declared `skill_proficiency`; any other game, before
+  its first `hello` included, gets the same refresh without the field, or no
+  frame at all when nothing else rides it. The skill rows are still read, so
+  each withheld skill is logged by `link_capability_withheld`, surface
+  `skill_proficiency`, once per skill per socket.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
-  always lists `shape_effect` and `mined_motif` (`LinkCapabilities.ADVERTISED`).
+  always lists `shape_effect`, `mined_motif` and `skill_proficiency`
+  (`LinkCapabilities.ADVERTISED`).
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -702,6 +715,13 @@ Rolling deploy (a reader-first boundary, taken once):
   rollback rule apply: a game build that lists it, against an oracle that
   predates it, is refused with `capability_unknown` (1008) and close-loops.
   There is no migration; `mined_motif.document` already holds the documents.
+- `skill_proficiency` (#784) is a third reader-first member, and the same order
+  and rollback rule apply: a game build that lists it, against an oracle that
+  predates it, is refused with `capability_unknown` (1008) and close-loops.
+  Once any installed game build lists it, rolling the oracle back below this
+  build, or running a mixed-version replica set, is forbidden; rollback to
+  oracle build X is allowed only if no installed game build that lists
+  `skill_proficiency` is newer than X. There is no migration.
 
 Every later gated frame or form is then mechanical:
 
@@ -717,7 +737,8 @@ Every later gated frame or form is then mechanical:
    through `skill_needs` in `api/link_capabilities.py`, a game-sent frame
    through one line in `LinkCapabilities.REQUIRES`. A grant-level document
    rather than a skill-level need, as `mined_motif`'s `grant.motif` is, is
-   gated in `GameCapabilities.filter_grants`.
+   gated in `GameCapabilities.filter_grants`; a refresh field is gated in
+   `GameCapabilities.filter_proficiencies`.
 
 ### The grant's mined motif (#781)
 
@@ -727,6 +748,47 @@ matrix judges, because JSON Schema cannot compare `motif.id` with
 by name (`grant_motif_id_mismatch`). `01_id_mismatch.json` is a whole `grant`
 link frame, `68_grant_with_mined_motif.json` with `motif.id` changed, and its
 only other key is `_reason`, an annotation stripped by both loaders.
+
+### Skill proficiency on refresh (#784)
+
+`refresh.skills` is the oracle's absolute proficiency of the skills the
+refresh's `actor` holds: a list of `{id, proficiency}` objects, each
+`proficiency` a percent in [0, 100], with `minItems: 1` (absent is how a refresh
+carries none, so an empty list is refused), never null, and requiring `actor`.
+It is never a delta, so a re-send is harmless and a lost frame is healed by the
+next push or the next `hello`. The game applies it update-only: it sets each
+listed skill it holds, leaves a held skill whose id is absent as it is, ignores
+an id it does not hold with a warning and never adds one (a `grant` does that),
+and a refresh never removes a skill. It compares each figure exactly, with no
+tolerance, so a drained skill's first tiny figure off zero is applied.
+
+Each id appears at most once in the list. JSON Schema's `uniqueItems` compares
+whole objects, so it cannot say this; both validators refuse a repeat by name
+(`skills_duplicate_id`). `fixtures/skills_duplicate_id/` is therefore a flat
+directory beside the document types that no matrix judges, like
+`grant_motif/`: its one file, `01_duplicate_id.json`, is a whole `refresh` link
+frame naming `skill:tide-step` twice, which the schema accepts and both
+validators refuse.
+
+The oracle pushes it in three cases:
+
+- after a credited fire, when a skill's displayed percent moved or the skill
+  left zero, riding that event's reply (merged into the growth refresh when
+  growth is due too). The leaving-zero clause exists because the game pays with
+  any skill above zero (D-SACRIFICE) and a drained skill re-earns 0.5 only
+  after dozens of fires;
+- after a `panel_resolved` paid with a skill, following its ack, for a body the
+  socket's `hello` names;
+- on a `hello`, for each actor the hello names.
+
+On the game side, when a push changes a figure for a downed body, the game
+re-runs its afford-or-die check for that body (authority only), so a body whose
+last payable skill was drained dies through the nothing-left door.
+
+`fixtures/proficiency_percent/01_vectors.json` is the shared rounding vector:
+the displayed percent is half away from zero, Godot's `roundi` and the oracle's
+`round_half_away_from_zero`, and both sides assert every case, as D-GAP holds
+the gap curve.
 
 ## Shipped data
 

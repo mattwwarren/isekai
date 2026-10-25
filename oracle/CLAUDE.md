@@ -66,7 +66,7 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
-- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY
+- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784)
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
@@ -199,6 +199,31 @@ stripped grant, and one sent without a document because its row did not
 resolve, is acked like any grant and is not resent until an oracle restart.
 The deploy order is the same, the oracle on every instance and then
 installed game builds, under the same rollback rule.
+#784 adds a third member, `skill_proficiency`: a `refresh` may carry
+`skills`, the absolute `{id, proficiency}` set of the skills its `actor`
+holds (at least one entry, never null, ids unique, `skills_duplicate_id`),
+which the game applies update-only. A credited fire marks its actor due
+(`link_service.pending_actor_skills`, claimed per socket by the actors it
+hosts) when `domain/rounding.round_half_away_from_zero` of the figure moved
+or the skill left zero (`SkillProficiencyDelta.proficiency_before`); the
+reply drain merges it into a due growth refresh or sends it alone
+(`send_actor_skills`). A `panel_resolved` paid with a skill is followed,
+after its ack, by a push for a body the socket's hello names; that push
+swallows any non-disconnect failure, rolls back, logs
+`link_skills_push_skipped` and re-marks the actor due. Every hello sends each
+named actor's figures (`send_hello_vitals`, `skills=True`), so a hello costs
+one more `granted_skill` read per hello actor.
+`GameCapabilities.filter_proficiencies` withholds the field from a game that
+did not list the member, before its first hello included, and logs `link_capability_withheld`
+(surface `skill_proficiency`) once per skill per socket; the rows are still
+read so each skill can be logged. Every refresh makes the game re-fetch its
+floor when the floor matches, so a live push costs at most one re-fetch per
+displayed-percent step, plus one each time a skill leaves zero. A sacrificed
+row clamps at 0.0, so a second payment in the game's one-round-trip window
+(before the push lands) costs nothing more. Same reader-first order and
+rollback rule: once any installed game build lists `skill_proficiency`,
+rolling the oracle back below this build, or running a mixed-version
+replica set, is forbidden.
 
 What a run shaped (RFC 0012 proposal A8, #699): a `world_shaped` frame from a
 `player:` actor with `cell_count > 0` adds one count to the open run's record
