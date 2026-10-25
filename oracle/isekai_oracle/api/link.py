@@ -263,7 +263,7 @@ class _Connection:
         # An event can observe an actor before this socket has received a
         # hello. Read those owed rows only to emit the capability-withheld
         # lines; the immutable hello set below is the only delivery scope.
-        for actor in link_service.take_actor_skills_due(self._actors - self._hello_actors):
+        for actor in set(link_service.actor_skills_due()).intersection(self._actors - self._hello_actors):
             await self._skills_payload(session, actor)
         skills_due = link_service.take_actor_skills_due(self._hello_actors)
         for actor in growth:
