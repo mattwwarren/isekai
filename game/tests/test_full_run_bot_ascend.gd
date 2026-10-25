@@ -42,8 +42,8 @@ func before_test() -> void:
 
 	# Recorded before the first build, so floor one is clear the moment it is
 	# stood up and floor zero is clear the moment the ascent lands on it.
-	TestSupport.record_roster_dead(_arena, 0)
-	TestSupport.record_roster_dead(_arena, _START_FLOOR)
+	FloorFixtures.record_roster_dead(_arena, 0)
+	FloorFixtures.record_roster_dead(_arena, _START_FLOOR)
 	_arena.floor_loader.load_floor(_START_FLOOR)
 	assert_int(_arena.floor_index).is_equal(_START_FLOOR)
 
@@ -68,7 +68,7 @@ func after_test() -> void:
 
 
 func test_the_full_run_bot_ascends_once_and_descends_again() -> void:
-	var stairs_up := TestSupport.find_stairs_up(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	(
 		assert_object(stairs_up)
 		. override_failure_message("floor %d was built without stairs up" % _START_FLOOR)

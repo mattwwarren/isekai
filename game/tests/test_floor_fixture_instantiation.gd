@@ -21,7 +21,7 @@ func after_test() -> void:
 
 
 func test_every_valid_fixture_instantiates_without_error() -> void:
-	for path: String in TestSupport.floor_fixture_paths():
+	for path: String in FloorFixtures.floor_fixture_paths():
 		var doc := TestSupport.make_floor_doc(path)
 		assert_bool(doc.is_empty()).override_failure_message("cannot read %s" % path).is_false()
 		_arena.build_floor(doc)
@@ -46,7 +46,7 @@ func test_every_valid_fixture_instantiates_without_error() -> void:
 ## every floor past the fourth — `02_deeper_floor.json` ships three `count: 2`
 ## entries and must produce six hostiles, not three.
 func test_spawn_counts_are_honoured_per_entry() -> void:
-	for path: String in TestSupport.floor_fixture_paths():
+	for path: String in FloorFixtures.floor_fixture_paths():
 		var doc := TestSupport.make_floor_doc(path)
 		_arena.build_floor(doc)
 		await get_tree().process_frame

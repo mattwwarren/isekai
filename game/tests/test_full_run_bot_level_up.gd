@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
 ## `FullRunBot._handle_level_up()` must click from what the level-up screen is
-## actually showing, never from the canned `UPGRADE_DEFS` pool alone — the
+## actually showing, never from the canned `RunUpgrades.UPGRADE_DEFS` pool alone — the
 ## bot-side half of the contract `test_level_up_offers.gd` already pins for a
 ## human's click through the screen itself (#298).
 ##

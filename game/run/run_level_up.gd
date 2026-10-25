@@ -17,13 +17,14 @@ extends Node
 ##
 ## The oracle's offers are tracked here too (#142), on the authority and nowhere
 ## else: one live offer per actor, the deadlines that bound every leg of it, and
-## the canned `UPGRADE_DEFS` as the fallback whenever an answer does not come.
+## the canned `RunUpgrades.UPGRADE_DEFS` as the fallback whenever an answer does not come.
 ## The menu is the only path a player has to spend a pending level-up, so every
 ## wait here has a stated maximum and something to fall back to; the listening
 ## wait is clamped to `MIN_LISTENING_WAIT_S`..`MAX_LISTENING_WAIT_S` however the
 ## host launched (#664). Those waits bound the model only: the pick itself has
 ## no clock and is never spent for the player (#672). While another body shares
-## the run, a body whose menu is open is held instead (`_poll_pick_holds`).
+## the run, a body whose menu is open is held instead (`LevelUpPickHolds`). The
+## canned menu itself is sampled by `RunUpgrades.level_up_choices`.
 
 const XP_PER_LEVEL := 100
 const XP_LEVEL_STEP := 50
@@ -159,7 +160,7 @@ func _physics_process(_delta: float) -> void:
 	for actor_id: String in _awaiting_oracle_grant.keys():
 		_poll_grant_deadline(actor_id, now)
 	_poll_oracle_for_offers(now)
-	_poll_pick_holds()
+	LevelUpPickHolds._poll_pick_holds(self)
 
 
 ## While any menu is listening, nudges the oracle on `OFFER_POLL_INTERVAL_MS` so
@@ -259,57 +260,6 @@ func experience_percent() -> float:
 	return float(_run_state().experience) / float(required) * 100.0
 
 
-## A level-up is a moment to choose how the run is taking shape. The same
-## upgrade definitions used by rooms are sampled from a seed, so the choices
-## are reproducible without becoming a fixed class tree.
-func level_up_choices() -> Array:
-	var run_state := _run_state()
-	var rng := run_state.rng_for("level-up:%d" % run_state.level)
-	var pool: Array = RunState.UPGRADE_DEFS.duplicate(true)
-	for index in range(pool.size() - 1, 0, -1):
-		var swap_index := rng.randi_range(0, index)
-		var swapped: Variant = pool[index]
-		pool[index] = pool[swap_index]
-		pool[swap_index] = swapped
-
-	var choices: Array = []
-	for definition: Dictionary in pool:
-		var id := String(definition["id"])
-		var current_level := int(run_state.upgrade_levels.get(id, 0))
-		if current_level >= RunState.MAX_UPGRADE_LEVEL:
-			continue
-		(
-			choices
-			. append(
-				{
-					"id": id,
-					"name": definition["name"],
-					"category": definition["category"],
-					"description": definition["description"],
-					"level": current_level,
-					"next_level": current_level + 1,
-				}
-			)
-		)
-		if choices.size() >= 3:
-			break
-	if choices.is_empty():
-		(
-			choices
-			. append(
-				{
-					"id": "rest",
-					"name": "Rest",
-					"category": "survival",
-					"description": "Every run upgrade is already at its ceiling.",
-					"level": RunState.MAX_UPGRADE_LEVEL,
-					"next_level": RunState.MAX_UPGRADE_LEVEL,
-				}
-			)
-		)
-	return choices
-
-
 func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
 	var run_state := _run_state()
 	if (
@@ -321,13 +271,13 @@ func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
 	):
 		return false
 	var selected: Dictionary = {}
-	for choice: Dictionary in level_up_choices():
+	for choice: Dictionary in RunUpgrades.level_up_choices(run_state):
 		if String(choice.get("id", "")) == choice_id:
 			selected = choice
 			break
 	if selected.is_empty():
 		return false
-	if choice_id != "rest":
+	if choice_id != RunUpgrades.REST_CHOICE_ID:
 		run_state._apply_upgrade(choice_id, player)
 	_spend_pending(player.actor_id)
 	run_state._restore(player)
@@ -411,7 +361,9 @@ func _resend_menu(player: PlayerActor) -> void:
 		return
 	var mode := int(menu["mode"])
 	var choices: Array = (
-		level_up_choices() if mode == LevelUpScreen.Mode.CANNED else menu["choices"]
+		RunUpgrades.level_up_choices(_run_state())
+		if mode == LevelUpScreen.Mode.CANNED
+		else menu["choices"]
 	)
 	_render_level_up(player, choices, mode, String(menu["offer_id"]))
 
@@ -456,7 +408,11 @@ func _offer_presentation(actor_id: String, level: int) -> Dictionary:
 
 
 func _canned_presentation() -> Dictionary:
-	return {"mode": LevelUpScreen.Mode.CANNED, "choices": level_up_choices(), "offer_id": ""}
+	return {
+		"mode": LevelUpScreen.Mode.CANNED,
+		"choices": RunUpgrades.level_up_choices(_run_state()),
+		"offer_id": "",
+	}
 
 
 ## Pushes one rendered menu to whichever peer owns `player`: directly when that
@@ -517,7 +473,9 @@ func _fallback_to_canned(actor_id: String, reason: String) -> void:
 		elapsed = now - int(state["listening_opened_ms"])
 		state.erase("listening_opened_ms")
 	print(canned_fallback_log_line(actor_id, reason, elapsed))
-	_rerender_open_menu(actor_id, level_up_choices(), LevelUpScreen.Mode.CANNED, "")
+	_rerender_open_menu(
+		actor_id, RunUpgrades.level_up_choices(_run_state()), LevelUpScreen.Mode.CANNED, ""
+	)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -814,39 +772,6 @@ func has_pending(player: PlayerActor) -> bool:
 	return player != null and pending_for(player.actor_id) > 0
 
 
-## Whether any body that is up owes a pick: where `holds_world` starts (R11). A
-## dead, game-over, downed or rite-pending body's pick holds nothing. Called per
-## square per frame, so nothing owed costs one dictionary check.
-func any_pending() -> bool:
-	var arena := _arena()
-	if arena == null or arena.run_state == null or arena.run_state.level_ups_pending.is_empty():
-		return false
-	for player in _live_players(arena):
-		if has_pending(player) and _is_up(player):
-			return true
-	return false
-
-
-## Whether an owed pick holds the world: `any_pending`, while no body that is up
-## and shares the run is free to act, owing nothing (#672). A body that owes a
-## pick never holds the others. An idle-protected body owing nothing is free.
-func holds_world() -> bool:
-	if not any_pending():
-		return false
-	var arena := _arena()
-	for player in _live_players(arena):
-		if _is_up(player) and not has_pending(player) and _shares_the_run(arena, player):
-			return false
-	return true
-
-
-## Able to answer a menu right now. A downed body (R16) or one still choosing its
-## origin (R21) keeps its owed pick, but is never timed out of it and holds
-## nothing while it cannot act.
-func _is_up(player: PlayerActor) -> bool:
-	return not player.is_downed and not _run_state()._origin_pending_for(player)
-
-
 ## The run crossed a level: every body in it is raised one pick of its own (R2).
 ## A body that joins later is owed nothing for a crossing it missed (R4).
 func _on_level_up_ready(_level: int) -> void:
@@ -936,54 +861,3 @@ func reset_for_new_run() -> void:
 				arena.turn_controller._release_pick_hold(
 					child as PlayerActor, TurnIdleBound.REASON_HOLD_ENDED
 				)
-
-
-## The pick holds (#672, D-ORDER), once an authority frame: a body that owes a
-## pick, may hold, and has company is held from the frame its menu is up; any
-## other recorded hold is released, so a hold never outlives what set it. The
-## menu and `enabled` are read only to set a hold, so a re-rendering menu cannot
-## flap it. A leaving body is skipped: its hold drops when it frees, as an
-## undecided protection does. Then the markers of bodies owing nothing are swept.
-func _poll_pick_holds() -> void:
-	var arena := _arena()
-	var turns := arena.turn_controller
-	if turns == null or not arena.is_multiplayer_authority():
-		return
-	for child in arena.actors.get_children():
-		if not child is PlayerActor or child.is_queued_for_deletion():
-			continue
-		var player := child as PlayerActor
-		if not (has_pending(player) and _may_hold(arena, player) and _has_company(arena, player)):
-			turns._release_pick_hold(player, TurnIdleBound.REASON_HOLD_ENDED)
-		elif turns.enabled and _menu_is_up(player):
-			turns._hold_for_pick(player)
-	var counts := arena.run_state.level_ups_pending
-	for actor_id: String in _presented_menu.keys():
-		if not counts.has(actor_id):
-			_presented_menu.erase(actor_id)
-
-
-## Live (not dead or game over), up (not downed or rite-pending) and not returned
-## itself: the same rules `TurnIdleBound._left_play` clears a protection by, so a
-## hold set here is never cleared again the same frame.
-func _may_hold(arena: Arena, player: PlayerActor) -> bool:
-	if player.is_dead or player.is_game_over or not _is_up(player):
-		return false
-	return arena.run_bottom.state_for(player) != RunBottom.RETURNED
-
-
-## For a body from `_live_players`: not leaving and not returned, the rule
-## `GameOverFlow._no_living_player_remains` counts a living body by.
-func _shares_the_run(arena: Arena, other: PlayerActor) -> bool:
-	return (
-		not other.is_queued_for_deletion()
-		and arena.run_bottom.state_for(other) != RunBottom.RETURNED
-	)
-
-
-## Some other body shares the run with `player`. A downed one does: it is alive.
-func _has_company(arena: Arena, player: PlayerActor) -> bool:
-	for other in _live_players(arena):
-		if other != player and _shares_the_run(arena, other):
-			return true
-	return false

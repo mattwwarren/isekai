@@ -318,8 +318,8 @@ func _bot_run(record: LocalRecord) -> Dictionary:
 	arena.floor_loader.floor_loaded.connect(
 		func(doc: Dictionary) -> void: rotations.append(int(doc.get("rotation", 0)))
 	)
-	TestSupport.record_roster_dead(arena, 0)
-	TestSupport.record_roster_dead(arena, _START_FLOOR)
+	FloorFixtures.record_roster_dead(arena, 0)
+	FloorFixtures.record_roster_dead(arena, _START_FLOOR)
 	arena.floor_loader.load_floor(_START_FLOOR)
 
 	var player := TestSupport.make_player("player:ascending")
@@ -333,7 +333,7 @@ func _bot_run(record: LocalRecord) -> Dictionary:
 	bot.floors_to_clear = 5
 	bot.quit_on_finish = false
 	add_child(bot)
-	assert_object(TestSupport.find_stairs_up(arena)).is_not_null()
+	assert_object(FloorFixtures.find_stairs_up(arena)).is_not_null()
 
 	var floors_seen: Array[int] = []
 	for _tick in _MAX_PHYSICS_TICKS:
