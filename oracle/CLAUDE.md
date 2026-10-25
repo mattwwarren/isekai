@@ -110,7 +110,7 @@ change.
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784)
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — and the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
 - `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
@@ -335,8 +335,13 @@ unless `ISEKAI_SPAWN_ATTRIBUTES` is `false` (default on; see Settings). Each bod
 is keyed on that body: a hostile on its room (`spawn-attributes`), the boss on
 its room (`boss-attributes`), a persona on her id (`persona-attributes`), and
 her neutral spawn copies hers (`personas.spawn_for`). None of those streams is
-a module's shared one or the existing `boss`/`persona` stream, so a gate-on
-floor is the gate-off floor plus its blocks, byte for byte. Resistance is a
+a module's shared one or the existing `boss`/`persona` stream, so, absent the
+world's answer, a gate-on floor is the gate-off floor plus its blocks, byte for
+byte; under an answer (RFC 0013 A5, "The world's answer" below) every chamber's
+archetype is redrawn by a weighted draw, so that equality no longer holds. The
+answer is a post-step on a hostile's and the boss's block
+(`stat_block.apply_answer`), after the six keyed draws, so it shifts no stream;
+personas never take it. Resistance is a
 static archetype table over `heat`, `chill` and `shock`; `dark` and `light` are
 never derived, and an untabled archetype (every persona) carries no `resist`
 key. The gate is read once per build, at `generate_floor` and at the backfill
@@ -483,8 +488,11 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   its rotation, rechecks them against the previous run's record (the budget,
   every lineage, and every lean against the record's shaped floors; no
   previous run applies none) and builds the floor with its own share. A
-  stored floor is never edited, so a move for floor 0 (built by the close) or
-  any floor already generated is inert, a lean included, and with the live
+  stored floor is never edited, so a model move for floor 0 (built by the
+  close, before the rotation job's moves can land) or any floor already
+  generated is inert, a lean included; the world's answer is the exception for
+  floor 0, because the close stores it before building floor 0, which reads
+  it (see "The world's answer" below). With the live
   gate on whether floor N carries moves depends on when the job lands. A
   lean adds no draw: its keys are set on the document, absent (never null)
   where no lean applies, so every other byte is the floor built without it.
@@ -493,7 +501,10 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   `rotation_moves_unapplied` (a reason and an error class, never model text);
   a floor built with them logs `rotation_moves_applied`, which carries
   `ambient_type`, `ambient_intensity` and `resilience` (enum and integers,
-  `None` where no lean applied).
+  `None` where no lean applied). Both events also carry `answer_strength`,
+  `answer_attribute` and `answer_damage_type` (an integer and two enum
+  values, `None` where no answer applied; RFC 0013 A5), and the unapplied
+  event's `move_count` is the whole stored list, a stored answer included.
 - The setting gates only the producer: moves already stored still apply with
   it off. Adding the `rotation` kind is the rolling-deployment boundary above;
   `world_record.moves` is migration `b7d2e4f19a83`, a hard cutover (migrate,
@@ -526,7 +537,8 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   `op_outside_enum` and the request schema and prompt hash do not move;
   `RotationMove` and `StoredRotation` (the contract adapter, `StoredMoves`)
   carry all four. `check_moves`' budget does not count an answer, and
-  `floor_moves` ignores one until A5. An older oracle reading a stored answer
+  `floor_moves` carries one into every floor's view (`FloorMoves.answer`);
+  generation applies it only under `ISEKAI_SPAWN_ATTRIBUTES` (A5, below). An older oracle reading a stored answer
   fails safe like the lean above.
 - The opposition table (RFC 0013 S2, proposal D-OPPOSE) is
   `common.json#/$defs/opposition`, read through `contract/opposition.py`
@@ -568,7 +580,11 @@ A `returned` close, a replay and a command turn store none.
   `world_answer_failed` (ERROR; `world`, `rotation`, `run`, `error_type`), costs
   that one answer, and the close, the raise and the audit row commit. A broken
   record logs `world_answer_record_unreadable` (WARNING, counts only) and
-  decays the previous. The stored answer is logged as `world_answer_stored`
+  `world_answer_failed` (`error_type` `UnreadableRunRecordError`), writes
+  nothing for the new rotation, so the previous answer stays exactly as stored
+  (no decay; tagged with the older rotation, it is inert for the new one),
+  and stages an `unreadable_record` audit row with a null after-state. The
+  stored answer is logged as `world_answer_stored`
   (INFO; `verb`, `attribute`, `strength`, `damage_type`, `carried`,
   `rotation`, `world`, `run`) by `turn.log_turned`, after the close commits.
 - The model's moves land beside it: `apply_moves` locks the world row, reads
@@ -577,8 +593,25 @@ A `returned` close, a replay and a command turn store none.
   (`rotation_moves.offered_moves_settled`) treats an answer-only store as not
   yet landed, so a wipe with kills still asks the model. A model reply of no
   moves beside an answer is the one case a redrive asks again.
-- `floor_moves` still ignores an answer, so floors build as before; what a
-  floor does with one is A5 (#803). Floor 0 never reads stored moves.
+- A floor applies the answer as it is generated (RFC 0013 A5, #803), and only
+  with `ISEKAI_SPAWN_ATTRIBUTES` on: then every floor generated in the
+  answer's rotation takes it, floor 0 included (the close stores the answer,
+  then builds floor 0, and `generate_floor` reads moves from rotation one).
+  `floors.service` reads it from the stored list before the recheck, so a
+  refused list or a rotation with no previous run keeps it (the refusal is
+  still logged); only an application error, whose rebuild has no moves at
+  all, drops it. The roster draws each chamber's archetype with one weighted
+  draw (`roster.archetype_weights`: `1 + ANSWER_TILT_STEP * strength` for an
+  archetype biased toward the answered attribute, else 1), still one draw
+  per chamber, so a floor under any answer redraws every chamber against the
+  floor with none; the boss's archetype is not tilted (D-TAUNT). Every
+  hostile and the boss then gain `ANSWER_ATTRIBUTE_STEP` per strength on the
+  answered attribute and, typed, `ANSWER_RESIST_STEP` per strength on that
+  resistance, clamped to the contract's ranges (`stat_block.apply_answer`).
+  The three steps are tuning for E1 (#804). With the setting off no part of
+  the answer applies (no tilt, no raise) and the floor is byte-identical to
+  one with no answer; an answer-only list then logs nothing. A stored floor is
+  never edited (D-FLOOR).
 
 Floors turn with the world (RFC 0010 D-WHEEL).
 A row is keyed `(world, rotation, floor)`; a run that closes
@@ -661,7 +694,9 @@ D-RETURN), and flipping back to `enforce` does not undo it.
 on by RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md). It
 gates the producer only: on, a newly generated floor's hostiles, boss and
 personas, and a backfilled replacement, carry an attribute block and their
-archetype's resistance; off, generation is byte-identical to before. Stored
+archetype's resistance, and the world's answer applies only with it on (RFC
+0013 A5); off, generation is byte-identical to before, a stored answer
+included. Stored
 floors, readers, validators and fill-on-read behave the same either way.
 Because a written block is never edited, see the rolling deploy note under
 Floors before deploying with it on. The game's offline mirror (B3, #696) is
