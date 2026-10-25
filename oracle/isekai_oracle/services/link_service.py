@@ -13,10 +13,13 @@ engine runs before invention because a crossing is what invention is enqueued
 The delivery state below is in-memory and lives as long as the process, which
 matches the operator's scoping of ``seq`` to a sender's process lifetime. On a
 restart the counter and the delivery maps empty out together, so the next
-``hello`` looks like "nothing has been sent yet" and every granted skill is
-resent at fresh seq numbers. That is safe by construction rather than by luck:
-the game applies a grant idempotently by skill id, so over-resending after a
-restart costs exactly as little as resending after a reconnect.
+``hello`` looks like "nothing has been sent yet" and every skill granted to the
+actors that ``hello`` names is resent at fresh seq numbers (#849). A body the
+hello does not name waits for its own hello, though a grant that was never
+dispatched is also carried by that body's next event reply. That is safe by
+construction rather than by luck: the game applies a grant idempotently by
+skill id, so over-resending after a restart costs exactly as little as
+resending after a reconnect.
 
 A credited fire also decides whether its actor is owed a skills push
 (``refresh.skills``, #784): when a skill's displayed percent moved or the skill
@@ -380,29 +383,17 @@ def take_ready_offers(actors: Iterable[str]) -> list[OfferReady]:
     return ready
 
 
-async def actors_with_undelivered_grants(session: AsyncSession) -> list[str]:
-    """Every actor holding at least one granted skill, read straight from Postgres.
-
-    The process-local ``_STATE.delivery`` map only knows actors *this* process
-    has ingested an event for since it last started -- on a restart, or a hello
-    landing on a different worker, that map is empty even though a
-    ``GrantedSkill`` row is sitting in the database. Reserving ``_STATE.delivery``
-    for dispatched/acked bookkeeping and discovering actors here instead is what
-    makes "the very next hello resends every undelivered grant" true regardless
-    of process history. Implicitly scoped to the single world this oracle
-    instance serves (``core/config.py``) -- ``GrantedSkill`` carries no world
-    column of its own because none is needed at v0.1.0.
-    """
-    result = await session.execute(select(col(GrantedSkill.actor)).distinct())
-    return sorted(result.scalars().all())
-
-
 def record_dispatch(actor: str, seq: int, skill_id: str) -> None:
     """Note that ``skill_id`` went out at ``seq``, still unconfirmed.
 
     A resend supersedes its own earlier dispatch: the old seq is dropped, so a
     late ack covering it cannot mark delivered a skill whose newer frame is
     still waiting to be confirmed.
+
+    Called only for an ``actor`` the dispatching connection hosts
+    (``_Connection.send_grants`` withholds the rest), so a per-item attempt
+    counter (#786) belongs here: a dispatch counted is a dispatch to a socket
+    that hosts the body.
     """
     delivery = _delivery_for(actor)
     for existing, existing_id in list(delivery.pending.items()):
@@ -415,14 +406,19 @@ def record_dispatch(actor: str, seq: int, skill_id: str) -> None:
     )
 
 
-def apply_ack(watermark: int) -> None:
-    """Settle every dispatched grant at or below ``watermark``.
+def apply_ack(watermark: int, actors: Iterable[str]) -> None:
+    """Settle every grant dispatched to ``actors`` at or below ``watermark``.
 
-    Cumulative, and swept across every actor rather than one: the outbound seq
-    is a property of the direction, not of an actor, so one watermark covers
-    whatever it reaches.
+    Cumulative over the actors given. The outbound seq is a property of the
+    direction, one process-wide counter shared by every socket, so a watermark
+    from one connection also covers seqs that went to another connection for a
+    different body. It may only settle the actors its sender hosts, which is why
+    ``actors`` is required: a global sweep is the bug it exists to prevent.
     """
-    for actor, delivery in _STATE.delivery.items():
+    for actor in sorted(set(actors)):
+        delivery = _STATE.delivery.get(actor)
+        if delivery is None:
+            continue
         for seq in sorted(seq for seq in delivery.pending if seq <= watermark):
             skill_id = delivery.pending.pop(seq)
             delivery.sent_skill_ids.add(skill_id)
@@ -628,10 +624,10 @@ async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispa
     # whole lifetime and then sits idle in `receive_text()` between frames, so
     # a read with no explicit commit leaves that session idle-in-transaction
     # for as long as the socket then sits idle. Committed unconditionally --
-    # not just when `names` produced a select above -- because
-    # `actors_with_undelivered_grants`'s own select on this same session runs
-    # immediately before this function on the `hello` path and needs the same
-    # close. Both are read-only, so a commit and a rollback are equally
+    # not just when `names` produced a select above -- because a hello that
+    # names no actors reaches here with `names` empty, after the reads earlier
+    # in its handler opened a transaction on this same session, and needs the
+    # same close. Both are read-only, so a commit and a rollback are equally
     # correct; commit matches the rest of the module's convention.
     await session.commit()
     return grants
