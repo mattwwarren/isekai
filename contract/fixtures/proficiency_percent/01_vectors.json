@@ -1,0 +1,49 @@
+{
+  "_reason": "The displayed proficiency percent (#784): a skill's proficiency rounded half away from zero, the figure the game's Build screen shows. Held equal to Godot's roundi on the game side and the oracle's round_half_away_from_zero, which also decides when the oracle pushes a skill's proficiency. The exact halves 0.5, 1.5, 2.5, 49.5, 90.5 and 99.5 are binary-exact, and Python's round and Godot's %.0f both round some of them to even. 0.2 -> 0 is the positive-but-displays-0 case the leaving-zero push rule exists for: the oracle pushes a skill the moment it leaves zero, whatever this percent says",
+  "cases": [
+    {
+      "proficiency": 0.0,
+      "percent": 0
+    },
+    {
+      "proficiency": 0.2,
+      "percent": 0
+    },
+    {
+      "proficiency": 0.49,
+      "percent": 0
+    },
+    {
+      "proficiency": 0.5,
+      "percent": 1
+    },
+    {
+      "proficiency": 1.5,
+      "percent": 2
+    },
+    {
+      "proficiency": 2.5,
+      "percent": 3
+    },
+    {
+      "proficiency": 49.5,
+      "percent": 50
+    },
+    {
+      "proficiency": 90.5,
+      "percent": 91
+    },
+    {
+      "proficiency": 90.9,
+      "percent": 91
+    },
+    {
+      "proficiency": 99.5,
+      "percent": 100
+    },
+    {
+      "proficiency": 100.0,
+      "percent": 100
+    }
+  ]
+}

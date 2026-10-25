@@ -1,0 +1,10 @@
+{
+  "_reason": "skills has minItems 1 (#784): absent is how a refresh says it carries no proficiency, so an empty list is refused",
+  "type": "refresh",
+  "seq": 9,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skills": []
+  }
+}

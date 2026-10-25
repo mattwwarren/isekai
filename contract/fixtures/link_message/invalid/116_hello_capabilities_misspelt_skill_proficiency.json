@@ -1,0 +1,12 @@
+{
+  "_reason": "hello.capabilities is a closed enum (#784): skill_proficiencies is not skill_proficiency",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": [
+      "skill_proficiencies"
+    ]
+  }
+}
