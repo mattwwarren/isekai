@@ -120,6 +120,7 @@ class _Connection:
         # The fail-open fallback bound, consulted only when no run can be named.
         self._meditated: set[tuple[str, int]] = set()
         self._actors: set[str] = set()
+        self._hello_actors: frozenset[str] = frozenset()
         # The last (state, latency_ms) each in-flight offer's status carried on this socket (#687).
         self._status_sent: dict[str, tuple[str, int | None]] = {}
         self.run_id: str | None = None
@@ -127,6 +128,7 @@ class _Connection:
     def declare_actors(self, actors: list[str]) -> None:
         """Record the actors this socket hosts, as declared by its latest hello."""
         self._actors = set(actors)
+        self._hello_actors = frozenset(actors)
 
     def observe_actor(self, actor: str) -> None:
         """Associate a reported actor until hello supplies the client's durable list."""
@@ -258,7 +260,12 @@ class _Connection:
         for floor in link_service.take_refreshes():
             await self.send("refresh", {"floor": floor})
         growth = link_service.take_actor_growth()
-        skills_due = link_service.take_actor_skills_due(self._actors)
+        # An event can observe an actor before this socket has received a
+        # hello. Read those owed rows only to emit the capability-withheld
+        # lines; the immutable hello set below is the only delivery scope.
+        for actor in link_service.take_actor_skills_due(self._actors - self._hello_actors):
+            await self._skills_payload(session, actor)
+        skills_due = link_service.take_actor_skills_due(self._hello_actors)
         for actor in growth:
             await self.send_actor_growth(session, actor, None, skills=actor in skills_due)
         for actor in skills_due:
@@ -272,8 +279,11 @@ class _Connection:
         """``actor``'s skills' proficiency on a refresh of its own, or nothing (#784).
 
         Nothing when the actor holds no skills or this socket's game did not
-        declare ``skill_proficiency``, so such a game receives no new frame.
+        declare ``skill_proficiency``. The actor must also be one declared by
+        the latest hello, so an observed inbound frame cannot widen delivery.
         """
+        if actor not in self._hello_actors:
+            return
         skills = await self._skills_payload(session, actor)
         if not skills:
             return
@@ -358,7 +368,7 @@ class _Connection:
         verbs = await credit_service.get_verb_modifiers(session, actor)
         attributes = await credit_service.get_attributes(session, actor)
         slots = await _body_slots(session, actor)
-        rows = await self._skills_payload(session, actor) if skills else []
+        rows = await self._skills_payload(session, actor) if skills and actor in self._hello_actors else []
         grown = vitals is not None or verbs is not None or attributes is not None
         if not grown and not _slots_worth_sending(slots, after_death=after_death) and not rows:
             return
@@ -603,7 +613,7 @@ async def _dispatch_hello(connection: _Connection, session: SessionDep, world: s
     link_service.take_actor_taunt_due(connection._actors)
     # The same claim for a pending skills push (#784): the snapshot below sends
     # these actors' current figures, so the drain must not send them again.
-    link_service.take_actor_skills_due(connection._actors)
+    link_service.take_actor_skills_due(connection._hello_actors)
     taunts = await taunt_service.stored_taunts(session, message.payload.actors)
     if taunts:
         hello["taunts"] = [taunt.model_dump(mode="json") for taunt in taunts]
@@ -882,8 +892,8 @@ async def _push_sacrificed_skills(
     """After a skill payment's ack, push the paying body's skills' proficiency (#784).
 
     Only for a ``panel_resolved`` that names a ``skill_id``, and only for a body
-    this socket hosts (``connection._actors``), as every other skills send is
-    scoped. Absolute, so a replayed frame pushes the same figures again.
+    this socket declared on its latest hello (``connection._hello_actors``).
+    Absolute, so a replayed frame pushes the same figures again.
 
     Never raises past a disconnect: the sacrifice is already committed and
     acked, so a failed read or send must not close the socket after the fact.
@@ -893,7 +903,7 @@ async def _push_sacrificed_skills(
     if not isinstance(message, PanelResolvedMessage) or message.payload.skill_id is None:
         return
     actor = message.payload.actor
-    if actor not in connection._actors:
+    if actor not in connection._hello_actors:
         return
     try:
         await connection.send_actor_skills(session, actor)
