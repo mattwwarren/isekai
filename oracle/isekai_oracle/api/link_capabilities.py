@@ -2,8 +2,9 @@
 
 Each side of the link lists on its ``hello`` what it can read
 (``hello.capabilities``): the game ``shape_effect``, ``mined_motif`` and
-``skill_proficiency``, the oracle ``world_shaped``. The oracle puts its own list in the reply ``hello`` only when
-the game's ``hello`` carried the field, so a game from before the field gets
+``skill_proficiency``, and also ``grant_report``, the oracle ``world_shaped``.
+The oracle puts its own list in the reply ``hello`` only when the game's
+``hello`` carried the field, so a game from before the field gets
 the hello it always got, and the order "oracle on every instance first, then
 installed game builds" is safe for an older game against a newer oracle.
 
@@ -31,6 +32,13 @@ included, every entry is withheld and the refresh goes out without the field
 (or not at all, when nothing else rides it). The skill rows are still read for
 such a game so each withheld skill is logged once per socket.
 
+A grant stripped of its document is marked ``motif_stripped``
+(``link_service.DEGRADED_MOTIF_STRIPPED``, #786), so its ack does not make it
+final: it stays owed, tracked and resent at a ``hello`` until it can go whole or
+reaches the cap. ``grant_report`` (#786) is the one member a game declares to
+say what it will send rather than what it reads: that it reports every grant
+it is sent. ``reports_grants`` reads it, and the oracle never lists it back.
+
 State is per socket: ``api/link.py``'s ``_Connection`` holds one of these, and
 each ``hello`` replaces what it declared, so a new connection starts with
 nothing declared. ``skill_needs`` is the one skill-level predicate, where a
@@ -45,6 +53,7 @@ from collections.abc import Sequence
 
 from isekai_oracle.contract.effect import ShapeEffect
 from isekai_oracle.contract.link_message import (
+    CAPABILITY_GRANT_REPORT,
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
@@ -53,7 +62,7 @@ from isekai_oracle.contract.link_message import (
 )
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.services.link_service import OwedGrant
+from isekai_oracle.services.link_service import DEGRADED_MOTIF_STRIPPED, OwedGrant
 
 LOGGER = logging.getLogger(__name__)
 
@@ -125,7 +134,8 @@ class GameCapabilities:
         withheld whole, document and all. A grant that passes it and carries a
         mined document is held before this socket's first ``hello``, sent
         without the document to a game that did not list ``mined_motif``, and
-        sent whole to one that did.
+        sent whole to one that did. A stripped grant is marked
+        ``DEGRADED_MOTIF_STRIPPED`` so it stays owed (#786).
         """
         kept: list[OwedGrant] = []
         for grant in grants:
@@ -137,7 +147,7 @@ class GameCapabilities:
                 self._log_once(GRANT_MOTIF_HELD_SURFACE, grant.actor, grant.skill.id, CAPABILITY_MINED_MOTIF)
             else:
                 self._log_once(GRANT_MOTIF_SURFACE, grant.actor, grant.skill.id, CAPABILITY_MINED_MOTIF)
-                kept.append(grant._replace(motif=None))
+                kept.append(grant._replace(motif=None, degraded=DEGRADED_MOTIF_STRIPPED))
         return kept
 
     def filter_candidates(self, actor: str, candidates: Sequence[Skill]) -> tuple[list[Skill], bool]:
@@ -161,6 +171,14 @@ class GameCapabilities:
         for skill_id, _proficiency in entries:
             self._log_once(SKILL_PROFICIENCY_SURFACE, actor, skill_id, CAPABILITY_SKILL_PROFICIENCY)
         return []
+
+    def reports_grants(self) -> bool:
+        """Whether this socket's game declared ``grant_report`` on its latest ``hello`` (#786).
+
+        False before any ``hello``: a socket that has declared nothing has its
+        grants settled by an ack, as before.
+        """
+        return self._declared is not None and CAPABILITY_GRANT_REPORT in self._declared
 
     def _reads_skill_proficiency(self) -> bool:
         return self._declared is not None and CAPABILITY_SKILL_PROFICIENCY in self._declared

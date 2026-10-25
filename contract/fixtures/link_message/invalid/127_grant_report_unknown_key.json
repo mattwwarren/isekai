@@ -1,0 +1,14 @@
+{
+  "_reason": "grant_report is closed (#786): it echoes the grant's identity only, so an extra key is refused",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "actor": "player:1",
+    "skill_id": "skill:mined-1",
+    "grant_seq": 12,
+    "outcome": "applied",
+    "skill": {
+      "id": "skill:mined-1"
+    }
+  }
+}

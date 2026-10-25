@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle (#786): the frame validated but the skill is not held (defensive)",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "actor": "player:1",
+    "skill_id": "skill:mined-1",
+    "grant_seq": 12,
+    "outcome": "refused",
+    "reason": "apply_failed"
+  }
+}

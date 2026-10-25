@@ -1,0 +1,11 @@
+{
+  "_reason": "grant_report.skill_id is a non-empty string (#786)",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "actor": "player:1",
+    "skill_id": "",
+    "grant_seq": 12,
+    "outcome": "applied"
+  }
+}

@@ -7,6 +7,9 @@ extends GdUnitTestSuite
 ## is the repo's recorded placeholder mining reply after the oracle's prefix and
 ## compile dump. The peer is a stub socket; no test opens a real one or reaches a
 ## model (D-LLM).
+##
+## Each frame is also reported on (#786), read through `LinkSupport.grant_reports`:
+## a refused frame `frame_invalid`, a shadowing document `motif_refused`.
 
 const ACTOR := "player:1"
 const ENEMY := "enemy:mined"
@@ -116,6 +119,9 @@ func test_a_frame_cannot_shadow_a_shipped_motif() -> void:
 
 	assert_dict(MotifCatalog.document_for("dodge_burst")).is_equal(shipped)
 	assert_bool(SkillLedger.has_skill_for(ACTOR, _skill_id(frame))).is_true()
+	assert_array(LinkSupport.grant_reports()).is_equal(
+		[_refusal(frame, ContractLinkChecks.REASON_MOTIF_REFUSED)]
+	)
 
 
 func test_a_registered_motif_is_never_a_shipped_motif_id() -> void:
@@ -162,6 +168,20 @@ func _assert_refused(frame: Dictionary) -> void:
 	assert_bool(SkillLedger.has_skill_for(ACTOR, _skill_id(frame))).is_false()
 	assert_dict(MotifCatalog.document_for(str(frame["payload"]["motif"]["id"]))).is_empty()
 	assert_dict(MotifCatalog.document_for(MINED_ID)).is_empty()
+	assert_array(LinkSupport.grant_reports()).is_equal(
+		[_refusal(frame, ContractLinkChecks.REASON_FRAME_INVALID)]
+	)
+
+
+## The refused report the game owes for `frame`: its own actor, skill id and seq.
+func _refusal(frame: Dictionary, reason: String) -> Dictionary:
+	return {
+		"actor": str(frame["payload"]["actor"]),
+		"skill_id": _skill_id(frame),
+		"grant_seq": int(frame["seq"]),
+		"outcome": ContractLinkChecks.GRANT_REPORT_REFUSED,
+		"reason": reason,
+	}
 
 
 func _grant_frame() -> Dictionary:

@@ -162,6 +162,26 @@ link_events_total = Counter(
     ["world"],
 )
 
+# Items, not dispatches (#786): one increment per grant per process, at the
+# same point as the one link_grant_undeliverable WARNING. `reason` is one of
+# link_service's four internal strings (motif_stripped, motif_unresolved,
+# refused, unreported). Process-lifetime: never decremented or reset.
+link_grants_undeliverable_total = Counter(
+    "link_grants_undeliverable_total",
+    "Total number of grants marked undeliverable after the per-item hello cap",
+    ["world", "reason"],
+)
+
+# One increment per received grant_report (#786), whatever its disposition.
+# `outcome` is applied or refused; `disposition` is settled, kept_owed,
+# wrong_host, unmatched or undeclared. outcome="refused", disposition="kept_owed"
+# is the count of grants a game refused.
+link_grant_reports_total = Counter(
+    "link_grant_reports_total",
+    "Total number of grant_report frames received over the link",
+    ["world", "outcome", "disposition"],
+)
+
 link_event_roundtrip_ms = Histogram(
     "link_event_roundtrip_ms",
     "Milliseconds from an event envelope's receipt to its ack being sent",

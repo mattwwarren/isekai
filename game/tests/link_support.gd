@@ -3,7 +3,8 @@ extends RefCounted
 
 ## The stub oracle link a suite drives `OracleLink` through without a socket:
 ## `StubPeer`, the steps that connect, drop and reconnect it, `sent_of_type` and
-## the envelope-array filters `first_of_type` / `all_of_type`, the wire-frame
+## the envelope-array filters `first_of_type` / `all_of_type`, `grant_reports`
+## (the `grant_report` payloads still buffered, #786), the wire-frame
 ## builders a suite feeds it (`make_ack_frame` among them), the level-up
 ## panel's label reader `screen_text`, and `submit_strike_then_parry`, the
 ## history a mined trigger's suite fires on. Not a test suite itself;
@@ -182,6 +183,16 @@ static func all_of_type(envelopes: Array, type_name: String) -> Array:
 ## The frames `peer` was sent whose `type` is `type_name`, in send order.
 static func sent_of_type(peer: StubPeer, type_name: String) -> Array:
 	return all_of_type(peer.sent, type_name)
+
+
+## The `payload` of every `grant_report` still in `OracleLink`'s buffer, oldest
+## first (#786): the one reading path for the reports a received grant enqueued.
+static func grant_reports() -> Array:
+	var payloads: Array = []
+	var pending: Array = OracleLink.buffer().pending()
+	for envelope: Dictionary in all_of_type(pending, ContractLinkChecks.TYPE_GRANT_REPORT):
+		payloads.append(envelope["payload"])
+	return payloads
 
 
 ## A strike, then a parry on the next of `actor_id`'s own turns, submitted through

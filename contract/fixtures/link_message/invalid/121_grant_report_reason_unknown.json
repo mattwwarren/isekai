@@ -1,0 +1,12 @@
+{
+  "_reason": "grant_report.reason is frame_invalid, apply_failed or motif_refused only (#786)",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "actor": "player:1",
+    "skill_id": "skill:mined-1",
+    "grant_seq": 12,
+    "outcome": "refused",
+    "reason": "model_said_no"
+  }
+}

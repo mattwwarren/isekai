@@ -1,4 +1,4 @@
-"""The sixteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The seventeen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -61,6 +61,12 @@ it, and the oracle sends a ``grant`` or ``offer`` whose skill carries a
 a mined trigger, to a game that listed ``mined_motif``. A ``refresh`` may
 carry ``skills``, the proficiency of the skills its ``actor`` holds (#784), to
 a game that listed ``skill_proficiency``.
+
+``grant_report`` says what the game did with one ``grant`` (#786),
+game-to-oracle only: ``applied`` or ``refused``, with a closed ``reason``
+exactly when refused. Only a game whose ``hello`` listed ``grant_report``
+sends one, and for that game an ``ack`` never makes a grant delivered; only an
+``applied`` report does (``services/link_service.py``).
 """
 
 from __future__ import annotations
@@ -107,21 +113,24 @@ JSON Schema's ``uniqueItems`` compares whole objects, so it cannot say this;
 the schema states the rule in its description and both validators enforce it.
 """
 
-Capability = Literal["shape_effect", "world_shaped", "mined_motif", "skill_proficiency"]
+Capability = Literal["shape_effect", "world_shaped", "mined_motif", "skill_proficiency", "grant_report"]
 """One thing a side of the link can read, advertised on its ``hello`` (RFC 0012 proposal).
 
 ``shape_effect``: a ``grant`` or ``offer`` whose skill carries a ``shape``; the
 game lists it. ``world_shaped``: the ``world_shaped`` frame; the oracle lists
 it. ``mined_motif``: a ``grant`` carrying ``motif``, the document of a mined
 trigger; the game lists it. ``skill_proficiency``: a ``refresh`` carrying
-``skills``; the game lists it. Closed, so a new member is itself a
-reader-first change.
+``skills``; the game lists it. ``grant_report``: the game will send a
+``grant_report`` for every ``grant`` it is sent (#786); the game lists it, and
+it names what a side sends rather than what it reads. Closed, so a new member
+is itself a reader-first change.
 """
 CAPABILITIES: tuple[Capability, ...] = get_args(Capability)
 CAPABILITY_SHAPE_EFFECT: Capability = "shape_effect"
 CAPABILITY_WORLD_SHAPED: Capability = "world_shaped"
 CAPABILITY_MINED_MOTIF: Capability = "mined_motif"
 CAPABILITY_SKILL_PROFICIENCY: Capability = "skill_proficiency"
+CAPABILITY_GRANT_REPORT: Capability = "grant_report"
 
 CAPABILITIES_NULL = "capabilities_null"
 """The pydantic error type an explicit ``capabilities: null`` raises."""
@@ -163,7 +172,7 @@ def check_capabilities(value: object) -> object:
     if any(not isinstance(member, str) or member not in CAPABILITIES for member in value):
         raise PydanticCustomError(
             CAPABILITY_UNKNOWN,
-            "capabilities may name only shape_effect, world_shaped, mined_motif and skill_proficiency",
+            "capabilities may name only shape_effect, world_shaped, mined_motif, skill_proficiency and grant_report",
         )
     if len(set(value)) != len(value):
         raise PydanticCustomError(CAPABILITY_DUPLICATE, "capabilities must not repeat a capability")
@@ -269,7 +278,10 @@ class HelloPayload(ContractModel):
 
 
 class AckPayload(ContractModel):
-    """A cumulative watermark, not a single message id: everything at or below ``seq`` is applied."""
+    """A cumulative watermark, not a single message id: everything at or below ``seq`` has been received,
+    not necessarily applied. A frame the receiver refused is covered by a later ack too; a game that
+    declared ``grant_report`` says per grant whether it applied it (#786).
+    """
 
     seq: Seq
 
@@ -620,6 +632,64 @@ class WorldShapedPayload(ContractModel):
             msg = "epoch must be omitted, not null: absent means a game from before #335"
             raise ValueError(msg)
         return value
+
+
+GrantReportOutcome = Literal["applied", "refused"]
+"""What the game did with one ``grant`` (#786): it holds the skill, or it does not."""
+GRANT_REPORT_OUTCOMES: tuple[GrantReportOutcome, ...] = get_args(GrantReportOutcome)
+GRANT_REPORT_APPLIED: GrantReportOutcome = "applied"
+GRANT_REPORT_REFUSED: GrantReportOutcome = "refused"
+GrantReportReason = Literal["frame_invalid", "apply_failed", "motif_refused"]
+"""Why the game refused one ``grant`` (#786): the frame, the apply, or the grant's mined motif document."""
+GRANT_REPORT_REASONS: tuple[GrantReportReason, ...] = get_args(GrantReportReason)
+GRANT_REPORT_REASON_MISSING = "grant_report_reason_missing"
+"""The pydantic error type a ``refused`` ``grant_report`` without a ``reason`` raises."""
+GRANT_REPORT_REASON_UNEXPECTED = "grant_report_reason_unexpected"
+"""The pydantic error type an ``applied`` ``grant_report`` carrying a ``reason`` raises."""
+
+
+class GrantReportPayload(ContractModel):
+    """A game's report of what it did with one ``grant`` frame (#786). Game-to-oracle only, and not an Event.
+
+    ``actor``, ``skill_id`` and ``grant_seq`` name the grant: its actor, its
+    ``payload.skill.id`` and the oracle's own outbound ``seq`` of the grant
+    frame, named ``grant_seq`` because ``ack.payload.seq`` already means a
+    cumulative watermark. ``outcome`` is ``applied`` when the game holds the
+    skill after the call (a resend of a held skill included) and ``refused``
+    otherwise. ``reason`` is present exactly when ``outcome`` is ``refused``,
+    and never null: ``frame_invalid`` (the frame failed the game's validation),
+    ``apply_failed`` (defensive: the frame validated but the skill is not held)
+    or ``motif_refused`` (the skill applied but the game refused its mined motif
+    document). JSON Schema states the rule with ``if``/``then``/``else``; this
+    model raises ``GRANT_REPORT_REASON_MISSING`` and
+    ``GRANT_REPORT_REASON_UNEXPECTED``.
+
+    ``grant_seq`` is lax on purpose, as ``WorldShapedPayload``'s integers are:
+    the game's ``ContractChecks.is_integer`` accepts ``5.0``.
+    """
+
+    actor: NonEmptyStr
+    skill_id: NonEmptyStr
+    grant_seq: Seq
+    outcome: GrantReportOutcome
+    reason: GrantReportReason | None = None
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _reason_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "reason must be omitted, not null: absent means the grant applied"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _reason_is_exactly_on_a_refusal(self) -> GrantReportPayload:
+        if self.outcome == GRANT_REPORT_REFUSED and self.reason is None:
+            raise PydanticCustomError(GRANT_REPORT_REASON_MISSING, "a refused grant_report must carry a reason")
+        if self.outcome == GRANT_REPORT_APPLIED and self.reason is not None:
+            raise PydanticCustomError(GRANT_REPORT_REASON_UNEXPECTED, "an applied grant_report carries no reason")
+        return self
 
 
 class Vitals(ContractModel):
@@ -1012,6 +1082,12 @@ class WorldShapedMessage(ContractModel):
     payload: WorldShapedPayload
 
 
+class GrantReportMessage(ContractModel):
+    type: Literal["grant_report"]
+    seq: Seq
+    payload: GrantReportPayload
+
+
 LinkMessage = Annotated[
     HelloMessage
     | EventMessage
@@ -1028,7 +1104,8 @@ LinkMessage = Annotated[
     | PanelResolvedMessage
     | ReturnedMessage
     | RunEndedMessage
-    | WorldShapedMessage,
+    | WorldShapedMessage
+    | GrantReportMessage,
     Field(discriminator="type"),
 ]
 

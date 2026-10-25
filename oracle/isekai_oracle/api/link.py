@@ -8,11 +8,11 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Sixteen frame types and no more (``contract/schema/link_message.json``):
+Seventeen frame types and no more (``contract/schema/link_message.json``):
 ``hello``, ``event``, ``ack``, ``grant``, ``death``, ``meditate``,
 ``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``offer_status``,
-``downed``, ``panel_resolved``, ``returned``, ``run_ended`` and
-``world_shaped``. A frame
+``downed``, ``panel_resolved``, ``returned``, ``run_ended``,
+``world_shaped`` and ``grant_report``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -39,6 +39,7 @@ from isekai_oracle.contract.link_message import (
     DeathMessage,
     DownedMessage,
     EventMessage,
+    GrantReportMessage,
     HelloMessage,
     LinkMessage,
     MeditateMessage,
@@ -71,7 +72,7 @@ from isekai_oracle.services import (
     taunt_service,
     teaching_service,
 )
-from isekai_oracle.services.link_service import OwedGrant
+from isekai_oracle.services.link_service import DispatchInfo, OwedGrant
 
 LOGGER = logging.getLogger(__name__)
 
@@ -138,6 +139,10 @@ class _Connection:
         """Associate a reported actor until hello supplies the client's durable list."""
         self._actors.add(actor)
 
+    def hosts(self, actor: str) -> bool:
+        """Whether this socket hosts ``actor``: named by its latest hello, or observed sending since."""
+        return actor in self._actors
+
     async def claim_meditation(self, session: AsyncSession, actor: str, floor: int) -> bool:
         """Whether this is the first meditation for ``(actor, floor)`` in the actor's run.
 
@@ -193,7 +198,7 @@ class _Connection:
         await self._websocket.send_json({"type": message_type, "seq": seq, "payload": payload})
         return seq
 
-    async def send_grants(self, grants: Sequence[OwedGrant]) -> None:
+    async def send_grants(self, grants: Sequence[OwedGrant], *, at_hello: bool = False) -> None:
         # A grant for an actor this socket does not host is never dispatched: the
         # outbound seq is shared by every socket, so it would be recorded as
         # pending against a connection that cannot ack it (#849). Every caller
@@ -216,6 +221,11 @@ class _Connection:
         # it is never recorded as pending and the next send re-evaluates it.
         for grant in self.capabilities.filter_grants(hosted):
             actor, skill = grant.actor, grant.skill
+            # After both gates and right before the send, because the check has
+            # side effects (#786): it can flag the item unreported, or mark it
+            # undeliverable, log and count, which only a grant about to go out may.
+            if not link_service.grant_send_allowed(actor, skill.id, grant.degraded):
+                continue
             document = skill.model_dump(mode="json", by_alias=True)
             payload: dict[str, Any] = {"actor": actor, "skill": document}
             # Only a grant the filter left its document carries the key (#781):
@@ -223,7 +233,19 @@ class _Connection:
             if grant.motif is not None:
                 payload["motif"] = motif_document(grant.motif)
             seq = await self.send("grant", payload)
-            link_service.record_dispatch(actor, seq, skill.id)
+            # Counted only after the frame was written. ``hosts`` is redundant
+            # after the hosted filter above (#849) and stays as a cheap guard, so
+            # the cap counts only dispatches to a socket that can answer (#786).
+            link_service.record_dispatch(
+                actor,
+                seq,
+                skill.id,
+                DispatchInfo(
+                    degraded=grant.degraded,
+                    awaiting_report=self.capabilities.reports_grants(),
+                    hello_attempt=at_hello and self.hosts(actor),
+                ),
+            )
             # The tree viewer is told here rather than in record_dispatch,
             # which is handed a skill id and never the document a viewer has
             # to draw. Deliberately not gated on the game acking the frame:
@@ -259,9 +281,11 @@ class _Connection:
 
         The ``hello`` twin of ``send_undispatched_grants``: it also resends a grant
         that was dispatched and never acked, which is what a reconnect needs. Scoped
-        by hosting, so a ``hello`` naming no actors resends nothing.
+        by hosting, so a ``hello`` naming no actors resends nothing. The one caller
+        that passes ``at_hello``, so these are the dispatches the per-item cap
+        counts (#786).
         """
-        await self.send_grants(await link_service.undelivered_grants(session, self._actors))
+        await self.send_grants(await link_service.undelivered_grants(session, self._actors), at_hello=True)
 
     async def send_refreshes(self, session: AsyncSession) -> list[str]:
         """Hand over every floor whose document has moved, and every body that grew.
@@ -603,7 +627,8 @@ async def _dispatch(
         | PanelResolvedMessage
         | ReturnedMessage
         | RunEndedMessage
-        | WorldShapedMessage,
+        | WorldShapedMessage
+        | GrantReportMessage,
     ):
         await _dispatch_report(connection, session, world, message)
         return
@@ -787,9 +812,14 @@ async def _dispatch_report(
     | PanelResolvedMessage
     | ReturnedMessage
     | RunEndedMessage
-    | WorldShapedMessage,
+    | WorldShapedMessage
+    | GrantReportMessage,
 ) -> None:
     """The frames the game reports, not asks about: meditation, downing, panel resolution, return, run's end.
+
+    A grant report (#786) is handed straight on to
+    :func:`_dispatch_grant_report`, which applies it to the delivery
+    bookkeeping and acks, for the same return-count reason a meditation is.
 
     A world shaping (RFC 0012 proposal) is handed straight on to
     :func:`_dispatch_world_shaped`, which logs it, folds it into the run's record
@@ -832,6 +862,10 @@ async def _dispatch_report(
 
     if isinstance(message, WorldShapedMessage):
         await _dispatch_world_shaped(connection, world, message)
+        return
+
+    if isinstance(message, GrantReportMessage):
+        await _dispatch_grant_report(connection, message)
         return
 
     if isinstance(message, MeditateMessage):
@@ -981,6 +1015,22 @@ async def _dispatch_world_shaped(connection: _Connection, world: str, message: W
         *_epoch_parts(message.payload.epoch),
     )
     await run_service.fold_shaped(world, message.payload, replay_key)
+    await connection.send("ack", {"seq": connection.inbound_watermark})
+
+
+async def _dispatch_grant_report(connection: _Connection, message: GrantReportMessage) -> None:
+    """Apply one ``grant_report`` to the delivery bookkeeping, then ack it so the game prunes it (#786).
+
+    Not an Event, so no session: it never reaches ingest, credit or motif
+    detection. It settles or keeps owed only when this socket's latest hello
+    declared ``grant_report`` and this connection hosts the report's actor;
+    ``link_service.apply_grant_report`` logs and counts every disposition.
+    """
+    link_service.apply_grant_report(
+        message.payload,
+        hosted=connection.hosts(message.payload.actor),
+        declared=connection.capabilities.reports_grants(),
+    )
     await connection.send("ack", {"seq": connection.inbound_watermark})
 
 

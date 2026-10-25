@@ -1,0 +1,12 @@
+{
+  "_reason": "hello.capabilities is a closed enum (#786): grant_reports is not grant_report",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": [
+      "grant_reports"
+    ]
+  }
+}

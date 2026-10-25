@@ -1,0 +1,10 @@
+{
+  "_reason": "grant_report.grant_seq is required (#786): it names the dispatch reported on",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "actor": "player:1",
+    "skill_id": "skill:mined-1",
+    "outcome": "applied"
+  }
+}

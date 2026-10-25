@@ -436,6 +436,13 @@ func poll(delta: float) -> void:
 ## dispatch, which never acks one — acking would ack-of-ack forever. The oracle
 ## does answer a game-sent `ack` with any offer it has ready (#609), and that
 ## answer is an `offer`, not an `ack`.
+##
+## A `grant` is also reported on (#786): this game declares `grant_report`, so
+## the oracle settles a grant only on an `applied` report and never on an ack,
+## which is a received watermark and covers a refused frame too. A grant frame
+## that fails validation is reported `refused` (`frame_invalid`) before the
+## return, when it still names a grant; the cumulative ack and `note_inbound`
+## keep their old behavior, refusal included.
 func receive_frame(frame: Variant) -> void:
 	if typeof(frame) != TYPE_DICTIONARY:
 		push_error("link: a frame that is not an object")
@@ -443,6 +450,7 @@ func receive_frame(frame: Variant) -> void:
 	var errors: Array = ContractLoader.validate("link_message", frame)
 	if not errors.is_empty():
 		push_error("link: frame rejected: %s" % str(errors))
+		_report_grant(frame, ContractLinkChecks.REASON_FRAME_INVALID)
 		return
 	_buffer.note_inbound(int(frame["seq"]))
 	var payload: Dictionary = frame["payload"]
@@ -466,9 +474,19 @@ func receive_frame(frame: Variant) -> void:
 			# Registered first, so the skill can fire the moment it is applied,
 			# and on every frame that carries one, whatever `apply_grant` says: a
 			# resend of a grant the ledger already holds heals a lost document.
+			var registered := true
 			if payload.has(ContractLinkChecks.GRANT_MOTIF_FIELD):
-				MotifCatalog.register_mined(payload[ContractLinkChecks.GRANT_MOTIF_FIELD])
-			SkillLedger.apply_grant(str(payload["actor"]), payload["skill"])
+				registered = MotifCatalog.register_mined(
+					payload[ContractLinkChecks.GRANT_MOTIF_FIELD]
+				)
+			var actor := str(payload["actor"])
+			SkillLedger.apply_grant(actor, payload["skill"])
+			# Read after the call, never off its return: `apply_grant` returns
+			# false for an already-held skill too, which is an applied resend.
+			var held := SkillLedger.has_skill_for(actor, str(payload["skill"]["id"]))
+			_report_grant(frame, ContractLinkChecks.grant_refusal_reason(held, registered))
+		ContractLinkChecks.TYPE_GRANT_REPORT:
+			push_error("link: the oracle does not send grant reports")
 		ContractLinkChecks.TYPE_EVENT:
 			push_error("link: the oracle does not send events")
 		ContractLinkChecks.TYPE_DEATH:
@@ -517,6 +535,31 @@ func receive_frame(frame: Variant) -> void:
 	# (api/link.py), and doing so here would ack-of-ack every accepted frame.
 	if frame["type"] != ContractLinkChecks.TYPE_ACK:
 		_buffer.enqueue(ContractLinkChecks.TYPE_ACK, {"seq": _buffer.last_ack()})
+
+
+## Enqueues the `grant_report` for one grant `frame` (#786): `refused` with
+## `reason`, or `applied` when `reason` is empty. Only when this game declares
+## `grant_report` and the frame names a grant; otherwise it does what it did
+## before. Validated before it is enqueued, as `EventSink` validates its sinks:
+## an off-contract report would close the socket with 1008 and, replayed by the
+## buffer, close-loop the link. It replays after a drop until an ack covers it,
+## ahead of the next hello, and needs no epoch: the oracle's matching is idempotent.
+func _report_grant(frame: Variant, reason: String) -> void:
+	if _buffer == null or not _capabilities.reports_grants():
+		return
+	var payload := ContractLinkChecks.grant_report_identity(frame)
+	if payload.is_empty():
+		return
+	if reason.is_empty():
+		payload["outcome"] = ContractLinkChecks.GRANT_REPORT_APPLIED
+	else:
+		payload["outcome"] = ContractLinkChecks.GRANT_REPORT_REFUSED
+		payload["reason"] = reason
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_GRANT_REPORT, payload)
+	if not errors.is_empty():
+		push_error("link: grant report rejected: %s" % str(errors))
+		return
+	_buffer.enqueue(ContractLinkChecks.TYPE_GRANT_REPORT, payload)
 
 
 ## Each taunt names its own body, so neither frame that carries them has an

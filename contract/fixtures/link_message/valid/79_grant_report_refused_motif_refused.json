@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle (#786): the skill applied but the game refused its mined motif document, so its trigger is unresolved",
+  "type": "grant_report",
+  "seq": 31,
+  "payload": {
+    "actor": "player:1",
+    "skill_id": "skill:mined-1",
+    "grant_seq": 12,
+    "outcome": "refused",
+    "reason": "motif_refused"
+  }
+}
