@@ -41,6 +41,9 @@ EVENT_DEFAULTS: dict[str, Any] = {
 BASE_INTERVAL_TICKS = 700
 """One turn's worth of ticks at speed 1.0: ``TimelineClock.BASE_INTERVAL_TICKS``."""
 
+LONG_GAP_MS = 400_000
+"""An idle gap long enough for a latched crossing's score to decay below ``threshold * RE_ARM_FACTOR``."""
+
 
 def make_ctx(**overrides: object) -> EventCtx:
     return EventCtx.model_validate(CTX_DEFAULTS | overrides)

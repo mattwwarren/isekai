@@ -42,7 +42,7 @@ from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import body_service, link_service, mining_service, offer_service
+from isekai_oracle.services import body_service, link_service, mining_service, offer_service, skill_service
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import (
     GATE_TIMEOUT_S,
@@ -355,6 +355,28 @@ class TestCandidateSelection:
         await _settle()
 
         assert [job.motif_id for job in await _jobs(session, "offer:held")] == [PARRY_THEN_STRIKE]
+
+    @pytest.mark.asyncio
+    async def test_it_takes_the_held_motifs_from_the_shared_skill_service_read(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        asked: list[str] = []
+
+        async def held_motif_ids(_session: AsyncSession, asked_actor: str) -> set[str]:
+            asked.append(asked_actor)
+            return {DODGE_THEN_STRIKE}
+
+        monkeypatch.setattr(skill_service, "held_motif_ids", held_motif_ids)
+        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:shared", prefetch=False)
+        await _settle()
+
+        assert [job.motif_id for job in await _jobs(session, "offer:shared")] == [PARRY_THEN_STRIKE]
+        assert asked == [actor]
 
     @pytest.mark.asyncio
     async def test_when_every_tracked_motif_is_granted_it_falls_back_to_the_verb_motif(

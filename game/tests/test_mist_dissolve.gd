@@ -257,7 +257,9 @@ func test_a_mist_death_and_a_plain_death_differ_only_in_the_fade_span() -> void:
 		assert_float(body.hp).is_equal(0.0)
 		assert_bool(body.is_targetable()).is_false()
 		assert_bool(_arena.game_over._dying_non_players.has(body)).is_true()
-		assert_int(body.collision_layer).is_equal(PhysicsLayers.ACTOR)
+		# A killed non-player stops blocking bodies at the killing blow, mist or
+		# plain; only the fade's span differs (#459, D-WALL).
+		assert_int(body.collision_layer).is_equal(0)
 	assert_int(_arena.now_tick()).is_equal(tick_before)
 	assert_array(_arena.turn_controller._turn_queue).is_equal(queue_before)
 

@@ -11,6 +11,7 @@ validator and the contract cannot disagree about which documents are moves.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 
@@ -812,12 +813,33 @@ class TestAnswerIsNeverOffered:
         assert isinstance(load_moves(stored).moves[1], Answer)
 
     @pytest.mark.parametrize("floor", range(6))
-    def test_an_answer_leaves_every_floors_view_unchanged(self, floor: int) -> None:
+    def test_an_answer_reaches_every_floors_view_beside_the_offered_moves(self, floor: int) -> None:
+        """RFC 0013 A5 (#803): the answer names no floor, so every floor's view carries it."""
         without = _moves(ROSTER, STANDING, _lean())
 
         with_answer = _moves(ROSTER, STANDING, _lean(), ANSWER)
 
-        assert floor_moves(with_answer, floor) == floor_moves(without, floor)
+        assert floor_moves(with_answer, floor) == dataclasses.replace(
+            floor_moves(without, floor), answer=Answer.model_validate(ANSWER)
+        )
+
+    @pytest.mark.parametrize("floor", range(3))
+    def test_an_answer_only_list_is_a_view_of_the_answer_alone(self, floor: int) -> None:
+        view = floor_moves(_moves(ANSWER), floor)
+
+        assert view == FloorMoves(answer=Answer.model_validate(ANSWER))
+        assert view != NO_MOVES
+
+    def test_a_list_with_no_answer_carries_none(self) -> None:
+        assert floor_moves(_moves(ROSTER), 0) == NO_MOVES
+        assert floor_moves(_moves(ROSTER), 3).answer is None
+
+    def test_of_two_answers_the_first_wins(self) -> None:
+        second = {**ANSWER, "verb": "block", "strength": 3}
+
+        view = floor_moves(_moves(ANSWER, second), 0)
+
+        assert view.answer == Answer.model_validate(ANSWER)
 
 
 class TestTheStoredAnswerReaders:

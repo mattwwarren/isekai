@@ -143,6 +143,37 @@ static func floor_fixture_paths() -> Array:
 	return paths
 
 
+## Every wall piece of a built floor that a `body_px` box walking straight from
+## `from` to `to` would hit, as world rects (#459). Walls are the `StaticBody2D`
+## pieces under `Walls/<group>/Piece<n>` that `FloorBuilder._draw_walls` makes,
+## each centred on its body's position with a `RectangleShape2D` the wall's size.
+## A tree edge's run is axis-aligned, both rooms sitting on the anchor's centre
+## line, so the box swept between the two centres is exactly the walk.
+static func wall_rects_crossed(
+	floor_root: Node2D, from: Vector2, to: Vector2, body_px: float
+) -> Array[Rect2]:
+	var swept := Rect2(from, Vector2.ZERO).expand(to).grow(body_px * 0.5)
+	var crossed: Array[Rect2] = []
+	var walls := floor_root.get_node_or_null("Walls")
+	if walls == null:
+		return crossed
+	for group: Node in walls.get_children():
+		for piece: Node in group.get_children():
+			var body := piece as StaticBody2D
+			if body == null:
+				continue
+			for child: Node in body.get_children():
+				var shape := child as CollisionShape2D
+				if shape == null or not shape.shape is RectangleShape2D:
+					continue
+				var size := (shape.shape as RectangleShape2D).size
+				var center := (group as Node2D).position + body.position
+				var rect := Rect2(center - size * 0.5, size)
+				if rect.intersects(swept):
+					crossed.append(rect)
+	return crossed
+
+
 ## `count` 4x4 rooms, ids `room:0` upward.
 static func _square_rooms(count: int) -> Array:
 	var rooms: Array = []

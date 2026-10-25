@@ -151,6 +151,18 @@ async def dormant_skill_ids(session: AsyncSession, actor: str) -> list[str]:
     return list(result.scalars().all())
 
 
+async def held_motif_ids(session: AsyncSession, actor: str) -> set[str]:
+    """The motifs the actor currently holds a skill from.
+
+    An offer never re-offers one (#773) and a crossing never re-grants one (RFC 0013 D-GRANT).
+    Every row counts, a dormant skill, an evolved child and a taught skill included, because each
+    records its source motif in ``motif_id``. A job still in flight is deliberately not counted:
+    held is a row, not an intention.
+    """
+    result = await session.execute(select(GrantedSkill.motif_id).where(col(GrantedSkill.actor) == actor))
+    return set(result.scalars().all())
+
+
 async def lineage_tree(
     session: AsyncSession, actor: str, *, skills: list[Skill] | None = None
 ) -> dict[str, list[str]]:

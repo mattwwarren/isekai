@@ -354,6 +354,9 @@ func _advance_death_fade(delta: float) -> void:
 		death_fade_elapsed_ms = 0.0
 		modulate.a = 1.0
 		return
+	# A client sees only the replicated hp drop, never the authority's death
+	# edge, so it releases the corpse here, on the first frame it is dead.
+	_release_corpse_collision()
 	death_fade_elapsed_ms += delta * 1000.0
 	modulate.a = 1.0 - clampf(death_fade_elapsed_ms / span, 0.0, 1.0)
 
@@ -605,7 +608,20 @@ func take_damage(
 		if self is PlayerActor:
 			_on_downed(killer_id)
 		else:
+			_release_corpse_collision()
 			_on_death()
+
+
+## A killed non-player stops being an obstacle on the killing blow (#459). Its
+## node lives on for the fade, which runs on the render clock; were the body
+## solid until the free, how long it blocked a walk would depend on the frame
+## rate (D-WALL), not on the turn it died (D-TURN). Only the layer is dropped,
+## the way `GuardedBody` drops its mask for a dodge. A player is never released:
+## its downed body stays where it fell (D-DOWNED). Idempotent.
+func _release_corpse_collision() -> void:
+	if self is PlayerActor:
+		return
+	collision_layer = 0
 
 
 ## Stamps `killing_blow`, on the authority only (D-AUTH). Read through the arena

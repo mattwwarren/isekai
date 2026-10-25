@@ -159,6 +159,62 @@ func test_a_killed_enemy_stays_in_the_tree_until_the_fade_elapses_then_frees() -
 	)
 
 
+## #459: a corpse that stays solid for its fade blocks bodies for as long as the
+## *render* clock takes to run 400ms, which is twice as many frames at 60 fps as
+## at 30, and a run's route then depended on the frame rate (D-WALL). A killed
+## non-player stops being an obstacle on the killing blow itself.
+func test_a_killed_enemy_stops_blocking_bodies_on_the_killing_blow() -> void:
+	await TestSupport.advance_one_physics_frame(self)
+	(
+		assert_bool(_hunter_blocked_by_enemy())
+		. override_failure_message("the fixture's living enemy never blocked the hunter")
+		. is_true()
+	)
+
+	_enemy.take_damage(_KILLING_BLOW, "player:1")
+
+	assert_float(_enemy.death_fade_elapsed_ms).is_equal(0.0)
+	(
+		assert_int(_enemy.collision_layer)
+		. override_failure_message("the corpse kept its collision layer past the killing blow")
+		. is_equal(0)
+	)
+	await TestSupport.advance_one_physics_frame(self)
+	(
+		assert_bool(_hunter_blocked_by_enemy())
+		. override_failure_message("a body still collided with the corpse")
+		. is_false()
+	)
+
+
+## Where the fade clock stands has no say in whether the corpse blocks: at its
+## start and just short of its end the answer is the same, so a frame rate that
+## runs the fade faster or slower cannot change a walk.
+func test_a_corpse_blocks_nothing_wherever_its_fade_clock_stands() -> void:
+	_enemy.take_damage(_KILLING_BLOW, "player:1")
+
+	for elapsed_ms: float in [0.0, _enemy.death_fade_ms() * 0.75]:
+		_enemy.death_fade_elapsed_ms = elapsed_ms
+		await TestSupport.advance_one_physics_frame(self)
+		(
+			assert_bool(is_instance_valid(_enemy))
+			. override_failure_message("the corpse was freed before its fade ran out")
+			. is_true()
+		)
+		(
+			assert_int(_enemy.collision_layer)
+			. override_failure_message("the corpse is solid at fade %.0fms" % elapsed_ms)
+			. is_equal(0)
+		)
+		(
+			assert_bool(_hunter_blocked_by_enemy())
+			. override_failure_message(
+				"a body collided with the corpse at fade %.0fms" % elapsed_ms
+			)
+			. is_false()
+		)
+
+
 ## A client receives the hp drop and runs the same local frame clock, but it is
 ## not the authority that handled the death and therefore never gets the
 ## authority's `_dying_non_players` append. The local sweep must discover that
@@ -316,6 +372,13 @@ func test_a_killed_anonymous_enemy_gets_no_last_words_text() -> void:
 		. override_failure_message("an anonymous death owes exactly one number and no line")
 		. is_equal([expected])
 	)
+
+
+## Whether the hunter, stepping straight through the doomed enemy's spot, would
+## hit something. `test_only`, so nothing moves.
+func _hunter_blocked_by_enemy() -> bool:
+	var through := _enemy.global_position - _hunter.global_position
+	return _hunter.move_and_collide(through * 2.0, true) != null
 
 
 func _record_death(payload: Dictionary) -> void:

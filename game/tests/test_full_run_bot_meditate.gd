@@ -10,9 +10,9 @@ extends GdUnitTestSuite
 ## Floor two, not floor zero: floor zero is the hub (`FloorTransitions.is_in_the_hub`),
 ## where meditation is allowed without a clear, so it could not tell a walk that
 ## waited for the clear from one that did not. Not floor one either: its stairs room
-## is out of the bot's reach today (#459, `stuck-navigating:room:5`), which would
-## fail every case that follows the meditation on to the stairs. Floor two's rooms
-## all sit on axis-aligned corridors, and its checkpoint (room:2) is a leaf off the
+## was out of the bot's reach when this suite was written (#459,
+## `stuck-navigating:room:5`). The suite stays on floor two because its rooms all
+## sit on axis-aligned corridors and its checkpoint (room:2) is a leaf off the
 ## entry room, so no route to the stairs crosses it by accident.
 ##
 ## `FullRunBot._finish()` calls `get_tree().quit()` unless `quit_on_finish` is
@@ -223,10 +223,11 @@ func _stand_on_floor(roster_dead: bool) -> void:
 	_player.global_position = _arena.floor_state.entry_room_center()
 
 
-## A persona stands on a room's centre and is a body the bot cannot walk through,
-## so on a bundled floor it parks the walk in the middle of a corridor. This suite
-## is about the walk to the checkpoint, not about navigating around the people of
-## the floor, so they are taken out; the hostiles are the cases' own business.
+## A persona stands on a room's centre, a body in the bot's way. The bot detours
+## round a lone body only up to a bound (`FullRunBot.DETOUR_SIDESTEPS_MAX`), and
+## this suite is about the walk to the checkpoint, not about navigating around the
+## people of the floor, so they are still taken out; the hostiles are the cases'
+## own business.
 func _remove_the_personas() -> void:
 	for child in _arena.actors.get_children():
 		if child is NPCSquare:

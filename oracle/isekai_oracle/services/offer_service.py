@@ -47,12 +47,11 @@ from isekai_oracle.models.invention_job import (
     InventionJob,
     JobStatus,
 )
-from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.motifs.selection import select_candidates
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, motif_tracker_service
+from isekai_oracle.services import credit_service, link_service, motif_tracker_service, skill_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -494,7 +493,7 @@ async def _select_candidates(session: AsyncSession, actor: str) -> list[tuple[st
     it skips held motifs too. A binary switch, not a per-slot top-up: a fresh
     actor is the case the fallback exists for.
     """
-    granted = await _granted_motif_ids(session, actor)
+    granted = await skill_service.held_motif_ids(session, actor)
     picked = select_candidates(
         await motif_tracker_service.scores_for(session, actor),
         await _motif_index(session),
@@ -513,12 +512,6 @@ async def _select_candidates(session: AsyncSession, actor: str) -> list[tuple[st
         seen.add(motif_id)
         picked.append((motif_id, 0.0))
     return picked
-
-
-async def _granted_motif_ids(session: AsyncSession, actor: str) -> set[str]:
-    """The motifs the actor currently holds a skill from, which an offer never re-offers (#773)."""
-    result = await session.execute(select(GrantedSkill.motif_id).where(col(GrantedSkill.actor) == actor))
-    return set(result.scalars().all())
 
 
 @cache

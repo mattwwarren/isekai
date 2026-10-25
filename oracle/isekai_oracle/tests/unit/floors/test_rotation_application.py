@@ -5,7 +5,9 @@
 draws generation already makes: a floor no move names builds byte for byte
 what it built before (``test_rotation_zero_golden.py`` pins rotation zero).
 A ``lean`` (D-LEAN in ARCHITECTURE.md) sets the
-document's ``ambient`` and ``resilience`` and draws nothing.
+document's ``ambient`` and ``resilience`` and draws nothing. The world's
+``answer`` (RFC 0013 A5) tilts and raises the hostiles and the boss, and only
+under the producer gate; ``test_answer_application.py`` pins it in full.
 """
 
 from __future__ import annotations
@@ -14,8 +16,9 @@ import math
 
 import pytest
 
-from isekai_oracle.contract.common import ActorKind, DamageType
+from isekai_oracle.contract.common import ActorKind, DamageType, Verb
 from isekai_oracle.contract.floor import Ambient, Floor, Persona, Spawn
+from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.floors import curves, document, layout, roster, rumors
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.fill import fill_missing_fields
@@ -152,11 +155,78 @@ class TestGeneratePersonasWithLineages:
         assert _generate(("Oreni",)) == _generate(("Oreni",))
 
 
-def _grown(source: RecordedPersonaSource, moves: FloorMoves) -> Floor:
-    """``_build_remembered``'s floor at rotation one with no record, built with ``moves``."""
+def _grown(
+    source: RecordedPersonaSource, moves: FloorMoves, *, stat_blocks: bool = False, floor: int = FLOOR
+) -> Floor:
+    """``_build_remembered``'s floor at rotation one with no record, built with ``moves``.
+
+    ``stat_blocks`` is the producer gate (``ISEKAI_SPAWN_ATTRIBUTES``): an
+    answer applies only with it on (RFC 0013 A5, R1).
+    """
     return document.build_remembered_floor_document(
-        personas_module.MintContext(FLOOR, SEED, ROTATION), WORLD, source, None, moves=moves
+        personas_module.MintContext(floor, SEED, ROTATION, stat_blocks), WORLD, source, None, moves=moves
     )
+
+
+CON_HEAT = Answer(op="answer", verb=Verb.STRIKE, attribute="con", strength=3, damage_type=DamageType.HEAT)
+"""A typed answer at full strength: a con raise and a heat raise (RFC 0013 A5)."""
+ANSWER_BOSS_FLOOR = 10
+
+
+def _hostiles_of(document: Floor) -> list[Spawn]:
+    return [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+
+
+class TestAnAnswerOnTheBuiltFloor:
+    """RFC 0013 A5 (#803): the answer moves the hostiles and the boss only, and only under the gate."""
+
+    @pytest.mark.parametrize("floor", [FLOOR, ANSWER_BOSS_FLOOR])
+    def test_it_changes_the_hostiles_and_the_boss_and_nothing_else(
+        self, source: RecordedPersonaSource, floor: int
+    ) -> None:
+        plain = _grown(source, FloorMoves(), stat_blocks=True, floor=floor)
+
+        answered = _grown(source, FloorMoves(answer=CON_HEAT), stat_blocks=True, floor=floor)
+
+        assert _hostiles_of(answered) != _hostiles_of(plain)
+        assert [spawn.room for spawn in _hostiles_of(answered)] == [spawn.room for spawn in _hostiles_of(plain)]
+        assert [spawn.count for spawn in _hostiles_of(answered)] == [spawn.count for spawn in _hostiles_of(plain)]
+        assert [spawn.telegraph_tier for spawn in _hostiles_of(answered)] == [
+            spawn.telegraph_tier for spawn in _hostiles_of(plain)
+        ]
+        assert (answered.rooms, answered.edges, answered.personas, answered.rumors, answered.events) == (
+            plain.rooms,
+            plain.edges,
+            plain.personas,
+            plain.rumors,
+            plain.events,
+        )
+        assert [spawn for spawn in answered.spawns if spawn.actor_kind is ActorKind.NEUTRAL] == [
+            spawn for spawn in plain.spawns if spawn.actor_kind is ActorKind.NEUTRAL
+        ]
+        for spawn in _hostiles_of(answered):
+            assert spawn.resist is not None
+            assert DamageType.HEAT in spawn.resist
+        if curves.is_boss_floor(floor):
+            assert answered.boss is not None
+            assert plain.boss is not None
+            assert answered.boss.archetype == plain.boss.archetype
+            assert answered.boss != plain.boss
+
+    def test_it_composes_with_a_shift(self, source: RecordedPersonaSource) -> None:
+        answered = _grown(source, FloorMoves(answer=CON_HEAT), stat_blocks=True)
+
+        both = _grown(source, FloorMoves(shift=0.2, answer=CON_HEAT), stat_blocks=True)
+
+        assert _hostiles_of(both) == roster.apply_roster_shift(_hostiles_of(answered), 0.2)
+        assert both.personas == answered.personas
+
+    def test_with_the_gate_off_it_changes_nothing(self, source: RecordedPersonaSource) -> None:
+        plain = _grown(source, FloorMoves(shift=0.2))
+
+        answered = _grown(source, FloorMoves(shift=0.2, answer=CON_HEAT))
+
+        assert answered.model_dump(mode="json") == plain.model_dump(mode="json")
 
 
 class TestTheBuiltFloor:

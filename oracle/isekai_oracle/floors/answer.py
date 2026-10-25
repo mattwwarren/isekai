@@ -24,7 +24,11 @@ record: ``run_record.load`` checks only the shape) is skipped, never raised on.
 One answer slot per world. A fresh derivation replaces the previous answer
 whole; with none, the previous is carried as the same move one strength step
 weaker, and dropped at zero (``next_answer``). ``floors.turn`` calls this at a
-run's death close and stores the result; A5 owns what a floor does with it.
+run's death close and stores the result. A floor generated afterward in that
+rotation, floor 0 included, applies it under ``ISEKAI_SPAWN_ATTRIBUTES``
+(RFC 0013 A5): its chambers' archetypes tilt toward the answered attribute,
+and its hostiles and boss gain that attribute and, typed, that resistance
+(``roster.generate_roster``, ``stat_block.apply_answer``).
 
 Pure: no I/O, no model call (D-LLM), no service import.
 """

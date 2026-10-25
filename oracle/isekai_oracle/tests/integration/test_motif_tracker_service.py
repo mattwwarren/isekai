@@ -30,14 +30,13 @@ from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing, MotifTracker
 from isekai_oracle.services import actor_window_service
 from isekai_oracle.services.motif_tracker_service import highest_crossed, load_all, scores_for, write_through
-from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.events import LONG_GAP_MS, make_ctx, make_event
 from isekai_oracle.tests.integration.conftest import ForUpdateCounter
 
 CROWD = "crowd_intimidate"
 CROWD_THRESHOLD = 6.0
 HITS_TO_CROSS = 7
 STEP_MS = 1000
-LONG_GAP_MS = 400_000
 
 REPLAY_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "motif_replay"
 # The recorded stream's first eighteen events are nine parry/strike pairs for

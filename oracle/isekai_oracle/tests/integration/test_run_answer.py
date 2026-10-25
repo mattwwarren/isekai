@@ -26,7 +26,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.common import ActorKind, DamageType, Verb
+from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, Floor
 from isekai_oracle.contract.link_message import RunEndReason
 from isekai_oracle.contract.rotation import Answer, Rotation
 from isekai_oracle.core.config import settings
@@ -34,8 +35,10 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import Fact, RunRecord, VerbUsed
 from isekai_oracle.floors import answer as answer_module
 from isekai_oracle.floors import service as floor_service
-from isekai_oracle.floors import turn
-from isekai_oracle.floors.rotation_moves import StoredMoves, dump_moves, load_moves
+from isekai_oracle.floors import stat_block, turn
+from isekai_oracle.floors.document import build_remembered_floor_document
+from isekai_oracle.floors.personas import MintContext
+from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves, StoredMoves, dump_moves, load_moves
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.models.model_call import ModelCall
@@ -54,6 +57,7 @@ from isekai_oracle.tests.integration.conftest import (
     KILLER,
     commit_world_record,
     die,
+    floor_row,
     run_ended_payload,
     run_row,
     seed_run,
@@ -320,7 +324,7 @@ class TestTheAnswerAndTheModelsMoves:
     async def test_a_floor_under_an_answer_only_rotation_serves_with_no_unapplied_warning(
         self, session: AsyncSession
     ) -> None:
-        """Floor 1, not floor 0: floor 0 never reads stored moves, so it would prove nothing about an answer."""
+        """Floor 1, generated after the close; ``TestTheAnswerReachesFloorZero`` covers floor 0."""
         await die(session, RUN, record=_record(STAIR, CORE_FACTS))
         assert await turn.stored_moves(session, WORLD, 1) == (CORE_ANSWER,)
 
@@ -329,6 +333,76 @@ class TestTheAnswerAndTheModelsMoves:
 
         assert document.floor == 1
         assert "rotation_moves_unapplied" not in logged_events(records)
+
+
+async def _expected_floor_zero(session: AsyncSession, moves: FloorMoves, *, stat_blocks: bool = True) -> Floor:
+    """Floor 0 of rotation one as the close builds it, from the same builder, record and gate, with ``moves``.
+
+    Module-local, like ``test_rotation_generation.py``'s ``_answered``: this
+    one builds floor 0 of the suite's one world turned by ``die``, that one a
+    deeper floor of a ``unique_world`` turned by ``touched_record``.
+    """
+    previous = await turn.previous_run(session, WORLD, 1)
+    return build_remembered_floor_document(
+        MintContext(0, floor_service.seed_for_rotation(floor_service.seed_for_world(WORLD), 1), 1, stat_blocks),
+        WORLD,
+        floor_service.default_persona_source(),
+        previous,
+        moves=moves,
+    )
+
+
+class TestTheAnswerReachesFloorZero:
+    """RFC 0013 A5 (#803): the close stores the answer before it builds the next rotation's floor 0, which takes it.
+
+    Under the producer gate only (R1): with ``ISEKAI_SPAWN_ATTRIBUTES`` off the
+    floor is the one built with no moves at all.
+    """
+
+    @pytest.mark.usefixtures("spawn_attributes_on")
+    async def test_floor_zero_carries_the_raised_attribute_and_resistance(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked = _forbid_model_clients(monkeypatch)
+
+        await die(session, RUN, record=_record(STAIR, CORE_FACTS))
+
+        row = await floor_row(session, WORLD, 0, 1)
+        assert row is not None
+        floor_zero = Floor.model_validate(row.document)
+        assert floor_zero == await _expected_floor_zero(session, FloorMoves(answer=CORE_ANSWER))
+        assert floor_zero != await _expected_floor_zero(session, NO_MOVES)
+        seed = floor_service.seed_for_rotation(floor_service.seed_for_world(WORLD), 1)
+        hostiles = [spawn for spawn in floor_zero.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+        assert hostiles
+        for spawn in hostiles:
+            plain = stat_block.hostile_fields(seed, 0, spawn.room, spawn.archetype)
+            assert spawn.attributes is not None
+            assert spawn.resist is not None
+            assert spawn.attributes.con == min(
+                ATTRIBUTE_SCALE_MAX, plain["attributes"].con + stat_block.ANSWER_ATTRIBUTE_STEP * CORE_ANSWER.strength
+            )
+            assert (
+                spawn.resist[DamageType.SHOCK]
+                == plain.get("resist", {}).get(DamageType.SHOCK, 0.0)
+                + stat_block.ANSWER_RESIST_STEP * CORE_ANSWER.strength
+            )
+        assert asked == []
+
+    @pytest.mark.usefixtures("spawn_attributes_off")
+    async def test_with_the_gate_off_floor_zero_is_the_floor_with_no_moves(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked = _forbid_model_clients(monkeypatch)
+
+        await die(session, RUN, record=_record(STAIR, CORE_FACTS))
+
+        assert await turn.stored_moves(session, WORLD, 1) == (CORE_ANSWER,)
+        row = await floor_row(session, WORLD, 0, 1)
+        assert row is not None
+        expected = await _expected_floor_zero(session, NO_MOVES, stat_blocks=False)
+        assert row.document == expected.model_dump(mode="json")
+        assert asked == []
 
 
 async def _assert_close_committed(session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]) -> None:

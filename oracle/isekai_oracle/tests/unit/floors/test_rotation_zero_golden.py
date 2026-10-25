@@ -19,9 +19,12 @@ import re
 import pytest
 
 from isekai_oracle.contract import validate
+from isekai_oracle.contract.common import DamageType, Verb
+from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.personas import MintContext
+from isekai_oracle.floors.rotation_moves import FloorMoves
 from isekai_oracle.tests.helpers.stat_blocks import strip_stat_blocks
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
@@ -55,6 +58,32 @@ def test_rotation_zero_builds_the_golden_document(floor: int, golden: str) -> No
     check = validate.check_document("floor", dump)
     assert check.schema_valid, check.detail
     assert check.pydantic_valid, check.detail
+
+
+@pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_BUILD_DIGESTS.items()))
+def test_a_view_with_no_answer_builds_the_golden_document(floor: int, golden: str) -> None:
+    """RFC 0013 A5: ``FloorMoves.answer`` defaulting to ``None`` moves no byte."""
+    document = build_remembered_floor_document(
+        MintContext(floor, SEED, 0), WORLD, RecordedPersonaSource(), None, moves=FloorMoves(answer=None)
+    )
+
+    assert _digest(document.model_dump(mode="json")) == golden
+
+
+@pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_BUILD_DIGESTS.items()))
+def test_a_gate_off_answer_builds_the_golden_document(floor: int, golden: str) -> None:
+    """R1: with ``ISEKAI_SPAWN_ATTRIBUTES`` off no part of the answer applies, so the golden bytes survive it."""
+    answer = Answer(op="answer", verb=Verb.STRIKE, attribute="con", strength=3, damage_type=DamageType.HEAT)
+
+    document = build_remembered_floor_document(
+        MintContext(floor, SEED, 0, stat_blocks=False),
+        WORLD,
+        RecordedPersonaSource(),
+        None,
+        moves=FloorMoves(answer=answer),
+    )
+
+    assert _digest(document.model_dump(mode="json")) == golden
 
 
 @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_BUILD_DIGESTS.items()))

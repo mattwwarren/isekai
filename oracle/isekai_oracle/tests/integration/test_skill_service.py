@@ -388,6 +388,66 @@ class TestProficienciesFor:
         assert await skill_service.proficiencies_for(session, "player:nobody") == []
 
 
+class TestHeldMotifIds:
+    """``held_motif_ids``: the motifs an actor currently holds a skill from (#773, #783).
+
+    One definition for two readers: a level-up offer never re-offers a held motif and a crossing never
+    re-grants one (RFC 0013 D-GRANT).
+    """
+
+    @pytest.mark.asyncio
+    async def test_an_actor_holding_nothing_holds_no_motif(self, session: AsyncSession) -> None:
+        assert await skill_service.held_motif_ids(session, "player:nobody") == set()
+
+    @pytest.mark.asyncio
+    async def test_it_returns_the_actors_motifs_and_not_another_actors(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:held", motif_id=GRANTABLE_MOTIF)
+        await grant_skill("player:not-held", motif_id=OTHER_MOTIF)
+
+        assert await skill_service.held_motif_ids(session, "player:held") == {GRANTABLE_MOTIF}
+
+    @pytest.mark.asyncio
+    async def test_a_dormant_skill_still_counts(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+        await grant_skill("player:dormant", motif_id=GRANTABLE_MOTIF, dormant=True)
+
+        assert await skill_service.held_motif_ids(session, "player:dormant") == {GRANTABLE_MOTIF}
+
+    @pytest.mark.asyncio
+    async def test_an_evolved_child_and_its_parent_share_one_motif(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:evolved", id="skill:parent", motif_id=GRANTABLE_MOTIF)
+        await grant_skill("player:evolved", id="skill:child", lineage=["skill:parent"], motif_id=GRANTABLE_MOTIF)
+
+        assert await skill_service.held_motif_ids(session, "player:evolved") == {GRANTABLE_MOTIF}
+
+    @pytest.mark.asyncio
+    async def test_two_skills_on_one_motif_are_one_id_and_a_second_motif_adds_one(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:two", motif_id=GRANTABLE_MOTIF)
+        await grant_skill("player:two", motif_id=GRANTABLE_MOTIF)
+        assert await skill_service.held_motif_ids(session, "player:two") == {GRANTABLE_MOTIF}
+
+        await grant_skill("player:two", motif_id=OTHER_MOTIF)
+
+        assert await skill_service.held_motif_ids(session, "player:two") == {GRANTABLE_MOTIF, OTHER_MOTIF}
+
+    @pytest.mark.asyncio
+    async def test_a_death_that_keeps_nothing_empties_the_set(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = "player:held-death"
+        await grant_skill(actor, motif_id=GRANTABLE_MOTIF)
+        assert await skill_service.held_motif_ids(session, actor) == {GRANTABLE_MOTIF}
+
+        await skill_service.apply_player_death(session, death(actor), replay_key="replay:held-death:1")
+
+        assert await skill_service.held_motif_ids(session, actor) == set()
+
+
 class TestSkillsForAndLineageTree:
     @pytest.mark.asyncio
     async def test_skills_for_returns_only_that_actors_rows(
