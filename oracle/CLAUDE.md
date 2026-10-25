@@ -69,6 +69,39 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   Socket.IO for browsers" is satisfied by adding none until the tree viewer
   needs one.
 
+## Deployment model
+
+One oracle process serves one world, and the database holds only that world
+(D-WHEEL: "A world is the oracle instance's one world"). `settings.world_id`
+(`ISEKAI_WORLD_ID`, default `world-1`) names it, and `core/worlds.py`'s
+`require_known_world` and the link in `api/link.py` refuse any other name. There
+are no tenants. The template's `core/tenants`, `api/organizations` and
+`api/memberships` remain, but `TenantIsolationMiddleware` is not installed in
+`main.py`, the game routes are exempt from it, and the only tables with an
+`organization_id` are the template's `document` and `membership`. So:
+
+- A migration runs over the whole database by design; `a6d3f9c1b724` and
+  `b3f1e6d20a47` scan whole tables and update by row id, and the later ones
+  take an operator actor allowlist, never a tenant. An operator's actor
+  allowlist or dry run in a migration is a data-safety control, not a tenant
+  scope.
+- A setting that changes generated floors, `ISEKAI_SPAWN_ATTRIBUTES` above all,
+  is a per-process deployment switch, not a per-tenant rollout.
+- Per-tenant gating, tenant allowlists and tenant-scoped shadow modes are not
+  applicable. A finding that asks for one is settled by citing this section.
+  Dry runs, audit rows and rollback paths that do not depend on a tenant still
+  apply.
+- The mixed-version risk is between the game build and the oracle build. The
+  reader-first deploy order covers it: the oracle on every instance first,
+  then installed game builds (`contract/README.md`, "Capabilities on hello",
+  "Rolling deploy"; "Floors" below).
+
+Two Settings entries, `ISEKAI_TYPED_EFFECTS` and `ISEKAI_SHAPE_EFFECTS`, still
+say to keep the flag off in production "until tenant routing" or "tenant-scoped
+rollout" is enforced. That is a standing condition on those two dev-only flags,
+unchanged here, and it does not make tenant gating a requirement for any other
+change.
+
 ## Module map
 
 - `api/` — FastAPI routers (admin, documents, floors, health, link, memberships, organizations, ping, users)
