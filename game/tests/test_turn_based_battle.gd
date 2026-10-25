@@ -495,7 +495,7 @@ func test_a_turn_based_break_still_announces_and_marks() -> void:
 
 	assert_str(_enemy.will_break_state).is_equal("yield")
 	(
-		assert_array(_floating_texts())
+		assert_array(LedgerSupport.floating_texts())
 		. override_failure_message("a break driven through the turn panel announces like any other")
 		. contains(["Vaine yields"])
 	)
@@ -657,13 +657,6 @@ func _ids(bodies: Array[EnemySquare]) -> Array:
 func _button_text(menu: BattleActionMenu, verb: String) -> String:
 	var button := menu._buttons.get(verb) as Button
 	return "" if button == null else button.text
-
-
-func _floating_texts() -> Array:
-	var texts: Array = []
-	for label in DamageNumbers.live_labels():
-		texts.append(label.text)
-	return texts
 
 
 func _settle() -> void:
