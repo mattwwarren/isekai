@@ -44,6 +44,11 @@ var _prev_parry_at_ms := 0
 var _prev_mana_gate_fail_at_ms := 0
 var _prev_death_words_stamp_at_ms := 0
 var _prev_rest_at_ms := 0
+## The authority's mist verdict as last seen (RFC 0013 B3). Seeded in `_ready`
+## like the rest, so a late joiner handed a body already dissolving does not
+## replay a dissolve it missed.
+var _prev_dissolves_to_mist := false
+var _mist: MistDissolve = null
 
 ## Wall-clock deadlines, the same convention the guard windows use. Kept as two
 ## independent pairs because R4 keeps the two channels apart: a strike whitens
@@ -74,6 +79,7 @@ func _ready() -> void:
 	_prev_mana_gate_fail_at_ms = _actor.last_mana_gate_fail_at_ms
 	_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 	_prev_rest_at_ms = _actor.last_rest_at_ms
+	_prev_dissolves_to_mist = _actor.dissolves_to_mist
 
 
 func _process(_delta: float) -> void:
@@ -95,6 +101,10 @@ func _process(_delta: float) -> void:
 	if _actor.last_rest_at_ms != _prev_rest_at_ms:
 		_prev_rest_at_ms = _actor.last_rest_at_ms
 		_say_rested()
+	if _actor.dissolves_to_mist != _prev_dissolves_to_mist:
+		_prev_dissolves_to_mist = _actor.dissolves_to_mist
+		if _actor.dissolves_to_mist:
+			_spawn_mist()
 	if hp_drop > 0.0:
 		_on_struck(hp_drop)
 	elif will_drop > 0.0:
@@ -145,6 +155,28 @@ func is_camera_shaking() -> bool:
 
 func camera_shake_magnitude_px() -> float:
 	return _camera_shake_px
+
+
+## The dissolve this body is playing, or null: none spawned, already freed, or
+## on its way out. Liveness inline, the shape `VerbTelegraphComponent._is_live`
+## reads, since that helper is private to its own class.
+func active_mist() -> MistDissolve:
+	if _mist == null or not is_instance_valid(_mist) or _mist.is_queued_for_deletion():
+		return null
+	return _mist
+
+
+## The authority's verdict reached this peer (RFC 0013 B3): the body breaks into
+## mist on top of its own fade. A headless server draws nothing.
+func _spawn_mist() -> void:
+	if HitStop.is_headless_server() or active_mist() != null:
+		return
+	var mist := MistDissolve.new()
+	mist.owner_actor = _actor
+	mist.half_extent_px = _actor.half_extent()
+	mist.color = MistDissolve.color_for(_actor)
+	_actor.add_child(mist)
+	_mist = mist
 
 
 func _say_last_words() -> void:

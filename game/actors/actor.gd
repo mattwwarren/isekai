@@ -158,6 +158,11 @@ var death_words_stamp_at_ms := 0
 ## the alpha calculation and Arena's cleanup sweep so capture mode and real time
 ## agree on when the body disappears.
 var death_fade_elapsed_ms := 0.0
+## The authority's verdict that this body dissolves to mist (RFC 0013 B3,
+## D-OVERKILL), stamped by `GameOverFlow.handle_death` at the killing blow and
+## replicated so every drawing peer plays it; the overkill it was decided from
+## is not (D-AUTH). Presentation only: it lengthens the fade and nothing else.
+var dissolves_to_mist := false
 
 ## The verb-telegraphy breadcrumbs, replicated for the same reason
 ## `last_hit_from_position` is: the visuals are drawn on every peer, and a verb
@@ -322,9 +327,12 @@ func _process(delta: float) -> void:
 	_update_bars()
 
 
-## Non-player bodies fade before Arena frees them. Players override this with
-## zero because their corpse remains visible through the death beat.
+## Non-player bodies fade before Arena frees them, a mist body over the longer
+## dissolve. Players override this with zero because their corpse remains
+## visible through the death beat.
 func death_fade_ms() -> float:
+	if dissolves_to_mist:
+		return float(GameOverFlow.MIST_DISSOLVE_MS)
 	return float(GameOverFlow.NPC_DEATH_FADE_MS)
 
 
@@ -598,7 +606,7 @@ func _measure_killing_blow(
 	var arena := Arena.containing(self)
 	if arena != null and not arena.is_multiplayer_authority():
 		return
-	killing_blow = KillingBlow.measure(amount, hp_before, blow_verb, blow_type)
+	killing_blow = KillingBlow.measure(amount, hp_before, blow_verb, blow_type, hp_max)
 
 
 ## The one edge, not the state: a body already at zero being hit again is not a

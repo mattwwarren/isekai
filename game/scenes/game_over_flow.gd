@@ -16,6 +16,10 @@ extends Node
 const DEATH_DELAY_MS := 1500
 ## How long a fallen enemy or NPC remains in the room while fading.
 const NPC_DEATH_FADE_MS := 400
+## The same, for a body that dissolves to mist (RFC 0013 B3): a little longer, so
+## the motes have room to drift. Presentation only; the corpse is off the target
+## set from the killing blow either way.
+const MIST_DISSOLVE_MS := 600
 const GAME_OVER_NO_SACRIFICE := "There is nothing left to sacrifice."
 const GAME_OVER_LET_GO := "The last one standing let go."
 ## A run every body ended alive, by going back up (D-RETURN, RFC 0008 B3).
@@ -240,6 +244,10 @@ func _let_go(player: PlayerActor, kept: PackedStringArray, bought: bool) -> void
 ## rather than to spread the arena's own state across two subtypes. A non-player
 ## arrives here at the killing blow itself, inside `Actor.take_damage`, since it
 ## has no downed state (D-BRAVEST); a player arrives out of its downed state.
+##
+## A non-player's mist verdict (RFC 0013 B3) is stamped last, after every
+## gameplay consequence above it has fired: the mist is presentation only and
+## changes neither the death, the record, the clock nor the turn queue.
 func handle_death(actor: Actor) -> void:
 	var arena := _arena()
 	if not arena.is_multiplayer_authority() or actor == null:
@@ -253,6 +261,7 @@ func handle_death(actor: Actor) -> void:
 		_report_persona_death(actor)
 		if not actor.persona_text.is_empty():
 			actor.death_words_stamp_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
+		_mark_mist(actor)
 		_dying_non_players.append(actor)
 		return
 	var player := actor as PlayerActor
@@ -507,6 +516,30 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 		player.is_dead = false
 	arena.corpse_ledger.mark_respawned(player)
 	arena._cancel_run_event_for_peer(player.owner_peer_id)
+
+
+## Stamps the authority's mist verdict (RFC 0013 B3, D-OVERKILL) on a body that
+## has just died, for its replication config to carry to every peer. One bool:
+## the overkill it was decided from stays here (D-AUTH).
+func _mark_mist(actor: Actor) -> void:
+	actor.dissolves_to_mist = _may_mist(actor)
+
+
+## An ordinary hostile `EnemySquare` (floor five's bravest is one) whose killing
+## blow was its first hit, from full HP, at or above the threshold
+## (`KillingBlow.dissolves_to_mist`). Never a boss, a persona-backed body or a
+## hazard kill: the mist shows the player's power, not the floor's. Only an
+## `EnemySquare` can mist, so only `enemy_square.tscn` replicates the verdict.
+func _may_mist(actor: Actor) -> bool:
+	return (
+		actor is EnemySquare
+		and actor.disposition_kind() == Actor.DISPOSITION_HOSTILE
+		and actor.persona_id.is_empty()
+		and actor.actor_id != FloorSpawner.BOSS_ACTOR_ID
+		and not HazardTick.is_source(actor.last_killer_id)
+		and actor.killing_blow != null
+		and actor.killing_blow.dissolves_to_mist()
+	)
 
 
 func _sweep_finished_fades() -> void:
