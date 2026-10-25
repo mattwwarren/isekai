@@ -98,7 +98,7 @@ func test_the_capabilities_match_the_schema() -> void:
 	var enum_members: Array = schema["$defs"]["capability"]["enum"]
 	assert_array(ContractLinkChecks.LINK_CAPABILITIES).is_equal(enum_members)
 	assert_array(ContractLinkChecks.LINK_CAPABILITIES).is_equal(
-		["shape_effect", "world_shaped", "mined_motif", "skill_proficiency"]
+		["shape_effect", "world_shaped", "mined_motif", "skill_proficiency", "grant_report"]
 	)
 	var field: Dictionary = schema["$defs"]["hello"]["properties"]["capabilities"]
 	assert_int(int(field["minItems"])).is_equal(1)
@@ -110,6 +110,8 @@ func test_the_capabilities_match_the_schema() -> void:
 		assert_array(enum_members).contains([LinkCapabilities.REQUIRES[frame_type]])
 
 
+## `grant_report` (#786) is declared and gated by nothing: it says what the
+## game sends, and an oracle that predates it refuses the whole hello.
 func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_shaped() -> void:
 	(
 		assert_array(LinkCapabilities.ADVERTISED)
@@ -118,9 +120,11 @@ func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_sha
 				ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
 				ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 				ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
+				ContractLinkChecks.CAPABILITY_GRANT_REPORT,
 			]
 		)
 	)
+	assert_bool(LinkCapabilities.new().reports_grants()).is_true()
 	assert_dict(LinkCapabilities.REQUIRES).is_equal(
 		{ContractLinkChecks.TYPE_WORLD_SHAPED: ContractLinkChecks.CAPABILITY_WORLD_SHAPED}
 	)
