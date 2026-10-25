@@ -73,10 +73,16 @@ const _CAPTURE_FPS := 30
 ## land, and the dim to lift.
 const _DEATH_TAIL_MARGIN_FRAMES := 45
 ## The same tail for an enemy/NPC death fade, so a capture can show the body
-## leaving rather than stopping at the killing frame.
+## leaving rather than stopping at the killing frame. Sized for the longer of
+## the plain fade and the mist dissolve (RFC 0013 B3), so either shows whole.
 const _KILL_TAIL_FRAMES := (
-	GameOverFlow.NPC_DEATH_FADE_MS * _CAPTURE_FPS / 1000 + _DEATH_TAIL_MARGIN_FRAMES
+	maxi(GameOverFlow.NPC_DEATH_FADE_MS, GameOverFlow.MIST_DISSOLVE_MS) * _CAPTURE_FPS / 1000
+	+ _DEATH_TAIL_MARGIN_FRAMES
 )
+## What `_kill_enemy` deals, as a multiple of the target's `hp_max`, unless
+## `--kill-enemy-overkill=` names another. Below `KillingBlow.MIST_OVERKILL_THRESHOLD`,
+## so every existing `--kill-enemy-frame=` capture stays a plain fade.
+const _DEFAULT_KILL_ENEMY_OVERKILL := 2.0
 ## The bounded fallback (D-AUTH) for a scripted death whose resolution is
 ## never observed -- `_death_has_resolved()` stays false for the whole run, so
 ## nothing ever latches `_death_resolved_at_frame`. 600 frames is 20s @ 30fps,
@@ -247,6 +253,9 @@ var _downings_started: int = 0
 ## Frame to kill the nearest enemy on, or -1. Opt-in for capturing the room's
 ## non-player fade and persona last-words path.
 var _kill_enemy_frame: int = -1
+## The multiple of `hp_max` that kill deals (#801): `--kill-enemy-overkill=4`
+## one-shots a full-HP hollow above the mist threshold.
+var _kill_enemy_overkill := _DEFAULT_KILL_ENEMY_OVERKILL
 ## The `--bot=` value, or empty for no bot (#338). Arbitrates who owns
 ## scripted downed-panel input: `full_run_bot.gd` presses
 ## `request_downed_action` on every frame a body it drives is downed,
@@ -299,6 +308,8 @@ func _ready() -> void:
 			_downings_target = downings_from_argument(argument)
 		elif argument.begins_with("--kill-enemy-frame="):
 			_kill_enemy_frame = argument.trim_prefix("--kill-enemy-frame=").to_int()
+		elif argument.begins_with("--kill-enemy-overkill="):
+			_kill_enemy_overkill = kill_enemy_overkill_from_argument(argument)
 		elif argument.begins_with("--bot="):
 			_bot_name = argument.trim_prefix("--bot=")
 		elif argument.begins_with("--downed-options="):
@@ -388,6 +399,15 @@ static func downings_from_argument(argument: String) -> int:
 		return 1
 	var count := argument.trim_prefix("--downings=").to_int()
 	return count if count > 0 else 1
+
+
+## The multiple `--kill-enemy-overkill=X` names, or 2.0 for any other argument
+## or a missing, zero or negative value. Pure, like `downings_from_argument`.
+static func kill_enemy_overkill_from_argument(argument: String) -> float:
+	if not argument.begins_with("--kill-enemy-overkill="):
+		return _DEFAULT_KILL_ENEMY_OVERKILL
+	var multiple := argument.trim_prefix("--kill-enemy-overkill=").to_float()
+	return multiple if multiple > 0.0 else _DEFAULT_KILL_ENEMY_OVERKILL
 
 
 func _process(_delta: float) -> void:
@@ -841,15 +861,15 @@ func _kill_player() -> bool:
 
 
 ## The same real chain against the first hollow on the floor: HP feedback,
-## persona last words when applicable, fade, and final cleanup all happen in
-## the captured frames.
+## persona last words when applicable, fade or mist, and final cleanup all
+## happen in the captured frames.
 func _kill_enemy() -> void:
 	var found := get_tree().root.find_children("*", "EnemySquare", true, false)
 	if found.is_empty():
 		push_warning("play: no EnemySquare to kill at frame %d" % _frame)
 		return
 	var enemy: EnemySquare = found[0]
-	enemy.take_damage(enemy.hp_max * 2.0, "play:driver")
+	enemy.take_damage(enemy.hp_max * _kill_enemy_overkill, "play:driver")
 
 
 ## One line the capture wrapper can grep: total Events plus verb/outcome counts.
