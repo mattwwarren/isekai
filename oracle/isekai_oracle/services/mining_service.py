@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import enum
 import json
 import logging
 from collections.abc import Sequence
@@ -59,6 +60,7 @@ from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif, MotifCompileError, compile_motif
 from isekai_oracle.motifs.dedupe import is_duplicate
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
+from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.motifs.summary import summarise
 from isekai_oracle.services import link_service
 
@@ -484,13 +486,18 @@ async def _accept(
     are both worse than the whole thing failing and being re-driven. Two
     separate commits would let a crash land exactly in the gap between them.
 
-    The partial unique index on ``mined_motif.motif_id`` can still lose a race
-    to a *different* job's acceptance of the same id between this session's
-    claim and its commit. That is not the claim being stolen -- the job is
-    still, correctly, ``running`` here -- so it is handled separately: the
-    insert's ``IntegrityError`` rolls back the whole transaction (the claim
-    included) and the job is re-claimed as a dropped duplicate instead, rather
-    than left ``accepted`` with no row to show for it.
+    The partial unique index on ``mined_motif.motif_id`` can still refuse the
+    insert: the insert's ``IntegrityError`` rolls back the whole transaction
+    (the claim included), and the job is still, correctly, ``running``. That
+    is not the claim being stolen, so it is handled separately, by what holds
+    the id. A stored row that no longer compiles (the dedupe skipped it, which
+    is why the model could propose its id at all) is retired, that one row and
+    no other, and the insert is retried once (#726). A row that compiles is a
+    *different* job's acceptance of the same id landing between this session's
+    claim and its commit: a true race, so the job is re-claimed as a dropped
+    duplicate instead, rather than left ``accepted`` with no row to show for
+    it. The retire commits on its own before the retry: it is a true statement
+    about a row nothing can score, whatever this job's fate.
 
     ``link_service.add_mined_motif`` is called only after the commit. The engine
     is process memory and cannot be rolled back, so telling it about a motif
@@ -498,9 +505,46 @@ async def _accept(
     would ever reload.
     """
     accepted = dataclasses.replace(terminal, status=MiningJobStatus.ACCEPTED, error=None)
-    if not await _claim_terminal(session, accepted, commit=False):
+    motif = acceptance.compiled.motif
+    landing = await _land(session, accepted, acceptance)
+    # Once, never a loop: a second collision is a real winner, not a stale holder.
+    if landing is _Landing.COLLIDED and await _release_stale_holder(session, motif.id):
+        landing = await _land(session, accepted, acceptance)
+
+    if landing is _Landing.CLAIM_LOST:
         LOGGER.warning("mining_job_claim_lost", extra=context)
         return
+    if landing is _Landing.COLLIDED:
+        duplicate = dataclasses.replace(
+            terminal, status=MiningJobStatus.DROPPED, error=f"{motif.id} lost a race to another acceptance"
+        )
+        await _finish(session, duplicate, context | {"motif_id": motif.id, "actor": acceptance.actor}, duplicate=True)
+        return
+
+    link_service.add_mined_motif(acceptance.compiled)
+    mined_motifs_total.labels(outcome="accepted").inc()
+    LOGGER.info("mined_motif_accepted", extra=context | {"motif_id": motif.id, "actor": acceptance.actor})
+
+
+class _Landing(enum.Enum):
+    """How one claim-and-insert attempt in ``_accept`` ended."""
+
+    LANDED = enum.auto()
+    CLAIM_LOST = enum.auto()
+    COLLIDED = enum.auto()
+    """The partial unique index refused the insert; the transaction, claim included, is rolled back."""
+
+
+async def _land(session: AsyncSession, accepted: _Terminal, acceptance: _Acceptance) -> _Landing:
+    """Claim the job ``accepted`` and insert its motif's row, in one transaction and one commit.
+
+    The claim is checked before the row is added, the order and the reason
+    ``_accept`` gives. Callable a second time after ``COLLIDED``: the rollback
+    undid the claim's UPDATE, and the job row is still ``running`` from
+    ``_work``'s claim commit, so the claim re-acquires it.
+    """
+    if not await _claim_terminal(session, accepted, commit=False):
+        return _Landing.CLAIM_LOST
 
     motif = acceptance.compiled.motif
     session.add(
@@ -518,15 +562,21 @@ async def _accept(
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        duplicate = dataclasses.replace(
-            terminal, status=MiningJobStatus.DROPPED, error=f"{motif.id} lost a race to another acceptance"
-        )
-        await _finish(session, duplicate, context | {"motif_id": motif.id, "actor": acceptance.actor}, duplicate=True)
-        return
+        return _Landing.COLLIDED
+    return _Landing.LANDED
 
-    link_service.add_mined_motif(acceptance.compiled)
-    mined_motifs_total.labels(outcome="accepted").inc()
-    LOGGER.info("mined_motif_accepted", extra=context | {"motif_id": motif.id, "actor": acceptance.actor})
+
+async def _release_stale_holder(session: AsyncSession, motif_id: str) -> bool:
+    """Retire the stored row holding ``motif_id`` if it no longer compiles; return whether one was retired.
+
+    Only the one id the insert collided on (R1): never a sweep of every stale
+    row. Commits only when it retired something; a compilable holder is left
+    alone and reported as ``False``, which ``_accept`` reads as a true race.
+    """
+    retired = await retire_uncompilable_mined_motifs(session, [motif_id])
+    if retired:
+        await session.commit()
+    return bool(retired)
 
 
 async def _finish(
