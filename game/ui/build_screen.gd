@@ -87,12 +87,12 @@ func skill_scroll() -> ScrollContainer:
 	return _scroll
 
 
-## Old rows leave the tree now and free on the next idle frame, so a count read
-## straight after a refresh is already the new one.
+## Old rows are freed now rather than queued: a run-state sync refreshes this
+## screen while it is hidden, and a queued row would sit outside the tree until
+## the next idle frame. Safe because nothing inside a row calls back into here.
 func _rebuild_rows() -> void:
 	for child: Node in _rows.get_children():
-		_rows.remove_child(child)
-		child.queue_free()
+		child.free()
 	var rows := SkillReadout.rows_for(player.actor_id)
 	for index: int in rows.size():
 		_rows.add_child(_row(index, rows[index]))

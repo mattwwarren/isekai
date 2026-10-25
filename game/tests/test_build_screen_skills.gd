@@ -25,7 +25,7 @@ func before_test() -> void:
 	_arena.actors.add_child(_player, true)
 
 
-## Two idle frames, since the rows free on one.
+## Two idle frames, for `test_build_screen_slots.gd`'s reason.
 func after_test() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
