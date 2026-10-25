@@ -24,7 +24,7 @@ from sqlmodel import col
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor, FloorEvent
-from isekai_oracle.contract.link_message import GrantReportPayload, MeditatePayload
+from isekai_oracle.contract.link_report import GrantReportPayload, MeditatePayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context

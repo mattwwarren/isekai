@@ -30,8 +30,8 @@ from pydantic import ValidationError
 
 from isekai_oracle.api import link_replay
 from isekai_oracle.api.link_connection import LinkConnection
+from isekai_oracle.contract.link_death import KEPT_SKILLS_FIELD
 from isekai_oracle.contract.link_message import (
-    KEPT_SKILLS_FIELD,
     LINK_MESSAGE_ADAPTER,
     AckMessage,
     DeathMessage,

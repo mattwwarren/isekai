@@ -21,15 +21,13 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
+from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, GrantReportMessage, LinkMessage
+from isekai_oracle.contract.link_report import (
     GRANT_REPORT_OUTCOMES,
     GRANT_REPORT_REASON_MISSING,
     GRANT_REPORT_REASON_UNEXPECTED,
     GRANT_REPORT_REASONS,
-    LINK_MESSAGE_ADAPTER,
-    GrantReportMessage,
     GrantReportPayload,
-    LinkMessage,
 )
 from isekai_oracle.tests.helpers.contract_fixtures import (
     grant_report_frame,

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.api import link_replay
 from isekai_oracle.api.link_capabilities import GameCapabilities
-from isekai_oracle.contract.link_message import Slots
+from isekai_oracle.contract.link_growth import Slots
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.motifs.export import motif_document

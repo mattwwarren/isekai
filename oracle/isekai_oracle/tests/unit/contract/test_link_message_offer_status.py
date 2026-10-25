@@ -20,11 +20,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
-    MAX_OFFER_STATUS_LATENCY_MS,
-    OfferStatusPayload,
-    OfferStatusState,
-)
+from isekai_oracle.contract.link_offer import MAX_OFFER_STATUS_LATENCY_MS, OfferStatusPayload, OfferStatusState
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 OFFER_ID = "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11"

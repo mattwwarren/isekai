@@ -22,12 +22,8 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
-    BOUGHT_SLOT_FIELD,
-    KEPT_SKILLS_FIELD,
-    LINK_MESSAGE_ADAPTER,
-    DeathPayload,
-)
+from isekai_oracle.contract.link_death import BOUGHT_SLOT_FIELD, KEPT_SKILLS_FIELD, DeathPayload
+from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER
 from isekai_oracle.tests.helpers.contract_fixtures import (
     DEATH,
     DEATH_OPTIONAL_FIELDS,

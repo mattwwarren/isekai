@@ -52,7 +52,7 @@ import logging
 from collections.abc import Sequence
 
 from isekai_oracle.contract.effect import ShapeEffect
-from isekai_oracle.contract.link_message import (
+from isekai_oracle.contract.link_capability import (
     CAPABILITY_GRANT_REPORT,
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_SHAPE_EFFECT,

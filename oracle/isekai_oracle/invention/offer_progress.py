@@ -33,11 +33,7 @@ from dataclasses import dataclass
 from typing import Final
 from uuid import UUID
 
-from isekai_oracle.contract.link_message import (
-    MAX_OFFER_CANDIDATES,
-    MAX_OFFER_STATUS_LATENCY_MS,
-    OfferStatusState,
-)
+from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, MAX_OFFER_STATUS_LATENCY_MS, OfferStatusState
 from isekai_oracle.models.invention_job import TERMINAL_STATUSES, JobStatus
 
 RECENT_OFFERS = 4

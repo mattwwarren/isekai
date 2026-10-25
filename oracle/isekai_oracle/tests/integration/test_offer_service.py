@@ -30,7 +30,7 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.link_message import OfferStatusState
+from isekai_oracle.contract.link_offer import OfferStatusState
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.core.logging import PLAIN_LOG_FORMAT, PlainExtrasFormatter
 from isekai_oracle.db import session as db_session

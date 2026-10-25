@@ -18,7 +18,7 @@ import pytest
 from pydantic import JsonValue
 
 from isekai_oracle.contract.common import DamageType, Verb
-from isekai_oracle.contract.link_message import DeathPayload
+from isekai_oracle.contract.link_death import DeathPayload
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, VerbUsed, WeightedKill
 from isekai_oracle.tests.helpers.contract_fixtures import LEGACY_DEATH, link_message_fixture, payload_of

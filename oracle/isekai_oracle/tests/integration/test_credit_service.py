@@ -20,7 +20,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Outcome, Verb
 from isekai_oracle.contract.event import RedRoll
-from isekai_oracle.contract.link_message import MeditatePayload
+from isekai_oracle.contract.link_report import MeditatePayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.domain.credit import (

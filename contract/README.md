@@ -815,7 +815,7 @@ Every later gated frame or form is then mechanical:
 
 1. Add the enum member in three places: `link_message.json`'s
    `$defs/capability`, the oracle's `Capability` literal
-   (`contract/link_message.py`), and the game's `LINK_CAPABILITIES`
+   (`contract/link_capability.py`), and the game's `LINK_CAPABILITIES`
    (`contract_link_checks.gd`), with valid and invalid fixtures.
 2. Ship the readers first: the side that reads the new member lists it on its
    `hello` (the oracle's `ORACLE_ADVERTISES`, the game's

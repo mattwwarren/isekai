@@ -20,13 +20,8 @@ import pytest
 from pydantic import ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import (
-    SKILLS_DUPLICATE_ID,
-    SKILLS_FIELD,
-    RefreshMessage,
-    RefreshPayload,
-    SkillProficiency,
-)
+from isekai_oracle.contract.link_growth import SKILLS_DUPLICATE_ID, SKILLS_FIELD, RefreshPayload, SkillProficiency
+from isekai_oracle.contract.link_message import RefreshMessage
 from isekai_oracle.tests.helpers.contract_fixtures import (
     SKILLS_DUPLICATE_ID_DIR,
     SKILLS_DUPLICATE_ID_FILE,

@@ -41,7 +41,9 @@ from isekai_oracle.contract.common import FloorEventKind, RoomKind, SocialBreakS
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor, FloorEvent
-from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
+from isekai_oracle.contract.link_death import DeathPayload
+from isekai_oracle.contract.link_report import RunEndedPayload, RunEndReason
+from isekai_oracle.contract.link_session import Account
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.db.session import get_session

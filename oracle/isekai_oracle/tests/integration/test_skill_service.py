@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
-from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD, DeathPayload
+from isekai_oracle.contract.link_death import KEPT_SKILLS_FIELD, DeathPayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import skill_proficiency_updates_total
 from isekai_oracle.domain.skill_progress import (

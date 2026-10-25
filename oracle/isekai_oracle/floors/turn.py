@@ -124,7 +124,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
 from sqlmodel import col
 
-from isekai_oracle.contract.link_message import Account
+from isekai_oracle.contract.link_session import Account
 from isekai_oracle.contract.rotation import Answer, RotationMove
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import configure_logging, get_logging_context

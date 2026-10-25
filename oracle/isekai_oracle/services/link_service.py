@@ -55,7 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.link_message import GRANT_REPORT_APPLIED, GrantReportPayload
+from isekai_oracle.contract.link_report import GRANT_REPORT_APPLIED, GrantReportPayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context

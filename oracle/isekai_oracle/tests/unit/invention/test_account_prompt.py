@@ -21,7 +21,7 @@ from typing import Any
 import pytest
 
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN
+from isekai_oracle.contract.link_session import MAX_ACCOUNT_TEXT_LEN
 from isekai_oracle.domain.run_record import Fact, PersonaKilled, VerbUsed
 from isekai_oracle.floors.turn import SHIPPED_ACCOUNT
 from isekai_oracle.invention.client import PERSONA_MODEL_OPTIONS, prompt_key

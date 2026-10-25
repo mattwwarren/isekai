@@ -21,7 +21,7 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isekai_oracle.contract.link_message import MAX_ACCOUNT_TEXT_LEN, Account
+from isekai_oracle.contract.link_session import MAX_ACCOUNT_TEXT_LEN, Account
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import turn
 from isekai_oracle.invention import service as invention_service

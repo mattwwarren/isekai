@@ -17,7 +17,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import MeditatePayload
+from isekai_oracle.contract.link_report import MeditatePayload
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 RESIDUE_FIELDS = ("exhaustion_cleared", "exhaustion_residue")

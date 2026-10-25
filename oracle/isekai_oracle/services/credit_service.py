@@ -31,7 +31,8 @@ from sqlmodel import SQLModel, col
 
 from isekai_oracle.contract.common import EffectOp, Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.contract.link_message import Attributes, MeditatePayload, VerbModifier, Vitals
+from isekai_oracle.contract.link_growth import Attributes, VerbModifier, Vitals
+from isekai_oracle.contract.link_report import MeditatePayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total

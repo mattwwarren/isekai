@@ -13,7 +13,7 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.link_message import ReturnedPayload
+from isekai_oracle.contract.link_report import ReturnedPayload
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
 
 EPOCH = "epoch:abc123"

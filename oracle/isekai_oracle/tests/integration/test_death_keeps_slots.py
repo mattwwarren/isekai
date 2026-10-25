@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from isekai_oracle.contract.link_message import KEPT_SKILLS_FIELD
+from isekai_oracle.contract.link_death import KEPT_SKILLS_FIELD
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.models.ingested_event import IngestedEvent

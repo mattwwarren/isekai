@@ -30,7 +30,9 @@ from sqlmodel import col
 from isekai_oracle.contract.common import SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor
-from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndReason
+from isekai_oracle.contract.link_death import DeathPayload
+from isekai_oracle.contract.link_report import RunEndReason
+from isekai_oracle.contract.link_session import Account
 from isekai_oracle.core.config import settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.demo import seed_floor
