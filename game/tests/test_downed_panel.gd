@@ -20,13 +20,15 @@ const _PRESS_ACTIONS: Array[String] = ["strike", "observe", "move_left"]
 var _arena: Arena
 var _player: PlayerActor
 var _panel_frames: Array = []
+var _recorder: LedgerSupport.PanelRecorder
 
 
 func before_test() -> void:
 	EventSink.clear()
 	SkillLedger.clear()
 	_panel_frames = []
-	EventSink.panel_resolved_submitted.connect(_record_panel)
+	_recorder = LedgerSupport.PanelRecorder.new(_panel_frames)
+	_recorder.attach()
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_player = auto_free(TestSupport.make_player())
@@ -37,7 +39,7 @@ func before_test() -> void:
 func after_test() -> void:
 	for action: String in _PRESS_ACTIONS:
 		Input.action_release(action)
-	EventSink.panel_resolved_submitted.disconnect(_record_panel)
+	_recorder.detach()
 	EventSink.clear()
 	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
@@ -407,7 +409,7 @@ func test_the_panel_opens_only_while_downed_and_greys_what_it_cannot_pay() -> vo
 	)
 	panel._process(0.0)
 	assert_bool(panel.button_for("aggress").disabled).is_false()
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	panel._process(0.0)
 	(
 		panel
@@ -523,7 +525,7 @@ func test_call_out_ember_decrement_replicates_to_every_peer() -> void:
 func test_a_skill_pays_for_an_option_the_ceiling_cannot_cover() -> void:
 	var params := _player.downed_panel_params
 	params.aggress_cost = 50.0
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	TestSupport.down_player(self, _player, 40.0)
 
 	_arena.turn_controller.request_downed_action(
@@ -531,7 +533,7 @@ func test_a_skill_pays_for_an_option_the_ceiling_cannot_cover() -> void:
 	)
 
 	assert_float(_player.hp_max).is_equal_approx(40.0, 0.001)
-	assert_float(_proficiency("skill:tide")).is_equal_approx(
+	assert_float(LedgerSupport.proficiency_of(_player.actor_id, "skill:tide")).is_equal_approx(
 		30.0 - params.aggress_skill_cost, 0.001
 	)
 	assert_int(_panel_frames.size()).is_equal(1)
@@ -551,16 +553,20 @@ func test_a_skill_pays_for_an_option_the_ceiling_cannot_cover() -> void:
 func test_the_named_skill_pays_not_the_most_proficient_one() -> void:
 	var params := _player.downed_panel_params
 	params.struggle_chance = 0.0
-	_grant("skill:low", 4.0)
-	_grant("skill:high", 80.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:low", 4.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:high", 80.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
 		_player.actor_id, "struggle", ContractLinkChecks.PAID_WITH_SKILL, "skill:low"
 	)
 
-	assert_float(_proficiency("skill:low")).is_equal_approx(0.0, 0.001)
-	assert_float(_proficiency("skill:high")).is_equal_approx(80.0, 0.001)
+	assert_float(LedgerSupport.proficiency_of(_player.actor_id, "skill:low")).is_equal_approx(
+		0.0, 0.001
+	)
+	assert_float(LedgerSupport.proficiency_of(_player.actor_id, "skill:high")).is_equal_approx(
+		80.0, 0.001
+	)
 	assert_str(str(_panel_frames[-1]["skill_id"])).is_equal("skill:low")
 	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
@@ -593,7 +599,7 @@ func test_a_scar_pays_for_an_option_and_cuts_the_ceiling_by_the_scar_amount() ->
 ## whichever source the request names, with no spend and no frame.
 func test_an_option_no_source_can_pay_is_refused_on_the_authority() -> void:
 	_player.downed_panel_params.aggress_cost = 50.0
-	_grant("skill:spent", 0.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:spent", 0.0)
 	TestSupport.down_player(self, _player, RunState.SCAR_FLOOR_HP)
 
 	for paid: Array in [
@@ -617,8 +623,8 @@ func test_an_option_no_source_can_pay_is_refused_on_the_authority() -> void:
 ## as is a payer outside the contract's closed set — the game-side twin of the
 ## oracle's own unknown-skill guard.
 func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
-	_grant("skill:tide", 30.0)
-	_grant("skill:spent", 0.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:spent", 0.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	for paid: Array in [
@@ -632,7 +638,9 @@ func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
 		)
 
 	assert_array(_panel_frames).is_empty()
-	assert_float(_proficiency("skill:tide")).is_equal_approx(30.0, 0.001)
+	assert_float(LedgerSupport.proficiency_of(_player.actor_id, "skill:tide")).is_equal_approx(
+		30.0, 0.001
+	)
 	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 	SkillLedger.clear()
@@ -644,14 +652,15 @@ func test_a_skill_payment_the_body_cannot_make_is_refused() -> void:
 
 ## Connected: the oracle owns proficiency (A1's
 ## `apply_panel_sacrifice`), so the game sends the frame naming the skill and
-## leaves its own ledger for the oracle's refresh to move.
+## leaves its own ledger alone: the oracle's `refresh.skills` push (#784) is what
+## moves it, and the re-check when that push lands is `test_downed_proficiency_recheck.gd`'s.
 func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone() -> void:
 	var peer := LinkSupport.StubPeer.new()
 	OracleLink.peer_factory = func() -> Variant: return peer
 	OracleLink.configure("http://oracle.invalid:8000", "world-1", "")
 	assert_bool(OracleLink.is_active()).is_true()
 	_player.downed_panel_params.struggle_chance = 0.0
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
@@ -662,7 +671,9 @@ func test_connected_a_skill_payment_sends_the_frame_and_leaves_the_ledger_alone(
 	assert_int(_panel_frames.size()).is_equal(1)
 	assert_str(str(_panel_frames[-1]["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
 	assert_str(str(_panel_frames[-1]["skill_id"])).is_equal("skill:tide")
-	assert_float(_proficiency("skill:tide")).is_equal_approx(30.0, 0.001)
+	assert_float(LedgerSupport.proficiency_of(_player.actor_id, "skill:tide")).is_equal_approx(
+		30.0, 0.001
+	)
 
 
 ## Offline: with no oracle to own the sacrifice, the game's
@@ -671,7 +682,7 @@ func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 	assert_bool(OracleLink.is_active()).is_false()
 	var params := _player.downed_panel_params
 	params.struggle_chance = 0.0
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 
 	_arena.turn_controller.request_downed_action(
@@ -679,7 +690,7 @@ func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 	)
 
 	assert_int(_panel_frames.size()).is_equal(1)
-	assert_float(_proficiency("skill:tide")).is_equal_approx(
+	assert_float(LedgerSupport.proficiency_of(_player.actor_id, "skill:tide")).is_equal_approx(
 		30.0 - params.struggle_skill_cost, 0.001
 	)
 
@@ -689,7 +700,7 @@ func test_offline_a_skill_payment_is_applied_to_the_local_ledger() -> void:
 ## leaves the record where it was.
 func test_only_a_ceiling_payment_is_recorded_for_meditation_to_restore() -> void:
 	var params := _player.downed_panel_params
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	assert_float(_player._downed_ceiling_spent).is_equal_approx(0.0, 0.001)
 
@@ -712,7 +723,7 @@ func test_only_a_ceiling_payment_is_recorded_for_meditation_to_restore() -> void
 ## ceiling covers nothing but that still holds a proficient skill is left downed
 ## with its panel open.
 func test_a_body_a_skill_can_still_pay_for_is_not_fallen_through() -> void:
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	assert_bool(DownedResolver.can_afford_any(1.0, _player.downed_panel_params)).is_false()
 	assert_bool(DownedResolver.can_afford_any(1.0, _player.downed_panel_params, true)).is_true()
 
@@ -730,8 +741,8 @@ func test_a_body_a_skill_can_still_pay_for_is_not_fallen_through() -> void:
 ## still offered, since let go may keep it (RFC 0007 B3), though it pays for
 ## nothing (`test_an_option_no_source_can_pay_is_refused_on_the_authority`).
 func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
-	_grant("skill:tide", 30.0)
-	_grant("skill:spent", 0.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:spent", 0.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
@@ -749,7 +760,7 @@ func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
 	assert_array(panel.source_entries()).is_equal(expected)
 	assert_array(controls._downed_source_actions()).is_equal(expected)
 
-	_grant("skill:ember", 5.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:ember", 5.0)
 	panel._process(0.0)
 	expected.append(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_SKILL, "skill:ember"))
 	assert_array(panel.source_entries()).is_equal(expected)
@@ -764,8 +775,8 @@ func test_the_source_picker_is_one_flat_list_on_every_surface() -> void:
 func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 	var params := _player.downed_panel_params
 	params.struggle_chance = 0.0
-	_grant("skill:low", 40.0)
-	_grant("skill:high", 90.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:low", 40.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:high", 90.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
@@ -788,7 +799,9 @@ func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 	for frame: Dictionary in _panel_frames:
 		assert_str(str(frame["paid_with"])).is_equal(ContractLinkChecks.PAID_WITH_SKILL)
 		assert_str(str(frame["skill_id"])).is_equal("skill:low")
-	assert_float(_proficiency("skill:high")).is_equal_approx(90.0, 0.001)
+	assert_float(LedgerSupport.proficiency_of(_player.actor_id, "skill:high")).is_equal_approx(
+		90.0, 0.001
+	)
 	assert_float(_player.hp_max).is_equal_approx(TestSupport.ROOMY_CEILING, 0.001)
 
 
@@ -797,7 +810,7 @@ func test_a_chosen_skill_is_forwarded_exactly_by_every_surface() -> void:
 ## the same `_select_entry` every other surface already uses (D-INPUT), one
 ## entry per press, in `source_entries()` order, wrapping back to the ceiling.
 func test_a_key_press_cycles_the_selected_source() -> void:
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
@@ -823,7 +836,7 @@ func test_a_key_press_cycles_the_selected_source() -> void:
 ## The same echo guard the option-key branch already has: a held key does not
 ## advance the source twice.
 func test_a_held_cycle_key_does_not_advance_the_source_twice() -> void:
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
@@ -849,7 +862,7 @@ func test_a_held_cycle_key_does_not_advance_the_source_twice() -> void:
 ## An option key resolves its option exactly as before and never touches the
 ## selected source.
 func test_an_option_key_still_resolves_and_leaves_the_source_untouched() -> void:
-	_grant("skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	_player.downed_panel_params.struggle_chance = 0.0
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
@@ -942,18 +955,6 @@ func test_every_option_buttons_minimum_size_fits_its_configured_width() -> void:
 		)
 
 
-func _grant(skill_id: String, proficiency: float) -> void:
-	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
-	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
-
-
-func _proficiency(skill_id: String) -> float:
-	for skill: Dictionary in SkillLedger.skills_for(_player.actor_id):
-		if str(skill["id"]) == skill_id:
-			return float(skill["proficiency"])
-	return -1.0
-
-
 func _tap(at: Vector2) -> void:
 	var touch := InputEventScreenTouch.new()
 	touch.index = 0
@@ -974,7 +975,3 @@ func _assert_resolved(option: String, surface: String, before: int) -> void:
 		. override_failure_message("%s did not resolve %s exactly once" % [surface, option])
 		. is_true()
 	)
-
-
-func _record_panel(payload: Dictionary) -> void:
-	_panel_frames.append(payload)

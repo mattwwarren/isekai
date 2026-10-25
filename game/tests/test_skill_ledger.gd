@@ -340,13 +340,147 @@ func test_a_grant_replicates_to_a_second_peer() -> void:
 	)
 
 
+## `apply_proficiencies` (#784): the oracle's absolute figures, applied
+## update-only. A listed id the actor holds is set; an absent one keeps its
+## value; an unheld one is ignored with a warning and never added.
+func test_apply_proficiencies_updates_a_held_skill_and_replaces_the_array() -> void:
+	LedgerSupport.grant_skill(self, "player:1", "skill:tide", 0.0)
+	var before: Array = SkillLedger.skills
+
+	var changed := SkillLedger.apply_proficiencies(
+		"player:1", [{"id": "skill:tide", "proficiency": 90.9}]
+	)
+
+	assert_int(changed).is_equal(1)
+	assert_float(LedgerSupport.proficiency_of("player:1", "skill:tide")).is_equal(90.9)
+	assert_bool(is_same(before, SkillLedger.skills)).is_false()
+
+
+func test_apply_proficiencies_emits_skill_changed_once_per_changed_entry() -> void:
+	_grant_ids("player:1", {"skill:a": 0.0, "skill:b": 10.0, "skill:c": 20.0})
+	var changes: Array = []
+	var record := func(actor: String, skill: Dictionary) -> void:
+		changes.append([actor, skill["id"]])
+	SkillLedger.skill_changed.connect(record)
+
+	var changed := (
+		SkillLedger
+		. apply_proficiencies(
+			"player:1",
+			[
+				{"id": "skill:a", "proficiency": 5.0},
+				{"id": "skill:b", "proficiency": 10.0},
+				{"id": "skill:c", "proficiency": 25.0},
+			]
+		)
+	)
+	SkillLedger.skill_changed.disconnect(record)
+
+	assert_int(changed).is_equal(2)
+	assert_array(changes).is_equal([["player:1", "skill:a"], ["player:1", "skill:c"]])
+
+
+func test_apply_proficiencies_ignores_an_unheld_id_and_never_adds_it() -> void:
+	LedgerSupport.grant_skill(self, "player:1", "skill:tide", 12.0)
+
+	var changed := SkillLedger.apply_proficiencies(
+		"player:1", [{"id": "skill:ghost", "proficiency": 50.0}]
+	)
+
+	assert_int(changed).is_equal(0)
+	assert_array(SkillLedger.skills).has_size(1)
+	assert_float(LedgerSupport.proficiency_of("player:1", "skill:ghost")).is_equal(-1.0)
+	assert_str(SkillLedger.unheld_proficiency_line("player:1", "skill:ghost")).is_equal(
+		"skills: player:1 holds no skill:ghost; proficiency ignored"
+	)
+
+
+func test_apply_proficiencies_never_touches_another_actors_entry() -> void:
+	LedgerSupport.grant_skill(self, "player:1", "skill:tide", 12.0)
+	LedgerSupport.grant_skill(self, "player:2", "skill:tide", 30.0)
+	LedgerSupport.grant_skill(self, "player:2", "skill:other", 40.0)
+
+	var changed := SkillLedger.apply_proficiencies(
+		"player:1", [{"id": "skill:tide", "proficiency": 60.0}]
+	)
+	var only_theirs := SkillLedger.apply_proficiencies(
+		"player:1", [{"id": "skill:other", "proficiency": 99.0}]
+	)
+
+	assert_int(changed).is_equal(1)
+	assert_int(only_theirs).is_equal(0)
+	assert_float(LedgerSupport.proficiency_of("player:1", "skill:tide")).is_equal(60.0)
+	assert_float(LedgerSupport.proficiency_of("player:2", "skill:tide")).is_equal(30.0)
+	assert_float(LedgerSupport.proficiency_of("player:2", "skill:other")).is_equal(40.0)
+
+
+func test_a_bit_identical_resend_changes_nothing_and_emits_nothing() -> void:
+	LedgerSupport.grant_skill(self, "player:1", "skill:tide", 45.25)
+	var before: Array = SkillLedger.skills
+	monitor_signals(SkillLedger, false)
+
+	var changed := SkillLedger.apply_proficiencies(
+		"player:1", [{"id": "skill:tide", "proficiency": 45.25}]
+	)
+
+	assert_int(changed).is_equal(0)
+	assert_bool(is_same(before, SkillLedger.skills)).is_true()
+	await assert_signal(SkillLedger).is_not_emitted("skill_changed")
+
+
+## No tolerance near zero: the first fire after a sacrifice drains a skill lands
+## at about 1.05e-6, which `is_equal_approx(0.0, ...)` calls unchanged.
+func test_a_tiny_figure_off_zero_is_applied_exactly() -> void:
+	LedgerSupport.grant_skill(self, "player:1", "skill:tide", 0.0)
+	assert_bool(is_equal_approx(0.0, 1.05e-6)).is_true()
+	monitor_signals(SkillLedger, false)
+
+	var changed := SkillLedger.apply_proficiencies(
+		"player:1", [{"id": "skill:tide", "proficiency": 1.05e-6}]
+	)
+
+	assert_int(changed).is_equal(1)
+	assert_float(LedgerSupport.proficiency_of("player:1", "skill:tide")).is_equal(1.05e-6)
+	await assert_signal(SkillLedger).is_emitted("skill_changed", ["player:1", any_dictionary()])
+
+
+func test_a_decrease_below_the_tolerance_is_applied_exactly() -> void:
+	LedgerSupport.grant_skill(self, "player:1", "skill:tide", 5.0e-6)
+	assert_bool(is_equal_approx(5.0e-6, 0.0)).is_true()
+
+	var changed := SkillLedger.apply_proficiencies(
+		"player:1", [{"id": "skill:tide", "proficiency": 0.0}]
+	)
+
+	assert_int(changed).is_equal(1)
+	assert_float(LedgerSupport.proficiency_of("player:1", "skill:tide")).is_equal(0.0)
+
+
+func test_a_held_skill_absent_from_the_list_keeps_its_value() -> void:
+	_grant_ids("player:1", {"skill:a": 10.0, "skill:b": 20.0})
+
+	SkillLedger.apply_proficiencies("player:1", [{"id": "skill:a", "proficiency": 15.0}])
+
+	assert_array(_ids(SkillLedger.skills_for("player:1"))).is_equal(["skill:a", "skill:b"])
+	assert_float(LedgerSupport.proficiency_of("player:1", "skill:b")).is_equal(20.0)
+
+
+func test_a_regrant_after_a_push_keeps_the_pushed_figure() -> void:
+	LedgerSupport.grant_skill(self, "player:1", "skill:tide", 0.0)
+	SkillLedger.apply_proficiencies("player:1", [{"id": "skill:tide", "proficiency": 33.0}])
+
+	var regranted := SkillLedger.apply_grant(
+		"player:1", TestSupport.make_skill({"id": "skill:tide", "proficiency": 0.0})
+	)
+
+	assert_bool(regranted).is_false()
+	assert_float(LedgerSupport.proficiency_of("player:1", "skill:tide")).is_equal(33.0)
+
+
 ## Grants each id in `proficiencies` to `actor`, in the dictionary's order.
 func _grant_ids(actor: String, proficiencies: Dictionary) -> void:
 	for skill_id: String in proficiencies:
-		var skill := TestSupport.make_skill(
-			{"id": skill_id, "proficiency": proficiencies[skill_id]}
-		)
-		assert_bool(SkillLedger.apply_grant(actor, skill)).is_true()
+		LedgerSupport.grant_skill(self, actor, skill_id, proficiencies[skill_id])
 
 
 func _ids(entries: Array) -> Array:

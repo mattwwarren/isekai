@@ -2,9 +2,10 @@ extends GdUnitTestSuite
 
 ## `hello.capabilities` (RFC 0012 proposal, #739): what each side of the link can
 ## read, an optional, never-null array of the closed enum `$defs/capability` —
-## exactly `shape_effect`, `world_shaped` and `mined_motif` (#781) — with at least
-## one member and no repeat. The game lists `shape_effect` and `mined_motif`; the
-## oracle lists `world_shaped`. The
+## exactly `shape_effect`, `world_shaped`, `mined_motif` (#781) and
+## `skill_proficiency` (#784) — with at least one member and no repeat. The game
+## lists `shape_effect`, `mined_motif` and `skill_proficiency`; the oracle lists
+## `world_shaped`. The
 ## generic sweep in `test_contract_link_message.gd` already asserts every
 ## fixture's verdict; this suite pins why each invalid fixture is refused, with
 ## one message per case, and that the game's constants are the schema's.
@@ -21,6 +22,7 @@ func test_the_hellos_advertising_capabilities_are_accepted() -> void:
 				"66_hello_with_oracle_capabilities.json",
 				"67_hello_with_both_capabilities.json",
 				"69_hello_with_game_capabilities.json",
+				"74_hello_with_game_capabilities_proficiency.json",
 			],
 			true
 		)
@@ -59,6 +61,9 @@ func test_an_unknown_member_is_refused_naming_it() -> void:
 	assert_array(_errors("107_hello_capabilities_misspelt_member.json")).is_equal(
 		["link_message.payload.capabilities: capability_unknown (mined_motifs)"]
 	)
+	assert_array(_errors("116_hello_capabilities_misspelt_skill_proficiency.json")).is_equal(
+		["link_message.payload.capabilities: capability_unknown (skill_proficiencies)"]
+	)
 
 
 func test_a_repeated_member_is_refused_naming_it() -> void:
@@ -93,7 +98,7 @@ func test_the_capabilities_match_the_schema() -> void:
 	var enum_members: Array = schema["$defs"]["capability"]["enum"]
 	assert_array(ContractLinkChecks.LINK_CAPABILITIES).is_equal(enum_members)
 	assert_array(ContractLinkChecks.LINK_CAPABILITIES).is_equal(
-		["shape_effect", "world_shaped", "mined_motif"]
+		["shape_effect", "world_shaped", "mined_motif", "skill_proficiency"]
 	)
 	var field: Dictionary = schema["$defs"]["hello"]["properties"]["capabilities"]
 	assert_int(int(field["minItems"])).is_equal(1)
@@ -105,9 +110,16 @@ func test_the_capabilities_match_the_schema() -> void:
 		assert_array(enum_members).contains([LinkCapabilities.REQUIRES[frame_type]])
 
 
-func test_the_game_reads_shapes_and_mined_motifs_and_gates_world_shaped() -> void:
-	assert_array(LinkCapabilities.ADVERTISED).is_equal(
-		[ContractLinkChecks.CAPABILITY_SHAPE_EFFECT, ContractLinkChecks.CAPABILITY_MINED_MOTIF]
+func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_shaped() -> void:
+	(
+		assert_array(LinkCapabilities.ADVERTISED)
+		. is_equal(
+			[
+				ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
+				ContractLinkChecks.CAPABILITY_MINED_MOTIF,
+				ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
+			]
+		)
 	)
 	assert_dict(LinkCapabilities.REQUIRES).is_equal(
 		{ContractLinkChecks.TYPE_WORLD_SHAPED: ContractLinkChecks.CAPABILITY_WORLD_SHAPED}

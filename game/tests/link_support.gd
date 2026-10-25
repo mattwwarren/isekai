@@ -64,6 +64,20 @@ static func make_taunt_refresh_frame(seq: int, floor: int, taunts: Array) -> Dic
 	return {"type": "refresh", "seq": seq, "payload": {"floor": floor, "taunts": taunts}}
 
 
+## A skills push (#784), shaped like `73_refresh_with_skills.json`: a refresh
+## naming `actor_id` and carrying `skills`, a list of `{id, proficiency}`
+## objects. An empty `actor_id` leaves the `actor` key out, the way
+## `make_hello_frame` omits an empty field, which builds the off-contract
+## "skills without an actor" frame.
+static func make_skills_refresh_frame(
+	seq: int, floor: int, actor_id: String, skills: Array
+) -> Dictionary:
+	var payload := {"floor": floor, "skills": skills}
+	if not actor_id.is_empty():
+		payload["actor"] = actor_id
+	return {"type": "refresh", "seq": seq, "payload": payload}
+
+
 ## An `ack` from the oracle, shaped like `03_ack.json`: `seq` is the frame's own
 ## number, `watermark` the highest seq of ours it covers.
 static func make_ack_frame(seq: int, watermark: int) -> Dictionary:
