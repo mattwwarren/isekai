@@ -580,6 +580,7 @@ CONDITION_CODE_CASES: list[tuple[str, dict[str, Any]]] = [
     ("condition_unknown_field", {"field": "attr.dex", "op": "ge", "value": 3}),
     ("condition_value_type", {"field": "hp_pct", "op": "lt", "value": "low"}),
     ("condition_value_type", {"field": "target_kind", "op": "lt", "value": "hostile"}),
+    ("condition_pct_threshold", {"field": "hp_pct", "op": "ge", "value": 0.5}),
     ("condition_resolution_field_in_when", {"field": "social_break", "op": "eq", "value": "yield"}),
     ("condition_resolution_field_in_when", {"field": "red", "op": "ne", "value": None}),
 ]

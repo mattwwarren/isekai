@@ -1,0 +1,8 @@
+{
+  "_reason": "hp_pct never falls below 0, so a negative threshold can never be reached; it is neither 0 nor at least 1 and fails like a fraction (D-PCT, RFC 0013 S3)",
+  "target": "verb.dodge.power",
+  "op": "add",
+  "value": 1,
+  "when": { "field": "hp_pct", "op": "ge", "value": -5 },
+  "duration": "instant"
+}

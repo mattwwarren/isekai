@@ -37,7 +37,8 @@ class MotifCompileError(ValueError):
 
     ``code`` is the first typed-condition error type the refusal carries (RFC
     0012 S3: ``condition_unknown_field``, ``condition_value_type``,
-    ``condition_world_field_in_where``), or None for any other refusal. It is
+    ``condition_world_field_in_where``; RFC 0013 S3's D-PCT:
+    ``condition_pct_threshold``), or None for any other refusal. It is
     read off the pydantic error type rather than matched out of the message.
     Only tests read it for now: ``mined_motif_uncompilable`` and the mining
     outcome's ``reason`` keep ``str(exc)``.

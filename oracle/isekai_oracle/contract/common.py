@@ -363,10 +363,18 @@ CONDITION_WORLD_FIELD_IN_WHERE = "condition_world_field_in_where"
 """A world field in a motif's ``where``, at any depth."""
 CONDITION_RESOLUTION_FIELD_IN_WHEN = "condition_resolution_field_in_when"
 """``red`` or ``social_break`` in an effect's ``when``, at any depth."""
+CONDITION_PCT_THRESHOLD = "condition_pct_threshold"
+"""A threshold on ``hp_pct`` that is neither exactly 0 nor at least 1 (D-PCT, RFC 0013 S3).
+
+A fraction strictly between 0 and 1 is a percent written as a fraction, always
+true below it; a negative can never be reached. Judged only once the value is
+a number, so a string or a bool is still ``condition_value_type``.
+"""
 CONDITION_ERROR_TYPES: frozenset[str] = frozenset(
     {
         CONDITION_UNKNOWN_FIELD,
         CONDITION_VALUE_TYPE,
+        CONDITION_PCT_THRESHOLD,
         CONDITION_WORLD_FIELD_IN_WHERE,
         CONDITION_RESOLUTION_FIELD_IN_WHEN,
     }
@@ -400,6 +408,24 @@ def _is_member(value: object, vocabulary: type[enum.StrEnum]) -> bool:
 
 def _is_will_pct(value: object) -> bool:
     return value is None or _is_bounded(value, 0, PCT_MAX)
+
+
+PERCENT_THRESHOLD_MIN = 1
+"""The smallest non-zero threshold on ``hp_pct`` (D-PCT, RFC 0013 S3): exactly 0, or at least this.
+
+Written in three places: ``common.json``'s ``hp_pct_threshold``, this module,
+and ``contract_condition_checks.gd``. No upper bound: above 100 is legal.
+"""
+HP_PCT_MODEL_DESCRIPTION = (
+    "hp_pct is a percent of full health from 0 to 100: write 25 for a quarter, never a fraction such as 0.25."
+)
+"""The one description the model-facing schema carries, on each ``hp_pct`` value (D-PCT, D-SCHEMA)."""
+
+
+def _is_percent_threshold(value: object) -> bool:
+    """Exactly 0 or at least ``PERCENT_THRESHOLD_MIN``; called only once the value is known to be a number."""
+    number = cast("float", value)
+    return number == 0 or number >= PERCENT_THRESHOLD_MIN
 
 
 def _is_target_kind(value: object) -> bool:
@@ -446,17 +472,20 @@ class _FieldRule:
     is coerced and the verdict is the JSON Schema's: a list only, never a tuple,
     and a boolean is never a number. An ordering op always compares against a
     plain number, even on ``target_will_pct``, whose equality values are bounded.
+    ``threshold``, when set, is a further rule on each number a leaf compares
+    against, under every op and on each ``in`` item (``hp_pct``'s D-PCT).
     """
 
     holds: Callable[[object], bool]
     ordered: bool = False
+    threshold: Callable[[object], bool] | None = None
 
 
 _NUMBER = _FieldRule(holds=_is_number, ordered=True)
 _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
+    "hp_pct": _FieldRule(holds=_is_number, ordered=True, threshold=_is_percent_threshold),
     **dict.fromkeys(
         (
-            "hp_pct",
             "mana_pct",
             "exhaustion",
             "distance",
@@ -476,6 +505,12 @@ _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
     "terrain": _FieldRule(holds=_is_damage_type),
     "last_damage_type": _FieldRule(holds=_is_damage_type),
 }
+
+
+PERCENT_THRESHOLD_FIELDS: frozenset[str] = frozenset(
+    field for field, rule in _CONDITION_FIELD_RULES.items() if rule.threshold is not None
+)
+"""The condition fields whose thresholds are percents (D-PCT, RFC 0013 S3): ``hp_pct``."""
 
 
 def _value_holds(rule: _FieldRule, op: ConditionOp, value: object) -> bool:
@@ -502,9 +537,10 @@ class LeafCondition(ContractModel):
     """One comparison of a typed event-context or world field (RFC 0012 S3).
 
     The leaf knows its field, not its placement: it refuses a field in neither
-    set, an op the field does not hold and a value of the wrong type, in that
-    order. Whether the field is legal where the leaf sits is the placement's
-    check (``ContextPattern.where``, ``SimpleEffect.when``, ``AuraEffect.when``).
+    set, an op the field does not hold, a value of the wrong type and a
+    threshold its field's rule refuses (``hp_pct``'s D-PCT), in that order.
+    Whether the field is legal where the leaf sits is the placement's check
+    (``ContextPattern.where``, ``SimpleEffect.when``, ``AuraEffect.when``).
     """
 
     field: str
@@ -529,6 +565,14 @@ class LeafCondition(ContractModel):
                 "The value of a condition on {field} is not the type that field holds.",
                 {"field": self.field},
             )
+        if rule.threshold is not None:
+            items = self.value if self.op is ConditionOp.IN else [self.value]
+            if not all(rule.threshold(item) for item in items):
+                raise PydanticCustomError(
+                    CONDITION_PCT_THRESHOLD,
+                    "A threshold on condition field {field} is a percent: exactly 0, or at least 1.",
+                    {"field": self.field},
+                )
         return self
 
 

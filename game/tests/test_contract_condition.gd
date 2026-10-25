@@ -5,7 +5,8 @@ extends GdUnitTestSuite
 # event fields plus `red` and `social_break`; an effect's `when` admits the
 # eleven plus the three world fields. `ContractConditionChecks` holds the field
 # tables and the leaf check; this suite pins those tables to common.json and
-# asserts the four distinct messages. A suite of its own, following
+# asserts the five distinct messages, the fifth a threshold on `hp_pct` that is
+# not a percent (D-PCT, RFC 0013 S3). A suite of its own, following
 # `test_contract_damage_type.gd`: the fixture-directory sweeps in
 # `test_contract_skill.gd` already pick the new fixtures up by glob, so they are
 # not repeated here.
@@ -51,6 +52,15 @@ const MISMATCHING := {
 	"last_damage_type": null,
 	"opponents_in_reach": true,
 }
+const NUMBER_OPS := ["eq", "ne", "lt", "le", "gt", "ge"]
+## Exactly 0 or at least 1, above 100 included (D-PCT, RFC 0013 S3).
+const PCT_ACCEPTED := [0, 0.0, 1, 1.0, 12.5, 100, 150]
+const PCT_MESSAGE := "value: expected a percent, 0 or a number of at least 1, for hp_pct"
+const PCT_EFFECT_FIXTURES := [
+	"28_when_hp_pct_fraction_lt.json",
+	"29_when_hp_pct_fraction_in.json",
+	"30_when_hp_pct_negative.json",
+]
 
 
 func after_test() -> void:
@@ -305,6 +315,98 @@ func test_a_scalar_in_is_refused() -> void:
 				)
 			]
 		)
+	)
+
+
+## D-PCT (RFC 0013 S3): a threshold on `hp_pct` is exactly 0 or at least 1,
+## under every op and as each `in` item; above 100 is legal.
+func test_a_percent_threshold_is_accepted_per_op_and_as_in_items() -> void:
+	for value: Variant in PCT_ACCEPTED:
+		for op: String in NUMBER_OPS:
+			var leaf := ContractFixtures.leaf("hp_pct", op, value)
+			for errors: Array in _legal_verdicts("hp_pct", leaf):
+				assert_array(errors).override_failure_message("%s: %s" % [leaf, errors]).is_empty()
+	var listed := ContractFixtures.leaf("hp_pct", "in", PCT_ACCEPTED)
+	for errors: Array in _legal_verdicts("hp_pct", listed):
+		assert_array(errors).override_failure_message("%s: %s" % [listed, errors]).is_empty()
+
+
+func test_a_fraction_or_a_negative_threshold_has_its_own_message() -> void:
+	for leaf: Dictionary in [
+		ContractFixtures.leaf("hp_pct", "lt", 0.5),
+		ContractFixtures.leaf("hp_pct", "eq", 0.5),
+		ContractFixtures.leaf("hp_pct", "in", [10, 0.25]),
+		ContractFixtures.leaf("hp_pct", "ge", -5),
+	]:
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, leaf))
+			)
+			. is_equal(["%s.%s" % [SIMPLE_WHERE, PCT_MESSAGE]])
+		)
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.aura_with_when(self, leaf))
+			)
+			. is_equal(["%s.%s" % [SIMPLE_WHERE, PCT_MESSAGE]])
+		)
+		(
+			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
+			. is_equal(["%s.%s" % [MOTIF_WHERE, PCT_MESSAGE]])
+		)
+
+
+func test_a_nested_fraction_threshold_names_its_path() -> void:
+	var bad := ContractFixtures.leaf("hp_pct", "lt", 0.5)
+	var nested := {"all": [ContractFixtures.leaf("hp_pct", "lt", 25), {"not": bad}]}
+	(
+		assert_array(
+			ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, nested))
+		)
+		. is_equal(["%s.all[1].not.%s" % [SIMPLE_WHERE, PCT_MESSAGE]])
+	)
+	(
+		assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(nested)))
+		. is_equal(["%s.all[1].not.%s" % [MOTIF_WHERE, PCT_MESSAGE]])
+	)
+
+
+func test_a_threshold_that_is_not_a_number_is_still_a_type_failure() -> void:
+	for leaf: Dictionary in [
+		ContractFixtures.leaf("hp_pct", "lt", "low"), ContractFixtures.leaf("hp_pct", "eq", true)
+	]:
+		(
+			assert_array(
+				ContractLoader.validate("effect", ContractFixtures.effect_with_when(self, leaf))
+			)
+			. is_equal(["%s.value: expected a number for hp_pct" % SIMPLE_WHERE])
+		)
+
+
+func test_the_percent_rule_is_hp_pct_only() -> void:
+	for field: String in ["mana_pct", "target_will_pct"]:
+		var leaf := ContractFixtures.leaf(field, "lt", 0.5)
+		for errors: Array in _legal_verdicts(field, leaf):
+			assert_array(errors).override_failure_message("%s: %s" % [leaf, errors]).is_empty()
+
+
+## The drift matrix carries verdicts only, so the message is pinned here on
+## the same invalid fixtures the oracle's suite names by its code.
+func test_the_percent_fixtures_draw_the_pinned_message() -> void:
+	for file_name: String in PCT_EFFECT_FIXTURES:
+		var path := "%s/fixtures/effect/invalid/%s" % [ContractLoader.contract_dir(), file_name]
+		var doc: Dictionary = ContractFixtures.load_doc(self, path)
+		(
+			assert_array(ContractLoader.validate("effect", doc))
+			. override_failure_message(file_name)
+			. is_equal(["%s.%s" % [SIMPLE_WHERE, PCT_MESSAGE]])
+		)
+	var motif_path := (
+		"%s/fixtures/motif/invalid/09_where_hp_pct_fraction.json" % ContractLoader.contract_dir()
+	)
+	var motif: Dictionary = ContractFixtures.load_doc(self, motif_path)
+	assert_array(ContractLoader.validate("motif", motif)).is_equal(
+		["%s.all[0].%s" % [MOTIF_WHERE, PCT_MESSAGE]]
 	)
 
 
