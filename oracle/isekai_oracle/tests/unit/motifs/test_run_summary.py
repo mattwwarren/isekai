@@ -22,6 +22,7 @@ from isekai_oracle.domain.run_record import (
     RunRecord,
     VerbUsed,
 )
+from isekai_oracle.floors import layout, rotation_moves, rumors
 from isekai_oracle.motifs import run_summary
 from isekai_oracle.motifs.run_summary import (
     HEADING,
@@ -32,7 +33,7 @@ from isekai_oracle.motifs.run_summary import (
     render_record,
     shaped_section,
 )
-from isekai_oracle.tests.helpers.run_records import fold_facts, make_previous_run, shaped
+from isekai_oracle.tests.helpers.run_records import fold_facts, make_previous_run, shaped, weighted_kill
 
 WORKED_FACTS: tuple[Fact, ...] = (
     VerbUsed(floor=1, verb=Verb.STRIKE, break_state=None),
@@ -343,3 +344,59 @@ class TestShapedSection:
         assert body is not None
         assert body == whole.removeprefix(f"{SHAPED_HEADING}\n\n")
         assert len(body) == SHAPED_LIMIT_CHARS - len(f"{SHAPED_HEADING}\n\n")
+
+
+KILL_FACTS: tuple[Fact, ...] = (
+    *weighted_kill(1, Verb.STRIKE, "heat", overkill=3.7),
+    *weighted_kill(2, Verb.STRIKE, overkill=9.0, times=2),
+    *weighted_kill(2, Verb.INTIMIDATE, "shock", overkill=1.0),
+    *weighted_kill(9, Verb.PARRY, "chill", overkill=2.5),
+)
+"""Kills on floors the worked record entered (1, 2) and on one it never did (9)."""
+
+RUMOR_SEED = 17
+
+
+class TestWeightedKillsDoNotRender:
+    """What a run's player killed (RFC 0013 A3, D-KILLS) reaches no D-MEMORY reader: every render is unchanged."""
+
+    def test_the_record_and_its_slices_render_as_though_nothing_was_killed(self) -> None:
+        plain = fold_facts(WORKED_FACTS)
+        with_kills = fold_facts([*WORKED_FACTS, *KILL_FACTS])
+
+        assert "weighted_kills" in with_kills
+        assert render_record(with_kills, deepest_floor=2) == render_record(plain, deepest_floor=2) == WORKED_RENDER
+        for floor in (0, 1, 2, 3, 9):
+            assert render_record(with_kills, deepest_floor=2, floor=floor) == render_record(
+                plain, deepest_floor=2, floor=floor
+            )
+
+    def test_every_section_and_every_record_reader_ignores_the_kills(self) -> None:
+        plain = make_previous_run(WORKED_FACTS, deepest_floor=2)
+        with_kills = make_previous_run([*WORKED_FACTS, *SHAPED_FACTS[:1], *KILL_FACTS], deepest_floor=2)
+        plain_shaped = make_previous_run([*WORKED_FACTS, *SHAPED_FACTS[:1]], deepest_floor=2)
+
+        assert run_summary.record_section(with_kills) == run_summary.record_section(plain)
+        for floor in (0, 1, 2, 3, 9):
+            assert run_summary.floor_section(with_kills, floor) == run_summary.floor_section(plain, floor)
+        assert run_summary.shaped_section(with_kills) == run_summary.shaped_section(plain_shaped)
+        assert run_summary.shaped_section(with_kills, heading=False) == run_summary.shaped_section(
+            plain_shaped, heading=False
+        )
+        assert rotation_moves.record_lineages(with_kills.record) == rotation_moves.record_lineages(plain.record)
+        assert rotation_moves.record_shaped_floors(with_kills.record) == rotation_moves.record_shaped_floors(
+            plain_shaped.record
+        )
+        for floor in (1, 2, 9):
+            pool = rumors.generate_rumor_pool(floor, RUMOR_SEED, None, layout.generate_layout(floor, RUMOR_SEED).rooms)
+            assert rumors.mint_record_rumors(pool, floor, RUMOR_SEED, with_kills) == rumors.mint_record_rumors(
+                pool, floor, RUMOR_SEED, plain
+            )
+
+    def test_a_record_that_only_killed_renders_as_an_empty_record(self) -> None:
+        previous = make_previous_run(KILL_FACTS)
+
+        assert render_record(previous.record) == render_record(run_record.empty_record()) == HEADING
+        assert run_summary.record_section(previous) == run_summary.record_section(make_previous_run())
+        assert run_summary.shaped_section(previous) is None
+        assert previous.has_facts is False
