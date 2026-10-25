@@ -126,9 +126,12 @@ NEUTRAL_ATTRIBUTES: Mapping[str, float] = MappingProxyType(
 Derived from ``contract.common.ATTRIBUTES`` rather than restated, so a seventh
 attribute added there cannot be missed here.
 
-That coverage includes ``con``, which nothing in ``fight`` reads today: it grows
-HP through ``vitals.hp_max_bonus`` and reaches this sim as ``resource.hp.max``
-rather than as an attribute, and no verb is governed by it. It is carried anyway
+That coverage includes ``con``, which nothing in ``fight`` reads of the player's
+body: it grows HP through ``vitals.hp_max_bonus`` and reaches this sim as
+``resource.hp.max`` rather than as an attribute, and no verb is governed by it.
+An *enemy's* ``con`` is read since RFC 0013 A2 -- it opposes the strike, through
+``Arena.enemy_attributes`` -- but that is the enemy's block, not this one. It is
+carried anyway
 because ``Arena.attributes`` holds *a body's* attributes, and the only real one a
 caller has to hand -- ``credit_service.get_attribute_profile`` -- is all six. A
 five-key default would be a shape no caller ever produces, and a curve that
@@ -146,6 +149,13 @@ class Arena:
     ``strike_type`` and ``enemy_resist`` (RFC 0012 A3) default to an untyped
     strike against an enemy that resists nothing, so every existing
     construction and ``dataclasses.replace`` is unchanged.
+
+    ``attributes`` is the player's body. ``enemy_attributes`` (RFC 0013 A2) is
+    the enemy's attribute block, and defaults to ``None``: no block, against
+    which ``fight.strike_opposition_multiplier`` is exactly 1.0, so a fight
+    against an enemy nobody gave attributes is the fight it was before. It is
+    deliberately not a neutral block, against which a strong body would hit
+    harder than it does today.
     """
 
     stats: Mapping[str, float]
@@ -154,6 +164,7 @@ class Arena:
     attributes: Mapping[str, float]
     strike_type: DamageType | None = None
     enemy_resist: Mapping[DamageType, float] = field(default_factory=lambda: NO_RESIST)
+    enemy_attributes: Mapping[str, float] | None = None
 
 
 def enemy_power(tier: int) -> float:
@@ -215,6 +226,7 @@ def arena_for(
     tier: int,
     attributes: Mapping[str, float] | None = None,
     enemy_resist: Mapping[DamageType, float] | None = None,
+    enemy_attributes: Mapping[str, float] | None = None,
 ) -> Arena:
     resolved = apply_effects(effects)
     # Seeded after apply_effects, and not a target path, so no Effect can reach it.
@@ -226,6 +238,7 @@ def arena_for(
         attributes=attributes if attributes is not None else NEUTRAL_ATTRIBUTES,
         strike_type=strike_damage_type(effects),
         enemy_resist=enemy_resist if enemy_resist is not None else NO_RESIST,
+        enemy_attributes=enemy_attributes,
     )
 
 
@@ -242,7 +255,10 @@ class ConditionalArenas:
     ``enemy_resist`` with ``base``'s ``strike_type``, which is
     ``strike_damage_type`` over the whole list (RFC 0012 A3, R12): a strike is
     typed by its skill, so a gated typed effect types it on a round its gate
-    does not hold too.
+    does not hold too. Every round's arena fights ``base``'s
+    ``enemy_attributes`` too (RFC 0013 A2), carried by ``replace`` like the
+    other two: the per-round rebuild through ``arena_for`` would otherwise
+    drop the block.
     """
 
     base: Arena
@@ -262,6 +278,7 @@ class ConditionalArenas:
                 arena_for(applied, self.tier, self.attributes),
                 strike_type=self.base.strike_type,
                 enemy_resist=self.base.enemy_resist,
+                enemy_attributes=self.base.enemy_attributes,
             )
             self._memo[truths] = arena
         return arena
@@ -272,13 +289,17 @@ def conditional_arenas(
     tier: int,
     attributes: Mapping[str, float] | None = None,
     enemy_resist: Mapping[DamageType, float] | None = None,
+    enemy_attributes: Mapping[str, float] | None = None,
 ) -> ConditionalArenas | None:
     """The per-round resolver for ``effects``, or ``None`` when nothing is gated (the static path).
 
     A gate is a ``SimpleEffect`` whose ``when`` is modeled and whose target is
     a ``PLAYER_STATS`` key. A modeled ``when`` on a stat the round loop never
     reads is inert either way, so it takes the static path and costs nothing
-    per round. ``enemy_resist`` is ``arena_for``'s (RFC 0012 A3).
+    per round. ``enemy_resist`` is ``arena_for``'s (RFC 0012 A3), and so is
+    ``enemy_attributes`` (RFC 0013 A2), set on ``base`` through ``replace``
+    rather than passed to ``arena_for``, so the call into ``arena_for`` keeps
+    the four arguments it always had.
     """
     listed = tuple(effects or ())
     gates = tuple(
@@ -294,7 +315,11 @@ def conditional_arenas(
     gated = {index for index, _ in gates}
     always = [effect for index, effect in enumerate(listed) if index not in gated]
     return ConditionalArenas(
-        base=replace(arena_for(always, tier, attributes, enemy_resist), strike_type=strike_damage_type(listed)),
+        base=replace(
+            arena_for(always, tier, attributes, enemy_resist),
+            strike_type=strike_damage_type(listed),
+            enemy_attributes=enemy_attributes,
+        ),
         effects=listed,
         gates=gates,
         tier=tier,
