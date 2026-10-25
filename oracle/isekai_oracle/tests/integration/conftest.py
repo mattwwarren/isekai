@@ -38,6 +38,7 @@ from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import FloorEventKind, RoomKind, SocialBreakState, Verb
 from isekai_oracle.contract.effect import Effect
+from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.contract.link_message import Account, DeathPayload, RunEndedPayload, RunEndReason
 from isekai_oracle.contract.skill import Skill
@@ -82,7 +83,7 @@ from isekai_oracle.motifs.run_summary import record_section
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import body_service, generation_job_service, link_service, run_service
 from isekai_oracle.tests.helpers.asgi import RECEIVE_TIMEOUT_S, AsgiConnection
-from isekai_oracle.tests.helpers.contract_fixtures import world_shaped_frame
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of, world_shaped_frame
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
@@ -1349,6 +1350,46 @@ async def reply_to(socket: LinkSocket, frame: dict[str, Any], barrier_seq: int) 
         frames.append(received)
 
 
+def skills_fired_event(actor: str, skill_ids: list[str], **overrides: object) -> Event:
+    """A ``dodge`` from ``actor`` whose ``skills_fired`` names ``skill_ids``, the event that credits those skills."""
+    return make_event(actor=actor, verb=Verb.DODGE, skills_fired=skill_ids, **overrides)
+
+
+def skills_fired_frame(seq: int, actor: str, skill_ids: list[str], **overrides: object) -> dict[str, Any]:
+    """``skills_fired_event`` as one link ``event`` frame."""
+    ev = skills_fired_event(actor, skill_ids, **overrides)
+    return {"type": "event", "seq": seq, "payload": ev.model_dump(mode="json", by_alias=True)}
+
+
+def golden_frame(name: str, seq: int | None = None, **payload: JsonValue) -> dict[str, Any]:
+    """One golden ``link_message`` frame, resequenced when ``seq`` is given, with any payload key overridden.
+
+    Built from a fixture rather than a literal so the frames a route is driven
+    with are the same ones both validators judge.
+    """
+    frame = link_message_fixture("valid", name)
+    frame["payload"] = {**payload_of(frame), **payload}
+    if seq is not None:
+        frame["seq"] = seq
+    return frame
+
+
+async def ack_then_refresh(socket: LinkSocket, frame: dict[str, Any]) -> dict[str, Any]:
+    """Send ``frame``; its ack is the next frame read, and the refresh after it is returned."""
+    await socket.send(frame)
+    assert (await socket.receive_json())["type"] == "ack"
+    refresh = await socket.receive_json()
+    assert refresh["type"] == "refresh"
+    payload: dict[str, Any] = refresh["payload"]
+    return payload
+
+
+async def next_is_hello(socket: LinkSocket, seq: int) -> None:
+    """Nothing was queued: a hello's reply is the next frame read."""
+    await socket.send(hello_frame(seq))
+    assert (await socket.receive_json())["type"] == "hello"
+
+
 def of_type(frames: list[dict[str, Any]], frame_type: str) -> list[dict[str, Any]]:
     return [frame for frame in frames if frame["type"] == frame_type]
 
@@ -1363,6 +1404,15 @@ def withheld(records: list[logging.LogRecord]) -> list[tuple[str, str, str]]:
         (logged_text(record, "surface"), logged_text(record, "actor"), logged_text(record, "skill_id"))
         for record in logged_named(records, WITHHELD)
     ]
+
+
+def proficiency_withheld(actor: str, *skill_ids: str) -> list[tuple[str, str, str]]:
+    """The ``withheld`` lines a hello snapshot logs for ``actor``'s skills, in id order (#784).
+
+    A game that did not list ``skill_proficiency`` is still queried for each
+    hello actor's skills, and each one withheld is logged once per socket.
+    """
+    return [(link_capabilities.SKILL_PROFICIENCY_SURFACE, actor, skill_id) for skill_id in skill_ids]
 
 
 def dispatched_ids(records: list[logging.LogRecord]) -> list[str]:

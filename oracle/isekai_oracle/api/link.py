@@ -108,7 +108,8 @@ class _Connection:
     ``capabilities`` is what this socket's game declared it can read on its
     latest hello (RFC 0012 proposal): every grant and offer it is sent passes
     through it, so a skill carrying a ``shape`` reaches only a game that
-    declared ``shape_effect`` (``api/link_capabilities.py``).
+    declared ``shape_effect`` (``api/link_capabilities.py``), and a refresh's
+    ``skills`` (#784) only a game that declared ``skill_proficiency``.
     """
 
     def __init__(self, websocket: WebSocket, world: str) -> None:
@@ -119,6 +120,7 @@ class _Connection:
         # The fail-open fallback bound, consulted only when no run can be named.
         self._meditated: set[tuple[str, int]] = set()
         self._actors: set[str] = set()
+        self._hello_actors: frozenset[str] = frozenset()
         # The last (state, latency_ms) each in-flight offer's status carried on this socket (#687).
         self._status_sent: dict[str, tuple[str, int | None]] = {}
         self.run_id: str | None = None
@@ -126,6 +128,7 @@ class _Connection:
     def declare_actors(self, actors: list[str]) -> None:
         """Record the actors this socket hosts, as declared by its latest hello."""
         self._actors = set(actors)
+        self._hello_actors = frozenset(actors)
 
     def observe_actor(self, actor: str) -> None:
         """Associate a reported actor until hello supplies the client's durable list."""
@@ -246,17 +249,58 @@ class _Connection:
         costs nothing either -- vitals are an absolute value, so the next frame
         supersedes it and the next ``hello`` reconstructs it from Postgres.
 
+        The skills push (#784) is claimed alongside, scoped to this socket's
+        hosted actors like the taunts, never drained for everyone the way
+        growth is. A growth actor also owed a skills push gets one merged
+        frame; every other one owed a push gets a skills-only frame.
+
         Returns the actors whose growth refresh the drain handed over, so a
         caller that also sends a direct refresh can skip a repeat of one.
         """
         for floor in link_service.take_refreshes():
             await self.send("refresh", {"floor": floor})
         growth = link_service.take_actor_growth()
+        # An event can observe an actor before this socket has received a
+        # hello. Read those owed rows only to emit the capability-withheld
+        # lines; the immutable hello set below is the only delivery scope.
+        for actor in set(link_service.actor_skills_due()).intersection(self._actors - self._hello_actors):
+            await self._skills_payload(session, actor)
+        skills_due = link_service.take_actor_skills_due(self._hello_actors)
         for actor in growth:
-            await self.send_actor_growth(session, actor, None)
+            await self.send_actor_growth(session, actor, None, skills=actor in skills_due)
+        for actor in skills_due:
+            if actor not in growth:
+                await self.send_actor_skills(session, actor)
         for actor in link_service.take_actor_taunt_due(self._actors):
             await self.send_actor_taunt(session, actor)
         return growth
+
+    async def send_actor_skills(self, session: AsyncSession, actor: str) -> None:
+        """``actor``'s skills' proficiency on a refresh of its own, or nothing (#784).
+
+        Nothing when the actor holds no skills or this socket's game did not
+        declare ``skill_proficiency``. The actor must also be one declared by
+        the latest hello, so an observed inbound frame cannot widen delivery.
+        """
+        if actor not in self._hello_actors:
+            return
+        skills = await self._skills_payload(session, actor)
+        if not skills:
+            return
+        floor = await credit_service.get_last_seen_floor(session, actor)
+        await self.send("refresh", {"floor": floor, "actor": actor, "skills": skills})
+
+    async def _skills_payload(self, session: AsyncSession, actor: str) -> list[dict[str, Any]]:
+        """``actor``'s skills as ``refresh.skills`` carries them, filtered by what this game declared (#784).
+
+        The rows are read before the filter, so each skill withheld from a game
+        that did not declare ``skill_proficiency`` is logged by id.
+        """
+        rows = await skill_service.proficiencies_for(session, actor)
+        return [
+            {"id": skill_id, "proficiency": proficiency}
+            for skill_id, proficiency in self.capabilities.filter_proficiencies(actor, rows)
+        ]
 
     async def send_actor_taunt(self, session: AsyncSession, actor: str) -> None:
         """The one live push of a taunt just stored for ``actor`` (D-TAUNT), or nothing.
@@ -286,12 +330,15 @@ class _Connection:
         would grow without bound and resend every husk ever survived. An empty
         list is a no-op loop, which is exactly today's behaviour until #186
         teaches the game to populate it.
+
+        It is also the skills snapshot (#784): each named actor's current
+        figures, for a game that declared ``skill_proficiency``.
         """
         for actor in actors:
-            await self.send_actor_growth(session, actor, None)
+            await self.send_actor_growth(session, actor, None, skills=True)
 
     async def send_actor_growth(
-        self, session: AsyncSession, actor: str, floor: int | None, *, after_death: bool = False
+        self, session: AsyncSession, actor: str, floor: int | None, *, after_death: bool = False, skills: bool = False
     ) -> None:
         """One body's grown pools, verb modifiers, attributes and slots, or nothing if there is nothing to say.
 
@@ -311,13 +358,19 @@ class _Connection:
         ``after_death`` says a player death just settled, which is how the game
         learns whether a purchase landed (#567): a refused one leaves ``held``
         where it was. A non-player never carries ``slots``.
+
+        ``skills`` asks for the actor's skills' proficiency too (#784), only
+        from the hello snapshot and a drain that owes the actor a skills push;
+        no other caller reads the skill rows. It is sent even with nothing
+        else grown, unless this game did not declare ``skill_proficiency``.
         """
         vitals = await credit_service.get_vitals(session, actor)
         verbs = await credit_service.get_verb_modifiers(session, actor)
         attributes = await credit_service.get_attributes(session, actor)
         slots = await _body_slots(session, actor)
+        rows = await self._skills_payload(session, actor) if skills and actor in self._hello_actors else []
         grown = vitals is not None or verbs is not None or attributes is not None
-        if not grown and not _slots_worth_sending(slots, after_death=after_death):
+        if not grown and not _slots_worth_sending(slots, after_death=after_death) and not rows:
             return
         if floor is None:
             floor = await credit_service.get_last_seen_floor(session, actor)
@@ -330,6 +383,8 @@ class _Connection:
             payload["attributes"] = attributes.model_dump(mode="json")
         if slots is not None:
             payload["slots"] = slots.model_dump(mode="json")
+        if rows:
+            payload["skills"] = rows
         await self.send("refresh", payload)
 
     async def send_offers(self) -> None:
@@ -556,6 +611,9 @@ async def _dispatch_hello(connection: _Connection, session: SessionDep, world: s
     # Claim a pending live push for this matching connection so the same
     # row is not sent once in hello and once again in refresh.
     link_service.take_actor_taunt_due(connection._actors)
+    # The same claim for a pending skills push (#784): the snapshot below sends
+    # these actors' current figures, so the drain must not send them again.
+    link_service.take_actor_skills_due(connection._hello_actors)
     taunts = await taunt_service.stored_taunts(session, message.payload.actors)
     if taunts:
         hello["taunts"] = [taunt.model_dump(mode="json") for taunt in taunts]
@@ -822,6 +880,43 @@ async def _dispatch_report(
             )
     LOGGER.info(event_name, extra={**get_logging_context(), "world": world, **fields})
     await connection.send("ack", {"seq": connection.inbound_watermark})
+    await _push_sacrificed_skills(connection, session, world, message)
+
+
+async def _push_sacrificed_skills(
+    connection: _Connection,
+    session: SessionDep,
+    world: str,
+    message: DownedMessage | PanelResolvedMessage | ReturnedMessage,
+) -> None:
+    """After a skill payment's ack, push the paying body's skills' proficiency (#784).
+
+    Only for a ``panel_resolved`` that names a ``skill_id``, and only for a body
+    this socket declared on its latest hello (``connection._hello_actors``).
+    Absolute, so a replayed frame pushes the same figures again.
+
+    Never raises past a disconnect: the sacrifice is already committed and
+    acked, so a failed read or send must not close the socket after the fact.
+    It rolls the session back, logs ``link_skills_push_skipped`` and marks the
+    actor due, so the next event, hello or offer reply retries it.
+    """
+    if not isinstance(message, PanelResolvedMessage) or message.payload.skill_id is None:
+        return
+    actor = message.payload.actor
+    if actor not in connection._hello_actors:
+        return
+    try:
+        await connection.send_actor_skills(session, actor)
+    except WebSocketDisconnect:
+        raise
+    except Exception:
+        await session.rollback()
+        LOGGER.warning(
+            "link_skills_push_skipped",
+            exc_info=True,
+            extra={**get_logging_context(), "world": world, "actor": actor, "skill_id": message.payload.skill_id},
+        )
+        link_service.mark_actor_skills_due(actor)
 
 
 async def _dispatch_world_shaped(connection: _Connection, world: str, message: WorldShapedMessage) -> None:

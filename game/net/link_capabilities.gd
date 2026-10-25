@@ -4,8 +4,9 @@ extends RefCounted
 ## What the oracle on the current socket has said it can read, and the frames
 ## that wait on it (RFC 0012 proposal, #739). Each side of the link lists on its
 ## `hello` what it can read (`hello.capabilities`): this game lists
-## `shape_effect`, a grant or offer whose skill carries a shape, and
+## `shape_effect`, a grant or offer whose skill carries a shape,
 ## `mined_motif`, a grant carrying the document of its mined trigger (#781), and
+## `skill_proficiency`, a refresh carrying its skills' proficiency (#784), and
 ## the oracle lists `world_shaped`.
 ##
 ## A frame named in `REQUIRES` is written only once the oracle has listed the
@@ -22,7 +23,9 @@ extends RefCounted
 
 ## What this game can read, sent on every hello.
 const ADVERTISED := [
-	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT, ContractLinkChecks.CAPABILITY_MINED_MOTIF
+	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
+	ContractLinkChecks.CAPABILITY_MINED_MOTIF,
+	ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 ]
 ## Frame type to the capability the oracle must have advertised for it to be written.
 const REQUIRES := {

@@ -53,12 +53,14 @@ Only a ``shape`` effect emits it; ambient seeding does not. Nothing emits it
 yet (B9 is the first emitter).
 
 ``hello`` may carry ``capabilities``, what its sender can read (RFC 0012
-proposal): the game lists ``shape_effect`` and ``mined_motif``, and the oracle
-``world_shaped``. The game writes ``world_shaped`` only to an oracle that listed
+proposal): the game lists ``shape_effect``, ``mined_motif`` and
+``skill_proficiency``, and the oracle ``world_shaped``. The game writes ``world_shaped`` only to an oracle that listed
 it, and the oracle sends a ``grant`` or ``offer`` whose skill carries a
 ``shape`` only to a game that listed ``shape_effect``
 (``api/link_capabilities.py``). A ``grant`` may carry ``motif``, the document of
-a mined trigger, to a game that listed ``mined_motif``.
+a mined trigger, to a game that listed ``mined_motif``. A ``refresh`` may
+carry ``skills``, the proficiency of the skills its ``actor`` holds (#784), to
+a game that listed ``skill_proficiency``.
 """
 
 from __future__ import annotations
@@ -97,20 +99,29 @@ SLOTS_FIELD = "slots"
 SLOTS_HELD_FIELD = "held"
 SLOTS_UNLOCKED_FIELD = "unlocked"
 SLOTS_NEXT_PRICE_FIELD = "next_price"
+SKILLS_FIELD = "skills"
+SKILLS_DUPLICATE_ID = "skills_duplicate_id"
+"""The pydantic error type a ``refresh`` raises when its ``skills`` names one skill id twice (#784).
 
-Capability = Literal["shape_effect", "world_shaped", "mined_motif"]
+JSON Schema's ``uniqueItems`` compares whole objects, so it cannot say this;
+the schema states the rule in its description and both validators enforce it.
+"""
+
+Capability = Literal["shape_effect", "world_shaped", "mined_motif", "skill_proficiency"]
 """One thing a side of the link can read, advertised on its ``hello`` (RFC 0012 proposal).
 
 ``shape_effect``: a ``grant`` or ``offer`` whose skill carries a ``shape``; the
 game lists it. ``world_shaped``: the ``world_shaped`` frame; the oracle lists
 it. ``mined_motif``: a ``grant`` carrying ``motif``, the document of a mined
-trigger; the game lists it. Closed, so a new member is itself a reader-first
-change.
+trigger; the game lists it. ``skill_proficiency``: a ``refresh`` carrying
+``skills``; the game lists it. Closed, so a new member is itself a
+reader-first change.
 """
 CAPABILITIES: tuple[Capability, ...] = get_args(Capability)
 CAPABILITY_SHAPE_EFFECT: Capability = "shape_effect"
 CAPABILITY_WORLD_SHAPED: Capability = "world_shaped"
 CAPABILITY_MINED_MOTIF: Capability = "mined_motif"
+CAPABILITY_SKILL_PROFICIENCY: Capability = "skill_proficiency"
 
 CAPABILITIES_NULL = "capabilities_null"
 """The pydantic error type an explicit ``capabilities: null`` raises."""
@@ -151,7 +162,8 @@ def check_capabilities(value: object) -> object:
         )
     if any(not isinstance(member, str) or member not in CAPABILITIES for member in value):
         raise PydanticCustomError(
-            CAPABILITY_UNKNOWN, "capabilities may name only shape_effect, world_shaped and mined_motif"
+            CAPABILITY_UNKNOWN,
+            "capabilities may name only shape_effect, world_shaped, mined_motif and skill_proficiency",
         )
     if len(set(value)) != len(value):
         raise PydanticCustomError(CAPABILITY_DUPLICATE, "capabilities must not repeat a capability")
@@ -691,6 +703,18 @@ class Slots(ContractModel):
     next_price: Annotated[float, Field(ge=0)]
 
 
+class SkillProficiency(ContractModel):
+    """One held skill's proficiency, as the oracle has it (#784).
+
+    ``id`` is the skill's id; ``proficiency`` is a percent in [0, 100], the
+    figure the game's Build screen shows and ``effect_scale_for_proficiency``
+    reads (D-CREDIT). Both keys are required, and no other key is legal.
+    """
+
+    id: NonEmptyStr
+    proficiency: Percent
+
+
 class RefreshPayload(ContractModel):
     """The named floor's document has moved; re-fetch it (C4).
 
@@ -698,15 +722,16 @@ class RefreshPayload(ContractModel):
     personas it has spawned, so a re-read is both simpler than a patch and
     idempotent under the link's at-least-once delivery.
 
-    ``vitals``, ``verbs``, ``attributes``, ``backlashes`` and ``slots`` are not
-    floor state and so are not re-fetchable: they are what the credit engine
-    has grown on the player, a backlash that has befallen them, or the slots
-    they hold (RFC 0011), which no document the game could ask for
-    would carry. All five are absent on a refresh that carries no growth, which
-    is every refresh the floor path sends.
+    ``vitals``, ``verbs``, ``attributes``, ``backlashes``, ``slots`` and
+    ``skills`` are not floor state and so are not re-fetchable: they are what
+    the credit engine has grown on the player, a backlash that has befallen
+    them, the slots they hold (RFC 0011), or the proficiency of the skills they
+    hold (#784), which no document the game could ask for would carry. All six
+    are absent on a refresh that carries no growth, which is every refresh the
+    floor path sends.
 
     ``actor`` says whose growth it is, and is required whenever any of those
-    five is present -- the same reason ``grant`` carries one. A floor is a
+    six is present -- the same reason ``grant`` carries one. A floor is a
     place and needs no owner, but a listen server can hold several player
     bodies, so growth that named none would be applied to a guess.
 
@@ -717,6 +742,14 @@ class RefreshPayload(ContractModel):
     never re-populated on a later refresh -- a game that missed the live push
     (not connected at the moment it fired) sees the taunt on its next
     ``hello`` instead, from the stored row, not from here.
+
+    ``skills`` is the complete absolute set of ``SkillProficiency`` for
+    ``actor`` (#784), never a delta, so a re-send is harmless and a lost frame
+    is healed by the next one or the next ``hello``. The game applies it
+    update-only: it sets each listed skill it holds, leaves a held skill whose
+    id is absent as it is, and ignores an id it does not hold. It has at least
+    one entry (absent is how a refresh carries none), and each id appears at
+    most once (``SKILLS_DUPLICATE_ID``).
     """
 
     floor: Annotated[int, Field(ge=0)]
@@ -727,6 +760,7 @@ class RefreshPayload(ContractModel):
     backlashes: list[Backlash] | None = None
     taunts: list[Taunt] | None = None
     slots: Slots | None = None
+    skills: Annotated[list[SkillProficiency], Field(min_length=1)] | None = None
 
     @field_validator("actor", mode="before")
     @classmethod
@@ -737,27 +771,38 @@ class RefreshPayload(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("vitals", "verbs", "attributes", "backlashes", SLOTS_FIELD, "taunts", mode="before")
+    @field_validator("vitals", "verbs", "attributes", "backlashes", SLOTS_FIELD, SKILLS_FIELD, "taunts", mode="before")
     @classmethod
     def _growth_is_absent_not_null(cls, value: object) -> object:
-        """The schema has no null branch for any of the six; ``Vitals.calm_bonus``'s reason, and its fix.
+        """The schema has no null branch for any of the seven; ``Vitals.calm_bonus``'s reason, and its fix.
 
         ``taunts`` shares the refusal but not ``_growth_requires_actor`` below:
         a taunt names its own body.
         """
         if value is None:
             msg = (
-                "vitals, verbs, attributes, backlashes, slots and taunts must be omitted, not null: "
+                "vitals, verbs, attributes, backlashes, slots, skills and taunts must be omitted, not null: "
                 "absent means this refresh carries none of them"
             )
             raise ValueError(msg)
         return value
 
+    @field_validator(SKILLS_FIELD, mode="after")
+    @classmethod
+    def _skills_name_each_skill_once(cls, value: list[SkillProficiency] | None) -> list[SkillProficiency] | None:
+        """Each id at most once: a rule ``uniqueItems`` cannot say, since it compares whole objects."""
+        if value is not None and len({entry.id for entry in value}) != len(value):
+            raise PydanticCustomError(SKILLS_DUPLICATE_ID, "skills must not repeat a skill id")
+        return value
+
     @model_validator(mode="after")
     def _growth_requires_actor(self) -> RefreshPayload:
-        growth = (self.vitals, self.verbs, self.attributes, self.backlashes, self.slots)
+        growth = (self.vitals, self.verbs, self.attributes, self.backlashes, self.slots, self.skills)
         if any(field is not None for field in growth) and self.actor is None:
-            msg = "a refresh carrying vitals, verbs, attributes, backlashes or slots names the actor they grew on"
+            msg = (
+                "a refresh carrying vitals, verbs, attributes, backlashes, slots or skills "
+                "names the actor they grew on"
+            )
             raise ValueError(msg)
         return self
 

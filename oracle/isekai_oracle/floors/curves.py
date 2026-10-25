@@ -14,7 +14,7 @@ player can read.
 
 from __future__ import annotations
 
-import math
+from isekai_oracle.domain.rounding import round_half_away_from_zero
 
 CHAMBER_BASE = 6
 CHAMBER_COUNT_MAX = 25
@@ -144,26 +144,14 @@ def boss_floor_below(floor: int) -> int | None:
     return floor + (BOSS_FLOOR_INTERVAL - MINIBOSS_FLOOR_OFFSET)
 
 
-def _round_half_away_from_zero(value: float) -> int:
-    """Round ``value`` the way Godot's ``roundi`` does, not the way Python's ``round`` does.
-
-    Python rounds a tie to even, Godot rounds it away from zero, and both
-    runtimes derive these curves independently (D-SPLIT). Floors 5, 9 and 13
-    land exactly on a half, so the builtin would put a hostile's strike one
-    point below the game's for the same floor. Only correct over the
-    non-negative domain these curves have.
-    """
-    return math.floor(value + 0.5)
-
-
 def hostile_hp_max(floor: int) -> int:
     """How much damage an ordinary hostile on ``floor`` takes before it falls (D-FODDER)."""
-    return FODDER_HP_MAX + _round_half_away_from_zero(HOSTILE_HP_MAX_PER_FLOOR * _ramp(floor))
+    return FODDER_HP_MAX + round_half_away_from_zero(HOSTILE_HP_MAX_PER_FLOOR * _ramp(floor))
 
 
 def hostile_strike_power(floor: int) -> int:
     """What one ordinary hostile's strike takes off the player on ``floor`` (D-FODDER)."""
-    return FODDER_STRIKE_POWER + _round_half_away_from_zero(HOSTILE_STRIKE_POWER_PER_FLOOR * _ramp(floor))
+    return FODDER_STRIKE_POWER + round_half_away_from_zero(HOSTILE_STRIKE_POWER_PER_FLOOR * _ramp(floor))
 
 
 def hostile_telegraph_tier(floor: int) -> int:

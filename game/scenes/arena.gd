@@ -111,6 +111,7 @@ func _ready() -> void:
 	OracleLink.verbs_received.connect(_on_verbs_received)
 	OracleLink.slots_received.connect(_on_slots_received)
 	OracleLink.attributes_received.connect(_on_attributes_received)
+	OracleLink.proficiency_landed.connect(_on_proficiency_landed)
 	floor_clear.connect(_on_floor_clear)
 	## Every networked actor routes through the spawner. With a custom
 	## `spawn_function`, a plain `add_child` is not an actor replication request;
@@ -619,6 +620,25 @@ func _on_slots_received(actor_id: String, slots: Dictionary) -> void:
 	if not RunSlots.store(run_state.body_slots, actor_id, slots):
 		return
 	_sync_run_state_to(player)
+
+
+## The oracle's skills push changed this body's ledger (#784, R3.1). Connected,
+## a skill payment leaves the ledger for the oracle to move, so
+## `request_downed_action`'s own check read the pre-payment figure; re-running the
+## afford-or-die check here, once the push lands, lets a downed body whose last
+## payable skill was drained die through the nothing-left door (D-DOWNED,
+## D-DEATH). A handler of `OracleLink.proficiency_landed`, not a
+## `SkillLedger.skill_changed` subscriber: the offline `sacrifice_skill` emits
+## that too, ahead of its own check, and would kill a body a succeeding struggle
+## stands up. Authority-only, like its siblings, and for the frame's actor only;
+## the check itself is a no-op for a body that is not downed.
+func _on_proficiency_landed(actor_id: String, _changed: int) -> void:
+	if not is_multiplayer_authority():
+		return
+	var player := _player_by_actor_id(actor_id)
+	if player == null:
+		return
+	game_over._check_downed_afford_or_die(player)
 
 
 func _player_by_actor_id(actor_id: String) -> PlayerActor:

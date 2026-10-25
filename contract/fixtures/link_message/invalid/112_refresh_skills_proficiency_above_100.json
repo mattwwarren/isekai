@@ -1,0 +1,15 @@
+{
+  "_reason": "skills proficiency is a percent in [0, 100] (#784); 100.5 is above it",
+  "type": "refresh",
+  "seq": 9,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skills": [
+      {
+        "id": "skill:tide-step",
+        "proficiency": 100.5
+      }
+    ]
+  }
+}

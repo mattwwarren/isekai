@@ -8,6 +8,10 @@ once per ``(surface, skill_id)`` for the socket's lifetime, and never closes it.
 A grant carrying the document of its mined trigger (#781) is held until the
 socket's first ``hello``, sent without the document to a game whose hello did
 not list ``mined_motif``, and sent whole to one that did.
+
+A refresh's ``skills`` (#784) reaches only a game that listed
+``skill_proficiency``; for any other game, before its first ``hello``
+included, every entry is withheld and logged once per skill per socket.
 """
 
 from __future__ import annotations
@@ -18,10 +22,16 @@ from collections.abc import Iterator
 import pytest
 
 from isekai_oracle.api import link_capabilities
-from isekai_oracle.api.link_capabilities import ORACLE_ADVERTISES, GameCapabilities, skill_needs
+from isekai_oracle.api.link_capabilities import (
+    ORACLE_ADVERTISES,
+    SKILL_PROFICIENCY_SURFACE,
+    GameCapabilities,
+    skill_needs,
+)
 from isekai_oracle.contract.link_message import (
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_SHAPE_EFFECT,
+    CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_WORLD_SHAPED,
     Capability,
 )
@@ -295,3 +305,93 @@ def test_a_shape_skill_on_a_mined_trigger_is_withheld_whole(records: list[loggin
     assert capabilities.filter_grants([shaped]) == []
 
     assert _surfaces(logged_named(records, WITHHELD)) == [("grant", "skill:shaped-mined")]
+
+
+PROFICIENCIES = [("skill:answering-step", 90.9), ("skill:tide-step", 0.0)]
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    [[CAPABILITY_SKILL_PROFICIENCY], [CAPABILITY_SHAPE_EFFECT, CAPABILITY_MINED_MOTIF, CAPABILITY_SKILL_PROFICIENCY]],
+    ids=["alone", "with-the-others"],
+)
+def test_filter_proficiencies_passes_every_entry_once_declared(
+    advertised: list[Capability], records: list[logging.LogRecord]
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(advertised)
+
+    assert capabilities.filter_proficiencies(ACTOR, PROFICIENCIES) == PROFICIENCIES
+    assert logged_named(records, WITHHELD) == []
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    ["no-hello", None, [CAPABILITY_SHAPE_EFFECT, CAPABILITY_MINED_MOTIF]],
+    ids=["no-hello", "hello-without-capabilities", "other-capabilities-only"],
+)
+def test_filter_proficiencies_withholds_everything_from_a_game_that_did_not_declare_it(
+    advertised: list[Capability] | str | None,
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    if advertised != "no-hello":
+        assert not isinstance(advertised, str)
+        capabilities.declare(advertised)
+
+    assert capabilities.filter_proficiencies(ACTOR, PROFICIENCIES) == []
+
+
+def test_a_later_hello_replaces_the_proficiency_declaration() -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    capabilities.declare([CAPABILITY_SKILL_PROFICIENCY])
+    assert capabilities.filter_proficiencies(ACTOR, PROFICIENCIES) == PROFICIENCIES
+    capabilities.declare([CAPABILITY_SHAPE_EFFECT])
+    assert capabilities.filter_proficiencies(ACTOR, PROFICIENCIES) == []
+    capabilities.declare([CAPABILITY_SKILL_PROFICIENCY])
+    assert capabilities.filter_proficiencies(ACTOR, PROFICIENCIES) == PROFICIENCIES
+
+
+def test_a_withheld_proficiency_logs_once_per_skill_for_the_socket(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    for _ in range(3):
+        capabilities.filter_proficiencies(ACTOR, PROFICIENCIES)
+    capabilities.declare(None)
+    capabilities.filter_proficiencies(ACTOR, [*PROFICIENCIES, ("skill:other", 1.0)])
+
+    withheld = logged_named(records, WITHHELD)
+    assert _surfaces(withheld) == [
+        (SKILL_PROFICIENCY_SURFACE, "skill:answering-step"),
+        (SKILL_PROFICIENCY_SURFACE, "skill:tide-step"),
+        (SKILL_PROFICIENCY_SURFACE, "skill:other"),
+    ]
+    for record in withheld:
+        assert logged_extra_fields(record) == WITHHELD_FIELDS
+        assert logged_text(record, "world") == WORLD
+        assert logged_text(record, "actor") == ACTOR
+        assert logged_text(record, "needs") == CAPABILITY_SKILL_PROFICIENCY
+
+
+def test_two_sockets_withhold_and_log_proficiencies_on_their_own(records: list[logging.LogRecord]) -> None:
+    older, newer = GameCapabilities(WORLD), GameCapabilities(WORLD)
+
+    older.filter_proficiencies(ACTOR, PROFICIENCIES[:1])
+    newer.filter_proficiencies(ACTOR, PROFICIENCIES[:1])
+    newer.declare([CAPABILITY_SKILL_PROFICIENCY])
+
+    assert older.filter_proficiencies(ACTOR, PROFICIENCIES) == []
+    assert newer.filter_proficiencies(ACTOR, PROFICIENCIES) == PROFICIENCIES
+    assert _surfaces(logged_named(records, WITHHELD)) == [
+        (SKILL_PROFICIENCY_SURFACE, "skill:answering-step"),
+        (SKILL_PROFICIENCY_SURFACE, "skill:answering-step"),
+        (SKILL_PROFICIENCY_SURFACE, "skill:tide-step"),
+    ]
+
+
+def test_the_surface_name_is_pinned_and_the_reply_is_unchanged() -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_SKILL_PROFICIENCY])
+
+    assert SKILL_PROFICIENCY_SURFACE == "skill_proficiency"
+    assert capabilities.reply() == [CAPABILITY_WORLD_SHAPED]

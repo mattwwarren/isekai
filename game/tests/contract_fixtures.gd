@@ -21,8 +21,10 @@ extends RefCounted
 ## all call it. `strike_typing_vectors` reads the typed-strike vectors
 ## (RFC 0012 B4).
 ##
-## `link_message_fixture` reads one link frame by name, and `grant_motif_fixture`
-## the one frame of the flat `grant_motif` directory (#781).
+## `link_message_fixture` reads one link frame by name, `grant_motif_fixture`
+## the one frame of the flat `grant_motif` directory (#781), and
+## `skills_duplicate_id_fixture` the one of the flat `skills_duplicate_id`
+## directory (#784); both read through `flat_frame_fixture`.
 
 const EFFECT := "effect/valid/02_simple_mul_conditional.json"
 const AURA := "effect/valid/06_aura.json"
@@ -39,6 +41,10 @@ const GAP_CURVE_VECTORS_FILE := "01_vectors.json"
 ## from the dev tree; the bundled mirror has no such directory.
 const GRANT_MOTIF_DIR := "%s/fixtures/grant_motif"
 const GRANT_MOTIF_ID_MISMATCH_FILE := "01_id_mismatch.json"
+## The refresh whose `skills` names one id twice (#784): flat for the same reason,
+## since JSON Schema cannot compare items by a key.
+const SKILLS_DUPLICATE_ID_DIR := "%s/fixtures/skills_duplicate_id"
+const SKILLS_DUPLICATE_ID_FILE := "01_duplicate_id.json"
 
 
 static func load_doc(suite: GdUnitTestSuite, path: String) -> Dictionary:
@@ -176,12 +182,25 @@ static func link_message_fixture(
 	return doc if doc is Dictionary else {}
 
 
-## One whole `grant` frame of the flat `grant_motif` directory (#781), annotations
-## stripped as `link_message_fixture` strips them.
-static func grant_motif_fixture(suite: GdUnitTestSuite, file_name: String) -> Dictionary:
-	var path := "%s/%s" % [GRANT_MOTIF_DIR % ContractLoader.contract_dir(), file_name]
+## One whole link frame of a flat fixture directory beside the document types,
+## `dir_format` holding one `%s` for the contract root, annotations stripped as
+## `link_message_fixture` strips them.
+static func flat_frame_fixture(
+	suite: GdUnitTestSuite, dir_format: String, file_name: String
+) -> Dictionary:
+	var path := "%s/%s" % [dir_format % ContractLoader.contract_dir(), file_name]
 	var doc: Variant = ContractLoader.strip_underscore_keys(load_doc(suite, path))
 	return doc if doc is Dictionary else {}
+
+
+## One whole `grant` frame of the flat `grant_motif` directory (#781).
+static func grant_motif_fixture(suite: GdUnitTestSuite, file_name: String) -> Dictionary:
+	return flat_frame_fixture(suite, GRANT_MOTIF_DIR, file_name)
+
+
+## One whole `refresh` frame of the flat `skills_duplicate_id` directory (#784).
+static func skills_duplicate_id_fixture(suite: GdUnitTestSuite, file_name: String) -> Dictionary:
+	return flat_frame_fixture(suite, SKILLS_DUPLICATE_ID_DIR, file_name)
 
 
 ## The condition vectors document (`contract/README.md`, "Condition vectors").

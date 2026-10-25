@@ -98,6 +98,53 @@ func sacrifice_skill(actor: String, skill_id: String, amount: float) -> bool:
 	return false
 
 
+## The oracle's absolute proficiency for `actor`'s skills (#784, D-SPLIT), applied
+## update-only: each entry whose id `actor` holds sets that skill's proficiency;
+## a held skill whose id is absent keeps its value; an id `actor` does not hold
+## is ignored with a warning and never added. Compared exactly (`!=`), never
+## within a tolerance: a pushed figure is the oracle's exact double, so a re-send
+## compares equal, while `is_equal_approx` near zero would swallow the ~1e-6 a
+## drained skill's first fire lands at and leave the body unable to pay with a
+## skill the oracle holds payable (D-SACRIFICE). Reassigns the array once, for
+## `apply_grant`'s reason, then emits `skill_changed` per changed entry. Returns
+## how many entries changed.
+func apply_proficiencies(actor: String, entries: Array) -> int:
+	var pushed: Dictionary = {}
+	for entry: Dictionary in entries:
+		var skill_id := str(entry["id"])
+		if not has_skill_for(actor, skill_id):
+			push_warning(unheld_proficiency_line(actor, skill_id))
+			continue
+		pushed[skill_id] = float(entry["proficiency"])
+	var updated_entries: Array = []
+	var changed: Array = []
+	for entry: Dictionary in skills:
+		var skill_id := String(entry.get("id", ""))
+		if (
+			String(entry.get("actor", "")) == actor
+			and pushed.has(skill_id)
+			and float(pushed[skill_id]) != float(entry.get("proficiency", 0.0))
+		):
+			var updated := entry.duplicate(true)
+			updated["proficiency"] = float(pushed[skill_id])
+			updated_entries.append(updated)
+			changed.append(updated)
+		else:
+			updated_entries.append(entry)
+	if changed.is_empty():
+		return 0
+	skills = updated_entries
+	for updated: Dictionary in changed:
+		skill_changed.emit(actor, updated)
+	return changed.size()
+
+
+## The warning an id `actor` does not hold draws, factored out for
+## `trim_log_line`'s reason: a `push_warning` line is otherwise not assertable.
+static func unheld_proficiency_line(actor: String, skill_id: String) -> String:
+	return "skills: %s holds no %s; proficiency ignored" % [actor, skill_id]
+
+
 ## A death keeps the skills it named and loses the rest (D-DEATH, RFC 0007 B3,
 ## RFC 0011): every entry `actor` holds whose id is not in
 ## `keep_skill_ids` is dropped, each kept one at the proficiency it had, in the

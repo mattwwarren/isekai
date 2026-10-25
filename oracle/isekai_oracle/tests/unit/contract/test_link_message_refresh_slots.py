@@ -150,9 +150,9 @@ def test_slots_outside_their_grammar_are_refused_on_both_sides(slots: dict[str, 
 def test_the_schema_refresh_description_names_slots_as_growth() -> None:
     description = validate.load_schema("link_message")["$defs"]["refresh"]["description"]
 
-    assert "`slots` are the exception" in description
-    assert "All five are absent" in description
-    assert "any of the five is present" in description
+    assert "`slots` and `skills` are the exception" in description
+    assert "All six are absent" in description
+    assert "any of the six is present" in description
     assert "`taunts` is a live push" in description
     assert "All four" not in description
     assert "any of the four" not in description
@@ -171,8 +171,8 @@ def test_the_schema_slots_description_states_each_keys_meaning() -> None:
 def test_the_refresh_docstring_names_slots_as_growth() -> None:
     doc = _flat(inspect.getdoc(RefreshPayload))
 
-    assert "All five are absent" in doc
-    assert "any of those five is present" in doc
+    assert "All six are absent" in doc
+    assert "any of those six is present" in doc
     assert "``slots``" in doc
     assert "All four" not in doc
     assert "those four" not in doc

@@ -81,6 +81,11 @@ const SLOTS_FIELD := "slots"
 const SLOTS_HELD_FIELD := "held"
 const SLOTS_UNLOCKED_FIELD := "unlocked"
 const SLOTS_NEXT_PRICE_FIELD := "next_price"
+## The optional `refresh` key carrying the oracle's proficiency of the skills a
+## body holds (#784), and the message a list naming one skill id twice draws,
+## spelled as the oracle model's error type (JSON Schema cannot say it).
+const SKILLS_FIELD := "skills"
+const SKILLS_DUPLICATE_ID := "skills_duplicate_id"
 ## How a run ended on the wire (RFC 0010). The oracle's own
 ## `abandoned` close, for a run a dead process left open, never travels.
 const RUN_END_REASONS := ["death", "returned"]
@@ -91,13 +96,18 @@ const MAX_ACCOUNT_TEXT_LEN := 600
 ## proposal): `shape_effect` a grant or offer whose skill carries a shape (the
 ## game lists it), `world_shaped` that frame (the oracle lists it), `mined_motif`
 ## a grant carrying `motif`, the document of a mined trigger (the game lists
+## it), `skill_proficiency` a refresh carrying `skills` (#784, the game lists
 ## it). Closed, so a new member is itself a reader-first change; a test pins it
-## to the schema.
+## to the schema, in the schema's order.
 const CAPABILITY_SHAPE_EFFECT := "shape_effect"
 const CAPABILITY_WORLD_SHAPED := "world_shaped"
 const CAPABILITY_MINED_MOTIF := "mined_motif"
+const CAPABILITY_SKILL_PROFICIENCY := "skill_proficiency"
 const LINK_CAPABILITIES := [
-	CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED, CAPABILITY_MINED_MOTIF
+	CAPABILITY_SHAPE_EFFECT,
+	CAPABILITY_WORLD_SHAPED,
+	CAPABILITY_MINED_MOTIF,
+	CAPABILITY_SKILL_PROFICIENCY,
 ]
 ## The optional `grant` key carrying the document of the skill's mined trigger
 ## (#781), and the message a document whose `id` is not `skill.trigger` draws,
@@ -479,10 +489,11 @@ static func _validate_link_panel_resolved(
 
 
 ## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
-## `attributes`, `backlashes` and `slots` ride along when the credit engine has
-## grown something on one body, a backlash has befallen it, or it holds slots
-## (RFC 0011) — not floor state, and the one thing on this frame a
-## re-fetch could not recover. Any of the five obliges the frame to name its
+## `attributes`, `backlashes`, `slots` and `skills` ride along when the credit
+## engine has grown something on one body, a backlash has befallen it, it holds
+## slots (RFC 0011), or the oracle has its skills' proficiency (#784) — not
+## floor state, and the one thing on this frame a
+## re-fetch could not recover. Any of the six obliges the frame to name its
 ## `actor`: a floor is a place and needs no owner, but growth belongs to a body,
 ## and this listen server may hold several.
 ## Written out by hand because GDScript has no `dependentRequired`. `taunts`
@@ -491,7 +502,7 @@ static func _validate_link_panel_resolved(
 static func _validate_link_refresh(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
-	var growth := ["vitals", "verbs", ATTRIBUTES_FIELD, "backlashes", SLOTS_FIELD]
+	var growth := ["vitals", "verbs", ATTRIBUTES_FIELD, "backlashes", SLOTS_FIELD, SKILLS_FIELD]
 	var optional := growth + ["actor", "taunts"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
@@ -512,7 +523,43 @@ static func _validate_link_refresh(
 		)
 	if payload.has(SLOTS_FIELD):
 		_validate_slots(payload[SLOTS_FIELD], "%s.%s" % [where, SLOTS_FIELD], errors)
+	if payload.has(SKILLS_FIELD):
+		_validate_skill_proficiencies(
+			payload[SKILLS_FIELD], "%s.%s" % [where, SKILLS_FIELD], errors
+		)
 	_validate_taunts(payload, where, errors)
+
+
+## The proficiency of the skills a body holds (#784): an array of at least one
+## `{id, proficiency}` object, each id a non-empty string and each proficiency a
+## percent in [0, 100]. Each id at most once, a rule JSON Schema cannot say, so
+## it is checked here after the per-entry checks, over the entries whose id is a
+## non-empty string, and named once for the first repeat, as
+## `capability_duplicate` is.
+static func _validate_skill_proficiencies(skills: Variant, where: String, errors: Array) -> void:
+	if typeof(skills) != TYPE_ARRAY:
+		errors.append("%s: expected an array" % where)
+		return
+	if skills.is_empty():
+		errors.append("%s: expected at least one entry" % where)
+		return
+	var ids: Array = []
+	for index in skills.size():
+		var entry: Variant = skills[index]
+		var entry_where := "%s[%d]" % [where, index]
+		if not ContractChecks.shape(entry, ["id", "proficiency"], [], entry_where, errors):
+			continue
+		ContractChecks.non_empty_string(entry, "id", entry_where, errors)
+		ContractChecks.number(entry, "proficiency", 0.0, 100.0, entry_where, errors)
+		var skill_id: Variant = entry.get("id")
+		if typeof(skill_id) == TYPE_STRING and not skill_id.is_empty():
+			ids.append(skill_id)
+	var seen: Array = []
+	for skill_id: String in ids:
+		if seen.has(skill_id):
+			errors.append("%s: %s (%s)" % [where, SKILLS_DUPLICATE_ID, skill_id])
+			return
+		seen.append(skill_id)
 
 
 ## A body's slots (RFC 0011). All three keys are required together, for

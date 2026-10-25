@@ -112,6 +112,7 @@ from isekai_oracle.tests.integration.conftest import (
     damage_frame,
     floor_row,
     floor_with_bravest,
+    golden_frame,
     hello_frame,
     patch_accepting_balance,
     persona_response,
@@ -1182,24 +1183,10 @@ class TestDownedFrames:
         ),
     ]
 
-    @staticmethod
-    def _frame(name: str, seq: int, **payload: JsonValue) -> dict[str, Any]:
-        """One golden frame, resequenced, with any payload key overridden.
-
-        Built from a fixture rather than a literal so the frames this route is
-        driven with are the same ones both validators judge.
-        """
-        document = link_message_fixture("valid", name)
-        document["seq"] = seq
-        frame_payload = document["payload"]
-        assert isinstance(frame_payload, dict)
-        frame_payload.update(payload)
-        return document
-
     async def test_a_downed_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("23_downed.json", 1))
+            await socket.send(golden_frame("23_downed.json", 1))
 
             reply = await socket.receive_json()
 
@@ -1209,7 +1196,7 @@ class TestDownedFrames:
     async def test_a_panel_resolved_frame_is_acked(self, open_link: Callable[..., LinkSocket]) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("25_panel_struggle.json", 1))
+            await socket.send(golden_frame("25_panel_struggle.json", 1))
 
             reply = await socket.receive_json()
 
@@ -1223,7 +1210,7 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
@@ -1237,7 +1224,7 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("33_panel_paid_with_hp_max.json", 1))
+            await socket.send(golden_frame("33_panel_paid_with_hp_max.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
@@ -1251,7 +1238,7 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("35_panel_paid_with_scar.json", 1))
+            await socket.send(golden_frame("35_panel_paid_with_scar.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
@@ -1266,7 +1253,7 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("25_panel_struggle.json", 1))
+            await socket.send(golden_frame("25_panel_struggle.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
@@ -1282,14 +1269,14 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
 
         # A reconnect: a fresh socket, but the game resends the same seq it
         # never saw acked from its own side of the drop.
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
@@ -1303,9 +1290,9 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 2))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 2))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
@@ -1323,14 +1310,14 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1))
             assert (await socket.receive_json())["type"] == "ack"
 
         # A restart, not a reconnect: seq starts back at 1, but t_ms is a
         # fresh process's own low tick count, not the prior process's.
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, t_ms=100))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1, t_ms=100))
             assert (await socket.receive_json())["type"] == "ack"
 
         session.expire_all()
@@ -1352,13 +1339,13 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
             assert (await socket.receive_json())["type"] == "ack"
 
         async with open_link() as socket:
             assert await socket.accepted()
             # No hello on this socket at all: the resend is the first frame.
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
             assert (await socket.receive_json())["type"] == "ack"
 
         assert await self._proficiency(session, "skill:answering-step") == pytest.approx(45.0)
@@ -1371,14 +1358,14 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
             assert (await socket.receive_json())["type"] == "ack"
 
         link_service.reset()
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
             assert (await socket.receive_json())["type"] == "ack"
 
         assert await self._proficiency(session, "skill:answering-step") == pytest.approx(45.0)
@@ -1392,12 +1379,12 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1, epoch="epoch-a"))
             assert (await socket.receive_json())["type"] == "ack"
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1, epoch="epoch-b"))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1, epoch="epoch-b"))
             assert (await socket.receive_json())["type"] == "ack"
 
         assert await self._proficiency(session, "skill:answering-step") == pytest.approx(40.0)
@@ -1407,7 +1394,7 @@ class TestDownedFrames:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("34_panel_paid_with_skill.json", 1))
+            await socket.send(golden_frame("34_panel_paid_with_skill.json", 1))
             reply = await socket.receive_json()
 
         assert reply["type"] == "ack"
@@ -1428,9 +1415,9 @@ class TestDownedFrames:
 
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(self._frame("23_downed.json", 1, actor=f"npc:{dead.id}"))
+            await socket.send(golden_frame("23_downed.json", 1, actor=f"npc:{dead.id}"))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(self._frame("25_panel_struggle.json", 2, actor=f"npc:{dead.id}"))
+            await socket.send(golden_frame("25_panel_struggle.json", 2, actor=f"npc:{dead.id}"))
             assert (await socket.receive_json())["type"] == "ack"
         await backfill_service.drain_jobs()
 
@@ -1457,7 +1444,7 @@ class TestDownedFrames:
         async with open_link() as socket:
             assert await socket.accepted()
             with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
-                await socket.send(self._frame("25_panel_struggle.json", 1))
+                await socket.send(golden_frame("25_panel_struggle.json", 1))
                 assert (await socket.receive_json())["type"] == "ack"
 
         records = [record for record in caplog.records if record.message == "link_panel_resolved_reported"]
@@ -1472,7 +1459,7 @@ class TestDownedFrames:
         async with open_link() as socket:
             assert await socket.accepted()
             with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
-                await socket.send(self._frame("35_panel_paid_with_scar.json", 1))
+                await socket.send(golden_frame("35_panel_paid_with_scar.json", 1))
                 assert (await socket.receive_json())["type"] == "ack"
 
         records = [record for record in caplog.records if record.message == "link_panel_resolved_reported"]
@@ -1495,7 +1482,7 @@ class TestDownedFrames:
         async with open_link() as socket:
             assert await socket.accepted()
             with caplog.at_level(logging.INFO, logger="isekai_oracle.api.link"):
-                await socket.send(self._frame(name, 1))
+                await socket.send(golden_frame(name, 1))
                 assert (await socket.receive_json())["type"] == "ack"
 
         records = [record for record in caplog.records if record.message == event]

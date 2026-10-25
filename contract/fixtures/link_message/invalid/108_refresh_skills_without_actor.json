@@ -1,0 +1,18 @@
+{
+  "_reason": "a refresh carries skills but names no actor; skills belong to one body, so like vitals, verbs, attributes, backlashes and slots they need the refresh's actor (#784)",
+  "type": "refresh",
+  "seq": 9,
+  "payload": {
+    "floor": 3,
+    "skills": [
+      {
+        "id": "skill:tide-step",
+        "proficiency": 0.0
+      },
+      {
+        "id": "skill:answering-step",
+        "proficiency": 90.9
+      }
+    ]
+  }
+}

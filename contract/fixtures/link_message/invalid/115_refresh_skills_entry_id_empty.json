@@ -1,0 +1,15 @@
+{
+  "_reason": "a skills entry's id is a non-empty string (#784)",
+  "type": "refresh",
+  "seq": 9,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skills": [
+      {
+        "id": "",
+        "proficiency": 12.5
+      }
+    ]
+  }
+}
