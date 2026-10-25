@@ -44,6 +44,7 @@ from isekai_oracle.tests.integration.conftest import (
     granted_ids,
     hello_frame,
     of_type,
+    proficiency_withheld,
     reply_to,
     withheld,
 )
@@ -153,7 +154,10 @@ class TestShapeGrants:
         assert [frame["type"] for frame in frames][:2] == ["hello", "grant"]
         assert granted_ids(frames) == [PLAIN_ID]
         assert dispatched_ids(link_logs.dispatch) == [PLAIN_ID]
-        assert withheld(link_logs.gate) == [("grant", actor, SHAPE_ID)]
+        assert withheld(link_logs.gate) == [
+            ("grant", actor, SHAPE_ID),
+            *proficiency_withheld(actor, PLAIN_ID, SHAPE_ID),
+        ]
         # Never recorded as dispatched, so it is still owed, not pending an ack.
         assert await _undispatched_ids(session, actor) == [SHAPE_ID]
 
@@ -196,7 +200,10 @@ class TestShapeGrants:
         assert [frame["type"] for frame in frames][:2] == ["hello", "grant"]
         assert granted_ids(frames) == [PLAIN_ID]
         assert dispatched_ids(link_logs.dispatch) == [PLAIN_ID]
-        assert withheld(link_logs.gate) == [("grant", actor, SHAPE_ID)]
+        assert withheld(link_logs.gate) == [
+            ("grant", actor, SHAPE_ID),
+            *proficiency_withheld(actor, PLAIN_ID, SHAPE_ID),
+        ]
         assert await _undispatched_ids(session, actor) == [SHAPE_ID]
 
     @pytest.mark.usefixtures("shape_effects_on")
@@ -280,7 +287,10 @@ class TestShapeGrants:
         # The ack covered the plain grant, so the later hello resends nothing, and still not the shape.
         assert granted_ids(again) == []
         assert dispatched_ids(link_logs.dispatch) == [PLAIN_ID]
-        assert withheld(link_logs.gate) == [("grant", actor, SHAPE_ID)]
+        assert withheld(link_logs.gate) == [
+            ("grant", actor, SHAPE_ID),
+            *proficiency_withheld(actor, PLAIN_ID, SHAPE_ID),
+        ]
         assert [grant.skill.id for grant in await link_service.undelivered_grants(session, [actor])] == [SHAPE_ID]
 
     async def test_a_game_that_declares_shape_effect_gets_the_shape_grant(
@@ -298,7 +308,7 @@ class TestShapeGrants:
 
         assert granted_ids(frames) == [PLAIN_ID, SHAPE_ID]
         assert dispatched_ids(link_logs.dispatch) == [PLAIN_ID, SHAPE_ID]
-        assert withheld(link_logs.gate) == []
+        assert withheld(link_logs.gate) == proficiency_withheld(actor, PLAIN_ID, SHAPE_ID)
         grant = LINK_MESSAGE_ADAPTER.validate_python(of_type(frames, "grant")[1])
         assert grant.type == "grant"
 
@@ -322,8 +332,13 @@ class TestShapeGrants:
         assert granted_ids(first_withheld) == [PLAIN_ID]
         assert granted_ids(delivered) == [PLAIN_ID, SHAPE_ID]
         assert granted_ids(still_withheld) == [PLAIN_ID]
-        # Logged once for the older socket, however many times it withheld the grant.
-        assert withheld(link_logs.gate) == [("grant", actor, SHAPE_ID)]
+        # The grant is logged once for the older socket, however many times it withheld it. Neither socket
+        # declared skill_proficiency, so each hello snapshot withholds both skills, logged once per socket.
+        assert withheld(link_logs.gate) == [
+            ("grant", actor, SHAPE_ID),
+            *proficiency_withheld(actor, PLAIN_ID, SHAPE_ID),
+            *proficiency_withheld(actor, PLAIN_ID, SHAPE_ID),
+        ]
 
 
 class TestShapeOfferCandidates:

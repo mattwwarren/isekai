@@ -42,6 +42,7 @@ from isekai_oracle.tests.integration.conftest import (
     granted_ids,
     hello_frame,
     of_type,
+    proficiency_withheld,
     reply_to,
     withheld,
 )
@@ -109,7 +110,7 @@ class TestTheDocumentRidesTheGrant:
         assert message.payload.motif is not None
         assert message.payload.motif.id == MINED_MOTIF_ID
         assert dispatched_ids(link_logs.dispatch) == [MINED_ID]
-        assert withheld(link_logs.gate) == []
+        assert withheld(link_logs.gate) == proficiency_withheld(actor, MINED_ID)
 
     @pytest.mark.parametrize("capabilities", [None, [SHAPE_EFFECT]], ids=["absent", "shape_effect"])
     async def test_a_game_that_did_not_list_it_gets_the_grant_without_the_document(
@@ -126,8 +127,8 @@ class TestTheDocumentRidesTheGrant:
         assert set(grant["payload"]) == {"actor", "skill"}
         assert grant["payload"]["skill"] == _skill_document(mined_grant)
         assert dispatched_ids(link_logs.dispatch) == [MINED_ID]
-        assert withheld(link_logs.gate) == [("grant_motif", actor, MINED_ID)]
-        (stripped,) = logged_named(link_logs.gate, "link_capability_withheld")
+        assert withheld(link_logs.gate) == [("grant_motif", actor, MINED_ID), *proficiency_withheld(actor, MINED_ID)]
+        (stripped, _proficiency) = logged_named(link_logs.gate, "link_capability_withheld")
         assert logged_text(stripped, "needs") == MINED_MOTIF
 
     @pytest.mark.parametrize("capabilities", [None, [MINED_MOTIF]], ids=["older", "capable"])
@@ -145,7 +146,7 @@ class TestTheDocumentRidesTheGrant:
 
         (grant,) = of_type(frames, "grant")
         assert grant["payload"] == {"actor": actor, "skill": _skill_document(row)}
-        assert withheld(link_logs.gate) == []
+        assert withheld(link_logs.gate) == proficiency_withheld(actor, SHIPPED_ID)
         assert logged_named(link_logs.dispatch, UNRESOLVED) == []
 
 
@@ -196,6 +197,7 @@ class TestHeldUntilTheHello:
         assert withheld(link_logs.gate) == [
             ("grant_motif_held", actor, MINED_ID),
             ("grant_motif", actor, MINED_ID),
+            *proficiency_withheld(actor, MINED_ID),
         ]
 
 

@@ -1,10 +1,11 @@
 """What each side of the link can read, advertised on ``hello`` (RFC 0012 proposal, #739).
 
 ``hello.capabilities`` is optional and never null: an array of the closed enum
-``$defs/capability``, exactly ``shape_effect``, ``world_shaped`` and
-``mined_motif`` (#781), with at least one member and no repeat. Absent is the
-only way to advertise nothing. Each side lists what it can read: the game
-``shape_effect`` and ``mined_motif``, the oracle ``world_shaped``. Each refusal
+``$defs/capability``, exactly ``shape_effect``, ``world_shaped``,
+``mined_motif`` (#781) and ``skill_proficiency`` (#784), with at least one
+member and no repeat. Absent is the only way to advertise nothing. Each side
+lists what it can read: the game ``shape_effect``, ``mined_motif`` and
+``skill_proficiency``, the oracle ``world_shaped``. Each refusal
 draws its own pydantic error type, so a caller can tell a null from an empty
 list from an unknown member.
 
@@ -28,6 +29,7 @@ from isekai_oracle.contract.link_message import (
     CAPABILITY_ERROR_TYPES,
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_SHAPE_EFFECT,
+    CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_UNKNOWN,
     CAPABILITY_WORLD_SHAPED,
     LINK_MESSAGE_ADAPTER,
@@ -44,6 +46,7 @@ VALID_HELLOS: dict[str, list[str]] = {
     "66_hello_with_oracle_capabilities.json": ["world_shaped"],
     "67_hello_with_both_capabilities.json": ["shape_effect", "world_shaped"],
     "69_hello_with_game_capabilities.json": ["shape_effect", "mined_motif"],
+    "74_hello_with_game_capabilities_proficiency.json": ["shape_effect", "mined_motif", "skill_proficiency"],
 }
 INVALID_HELLOS: dict[str, str] = {
     "98_hello_capabilities_null.json": CAPABILITIES_NULL,
@@ -53,6 +56,7 @@ INVALID_HELLOS: dict[str, str] = {
     "102_hello_capabilities_empty.json": CAPABILITIES_EMPTY,
     "103_hello_capabilities_member_not_a_string.json": CAPABILITY_UNKNOWN,
     "107_hello_capabilities_misspelt_member.json": CAPABILITY_UNKNOWN,
+    "116_hello_capabilities_misspelt_skill_proficiency.json": CAPABILITY_UNKNOWN,
 }
 ACK_WITH_CAPABILITIES = "104_ack_capabilities_unknown_key.json"
 
@@ -87,9 +91,26 @@ def test_the_schema_and_the_model_both_name_capabilities_as_optional() -> None:
 def test_the_capability_enum_is_closed_and_the_same_on_both_sides() -> None:
     enum = validate.load_schema("link_message")["$defs"]["capability"]["enum"]
 
-    assert set(enum) == set(get_args(Capability)) == {"shape_effect", "world_shaped", "mined_motif"}
+    assert (
+        set(enum) == set(get_args(Capability)) == {"shape_effect", "world_shaped", "mined_motif", "skill_proficiency"}
+    )
     assert len(enum) == len(get_args(Capability))
-    assert {CAPABILITY_SHAPE_EFFECT, CAPABILITY_WORLD_SHAPED, CAPABILITY_MINED_MOTIF} == set(enum)
+    assert {
+        CAPABILITY_SHAPE_EFFECT,
+        CAPABILITY_WORLD_SHAPED,
+        CAPABILITY_MINED_MOTIF,
+        CAPABILITY_SKILL_PROFICIENCY,
+    } == set(enum)
+    assert enum == ["shape_effect", "world_shaped", "mined_motif", "skill_proficiency"]
+
+
+def test_an_unknown_member_names_the_closed_set_verbatim() -> None:
+    with pytest.raises(ValidationError) as caught:
+        HelloPayload.model_validate({"world": "world-1", "last_ack": 0, "capabilities": ["skill_proficiencies"]})
+
+    (error,) = caught.value.errors()
+    assert error["type"] == CAPABILITY_UNKNOWN
+    assert error["msg"] == "capabilities may name only shape_effect, world_shaped, mined_motif and skill_proficiency"
 
 
 def test_the_schema_refuses_an_empty_list_and_a_repeat() -> None:

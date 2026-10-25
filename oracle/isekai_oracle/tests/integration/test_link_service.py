@@ -28,11 +28,14 @@ from isekai_oracle.contract.link_message import MeditatePayload
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import run_record
+from isekai_oracle.domain.credit import use_count_from_proficiency
+from isekai_oracle.domain.rounding import round_half_away_from_zero
 from isekai_oracle.domain.run_record import Fact, RunRecord
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
+from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta
 from isekai_oracle.motifs.compiler import CompiledMotif, compile_motif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
@@ -1119,6 +1122,121 @@ class TestSkillsFiredCredit:
         await session.refresh(my_skill)
         assert my_skill.use_count == pytest.approx(0.0)
 
+    # The push rule (#784): a credited fire marks its actor due for a skills
+    # push when the displayed percent moves or the skill leaves zero.
+
+    async def _fire_once(self, session: AsyncSession, actor: str, skill: GrantedSkill) -> tuple[float, float]:
+        before = skill.proficiency
+        await link_service.ingest_events(session, [skills_fired_event(actor, [skill.id])])
+        await session.refresh(skill)
+        return before, skill.proficiency
+
+    async def test_a_fire_that_moves_the_displayed_percent_marks_the_actor_due(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, grant_skill: GrantSkillFactory
+    ) -> None:
+        assert crowd_engine is not None
+        skill = await grant_skill(
+            actor,
+            id="skill:tide-step",
+            motif_id=CROWD,
+            proficiency=49.499,
+            use_count=use_count_from_proficiency(49.499),
+        )
+
+        before, after = await self._fire_once(session, actor, skill)
+
+        assert (round_half_away_from_zero(before), round_half_away_from_zero(after)) == (49, 50)
+        assert link_service.actor_skills_due() == [actor]
+
+    async def test_a_fire_that_leaves_the_displayed_percent_marks_nothing(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, grant_skill: GrantSkillFactory
+    ) -> None:
+        assert crowd_engine is not None
+        skill = await grant_skill(
+            actor, id="skill:tide-step", motif_id=CROWD, proficiency=1.0, use_count=use_count_from_proficiency(1.0)
+        )
+
+        before, after = await self._fire_once(session, actor, skill)
+
+        assert after > before
+        assert round_half_away_from_zero(before) == round_half_away_from_zero(after) == 1
+        assert link_service.actor_skills_due() == []
+
+    async def test_a_drained_skill_leaving_zero_is_due_though_its_percent_stays_zero(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, grant_skill: GrantSkillFactory
+    ) -> None:
+        """What a sacrifice leaves (D-SACRIFICE): 0.0, the curve's clamp, and dormant."""
+        assert crowd_engine is not None
+        skill = await grant_skill(
+            actor,
+            id="skill:tide-step",
+            motif_id=CROWD,
+            proficiency=0.0,
+            use_count=use_count_from_proficiency(0.0),
+            dormant=True,
+        )
+
+        before, after = await self._fire_once(session, actor, skill)
+
+        assert 0.0 < after < 1e-5
+        assert round_half_away_from_zero(before) == round_half_away_from_zero(after) == 0
+        assert link_service.actor_skills_due() == [actor]
+
+    async def test_a_fresh_grant_credited_to_about_a_fifth_is_due(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, grant_skill: GrantSkillFactory
+    ) -> None:
+        assert crowd_engine is not None
+        skill = await grant_skill(
+            actor, id="skill:tide-step", motif_id=CROWD, proficiency=0.0, use_count=use_count_from_proficiency(0.19)
+        )
+
+        before, after = await self._fire_once(session, actor, skill)
+
+        assert before == 0.0
+        assert 0.0 < after < 0.5
+        assert round_half_away_from_zero(before) == round_half_away_from_zero(after) == 0
+        assert link_service.actor_skills_due() == [actor]
+
+    async def test_a_default_fresh_grant_is_due_by_its_percent(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, grant_skill: GrantSkillFactory
+    ) -> None:
+        """A row at 0.0 with ``use_count`` 0.0 jumps to about 6.6 on its first fire: both clauses hold."""
+        assert crowd_engine is not None
+        skill = await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
+
+        _, after = await self._fire_once(session, actor, skill)
+
+        assert round_half_away_from_zero(after) > 0
+        assert link_service.actor_skills_due() == [actor]
+
+    async def test_a_replayed_event_marks_nothing(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, grant_skill: GrantSkillFactory
+    ) -> None:
+        assert crowd_engine is not None
+        await grant_skill(actor, id="skill:tide-step", motif_id=CROWD)
+        events = [skills_fired_event(actor, ["skill:tide-step"])]
+        await link_service.ingest_events(session, events)
+        assert link_service.take_actor_skills_due() == [actor]
+
+        await link_service.ingest_events(session, events)
+
+        assert link_service.actor_skills_due() == []
+
+    async def test_naming_another_actors_skill_marks_nothing(
+        self,
+        session: AsyncSession,
+        crowd_engine: MotifEngine,
+        actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        assert crowd_engine is not None
+        mine, theirs = actor_factory(), actor_factory()
+        await grant_skill(theirs, id="skill:theirs", motif_id=CROWD)
+
+        await link_service.ingest_events(session, [skills_fired_event(mine, ["skill:theirs"])])
+
+        assert link_service.actor_skills_due() == []
+
 
 FLOOR_WITH_PERSONAS = 3
 
@@ -1241,6 +1359,48 @@ class TestActorGrowthDueSet:
 
         assert link_service.take_actor_growth() == []
         assert link_service.take_refreshes() == []
+
+
+class TestActorSkillsDueSet:
+    """The skills push's due-set (#784), cloned from the taunt trio: scoped by actor when taken."""
+
+    def test_marking_an_actor_makes_it_due(self) -> None:
+        link_service.mark_actor_skills_due("player:1")
+
+        assert link_service.actor_skills_due() == ["player:1"]
+
+    def test_reading_does_not_clear(self) -> None:
+        link_service.mark_actor_skills_due("player:1")
+
+        assert link_service.actor_skills_due() == ["player:1"]
+        assert link_service.actor_skills_due() == ["player:1"]
+
+    def test_taking_clears(self) -> None:
+        link_service.mark_actor_skills_due("player:2")
+        link_service.mark_actor_skills_due("player:1")
+
+        assert link_service.take_actor_skills_due() == ["player:1", "player:2"]
+        assert link_service.take_actor_skills_due() == []
+
+    def test_taking_is_scoped_to_the_actors_named_and_leaves_the_rest_pending(self) -> None:
+        link_service.mark_actor_skills_due("player:1")
+        link_service.mark_actor_skills_due("player:2")
+
+        assert link_service.take_actor_skills_due(["player:2", "player:3"]) == ["player:2"]
+        assert link_service.actor_skills_due() == ["player:1"]
+
+    def test_marking_the_same_actor_twice_owes_one_frame(self) -> None:
+        link_service.mark_actor_skills_due("player:1")
+        link_service.mark_actor_skills_due("player:1")
+
+        assert link_service.take_actor_skills_due() == ["player:1"]
+
+    def test_reset_clears_it(self) -> None:
+        link_service.mark_actor_skills_due("player:1")
+
+        link_service.reset()
+
+        assert link_service.actor_skills_due() == []
 
 
 class TestReadyOffersAreOwned:

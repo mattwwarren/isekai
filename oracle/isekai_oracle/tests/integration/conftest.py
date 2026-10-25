@@ -1404,6 +1404,15 @@ def withheld(records: list[logging.LogRecord]) -> list[tuple[str, str, str]]:
     ]
 
 
+def proficiency_withheld(actor: str, *skill_ids: str) -> list[tuple[str, str, str]]:
+    """The ``withheld`` lines a hello snapshot logs for ``actor``'s skills, in id order (#784).
+
+    A game that did not list ``skill_proficiency`` is still queried for each
+    hello actor's skills, and each one withheld is logged once per socket.
+    """
+    return [(link_capabilities.SKILL_PROFICIENCY_SURFACE, actor, skill_id) for skill_id in skill_ids]
+
+
 def dispatched_ids(records: list[logging.LogRecord]) -> list[str]:
     return [logged_text(record, "skill_id") for record in logged_named(records, DISPATCHED)]
 

@@ -342,6 +342,52 @@ class TestEvolutionThreshold:
         assert await _job_count(session, "player:already") == 0
 
 
+class TestProficiencyBefore:
+    """``SkillProficiencyDelta.proficiency_before``: the row's figure ahead of each fire, for the push rule (#784)."""
+
+    @pytest.mark.asyncio
+    async def test_a_delta_carries_the_rows_figure_before_the_fire(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:before", proficiency=12.5, use_count=use_count_from_proficiency(12.5))
+
+        (delta,) = await skill_service.credit_fires(session, [_fire("player:before")])
+
+        assert delta.proficiency_before == 12.5
+        assert delta.proficiency > delta.proficiency_before
+
+    @pytest.mark.asyncio
+    async def test_each_fire_of_a_batch_starts_where_the_previous_one_ended(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:before-batch")
+
+        deltas = await skill_service.credit_fires(session, [_fire("player:before-batch") for _ in range(3)])
+
+        assert len(deltas) == 3
+        assert deltas[0].proficiency_before == 0.0
+        assert deltas[1].proficiency_before == deltas[0].proficiency
+        assert deltas[2].proficiency_before == deltas[1].proficiency
+
+
+class TestProficienciesFor:
+    """``proficiencies_for``: the lean ``(id, proficiency)`` read the link's skills push sends (#784)."""
+
+    @pytest.mark.asyncio
+    async def test_it_lists_the_actors_rows_in_id_order(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:prof", id="skill:b", proficiency=40.0)
+        await grant_skill("player:prof", id="skill:a", proficiency=12.5)
+        await grant_skill("player:not-prof", id="skill:c", proficiency=99.0)
+
+        assert await skill_service.proficiencies_for(session, "player:prof") == [("skill:a", 12.5), ("skill:b", 40.0)]
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_skills_has_none(self, session: AsyncSession) -> None:
+        assert await skill_service.proficiencies_for(session, "player:nobody") == []
+
+
 class TestSkillsForAndLineageTree:
     @pytest.mark.asyncio
     async def test_skills_for_returns_only_that_actors_rows(
