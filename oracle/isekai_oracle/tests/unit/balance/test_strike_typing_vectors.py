@@ -6,8 +6,7 @@ game's reader (``EffectInterpreter.strike_damage_type`` and
 ``game/tests/test_strike_typing_vectors.gd``; this suite holds the oracle's
 ``stats.strike_damage_type`` and ``stats.strike_damage_multiplier`` to the same
 rows, so a change to either rule that forgets the other fails on one side
-rather than drifting (D-SPLIT). D-TYPE is an RFC 0012 proposal, not yet in
-ARCHITECTURE.md.
+rather than drifting (D-SPLIT). D-TYPE is in ARCHITECTURE.md (RFC 0012).
 """
 
 from __future__ import annotations

@@ -227,7 +227,7 @@ def test_the_check_never_hands_the_sim_a_resist_table(monkeypatch: pytest.Monkey
     assert [arena.strike_type for arena in arenas] == [None, DamageType.HEAT]
 
 
-# RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the hold fraction, the one
+# D-NET (ARCHITECTURE.md): the hold fraction, the one
 # measurement predicate, and the unmodeled flag on the verdict.
 
 FRESH = make_round_context()

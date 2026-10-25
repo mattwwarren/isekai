@@ -734,8 +734,8 @@ async def touched_record(
     Every floor in ``floors`` gets one ``persuade``; with ``killed``, the first
     also records a persona of that name killed by ``TOUCHED_KILLER``.
     ``extra_facts`` are folded after those, so a caller can add what the run
-    shaped (``run_records.shaped``, RFC 0012 proposal D-LEAN, not yet in
-    ARCHITECTURE.md). With no floors and no extra facts the record is empty:
+    shaped (``run_records.shaped``, D-LEAN in ARCHITECTURE.md).
+    With no floors and no extra facts the record is empty:
     a death that says nothing. The run is seeded closed by ``death`` and the
     wheel is turned in its name, which writes the same ``world_rotation``
     audit row ``turn.previous_run`` reads.

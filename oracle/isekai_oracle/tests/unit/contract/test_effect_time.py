@@ -1,4 +1,4 @@
-"""Effect time is counted in turns (RFC 0012 A6, #686; RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md).
+"""Effect time is counted in turns (RFC 0012 A6, #686; D-TICKS in ARCHITECTURE.md).
 
 A simple effect's ``duration`` is ``"instant"``, ``"while"`` or ``{"turns": n}``,
 ``n`` a whole number from 1 to 100 and never null; a bare integer is refused on

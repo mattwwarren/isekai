@@ -75,7 +75,7 @@ def test_normalize_add() -> None:
 
 
 def test_a_measured_condition_is_priced_by_its_hold_fraction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the spend factor is ``max(f, HOLD_FRACTION_FLOOR)``."""
+    """D-NET (ARCHITECTURE.md): the spend factor is ``max(f, HOLD_FRACTION_FLOOR)``."""
     patch_history(monkeypatch, {"dodge_strike": {LOW_HP: 2, FRESH: 3}})
     conditional = make_simple(target="verb.strike.power", op="mul", value=2.0, when=HP_LOW)
     unconditional = make_simple(target="verb.strike.power", op="mul", value=2.0)
@@ -493,7 +493,7 @@ class TestNetting:
     def test_a_measured_conditional_drawback_credits_its_unfloored_fraction(
         self, monkeypatch: pytest.MonkeyPatch, patcher: Callable[[pytest.MonkeyPatch], None], duration: str
     ) -> None:
-        """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: credit is ``f * price``, never the floor."""
+        """D-NET (ARCHITECTURE.md): credit is ``f * price``, never the floor."""
         patcher(monkeypatch)
         buff = make_simple(target="verb.strike.power", op="mul", value=2.4)
         drawback = make_simple(target="verb.block.cost", op="add", value=9.0, duration=duration, when=HP_LOW)
@@ -666,7 +666,7 @@ SHAPE_HIGHS = (clamps.SHAPE_RADIUS_CLAMP[1], clamps.SHAPE_INTENSITY_CLAMP[1], cl
 
 
 class TestTheShapePrice:
-    """RFC 0012 A7: a shape's price, its neutral and its scaling (proposal D-NET, not yet in ARCHITECTURE.md).
+    """RFC 0012 A7: a shape's price, its neutral and its scaling (D-NET in ARCHITECTURE.md).
 
     Intensity is linear, radius squared (the area it marks) and duration
     linear, with ``TIMED_DISCOUNT`` applied directly: a shape always lasts, has
@@ -793,7 +793,7 @@ def _priced(when: dict[str, Any] | None, *, duration: str | dict[str, int] = "in
 
 
 class TestConditionalPricing:
-    """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: R6's table as amended by R-A, one row each.
+    """D-NET (ARCHITECTURE.md): R6's table as amended by R-A, one row each.
 
     "Full" is the unconditional twin's ``normalize_effect``. Unmeasured (any
     unmodeled leaf, or a modeled condition no shipped bot holds at the tier)
@@ -1049,7 +1049,7 @@ class TestATypedEffectIsPricedAsItsUntypedTwin:
     )
     @pytest.mark.parametrize("tier", [None, 1], ids=["unmeasured", "hold-fraction"])
     def test_price_and_drawback_are_equal(self, overrides: dict[str, object], tier: int | None) -> None:
-        """At both pricing paths of a ``when`` (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md)."""
+        """At both pricing paths of a ``when`` (D-NET in ARCHITECTURE.md)."""
         typed, untyped = typed_and_untyped("heat", **overrides)
 
         assert budget.normalize_effect(typed, tier=tier) == budget.normalize_effect(untyped, tier=tier)

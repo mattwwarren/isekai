@@ -64,7 +64,7 @@ CLAMPS: dict[str, Clamp] = {
 # (RFC 0012 A6). The window is the old (100, 1500) ms bound at 700 ms to the
 # turn; the duration bound is new and sits well inside the contract's 1..100, so
 # a contract-legal 100-turn run from a model is still refused. Tuning proposals,
-# not standing values (RFC 0012 proposal D-TICKS, not yet in ARCHITECTURE.md).
+# not standing values (D-TICKS in ARCHITECTURE.md).
 CHAIN_WINDOW_TURNS_CLAMP: tuple[int, int] = (1, 3)
 DURATION_TURNS_CLAMP: tuple[int, int] = (1, 10)
 CONVERT_RATIO_CLAMP: Range = (0.1, 0.75)
@@ -75,7 +75,7 @@ AURA_DISPOSITION_DELTA_CLAMP: Range = (-0.5, 0.5)
 # bounds (radius 1..12 tiles, intensity 1..100, duration 700..14000 ticks) with
 # the same lower bounds, so the shape's neutral is contract-legal. Integers,
 # because the contract fields are strict integers. A tuning proposal, not a
-# standing value (RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md).
+# standing value (D-NET in ARCHITECTURE.md).
 SHAPE_RADIUS_CLAMP: tuple[int, int] = (1, 6)
 SHAPE_INTENSITY_CLAMP: tuple[int, int] = (1, 60)
 SHAPE_DURATION_TICKS_CLAMP: tuple[int, int] = (700, 7000)

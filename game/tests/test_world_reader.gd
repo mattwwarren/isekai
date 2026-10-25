@@ -1,7 +1,7 @@
 extends GdUnitTestSuite
 
-## The world a `when` reads (RFC 0012 B10; D-OVERLAY, D-READ and D-TYPE are RFC
-## 0012 proposals, not yet in ARCHITECTURE.md). `WorldReader.read` joins the
+## The world a `when` reads (RFC 0012 B10; D-OVERLAY, D-READ and D-TYPE are in
+## ARCHITECTURE.md). `WorldReader.read` joins the
 ## floor overlay under a body to `MotifMatcher.evaluate_condition`'s `world`
 ## mapping: `terrain` is the live type under the body, `last_damage_type` the type
 ## of the body's own previous verb Event, and `opponents_in_reach` is never

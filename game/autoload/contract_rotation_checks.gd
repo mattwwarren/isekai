@@ -19,7 +19,7 @@ const OP_ANSWER := "answer"
 const ROTATION_OPS := [OP_ROSTER_MIX, OP_ADD_STANDING, OP_LEAN, OP_ANSWER]
 ## `roster_mix.shift` is clamped to the inclusive range -0.25 to +0.25.
 const MAX_SHIFT := 0.25
-## A lean's clamps (RFC 0012 proposal D-LEAN, not yet in ARCHITECTURE.md):
+## A lean's clamps (D-LEAN in ARCHITECTURE.md):
 ## tuning, strict subsets of the floor's 1..100 ambient intensity and 0..100
 ## resilience, both inclusive. A test pins them to rotation.json.
 const LEAN_INTENSITY_MIN := 1
@@ -93,8 +93,8 @@ static func _validate_add_standing(move: Dictionary, where: String, errors: Arra
 	)
 
 
-## Set a later floor's standing ambient and its resilience (RFC 0012 proposal
-## D-LEAN, not yet in ARCHITECTURE.md). At least one half is present and
+## Set a later floor's standing ambient and its resilience (D-LEAN in
+## ARCHITECTURE.md). At least one half is present and
 ## neither is null: a null `ambient` is not an object, a null `resilience` not
 ## an integer. The ambient type is any of the vocabulary's, reserved ones
 ## included, as the schema's is; which of them a reply may carry is the

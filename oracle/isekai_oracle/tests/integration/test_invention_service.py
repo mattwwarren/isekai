@@ -1279,7 +1279,7 @@ TERRAIN_WHEN = {"field": "terrain", "op": "eq", "value": "heat"}
 def _world_field_response() -> str:
     """A skill whose only effect is gated on a world field the sim does not model.
 
-    RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md.
+    D-NET (ARCHITECTURE.md).
     """
     return response_for([make_simple(when=TERRAIN_WHEN)])
 
@@ -1403,7 +1403,7 @@ class TestBalanceGateRecord:
     async def test_the_gate_event_names_an_unmodeled_field(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: a world field is priced at full and flagged."""
+        """D-NET (ARCHITECTURE.md): a world field is priced at full and flagged."""
         _judge_every_tier_as(monkeypatch, DOMINANT, 0.42, unmodeled_fields=("terrain",))
         _serve(monkeypatch, StubClient(_world_field_response()))
 
@@ -1774,7 +1774,7 @@ class TestBalanceGateEnforce:
     ) -> None:
         """The flag is a record, never a second refusal reason.
 
-        RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md.
+        D-NET (ARCHITECTURE.md).
         """
         monkeypatch.setattr(settings, "balance_gate", "enforce")
         _judge_every_tier_as(monkeypatch, DOMINANT, 0.42, unmodeled_fields=("terrain",))
