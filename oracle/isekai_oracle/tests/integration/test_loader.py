@@ -24,19 +24,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.motifs.loader import load_mined_motifs, resolve_mined_motifs, resolve_motif
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
+from isekai_oracle.tests.helpers.motifs import STALE_WHERE_DOC
 from isekai_oracle.tests.integration.conftest import MinedMotifRowFactory, _capture_statements
 
 SHIPPED_ID = "dodge_low_hp"
 MINED_MOTIF_TABLE = "FROM mined_motif"
-
-STALE_WHERE_DOC: dict[str, Any] = {
-    "id": "mined:dodge_when_moody",
-    "kind": "context",
-    "threshold": 3.0,
-    "decay_half_life_s": 120.0,
-    "pattern": {"verb": "dodge", "where": {"field": "mood", "op": "eq", "value": "angry"}},
-}
-"""A ``where`` the pre-S3 grammar accepted (any string field) and the typed grammar refuses."""
 
 VALID_DOC: dict[str, Any] = {
     "id": "mined:sprint_then_jump_loader",
