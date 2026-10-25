@@ -118,6 +118,19 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## and its own green rather than borrowing the strike profile's red.
 @export var rested_text_fade_ms: int = 600
 @export var rested_text_color: Color = Color("27ae60")
+## A skill's fire line (#782): its name and its effects, over the body that
+## fired it. Brief, since a busy exchange fires often, and a cool blue apart
+## from the rested green and the strike red.
+@export var skill_fire_text_fade_ms: int = 700
+@export var skill_fire_text_color: Color = Color("5dade2")
+## A proficiency step or an evolution (#782): rarer and worth reading, so it
+## lingers longer, in gold.
+@export var skill_notice_text_fade_ms: int = 1600
+@export var skill_notice_text_color: Color = Color("f1c40f")
+## How far apart stacked floating lines sit, so several skills firing on one
+## verb, or two notices in one scan, read as separate lines: the 16 px label
+## font plus 2 px.
+@export var text_row_step_px: float = 18.0
 
 ## Near-black rather than black: the outline is what separates a bar from the
 ## arena floor behind it, and a pure black reads as a hole at this size.

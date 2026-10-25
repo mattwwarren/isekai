@@ -302,7 +302,7 @@ func test_meditating_stamps_a_meditated_beat_and_plays_no_menu() -> void:
 
 	assert_int(_player.last_rest_at_ms).is_not_equal(stamped_before)
 	(
-		assert_array(_floating_texts())
+		assert_array(LedgerSupport.floating_texts())
 		. override_failure_message("a meditation left no floating text behind")
 		. contains(["Rested."])
 	)
@@ -451,13 +451,6 @@ func _settle() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await get_tree().process_frame
-
-
-func _floating_texts() -> Array:
-	var texts: Array = []
-	for label in DamageNumbers.live_labels():
-		texts.append(label.text)
-	return texts
 
 
 ## Every `Control` hanging off the player or the arena. A menu would be one more

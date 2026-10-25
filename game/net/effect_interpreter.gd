@@ -70,6 +70,10 @@ const SHAPE_NEUTRAL_INTENSITY := 1
 const SHAPE_NEUTRAL_DURATION := 700
 ## Result key consumed by `VerbController` and `StatModifiers`.
 const TIMED_MODIFIERS_KEY := "timed_modifiers"
+## How many applied skill ids `Actor.recent_skill_fires` keeps. Equal to the
+## default `FeedbackParams.pool_cap`: a fire past it in one sync gap would have
+## its floating line recycled by the label pool anyway.
+const FIRE_RING_SIZE := 8
 
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array,
@@ -85,7 +89,12 @@ const TIMED_MODIFIERS_KEY := "timed_modifiers"
 ## then effect order, as `StatModifiers.prepare` dictionaries with every empty
 ## result dropped (`[]` for a verb-only skill); `VerbController` hands them to
 ## `StatModifiers.apply` once the verb reaches its apply (RFC 0012 B6).
-## Called on the authority only, from inside `resolve`. The returned spec is the
+## Called on the authority only, from inside `resolve`. It stamps nothing on the
+## actor for a fire: `fired_skill_ids` is every skill whose trigger matched and
+## whose mana the pool could carry, before the verb's gate, which is what the
+## Event's `skills_fired` reports to the oracle. The applied-skill breadcrumb is
+## `stamp_applied`'s, called by `VerbController` once the resolution reaches
+## `_apply` (#782). The returned spec is the
 ## composition order in the class docstring, run top to bottom. `ctx` is the
 ## verb's event ctx; `world` is what a `when` on a world field reads
 ## (`MotifMatcher.evaluate_condition`, RFC 0012 B7). The production caller passes
@@ -133,8 +142,6 @@ static func effective_spec(
 			strike_type = typed
 		skill_mana_cost += cost
 		fired_skill_ids.append(str(skill["id"]))
-		actor.last_skill_fired_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
-		actor.last_skill_fired_id = str(skill["id"])
 	return {
 		"spec": folded,
 		"skill_mana_cost": skill_mana_cost,
@@ -143,6 +150,25 @@ static func effective_spec(
 		"shapes": shapes,
 		TIMED_MODIFIERS_KEY: timed_modifiers,
 	}
+
+
+## The fire breadcrumb, stamped on the authority once a resolution's skill
+## effects applied: `VerbController._resolve` calls it when the verb reaches
+## `_apply`, on the gate the skill mana charge and the timed modifiers already
+## use (#782). One count and one ring entry per skill id, in the order given,
+## and the ring keeps the last `FIRE_RING_SIZE`. Reassigned rather than appended
+## in place, for `SkillLedger.apply_grant`'s reason: a synchronizer notices a new
+## value, and every peer draws the line off it (`HitFeedbackComponent`).
+static func stamp_applied(actor: Actor, fired_skill_ids: Array) -> void:
+	if fired_skill_ids.is_empty():
+		return
+	var ring := actor.recent_skill_fires
+	for skill_id: Variant in fired_skill_ids:
+		ring.append(str(skill_id))
+	if ring.size() > FIRE_RING_SIZE:
+		ring = ring.slice(ring.size() - FIRE_RING_SIZE)
+	actor.recent_skill_fires = ring
+	actor.skill_fire_seq += fired_skill_ids.size()
 
 
 ## A copy of the `shape` effect `effect` with its three numbers moved `scale` of

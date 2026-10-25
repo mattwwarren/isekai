@@ -335,6 +335,10 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 		# the skill mana cost's "only if `_apply` is reached" gate, so a refused press
 		# buys nothing. Before the shapes below, so the firing cast reads its own.
 		StatModifiers.apply(_actor, interpreted[EffectInterpreter.TIMED_MODIFIERS_KEY])
+		# #782: the fired skills' effects applied, so this is where every peer's
+		# fire line is stamped, on the same "`_apply` reached" gate. The Event's
+		# `skills_fired` below stays pre-gate: the oracle credits a match.
+		EffectInterpreter.stamp_applied(_actor, fired_skill_ids)
 	elif verb in SOCIAL_VERBS:
 		_stamp_mana_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:
