@@ -98,11 +98,11 @@ def test_world_shaped_is_a_link_message_type_and_a_union_member() -> None:
     schema = validate.load_schema("link_message")
     branches = [branch["if"]["properties"]["type"]["const"] for branch in schema["allOf"]]
 
-    assert schema["properties"]["type"]["enum"][-1] == "world_shaped"
+    assert schema["properties"]["type"]["enum"][-1] == "grant_report"
     assert "world_shaped" in branches
     union = get_args(get_args(LinkMessage)[0])
     assert WorldShapedMessage in union
-    assert len(union) == len(schema["properties"]["type"]["enum"]) == 16
+    assert len(union) == len(schema["properties"]["type"]["enum"]) == 17
 
 
 def test_cell_count_has_a_floor_of_zero_and_no_maximum() -> None:

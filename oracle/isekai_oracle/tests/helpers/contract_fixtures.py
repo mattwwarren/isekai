@@ -29,7 +29,8 @@ because a bad leaf under a ``Condition`` union also draws ``missing`` and
 ``extra_forbidden`` noise from the three branch models (#795).
 ``world_shaped_frame`` builds the ``world_shaped`` frame from its golden
 fixture, so the unit suite and the link route are driven with the same frame
-both validators judge. ``grant_motif_fixture`` loads the one frame of the flat
+both validators judge; ``grant_report_frame`` does the same for the
+``grant_report`` frame (#786). ``grant_motif_fixture`` loads the one frame of the flat
 ``grant_motif`` directory (#781), a grant whose ``motif.id`` differs from its
 ``skill.trigger``. ``skills_duplicate_id_fixture`` loads the one frame of the
 flat ``skills_duplicate_id`` directory (#784), a refresh whose ``skills`` names
@@ -141,6 +142,33 @@ def world_shaped_frame(**payload: JsonValue) -> dict[str, JsonValue]:
     """
     frame = link_message_fixture("valid", WORLD_SHAPED_FIXTURE)
     payload_of(frame).update(payload)
+    return frame
+
+
+GRANT_REPORT_FIXTURES: dict[str | None, str] = {
+    None: "77_grant_report_applied.json",
+    "frame_invalid": "78_grant_report_refused_frame_invalid.json",
+    "motif_refused": "79_grant_report_refused_motif_refused.json",
+    "apply_failed": "80_grant_report_refused_apply_failed.json",
+}
+"""The golden ``grant_report`` fixture per refusal ``reason``, ``None`` for applied (#786)."""
+
+
+def grant_report_frame(
+    seq: int, actor: str, skill_id: str, grant_seq: int, reason: str | None = None
+) -> dict[str, JsonValue]:
+    """A ``grant_report`` frame built from its golden fixture, with the grant it names overridden (#786).
+
+    ``reason`` is ``None`` for an ``applied`` report and names the refusal
+    otherwise, since a reason is present exactly when the outcome is
+    ``refused``; so the outcome is not a parameter of its own. The fixture is
+    chosen by the reason, so an applied frame never carries a ``reason`` key
+    and no ``None`` ever reaches the wire as an explicit null, which the
+    contract refuses.
+    """
+    frame = link_message_fixture("valid", GRANT_REPORT_FIXTURES[reason])
+    frame["seq"] = seq
+    payload_of(frame).update({"actor": actor, "skill_id": skill_id, "grant_seq": grant_seq})
     return frame
 
 
