@@ -46,6 +46,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.motifs.loader import resolve_mined_motifs
+from isekai_oracle.motifs.tracker import MotifCrossing
 
 # The modules, not their names, for mining_service in particular: it imports
 # this module back (it calls add_mined_motif when a motif activates), so the two
@@ -56,6 +57,9 @@ from isekai_oracle.motifs.loader import resolve_mined_motifs
 from isekai_oracle.services import credit_service, mining_service, run_service, skill_service, teaching_service
 
 LOGGER = logging.getLogger(__name__)
+
+LINK_CROSSING_SKIPPED_HELD = "link_crossing_skipped_held"
+LINK_CROSSING_SKIP_REASON_HELD_MOTIF = "held_motif"
 
 MAX_PENDING_OFFERS = 32
 """The most ready offers held for a connection that has not claimed them yet (#613).
@@ -472,7 +476,11 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # themselves (credit_fires' dormancy multiplier and evolution-attribution rely on this
     # batch's original arrival order, not t_ticks order).
     crossings = await _require_engine().ingest_batch(session, sorted(credited_events, key=lambda event: event.t_ticks))
-    for crossing in crossings:
+    # RFC 0013 D-GRANT: a crossing on a motif its actor already holds a skill from grants nothing
+    # new. The filter sits here and not inside ``invention_service.enqueue`` because the level-up
+    # offer path shares that function and applies its own exclusion (``offer_service``).
+    to_invent, skipped = await _partition_held_crossings(session, crossings)
+    for crossing in to_invent:
         await invention_service.enqueue(session, crossing)
     # A fourth step on the same events, after the crossings rather than among
     # them: a social break is not a motif crossing, it is a body giving in, and
@@ -502,9 +510,50 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
 
     LOGGER.info(
         "link_events_ingested",
-        extra={**get_logging_context(), "events": len(events), "crossings": len(crossings)},
+        extra={
+            **get_logging_context(),
+            "events": len(events),
+            "crossings": len(crossings),
+            "crossings_skipped": len(skipped),
+        },
     )
     return await undispatched_grants(session, actors)
+
+
+async def _partition_held_crossings(
+    session: AsyncSession, crossings: Sequence[MotifCrossing]
+) -> tuple[list[MotifCrossing], list[MotifCrossing]]:
+    """Split ``crossings`` into those to invent from and those whose actor already holds the motif (#783).
+
+    Held is ``skill_service.held_motif_ids``, the level-up path's own definition, read once per
+    distinct crossing actor (none when there are no crossings), so a held set is up front and a
+    crossing enqueued earlier in the batch does not count for a later one. Order is preserved. A
+    skipped crossing is already latched and persisted by the engine, so it does not fire again
+    until its score decays and re-arms.
+    """
+    if not crossings:
+        return list(crossings), []
+    held = {
+        actor: await skill_service.held_motif_ids(session, actor) for actor in sorted({c.actor for c in crossings})
+    }
+    to_invent: list[MotifCrossing] = []
+    skipped: list[MotifCrossing] = []
+    for crossing in crossings:
+        if crossing.motif_id in held[crossing.actor]:
+            skipped.append(crossing)
+            LOGGER.info(
+                LINK_CROSSING_SKIPPED_HELD,
+                extra={
+                    **get_logging_context(),
+                    "actor": crossing.actor,
+                    "motif_id": crossing.motif_id,
+                    "score": crossing.score,
+                    "reason": LINK_CROSSING_SKIP_REASON_HELD_MOTIF,
+                },
+            )
+        else:
+            to_invent.append(crossing)
+    return to_invent, skipped
 
 
 async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> list[SkillFire]:
