@@ -167,7 +167,7 @@ class TestDuplicateIds:
 
         assert check.schema_valid is True, check.detail
         assert check.pydantic_valid is False
-        assert SKILLS_DUPLICATE_ID in (check.detail or "")
+        assert check.detail == "pydantic: skills must not repeat a skill id"
 
     def test_a_repeat_at_the_same_proficiency_is_still_a_repeat(self) -> None:
         payload = payload_of(link_message_fixture("valid", VALID_FIXTURE))
