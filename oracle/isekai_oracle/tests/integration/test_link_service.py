@@ -63,7 +63,6 @@ from isekai_oracle.tests.helpers.logs import (
 )
 from isekai_oracle.tests.helpers.mining import (
     MINED_MOTIF_ID,
-    expected_crossings,
     mined_motif_document,
     mining_events,
 )
@@ -1659,8 +1658,12 @@ class TestRunFold:
 
 
 def _expected_crossing_pairs() -> list[tuple[str, str]]:
-    """The recorded stream's crossings as ``(actor, motif_id)``, in the order ``test_replay`` pins."""
-    return [(str(doc["actor"]), str(doc["motif_id"])) for doc in expected_crossings()]
+    """The recorded stream's crossings as ``(actor, motif_id)``, in replay order."""
+    return [
+        ("player", "parry_then_strike"),
+        ("player", "crowd_intimidate"),
+        ("npc:boss-1", "crowd_intimidate"),
+    ]
 
 
 class TestCrossingSkipsHeldMotif:
