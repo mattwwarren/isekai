@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 from pathlib import Path
 
 import pytest
@@ -310,6 +311,34 @@ def test_arena_for_without_a_resist_is_todays_arena() -> None:
     assert dict(untyped.enemy_resist) == {}
 
 
+ENEMY_BODY = {**stats.NEUTRAL_ATTRIBUTES, "con": 80.0}
+"""An enemy attribute block (RFC 0013 A2): neutral but for a sturdy ``con``."""
+
+
+def test_arena_for_names_no_enemy_attribute_block_unless_told() -> None:
+    """RFC 0013 A2: ``None`` is no block, so the strike reads no opposition and today's arena is unchanged."""
+    assert stats.arena_for(None, tier=0).enemy_attributes is None
+    assert stats.arena_for([make_simple()], tier=1, enemy_resist=RESIST_HEAT_HALF).enemy_attributes is None
+
+
+def test_arena_for_passes_an_enemy_attribute_block_through() -> None:
+    arena = stats.arena_for(None, tier=0, enemy_attributes=ENEMY_BODY)
+
+    assert arena.enemy_attributes == ENEMY_BODY
+    assert arena.attributes == stats.NEUTRAL_ATTRIBUTES
+    assert arena.stats == stats.arena_for(None, tier=0).stats
+
+
+def test_an_arena_stays_frozen() -> None:
+    """``dataclasses.replace`` stays the one way to vary a field, which is how ``conditional_arenas`` threads it."""
+    arena = stats.arena_for(None, tier=0)
+    name = "enemy_attributes"  # through setattr, since the type already forbids the write; this asks the runtime
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        setattr(arena, name, ENEMY_BODY)
+    assert arena.enemy_attributes is None
+
+
 HP_LOW = {"field": "hp_pct", "op": "lt", "value": 40}
 TERRAIN_HEAT = {"field": "terrain", "op": "eq", "value": "heat"}
 
@@ -431,3 +460,26 @@ class TestConditionalArenas:
 
         assert dict(arenas.base.enemy_resist) == {}
         assert dict(arenas.arena_for_round(make_round_context(hp_pct=30.0)).enemy_resist) == {}
+
+    def test_the_enemy_attribute_block_reaches_every_round_arena(self) -> None:
+        """RFC 0013 A2: ``arena_for_round`` rebuilds through ``arena_for``, so it must carry ``base``'s block."""
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 0, enemy_attributes=ENEMY_BODY)
+        assert arenas is not None
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert arenas.base.enemy_attributes == ENEMY_BODY
+        assert held.enemy_attributes == ENEMY_BODY
+        assert not_held.enemy_attributes == ENEMY_BODY
+        assert held.stats[stats.STRIKE_POWER] == 60.0
+
+    def test_without_an_enemy_attribute_block_no_round_arena_has_one(self) -> None:
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+
+        assert arenas.base.enemy_attributes is None
+        assert arenas.arena_for_round(make_round_context(hp_pct=30.0)).enemy_attributes is None
+        assert arenas.arena_for_round(make_round_context(hp_pct=90.0)).enemy_attributes is None

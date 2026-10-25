@@ -169,9 +169,13 @@ so its one `move` `oneOf` has four branches, but the model-facing request
 schema is still the three offered ops: the oracle derives it from the offered
 Pydantic `Rotation` (`StoredRotation` carries all four), and a model reply that
 carries an `answer` is refused as `op_outside_enum`. The prompt and its hash
-are unchanged. Deriving an answer (A4) and what a floor does with one (A5) come
-later; this ticket ships only the shape, both validators and the budget
-exclusion in `floors/rotation_moves.check_moves`.
+are unchanged. S2 shipped the shape, both validators and the budget exclusion
+in `floors/rotation_moves.check_moves`. A4 (#802, proposals D-ANSWER and
+D-KILLS, not yet in ARCHITECTURE.md) derives it: a run's first `death` close
+folds the record's `weighted_kills` (`oracle/isekai_oracle/floors/answer.py`)
+and stores one answer in `world_record.moves` for the new rotation, with no
+model call; an unreinforced answer carries forward one strength step weaker
+and is dropped at 0. What a floor does with one (A5) comes later.
 
 Rolling deploy: an oracle that predates this build fails safe on a stored
 answer. `turn.stored_moves` (`floors/turn.py`) catches the `ValidationError`,
@@ -200,12 +204,17 @@ Both sides read this table rather than restating it. The oracle's reader is
 `isekai_oracle.contract.opposition` (`opposition_table()`,
 `opposing_attribute()`), which reads the `const` through
 `validate.load_schema`; the game's is `ContractLoader.opposition()`, loaded
-from the bundled `common.json` with the rest of the vocabulary. A plain
-strike's HP damage reads it in the game (B1): `StrikeSwing.opposition_multiplier`
-takes the gap curve between the attacker's governing attribute and the target's
-opposing one. The sim's twin of that strike (A2) and the `answer` op's derived
-`attribute` (A4) come later. The strike multiplier's factor and any later row
-are tuning, not contract.
+from the bundled `common.json` with the rest of the vocabulary. Its consumers:
+a plain strike's HP damage reading the gap curve between the attacker's
+governing attribute and the target's opposing one (B1, landed in the game:
+`StrikeSwing.opposition_multiplier`), the sim's twin of that strike (A2,
+landed: `fight.strike_opposition_multiplier`, held to
+`fixtures/strike_opposition/01_vectors.json` by
+`oracle/isekai_oracle/tests/unit/balance/test_strike_opposition_vectors.py`;
+see "The strike opposition vectors" below), and the `answer` op's derived
+`attribute` (A4, `oracle/isekai_oracle/floors/answer.py`: the attribute
+opposing the dominant killing verb's first governing attribute with a row).
+The strike multiplier's factor and any later row are tuning, not contract.
 
 ## The damage type vocabulary (RFC 0012 S1)
 
@@ -352,9 +361,18 @@ reads an attribute (D-READ). D-READ and D-TYPE are in ARCHITECTURE.md (RFC 0012)
 
 Value types, grouped as the leaf `oneOf` groups them:
 
-- The numeric fields (eight event fields and `opponents_in_reach`) take a
-  number under `lt`, `le`, `gt`, `ge`, `eq` and `ne`, unbounded, and an array of
-  numbers under `in`. A boolean is never a number.
+- The numeric fields other than `hp_pct` (seven event fields and
+  `opponents_in_reach`) take a number under `lt`, `le`, `gt`, `ge`, `eq` and
+  `ne`, unbounded, and an array of numbers under `in`. A boolean is never a
+  number.
+- `hp_pct` takes the same ops, but each threshold, scalar or `in` item, is an
+  `hp_pct_threshold`: exactly 0, or a number of at least 1 (D-PCT, RFC 0013 S3,
+  #795; an RFC 0013 proposal, not yet in ARCHITECTURE.md, which RFC 0013's C1
+  restates). `hp_pct` is a percent from 0 to 100, so a value strictly between 0
+  and 1 is a fraction written where a percent belongs, always true below it,
+  and a negative can never be reached; both fail. There is no upper bound: a
+  threshold above 100 is legal. A value that is not a number is still the
+  wrong value type, not this failure.
 - `target_will_pct` takes a number from 0 to 100 or null under `eq` and `ne`
   (and each `in` item), and a plain number under an ordering op.
 - `target_kind`, `terrain` and `last_damage_type` take their enum under `eq`
@@ -367,13 +385,19 @@ Value types, grouped as the leaf `oneOf` groups them:
   (a restatement of `event.json`'s `ctx.red`, pinned to it by a test) or null.
   `red ne null` means a roll happened.
 
-Four failures, each with its own signal on each side:
+Five failures, each with its own signal on each side:
 
 - Unknown field. Oracle error type and code `condition_unknown_field`; game
   `<where>.field: <v> is not a legal condition field`.
 - Wrong value type, or an op the field does not hold. Oracle
   `condition_value_type`; game `<where>.value: expected <kind> for <field>` or
   `<where>.op: <op> is not legal for <field>`.
+- A threshold on `hp_pct` that is a number but neither 0 nor at least 1, at any
+  depth and on any `in` item (D-PCT). Oracle `condition_pct_threshold`; game
+  `<where>.value: expected a percent, 0 or a number of at least 1, for hp_pct`.
+  Judged after the value type, before placement. The drift matrix compares
+  verdicts only, so each side pins its signal on the same invalid fixtures
+  (`effect/invalid/28`-`30`, `motif/invalid/09`).
 - A world field under a motif's `where`, at any depth. Oracle
   `condition_world_field_in_where`; game `<where>.field: <v> reads the world and
   is legal under when only`.
@@ -390,7 +414,8 @@ and code, and `MotifCompileError.code` carries the first one.
 
 The world fields are held back from the model-facing schema
 (`UNEXPOSED_CONDITION_FIELDS` in `oracle/isekai_oracle/invention/schema.py`), so
-the derived schema and every prompt hash are unchanged. #725 exposes them. A5
+holding them back moved no prompt hash before #795 (the `hp_pct` change below
+moved every one). #725 exposes them. A5
 (#694, D-NET in ARCHITECTURE.md) prices them: the
 oracle's balance sim models no world field, so a world-field `when` is priced
 at its unconditional twin's full price, banks no credit as a drawback, is
@@ -403,11 +428,21 @@ ever satisfies at the tier. A condition the sim does measure is priced by the
 share of baseline rounds in which it holds. The mining prompt already lists the
 thirteen `where` fields.
 
+The model-facing schema offers `hp_pct` in branches of its own, its value (and
+each `in` item) a number from 1 to 100 with the schema's one `description`,
+`HP_PCT_MODEL_DESCRIPTION` in `oracle/isekai_oracle/contract/common.py` (D-PCT,
+#795). That is a D-SCHEMA narrowing: the model is not offered exactly 0, which
+the contract accepts, and the validator stays authoritative. It moved every
+skill-invention prompt hash in all four setting states; the recorded fixtures
+were re-keyed by rename, not re-recorded. The mining prompt carries no response
+schema, so its hashes did not move.
+
 Deployment is reader-first: every validator narrows before anything writes a
 world-field `when`. Rollback is safe for validation, since a pre-S3 validator
 accepts any string field and its evaluator returns false for an unknown one.
-Stored documents are not migrated. A stored mined motif that no longer compiles
-is logged `mined_motif_uncompilable` and skipped, by `resolve_motif` as well as
+Stored documents are not migrated for the RFC 0012 S3 failures (D-PCT, below,
+is the exception). A stored mined motif that no longer compiles is logged
+`mined_motif_uncompilable` and skipped, by `resolve_motif` as well as
 `load_mined_motifs`; a stored skill or offered candidate that no longer
 validates fails its read path. The pre-merge field-name audit is a best-effort
 check on field names only, not a guarantee: a known field with a wrong-typed
@@ -419,6 +454,27 @@ or quarantine every failure. The field-name audit above is not that gate, and
 this ticket adds no script, CLI, or value-type SQL for it. Keep the pre-S3
 reader active until the gate passes; if a failure is found after enforcement,
 quarantine the row and roll back to that reader before retrying the read path.
+
+D-PCT (#795) is the exception, and a hard cutover like A6 rather than
+reader-first. Migration `d8a2f4c6b150` converts every stored numeric `hp_pct`
+threshold once, in stored skills, `offered` invention candidates and mined
+motifs of every status: a fraction becomes `round(value * 100)` (`ge 0.5`
+becomes `ge 50`; below 0.005 it becomes 0, which is valid) and a negative is
+clamped to 0. The clamp changes a threshold that could never fire only at
+exactly 0 HP: `gt` against a negative was always true and `gt 0` is false at 0
+HP; `le` against a negative was always false and `le 0` is true at 0 HP; `eq -5`
+was always false and `eq 0` is true at 0 HP; `ne -5` was always true and `ne 0`
+is false at 0 HP; an `in` list with a negative item gains 0. It logs
+`leaves_rewritten`, `leaves_clamped` and `leaves_left_invalid`, a post-rewrite
+count that must be 0: otherwise it raises before the revision is stamped, so no
+stored row the strict reader refuses for this rule survives it. The read-only
+audit gate above is not needed for this rule. A stored threshold that is not a
+number at all (a string, a bool, null) still fails as it did before; the
+migration neither touches nor counts it. Rollout: stop every old oracle
+instance first (an old instance would write fractions the new reader refuses),
+run `uv run alembic upgrade head` (optionally `-x dry_run=true` first, when only
+this revision is pending, for the counts without a stamp), then start the new
+oracle. Its downgrade is a no-op.
 
 How an absent field evaluates, and where a world field is read from, is in
 "Condition vectors (RFC 0012 B7)" below.
@@ -1097,6 +1153,65 @@ build that sends `resist_applied` is installed is the same refusal. Exposure
 is confined to a development server that set the opt-in: typed skills exist
 only behind `ISEKAI_TYPED_EFFECTS`, which `validate_config` refuses by default
 and never in production.
+
+## The strike opposition vectors (RFC 0013 A2, proposal D-OPPOSE)
+
+`fixtures/strike_opposition/01_vectors.json` is the parity point for what a
+landed plain strike's HP damage is multiplied by for opposition:
+`factor * gap(attacker's governing attribute, target's opposing attribute)`,
+the opposing attribute read from the opposition table above. D-OPPOSE is an
+RFC 0013 proposal, not yet in ARCHITECTURE.md. It is a new file rather than an
+extension of the gap curve or strike typing vectors, so the RFC 0012 vectors
+stay byte-stable. Like them it is a flat directory with no schema, and its keys
+are declared here:
+
+- `_reason` — annotation, stripped by the loaders.
+- `factor` — the multiplier's factor, `2.0`, so an even fight is exactly 1.
+  Tuning, not contract; each side asserts its own constant against it
+  (`fight.STRIKE_OPPOSITION_FACTOR` in the oracle).
+- `governing` and `opposing` — `"str"` and `"con"`, the table row the rows
+  read. Each side asserts its table and its strike's governing attribute
+  against them.
+- `tolerance` — the bound a twin must meet, `1e-9`, as for the gap curve.
+- `decimals` — `12`, the gap curve's rounding, which these rows carry.
+- `opposition_cases` — `{id, attacker_str, target_con, expect_multiplier}`.
+  `target_con` may be `null` here, and only here: a target with no attribute
+  block, whose multiplier is exactly 1. Never read a null as a `con` of 0.
+- `combined_cases` — `{id, attacker_str, target_con, damage_type, resist,
+  expect_multiplier}`: the opposition multiplier composed with the strike
+  typing multiplier (`1 - resist` for the strike's type, exactly 1 for a
+  disabled type). `target_con` is always a number, `resist` the scalar resist
+  the target's table names for `damage_type`, and `expect_multiplier` the
+  product the HP damage is scaled by.
+
+Every value is hand-derived as `factor` times a row of
+`fixtures/gap_curve/01_vectors.json` (times the typed multiplier for a
+combined row), never copied from either reader's output (D-SPLIT). Because the
+gap rows are rounded to 12 decimals, each multiplier is within `1e-12` of the
+true product. The pairing rule: every opposition row with a non-null
+`target_con` has a reverse row (its `attacker_str` is the row's `target_con`
+and its `target_con` the row's `attacker_str`), and the two multipliers sum to
+2.0; an equal row is its own reverse (1.0 + 1.0). Equal rows and the no-block
+row expect exactly 1.0.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not
+copy it into `game/contract/`; a reader takes it from the dev tree. A retune of
+the factor regenerates this file in the same change. Its readers:
+
+- `oracle/isekai_oracle/tests/unit/balance/test_strike_opposition_vectors.py`,
+  through `strike_opposition_vectors()` in `tests/helpers/contract_fixtures.py`
+  (arenas built by `tests/helpers/effects.py`'s `opposed_arena`, a null
+  `target_con` as `enemy_attributes=None`): every opposition row against
+  `fight.strike_opposition_multiplier` within `1e-12` (exactly, for a row of
+  1.0), the pairing rule on the file and on the sim (exactly 2.0), every
+  combined row against `strike_opposition_multiplier *
+  stats.strike_damage_multiplier` within `tolerance`, `factor`, `governing`
+  and `opposing` against the sim and the table, and the directory holding
+  exactly this one file.
+- The game's twin is B1 (#798), landed. It does not read this file: its
+  `game/tests/test_strike_opposition.gd` derives the multiplier from
+  `fixtures/gap_curve/01_vectors.json` times the factor. Pinning this file on
+  the game side is still to do, and adds no copy of it.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

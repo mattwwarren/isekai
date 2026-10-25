@@ -15,6 +15,15 @@
 # must match each other and the fixed-fps signature: a run is not a function of
 # the wall clock either.
 #
+# GAMEPLAY_REPEAT=N plays that unfixed leg N times instead of twice (default 2).
+# A race that shows in a few runs in ten slips past a pair, so soak it:
+# `SEEDS=43 GAMEPLAY_REPEAT=20 scripts/gameplay-test.sh` plays seed 43 twice
+# fixed and once at FIXED_FPS_ALT, then twenty times unfixed, and fails unless
+# all twenty match each other and the fixed signature. Every run is played and
+# the count is reported, so a flake's rate is visible. Unfixed, a run costs up
+# to BOT_FRAMES/60 seconds of wall time, so a large N takes minutes; keep a
+# foreground call under the 10-minute cap, or run it in the background.
+#
 # SEEDS is a word list of SEED[:START_FLOOR[:RUN_FLOORS]] entries. A part left
 # out takes the global START_FLOOR / RUN_FLOORS, so "42 2:3 1:1:4" plays seed 42
 # and seed 2 from START_FLOOR for RUN_FLOORS, then seed 1 from floor 1 for four
@@ -38,6 +47,15 @@ GAMEPLAY_FIXED_FPS="${FIXED_FPS:-60}"
 GAMEPLAY_FIXED_FPS_ALT="${FIXED_FPS_ALT-30}"
 GAMEPLAY_SEEDS="${SEEDS:-42 43 2 1:1:4}"
 GAMEPLAY_REPLAY="${REPLAY:-1}"
+GAMEPLAY_REPEAT="${GAMEPLAY_REPEAT:-2}"
+
+case "${GAMEPLAY_REPEAT}" in
+  '' | *[!0-9]* | 0)
+    echo "gameplay-test: GAMEPLAY_REPEAT must be a positive integer, got '${GAMEPLAY_REPEAT}'" >&2
+    exit 2
+    ;;
+  *) ;;
+esac
 
 gameplay_positive_int='^[1-9][0-9]*$'
 gameplay_floor_int='^(0|[1-9][0-9]*)$'
@@ -214,12 +232,22 @@ for gameplay_entry in "${gameplay_seed_list[@]}"; do
     if [ "${gameplay_entry}" = "${gameplay_unfixed_entry}" ]; then
       gameplay_run_once "${gameplay_seed}" "${gameplay_start_floor}" "${gameplay_run_floors}" ""
       gameplay_unfixed_signature="${GAMEPLAY_LAST_SIGNATURE}"
-      gameplay_run_once "${gameplay_seed}" "${gameplay_start_floor}" "${gameplay_run_floors}" ""
-      if [ "${GAMEPLAY_LAST_SIGNATURE}" != "${gameplay_unfixed_signature}" ]; then
-        echo "gameplay-test: replay diverged for seed ${gameplay_entry} without --fixed-fps" >&2
+      gameplay_unfixed_identical=1
+      for ((gameplay_run = 2; gameplay_run <= GAMEPLAY_REPEAT; gameplay_run++)); do
+        gameplay_run_once "${gameplay_seed}" "${gameplay_start_floor}" "${gameplay_run_floors}" ""
+        if [ "${GAMEPLAY_LAST_SIGNATURE}" = "${gameplay_unfixed_signature}" ]; then
+          gameplay_unfixed_identical=$((gameplay_unfixed_identical + 1))
+        else
+          echo "gameplay-test: unfixed run ${gameplay_run}/${GAMEPLAY_REPEAT} diverged from run 1 for seed ${gameplay_entry}" >&2
+          echo "  run 1: ${gameplay_unfixed_signature}" >&2
+          echo "  run ${gameplay_run}: ${GAMEPLAY_LAST_SIGNATURE}" >&2
+        fi
+      done
+      if [ "${gameplay_unfixed_identical}" -ne "${GAMEPLAY_REPEAT}" ]; then
+        echo "gameplay-test: replay diverged for seed ${gameplay_entry} without --fixed-fps (${gameplay_unfixed_identical} of ${GAMEPLAY_REPEAT} identical)" >&2
         exit 1
       fi
-      echo "gameplay-test: replay matched for seed ${gameplay_entry} without --fixed-fps"
+      echo "gameplay-test: replay matched for seed ${gameplay_entry} without --fixed-fps (${gameplay_unfixed_identical} of ${GAMEPLAY_REPEAT} identical)"
       if [ "${gameplay_unfixed_signature}" != "${gameplay_first_signature}" ]; then
         echo "gameplay-test: seed ${gameplay_entry} played differently with and without --fixed-fps" >&2
         echo "  fixed:   ${gameplay_first_signature}" >&2

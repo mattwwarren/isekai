@@ -23,7 +23,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import col
 
@@ -1095,7 +1095,7 @@ class TestTaughtSkillFromARecordedCapture:
         assert job_id is not None
         job = await _reload(session, job_id)
         assert job.status == JobStatus.GRANTED, job.error
-        assert job.prompt_hash == "baa28b8e5f1bfb71"
+        assert job.prompt_hash == "68c0e50cd1b0e982"
         [call] = await model_calls_for(session, job_id)
         assert call.client_kind is ModelCallClientKind.RECORDED
         granted = await session.get(GrantedSkill, job.skill_id or "")
@@ -1292,44 +1292,6 @@ def record_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     ``enforce`` pin and wins over it.
     """
     monkeypatch.setattr(settings, "balance_gate", "record")
-
-
-@pytest.fixture
-def stolen_claim(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> None:
-    """Move the job row back to ``queued`` just before its terminal write, as a redrive reset would.
-
-    The real compare-and-swap then runs against a row that is no longer
-    ``running`` and affects zero rows, which is the lost-claim case reached
-    deterministically rather than by racing two tasks.
-    """
-    real_terminate = service._terminate
-    real_grant = service._grant
-
-    async def steal(job_id: UUID) -> None:
-        await session.execute(
-            update(InventionJob).where(col(InventionJob.id) == job_id).values(status=JobStatus.QUEUED)
-        )
-        await session.commit()
-
-    async def terminate(
-        work_session: AsyncSession, judged: service._JudgedJob, status: JobStatus, *, error: str | None
-    ) -> bool:
-        await steal(judged.job_id)
-        return await real_terminate(work_session, judged, status, error=error)
-
-    async def grant(
-        work_session: AsyncSession,
-        judged: service._JudgedJob,
-        crossing: MotifCrossing,
-        skill: Skill,
-        *,
-        from_status: JobStatus = JobStatus.RUNNING,
-    ) -> bool:
-        await steal(judged.job_id)
-        return await real_grant(work_session, judged, crossing, skill, from_status=from_status)
-
-    monkeypatch.setattr(service, "_terminate", terminate)
-    monkeypatch.setattr(service, "_grant", grant)
 
 
 def _judge_every_tier_as(

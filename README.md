@@ -227,8 +227,10 @@ a part left out takes `START_FLOOR` / `RUN_FLOORS`. Every seed is replayed at
 `--fixed-fps` (`FIXED_FPS`, default 60; empty also means 60) to compare the
 deterministic route and choices, then played once more at `FIXED_FPS_ALT`
 (default 30; empty or `0` skips it), which must match too, because a run must
-not depend on the frame rate. The first seed is also played twice without
-`--fixed-fps`. Adjust the scope without changing the game code, for example:
+not depend on the frame rate. The first seed is also played without
+`--fixed-fps`, `GAMEPLAY_REPEAT` times (default 2), and every unfixed run must
+match the others and the fixed signature. Adjust the scope without changing the
+game code, for example:
 
 ```
 START_FLOOR=0 RUN_FLOORS=3 SEEDS="42" scripts/gameplay-test.sh

@@ -105,6 +105,10 @@
       "description": "A strength that is present, on the world scale: a whole number from 1 to 100, inclusive (RFC 0012 proposal). 0 is not legal, because it would be a second way to say absent. A shape's intensity and a floor's ambient intensity use it; a floor's resilience, where 0 is legal, uses `world_scale` directly.",
       "allOf": [{ "$ref": "#/$defs/world_scale" }, { "minimum": 1 }]
     },
+    "hp_pct_threshold": {
+      "description": "A threshold on `hp_pct`, a percent from 0 to 100 (D-PCT, RFC 0013 S3): exactly 0, or a number of at least 1. A value strictly between 0 and 1 is a fraction written where a percent belongs, so it fails rather than reading as a fraction of one percent that is always true; a negative cannot be reached and fails too. There is no upper bound here.",
+      "oneOf": [{ "type": "number", "const": 0 }, { "type": "number", "minimum": 1 }]
+    },
     "rumor_about": {
       "description": "What a rumor is about. `player` is reserved for C4; A7 never mints one (D-SCOPE).",
       "type": "string",
@@ -150,12 +154,12 @@
       "additionalProperties": false
     },
     "event_condition_leaf": {
-      "description": "One comparison on an `event_condition_field`, grouped by the type the field holds. Only a number orders (`target_will_pct` against a plain number); `in` asks whether the whole value is one of a list.",
+      "description": "One comparison on an `event_condition_field`, grouped by the type the field holds. Only a number orders (`target_will_pct` against a plain number); `in` asks whether the whole value is one of a list. `hp_pct` has branches of its own because each of its thresholds, and each `in` item, is an `hp_pct_threshold` (D-PCT, RFC 0013 S3).",
       "oneOf": [
         {
           "type": "object",
           "properties": {
-            "field": { "enum": ["hp_pct", "mana_pct", "exhaustion", "distance", "enemies_in_range", "ms_since_last_verb", "telegraph_tier", "floor"] },
+            "field": { "enum": ["mana_pct", "exhaustion", "distance", "enemies_in_range", "ms_since_last_verb", "telegraph_tier", "floor"] },
             "op": { "enum": ["lt", "le", "gt", "ge", "eq", "ne"] },
             "value": { "type": "number" }
           },
@@ -165,9 +169,29 @@
         {
           "type": "object",
           "properties": {
-            "field": { "enum": ["hp_pct", "mana_pct", "exhaustion", "distance", "enemies_in_range", "ms_since_last_verb", "telegraph_tier", "floor"] },
+            "field": { "enum": ["mana_pct", "exhaustion", "distance", "enemies_in_range", "ms_since_last_verb", "telegraph_tier", "floor"] },
             "op": { "enum": ["in"] },
             "value": { "type": "array", "items": { "type": "number" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["hp_pct"] },
+            "op": { "enum": ["lt", "le", "gt", "ge", "eq", "ne"] },
+            "value": { "$ref": "#/$defs/hp_pct_threshold" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["hp_pct"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "$ref": "#/$defs/hp_pct_threshold" } }
           },
           "required": ["field", "op", "value"],
           "additionalProperties": false

@@ -4,44 +4,19 @@
 governing one. No document validates against it, so its ``const`` is pinned
 here and in the game's ``test_contract_loader.gd``, not by any schema check.
 The oracle reads the table from the contract rather than restating it: a
-doctored ``load_schema`` moves the answer.
+doctored ``load_schema`` (``tests/helpers/opposition.py``) moves the answer.
+The cached table is cleared around every unit test by ``tests/unit/conftest.py``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
 from types import MappingProxyType
 from typing import Any
 
 import pytest
 
 from isekai_oracle.contract import common, opposition, validate
-
-
-@pytest.fixture(autouse=True)
-def _fresh_table() -> Iterator[None]:
-    """Clear the cached table before and after each test, so a doctored one never reaches a later test.
-
-    Set up before ``monkeypatch`` and torn down after it has undone, so the
-    after-clear runs once the real ``load_schema`` is back.
-    """
-    opposition.opposition_table.cache_clear()
-    yield
-    opposition.opposition_table.cache_clear()
-
-
-def _doctored(table: dict[str, str]) -> Callable[[str], dict[str, Any]]:
-    """A ``load_schema`` whose ``common`` carries ``table`` as the opposition ``const``; every other schema is real."""
-    real = validate.load_schema
-
-    def fake(name: str) -> dict[str, Any]:
-        schema = real(name)
-        if name != "common":
-            return schema
-        defs = {**schema["$defs"], "opposition": {**schema["$defs"]["opposition"], "const": table}}
-        return {**schema, "$defs": defs}
-
-    return fake
+from isekai_oracle.tests.helpers.opposition import doctored_load_schema
 
 
 def test_the_table_has_exactly_one_row_str_to_con() -> None:
@@ -76,7 +51,7 @@ def test_an_attribute_with_no_row_opposes_nothing() -> None:
 
 
 def test_the_table_is_read_from_the_contract_not_restated(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(validate, "load_schema", _doctored({"str": "dex"}))
+    monkeypatch.setattr(validate, "load_schema", doctored_load_schema({"str": "dex"}))
 
     assert dict(opposition.opposition_table()) == {"str": "dex"}
     assert opposition.opposing_attribute("str") == "dex"
@@ -84,7 +59,7 @@ def test_the_table_is_read_from_the_contract_not_restated(monkeypatch: pytest.Mo
 
 @pytest.mark.parametrize("table", [{"mana": "con"}, {"str": "mana"}], ids=["key", "value"])
 def test_a_table_naming_a_non_attribute_is_refused(monkeypatch: pytest.MonkeyPatch, table: dict[str, str]) -> None:
-    monkeypatch.setattr(validate, "load_schema", _doctored(table))
+    monkeypatch.setattr(validate, "load_schema", doctored_load_schema(table))
 
     with pytest.raises(ValueError, match="mana"):
         opposition.opposition_table()

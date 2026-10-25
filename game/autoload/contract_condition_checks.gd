@@ -27,11 +27,21 @@ const KIND_LAST_VERBS := "last_verbs"
 const KIND_SOCIAL_BREAK := "social_break"
 const KIND_RED_ROLL := "red_roll"
 const KIND_DAMAGE_TYPE := "damage_type"
+## The smallest non-zero threshold on `hp_pct` (D-PCT, RFC 0013 S3): a
+## threshold is exactly 0 or at least this, with no upper bound. Restates
+## common.json's `hp_pct_threshold` and the oracle's `PERCENT_THRESHOLD_MIN`.
+const PERCENT_THRESHOLD_MIN := 1.0
 ## The rule table records whether a field holds an ordering op; every other
-## field holds eq, ne and in.
+## field holds eq, ne and in. `percent_threshold`, when present, marks a field
+## whose every compared number (each `in` item too) is a percent threshold.
 const FIELD_RULES := {
 	"hp_pct":
-	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
+	{
+		"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN],
+		"kind": KIND_NUMBER,
+		"ordered": true,
+		"percent_threshold": true,
+	},
 	"mana_pct":
 	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_NUMBER, "ordered": true},
 	"exhaustion":
@@ -109,8 +119,9 @@ static func field_kinds() -> Dictionary:
 
 
 ## One `{field, op, value}` leaf. Checked in the oracle's order: the field is
-## known, the op is one the field holds, the value is the field's type, and
-## only then is the field's placement judged.
+## known, the op is one the field holds, the value is the field's type, a
+## percent threshold is exactly 0 or at least 1 (D-PCT), and only then is the
+## field's placement judged.
 static func _validate_leaf(
 	node: Dictionary,
 	placement: String,
@@ -144,6 +155,11 @@ static func _validate_leaf(
 	if not _value_holds(kind, op, node["value"], vocabularies):
 		errors.append("%s.value: expected %s for %s" % [where, _label(kind, op), field])
 		return
+	if rule.get("percent_threshold", false) and not _percent_threshold_holds(op, node["value"]):
+		errors.append(
+			"%s.value: expected a percent, 0 or a number of at least 1, for %s" % [where, field]
+		)
+		return
 	if placement == PLACEMENT_WHERE and not PLACEMENT_WHERE in rule["placements"]:
 		errors.append("%s.field: %s reads the world and is legal under when only" % [where, field])
 	elif placement == PLACEMENT_WHEN and not PLACEMENT_WHEN in rule["placements"]:
@@ -171,6 +187,15 @@ static func _value_holds(
 	if op in ORDERING_OPS:
 		return ContractChecks.is_number(value)
 	return _scalar_holds(kind, value, vocabularies)
+
+
+## Called once `_value_holds` has passed, so every compared value is a number.
+static func _percent_threshold_holds(op: String, value: Variant) -> bool:
+	var items: Array = value if op == OP_IN else [value]
+	for item: Variant in items:
+		if not (float(item) == 0.0 or float(item) >= PERCENT_THRESHOLD_MIN):
+			return false
+	return true
 
 
 static func _scalar_holds(kind: String, value: Variant, vocabularies: Dictionary) -> bool:

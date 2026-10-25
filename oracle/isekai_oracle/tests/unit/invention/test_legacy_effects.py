@@ -1,9 +1,11 @@
 """The test-only upgrader that reads a pre-A6 reply in turns (RFC 0012 A6, #686).
 
 It converts exactly the two legacy keys, by migration ``a6d3f9c1b724``'s rule,
-and nothing else: a fence or prose around the object stays byte for byte, so a
-re-judged reply keeps its generation-schema verdict, and a row with no reply
-text is passed through as ``_rejudge`` expects.
+and every fractional or negative ``hp_pct`` threshold in a ``when``, by
+migration ``d8a2f4c6b150``'s (D-PCT, #795), and nothing else: a fence or prose
+around the object stays byte for byte, so a re-judged reply keeps its
+generation-schema verdict, and a row with no reply text is passed through as
+``_rejudge`` expects.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import json
 from typing import Any
 
 import pytest
+from pydantic import JsonValue
 
 from isekai_oracle.invention.parse import strip_wrapper
 from isekai_oracle.tests.helpers.legacy_effects import ms_to_turns, upgrade_legacy_reply, upgrade_legacy_rows
@@ -136,3 +139,81 @@ def test_rows_upgrade_only_the_response_text() -> None:
     }
     assert upgraded[1] == rows[1], "a row with no reply text passes through untouched"
     assert rows[0]["response"] == reply, "the input rows are not mutated"
+
+
+def _hp(op: str, value: JsonValue) -> dict[str, JsonValue]:
+    return {"field": "hp_pct", "op": op, "value": value}
+
+
+def _conditional(when: JsonValue, **extra: JsonValue) -> dict[str, JsonValue]:
+    return {"target": "verb.dodge.power", "op": "add", "value": 1, "when": when, "duration": "instant", **extra}
+
+
+def _whens(reply: str) -> list[Any]:
+    return [effect.get("when") for effect in _effects(reply)]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (0.5, 50),
+        (0.25, 25),
+        (0.004, 0),
+        (-5, 0),
+        (-0.0001, 0),
+        ([10, 0.25, -5, 0], [10, 25, 0, 0]),
+    ],
+    ids=str,
+)
+def test_a_fraction_becomes_a_percent_and_a_negative_becomes_0(before: JsonValue, after: JsonValue) -> None:
+    """Migration ``d8a2f4c6b150``'s rule (D-PCT, #795), read into a dated capture."""
+    op = "in" if isinstance(before, list) else "ge"
+    reply = json.dumps({"effects": [_conditional(_hp(op, before))]})
+
+    assert _whens(upgrade_legacy_reply(reply)) == [_hp(op, after)]
+
+
+@pytest.mark.parametrize("value", [0, 0.0, 1, 30, 100, 150, True, "low", [0, 1, 100]], ids=str)
+def test_a_percent_or_a_non_number_is_left_alone(value: JsonValue) -> None:
+    op = "in" if isinstance(value, list) else "lt"
+    reply = json.dumps({"effects": [_conditional(_hp(op, value))]})
+
+    assert upgrade_legacy_reply(reply) is reply
+
+
+def test_hp_pct_is_converted_at_any_depth_and_in_an_aura_when() -> None:
+    nested: JsonValue = {
+        "all": [{"any": [_hp("lt", 0.3), {"not": _hp("ge", 0.2)}]}, {"field": "mana_pct", "op": "lt", "value": 0.5}]
+    }
+    aura = {"form": "aura", "radius": 120, "disposition_delta": -0.3, "when": _hp("gt", -5)}
+    reply = json.dumps({"effects": [_conditional(nested), aura]})
+
+    assert _whens(upgrade_legacy_reply(reply)) == [
+        {"all": [{"any": [_hp("lt", 30), {"not": _hp("ge", 20)}]}, {"field": "mana_pct", "op": "lt", "value": 0.5}]},
+        _hp("gt", 0),
+    ]
+
+
+@pytest.mark.parametrize("field", ["mana_pct", "exhaustion", "target_will_pct"])
+def test_only_hp_pct_is_converted(field: str) -> None:
+    reply = json.dumps({"effects": [_conditional({"field": field, "op": "lt", "value": 0.5})]})
+
+    assert upgrade_legacy_reply(reply) is reply
+
+
+def test_a_timed_effect_gets_both_conversions() -> None:
+    reply = json.dumps({"effects": [_conditional(_hp("lt", 0.5)) | {"duration": 1500}]})
+
+    (effect,) = _effects(upgrade_legacy_reply(reply))
+    assert effect["duration"] == {"turns": 3}
+    assert effect["when"] == _hp("lt", 50)
+
+
+def test_the_threshold_conversion_keeps_the_wrapper_and_is_idempotent() -> None:
+    before, after = "Here you go:\n```json\n", "\n```\nEnjoy."
+    once = upgrade_legacy_reply(before + json.dumps({"effects": [_conditional(_hp("lt", 0.5))]}, indent=2) + after)
+
+    assert once.startswith(before)
+    assert once.endswith(after)
+    assert _whens(once) == [_hp("lt", 50)]
+    assert upgrade_legacy_reply(once) == once

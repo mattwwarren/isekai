@@ -1,0 +1,8 @@
+{
+  "_reason": "every item of an in list on hp_pct is a threshold, so one fraction among percents fails the whole leaf; a threshold on hp_pct is exactly 0 or at least 1 (D-PCT, RFC 0013 S3)",
+  "target": "verb.dodge.power",
+  "op": "add",
+  "value": 1,
+  "when": { "field": "hp_pct", "op": "in", "value": [10, 0.25] },
+  "duration": "instant"
+}

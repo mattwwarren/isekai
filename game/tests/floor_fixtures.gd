@@ -3,8 +3,9 @@ extends RefCounted
 
 ## The floor-document fixtures the floor suites share: one anonymous hostile
 ## spawn entry, the two-room floor built around it, the checkpoint and stairs up
-## a built floor stands, the roster recorded dead, and every valid contract floor
-## fixture's path. Not a test suite itself; `scripts/game-tests.sh` excludes it.
+## a built floor stands, the roster recorded dead, the bare room-graph documents
+## the layout suites embed, and every valid contract floor fixture's path. Not a
+## test suite itself; `scripts/game-tests.sh` excludes it.
 ## Lives apart from `TestSupport` so that file stays under gdlint's
 ## `max-file-lines` (#813); `TestSupport.make_floor_doc` stays there.
 
@@ -96,6 +97,37 @@ static func record_roster_dead(arena: Arena, floor: int) -> void:
 			arena.floor_state.record_dead_spawn(floor, id)
 
 
+## Four rooms in a square: placed right, down, and right-of-down by the ordered
+## walk, so `loop_edge` is a loop edge. The default is the square's diagonal;
+## `["room:1", "room:3"]` is the vertical side, whose centres share an x.
+static func make_square_of_rooms_doc(loop_edge: Array = ["room:1", "room:2"]) -> Dictionary:
+	return {
+		"rooms": _square_rooms(4),
+		"edges":
+		[
+			["room:0", "room:1"],
+			["room:0", "room:2"],
+			["room:2", "room:3"],
+			loop_edge,
+		],
+	}
+
+
+## Three rooms in a row, placed by the ordered walk to the right of one another,
+## so `loop_edge` (`["room:0", "room:2"]` for the aligned one) is a loop edge
+## between two rooms whose centres share a y.
+static func make_chain_of_rooms_doc(loop_edge: Array) -> Dictionary:
+	return {
+		"rooms": _square_rooms(3),
+		"edges": [["room:0", "room:1"], ["room:1", "room:2"], loop_edge],
+	}
+
+
+## The path of the one `contract/fixtures/floor/valid/` fixture `file_name`.
+static func floor_fixture_path(file_name: String) -> String:
+	return "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
+
+
 ## Every `contract/fixtures/floor/valid/*.json` path, sorted so a suite that
 ## iterates them reports failures in a stable order.
 static func floor_fixture_paths() -> Array:
@@ -140,3 +172,11 @@ static func wall_rects_crossed(
 				if rect.intersects(swept):
 					crossed.append(rect)
 	return crossed
+
+
+## `count` 4x4 rooms, ids `room:0` upward.
+static func _square_rooms(count: int) -> Array:
+	var rooms: Array = []
+	for index in count:
+		rooms.append({"id": "room:%d" % index, "w": 4, "h": 4})
+	return rooms

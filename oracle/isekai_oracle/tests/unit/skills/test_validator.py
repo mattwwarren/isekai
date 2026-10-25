@@ -580,6 +580,7 @@ CONDITION_CODE_CASES: list[tuple[str, dict[str, Any]]] = [
     ("condition_unknown_field", {"field": "attr.dex", "op": "ge", "value": 3}),
     ("condition_value_type", {"field": "hp_pct", "op": "lt", "value": "low"}),
     ("condition_value_type", {"field": "target_kind", "op": "lt", "value": "hostile"}),
+    ("condition_pct_threshold", {"field": "hp_pct", "op": "ge", "value": 0.5}),
     ("condition_resolution_field_in_when", {"field": "social_break", "op": "eq", "value": "yield"}),
     ("condition_resolution_field_in_when", {"field": "red", "op": "ne", "value": None}),
 ]
@@ -811,6 +812,105 @@ def test_rejection_is_logged_with_skill_doc(
 
 def test_acceptance_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger=VALIDATOR_LOGGER):
+        result = validator.validate(make_skill_doc(), difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert [record for record in caplog.records if record.name == VALIDATOR_LOGGER] == []
+
+
+def _at_cap_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [
+        record
+        for record in caplog.records
+        if record.name == VALIDATOR_LOGGER and record.getMessage() == "skill_prose_at_cap"
+    ]
+
+
+def test_a_flavor_at_the_cap_is_accepted_and_logged_at_info(caplog: pytest.LogCaptureFixture) -> None:
+    document = make_skill_doc(flavor="F" * SKILL_FLAVOR_MAX_LEN)
+
+    with caplog.at_level(logging.INFO, logger=VALIDATOR_LOGGER):
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert len(result.accepted.flavor) == SKILL_FLAVOR_MAX_LEN
+    records = [record for record in caplog.records if record.name == VALIDATOR_LOGGER]
+    assert len(records) == 1
+    assert records[0].getMessage() == "skill_prose_at_cap"
+    assert records[0].levelno == logging.INFO
+    assert records[0].__dict__["field"] == "flavor"
+    assert records[0].__dict__["length"] == SKILL_FLAVOR_MAX_LEN
+    assert records[0].__dict__["limit"] == SKILL_FLAVOR_MAX_LEN
+    assert records[0].__dict__["skill_id"] == "skill:test"
+
+
+def test_a_flavor_one_under_the_cap_logs_nothing_at_info(caplog: pytest.LogCaptureFixture) -> None:
+    document = make_skill_doc(flavor="F" * (SKILL_FLAVOR_MAX_LEN - 1))
+
+    with caplog.at_level(logging.INFO, logger=VALIDATOR_LOGGER):
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert [record for record in caplog.records if record.name == VALIDATOR_LOGGER] == []
+
+
+def test_an_overlong_flavor_is_truncated_and_logs_its_full_length(caplog: pytest.LogCaptureFixture) -> None:
+    document = make_skill_doc(flavor="F" * 300)
+
+    with caplog.at_level(logging.INFO, logger=VALIDATOR_LOGGER):
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert len(result.accepted.flavor) == SKILL_FLAVOR_MAX_LEN
+    records = _at_cap_records(caplog)
+    assert len(records) == 1
+    assert records[0].__dict__["field"] == "flavor"
+    assert records[0].__dict__["length"] == 300
+    assert records[0].__dict__["limit"] == SKILL_FLAVOR_MAX_LEN
+
+
+def test_a_name_at_the_cap_logs_the_name_field(caplog: pytest.LogCaptureFixture) -> None:
+    document = make_skill_doc(name="N" * SKILL_NAME_MAX_LEN)
+
+    with caplog.at_level(logging.INFO, logger=VALIDATOR_LOGGER):
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    records = _at_cap_records(caplog)
+    assert len(records) == 1
+    assert records[0].__dict__["field"] == "name"
+    assert records[0].__dict__["length"] == SKILL_NAME_MAX_LEN
+    assert records[0].__dict__["limit"] == SKILL_NAME_MAX_LEN
+
+
+def test_a_rejected_skill_with_a_flavor_at_the_cap_logs_both(caplog: pytest.LogCaptureFixture) -> None:
+    document = make_skill_doc(
+        [make_simple(target="attr.dex", op="mul", value=1.02)], flavor="F" * SKILL_FLAVOR_MAX_LEN
+    )
+
+    with caplog.at_level(logging.INFO, logger=VALIDATOR_LOGGER):
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is None
+    records = [record for record in caplog.records if record.name == VALIDATOR_LOGGER]
+    assert [(record.getMessage(), record.levelno) for record in records] == [
+        ("skill_prose_at_cap", logging.INFO),
+        ("skill_rejected", logging.WARNING),
+    ]
+
+
+def test_at_cap_acceptance_is_silent_at_warning(caplog: pytest.LogCaptureFixture) -> None:
+    document = make_skill_doc(flavor="F" * SKILL_FLAVOR_MAX_LEN)
+
+    with caplog.at_level(logging.WARNING, logger=VALIDATOR_LOGGER):
+        result = validator.validate(document, difficulty_tier=0, lineage_depth=0)
+
+    assert result.accepted is not None
+    assert [record for record in caplog.records if record.name == VALIDATOR_LOGGER] == []
+
+
+def test_default_acceptance_is_silent_at_info(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.INFO, logger=VALIDATOR_LOGGER):
         result = validator.validate(make_skill_doc(), difficulty_tier=0, lineage_depth=0)
 
     assert result.accepted is not None

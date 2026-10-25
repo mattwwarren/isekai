@@ -17,7 +17,7 @@ from isekai_oracle.contract.common import (
     WORLD_CONDITION_FIELDS,
     DamageType,
 )
-from isekai_oracle.contract.skill import Provenance
+from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Provenance
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET, RefusalCode, validate_reply
 from isekai_oracle.invention.messages import prompt_response_format
@@ -122,6 +122,13 @@ def test_combinations_and_recursive_conditions_remain_available() -> None:
 )
 def test_invalid_or_unsupported_effect_structure_is_refused(effect: dict[str, Any]) -> None:
     assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(effect))
+
+
+def test_skill_output_schema_carries_the_prose_caps_to_the_decoder() -> None:
+    properties = skill_output_schema()["properties"]
+
+    assert properties["flavor"]["maxLength"] == SKILL_FLAVOR_MAX_LEN
+    assert properties["name"]["maxLength"] == SKILL_NAME_MAX_LEN
 
 
 class TestTimeInTurns:
@@ -327,6 +334,84 @@ class TestTheWorldConditionFieldsAreHeldBack:
     def test_the_mining_prompt_advertises_exactly_the_where_fields(self) -> None:
         """The mining excerpt and the compiler agree with no prompt hash moving (R2)."""
         assert motif_grammar_excerpt()["context"]["fields"] == sorted(WHERE_CONDITION_FIELDS)
+
+
+def _leaf_branches(schema: dict[str, Any]) -> list[dict[str, Any]]:
+    branches: list[dict[str, Any]] = schema["$defs"]["LeafCondition"]["anyOf"]
+    return branches
+
+
+class TestTheHpPctThresholdIsAPercent:
+    """D-PCT (RFC 0013 S3): ``hp_pct`` gets its own branches, offered as 1..100 with a description (D-SCHEMA).
+
+    The narrowing replaces no check: the contract accepts exactly 0 too, and
+    above 100, and the validator stays authoritative.
+    """
+
+    SHARED_NUMBER_FIELDS = (
+        "distance",
+        "enemies_in_range",
+        "exhaustion",
+        "floor",
+        "mana_pct",
+        "ms_since_last_verb",
+        "telegraph_tier",
+    )
+
+    def _hp_branches(self) -> dict[str, dict[str, Any]]:
+        found = {}
+        for branch in _leaf_branches(skill_output_schema()):
+            properties = branch["properties"]
+            if properties["field"]["enum"] == ["hp_pct"]:
+                found["in" if properties["op"]["enum"] == ["in"] else "ops"] = properties
+        return found
+
+    def test_hp_pct_has_its_own_two_branches(self) -> None:
+        branches = self._hp_branches()
+
+        assert set(branches) == {"ops", "in"}
+        assert branches["ops"]["op"]["enum"] == ["eq", "ne", "lt", "le", "gt", "ge"]
+        assert branches["in"]["op"]["enum"] == ["in"]
+
+    def test_the_value_is_a_described_number_from_1_to_100(self) -> None:
+        branches = self._hp_branches()
+        ops_value = branches["ops"]["value"]
+        in_value = branches["in"]["value"]
+
+        assert ops_value == {"type": "number", "minimum": 1, "maximum": 100, "description": ops_value["description"]}
+        assert in_value == {
+            "type": "array",
+            "items": {"type": "number", "minimum": 1, "maximum": 100},
+            "description": in_value["description"],
+        }
+        for description in (ops_value["description"], in_value["description"]):
+            assert "percent" in description
+            assert "0 to 100" in description
+        assert ops_value["description"] == common.HP_PCT_MODEL_DESCRIPTION
+
+    def test_the_description_is_the_only_one_in_the_schema(self) -> None:
+        assert json.dumps(skill_output_schema()).count('"description"') == 2
+
+    def test_hp_pct_left_the_shared_number_group(self) -> None:
+        shared = [
+            branch["properties"]
+            for branch in _leaf_branches(skill_output_schema())
+            if "distance" in branch["properties"]["field"]["enum"]
+        ]
+
+        assert len(shared) == 2
+        for properties in shared:
+            assert tuple(properties["field"]["enum"]) == self.SHARED_NUMBER_FIELDS
+        assert shared[0]["value"] == {"type": "number"}
+        assert shared[1]["value"] == {"type": "array", "items": {"type": "number"}}
+
+    @pytest.mark.parametrize(("value", "valid"), [(0.5, False), (0.25, False), (30, True), (1, True), (100, True)])
+    def test_the_request_schema_judges_a_hp_pct_threshold(self, value: float, valid: bool) -> None:
+        leaf = {"field": "hp_pct", "op": "lt", "value": value}
+
+        assert (
+            jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(SIMPLE | {"when": leaf})) is valid
+        )
 
 
 class TestTheShapeSettingIsOff:

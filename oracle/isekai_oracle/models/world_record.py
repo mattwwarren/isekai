@@ -21,9 +21,12 @@ still pending; ``NULL`` is the shipped paragraph (``floors.turn.served_account``
 
 ``moves`` is the rotation grammar's moves (RFC 0010 A5), stored as JSON
 ``{"rotation": N, "moves": [...]}`` (``floors.rotation_moves.dump_moves``) and
-written only by ``floors.turn.apply_moves`` when a rotation job lands, with the
-same compare-and-set on the rotation the account uses, or cleared to ``NULL``
-by ``reset_world``. Its inner ``rotation`` tags the turn the moves are for, so
+written only by ``floors.turn.apply_moves`` when a rotation job lands, or by a
+``death`` close's turn storing the world's answer for the new rotation
+(``floors.turn._settle_answer``, RFC 0013 A4), each with the same
+compare-and-set on the rotation the account uses, or cleared to ``NULL`` by
+``reset_world``. ``apply_moves`` keeps a stored answer for its rotation beside
+the model's moves. Its inner ``rotation`` tags the turn the moves are for, so
 moves for an earlier turn are never read for a later one; ``NULL`` means none.
 Storage only, not wire contract: the moves inside it are the contract's
 ``RotationMove``, and the envelope is this row's.
