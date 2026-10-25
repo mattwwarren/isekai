@@ -9,8 +9,16 @@ from collections.abc import Mapping
 import pytest
 
 from isekai_oracle.balance import check, fight, modeled, policies, stats
+from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DamageType, Verb
-from isekai_oracle.tests.helpers.effects import RESIST_CHILL_HALF, RESIST_HEAT_HALF, WEAK_TO_HEAT_HALF, make_simple
+from isekai_oracle.tests.helpers.effects import (
+    RESIST_CHILL_HALF,
+    RESIST_HEAT_HALF,
+    WEAK_TO_HEAT_HALF,
+    make_simple,
+    opposed_arena,
+)
+from isekai_oracle.tests.helpers.opposition import doctored_load_schema
 from isekai_oracle.tests.helpers.sim_history import make_round_context
 
 
@@ -732,6 +740,81 @@ class TestStrikeResistance:
 
         assert talk(resistant) == talk(neutral)
         assert talk(resistant).enemy_will < stats.ENEMY_POOL
+
+
+STRONG_VS_NEUTRAL = 1.761594155956
+"""Twice the ``gap_curve`` row ``{100.0, 50.0}`` (0.880797077978): str 100 against con 50 (RFC 0013 A2)."""
+
+
+def _strike_damage(arena: stats.Arena) -> float:
+    return stats.ENEMY_POOL - _landed_strike(arena).enemy_hp
+
+
+class TestStrikeOpposition:
+    """RFC 0013 A2, proposal D-OPPOSE: a landed strike's HP damage is scaled by ``FACTOR * gap(str, con)``."""
+
+    def test_the_factor_is_two(self) -> None:
+        assert fight.STRIKE_OPPOSITION_FACTOR == 2.0
+
+    def test_no_enemy_block_leaves_a_strong_body_s_strike_exactly_as_today(self) -> None:
+        arena = opposed_arena(100.0, None)
+
+        assert fight.strike_opposition_multiplier(arena) == 1.0
+        assert _landed_strike(arena).enemy_hp == stats.ENEMY_POOL - arena.stats[stats.STRIKE_POWER]
+
+    @pytest.mark.parametrize("attribute", [40.0, 50.0])
+    def test_equal_attributes_are_bit_identical_to_no_block(self, attribute: float) -> None:
+        assert fight.strike_opposition_multiplier(opposed_arena(attribute, attribute)) == 1.0
+        assert _landed_strike(opposed_arena(attribute, attribute)) == _landed_strike(opposed_arena(attribute, None))
+
+    def test_a_strong_body_against_a_neutral_enemy_hits_harder(self) -> None:
+        arena = opposed_arena(100.0, 50.0)
+
+        assert _strike_damage(arena) == pytest.approx(arena.stats[stats.STRIKE_POWER] * STRONG_VS_NEUTRAL, abs=1e-9)
+
+    def test_a_weak_body_against_a_sturdy_enemy_hits_softer(self) -> None:
+        assert _strike_damage(opposed_arena(0.0, 100.0)) < _strike_damage(opposed_arena(0.0, None))
+
+    def test_a_typed_strike_multiplies_both(self) -> None:
+        arena = opposed_arena(100.0, 50.0, [HEAT_STRIKE], enemy_resist=RESIST_HEAT_HALF)
+
+        expected = arena.stats[stats.STRIKE_POWER] * STRONG_VS_NEUTRAL * 0.5
+        assert _strike_damage(arena) == pytest.approx(expected, abs=1e-9)
+
+    def test_a_power_scale_still_multiplies(self) -> None:
+        """Dark energy's surge (``power_scale``) composes with the opposition rather than replacing it."""
+        arena = opposed_arena(100.0, 50.0)
+        start = fight.initial_state(arena)
+
+        surged = fight._apply_verb(start, arena, always(0.0), verb=Verb.STRIKE, power_scale=2.0)
+        plain = fight._apply_verb(start, arena, always(0.0), verb=Verb.STRIKE)
+
+        assert start.enemy_hp - surged.enemy_hp == pytest.approx(2.0 * (start.enemy_hp - plain.enemy_hp))
+        assert start.enemy_hp - plain.enemy_hp == pytest.approx(arena.stats[stats.STRIKE_POWER] * STRONG_VS_NEUTRAL)
+
+    def test_an_enemy_block_without_the_opposing_attribute_is_no_block(self) -> None:
+        body = {**stats.NEUTRAL_ATTRIBUTES, "str": 100.0}
+        arena = stats.arena_for(None, tier=0, attributes=body, enemy_attributes={"str": 50.0})
+
+        assert fight.strike_opposition_multiplier(arena) == 1.0
+
+    @pytest.mark.parametrize("verb", [Verb.PERSUADE, Verb.INTIMIDATE])
+    def test_social_will_damage_never_reads_the_opposition(self, verb: Verb) -> None:
+        blocked = opposed_arena(0.0, 100.0)
+        unblocked = opposed_arena(0.0, None)
+
+        def talk(arena: stats.Arena) -> fight.RoundState:
+            return fight.resolve_round(fight.initial_state(arena), arena, always(0.0), verb=verb, telegraphed=False)
+
+        assert talk(blocked) == talk(unblocked)
+        assert talk(blocked).enemy_will < stats.ENEMY_POOL
+
+    @pytest.mark.usefixtures("fresh_opposition_table")
+    def test_the_opposing_attribute_is_read_from_the_contract(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """With no row for ``str`` in a doctored table, a lopsided fight reads no opposition."""
+        monkeypatch.setattr(validate, "load_schema", doctored_load_schema({}))
+
+        assert fight.strike_opposition_multiplier(opposed_arena(100.0, 0.0)) == 1.0
 
 
 class _Recorder:

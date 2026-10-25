@@ -14,6 +14,7 @@ from isekai_oracle.tests.helpers.effects import (
     RESIST_HEAT_STRONG,
     make_simple,
     make_skill,
+    opposed_arena,
     typed_and_untyped,
 )
 
@@ -68,6 +69,62 @@ def test_no_resist_table_is_byte_identical_to_today(enemy_resist: dict[DamageTyp
     arena = stats.arena_for(skill.effects, 1, enemy_resist=enemy_resist)
 
     assert fight.simulate_arena(arena, "dodge_strike", seed=7, n=TRIALS) == today
+
+
+OPPOSITION_SEED = 20261024
+OPPOSITION_TRIALS = 400
+"""A fixed seed and n for the opposed-strike Monte Carlo: the same draws, a stronger and a weaker strike."""
+
+
+def test_no_enemy_attribute_block_is_byte_identical_to_today() -> None:
+    """RFC 0013 A2: ``enemy_attributes=None`` reads no opposition, so ``simulate``'s result is unchanged."""
+    skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
+
+    today = fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS)
+    arena = opposed_arena(stats.NEUTRAL_ATTRIBUTE_VALUE, None, skill.effects, tier=1)
+
+    assert arena.enemy_attributes is None
+    assert fight.simulate_arena(arena, "dodge_strike", seed=7, n=TRIALS) == today
+
+
+@pytest.mark.parametrize("attribute", [20.0, 50.0, 90.0])
+def test_equal_str_and_con_is_the_no_block_result(attribute: float) -> None:
+    equal = fight.simulate_arena(opposed_arena(attribute, attribute), "reckless", seed=7, n=TRIALS)
+    unblocked = fight.simulate_arena(opposed_arena(attribute, None), "reckless", seed=7, n=TRIALS)
+
+    assert equal == unblocked
+
+
+def test_a_strong_body_wins_more_and_faster_than_a_weak_one_against_the_same_enemy() -> None:
+    """The same draws, the same body but its ``str`` against the enemy's ``con``: the gap moves the win rate."""
+    unblocked = fight.simulate_arena(opposed_arena(50.0, None), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS)
+    strong = fight.simulate_arena(opposed_arena(50.0, 0.0), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS)
+    weak = fight.simulate_arena(opposed_arena(50.0, 100.0), "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS)
+
+    assert weak.win_rate < unblocked.win_rate < strong.win_rate
+    assert weak.mean_rounds > unblocked.mean_rounds > strong.mean_rounds
+
+
+def test_a_gated_skill_carries_the_enemy_attribute_block_to_every_round() -> None:
+    """``conditional_arenas(..., enemy_attributes=...)``'s ``base`` and ``arena_for_round`` both fight the block."""
+    skill = make_skill([make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW_WHEN)])
+    body = {**stats.NEUTRAL_ATTRIBUTES, "str": 50.0}
+    sturdy = {**stats.NEUTRAL_ATTRIBUTES, "con": 100.0}
+    blocked = stats.conditional_arenas(skill.effects, 1, body, enemy_attributes=sturdy)
+    unblocked = stats.conditional_arenas(skill.effects, 1, body)
+    assert blocked is not None
+    assert unblocked is not None
+
+    against = fight.simulate_arena(
+        blocked.base, "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS, per_round=blocked.arena_for_round
+    )
+    plain = fight.simulate_arena(
+        unblocked.base, "reckless", seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS, per_round=unblocked.arena_for_round
+    )
+
+    assert plain == fight.simulate(skill, "reckless", tier=1, seed=OPPOSITION_SEED, n=OPPOSITION_TRIALS)
+    assert against.win_rate < plain.win_rate
+    assert against.mean_rounds > plain.mean_rounds
 
 
 def test_simulate_scores_a_typed_skill_as_its_untyped_twin() -> None:

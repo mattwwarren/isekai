@@ -227,6 +227,37 @@ def test_the_check_never_hands_the_sim_a_resist_table(monkeypatch: pytest.Monkey
     assert [arena.strike_type for arena in arenas] == [None, DamageType.HEAT]
 
 
+def test_the_check_never_hands_the_sim_an_enemy_attribute_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RFC 0013 A2, proposal D-RECORDGATE: the gate's enemy has no attribute block, so a strike reads no opposition.
+
+    A dominant skill is still judged DOMINANT against it; whether to grant it
+    anyway is ``service``'s ``balance_gate`` decision, which this does not touch.
+    """
+    arenas: list[stats.Arena] = []
+    real = fight.simulate_arena
+
+    def spy(
+        arena: stats.Arena,
+        policy: str,
+        *,
+        seed: int,
+        n: int = fight.DEFAULT_TRIALS,
+        per_round: fight.PerRound | None = None,
+    ) -> fight.SimResult:
+        arenas.append(arena)
+        return real(arena, policy, seed=seed, n=n, per_round=per_round)
+
+    monkeypatch.setattr(fight, "simulate_arena", spy)
+
+    verdict = check.check_balance(
+        make_skill([make_simple(target="verb.strike.cooldown_turns", op="set", value=0.0)]), crossing(), n=TRIALS
+    )
+
+    assert verdict.code == check.DOMINANT
+    assert len(arenas) == 2
+    assert all(arena.enemy_attributes is None for arena in arenas)
+
+
 # RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md: the hold fraction, the one
 # measurement predicate, and the unmodeled flag on the verdict.
 
