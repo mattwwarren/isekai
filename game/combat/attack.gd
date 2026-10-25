@@ -14,6 +14,11 @@ const SHAPE_SWING := "swing"
 ## independent, so enabling one edits both, and
 ## `contract/fixtures/strike_typing/01_vectors.json` holds the two to one list.
 const DISABLED_TYPES := ["dark", "light"]
+## What a plain strike's HP damage is scaled by at the top of the gap curve
+## (RFC 0013 B1, D-OPPOSE, an RFC 0013 proposal not yet in ARCHITECTURE.md). Tuning,
+## not contract: the oracle sim's twin constant (RFC 0013 A2) holds the same value,
+## and a retune edits both. Twice the gap makes equal attributes exactly 1.0.
+const OPPOSITION_FACTOR := 2.0
 
 var verb := "strike"
 var layer := HeightLayer.GROUND
@@ -89,6 +94,15 @@ func damage_multiplier(target_resist: Dictionary) -> float:
 ## reveals can never drift from what a strike deals.
 static func multiplier_for(type: String, target_resist: Dictionary) -> float:
 	return 1.0 - resist_for(type, target_resist)
+
+
+## What an attacker's attribute against the target's opposing attribute scales a
+## blow's HP damage by: `OPPOSITION_FACTOR * gap(attacker, target)`. Exactly 1.0
+## when the two are equal (`gap(a, a)` is exactly 0.5), and inside (0, 2) for any
+## finite pair, so a pair and its reverse sum to 2. Pure: the Actor-aware read
+## that picks the two attributes is `StrikeSwing.opposition_multiplier`.
+static func gap_multiplier(attacker_value: float, target_value: float) -> float:
+	return OPPOSITION_FACTOR * GapCurve.gap(attacker_value, target_value)
 
 
 ## The one word observe reveals (RFC 0012 B5, D-TYPE): the type this body is most
