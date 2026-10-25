@@ -13,9 +13,7 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.skill import Skill
-from isekai_oracle.floors.service import (
-    register_generation_job_scheduler,
-)
+from isekai_oracle.floors.service import register_generation_job_scheduler
 from isekai_oracle.invention import offer_progress
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.offer_progress import GenerationProgress

@@ -3,11 +3,7 @@
 import asyncio
 import contextlib
 import json
-from collections.abc import (
-    AsyncGenerator,
-    Callable,
-    MutableMapping,
-)
+from collections.abc import AsyncGenerator, Callable, MutableMapping
 from types import TracebackType
 from typing import Any, Self
 
