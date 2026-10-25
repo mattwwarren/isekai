@@ -49,7 +49,7 @@ from isekai_oracle.balance.stats import PLAYER_STATS
 from isekai_oracle.contract.common import DamageType, EffectForm
 from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
-from isekai_oracle.contract.skill import Provenance, Skill
+from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, Provenance, Skill
 from isekai_oracle.domain import social
 from isekai_oracle.invention.client import FixtureMissingError, ModelClient, ModelOutputError, prompt_key
 from isekai_oracle.invention.messages import chat_prompt, prompt_response_format
@@ -134,6 +134,7 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "form_counts",
         "typed_effect_count",
         "typed_effect_types",
+        "flavor_at_cap",
         "engine_accepted",
         "engine_scaled_by",
         "engine_power_total",
@@ -442,6 +443,9 @@ def judge_reply(raw: str, context: JudgeContext) -> dict[str, object]:
         return record
     record["parse_ok"] = True
     record.update(shape_counts(json.loads(strip_wrapper(raw))))
+    flavor = document.get("flavor")
+    if isinstance(flavor, str):
+        record["flavor_at_cap"] = len(flavor) >= SKILL_FLAVOR_MAX_LEN
     validation = validate(document, difficulty_tier=context.difficulty_tier, lineage_depth=len(context.lineage))
     record.update(_engine_layer(validation, context))
     if validation.accepted is None:

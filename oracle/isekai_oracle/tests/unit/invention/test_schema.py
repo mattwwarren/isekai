@@ -17,7 +17,7 @@ from isekai_oracle.contract.common import (
     WORLD_CONDITION_FIELDS,
     DamageType,
 )
-from isekai_oracle.contract.skill import Provenance
+from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, SKILL_NAME_MAX_LEN, Provenance
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors.rotation_moves import MOVE_BUDGET, RefusalCode, validate_reply
 from isekai_oracle.invention.messages import prompt_response_format
@@ -122,6 +122,13 @@ def test_combinations_and_recursive_conditions_remain_available() -> None:
 )
 def test_invalid_or_unsupported_effect_structure_is_refused(effect: dict[str, Any]) -> None:
     assert not jsonschema.Draft202012Validator(skill_output_schema()).is_valid(_draft(effect))
+
+
+def test_skill_output_schema_carries_the_prose_caps_to_the_decoder() -> None:
+    properties = skill_output_schema()["properties"]
+
+    assert properties["flavor"]["maxLength"] == SKILL_FLAVOR_MAX_LEN
+    assert properties["name"]["maxLength"] == SKILL_NAME_MAX_LEN
 
 
 class TestTimeInTurns:
