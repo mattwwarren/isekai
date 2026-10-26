@@ -182,7 +182,7 @@ def _granted_rows() -> list[dict[str, Any]]:
         # G1: granted, balanced, non-inert, one drawback
         judged_row(
             job_status="granted",
-            **final,
+            final_attempt=True,
             typed_effect_count=0,
             condition_count=0,
             drawback_effect_count=1,
@@ -191,7 +191,7 @@ def _granted_rows() -> list[dict[str, Any]]:
         # G2: granted, dominant, conditioned, typed, unmodeled
         judged_row(
             job_status="granted",
-            **final,
+            final_attempt=True,
             balance_accepted=False,
             balance_code=check.DOMINANT,
             balance_dominant=True,
@@ -205,14 +205,14 @@ def _granted_rows() -> list[dict[str, Any]]:
         # G4: granted, engine-rejected at HEAD
         engine_rejected(
             job_status="granted",
-            **final,
+            final_attempt=True,
             typed_effect_count=0,
             condition_count=1,
             drawback_effect_count=0,
         ),
         # G5, G6: declined and still offered
-        judged_row(job_status="declined", **final, typed_effect_count=1),
-        judged_row(job_status="offered", **final, typed_effect_count=1),
+        judged_row(job_status="declined", final_attempt=True, typed_effect_count=1),
+        judged_row(job_status="offered", final_attempt=True, typed_effect_count=1),
         # G7: a granted job's earlier attempt
         judged_row(job_status="granted", final_attempt=False, typed_effect_count=1),
         # G8: balanced, never granted

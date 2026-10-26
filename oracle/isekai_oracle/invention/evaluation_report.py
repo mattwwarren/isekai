@@ -58,6 +58,7 @@ from isekai_oracle.invention.evaluation_stats import number as _number
 from isekai_oracle.invention.evaluation_stats import parsed as _parsed
 from isekai_oracle.invention.evaluation_stats import rate_block as _rate
 from isekai_oracle.invention.evaluation_stats import received as _received
+from isekai_oracle.invention.evaluation_traits import GRANTED_NA, UNMODELED_NA, traits_block
 from isekai_oracle.invention.parse import strip_wrapper
 
 BATCH_DEADLINE_S = "batch_deadline_s"
@@ -145,6 +146,10 @@ NOT_CLAIMED = (
     "uses the untrained default profile plus --existing K golden fixture skills.",
     "A sweep makes one attempt per call with no retry, so no_usable_reply, exhaustion and deadline_hit are a "
     "lower bound on play, not a copy of it.",
+    "Skill traits (typed, conditioned, drawback, unmodeled) are the simulator's reading of the generated document, a "
+    "simulator-measurable result, not gameplay usefulness. The granted_in_play stratum is a proxy for "
+    "implemented-or-reachable (granted to a player in play), not a measurement of it, and an offer menu pick exists "
+    "only in play.",
 )
 COUNT_KEYS = (
     "requested",
@@ -668,6 +673,7 @@ def aggregate(rows: Sequence[Row], *, input_label: str | None = None) -> dict[st
         "simulation": _simulation(rows, strata),
         "effect_forms": _effect_forms(rows),
         "typed_effects": _typed_effects(rows),
+        "traits": traits_block(rows),
         "latency": _latency(rows),
         "offer": offer_metrics(rows),
         "play_export": _play_export(rows),
@@ -875,6 +881,111 @@ def _typed_lines(agg: Mapping[str, Any]) -> list[str]:
     ]
 
 
+TRAIT_NAMES = ("typed", "conditioned", "drawback", "unmodeled")
+STRATUM_LABELS = (
+    ("schema_valid", "schema-valid"),
+    ("engine_valid", "engine-valid"),
+    ("balanced", "balanced"),
+    ("balanced_non_inert", "balanced and non-inert"),
+)
+
+
+def _share_line(label: str, share: Mapping[str, Any]) -> str:
+    interval = share.get("wilson_95")
+    bounds = f" (95% CI {_fmt(interval[0])}-{_fmt(interval[1])})" if interval else ""
+    return f"- {label}: {share['passed']}/{share['evaluated']} evaluated, rate {_fmt(share['rate'])}{bounds}"
+
+
+def _trait_line(label: str, trait: Mapping[str, Any] | None) -> str:
+    if trait is None:
+        return f"- {label}: {UNMODELED_NA}"
+    return f"{_rate_line(label, trait)}; not recorded {trait['not_recorded']}"
+
+
+def _strata_lines(strata: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for key, label in STRATUM_LABELS:
+        stratum = strata[key]
+        lines.append(f"- {label} stratum: {stratum['rows']} rows")
+        lines.extend(_trait_line(f"{label}, {name}", stratum[name]) for name in TRAIT_NAMES)
+    return lines
+
+
+def _split_lines(traits: Mapping[str, Any]) -> list[str]:
+    split, dominant = traits["balance_split"], traits["dominant_with_condition"]
+    return [
+        _rate_line("balanced, over engine-valid rows", split["balanced"]),
+        _rate_line("balanced and non-inert, over engine-valid rows", split["balanced_non_inert"]),
+        _rate_line("inert pass, over engine-valid rows", split["inert_pass"]),
+        _trait_line(
+            f"balance_dominant rows carrying a condition ({dominant['dominant_rows']} dominant rows)", dominant
+        ),
+    ]
+
+
+def _offer_trait_lines(traits: Mapping[str, Any]) -> list[str]:
+    candidates, choice = traits["offer_candidates"], traits["offer_choice"]
+    lines: list[str] = []
+    if candidates["applicable"]:
+        lines.append(f"- offer menu: {candidates['offers']} offers")
+        for gate in ("enforce", "record"):
+            share = candidates[gate]
+            label = f"{gate}{' (headline)' if gate == candidates['headline'] else ''}"
+            lines.append(
+                _share_line(
+                    f"{label} candidates carrying a drawback ({share['candidates']} candidates, not recorded "
+                    f"{share['not_recorded']})",
+                    share,
+                )
+            )
+    else:
+        lines.append("- offer menu: no offer rows in this input")
+    lines.append(f"- {candidates['note']}")
+    if not choice["applicable"]:
+        return [
+            *lines,
+            f"- offer choice: not applicable to this input (no offer row carries job_status; {choice['offers']} "
+            "offers)",
+        ]
+    return [
+        *lines,
+        f"- offer choice: {choice['offers']} offers; resolved {choice['resolved']}, unresolved "
+        f"{choice['unresolved']}, all declined {choice['all_declined']}, multiple granted "
+        f"{choice['multiple_granted']}, no candidate {choice['no_candidate']}",
+        f"- resolved offers: {choice['candidates']} candidates, {choice['pending_siblings']} still offered "
+        f"(excluded), not recorded {choice['not_recorded']}",
+        _share_line("drawback candidates picked", choice["pick_rate"]["drawback"]),
+        _share_line("non-drawback candidates picked", choice["pick_rate"]["non_drawback"]),
+        _share_line("drawback share of the candidate pool", choice["pool_is_drawback"]),
+        f"- {choice['note']}",
+    ]
+
+
+def _granted_lines(granted: Mapping[str, Any]) -> list[str]:
+    lines = ["### Implemented-or-reachable (proxy)", "", granted["label"], ""]
+    if not granted["applicable"]:
+        return [*lines, f"- {GRANTED_NA}"]
+    return [
+        *lines,
+        f"- rows: {granted['rows']}; engine_ok: {granted['engine_ok']}",
+        *(_trait_line(f"granted in play, {name}", granted[name]) for name in TRAIT_NAMES),
+    ]
+
+
+def _traits_lines(agg: Mapping[str, Any]) -> list[str]:
+    traits = agg["traits"]
+    return [
+        "## Skill traits",
+        "",
+        *_strata_lines(traits["strata"]),
+        *_split_lines(traits),
+        *_offer_trait_lines(traits),
+        f"- {traits['note']}",
+        "",
+        *_granted_lines(traits["strata"]["granted_in_play"]),
+    ]
+
+
 def _latency_lines(agg: Mapping[str, Any]) -> list[str]:
     latency = agg["latency"]
 
@@ -946,6 +1057,7 @@ def render_markdown(agg: Mapping[str, Any]) -> str:
         _simulation_lines(agg),
         _form_lines(agg),
         _typed_lines(agg),
+        _traits_lines(agg),
         _latency_lines(agg),
         _offer_lines(agg),
         _play_export_lines(agg),
