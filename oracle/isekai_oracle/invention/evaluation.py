@@ -53,6 +53,12 @@ from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, Provenance, Skill
 from isekai_oracle.domain import social
 from isekai_oracle.invention.client import FixtureMissingError, ModelClient, ModelOutputError, prompt_key
+from isekai_oracle.invention.evaluation_stats import (
+    BALANCE_UNMODELED_KEY,
+    CONDITION_COUNT_KEY,
+    DRAWBACK_EFFECT_COUNT_KEY,
+    TYPED_EFFECT_COUNT_KEY,
+)
 from isekai_oracle.invention.messages import chat_prompt, prompt_response_format
 from isekai_oracle.invention.model_calls import classify_client_kind
 from isekai_oracle.invention.parse import parse_skill_document, strip_wrapper
@@ -129,13 +135,13 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "parse_error",
         "parse_ok",
         "effect_count",
-        "condition_count",
+        CONDITION_COUNT_KEY,
         "max_condition_depth",
         "forms",
         "form_counts",
-        "typed_effect_count",
+        TYPED_EFFECT_COUNT_KEY,
         "typed_effect_types",
-        "drawback_effect_count",
+        DRAWBACK_EFFECT_COUNT_KEY,
         "flavor_at_cap",
         "engine_accepted",
         "engine_scaled_by",
@@ -150,7 +156,7 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "balance_dominant",
         "balance_harmful",
         "balance_inert_pass",
-        "balance_unmodeled",
+        BALANCE_UNMODELED_KEY,
         "balance_effects_interpreted",
         # legacy name: counts carried conditions
         "balance_effects_condition_ignored",
@@ -329,13 +335,13 @@ def shape_counts(document: object) -> dict[str, object]:
         return dict.fromkeys(
             (
                 "effect_count",
-                "condition_count",
+                CONDITION_COUNT_KEY,
                 "max_condition_depth",
                 "forms",
                 "form_counts",
-                "typed_effect_count",
+                TYPED_EFFECT_COUNT_KEY,
                 "typed_effect_types",
-                "drawback_effect_count",
+                DRAWBACK_EFFECT_COUNT_KEY,
             )
         )
     mappings = [effect for effect in effects if isinstance(effect, Mapping)]
@@ -349,13 +355,13 @@ def shape_counts(document: object) -> dict[str, object]:
     ]
     return {
         "effect_count": len(effects),
-        "condition_count": len(conditional),
+        CONDITION_COUNT_KEY: len(conditional),
         "max_condition_depth": max((condition_depth(when) for when in conditional), default=0),
         "forms": sorted(set(forms)),
         "form_counts": {form: forms.count(form) for form in EFFECT_FORMS if form in forms},
-        "typed_effect_count": len(types),
+        TYPED_EFFECT_COUNT_KEY: len(types),
         "typed_effect_types": {value: types.count(value) for value in _DAMAGE_TYPE_VALUES if value in types},
-        "drawback_effect_count": _drawback_count(effects),
+        DRAWBACK_EFFECT_COUNT_KEY: _drawback_count(effects),
     }
 
 
@@ -544,7 +550,7 @@ def _balance_layer(skill: Skill, context: JudgeContext) -> dict[str, object]:
         "balance_harmful": harsher.code == check.HARMFUL,
         "balance_inert_pass": accepted and all(verdict.delta == 0.0 for verdict in verdicts),
         # The same derivation ``service._judge`` gives the gate event: the union over both tiers.
-        "balance_unmodeled": check.merge_unmodeled(verdicts)[0],
+        BALANCE_UNMODELED_KEY: check.merge_unmodeled(verdicts)[0],
         **balance_interpretation(skill.effects),
     }
 

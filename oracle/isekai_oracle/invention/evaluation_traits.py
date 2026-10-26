@@ -29,6 +29,10 @@ from typing import Any
 
 from isekai_oracle.invention.evaluation import NOT_RECORDED, Scrubber, read_rows
 from isekai_oracle.invention.evaluation_stats import (
+    BALANCE_UNMODELED_KEY,
+    CONDITION_COUNT_KEY,
+    DRAWBACK_EFFECT_COUNT_KEY,
+    TYPED_EFFECT_COUNT_KEY,
     Row,
     count,
     engine_ok,
@@ -124,10 +128,10 @@ class Trait:
         return count(rows, lambda row: self.passes(row.get(self.key)))
 
 
-TYPED = Trait("typed", "typed_effect_count", _count_recorded, _count_passes)
-CONDITIONED = Trait("conditioned", "condition_count", _count_recorded, _count_passes)
-DRAWBACK = Trait("drawback", "drawback_effect_count", _count_recorded, _count_passes)
-UNMODELED = Trait("unmodeled", "balance_unmodeled", _flag_recorded, _flag_passes)
+TYPED = Trait("typed", TYPED_EFFECT_COUNT_KEY, _count_recorded, _count_passes)
+CONDITIONED = Trait("conditioned", CONDITION_COUNT_KEY, _count_recorded, _count_passes)
+DRAWBACK = Trait("drawback", DRAWBACK_EFFECT_COUNT_KEY, _count_recorded, _count_passes)
+UNMODELED = Trait("unmodeled", BALANCE_UNMODELED_KEY, _flag_recorded, _flag_passes)
 TRAITS = (TYPED, CONDITIONED, DRAWBACK, UNMODELED)
 
 
@@ -361,8 +365,8 @@ def _moves(comparable: Sequence[tuple[int, Row, Row]]) -> tuple[dict[str, dict[s
                     "motif_id": second.get("motif_id"),
                     "before_code": before_code,
                     "after_code": after_code,
-                    "condition_count": second.get("condition_count"),
-                    "unmodeled": second.get("balance_unmodeled"),
+                    "condition_count": second.get(CONDITION_COUNT_KEY),
+                    "unmodeled": second.get(BALANCE_UNMODELED_KEY),
                 }
             )
     return matrix, moved

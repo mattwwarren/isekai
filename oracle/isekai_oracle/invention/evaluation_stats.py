@@ -13,6 +13,11 @@ from typing import Any
 
 Row = Mapping[str, Any]
 
+CONDITION_COUNT_KEY = "condition_count"
+TYPED_EFFECT_COUNT_KEY = "typed_effect_count"
+DRAWBACK_EFFECT_COUNT_KEY = "drawback_effect_count"
+BALANCE_UNMODELED_KEY = "balance_unmodeled"
+
 WILSON_Z = 1.959963984540054
 """Two-sided 95%."""
 
