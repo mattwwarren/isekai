@@ -84,8 +84,9 @@ OFFER_CHOICE_NOTE = (
 COMPARE_NOTE = (
     "One row file re-judged at two commits (the A5 pair) and joined by position. A share is over comparable rows "
     "only (both sides parse_ok and engine_accepted); every other row is counted under not_comparable by its first "
-    "reason and never enters a share. A6 (#755) changed the reply contract after A5, so most post-A6 replies do "
-    "not parse at the A5 commits. The only before-row keys read are balance_code, balance_dominant and "
+    "reason and never enters a share. A6 (#755) changed the reply contract after A5, so a post-A6 reply that uses "
+    "a turn-based duration or chain window is refused or unparseable at the A5 commits and is not comparable. "
+    "The only before-row verdict keys read are balance_code, balance_dominant and "
     "condition_count; unmodeled is read from the after row, because balance_unmodeled does not exist at the "
     "before commit. This is a simulator-measurable result, not gameplay usefulness."
 )
