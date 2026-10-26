@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "rows": 291,
+  "comparable": 247,
+  "unmoved": 238,
+  "moved_count": 9,
+  "not_comparable": {
+    "total": 44,
+    "by_reason": {
+      "not_judged": 22,
+      "parse_failed": 0,
+      "engine_rejected": 22
+    }
+  },
+  "code_matrix": {
+    "balance_dominant": {
+      "balance_dominant": 221,
+      "balance_accepted": 6,
+      "balance_harmful": 3
+    },
+    "balance_accepted": {
+      "balance_accepted": 7
+    },
+    "balance_harmful": {
+      "balance_harmful": 10
+    }
+  },
+  "moved": [
+    {
+      "index": 5,
+      "motif_id": "mined:strike_reliability",
+      "before_code": "balance_dominant",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    },
+    {
+      "index": 59,
+      "motif_id": "mined:strike_reliability",
+      "before_code": "balance_dominant",
+      "after_code": "balance_harmful",
+      "condition_count": 1,
+      "unmodeled": false
+    },
+    {
+      "index": 64,
+      "motif_id": "mined:low_hp_striking",
+      "before_code": "balance_dominant",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    },
+    {
+      "index": 66,
+      "motif_id": "mined:strike_reliability",
+      "before_code": "balance_dominant",
+      "after_code": "balance_accepted",
+      "condition_count": 1,
+      "unmodeled": false
+    },
+    {
+      "index": 102,
+      "motif_id": "mined:strike_dodge_strike",
+      "before_code": "balance_dominant",
+      "after_code": "balance_accepted",
+      "condition_count": 1,
+      "unmodeled": false
+    },
+    {
+      "index": 137,
+      "motif_id": "mined:strike_reliability",
+      "before_code": "balance_dominant",
+      "after_code": "balance_harmful",
+      "condition_count": 1,
+      "unmodeled": false
+    },
+    {
+      "index": 143,
+      "motif_id": "mined:strike_reliability",
+      "before_code": "balance_dominant",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    },
+    {
+      "index": 150,
+      "motif_id": "mined:strike_reliability",
+      "before_code": "balance_dominant",
+      "after_code": "balance_harmful",
+      "condition_count": 1,
+      "unmodeled": false
+    },
+    {
+      "index": 167,
+      "motif_id": "mined:hp_low_strike_persistence",
+      "before_code": "balance_dominant",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    }
+  ],
+  "dominant_with_condition": {
+    "population": "comparable rows",
+    "comparable": 247,
+    "not_comparable": 44,
+    "before": {
+      "dominant_rows": 230,
+      "passed": 177,
+      "evaluated": 230,
+      "rate": 0.7695652173913043,
+      "wilson_95": [
+        0.7109816121706956,
+        0.8192921922494232
+      ]
+    },
+    "after": {
+      "dominant_rows": 221,
+      "passed": 168,
+      "evaluated": 221,
+      "rate": 0.7601809954751131,
+      "wilson_95": [
+        0.6997492371381077,
+        0.8117222708443673
+      ]
+    }
+  },
+  "note": "One row file re-judged at two commits (the A5 pair) and joined by position. A share is over comparable rows only (both sides parse_ok and engine_accepted); every other row is counted under not_comparable by its first reason and never enters a share. A6 (#755) changed the reply contract after A5, so a post-A6 reply that uses a turn-based duration or chain window is refused or unparseable at the A5 commits and is not comparable. The only before-row verdict keys read are balance_code, balance_dominant and condition_count; unmodeled is read from the after row, because balance_unmodeled does not exist at the before commit. This is a simulator-measurable result, not gameplay usefulness."
+}
