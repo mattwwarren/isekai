@@ -18,7 +18,7 @@ import pytest
 from isekai_oracle.balance import check
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.core.config import Settings, settings
-from isekai_oracle.invention import evaluation, evaluation_report, evaluation_traits, service
+from isekai_oracle.invention import evaluation, evaluation_report, evaluation_stats, evaluation_traits, service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.invention.evaluation import Scrubber
 from isekai_oracle.invention.evaluation_report import (
@@ -75,12 +75,12 @@ class TestStatistics:
         [(0, 9, (0.0, 0.29915)), (9, 9, (0.70085, 1.0)), (3, 10, (0.10779, 0.60322))],
     )
     def test_wilson_interval(self, passed: int, evaluated: int, expected: tuple[float, float]) -> None:
-        interval = evaluation_report.wilson_interval(passed, evaluated)
+        interval = evaluation_stats.wilson_interval(passed, evaluated)
 
         assert interval == pytest.approx(list(expected), abs=1e-4)
 
     def test_wilson_interval_of_nothing_is_none(self) -> None:
-        assert evaluation_report.wilson_interval(0, 0) is None
+        assert evaluation_stats.wilson_interval(0, 0) is None
 
 
 class TestLayers:
@@ -370,8 +370,8 @@ class TestTypedEffects:
         assert (simulation["passed"], simulation["evaluated"]) == (1, 2)
         assert schema["rate"] == pytest.approx(2 / 3)
         assert simulation["rate"] == pytest.approx(0.5)
-        assert schema["wilson_95"] == evaluation_report.wilson_interval(2, 3)
-        assert simulation["wilson_95"] == evaluation_report.wilson_interval(1, 2)
+        assert schema["wilson_95"] == evaluation_stats.wilson_interval(2, 3)
+        assert simulation["wilson_95"] == evaluation_stats.wilson_interval(1, 2)
         assert schema["of_all_calls"]["calls"] == 4
 
     def test_rates_are_stratified_by_motif(self) -> None:
@@ -532,7 +532,7 @@ class TestFlavorAtCap:
 
         assert (rate["passed"], rate["evaluated"]) == (1, 3)
         assert rate["rate"] == pytest.approx(1 / 3)
-        assert rate["wilson_95"] == evaluation_report.wilson_interval(1, 3)
+        assert rate["wilson_95"] == evaluation_stats.wilson_interval(1, 3)
         assert rate["of_all_calls"]["calls"] == 6
 
     def test_rows_without_the_key_are_not_recorded_never_zero(self) -> None:

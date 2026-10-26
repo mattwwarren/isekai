@@ -49,15 +49,21 @@ from isekai_oracle.invention.evaluation import (
     SIMULATED_NOW,
     Scrubber,
 )
+from isekai_oracle.invention.evaluation_stats import Row
+from isekai_oracle.invention.evaluation_stats import count as _count
+from isekai_oracle.invention.evaluation_stats import engine_ok as _engine_ok
+from isekai_oracle.invention.evaluation_stats import is_true as _is
+from isekai_oracle.invention.evaluation_stats import judged as _judged
+from isekai_oracle.invention.evaluation_stats import number as _number
+from isekai_oracle.invention.evaluation_stats import parsed as _parsed
+from isekai_oracle.invention.evaluation_stats import rate_block as _rate
+from isekai_oracle.invention.evaluation_stats import received as _received
 from isekai_oracle.invention.parse import strip_wrapper
 
-Row = Mapping[str, Any]
 BATCH_DEADLINE_S = "batch_deadline_s"
 
 SCHEMA_VERSION = 1
 DIAGNOSTIC_SAMPLE_N = 30
-WILSON_Z = 1.959963984540054
-"""Two-sided 95%."""
 BALANCE_TIER_COUNT = 2
 """``service.balance_tiers`` names two tiers: where the skill was earned, and one deeper."""
 
@@ -167,18 +173,6 @@ def percentile(values: Sequence[float], pct: float) -> float | None:
     return ordered[rank - 1]
 
 
-def wilson_interval(passed: int, evaluated: int) -> list[float] | None:
-    """The Wilson score 95% interval for ``passed`` of ``evaluated``; ``None`` when nothing was evaluated."""
-    if evaluated == 0:
-        return None
-    share = passed / evaluated
-    z2 = WILSON_Z * WILSON_Z
-    denominator = 1 + z2 / evaluated
-    centre = (share + z2 / (2 * evaluated)) / denominator
-    half = WILSON_Z * math.sqrt(share * (1 - share) / evaluated + z2 / (4 * evaluated * evaluated)) / denominator
-    return [max(0.0, centre - half), min(1.0, centre + half)]
-
-
 def _effect_facet(effect: Mapping[str, Any]) -> str:
     form = str(effect.get("form", "simple"))
     if form == "simple":
@@ -215,33 +209,10 @@ def near_duplicate(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
     return skill_signature(first) == skill_signature(second) or (name is not None and name == _name(second))
 
 
-def _received(row: Row) -> bool:
-    """Whether a reply came back; a legacy row without the key is read off its ``response``."""
-    if "reply_received" in row:
-        return row["reply_received"] is True
-    return isinstance(row.get("response"), str)
-
-
-def _judged(row: Row) -> bool:
-    return _received(row) and not row.get("rejudge_skipped")
-
-
 def _no_usable_reply(row: Row) -> bool:
     return row.get("error_type") == "ModelOutputError" or (
         row.get("source") == PLAY_EXPORT_SOURCE and row.get("outcome") == "malformed"
     )
-
-
-def _is(row: Row, key: str) -> bool:
-    return row.get(key) is True
-
-
-def _count(rows: Iterable[Row], predicate: Callable[[Row], bool]) -> int:
-    return sum(1 for row in rows if predicate(row))
-
-
-def _number(value: object) -> float | None:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 def _numbers(rows: Iterable[Row], key: str) -> list[float]:
@@ -252,24 +223,6 @@ def _spread(values: Sequence[float]) -> dict[str, Any]:
     if not values:
         return {"n": 0, "min": None, "median": None, "max": None}
     return {"n": len(values), "min": min(values), "median": statistics.median(values), "max": max(values)}
-
-
-def _rate(passed: int, evaluated: int, calls: int) -> dict[str, Any]:
-    return {
-        "passed": passed,
-        "evaluated": evaluated,
-        "rate": passed / evaluated if evaluated else None,
-        "wilson_95": wilson_interval(passed, evaluated),
-        "of_all_calls": {"passed": passed, "calls": calls, "rate": passed / calls if calls else None},
-    }
-
-
-def _parsed(rows: Sequence[Row]) -> list[Row]:
-    return [row for row in rows if _judged(row) and _is(row, "parse_ok")]
-
-
-def _engine_ok(rows: Sequence[Row]) -> list[Row]:
-    return [row for row in _parsed(rows) if _is(row, "engine_accepted")]
 
 
 def _layer_rates(rows: Sequence[Row]) -> dict[str, dict[str, Any]]:
