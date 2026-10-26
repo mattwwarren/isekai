@@ -70,7 +70,14 @@ INVENTION_DIR = Path(invention.__file__).resolve().parent
 REPO_ROOT = Path(__file__).resolve().parents[5]
 SWEEP_SCRIPT = REPO_ROOT / "docs" / "evaluations" / "2026-10-14-invention-sweep" / "sweep.py"
 BANNED = re.compile(r"^(LiveModelClient|_?default_\w*client)$")
-BOUNDARY_FILES = ["evaluation.py", "evaluation_report.py", "evaluation_sweep.py", "export_calls.py"]
+BOUNDARY_FILES = [
+    "evaluation.py",
+    "evaluation_report.py",
+    "evaluation_stats.py",
+    "evaluation_sweep.py",
+    "evaluation_traits.py",
+    "export_calls.py",
+]
 
 ADDRESS = "192.0.2.10"
 BASE_URL = f"http://{ADDRESS}:1234/v1"
@@ -386,6 +393,59 @@ class TestShapeCounts:
 
         assert shape["typed_effect_count"] is None
         assert shape["typed_effect_types"] is None
+        assert shape["drawback_effect_count"] is None
+
+    def test_a_mixed_buff_and_drawback_counts_the_drawback(self) -> None:
+        """RFC 0012 E1: ``drawback_effect_count`` is ``budget.is_drawback`` over the validated effects."""
+        drawback = make_simple(target="verb.strike.cost", op="add", value=2)
+        shape = evaluation.shape_counts(make_skill_doc([make_simple(), drawback]))
+
+        assert shape["drawback_effect_count"] == 1
+
+    def test_an_all_buff_reply_counts_zero_drawbacks(self) -> None:
+        shape = evaluation.shape_counts(make_skill_doc([make_simple(), make_simple(value=1.5)]))
+
+        assert shape["drawback_effect_count"] == 0
+
+    def test_a_pure_drawback_reply_counts_each_drawback(self) -> None:
+        drawbacks = [
+            make_simple(target="verb.strike.cost", op="add", value=2),
+            make_simple(target="verb.strike.power", op="mul", value=0.8),
+        ]
+
+        assert evaluation.shape_counts(make_skill_doc(drawbacks))["drawback_effect_count"] == 2
+
+    def test_compositional_forms_are_never_a_drawback(self) -> None:
+        document = make_skill_doc([make_chain(), make_convert(), make_aura(), make_shape()])
+
+        assert evaluation.shape_counts(document)["drawback_effect_count"] == 0
+
+    @pytest.mark.parametrize(
+        "effect",
+        [
+            {"op": "set", "value": 0.5},
+            {"op": "mul", "value": 0.0},
+            {"op": "mul", "value": -1.0},
+        ],
+        ids=["set", "zero-mul", "negative-mul"],
+    )
+    def test_a_set_op_and_a_non_positive_multiplier_are_not_drawbacks(self, effect: dict[str, object]) -> None:
+        assert evaluation.shape_counts(make_skill_doc([make_simple(**effect)]))["drawback_effect_count"] == 0
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            {"target": "verb.strike.nonsense"},
+            {"when": {"field": "nonsense_field", "op": "eq", "value": 1}},
+        ],
+        ids=["unknown-target", "unknown-when-field"],
+    )
+    def test_an_unvalidatable_effect_is_not_recorded(self, override: dict[str, object]) -> None:
+        """One effect the contract refuses leaves the whole count ``None`` (not recorded), never a false zero."""
+        document = make_skill_doc([make_simple(), make_simple(target="verb.strike.cost", op="add", value=2)])
+        document["effects"][1] |= override
+
+        assert evaluation.shape_counts(document)["drawback_effect_count"] is None
 
     @pytest.mark.parametrize(
         ("condition", "depth"),
@@ -566,6 +626,19 @@ class TestJudgeReply:
 
         assert "flavor_at_cap" not in judged
 
+    def test_drawback_effect_count_is_not_recorded_for_an_unparseable_reply(self) -> None:
+        judged = evaluation.judge_reply("not json", CONTEXT)
+
+        assert "drawback_effect_count" not in judged
+
+    def test_drawback_effect_count_is_recorded_for_an_engine_rejected_reply(self) -> None:
+        """``shape_counts`` runs before the engine layer, so a rejected reply still records its drawbacks."""
+        drawback = make_simple(target="verb.strike.cost", op="add", value=2)
+        judged = evaluation.judge_reply(model_reply([drawback, *(make_chain() for _ in range(5))]), CONTEXT)
+
+        assert judged["engine_accepted"] is False
+        assert judged["drawback_effect_count"] == 1
+
     @pytest.mark.parametrize("flavor", [None, 280, ["F" * 280]], ids=["absent", "number", "list"])
     def test_flavor_at_cap_is_not_recorded_without_a_string_flavor(self, flavor: object) -> None:
         reply = json.loads(model_reply())
@@ -591,7 +664,12 @@ class TestJudgeReply:
         for output in outputs:
             assert set(output) <= evaluation.JUDGE_KEYS
         assert set().union(*outputs) == evaluation.JUDGE_KEYS
-        assert {"typed_effect_count", "typed_effect_types", "flavor_at_cap"} <= evaluation.JUDGE_KEYS
+        assert {
+            "typed_effect_count",
+            "typed_effect_types",
+            "flavor_at_cap",
+            "drawback_effect_count",
+        } <= evaluation.JUDGE_KEYS
         # Emitted exactly where balance ran: never on a parse failure or an engine rejection.
         flags = {"balance_unmodeled", "balance_effects_condition_unmodeled"}
         assert [flags <= set(output) for output in outputs] == [False, True, False, True]

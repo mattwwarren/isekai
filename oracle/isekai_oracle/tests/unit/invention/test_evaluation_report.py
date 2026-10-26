@@ -18,7 +18,7 @@ import pytest
 from isekai_oracle.balance import check
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.core.config import Settings, settings
-from isekai_oracle.invention import evaluation, evaluation_report, service
+from isekai_oracle.invention import evaluation, evaluation_report, evaluation_traits, service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.invention.evaluation import Scrubber
 from isekai_oracle.invention.evaluation_report import (
@@ -411,6 +411,106 @@ class TestTypedEffects:
         assert "#700" in note
         assert "chain, convert, aura and shape effects are never interpreted" in note
         assert "A shape's damage_type is not read by the simulator and is not counted as a typed effect." in note
+
+
+def _trait_rows() -> list[dict[str, Any]]:
+    """A balanced row with every trait, an engine rejection, and a row from before E1."""
+    return [
+        judged_row(
+            MOTIF_A,
+            typed_effect_count=1,
+            condition_count=1,
+            drawback_effect_count=1,
+            balance_unmodeled=True,
+        ),
+        engine_rejected(motif_id=MOTIF_A, typed_effect_count=0, condition_count=0, drawback_effect_count=0),
+        judged_row(MOTIF_B),
+    ]
+
+
+def _traits_section(agg: Mapping[str, Any]) -> str:
+    report = evaluation_report.render_markdown(agg)
+    return report.split("## Skill traits\n", 1)[1].split("\n\n## ", 1)[0]
+
+
+class TestSkillTraits:
+    """RFC 0012 E1: the traits block of the aggregate and its report section."""
+
+    def test_the_aggregate_carries_the_traits_block_after_typed_effects(self) -> None:
+        agg = aggregate(_trait_rows())
+
+        keys = list(agg)
+        assert keys.index("traits") == keys.index("typed_effects") + 1
+        traits = agg["traits"]
+        assert set(traits) == {
+            "note",
+            "strata",
+            "balance_split",
+            "dominant_with_condition",
+            "offer_candidates",
+            "offer_choice",
+        }
+        assert list(traits["strata"]) == [
+            "schema_valid",
+            "engine_valid",
+            "balanced",
+            "balanced_non_inert",
+            "granted_in_play",
+        ]
+        assert traits["note"] == evaluation_traits.TRAITS_NOTE
+
+    def test_the_schema_version_is_still_one(self) -> None:
+        assert aggregate(_trait_rows())["schema_version"] == 1
+        assert evaluation_report.SCHEMA_VERSION == 1
+
+    def test_the_traits_block_carries_no_identity_key(self) -> None:
+        keys = set(walk_keys(aggregate(_trait_rows())["traits"]))
+
+        assert not {"response", "actor", "player", "skill_json"} & keys
+
+    def test_the_report_has_a_traits_section_after_typed_effects(self) -> None:
+        report = evaluation_report.render_markdown(aggregate(_trait_rows()))
+
+        assert report.index("## Typed effects") < report.index("## Skill traits") < report.index("## Latency")
+
+    def test_the_section_prints_the_note_and_unmodeled_na_on_schema_valid(self) -> None:
+        section = _traits_section(aggregate(_trait_rows()))
+
+        assert evaluation_traits.TRAITS_NOTE in section
+        assert evaluation_traits.UNMODELED_NA in section
+        assert "### Implemented-or-reachable (proxy)" in section
+
+    def test_a_sweep_input_prints_granted_na(self) -> None:
+        section = _traits_section(aggregate(_trait_rows()))
+
+        assert evaluation_traits.GRANTED_NA in section
+        assert evaluation_traits.GRANTED_LABEL in section
+
+    def test_a_play_input_prints_the_granted_block(self) -> None:
+        rows = [
+            judged_row(job_status="granted", final_attempt=True, typed_effect_count=0, condition_count=1),
+            judged_row(job_status="declined", final_attempt=True),
+        ]
+
+        section = _traits_section(aggregate(rows))
+        granted = section.split("### Implemented-or-reachable (proxy)", 1)[1]
+
+        assert evaluation_traits.GRANTED_LABEL in granted
+        assert evaluation_traits.GRANTED_NA not in granted
+        assert "rows: 1; engine_ok: 1" in granted
+        assert "conditioned: 1/1 evaluated" in granted
+        assert "not recorded 1" in granted
+
+    def test_not_claimed_names_the_traits_and_the_proxy(self) -> None:
+        sentence = evaluation_report.NOT_CLAIMED[-1]
+
+        assert evaluation_report.NOT_CLAIMED[0] == (
+            "Nothing here shows a skill is implemented, reachable in play, or useful in play: those layers are not "
+            "measured."
+        )
+        assert "simulator-measurable result, not gameplay usefulness" in sentence
+        assert "proxy for implemented-or-reachable" in sentence
+        assert aggregate([])["not_claimed"][-1] == sentence
 
 
 class TestFlavorAtCap:
