@@ -63,8 +63,17 @@ The current reports apply this distinction:
   report's format, generated from the re-judged completion-budget capture: a
   diagnostic sample of 2 motifs and 13 calls under that harness's caps, not a
   measurement of production invention.
-- The typed-effects sweep (RFC 0012 A3, #693) is pending: an operator run with
-  `ISEKAI_TYPED_EFFECTS=true` against the live model. Its report's "Typed
+- [typed, traded-off and conditioned skills (RFC 0012 E1)](2026-10-25-typed-traded-conditioned-skills.md)
+  gives the typed, conditioned, drawback and unmodeled rates over the rows
+  that passed each layer, for a baseline, a typed-effects, a shape-effects and
+  an offer sweep and for a play export. Its implemented-or-reachable layer is
+  a separately labelled proxy (skills granted to a player in play, with
+  `skills.use_count` beside it), never the balanced stratum, and it compares
+  the `balance_dominant` verdicts before and after A5 only over rows that are
+  comparable at both commits.
+- The typed-effects sweep (RFC 0012 A3, #693) ran as the E1 report's typed
+  arm, with `ISEKAI_TYPED_EFFECTS=true` against the live model (1 typed skill
+  in 50 calls). Its "Typed
   effects" section gives, per layer, the share of rows carrying a
   `damage_type`. A typed skill's balance verdict is its untyped twin's (the
   balance check's enemy resists nothing), and implemented or reachable is not
@@ -103,7 +112,25 @@ uv run python $S --offer --batches 10 --base-url URL --model ID
 uv run python $S --report --rows ROWS --rejudge --rows-out OUT.jsonl
 uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00
 uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00 --no-rejudge
+uv run python -m isekai_oracle.invention.evaluation_traits compare BEFORE.jsonl AFTER.jsonl --out MOVED.json
 ```
+
+- The aggregate's `traits` block (RFC 0012 E1, #707) holds `strata`
+  (`schema_valid`, `engine_valid`, `balanced`, `balanced_non_inert`, each with
+  `typed`, `conditioned`, `drawback` and `unmodeled` over the rows that passed
+  that layer, and `granted_in_play`, the implemented-or-reachable proxy read
+  off a play export's granted final attempts, `applicable: false` on a sweep),
+  `balance_split` (balanced, balanced and non-inert, inert pass, over
+  engine-valid rows), `dominant_with_condition`, `offer_candidates` (a sweep
+  offer batch's drawback share, enforce headline) and `offer_choice` (the
+  play pick rate of drawback against non-drawback candidates). A row without a
+  key is not recorded, never zero. `drawback_effect_count` is the row key
+  behind `drawback`.
+- `compare` joins one row file re-judged at two commits (`--report --rejudge
+  --rows-out` run from a worktree at each) by position, refuses a pair whose
+  lengths, motif ids or replies differ, and reports moved codes and the
+  dominant-with-condition share over comparable rows only, with the
+  not-comparable count by reason beside every share.
 
 - `--model` must equal an id the server lists; it defaults to the
   `ORACLE_MODEL_NAME` setting (the #495 run used `qwen3.8-27b@q3_k_xl`).
@@ -124,7 +151,9 @@ uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00 -
 - `flavor_at_cap` is true on a row whose parsed reply carries a `flavor` of `SKILL_FLAVOR_MAX_LEN` (280) characters or more, read before the validator's truncation; a row without a recorded value (an unparseable reply, a flavor that is not a string, or a row judged before #767) is not recorded, never false. The validator logs the same condition as `skill_prose_at_cap` at INFO (`field`, `length`, `limit`, `skill_id`). The aggregate's `engine.flavor_at_cap` is the rate over the parsed rows that recorded it.
 - `flavor_at_cap` sits in the aggregate's `engine` block but is a generation-layer, prose-length observation: it says nothing about whether the engine accepted the skill. An at-cap length is not proof of a cut, because the strict schema stops a longer flavor at the cap and an honest 280-character flavor reads the same.
 - The committed captures hold 81 flavor strings and none at the cap (longest 218), so they neither confirm nor refute a shipped rate; the 60-call prompt trial behind #767 is not committed, and no rate is claimed here.
-- The shape sweep (RFC 0012 A7) is pending. Run it with
+- The shape sweep (RFC 0012 A7) ran as the
+  [E1 report](2026-10-25-typed-traded-conditioned-skills.md)'s shape arm, and
+  the model emitted no shape in its 50 calls. Run it with
   `ISEKAI_SHAPE_EFFECTS=true` exported for `--run` (live mode only: recorded
   mode refuses the setting at startup), so the prompt offers the form and the
   generation layer judges against the offered schema. A shape is counted as its
