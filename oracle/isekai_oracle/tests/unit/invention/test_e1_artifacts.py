@@ -6,13 +6,12 @@ is committed, so it cannot be red before the evidence run publishes it.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 from isekai_oracle.invention import evaluation
+from isekai_oracle.invention.evaluation_report import aggregate
 from isekai_oracle.tests.helpers.evaluation_rows import IDENTITY, IPV4
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
@@ -23,8 +22,6 @@ SWEEP_ARMS = ("baseline", "typed", "shape", "offer")
 EXPECTED = sorted(
     [
         *(f"{arm}-rows.jsonl" for arm in SWEEP_ARMS),
-        *(f"{arm}-aggregate.json" for arm in SWEEP_ARMS),
-        "play-aggregate.json",
         "a5-moved-capture.json",
         "a5-moved-play.json",
         "a5-moved-baseline.json",
@@ -39,12 +36,6 @@ pytestmark = pytest.mark.skipif(
 
 def _artifacts() -> list[Path]:
     return sorted(REPORT_DIR.iterdir()) if REPORT_DIR.is_dir() else []
-
-
-def _aggregate(name: str) -> dict[str, Any]:
-    loaded = json.loads((REPORT_DIR / name).read_text(encoding="utf-8"))
-    assert isinstance(loaded, dict)
-    return loaded
 
 
 def test_the_expected_files_are_present() -> None:
@@ -63,24 +54,22 @@ def test_no_address_no_identity_and_no_local_path(path: Path) -> None:
     assert "/home/" not in text
 
 
-@pytest.mark.parametrize("arm", [*SWEEP_ARMS, "play"])
-def test_each_aggregate_carries_the_traits_block(arm: str) -> None:
-    agg = _aggregate(f"{arm}-aggregate.json")
+@pytest.mark.parametrize("arm", SWEEP_ARMS)
+def test_each_rows_file_parses(arm: str) -> None:
+    assert evaluation.read_rows(REPORT_DIR / f"{arm}-rows.jsonl")
+
+
+@pytest.mark.parametrize("arm", SWEEP_ARMS)
+def test_each_rows_file_aggregates_with_the_traits_block(arm: str) -> None:
+    rows = evaluation.read_rows(REPORT_DIR / f"{arm}-rows.jsonl")
+
+    agg = aggregate(rows, input_label=f"E1 {arm} sweep")
 
     assert agg["schema_version"] == 1
     traits = agg["traits"]
     assert isinstance(traits, dict)
-    granted = traits["strata"]["granted_in_play"]
-    if arm == "play":
-        assert granted["applicable"] is True
-        assert granted["rows"] > 0
-    else:
-        assert granted["applicable"] is False
-
-
-@pytest.mark.parametrize("arm", SWEEP_ARMS)
-def test_each_rows_file_parses(arm: str) -> None:
-    assert evaluation.read_rows(REPORT_DIR / f"{arm}-rows.jsonl")
+    assert traits["strata"]["granted_in_play"]["applicable"] is False
+    assert traits["strata"]["engine_valid"]["rows"] > 0
 
 
 @pytest.mark.skipif(not REPORT_MD.exists(), reason=f"docs/evaluations/{REPORT_NAME}.md is absent")

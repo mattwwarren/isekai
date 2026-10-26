@@ -18,10 +18,36 @@ gameplay usefulness.
 
 The evidence is in
 [`2026-10-25-typed-traded-conditioned-skills/`](2026-10-25-typed-traded-conditioned-skills/):
-the scrubbed rows and aggregate of each sweep arm (`<arm>-rows.jsonl`,
-`<arm>-aggregate.json`), the play export's aggregate only
-(`play-aggregate.json`; the export itself carries play-time model output and is
-never committed), and the A5 before/after comparisons (`a5-moved-*.json`).
+the scrubbed rows of each sweep arm (`<arm>-rows.jsonl`) and the A5
+before/after comparisons (`a5-moved-*.json`). The aggregates are not committed
+(see "Where the numbers come from" below), and neither is the play export,
+which carries play-time model output.
+
+## Where the numbers come from
+
+Every rate, count and interval in this report is quoted here; none needs a
+file that is not in the evidence directory to be read.
+
+- Sweep arms (baseline, typed, shape, offer): each arm's aggregate is
+  regenerated from its committed rows file, from `oracle/`:
+  `uv run python ../docs/evaluations/2026-10-14-invention-sweep/sweep.py
+  --report --rows ../docs/evaluations/2026-10-25-typed-traded-conditioned-skills/<arm>-rows.jsonl
+  --aggregate-out <arm>-aggregate.json --report-out <arm>-report.md
+  --input-label "E1 <arm> sweep"`. Before the aggregate files were dropped from
+  the branch, this command was run on each of the four committed rows files at
+  this branch's code and its output equalled the committed aggregate (compared
+  with `jq -S`, no difference). `test_e1_artifacts.py` aggregates each rows
+  file and checks the traits block.
+- Play export: its aggregate cannot be regenerated from the repository. The
+  export is not committed (it carries play-time model output), so the play
+  numbers (the granted-in-play stratum, `offer_choice`, `offer_candidates` and
+  the as-played verdict counts) are quoted in the sections below and are not
+  reproducible from the branch alone. They come from `export_calls --since
+  2026-10-18T00:00` re-judged at this branch's code, then `sweep.py --report`
+  on the export, run against the operator's play database.
+- A5 comparisons: `a5-moved-*.json` are committed, produced by
+  `python -m isekai_oracle.invention.evaluation_traits compare BEFORE AFTER
+  --out FILE` on a row file re-judged at d6e4e404 and at 2a7b49c7.
 
 ## Conditions
 
@@ -204,7 +230,7 @@ layers are not measured by this sweep.
 
 > Implemented-or-reachable (proxy): the rows whose job_status is granted, a proxy for implemented-or-reachable (granted to a player in play), never gameplay usefulness. skills.use_count, read-only and printed beside this block in the evaluation report, is the use signal. A lower-layer pass is not promoted into this layer (docs/evaluations/README.md): this is not the balanced stratum, and a granted skill may be dominant or harmful, or may no longer re-judge as engine-valid or balanced at HEAD.
 
-From `play-aggregate.json: traits.strata.granted_in_play` (final-attempt rows
+From the play aggregate's `traits.strata.granted_in_play` (final-attempt rows
 whose `job_status` is `granted`):
 
 - rows (sample size): 240; `engine_ok` at HEAD: 229
@@ -300,13 +326,13 @@ fail to parse at the A5 commits. Observed: parse failed is 0 on both, and
 
 Chosen exists only in play: a sweep has no player.
 
-- Sweep (`offer-aggregate.json: traits.offer_candidates`, 10 batches): under
+- Sweep (the offer arm's `traits.offer_candidates`, 10 batches): under
   enforce (the production default, the menu a player would see) 11 of 11
   deliverable candidates carry a drawback, 1.000 [0.741, 1.000]; under record
   30 of 30, 1.000 [0.886, 1.000]. 2 of 10 batches are exhausted under enforce,
   0 under record. Batch wall time median 55.13 s against the 55.0 s window; 5
   of 10 batches hit the deadline.
-- Play (`play-aggregate.json: traits.offer_choice`, record gate): 16 offers,
+- Play (the play aggregate's `traits.offer_choice`, record gate): 16 offers,
   15 resolved (exactly one granted candidate), 1 unresolved, 0 all-declined.
   41 candidates in resolved offers, 2 of them not recorded (no
   `drawback_effect_count`), 0 pending siblings.
