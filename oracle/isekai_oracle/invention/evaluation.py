@@ -43,6 +43,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import jsonschema
+from pydantic import TypeAdapter, ValidationError
 
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.balance.stats import PLAYER_STATS
@@ -59,7 +60,7 @@ from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.invention.service import balance_tiers, harsher_verdict
 from isekai_oracle.models.model_call import ModelCallClientKind
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.skills.budget import compute_budget
+from isekai_oracle.skills.budget import compute_budget, is_drawback
 from isekai_oracle.skills.validator import ValidationResult, validate
 
 HOST_PLACEHOLDER = "<lm-studio-host>"
@@ -134,6 +135,7 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "form_counts",
         "typed_effect_count",
         "typed_effect_types",
+        "drawback_effect_count",
         "flavor_at_cap",
         "engine_accepted",
         "engine_scaled_by",
@@ -162,6 +164,8 @@ JUDGE_KEYS: frozenset[str] = frozenset(
 EFFECT_FORMS = ("simple", "chain", "convert", "aura", EffectForm.SHAPE.value)
 _DAMAGE_TYPE_VALUES: tuple[str, ...] = tuple(member.value for member in DamageType)
 """The contract's type values in declaration order; a tuple so an unhashable ``damage_type`` compares, never raises."""
+_EFFECT_ADAPTER: TypeAdapter[Effect] = TypeAdapter(Effect)
+"""One raw effect dict to its contract model, the way ``contract.validate`` reads an ``effect`` fixture."""
 
 
 class Scrubber:
@@ -313,6 +317,12 @@ def shape_counts(document: object) -> dict[str, object]:
     A7): it is reported through its own facet, ``shape:<verb>:<damage_type>``
     (``evaluation_report``). Zero typed effects is ``0`` and ``{}``; both are
     ``None`` when ``effects`` is not a list.
+
+    ``drawback_effect_count`` (RFC 0012 E1) counts the effects
+    ``skills.budget.is_drawback`` calls a drawback, each effect validated
+    against the contract first. It is ``None`` (not recorded, never a false
+    zero) when ``effects`` is not a list or any effect fails validation or the
+    good-direction lookup.
     """
     effects = document.get("effects") if isinstance(document, Mapping) else None
     if not isinstance(effects, list):
@@ -325,6 +335,7 @@ def shape_counts(document: object) -> dict[str, object]:
                 "form_counts",
                 "typed_effect_count",
                 "typed_effect_types",
+                "drawback_effect_count",
             )
         )
     mappings = [effect for effect in effects if isinstance(effect, Mapping)]
@@ -344,7 +355,20 @@ def shape_counts(document: object) -> dict[str, object]:
         "form_counts": {form: forms.count(form) for form in EFFECT_FORMS if form in forms},
         "typed_effect_count": len(types),
         "typed_effect_types": {value: types.count(value) for value in _DAMAGE_TYPE_VALUES if value in types},
+        "drawback_effect_count": _drawback_count(effects),
     }
+
+
+def _drawback_count(effects: Sequence[object]) -> int | None:
+    """How many effects are drawbacks, or ``None`` when one cannot be validated or classified."""
+    total = 0
+    for raw in effects:
+        try:
+            if is_drawback(_EFFECT_ADAPTER.validate_python(raw)):
+                total += 1
+        except (ValidationError, KeyError):
+            return None
+    return total
 
 
 def balance_interpretation(effects: Sequence[Effect]) -> dict[str, int]:
