@@ -297,28 +297,21 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     async with invention_service.model_call_semaphore():
         # Bounded from slot acquisition (#873): time queued for the slot is not the model hanging.
         bound = invention_service.aux_job_bound_s()
-        if bound is None:
-            raw, attempts, transport_error = await invention_service.complete_with_retry(recorder, prompt)
-        else:
-            raw, attempts, transport_error = await invention_service.bounded_call(
-                recorder,
-                prompt,
-                invention_service.complete_with_retry,
-                bound=bound,
-                bound_name=AUX_JOB_BOUND_ERROR_KEY,
-            )
+        raw, attempts, transport_error = await invention_service.bounded_call(
+            recorder,
+            prompt,
+            invention_service.complete_with_retry,
+            bound=bound,
+            bound_name=AUX_JOB_BOUND_ERROR_KEY,
+        )
 
     context = _mining_job_context(job_id, actor, None, attempts)
     if raw is None:
         audit = (
             invention_service.aux_job_bound_transition_audit(
-                job_id,
-                kind=ModelCallKind.MINING,
-                bound=bound,
-                attempts=attempts,
-                service_account=actor,
+                job_id, kind=ModelCallKind.MINING, bound=bound, attempts=attempts, service_account=actor
             )
-            if isinstance(transport_error, invention_service.JobBoundExceededError) and bound is not None
+            if isinstance(transport_error, invention_service.JobBoundExceededError)
             else None
         )
         await _finish(

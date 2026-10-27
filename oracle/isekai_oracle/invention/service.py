@@ -126,13 +126,18 @@ def job_bound_s() -> float:
     return (1 + MALFORMED_RETRY_ROUNDS) * _retry_chain_s() + JOB_BOUND_MARGIN_S
 
 
-def aux_job_bound_s() -> float | None:
-    """Return the operator-enabled auxiliary-job bound (#873).
+def aux_job_bound_s() -> float:
+    """Wall-clock seconds a backfill, mining or taunt job may spend after it acquires a model-call slot (#873).
 
-    The explicit setting is also the rollout gate: unset leaves backfill,
-    mining and taunt behavior unchanged until an operator enables the bound.
+    ``ISEKAI_AUX_JOB_BOUND_S`` when set. Otherwise derived from the model
+    timeout ``T`` as ``job_bound_s`` is, but for one round: these jobs call
+    ``complete_with_retry`` directly and have no malformed re-ask, so
+    ``3 * T + 5 + 30``, 935 s at ``T = 300``.
     """
-    return settings.aux_job_bound_s
+    explicit = settings.aux_job_bound_s
+    if explicit is not None:
+        return explicit
+    return _retry_chain_s() + JOB_BOUND_MARGIN_S
 
 
 def _retry_chain_s() -> float:
@@ -1184,7 +1189,7 @@ def aux_job_bound_transition_audit(
     attempts: int,
     service_account: str,
 ) -> ActivityLog:
-    """Build the append-only audit for an operator-enabled auxiliary timeout."""
+    """Build the append-only audit for a backfill, mining or taunt job its bound failed (#873)."""
     timestamp = datetime.now(UTC)
     return ActivityLog(
         id=uuid4(),
