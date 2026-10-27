@@ -300,6 +300,7 @@ class TestLifespanEvents:
         (bound,) = [record for record in records if AUX_JOB_BOUND_ENV in record.getMessage()]
         assert bound.levelno == logging.INFO
         assert "935.0" in bound.getMessage()
+        assert "unset derives it from ORACLE_MODEL_TIMEOUT_S" in bound.getMessage()
         assert INVENTION_JOB_BOUND_ENV not in bound.getMessage()
         assert "1840.0" not in bound.getMessage()
         (invention,) = [record for record in records if INVENTION_JOB_BOUND_ENV in record.getMessage()]

@@ -50,6 +50,8 @@ from isekai_oracle.tests.helpers.invention import (
     _make_job,
     _wait_until,
     assert_both_slots_are_free,
+    assert_one_aux_bound_audit,
+    aux_transition_rows,
     hold_both_slots,
     model_calls_for,
     release_and_drain,
@@ -1075,6 +1077,7 @@ class TestJobBound:
         assert call.outcome is ModelCallOutcome.TIMEOUT
         assert call.response is None
         assert "mining_job_failed" in logged_events(records)
+        await assert_one_aux_bound_audit(session, job_id, kind=ModelCallKind.MINING, service_account=owner)
         assert await _mined_rows(session, owner) == []
         await assert_both_slots_are_free()
 
@@ -1105,6 +1108,7 @@ class TestJobBound:
         assert done.status == MiningJobStatus.ACCEPTED
         assert done.error is None
         assert gated.calls == 1
+        assert await aux_transition_rows(session, job_id) == []
 
 
 class _ParkedClient:

@@ -45,6 +45,8 @@ from isekai_oracle.tests.helpers.invention import (
     StubClient,
     _wait_until,
     assert_both_slots_are_free,
+    assert_one_aux_bound_audit,
+    aux_transition_rows,
     hold_both_slots,
     model_calls_for,
     release_and_drain,
@@ -604,6 +606,7 @@ class TestJobBound:
         assert call.outcome is ModelCallOutcome.TIMEOUT
         assert call.response is None
         assert "taunt_job_failed" in logged_events(records)
+        await assert_one_aux_bound_audit(session, job_id, kind=ModelCallKind.TAUNT, service_account=owner)
         assert owner not in link_service.actor_taunt_due()
         assert await taunt_service.stored_taunts(session, [owner]) == []
         await assert_both_slots_are_free()
@@ -636,6 +639,7 @@ class TestJobBound:
         assert done.status == JobStatus.GRANTED, done.error
         assert done.text == LINE
         assert gated.calls == 1
+        assert await aux_transition_rows(session, job_id) == []
 
 
 async def _queued_job(session: AsyncSession, world: str, owner: str) -> UUID:

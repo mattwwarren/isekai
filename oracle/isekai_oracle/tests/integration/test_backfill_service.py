@@ -38,7 +38,7 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.run_summary import floor_section
-from isekai_oracle.services import backfill_service, link_service
+from isekai_oracle.services import backfill_service, job_runner, link_service
 from isekai_oracle.tests.helpers.invention import (
     DRAIN_TIMEOUT_S,
     GATE_TIMEOUT_S,
@@ -49,6 +49,8 @@ from isekai_oracle.tests.helpers.invention import (
     StubClient,
     _wait_until,
     assert_both_slots_are_free,
+    assert_one_aux_bound_audit,
+    aux_transition_rows,
     hold_both_slots,
     model_calls_for,
     prompt_system_and_user,
@@ -289,7 +291,10 @@ class TestTerminalLogging:
         failed = next(r for r in records if r.getMessage() == "backfill_job_failed")
         assert "never answered" in logged_text(failed, "error")
         assert logged_text(failed, "dead_persona_id") == dead.id
-        assert (await _reload(session, (await self._only_job(session, world)).id)).status == JobStatus.FAILED
+        job = await self._only_job(session, world)
+        assert (await _reload(session, job.id)).status == JobStatus.FAILED
+        # #873: only the bound's failure is audited; a transport failure is not.
+        assert await aux_transition_rows(session, job.id) == []
 
     @pytest.mark.asyncio
     async def test_an_unusable_reply_is_rejected_and_logged(
@@ -632,6 +637,7 @@ class TestJobBound:
         assert call.outcome is ModelCallOutcome.TIMEOUT
         assert call.response is None
         assert "backfill_job_failed" in logged_events(records)
+        await assert_one_aux_bound_audit(session, job_id, kind=ModelCallKind.BACKFILL, service_account=KILLER)
         assert await _stored_document(session, world, FLOOR) == before
         await assert_both_slots_are_free()
 
@@ -665,6 +671,31 @@ class TestJobBound:
         assert done.status == JobStatus.GRANTED
         assert done.error is None
         assert gated.calls == 1
+        assert await aux_transition_rows(session, job_id) == []
+
+    @pytest.mark.asyncio
+    async def test_a_lost_claim_writes_no_audit(self, session: AsyncSession) -> None:
+        """The audit rides the terminal compare-and-swap: a row no longer ``running`` gets neither."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        job_id = await _queued_job(session, world, document.personas[0].id)
+        audit = invention_service.aux_job_bound_transition_audit(
+            job_id, kind=ModelCallKind.BACKFILL, bound=HELD_BOUND_S, attempts=1, service_account=KILLER
+        )
+        config = job_runner.FinishConfig({JobStatus.FAILED: "failed"}, "claim_lost", backfill_service.LOGGER)
+
+        landed = await job_runner.finish(
+            session,
+            BackfillJob,
+            backfill_service._Terminal(job_id, JobStatus.FAILED, attempts=1, error="bound"),
+            {},
+            config,
+            audit=audit,
+        )
+
+        assert landed is False
+        assert (await _reload(session, job_id)).status == JobStatus.QUEUED
+        assert await aux_transition_rows(session, job_id) == []
 
 
 async def _queued_job(session: AsyncSession, world: str, dead_persona_id: str) -> UUID:

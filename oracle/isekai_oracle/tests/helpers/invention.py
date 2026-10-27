@@ -47,13 +47,14 @@ from sqlmodel import col
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.skill import Skill
-from isekai_oracle.core.config import Settings, settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, Settings, settings
 from isekai_oracle.domain.vitals import full_attribute_profile
 from isekai_oracle.invention import evaluation, service
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.invention.schema import MODEL_OWNED_FIELDS
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
@@ -610,6 +611,34 @@ async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall
         .order_by(col(ModelCall.attempt))
     )
     return list(result.scalars().all())
+
+
+async def aux_transition_rows(session: AsyncSession, job_id: UUID) -> list[ActivityLog]:
+    """Every ``aux_job_transition`` audit naming one backfill, mining or taunt job (#873)."""
+    result = await session.execute(
+        select(ActivityLog).where(
+            col(ActivityLog.resource_type) == service.AUX_JOB_TRANSITION_RESOURCE,
+            col(ActivityLog.resource_id) == job_id,
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def assert_one_aux_bound_audit(
+    session: AsyncSession, job_id: UUID, *, kind: ModelCallKind, service_account: str
+) -> None:
+    """The bound-triggered failure wrote exactly one audit, naming the transition, bound and attempt."""
+    (audit,) = await aux_transition_rows(session, job_id)
+    assert audit.action == ActivityAction.UPDATE
+    details = audit.details
+    assert details["job_id"] == str(job_id)
+    assert details["kind"] == kind.value
+    assert (details["prior_status"], details["next_status"]) == ("running", "failed")
+    assert details["bound_name"] == AUX_JOB_BOUND_ERROR_KEY
+    assert details["bound_s"] == HELD_BOUND_S
+    assert details["attempt"] == 1
+    assert details["service_account"] == service_account
+    assert details["timestamp"]
 
 
 async def _run_one(session: AsyncSession, **crossing_overrides: object) -> UUID:
