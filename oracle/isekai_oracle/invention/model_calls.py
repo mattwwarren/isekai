@@ -27,10 +27,17 @@ commits and releases its DB connection before the model call, because holding
 one for the several minutes a live retry can take is how a burst of redriven
 jobs exhausts the pool. Each row is therefore written in a short-lived session
 of its own.
+
+A cancelled attempt writes nothing by itself: ``CancelledError`` is not an
+``Exception``, and a cancel is either the shutdown drain, whose job the next
+boot redrives (#861), or a job bound. The recorder holds the cut attempt's
+prompt and timing, and ``record_cancelled`` writes its ``timeout`` row; only
+``service.bounded_call`` calls it, after its own bound fired (#873).
 """
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import functools
 import logging
@@ -241,12 +248,19 @@ class RecordingModelClient:
 
         self.attempts = 0
         self.last_outcome: ModelCallOutcome | None = None
+        # The prompt and elapsed seconds of the latest attempt a cancel cut, until recorded or superseded.
+        self._cancelled: tuple[str, float] | None = None
 
     async def complete(self, prompt: str) -> str:
         self.attempts += 1
+        self._cancelled = None
         started = time.perf_counter()
         try:
             raw = await self._inner.complete(prompt)
+        except asyncio.CancelledError:
+            # Held, not written: only ``record_cancelled`` writes it, and only the job bound calls that.
+            self._cancelled = (prompt, time.perf_counter() - started)
+            raise
         except ModelOutputError as exc:
             await self._record(prompt, exc.response, ModelCallOutcome.MALFORMED, time.perf_counter() - started)
             raise
@@ -258,6 +272,31 @@ class RecordingModelClient:
         outcome = ModelCallOutcome.MALFORMED if self._malformed_check(raw) else ModelCallOutcome.OK
         await self._record(prompt, raw, outcome, elapsed)
         return raw
+
+    async def record_cancelled(self) -> None:
+        """Write the ``timeout`` row of the attempt a job bound cut, if one is pending (#873).
+
+        Bound-only: ``service.bounded_call`` calls it after its own wall-clock
+        bound fired, which is the one cancel that ends the job. A task cancel
+        (the shutdown drain's) must never call it: that job's row stays
+        ``running`` for the next boot's redrive (#861), and the redriven job
+        asks again. Writes through ``_record``, so it lands exactly what an
+        attempt that timed out on its own lands: the ``model_call`` row
+        (``outcome=timeout``, ``response`` null, ``attempt`` the cut attempt's
+        number, latency its real elapsed time), the ``model_calls_total`` and
+        ``model_call_latency_seconds`` metrics and the ``model_call`` log line,
+        or on a failed write the ``model_call_persist_failed`` log and counter,
+        swallowed as ever.
+
+        Takes the pending attempt as it clears it, so a second call writes
+        nothing; a later attempt clears it on entry, so a per-attempt timeout
+        followed by another attempt is never written.
+        """
+        pending, self._cancelled = self._cancelled, None
+        if pending is None:
+            return
+        prompt, elapsed = pending
+        await self._record(prompt, None, ModelCallOutcome.TIMEOUT, elapsed)
 
     async def _record(self, prompt: str, response: str | None, outcome: ModelCallOutcome, elapsed: float) -> None:
         """Write the provenance row, then the metric and log line that depend on it landing.
