@@ -180,6 +180,11 @@ def _log_startup_settings() -> None:
         settings.oracle_model_timeout_s,
         settings.oracle_offer_deadline_s,
     )
+    logger.info(
+        "Invention job bound: ISEKAI_INVENTION_JOB_BOUND_S=%s (from slot acquisition; unset derives it from "
+        "ORACLE_MODEL_TIMEOUT_S)",
+        invention_service.job_bound_s(),
+    )
     # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard
     # (RFC 0012 A2, A3, A7). One line for every producer gate, spawn last.
     logger.info(
