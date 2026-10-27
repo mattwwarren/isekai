@@ -48,6 +48,7 @@ func attach_all() -> void:
 	_attach_level_up_screen()
 	_attach_battle_action_menu()
 	_attach_turn_strip()
+	_attach_break_status()
 	_attach_downed_panel()
 	_attach_bottom_screen()
 	_attach_account_screen()
@@ -316,6 +317,21 @@ func _attach_turn_strip() -> void:
 	strip.arena = Arena.containing(_player)
 	strip.player = _player
 	layer.add_child(strip)
+	_player.add_child(layer)
+
+
+## The break's own status line (#863), on its own CanvasLayer for the reason
+## every other local surface is. Right after the strip, because it places itself
+## under the strip's panel and must find it. Local only: the line is this
+## player's own news, and a replicated copy would print it on every peer.
+func _attach_break_status() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "BreakStatusLayer"
+	var status := BreakStatus.new()
+	status.name = "BreakStatus"
+	status.player = _player
+	status.turn_strip = _player.get_node_or_null("TurnStripLayer/TurnStrip") as TurnStrip
+	layer.add_child(status)
 	_player.add_child(layer)
 
 
