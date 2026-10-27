@@ -111,7 +111,7 @@ class _Ask:
         if depth < limit:
             return
         LOGGER.warning(
-            "invention_job_shed",
+            JOB_SHED_RESOURCE_TYPE,
             extra={
                 **get_logging_context(),
                 "actor": self.actor,
