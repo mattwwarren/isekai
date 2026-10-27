@@ -1,0 +1,140 @@
+{
+  "_reason": "The floor embedding regression vectors (#864): whole room graphs with real room sizes, as the generator emitted them, for the defects the floor-opening audit found. Read by the oracle (tests/unit/floors/test_layout_edge_audit.py: edge_offenders, and for a current or post-fix output that generate_layout plus room_size still emits this document) and by the game (game/tests/test_floor_openings.gd: edge_offenders, and FloorBuilder.build's opening_offenders and, where present, skipped_edges). provenance.state: pre-fix output is a floor the unchanged generator drew a duplicate on, kept as drawn; post-fix output is the same floor with the duplicate dropped (A7); current output draws none. opening_offenders are FloorFixtures.opening_offenders lines without the floor prefix. skipped_edges, when present, is exactly the set of loop edges, as listed, the builder draws no corridor for; absent means it is not asserted. The oracle ignores opening_offenders and skipped_edges.",
+  "cases": [
+    {
+      "id": "class_a_duplicate_loop_edge_pre_fix",
+      "_comment": "The oracle drew a loop edge that repeats the tree edge room:3 -> room:10 (11 rooms: the string-sorted taken set let (room:3, room:10) through). Kept as the unchanged generator emitted it, so its regeneration is not asserted; the builder draws the duplicate over the tree corridor and nothing else changes.",
+      "provenance": {"generator": "oracle", "floor": 4, "seed": 104, "rotation": 0, "state": "pre-fix output"},
+      "rooms": [
+        {"id": "room:0", "w": 6, "h": 6, "kind": "entry"},
+        {"id": "room:1", "w": 11, "h": 6, "kind": "chamber"},
+        {"id": "room:2", "w": 7, "h": 8, "kind": "chamber"},
+        {"id": "room:3", "w": 10, "h": 7, "kind": "chamber"},
+        {"id": "room:4", "w": 7, "h": 8, "kind": "chamber"},
+        {"id": "room:5", "w": 6, "h": 6, "kind": "chamber"},
+        {"id": "room:6", "w": 9, "h": 7, "kind": "chamber"},
+        {"id": "room:7", "w": 10, "h": 8, "kind": "chamber"},
+        {"id": "room:8", "w": 8, "h": 5, "kind": "chamber"},
+        {"id": "room:9", "w": 5, "h": 5, "kind": "checkpoint"},
+        {"id": "room:10", "w": 6, "h": 9, "kind": "chamber"}
+      ],
+      "edges": [
+        ["room:0", "room:1"], ["room:0", "room:2"], ["room:2", "room:3"], ["room:3", "room:4"], ["room:2", "room:5"],
+        ["room:0", "room:6"], ["room:1", "room:7"], ["room:1", "room:8"], ["room:2", "room:9"], ["room:3", "room:10"],
+        ["room:3", "room:10"]
+      ],
+      "edge_offenders": ["edge_duplicate@room:3>room:10"],
+      "opening_offenders": []
+    },
+    {
+      "id": "class_a_duplicate_dropped_post_fix",
+      "_comment": "The same floor once the duplicate is dropped with nothing in its place (A7): one fewer loop edge, here none at all, and every room where it was.",
+      "provenance": {"generator": "oracle", "floor": 4, "seed": 104, "rotation": 0, "state": "post-fix output"},
+      "rooms": [
+        {"id": "room:0", "w": 6, "h": 6, "kind": "entry"},
+        {"id": "room:1", "w": 11, "h": 6, "kind": "chamber"},
+        {"id": "room:2", "w": 7, "h": 8, "kind": "chamber"},
+        {"id": "room:3", "w": 10, "h": 7, "kind": "chamber"},
+        {"id": "room:4", "w": 7, "h": 8, "kind": "chamber"},
+        {"id": "room:5", "w": 6, "h": 6, "kind": "chamber"},
+        {"id": "room:6", "w": 9, "h": 7, "kind": "chamber"},
+        {"id": "room:7", "w": 10, "h": 8, "kind": "chamber"},
+        {"id": "room:8", "w": 8, "h": 5, "kind": "chamber"},
+        {"id": "room:9", "w": 5, "h": 5, "kind": "checkpoint"},
+        {"id": "room:10", "w": 6, "h": 9, "kind": "chamber"}
+      ],
+      "edges": [
+        ["room:0", "room:1"], ["room:0", "room:2"], ["room:2", "room:3"], ["room:3", "room:4"], ["room:2", "room:5"],
+        ["room:0", "room:6"], ["room:1", "room:7"], ["room:1", "room:8"], ["room:2", "room:9"], ["room:3", "room:10"]
+      ],
+      "edge_offenders": [],
+      "opening_offenders": []
+    },
+    {
+      "id": "class_b_other_only_skipped_though_the_other_elbow_is_open",
+      "_comment": "Loop edge room:3 -> room:4: the preferred (horizontal-first) elbow meets a wall, the other elbow is open on the as-drawn door set. Skipped all the same: the builder tries only the preferred elbow (A3), and this is the edge a two-elbow redraw would have rescued.",
+      "provenance": {"generator": "oracle", "floor": 5, "seed": 22, "rotation": 0, "state": "current output"},
+      "rooms": [
+        {"id": "room:0", "w": 6, "h": 6, "kind": "entry"},
+        {"id": "room:1", "w": 7, "h": 5, "kind": "chamber"},
+        {"id": "room:2", "w": 5, "h": 5, "kind": "checkpoint"},
+        {"id": "room:3", "w": 7, "h": 7, "kind": "chamber"},
+        {"id": "room:4", "w": 9, "h": 5, "kind": "chamber"},
+        {"id": "room:5", "w": 9, "h": 6, "kind": "chamber"},
+        {"id": "room:6", "w": 6, "h": 8, "kind": "chamber"},
+        {"id": "room:7", "w": 11, "h": 7, "kind": "chamber"},
+        {"id": "room:8", "w": 12, "h": 6, "kind": "chamber"}
+      ],
+      "edges": [
+        ["room:0", "room:1"], ["room:1", "room:2"], ["room:1", "room:3"], ["room:0", "room:4"], ["room:3", "room:5"],
+        ["room:2", "room:6"], ["room:6", "room:7"], ["room:2", "room:8"], ["room:3", "room:4"]
+      ],
+      "edge_offenders": [],
+      "opening_offenders": [],
+      "skipped_edges": [["room:3", "room:4"]]
+    },
+    {
+      "id": "class_b_neither_elbow_walkable",
+      "_comment": "Loop edge room:7 -> room:8: both elbows meet walls (preferred 2, other 4 on the as-drawn door set), the smallest such oracle floor found. Skipped.",
+      "provenance": {"generator": "oracle", "floor": 5, "seed": 7, "rotation": 0, "state": "current output"},
+      "rooms": [
+        {"id": "room:0", "w": 6, "h": 6, "kind": "entry"},
+        {"id": "room:1", "w": 12, "h": 5, "kind": "chamber"},
+        {"id": "room:2", "w": 5, "h": 5, "kind": "checkpoint"},
+        {"id": "room:3", "w": 12, "h": 6, "kind": "chamber"},
+        {"id": "room:4", "w": 6, "h": 7, "kind": "chamber"},
+        {"id": "room:5", "w": 11, "h": 6, "kind": "chamber"},
+        {"id": "room:6", "w": 12, "h": 9, "kind": "chamber"},
+        {"id": "room:7", "w": 6, "h": 5, "kind": "chamber"},
+        {"id": "room:8", "w": 12, "h": 8, "kind": "chamber"}
+      ],
+      "edges": [
+        ["room:0", "room:1"], ["room:0", "room:2"], ["room:0", "room:3"], ["room:2", "room:4"], ["room:1", "room:5"],
+        ["room:2", "room:6"], ["room:2", "room:7"], ["room:1", "room:8"], ["room:7", "room:8"]
+      ],
+      "edge_offenders": [],
+      "opening_offenders": [],
+      "skipped_edges": [["room:7", "room:8"]]
+    },
+    {
+      "id": "class_c_tree_edge_blocked_known_unfixed",
+      "_comment": "The smallest oracle floor found whose tree edge room:15 -> room:22 a body cannot walk: the builder's tree placement leaves it blocked. Known and unfixed (class C): fixing it moves a room, which a stored floor may not do.",
+      "provenance": {"generator": "oracle", "floor": 32, "seed": 19, "rotation": 0, "state": "current output"},
+      "rooms": [
+        {"id": "room:0", "w": 6, "h": 6, "kind": "entry"},
+        {"id": "room:1", "w": 10, "h": 6, "kind": "chamber"},
+        {"id": "room:2", "w": 6, "h": 9, "kind": "chamber"},
+        {"id": "room:3", "w": 10, "h": 9, "kind": "chamber"},
+        {"id": "room:4", "w": 11, "h": 8, "kind": "chamber"},
+        {"id": "room:5", "w": 6, "h": 9, "kind": "chamber"},
+        {"id": "room:6", "w": 10, "h": 9, "kind": "chamber"},
+        {"id": "room:7", "w": 7, "h": 9, "kind": "chamber"},
+        {"id": "room:8", "w": 12, "h": 8, "kind": "chamber"},
+        {"id": "room:9", "w": 9, "h": 6, "kind": "chamber"},
+        {"id": "room:10", "w": 9, "h": 5, "kind": "chamber"},
+        {"id": "room:11", "w": 6, "h": 6, "kind": "chamber"},
+        {"id": "room:12", "w": 8, "h": 6, "kind": "chamber"},
+        {"id": "room:13", "w": 7, "h": 8, "kind": "chamber"},
+        {"id": "room:14", "w": 7, "h": 5, "kind": "chamber"},
+        {"id": "room:15", "w": 11, "h": 9, "kind": "chamber"},
+        {"id": "room:16", "w": 5, "h": 5, "kind": "checkpoint"},
+        {"id": "room:17", "w": 6, "h": 7, "kind": "chamber"},
+        {"id": "room:18", "w": 10, "h": 6, "kind": "chamber"},
+        {"id": "room:19", "w": 9, "h": 6, "kind": "chamber"},
+        {"id": "room:20", "w": 11, "h": 8, "kind": "chamber"},
+        {"id": "room:21", "w": 11, "h": 7, "kind": "chamber"},
+        {"id": "room:22", "w": 12, "h": 8, "kind": "chamber"}
+      ],
+      "edges": [
+        ["room:0", "room:1"], ["room:0", "room:2"], ["room:1", "room:3"], ["room:0", "room:4"], ["room:1", "room:5"],
+        ["room:1", "room:6"], ["room:3", "room:7"], ["room:0", "room:8"], ["room:7", "room:9"], ["room:8", "room:10"],
+        ["room:1", "room:11"], ["room:7", "room:12"], ["room:8", "room:13"], ["room:10", "room:14"], ["room:3", "room:15"],
+        ["room:7", "room:16"], ["room:1", "room:17"], ["room:4", "room:18"], ["room:10", "room:19"], ["room:6", "room:20"],
+        ["room:17", "room:21"], ["room:15", "room:22"], ["room:11", "room:14"], ["room:7", "room:15"], ["room:10", "room:16"],
+        ["room:12", "room:14"]
+      ],
+      "edge_offenders": [],
+      "opening_offenders": ["edge=(room:15,room:22) rooms=(room:15,room:22) code=path_hits_wall"]
+    }
+  ]
+}

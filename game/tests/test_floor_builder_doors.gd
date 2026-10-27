@@ -60,6 +60,15 @@ func test_an_aligned_loop_edge_opens_each_door_on_the_wall_facing_the_other_room
 			"a_side": up,
 			"b_side": down,
 		},
+		{
+			"name": "05_miniboss_bravest room:1 -> room:6",
+			"doc":
+			FloorFixtures.read_doc(FloorFixtures.floor_fixture_path("05_miniboss_bravest.json")),
+			"a": "room:1",
+			"b": "room:6",
+			"a_side": left,
+			"b_side": right,
+		},
 	]
 	for case: Dictionary in cases:
 		var built := FloorFixtures.build_floor(self, case["doc"])

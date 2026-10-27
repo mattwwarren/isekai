@@ -6,12 +6,16 @@ extends GdUnitTestSuite
 # same places every time, or two peers of one listen server would be walking
 # different floors.
 
-# `02_deeper_floor.json`'s sixth edge is the loop edge `_loop_edges()` appends
-# after the five spanning-tree edges: both its endpoints are already placed by
-# the ordered single-pass walk, so it routes as an L rather than a straight run.
-const LOOP_FIXTURE := "02_deeper_floor.json"
+# `05_miniboss_bravest.json`'s ninth edge is the loop edge `_loop_edges()`
+# appends after the eight spanning-tree edges: both its endpoints are already
+# placed by the ordered single-pass walk, so it routes as an elbow rather than
+# a tree run. Its centres share y, so the elbow is a straight run through
+# room:0 and room:4 on their tree doors, drawn as two segment nodes whose second
+# leg has zero length. It is the stored loop edge a body can walk (#864);
+# `02_deeper_floor.json`'s room:1 -> room:4 is not, and is no longer drawn.
+const LOOP_FIXTURE := "05_miniboss_bravest.json"
 const LOOP_EDGE_A := "room:1"
-const LOOP_EDGE_B := "room:4"
+const LOOP_EDGE_B := "room:6"
 
 # `FloorFixtures.make_square_of_rooms_doc()`'s own four rooms: the loop edge runs
 # across the square's diagonal, from `DIAGONAL_A` to `DIAGONAL_B`, and turns
@@ -93,9 +97,10 @@ func test_every_room_has_a_center_and_every_edge_has_one_corridor_group() -> voi
 		)
 
 
-## The A3 resolution's own worked example: an edge whose endpoints are both
-## already placed cannot be a straight run, so it routes as two segments and
-## opens a door on each endpoint room.
+## An edge whose endpoints are both already placed routes as an elbow: two
+## segment nodes, one per leg, and a door on each endpoint room. This one is
+## aligned, so its second leg has zero length; the square diagonal below is the
+## L-shaped case.
 func test_a_loop_edge_routes_as_a_two_segment_group_with_a_door_on_each_end() -> void:
 	var built := FloorFixtures.build_floor(
 		self, FloorFixtures.read_doc(FloorFixtures.floor_fixture_path(LOOP_FIXTURE))
@@ -112,7 +117,9 @@ func test_a_loop_edge_routes_as_a_two_segment_group_with_a_door_on_each_end() ->
 		return
 	(
 		assert_int(group.get_child_count())
-		. override_failure_message("a loop edge is an L: one horizontal run, one vertical")
+		. override_failure_message(
+			"two segment nodes; an aligned edge's second leg has zero length"
+		)
 		. is_equal(2)
 	)
 	var doors: Dictionary = built["door_gaps"]

@@ -329,7 +329,7 @@ static func opening_offenders(built: Dictionary, doc: Dictionary) -> Array[Strin
 			offenders.append("%s rooms=(%s,%s) code=%s" % [label, a, b, code])
 		var group_sides: Dictionary = sides.get(group_name, {})
 		for room_id: String in group_sides:
-			var code := _door_code(rects[room_id], room_id, group_sides[room_id], walls, segments)
+			var code := _door_code(rects, room_id, group_sides[room_id], walls, segments)
 			if not code.is_empty():
 				offenders.append("%s rooms=(%s) code=%s" % [label, room_id, code])
 	return offenders
@@ -536,15 +536,26 @@ static func _covered(point: Vector2, rooms: Array, own: Array[Rect2]) -> bool:
 
 ## `door_gap_missing` when the wall `door_sides` names is one unbroken piece,
 ## `door_leads_nowhere` when no corridor segment of any group touches the strip
-## just outside its gap, else empty.
+## just outside its gap, else empty. A room placed one wall thickness behind the
+## door, its own facing wall doored, also takes it: a run through a third room can
+## stop flush against the room it was placed for, the two walls one, and no
+## corridor is left between them to touch the strip.
 static func _door_code(
-	rect: Rect2, room_id: String, side: String, walls: Dictionary, segments: Array[Rect2]
+	rects: Dictionary, room_id: String, side: String, walls: Dictionary, segments: Array[Rect2]
 ) -> String:
 	if (walls.get(wall_group_name(room_id, side), []) as Array).size() < 2:
 		return DOOR_GAP_MISSING
-	var strip := _outside_strip(rect, side)
+	var strip := _outside_strip(rects[room_id], side)
 	for segment: Rect2 in segments:
 		if segment.intersects(strip):
+			return ""
+	var facing := FloorBuilder._opposite(side)
+	for other_id: String in rects:
+		if (
+			other_id != room_id
+			and (rects[other_id] as Rect2).intersects(strip)
+			and (walls.get(wall_group_name(other_id, facing), []) as Array).size() >= 2
+		):
 			return ""
 	return DOOR_LEADS_NOWHERE
 

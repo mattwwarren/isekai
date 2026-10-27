@@ -1132,6 +1132,79 @@ copy it; a reader takes it from the dev tree. Its readers:
 A retune edits this file, the oracle and `local_floor_generator.gd` in the same
 change.
 
+## Floor opening vectors (#864)
+
+`fixtures/floor_openings/` holds the cases both sides hold a floor's openings
+to: what a room graph may not contain, and what a built floor's doors and
+corridors may not do. The oracle owns the graph and the game owns its
+embedding (`game/floors/floor_builder.gd`), and Python's `random` is not
+bit-portable to Godot, so the two generators never draw the same floor; parity
+is the same predicate and the same offender strings over these shared cases. A
+flat directory with no schema, like the stat block's. Every file carries
+`_reason`, an annotation, and `cases`.
+
+`01_edge_audit.json`, graph cases `{id, rooms, edges, offenders}`: `rooms` is
+the room id list and `offenders` what the edge audit reports for it, in
+document order. An offender is `code@subject`, an edge's subject `a>b` as
+listed and a room's its id. The codes:
+
+- `edge_unknown_room` — an endpoint is not in `rooms`.
+- `edge_self_loop` — an edge `[x, x]`.
+- `tree_prefix_not_parent_first` — edge `k` below `rooms - 1` is not
+  `[x, rooms[k + 1]]` with `x` among `rooms[0..k]`. The oracle writes each tree
+  edge `(parent, newcomer)` and `FloorBuilder` rebuilds the spanning tree from
+  that order in one pass.
+- `edge_duplicate` — the unordered pair was already listed, the tree prefix
+  included.
+- `room_unreachable` — a breadth-first walk from `rooms[0]` over every edge
+  misses the room.
+
+Per edge the checks run in that order (unknown, self loop, tree prefix,
+duplicate) and an edge flagged by one is not flagged again;
+`room_unreachable` comes last, in room order.
+
+`02_embedding_regressions.json`, whole documents
+`{id, provenance, rooms, edges, edge_offenders, opening_offenders, skipped_edges?}`:
+
+- `rooms` is `[{id, w, h, kind}]`, real sizes, since `FloorBuilder` embeds
+  them.
+- `provenance` is `{generator, floor, seed, rotation, state}`. `state` is
+  `pre-fix output` (the generator drew a duplicate edge, kept as drawn),
+  `post-fix output` (the same floor with the duplicate dropped) or
+  `current output` (no duplicate drawn).
+- `edge_offenders` is the edge audit's result for the document.
+- `opening_offenders` is what the game's opening audit reports for the built
+  floor, one `edge=(a,b) rooms=(...) code=C` line per offence. The game-only
+  codes: `tree_edge_unrouted` (one of the first `rooms - 1` edges has no
+  corridor; a loop edge with none was skipped, which is allowed),
+  `door_gap_missing` (a door names a wall with no gap), `door_leads_nowhere`
+  (no corridor touches the strip just outside a door's gap, and no room with a
+  doored facing wall stands there), `path_hits_wall` (a 24 px box swept along a
+  drawn corridor's path meets a wall), `path_floating` (part of the path is over
+  neither a room nor the corridor's own segments) and `endpoint_not_in_room`.
+- `skipped_edges`, optional, is exactly the set of loop edges, as listed, that
+  `FloorBuilder` draws no corridor for: a loop corridor whose preferred elbow a
+  body cannot walk is skipped, with no door cut and no other elbow tried.
+  Absent means it is not asserted.
+
+No matrix judges the directory and `scripts/sync-game-contract.sh` does not
+copy it; a reader takes it from the dev tree. Its readers:
+
+- `oracle/isekai_oracle/tests/unit/floors/test_layout_edge_audit.py`, through
+  `tests/helpers/floor_edges.py` — every case's edge offenders, the directory
+  holding exactly these two files, and every `current output` or
+  `post-fix output` document still equal to `generate_layout` plus
+  `room_size` (it prints the expected JSON on a mismatch, which is how a
+  document is regenerated). It ignores `opening_offenders` and
+  `skipped_edges`.
+- `game/tests/test_floor_openings.gd`, through `game/tests/floor_fixtures.gd`
+  — every case's edge offenders, and for `02` the built floor's opening
+  offenders and skipped loop edges. It reads the dev tree through
+  `ContractLoader.contract_dir()`.
+
+A change to either audit edits both readers and this directory in the same
+change.
+
 ## Condition vectors (RFC 0012 B7)
 
 `fixtures/condition_vectors/01_vectors.json` holds the golden cases of the
