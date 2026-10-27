@@ -129,19 +129,6 @@ def _refuses_non_player(actor: str, offer_id: str) -> bool:
     if kind is None:
         return False
     invention_gate.log_withheld_once(invention_gate.SOURCE_OFFER, kind, actor, None)
-    pending = link_service._STATE.pending_offers.get(offer_id)
-    if pending is not None and pending.actor != actor:
-        LOGGER.warning(
-            "offer_owner_mismatch",
-            extra={
-                **get_logging_context(),
-                "actor": actor,
-                "offer_id": offer_id,
-                "owner": pending.actor,
-                "reason": "owner_mismatch",
-            },
-        )
-        return True
     link_service.mark_offer_ready(offer_id, [], actor=actor, exhausted=True)
     return True
 
