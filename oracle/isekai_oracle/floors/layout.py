@@ -82,6 +82,13 @@ def _loop_edges(
     tree_edges: list[tuple[str, str]],
     wanted: int,
 ) -> list[tuple[str, str]]:
+    # `taken` is keyed in string order, not index order, so a tree pair such as
+    # ("room:2", "room:10") is not excluded and can be sampled as a loop edge
+    # over its own tree edge (#864). Correcting the key would shrink the list,
+    # change the sample and the checkpoint draw after it, and move every floor
+    # that sampled no duplicate; dropping a sampled tree pair after the sample
+    # moves nothing else. Nothing replaces it: a duplicate repeats an adjacency,
+    # so no depth, `boss_room` or boss identity depends on it.
     taken = {tuple(sorted(edge)) for edge in tree_edges}
     candidates = [
         (left, right)
@@ -89,7 +96,9 @@ def _loop_edges(
         for right in room_ids[index + 1 :]
         if (left, right) not in taken
     ]
-    return rng.sample(candidates, min(wanted, len(candidates)))
+    sampled = rng.sample(candidates, min(wanted, len(candidates)))
+    tree_pairs = {frozenset(edge) for edge in tree_edges}
+    return [edge for edge in sampled if frozenset(edge) not in tree_pairs]
 
 
 def room_size(seed: int, floor: int, room_id: str, kind: RoomKind) -> tuple[int, int]:
