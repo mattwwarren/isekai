@@ -211,9 +211,10 @@ async def _enqueue_and_schedule(
 
     ``reservation`` is the job's admission hold (#860). From here on this
     function owns it: the scheduled task's done-callback gives it back, and
-    any exit before the hand-off gives it back here. ``BaseException``, not
-    ``Exception``, because the commit is a cancellable await and nothing else
-    would ever reap a leaked hold: the cap would shrink for good.
+    any exit before the hand-off gives it back here. A ``finally`` on a
+    hand-off flag rather than ``except Exception``, because the commit is a
+    cancellable await, a ``CancelledError`` is not an ``Exception``, and
+    nothing else would ever reap a leaked hold: the cap would shrink for good.
     """
     handed_off = False
     try:
