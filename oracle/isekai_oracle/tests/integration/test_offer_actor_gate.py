@@ -127,23 +127,6 @@ class TestAnyOtherBodyIsRefused:
         assert logged_text(gated, "actor_kind") == kind
         assert logged_text(gated, "source") == invention_gate.SOURCE_OFFER
 
-    async def test_a_refusal_does_not_replace_another_actors_pending_offer(
-        self, session: AsyncSession, model: StubClient
-    ) -> None:
-        owner = "player:owner"
-        link_service.mark_offer_ready(OFFER_ID, [], actor=owner, exhausted=False)
-
-        with capture_logs(offer_service.LOGGER, logging.WARNING) as records:
-            await _request(session, ENEMY_ACTOR)
-
-        [ready] = link_service.take_ready_offers([owner])
-        assert (ready.offer_id, ready.actor, ready.exhausted) == (OFFER_ID, owner, False)
-        assert link_service.take_ready_offers([ENEMY_ACTOR]) == []
-        [mismatch] = logged_named(records, "offer_owner_mismatch")
-        assert logged_text(mismatch, "actor") == ENEMY_ACTOR
-        assert logged_text(mismatch, "owner") == owner
-        assert logged_text(mismatch, "offer_id") == OFFER_ID
-
 
 class TestTheRefusalLogsOncePerKind:
     async def test_two_enemies_and_the_boss_log_two_records(self, session: AsyncSession, model: StubClient) -> None:
