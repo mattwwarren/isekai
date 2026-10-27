@@ -18,7 +18,6 @@ const KILLER := "enemy:downer"
 const HELD_TWO := {"held": 2, "unlocked": true, "next_price": 10.0}
 const HELD_TWO_LOCKED := {"held": 2, "unlocked": false, "next_price": 10.0}
 const HELD_FIVE := {"held": 5, "unlocked": true, "next_price": 10.0}
-const VALID_DIR := "%s/fixtures/link_message/valid/%s"
 
 var _arena: Arena
 var _player: PlayerActor
@@ -188,7 +187,10 @@ func test_with_no_slots_one_name_sends_the_one_id_frame() -> void:
 	_let_go(PackedStringArray(["skill:tide"]))
 
 	var frame: Dictionary = _deaths[-1]
-	var captured: Dictionary = _fixture("37_death_keeps_a_skill.json")["payload"]
+	var captured: Dictionary = (
+		ContractFixtures
+		. link_message_fixture(self, "valid", "37_death_keeps_a_skill.json")["payload"]
+	)
 	var keys: Array = frame.keys()
 	var captured_keys: Array = captured.keys()
 	keys.sort()
@@ -291,14 +293,6 @@ func _assert_refused(named: PackedStringArray, bought: bool, what: String) -> vo
 		. override_failure_message("%s stamped a buy" % what)
 		. is_false()
 	)
-
-
-func _fixture(file_name: String) -> Dictionary:
-	var doc: Variant = ContractLoader.read_json(
-		VALID_DIR % [ContractLoader.contract_dir(), file_name]
-	)
-	assert_bool(doc is Dictionary).override_failure_message("unreadable %s" % file_name).is_true()
-	return doc if doc is Dictionary else {}
 
 
 func _seed_slots(actor_id: String) -> void:

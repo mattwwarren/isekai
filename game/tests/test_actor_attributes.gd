@@ -6,13 +6,12 @@ extends GdUnitTestSuite
 # that same store, so the frame and a direct `wis` write never hold two
 # values. Every frame goes through the peer-factory seam against a stub socket.
 #
-# `_connect_link`, `_fixture` and `_deliver` are private copies of
+# `_connect_link` and `_deliver` are private copies of
 # `test_body_slots.gd`'s, kept here deliberately; their promotion into
 # `link_support.gd` is owed to #721.
 
 ## Fixture 16's own actor, so the recorded frame lands on this suite's body.
 const ACTOR := "player:1"
-const VALID_DIR := "%s/fixtures/link_message/valid/%s"
 const ATTRIBUTES_FIXTURE := "16_refresh_with_attributes.json"
 ## Fixture 16's six values, verbatim.
 const FIXTURE_ATTRIBUTES := {
@@ -75,14 +74,14 @@ func test_a_fresh_player_reads_the_neutral_wis() -> void:
 func test_a_refresh_frame_sets_the_actors_attributes_to_the_frames_values() -> void:
 	_connect_link()
 
-	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	_deliver(ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE))
 
 	_assert_attributes(_player, FIXTURE_ATTRIBUTES)
 
 
 func test_a_frame_without_attributes_leaves_the_prior_values() -> void:
 	_connect_link()
-	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	_deliver(ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE))
 
 	_deliver(_refresh_frame(14, FRAME_FLOOR))
 	_deliver(
@@ -101,7 +100,7 @@ func test_a_frame_without_attributes_leaves_the_prior_values() -> void:
 
 func test_a_newer_frame_replaces_the_values() -> void:
 	_connect_link()
-	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	_deliver(ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE))
 
 	_deliver(
 		_refresh_frame(
@@ -116,7 +115,7 @@ func test_a_newer_frame_replaces_the_values() -> void:
 ## the next frame overwrites a direct write.
 func test_there_is_one_wis_the_frame_and_the_setter_write_the_same_store() -> void:
 	_connect_link()
-	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	_deliver(ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE))
 	assert_float(_player.wis).is_equal(28.25)
 
 	_player.wis = 70.0
@@ -169,7 +168,7 @@ func test_a_survival_level_up_still_raises_the_maxima_offline() -> void:
 ## left it.
 func test_a_social_level_up_raises_power_and_lowers_cost_and_leaves_wis_alone() -> void:
 	_connect_link()
-	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	_deliver(ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE))
 	var power_before := {}
 	var cost_before := {}
 	for verb: String in VerbController.SOCIAL_VERBS:
@@ -206,7 +205,7 @@ func test_a_wis_write_before_any_frame_leaves_a_partial_store_that_reads_neutral
 ## the verb against the player, and the will lost is read back.
 func test_social_will_damage_reads_the_frames_wis() -> void:
 	_connect_link()
-	_deliver(_fixture(VALID_DIR, ATTRIBUTES_FIXTURE))
+	_deliver(ContractFixtures.link_message_fixture(self, "valid", ATTRIBUTES_FIXTURE))
 	var spec := _spec("intimidate")
 	var divisor := _player.verb_controller.social_params.wis_divisor
 	_enemy.mana_component.reset()
@@ -368,14 +367,6 @@ func _refresh_frame(seq: int, floor: int, extra := {}) -> Dictionary:
 	var payload := {"floor": floor}
 	payload.merge(extra)
 	return {"type": "refresh", "seq": seq, "payload": payload}
-
-
-func _fixture(dir_format: String, file_name: String) -> Dictionary:
-	var doc: Variant = ContractLoader.read_json(
-		dir_format % [ContractLoader.contract_dir(), file_name]
-	)
-	assert_bool(doc is Dictionary).override_failure_message("unreadable %s" % file_name).is_true()
-	return doc if doc is Dictionary else {}
 
 
 func _deliver(frame: Dictionary) -> void:
