@@ -261,6 +261,15 @@ static func _rooms_run_passes_through(
 ## it routes as an L: one horizontal segment and one vertical. Both elbow orders
 ## are built and the one crossing fewer third-party rooms wins; a tie goes
 ## horizontal-first, so the choice is a function of the graph alone.
+##
+## That one elbow is the only candidate. When a body could not walk it, with its
+## two doors cut and every door already cut, the corridor is skipped (#864): no
+## group, no door, no path, and the edge stays in the document unrouted. The other
+## elbow is never tried, even where it would walk, so no door lands where a stored
+## floor never had one. A loop edge is an extra connection beyond the tree, so a
+## skip strands nobody. Doors only ever open, so a corridor drawn here stays
+## walkable as later edges are processed; a skipped one withholds its doors from
+## them, in array order, still a function of the graph alone.
 static func _route_loop_edges(
 	loop_edges: Array,
 	rects: Dictionary,
@@ -283,17 +292,6 @@ static func _route_loop_edges(
 			chosen = vertical_first
 			first_is_horizontal = false
 
-		# Every placed room, not just this edge's own two: the elbow that crosses
-		# fewest third-party rooms can still arrive inside one — its corner sits at
-		# a room centre whenever the graph is dense enough — and rooms win there
-		# for exactly the reason they win at the endpoints.
-		var blockers := _placed_rects(rects)
-		var group := _new_group(corridors, corridor_group_name(a, b))
-		_add_segment(group, _trim(chosen[0], blockers, first_is_horizontal))
-		_add_segment(group, _trim(chosen[1], blockers, not first_is_horizontal))
-		paths[String(group.name)] = _elbow_path(
-			a_rect.get_center(), b_rect.get_center(), first_is_horizontal
-		)
 		# Rooms whose centres share an axis leave one leg of the elbow with no run:
 		# it sits on a room's centre, so `_side_facing` has no direction to read off
 		# it and answers right. That room names its wall from the long leg instead,
@@ -305,8 +303,51 @@ static func _route_loop_edges(
 		var b_leg: Rect2 = (
 			chosen[1] if _run_length(chosen[1], not first_is_horizontal) > 0.0 else chosen[0]
 		)
-		_open_door(wall_openings, door_gaps, door_sides, group.name, a, _side_facing(a_rect, a_leg))
-		_open_door(wall_openings, door_gaps, door_sides, group.name, b, _side_facing(b_rect, b_leg))
+		var a_side := _side_facing(a_rect, a_leg)
+		var b_side := _side_facing(b_rect, b_leg)
+		var path := _elbow_path(a_rect.get_center(), b_rect.get_center(), first_is_horizontal)
+		var tentative := wall_openings.duplicate()
+		tentative[_wall_opening_key(a, a_side)] = true
+		tentative[_wall_opening_key(b, b_side)] = true
+		if not _walk_clear(path, rects, tentative):
+			continue
+
+		# Every placed room, not just this edge's own two: the elbow that crosses
+		# fewest third-party rooms can still arrive inside one — its corner sits at
+		# a room centre whenever the graph is dense enough — and rooms win there
+		# for exactly the reason they win at the endpoints.
+		var blockers := _placed_rects(rects)
+		var group := _new_group(corridors, corridor_group_name(a, b))
+		_add_segment(group, _trim(chosen[0], blockers, first_is_horizontal))
+		_add_segment(group, _trim(chosen[1], blockers, not first_is_horizontal))
+		paths[String(group.name)] = path
+		_open_door(wall_openings, door_gaps, door_sides, group.name, a, a_side)
+		_open_door(wall_openings, door_gaps, door_sides, group.name, b, b_side)
+
+
+## Whether a `WALK_BOX_PX` box walking `points` leg by leg meets no wall, the
+## walls being every placed room's as `_draw_walls` would cut them from
+## `wall_openings`: the same pieces, the same `swept_box`, and `Rect2.intersects`
+## (a shared border does not count), so the builder and the suites that audit it
+## agree on what a body can walk.
+static func _walk_clear(
+	points: PackedVector2Array, rects: Dictionary, wall_openings: Dictionary
+) -> bool:
+	var thickness := Arena.TILE_PX
+	var door := CORRIDOR_TILES * Arena.TILE_PX
+	var pieces: Array[Rect2] = []
+	for room_id: String in rects:
+		for side: String in SIDE_ORDER:
+			var has_door: bool = wall_openings.has(_wall_opening_key(room_id, side))
+			pieces.append_array(
+				_wall_pieces(rects[room_id], side, thickness, door if has_door else 0.0)
+			)
+	for index in points.size() - 1:
+		var swept := swept_box(points[index], points[index + 1])
+		for piece: Rect2 in pieces:
+			if piece.intersects(swept):
+				return false
+	return true
 
 
 ## How far `segment` runs along its own axis: the width for a horizontal leg, the

@@ -47,23 +47,37 @@ func test_the_play_order_ends_at_the_stairs_on_boss_and_bossless_floors_alike() 
 		assert_bool(doc.has("boss")).is_equal(floor > 0 and floor % 10 == 0)
 
 
+## Every hop of every route is a corridor the builder drew, in either
+## orientation: a route never crosses a loop edge it skipped (#864).
 func test_generated_floor_graph_has_a_route_between_every_play_target() -> void:
 	for floor in [0, 1, 3, 8, 10, 24]:
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 		var built := FloorBuilder.build(doc)
+		var paths: Dictionary = built[FloorBuilder.PATHS_KEY]
 		var ids := FullRunPolicy.run_room_ids(doc)
 		for start_index in ids.size():
 			for goal_index in ids.size():
 				var route := FullRunPolicy.room_route(
-					doc,
-					built["room_centers"],
-					ids[start_index],
-					ids[goal_index],
-					built[FloorBuilder.PATHS_KEY]
+					doc, built["room_centers"], ids[start_index], ids[goal_index], paths
 				)
 				assert_bool(route.size() >= 1).is_true()
 				assert_str(route[0]).is_equal(ids[start_index])
 				assert_str(route.back()).is_equal(ids[goal_index])
+				for hop in route.size() - 1:
+					var a := route[hop]
+					var b := route[hop + 1]
+					(
+						assert_bool(
+							(
+								paths.has(FloorBuilder.corridor_group_name(a, b))
+								or paths.has(FloorBuilder.corridor_group_name(b, a))
+							)
+						)
+						. override_failure_message(
+							"floor %d: %s -> %s has no corridor" % [floor, a, b]
+						)
+						. is_true()
+					)
 		auto_free(built["root"])
 
 
@@ -145,6 +159,22 @@ func test_a_route_never_takes_a_loop_edge_the_builder_skipped() -> void:
 	(
 		assert_array(
 			FullRunPolicy.room_route(doc, centers, "room:5", "room:3", _hand_paths(doc, false))
+		)
+		. is_equal(["room:5", "room:4", "room:0", "room:2", "room:3"])
+	)
+
+
+## The same document on the real builder: its aligned loop edge runs into
+## room:2's doorless left wall, so the builder skips it and the bot goes round.
+func test_the_builder_skips_a_blocked_aligned_loop_edge_and_the_route_goes_round() -> void:
+	var doc := FloorFixtures.make_blocked_aligned_loop_doc()
+	var built := FloorFixtures.build_floor(self, doc)
+	var paths: Dictionary = built[FloorBuilder.PATHS_KEY]
+
+	assert_bool(paths.has(FloorBuilder.corridor_group_name("room:3", "room:5"))).is_false()
+	(
+		assert_array(
+			FullRunPolicy.room_route(doc, built["room_centers"], "room:5", "room:3", paths)
 		)
 		. is_equal(["room:5", "room:4", "room:0", "room:2", "room:3"])
 	)

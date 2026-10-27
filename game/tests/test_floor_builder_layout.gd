@@ -78,7 +78,10 @@ func test_no_two_rooms_overlap() -> void:
 				)
 
 
-func test_every_room_has_a_center_and_every_edge_has_one_corridor_group() -> void:
+## One corridor group per routed edge: every tree edge always, and a loop edge
+## only when a body can walk its preferred elbow (#864), so a fixture can have
+## fewer groups than edges but never more.
+func test_every_room_has_a_center_and_every_routed_edge_has_one_corridor_group() -> void:
 	for path: String in FloorFixtures.floor_fixture_paths():
 		var doc := FloorFixtures.read_doc(path)
 		var built := FloorFixtures.build_floor(self, doc)
@@ -90,11 +93,21 @@ func test_every_room_has_a_center_and_every_edge_has_one_corridor_group() -> voi
 				. is_true()
 			)
 		var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
+		var paths: Dictionary = built[FloorBuilder.PATHS_KEY]
+		var edges: Array = doc["edges"]
 		(
 			assert_int(corridors.get_child_count())
-			. override_failure_message("%s: one corridor group per edge" % path)
-			. is_equal((doc["edges"] as Array).size())
+			. override_failure_message("%s: one corridor group per routed edge" % path)
+			. is_equal(paths.size())
 		)
+		assert_int(paths.size()).is_less_equal(edges.size())
+		for index in mini(edges.size(), (doc["rooms"] as Array).size() - 1):
+			var group_name := FloorBuilder.corridor_group_name(edges[index][0], edges[index][1])
+			(
+				assert_bool(paths.has(group_name))
+				. override_failure_message("%s: tree edge %s was not routed" % [path, group_name])
+				. is_true()
+			)
 
 
 ## An edge whose endpoints are both already placed routes as an elbow: two

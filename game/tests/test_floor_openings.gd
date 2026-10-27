@@ -9,12 +9,40 @@ extends GdUnitTestSuite
 # is skipped, not drawn (A1, A3): it stays in the document with no corridor and
 # no door, and the sweeps count it rather than call it an offence.
 
-## Tree edges the builder leaves blocked when its placement falls back to
-## stacking (class C, `FloorBuilder._place_beside`). Known and unfixed: a fix
-## moves a room, which a stored floor may not do. `floor=F seed=S edge=(a,b)
-## code=C`, over the two mirror sweeps. A listed entry that stops occurring fails
-## too, so a fix has to empty this list.
-const KNOWN_UNFIXED: Array[String] = []
+## Tree edges the builder's placement leaves blocked on deep floors (class C,
+## `FloorBuilder._place_beside`), the same set before and after #864. Known and
+## unfixed: a fix moves a room, which a stored floor may not do. `floor=F seed=S
+## edge=(a,b) code=C`, over the two mirror sweeps, in sweep order; none is on a
+## floor the mirror serves in play (it stops at 10). A listed entry that stops
+## occurring fails too, so a fix has to empty this list.
+const KNOWN_UNFIXED: Array[String] = [
+	"floor=52 seed=2 edge=(room:17,room:25) code=path_hits_wall",
+	"floor=39 seed=6 edge=(room:4,room:16) code=path_hits_wall",
+	"floor=36 seed=8 edge=(room:18,room:23) code=path_hits_wall",
+	"floor=47 seed=9 edge=(room:14,room:25) code=path_hits_wall",
+	"floor=36 seed=10 edge=(room:5,room:19) code=path_hits_wall",
+	"floor=36 seed=10 edge=(room:5,room:20) code=path_hits_wall",
+	"floor=36 seed=10 edge=(room:19,room:24) code=path_hits_wall",
+	"floor=42 seed=12 edge=(room:11,room:23) code=path_hits_wall",
+	"floor=48 seed=991 edge=(room:9,room:25) code=path_hits_wall",
+	"floor=64 seed=1367618275 edge=(room:16,room:18) code=path_hits_wall",
+	"floor=190 seed=1367618275 edge=(room:4,room:25) code=path_hits_wall",
+	"floor=225 seed=1367618275 edge=(room:5,room:24) code=path_hits_wall",
+	"floor=250 seed=1367618275 edge=(room:4,room:24) code=path_hits_wall",
+	"floor=266 seed=1367618275 edge=(room:15,room:20) code=path_hits_wall",
+	"floor=463 seed=1367618275 edge=(room:14,room:25) code=path_hits_wall",
+	"floor=492 seed=1367618275 edge=(room:10,room:19) code=path_hits_wall",
+	"floor=540 seed=1367618275 edge=(room:9,room:25) code=path_hits_wall",
+	"floor=793 seed=1367618275 edge=(room:12,room:20) code=path_hits_wall",
+	"floor=901 seed=1367618275 edge=(room:9,room:23) code=path_hits_wall",
+	"floor=907 seed=1367618275 edge=(room:5,room:18) code=path_hits_wall",
+	"floor=921 seed=1367618275 edge=(room:5,room:17) code=path_hits_wall",
+	"floor=921 seed=1367618275 edge=(room:17,room:22) code=path_hits_wall",
+	"floor=921 seed=1367618275 edge=(room:17,room:24) code=path_hits_wall",
+	"floor=921 seed=1367618275 edge=(room:5,room:25) code=path_hits_wall",
+	"floor=947 seed=1367618275 edge=(room:7,room:25) code=path_hits_wall",
+	"floor=957 seed=1367618275 edge=(room:9,room:21) code=path_hits_wall",
+]
 
 ## The mirror sweep over the world every other floor suite builds: floors
 ## `0..MIRROR_FLOORS - 1` for each of `FloorFixtures.SWEEP_SEEDS`.

@@ -524,14 +524,25 @@ static func _floats(path: PackedVector2Array, rects: Dictionary, own: Array[Rect
 	return false
 
 
+## Borders count: an elbow's two legs meet at the corner on the end edge of
+## each, which `Rect2.has_point` leaves out.
 static func _covered(point: Vector2, rooms: Array, own: Array[Rect2]) -> bool:
 	for rect: Rect2 in rooms:
-		if rect.has_point(point):
+		if _holds(rect, point):
 			return true
 	for rect: Rect2 in own:
-		if rect.has_point(point):
+		if _holds(rect, point):
 			return true
 	return false
+
+
+static func _holds(rect: Rect2, point: Vector2) -> bool:
+	return (
+		point.x >= rect.position.x
+		and point.x <= rect.end.x
+		and point.y >= rect.position.y
+		and point.y <= rect.end.y
+	)
 
 
 ## `door_gap_missing` when the wall `door_sides` names is one unbroken piece,
