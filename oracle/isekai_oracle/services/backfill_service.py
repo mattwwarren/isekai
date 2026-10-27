@@ -35,7 +35,7 @@ from sqlmodel import col
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_death import DeathPayload
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
 from isekai_oracle.floors import fill as floor_fill
@@ -253,7 +253,14 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         malformed_check=_backfill_is_malformed,
     )
     async with invention_service.model_call_semaphore():
-        raw, attempts, transport_error = await invention_service.complete_with_retry(recorder, prompt)
+        # Bounded from slot acquisition (#873): time queued for the slot is not the model hanging.
+        raw, attempts, transport_error = await invention_service.bounded_call(
+            recorder,
+            prompt,
+            invention_service.complete_with_retry,
+            bound=invention_service.aux_job_bound_s(),
+            bound_name=AUX_JOB_BOUND_ERROR_KEY,
+        )
     context = _backfill_job_context(job_id, world, floor, dead_persona_id, attempts)
 
     if raw is None:

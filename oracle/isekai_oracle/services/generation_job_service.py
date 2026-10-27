@@ -39,7 +39,6 @@ retries it.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import json
 import logging
@@ -465,18 +464,17 @@ async def _ask(recorder: RecordingModelClient, prompt: str) -> tuple[str | None,
 
     Only the time after a model-call slot is free counts against the bound:
     queueing behind conversation turns and backfills is not the model hanging.
-    A cancelled attempt writes no ``model_call`` row (the recorder catches
-    ``Exception``, not ``CancelledError``), but it was counted.
+    The attempt the bound cuts is counted and written as one ``timeout``
+    ``model_call`` row (``invention_service.bounded_call``, #873).
     """
-    bound = settings.persona_job_bound_s
     async with invention_service.model_call_semaphore():
-        try:
-            # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
-            raw, attempts, transport_error = await asyncio.wait_for(
-                invention_service.complete_with_retry(recorder, prompt), bound
-            )
-        except TimeoutError:
-            return None, recorder.attempts, f"no reply within persona_job_bound_s ({bound} s)"
+        raw, attempts, transport_error = await invention_service.bounded_call(
+            recorder,
+            prompt,
+            invention_service.complete_with_retry,
+            bound=settings.persona_job_bound_s,
+            bound_name="persona_job_bound_s",
+        )
     return raw, attempts, None if transport_error is None else str(transport_error)
 
 
