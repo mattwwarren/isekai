@@ -239,15 +239,15 @@ the other (#863).
   "Your body is no longer yours"; a verb's break draws it in that verb's colour.
   Flee, extract and betray have the status line but no badge.
 
-**Known finding: a driven body that does not move out of combat.** Out of
-combat, a break's driven body stands still whenever it has nowhere to step: no
-follow target (a self-bleed downing, or a downer that has left), a target
-already inside follow range, or a step blocked by a body. Nothing then advances
-the run clock, so the break never expires and the turns left on the status line
-stop counting down. That frozen count is the clock stall, not a HUD bug. A
-reachable far target gets one step and then the same stall.
-`game/tests/test_break_status.gd` pins this as it stands; those cases invert
-when the stall is fixed. The fix is tracked in #871.
+**Resolved finding: a driven body that did not move out of combat (#871).** Out
+of combat a break's driven body stood still whenever it had nowhere to step (no
+follow target, a target already inside follow range, a step blocked by a body),
+and nothing advanced the run clock, so the break never expired and the turns
+left on the status line stopped counting down. A player's break now ends as soon
+as no hostile is in reach, on the next authority physics frame, without the
+clock; in a fight the broken turn is still passed, so the deadline stays
+reachable. A downing from the body's own mana self-bleed no longer hijacks at
+all. `game/tests/test_break_status.gd` and `test_downed_break.gd` cover both.
 
 ## Evidence matrix
 
@@ -263,7 +263,7 @@ capture or explicit statement that capture is still pending.
 | Taunt card (D-TAUNT, #395) | One card per body per run naming the boss, held behind every other modal, body frozen while it plays, never shown to scripted or bot bodies | `test_taunt_card.gd`, `test_oracle_link.gd`, `test_oracle_link_refresh.gd`, `test_play_driver_capture.gd` | [2026-09-29 `--taunt-frame` capture](2026-09-29-taunt-card.md) | Automated pass; listen-server capture done; live-oracle and remote-client capture pending |
 | Account screen and named floor (RFC 0010 B2, #535) | The account offered once per rotation per body in the hub, waiting behind every other modal, dismissed by any press from its first frame, body frozen while it is up, never shown to a scripted or non-answering bot body; a floor's name beside its number on four surfaces, unnamed floors unchanged | `test_run_account.gd`, `test_account_screen.gd`, `test_oracle_link_account.gd`, `test_floor_names.gd`, `test_full_run_bot_account.gd`, `test_game_bootstrap_account.gd`, `test_play_driver_account.gd`, `test_offline_record_parity.py` | [2026-10-12 `--account-frame` / `--floor-name` capture](2026-10-12-account-screen-and-named-floor.md) | Automated pass; listen-server capture done; live-oracle, remote-client and guest-reconnect capture pending |
 | Mist dissolve (D-OVERKILL, #801) | An ordinary hostile one-shot from full HP at overkill 3.0 or more breaks into drifting motes over a 600 ms fade on every drawing peer; a boss, a persona-backed body, a hazard kill, a damaged body, a below-threshold kill and a player never mist; the death frame, XP, dead-spawn record, clock and turn queue are unchanged | `test_killing_blow.gd`, `test_mist_dissolve.gd`, `test_networking_mist.gd`, `test_play_driver_capture.gd` | [2026-10-24 `--kill-enemy-overkill` capture](2026-10-24-mist-death.md) | Automated pass; listen-server capture done; remote-client capture pending |
-| Break status and hijack legibility (D-SOCIAL, D-RATCHET, #863) | A broken player sees `Not your move: <cause> — <state> — <N> turns left` for every break state, ending on the tick the break ends; a hijack's badge is orange and its banner reads "Your body is no longer yours", never "NPC follows you"; a verb's break keeps its verb's colour. A driven body out of combat with nowhere to step stalls the run clock (pinned, fix tracked in #871) | `test_break_status.gd`, `test_break_legibility.gd`, `test_downed_break.gd` | Hijack screencast with the status line visible | Automated pass; capture pending; stall fix pending (#871) |
+| Break status and hijack legibility (D-SOCIAL, D-RATCHET, #863) | A broken player sees `Not your move: <cause> — <state> — <N> turns left` for every break state, ending on the tick the break ends; a hijack's badge is orange and its banner reads "Your body is no longer yours", never "NPC follows you"; a verb's break keeps its verb's colour. A player's break ends as soon as no hostile is in reach, so a driven body out of combat no longer stalls the run clock (#871) | `test_break_status.gd`, `test_break_legibility.gd`, `test_downed_break.gd` | Hijack screencast with the status line visible | Automated pass; capture pending |
 
 The old round-3 analog-stick image is historical evidence only. If a new
 capture disagrees with this matrix, first record the build commit and package
