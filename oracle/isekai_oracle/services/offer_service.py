@@ -63,6 +63,11 @@ from isekai_oracle.services import (
 
 LOGGER = logging.getLogger(__name__)
 
+
+class OfferOwnerMismatchError(ValueError):
+    """A request named an offer already owned by another actor."""
+
+
 TOP_K_MOTIFS = MAX_OFFER_CANDIDATES
 """How many candidates one level-up may invent. Aliases the wire contract's own
 cap (``contract/schema/link_message.json``): a menu the player reads at a
@@ -141,7 +146,7 @@ def _refuses_non_player(actor: str, offer_id: str) -> bool:
                 "reason": "owner_mismatch",
             },
         )
-        return True
+        raise OfferOwnerMismatchError
     link_service.mark_offer_ready(offer_id, [], actor=actor, exhausted=True)
     return True
 
@@ -151,7 +156,8 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
 
     A player is the only actor served (#879). Any other actor is refused before
     the first read and answered exhausted (``_refuses_non_player``), so this
-    boundary does not depend on the sender being trusted.
+    boundary does not depend on the sender being trusted. A non-player that
+    names another actor's pending offer is rejected instead of replacing it.
 
     Safe to repeat. A second request for an ``offer_id`` that already has rows
     re-collects those rows rather than inventing a second set, which is what
