@@ -10,6 +10,9 @@ and nothing else on the wire carries that link.
 The same two questions are asked of a third id space, ``enemy:miniboss:<event_id>``:
 whether a social verb bested floor five's bravest (D-TAUNT), and which floor
 event the bravest stood for.
+
+One more question reads the same prefixes: which bodies may call the model for
+a skill at all (``invention_withheld_kind``, #869) -- only a player and the boss.
 """
 
 from __future__ import annotations
@@ -39,6 +42,26 @@ MINIBOSS_ACTOR_PREFIX = "enemy:miniboss:"
 """Mirrors ``game/floors/floor_spawner.gd``'s own: the bravest is ``enemy:miniboss:<event_id>``."""
 ENEMY_ACTOR_PREFIX = "enemy:"
 """Mirrors ``game/floors/floor_spawner.gd``'s own: hostile bodies are ``enemy:<...>``."""
+BOSS_ACTOR_ID = "enemy:boss"
+"""Mirrors ``game/floors/floor_spawner.gd``'s own ``BOSS_ACTOR_ID``: the one hostile that invents skills (#869)."""
+UNIDENTIFIED_ACTOR_PREFIX = "actor:"
+"""Mirrors ``game/actors/actor.gd`` ``_ready()``: a body that reaches the tree without an ``actor_id``
+is named ``actor:<instance_id>``. It is an unidentified body."""
+
+# The kinds ``invention_withheld_kind`` returns: a closed set of five, so its once-per-kind log is bounded.
+ACTOR_KIND_MINIBOSS = "miniboss"
+ACTOR_KIND_ENEMY = "enemy"
+ACTOR_KIND_NPC = "npc"
+ACTOR_KIND_UNIDENTIFIED = "unidentified"
+ACTOR_KIND_OTHER = "other"
+
+_WITHHELD_PREFIX_KINDS = (
+    # The miniboss before the generic enemy prefix: ``enemy:miniboss:`` sits under ``enemy:``.
+    (MINIBOSS_ACTOR_PREFIX, ACTOR_KIND_MINIBOSS),
+    (ENEMY_ACTOR_PREFIX, ACTOR_KIND_ENEMY),
+    (NPC_ACTOR_PREFIX, ACTOR_KIND_NPC),
+    (UNIDENTIFIED_ACTOR_PREFIX, ACTOR_KIND_UNIDENTIFIED),
+)
 
 
 def learns_by_watching(actor: str) -> bool:
@@ -61,6 +84,33 @@ def is_hostile_or_npc(actor: str) -> bool:
     NPC's habits becoming one.
     """
     return actor.startswith((ENEMY_ACTOR_PREFIX, NPC_ACTOR_PREFIX))
+
+
+def invention_withheld_kind(actor: str) -> str | None:
+    """``None`` when ``actor`` may call the model for a skill; otherwise the kind of id that may not.
+
+    An ALLOWLIST that fails closed (#869): only ``player:<peer>`` (a non-empty
+    peer part) and exactly ``enemy:boss`` may, by any path: a tracker crossing,
+    an evolution or a teaching. Everything else is refused, including an id the
+    oracle has never seen. Not ``is_hostile_or_npc``, which is a denylist on
+    purpose for its own readers (the miner and the window trim, D-NPC / #773)
+    and would admit every id it does not list. Production ids are NOT always
+    prefixed: ``game/actors/actor.gd`` ``_ready()`` names a body that reached
+    the tree without an id ``actor:<instance_id>``, an unidentified body that
+    must not invent. The boss is an exact match (``enemy:boss:2`` is an enemy),
+    and a player id is matched as sent, with no case-folding or trimming.
+
+    The result is the once-per-kind log key, a closed set: miniboss, enemy,
+    npc, unidentified, other.
+    """
+    if actor == BOSS_ACTOR_ID:
+        return None
+    if actor.startswith(PLAYER_ACTOR_PREFIX) and len(actor) > len(PLAYER_ACTOR_PREFIX):
+        return None
+    for prefix, kind in _WITHHELD_PREFIX_KINDS:
+        if actor.startswith(prefix):
+            return kind
+    return ACTOR_KIND_OTHER
 
 
 def detect_taught_break(event: Event) -> SocialBreakState | None:

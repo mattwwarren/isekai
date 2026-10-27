@@ -7,13 +7,14 @@ Integration rather than unit because every step is a write:
 from __future__ import annotations
 
 import logging
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.invention import service as invention_service
+from isekai_oracle.contract.event import Event
+from isekai_oracle.domain import social
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service, skill_service
@@ -31,10 +32,31 @@ from isekai_oracle.tests.integration.link_service.conftest import (
 )
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
+PLAYER = "player:replay"
+"""The recorded stream's own actor is the bare ``player``, which the invention gate refuses (#869).
+
+The fixture files stay as recorded (their other readers pin the literal), so
+this suite plays the stream as a real player id instead.
+"""
+RECORDED_ACTOR = "player"
+
+
+def _replay_events() -> list[Event]:
+    """The recorded stream, played by ``PLAYER``; observers (``npc:boss-1``) stay as recorded."""
+    return [event.model_copy(update={"actor": PLAYER}) for event in mining_events()]
+
 
 def _expected_crossing_pairs() -> list[tuple[str, str]]:
-    """The recorded stream's crossings as ``(actor, motif_id)``, in replay order."""
-    return [(str(doc["actor"]), str(doc["motif_id"])) for doc in expected_crossings()]
+    """The replayed stream's crossings as ``(actor, motif_id)``, in replay order."""
+    return [
+        (PLAYER if doc["actor"] == RECORDED_ACTOR else str(doc["actor"]), str(doc["motif_id"]))
+        for doc in expected_crossings()
+    ]
+
+
+def _invented_pairs() -> list[tuple[str, str]]:
+    """``_expected_crossing_pairs`` less the crossings whose actor may not invent (``npc:boss-1``'s, #869)."""
+    return [pair for pair in _expected_crossing_pairs() if social.invention_withheld_kind(pair[0]) is None]
 
 
 class TestCrossingSkipsHeldMotif:
@@ -49,25 +71,14 @@ class TestCrossingSkipsHeldMotif:
 
         monkeypatch.setattr(credit_service, "on_floor_entered", no_floor_entered)
 
-    @pytest.fixture
-    def enqueued(self, monkeypatch: pytest.MonkeyPatch) -> list[MotifCrossing]:
-        recorded: list[MotifCrossing] = []
-
-        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
-            recorded.append(crossing)
-            return uuid4()
-
-        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
-        return recorded
-
     async def test_a_recorded_sequence_enqueues_every_crossing_when_nothing_is_held(
         self, session: AsyncSession, configured_engine: MotifEngine, enqueued: list[MotifCrossing]
     ) -> None:
         assert configured_engine is not None
 
-        await link_service.ingest_events(session, mining_events())
+        await link_service.ingest_events(session, _replay_events())
 
-        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == _expected_crossing_pairs()
+        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == _invented_pairs()
 
     async def test_a_recorded_sequence_skips_the_crossing_on_a_held_motif(
         self,
@@ -77,15 +88,13 @@ class TestCrossingSkipsHeldMotif:
         grant_skill: GrantSkillFactory,
     ) -> None:
         assert configured_engine is not None
-        await grant_skill("player", motif_id=CROWD)
+        await grant_skill(PLAYER, motif_id=CROWD)
 
-        await link_service.ingest_events(session, mining_events())
+        await link_service.ingest_events(session, _replay_events())
 
-        # Held is per actor: npc:boss-1 holds nothing, so its crossing on the same motif still enqueues.
-        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == [
-            ("player", "parry_then_strike"),
-            ("npc:boss-1", CROWD),
-        ]
+        # npc:boss-1's crossing on the same motif enqueues nothing either, but not because it is
+        # held: npc:boss-1 holds nothing, and the invention gate refuses it first (#869).
+        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == [(PLAYER, "parry_then_strike")]
 
     async def test_holding_a_different_motif_skips_nothing(
         self,
@@ -95,11 +104,11 @@ class TestCrossingSkipsHeldMotif:
         grant_skill: GrantSkillFactory,
     ) -> None:
         assert configured_engine is not None
-        await grant_skill("player", motif_id=FREQUENCY_MOTIF)
+        await grant_skill(PLAYER, motif_id=FREQUENCY_MOTIF)
 
-        await link_service.ingest_events(session, mining_events())
+        await link_service.ingest_events(session, _replay_events())
 
-        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == _expected_crossing_pairs()
+        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == _invented_pairs()
 
     async def test_a_skipped_crossing_is_logged_with_actor_and_motif(
         self,
@@ -109,21 +118,22 @@ class TestCrossingSkipsHeldMotif:
         grant_skill: GrantSkillFactory,
     ) -> None:
         assert configured_engine is not None
-        await grant_skill("player", motif_id=CROWD)
+        await grant_skill(PLAYER, motif_id=CROWD)
 
         with capture_logs(link_service.LOGGER, logging.INFO) as records:
-            await link_service.ingest_events(session, mining_events())
+            await link_service.ingest_events(session, _replay_events())
 
         [skipped] = logged_named(records, LINK_CROSSING_SKIPPED_HELD)
         assert skipped.levelno == logging.INFO
-        assert logged_text(skipped, "actor") == "player"
+        assert logged_text(skipped, "actor") == PLAYER
         assert logged_text(skipped, "motif_id") == CROWD
         assert logged_number(skipped, "score") > 0
         assert logged_text(skipped, "reason") == LINK_CROSSING_SKIP_REASON_HELD_MOTIF
         [ingested] = logged_named(records, "link_events_ingested")
         assert logged_number(ingested, "crossings") == len(_expected_crossing_pairs())
-        assert logged_number(ingested, "crossings_skipped") == 1
-        assert len(enqueued) == len(_expected_crossing_pairs()) - 1
+        # Two skipped: the held crossing, and npc:boss-1's, which the invention gate refused (#869).
+        assert logged_number(ingested, "crossings_skipped") == 2
+        assert len(enqueued) == len(_invented_pairs()) - 1
 
     async def test_a_skipped_crossing_does_not_re_fire_on_the_next_hits(
         self,
@@ -228,7 +238,8 @@ class TestCrossingSkipsHeldMotif:
 
         monkeypatch.setattr(skill_service, "held_motif_ids", spy)
 
-        await link_service.ingest_events(session, mining_events())
+        await link_service.ingest_events(session, _replay_events())
 
-        assert sorted(read_for) == ["npc:boss-1", "player"]
-        assert len(enqueued) == len(_expected_crossing_pairs())
+        # npc:boss-1 crossed too, but the invention gate refuses it before any held read (#869).
+        assert sorted(read_for) == [PLAYER]
+        assert len(enqueued) == len(_invented_pairs())
