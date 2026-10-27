@@ -12,7 +12,13 @@ from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.domain import social
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention_actors import ADMITTED_ACTORS, REFUSED_ACTORS, WITHHELD_KINDS
+from isekai_oracle.tests.helpers.invention_actors import (
+    ADMITTED_ACTORS,
+    OFFER_ADMITTED_ACTORS,
+    OFFER_REFUSED_ACTORS,
+    REFUSED_ACTORS,
+    WITHHELD_KINDS,
+)
 
 NPC_TARGET = "npc:persona:1:0"
 
@@ -239,3 +245,28 @@ class TestInventionWithheldKind:
 
         assert kinds == closed
         assert set(WITHHELD_KINDS) == closed
+
+
+class TestOfferWithheldKind:
+    """The level-up offer admits ``player:<peer>`` only: the invention allowlist less the boss (#879)."""
+
+    @pytest.mark.parametrize("actor", OFFER_ADMITTED_ACTORS)
+    def test_a_player_may_ask_for_an_offer(self, actor: str) -> None:
+        assert social.offer_withheld_kind(actor) is None
+
+    def test_the_boss_is_refused_as_its_own_kind(self) -> None:
+        assert social.offer_withheld_kind("enemy:boss") == "boss"
+        assert social.ACTOR_KIND_BOSS == "boss"
+
+    @pytest.mark.parametrize(("kind", "actor"), [("boss", "enemy:boss"), *REFUSED_ACTORS])
+    def test_every_other_id_is_refused_with_its_kind(self, kind: str, actor: str) -> None:
+        """Over ``REFUSED_ACTORS``, ``""`` included: only the pure predicate ever sees the empty id."""
+        assert social.offer_withheld_kind(actor) == kind
+
+    def test_an_enemy_boss_lookalike_is_an_enemy(self) -> None:
+        assert social.offer_withheld_kind("enemy:boss:2") == social.ACTOR_KIND_ENEMY
+
+    def test_the_kinds_are_the_invention_five_plus_boss(self) -> None:
+        kinds = {social.offer_withheld_kind(actor) for _, actor in OFFER_REFUSED_ACTORS}
+
+        assert kinds == set(WITHHELD_KINDS) | {social.ACTOR_KIND_BOSS}

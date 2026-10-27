@@ -1982,6 +1982,24 @@ class TestOfferFrames:
         assert [frame["payload"]["exhausted"] for frame in offers] == [True]
         assert offers[0]["payload"]["candidates"] == []
 
+    async def test_an_offer_request_from_a_non_player_is_answered_exhausted_through_the_real_gate(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession
+    ) -> None:
+        """#879: the real ``request_offer`` refuses an enemy and the game gets the exhausted frame it falls back on."""
+        refused = "enemy:room:1:0:0"
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._request_frame(1, refused, "offer:link-gate-1"))
+            ack = await socket.receive_json()
+            reply = await socket.receive_json()
+
+        assert ack["type"] == "ack"
+        assert reply["type"] == "offer"
+        assert reply["payload"]["offer_id"] == "offer:link-gate-1"
+        assert reply["payload"]["exhausted"] is True
+        assert reply["payload"]["candidates"] == []
+        assert await _offer_job_ids(session, "offer:link-gate-1") == []
+
     async def test_a_ready_offer_is_not_delivered_twice(
         self, open_link: Callable[..., LinkSocket], actor: str
     ) -> None:

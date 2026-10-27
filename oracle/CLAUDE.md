@@ -443,22 +443,26 @@ other non-invention kinds), behind those too. Reorder only: no slot is
 reserved for offers.
 
 Non-player invention work is bounded twice (#860). First, every invention job
-of a non-`player:` actor (an NPC's, an enemy's, the boss's; an offer candidate
-of a non-player included) waits at `SlotPriority.BACKGROUND`, which never ages
-into rank 0, so a live player offer always outranks it; it ties with a fresh
-default waiter by arrival. `invention.service._slot_priority` decides, from
+of a non-`player:` actor (an NPC's, an enemy's, the boss's) waits at
+`SlotPriority.BACKGROUND`, which never ages into rank 0, so a live player offer
+always outranks it; it ties with a fresh default waiter by arrival. No offer
+candidate is a non-player's: since #879 `offer_service.request_offer` refuses
+any actor but `player:<peer>` (the boss too, which never levels up) before it
+builds a candidate, so an offer's jobs are always a player's. `invention.service._slot_priority` decides, from
 the actor first. Second, `invention/admission.py` caps such jobs before their
 row exists, with three settings read at call time and counted **per process**
 (each replica keeps its own counters): `ORACLE_MAX_BACKGROUND_JOBS` (default
 6) unfinished jobs in all, `ORACLE_MAX_JOBS_PER_ACTOR` (default 2) per actor,
 and `ORACLE_MAX_JOBS_PER_CROSSING` (default 2) per actor within one fan-out
-group: one `link_service.ingest_events` call's crossings, or one offer's
+group: one `link_service.ingest_events` call's crossings, or, for a producer
+that sets `offer_id` on a non-player's crossings directly, one offer's
 candidates (grouped by `offer_id`). The caps cover non-player invention jobs
 only; `player:` jobs are never counted and never shed, because the game already
 bounds a player to one live offer of three candidates and shedding a player's
-offer is worse than making it wait. A non-player offer's three candidates
-exceed the per-crossing default of 2, so its third candidate is always shed as
-`crossing_cap`. A job past a cap is shed: no `invention_job` row is written,
+offer is worse than making it wait. Three non-player candidates grouped by
+one `offer_id` would exceed the per-crossing default of 2 and shed the third as
+`crossing_cap`; the offer path never produces them (#879), and the tests drive
+that grouping through `invention_service.enqueue`. A job past a cap is shed: no `invention_job` row is written,
 `invention_job_shed` is logged at WARNING by `isekai_oracle.invention.admission`
 (`actor`, `motif_id`, `kind`, `reason`, `group`, `depth`, `limit`), and one
 `activity_log` row is committed on the producer's own session before
@@ -481,9 +485,17 @@ extreme load; before it, any NPC crossing can be shed. This is unlike
 `link_crossing_skipped_held`, which loses nothing because the actor already
 holds the skill. A shed evolution is safe: it is admitted before the
 `evolved_at` stamp, so the door stays open and later credit queues it again
-(each shed fire writes another audit row). A shed teaching returns `None`, and
-a shed offer candidate is left out of the offer, which answers `exhausted` if
-none remain.
+(each shed fire writes another audit row). A shed teaching returns `None`.
+`offer_service.request_offer` still leaves a shed candidate out of the offer
+(answering `exhausted` if none remain) as defence in depth, but a player's jobs
+are never shed, so it does not fire.
+
+A refused offer (#879): a `request_offer` for any actor but `player:<peer>`
+(`social.offer_withheld_kind`, the invention allowlist less the boss) enqueues
+nothing and starts no collection. It is answered with an empty `exhausted`
+offer through `link_service.mark_offer_ready`, which the game releases before
+falling back to canned upgrades, and logs `invention_gated` once per kind
+(`source` `offer`, kinds the five above plus `boss`).
 
 The one setting is both the offer collection deadline (`offer_service._collect`)
 and that aging window. Raised to 300 s, a fresh offer outranks default waiters

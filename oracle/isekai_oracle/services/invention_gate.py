@@ -2,12 +2,14 @@
 
 Only a player body and exactly the boss call the model for a skill
 (``domain.social.invention_withheld_kind``, an allowlist that fails closed).
-Three paths ask that question, each in its own service: a tracker crossing
-(``link_service``), an evolution (``skill_service``) and a teaching
-(``teaching_service``). A refused body is not an error, and refusals are
-frequent -- every enemy that crosses a motif is one -- so each path logs only
-the first refusal of each kind of id, and this module holds what it has
-already logged.
+Four paths ask it, each in its own service: a tracker crossing
+(``link_service``), an evolution (``skill_service``), a teaching
+(``teaching_service``) and a level-up offer (``offer_service``, #879). The
+offer asks a stricter form (``domain.social.offer_withheld_kind``): it admits a
+player only, so the boss is refused there too, as a sixth kind. A refused body
+is not an error, and refusals are frequent -- every enemy that crosses a motif
+is one -- so each path logs only the first refusal of each kind of id, and this
+module holds what it has already logged.
 
 Its own leaf module, because neither neighbour can hold it: ``link_service``
 imports ``skill_service`` and ``teaching_service``, so state kept there would
@@ -18,8 +20,8 @@ The dedupe set is process-lifetime, like ``link_service``'s own state, and is
 cleared only through ``link_service.reset()``, which has no production caller:
 that coupling is what lets the integration suite's autouse
 ``quiet_refresh_state`` fixture isolate it with no fixture of its own. So at
-most fifteen lines a process (three sources, five kinds), and each logs again
-after a restart.
+most twenty-one lines a process (three sources of five kinds, plus the
+offer's six), and each logs again after a restart.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ REASON_ACTOR_KIND = "actor_kind"
 SOURCE_CROSSING = "crossing"
 SOURCE_EVOLUTION = "evolution"
 SOURCE_TEACHING = "teaching"
+SOURCE_OFFER = "offer"
 
 _logged: set[tuple[str, str]] = set()
 """Every ``(source, kind)`` already logged: keyed by path too, so one path's line cannot hide another's."""

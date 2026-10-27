@@ -13,6 +13,8 @@ event the bravest stood for.
 
 One more question reads the same prefixes: which bodies may call the model for
 a skill at all (``invention_withheld_kind``, #869) -- only a player and the boss.
+A level-up offer asks it a stricter way (``offer_withheld_kind``, #879): only a
+player levels up, so the boss is refused there.
 """
 
 from __future__ import annotations
@@ -49,11 +51,13 @@ UNIDENTIFIED_ACTOR_PREFIX = "actor:"
 is named ``actor:<instance_id>``. It is an unidentified body."""
 
 # The kinds ``invention_withheld_kind`` returns: a closed set of five, so its once-per-kind log is bounded.
+# ``offer_withheld_kind`` adds ``boss`` to it: a closed set of six.
 ACTOR_KIND_MINIBOSS = "miniboss"
 ACTOR_KIND_ENEMY = "enemy"
 ACTOR_KIND_NPC = "npc"
 ACTOR_KIND_UNIDENTIFIED = "unidentified"
 ACTOR_KIND_OTHER = "other"
+ACTOR_KIND_BOSS = "boss"
 
 _WITHHELD_PREFIX_KINDS = (
     # The miniboss before the generic enemy prefix: ``enemy:miniboss:`` sits under ``enemy:``.
@@ -116,6 +120,24 @@ def invention_withheld_kind(actor: str) -> str | None:
         if actor.startswith(prefix):
             return kind
     return ACTOR_KIND_OTHER
+
+
+def offer_withheld_kind(actor: str) -> str | None:
+    """``None`` when ``actor`` may ask for a level-up offer; otherwise the kind of id that may not (#879).
+
+    ``invention_withheld_kind`` less the boss: the boss may invent a skill, but
+    it never levels up, so an offer asked for in its name is a fault, and is
+    its own kind, ``boss``, apart from the five ``invention_withheld_kind``
+    returns. That leaves ``player:<peer>`` (a non-empty peer part) as the only
+    admitted shape, on the same fail-closed allowlist rather than a second
+    spelling of it.
+
+    The result is the once-per-kind log key, a closed set: miniboss, enemy,
+    npc, unidentified, other, boss.
+    """
+    if actor == BOSS_ACTOR_ID:
+        return ACTOR_KIND_BOSS
+    return invention_withheld_kind(actor)
 
 
 def detect_taught_break(event: Event) -> SocialBreakState | None:

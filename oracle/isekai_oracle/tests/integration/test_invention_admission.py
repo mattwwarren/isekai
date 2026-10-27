@@ -7,6 +7,11 @@ capped before its row exists: a shed job has no ``invention_job`` row, logs
 ``invention_job_shed`` and leaves one ``activity_log`` row, committed on the
 producer's own session. ``player:`` jobs are exempt from every cap.
 
+Only a player asks for an offer (#879): ``offer_service.request_offer`` refuses
+any other actor, so a non-player offer's candidates are driven here through
+``invention_service.enqueue`` directly, the producer the cap and the priority
+live in, with ``offer_id`` set as the offer path sets it.
+
 The caps are tested at ``invention.service.enqueue`` and its two siblings, not
 through ``link_service``, so they hold whatever #869's gate lets through.
 
@@ -16,6 +21,7 @@ D-LLM: every client below is a stub. No test reaches a model.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections import Counter
 from collections.abc import Callable
@@ -34,7 +40,7 @@ from isekai_oracle.invention.admission import JobShedError, ShedReason
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.services import offer_service
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
     GATE_TIMEOUT_S,
@@ -48,7 +54,7 @@ from isekai_oracle.tests.helpers.invention import (
     make_crossing,
     valid_response,
 )
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.support.credit import _fire
 from isekai_oracle.tests.integration.support.invention import (
     npc,
@@ -156,19 +162,19 @@ class TestOfferAheadOfBackground:
             await _release_all([*holders, *queued, offer_client])
 
     @pytest.mark.asyncio
-    async def test_a_non_player_offer_candidate_waits_at_background(
-        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_a_non_player_offer_candidate_waits_at_background(self, session: AsyncSession) -> None:
+        """Driven at ``enqueue``: ``request_offer`` refuses a non-player (#879), so only a direct call reaches this."""
         semaphore = invention_service.model_call_semaphore()
         holders = [_gated(f"npc-{name}") for name in "ab"]
-        offer_client = _serve(monkeypatch, _gated("offer"))
+        offer_client = _gated("offer")
         seer = npc("seer")
 
         try:
             for name, client in zip("ab", holders, strict=True):
                 await park_invention(session, client, npc(name))
-            await track_motif(session, seer, DODGE_THEN_STRIKE, 9.0)
-            await offer_service.request_offer(session, actor=seer, level=4, offer_id="offer:npc", prefetch=False)
+            await invention_service.enqueue(
+                session, make_crossing(actor=seer, motif_id=DODGE_THEN_STRIKE, offer_id="offer:npc"), offer_client
+            )
             await _wait_until(lambda: semaphore.waiting == 1)
 
             assert semaphore.waiting_at(SlotPriority.OFFER) == 0
@@ -180,16 +186,21 @@ class TestOfferAheadOfBackground:
     async def test_a_non_player_offers_third_candidate_is_shed_as_crossing_cap(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The per-crossing default of 2 is under the offer's 3 candidates, which share the offer id as group."""
+        """The per-crossing default of 2 is under the offer's 3 candidates, which share the offer id as group.
+
+        Driven at ``enqueue`` for the same reason as above: the group is the crossing's ``offer_id``.
+        """
         monkeypatch.setattr(settings, "oracle_max_jobs_per_actor", 6)
-        offer_client = _serve(monkeypatch, _gated("offer"))
+        offer_client = _gated("offer")
         seer = npc("seer")
 
         try:
-            for motif_id, score in ((DODGE_THEN_STRIKE, 9.0), (PARRY_THEN_STRIKE, 7.0), (CROWD_INTIMIDATE, 5.0)):
-                await track_motif(session, seer, motif_id, score)
             with capture_logs(admission.LOGGER, logging.WARNING) as records:
-                await offer_service.request_offer(session, actor=seer, level=4, offer_id="offer:three", prefetch=False)
+                for motif_id in (DODGE_THEN_STRIKE, PARRY_THEN_STRIKE, CROWD_INTIMIDATE):
+                    with contextlib.suppress(JobShedError):
+                        await invention_service.enqueue(
+                            session, make_crossing(actor=seer, motif_id=motif_id, offer_id="offer:three"), offer_client
+                        )
 
             [shed] = logged_named(records, "invention_job_shed")
             assert logged_text(shed, "reason") == ShedReason.CROSSING_CAP.value
@@ -200,35 +211,6 @@ class TestOfferAheadOfBackground:
             assert await _job_rows(session) == 2
         finally:
             await _release_all([offer_client])
-
-    @pytest.mark.asyncio
-    async def test_an_offer_whose_every_candidate_is_shed_answers_exhausted(
-        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(settings, "oracle_max_jobs_per_actor", 1)
-        holder = _gated("holder")
-        offer_client = _serve(monkeypatch, _gated("offer"))
-        seer = npc("seer")
-
-        try:
-            await park_invention(session, holder, seer)
-            await track_motif(session, seer, DODGE_THEN_STRIKE, 9.0)
-            await track_motif(session, seer, PARRY_THEN_STRIKE, 7.0)
-            with capture_logs(offer_service.LOGGER, logging.INFO) as records:
-                await offer_service.request_offer(session, actor=seer, level=4, offer_id="offer:shed", prefetch=False)
-                await offer_service.drain_offers()
-
-            [requested] = logged_named(records, "offer_requested")
-            assert logged_number(requested, "candidates") == 0
-            delivered = link_service.take_ready_offers([seer])
-            assert [(ready.offer_id, ready.candidates, ready.exhausted) for ready in delivered] == [
-                ("offer:shed", (), True)
-            ]
-            rows = await shed_rows(session_maker)
-            assert [row.details["reason"] for row in rows] == [ShedReason.ACTOR_CAP.value] * 2
-            assert offer_client.calls == 0
-        finally:
-            await _release_all([holder, offer_client])
 
 
 class TestCaps:
