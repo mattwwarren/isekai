@@ -346,16 +346,34 @@ async def _finish(
     does the same two things and differs only in which event it names -- and a
     claim lost during any of them is the same warning.
     """
-    landed = await job_runner.finish(
-        session,
-        BackfillJob,
-        terminal,
-        context,
-        job_runner.FinishConfig(_TERMINAL_EVENTS, "backfill_job_claim_lost", LOGGER),
+    if audit is None:
+        await job_runner.finish(
+            session,
+            BackfillJob,
+            terminal,
+            context,
+            job_runner.FinishConfig(_TERMINAL_EVENTS, "backfill_job_claim_lost", LOGGER),
+        )
+        return
+
+    result = await session.execute(
+        update(BackfillJob)
+        .where(col(BackfillJob.id) == terminal.job_id, col(BackfillJob.status) == JobStatus.RUNNING)
+        .values(
+            status=terminal.status,
+            error=terminal.error,
+            attempts=terminal.attempts,
+            response_json=terminal.response_json,
+            new_persona_id=terminal.new_persona_id,
+        )
     )
-    if landed and audit is not None:
+    if result.rowcount == 1:
         session.add(audit)
-        await session.commit()
+    await session.commit()
+    if result.rowcount != 1:
+        LOGGER.warning("backfill_job_claim_lost", extra=context)
+    else:
+        LOGGER.info(_TERMINAL_EVENTS[terminal.status], extra=context)
 
 
 _TERMINAL_EVENTS = {

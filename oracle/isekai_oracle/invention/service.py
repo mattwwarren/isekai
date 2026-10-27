@@ -35,7 +35,7 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Provenance, Skill
-from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
@@ -1196,7 +1196,7 @@ def aux_job_bound_transition_audit(
             "kind": kind.value,
             "prior_status": "running",
             "next_status": "failed",
-            "bound_name": "aux_job_bound_s",
+            "bound_name": AUX_JOB_BOUND_ERROR_KEY,
             "bound_s": bound,
             "attempt": attempts,
             "timestamp": timestamp.isoformat(),
