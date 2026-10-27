@@ -312,8 +312,16 @@ class TestRatioBlock:
         assert isinstance(block["numerator"], int)
 
     def test_the_diagnostic_line_is_the_e1_sample_size(self) -> None:
+        tree = ast.parse(SPEND_PATH.read_text(encoding="utf-8"))
+        imported = {
+            (node.module, alias.name)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+            for alias in node.names
+        }
+
         assert evaluation_report.DIAGNOSTIC_SAMPLE_N == 30
-        assert evaluation_spend.DIAGNOSTIC_SAMPLE_N is evaluation_report.DIAGNOSTIC_SAMPLE_N
+        assert ("isekai_oracle.invention.evaluation_report", "DIAGNOSTIC_SAMPLE_N") in imported
         assert ratio_block(1, 29)["diagnostic"] is True
         assert ratio_block(1, 30)["diagnostic"] is False
 
@@ -455,6 +463,8 @@ class TestFewerCandidates:
     def test_k_must_drop_a_candidate(self) -> None:
         with pytest.raises(ValueError, match="k must be"):
             fewer_candidates(candidate_batch(0, "DDA"), 3)
+        with pytest.raises(ValueError, match="adaptive_last must be"):
+            fewer_candidates(candidate_batch(0, "DDA"), 1, adaptive_last=0)
 
     def test_rows_without_a_menu_are_refused(self) -> None:
         with pytest.raises(ValueError, match="no offer menu"):
@@ -513,6 +523,14 @@ class TestProfile:
         assert profile["power_share_of_budget"]["median"] is None
         assert profile["balance_delta"]["median"] is None
         assert profile["unscaled"]["rate"] is None
+
+    def test_one_dominant_row_without_a_budget(self) -> None:
+        row = judged_row(**dominant_verdict(balance_delta=0.7), engine_budget=0)
+
+        profile = dominance_profile([row])
+
+        assert profile["power_share_of_budget"] == {"median": None, "rows": 0, "not_recorded": 1}
+        assert (profile["balance_delta"]["q1"], profile["balance_delta"]["q3"]) == (0.7, 0.7)
 
 
 class TestMeasure:
@@ -602,6 +620,20 @@ class TestMeasure:
     def test_an_empty_arm_is_refused(self) -> None:
         with pytest.raises(ValueError, match="no rows"):
             measure({"baseline": []})
+
+    def test_no_arm_and_a_reserved_label_are_refused(self) -> None:
+        with pytest.raises(ValueError, match="no arm given"):
+            measure({})
+        with pytest.raises(ValueError, match="reserved"):
+            measure({"pooled": verdict_stream("m", "DA")})
+
+    def test_a_malformed_menu_is_not_evaluable_with_its_reason(self) -> None:
+        rows = _restamp(candidate_batch(0, "DDA")[:2])
+
+        cell = measure({"offer": rows})["measured"]["fewer_candidates"]["static_k2"]["offer"]
+
+        assert cell["calls_saved"]["status"] == "not_evaluable"
+        assert "exactly 3 candidates" in cell["calls_saved"]["reason"]
 
     def test_a_play_export_is_read_by_created_at_and_final_attempt(self) -> None:
         stream = verdict_stream("mined:x", "DDA")
