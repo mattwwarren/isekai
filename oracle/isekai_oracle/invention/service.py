@@ -120,8 +120,26 @@ def job_bound_s() -> float:
     explicit = settings.invention_job_bound_s
     if explicit is not None:
         return explicit
-    chain = MAX_ATTEMPTS * settings.oracle_model_timeout_s + sum(BACKOFF_SECONDS)
-    return (1 + MALFORMED_RETRY_ROUNDS) * chain + JOB_BOUND_MARGIN_S
+    return (1 + MALFORMED_RETRY_ROUNDS) * _retry_chain_s() + JOB_BOUND_MARGIN_S
+
+
+def aux_job_bound_s() -> float:
+    """Wall-clock seconds a backfill, mining or taunt job may spend after it acquires a model-call slot (#873).
+
+    ``ISEKAI_AUX_JOB_BOUND_S`` when set. Otherwise derived from the model
+    timeout ``T`` as ``job_bound_s`` is, but for one round: these jobs call
+    ``complete_with_retry`` directly and have no malformed re-ask, so
+    ``3 * T + 5 + 30``, 935 s at ``T = 300``.
+    """
+    explicit = settings.aux_job_bound_s
+    if explicit is not None:
+        return explicit
+    return _retry_chain_s() + JOB_BOUND_MARGIN_S
+
+
+def _retry_chain_s() -> float:
+    """The longest one transport round can take: ``MAX_ATTEMPTS`` calls of at most ``T`` plus the backoff."""
+    return MAX_ATTEMPTS * settings.oracle_model_timeout_s + sum(BACKOFF_SECONDS)
 
 
 MAX_INVENTION_JOBS_IN_FLIGHT = 2
@@ -152,7 +170,8 @@ than the window, and against every background waiter.
 How many non-player invention jobs may queue behind these slots at all is a
 separate, pre-row bound: ``invention/admission.py`` (#860). Once a job holds a
 slot, the call itself is bounded, from slot acquisition, by ``job_bound_s``
-(#861).
+(#861); a backfill, mining or taunt call by ``aux_job_bound_s`` (#873), both
+through ``bounded_call``.
 """
 
 MIN_BALANCE_TIER = 1
@@ -829,8 +848,10 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     call; ``run_job`` ends that job ``failed`` (#726).
 
     The model call is bounded by ``job_bound_s`` after the job holds its slot
-    and passes the retirement re-check (``_bounded_call``, #861); time queued
-    for a slot, with the row already ``running``, is not counted.
+    and passes the retirement re-check (``bounded_call``, #861); time queued
+    for a slot, with the row already ``running``, is not counted. The attempt
+    the bound cuts writes one ``timeout`` ``model_call`` row
+    (``RecordingModelClient.record_cancelled``, #873).
     """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status != JobStatus.QUEUED:
@@ -875,7 +896,13 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
             return
         offer_progress.progress.thinking(job_id)
-        raw, attempts, transport_error = await _bounded_call(recorder, prompt)
+        raw, attempts, transport_error = await bounded_call(
+            recorder,
+            prompt,
+            complete_with_provenance,
+            bound=job_bound_s(),
+            bound_name=INVENTION_JOB_BOUND_ERROR_KEY,
+        )
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
@@ -888,7 +915,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
                 reason=str(transport_error),
                 exception_class=type(transport_error).__name__,
             )
-            if isinstance(transport_error, _JobBoundExceededError)
+            if isinstance(transport_error, JobBoundExceededError)
             else None
         )
         judged = _JudgedJob(
@@ -1147,31 +1174,41 @@ async def complete_with_provenance(
     return raw, attempts, transport_error
 
 
-class _JobBoundExceededError(TimeoutError):
-    """``_bounded_call``'s wall-clock bound elapsed, so ``_work`` can audit that specific failure."""
+class JobBoundExceededError(TimeoutError):
+    """``bounded_call``'s wall-clock bound elapsed, so a caller can tell that failure from a transport one."""
 
 
-async def _bounded_call(recorder: RecordingModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
-    """Run the slot-held model call under a wall-clock bound (#861).
+async def bounded_call(
+    recorder: RecordingModelClient,
+    prompt: str,
+    ask: Callable[[RecordingModelClient, str], Awaitable[tuple[str | None, int, Exception | None]]],
+    *,
+    bound: float,
+    bound_name: str,
+) -> tuple[str | None, int, Exception | None]:
+    """Run a slot-held model call under a wall-clock bound (#861, #873).
 
-    The timer starts after the slot-held retirement re-check and progress
-    update, so queueing behind other calls and the preflight are outside this
-    helper (#860 owns the queue).
-    A timeout cancels the in-flight attempt, which writes no ``model_call`` row
-    (``RecordingModelClient`` catches ``Exception``, not ``CancelledError``);
-    the job row's ``error`` carries the reason and ``attempts`` counts it.
+    ``ask`` is ``complete_with_provenance`` for invention and
+    ``complete_with_retry`` for every other kind; ``bound_name`` is the
+    setting the error names. The caller holds its model-call slot around this, so queueing behind
+    other calls is outside the bound (#860 owns the queue); invention also
+    starts it after its retirement re-check and progress update. Every
+    slot-held call goes through here: invention's, backfill's, mining's,
+    taunt's and every generation job's.
+
+    A timeout cancels the in-flight attempt, and the attempt it cut is
+    written as one ``timeout`` ``model_call`` row (``record_cancelled``); the
+    job row's ``error`` carries the reason and ``attempts`` counts it. A
+    task cancel (the shutdown drain) makes ``wait_for`` raise
+    ``CancelledError``, which passes the ``except`` below, so it writes
+    nothing and the next boot's redrive recovers the job.
     """
-    bound = job_bound_s()
-
     try:
         # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
-        return await asyncio.wait_for(complete_with_provenance(recorder, prompt), bound)
+        return await asyncio.wait_for(ask(recorder, prompt), bound)
     except TimeoutError:
-        return (
-            None,
-            recorder.attempts,
-            _JobBoundExceededError(f"no reply within {INVENTION_JOB_BOUND_ERROR_KEY} ({bound} s)"),
-        )
+        await recorder.record_cancelled()
+        return None, recorder.attempts, JobBoundExceededError(f"no reply within {bound_name} ({bound} s)")
 
 
 @dataclasses.dataclass(frozen=True)
