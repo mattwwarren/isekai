@@ -131,6 +131,18 @@ class Settings(BaseSettings):
             "once it holds a model-call slot; past it the job fails and the recorded text stays"
         ),
     )
+    invention_job_bound_s: float | None = Field(
+        default=None,
+        gt=0,
+        alias="ISEKAI_INVENTION_JOB_BOUND_S",
+        description=(
+            "Wall-clock seconds one invention job may spend in its model call, retries and the malformed "
+            "re-ask included, once it holds a model-call slot; past it the job ends failed. Time queued "
+            "for a slot does not count. Unset, it is derived from ORACLE_MODEL_TIMEOUT_S: two rounds of "
+            "the retry policy's attempts plus their backoff, plus a margin. When set, at least "
+            "ORACLE_MODEL_TIMEOUT_S"
+        ),
+    )
     rotation_moves: bool = Field(
         default=False,
         alias="ISEKAI_ROTATION_MOVES",
