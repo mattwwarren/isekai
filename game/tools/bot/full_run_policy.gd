@@ -8,13 +8,21 @@ extends RefCounted
 ## that drives a body along these answers stays there.
 
 
-## The room path is a pure graph walk. It first uses the tree edges whose
-## centers the builder placed in a straight line; loop edges are kept as a
-## fallback for hand-authored documents whose embedding does not expose that
-## invariant. This means generated floors provide enough information to play
-## without hard-coding their room count or layout.
+## The room path is a pure graph walk over the edges the builder drew a
+## corridor for (`corridor_paths`, `FloorBuilder.PATHS_KEY`): loop edges the
+## builder skipped are not edges (#864), since their corridor would walk into a
+## wall. It first uses the edges whose centers the builder placed in a straight
+## line; the rest are kept as a fallback for hand-authored documents whose
+## embedding does not expose that invariant. This means generated floors provide
+## enough information to play without hard-coding their room count or layout.
+## `corridor_paths` is required, not defaulted, so a caller cannot route over
+## every document edge by passing nothing.
 static func room_route(
-	floor_doc: Dictionary, room_centers: Dictionary, start_id: String, goal_id: String
+	floor_doc: Dictionary,
+	room_centers: Dictionary,
+	start_id: String,
+	goal_id: String,
+	corridor_paths: Dictionary
 ) -> Array[String]:
 	if start_id.is_empty() or goal_id.is_empty() or not room_centers.has(start_id):
 		return []
@@ -22,11 +30,24 @@ static func room_route(
 		return []
 	if start_id == goal_id:
 		return [start_id]
-	var aligned := _room_adjacency(floor_doc, room_centers, true)
+	var aligned := _room_adjacency(floor_doc, room_centers, corridor_paths, true)
 	var route := _bfs(aligned, start_id, goal_id)
 	if not route.is_empty():
 		return route
-	return _bfs(_room_adjacency(floor_doc, room_centers, false), start_id, goal_id)
+	return _bfs(_room_adjacency(floor_doc, room_centers, corridor_paths, false), start_id, goal_id)
+
+
+## The document's edges, in document order, that the builder drew a corridor
+## for: those whose `FloorBuilder.corridor_group_name` is a key of
+## `corridor_paths`. A loop edge whose preferred elbow meets a wall has none.
+static func routed_edges(floor_doc: Dictionary, corridor_paths: Dictionary) -> Array:
+	var routed: Array = []
+	for edge: Array in floor_doc.get("edges", []):
+		if edge.size() < 2:
+			continue
+		if corridor_paths.has(FloorBuilder.corridor_group_name(String(edge[0]), String(edge[1]))):
+			routed.append(edge)
+	return routed
 
 
 ## The policy visits the entry, every other room in document order, then the
@@ -85,14 +106,12 @@ static func preferred_choice(choices: Array, points: int, embers: int) -> String
 
 
 static func _room_adjacency(
-	floor_doc: Dictionary, centers: Dictionary, aligned_only: bool
+	floor_doc: Dictionary, centers: Dictionary, corridor_paths: Dictionary, aligned_only: bool
 ) -> Dictionary:
 	var adjacency: Dictionary = {}
 	for room: Dictionary in floor_doc.get("rooms", []):
 		adjacency[String(room.get("id", ""))] = []
-	for edge: Array in floor_doc.get("edges", []):
-		if edge.size() < 2:
-			continue
+	for edge: Array in routed_edges(floor_doc, corridor_paths):
 		var left := String(edge[0])
 		var right := String(edge[1])
 		if not centers.has(left) or not centers.has(right):

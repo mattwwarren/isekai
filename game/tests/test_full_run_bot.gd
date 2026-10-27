@@ -55,7 +55,11 @@ func test_generated_floor_graph_has_a_route_between_every_play_target() -> void:
 		for start_index in ids.size():
 			for goal_index in ids.size():
 				var route := FullRunPolicy.room_route(
-					doc, built["room_centers"], ids[start_index], ids[goal_index]
+					doc,
+					built["room_centers"],
+					ids[start_index],
+					ids[goal_index],
+					built[FloorBuilder.PATHS_KEY]
 				)
 				assert_bool(route.size() >= 1).is_true()
 				assert_str(route[0]).is_equal(ids[start_index])
@@ -94,14 +98,56 @@ func test_same_seed_produces_the_same_room_routes() -> void:
 	assert_array(first_ids).is_equal(second_ids)
 	for index in first_ids.size():
 		var first_route := FullRunPolicy.room_route(
-			first, first_built["room_centers"], first_ids[0], first_ids[index]
+			first,
+			first_built["room_centers"],
+			first_ids[0],
+			first_ids[index],
+			first_built[FloorBuilder.PATHS_KEY]
 		)
 		var second_route := FullRunPolicy.room_route(
-			second, second_built["room_centers"], second_ids[0], second_ids[index]
+			second,
+			second_built["room_centers"],
+			second_ids[0],
+			second_ids[index],
+			second_built[FloorBuilder.PATHS_KEY]
 		)
 		assert_array(first_route).is_equal(second_route)
 	auto_free(first_built["root"])
 	auto_free(second_built["root"])
+
+
+## A routed edge is one the builder drew a corridor for. Pure policy: the
+## centres are typed in and the paths are made by hand, one two-point polyline per
+## document edge, so only which keys `corridor_paths` holds is under test.
+func test_routed_edges_are_the_document_edges_with_a_drawn_corridor() -> void:
+	var doc := FloorFixtures.make_blocked_aligned_loop_doc()
+	var edges: Array = doc["edges"]
+	var with_loop := _hand_paths(doc, true)
+	var without_loop := _hand_paths(doc, false)
+
+	assert_array(FullRunPolicy.routed_edges(doc, with_loop)).is_equal(edges)
+	assert_array(FullRunPolicy.routed_edges(doc, without_loop)).is_equal(edges.slice(0, 5))
+
+
+## The control: with the aligned loop edge room:3 -> room:5 routed, the aligned
+## pass takes it as a one-hop shortcut; with it skipped, the route is the long
+## way round over the tree, so the paths argument is what the route reads.
+func test_a_route_never_takes_a_loop_edge_the_builder_skipped() -> void:
+	var doc := FloorFixtures.make_blocked_aligned_loop_doc()
+	var centers := _blocked_aligned_centers()
+
+	(
+		assert_array(
+			FullRunPolicy.room_route(doc, centers, "room:5", "room:3", _hand_paths(doc, true))
+		)
+		. is_equal(["room:5", "room:3"])
+	)
+	(
+		assert_array(
+			FullRunPolicy.room_route(doc, centers, "room:5", "room:3", _hand_paths(doc, false))
+		)
+		. is_equal(["room:5", "room:4", "room:0", "room:2", "room:3"])
+	)
 
 
 ## The end-of-run report is how a scripted descent says what the body it drove
@@ -143,3 +189,31 @@ func test_the_end_of_run_report_reflects_growth_the_run_earned() -> void:
 		. override_failure_message("a run that grew a body must report what it grew into")
 		. is_equal_approx(hp_max_start + 30.0, 0.001)
 	)
+
+
+## `FloorFixtures.make_blocked_aligned_loop_doc()`'s room centres, typed in from
+## the builder's embedding of it.
+static func _blocked_aligned_centers() -> Dictionary:
+	return {
+		"room:0": Vector2(0, 0),
+		"room:1": Vector2(256, 0),
+		"room:2": Vector2(0, 256),
+		"room:3": Vector2(288, 256),
+		"room:4": Vector2(-240, 0),
+		"room:5": Vector2(-240, 256),
+	}
+
+
+## A hand-made `corridor_paths` for `doc`: every edge's group name, its loop edge
+## (the last) only when `with_loop`.
+static func _hand_paths(doc: Dictionary, with_loop: bool) -> Dictionary:
+	var centers := _blocked_aligned_centers()
+	var edges: Array = doc["edges"]
+	var paths: Dictionary = {}
+	for index in edges.size():
+		if index == edges.size() - 1 and not with_loop:
+			continue
+		var a := String(edges[index][0])
+		var b := String(edges[index][1])
+		paths[FloorBuilder.corridor_group_name(a, b)] = PackedVector2Array([centers[a], centers[b]])
+	return paths

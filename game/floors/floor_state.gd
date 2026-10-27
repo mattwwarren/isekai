@@ -47,6 +47,9 @@ var floor_root: Node2D = null
 ## placement and a pending respawn can read them after `build_floor` returns.
 var floor_doc: Dictionary = {}
 var room_centers: Dictionary = {}
+## `FloorBuilder.PATHS_KEY` of the same build: the corridors actually drawn, so a
+## walker routes over those and never over a loop edge the builder skipped.
+var corridor_paths: Dictionary = {}
 ## The live geometry returned by `FloorBuilder`, keyed by room id. Camera
 ## framing reads these rects rather than the placeholder arena constants once a
 ## real floor is built (#69).

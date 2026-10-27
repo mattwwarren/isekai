@@ -256,6 +256,7 @@ func build_floor(doc: Dictionary) -> void:
 	var centers: Dictionary = built["room_centers"]
 	floor_state.floor_doc = doc
 	floor_state.room_centers = centers
+	floor_state.corridor_paths = built[FloorBuilder.PATHS_KEY]
 	floor_state.room_rects = built["room_rects"]
 	floor_state.floor_rect = built["floor_rect"]
 	run_state.on_floor_built(floor_index)
