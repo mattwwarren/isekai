@@ -19,6 +19,11 @@ const _POSITION_EPSILON := 1.0
 ## A break long enough that nothing in a case expires unless the case expires it:
 ## ten turns at a speed-1.0 body's 700-tick interval.
 const _TEN_TURNS_TICKS := 7000
+## Well past any reach, so a hostile there is never in the player's fight, and far
+## off screen.
+const _DOWNER_AT := Vector2(2000.0, 0.0)
+## Where the blocked-step case stands the player, clear of the origin.
+const _BLOCKED_PLAYER_AT := Vector2(400.0, 0.0)
 
 ## The copy, restated here rather than read back off `SocialParams` or
 ## `BreakStatus`, so a reworded line fails this suite instead of grading itself
@@ -388,10 +393,7 @@ func test_a_self_downed_hijack_out_of_combat_holds_the_body_and_never_advances_t
 ## Pins the #863 finding, invert when the stall is fixed (follow-up #871): a far,
 ## reachable downer out of combat gets one billed step, then the clock stalls.
 func test_a_hijack_with_a_far_target_out_of_combat_takes_one_step_then_the_clock_stalls() -> void:
-	var downer: EnemySquare = auto_free(
-		TestSupport.add_enemy_to_arena(_arena, "enemy:downer", Vector2(2000.0, 0.0))
-	)
-	downer.set_physics_process(false)
+	_add_downer_out_of_reach()
 	TestSupport.hijack(_player, "enemy:downer")
 	_arena.turn_controller.enabled = true
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
@@ -430,10 +432,11 @@ func test_a_hijack_with_a_far_target_out_of_combat_takes_one_step_then_the_clock
 ## Pins the #863 finding, invert when the stall is fixed (follow-up #871): a step
 ## blocked by a body costs no clock out of combat, so the break stalls.
 func test_a_hijack_with_a_blocked_step_out_of_combat_costs_no_clock_and_stalls() -> void:
-	var downer: EnemySquare = auto_free(
-		TestSupport.add_enemy_to_arena(_arena, "enemy:downer", Vector2(2000.0, 0.0))
-	)
-	downer.set_physics_process(false)
+	_add_downer_out_of_reach()
+	# Off the origin: `add_static_blocker` places its body after it enters the tree,
+	# so for one physics step a ghost of it stands at the origin, and a player
+	# standing there would be pushed out of it before the case begins.
+	_player.global_position = _BLOCKED_PLAYER_AT
 	_player.collision_mask = PhysicsLayers.ACTOR_AND_WALL
 	auto_free(
 		TestSupport.add_static_blocker(
@@ -444,6 +447,9 @@ func test_a_hijack_with_a_blocked_step_out_of_combat_costs_no_clock_and_stalls()
 	# set the player's own physics tick runs the driver, which takes its one latched
 	# step and would leave the explicit ticks below vacuous.
 	await TestSupport.advance_one_physics_frame(self)
+	assert_vector(_player.global_position).is_equal_approx(
+		_BLOCKED_PLAYER_AT, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+	)
 	TestSupport.hijack(_player, "enemy:downer")
 	_arena.turn_controller.enabled = true
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
@@ -461,6 +467,8 @@ func test_a_hijack_with_a_blocked_step_out_of_combat_costs_no_clock_and_stalls()
 		. override_failure_message("the blocked step walked through the body in the way")
 		. is_less(PlayerActor.TURN_MOVE_STEP_PX)
 	)
+	# Not vacuous: the driver did take its step, and the body in the way cut it short.
+	assert_float(_player.global_position.distance_to(start)).is_greater(0.0)
 	assert_int(_arena.turn_controller.current_tick).is_equal(start_tick)
 	assert_str(_status.prompt_text()).is_equal(start_text)
 
@@ -498,6 +506,18 @@ func _settle() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+
+## A hostile downer far outside any reach, so no fight starts. Placed *before* it
+## enters the tree, as `test_player_break_state.gd`'s `_add_enemy` does: a body
+## moved after `add_child` leaves a ghost of itself at the origin until the next
+## physics step, and the player's first driven step would collide with it there.
+func _add_downer_out_of_reach() -> EnemySquare:
+	var downer: EnemySquare = auto_free(TestSupport.make_enemy("enemy:downer"))
+	downer.position = _DOWNER_AT
+	_arena.actors.add_child(downer, true)
+	downer.set_physics_process(false)
+	return downer
 
 
 ## The clock has reached the break's deadline — pulled in to now rather than the
