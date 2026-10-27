@@ -114,9 +114,11 @@ func _apply_downing_will_cost(player: PlayerActor, downing_ordinal: int) -> void
 ## The roll once a downing's own will cost empties the bar (D-RATCHET):
 ## death or hijack, seeded off the run seed and this body's downing ordinal
 ## the same way `_downed_rng` seeds the panel's own rolls, so
-## a replay draws the same outcome. Always returns true when called -- hijack
-## and death are its only two branches, and both resolve the will-broken
-## state, so there is no third path that falls through (mirrors
+## a replay draws the same outcome. True when it resolved the will-broken state
+## (a hijack or a death). False for a hijack roll with no other downer (#871):
+## the body's own mana self-bleed, or an ownerless blow, leaves nothing to
+## follow, so the roll is still drawn (replays stay deterministic) but the body
+## falls through to the ordinary downed panel (mirrors
 ## `_check_downed_afford_or_die`'s own documented return contract).
 func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 	var arena := _arena()
@@ -124,6 +126,8 @@ func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 	var key := "%s|downing_break|%d" % [player.actor_id, player.downing_ordinal]
 	var rng := arena.run_state.rng_for(key)
 	if DownedResolver.rolls_hijack(rng, params):
+		if player.downed_by.is_empty() or player.downed_by == player.actor_id:
+			return false
 		_hijack(player, params)
 	else:
 		_die_with_nothing_kept(player)
@@ -136,7 +140,8 @@ func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 ## (`_apply_downed_outcome`); `downed_by` is left alone on
 ## purpose -- the hijack's whole point is that the body keeps walking with
 ## whoever downed it, which `_hijack_attention_target` reads straight off this
-## same field.
+## same field. Only reached with a downer other than the body itself
+## (`_resolve_broken_will_while_downed` refuses a self-bleed, #871).
 func _hijack(player: PlayerActor, params: DownedPanelParams) -> void:
 	player.is_downed = false
 	player.hp = minf(params.hijack_stand_hp, player.hp_max)
