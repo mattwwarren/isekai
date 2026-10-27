@@ -511,7 +511,7 @@ async def _fail_unknown_motif(
             audit=_transition_audit(
                 job_id,
                 actor=actor or "",
-                transition=(JobStatus.RUNNING, JobStatus.FAILED),
+                next_status=JobStatus.FAILED,
                 reason=str(exc),
                 exception_class=type(exc).__name__,
             ),
@@ -565,7 +565,7 @@ async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception,
                 audit=_transition_audit(
                     job_id,
                     actor=actor,
-                    transition=(JobStatus.RUNNING, JobStatus.FAILED),
+                    next_status=JobStatus.FAILED,
                     reason=reason,
                     exception_class=type(exc).__name__,
                 ),
@@ -586,15 +586,16 @@ def _transition_audit(
     job_id: UUID,
     *,
     actor: str,
-    transition: tuple[JobStatus, JobStatus],
+    next_status: JobStatus,
     reason: str,
     exception_class: str | None = None,
 ) -> ActivityLog:
     """Build the append-only audit row committed with its status transition.
 
-    ``transition`` is ``(prior_status, next_status)``: the two statuses move together.
+    Terminal transitions are only valid from ``running``; derive that prior
+    status here so callers cannot supply an inconsistent audit pair.
     """
-    prior_status, next_status = transition
+    prior_status = JobStatus.RUNNING
     details: dict[str, Any] = {
         "job_id": str(job_id),
         "actor": actor,
@@ -749,7 +750,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             _transition_audit(
                 job_id,
                 actor=actor,
-                transition=(JobStatus.RUNNING, JobStatus.FAILED),
+                next_status=JobStatus.FAILED,
                 reason=str(transport_error),
                 exception_class=type(transport_error).__name__,
             )
@@ -968,7 +969,7 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            response = await client.complete(prompt)
+            response = await asyncio.wait_for(client.complete(prompt), settings.oracle_model_timeout_s)
         except ModelOutputError as exc:
             return None, attempt, exc
         # Broad on purpose: every way a transport can fail is retryable, and
