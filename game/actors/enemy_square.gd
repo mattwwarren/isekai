@@ -343,6 +343,9 @@ func _consider_attacking() -> void:
 	if distant == null:
 		_elapsed_ms = 0.0
 		return
+	if not _may_close_on_opponent():
+		_elapsed_ms = 0.0
+		return
 	aim_at(distant)
 	_enter(State.APPROACH)
 
@@ -354,12 +357,24 @@ func _consider_attacking() -> void:
 func _tick_approach() -> void:
 	if _try_begin_telegraph():
 		return
+	if not _may_close_on_opponent():
+		_enter(State.IDLE)
+		return
 	var opponent := _nearest_opponent_in_aggro_range()
 	if opponent == null:
 		_enter(State.IDLE)
 		return
 	aim_at(opponent)
 	_approach(opponent, enemy_params.approach_speed_factor)
+
+
+## #618, operator decision (option C): a soothed, persuaded or yielded body is no
+## longer a standing hostile (D-SOCIAL), so turn mode no longer holds it (D-TURN)
+## and it moves on the wall clock, but it does not close distance on the player.
+## Gates the approach only: the telegraph, intimidate and the break states
+## (follow included, which never goes through `_tick_approach()`) are unchanged.
+func _may_close_on_opponent() -> bool:
+	return disposition_kind() == Actor.DISPOSITION_HOSTILE
 
 
 ## Shared by `_consider_attacking()` and `_tick_approach()` — both need to
