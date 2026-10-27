@@ -15,14 +15,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.link_report import GrantReportPayload
 from isekai_oracle.contract.skill import Skill
-from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
 from isekai_oracle.services import link_service
 from isekai_oracle.tests.helpers.logs import logged_extra_fields, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
 from isekai_oracle.tests.integration.link_service.conftest import CROWD
-from isekai_oracle.tests.integration.support.grant_reports import counter_value
+from isekai_oracle.tests.integration.support.grant_reports import (
+    _attempts,
+    _attempts_or_none,
+    _reports,
+    _undeliverable,
+)
 from isekai_oracle.tests.integration.support.link_frames import LinkLogs
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, MinedMotifRowFactory
 
@@ -37,7 +40,6 @@ CONFIRMED = "link_grant_confirmed"
 UNRESOLVED = "link_grant_motif_unresolved"
 STRIPPED = link_service.DEGRADED_MOTIF_STRIPPED
 UNRESOLVED_REASON = link_service.DEGRADED_MOTIF_UNRESOLVED
-WORLD = settings.world_id
 HELLO = link_service.DispatchInfo(hello_attempt=True)
 """A complete dispatch made on the hello path to a connection that hosts the actor, in ack mode."""
 CAPABLE = link_service.DispatchInfo(awaiting_report=True)
@@ -45,20 +47,12 @@ CAPABLE = link_service.DispatchInfo(awaiting_report=True)
 CAPABLE_HELLO = link_service.DispatchInfo(awaiting_report=True, hello_attempt=True)
 
 
-def _attempts(actor: str, skill_id: str) -> link_service.GrantAttempts | None:
-    return link_service._STATE.delivery[actor].attempts.get(skill_id)
-
-
 def _hello_resends(actor: str, skill_id: str) -> int:
-    attempts = _attempts(actor, skill_id)
-    assert attempts is not None
-    return attempts.hello_resends
+    return _attempts(actor, skill_id).hello_resends
 
 
 def _reason(actor: str, skill_id: str) -> str | None:
-    attempts = _attempts(actor, skill_id)
-    assert attempts is not None
-    return attempts.reason
+    return _attempts(actor, skill_id).reason
 
 
 def _dispatch(actor: str, skill_id: str, dispatch: link_service.DispatchInfo | None = None) -> int:
@@ -75,14 +69,6 @@ def _report(actor: str, skill_id: str, grant_seq: int, reason: str | None = None
     return GrantReportPayload.model_validate(
         {"actor": actor, "skill_id": skill_id, "grant_seq": grant_seq, "outcome": "refused", "reason": reason}
     )
-
-
-def _reports(outcome: str, disposition: str) -> float:
-    return counter_value(link_grant_reports_total, world=WORLD, outcome=outcome, disposition=disposition)
-
-
-def _undeliverable(reason: str) -> float:
-    return counter_value(link_grants_undeliverable_total, world=WORLD, reason=reason)
 
 
 async def _owed_ids(session: AsyncSession, actor: str, *, dispatched: bool = True) -> list[str]:
@@ -137,7 +123,7 @@ class TestTheAckPathIsUnchanged:
         link_service.apply_ack(complete, [actor])
 
         assert await _owed_ids(session, actor) == []
-        assert _attempts(actor, TRACKED) is None
+        assert _attempts_or_none(actor, TRACKED) is None
 
     async def test_a_degraded_grant_does_not_block_a_later_grants_delivery(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory
@@ -255,7 +241,7 @@ class TestReports:
 
         assert disposition == link_service.REPORT_SETTLED
         assert TRACKED in link_service._STATE.delivery[actor].sent_skill_ids
-        assert _attempts(actor, TRACKED) is None
+        assert _attempts_or_none(actor, TRACKED) is None
         (confirmed,) = logged_named(link_logs.dispatch, CONFIRMED)
         assert confirmed.__dict__["via"] == "report"
         assert confirmed.__dict__["watermark"] is None

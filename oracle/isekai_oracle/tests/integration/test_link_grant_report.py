@@ -26,9 +26,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
-from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service
 from isekai_oracle.tests.helpers.contract_fixtures import grant_report_frame, link_message_fixture
@@ -39,7 +37,9 @@ from isekai_oracle.tests.integration.support.grant_reports import (
     ANSWER_APPLIED,
     ANSWER_REFUSED,
     ANSWER_SILENT,
-    counter_value,
+    _attempts,
+    _reports,
+    _undeliverable,
     hello_reply,
     hello_rounds,
 )
@@ -61,7 +61,6 @@ OLDER = ["shape_effect", "mined_motif", "skill_proficiency"]
 SKILL = "skill:report-a"
 LATER = "skill:report-b"
 CROWD = "crowd_intimidate"
-WORLD = settings.world_id
 CONFIRMED = "link_grant_confirmed"
 DISPATCHED = "link_grant_dispatched"
 REFUSED = "link_grant_refused"
@@ -74,20 +73,6 @@ CAP = link_service.MAX_DEGRADED_HELLOS
 async def granted(actor: str, grant_skill: GrantSkillFactory) -> GrantedSkill:
     """One shipped-trigger grant owed to ``actor``."""
     return await grant_skill(actor, id=SKILL, motif_id=CROWD)
-
-
-def _reports(outcome: str, disposition: str) -> float:
-    return counter_value(link_grant_reports_total, world=WORLD, outcome=outcome, disposition=disposition)
-
-
-def _undeliverable(reason: str) -> float:
-    return counter_value(link_grants_undeliverable_total, world=WORLD, reason=reason)
-
-
-def _attempts(actor: str, skill_id: str) -> link_service.GrantAttempts:
-    attempts = link_service._STATE.delivery[actor].attempts.get(skill_id)
-    assert attempts is not None
-    return attempts
 
 
 def _sent_counts(rounds: list[list[dict[str, Any]]]) -> list[int]:
