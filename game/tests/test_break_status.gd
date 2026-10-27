@@ -22,6 +22,7 @@ const _TEN_TURNS_TICKS := 7000
 ## Well past any reach, so a hostile there is never in the player's fight, and far
 ## off screen.
 const _DOWNER_AT := Vector2(2000.0, 0.0)
+const _DOWNER_ID := "enemy:downer"
 ## Where the blocked-step case stands the player, clear of the origin.
 const _BLOCKED_PLAYER_AT := Vector2(400.0, 0.0)
 
@@ -396,7 +397,7 @@ func test_a_self_downed_body_is_not_hijacked_and_the_stall_is_fixed() -> void:
 ## was the fight ending that released the body and not the deadline.
 func test_a_hijack_with_a_far_target_out_of_combat_ends_at_once_with_the_stall_fixed() -> void:
 	_add_downer_out_of_reach()
-	TestSupport.hijack(_player, "enemy:downer")
+	TestSupport.hijack(_player, _DOWNER_ID)
 	_arena.turn_controller.enabled = true
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
 	var start_tick := _arena.turn_controller.current_tick
@@ -437,7 +438,7 @@ func test_a_hijack_with_a_blocked_step_out_of_combat_releases_the_body_with_the_
 	assert_vector(_player.global_position).is_equal_approx(
 		_BLOCKED_PLAYER_AT, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
 	)
-	TestSupport.hijack(_player, "enemy:downer")
+	TestSupport.hijack(_player, _DOWNER_ID)
 	_arena.turn_controller.enabled = true
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
 	var start := _player.global_position
@@ -487,11 +488,11 @@ func test_a_hijacked_body_out_of_combat_regains_control_by_the_end_of_the_break(
 	# downer's old position: a body moved after `add_child` leaves a ghost there
 	# until the next physics step, and the player's mask includes ACTOR.
 	var downer: EnemySquare = auto_free(
-		TestSupport.add_enemy_to_arena(_arena, "enemy:downer", Vector2(40.0, 0.0))
+		TestSupport.add_enemy_to_arena(_arena, _DOWNER_ID, Vector2(40.0, 0.0))
 	)
 	downer.set_physics_process(false)
 	_arena.turn_controller.enabled = true
-	TestSupport.hijack(_player, "enemy:downer")
+	TestSupport.hijack(_player, _DOWNER_ID)
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_true()
 
 	_player.verb_controller._physics_process(_DT)
@@ -552,7 +553,7 @@ func _settle() -> void:
 ## moved after `add_child` leaves a ghost of itself at the origin until the next
 ## physics step, and the player's first driven step would collide with it there.
 func _add_downer_out_of_reach() -> EnemySquare:
-	var downer: EnemySquare = auto_free(TestSupport.make_enemy("enemy:downer"))
+	var downer: EnemySquare = auto_free(TestSupport.make_enemy(_DOWNER_ID))
 	downer.position = _DOWNER_AT
 	_arena.actors.add_child(downer, true)
 	downer.set_physics_process(false)

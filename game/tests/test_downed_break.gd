@@ -35,15 +35,16 @@ func _record_downed(payload: Dictionary) -> void:
 	_downed_frames.append(payload)
 
 
-## Params so the next downing empties will and the roll always hijacks, on a
-## ceiling roomy enough that `_check_downed_afford_or_die` does not kill the body.
-func _empty_will_on_next_downing() -> void:
+## Params so the next downing empties will and uses the requested roll branch, on
+## a ceiling roomy enough that `_check_downed_afford_or_die` does not kill it.
+func _empty_will_on_next_downing(hijack_chance: float = 1.0) -> DownedPanelParams:
 	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = 1.0
+	params.downing_break_hijack_chance = hijack_chance
 	params.downing_will_cost_base = _player.will_max
 	params.downing_will_cost_cap = _player.will_max
 	_player.hp_max = TestSupport.ROOMY_CEILING
 	_player.hp = TestSupport.ROOMY_CEILING
+	return params
 
 
 func _assert_ordinary_downed_panel() -> void:
@@ -174,13 +175,7 @@ func test_a_downing_that_does_not_empty_will_falls_through_to_the_ordinary_panel
 
 
 func test_a_will_broken_downing_still_reports_the_downed_frame() -> void:
-	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = 1.0
-	params.downing_will_cost_base = _player.will_max
-	params.downing_will_cost_cap = _player.will_max
-
-	_player.hp_max = TestSupport.ROOMY_CEILING
-	_player.hp = TestSupport.ROOMY_CEILING
+	_empty_will_on_next_downing()
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	assert_int(_downed_frames.size()).is_equal(1)
@@ -194,13 +189,7 @@ func test_a_will_broken_downing_still_reports_the_downed_frame() -> void:
 ## does not hold here -- this branch clears `is_downed` synchronously within
 ## the same `take_damage` call -- so the blow is landed directly.
 func test_a_downing_that_empties_will_and_always_hijacks_drives_the_body_instead_of_dying() -> void:
-	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = 1.0
-	params.downing_will_cost_base = _player.will_max
-	params.downing_will_cost_cap = _player.will_max
-
-	_player.hp_max = TestSupport.ROOMY_CEILING
-	_player.hp = TestSupport.ROOMY_CEILING
+	var params := _empty_will_on_next_downing()
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	assert_bool(_player.is_downed).is_false()
@@ -248,16 +237,11 @@ func test_an_ownerless_downing_that_empties_will_never_hijacks() -> void:
 ## at `hp == 0` (`Actor.is_opponent_of` rejects `hp <= 0.0` before ever
 ## reaching `is_targetable()`).
 func test_a_hijacked_body_is_an_opponent_during_and_after_the_break() -> void:
-	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = 1.0
-	params.downing_will_cost_base = _player.will_max
-	params.downing_will_cost_cap = _player.will_max
+	_empty_will_on_next_downing()
 	var other: EnemySquare = auto_free(
 		TestSupport.add_enemy_to_arena(_arena, "enemy:opponent", Vector2(200.0, 0.0))
 	)
 
-	_player.hp_max = TestSupport.ROOMY_CEILING
-	_player.hp = TestSupport.ROOMY_CEILING
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	(
@@ -283,13 +267,7 @@ func test_a_hijacked_body_is_an_opponent_during_and_after_the_break() -> void:
 ## unpayable fallthrough uses. Direct `take_damage`, for the same postcondition
 ## reason as the hijack test above.
 func test_a_downing_that_empties_will_and_always_kills_dies_with_nothing_kept() -> void:
-	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = 0.0
-	params.downing_will_cost_base = _player.will_max
-	params.downing_will_cost_cap = _player.will_max
-
-	_player.hp_max = TestSupport.ROOMY_CEILING
-	_player.hp = TestSupport.ROOMY_CEILING
+	_empty_will_on_next_downing(0.0)
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	assert_bool(_player.is_downed).is_false()

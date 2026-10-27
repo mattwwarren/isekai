@@ -661,13 +661,16 @@ func _note_for_record(actor: Actor) -> void:
 ## built the whole bleed around. Not gated on `persona_id`, which is always
 ## empty on a player body. A hostile or NPC sends only its `death` frame.
 func _report_persona_downed(player: PlayerActor, downing_ordinal: int) -> void:
+	var downed_by := player.downed_by
+	if downed_by.is_empty():
+		downed_by = player.actor_id
 	(
 		EventSink
 		. submit_downed(
 			{
 				"actor": player.actor_id,
 				"floor": _arena().floor_index,
-				"downed_by": player.downed_by,
+				"downed_by": downed_by,
 				"hp_max": player.hp_max,
 				"downing_ordinal": downing_ordinal,
 				"t_ms": _arena().now_tick(),
