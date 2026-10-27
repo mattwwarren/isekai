@@ -132,6 +132,15 @@ func away_text() -> String:
 	return "×%d away" % away if away > 0 else ""
 
 
+## Where the strip's panel ends on screen, or 0.0 while it is not drawn: the one
+## layout fact a sibling surface at the top of the screen (`BreakStatus`) places
+## itself against, so the panel itself stays private to this class.
+func panel_bottom_px() -> float:
+	if not visible or _panel == null or not _panel.visible:
+		return 0.0
+	return _panel.position.y + _panel.size.y
+
+
 ## "husk" -> "Husk", the same register `VerbTelegraphComponent._who` names a lone
 ## hostile in, plural once there is more than one.
 static func _register(archetype: String, count: int) -> String:

@@ -15,6 +15,11 @@ const EXTRACT_STATE := "extract"
 const BETRAY_STATE := "betray"
 const FOLLOW_STATE := "follow"
 
+## What emptied the will, as `Actor.will_break_cause` carries it. "" means a
+## social verb, named by `last_social_verb`; this is the one cause with no verb,
+## the downing-cost hijack (D-RATCHET), which ARCHITECTURE.md gives no verb.
+const CAUSE_HIJACK := "hijack"
+
 ## Soothe buys goodwill rather than spending will, at this much per success.
 @export var soothe_disposition_gain: float = 0.15
 ## The four break durations below and `observed_by_ttl_ms` are counts of clock
@@ -77,3 +82,48 @@ static func duration_ms_for(state: String, params: SocialParams) -> int:
 			return params.follow_duration_ms
 		_:
 			return 0
+
+
+## What a broken player's own status line says its body is doing, one phrase per
+## break state (#863). Extract reads as flee, as its banner does: it is the same
+## exit. Kept here rather than on `BreakStatus` so the telegraph component in
+## `actors/` never reaches into a `ui/` class for its copy.
+static func state_phrase(state: String) -> String:
+	match state:
+		YIELD_STATE:
+			return "standing still"
+		FLEE_STATE, EXTRACT_STATE:
+			return "fleeing"
+		BETRAY_STATE:
+			return "turning on the nearest body"
+		FOLLOW_STATE:
+			return "following"
+		_:
+			return "being driven"
+
+
+## Why the body is not the player's: the hijack names the downing, a verb names
+## itself, and a break seeded with neither still says something rather than
+## leaving the line blank.
+static func cause_phrase(cause: String, verb: String) -> String:
+	if cause == CAUSE_HIJACK:
+		return "your will ran out when you went down"
+	if not verb.is_empty():
+		return "%s broke your will" % verb
+	return "your will broke"
+
+
+## The break banner's own line for a cause that has one, else "". Only the
+## hijack has one: a verb break's banner names the body and its state.
+static func banner_text(cause: String) -> String:
+	if cause == CAUSE_HIJACK:
+		return "Your body is no longer yours"
+	return ""
+
+
+## Whole turns left before `until_tick`, rounded up, so a part-turn still reads
+## as one (D-WALL: the clock only moves on decisions, so turns, never seconds).
+## Both operands are `int`, and an integer division would make `ceili` a no-op,
+## so they are divided as floats. An interval below one tick reads as one.
+static func turns_left(until_tick: int, now_tick: int, interval: int) -> int:
+	return ceili(float(maxi(until_tick - now_tick, 0)) / float(maxi(interval, 1)))

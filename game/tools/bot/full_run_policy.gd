@@ -134,3 +134,33 @@ static func _bfs(adjacency: Dictionary, start_id: String, goal_id: String) -> Ar
 		result.push_front(cursor)
 		cursor = String(previous[cursor])
 	return result
+
+
+## One `FULL_RUN_VERB` stdout line for a verb event, with the player's bars as
+## they read right after it (#865). Tooling only: it carries the mana and
+## exhaustion trajectory the `event:` line leaves out, so a playtest can read
+## what a fight cost. `vitals` is `hp_pct`, `mana`, `mana_pct` and `exhaustion`,
+## read off the live body by the caller; this stays a pure formatter.
+static func verb_log_line(frame: int, event: Dictionary, vitals: Dictionary) -> String:
+	var target: Variant = event.get("target")
+	return (
+		(
+			"FULL_RUN_VERB frame=%d actor=%s verb=%s outcome=%s target=%s"
+			% [
+				frame,
+				str(event.get("actor", "")),
+				str(event.get("verb", "")),
+				str(event.get("outcome", "")),
+				"none" if target == null else str(target),
+			]
+		)
+		+ (
+			" hp_pct=%.1f mana=%.1f mana_pct=%.1f exhaustion=%.1f"
+			% [
+				float(vitals.get("hp_pct", 0.0)),
+				float(vitals.get("mana", 0.0)),
+				float(vitals.get("mana_pct", 0.0)),
+				float(vitals.get("exhaustion", 0.0)),
+			]
+		)
+	)

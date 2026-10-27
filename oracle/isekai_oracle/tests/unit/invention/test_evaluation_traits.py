@@ -33,11 +33,14 @@ from isekai_oracle.tests.helpers.evaluation_rows import (
     IPV4,
     MOTIF_A,
     MOTIF_B,
+    accepted_verdict,
+    dominant_verdict,
     engine_rejected,
     judged_row,
     named,
     offer_row,
     walk_keys,
+    write_jsonl,
 )
 
 TRAITS = ("typed", "conditioned", "drawback", "unmodeled")
@@ -463,26 +466,18 @@ def _pair(index: int, before: dict[str, Any], after: dict[str, Any]) -> tuple[di
     return judged_row(**shared) | before, judged_row(**shared) | after
 
 
-def _accepted(**keys: object) -> dict[str, Any]:
-    return {"balance_code": check.ACCEPTED, "balance_dominant": False, **keys}
-
-
-def _dominant(**keys: object) -> dict[str, Any]:
-    return {"balance_code": check.DOMINANT, "balance_dominant": True, "balance_accepted": False, **keys}
-
-
 def _compare_rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     pairs = [
-        _pair(0, _accepted(condition_count=0), _accepted(condition_count=0)),
+        _pair(0, accepted_verdict(condition_count=0), accepted_verdict(condition_count=0)),
         _pair(
             1,
-            _dominant(condition_count=1, balance_unmodeled=False),
-            _accepted(condition_count=1, balance_unmodeled=True),
+            dominant_verdict(condition_count=1, balance_unmodeled=False),
+            accepted_verdict(condition_count=1, balance_unmodeled=True),
         ),
-        _pair(2, _accepted(), _accepted(rejudge_skipped="lineage not recorded")),
-        _pair(3, {"parse_ok": False, "engine_accepted": None}, _accepted()),
-        _pair(4, _accepted(), {"engine_accepted": False, "balance_code": None}),
-        _pair(5, _accepted(condition_count=2), _dominant(condition_count=0, balance_unmodeled=False)),
+        _pair(2, accepted_verdict(), accepted_verdict(rejudge_skipped="lineage not recorded")),
+        _pair(3, {"parse_ok": False, "engine_accepted": None}, accepted_verdict()),
+        _pair(4, accepted_verdict(), {"engine_accepted": False, "balance_code": None}),
+        _pair(5, accepted_verdict(condition_count=2), dominant_verdict(condition_count=0, balance_unmodeled=False)),
     ]
     return [before for before, _ in pairs], [after for _, after in pairs]
 
@@ -587,11 +582,6 @@ class TestCompareRejudged:
         assert "something else" not in str(raised.value)
 
 
-def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> Path:
-    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    return path
-
-
 class TestCompareCli:
     def test_writes_only_the_named_file_and_its_parent(self, tmp_path: Path) -> None:
         before, after = _compare_rows()
@@ -599,8 +589,8 @@ class TestCompareCli:
         before[1] = before[1] | {"motif_id": "player:abc near 192.0.2.10"}
         inputs = tmp_path / "in"
         inputs.mkdir()
-        first = _write_jsonl(inputs / "before.jsonl", before)
-        second = _write_jsonl(inputs / "after.jsonl", after)
+        first = write_jsonl(inputs / "before.jsonl", before)
+        second = write_jsonl(inputs / "after.jsonl", after)
         out = tmp_path / "nested" / "dir" / "moved.json"
 
         code = evaluation_traits.main(["compare", str(first), str(second), "--out", str(out)])
@@ -615,8 +605,8 @@ class TestCompareCli:
 
     def test_a_mismatch_exits_2_with_no_file(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
         before, after = _compare_rows()
-        first = _write_jsonl(tmp_path / "before.jsonl", before)
-        second = _write_jsonl(tmp_path / "after.jsonl", after[:5])
+        first = write_jsonl(tmp_path / "before.jsonl", before)
+        second = write_jsonl(tmp_path / "after.jsonl", after[:5])
         out = tmp_path / "out" / "moved.json"
 
         code = evaluation_traits.main(["compare", str(first), str(second), "--out", str(out)])
@@ -626,7 +616,7 @@ class TestCompareCli:
         assert "before has 6 rows, after has 5" in capsys.readouterr().err
 
     def test_a_missing_input_exits_2_with_no_file(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        first = _write_jsonl(tmp_path / "before.jsonl", _compare_rows()[0])
+        first = write_jsonl(tmp_path / "before.jsonl", _compare_rows()[0])
         out = tmp_path / "moved.json"
 
         code = evaluation_traits.main(["compare", str(first), str(tmp_path / "absent.jsonl"), "--out", str(out)])
@@ -636,8 +626,8 @@ class TestCompareCli:
         assert "absent.jsonl" in capsys.readouterr().err
 
     def test_an_empty_input_exits_2_with_no_file(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        first = _write_jsonl(tmp_path / "before.jsonl", [])
-        second = _write_jsonl(tmp_path / "after.jsonl", [])
+        first = write_jsonl(tmp_path / "before.jsonl", [])
+        second = write_jsonl(tmp_path / "after.jsonl", [])
         out = tmp_path / "moved.json"
 
         code = evaluation_traits.main(["compare", str(first), str(second), "--out", str(out)])
