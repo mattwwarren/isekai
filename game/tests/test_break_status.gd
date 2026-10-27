@@ -42,7 +42,9 @@ const _EXPECTED_OTHER_STATE_PHRASE := "being driven"
 const _EXPECTED_HIJACK_BANNER := "Your body is no longer yours"
 ## Tick 0, a follow hijack of 60000 ticks, a 700-tick interval: 86 turns. A
 ## literal, not the production expression.
-const _EXPECTED_FIRST_STATUS := "Not your move: your will ran out when you went down — following — 86 turns left"
+const _EXPECTED_FIRST_STATUS := (
+	"Not your move: your will ran out when you went down" + " — following — 86 turns left"
+)
 ## The two phrases a hijack banner must never carry on a player body.
 const _NOT_IN_HIJACK_BANNER: Array[String] = ["follows you", "NPC"]
 
@@ -476,8 +478,7 @@ func test_a_hijack_with_a_blocked_step_out_of_combat_costs_no_clock_and_stalls()
 ## Pins the #863 finding, invert when the stall is fixed (follow-up #871): a
 ## downer already inside follow range holds the body still, and out of combat the
 ## clock never moves.
-func test_a_hijack_with_the_target_in_follow_range_out_of_combat_holds_the_body_and_stalls_the_clock(
-) -> void:
+func test_a_hijack_with_the_target_in_follow_range_out_of_combat_holds_and_stalls() -> void:
 	var npc: NPCSquare = auto_free(TestSupport.add_npc_to_arena(_arena, "npc:downer", Vector2.ZERO))
 	TestSupport.place_at_edge_gap(_player, npc, 8.0)
 	TestSupport.hijack(_player, "npc:downer")
