@@ -221,7 +221,8 @@ func _spawn_eye_ring() -> void:
 
 
 ## What a break looks like: one line naming who stopped fighting and what they
-## did about it, in the colour of the verb that turned them, plus a standing
+## did about it, in the colour of the verb that turned them (a hijack, which has
+## no verb, in its own: `FeedbackParams.break_color`), plus a standing
 ## badge for the two states that are a status rather than an exit.
 ##
 ## The line is floated through `DamageNumbers.request_text` rather than through a
@@ -233,7 +234,7 @@ func _announce_break() -> void:
 	DamageNumbers.request_text(
 		_actor,
 		_break_text(),
-		params.social_color(_actor.last_social_verb),
+		params.break_color(_actor.will_break_cause, _actor.last_social_verb),
 		params.break_banner_fade_ms
 	)
 	if SocialParams.is_standing_break_state(_actor.will_break_state):
@@ -247,7 +248,13 @@ func _announce_break() -> void:
 ## Extract reuses flee's wording because extract *is* flee — a square that had
 ## something to give up on the way out — and the rumor it gave up is what
 ## distinguishes the two, on its own second line.
+##
+## A hijack has a line of its own: it is a player's body, and the follow
+## template would have it read "NPC follows you" over the player's own square.
 func _break_text() -> String:
+	var hijack_line := SocialParams.banner_text(_actor.will_break_cause)
+	if not hijack_line.is_empty():
+		return hijack_line
 	var who := _who()
 	var line := ""
 	match _actor.will_break_state:
@@ -295,7 +302,7 @@ func _spawn_break_marker() -> void:
 	var marker := BreakMarker.new()
 	marker.owner_actor = _actor
 	marker.radius_px = params.break_marker_radius_px
-	marker.color = params.social_color(_actor.last_social_verb)
+	marker.color = params.break_color(_actor.will_break_cause, _actor.last_social_verb)
 	add_child(marker)
 	_break_marker = marker
 
