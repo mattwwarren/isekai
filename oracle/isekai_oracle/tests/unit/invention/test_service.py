@@ -20,6 +20,7 @@ from isekai_oracle.invention.client import (
     ModelOutputError,
     RecordedModelClient,
 )
+from isekai_oracle.invention.model_slots import SlotPriority
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.services import backfill_service, mining_service
 from isekai_oracle.tests.helpers.invention import StubClient, _record_sleeps, make_crossing, verdict
@@ -223,3 +224,22 @@ def test_mining_uses_the_mining_profile(monkeypatch: pytest.MonkeyPatch) -> None
 def test_mining_in_recorded_mode_never_builds_a_live_client(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
     assert isinstance(mining_service.default_model_client(), RecordedModelClient)
+
+
+class TestSlotPriority:
+    """Which class a job waits for its model-call slot in: the actor decides, not the offer id alone (#860)."""
+
+    @pytest.mark.parametrize(
+        ("actor", "offer_id", "expected"),
+        [
+            ("player:1", None, SlotPriority.DEFAULT),
+            ("player:1", "offer:1", SlotPriority.OFFER),
+            ("npc:x", "offer:1", SlotPriority.BACKGROUND),
+            ("npc:x", None, SlotPriority.BACKGROUND),
+            ("enemy:boss", None, SlotPriority.BACKGROUND),
+        ],
+    )
+    def test_it_follows_the_actor_then_the_offer(
+        self, actor: str, offer_id: str | None, expected: SlotPriority
+    ) -> None:
+        assert service._slot_priority(actor, offer_id) is expected
