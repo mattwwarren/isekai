@@ -71,6 +71,15 @@ The current reports apply this distinction:
   `skills.use_count` beside it), never the balanced stratum, and it compares
   the `balance_dominant` verdicts before and after A5 only over rows that are
   comparable at both commits.
+- [spending model slots on balance_dominant calls (#862)](2026-10-26-dominant-call-spend.md)
+  replays four candidate policies (skip a motif, fewer offer candidates, one
+  retry, a steered prompt) over the E1 sweep rows and gives calls saved and
+  grants lost per arm. A grant is the balanced layer only (`engine_accepted`
+  and `balance_accepted`, what the `enforce` gate grants), never implemented or
+  reachable, and a call is not a grant. Steering and a retry's feedback are
+  reported as not measurable offline, with ceilings labelled upper bounds, and
+  the recommendation applies a bar the report states and the operator may
+  replace.
 - The typed-effects sweep (RFC 0012 A3, #693) ran as the E1 report's typed
   arm, with `ISEKAI_TYPED_EFFECTS=true` against the live model (1 typed skill
   in 50 calls). Its "Typed
@@ -113,7 +122,19 @@ uv run python $S --report --rows ROWS --rejudge --rows-out OUT.jsonl
 uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00
 uv run python -m isekai_oracle.invention.export_calls --since 2026-10-14T00:00 --no-rejudge
 uv run python -m isekai_oracle.invention.evaluation_traits compare BEFORE.jsonl AFTER.jsonl --out MOVED.json
+uv run python -m isekai_oracle.invention.evaluation_spend --rows LABEL=ROWS.jsonl [--rows ...] --out RESULTS.json
 ```
+
+- `evaluation_spend` (#862) replays the four call-spend candidates over one or
+  more row files, each under an arm label (sweep rows or a play export: it
+  orders by `recorded_at`, else `created_at`, and keeps final attempts only),
+  and writes one scrubbed, deterministic JSON file; it exits 2 and writes
+  nothing when an input is missing or empty. The committed
+  [`2026-10-26-dominant-call-spend/results.json`](2026-10-26-dominant-call-spend/results.json)
+  is that command over the four E1 arms, labelled `baseline`, `typed`,
+  `shape` and `offer`; `test_spend_artifacts.py` regenerates it and requires
+  it unchanged. The bar it applies is labelled the bar that report used and is
+  a module constant, never a setting.
 
 - The aggregate's `traits` block (RFC 0012 E1, #707) holds `strata`
   (`schema_valid`, `engine_valid`, `balanced`, `balanced_non_inert`, each with
