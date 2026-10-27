@@ -93,6 +93,9 @@ CLAIM_MARKER_KEY = "_claim_token"
 INVENTION_JOB_TRANSITION_RESOURCE = "invention_job_transition"
 """Activity-log resource type for terminal crash transitions."""
 
+AUX_JOB_TRANSITION_RESOURCE = "aux_job_transition"
+"""Activity-log resource type for bound-triggered auxiliary-job transitions."""
+
 RETRYABLE_POST_CLAIM_ERRORS = (OSError, OperationalError, InterfaceError, DisconnectionError, PoolTimeoutError)
 """Transient infrastructure failures whose row is intentionally left for redrive.
 
@@ -123,18 +126,13 @@ def job_bound_s() -> float:
     return (1 + MALFORMED_RETRY_ROUNDS) * _retry_chain_s() + JOB_BOUND_MARGIN_S
 
 
-def aux_job_bound_s() -> float:
-    """Wall-clock seconds a backfill, mining or taunt job may spend after it acquires a model-call slot (#873).
+def aux_job_bound_s() -> float | None:
+    """Return the operator-enabled auxiliary-job bound (#873).
 
-    ``ISEKAI_AUX_JOB_BOUND_S`` when set. Otherwise derived from the model
-    timeout ``T`` as ``job_bound_s`` is, but for one round: these jobs call
-    ``complete_with_retry`` directly and have no malformed re-ask, so
-    ``3 * T + 5 + 30``, 935 s at ``T = 300``.
+    The explicit setting is also the rollout gate: unset leaves backfill,
+    mining and taunt behavior unchanged until an operator enables the bound.
     """
-    explicit = settings.aux_job_bound_s
-    if explicit is not None:
-        return explicit
-    return _retry_chain_s() + JOB_BOUND_MARGIN_S
+    return settings.aux_job_bound_s
 
 
 def _retry_chain_s() -> float:
@@ -1176,6 +1174,35 @@ async def complete_with_provenance(
 
 class JobBoundExceededError(TimeoutError):
     """``bounded_call``'s wall-clock bound elapsed, so a caller can tell that failure from a transport one."""
+
+
+def aux_job_bound_transition_audit(
+    job_id: UUID,
+    *,
+    kind: ModelCallKind,
+    bound: float,
+    attempts: int,
+    service_account: str,
+) -> ActivityLog:
+    """Build the append-only audit for an operator-enabled auxiliary timeout."""
+    timestamp = datetime.now(UTC)
+    return ActivityLog(
+        id=uuid4(),
+        action=ActivityAction.UPDATE,
+        resource_type=AUX_JOB_TRANSITION_RESOURCE,
+        resource_id=job_id,
+        details={
+            "job_id": str(job_id),
+            "kind": kind.value,
+            "prior_status": "running",
+            "next_status": "failed",
+            "bound_name": "aux_job_bound_s",
+            "bound_s": bound,
+            "attempt": attempts,
+            "timestamp": timestamp.isoformat(),
+            "service_account": service_account,
+        },
+    )
 
 
 async def bounded_call(

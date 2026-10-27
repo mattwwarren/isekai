@@ -197,8 +197,8 @@ def _log_startup_settings() -> None:
     )
     # #873. A line of its own, so neither bound's token matches the other's line.
     logger.info(
-        "Aux job bound: %s=%s (backfill, mining and taunt jobs; from slot acquisition; unset derives it from "
-        "ORACLE_MODEL_TIMEOUT_S)",
+        "Aux job bound: %s=%s (backfill, mining and taunt jobs; from slot acquisition; unset disables enforcement; "
+        "set explicitly to enable and roll back by unsetting and redriving unfinished jobs)",
         AUX_JOB_BOUND_ENV,
         invention_service.aux_job_bound_s(),
     )

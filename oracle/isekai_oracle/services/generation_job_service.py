@@ -53,7 +53,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_session import Account
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import PERSONA_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import fill as floor_fill
@@ -473,7 +473,7 @@ async def _ask(recorder: RecordingModelClient, prompt: str) -> tuple[str | None,
             prompt,
             invention_service.complete_with_retry,
             bound=settings.persona_job_bound_s,
-            bound_name="persona_job_bound_s",
+            bound_name=PERSONA_JOB_BOUND_ERROR_KEY,
         )
     return raw, attempts, None if transport_error is None else str(transport_error)
 

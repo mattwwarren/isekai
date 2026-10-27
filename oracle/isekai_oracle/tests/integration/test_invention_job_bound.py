@@ -33,6 +33,8 @@ from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import (
     DRAIN_TIMEOUT_S,
     GATE_TIMEOUT_S,
+    HELD_BOUND_S,
+    QUEUED_BOUND_S,
     GatedClient,
     StubClient,
     _release_all,
@@ -53,12 +55,6 @@ from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 
 SERVICE_LOGGER = logging.getLogger(service.__name__)
-
-HELD_BOUND_S = 0.3
-"""The explicit bound the held-call tests set: short enough to wait out, long enough to be unmistakable."""
-
-QUEUED_BOUND_S = 1.0
-"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
 
 
 async def _transition_rows(session: AsyncSession, job_id: UUID) -> list[ActivityLog]:

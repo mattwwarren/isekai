@@ -43,6 +43,8 @@ from isekai_oracle.tests.helpers.events import make_event, make_turn_event
 from isekai_oracle.tests.helpers.invention import (
     DRAIN_TIMEOUT_S,
     GATE_TIMEOUT_S,
+    HELD_BOUND_S,
+    QUEUED_BOUND_S,
     GatedClient,
     StubClient,
     _make_job,
@@ -1039,13 +1041,6 @@ class TestConcurrency:
 
         assert "mined_motif_duplicate" in logged_events(records)
         assert "mining_job_claim_lost" not in logged_events(records)
-
-
-HELD_BOUND_S = 0.3
-"""The explicit aux bound the held-call test sets: short enough to wait out, long enough to be unmistakable."""
-
-QUEUED_BOUND_S = 1.0
-"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
 
 
 class TestJobBound:

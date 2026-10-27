@@ -652,6 +652,12 @@ GATE_TIMEOUT_S = 10.0
 DRAIN_TIMEOUT_S = 5.0
 """How long a test waits for ``drain_jobs`` to see a job end before failing, not a bound under test."""
 
+HELD_BOUND_S = 0.3
+"""The explicit bound the held-call tests set: short enough to wait out, long enough to be unmistakable."""
+
+QUEUED_BOUND_S = 1.0
+"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
+
 JUDGE_HOLD_TIMEOUT_S = 30.0
 """The backstop on ``hold_judge``'s wait, so a failed test cannot park an executor thread forever."""
 

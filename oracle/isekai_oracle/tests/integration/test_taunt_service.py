@@ -38,6 +38,8 @@ from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import (
     DRAIN_TIMEOUT_S,
     GATE_TIMEOUT_S,
+    HELD_BOUND_S,
+    QUEUED_BOUND_S,
     WORLD_FLAVOR,
     GatedClient,
     StubClient,
@@ -566,13 +568,6 @@ class TestTerminalLogging:
 
         crashed = next(r for r in records if r.getMessage() == "taunt_job_crashed")
         assert logged_text(crashed, "job_id") == str(job_id)
-
-
-HELD_BOUND_S = 0.3
-"""The explicit aux bound the held-call test sets: short enough to wait out, long enough to be unmistakable."""
-
-QUEUED_BOUND_S = 1.0
-"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
 
 
 class TestJobBound:

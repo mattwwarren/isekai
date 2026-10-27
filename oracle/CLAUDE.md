@@ -806,23 +806,23 @@ refuses to start otherwise. Startup logs the resolved value once at INFO.
   its row stays `running` and the next boot's `redrive_unfinished` recovers it
   (D-TEMPLATE).
 
-`ISEKAI_AUX_JOB_BOUND_S` is optional (#873): the same bound for backfill,
-mining and taunt jobs, which share the two slots. Each holds its slot around
-`bounded_call` with `invention.service.aux_job_bound_s()`, so the clock starts
-at slot acquisition and time queued for a slot is not counted. Unset, it is
-derived from `T` for one round, since these jobs call `complete_with_retry`
-directly and have no malformed re-ask: `3 * T + 5 + 30`, 935 s at the 300 s
-default. A separate setting rather than the invention one, because the
-derived defaults differ and the error names the setting that fired. Set
-explicitly, it may not be under `ORACLE_MODEL_TIMEOUT_S`; `validate_config`
-refuses to start otherwise. Startup logs the resolved value once at INFO, on
-a line of its own after the invention bound's. A call held past it ends the
-job `failed` with an `error` naming `aux_job_bound_s` and its value, logged
-once as `backfill_job_failed`, `mining_job_failed` or `taunt_job_failed`, and
-its cut attempt writes one `timeout` `model_call` row as above; nothing is
-written to the floor, no motif is mined and no taunt is stored. These jobs
-write no activity audit on the bound, as they write none on any other
-failure. A task cancel writes nothing, as for invention.
+`ISEKAI_AUX_JOB_BOUND_S` is optional and operator-enabled (#873): unset is the
+rollout-safe default and leaves backfill, mining and taunt jobs unbounded;
+setting it explicitly enables the same bound for jobs sharing the two slots.
+Each holds its slot around `bounded_call`, so the clock starts at slot
+acquisition and time queued for a slot is not counted. The explicit value may
+not be under `ORACLE_MODEL_TIMEOUT_S`; `validate_config` refuses to start
+otherwise. Startup logs whether the gate is disabled or its enabled value on
+a line of its own. A call held past an enabled bound ends the job `failed`
+with an `error` naming `aux_job_bound_s` and its value, logged once as
+`backfill_job_failed`, `mining_job_failed` or `taunt_job_failed`, and its cut
+attempt writes one `timeout` `model_call` row as above. The same transaction
+also appends an `aux_job_transition` audit containing the job id, kind,
+`running` to `failed` statuses, bound name/value, attempt, timestamp and
+initiating service account; nothing is written to the floor, no motif is
+mined and no taunt is stored. To roll back a rollout, unset the setting and
+restart, then redrive the unfinished jobs. A task cancel writes nothing, as
+for invention.
 `conversation_service` still takes a slot and calls the model unbounded.
 
 `ISEKAI_SPAWN_ATTRIBUTES` is `true` (default) or `false` (RFC 0012 A2, shipped

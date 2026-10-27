@@ -301,21 +301,37 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     )
     async with invention_service.model_call_semaphore():
         # Bounded from slot acquisition (#873): time queued for the slot is not the model hanging.
-        raw, attempts, transport_error = await invention_service.bounded_call(
-            recorder,
-            prompt,
-            invention_service.complete_with_retry,
-            bound=invention_service.aux_job_bound_s(),
-            bound_name=AUX_JOB_BOUND_ERROR_KEY,
-        )
+        bound = invention_service.aux_job_bound_s()
+        if bound is None:
+            raw, attempts, transport_error = await invention_service.complete_with_retry(recorder, prompt)
+        else:
+            raw, attempts, transport_error = await invention_service.bounded_call(
+                recorder,
+                prompt,
+                invention_service.complete_with_retry,
+                bound=bound,
+                bound_name=AUX_JOB_BOUND_ERROR_KEY,
+            )
     context = identity | {"attempts": attempts}
 
     if raw is None:
         error = str(transport_error)
+        audit = (
+            invention_service.aux_job_bound_transition_audit(
+                job_id,
+                kind=ModelCallKind.TAUNT,
+                bound=bound,
+                attempts=attempts,
+                service_account=actor,
+            )
+            if isinstance(transport_error, invention_service.JobBoundExceededError) and bound is not None
+            else None
+        )
         await _finish(
             session,
             _Terminal(job_id, JobStatus.FAILED, attempts=attempts, error=error),
             context | {"error": error},
+            audit=audit,
         )
         return
 
@@ -356,15 +372,21 @@ def _reason(exc: Exception) -> str:
     return str(exc)
 
 
-async def _finish(session: AsyncSession, terminal: _Terminal, context: dict[str, Any]) -> bool:
+async def _finish(
+    session: AsyncSession, terminal: _Terminal, context: dict[str, Any], *, audit: ActivityLog | None = None
+) -> bool:
     """Write one terminal status and log the event naming it; whether this task's claim landed."""
-    return await job_runner.finish(
+    landed = await job_runner.finish(
         session,
         TauntJob,
         terminal,
         context,
         job_runner.FinishConfig(_TERMINAL_EVENTS, "taunt_job_claim_lost", LOGGER),
     )
+    if landed and audit is not None:
+        session.add(audit)
+        await session.commit()
+    return landed
 
 
 _TERMINAL_EVENTS = {
