@@ -46,8 +46,22 @@ WIRE_REFUSED_ACTORS: tuple[tuple[str, str], ...] = tuple(row for row in REFUSED_
 The integration suites parametrize over this one; only the pure predicate sees the empty id.
 """
 
+OFFER_ADMITTED_ACTORS: tuple[str, ...] = ("player:1",)
+"""The one shape that may ask for a level-up offer (#879): a player body. The boss never levels up."""
+
+OFFER_REFUSED_ACTORS: tuple[tuple[str, str], ...] = (("boss", "enemy:boss"), *WIRE_REFUSED_ACTORS)
+"""``(expected_kind, actor)`` for every id ``social.offer_withheld_kind`` refuses on the wire.
+
+The invention gate admits the boss, the offer gate does not, so the boss is a
+sixth kind, written here as a literal. Built over ``WIRE_REFUSED_ACTORS``, so
+it has no ``""`` row: ``OfferRequestPayload.actor`` is a ``NonEmptyStr``.
+"""
+
 WITHHELD_KINDS: tuple[str, ...] = tuple(dict.fromkeys(kind for kind, _ in REFUSED_ACTORS))
-"""The five distinct withheld kinds, in table order: unidentified, miniboss, enemy, npc, other."""
+"""The five distinct withheld kinds, in table order: unidentified, miniboss, enemy, npc, other.
+
+The offer gate's sixth, ``boss``, is not one of them: it is in ``OFFER_REFUSED_ACTORS`` only.
+"""
 
 WITHHELD_ACTOR_BY_KIND: dict[str, str] = {
     kind: next(actor for expected_kind, actor in WIRE_REFUSED_ACTORS if expected_kind == kind and actor.strip())

@@ -80,6 +80,22 @@ class TestLogWithheldOnce:
             (source, kind) for source in SOURCES for kind in WITHHELD_KINDS
         }
 
+    def test_the_offer_source_logs_once_per_kind_across_six_kinds_and_re_arms_on_reset(self) -> None:
+        """The offer withholds the boss too (#879), so its set is the five invention kinds plus ``boss``."""
+        kinds = (*WITHHELD_KINDS, "boss")
+        with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
+            for kind in kinds:
+                invention_gate.log_withheld_once(invention_gate.SOURCE_OFFER, kind, f"{kind}:x", None)
+                invention_gate.log_withheld_once(invention_gate.SOURCE_OFFER, kind, f"{kind}:y", None)
+            invention_gate.reset()
+            invention_gate.log_withheld_once(invention_gate.SOURCE_OFFER, "boss", "enemy:boss", None)
+
+        gated = _gated(records)
+        assert invention_gate.SOURCE_OFFER == "offer"
+        assert len(gated) == len(kinds) + 1 == 7
+        assert {logged_text(r, "source") for r in gated} == {invention_gate.SOURCE_OFFER}
+        assert [logged_text(r, "actor_kind") for r in gated[:-1]] == list(kinds)
+
     def test_reset_re_arms_every_pair(self) -> None:
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
             invention_gate.log_withheld_once(invention_gate.SOURCE_CROSSING, "enemy", "enemy:a", "m", 1.0)
