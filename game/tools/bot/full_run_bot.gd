@@ -556,7 +556,7 @@ func _on_event_submitted(event: Dictionary) -> void:
 	if String(event.get("actor", "")) != me and String(event.get("target", "")) != me:
 		return
 	var vitals := {
-		"hp_pct": actor.hp / maxf(actor.hp_max, 0.001) * 100.0,
+		"hp_pct": actor.hp_percent(),
 		"mana": actor.mana_component.current,
 		"mana_pct": actor.mana_component.percent(),
 		"exhaustion": actor.exhaustion_component.percent(),

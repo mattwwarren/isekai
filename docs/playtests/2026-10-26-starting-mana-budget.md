@@ -87,7 +87,9 @@ numbers can be rebuilt by hand from the `FULL_RUN_VERB`, `progress:` and
 - A *stray* is a player verb aimed at a body that already died (see Observations).
   It is excluded from fight counts. It still spends mana.
 - *Mana at first kill*, *exhaustion at first kill* and *HP at first kill* are
-  read from the last `FULL_RUN_VERB` row before the kill line.
+  read from the first subsequent `FULL_RUN_VERB` row after the kill line. This
+  associates the kill with the post-kill snapshot; the next row is the stray
+  strike described below.
 - *Red entry* is the first player verb in a fight after which `mana_pct` is below
   0, numbered within the fight.
 - *Peak red deficit* is the lowest `mana` over the run.
@@ -153,11 +155,12 @@ varies only the bot and run RNG here, and the fight did not depend on it, so thi
 is one sample, not five.
 
 - First fight: 2 player verbs (2 strikes, no dodge), 2 enemy strikes.
-- The red was never entered. Mana at first kill 70.0 (30 spent); lowest mana over
+- The red was never entered. Mana at first kill 55.0 (45 spent, including the
+  post-kill stray); lowest mana over
   the run 55.0, which includes one stray strike after the kill (see below).
 - Exhaustion at first kill 3.6, and 3.6 again at floor clear. Neither is near
   the first checkpoint (woozy, 20).
-- HP at first kill 82.0%, restored to 100% by the kill. No downing, no death.
+- HP at first kill 100.0% after the kill restoration. No downing, no death.
   `status=passed`, one floor cleared.
 
 ### Oracle floor, no stored answer (control)
@@ -165,8 +168,8 @@ is one sample, not five.
 Both runs, five seeds. The first fight is identical in all ten runs; later fights
 are not always identical (seed 2, below).
 
-- First fight: 2 player verbs, both strikes. Mana at first kill 70.0, exhaustion
-  at first kill 3.2, HP 84.1% before the kill restored it. Red not entered.
+- First fight: 2 player verbs, both strikes. Mana at first kill 55.0, exhaustion
+  at first kill 3.2, HP 100.0% after the kill restoration. Red not entered.
 - Second fight: 2 strikes in nine of ten runs (mana 70.0, exhaustion 5.1), 3 in
   seed 2 run a (mana 55.0, exhaustion 7.1).
 - The pool was full at the start of every fight. The first strike of the next
@@ -197,9 +200,9 @@ are not always identical (seed 2, below).
 ### Oracle floor, with the stored answer (strike on con, strength 3)
 
 - First fight: 3 player verbs, all strikes, in every one of the ten runs. Mana at
-  first kill 55.0 (45 spent), exhaustion at first kill 5.1, HP 74.6% before the
-  kill restored it. Red not entered. Against control that is one more strike,
-  15 more mana and 1.9 more exhaustion.
+  first kill 40.0 (60 spent, including the post-kill stray), exhaustion at first
+  kill 5.1, HP 100.0% after the kill restoration. Red not entered. Against
+  control that is one more strike, 15 more mana and 1.9 more exhaustion.
 - Second fight: 3 strikes in all eight runs that got a second kill (mana 55.0,
   exhaustion 8.7). Seed 7 run b and seed 42 run a never got one: their second
   fight, against the room-2 hostile, was the long one (11 and 8 verbs).
@@ -233,8 +236,9 @@ The cause was not traced. The numbers above are quoted per run for that reason.
 ## What the starting mana buys
 
 - In a fight shaped like the first two oracle fights, and like the offline husk,
-  the pool is ample: 30 to 45 mana of 100, red never entered, exhaustion under
-  6 at the kill.
+  the counted fight spends 30 to 45 mana before its killing blow; the post-kill
+  snapshots read 45 to 60 spent because of the stray. Red never entered, and
+  exhaustion stayed under 6 at the kill.
 - Each fight in these runs started from a full pool.
 - A fresh pool buys six strikes before the red and the measured red entry was the
   seventh verb every time the bot got that far.
@@ -289,8 +293,9 @@ operator decides, and `ARCHITECTURE.md` is not touched.
 The evidence behind that:
 
 - The starting pool is enough for the fights that look like floor 0's easy
-  hostiles: 2 to 3 strikes, 30 to 45 of 100 mana, red never entered, exhaustion
-  under 6. A bigger `max_mana` would change nothing there.
+  hostiles: 2 to 3 strikes, 30 to 45 of 100 mana through the killing blow, red
+  never entered, exhaustion under 6. A bigger `max_mana` would change nothing
+  there.
 - Where a fight ran past the pool (the long fight), the body was downed on HP at the 6th
   verb in 18 of 20 runs, before the 7th verb would have gone red. A lower mana
   cost or a larger pool would have delayed the red, but the downing came first,
