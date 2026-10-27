@@ -174,26 +174,6 @@ def model_call_semaphore() -> PrioritySemaphore:
     return semaphore
 
 
-async def bounded_model_call(
-    call: Callable[[], Awaitable[tuple[str | None, int, Exception | None]]],
-    *,
-    bound: float,
-    setting_name: str,
-    attempts: Callable[[], int],
-) -> tuple[str | None, int, Exception | None]:
-    """Run a slot-held model operation under its service-specific wall-clock bound.
-
-    The callable is deliberately supplied by the caller so a service can bound
-    either one retry round or an invention job's full provenance/retry chain.
-    ``attempts`` reads the recorder after cancellation, preserving the attempt
-    count even though the cancelled call cannot write its provenance row.
-    """
-    try:
-        return await asyncio.wait_for(call(), bound)
-    except TimeoutError:
-        return None, attempts(), TimeoutError(f"no reply within {setting_name} ({bound} s)")
-
-
 def compute_prompt_hash(prompt: str) -> str:
     """The job row's hash and the recorded fixture's key are the same function, on purpose."""
     return prompt_key(prompt)
@@ -884,15 +864,13 @@ def _judge(
     )
 
 
-async def complete_with_retry(
-    client: ModelClient, prompt: str, *, attempt_timeout_s: float | None = None
-) -> tuple[str | None, int, Exception | None]:
-    """Up to ``MAX_ATTEMPTS`` calls, backing off between them. Only transport failures are retried.
+async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
+    """Up to ``MAX_ATTEMPTS`` total-deadline calls, backing off between them.
 
-    A caller that owns a job-level bound wraps the complete operation with
-    ``bounded_model_call``. An optional per-attempt timeout is explicit so
-    only the invention path can use the model timeout in its retry arithmetic;
-    sibling services retain the shared helper's unbounded attempt behavior.
+    Each call is bounded on the total wall clock by ``ORACLE_MODEL_TIMEOUT_S``;
+    the live client's HTTP timeout is per phase, so the outer deadline is what
+    makes the retry arithmetic a real bound rather than an estimate. Only
+    transport failures are retried.
 
     Public since C4, alongside ``model_call_semaphore``: a backfill call fails
     the same three ways a skill call does, and a second copy of this policy
@@ -901,8 +879,7 @@ async def complete_with_retry(
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            call = client.complete(prompt)
-            raw = await call if attempt_timeout_s is None else await asyncio.wait_for(call, attempt_timeout_s)
+            return await asyncio.wait_for(client.complete(prompt), settings.oracle_model_timeout_s), attempt, None
         except ModelOutputError as exc:
             return None, attempt, exc
         # Broad on purpose: every way a transport can fail is retryable, and
@@ -912,13 +889,11 @@ async def complete_with_retry(
             last_error = exc
             if attempt < MAX_ATTEMPTS:
                 await SLEEP(BACKOFF_SECONDS[attempt - 1])
-        else:
-            return raw, attempt, None
     return None, MAX_ATTEMPTS, last_error
 
 
 async def complete_with_provenance(
-    recorder: RecordingModelClient, prompt: str, *, attempt_timeout_s: float | None = None
+    recorder: RecordingModelClient, prompt: str
 ) -> tuple[str | None, int, Exception | None]:
     """``complete_with_retry``, plus one further round if the model answered with prose.
 
@@ -935,14 +910,12 @@ async def complete_with_provenance(
     so a job that asked twice reads as two attempts, matching the two rows the
     recorder wrote.
     """
-    raw, attempts, transport_error = await complete_with_retry(recorder, prompt, attempt_timeout_s=attempt_timeout_s)
+    raw, attempts, transport_error = await complete_with_retry(recorder, prompt)
 
     for _ in range(MALFORMED_RETRY_ROUNDS):
         if raw is None or recorder.last_outcome is not ModelCallOutcome.MALFORMED:
             break
-        raw, retried, transport_error = await complete_with_retry(
-            recorder, prompt, attempt_timeout_s=attempt_timeout_s
-        )
+        raw, retried, transport_error = await complete_with_retry(recorder, prompt)
         attempts += retried
 
     return raw, attempts, transport_error
@@ -961,13 +934,11 @@ async def _bounded_call(recorder: RecordingModelClient, prompt: str) -> tuple[st
     ``complete_with_retry``, so only this bound's own reaches the ``except``.
     """
     bound = job_bound_s()
-    # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
-    return await bounded_model_call(
-        lambda: complete_with_provenance(recorder, prompt, attempt_timeout_s=settings.oracle_model_timeout_s),
-        bound=bound,
-        setting_name="invention_job_bound_s",
-        attempts=lambda: recorder.attempts,
-    )
+    try:
+        # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
+        return await asyncio.wait_for(complete_with_provenance(recorder, prompt), bound)
+    except TimeoutError:
+        return None, recorder.attempts, TimeoutError(f"no reply within invention_job_bound_s ({bound} s)")
 
 
 @dataclasses.dataclass(frozen=True)

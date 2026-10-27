@@ -146,10 +146,11 @@ class TestCompleteWithRetry:
         assert str(error) == "third"
 
     @pytest.mark.asyncio
-    async def test_a_multi_phase_attempt_is_capped_only_when_the_invention_path_opts_in(
+    async def test_a_multi_phase_attempt_is_capped_by_the_total_model_timeout(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Sibling callers leave the per-attempt timeout unset; invention opts into it explicitly."""
+        """The per-phase HTTP timeout must not let one attempt exceed the retry arithmetic's T."""
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 0.05)
         monkeypatch.setattr(service, "SLEEP", lambda _seconds: asyncio.sleep(0))
 
         class MultiPhaseClient:
@@ -162,7 +163,7 @@ class TestCompleteWithRetry:
                 return "answered"
 
         client = MultiPhaseClient()
-        raw, attempts, error = await service.complete_with_retry(client, "prompt", attempt_timeout_s=0.05)
+        raw, attempts, error = await service.complete_with_retry(client, "prompt")
 
         assert raw is None
         assert attempts == client.calls == service.MAX_ATTEMPTS
