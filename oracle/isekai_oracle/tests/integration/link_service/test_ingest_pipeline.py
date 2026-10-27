@@ -64,16 +64,9 @@ class TestPipelineOrder:
         assert calls == ["credit", "motifs", "invention"]
 
     async def test_a_batch_that_crosses_nothing_enqueues_nothing(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, enqueued: list[MotifCrossing]
     ) -> None:
         assert crowd_engine is not None
-        enqueued: list[MotifCrossing] = []
-
-        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
-            enqueued.append(crossing)
-            return uuid4()
-
-        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
 
         await link_service.ingest_events(session, _crossing_run(actor)[:2])
 
@@ -281,20 +274,12 @@ class TestAckCoverageGatesDelivery:
 
 class TestReplayIdempotency:
     async def test_a_replayed_batch_does_not_double_apply_motif_state(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, enqueued: list[MotifCrossing]
     ) -> None:
         """The link buffer guarantees at-least-once delivery: a lost ack + reconnect
         replays the identical batch (same event ids). The motif tracker and window
         must see that as a no-op the second time, the same way credit already does.
         """
-        enqueued: list[MotifCrossing] = []
-
-        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
-            enqueued.append(crossing)
-            return uuid4()
-
-        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
-
         events = _crossing_run(actor)
         await link_service.ingest_events(session, events)
         assert len(enqueued) == 1
@@ -310,7 +295,7 @@ class TestReplayIdempotency:
         session: AsyncSession,
         crowd_engine: MotifEngine,
         actor_factory: Callable[[], str],
-        monkeypatch: pytest.MonkeyPatch,
+        enqueued: list[MotifCrossing],
     ) -> None:
         """``credit_service.ingest`` already collapses two ``Event`` objects that
         share an id within one call to a single ``ProficiencyDelta``. The dedup
@@ -319,14 +304,6 @@ class TestReplayIdempotency:
         both copies past the filter and folds the duplicate into the motif
         engine a second time.
         """
-        enqueued: list[MotifCrossing] = []
-
-        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
-            enqueued.append(crossing)
-            return uuid4()
-
-        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
-
         clean_actor, duped_actor = actor_factory(), actor_factory()
         clean_events = _crossing_run(clean_actor)
         duped_events = _crossing_run(duped_actor)

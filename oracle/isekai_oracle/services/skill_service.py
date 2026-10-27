@@ -67,7 +67,7 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.services import body_service, credit_service, stream_service
+from isekai_oracle.services import body_service, credit_service, invention_gate, stream_service
 from isekai_oracle.services.body_service import BodyEnded, BodyState, SlotPurchase
 
 LOGGER = logging.getLogger(__name__)
@@ -311,12 +311,23 @@ async def _enqueue_evolutions(candidates: dict[str, SkillFire]) -> None:
     ``enqueue_evolution`` returning ``None`` is not an error here -- it means
     another path stamped ``evolved_at`` first, which is precisely the race that
     gate exists to lose safely.
+
+    Only a player body and exactly the boss evolve through the model (#869,
+    ``social.invention_withheld_kind``). Any other holder is skipped here,
+    before ``enqueue_evolution`` claims ``evolved_at``, so its skill stays
+    unclaimed rather than marked evolved by a call that never ran; it keeps the
+    skill and the proficiency, and each later fire is refused again for a
+    string test and a once-per-kind log (``invention_gate``).
     """
     if not candidates:
         return
 
     async with db_session.async_session_maker() as fanout_session:
         for skill_id, fire in sorted(candidates.items()):
+            kind = social.invention_withheld_kind(fire.actor)
+            if kind is not None:
+                invention_gate.log_withheld_once(invention_gate.SOURCE_EVOLUTION, kind, fire.actor, fire.motif_id)
+                continue
             parent = await fanout_session.get(GrantedSkill, skill_id)
             if parent is None or await invention_service.enqueue_evolution(fanout_session, parent, fire) is None:
                 continue

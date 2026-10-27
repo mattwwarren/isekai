@@ -11,6 +11,10 @@ extends Node
 ## strike, and prefer the strength upgrade. That is the useful assertion for
 ## this slice of the game — the run can be completed by a reproducible path
 ## even while conversation remains a separate, model-backed test surface.
+##
+## It also prints one `FULL_RUN_VERB` line per verb event the player is in, with
+## the mana and exhaustion bars after it (#865), so a playtest can read what a
+## fight cost. It is a read-only stdout line, not part of `FULL_RUN_RESULT`.
 
 signal finished(success: bool, reason: String)
 
@@ -182,12 +186,16 @@ func _ready() -> void:
 	floors_to_clear = maxi(1, floors_to_clear)
 	if not EventSink.meditate_submitted.is_connected(_on_meditate_submitted):
 		EventSink.meditate_submitted.connect(_on_meditate_submitted)
+	if not EventSink.event_submitted.is_connected(_on_event_submitted):
+		EventSink.event_submitted.connect(_on_event_submitted)
 
 
 ## `EventSink` is an autoload and outlives this node.
 func _exit_tree() -> void:
 	if EventSink.meditate_submitted.is_connected(_on_meditate_submitted):
 		EventSink.meditate_submitted.disconnect(_on_meditate_submitted)
+	if EventSink.event_submitted.is_connected(_on_event_submitted):
+		EventSink.event_submitted.disconnect(_on_event_submitted)
 
 
 func _physics_process(_delta: float) -> void:
@@ -539,6 +547,24 @@ func _checkpoint_trigger() -> Checkpoint:
 	if _arena.floor_state.floor_root == null:
 		return null
 	return _arena.floor_state.floor_root.get_node_or_null("Checkpoint") as Checkpoint
+
+
+## Prints a `FULL_RUN_VERB` line (`FullRunPolicy.verb_log_line`) for every verb
+## event the player acts in or is the target of. Reads the live bars and changes
+## nothing: no game state, no `FULL_RUN_RESULT` key (#865).
+func _on_event_submitted(event: Dictionary) -> void:
+	if actor == null:
+		return
+	var me := actor.actor_id
+	if String(event.get("actor", "")) != me and String(event.get("target", "")) != me:
+		return
+	var vitals := {
+		"hp_pct": actor.hp_percent(),
+		"mana": actor.mana_component.current,
+		"mana_pct": actor.mana_component.percent(),
+		"exhaustion": actor.exhaustion_component.percent(),
+	}
+	print(FullRunPolicy.verb_log_line(_frame, event, vitals))
 
 
 func _on_meditate_submitted(payload: Dictionary) -> void:

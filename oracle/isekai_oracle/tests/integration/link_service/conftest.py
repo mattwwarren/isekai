@@ -1,6 +1,6 @@
 """Fixtures and helpers the ``link_service`` suites share.
 
-The ``actor`` and ``crowd_engine`` fixtures, and the crowd motif's constants and
+The ``actor``, ``crowd_engine`` and ``enqueued`` fixtures, and the crowd motif's constants and
 run, are used across the suites; the test files import the non-fixture helpers
 from here, as ``tests/unit/floors/`` does.
 """
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
+from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
@@ -66,6 +67,19 @@ def _in_transaction(session: AsyncSession) -> bool:
 async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> UUID:
     """Stand in for the invention job runner: A5's pipeline is not what these tests pin."""
     return uuid4()
+
+
+@pytest.fixture
+def enqueued(monkeypatch: pytest.MonkeyPatch) -> list[MotifCrossing]:
+    """Every crossing ``invention_service.enqueue`` was handed, in order; no job is written and no model runs."""
+    recorded: list[MotifCrossing] = []
+
+    async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
+        recorded.append(crossing)
+        return uuid4()
+
+    monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+    return recorded
 
 
 def _bravest_break(actor: str, state: SocialBreakState, *, target: str = BRAVEST_ACTOR) -> Event:

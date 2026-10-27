@@ -247,3 +247,27 @@ static func _hand_paths(doc: Dictionary, with_loop: bool) -> Dictionary:
 		var b := String(edges[index][1])
 		paths[FloorBuilder.corridor_group_name(a, b)] = PackedVector2Array([centers[a], centers[b]])
 	return paths
+
+
+## The `FULL_RUN_VERB` line is how a measurement run reads mana and exhaustion
+## per verb off stdout (#865). A pure formatter over a fixture event, so the
+## columns a parser keys on are pinned without a model or a scene.
+func test_the_verb_log_line_names_the_verb_and_the_bars_after_it() -> void:
+	var event := {"actor": "player:1", "verb": "strike", "outcome": "success", "target": "e:1"}
+	var vitals := {"hp_pct": 80.0, "mana": -8.0, "mana_pct": -8.0, "exhaustion": 4.4}
+
+	var line := FullRunPolicy.verb_log_line(120, event, vitals)
+
+	assert_str(line).is_equal(
+		(
+			"FULL_RUN_VERB frame=120 actor=player:1 verb=strike outcome=success target=e:1"
+			+ " hp_pct=80.0 mana=-8.0 mana_pct=-8.0 exhaustion=4.4"
+		)
+	)
+
+
+func test_the_verb_log_line_marks_a_targetless_verb() -> void:
+	var event := {"actor": "player:1", "verb": "dodge", "outcome": "failure", "target": null}
+	var vitals := {"hp_pct": 100.0, "mana": 0.0, "mana_pct": 0.0, "exhaustion": 0.0}
+
+	assert_str(FullRunPolicy.verb_log_line(7, event, vitals)).contains("target=none")
