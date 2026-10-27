@@ -143,7 +143,9 @@ func _hijack(player: PlayerActor, params: DownedPanelParams) -> void:
 	var state := params.downing_break_hijack_state
 	_hijack_attention_target(player, state)
 	var social_params := player.verb_controller.social_params
-	player.enter_break_state(state, SocialParams.duration_ms_for(state, social_params))
+	player.enter_break_state(
+		state, SocialParams.duration_ms_for(state, social_params), SocialParams.CAUSE_HIJACK
+	)
 
 
 ## Where a downing-cost hijack's attention points (D-SOCIAL, settled P5,

@@ -16,6 +16,10 @@ The body (RFC 0011 A1, ``body_service``) is what "once" is counted
 against: the claim is keyed on the body's ordinal, a won claim marks the body's
 ``bested_bravest_at``, and the claim, the mark and the job commit together in
 ``enqueue_taught``'s own transaction.
+
+Who may be taught is asked before any of that: the actor allowlist
+(``social.invention_withheld_kind``, #869) sits before the claim, so a body that
+may not call the model never consumes it.
 """
 
 from __future__ import annotations
@@ -38,7 +42,7 @@ from isekai_oracle.floors import curves, personas
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
-from isekai_oracle.services import body_service, credit_service
+from isekai_oracle.services import body_service, credit_service, invention_gate
 
 LOGGER = logging.getLogger(__name__)
 
@@ -60,6 +64,19 @@ BRAVEST_FLOOR = 5
 _NON_SLUG_RUN = re.compile(r"[^a-z0-9]+")
 
 
+def _refuses_ungated_grantee(event: Event) -> bool:
+    """True, after logging once per kind, when ``event.actor`` may not call the model for a skill (#869).
+
+    A helper rather than a branch of ``maybe_enqueue_teaching``, which is at
+    ruff's return limit already.
+    """
+    kind = social.invention_withheld_kind(event.actor)
+    if kind is None:
+        return False
+    invention_gate.log_withheld_once(invention_gate.SOURCE_TEACHING, kind, event.actor, None)
+    return True
+
+
 async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | None:
     """Queue the skill ``event``'s social break taught, or ``None`` if it taught none.
 
@@ -69,9 +86,13 @@ async def maybe_enqueue_teaching(session: AsyncSession, event: Event) -> UUID | 
     skill could honestly come out of. Only the last one is logged here -- and it
     is logged by ``enqueue_taught``, which is where the decision is actually
     made. A bravest adds a fourth: it already taught this player's current body once.
+    A fifth: the grantee, ``event.actor``, is not a body the invention gate admits
+    -- only a player and exactly the boss are taught through the model (#869). It
+    is asked only of a real teaching break, and before any branch, so a refused
+    grantee costs no floor read and never takes ``_claim_bested``'s claim.
     """
     break_state = social.detect_taught_break(event)
-    if break_state is None:
+    if break_state is None or _refuses_ungated_grantee(event):
         return None
 
     bravest_event_id = social.miniboss_event_id_from_actor(event.target)

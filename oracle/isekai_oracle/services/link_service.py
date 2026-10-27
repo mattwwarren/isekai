@@ -60,6 +60,7 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
+from isekai_oracle.domain import social
 from isekai_oracle.domain.rounding import round_half_away_from_zero
 from isekai_oracle.invention import admission
 from isekai_oracle.invention import service as invention_service
@@ -76,7 +77,14 @@ from isekai_oracle.motifs.tracker import MotifCrossing
 # what makes that safe -- the same shape motifs/engine.py keeps for
 # motif_tracker_service -- and it is also what lets a suite monkeypatch
 # mining_service.maybe_schedule and have this module see the replacement.
-from isekai_oracle.services import credit_service, mining_service, run_service, skill_service, teaching_service
+from isekai_oracle.services import (
+    credit_service,
+    invention_gate,
+    mining_service,
+    run_service,
+    skill_service,
+    teaching_service,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -274,11 +282,13 @@ def configure(engine: MotifEngine) -> None:
 
 
 def reset() -> None:
-    """Drop every actor's delivery state, the pending refreshes and the outbound counter.
+    """Drop every actor's delivery state, the pending refreshes, the outbound counter and the once-per-kind gate log.
 
     Process-lifetime state has no other owner, so a test that needs a clean one
-    has nowhere else to ask.
+    has nowhere else to ask. ``invention_gate``'s dedupe set (#869) is cleared
+    here too, so the one reset the integration suite runs covers it.
     """
+    invention_gate.reset()
     _STATE.delivery.clear()
     _STATE.pending_refresh.clear()
     _STATE.pending_offers.clear()
@@ -751,9 +761,11 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # themselves (credit_fires' dormancy multiplier and evolution-attribution rely on this
     # batch's original arrival order, not t_ticks order).
     crossings = await _require_engine().ingest_batch(session, sorted(credited_events, key=lambda event: event.t_ticks))
-    # RFC 0013 D-GRANT: a crossing on a motif its actor already holds a skill from grants nothing
-    # new. The filter sits here and not inside ``invention_service.enqueue`` because the level-up
-    # offer path shares that function and applies its own exclusion (``offer_service``).
+    # Two checks, in order. #869: only a player body and the boss call the model for a skill
+    # (``social.invention_withheld_kind``), so any other actor's crossing invents nothing. RFC 0013
+    # D-GRANT: a crossing on a motif its actor already holds a skill from grants nothing new. The
+    # filter sits here and not inside ``invention_service.enqueue`` because the level-up offer path
+    # shares that function and applies its own exclusion (``offer_service``).
     to_invent, skipped = await _partition_held_crossings(session, crossings)
     # #860: one call's crossings are one fan-out group, so the per-crossing cap
     # bounds how many jobs one non-player actor queues from this batch. A shed
@@ -806,22 +818,38 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
 async def _partition_held_crossings(
     session: AsyncSession, crossings: Sequence[MotifCrossing]
 ) -> tuple[list[MotifCrossing], list[MotifCrossing]]:
-    """Split ``crossings`` into those to invent from and those whose actor already holds the motif (#783).
+    """Split ``crossings`` into those to invent from and those skipped: refused actor, or held motif.
 
-    Held is ``skill_service.held_motif_ids``, the level-up path's own definition, read once per
-    distinct crossing actor (none when there are no crossings), so a held set is up front and a
-    crossing enqueued earlier in the batch does not count for a later one. Order is preserved. A
-    skipped crossing is already latched and persisted by the engine, so it does not fire again
-    until its score decays and re-arms.
+    Two checks, gate first. The actor allowlist (#869, ``social.invention_withheld_kind``): only a
+    player body and exactly the boss may call the model, so every other actor's crossing is
+    skipped and logged once per kind (``invention_gate``), with no held read and no held log for
+    it -- an all-refused batch makes no session read at all. Then held (#783):
+    ``skill_service.held_motif_ids``, the level-up path's own definition, read once per distinct
+    admitted crossing actor (none when there are no crossings), so a held set is up front and a
+    crossing enqueued earlier in the batch does not count for a later one.
+
+    Order of ``to_invent`` is preserved; ``skipped`` lists refused crossings, then held ones, and
+    only its length is read. A skipped crossing is already latched and persisted by the engine,
+    so it does not fire again until its score decays and re-arms.
     """
     if not crossings:
         return list(crossings), []
+    skipped: list[MotifCrossing] = []
+    candidates: list[MotifCrossing] = []
+    for crossing in crossings:
+        kind = social.invention_withheld_kind(crossing.actor)
+        if kind is None:
+            candidates.append(crossing)
+            continue
+        skipped.append(crossing)
+        invention_gate.log_withheld_once(
+            invention_gate.SOURCE_CROSSING, kind, crossing.actor, crossing.motif_id, crossing.score
+        )
     held = {
-        actor: await skill_service.held_motif_ids(session, actor) for actor in sorted({c.actor for c in crossings})
+        actor: await skill_service.held_motif_ids(session, actor) for actor in sorted({c.actor for c in candidates})
     }
     to_invent: list[MotifCrossing] = []
-    skipped: list[MotifCrossing] = []
-    for crossing in crossings:
+    for crossing in candidates:
         if crossing.motif_id in held[crossing.actor]:
             skipped.append(crossing)
             LOGGER.info(

@@ -12,6 +12,7 @@ from isekai_oracle.contract.common import Outcome, SocialBreakState, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.domain import social
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.invention_actors import ADMITTED_ACTORS, REFUSED_ACTORS, WITHHELD_KINDS
 
 NPC_TARGET = "npc:persona:1:0"
 
@@ -196,3 +197,45 @@ class TestIsHostileOrNpc:
     @pytest.mark.parametrize("actor", ["player:1", "player", "actor:7"])
     def test_a_player_or_an_unprefixed_id_is_not(self, actor: str) -> None:
         assert social.is_hostile_or_npc(actor) is False
+
+
+class TestBossAndUnidentifiedConstants:
+    """The two ids ``domain.social`` mirrors from the game for the invention gate (#869)."""
+
+    def test_the_boss_is_exactly_the_game_spawners_id(self) -> None:
+        assert social.BOSS_ACTOR_ID == "enemy:boss"
+
+    def test_an_unidentified_body_is_named_by_actor_gds_fallback(self) -> None:
+        assert social.UNIDENTIFIED_ACTOR_PREFIX == "actor:"
+
+
+class TestInventionWithheldKind:
+    """The allowlist that fails closed: only ``player:<peer>`` and exactly ``enemy:boss`` may invent (#869)."""
+
+    @pytest.mark.parametrize("actor", ADMITTED_ACTORS)
+    def test_a_player_or_the_boss_may_invent(self, actor: str) -> None:
+        assert social.invention_withheld_kind(actor) is None
+
+    @pytest.mark.parametrize(("kind", "actor"), REFUSED_ACTORS)
+    def test_every_other_id_is_refused_with_its_kind(self, kind: str, actor: str) -> None:
+        assert social.invention_withheld_kind(actor) == kind
+
+    @pytest.mark.parametrize("actor", ["actor:123", "player", "guest:1"])
+    def test_the_gate_is_not_the_miners_denylist(self, actor: str) -> None:
+        """``is_hostile_or_npc`` lets these through on purpose; the gate refuses them."""
+        assert social.is_hostile_or_npc(actor) is False
+        assert social.invention_withheld_kind(actor) is not None
+
+    def test_every_kind_is_one_of_the_closed_set(self) -> None:
+        closed = {
+            social.ACTOR_KIND_MINIBOSS,
+            social.ACTOR_KIND_ENEMY,
+            social.ACTOR_KIND_NPC,
+            social.ACTOR_KIND_UNIDENTIFIED,
+            social.ACTOR_KIND_OTHER,
+        }
+
+        kinds = {social.invention_withheld_kind(actor) for _, actor in REFUSED_ACTORS}
+
+        assert kinds == closed
+        assert set(WITHHELD_KINDS) == closed

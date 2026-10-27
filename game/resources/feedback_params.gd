@@ -217,6 +217,11 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## learned it once.
 @export var break_banner_fade_ms: int = 2000
 @export var break_marker_radius_px: float = 5.0
+## The one break with no verb to borrow a colour from: the downing-cost hijack
+## (D-RATCHET, #863). An orange apart from the four verb colours, white and the
+## body, so a hijacked body's badge and banner read as neither a verb nor the
+## fallback.
+@export var hijack_color: Color = Color("e67e22")
 
 ## Observe's acknowledgement, deliberately far shorter than the 20s reveal it
 ## announces — the ring says the mark landed, the line says what it bought. The
@@ -265,7 +270,8 @@ func ensure_profiles() -> void:
 ## `SocialVerbs` rather than re-spelled here — see that file for why.
 ##
 ## White for anything else, which no caller should reach: all three ask only for
-## the four verbs in `VerbController.SOCIAL_VERBS`.
+## the four verbs in `VerbController.SOCIAL_VERBS`. Not for a hijack: a break
+## with no verb asks `break_color`, which has a colour of its own for it.
 func social_color(verb: String) -> Color:
 	match verb:
 		SocialVerbs.PERSUADE:
@@ -278,6 +284,14 @@ func social_color(verb: String) -> Color:
 			return social_soothe_color
 		_:
 			return Color.WHITE
+
+
+## The colour a break draws its banner and badge in: the hijack's own for
+## `SocialParams.CAUSE_HIJACK`, otherwise the breaking verb's `social_color`.
+func break_color(cause: String, verb: String) -> Color:
+	if cause == SocialParams.CAUSE_HIJACK:
+		return hijack_color
+	return social_color(verb)
 
 
 ## The ring span for one of the four social verbs, matched the same way

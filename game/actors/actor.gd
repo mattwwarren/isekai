@@ -111,6 +111,12 @@ var resist: Dictionary = {}
 ## body's will turned into.
 var will_break_state := ""
 var will_break_until_ms := 0
+## What emptied the will: "" for a social verb (named by `last_social_verb`), or
+## `SocialParams.CAUSE_HIJACK` for a downing-cost hijack, which has no verb.
+## Written by the authority with the break and replicated on the player scene,
+## so every peer's badge and the local status line read the same cause (D-AUTH).
+## A later verb restamps `last_social_verb`, so a hijack cannot be read off it.
+var will_break_cause := ""
 ## Open while a yielded square is willing to talk. A stub in B2: nothing reads
 ## it yet beyond the tests pinning that it opens on yield and closes with it.
 var dialogue_affordance_open := false
@@ -460,8 +466,10 @@ func is_standing_break_active() -> bool:
 
 ## A break is not a death: will comes back full and the square spends the
 ## duration doing whatever the verb that emptied it decided. `duration_ms` is a
-## count of clock ticks (`SocialParams`).
-func enter_break_state(state: String, duration_ms: int) -> void:
+## count of clock ticks (`SocialParams`). `cause` is "" for a verb, so a verb's
+## break over a live hijack clears the hijack's cause with it.
+func enter_break_state(state: String, duration_ms: int, cause := "") -> void:
+	will_break_cause = cause
 	will_break_state = state
 	will_break_until_ms = Arena.now_tick_of(self) + duration_ms
 	will = will_max
@@ -484,6 +492,7 @@ func _on_break_entered() -> void:
 func _leave_break_state() -> void:
 	will_break_state = ""
 	will_break_until_ms = 0
+	will_break_cause = ""
 	dialogue_affordance_open = false
 	attention_id = ""
 
