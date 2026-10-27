@@ -173,7 +173,7 @@ func test_build_lines_name_the_held_slots_and_the_price_only_when_shown() -> voi
 func test_the_recorded_slots_refresh_emits_slots_received_and_is_stored() -> void:
 	_connect_link()
 
-	var recorded := _fixture(VALID_DIR, "54_refresh_with_slots.json")
+	var recorded := LinkSupport.read_fixture(self, VALID_DIR, "54_refresh_with_slots.json")
 	_peer.deliver(recorded)
 	OracleLink.poll(TestSupport.LINK_TICK)
 
@@ -208,7 +208,9 @@ func test_a_floor_only_refresh_emits_no_slots() -> void:
 ## Slots name one body, so a refresh carrying them with no `actor` is refused
 ## whole by the link's own validation, and nothing reaches the arena.
 func test_a_slots_refresh_without_an_actor_is_refused_and_emits_nothing() -> void:
-	var frame: Variant = _fixture(INVALID_DIR, "80_refresh_slots_without_actor.json")
+	var frame: Variant = LinkSupport.read_fixture(
+		self, INVALID_DIR, "80_refresh_slots_without_actor.json"
+	)
 	var errors := ContractLoader.validate("link_message", frame)
 	assert_array(errors).is_not_empty()
 
@@ -224,7 +226,7 @@ func test_a_slots_refresh_without_an_actor_is_refused_and_emits_nothing() -> voi
 ## A refresh that names the body but carries no `slots` leaves what is stored.
 func test_a_refresh_without_slots_leaves_the_stored_entry_unchanged() -> void:
 	_connect_link()
-	_peer.deliver(_fixture(VALID_DIR, "54_refresh_with_slots.json"))
+	_peer.deliver(LinkSupport.read_fixture(self, VALID_DIR, "54_refresh_with_slots.json"))
 	OracleLink.poll(TestSupport.LINK_TICK)
 	var stored: Dictionary = _arena.run_state.body_slots.duplicate(true)
 	var bare := _refresh_frame(9, 3, ACTOR)
@@ -514,9 +516,9 @@ func test_a_refused_buy_forgets_the_extra_skill_once_the_death_is_acked() -> voi
 	_connect_link()
 	_grant_pair(ACTOR)
 	var death_seq := _send_bought_death()
-	_deliver(LinkSupport.make_ack_frame(1, death_seq))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, death_seq))
 
-	_deliver(_refresh_frame(2, ANSWER_FLOOR))
+	LinkSupport.deliver_frame(_peer, _refresh_frame(2, ANSWER_FLOOR))
 
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
@@ -543,11 +545,11 @@ func test_an_answer_at_or_above_the_named_count_forgets_nothing_and_consumes_the
 	for held: int in [2, 3, 5]:
 		var death_seq := _send_bought_death()
 		seq += 1
-		_deliver(LinkSupport.make_ack_frame(seq, death_seq))
+		LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(seq, death_seq))
 		if held == 2:
-			var accepted := _fixture(VALID_DIR, "54_refresh_with_slots.json")
+			var accepted := LinkSupport.read_fixture(self, VALID_DIR, "54_refresh_with_slots.json")
 			seq = maxi(seq, int(accepted["seq"]))
-			_deliver(accepted)
+			LinkSupport.deliver_frame(_peer, accepted)
 		else:
 			seq += 1
 			_deliver_slots(seq, ACTOR, held)
@@ -576,14 +578,18 @@ func test_a_refresh_with_no_bought_death_on_record_forgets_nothing() -> void:
 	_connect_link()
 	_grant_pair(ACTOR)
 
-	_deliver(LinkSupport.make_ack_frame(1, 999))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, 999))
 	_deliver_slots(2, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 
-	var plain: Dictionary = _fixture(VALID_DIR, "37_death_keeps_a_skill.json")["payload"]
+	var plain: Dictionary = (
+		LinkSupport.read_fixture(self, VALID_DIR, "37_death_keeps_a_skill.json")["payload"]
+	)
 	assert_bool(EventSink.submit_death(plain)).is_true()
 	OracleLink.poll(TestSupport.LINK_TICK)
-	_deliver(LinkSupport.make_ack_frame(3, _sent_seq(ContractLinkChecks.TYPE_DEATH)))
+	LinkSupport.deliver_frame(
+		_peer, LinkSupport.make_ack_frame(3, _sent_seq(ContractLinkChecks.TYPE_DEATH))
+	)
 	_deliver_slots(4, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 	assert_dict(OracleLink._bought_keeps).is_empty()
@@ -592,7 +598,9 @@ func test_a_refresh_with_no_bought_death_on_record_forgets_nothing() -> void:
 	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
 	assert_bool(EventSink.submit_death(plain)).is_true()
 	OracleLink.poll(TestSupport.LINK_TICK)
-	_deliver(LinkSupport.make_ack_frame(5, _sent_seq(ContractLinkChecks.TYPE_DEATH)))
+	LinkSupport.deliver_frame(
+		_peer, LinkSupport.make_ack_frame(5, _sent_seq(ContractLinkChecks.TYPE_DEATH))
+	)
 	_deliver_slots(6, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 	assert_dict(OracleLink._bought_keeps).is_empty()
@@ -615,20 +623,20 @@ func test_a_refresh_the_death_is_not_acked_for_forgets_nothing() -> void:
 	_deliver_slots(1, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 
-	_deliver(LinkSupport.make_ack_frame(2, death_seq - 1))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(2, death_seq - 1))
 	_deliver_slots(3, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 
 	var short_hello := LinkSupport.make_hello_frame(4)
 	short_hello["payload"]["last_ack"] = death_seq - 1
-	_deliver(short_hello)
+	LinkSupport.deliver_frame(_peer, short_hello)
 	_deliver_slots(5, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
 
 	var covering_hello := LinkSupport.make_hello_frame(6)
 	covering_hello["payload"]["last_ack"] = death_seq
-	_deliver(covering_hello)
+	LinkSupport.deliver_frame(_peer, covering_hello)
 	_deliver_slots(7, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
 
@@ -641,7 +649,7 @@ func test_each_body_is_answered_only_by_its_own_refresh() -> void:
 	_grant_pair(ACTOR)
 	_grant_pair(OTHER)
 	var death_seq := _send_bought_death(ACTOR)
-	_deliver(LinkSupport.make_ack_frame(1, death_seq))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, death_seq))
 
 	_deliver_slots(2, OTHER, 1)
 
@@ -650,7 +658,7 @@ func test_each_body_is_answered_only_by_its_own_refresh() -> void:
 	assert_bool(OracleLink._bought_keeps.has(ACTOR)).is_true()
 
 	var other_seq := _send_bought_death(OTHER)
-	_deliver(LinkSupport.make_ack_frame(3, other_seq))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(3, other_seq))
 	_deliver_slots(4, OTHER, 1)
 
 	assert_array(_ledger_ids(OTHER)).is_equal(PackedStringArray(["skill:answering-step"]))
@@ -674,7 +682,7 @@ func test_a_death_replayed_after_a_dropped_socket_reconciles_once() -> void:
 	_peer = LinkSupport.reconnect_link(_peer)
 
 	assert_int(_sent_seq(ContractLinkChecks.TYPE_DEATH)).is_equal(death_seq)
-	_deliver(LinkSupport.make_ack_frame(1, death_seq))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, death_seq))
 	_deliver_slots(2, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
 
@@ -699,7 +707,7 @@ func test_a_newer_death_supersedes_the_pending_record() -> void:
 	)
 	_send_bought_death()
 	var newer_seq := _send_bought_death(ACTOR, ["skill:answering-step", "skill:extra"])
-	_deliver(LinkSupport.make_ack_frame(1, newer_seq))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, newer_seq))
 
 	_deliver_slots(2, ACTOR, 1)
 
@@ -717,7 +725,7 @@ func test_reconfiguring_the_link_clears_the_pending_record() -> void:
 	_connect_link()
 
 	assert_dict(OracleLink._bought_keeps).is_empty()
-	_deliver(LinkSupport.make_ack_frame(1, 999))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, 999))
 	_deliver_slots(2, ACTOR, 1)
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(BOUGHT_NAMES))
 
@@ -729,7 +737,7 @@ func test_reconfiguring_the_link_clears_the_pending_record() -> void:
 func test_a_refused_buy_through_the_real_let_go_is_forgotten_before_the_beat_settles() -> void:
 	var death_seq := _let_go_buying_a_slot()
 
-	_deliver(LinkSupport.make_ack_frame(1, death_seq))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, death_seq))
 	_deliver_slots(2, ACTOR, 1)
 
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step", PAYER]))
@@ -753,7 +761,7 @@ func test_the_answer_still_reconciles_after_the_beat_settled_and_the_arena_is_go
 	_arena.queue_free()
 	await get_tree().process_frame
 
-	_deliver(LinkSupport.make_ack_frame(1, death_seq))
+	LinkSupport.deliver_frame(_peer, LinkSupport.make_ack_frame(1, death_seq))
 	_deliver_slots(2, ACTOR, 1)
 
 	assert_array(_ledger_ids(ACTOR)).is_equal(PackedStringArray(["skill:answering-step"]))
@@ -773,14 +781,6 @@ func _refresh_frame(seq: int, floor: int, actor := "", slots := {}) -> Dictionar
 	if not slots.is_empty():
 		payload["slots"] = slots
 	return {"type": "refresh", "seq": seq, "payload": payload}
-
-
-func _fixture(dir_format: String, file_name: String) -> Dictionary:
-	var doc: Variant = ContractLoader.read_json(
-		dir_format % [ContractLoader.contract_dir(), file_name]
-	)
-	assert_bool(doc is Dictionary).override_failure_message("unreadable %s" % file_name).is_true()
-	return doc if doc is Dictionary else {}
 
 
 func _build_screen() -> BuildScreen:
@@ -818,24 +818,23 @@ func _ledger_ids(actor: String) -> PackedStringArray:
 	return ids
 
 
-func _deliver(frame: Dictionary) -> void:
-	_peer.deliver(frame)
-	OracleLink.poll(TestSupport.LINK_TICK)
-
-
 ## The oracle's post-death answer for one body: fixture 54's shape with `held`
 ## set, held to the contract before it goes in.
 func _deliver_slots(seq: int, actor: String, held: int) -> void:
-	var slots: Dictionary = _fixture(VALID_DIR, "54_refresh_with_slots.json")["payload"]["slots"]
+	var slots: Dictionary = (
+		LinkSupport.read_fixture(self, VALID_DIR, "54_refresh_with_slots.json")["payload"]["slots"]
+	)
 	slots["held"] = held
 	var frame := _refresh_frame(seq, ANSWER_FLOOR, actor, slots)
 	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
-	_deliver(frame)
+	LinkSupport.deliver_frame(_peer, frame)
 
 
 ## Fixture 53's death payload, for `actor`, naming `named`.
 func _bought_death_payload(actor: String, named: Array) -> Dictionary:
-	var recorded := _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")
+	var recorded := LinkSupport.read_fixture(
+		self, VALID_DIR, "53_death_keeps_two_with_bought_slot.json"
+	)
 	var payload: Dictionary = recorded["payload"]
 	payload["actor"] = actor
 	payload[ContractLinkChecks.KEPT_SKILLS_FIELD] = named.duplicate()
@@ -885,7 +884,9 @@ func _let_go_buying_a_slot() -> int:
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
 	assert_array(frame.get(ContractLinkChecks.KEPT_SKILLS_FIELD, [])).is_equal(BOUGHT_NAMES)
 	assert_bool(frame.get(ContractLinkChecks.BOUGHT_SLOT_FIELD, false)).is_true()
-	var recorded := _fixture(VALID_DIR, "53_death_keeps_two_with_bought_slot.json")
+	var recorded := LinkSupport.read_fixture(
+		self, VALID_DIR, "53_death_keeps_two_with_bought_slot.json"
+	)
 	var expected_keys: Array = (recorded["payload"] as Dictionary).keys()
 	expected_keys.sort()
 	var keys := frame.keys()
