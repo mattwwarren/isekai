@@ -727,11 +727,8 @@ refuses to start otherwise. Startup logs the resolved value once at INFO.
   has); `attempts` counts it.
 - An ordinary application error after the claim ends its row `failed`
   (`_fail_crashed_job`, a compare-and-swap on `running`) and atomically appends
-  an activity audit containing the transition and reason. An authenticated
-  operator identity and reason are required by
-  `invention.service.requeue_failed`, whose reset and audit commit together;
-  scheduling happens only after that commit. A row already terminal is left
-  alone. Only transient infrastructure failures stay `running` for the redrive
+  an activity audit containing the transition and reason. A row already
+  terminal is left alone. Only transient infrastructure failures stay `running` for the redrive
   (`OSError` and SQLAlchemy operational, interface, disconnection and
   pool-timeout errors); permanent database errors such as integrity or
   programming errors, and unknown application failures, fail closed. A failed terminal write

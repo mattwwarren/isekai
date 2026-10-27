@@ -8,8 +8,6 @@ record.
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
@@ -144,30 +142,6 @@ class TestCompleteWithRetry:
         assert attempts == service.MAX_ATTEMPTS == 3
         assert client.calls == 3
         assert str(error) == "third"
-
-    @pytest.mark.asyncio
-    async def test_each_attempt_is_bounded_by_the_model_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        class HangingClient:
-            calls = 0
-
-            async def complete(self, _prompt: str) -> str:
-                self.calls += 1
-                await asyncio.sleep(3600)
-                return "never"
-
-        async def no_backoff(_seconds: float) -> None:
-            return None
-
-        monkeypatch.setattr(settings, "oracle_model_timeout_s", 0.01)
-        monkeypatch.setattr(service, "SLEEP", no_backoff)
-        client = HangingClient()
-
-        raw, attempts, error = await service.complete_with_retry(client, "prompt")
-
-        assert raw is None
-        assert attempts == service.MAX_ATTEMPTS
-        assert client.calls == service.MAX_ATTEMPTS
-        assert isinstance(error, TimeoutError)
 
     @pytest.mark.asyncio
     async def test_an_exhausted_budget_does_not_repeat_the_same_expensive_request(

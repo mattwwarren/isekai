@@ -90,7 +90,7 @@ CLAIM_MARKER_KEY = "_claim_token"
 """The transient response field naming the task which claimed a job. The stored string predates the name."""
 
 INVENTION_JOB_TRANSITION_RESOURCE = "invention_job_transition"
-"""Activity-log resource type for terminal crash transitions and operator recovery."""
+"""Activity-log resource type for terminal crash transitions."""
 
 RETRYABLE_POST_CLAIM_ERRORS = (OSError, OperationalError, InterfaceError, DisconnectionError, PoolTimeoutError)
 """Transient infrastructure failures whose row is intentionally left for redrive.
@@ -432,51 +432,6 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
     return len(job_ids)
 
 
-async def requeue_failed(
-    session: AsyncSession,
-    job_id: UUID,
-    model_client: ModelClient | None = None,
-    *,
-    operator: str,
-    reason: str,
-) -> bool:
-    """Explicitly requeue one audited failed job for authenticated operator recovery.
-
-    This is separate from startup redrive: ordinary boots recover only
-    unfinished rows, while an operator can deliberately retry a terminalized
-    permanent failure after fixing its cause. The operator identity and reason
-    are required because the reset and its audit must be one transaction.
-    """
-    if not operator.strip():
-        message = "operator identity is required"
-        raise ValueError(message)
-    if not reason.strip():
-        message = "requeue reason is required"
-        raise ValueError(message)
-    result = await session.execute(
-        update(InventionJob)
-        .where(col(InventionJob.id) == job_id, col(InventionJob.status) == JobStatus.FAILED)
-        .values(status=JobStatus.QUEUED, error=None, attempts=0, response_json=None)
-        .returning(InventionJob.id)
-    )
-    requeued = result.scalar_one_or_none()
-    if requeued is not None:
-        session.add(
-            _transition_audit(
-                job_id,
-                actor=operator,
-                transition=(JobStatus.FAILED, JobStatus.QUEUED),
-                reason=reason,
-            )
-        )
-    await session.commit()
-    if requeued is None:
-        return False
-    _schedule(job_id, model_client)
-    LOGGER.info("invention_job_requeued", extra={**get_logging_context(), "job_id": str(job_id)})
-    return True
-
-
 async def drain_jobs() -> None:
     """Wait for every scheduled job to finish. For shutdown, and for tests that assert on one."""
     while _BACKGROUND_JOBS:
@@ -504,8 +459,7 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
     helper raises still lands in the crash handler below.
 
     The crash handler ends the row ``failed`` for ordinary application errors
-    (``_fail_crashed_job``, #861), with an activity audit and an explicit
-    ``requeue_failed`` recovery path. Retryable infrastructure failures leave
+    (``_fail_crashed_job``, #861), with an activity audit. Retryable infrastructure failures leave
     ``running`` for the next boot's redrive.
     A cancelled task (the shutdown drain's abandonment) writes nothing and
     re-raises: its row stays ``running`` for the next boot's redrive.
@@ -638,8 +592,7 @@ def _transition_audit(
 ) -> ActivityLog:
     """Build the append-only audit row committed with its status transition.
 
-    ``transition`` is ``(prior_status, next_status)``: the two statuses move together
-    and ``requeue_failed`` does not start from ``running``, so neither has a default.
+    ``transition`` is ``(prior_status, next_status)``: the two statuses move together.
     """
     prior_status, next_status = transition
     details: dict[str, Any] = {
@@ -784,20 +737,14 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         SlotPriority.OFFER if offer_id is not None else SlotPriority.DEFAULT,
         key=job_id if offer_id is not None else None,
     ):
-        retired, call = await _bounded_call(
-            job_id,
-            recorder,
-            prompt,
-            lambda: _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id),
-        )
-        if retired:
+        if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
             return
-        raw, attempts, transport_error = call
+        offer_progress.progress.thinking(job_id)
+        raw, attempts, transport_error = await _bounded_call(recorder, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
-        # Only the job bound is audited: a per-attempt timeout inside ``complete_with_retry`` is also a
-        # builtin ``TimeoutError``, so the subclass is what tells the two apart.
+        # Only the job bound is audited; transport failures are returned by the retry helper.
         bound_audit = (
             _transition_audit(
                 job_id,
@@ -1021,7 +968,7 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            response = await asyncio.wait_for(client.complete(prompt), settings.oracle_model_timeout_s)
+            response = await client.complete(prompt)
         except ModelOutputError as exc:
             return None, attempt, exc
         # Broad on purpose: every way a transport can fail is retryable, and
@@ -1066,37 +1013,26 @@ async def complete_with_provenance(
 
 
 class _JobBoundExceededError(TimeoutError):
-    """``_bounded_call``'s wall-clock bound elapsed. A subclass so ``_work`` can tell it from a per-attempt timeout."""
+    """``_bounded_call``'s wall-clock bound elapsed, so ``_work`` can audit that specific failure."""
 
 
-async def _bounded_call(
-    job_id: UUID,
-    recorder: RecordingModelClient,
-    prompt: str,
-    retirement_check: Callable[[], Awaitable[bool]],
-) -> tuple[bool, tuple[str | None, int, Exception | None]]:
-    """Run the slot-held preflight and model call under one wall-clock bound (#861).
+async def _bounded_call(recorder: RecordingModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
+    """Run the slot-held model call under a wall-clock bound (#861).
 
-    The timer starts as soon as the slot is acquired, so the retirement
-    re-check and progress update consume the same budget as the model call.
-    Queueing behind other calls is outside this helper (#860 owns that queue).
+    The timer starts after the slot-held retirement re-check and progress
+    update, so queueing behind other calls and the preflight are outside this
+    helper (#860 owns the queue).
     A timeout cancels the in-flight attempt, which writes no ``model_call`` row
     (``RecordingModelClient`` catches ``Exception``, not ``CancelledError``);
     the job row's ``error`` carries the reason and ``attempts`` counts it.
     """
     bound = job_bound_s()
 
-    async def slot_held_call() -> tuple[bool, tuple[str | None, int, Exception | None]]:
-        if await retirement_check():
-            return True, (None, recorder.attempts, None)
-        offer_progress.progress.thinking(job_id)
-        return False, await complete_with_provenance(recorder, prompt)
-
     try:
         # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
-        return await asyncio.wait_for(slot_held_call(), bound)
+        return await asyncio.wait_for(complete_with_provenance(recorder, prompt), bound)
     except TimeoutError:
-        return False, (
+        return (
             None,
             recorder.attempts,
             _JobBoundExceededError(f"no reply within {INVENTION_JOB_BOUND_ERROR_KEY} ({bound} s)"),
