@@ -21,6 +21,9 @@ direction that matters: no module under ``invention/``, ``models/``, ``db/``,
 The slot drivers at the bottom (``_serve_mining``, ``_park_mining``,
 ``park_two_slots``, ``_release_all``) and ``hold_judge`` hold a candidate at a
 chosen stage of its generation, for the offer suite and the link suite alike.
+``hold_both_slots``, ``release_and_drain`` and ``assert_both_slots_are_free``
+are the bound suites' scaffolding (#861, #873): fill the cap, open a gate and
+drain whichever services' jobs ran, then prove no slot leaked.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ import dataclasses
 import json
 import logging
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -651,6 +654,39 @@ DRAIN_TIMEOUT_S = 5.0
 
 JUDGE_HOLD_TIMEOUT_S = 30.0
 """The backstop on ``hold_judge``'s wait, so a failed test cannot park an executor thread forever."""
+
+
+async def release_and_drain(clients: Sequence[GatedClient], *drains: Callable[[], Awaitable[None]]) -> None:
+    """Open every gate and let the jobs finish; cancel what a failed test left hung so no task outlives it.
+
+    ``drains`` are the services' own ``drain_jobs`` (each keeps its own task
+    set). Past ``DRAIN_TIMEOUT_S`` the ``wait_for`` cancel runs down through
+    ``gather`` into every drain's job tasks, and each drain is awaited once more
+    so the cancelled tasks have ended before the test returns.
+    """
+    for client in clients:
+        client.release()
+    try:
+        await asyncio.wait_for(asyncio.gather(*(drain() for drain in drains)), DRAIN_TIMEOUT_S)
+    except TimeoutError:
+        for drain in drains:
+            await drain()
+
+
+async def assert_both_slots_are_free() -> None:
+    """Take both shared slots through the public API: this hangs, and so times out, if either leaked."""
+    semaphore = service.model_call_semaphore()
+    async with asyncio.timeout(2), semaphore.slot(), semaphore.slot():
+        pass
+    assert semaphore.waiting == 0
+
+
+@contextlib.asynccontextmanager
+async def hold_both_slots() -> AsyncIterator[None]:
+    """Hold both shared model-call slots for the body, so a job started inside it queues behind a full cap."""
+    semaphore = service.model_call_semaphore()
+    async with semaphore.slot(), semaphore.slot():
+        yield
 
 
 async def _settle() -> None:
