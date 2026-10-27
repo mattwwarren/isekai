@@ -55,6 +55,9 @@ SERVICE_LOGGER = logging.getLogger(service.__name__)
 HELD_BOUND_S = 0.3
 """The explicit bound the held-call tests set: short enough to wait out, long enough to be unmistakable."""
 
+QUEUED_BOUND_S = 1.0
+"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
+
 
 async def _release_and_drain(*clients: GatedClient) -> None:
     """Open every gate and let the jobs finish; cancel what a failed test left hung so no task outlives it."""
@@ -126,7 +129,7 @@ async def test_time_queued_for_a_slot_does_not_count_against_the_bound(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
 ) -> None:
     """A guard: the bound starts at slot acquisition, so a job waiting behind a backlog is not failed for it."""
-    monkeypatch.setattr(settings, "invention_job_bound_s", HELD_BOUND_S)
+    monkeypatch.setattr(settings, "invention_job_bound_s", QUEUED_BOUND_S)
     patch_accepting_balance(monkeypatch)
     arrivals: list[str] = []
     mining = _serve_mining(monkeypatch, arrivals, count=2)
@@ -138,7 +141,7 @@ async def test_time_queued_for_a_slot_does_not_count_against_the_bound(
         job_id = await service.enqueue(session, make_crossing(actor=actor_factory()))
         await _wait_until(lambda: semaphore.waiting == 1)
         # A negative assertion needs elapsed time: three times the bound, spent queued.
-        await asyncio.sleep(HELD_BOUND_S * 3)
+        await asyncio.sleep(QUEUED_BOUND_S * 3)
 
         queued = await _reload(session, job_id)
         assert queued.status == JobStatus.RUNNING
