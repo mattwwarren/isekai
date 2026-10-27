@@ -30,6 +30,12 @@ const SIDE_DOWN := "down"
 const SIDE_LEFT := "left"
 const SIDE_UP := "up"
 const DOOR_SIDES_KEY := "door_sides"
+## `build`'s `{corridor group name: PackedVector2Array}`: the centre line a body
+## walks along each corridor the builder drew, room centre to room centre.
+const PATHS_KEY := "corridor_paths"
+## A body's box as a corridor walk is measured (#459): the width every walk check
+## sweeps, here and in the suites that audit the builder.
+const WALK_BOX_PX := 24.0
 ## The order a tree edge tries: the first side whose padded bounds are clear
 ## wins. Fixed rather than searched, because "deterministic" is the whole
 ## contract this file owes its two callers.
@@ -42,7 +48,8 @@ const WALL_COLOR := Color(0.11, 0.11, 0.13, 1)
 
 ## `{"root": Node2D, "room_centers": {id: Vector2}, "room_rects": {id: Rect2},
 ## "door_gaps": {corridor group name: [room id]},
-## "door_sides": {corridor group name: {room id: side}}}`.
+## "door_sides": {corridor group name: {room id: side}},
+## "corridor_paths": {corridor group name: PackedVector2Array}}`.
 ##
 ## `room_centers` is returned rather than re-derived by the caller because
 ## `Arena` needs a room id -> world position lookup to place spawns, and this
@@ -51,6 +58,10 @@ const WALL_COLOR := Color(0.11, 0.11, 0.13, 1)
 ## `room_rects` and `door_gaps` fall out of the same pass and are what the
 ## layout suite asserts on, for the same reason. `door_sides` exists because
 ## `door_gaps` names the rooms a corridor opened a door on but not which wall.
+## `corridor_paths` is the walk each drawn corridor stands for: a tree edge's
+## `[centre_a, centre_b]` and a loop edge's `[centre_a, corner, centre_b]`, in
+## the edge's own order, keyed by the group's final node name like `door_sides`.
+## An edge has an entry exactly when its corridor group was drawn.
 static func build(floor_doc: Dictionary) -> Dictionary:
 	var rooms: Array = floor_doc.get("rooms", [])
 	var edges: Array = floor_doc.get("edges", [])
@@ -74,13 +85,14 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 	var wall_openings: Dictionary = {}
 	var door_gaps: Dictionary = {}
 	var door_sides: Dictionary = {}
+	var paths: Dictionary = {}
 	if not rooms.is_empty():
 		rects[rooms[0]["id"]] = _rect_at(Vector2.ZERO, sizes[rooms[0]["id"]])
 
 	var loop_edges := _place_tree_edges(
-		edges, sizes, rects, corridors, wall_openings, door_gaps, door_sides
+		edges, sizes, rects, corridors, wall_openings, door_gaps, door_sides, paths
 	)
-	_route_loop_edges(loop_edges, rects, corridors, wall_openings, door_gaps, door_sides)
+	_route_loop_edges(loop_edges, rects, corridors, wall_openings, door_gaps, door_sides, paths)
 	_draw_rooms(rooms, rects, room_layer)
 	_draw_walls(rooms, rects, wall_openings, wall_layer)
 
@@ -94,6 +106,7 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 		"floor_rect": _floor_rect(rects, corridors),
 		"door_gaps": door_gaps,
 		DOOR_SIDES_KEY: door_sides,
+		PATHS_KEY: paths,
 	}
 
 
@@ -103,6 +116,14 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 ## the two cannot drift.
 static func corridor_group_name(a_id: String, b_id: String) -> String:
 	return ("Corridor:%s:%s" % [a_id, b_id]).replace(":", "-")
+
+
+## The box a `body_px` body sweeps walking straight from `from` to `to`: the
+## one formula the builder's walk check and the suites that audit it share, so
+## the two cannot disagree on what a walk touches. Callers test it with
+## `Rect2.intersects`, which does not count a shared border.
+static func swept_box(from: Vector2, to: Vector2, body_px: float = WALK_BOX_PX) -> Rect2:
+	return Rect2(from, Vector2.ZERO).expand(to).grow(body_px * 0.5)
 
 
 ## Walks `edges` in array order, index 0 upward, exactly once — no queue, no
@@ -118,7 +139,8 @@ static func _place_tree_edges(
 	corridors: Node2D,
 	wall_openings: Dictionary,
 	door_gaps: Dictionary,
-	door_sides: Dictionary
+	door_sides: Dictionary,
+	paths: Dictionary
 ) -> Array:
 	var loop_edges: Array = []
 	var runs: Array[Rect2] = []
@@ -138,6 +160,9 @@ static func _place_tree_edges(
 		var side: String = placement["anchor_side"]
 		var group := _new_group(corridors, corridor_group_name(a, b))
 		_add_segment(group, placement["corridor"])
+		paths[String(group.name)] = PackedVector2Array(
+			[(rects[a] as Rect2).get_center(), (rects[b] as Rect2).get_center()]
+		)
 		_open_door(wall_openings, door_gaps, door_sides, group.name, anchor, side)
 		_open_door(wall_openings, door_gaps, door_sides, group.name, fresh, _opposite(side))
 		# A room the run goes through is walked in one wall and out the other.
@@ -242,7 +267,8 @@ static func _route_loop_edges(
 	corridors: Node2D,
 	wall_openings: Dictionary,
 	door_gaps: Dictionary,
-	door_sides: Dictionary
+	door_sides: Dictionary,
+	paths: Dictionary
 ) -> void:
 	for edge: Array in loop_edges:
 		var a := String(edge[0])
@@ -265,6 +291,9 @@ static func _route_loop_edges(
 		var group := _new_group(corridors, corridor_group_name(a, b))
 		_add_segment(group, _trim(chosen[0], blockers, first_is_horizontal))
 		_add_segment(group, _trim(chosen[1], blockers, not first_is_horizontal))
+		paths[String(group.name)] = _elbow_path(
+			a_rect.get_center(), b_rect.get_center(), first_is_horizontal
+		)
 		# Rooms whose centres share an axis leave one leg of the elbow with no run:
 		# it sits on a room's centre, so `_side_facing` has no direction to read off
 		# it and answers right. That room names its wall from the long leg instead,
@@ -300,6 +329,14 @@ static func _elbow(a: Vector2, b: Vector2, horizontal_first: bool) -> Array[Rect
 		Rect2(a.x - half, minf(a.y, b.y), width, absf(b.y - a.y)),
 		Rect2(minf(a.x, b.x), b.y - half, absf(b.x - a.x), width),
 	]
+
+
+## The centre line `_elbow` draws around, as a walk: `a`, the corner, `b`. The
+## corner is `(b.x, a.y)` horizontal-first and `(a.x, b.y)` vertical-first; an
+## aligned edge's corner sits on one of its ends, so its second leg is empty.
+static func _elbow_path(a: Vector2, b: Vector2, horizontal_first: bool) -> PackedVector2Array:
+	var corner := Vector2(b.x, a.y) if horizontal_first else Vector2(a.x, b.y)
+	return PackedVector2Array([a, corner, b])
 
 
 static func _crossings(segments: Array[Rect2], rects: Dictionary, a: String, b: String) -> int:

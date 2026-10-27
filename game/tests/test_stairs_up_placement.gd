@@ -18,7 +18,7 @@ func after_test() -> void:
 
 func test_a_one_to_four_neighbour_entry_room_opens_exactly_that_many_doors() -> void:
 	for count in range(1, 5):
-		var built := _build(_entry_doc(count))
+		var built := FloorFixtures.build_floor(self, _entry_doc(count))
 		var sides := _door_sides(built)
 		sides.sort()
 		var expected: Array[String] = []
@@ -32,7 +32,7 @@ func test_a_one_to_four_neighbour_entry_room_opens_exactly_that_many_doors() -> 
 
 
 func test_the_four_neighbour_entry_room_has_a_door_on_every_side() -> void:
-	var sides := _door_sides(_build(_entry_doc(4)))
+	var sides := _door_sides(FloorFixtures.build_floor(self, _entry_doc(4)))
 	for side in FloorBuilder.SIDE_ORDER:
 		(
 			assert_bool(side in sides)
@@ -42,7 +42,7 @@ func test_the_four_neighbour_entry_room_has_a_door_on_every_side() -> void:
 
 
 func test_the_floor_two_shape_is_a_three_door_entry_room_with_a_west_door() -> void:
-	var sides := _door_sides(_build(_floor_2_shape_doc()))
+	var sides := _door_sides(FloorFixtures.build_floor(self, _floor_2_shape_doc()))
 	(
 		assert_int(sides.size())
 		. override_failure_message("expected a three-door entry room, got %s" % [sides])
@@ -56,14 +56,14 @@ func test_the_floor_two_shape_is_a_three_door_entry_room_with_a_west_door() -> v
 
 
 func test_a_loop_edge_door_is_detected_like_a_tree_door() -> void:
-	var sides := _door_sides(_build(_loop_edge_doc()))
+	var sides := _door_sides(FloorFixtures.build_floor(self, _loop_edge_doc()))
 	sides.sort()
 	assert_array(sides).is_equal([FloorBuilder.SIDE_DOWN, FloorBuilder.SIDE_RIGHT])
 
 
 func test_the_stairs_up_trigger_blocks_no_door_path_in_any_entry_room_shape() -> void:
 	for shape in _shapes():
-		var built := _build(shape["doc"])
+		var built := FloorFixtures.build_floor(self, shape["doc"])
 		var entry_rect: Rect2 = (built["room_rects"] as Dictionary)[ENTRY_ID]
 		var trigger := _trigger_rect(FloorTransitions.stairs_up_position(entry_rect.get_center()))
 		for side in _door_sides(built):
@@ -81,7 +81,7 @@ func test_the_stairs_up_trigger_blocks_no_door_path_in_any_entry_room_shape() ->
 
 
 func test_the_stairs_up_trigger_blocks_no_door_even_when_all_four_are_open() -> void:
-	var built := _build(_entry_doc(4))
+	var built := FloorFixtures.build_floor(self, _entry_doc(4))
 	var entry_rect: Rect2 = (built["room_rects"] as Dictionary)[ENTRY_ID]
 	var trigger := _trigger_rect(FloorTransitions.stairs_up_position(entry_rect.get_center()))
 	for side in FloorBuilder.SIDE_ORDER:
@@ -94,7 +94,7 @@ func test_the_stairs_up_trigger_blocks_no_door_even_when_all_four_are_open() -> 
 
 func test_the_stairs_up_trigger_stays_inside_the_entry_room() -> void:
 	for shape in _shapes():
-		var built := _build(shape["doc"])
+		var built := FloorFixtures.build_floor(self, shape["doc"])
 		var entry_rect: Rect2 = (built["room_rects"] as Dictionary)[ENTRY_ID]
 		var trigger := _trigger_rect(FloorTransitions.stairs_up_position(entry_rect.get_center()))
 		(
@@ -228,12 +228,6 @@ func _loop_edge_doc() -> Dictionary:
 
 func _room(id: String, size: int) -> Dictionary:
 	return {"id": id, "kind": "entry" if id == ENTRY_ID else "chamber", "w": size, "h": size}
-
-
-func _build(doc: Dictionary) -> Dictionary:
-	var built := FloorBuilder.build(doc)
-	auto_free(built["root"])
-	return built
 
 
 ## The entry room's walled sides that carry a door. A door leaves two wall

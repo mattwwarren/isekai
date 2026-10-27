@@ -7,9 +7,6 @@ extends GdUnitTestSuite
 # direction the other room lay in (#830). These cases measure which wall each
 # door of an edge landed on, through `FloorBuilder.build`'s `door_sides`.
 
-const SWEEP_FLOORS := 1000
-const SWEEP_WORLD := "sweep"
-
 const DIRECTIONS := {
 	FloorBuilder.SIDE_RIGHT: Vector2(1, 0),
 	FloorBuilder.SIDE_DOWN: Vector2(0, 1),
@@ -65,7 +62,7 @@ func test_an_aligned_loop_edge_opens_each_door_on_the_wall_facing_the_other_room
 		},
 	]
 	for case: Dictionary in cases:
-		var built := _build(case["doc"])
+		var built := FloorFixtures.build_floor(self, case["doc"])
 		_assert_door_sides(
 			built, case["a"], case["b"], case["a_side"], case["b_side"], case["name"]
 		)
@@ -76,7 +73,9 @@ func test_an_aligned_loop_edge_opens_each_door_on_the_wall_facing_the_other_room
 ## than predicted, so a change to which wall a diagonal edge takes is a change
 ## this suite has to be told about.
 func test_a_loop_edge_between_unaligned_rooms_keeps_its_doors() -> void:
-	var fixture := _build(_doc(FloorFixtures.floor_fixture_path("02_deeper_floor.json")))
+	var fixture := FloorFixtures.build_floor(
+		self, FloorFixtures.read_doc(FloorFixtures.floor_fixture_path("02_deeper_floor.json"))
+	)
 	_assert_door_sides(
 		fixture,
 		"room:1",
@@ -85,7 +84,7 @@ func test_a_loop_edge_between_unaligned_rooms_keeps_its_doors() -> void:
 		FloorBuilder.SIDE_RIGHT,
 		"02_deeper_floor room:1 -> room:4"
 	)
-	var square := _build(FloorFixtures.make_square_of_rooms_doc())
+	var square := FloorFixtures.build_floor(self, FloorFixtures.make_square_of_rooms_doc())
 	_assert_door_sides(
 		square,
 		"room:1",
@@ -102,12 +101,12 @@ func test_a_loop_edge_between_unaligned_rooms_keeps_its_doors() -> void:
 ## a size, not just a red; an aligned edge is a loop edge, since the oracle lists
 ## the `rooms - 1` tree edges first and every tree edge is aligned by construction.
 func test_no_door_in_a_thousand_floors_is_on_a_wall_that_does_not_face_its_edge() -> void:
-	var seed := LocalFloorGenerator.seed_for_world(SWEEP_WORLD)
+	var seed := LocalFloorGenerator.seed_for_world(FloorFixtures.MIRROR_SWEEP_WORLD)
 	var violations: Array[String] = []
 	var aligned_edges := 0
 	var aligned_floors := 0
-	for floor_index in SWEEP_FLOORS:
-		var doc := LocalFloorGenerator.build(SWEEP_WORLD, floor_index, seed)
+	for floor_index in FloorFixtures.MIRROR_SWEEP_FLOORS:
+		var doc := LocalFloorGenerator.build(FloorFixtures.MIRROR_SWEEP_WORLD, floor_index, seed)
 		var built := FloorBuilder.build(doc)
 		var rects: Dictionary = built["room_rects"]
 		var sides: Dictionary = built[FloorBuilder.DOOR_SIDES_KEY]
@@ -179,15 +178,3 @@ func _assert_door_sides(
 		. override_failure_message("%s: door on %s does not face %s" % [label, b, a])
 		. is_true()
 	)
-
-
-func _doc(path: String) -> Dictionary:
-	var doc := TestSupport.make_floor_doc(path)
-	assert_bool(doc.is_empty()).override_failure_message("cannot read %s" % path).is_false()
-	return doc
-
-
-func _build(doc: Dictionary) -> Dictionary:
-	var built := FloorBuilder.build(doc)
-	auto_free(built["root"])
-	return built

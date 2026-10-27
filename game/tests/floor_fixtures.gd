@@ -9,6 +9,15 @@ extends RefCounted
 ## Lives apart from `TestSupport` so that file stays under gdlint's
 ## `max-file-lines` (#813); `TestSupport.make_floor_doc` stays there.
 
+## The generated floors the walkability sweeps build, by seed: a dozen in a row,
+## then the seeds other suites pin (`test_floor_spawns`, `test_solo_run`,
+## `test_full_run_bot`).
+const SWEEP_SEEDS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4242, 12345, 991]
+## The world, and how many of its floors from zero up, the thousand-floor mirror
+## sweeps build at `LocalFloorGenerator.seed_for_world(MIRROR_SWEEP_WORLD)`.
+const MIRROR_SWEEP_WORLD := "sweep"
+const MIRROR_SWEEP_FLOORS := 1000
+
 
 ## One floor-document `spawns` entry for an anonymous hostile body, the shape
 ## `FloorSpawner._dispatch_spawns` reads. `persona_id` is present and null rather than
@@ -143,6 +152,36 @@ static func floor_fixture_paths() -> Array:
 	return paths
 
 
+## The floor document at `path`. Empty is never a document a floor suite meant
+## to build, so it stops the run like `record_roster_dead`'s missing seed does.
+static func read_doc(path: String) -> Dictionary:
+	var doc := TestSupport.make_floor_doc(path)
+	assert(not doc.is_empty(), "cannot read %s" % path)
+	return doc
+
+
+## `FloorBuilder.build(doc)`, its root freed when `suite`'s case ends. For the
+## handful of floors a case builds; a sweep over hundreds builds directly and
+## frees each root itself, or every tree stays alive until the case is over.
+static func build_floor(suite: GdUnitTestSuite, doc: Dictionary) -> Dictionary:
+	var built := FloorBuilder.build(doc)
+	suite.auto_free(built["root"])
+	return built
+
+
+## The wall pieces a `FloorBuilder.WALK_BOX_PX` box walking `points` leg by leg
+## meets on the built floor. A piece met by two legs is listed once per leg.
+static func path_wall_hits(built: Dictionary, points: PackedVector2Array) -> Array[Rect2]:
+	var hits: Array[Rect2] = []
+	for index in maxi(0, points.size() - 1):
+		hits.append_array(
+			wall_rects_crossed(
+				built["root"], points[index], points[index + 1], FloorBuilder.WALK_BOX_PX
+			)
+		)
+	return hits
+
+
 ## Every wall piece of a built floor that a `body_px` box walking straight from
 ## `from` to `to` would hit, as world rects (#459). Walls are the `StaticBody2D`
 ## pieces under `Walls/<group>/Piece<n>` that `FloorBuilder._draw_walls` makes,
@@ -152,7 +191,7 @@ static func floor_fixture_paths() -> Array:
 static func wall_rects_crossed(
 	floor_root: Node2D, from: Vector2, to: Vector2, body_px: float
 ) -> Array[Rect2]:
-	var swept := Rect2(from, Vector2.ZERO).expand(to).grow(body_px * 0.5)
+	var swept := FloorBuilder.swept_box(from, to, body_px)
 	var crossed: Array[Rect2] = []
 	var walls := floor_root.get_node_or_null("Walls")
 	if walls == null:
