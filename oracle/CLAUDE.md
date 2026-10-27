@@ -869,6 +869,17 @@ list appears twice, once per setting, on purpose.
   attempts, never the balanced stratum and `applicable: false` on a sweep.
   `python -m isekai_oracle.invention.evaluation_traits compare BEFORE AFTER
   --out FILE` compares one row file re-judged at two commits.
+- Candidate-policy replay over recorded evaluation rows (#862) lives in
+  `invention/evaluation_spend.py`: for each of four ways to stop spending model
+  slots on `balance_dominant` calls it reports calls saved and grants lost (a
+  grant is `engine_accepted` and `balance_accepted is True`, never a player
+  pick), labels the two it cannot measure offline (steering the prompt,
+  feedback retry) as not measurable, and applies a stated bar the operator may
+  replace. `python -m isekai_oracle.invention.evaluation_spend --rows
+  LABEL=PATH [--rows ...] --out FILE` regenerates
+  `docs/evaluations/2026-10-26-dominant-call-spend/results.json`, reads sweep
+  rows or play-export rows, writes a scrubbed deterministic JSON file, and
+  exits 2 with nothing written when an input is missing or empty.
 - An evolution prompt renders a parent's shape whole in both states, its
   `damage_type` included (R6's edge); with the setting off a shape in the reply
   is still refused by the live client's schema check.

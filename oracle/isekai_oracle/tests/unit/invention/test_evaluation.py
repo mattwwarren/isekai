@@ -73,6 +73,7 @@ BANNED = re.compile(r"^(LiveModelClient|_?default_\w*client)$")
 BOUNDARY_FILES = [
     "evaluation.py",
     "evaluation_report.py",
+    "evaluation_spend.py",
     "evaluation_stats.py",
     "evaluation_sweep.py",
     "evaluation_traits.py",

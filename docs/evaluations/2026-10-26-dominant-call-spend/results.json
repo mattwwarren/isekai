@@ -1,0 +1,2421 @@
+{
+  "schema_version": 1,
+  "bar": {
+    "label": "the bar this report used",
+    "calls_saved_min": 0.1,
+    "grants_lost_upper_95_max": 0.1,
+    "threshold_arm": "baseline",
+    "not_worse_arms": [
+      "typed",
+      "shape"
+    ],
+    "note": "These thresholds belong to this report, not to the repo, and the operator may apply another: every calls-saved and grants-lost figure is printed with its numerator and denominator. Calls saved and the upper Wilson 95% bound on grants lost are both read on the threshold arm; not worse means the grants-lost point estimate on each not-worse arm is no higher than the threshold arm's. Calls saved is the candidate's own share of spend avoided: for skip_motif, skipped calls over the arm's calls; for fewer_candidates, candidates dropped over candidates drawn; for retry, minus the retries added over the arm's calls. A candidate qualifies when any of its variants clears every clause, and the bar names a candidate only when exactly one qualifies, because it ranks nothing."
+  },
+  "arms": {
+    "baseline": {
+      "rows": 100,
+      "ordering": "as_recorded",
+      "non_final_dropped": 0
+    },
+    "typed": {
+      "rows": 50,
+      "ordering": "as_recorded",
+      "non_final_dropped": 0
+    },
+    "shape": {
+      "rows": 50,
+      "ordering": "as_recorded",
+      "non_final_dropped": 0
+    },
+    "offer": {
+      "rows": 30,
+      "ordering": "as_recorded",
+      "non_final_dropped": 0
+    }
+  },
+  "measured": {
+    "skip_motif": {
+      "n2": {
+        "baseline": {
+          "calls_saved": {
+            "numerator": 32,
+            "denominator": 100,
+            "rate": 0.32,
+            "wilson_95": [
+              0.23669147324999093,
+              0.41662618610452384
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 38,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.09180986822558396
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 2,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 32,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 32,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 38,
+            "calls_per_grant_before": 2.6315789473684212,
+            "calls_per_grant_after": 1.7894736842105263
+          }
+        },
+        "typed": {
+          "calls_saved": {
+            "numerator": 12,
+            "denominator": 50,
+            "rate": 0.24,
+            "wilson_95": [
+              0.1429739139699173,
+              0.3741268375794292
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 2,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 12,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 12,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.235294117647059
+          }
+        },
+        "shape": {
+          "calls_saved": {
+            "numerator": 12,
+            "denominator": 50,
+            "rate": 0.24,
+            "wilson_95": [
+              0.1429739139699173,
+              0.3741268375794292
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 2,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 12,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 12,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.235294117647059
+          }
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 4,
+            "denominator": 30,
+            "rate": 0.13333333333333333,
+            "wilson_95": [
+              0.053096554840547455,
+              0.296813266820363
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 11,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.2588329669680317
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 2,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 4,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 4,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 11,
+            "calls_per_grant_before": 2.727272727272727,
+            "calls_per_grant_after": 2.3636363636363638
+          }
+        },
+        "pooled": {
+          "calls_saved": {
+            "numerator": 84,
+            "denominator": 230,
+            "rate": 0.3652173913043478,
+            "wilson_95": [
+              0.30567899618561734,
+              0.4291841016043234
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 83,
+            "rate": 0.0,
+            "wilson_95": [
+              3.469446951953614e-18,
+              0.04423530964197385
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 2,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 84,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 84,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 83,
+            "calls_per_grant_before": 2.7710843373493974,
+            "calls_per_grant_after": 1.7590361445783131,
+            "stream": "every arm's rows in recorded_at order with state carried across arms, not independent; the bar is not applied"
+          }
+        }
+      },
+      "n3": {
+        "baseline": {
+          "calls_saved": {
+            "numerator": 28,
+            "denominator": 100,
+            "rate": 0.28,
+            "wilson_95": [
+              0.20139685211186212,
+              0.3748802870992116
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 38,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.09180986822558396
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 28,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 28,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 38,
+            "calls_per_grant_before": 2.6315789473684212,
+            "calls_per_grant_after": 1.894736842105263
+          }
+        },
+        "typed": {
+          "calls_saved": {
+            "numerator": 8,
+            "denominator": 50,
+            "rate": 0.16,
+            "wilson_95": [
+              0.08337420678033404,
+              0.2851421606303499
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 8,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 8,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.4705882352941178
+          }
+        },
+        "shape": {
+          "calls_saved": {
+            "numerator": 8,
+            "denominator": 50,
+            "rate": 0.16,
+            "wilson_95": [
+              0.08337420678033404,
+              0.2851421606303499
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 8,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 8,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.4705882352941178
+          }
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 1,
+            "denominator": 30,
+            "rate": 0.03333333333333333,
+            "wilson_95": [
+              0.005908590381612455,
+              0.16670390991409173
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 11,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.2588329669680317
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 1,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 1,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 11,
+            "calls_per_grant_before": 2.727272727272727,
+            "calls_per_grant_after": 2.6363636363636362
+          }
+        },
+        "pooled": {
+          "calls_saved": {
+            "numerator": 80,
+            "denominator": 230,
+            "rate": 0.34782608695652173,
+            "wilson_95": [
+              0.2892297745373402,
+              0.4114221100642057
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 83,
+            "rate": 0.0,
+            "wilson_95": [
+              3.469446951953614e-18,
+              0.04423530964197385
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 80,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 80,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 83,
+            "calls_per_grant_before": 2.7710843373493974,
+            "calls_per_grant_after": 1.8072289156626506,
+            "stream": "every arm's rows in recorded_at order with state carried across arms, not independent; the bar is not applied"
+          }
+        }
+      },
+      "n5": {
+        "baseline": {
+          "calls_saved": {
+            "numerator": 20,
+            "denominator": 100,
+            "rate": 0.2,
+            "wilson_95": [
+              0.1333669333310325,
+              0.2888291655931589
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 38,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.09180986822558396
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 5,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 20,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 20,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 38,
+            "calls_per_grant_before": 2.6315789473684212,
+            "calls_per_grant_after": 2.1052631578947367
+          }
+        },
+        "typed": {
+          "calls_saved": {
+            "numerator": 0,
+            "denominator": 50,
+            "rate": 0.0,
+            "wilson_95": [
+              6.938893903907228e-18,
+              0.07134759913335872
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 5,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 0,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 0,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.9411764705882355
+          }
+        },
+        "shape": {
+          "calls_saved": {
+            "numerator": 0,
+            "denominator": 50,
+            "rate": 0.0,
+            "wilson_95": [
+              6.938893903907228e-18,
+              0.07134759913335872
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 5,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 0,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 0,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.9411764705882355
+          }
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 0,
+            "denominator": 30,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.11351339317396876
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 11,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.2588329669680317
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 5,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 0,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 0,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 11,
+            "calls_per_grant_before": 2.727272727272727,
+            "calls_per_grant_after": 2.727272727272727
+          }
+        },
+        "pooled": {
+          "calls_saved": {
+            "numerator": 72,
+            "denominator": 230,
+            "rate": 0.3130434782608696,
+            "wilson_95": [
+              0.25659878659594665,
+              0.37563067162880986
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 83,
+            "rate": 0.0,
+            "wilson_95": [
+              3.469446951953614e-18,
+              0.04423530964197385
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 5,
+            "probe_every": null,
+            "probes": 0,
+            "saved_dominant": 72,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 72,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 83,
+            "calls_per_grant_before": 2.7710843373493974,
+            "calls_per_grant_after": 1.9036144578313252,
+            "stream": "every arm's rows in recorded_at order with state carried across arms, not independent; the bar is not applied"
+          }
+        }
+      },
+      "n3_probe5": {
+        "baseline": {
+          "calls_saved": {
+            "numerator": 24,
+            "denominator": 100,
+            "rate": 0.24,
+            "wilson_95": [
+              0.16691325556948772,
+              0.33232336349814473
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 38,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.09180986822558396
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": 5,
+            "probes": 4,
+            "saved_dominant": 24,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 24,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 38,
+            "calls_per_grant_before": 2.6315789473684212,
+            "calls_per_grant_after": 2.0
+          }
+        },
+        "typed": {
+          "calls_saved": {
+            "numerator": 8,
+            "denominator": 50,
+            "rate": 0.16,
+            "wilson_95": [
+              0.08337420678033404,
+              0.2851421606303499
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": 5,
+            "probes": 0,
+            "saved_dominant": 8,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 8,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.4705882352941178
+          }
+        },
+        "shape": {
+          "calls_saved": {
+            "numerator": 8,
+            "denominator": 50,
+            "rate": 0.16,
+            "wilson_95": [
+              0.08337420678033404,
+              0.2851421606303499
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": 5,
+            "probes": 0,
+            "saved_dominant": 8,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 8,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 17,
+            "calls_per_grant_before": 2.9411764705882355,
+            "calls_per_grant_after": 2.4705882352941178
+          }
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 1,
+            "denominator": 30,
+            "rate": 0.03333333333333333,
+            "wilson_95": [
+              0.005908590381612455,
+              0.16670390991409173
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 11,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.2588329669680317
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": 5,
+            "probes": 0,
+            "saved_dominant": 1,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 1,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 11,
+            "calls_per_grant_before": 2.727272727272727,
+            "calls_per_grant_after": 2.6363636363636362
+          }
+        },
+        "pooled": {
+          "calls_saved": {
+            "numerator": 65,
+            "denominator": 230,
+            "rate": 0.2826086956521739,
+            "wilson_95": [
+              0.22835858722606997,
+              0.34400124791899567
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 83,
+            "rate": 0.0,
+            "wilson_95": [
+              3.469446951953614e-18,
+              0.04423530964197385
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "n": 3,
+            "probe_every": 5,
+            "probes": 15,
+            "saved_dominant": 65,
+            "saved_other": 0,
+            "saved_by_outcome": {
+              "grant": 0,
+              "dominant": 65,
+              "harmful": 0,
+              "engine_rejected": 0,
+              "no_reply": 0,
+              "unparsed": 0,
+              "not_recorded": 0
+            },
+            "grants_total": 83,
+            "calls_per_grant_before": 2.7710843373493974,
+            "calls_per_grant_after": 1.9879518072289157,
+            "stream": "every arm's rows in recorded_at order with state carried across arms, not independent; the bar is not applied"
+          }
+        }
+      }
+    },
+    "fewer_candidates": {
+      "static_k1": {
+        "baseline": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "typed": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "shape": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 20,
+            "denominator": 30,
+            "rate": 0.6666666666666666,
+            "wilson_95": [
+              0.4878005164454384,
+              0.8076950191632386
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 7.333333333333333,
+            "denominator": 11,
+            "rate": 0.6666666666666666,
+            "wilson_95": null,
+            "exact_basis": "mean over C(3,k) subsets",
+            "diagnostic": true
+          },
+          "detail": {
+            "menus": 10,
+            "deliverable_candidates": 11,
+            "menus_with_deliverable_before": {
+              "numerator": 8,
+              "denominator": 10,
+              "rate": 0.8,
+              "wilson_95": [
+                0.49016247153664183,
+                0.9433178485456247
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            },
+            "menus_with_deliverable_after": {
+              "numerator": 3.6666666666666665,
+              "denominator": 10,
+              "rate": 0.36666666666666664,
+              "wilson_95": null,
+              "exact_basis": "mean over C(3,k) subsets",
+              "diagnostic": true
+            }
+          }
+        }
+      },
+      "static_k2": {
+        "baseline": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "typed": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "shape": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 10,
+            "denominator": 30,
+            "rate": 0.3333333333333333,
+            "wilson_95": [
+              0.19230498083676134,
+              0.5121994835545616
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 3.6666666666666665,
+            "denominator": 11,
+            "rate": 0.3333333333333333,
+            "wilson_95": null,
+            "exact_basis": "mean over C(3,k) subsets",
+            "diagnostic": true
+          },
+          "detail": {
+            "menus": 10,
+            "deliverable_candidates": 11,
+            "menus_with_deliverable_before": {
+              "numerator": 8,
+              "denominator": 10,
+              "rate": 0.8,
+              "wilson_95": [
+                0.49016247153664183,
+                0.9433178485456247
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            },
+            "menus_with_deliverable_after": {
+              "numerator": 6.333333333333333,
+              "denominator": 10,
+              "rate": 0.6333333333333333,
+              "wilson_95": null,
+              "exact_basis": "mean over C(3,k) subsets",
+              "diagnostic": true
+            }
+          }
+        }
+      },
+      "first_k1": {
+        "baseline": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "typed": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "shape": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 20,
+            "denominator": 30,
+            "rate": 0.6666666666666666,
+            "wilson_95": [
+              0.4878005164454384,
+              0.8076950191632386
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 8,
+            "denominator": 11,
+            "rate": 0.7272727272727273,
+            "wilson_95": [
+              0.43435469882387084,
+              0.902539407099751
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "menus": 10,
+            "deliverable_candidates": 11,
+            "menus_with_deliverable_before": {
+              "numerator": 8,
+              "denominator": 10,
+              "rate": 0.8,
+              "wilson_95": [
+                0.49016247153664183,
+                0.9433178485456247
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            },
+            "menus_with_deliverable_after": {
+              "numerator": 3,
+              "denominator": 10,
+              "rate": 0.3,
+              "wilson_95": [
+                0.10779126740630099,
+                0.6032218525388546
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            }
+          }
+        }
+      },
+      "first_k2": {
+        "baseline": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "typed": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "shape": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 10,
+            "denominator": 30,
+            "rate": 0.3333333333333333,
+            "wilson_95": [
+              0.19230498083676134,
+              0.5121994835545616
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 6,
+            "denominator": 11,
+            "rate": 0.5454545454545454,
+            "wilson_95": [
+              0.280091537409322,
+              0.7872872837754024
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "menus": 10,
+            "deliverable_candidates": 11,
+            "menus_with_deliverable_before": {
+              "numerator": 8,
+              "denominator": 10,
+              "rate": 0.8,
+              "wilson_95": [
+                0.49016247153664183,
+                0.9433178485456247
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            },
+            "menus_with_deliverable_after": {
+              "numerator": 4,
+              "denominator": 10,
+              "rate": 0.4,
+              "wilson_95": [
+                0.16818032970623614,
+                0.6873262302663417
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            }
+          }
+        }
+      },
+      "adaptive_l3_k1": {
+        "baseline": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "typed": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "shape": {
+          "calls_saved": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "grants_lost": {
+            "status": "not_evaluable",
+            "reason": "no 3-candidate offer menu on this arm; fewer candidates per offer is measurable on offer rows only"
+          },
+          "detail": {}
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": 10,
+            "denominator": 30,
+            "rate": 0.3333333333333333,
+            "wilson_95": [
+              0.19230498083676134,
+              0.5121994835545616
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 4,
+            "denominator": 11,
+            "rate": 0.36363636363636365,
+            "wilson_95": [
+              0.15166471095367573,
+              0.6461988254921511
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "menus": 10,
+            "deliverable_candidates": 11,
+            "menus_with_deliverable_before": {
+              "numerator": 8,
+              "denominator": 10,
+              "rate": 0.8,
+              "wilson_95": [
+                0.49016247153664183,
+                0.9433178485456247
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            },
+            "menus_with_deliverable_after": {
+              "numerator": 5,
+              "denominator": 10,
+              "rate": 0.5,
+              "wilson_95": [
+                0.236593090512564,
+                0.7634069094874361
+              ],
+              "exact_basis": null,
+              "diagnostic": true
+            }
+          }
+        }
+      }
+    },
+    "retry": {
+      "blind_retry": {
+        "baseline": {
+          "calls_saved": {
+            "numerator": -62,
+            "denominator": 100,
+            "rate": -0.62,
+            "wilson_95": null,
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 38,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.09180986822558396
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "calls_added": 62,
+            "blind_pairs": {
+              "jobs": 67,
+              "retries": 33,
+              "unpaired_rejections": 3,
+              "grants": 38,
+              "grants_per_job": {
+                "numerator": 38,
+                "denominator": 67,
+                "rate": 0.5671641791044776,
+                "wilson_95": [
+                  0.44808736490792916,
+                  0.6789568850245825
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "grants_per_call": {
+                "numerator": 38,
+                "denominator": 100,
+                "rate": 0.38,
+                "wilson_95": [
+                  0.29097599252478734,
+                  0.47790244704488916
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "calls_per_grant": 2.6315789473684212,
+              "label": "a reference, not the candidate: the same prompt retried, paired with the next unconsumed recorded call on the same motif; on an independent stream it leaves calls per grant unchanged"
+            },
+            "ceiling_a": {
+              "grants_gained": 62,
+              "grants_total": 100,
+              "calls": 100,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 12,
+              "grants_total": 50,
+              "calls": 100,
+              "label": "upper bound, not an estimate"
+            },
+            "feedback_effect": {
+              "status": "not_measurable",
+              "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+            }
+          }
+        },
+        "typed": {
+          "calls_saved": {
+            "numerator": -33,
+            "denominator": 50,
+            "rate": -0.66,
+            "wilson_95": null,
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "calls_added": 33,
+            "blind_pairs": {
+              "jobs": 36,
+              "retries": 14,
+              "unpaired_rejections": 7,
+              "grants": 17,
+              "grants_per_job": {
+                "numerator": 17,
+                "denominator": 36,
+                "rate": 0.4722222222222222,
+                "wilson_95": [
+                  0.31986041515179053,
+                  0.629940619770124
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "grants_per_call": {
+                "numerator": 17,
+                "denominator": 50,
+                "rate": 0.34,
+                "wilson_95": [
+                  0.2243694922250009,
+                  0.478461739497674
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "calls_per_grant": 2.9411764705882355,
+              "label": "a reference, not the candidate: the same prompt retried, paired with the next unconsumed recorded call on the same motif; on an independent stream it leaves calls per grant unchanged"
+            },
+            "ceiling_a": {
+              "grants_gained": 33,
+              "grants_total": 50,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 8,
+              "grants_total": 25,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            },
+            "feedback_effect": {
+              "status": "not_measurable",
+              "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+            }
+          }
+        },
+        "shape": {
+          "calls_saved": {
+            "numerator": -33,
+            "denominator": 50,
+            "rate": -0.66,
+            "wilson_95": null,
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 17,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.1843181350088518
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "calls_added": 33,
+            "blind_pairs": {
+              "jobs": 34,
+              "retries": 16,
+              "unpaired_rejections": 6,
+              "grants": 17,
+              "grants_per_job": {
+                "numerator": 17,
+                "denominator": 34,
+                "rate": 0.5,
+                "wilson_95": [
+                  0.34069325645682497,
+                  0.659306743543175
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "grants_per_call": {
+                "numerator": 17,
+                "denominator": 50,
+                "rate": 0.34,
+                "wilson_95": [
+                  0.2243694922250009,
+                  0.478461739497674
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "calls_per_grant": 2.9411764705882355,
+              "label": "a reference, not the candidate: the same prompt retried, paired with the next unconsumed recorded call on the same motif; on an independent stream it leaves calls per grant unchanged"
+            },
+            "ceiling_a": {
+              "grants_gained": 33,
+              "grants_total": 50,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 8,
+              "grants_total": 25,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            },
+            "feedback_effect": {
+              "status": "not_measurable",
+              "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+            }
+          }
+        },
+        "offer": {
+          "calls_saved": {
+            "numerator": -19,
+            "denominator": 30,
+            "rate": -0.6333333333333333,
+            "wilson_95": null,
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 11,
+            "rate": 0.0,
+            "wilson_95": [
+              0.0,
+              0.2588329669680317
+            ],
+            "exact_basis": null,
+            "diagnostic": true
+          },
+          "detail": {
+            "calls_added": 19,
+            "blind_pairs": {
+              "jobs": 21,
+              "retries": 9,
+              "unpaired_rejections": 4,
+              "grants": 11,
+              "grants_per_job": {
+                "numerator": 11,
+                "denominator": 21,
+                "rate": 0.5238095238095238,
+                "wilson_95": [
+                  0.3236953458284443,
+                  0.7165599389846583
+                ],
+                "exact_basis": null,
+                "diagnostic": true
+              },
+              "grants_per_call": {
+                "numerator": 11,
+                "denominator": 30,
+                "rate": 0.36666666666666664,
+                "wilson_95": [
+                  0.21873920806100708,
+                  0.5448643634520511
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "calls_per_grant": 2.727272727272727,
+              "label": "a reference, not the candidate: the same prompt retried, paired with the next unconsumed recorded call on the same motif; on an independent stream it leaves calls per grant unchanged"
+            },
+            "ceiling_a": {
+              "grants_gained": 19,
+              "grants_total": 30,
+              "calls": 30,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 6,
+              "grants_total": 17,
+              "calls": 30,
+              "label": "upper bound, not an estimate"
+            },
+            "feedback_effect": {
+              "status": "not_measurable",
+              "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+            }
+          }
+        },
+        "pooled": {
+          "calls_saved": {
+            "numerator": -147,
+            "denominator": 230,
+            "rate": -0.6391304347826087,
+            "wilson_95": null,
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "grants_lost": {
+            "numerator": 0,
+            "denominator": 83,
+            "rate": 0.0,
+            "wilson_95": [
+              3.469446951953614e-18,
+              0.04423530964197385
+            ],
+            "exact_basis": null,
+            "diagnostic": false
+          },
+          "detail": {
+            "calls_added": 147,
+            "blind_pairs": {
+              "jobs": 149,
+              "retries": 81,
+              "unpaired_rejections": 4,
+              "grants": 83,
+              "grants_per_job": {
+                "numerator": 83,
+                "denominator": 149,
+                "rate": 0.5570469798657718,
+                "wilson_95": [
+                  0.4768498255732934,
+                  0.6343765401730813
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "grants_per_call": {
+                "numerator": 83,
+                "denominator": 230,
+                "rate": 0.36086956521739133,
+                "wilson_95": [
+                  0.30155859643232186,
+                  0.42475169806052027
+                ],
+                "exact_basis": null,
+                "diagnostic": false
+              },
+              "calls_per_grant": 2.7710843373493974,
+              "label": "a reference, not the candidate: the same prompt retried, paired with the next unconsumed recorded call on the same motif; on an independent stream it leaves calls per grant unchanged"
+            },
+            "ceiling_a": {
+              "grants_gained": 147,
+              "grants_total": 230,
+              "calls": 230,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 34,
+              "grants_total": 117,
+              "calls": 230,
+              "label": "upper bound, not an estimate"
+            },
+            "feedback_effect": {
+              "status": "not_measurable",
+              "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+            },
+            "stream": "every arm's rows in recorded_at order with state carried across arms, not independent; the bar is not applied"
+          }
+        }
+      }
+    },
+    "steer": {
+      "ceilings": {
+        "baseline": {
+          "calls_saved": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "grants_lost": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "detail": {
+            "ceiling_a": {
+              "grants_gained": 62,
+              "grants_total": 100,
+              "calls": 100,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 12,
+              "grants_total": 50,
+              "calls": 100,
+              "label": "upper bound, not an estimate"
+            }
+          }
+        },
+        "typed": {
+          "calls_saved": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "grants_lost": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "detail": {
+            "ceiling_a": {
+              "grants_gained": 33,
+              "grants_total": 50,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 8,
+              "grants_total": 25,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            }
+          }
+        },
+        "shape": {
+          "calls_saved": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "grants_lost": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "detail": {
+            "ceiling_a": {
+              "grants_gained": 33,
+              "grants_total": 50,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 8,
+              "grants_total": 25,
+              "calls": 50,
+              "label": "upper bound, not an estimate"
+            }
+          }
+        },
+        "offer": {
+          "calls_saved": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "grants_lost": {
+            "status": "not_measurable",
+            "reason": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator."
+          },
+          "detail": {
+            "ceiling_a": {
+              "grants_gained": 19,
+              "grants_total": 30,
+              "calls": 30,
+              "label": "upper bound, not an estimate"
+            },
+            "ceiling_b": {
+              "grants_gained": 6,
+              "grants_total": 17,
+              "calls": 30,
+              "label": "upper bound, not an estimate"
+            }
+          }
+        }
+      }
+    }
+  },
+  "profile": {
+    "baseline": {
+      "rows": 100,
+      "outcomes": {
+        "grant": 38,
+        "dominant": 41,
+        "harmful": 21,
+        "engine_rejected": 0,
+        "no_reply": 0,
+        "unparsed": 0,
+        "not_recorded": 0
+      },
+      "dominant": 41,
+      "unscaled": {
+        "numerator": 40,
+        "denominator": 41,
+        "rate": 0.975609756097561,
+        "wilson_95": [
+          0.8740493794422576,
+          0.9956814684310874
+        ],
+        "exact_basis": null,
+        "diagnostic": false,
+        "not_recorded": 0
+      },
+      "power_share_of_budget": {
+        "median": 0.14958139099102102,
+        "rows": 41,
+        "not_recorded": 0
+      },
+      "balance_delta": {
+        "q1": 0.573,
+        "median": 0.603,
+        "q3": 0.626,
+        "rows": 41,
+        "not_recorded": 0
+      },
+      "saturated": {
+        "numerator": 17,
+        "denominator": 41,
+        "rate": 0.4146341463414634,
+        "wilson_95": [
+          0.27756549454252133,
+          0.5663289686596986
+        ],
+        "exact_basis": null,
+        "diagnostic": false,
+        "skill_win_rate_min": 0.9,
+        "not_recorded": 0
+      },
+      "by_motif": {
+        "crowd_intimidate": {
+          "calls": 10,
+          "dominant": 10,
+          "grant": 0
+        },
+        "deceive_after_soothe": {
+          "calls": 10,
+          "dominant": 0,
+          "grant": 10
+        },
+        "dodge_burst": {
+          "calls": 10,
+          "dominant": 0,
+          "grant": 0
+        },
+        "dodge_low_hp": {
+          "calls": 10,
+          "dominant": 0,
+          "grant": 6
+        },
+        "dodge_then_strike": {
+          "calls": 10,
+          "dominant": 10,
+          "grant": 0
+        },
+        "jump_over_sweep": {
+          "calls": 10,
+          "dominant": 0,
+          "grant": 6
+        },
+        "observe_then_intimidate": {
+          "calls": 10,
+          "dominant": 10,
+          "grant": 0
+        },
+        "observe_then_persuade": {
+          "calls": 10,
+          "dominant": 1,
+          "grant": 7
+        },
+        "parry_then_strike": {
+          "calls": 10,
+          "dominant": 10,
+          "grant": 0
+        },
+        "sneak_observe": {
+          "calls": 10,
+          "dominant": 0,
+          "grant": 9
+        }
+      }
+    },
+    "typed": {
+      "rows": 50,
+      "outcomes": {
+        "grant": 17,
+        "dominant": 20,
+        "harmful": 13,
+        "engine_rejected": 0,
+        "no_reply": 0,
+        "unparsed": 0,
+        "not_recorded": 0
+      },
+      "dominant": 20,
+      "unscaled": {
+        "numerator": 20,
+        "denominator": 20,
+        "rate": 1.0,
+        "wilson_95": [
+          0.8388748419471806,
+          1.0
+        ],
+        "exact_basis": null,
+        "diagnostic": true,
+        "not_recorded": 0
+      },
+      "power_share_of_budget": {
+        "median": 0.15848957911796668,
+        "rows": 20,
+        "not_recorded": 0
+      },
+      "balance_delta": {
+        "q1": 0.56375,
+        "median": 0.6005,
+        "q3": 0.626,
+        "rows": 20,
+        "not_recorded": 0
+      },
+      "saturated": {
+        "numerator": 9,
+        "denominator": 20,
+        "rate": 0.45,
+        "wilson_95": [
+          0.2581978582556243,
+          0.6579146575496577
+        ],
+        "exact_basis": null,
+        "diagnostic": true,
+        "skill_win_rate_min": 0.9,
+        "not_recorded": 0
+      },
+      "by_motif": {
+        "crowd_intimidate": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "deceive_after_soothe": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 5
+        },
+        "dodge_burst": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 0
+        },
+        "dodge_low_hp": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 3
+        },
+        "dodge_then_strike": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "jump_over_sweep": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 3
+        },
+        "observe_then_intimidate": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "observe_then_persuade": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 2
+        },
+        "parry_then_strike": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "sneak_observe": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 4
+        }
+      }
+    },
+    "shape": {
+      "rows": 50,
+      "outcomes": {
+        "grant": 17,
+        "dominant": 20,
+        "harmful": 13,
+        "engine_rejected": 0,
+        "no_reply": 0,
+        "unparsed": 0,
+        "not_recorded": 0
+      },
+      "dominant": 20,
+      "unscaled": {
+        "numerator": 20,
+        "denominator": 20,
+        "rate": 1.0,
+        "wilson_95": [
+          0.8388748419471806,
+          1.0
+        ],
+        "exact_basis": null,
+        "diagnostic": true,
+        "not_recorded": 0
+      },
+      "power_share_of_budget": {
+        "median": 0.1507750620132301,
+        "rows": 20,
+        "not_recorded": 0
+      },
+      "balance_delta": {
+        "q1": 0.581,
+        "median": 0.5955,
+        "q3": 0.647,
+        "rows": 20,
+        "not_recorded": 0
+      },
+      "saturated": {
+        "numerator": 10,
+        "denominator": 20,
+        "rate": 0.5,
+        "wilson_95": [
+          0.2992980081982123,
+          0.7007019918017877
+        ],
+        "exact_basis": null,
+        "diagnostic": true,
+        "skill_win_rate_min": 0.9,
+        "not_recorded": 0
+      },
+      "by_motif": {
+        "crowd_intimidate": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "deceive_after_soothe": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 5
+        },
+        "dodge_burst": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 0
+        },
+        "dodge_low_hp": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 1
+        },
+        "dodge_then_strike": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "jump_over_sweep": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 4
+        },
+        "observe_then_intimidate": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "observe_then_persuade": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 4
+        },
+        "parry_then_strike": {
+          "calls": 5,
+          "dominant": 5,
+          "grant": 0
+        },
+        "sneak_observe": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 3
+        }
+      }
+    },
+    "offer": {
+      "rows": 30,
+      "outcomes": {
+        "grant": 11,
+        "dominant": 12,
+        "harmful": 7,
+        "engine_rejected": 0,
+        "no_reply": 0,
+        "unparsed": 0,
+        "not_recorded": 0
+      },
+      "dominant": 12,
+      "unscaled": {
+        "numerator": 12,
+        "denominator": 12,
+        "rate": 1.0,
+        "wilson_95": [
+          0.7575059933447592,
+          1.0
+        ],
+        "exact_basis": null,
+        "diagnostic": true,
+        "not_recorded": 0
+      },
+      "power_share_of_budget": {
+        "median": 0.1403474607996446,
+        "rows": 12,
+        "not_recorded": 0
+      },
+      "balance_delta": {
+        "q1": 0.58175,
+        "median": 0.6145,
+        "q3": 0.65025,
+        "rows": 12,
+        "not_recorded": 0
+      },
+      "saturated": {
+        "numerator": 4,
+        "denominator": 12,
+        "rate": 0.3333333333333333,
+        "wilson_95": [
+          0.13812009109121315,
+          0.6093779111272004
+        ],
+        "exact_basis": null,
+        "diagnostic": true,
+        "skill_win_rate_min": 0.9,
+        "not_recorded": 0
+      },
+      "by_motif": {
+        "crowd_intimidate": {
+          "calls": 3,
+          "dominant": 3,
+          "grant": 0
+        },
+        "dodge_burst": {
+          "calls": 1,
+          "dominant": 0,
+          "grant": 0
+        },
+        "dodge_low_hp": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 4
+        },
+        "dodge_then_strike": {
+          "calls": 3,
+          "dominant": 3,
+          "grant": 0
+        },
+        "jump_over_sweep": {
+          "calls": 5,
+          "dominant": 0,
+          "grant": 2
+        },
+        "observe_then_intimidate": {
+          "calls": 2,
+          "dominant": 2,
+          "grant": 0
+        },
+        "observe_then_persuade": {
+          "calls": 3,
+          "dominant": 0,
+          "grant": 3
+        },
+        "parry_then_strike": {
+          "calls": 4,
+          "dominant": 4,
+          "grant": 0
+        },
+        "sneak_observe": {
+          "calls": 4,
+          "dominant": 0,
+          "grant": 2
+        }
+      }
+    }
+  },
+  "notes": {
+    "not_measurable": "Not measurable offline. Steering the invention prompt with an earlier verdict, and the feedback carried by a retry, change the prompt and so its prompt_hash; no recorded reply exists for a prompt that was never sent, and no test may call a model (D-LLM). Only the retry's cost and two ceilings, upper bounds and not estimates, are given; measuring the effect needs a live sweep arm run by an operator.",
+    "ceiling": "Ceilings are upper bounds, not estimates. Ceiling A turns every verdict-rejected call (balance_dominant or balance_harmful) into a grant; ceiling B turns only those on a motif that produced at least one grant in the same stream. Neither is a measured effect.",
+    "skip": "skip_motif skips a motif after n straight balance_dominant verdicts among the calls made on it, keyed on motif_id alone. Only a grant resets the run; a harmful, engine-rejected, unparsed, not-recorded or no-reply call holds it, and a skipped call changes neither. With probe_every=m every m-th skip-eligible call is made as a probe. A skipped call's recorded verdict is counted as saved, so a skipped grant is a grant lost. The replay treats each recorded call as an independent draw and does not model the rule's effect on later draws.",
+    "offer": "fewer_candidates is replayed on three-candidate offer menus only. static_k is the exact mean over every k-candidate subset of each menu, so its numerators can be fractional and carry no Wilson interval; first_k keeps the first k candidates in recorded order (sweep batch order is not the production rank order); adaptive draws k candidates once the last L drawn candidates were all non-deliverable. A deliverable candidate is a grant under the enforce gate.",
+    "scope": "A grant is a row with engine_accepted and balance_accepted true, the set the enforce gate grants: a simulator-measurable result at the balanced layer, never implemented or reachable and never gameplay usefulness. A call is not a grant. Every figure replays recorded rows; schema-valid is not engine-valid, engine-valid is not balanced, and balanced is not implemented or reachable."
+  },
+  "recommendation": {
+    "candidate": "skip_motif",
+    "reason": "skip_motif is the only candidate with a variant that clears every clause of the bar this report used; which variant to build is not chosen here",
+    "qualifying": [
+      "skip_motif"
+    ],
+    "variants": {
+      "skip_motif": {
+        "n2": {
+          "clears": true,
+          "clauses": {
+            "calls_saved": {
+              "arm": "baseline",
+              "numerator": 32,
+              "denominator": 100,
+              "rate": 0.32,
+              "min": 0.1,
+              "holds": true
+            },
+            "grants_lost": {
+              "arm": "baseline",
+              "numerator": 0,
+              "denominator": 38,
+              "upper_95": 0.09180986822558396,
+              "max": 0.1,
+              "holds": true
+            },
+            "not_worse": {
+              "threshold_rate": 0.0,
+              "rates": {
+                "typed": 0.0,
+                "shape": 0.0
+              },
+              "holds": true
+            }
+          },
+          "missing": []
+        },
+        "n3": {
+          "clears": true,
+          "clauses": {
+            "calls_saved": {
+              "arm": "baseline",
+              "numerator": 28,
+              "denominator": 100,
+              "rate": 0.28,
+              "min": 0.1,
+              "holds": true
+            },
+            "grants_lost": {
+              "arm": "baseline",
+              "numerator": 0,
+              "denominator": 38,
+              "upper_95": 0.09180986822558396,
+              "max": 0.1,
+              "holds": true
+            },
+            "not_worse": {
+              "threshold_rate": 0.0,
+              "rates": {
+                "typed": 0.0,
+                "shape": 0.0
+              },
+              "holds": true
+            }
+          },
+          "missing": []
+        },
+        "n5": {
+          "clears": true,
+          "clauses": {
+            "calls_saved": {
+              "arm": "baseline",
+              "numerator": 20,
+              "denominator": 100,
+              "rate": 0.2,
+              "min": 0.1,
+              "holds": true
+            },
+            "grants_lost": {
+              "arm": "baseline",
+              "numerator": 0,
+              "denominator": 38,
+              "upper_95": 0.09180986822558396,
+              "max": 0.1,
+              "holds": true
+            },
+            "not_worse": {
+              "threshold_rate": 0.0,
+              "rates": {
+                "typed": 0.0,
+                "shape": 0.0
+              },
+              "holds": true
+            }
+          },
+          "missing": []
+        },
+        "n3_probe5": {
+          "clears": true,
+          "clauses": {
+            "calls_saved": {
+              "arm": "baseline",
+              "numerator": 24,
+              "denominator": 100,
+              "rate": 0.24,
+              "min": 0.1,
+              "holds": true
+            },
+            "grants_lost": {
+              "arm": "baseline",
+              "numerator": 0,
+              "denominator": 38,
+              "upper_95": 0.09180986822558396,
+              "max": 0.1,
+              "holds": true
+            },
+            "not_worse": {
+              "threshold_rate": 0.0,
+              "rates": {
+                "typed": 0.0,
+                "shape": 0.0
+              },
+              "holds": true
+            }
+          },
+          "missing": []
+        }
+      },
+      "fewer_candidates": {
+        "static_k1": {
+          "clears": "not_evaluable",
+          "clauses": {},
+          "missing": [
+            "calls_saved on baseline",
+            "grants_lost on baseline",
+            "grants_lost on typed",
+            "grants_lost on shape"
+          ]
+        },
+        "static_k2": {
+          "clears": "not_evaluable",
+          "clauses": {},
+          "missing": [
+            "calls_saved on baseline",
+            "grants_lost on baseline",
+            "grants_lost on typed",
+            "grants_lost on shape"
+          ]
+        },
+        "first_k1": {
+          "clears": "not_evaluable",
+          "clauses": {},
+          "missing": [
+            "calls_saved on baseline",
+            "grants_lost on baseline",
+            "grants_lost on typed",
+            "grants_lost on shape"
+          ]
+        },
+        "first_k2": {
+          "clears": "not_evaluable",
+          "clauses": {},
+          "missing": [
+            "calls_saved on baseline",
+            "grants_lost on baseline",
+            "grants_lost on typed",
+            "grants_lost on shape"
+          ]
+        },
+        "adaptive_l3_k1": {
+          "clears": "not_evaluable",
+          "clauses": {},
+          "missing": [
+            "calls_saved on baseline",
+            "grants_lost on baseline",
+            "grants_lost on typed",
+            "grants_lost on shape"
+          ]
+        }
+      },
+      "retry": {
+        "blind_retry": {
+          "clears": false,
+          "clauses": {
+            "calls_saved": {
+              "arm": "baseline",
+              "numerator": -62,
+              "denominator": 100,
+              "rate": -0.62,
+              "min": 0.1,
+              "holds": false
+            },
+            "grants_lost": {
+              "arm": "baseline",
+              "numerator": 0,
+              "denominator": 38,
+              "upper_95": 0.09180986822558396,
+              "max": 0.1,
+              "holds": true
+            },
+            "not_worse": {
+              "threshold_rate": 0.0,
+              "rates": {
+                "typed": 0.0,
+                "shape": 0.0
+              },
+              "holds": true
+            }
+          },
+          "missing": []
+        }
+      },
+      "steer": {
+        "ceilings": {
+          "clears": "not_evaluable",
+          "clauses": {},
+          "missing": [
+            "calls_saved on baseline",
+            "grants_lost on baseline",
+            "grants_lost on typed",
+            "grants_lost on shape"
+          ]
+        }
+      }
+    }
+  }
+}
