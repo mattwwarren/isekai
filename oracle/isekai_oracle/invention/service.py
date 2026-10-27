@@ -23,7 +23,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -442,24 +442,27 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
     A cancelled task (the shutdown drain's abandonment) writes nothing and
     re-raises: its row stays ``running`` for the next boot's redrive.
     """
+    claim: dict[str, str] = {}
     async with db_session.async_session_maker() as session:
         try:
             try:
-                await _work(session, job_id, model_client)
+                await _work(session, job_id, model_client, claim)
             except UnknownMotifError as exc:
-                await _fail_unknown_motif(session, job_id, exc)
+                await _fail_unknown_motif(session, job_id, exc, claim_token=claim.get("token"))
         except Exception as exc:
             LOGGER.exception("invention_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
             with contextlib.suppress(Exception):
                 await session.rollback()
-            await _fail_crashed_job(session, job_id, exc)
+            await _fail_crashed_job(session, job_id, exc, claim_token=claim.get("token"))
         finally:
             # Every exit, a failed claim commit included. A task that bailed at
             # the claim never owned the job, so this ignores it.
             offer_progress.progress.finish(job_id)
 
 
-async def _fail_unknown_motif(session: AsyncSession, job_id: UUID, exc: UnknownMotifError) -> None:
+async def _fail_unknown_motif(
+    session: AsyncSession, job_id: UUID, exc: UnknownMotifError, *, claim_token: str | None = None
+) -> None:
     """End a job the prompt build refused for its motif ``failed``, then retire the motif's stale row.
 
     ``_work`` has already committed the claim (``running``) and raised before
@@ -477,7 +480,12 @@ async def _fail_unknown_motif(session: AsyncSession, job_id: UUID, exc: UnknownM
     await session.rollback()
     actor = (await session.execute(select(InventionJob.actor).where(col(InventionJob.id) == job_id))).scalar()
     context = _job_context(job_id, actor or "", exc.motif_id, 0)
-    claimed = await _terminate(session, _JudgedJob(job_id=job_id, attempts=0), JobStatus.FAILED, error=str(exc))
+    claimed = await _terminate(
+        session,
+        _JudgedJob(job_id=job_id, attempts=0, claim_token=claim_token),
+        JobStatus.FAILED,
+        error=str(exc),
+    )
     if claimed:
         LOGGER.info("invention_job_failed", extra=context | {"error": str(exc)})
     else:
@@ -485,7 +493,7 @@ async def _fail_unknown_motif(session: AsyncSession, job_id: UUID, exc: UnknownM
     await _release_refused_motif(session, exc.motif_id, context)
 
 
-async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception) -> None:
+async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception, *, claim_token: str | None) -> None:
     """End the row of a task that raised after its claim ``failed``, best-effort (#861).
 
     Through the crash handler alone the row stayed ``running`` until the next
@@ -504,9 +512,16 @@ async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception)
     ``Exception``, so a cancelled task never reaches here (the shutdown drain's
     abandonment stays recoverable by the next boot).
     """
+    if claim_token is None:
+        return
     reason = f"invention job crashed after its claim ({type(exc).__name__}); see invention_job_crashed"
     try:
-        claimed = await _terminate(session, _JudgedJob(job_id=job_id, attempts=0), JobStatus.FAILED, error=reason)
+        claimed = await _terminate(
+            session,
+            _JudgedJob(job_id=job_id, attempts=0, claim_token=claim_token),
+            JobStatus.FAILED,
+            error=reason,
+        )
     except Exception:
         LOGGER.exception("invention_job_crash_unrecorded", extra={**get_logging_context(), "job_id": str(job_id)})
         with contextlib.suppress(Exception):
@@ -555,7 +570,7 @@ def _job_kind(parent_skill_id: str | None, teacher_persona_id: str | None, offer
     return ModelCallKind.INVENTION
 
 
-async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None) -> None:
+async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None, claim: dict[str, str]) -> None:
     """Claim one job and drive it to a terminal status.
 
     The claim only ever accepts a ``queued`` row: ``queued -> running`` is a
@@ -571,7 +586,9 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     silently pick up someone else's state. ``_terminate``/``_grant`` are the
     only writes left, and both are a compare-and-swap on ``status='running'``
     -- if this task's claim was stolen, that update affects zero rows and
-    nothing is written.
+    nothing is written. The claim token is kept in the transient
+    ``response_json`` marker so a crash handler from an old task cannot fail a
+    newer redriven claim.
 
     The prompt-hash commit below (in ``_stamp_prompt``) also ends this task's
     transaction *before* the model-call retry loop, rather than after: holding a checked-out DB
@@ -608,8 +625,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
 
     # Before the claim, with no await since the guard above: no reader can see
     # this row ``running`` before its marker exists (#687).
-    _mark_offer_claim(job_id, offer_id)
-    job.status = JobStatus.RUNNING
+    claim_token = _mark_claim(job, claim)
     await session.commit()
 
     parent = await _parent_skill(session, parent_skill_id)
@@ -645,7 +661,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
-        judged = _JudgedJob(job_id=job_id, attempts=attempts, prompt_hash=prompt_hash)
+        judged = _JudgedJob(job_id=job_id, attempts=attempts, prompt_hash=prompt_hash, claim_token=claim_token)
         claimed = await _terminate(session, judged, JobStatus.FAILED, error=str(transport_error))
         if claimed:
             LOGGER.info("invention_job_failed", extra=context | {"error": str(transport_error)})
@@ -667,6 +683,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         balance_delta=outcome.balance_delta,
         skill_id=None if outcome.skill is None else outcome.skill.id,
         prompt_hash=prompt_hash,
+        claim_token=claim_token,
     )
 
     if outcome.skill is None:
@@ -692,6 +709,16 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         _log_balance_gate_recorded(context, outcome)
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
+def _mark_claim(job: InventionJob, claim: dict[str, str]) -> str:
+    """Mark the offer progress and persist the token that identifies this claim."""
+    _mark_offer_claim(job.id, job.offer_id)
+    token = uuid4().hex
+    claim["token"] = token
+    job.status = JobStatus.RUNNING
+    job.response_json = {"_claim_token": token}
+    return token
 
 
 def _mark_offer_claim(job_id: UUID, offer_id: str | None) -> None:
@@ -835,7 +862,12 @@ def _judge(
 
 
 async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
-    """Up to ``MAX_ATTEMPTS`` calls, backing off between them. Only transport failures are retried.
+    """Up to ``MAX_ATTEMPTS`` total-deadline calls, backing off between them.
+
+    Each call is bounded on the total wall clock by ``ORACLE_MODEL_TIMEOUT_S``;
+    the live client's HTTP timeout is per phase, so the outer deadline is what
+    makes the retry arithmetic a real bound rather than an estimate. Only
+    transport failures are retried.
 
     Public since C4, alongside ``model_call_semaphore``: a backfill call fails
     the same three ways a skill call does, and a second copy of this policy
@@ -844,7 +876,7 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            return await client.complete(prompt), attempt, None
+            return await asyncio.wait_for(client.complete(prompt), settings.oracle_model_timeout_s), attempt, None
         except ModelOutputError as exc:
             return None, attempt, exc
         # Broad on purpose: every way a transport can fail is retryable, and
@@ -912,6 +944,7 @@ class _JudgedJob:
 
     job_id: UUID
     attempts: int
+    claim_token: str | None = None
     prompt_hash: str = ""
     """The hash the job's own row already carries, gathered here because
     ``_grant`` copies it onto the ``GrantedSkill`` row it writes. Read by
@@ -939,7 +972,11 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
     """
     result = await session.execute(
         update(InventionJob)
-        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.RUNNING)
+        .where(
+            col(InventionJob.id) == judged.job_id,
+            col(InventionJob.status) == JobStatus.RUNNING,
+            InventionJob.response_json == {"_claim_token": judged.claim_token},
+        )
         .values(
             status=status,
             error=error,
@@ -1005,7 +1042,11 @@ async def _record_declined_straggler(session: AsyncSession, judged: _JudgedJob) 
     """
     result = await session.execute(
         update(InventionJob)
-        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.DECLINED)
+        .where(
+            col(InventionJob.id) == judged.job_id,
+            col(InventionJob.status) == JobStatus.DECLINED,
+            InventionJob.response_json == {"_claim_token": judged.claim_token},
+        )
         .values(
             attempts=judged.attempts,
             response_json=judged.response_json,
@@ -1042,10 +1083,13 @@ async def _grant(
     re-driven; a lost race granting nothing is neither. Returns whether this
     call is the one that granted.
     """
+    statement = update(InventionJob).where(
+        col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status
+    )
+    if from_status is JobStatus.RUNNING:
+        statement = statement.where(InventionJob.response_json == {"_claim_token": judged.claim_token})
     result = await session.execute(
-        update(InventionJob)
-        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status)
-        .values(
+        statement.values(
             status=JobStatus.GRANTED,
             skill_id=skill.id,
             error=None,

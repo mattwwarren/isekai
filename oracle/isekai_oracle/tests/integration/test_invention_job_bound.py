@@ -195,6 +195,47 @@ async def test_a_crash_after_the_terminal_write_leaves_the_terminal_row_alone(
     assert "invention_job_failed" not in logged_events(records)
 
 
+async def test_a_crash_from_an_old_claim_cannot_fail_a_redriven_claim(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
+) -> None:
+    """A crash handler carries its claim token, so redrive cannot make an old task fail the new owner."""
+    monkeypatch.setattr(settings, "invention_job_bound_s", None)
+    patch_accepting_balance(monkeypatch)
+    old_client = GatedClient(valid_response())
+    new_client = GatedClient(valid_response())
+    real_judge = service._judge
+
+    def exploding_judge(*_args: object, **_kwargs: object) -> service._Outcome:
+        msg = "old task crashed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(service, "_judge", exploding_judge)
+    actor = actor_factory()
+
+    with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
+        try:
+            job_id = await service.enqueue(session, make_crossing(actor=actor), old_client)
+            await asyncio.wait_for(old_client.entered.wait(), GATE_TIMEOUT_S)
+            (old_task,) = tuple(service._BACKGROUND_JOBS)
+
+            assert await service.redrive_unfinished(session, new_client) == 1
+            await asyncio.wait_for(new_client.entered.wait(), GATE_TIMEOUT_S)
+
+            old_client.release()
+            await old_task
+            assert (await _reload(session, job_id)).status == JobStatus.RUNNING
+
+            monkeypatch.setattr(service, "_judge", real_judge)
+            new_client.release()
+            await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
+        finally:
+            await _release_and_drain(old_client, new_client)
+
+    assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+    assert len(logged_named(records, "invention_job_crashed")) == 1
+    assert "invention_job_failed" not in logged_events(records)
+
+
 async def test_a_cancelled_job_stays_running_and_a_redrive_finishes_it(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
 ) -> None:
