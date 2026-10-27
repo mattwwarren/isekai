@@ -39,7 +39,8 @@ from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
-from isekai_oracle.invention import offer_progress
+from isekai_oracle.invention import admission, offer_progress
+from isekai_oracle.invention.admission import JobShedError, Reservation
 from isekai_oracle.invention.client import (
     LiveModelClient,
     ModelClient,
@@ -134,9 +135,11 @@ moves to ``running`` immediately, so a crash still leaves a redriveable trail
 for each. ``core/config.py`` pins one world per oracle process at v0.1.0, so
 process-global and per-world are the same cap today.
 
-The slots are handed out by priority (#656, ``invention/model_slots.py``):
-level-up offer candidates go ahead of every other waiter that has waited less
-than the offer window (``ORACLE_OFFER_DEADLINE_S``, default 55 s). That
+The slots are handed out by priority (#656, ``invention/model_slots.py``): a
+player's level-up offer candidates go ahead of every other waiter that has
+waited less than the offer window (``ORACLE_OFFER_DEADLINE_S``, default 55 s),
+and ahead of non-player invention work of any age, which waits at the
+non-aging ``SlotPriority.BACKGROUND`` (#860, ``_slot_priority``). That
 reorders the queue and nothing more -- there is no third slot reserved for
 offers, because a third concurrent call slows every call on a local model. An offer candidate waits for the calls
 already in flight to free a slot, and, while default waiters that have waited
@@ -144,11 +147,12 @@ at least the window are queued, behind those too, because an aged default
 waiter outranks a live offer. A call is not preempted and holds its slot across
 ``complete_with_provenance``'s retries, so one call can outlast the offer
 window. The offer-first guarantee holds only against default waiters younger
-than the window.
+than the window, and against every background waiter.
 
-The queue for these slots is unbounded here: a job waits, ``running``, for as
-long as the jobs ahead of it take (#860 owns that). Only the call itself is
-bounded, from slot acquisition, by ``job_bound_s`` (#861).
+How many non-player invention jobs may queue behind these slots at all is a
+separate, pre-row bound: ``invention/admission.py`` (#860). Once a job holds a
+slot, the call itself is bounded, from slot acquisition, by ``job_bound_s``
+(#861).
 """
 
 MIN_BALANCE_TIER = 1
@@ -169,9 +173,11 @@ def model_call_semaphore() -> PrioritySemaphore:
     holds one entry, and an entry already present for the running loop is
     returned as it is.
 
-    Every model call takes one of these slots. A level-up offer candidate asks
-    at ``SlotPriority.OFFER``, keyed by its job id so ``demote_offer_candidates``
-    can drop it once its offer is answered or retired; every other caller takes
+    Every model call takes one of these slots. A player's level-up offer
+    candidate asks at ``SlotPriority.OFFER``, keyed by its job id so
+    ``demote_offer_candidates`` can drop it once its offer is answered or
+    retired; a non-player's invention job, an offer candidate included, asks at
+    the non-aging ``SlotPriority.BACKGROUND`` (#860); every other caller takes
     the default. A default waiter that has waited the window outranks fresh
     offers, and an offer waiter that has waited it drops to default. An offer
     candidate waits for the calls already in flight to free a slot, and, while
@@ -180,8 +186,9 @@ def model_call_semaphore() -> PrioritySemaphore:
     not preempted and holds its slot across ``complete_with_provenance``'s
     retries, so one call can outlast the offer window
     (``ORACLE_OFFER_DEADLINE_S``, default 55 s). The offer-first guarantee
-    holds only against default waiters younger than the window. The window is
-    read from the setting once per build, when the gate is constructed.
+    holds only against default waiters younger than the window, and against
+    background waiters of any age. The window is read from the setting once
+    per build, when the gate is constructed.
     """
     loop = asyncio.get_running_loop()
     semaphore = _MODEL_CALL_SEMAPHORES.get(loop)
@@ -239,19 +246,71 @@ def _band_margin(verdict: BalanceVerdict) -> float:
 
 
 async def _enqueue_and_schedule(
-    session: AsyncSession, job: InventionJob, model_client: ModelClient | None = None
+    session: AsyncSession,
+    job: InventionJob,
+    model_client: ModelClient | None = None,
+    reservation: Reservation | None = None,
 ) -> UUID:
     """Persist ``job``, commit so the task's own session can see it, then schedule it.
 
     Commits before scheduling: the task opens its own session, so a job row
     that is not yet visible to it is a job that runs against nothing.
-    """
-    session.add(job)
-    await session.commit()
-    await session.refresh(job)
 
-    _schedule(job.id, model_client)
+    ``reservation`` is the job's admission hold (#860). From here on this
+    function owns it: the scheduled task's done-callback gives it back, and
+    any exit before the hand-off gives it back here. A ``finally`` on a
+    hand-off flag rather than ``except Exception``, because the commit is a
+    cancellable await, a ``CancelledError`` is not an ``Exception``, and
+    nothing else would ever reap a leaked hold: the cap would shrink for good.
+    """
+    handed_off = False
+    try:
+        session.add(job)
+        await session.commit()
+        await session.refresh(job)
+        _schedule(job.id, model_client, reservation=reservation)
+        handed_off = True
+    finally:
+        if not handed_off and reservation is not None:
+            reservation.release()
     return job.id
+
+
+async def _record_shed(session: AsyncSession, shed: JobShedError) -> None:
+    """Write a shed job's one ``activity_log`` row and commit it on the producer's own session (#860).
+
+    Committed here, not left to the caller, because the offer, evolution and
+    persona-teaching callers never commit after a shed, and an add-only row
+    would be lost with their session. Committed before ``JobShedError``
+    reaches the caller, so a caller's rollback cannot remove it. The commit
+    also flushes whatever the caller had pending, exactly as an admitted
+    enqueue's own commit does. A failed commit propagates like one on the
+    admitted path.
+    """
+    session.add(
+        ActivityLog(
+            action=ActivityAction.UPDATE,
+            resource_type=admission.JOB_SHED_RESOURCE_TYPE,
+            details={"actor": shed.actor, "motif_id": shed.motif_id, "reason": shed.reason.value, "limit": shed.limit},
+        )
+    )
+    await session.commit()
+
+
+async def _admit(
+    session: AsyncSession, actor: str, *, kind: ModelCallKind, motif_id: str, group: str | None
+) -> Reservation:
+    """Reserve admission for one job, or audit the shed and re-raise ``JobShedError``.
+
+    The check and the take are synchronous (``JobAdmission.admit``); the only
+    ``await`` is the audit write in the shed branch, so a cap cannot overshoot.
+    """
+    try:
+        reservation = admission.job_admission().admit(actor, kind=kind, motif_id=motif_id, group=group)
+    except JobShedError as shed:
+        await _record_shed(session, shed)
+        raise
+    return reservation
 
 
 async def enqueue(session: AsyncSession, crossing: MotifCrossing, model_client: ModelClient | None = None) -> UUID:
@@ -261,6 +320,12 @@ async def enqueue(session: AsyncSession, crossing: MotifCrossing, model_client: 
     level-up offer is the only caller that passes one: its candidates want the
     non-thinking inference settings, and nothing else about ``_work`` has to
     know an offer from an ordinary crossing to give them that.
+
+    Raises ``JobShedError`` when a non-player's job is shed (#860), after its
+    audit row is committed; no ``invention_job`` row is written. The fan-out
+    group is the caller's ``admission.fan_out_group()``, else the offer id, else
+    none. The job is built before admission, so nothing that can raise sits
+    between taking the reservation and handing it to ``_enqueue_and_schedule``.
     """
     job = InventionJob(
         actor=crossing.actor,
@@ -269,7 +334,14 @@ async def enqueue(session: AsyncSession, crossing: MotifCrossing, model_client: 
         status=JobStatus.QUEUED,
         offer_id=crossing.offer_id,
     )
-    return await _enqueue_and_schedule(session, job, model_client)
+    reservation = await _admit(
+        session,
+        crossing.actor,
+        kind=_job_kind(None, None, crossing.offer_id),
+        motif_id=crossing.motif_id,
+        group=admission.current_group() or crossing.offer_id,
+    )
+    return await _enqueue_and_schedule(session, job, model_client, reservation)
 
 
 async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: SkillFire) -> UUID | None:
@@ -285,29 +357,52 @@ async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: S
 
     The parent is not deactivated. An evolution branches the tree; the skill
     the player earned stays theirs.
+
+    A non-player's evolution is admitted (#860) *before* the stamp, so a shed
+    returns ``None`` with ``evolved_at`` still null and the evolution is
+    queued again on later credit. From the admit to the hand-off, every exit
+    -- a lost claim, a raise, a cancellation -- gives the reservation back.
     """
-    claimed = await session.execute(
-        update(GrantedSkill)
-        .where(col(GrantedSkill.id) == parent.id, col(GrantedSkill.evolved_at).is_(None))
-        .values(evolved_at=func.now())
-    )
-    if claimed.rowcount != 1:
+    try:
+        reservation = await _admit(
+            session,
+            fire.actor,
+            kind=_job_kind(parent.id, None, None),
+            motif_id=fire.motif_id,
+            group=admission.current_group(),
+        )
+    except JobShedError:
         return None
 
-    parent_crossing = crossing_from_json(parent.crossing_json)
-    job = InventionJob(
-        actor=fire.actor,
-        motif_id=fire.motif_id,
-        # The fire itself carries no threshold score or tier -- it is a match,
-        # not a crossing. The successor inherits the difficulty it was earned
-        # at, which is the tier stored on the parent's own crossing.
-        crossing_json=crossing_to_json(
-            dataclasses.replace(parent_crossing, actor=fire.actor, motif_id=fire.motif_id, event_ids=fire.event_ids)
-        ),
-        status=JobStatus.QUEUED,
-        parent_skill_id=parent.id,
-    )
-    return await _enqueue_and_schedule(session, job)
+    try:
+        claimed = await session.execute(
+            update(GrantedSkill)
+            .where(col(GrantedSkill.id) == parent.id, col(GrantedSkill.evolved_at).is_(None))
+            .values(evolved_at=func.now())
+        )
+        if claimed.rowcount != 1:
+            reservation.release()
+            return None
+
+        parent_crossing = crossing_from_json(parent.crossing_json)
+        job = InventionJob(
+            actor=fire.actor,
+            motif_id=fire.motif_id,
+            # The fire itself carries no threshold score or tier -- it is a match,
+            # not a crossing. The successor inherits the difficulty it was earned
+            # at, which is the tier stored on the parent's own crossing.
+            crossing_json=crossing_to_json(
+                dataclasses.replace(
+                    parent_crossing, actor=fire.actor, motif_id=fire.motif_id, event_ids=fire.event_ids
+                )
+            ),
+            status=JobStatus.QUEUED,
+            parent_skill_id=parent.id,
+        )
+    except BaseException:
+        reservation.release()
+        raise
+    return await _enqueue_and_schedule(session, job, reservation=reservation)
 
 
 DOCUMENT_MOTIF_SCORE = 1.0
@@ -358,6 +453,9 @@ async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | No
     is no honest motif to name, so nothing is enqueued. Skipping is the right
     failure: a taught skill with an invented provenance is worse than no taught
     skill, because nothing downstream could tell it was invented.
+
+    A non-player learner's job is admitted (#860) once the job is built, and a
+    shed returns ``None`` too, after its audit row is committed on ``session``.
     """
     if teaching.motif_id is not None:
         picked: tuple[str, float] | None = (teaching.motif_id, DOCUMENT_MOTIF_SCORE)
@@ -394,7 +492,17 @@ async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | No
         teacher_persona_id=teaching.teacher_persona_id,
         teacher_text=teaching.teacher_text,
     )
-    return await _enqueue_and_schedule(session, job)
+    try:
+        reservation = await _admit(
+            session,
+            teaching.actor,
+            kind=_job_kind(None, teaching.teacher_persona_id, None),
+            motif_id=motif_id,
+            group=admission.current_group(),
+        )
+    except JobShedError:
+        return None
+    return await _enqueue_and_schedule(session, job, reservation=reservation)
 
 
 async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | None = None) -> int:
@@ -418,18 +526,23 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
     (``WHERE status = 'running'``), so whichever of the two tasks commits its
     terminal write first wins the row, and the loser's write affects zero rows
     instead of granting a second, un-traceable skill.
+
+    Every redriven non-player row is adopted into the admission depth (#860):
+    counted, never shed, so a rebooting process may start above its caps until
+    those rows drain. It writes no shed audit row.
     """
     result = await session.execute(
         update(InventionJob)
         .where(col(InventionJob.status).in_(sorted(UNFINISHED_STATUSES)))
         .values(status=JobStatus.QUEUED)
-        .returning(InventionJob.id)
+        .returning(InventionJob.id, InventionJob.actor)
     )
-    job_ids = list(result.scalars().all())
+    rows: list[tuple[UUID, str]] = [(row.id, row.actor) for row in result.all()]
     await session.commit()
-    for job_id in job_ids:
-        _schedule(job_id, model_client)
-    return len(job_ids)
+    gate = admission.job_admission()
+    for job_id, actor in rows:
+        _schedule(job_id, model_client, reservation=gate.adopt(actor))
+    return len(rows)
 
 
 async def drain_jobs() -> None:
@@ -438,10 +551,13 @@ async def drain_jobs() -> None:
         await asyncio.gather(*tuple(_BACKGROUND_JOBS), return_exceptions=True)
 
 
-def _schedule(job_id: UUID, model_client: ModelClient | None = None) -> None:
+def _schedule(job_id: UUID, model_client: ModelClient | None = None, reservation: Reservation | None = None) -> None:
+    """Start the job's task; its admission ``reservation``, if any, is given back when the task ends (#860)."""
     task = asyncio.create_task(run_job(job_id, model_client))
     _BACKGROUND_JOBS.add(task)
     task.add_done_callback(_BACKGROUND_JOBS.discard)
+    if reservation is not None:
+        task.add_done_callback(reservation.release)
 
 
 async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None:
@@ -654,6 +770,26 @@ def _job_kind(parent_skill_id: str | None, teacher_persona_id: str | None, offer
     return ModelCallKind.INVENTION
 
 
+def _slot_priority(actor: str, offer_id: str | None) -> SlotPriority:
+    """Which class a job waits for its model-call slot in (#860).
+
+    The actor decides first: a non-player's job, an offer candidate included,
+    waits at ``BACKGROUND``, which never ages into rank 0, so it can never
+    queue ahead of a player's live offer however long it has waited. A
+    player's offer candidate is ``OFFER``; a player's ordinary job is
+    ``DEFAULT``.
+    """
+    if not social.is_player_actor(actor):
+        return SlotPriority.BACKGROUND
+    return SlotPriority.OFFER if offer_id is not None else SlotPriority.DEFAULT
+
+
+def _model_call_slot(job_id: UUID, actor: str, offer_id: str | None) -> contextlib.AbstractAsyncContextManager[None]:
+    """The shared slot ``_work`` holds for its model call, at ``_slot_priority``; only an ``OFFER`` waiter is keyed."""
+    priority = _slot_priority(actor, offer_id)
+    return model_call_semaphore().slot(priority, key=job_id if priority is SlotPriority.OFFER else None)
+
+
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None, claim: dict[str, str]) -> None:
     """Claim one job and drive it to a terminal status.
 
@@ -679,8 +815,9 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     connection for the several minutes a live model retry can take is how a
     burst of jobs (a redrive after a crash, say) exhausts the pool.
 
-    A level-up offer candidate waits for its slot at offer priority (#656), and
-    it is ``running`` while it waits: the claim above lands first. So a choice
+    A player's level-up offer candidate waits for its slot at offer priority
+    (#656; a non-player's waits at background, #860), and it is ``running``
+    while it waits: the claim above lands first. So a choice
     or a collection cap can retire it before it ever reaches the model, and
     only the re-check inside the slot stops that call. A candidate re-run by a
     redrive enqueues a fresh waiter here, so a stale one is offer rank for one
@@ -734,10 +871,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             base_url=settings.oracle_model_base_url,
         ),
     )
-    async with model_call_semaphore().slot(
-        SlotPriority.OFFER if offer_id is not None else SlotPriority.DEFAULT,
-        key=job_id if offer_id is not None else None,
-    ):
+    async with _model_call_slot(job_id, actor, offer_id):
         if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
             return
         offer_progress.progress.thinking(job_id)

@@ -1,0 +1,63 @@
+{
+  "_reason": "The room-graph edge audit vectors (#864). Each case is a room id list and an edge list, and the offenders both readers must report for it, in document order: the oracle's tests/helpers/floor_edges.edge_offenders and the game's FloorFixtures.edge_offenders (game/tests/floor_fixtures.gd). Hand-derived from the rule, never copied from either reader's output. An offender is code@subject: an edge's subject is a>b as listed, a room's is its id. Per edge the checks run edge_unknown_room, edge_self_loop, tree_prefix_not_parent_first (edge k below rooms - 1 must be [x, rooms[k + 1]] with x among rooms[0..k]) and edge_duplicate (the unordered pair already listed, the tree prefix included), and an edge flagged by one is not flagged again. room_unreachable (a breadth-first walk from rooms[0] over every edge misses the room) comes last, in room order.",
+  "cases": [
+    {
+      "id": "clean_tree_plus_loop",
+      "rooms": ["room:0", "room:1", "room:2", "room:3"],
+      "edges": [["room:0", "room:1"], ["room:0", "room:2"], ["room:1", "room:3"], ["room:2", "room:3"]],
+      "offenders": []
+    },
+    {
+      "id": "reversed_duplicate_of_a_tree_edge",
+      "rooms": ["room:0", "room:1", "room:2"],
+      "edges": [["room:0", "room:1"], ["room:1", "room:2"], ["room:2", "room:1"]],
+      "offenders": ["edge_duplicate@room:2>room:1"]
+    },
+    {
+      "id": "string_sorted_duplicate_room_2_room_10",
+      "rooms": ["room:0", "room:1", "room:2", "room:3", "room:4", "room:5", "room:6", "room:7", "room:8", "room:9", "room:10"],
+      "edges": [
+        ["room:0", "room:1"], ["room:0", "room:2"], ["room:1", "room:3"], ["room:1", "room:4"], ["room:2", "room:5"],
+        ["room:3", "room:6"], ["room:4", "room:7"], ["room:5", "room:8"], ["room:6", "room:9"], ["room:2", "room:10"],
+        ["room:2", "room:10"]
+      ],
+      "offenders": ["edge_duplicate@room:2>room:10"]
+    },
+    {
+      "id": "self_loop",
+      "rooms": ["room:0", "room:1", "room:2"],
+      "edges": [["room:0", "room:1"], ["room:1", "room:2"], ["room:2", "room:2"]],
+      "offenders": ["edge_self_loop@room:2>room:2"]
+    },
+    {
+      "id": "unknown_room",
+      "rooms": ["room:0", "room:1", "room:2"],
+      "edges": [["room:0", "room:1"], ["room:1", "room:2"], ["room:1", "room:9"]],
+      "offenders": ["edge_unknown_room@room:1>room:9"]
+    },
+    {
+      "id": "unknown_room_is_reported_before_self_loop",
+      "rooms": ["room:0", "room:1", "room:2"],
+      "edges": [["room:0", "room:1"], ["room:1", "room:2"], ["room:9", "room:9"]],
+      "offenders": ["edge_unknown_room@room:9>room:9"]
+    },
+    {
+      "id": "tree_prefix_edge_introduces_no_new_room",
+      "rooms": ["room:0", "room:1", "room:2"],
+      "edges": [["room:0", "room:1"], ["room:1", "room:0"], ["room:1", "room:2"]],
+      "offenders": ["tree_prefix_not_parent_first@room:1>room:0"]
+    },
+    {
+      "id": "tree_prefix_newcomer_listed_first",
+      "rooms": ["room:0", "room:1", "room:2"],
+      "edges": [["room:1", "room:0"], ["room:0", "room:2"]],
+      "offenders": ["tree_prefix_not_parent_first@room:1>room:0"]
+    },
+    {
+      "id": "unreachable_room",
+      "rooms": ["room:0", "room:1", "room:2", "room:3"],
+      "edges": [["room:0", "room:1"], ["room:1", "room:2"]],
+      "offenders": ["room_unreachable@room:3"]
+    }
+  ]
+}

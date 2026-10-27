@@ -198,6 +198,50 @@ class TestModelConfiguration:
         assert Settings(ORACLE_MODEL_TIMEOUT_S=45.0).oracle_model_timeout_s == 45.0
 
 
+QUEUE_CAPS = [
+    ("oracle_max_background_jobs", "ORACLE_MAX_BACKGROUND_JOBS", 6),
+    ("oracle_max_jobs_per_actor", "ORACLE_MAX_JOBS_PER_ACTOR", 2),
+    ("oracle_max_jobs_per_crossing", "ORACLE_MAX_JOBS_PER_CROSSING", 2),
+]
+
+
+class TestModelQueueCaps:
+    """The three caps on non-player invention work (#860): read at call time, at least one, per process."""
+
+    @pytest.mark.parametrize(("field", "env", "default"), QUEUE_CAPS)
+    def test_each_default_is_read_off_the_field(self, field: str, env: str, default: int) -> None:
+        """Off the field, not the live value, so a dev ``.env`` or CI env cannot move it."""
+        assert Settings.model_fields[field].default == default
+        assert Settings.model_fields[field].alias == env
+
+    @pytest.mark.parametrize(("field", "env", "default"), QUEUE_CAPS)
+    def test_each_description_says_per_process_and_names_the_exemption(
+        self, field: str, env: str, default: int
+    ) -> None:
+        description = Settings.model_fields[field].description
+        assert description is not None
+        assert "per process" in description
+        assert "non-player invention jobs only; `player:` jobs are never shed" in description
+
+    @pytest.mark.parametrize(("field", "env", "default"), QUEUE_CAPS)
+    def test_each_is_read_from_its_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, field: str, env: str, default: int
+    ) -> None:
+        monkeypatch.setenv(env, str(default + 5))
+
+        assert getattr(Settings(), field) == default + 5
+
+    @pytest.mark.parametrize(("field", "env", "default"), QUEUE_CAPS)
+    @pytest.mark.parametrize("value", ["0", "-1", "many"])
+    def test_zero_negative_and_non_integer_values_are_refused(
+        self, monkeypatch: pytest.MonkeyPatch, field: str, env: str, default: int, value: str
+    ) -> None:
+        monkeypatch.setenv(env, value)
+
+        with pytest.raises(ValidationError):
+            Settings()
+
+
 class TestJwtAlgorithmValidator:
     """Tests for JWT algorithm validation."""
 

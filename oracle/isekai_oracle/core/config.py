@@ -124,6 +124,35 @@ class Settings(BaseSettings):
             "be at least this plus its poll headroom; nothing checks that"
         ),
     )
+    oracle_max_background_jobs: int = Field(
+        default=6,
+        ge=1,
+        alias="ORACLE_MAX_BACKGROUND_JOBS",
+        description=(
+            "Unfinished invention jobs, per process, that the model-call queue holds before it sheds the next "
+            "one (#860). Counts non-player invention jobs only; `player:` jobs are never shed. A shed job gets "
+            "no invention_job row, logs invention_job_shed and leaves one activity_log row"
+        ),
+    )
+    oracle_max_jobs_per_actor: int = Field(
+        default=2,
+        ge=1,
+        alias="ORACLE_MAX_JOBS_PER_ACTOR",
+        description=(
+            "Unfinished invention jobs one actor may hold, per process, before its next one is shed (#860). "
+            "Counts non-player invention jobs only; `player:` jobs are never shed"
+        ),
+    )
+    oracle_max_jobs_per_crossing: int = Field(
+        default=2,
+        ge=1,
+        alias="ORACLE_MAX_JOBS_PER_CROSSING",
+        description=(
+            "Unfinished invention jobs one actor may hold within one fan-out group (one ingest call, or one "
+            "offer's candidates), per process, before its next one is shed (#860). Counts non-player invention "
+            "jobs only; `player:` jobs are never shed"
+        ),
+    )
     persona_job_bound_s: float = Field(
         default=120.0,
         gt=0,

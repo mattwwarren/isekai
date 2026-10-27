@@ -180,6 +180,15 @@ def _log_startup_settings() -> None:
         settings.oracle_model_timeout_s,
         settings.oracle_offer_deadline_s,
     )
+    # #860. A line of its own: the bounds line above is found by its offer-deadline token, which this one never names.
+    logger.info(
+        "Model queue caps (per process): ORACLE_MAX_BACKGROUND_JOBS=%s ORACLE_MAX_JOBS_PER_ACTOR=%s "
+        "ORACLE_MAX_JOBS_PER_CROSSING=%s; non-player invention jobs only, player: jobs are never shed; "
+        "a shed job is logged as invention_job_shed and leaves an activity_log row",
+        settings.oracle_max_background_jobs,
+        settings.oracle_max_jobs_per_actor,
+        settings.oracle_max_jobs_per_crossing,
+    )
     logger.info(
         "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "
         "ORACLE_MODEL_TIMEOUT_S)",

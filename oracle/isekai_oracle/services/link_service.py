@@ -62,7 +62,9 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
 from isekai_oracle.domain import social
 from isekai_oracle.domain.rounding import round_half_away_from_zero
+from isekai_oracle.invention import admission
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
@@ -765,8 +767,16 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # filter sits here and not inside ``invention_service.enqueue`` because the level-up offer path
     # shares that function and applies its own exclusion (``offer_service``).
     to_invent, skipped = await _partition_held_crossings(session, crossings)
-    for crossing in to_invent:
-        await invention_service.enqueue(session, crossing)
+    # #860: one call's crossings are one fan-out group, so the per-crossing cap
+    # bounds how many jobs one non-player actor queues from this batch. A shed
+    # crossing is already logged and audited by the producer, and is lost until
+    # its score decays; the rest of the batch still enqueues.
+    with admission.fan_out_group():
+        for crossing in to_invent:
+            try:
+                await invention_service.enqueue(session, crossing)
+            except JobShedError:
+                continue
     # A fourth step on the same events, after the crossings rather than among
     # them: a social break is not a motif crossing, it is a body giving in, and
     # only the credited events are considered so a replayed frame cannot teach

@@ -51,11 +51,15 @@ GOLDEN_STORED_DIGESTS = {
     10: "5de0bb564670459ac1f9a31654b0b334e864f68bd26fe208e5219fc31be834e5",
     15: "cb9dad5de3537ae14f86c487598eab6cf2a9e02175a59013d5f6eebce4373727",
     22: "e1059b68cdb2192e969b400f3687033a63b1589b75fd52d8dbb55cd2208a3f28",
-    30: "45bb9f901f488e8680e81639b8d476c0ae1b87618c59ee6fd73dace3859337f7",
+    30: "c55a817a2e6e1250a72c4f9e68c82eff574cef2b1899b14a2717acf0c7f0eba3",
 }
 """Captured at ``b82814f``, before this ticket touched floor code: the sha256 of each stored
 ``floor_record.document`` (sorted keys, compact separators) after
-``generate_floor(session, "golden-world", floor, seed_for_world("golden-world"))``."""
+``generate_floor(session, "golden-world", floor, seed_for_world("golden-world"))``.
+
+Floor 30 was recaptured by #864: its loop sample drew ``(room:7, room:11)`` over the tree edge of
+the same pair, and the fix drops that duplicate with nothing in its place. Its edge list is one
+shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before the fix)."""
 
 TURNED_FLOOR = 7
 

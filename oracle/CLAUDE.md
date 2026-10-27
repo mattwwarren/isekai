@@ -426,18 +426,64 @@ paragraph.
   for up to that bound.
 
 The two shared slots are handed out by priority (#656,
-`invention/model_slots.py`). Level-up offer candidates are admitted ahead of
-every other queued model call (mining, account, rotation, persona, backfill,
-taunt, conversation) that has waited less than the offer window,
-`ORACLE_OFFER_DEADLINE_S` (#663): default 55 s, floor 0.25 s (one collection
-poll), and at most `ORACLE_MODEL_TIMEOUT_S`, checked at startup only when the
-window is set explicitly. That guarantee holds only against default waiters
-younger than the window: a default waiter that has waited the window outranks
-fresh offers, and an offer waiter that has waited it, or whose offer was
-answered or retired, drops to default. A call already inside the model is not
-preempted and holds its slot across retries, so an offer waits for the
-in-flight calls and, under a sustained backlog of aged default waiters, behind
-those too. Reorder only: no slot is reserved for offers.
+`invention/model_slots.py`). A player's level-up offer candidates are admitted
+ahead of every other queued model call (mining, account, rotation, persona,
+backfill, taunt, conversation, a player's own invention) that has waited less
+than the offer window, and ahead of every non-player invention job whatever
+its age (#860, below). The window is `ORACLE_OFFER_DEADLINE_S` (#663): default
+55 s, floor 0.25 s (one collection poll), and at most `ORACLE_MODEL_TIMEOUT_S`,
+checked at startup only when the window is set explicitly. Against default
+waiters the guarantee holds only while they are younger than the window: a
+default waiter that has waited the window outranks fresh offers, and an offer
+waiter that has waited it, or whose offer was answered or retired, drops to
+default. A call already inside the model is not preempted and holds its slot
+across retries, so an offer waits for the in-flight calls and, under a
+sustained backlog of aged default waiters (mining, persona, account and the
+other non-invention kinds), behind those too. Reorder only: no slot is
+reserved for offers.
+
+Non-player invention work is bounded twice (#860). First, every invention job
+of a non-`player:` actor (an NPC's, an enemy's, the boss's; an offer candidate
+of a non-player included) waits at `SlotPriority.BACKGROUND`, which never ages
+into rank 0, so a live player offer always outranks it; it ties with a fresh
+default waiter by arrival. `invention.service._slot_priority` decides, from
+the actor first. Second, `invention/admission.py` caps such jobs before their
+row exists, with three settings read at call time and counted **per process**
+(each replica keeps its own counters): `ORACLE_MAX_BACKGROUND_JOBS` (default
+6) unfinished jobs in all, `ORACLE_MAX_JOBS_PER_ACTOR` (default 2) per actor,
+and `ORACLE_MAX_JOBS_PER_CROSSING` (default 2) per actor within one fan-out
+group: one `link_service.ingest_events` call's crossings, or one offer's
+candidates (grouped by `offer_id`). The caps cover non-player invention jobs
+only; `player:` jobs are never counted and never shed, because the game already
+bounds a player to one live offer of three candidates and shedding a player's
+offer is worse than making it wait. A non-player offer's three candidates
+exceed the per-crossing default of 2, so its third candidate is always shed as
+`crossing_cap`. A job past a cap is shed: no `invention_job` row is written,
+`invention_job_shed` is logged at WARNING by `isekai_oracle.invention.admission`
+(`actor`, `motif_id`, `kind`, `reason`, `group`, `depth`, `limit`), and one
+`activity_log` row is committed on the producer's own session before
+`JobShedError` reaches the caller (`resource_type` `invention_job_shed`;
+`details` carry `actor`, `motif_id`, `reason`, `limit`), so the trace survives
+a caller's rollback and log rotation. Startup logs the three caps once at INFO,
+on a line of their own after the model-call bounds line. Counters are
+outstanding-only: a job counts from admission until its task ends. A rebooting
+replica adopts every redriven non-player row into its own depth (`adopt` never
+sheds), so it may start above its caps until they drain.
+
+A shed crossing is lost until its score decays. The motif tracker has already
+latched the (actor, motif) pair (`motifs/tracker.py` `record_hit` returns
+nothing while `crossed` is set, which clears only below `threshold *
+RE_ARM_FACTOR`), and the shed does not un-latch it: un-latching would change
+the tracker's re-arm semantics for a rare case, and a re-crossing on every hit
+could storm. Once #869's gate is in, only `player:*` and `enemy:boss` actors
+can reach the queue, so a shed crossing can only be a boss's, and only under
+extreme load; before it, any NPC crossing can be shed. This is unlike
+`link_crossing_skipped_held`, which loses nothing because the actor already
+holds the skill. A shed evolution is safe: it is admitted before the
+`evolved_at` stamp, so the door stays open and later credit queues it again
+(each shed fire writes another audit row). A shed teaching returns `None`, and
+a shed offer candidate is left out of the offer, which answers `exhausted` if
+none remain.
 
 The one setting is both the offer collection deadline (`offer_service._collect`)
 and that aging window. Raised to 300 s, a fresh offer outranks default waiters

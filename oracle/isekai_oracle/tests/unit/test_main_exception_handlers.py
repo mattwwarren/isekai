@@ -272,6 +272,56 @@ class TestLifespanEvents:
         assert "ORACLE_OFFER_DEADLINE_S" not in bound.getMessage()
 
     @pytest.mark.asyncio
+    async def test_lifespan_startup_logs_the_model_queue_caps_once_after_the_bounds(self) -> None:
+        """#860: the three caps at INFO on their own line, which the bounds line's filter above never matches."""
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            capture_logs(main_logger, logging.INFO) as records,
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+            mock_settings.oracle_model_timeout_s = 300.0
+            mock_settings.oracle_offer_deadline_s = 120.0
+            mock_settings.oracle_max_background_jobs = 7
+            mock_settings.oracle_max_jobs_per_actor = 3
+            mock_settings.oracle_max_jobs_per_crossing = 4
+
+            async with lifespan(mock_app):
+                pass
+
+        caps_index, caps = next(
+            (index, record)
+            for index, record in enumerate(records)
+            if "ORACLE_MAX_BACKGROUND_JOBS=" in record.getMessage()
+        )
+        assert [record for record in records if "ORACLE_MAX_BACKGROUND_JOBS=" in record.getMessage()] == [caps]
+        message = caps.getMessage()
+        assert caps.levelno == logging.INFO
+        for expected in (
+            "ORACLE_MAX_BACKGROUND_JOBS=7",
+            "ORACLE_MAX_JOBS_PER_ACTOR=3",
+            "ORACLE_MAX_JOBS_PER_CROSSING=4",
+            "per process",
+            "player: jobs are never shed",
+            "invention_job_shed",
+            "activity_log",
+        ):
+            assert expected in message
+        assert "ORACLE_OFFER_DEADLINE_S" not in message
+        assert "Model call bounds:" in records[caps_index - 1].getMessage()
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("gate", [True, False])
     async def test_lifespan_startup_logs_the_spawn_attributes_gate_once(self, gate: bool) -> None:
         """RFC 0012 A2: on and off replicas both say which way the producer gate is set."""

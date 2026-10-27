@@ -6,12 +6,16 @@ extends GdUnitTestSuite
 # same places every time, or two peers of one listen server would be walking
 # different floors.
 
-# `02_deeper_floor.json`'s sixth edge is the loop edge `_loop_edges()` appends
-# after the five spanning-tree edges: both its endpoints are already placed by
-# the ordered single-pass walk, so it routes as an L rather than a straight run.
-const LOOP_FIXTURE := "02_deeper_floor.json"
+# `05_miniboss_bravest.json`'s ninth edge is the loop edge `_loop_edges()`
+# appends after the eight spanning-tree edges: both its endpoints are already
+# placed by the ordered single-pass walk, so it routes as an elbow rather than
+# a tree run. Its centres share y, so the elbow is a straight run through
+# room:0 and room:4 on their tree doors, drawn as two segment nodes whose second
+# leg has zero length. It is the stored loop edge a body can walk (#864);
+# `02_deeper_floor.json`'s room:1 -> room:4 is not, and is no longer drawn.
+const LOOP_FIXTURE := "05_miniboss_bravest.json"
 const LOOP_EDGE_A := "room:1"
-const LOOP_EDGE_B := "room:4"
+const LOOP_EDGE_B := "room:6"
 
 # `FloorFixtures.make_square_of_rooms_doc()`'s own four rooms: the loop edge runs
 # across the square's diagonal, from `DIAGONAL_A` to `DIAGONAL_B`, and turns
@@ -20,12 +24,8 @@ const CORNER_ROOM := "room:0"
 const DIAGONAL_A := "room:1"
 const DIAGONAL_B := "room:2"
 
-## A body's box, as the walk across a tree edge is measured (#459).
-const BODY_PX := 24.0
-## The generated floors the walkability sweep builds, by seed: a dozen in a row,
-## then the seeds other suites pin (`test_floor_spawns`, `test_solo_run`,
-## `test_full_run_bot`), each for floors one to ten.
-const SWEEP_SEEDS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4242, 12345, 991]
+## The walkability sweep builds floors one to this, for each of
+## `FloorFixtures.SWEEP_SEEDS`.
 const SWEEP_FLOORS := 10
 ## How many bundled `floors/local/floor_<n>.json` the sweep also walks.
 const BUNDLED_FLOORS := 3
@@ -52,9 +52,9 @@ func after_test() -> void:
 
 func test_the_same_document_always_embeds_to_the_same_room_positions() -> void:
 	for path: String in FloorFixtures.floor_fixture_paths():
-		var doc := _doc(path)
-		var first := _build(doc)
-		var second := _build(doc)
+		var doc := FloorFixtures.read_doc(path)
+		var first := FloorFixtures.build_floor(self, doc)
+		var second := FloorFixtures.build_floor(self, doc)
 		(
 			assert_dict(first["room_centers"])
 			. override_failure_message("%s embedded differently on a second build" % path)
@@ -64,7 +64,7 @@ func test_the_same_document_always_embeds_to_the_same_room_positions() -> void:
 
 func test_no_two_rooms_overlap() -> void:
 	for path: String in FloorFixtures.floor_fixture_paths():
-		var built := _build(_doc(path))
+		var built := FloorFixtures.build_floor(self, FloorFixtures.read_doc(path))
 		var rects: Dictionary = built["room_rects"]
 		var ids: Array = rects.keys()
 		for i in ids.size():
@@ -78,10 +78,13 @@ func test_no_two_rooms_overlap() -> void:
 				)
 
 
-func test_every_room_has_a_center_and_every_edge_has_one_corridor_group() -> void:
+## One corridor group per routed edge: every tree edge always, and a loop edge
+## only when a body can walk its preferred elbow (#864), so a fixture can have
+## fewer groups than edges but never more.
+func test_every_room_has_a_center_and_every_routed_edge_has_one_corridor_group() -> void:
 	for path: String in FloorFixtures.floor_fixture_paths():
-		var doc := _doc(path)
-		var built := _build(doc)
+		var doc := FloorFixtures.read_doc(path)
+		var built := FloorFixtures.build_floor(self, doc)
 		var centers: Dictionary = built["room_centers"]
 		for room: Dictionary in doc["rooms"]:
 			(
@@ -90,18 +93,31 @@ func test_every_room_has_a_center_and_every_edge_has_one_corridor_group() -> voi
 				. is_true()
 			)
 		var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
+		var paths: Dictionary = built[FloorBuilder.PATHS_KEY]
+		var edges: Array = doc["edges"]
 		(
 			assert_int(corridors.get_child_count())
-			. override_failure_message("%s: one corridor group per edge" % path)
-			. is_equal((doc["edges"] as Array).size())
+			. override_failure_message("%s: one corridor group per routed edge" % path)
+			. is_equal(paths.size())
 		)
+		assert_int(paths.size()).is_less_equal(edges.size())
+		for index in mini(edges.size(), (doc["rooms"] as Array).size() - 1):
+			var group_name := FloorBuilder.corridor_group_name(edges[index][0], edges[index][1])
+			(
+				assert_bool(paths.has(group_name))
+				. override_failure_message("%s: tree edge %s was not routed" % [path, group_name])
+				. is_true()
+			)
 
 
-## The A3 resolution's own worked example: an edge whose endpoints are both
-## already placed cannot be a straight run, so it routes as two segments and
-## opens a door on each endpoint room.
+## An edge whose endpoints are both already placed routes as an elbow: two
+## segment nodes, one per leg, and a door on each endpoint room. This one is
+## aligned, so its second leg has zero length; the square diagonal below is the
+## L-shaped case.
 func test_a_loop_edge_routes_as_a_two_segment_group_with_a_door_on_each_end() -> void:
-	var built := _build(_doc(FloorFixtures.floor_fixture_path(LOOP_FIXTURE)))
+	var built := FloorFixtures.build_floor(
+		self, FloorFixtures.read_doc(FloorFixtures.floor_fixture_path(LOOP_FIXTURE))
+	)
 	var group_name := FloorBuilder.corridor_group_name(LOOP_EDGE_A, LOOP_EDGE_B)
 	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
 	var group: Node = corridors.get_node_or_null(group_name)
@@ -114,7 +130,9 @@ func test_a_loop_edge_routes_as_a_two_segment_group_with_a_door_on_each_end() ->
 		return
 	(
 		assert_int(group.get_child_count())
-		. override_failure_message("a loop edge is an L: one horizontal run, one vertical")
+		. override_failure_message(
+			"two segment nodes; an aligned edge's second leg has zero length"
+		)
 		. is_equal(2)
 	)
 	var doors: Dictionary = built["door_gaps"]
@@ -125,8 +143,8 @@ func test_a_loop_edge_routes_as_a_two_segment_group_with_a_door_on_each_end() ->
 ## Every tree edge is a straight run between two rooms placed adjacent to each
 ## other, so it stays a single segment — the counterpart to the loop edge above.
 func test_tree_edges_stay_single_segment_runs() -> void:
-	var doc := _doc(FloorFixtures.floor_fixture_path(LOOP_FIXTURE))
-	var built := _build(doc)
+	var doc := FloorFixtures.read_doc(FloorFixtures.floor_fixture_path(LOOP_FIXTURE))
+	var built := FloorFixtures.build_floor(self, doc)
 	var loop_name := FloorBuilder.corridor_group_name(LOOP_EDGE_A, LOOP_EDGE_B)
 	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
 	for group in corridors.get_children():
@@ -146,7 +164,7 @@ func test_tree_edges_stay_single_segment_runs() -> void:
 ## Both elbow orders cross a third room, so `_crossings` cannot dodge it and the
 ## trim is the only thing that can keep the corridor out.
 func test_a_loop_edge_is_trimmed_out_of_a_third_room_it_turns_inside_of() -> void:
-	var built := _build(FloorFixtures.make_square_of_rooms_doc())
+	var built := FloorFixtures.build_floor(self, FloorFixtures.make_square_of_rooms_doc())
 	var corner_rect: Rect2 = (built["room_rects"] as Dictionary)[CORNER_ROOM]
 	var group_name := FloorBuilder.corridor_group_name(DIAGONAL_A, DIAGONAL_B)
 	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
@@ -189,7 +207,7 @@ func test_every_tree_edge_can_be_walked_centre_to_centre() -> void:
 ## room's wall ring would leave a corridor a body cannot fit down.
 func test_a_run_through_a_third_room_opens_a_door_on_both_of_its_facing_walls() -> void:
 	var doc := _hub_of_six()
-	var built := _build(doc)
+	var built := FloorFixtures.build_floor(self, doc)
 	var rects: Dictionary = built["room_rects"]
 	var doors: Dictionary = built["door_gaps"]
 	var corridors: Node = (built["root"] as Node2D).get_node("Corridors")
@@ -236,7 +254,9 @@ func test_floors_that_never_needed_a_push_keep_their_embedding() -> void:
 		},
 	}
 	for file_name: String in pinned:
-		var built := _build(_doc(FloorFixtures.floor_fixture_path(file_name)))
+		var built := FloorFixtures.build_floor(
+			self, FloorFixtures.read_doc(FloorFixtures.floor_fixture_path(file_name))
+		)
 		(
 			assert_dict(built["room_centers"])
 			. override_failure_message("%s moved: %s" % [file_name, built["room_centers"]])
@@ -247,7 +267,7 @@ func test_floors_that_never_needed_a_push_keep_their_embedding() -> void:
 ## Every floor the walkability case builds, labelled for its failure message.
 func _walkable_cases() -> Array[Dictionary]:
 	var cases: Array[Dictionary] = []
-	for run_seed: int in SWEEP_SEEDS:
+	for run_seed: int in FloorFixtures.SWEEP_SEEDS:
 		for floor: int in range(1, SWEEP_FLOORS + 1):
 			(
 				cases
@@ -260,22 +280,22 @@ func _walkable_cases() -> Array[Dictionary]:
 			)
 	for floor: int in BUNDLED_FLOORS:
 		var path := FloorLoader.LOCAL_FLOOR_PATH % floor
-		cases.append({"label": path, "doc": _doc(path)})
+		cases.append({"label": path, "doc": FloorFixtures.read_doc(path)})
 	return cases
 
 
 ## The tree edges of `doc` (its first `rooms - 1` edges, `_place_tree_edges`'
 ## spanning tree) whose centre-to-centre walk hits a wall, one line each.
 func _blocked_tree_edges(label: String, doc: Dictionary) -> Array[String]:
-	var built := _build(doc)
+	var built := FloorFixtures.build_floor(self, doc)
 	var centers: Dictionary = built["room_centers"]
 	var edges: Array = doc["edges"]
 	var blocked: Array[String] = []
 	for index in mini(edges.size(), (doc["rooms"] as Array).size() - 1):
 		var a := String(edges[index][0])
 		var b := String(edges[index][1])
-		var walls := FloorFixtures.wall_rects_crossed(
-			built["root"], centers[a], centers[b], BODY_PX
+		var walls := FloorFixtures.path_wall_hits(
+			built, PackedVector2Array([centers[a], centers[b]])
 		)
 		if not walls.is_empty():
 			blocked.append("%s: %s -> %s hits %s" % [label, a, b, walls])
@@ -289,15 +309,3 @@ func _hub_of_six() -> Dictionary:
 		rooms.append({"id": leaf[0], "w": leaf[1], "h": leaf[2]})
 		edges.append([HUB_ROOM, leaf[0]])
 	return {"rooms": rooms, "edges": edges}
-
-
-func _doc(path: String) -> Dictionary:
-	var doc := TestSupport.make_floor_doc(path)
-	assert_bool(doc.is_empty()).override_failure_message("cannot read %s" % path).is_false()
-	return doc
-
-
-func _build(doc: Dictionary) -> Dictionary:
-	var built := FloorBuilder.build(doc)
-	auto_free(built["root"])
-	return built
