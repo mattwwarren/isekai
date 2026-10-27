@@ -4,7 +4,9 @@
 ``_candidate_jobs``, the enqueue or a collection task. It is answered through
 ``link_service.mark_offer_ready`` with an empty, exhausted offer, which the game
 already releases and falls back to canned upgrades on. The boss is refused too:
-it never levels up.
+it never levels up. The stored refusal never replaces a different actor's held
+offer: ``mark_offer_ready`` skips that mark and logs ``link_offer_skipped_held``
+once per sender kind (#883), so the refused sender gets no frame.
 
 D-LLM: every client below is a stub. No test reaches a model.
 
@@ -160,3 +162,64 @@ class TestTheRefusalLogsOncePerKind:
         [ready] = link_service.take_ready_offers([ENEMY_ACTOR])
         assert (ready.offer_id, ready.exhausted) == (OFFER_ID, True)
         assert link_service.take_ready_offers([ENEMY_ACTOR]) == []
+
+
+class TestARefusedBodyCannotReuseALivePlayersOffer:
+    """A refused sender that reuses a live player's ``offer_id`` stores nothing (#883).
+
+    The game routes an ``offer`` frame by ``offer_id`` alone, so an exhausted
+    refusal stored under the player's id would release the player's live menu.
+    """
+
+    PLAYER = "player:1"
+
+    @pytest.mark.parametrize(("kind", "actor"), [("enemy", ENEMY_ACTOR), ("boss", social.BOSS_ACTOR_ID)])
+    async def test_the_players_offer_survives_and_the_refusal_is_skipped_and_logged(
+        self, session: AsyncSession, model: StubClient, enqueued: list[MotifCrossing], kind: str, actor: str
+    ) -> None:
+        await track_motif(session, self.PLAYER, DODGE_THEN_STRIKE, 9.0)
+        await _request(session, self.PLAYER)
+        await _settle()
+        await offer_service.drain_offers()
+        calls_before, jobs_before, crossings_before = model.calls, await _job_rows(session), len(enqueued)
+        assert calls_before >= 1
+
+        with (
+            capture_logs(link_service.LOGGER, logging.WARNING) as link_records,
+            capture_logs(invention_gate.LOGGER, logging.INFO) as gate_records,
+        ):
+            await _request(session, actor)
+            await offer_service.drain_offers()
+            await _settle()
+
+        assert model.calls == calls_before
+        assert await _job_rows(session) == jobs_before
+        assert len(enqueued) == crossings_before
+        assert link_service.take_ready_offers([actor]) == []
+        [ready] = link_service.take_ready_offers([self.PLAYER])
+        assert (ready.offer_id, ready.actor, ready.exhausted) == (OFFER_ID, self.PLAYER, False)
+        assert len(ready.candidates) == 1
+        [gated] = _gated(gate_records)
+        assert logged_text(gated, "actor_kind") == kind
+        [skipped] = logged_named(link_records, "link_offer_skipped_held")
+        assert logged_text(skipped, "actor_kind") == kind
+        assert logged_text(skipped, "actor") == actor
+        assert logged_text(skipped, "held_actor") == self.PLAYER
+        assert logged_text(skipped, "offer_id") == OFFER_ID
+
+    async def test_a_refused_senders_own_different_id_is_still_stored_exhausted(
+        self, session: AsyncSession, model: StubClient
+    ) -> None:
+        await track_motif(session, self.PLAYER, DODGE_THEN_STRIKE, 9.0)
+        await _request(session, self.PLAYER)
+        await _settle()
+        await offer_service.drain_offers()
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as link_records:
+            await _request(session, ENEMY_ACTOR, "offer:gate-own")
+
+        assert logged_named(link_records, "link_offer_skipped_held") == []
+        [refusal] = link_service.take_ready_offers([ENEMY_ACTOR])
+        assert (refusal.offer_id, refusal.candidates, refusal.exhausted) == ("offer:gate-own", (), True)
+        [ready] = link_service.take_ready_offers([self.PLAYER])
+        assert ready.exhausted is False

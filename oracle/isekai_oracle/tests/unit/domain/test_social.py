@@ -270,3 +270,10 @@ class TestOfferWithheldKind:
         kinds = {social.offer_withheld_kind(actor) for _, actor in OFFER_REFUSED_ACTORS}
 
         assert kinds == set(WITHHELD_KINDS) | {social.ACTOR_KIND_BOSS}
+
+    def test_the_player_kind_is_the_sender_label_for_an_admitted_player_never_a_withheld_kind(self) -> None:
+        assert social.ACTOR_KIND_PLAYER == "player"
+        kinds = {social.offer_withheld_kind(actor) for _, actor in OFFER_REFUSED_ACTORS}
+        kinds |= {social.offer_withheld_kind(actor) for actor in OFFER_ADMITTED_ACTORS}
+
+        assert social.ACTOR_KIND_PLAYER not in kinds
