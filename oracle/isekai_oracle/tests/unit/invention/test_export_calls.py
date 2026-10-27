@@ -54,6 +54,16 @@ class TestDefaultRows:
 
         assert evaluation.read_rows(out) == evaluation.read_rows(GOLDEN_PATH)
 
+    def test_every_golden_row_carries_the_drawback_key_as_none(self) -> None:
+        """RFC 0012 E1: the new judge key reaches the export, filled with ``None`` where the judge did not emit it."""
+        golden = evaluation.read_rows(GOLDEN_PATH)
+
+        assert "drawback_effect_count" in export_calls.ROW_KEYS
+        assert golden
+        for row in golden:
+            assert "drawback_effect_count" in row
+            assert row["drawback_effect_count"] is None
+
     def test_progress_and_default_dump_are_identical(self, tmp_path: Path) -> None:
         joins = golden_joins()
         plain = export_calls.rows_from(joins)

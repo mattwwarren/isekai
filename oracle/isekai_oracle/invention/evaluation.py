@@ -43,6 +43,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import jsonschema
+from pydantic import TypeAdapter, ValidationError
 
 from isekai_oracle.balance import check, modeled
 from isekai_oracle.balance.stats import PLAYER_STATS
@@ -52,6 +53,12 @@ from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 from isekai_oracle.contract.skill import SKILL_FLAVOR_MAX_LEN, Provenance, Skill
 from isekai_oracle.domain import social
 from isekai_oracle.invention.client import FixtureMissingError, ModelClient, ModelOutputError, prompt_key
+from isekai_oracle.invention.evaluation_stats import (
+    BALANCE_UNMODELED_KEY,
+    CONDITION_COUNT_KEY,
+    DRAWBACK_EFFECT_COUNT_KEY,
+    TYPED_EFFECT_COUNT_KEY,
+)
 from isekai_oracle.invention.messages import chat_prompt, prompt_response_format
 from isekai_oracle.invention.model_calls import classify_client_kind
 from isekai_oracle.invention.parse import parse_skill_document, strip_wrapper
@@ -59,7 +66,7 @@ from isekai_oracle.invention.schema import skill_output_schema
 from isekai_oracle.invention.service import balance_tiers, harsher_verdict
 from isekai_oracle.models.model_call import ModelCallClientKind
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.skills.budget import compute_budget
+from isekai_oracle.skills.budget import compute_budget, is_drawback
 from isekai_oracle.skills.validator import ValidationResult, validate
 
 HOST_PLACEHOLDER = "<lm-studio-host>"
@@ -128,12 +135,13 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "parse_error",
         "parse_ok",
         "effect_count",
-        "condition_count",
+        CONDITION_COUNT_KEY,
         "max_condition_depth",
         "forms",
         "form_counts",
-        "typed_effect_count",
+        TYPED_EFFECT_COUNT_KEY,
         "typed_effect_types",
+        DRAWBACK_EFFECT_COUNT_KEY,
         "flavor_at_cap",
         "engine_accepted",
         "engine_scaled_by",
@@ -148,7 +156,7 @@ JUDGE_KEYS: frozenset[str] = frozenset(
         "balance_dominant",
         "balance_harmful",
         "balance_inert_pass",
-        "balance_unmodeled",
+        BALANCE_UNMODELED_KEY,
         "balance_effects_interpreted",
         # legacy name: counts carried conditions
         "balance_effects_condition_ignored",
@@ -162,6 +170,8 @@ JUDGE_KEYS: frozenset[str] = frozenset(
 EFFECT_FORMS = ("simple", "chain", "convert", "aura", EffectForm.SHAPE.value)
 _DAMAGE_TYPE_VALUES: tuple[str, ...] = tuple(member.value for member in DamageType)
 """The contract's type values in declaration order; a tuple so an unhashable ``damage_type`` compares, never raises."""
+_EFFECT_ADAPTER: TypeAdapter[Effect] = TypeAdapter(Effect)
+"""One raw effect dict to its contract model, the way ``contract.validate`` reads an ``effect`` fixture."""
 
 
 class Scrubber:
@@ -313,18 +323,25 @@ def shape_counts(document: object) -> dict[str, object]:
     A7): it is reported through its own facet, ``shape:<verb>:<damage_type>``
     (``evaluation_report``). Zero typed effects is ``0`` and ``{}``; both are
     ``None`` when ``effects`` is not a list.
+
+    ``drawback_effect_count`` (RFC 0012 E1) counts the effects
+    ``skills.budget.is_drawback`` calls a drawback, each effect validated
+    against the contract first. It is ``None`` (not recorded, never a false
+    zero) when ``effects`` is not a list or any effect fails validation or the
+    good-direction lookup.
     """
     effects = document.get("effects") if isinstance(document, Mapping) else None
     if not isinstance(effects, list):
         return dict.fromkeys(
             (
                 "effect_count",
-                "condition_count",
+                CONDITION_COUNT_KEY,
                 "max_condition_depth",
                 "forms",
                 "form_counts",
-                "typed_effect_count",
+                TYPED_EFFECT_COUNT_KEY,
                 "typed_effect_types",
+                DRAWBACK_EFFECT_COUNT_KEY,
             )
         )
     mappings = [effect for effect in effects if isinstance(effect, Mapping)]
@@ -338,13 +355,26 @@ def shape_counts(document: object) -> dict[str, object]:
     ]
     return {
         "effect_count": len(effects),
-        "condition_count": len(conditional),
+        CONDITION_COUNT_KEY: len(conditional),
         "max_condition_depth": max((condition_depth(when) for when in conditional), default=0),
         "forms": sorted(set(forms)),
         "form_counts": {form: forms.count(form) for form in EFFECT_FORMS if form in forms},
-        "typed_effect_count": len(types),
+        TYPED_EFFECT_COUNT_KEY: len(types),
         "typed_effect_types": {value: types.count(value) for value in _DAMAGE_TYPE_VALUES if value in types},
+        DRAWBACK_EFFECT_COUNT_KEY: _drawback_count(effects),
     }
+
+
+def _drawback_count(effects: Sequence[object]) -> int | None:
+    """How many effects are drawbacks, or ``None`` when one cannot be validated or classified."""
+    total = 0
+    for raw in effects:
+        try:
+            if is_drawback(_EFFECT_ADAPTER.validate_python(raw)):
+                total += 1
+        except (ValidationError, KeyError):
+            return None
+    return total
 
 
 def balance_interpretation(effects: Sequence[Effect]) -> dict[str, int]:
@@ -520,7 +550,7 @@ def _balance_layer(skill: Skill, context: JudgeContext) -> dict[str, object]:
         "balance_harmful": harsher.code == check.HARMFUL,
         "balance_inert_pass": accepted and all(verdict.delta == 0.0 for verdict in verdicts),
         # The same derivation ``service._judge`` gives the gate event: the union over both tiers.
-        "balance_unmodeled": check.merge_unmodeled(verdicts)[0],
+        BALANCE_UNMODELED_KEY: check.merge_unmodeled(verdicts)[0],
         **balance_interpretation(skill.effects),
     }
 

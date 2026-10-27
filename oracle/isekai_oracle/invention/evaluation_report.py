@@ -49,15 +49,22 @@ from isekai_oracle.invention.evaluation import (
     SIMULATED_NOW,
     Scrubber,
 )
+from isekai_oracle.invention.evaluation_stats import Row
+from isekai_oracle.invention.evaluation_stats import count as _count
+from isekai_oracle.invention.evaluation_stats import engine_ok as _engine_ok
+from isekai_oracle.invention.evaluation_stats import is_true as _is
+from isekai_oracle.invention.evaluation_stats import judged as _judged
+from isekai_oracle.invention.evaluation_stats import number as _number
+from isekai_oracle.invention.evaluation_stats import parsed as _parsed
+from isekai_oracle.invention.evaluation_stats import rate_block as _rate
+from isekai_oracle.invention.evaluation_stats import received as _received
+from isekai_oracle.invention.evaluation_traits import GRANTED_NA, UNMODELED_NA, traits_block
 from isekai_oracle.invention.parse import strip_wrapper
 
-Row = Mapping[str, Any]
 BATCH_DEADLINE_S = "batch_deadline_s"
 
 SCHEMA_VERSION = 1
 DIAGNOSTIC_SAMPLE_N = 30
-WILSON_Z = 1.959963984540054
-"""Two-sided 95%."""
 BALANCE_TIER_COUNT = 2
 """``service.balance_tiers`` names two tiers: where the skill was earned, and one deeper."""
 
@@ -139,6 +146,10 @@ NOT_CLAIMED = (
     "uses the untrained default profile plus --existing K golden fixture skills.",
     "A sweep makes one attempt per call with no retry, so no_usable_reply, exhaustion and deadline_hit are a "
     "lower bound on play, not a copy of it.",
+    "Skill traits (typed, conditioned, drawback, unmodeled) are the simulator's reading of the generated document, a "
+    "simulator-measurable result, not gameplay usefulness. The granted_in_play stratum is a proxy for "
+    "implemented-or-reachable (granted to a player in play), not a measurement of it, and an offer menu pick exists "
+    "only in play.",
 )
 COUNT_KEYS = (
     "requested",
@@ -165,18 +176,6 @@ def percentile(values: Sequence[float], pct: float) -> float | None:
     ordered = sorted(values)
     rank = max(1, math.ceil(pct / 100 * len(ordered)))
     return ordered[rank - 1]
-
-
-def wilson_interval(passed: int, evaluated: int) -> list[float] | None:
-    """The Wilson score 95% interval for ``passed`` of ``evaluated``; ``None`` when nothing was evaluated."""
-    if evaluated == 0:
-        return None
-    share = passed / evaluated
-    z2 = WILSON_Z * WILSON_Z
-    denominator = 1 + z2 / evaluated
-    centre = (share + z2 / (2 * evaluated)) / denominator
-    half = WILSON_Z * math.sqrt(share * (1 - share) / evaluated + z2 / (4 * evaluated * evaluated)) / denominator
-    return [max(0.0, centre - half), min(1.0, centre + half)]
 
 
 def _effect_facet(effect: Mapping[str, Any]) -> str:
@@ -215,33 +214,10 @@ def near_duplicate(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
     return skill_signature(first) == skill_signature(second) or (name is not None and name == _name(second))
 
 
-def _received(row: Row) -> bool:
-    """Whether a reply came back; a legacy row without the key is read off its ``response``."""
-    if "reply_received" in row:
-        return row["reply_received"] is True
-    return isinstance(row.get("response"), str)
-
-
-def _judged(row: Row) -> bool:
-    return _received(row) and not row.get("rejudge_skipped")
-
-
 def _no_usable_reply(row: Row) -> bool:
     return row.get("error_type") == "ModelOutputError" or (
         row.get("source") == PLAY_EXPORT_SOURCE and row.get("outcome") == "malformed"
     )
-
-
-def _is(row: Row, key: str) -> bool:
-    return row.get(key) is True
-
-
-def _count(rows: Iterable[Row], predicate: Callable[[Row], bool]) -> int:
-    return sum(1 for row in rows if predicate(row))
-
-
-def _number(value: object) -> float | None:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
 
 
 def _numbers(rows: Iterable[Row], key: str) -> list[float]:
@@ -252,24 +228,6 @@ def _spread(values: Sequence[float]) -> dict[str, Any]:
     if not values:
         return {"n": 0, "min": None, "median": None, "max": None}
     return {"n": len(values), "min": min(values), "median": statistics.median(values), "max": max(values)}
-
-
-def _rate(passed: int, evaluated: int, calls: int) -> dict[str, Any]:
-    return {
-        "passed": passed,
-        "evaluated": evaluated,
-        "rate": passed / evaluated if evaluated else None,
-        "wilson_95": wilson_interval(passed, evaluated),
-        "of_all_calls": {"passed": passed, "calls": calls, "rate": passed / calls if calls else None},
-    }
-
-
-def _parsed(rows: Sequence[Row]) -> list[Row]:
-    return [row for row in rows if _judged(row) and _is(row, "parse_ok")]
-
-
-def _engine_ok(rows: Sequence[Row]) -> list[Row]:
-    return [row for row in _parsed(rows) if _is(row, "engine_accepted")]
 
 
 def _layer_rates(rows: Sequence[Row]) -> dict[str, dict[str, Any]]:
@@ -715,6 +673,7 @@ def aggregate(rows: Sequence[Row], *, input_label: str | None = None) -> dict[st
         "simulation": _simulation(rows, strata),
         "effect_forms": _effect_forms(rows),
         "typed_effects": _typed_effects(rows),
+        "traits": traits_block(rows),
         "latency": _latency(rows),
         "offer": offer_metrics(rows),
         "play_export": _play_export(rows),
@@ -922,6 +881,111 @@ def _typed_lines(agg: Mapping[str, Any]) -> list[str]:
     ]
 
 
+TRAIT_NAMES = ("typed", "conditioned", "drawback", "unmodeled")
+STRATUM_LABELS = (
+    ("schema_valid", "schema-valid"),
+    ("engine_valid", "engine-valid"),
+    ("balanced", "balanced"),
+    ("balanced_non_inert", "balanced and non-inert"),
+)
+
+
+def _share_line(label: str, share: Mapping[str, Any]) -> str:
+    interval = share.get("wilson_95")
+    bounds = f" (95% CI {_fmt(interval[0])}-{_fmt(interval[1])})" if interval else ""
+    return f"- {label}: {share['passed']}/{share['evaluated']} evaluated, rate {_fmt(share['rate'])}{bounds}"
+
+
+def _trait_line(label: str, trait: Mapping[str, Any] | None) -> str:
+    if trait is None:
+        return f"- {label}: {UNMODELED_NA}"
+    return f"{_rate_line(label, trait)}; not recorded {trait['not_recorded']}"
+
+
+def _strata_lines(strata: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for key, label in STRATUM_LABELS:
+        stratum = strata[key]
+        lines.append(f"- {label} stratum: {stratum['rows']} rows")
+        lines.extend(_trait_line(f"{label}, {name}", stratum[name]) for name in TRAIT_NAMES)
+    return lines
+
+
+def _split_lines(traits: Mapping[str, Any]) -> list[str]:
+    split, dominant = traits["balance_split"], traits["dominant_with_condition"]
+    return [
+        _rate_line("balanced, over engine-valid rows", split["balanced"]),
+        _rate_line("balanced and non-inert, over engine-valid rows", split["balanced_non_inert"]),
+        _rate_line("inert pass, over engine-valid rows", split["inert_pass"]),
+        _trait_line(
+            f"balance_dominant rows carrying a condition ({dominant['dominant_rows']} dominant rows)", dominant
+        ),
+    ]
+
+
+def _offer_trait_lines(traits: Mapping[str, Any]) -> list[str]:
+    candidates, choice = traits["offer_candidates"], traits["offer_choice"]
+    lines: list[str] = []
+    if candidates["applicable"]:
+        lines.append(f"- offer menu: {candidates['offers']} offers")
+        for gate in ("enforce", "record"):
+            share = candidates[gate]
+            label = f"{gate}{' (headline)' if gate == candidates['headline'] else ''}"
+            lines.append(
+                _share_line(
+                    f"{label} candidates carrying a drawback ({share['candidates']} candidates, not recorded "
+                    f"{share['not_recorded']})",
+                    share,
+                )
+            )
+    else:
+        lines.append("- offer menu: no offer rows in this input")
+    lines.append(f"- {candidates['note']}")
+    if not choice["applicable"]:
+        return [
+            *lines,
+            f"- offer choice: not applicable to this input (no offer row carries job_status; {choice['offers']} "
+            "offers)",
+        ]
+    return [
+        *lines,
+        f"- offer choice: {choice['offers']} offers; resolved {choice['resolved']}, unresolved "
+        f"{choice['unresolved']}, all declined {choice['all_declined']}, multiple granted "
+        f"{choice['multiple_granted']}, no candidate {choice['no_candidate']}",
+        f"- resolved offers: {choice['candidates']} candidates, {choice['pending_siblings']} still offered "
+        f"(excluded), not recorded {choice['not_recorded']}",
+        _share_line("drawback candidates picked", choice["pick_rate"]["drawback"]),
+        _share_line("non-drawback candidates picked", choice["pick_rate"]["non_drawback"]),
+        _share_line("drawback share of the candidate pool", choice["pool_is_drawback"]),
+        f"- {choice['note']}",
+    ]
+
+
+def _granted_lines(granted: Mapping[str, Any]) -> list[str]:
+    lines = ["### Implemented-or-reachable (proxy)", "", granted["label"], ""]
+    if not granted["applicable"]:
+        return [*lines, f"- {GRANTED_NA}"]
+    return [
+        *lines,
+        f"- rows: {granted['rows']}; engine_ok: {granted['engine_ok']}",
+        *(_trait_line(f"granted in play, {name}", granted[name]) for name in TRAIT_NAMES),
+    ]
+
+
+def _traits_lines(agg: Mapping[str, Any]) -> list[str]:
+    traits = agg["traits"]
+    return [
+        "## Skill traits",
+        "",
+        *_strata_lines(traits["strata"]),
+        *_split_lines(traits),
+        *_offer_trait_lines(traits),
+        f"- {traits['note']}",
+        "",
+        *_granted_lines(traits["strata"]["granted_in_play"]),
+    ]
+
+
 def _latency_lines(agg: Mapping[str, Any]) -> list[str]:
     latency = agg["latency"]
 
@@ -993,6 +1057,7 @@ def render_markdown(agg: Mapping[str, Any]) -> str:
         _simulation_lines(agg),
         _form_lines(agg),
         _typed_lines(agg),
+        _traits_lines(agg),
         _latency_lines(agg),
         _offer_lines(agg),
         _play_export_lines(agg),

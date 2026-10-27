@@ -9,8 +9,7 @@ from __future__ import annotations
 
 import inspect
 import json
-import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +18,7 @@ import pytest
 from isekai_oracle.balance import check
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.core.config import Settings, settings
-from isekai_oracle.invention import evaluation, evaluation_report, service
+from isekai_oracle.invention import evaluation, evaluation_report, evaluation_stats, evaluation_traits, service
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.invention.evaluation import Scrubber
 from isekai_oracle.invention.evaluation_report import (
@@ -39,6 +38,17 @@ from isekai_oracle.tests.helpers.effects import (
     make_simple,
     make_skill_doc,
 )
+from isekai_oracle.tests.helpers.evaluation_rows import (
+    IDENTITY,
+    IPV4,
+    MOTIF_A,
+    MOTIF_B,
+    engine_rejected,
+    judged_row,
+    named,
+    offer_row,
+    walk_keys,
+)
 from isekai_oracle.tests.helpers.invention import verdict
 from isekai_oracle.tests.helpers.legacy_effects import upgrade_legacy_rows
 
@@ -46,70 +56,6 @@ REPO_ROOT = Path(__file__).resolve().parents[5]
 CAPTURE = REPO_ROOT / "docs" / "evaluations" / "2026-10-05-completion-budget" / "capture.jsonl"
 ADDRESS = "192.0.2.10"
 BASE_URL = f"http://{ADDRESS}:1234/v1"
-MOTIF_A, MOTIF_B = "dodge_then_strike", "sneak_observe"
-
-
-def judged_row(motif_id: str = MOTIF_A, **keys: object) -> dict[str, Any]:
-    """A live sweep row that reached every layer and passed each one, overridden by ``keys``."""
-    base: dict[str, Any] = {
-        "case": f"run-{motif_id}",
-        "phase": "capture",
-        "motif_id": motif_id,
-        "request_options": dict(SKILL_MODEL_OPTIONS),
-        "widening": None,
-        "transport_completed": True,
-        "reply_received": True,
-        "response": "{}",
-        "finish_reason": "stop",
-        "usage": {"prompt_tokens": 100, "completion_tokens": 50},
-        "prompt_tokens": 100,
-        "completion_tokens": 50,
-        "tokens_per_second": 10.0,
-        "seconds": 5.0,
-        "generation_schema_valid": True,
-        "parse_ok": True,
-        "engine_accepted": True,
-        "engine_power_total": 1.0,
-        "engine_scaled_by": 1.0,
-        "engine_budget": 1.5,
-        "engine_errors": {},
-        "balance_accepted": True,
-        "balance_code": check.ACCEPTED,
-        "balance_tier_codes": [check.ACCEPTED, check.ACCEPTED],
-        "balance_delta": 0.05,
-        "balance_dominant": False,
-        "balance_harmful": False,
-        "balance_inert_pass": False,
-    }
-    return base | keys
-
-
-def engine_rejected(**keys: object) -> dict[str, Any]:
-    return (
-        judged_row(
-            engine_accepted=False,
-            engine_power_total=0.0,
-            engine_errors={"schema": ["effects: bad"]},
-            balance_accepted=None,
-            balance_code=None,
-            balance_tier_codes=None,
-            balance_delta=None,
-            balance_dominant=None,
-            balance_harmful=None,
-            balance_inert_pass=None,
-        )
-        | keys
-    )
-
-
-def _walk_keys(value: object) -> Iterator[str]:
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            yield str(key)
-            yield from _walk_keys(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _walk_keys(item)
 
 
 class TestStatistics:
@@ -129,12 +75,12 @@ class TestStatistics:
         [(0, 9, (0.0, 0.29915)), (9, 9, (0.70085, 1.0)), (3, 10, (0.10779, 0.60322))],
     )
     def test_wilson_interval(self, passed: int, evaluated: int, expected: tuple[float, float]) -> None:
-        interval = evaluation_report.wilson_interval(passed, evaluated)
+        interval = evaluation_stats.wilson_interval(passed, evaluated)
 
         assert interval == pytest.approx(list(expected), abs=1e-4)
 
     def test_wilson_interval_of_nothing_is_none(self) -> None:
-        assert evaluation_report.wilson_interval(0, 0) is None
+        assert evaluation_stats.wilson_interval(0, 0) is None
 
 
 class TestLayers:
@@ -424,8 +370,8 @@ class TestTypedEffects:
         assert (simulation["passed"], simulation["evaluated"]) == (1, 2)
         assert schema["rate"] == pytest.approx(2 / 3)
         assert simulation["rate"] == pytest.approx(0.5)
-        assert schema["wilson_95"] == evaluation_report.wilson_interval(2, 3)
-        assert simulation["wilson_95"] == evaluation_report.wilson_interval(1, 2)
+        assert schema["wilson_95"] == evaluation_stats.wilson_interval(2, 3)
+        assert simulation["wilson_95"] == evaluation_stats.wilson_interval(1, 2)
         assert schema["of_all_calls"]["calls"] == 4
 
     def test_rates_are_stratified_by_motif(self) -> None:
@@ -467,6 +413,106 @@ class TestTypedEffects:
         assert "A shape's damage_type is not read by the simulator and is not counted as a typed effect." in note
 
 
+def _trait_rows() -> list[dict[str, Any]]:
+    """A balanced row with every trait, an engine rejection, and a row from before E1."""
+    return [
+        judged_row(
+            MOTIF_A,
+            typed_effect_count=1,
+            condition_count=1,
+            drawback_effect_count=1,
+            balance_unmodeled=True,
+        ),
+        engine_rejected(motif_id=MOTIF_A, typed_effect_count=0, condition_count=0, drawback_effect_count=0),
+        judged_row(MOTIF_B),
+    ]
+
+
+def _traits_section(agg: Mapping[str, Any]) -> str:
+    report = evaluation_report.render_markdown(agg)
+    return report.split("## Skill traits\n", 1)[1].split("\n\n## ", 1)[0]
+
+
+class TestSkillTraits:
+    """RFC 0012 E1: the traits block of the aggregate and its report section."""
+
+    def test_the_aggregate_carries_the_traits_block_after_typed_effects(self) -> None:
+        agg = aggregate(_trait_rows())
+
+        keys = list(agg)
+        assert keys.index("traits") == keys.index("typed_effects") + 1
+        traits = agg["traits"]
+        assert set(traits) == {
+            "note",
+            "strata",
+            "balance_split",
+            "dominant_with_condition",
+            "offer_candidates",
+            "offer_choice",
+        }
+        assert list(traits["strata"]) == [
+            "schema_valid",
+            "engine_valid",
+            "balanced",
+            "balanced_non_inert",
+            "granted_in_play",
+        ]
+        assert traits["note"] == evaluation_traits.TRAITS_NOTE
+
+    def test_the_schema_version_is_still_one(self) -> None:
+        assert aggregate(_trait_rows())["schema_version"] == 1
+        assert evaluation_report.SCHEMA_VERSION == 1
+
+    def test_the_traits_block_carries_no_identity_key(self) -> None:
+        keys = set(walk_keys(aggregate(_trait_rows())["traits"]))
+
+        assert not {"response", "actor", "player", "skill_json"} & keys
+
+    def test_the_report_has_a_traits_section_after_typed_effects(self) -> None:
+        report = evaluation_report.render_markdown(aggregate(_trait_rows()))
+
+        assert report.index("## Typed effects") < report.index("## Skill traits") < report.index("## Latency")
+
+    def test_the_section_prints_the_note_and_unmodeled_na_on_schema_valid(self) -> None:
+        section = _traits_section(aggregate(_trait_rows()))
+
+        assert evaluation_traits.TRAITS_NOTE in section
+        assert evaluation_traits.UNMODELED_NA in section
+        assert "### Implemented-or-reachable (proxy)" in section
+
+    def test_a_sweep_input_prints_granted_na(self) -> None:
+        section = _traits_section(aggregate(_trait_rows()))
+
+        assert evaluation_traits.GRANTED_NA in section
+        assert evaluation_traits.GRANTED_LABEL in section
+
+    def test_a_play_input_prints_the_granted_block(self) -> None:
+        rows = [
+            judged_row(job_status="granted", final_attempt=True, typed_effect_count=0, condition_count=1),
+            judged_row(job_status="declined", final_attempt=True),
+        ]
+
+        section = _traits_section(aggregate(rows))
+        granted = section.split("### Implemented-or-reachable (proxy)", 1)[1]
+
+        assert evaluation_traits.GRANTED_LABEL in granted
+        assert evaluation_traits.GRANTED_NA not in granted
+        assert "rows: 1; engine_ok: 1" in granted
+        assert "conditioned: 1/1 evaluated" in granted
+        assert "not recorded 1" in granted
+
+    def test_not_claimed_names_the_traits_and_the_proxy(self) -> None:
+        sentence = evaluation_report.NOT_CLAIMED[-1]
+
+        assert evaluation_report.NOT_CLAIMED[0] == (
+            "Nothing here shows a skill is implemented, reachable in play, or useful in play: those layers are not "
+            "measured."
+        )
+        assert "simulator-measurable result, not gameplay usefulness" in sentence
+        assert "proxy for implemented-or-reachable" in sentence
+        assert aggregate([])["not_claimed"][-1] == sentence
+
+
 class TestFlavorAtCap:
     """#767: the share of parsed replies whose flavor reached the schema cap, from the one judge key."""
 
@@ -486,7 +532,7 @@ class TestFlavorAtCap:
 
         assert (rate["passed"], rate["evaluated"]) == (1, 3)
         assert rate["rate"] == pytest.approx(1 / 3)
-        assert rate["wilson_95"] == evaluation_report.wilson_interval(1, 3)
+        assert rate["wilson_95"] == evaluation_stats.wilson_interval(1, 3)
         assert rate["of_all_calls"]["calls"] == 6
 
     def test_rows_without_the_key_are_not_recorded_never_zero(self) -> None:
@@ -707,21 +753,6 @@ class TestNearDuplicate:
         assert list(inspect.signature(near_duplicate).parameters) == ["first", "second"]
 
 
-def _offer_row(response: str, **keys: object) -> dict[str, Any]:
-    base: dict[str, Any] = {
-        "offer_key": "offer:sweep:0:000",
-        "batch": 0,
-        "slot_priority": "offer",
-        "batch_wall_s": 20.0,
-        "existing_stems": ["01_basic"],
-    }
-    return judged_row(response=response) | base | keys
-
-
-def _named(effects: Sequence[Effect] | None, name: str) -> str:
-    return json.dumps(make_skill_doc(effects, name=name))
-
-
 @pytest.fixture
 def default_window(monkeypatch: pytest.MonkeyPatch) -> float:
     """The aggregating process's offer window at its field default, whatever a dev ``.env`` or CI env says."""
@@ -742,9 +773,9 @@ class TestOfferMetrics:
         current = doc_fixture("skill", "valid", "01_basic.json")
         current_effects_doc = json.dumps({**current, "name": "Fresh Name"})
         rows = [
-            _offer_row(_named([make_aura()], "Lantern Ward")),
-            _offer_row(_named([make_aura()], "Second Ward"), balance_accepted=False),
-            _offer_row(current_effects_doc),
+            offer_row(named([make_aura()], "Lantern Ward")),
+            offer_row(named([make_aura()], "Second Ward"), balance_accepted=False),
+            offer_row(current_effects_doc),
         ]
 
         batch = offer_metrics(rows)["per_batch"][0]
@@ -762,7 +793,7 @@ class TestOfferMetrics:
         assert batch["near_duplicate_of_current"] == 1
 
     def test_a_name_collision_is_counted(self) -> None:
-        rows = [_offer_row(_named([make_aura()], "Ward")), _offer_row(_named([make_convert()], "ward"))]
+        rows = [offer_row(named([make_aura()], "Ward")), offer_row(named([make_convert()], "ward"))]
 
         batch = offer_metrics(rows)["per_batch"][0]
 
@@ -771,7 +802,7 @@ class TestOfferMetrics:
         assert batch["distinct_deliverable"] == 1
 
     def test_current_skills_not_recorded_is_never_zero(self) -> None:
-        rows = [{k: v for k, v in _offer_row(_named(None, "A")).items() if k != "existing_stems"}]
+        rows = [{k: v for k, v in offer_row(named(None, "A")).items() if k != "existing_stems"}]
 
         metrics = offer_metrics(rows)
 
@@ -782,8 +813,8 @@ class TestOfferMetrics:
         """Unstamped rows: the window falls back to the aggregating process's setting."""
         late = default_window + 1
         rows = [
-            _offer_row(_named(None, "A"), batch_wall_s=late),
-            _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=1.0),
+            offer_row(named(None, "A"), batch_wall_s=late),
+            offer_row(named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=1.0),
         ]
 
         metrics = offer_metrics(rows)
@@ -795,9 +826,9 @@ class TestOfferMetrics:
     def test_exhaustion_is_reported_under_both_gates(self) -> None:
         refused = {"balance_accepted": False}
         rows = [
-            _offer_row(_named(None, "A"), **refused),
-            _offer_row(_named([make_aura()], "B"), **refused),
-            _offer_row("nope", offer_key="offer:sweep:0:001", batch=1, engine_accepted=False, balance_accepted=None),
+            offer_row(named(None, "A"), **refused),
+            offer_row(named([make_aura()], "B"), **refused),
+            offer_row("nope", offer_key="offer:sweep:0:001", batch=1, engine_accepted=False, balance_accepted=None),
         ]
 
         metrics = offer_metrics(rows)
@@ -807,7 +838,7 @@ class TestOfferMetrics:
         assert (second["exhausted_record"], second["exhausted_enforce"]) == (True, True)
         assert metrics["exhausted_record"] == 1
         assert metrics["exhausted_enforce"] == 2
-        assert "exhausted" not in set(_walk_keys(metrics))
+        assert "exhausted" not in set(walk_keys(metrics))
 
     def test_the_gate_note_names_the_production_default(self) -> None:
         note = offer_metrics([])["gate_note"]
@@ -818,8 +849,8 @@ class TestOfferMetrics:
 
     def test_a_resumed_batch_is_left_out_of_timing(self, default_window: float) -> None:
         rows = [
-            _offer_row(_named(None, "A"), batch_wall_s=default_window + 5, batch_resumed=True),
-            _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=3.0),
+            offer_row(named(None, "A"), batch_wall_s=default_window + 5, batch_resumed=True),
+            offer_row(named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=3.0),
         ]
 
         metrics = offer_metrics(rows)
@@ -835,9 +866,9 @@ class TestOfferWindow:
     def test_a_stamped_window_wins_over_the_process_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
         rows = [
-            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
-            _offer_row(
-                _named(None, "B"),
+            offer_row(named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
+            offer_row(
+                named(None, "B"),
                 offer_key="offer:sweep:0:001",
                 batch=1,
                 **{BATCH_DEADLINE_S: 300.0},
@@ -858,7 +889,7 @@ class TestOfferWindow:
 
     def test_an_unstamped_batch_falls_back_to_the_process_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 120.0)
-        rows = [_offer_row(_named(None, "A"), batch_wall_s=121.0)]
+        rows = [offer_row(named(None, "A"), batch_wall_s=121.0)]
 
         agg = aggregate(rows)
         metrics = agg["offer"]
@@ -871,9 +902,9 @@ class TestOfferWindow:
 
     def test_mixed_windows_are_all_reported(self, default_window: float) -> None:
         rows = [
-            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: default_window}, batch_wall_s=100.0),
-            _offer_row(
-                _named(None, "B"),
+            offer_row(named(None, "A"), **{BATCH_DEADLINE_S: default_window}, batch_wall_s=100.0),
+            offer_row(
+                named(None, "B"),
                 offer_key="offer:sweep:0:001",
                 batch=1,
                 **{BATCH_DEADLINE_S: 300.0},
@@ -891,8 +922,8 @@ class TestOfferWindow:
     def test_a_stamped_batch_beside_a_timed_unstamped_one_reports_both(self, default_window: float) -> None:
         """The unstamped batch was read against the fallback, so that window is reported too."""
         rows = [
-            _offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
-            _offer_row(_named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=100.0),
+            offer_row(named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=100.0),
+            offer_row(named(None, "B"), offer_key="offer:sweep:0:001", batch=1, batch_wall_s=100.0),
         ]
 
         metrics = offer_metrics(rows)
@@ -903,7 +934,7 @@ class TestOfferWindow:
 
     def test_a_stamped_resumed_batch_keeps_its_window_out_of_timing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 55.0)
-        rows = [_offer_row(_named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=400.0, batch_resumed=True)]
+        rows = [offer_row(named(None, "A"), **{BATCH_DEADLINE_S: 300.0}, batch_wall_s=400.0, batch_resumed=True)]
 
         metrics = offer_metrics(rows)
 
@@ -915,7 +946,7 @@ class TestOfferWindow:
     def test_play_export_offers_are_unstamped_and_untimed(self, default_window: float) -> None:
         exported = {
             key: value
-            for key, value in _offer_row(_named(None, "A"), offer_key="offer-001", source="play-export").items()
+            for key, value in offer_row(named(None, "A"), offer_key="offer-001", source="play-export").items()
             if key != "batch_wall_s"
         }
 
@@ -929,10 +960,10 @@ class TestOfferWindow:
 
 def test_filtered_final_attempt_has_no_aggregate_key() -> None:
     """A job whose final row a filter dropped contributes nothing offer-level (R36)."""
-    dropped = _offer_row(
-        _named(None, "A"), offer_key="offer-001", source="play-export", final_attempt=False, job_status=None
+    dropped = offer_row(
+        named(None, "A"), offer_key="offer-001", source="play-export", final_attempt=False, job_status=None
     )
-    kept = _offer_row(_named(None, "B"), offer_key="offer-002", source="play-export", final_attempt=True)
+    kept = offer_row(named(None, "B"), offer_key="offer-002", source="play-export", final_attempt=True)
 
     agg = aggregate([dropped, kept])
 
@@ -946,13 +977,13 @@ def test_filtered_final_attempt_has_no_aggregate_key() -> None:
 class TestOfferLabel:
     """Offer mode is labelled as reproduced rather than driven, in both artifacts (R18)."""
 
-    @pytest.mark.parametrize("rows", [[], [_offer_row(_named(None, "A"))]])
+    @pytest.mark.parametrize("rows", [[], [offer_row(named(None, "A"))]])
     def test_the_label_is_always_in_the_aggregate(self, rows: list[dict[str, Any]]) -> None:
         assert aggregate(rows)["offer"]["label"] == evaluation_report.OFFER_LABEL
         assert "reproduced rather than driven" in evaluation_report.OFFER_LABEL
 
     def test_the_label_opens_the_offer_section(self) -> None:
-        report = evaluation_report.render_markdown(aggregate([_offer_row(_named(None, "A"))]))
+        report = evaluation_report.render_markdown(aggregate([offer_row(named(None, "A"))]))
 
         section = report.split("## Offer batches", 1)[1]
         assert section.index(evaluation_report.OFFER_LABEL) < section.index("requested")
@@ -996,7 +1027,7 @@ class TestRenderMarkdown:
             assert heading in report
 
     def test_the_near_duplicate_heuristic_is_labelled(self) -> None:
-        report = evaluation_report.render_markdown(aggregate([_offer_row(_named(None, "A"))]))
+        report = evaluation_report.render_markdown(aggregate([offer_row(named(None, "A"))]))
 
         assert evaluation_report.HEURISTIC_NOTE in report
         assert "perceive" in evaluation_report.HEURISTIC_NOTE
@@ -1038,8 +1069,6 @@ SAMPLE_DIR = REPO_ROOT / "docs" / "evaluations" / "2026-10-14-invention-sweep"
 SAMPLE_ROWS = SAMPLE_DIR / "sample-rows.jsonl"
 SAMPLE_AGGREGATE = SAMPLE_DIR / "sample-aggregate.json"
 SAMPLE_REPORT = REPO_ROOT / "docs" / "evaluations" / "2026-10-14-invention-sweep.md"
-IPV4 = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
-IDENTITY = re.compile(r"\b(player|npc|persona):")
 
 
 class TestSampleArtifacts:

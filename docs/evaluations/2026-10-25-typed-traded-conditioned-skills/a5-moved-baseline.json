@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "rows": 100,
+  "comparable": 77,
+  "unmoved": 72,
+  "moved_count": 5,
+  "not_comparable": {
+    "total": 23,
+    "by_reason": {
+      "not_judged": 0,
+      "parse_failed": 0,
+      "engine_rejected": 23
+    }
+  },
+  "code_matrix": {
+    "balance_dominant": {
+      "balance_dominant": 31
+    },
+    "balance_accepted": {
+      "balance_accepted": 27
+    },
+    "balance_harmful": {
+      "balance_harmful": 14,
+      "balance_accepted": 5
+    }
+  },
+  "moved": [
+    {
+      "index": 13,
+      "motif_id": "dodge_low_hp",
+      "before_code": "balance_harmful",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    },
+    {
+      "index": 43,
+      "motif_id": "dodge_low_hp",
+      "before_code": "balance_harmful",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    },
+    {
+      "index": 53,
+      "motif_id": "dodge_low_hp",
+      "before_code": "balance_harmful",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    },
+    {
+      "index": 63,
+      "motif_id": "dodge_low_hp",
+      "before_code": "balance_harmful",
+      "after_code": "balance_accepted",
+      "condition_count": 4,
+      "unmodeled": false
+    },
+    {
+      "index": 83,
+      "motif_id": "dodge_low_hp",
+      "before_code": "balance_harmful",
+      "after_code": "balance_accepted",
+      "condition_count": 2,
+      "unmodeled": false
+    }
+  ],
+  "dominant_with_condition": {
+    "population": "comparable rows",
+    "comparable": 77,
+    "not_comparable": 23,
+    "before": {
+      "dominant_rows": 31,
+      "passed": 30,
+      "evaluated": 31,
+      "rate": 0.967741935483871,
+      "wilson_95": [
+        0.838058948352751,
+        0.9942827784745831
+      ]
+    },
+    "after": {
+      "dominant_rows": 31,
+      "passed": 30,
+      "evaluated": 31,
+      "rate": 0.967741935483871,
+      "wilson_95": [
+        0.838058948352751,
+        0.9942827784745831
+      ]
+    }
+  },
+  "note": "One row file re-judged at two commits (the A5 pair) and joined by position. A share is over comparable rows only (both sides parse_ok and engine_accepted); every other row is counted under not_comparable by its first reason and never enters a share. A6 (#755) changed the reply contract after A5, so a post-A6 reply that uses a turn-based duration or chain window is refused or unparseable at the A5 commits and is not comparable. The only before-row verdict keys read are balance_code, balance_dominant and condition_count; unmodeled is read from the after row, because balance_unmodeled does not exist at the before commit. This is a simulator-measurable result, not gameplay usefulness."
+}

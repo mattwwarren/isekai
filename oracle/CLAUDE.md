@@ -856,6 +856,19 @@ list appears twice, once per setting, on purpose.
   `damage_type` is required, so `typed_effect_count`, `typed_effect_types` and
   the report's typed rates leave it out, and its type is reported through its
   own facet, `shape:<verb>:<damage_type>`.
+- The evaluation's skill traits (RFC 0012 E1, #707) live in
+  `invention/evaluation_traits.py`, on the shared row predicates of
+  `invention/evaluation_stats.py` (a leaf, so `evaluation_report` can import
+  the traits without a cycle). The judge key `drawback_effect_count` counts the
+  effects `budget.is_drawback` calls a drawback, each validated as an `Effect`
+  first; it is `None` when any effect does not validate, and absent on a parse
+  failure. `aggregate()["traits"]` reports typed, conditioned, drawback and
+  unmodeled rates over the rows that passed each layer (unlike `typed_effects`,
+  which is over the rows each layer evaluated), plus `granted_in_play`, a proxy
+  stratum for implemented-or-reachable read off a play export's granted final
+  attempts, never the balanced stratum and `applicable: false` on a sweep.
+  `python -m isekai_oracle.invention.evaluation_traits compare BEFORE AFTER
+  --out FILE` compares one row file re-judged at two commits.
 - An evolution prompt renders a parent's shape whole in both states, its
   `damage_type` included (R6's edge); with the setting off a shape in the reply
   is still refused by the live client's schema check.
