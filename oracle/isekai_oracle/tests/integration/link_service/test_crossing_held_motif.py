@@ -7,13 +7,12 @@ Integration rather than unit because every step is a write:
 from __future__ import annotations
 
 import logging
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import credit_service, link_service, skill_service
@@ -48,17 +47,6 @@ class TestCrossingSkipsHeldMotif:
             return None
 
         monkeypatch.setattr(credit_service, "on_floor_entered", no_floor_entered)
-
-    @pytest.fixture
-    def enqueued(self, monkeypatch: pytest.MonkeyPatch) -> list[MotifCrossing]:
-        recorded: list[MotifCrossing] = []
-
-        async def record_enqueue(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
-            recorded.append(crossing)
-            return uuid4()
-
-        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
-        return recorded
 
     async def test_a_recorded_sequence_enqueues_every_crossing_when_nothing_is_held(
         self, session: AsyncSession, configured_engine: MotifEngine, enqueued: list[MotifCrossing]
