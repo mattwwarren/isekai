@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from isekai_oracle.core.config import INVENTION_JOB_BOUND_ENV, ConfigurationError
+from isekai_oracle.core.config import AUX_JOB_BOUND_ENV, INVENTION_JOB_BOUND_ENV, ConfigurationError
 from isekai_oracle.floors.fill import FloorMigrationRequiredError
 from isekai_oracle.main import (
     floor_migration_required_exception_handler,
@@ -270,6 +270,40 @@ class TestLifespanEvents:
         assert bound.levelno == logging.INFO
         assert "1840.0" in bound.getMessage()
         assert "ORACLE_OFFER_DEADLINE_S" not in bound.getMessage()
+
+    @pytest.mark.asyncio
+    async def test_lifespan_startup_logs_the_aux_job_bound_once(self) -> None:
+        """#873: backfill, mining and taunt's resolved bound on a line of its own, apart from invention's."""
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.invention_service.job_bound_s", return_value=1840.0),
+            patch("isekai_oracle.main.invention_service.aux_job_bound_s", return_value=935.0),
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            capture_logs(main_logger, logging.INFO) as records,
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+
+            async with lifespan(mock_app):
+                pass
+
+        (bound,) = [record for record in records if AUX_JOB_BOUND_ENV in record.getMessage()]
+        assert bound.levelno == logging.INFO
+        assert "935.0" in bound.getMessage()
+        assert INVENTION_JOB_BOUND_ENV not in bound.getMessage()
+        assert "1840.0" not in bound.getMessage()
+        (invention,) = [record for record in records if INVENTION_JOB_BOUND_ENV in record.getMessage()]
+        assert AUX_JOB_BOUND_ENV not in invention.getMessage()
 
     @pytest.mark.asyncio
     async def test_lifespan_startup_logs_the_model_queue_caps_once_after_the_bounds(self) -> None:

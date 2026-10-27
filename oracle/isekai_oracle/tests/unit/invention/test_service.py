@@ -111,6 +111,54 @@ class TestJobBound:
         assert service.job_bound_s() == explicit
 
 
+class TestAuxJobBound:
+    """#873: backfill, mining and taunt run one transport round, so their derived bound is one chain plus the margin."""
+
+    @pytest.fixture(autouse=True)
+    def _unset_bounds(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "aux_job_bound_s", None)
+        monkeypatch.setattr(settings, "invention_job_bound_s", None)
+
+    def test_the_derived_default_at_the_default_timeout_is_935_seconds(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 300.0)
+
+        assert service.aux_job_bound_s() == 935.0
+
+    @pytest.mark.parametrize("timeout", [45.0, 300.0, 600.0])
+    def test_the_derived_default_is_one_round_of_the_retry_policy_plus_a_margin(
+        self, monkeypatch: pytest.MonkeyPatch, timeout: float
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", timeout)
+
+        assert service.aux_job_bound_s() == 3 * timeout + 5 + 30
+
+    @pytest.mark.parametrize("timeout", [45.0, 300.0, 600.0])
+    def test_the_derived_default_outlasts_one_chain(self, monkeypatch: pytest.MonkeyPatch, timeout: float) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", timeout)
+        chain = service.MAX_ATTEMPTS * timeout + sum(service.BACKOFF_SECONDS)
+
+        assert service.aux_job_bound_s() > chain
+
+    def test_the_derived_default_follows_the_retry_constants(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 300.0)
+        monkeypatch.setattr(service, "BACKOFF_SECONDS", (2.0, 8.0))
+
+        assert service.aux_job_bound_s() == 900 + 10 + 30
+
+    @pytest.mark.parametrize("explicit", [300.0, 305.5, 5000.0])
+    def test_an_explicit_setting_wins(self, monkeypatch: pytest.MonkeyPatch, explicit: float) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 300.0)
+        monkeypatch.setattr(settings, "aux_job_bound_s", explicit)
+
+        assert service.aux_job_bound_s() == explicit
+
+    def test_the_invention_bound_is_unchanged(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 300.0)
+        monkeypatch.setattr(settings, "aux_job_bound_s", 400.0)
+
+        assert service.job_bound_s() == 1840.0
+
+
 class TestCompleteWithRetry:
     @pytest.mark.asyncio
     async def test_a_first_answer_is_one_attempt_and_no_backoff(self, monkeypatch: pytest.MonkeyPatch) -> None:

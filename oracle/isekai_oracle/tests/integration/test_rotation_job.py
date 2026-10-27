@@ -320,6 +320,10 @@ class TestAFailureKeepsNoMoves:
         assert job.error is not None
         assert "persona_job_bound_s" in job.error
         assert await _stored_moves(session_maker, world) is None
+        (call,) = await model_calls_for(session, job_id)
+        assert call.kind == ModelCallKind.ROTATION
+        assert call.outcome == ModelCallOutcome.TIMEOUT
+        assert call.attempt == 1
 
 
 class TestThePreconditions:

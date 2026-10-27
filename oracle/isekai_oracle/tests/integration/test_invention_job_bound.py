@@ -29,7 +29,7 @@ from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.invention import service
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import JobStatus
-from isekai_oracle.models.model_call import ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import (
     DRAIN_TIMEOUT_S,
     GATE_TIMEOUT_S,
@@ -92,8 +92,13 @@ async def test_a_call_held_past_the_bound_ends_the_job_failed(
     assert INVENTION_JOB_BOUND_ERROR_KEY in job.error
     assert job.attempts == client.calls == 1
     assert await _skill_count(session, actor) == 0
-    # A cancelled attempt writes no ``model_call`` row (the same gap ``generation_job_service._ask`` documents).
-    assert await model_calls_for(session, job_id) == []
+    # The attempt the bound cut is recorded as a ``timeout`` row (#873), with its real elapsed time.
+    (call,) = await model_calls_for(session, job_id)
+    assert call.kind == ModelCallKind.INVENTION
+    assert call.outcome == ModelCallOutcome.TIMEOUT
+    assert call.attempt == 1
+    assert call.response is None
+    assert call.latency_ms > 0.0
     (failed,) = logged_named(records, "invention_job_failed")
     assert INVENTION_JOB_BOUND_ERROR_KEY in logged_text(failed, "error")
     assert "invention_job_crashed" not in logged_events(records)
@@ -261,6 +266,8 @@ async def test_a_cancelled_job_stays_running_and_a_redrive_finishes_it(
 
     stranded = await _reload(session, job_id)
     assert stranded.status == JobStatus.RUNNING
+    # A task cancel is not the bound's: the cancelled attempt is never recorded (#873).
+    assert await model_calls_for(session, job_id) == []
     assert "invention_job_crashed" not in logged_events(records)
     assert "invention_job_failed" not in logged_events(records)
     assert service.model_call_semaphore().waiting == 0

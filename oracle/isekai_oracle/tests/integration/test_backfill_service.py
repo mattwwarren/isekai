@@ -23,7 +23,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import turn
@@ -39,7 +39,19 @@ from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.run_summary import floor_section
 from isekai_oracle.services import backfill_service, link_service
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for, prompt_system_and_user
+from isekai_oracle.tests.helpers.invention import (
+    DRAIN_TIMEOUT_S,
+    GATE_TIMEOUT_S,
+    WORLD_FLAVOR,
+    GatedClient,
+    StubClient,
+    _wait_until,
+    assert_both_slots_are_free,
+    hold_both_slots,
+    model_calls_for,
+    prompt_system_and_user,
+    release_and_drain,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, extra_log_fields, logged_events, logged_number, logged_text
 from isekai_oracle.tests.integration.support.floors import _stored_document
 from isekai_oracle.tests.integration.support.invention import persona_response
@@ -580,6 +592,84 @@ class TestModelCallCapIsShared:
         await task
         assert entered.is_set()
         assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+
+
+HELD_BOUND_S = 0.3
+"""The explicit aux bound the held-call test sets: short enough to wait out, long enough to be unmistakable."""
+
+QUEUED_BOUND_S = 1.0
+"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
+
+
+class TestJobBound:
+    """#873: a backfill's model call is bounded from slot acquisition by ``ISEKAI_AUX_JOB_BOUND_S``."""
+
+    @pytest.mark.asyncio
+    async def test_a_call_held_past_the_bound_fails_the_job(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "aux_job_bound_s", HELD_BOUND_S)
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        before = await _stored_document(session, world, FLOOR)
+        gated = GatedClient(persona_response(f"{dead.name} is gone."))
+        monkeypatch.setattr(backfill_service, "default_model_client", lambda: gated)
+
+        with capture_logs(backfill_service.LOGGER, level=logging.INFO) as records:
+            try:
+                job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+                await asyncio.wait_for(gated.entered.wait(), GATE_TIMEOUT_S)
+                await asyncio.wait_for(backfill_service.drain_jobs(), DRAIN_TIMEOUT_S)
+            finally:
+                await release_and_drain([gated], backfill_service.drain_jobs)
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.FAILED
+        assert job.error is not None
+        assert AUX_JOB_BOUND_ERROR_KEY in job.error
+        assert str(HELD_BOUND_S) in job.error
+        assert job.attempts == gated.calls == 1
+        (call,) = await model_calls_for(session, job_id)
+        assert call.kind is ModelCallKind.BACKFILL
+        assert call.backfill_job_id == job_id
+        assert call.outcome is ModelCallOutcome.TIMEOUT
+        assert call.response is None
+        assert "backfill_job_failed" in logged_events(records)
+        assert await _stored_document(session, world, FLOOR) == before
+        await assert_both_slots_are_free()
+
+    @pytest.mark.asyncio
+    async def test_time_queued_for_a_slot_does_not_count_against_the_bound(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A guard: the bound starts at slot acquisition, so a backfill waiting behind a full cap is not failed."""
+        monkeypatch.setattr(settings, "aux_job_bound_s", QUEUED_BOUND_S)
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        gated = GatedClient(persona_response(f"{dead.name} is gone."))
+        monkeypatch.setattr(backfill_service, "default_model_client", lambda: gated)
+        semaphore = invention_service.model_call_semaphore()
+
+        try:
+            async with hold_both_slots():
+                job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+                await _wait_until(lambda: semaphore.waiting == 1)
+                # A negative assertion needs elapsed time: three times the bound, spent queued.
+                await asyncio.sleep(QUEUED_BOUND_S * 3)
+
+                assert job_id is not None
+                assert (await _reload(session, job_id)).status != JobStatus.FAILED
+                assert gated.calls == 0
+        finally:
+            await release_and_drain([gated], backfill_service.drain_jobs)
+
+        done = await _reload(session, job_id)
+        assert done.status == JobStatus.GRANTED
+        assert done.error is None
+        assert gated.calls == 1
 
 
 async def _queued_job(session: AsyncSession, world: str, dead_persona_id: str) -> UUID:

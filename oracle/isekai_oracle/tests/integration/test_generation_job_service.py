@@ -373,9 +373,14 @@ class TestFailuresLeaveTheRecordedText:
         job = await reload_generation_job(session, job_id)
         assert job.status == JobStatus.FAILED
         assert job.error is not None
-        assert "persona_job_bound_s" in job.error
+        assert job.error == "no reply within persona_job_bound_s (0.05 s)"
         assert job.attempts == hanging.calls == 1
-        assert await model_calls_for(session, job_id) == []
+        # The attempt the bound cut is recorded (#873).
+        (call,) = await model_calls_for(session, job_id)
+        assert call.kind == ModelCallKind.PERSONA
+        assert call.outcome == ModelCallOutcome.TIMEOUT
+        assert call.attempt == 1
+        assert call.response is None
         assert await _stored_document(session, world, FLOOR) == before
         assert_job_fallback(records, JobStatus.FAILED)
 
