@@ -257,7 +257,7 @@ static func wall_rects_by_group(floor_root: Node2D) -> Dictionary:
 ## The node name `FloorBuilder._draw_walls` gives `room_id`'s `side` wall group,
 ## as the engine stores it (`:` is not a legal node-name character).
 static func wall_group_name(room_id: String, side: String) -> String:
-	return ("Wall:%s:%s" % [room_id.replace(":", "-"), side]).validate_node_name()
+	return FloorBuilder.wall_group_name(room_id, side)
 
 
 ## One file of `contract/fixtures/floor_openings/`, parsed, `{}` when unreadable.

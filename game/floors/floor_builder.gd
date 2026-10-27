@@ -118,6 +118,11 @@ static func corridor_group_name(a_id: String, b_id: String) -> String:
 	return ("Corridor:%s:%s" % [a_id, b_id]).replace(":", "-")
 
 
+## The node name for `room_id`'s `side` wall; `:` is not legal in a node name.
+static func wall_group_name(room_id: String, side: String) -> String:
+	return ("Wall:%s:%s" % [room_id.replace(":", "-"), side]).validate_node_name()
+
+
 ## The box a `body_px` body sweeps walking straight from `from` to `to`: the
 ## one formula the builder's walk check and the suites that audit it share, so
 ## the two cannot disagree on what a walk touches. Callers test it with
@@ -597,10 +602,9 @@ static func _draw_walls(
 		if not rects.has(room_id):
 			continue
 		var rect: Rect2 = rects[room_id]
-		var safe_id := room_id.replace(":", "-")
 		for side: String in SIDE_ORDER:
 			var group := Node2D.new()
-			group.name = "Wall:%s:%s" % [safe_id, side]
+			group.name = wall_group_name(room_id, side)
 			wall_layer.add_child(group)
 			var has_door: bool = wall_openings.has(_wall_opening_key(room_id, side))
 			for piece: Rect2 in _wall_pieces(rect, side, thickness, door if has_door else 0.0):
