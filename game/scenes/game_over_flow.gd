@@ -607,11 +607,7 @@ func _report_persona_death(actor: Actor) -> void:
 		and actor.disposition_kind() != Actor.DISPOSITION_HOSTILE
 	):
 		return
-	var killer := actor.last_killer_id
-	if killer.is_empty():
-		killer = (
-			actor.downed_by if is_player and not actor.downed_by.is_empty() else actor.actor_id
-		)
+	var killer := _attribution_id(actor)
 	_note_for_record(actor)
 	var payload := {
 		"actor": actor.actor_id,
@@ -656,14 +652,23 @@ func _note_for_record(actor: Actor) -> void:
 	record.note_kept(names)
 
 
+func _attribution_id(actor: Actor) -> String:
+	var attribution := actor.last_killer_id
+	if attribution.is_empty():
+		attribution = (
+			actor.downed_by
+			if actor is PlayerActor and not actor.downed_by.is_empty()
+			else actor.actor_id
+		)
+	return attribution
+
+
 ## A downed frame is a player's alone: only a player is ever downed (D-BRAVEST),
 ## and its downed frame has no other path to the oracle — the state RFC 0006
 ## built the whole bleed around. Not gated on `persona_id`, which is always
 ## empty on a player body. A hostile or NPC sends only its `death` frame.
 func _report_persona_downed(player: PlayerActor, downing_ordinal: int) -> void:
-	var downed_by := player.downed_by
-	if downed_by.is_empty():
-		downed_by = player.actor_id
+	var downed_by := _attribution_id(player)
 	(
 		EventSink
 		. submit_downed(
