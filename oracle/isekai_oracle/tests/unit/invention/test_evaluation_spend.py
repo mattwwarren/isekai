@@ -635,6 +635,20 @@ class TestMeasure:
         assert cell["calls_saved"]["status"] == "not_evaluable"
         assert "exactly 3 candidates" in cell["calls_saved"]["reason"]
 
+    def test_an_unexpected_value_error_in_replay_is_not_swallowed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def broken(*_args: object, **_kwargs: object) -> dict[str, Any]:
+            msg = "an implementation fault, not a malformed menu"
+            raise ValueError(msg)
+
+        monkeypatch.setattr(evaluation_spend, "fewer_candidates", broken)
+
+        with pytest.raises(ValueError, match="implementation fault"):
+            measure({"offer": _restamp(candidate_batch(0, "DDA"))})
+
+    def test_candidate_batch_refuses_motif_ids_that_do_not_match_its_codes(self) -> None:
+        with pytest.raises(ValueError, match="2 motif ids"):
+            candidate_batch(0, "DDA", motif_ids=("a", "b"))
+
     def test_a_play_export_is_read_by_created_at_and_final_attempt(self) -> None:
         stream = verdict_stream("mined:x", "DDA")
         rows: list[dict[str, Any]] = []

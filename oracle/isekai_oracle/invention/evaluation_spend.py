@@ -331,6 +331,10 @@ def _steer(rows: Sequence[Row]) -> Cell:
     return {"calls_saved": not_measurable, "grants_lost": dict(not_measurable), "detail": _ceilings(rows)}
 
 
+class MalformedMenuError(ValueError):
+    """The rows do not hold well-formed three-candidate offer menus (a recorded-data fault, not a code fault)."""
+
+
 def _menu_key(row: Row) -> str | None:
     batch = row.get("batch")
     if batch is not None and not isinstance(batch, bool):
@@ -348,11 +352,11 @@ def _menus(rows: Sequence[Row]) -> list[list[bool]]:
             grouped.setdefault(key, []).append(outcome(row) == GRANT)
     if not grouped:
         msg = "fewer_candidates: no offer menu in these rows (no row carries a batch or an offer_key)"
-        raise ValueError(msg)
+        raise MalformedMenuError(msg)
     for key, flags in grouped.items():
         if len(flags) != MENU_SIZE:
             msg = f"fewer_candidates: menu {key} has {len(flags)} candidates; every menu needs exactly 3 candidates"
-            raise ValueError(msg)
+            raise MalformedMenuError(msg)
     return list(grouped.values())
 
 
@@ -606,7 +610,7 @@ def _fewer_grid(prepared: Mapping[str, Sequence[Row]]) -> dict[str, dict[str, Ce
                     **fewer_candidates(rows, ADAPTIVE_K, adaptive_last=ADAPTIVE_LAST),
                 }
                 continue
-            except ValueError as exc:
+            except MalformedMenuError as exc:
                 reason = str(exc)
         status = _status(NOT_EVALUABLE, reason)
         per_arm[label] = {

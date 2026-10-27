@@ -199,8 +199,11 @@ def candidate_batch(batch: int, codes: str, motif_ids: Sequence[str] = MENU_MOTI
     The menu's candidates share ``batch`` and ``offer_key``, as the committed E1
     offer rows do (``offer:sweep:<seed>:<batch>``).
     """
-    if len(codes) != len(MENU_MOTIFS):
-        msg = f"candidate_batch: a menu has {len(MENU_MOTIFS)} candidates, got codes {codes!r}"
+    if len(codes) != len(MENU_MOTIFS) or len(motif_ids) != len(codes):
+        msg = (
+            f"candidate_batch: a menu has {len(MENU_MOTIFS)} candidates, "
+            f"got codes {codes!r} and {len(motif_ids)} motif ids"
+        )
         raise ValueError(msg)
     menu = {"batch": batch, "offer_key": f"offer:sweep:0:{batch:03d}"}
     return [
