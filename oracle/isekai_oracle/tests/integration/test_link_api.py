@@ -112,11 +112,6 @@ from isekai_oracle.tests.integration.test_taunt_service import LINE as TAUNT_LIN
 from isekai_oracle.tests.integration.test_taunt_service import TAUNT_FLOOR
 
 
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
-
-
 def _event_frame(seq: int, actor: str, t_ticks: int = 0) -> dict[str, Any]:
     event = make_event(actor=actor, verb=Verb.INTIMIDATE, t_ticks=t_ticks)
     return {"type": "event", "seq": seq, "payload": event.model_dump(mode="json", by_alias=True)}

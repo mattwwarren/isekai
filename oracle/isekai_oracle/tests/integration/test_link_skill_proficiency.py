@@ -75,11 +75,6 @@ CROSSING_ID = "skill:a-crossing"
 STEADY_ID = "skill:b-steady"
 
 
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
-
-
 async def _no_enqueue(_session: AsyncSession, _crossing: MotifCrossing) -> object:
     """Stand in for the invention job runner: a dodge crossing a motif is not what these tests pin."""
     return None

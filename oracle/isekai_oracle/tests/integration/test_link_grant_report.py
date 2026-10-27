@@ -71,11 +71,6 @@ CAP = link_service.MAX_DEGRADED_HELLOS
 
 
 @pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
-
-
-@pytest.fixture
 async def granted(actor: str, grant_skill: GrantSkillFactory) -> GrantedSkill:
     """One shipped-trigger grant owed to ``actor``."""
     return await grant_skill(actor, id=SKILL, motif_id=CROWD)

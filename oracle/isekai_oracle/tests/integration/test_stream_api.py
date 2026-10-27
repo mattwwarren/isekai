@@ -187,11 +187,6 @@ def open_stream(stream_app: FastAPI) -> Callable[..., SseStream]:
     return _open
 
 
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
-
-
 async def _wait_for_subscribers(actor: str, expected: int) -> None:
     """Poll rather than sleep a fixed span: the generator subscribes on its first pull.
 

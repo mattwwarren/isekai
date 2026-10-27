@@ -73,11 +73,6 @@ STALE_DOC: dict[str, Any] = {
 """A row the pre-S3 grammar stored (any string field) and the typed grammar no longer compiles."""
 
 
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
-
-
 def _skill_document(row: GrantedSkill) -> dict[str, Any]:
     """The skill exactly as a grant frame carried it before #781."""
     return Skill.model_validate(row.skill_json).model_dump(mode="json", by_alias=True)
