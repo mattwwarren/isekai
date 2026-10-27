@@ -20,6 +20,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from isekai_oracle.domain import social
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.models.invention_job import InventionJob
@@ -38,7 +39,6 @@ from isekai_oracle.tests.integration.support.invention import patch_accepting_ba
 pytestmark = pytest.mark.usefixtures("configured_engine")
 
 OFFER_ID = "offer:gate-1"
-BOSS_ACTOR = "enemy:boss"
 
 
 @pytest.fixture
@@ -135,12 +135,12 @@ class TestTheRefusalLogsOncePerKind:
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
             await _request(session, ENEMY_ACTOR, "offer:gate-a")
             await _request(session, OTHER_ENEMY_ACTOR, "offer:gate-b")
-            await _request(session, BOSS_ACTOR, "offer:gate-c")
+            await _request(session, social.BOSS_ACTOR_ID, "offer:gate-c")
 
         gated = _gated(records)
         assert [(logged_text(r, "source"), logged_text(r, "actor_kind"), logged_text(r, "actor")) for r in gated] == [
             (invention_gate.SOURCE_OFFER, "enemy", ENEMY_ACTOR),
-            (invention_gate.SOURCE_OFFER, "boss", BOSS_ACTOR),
+            (invention_gate.SOURCE_OFFER, "boss", social.BOSS_ACTOR_ID),
         ]
         for record in gated:
             assert logged_text(record, "reason") == invention_gate.REASON_ACTOR_KIND
