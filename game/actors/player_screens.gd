@@ -44,6 +44,10 @@ func downed_panel() -> DownedPanel:
 	return _player.get_node_or_null("DownedPanelLayer/DownedPanel") as DownedPanel
 
 
+func break_status() -> BreakStatus:
+	return _player.get_node_or_null("BreakStatusLayer/BreakStatus") as BreakStatus
+
+
 func teach_prompt() -> TeachPrompt:
 	return _player.get_node_or_null("TeachPromptLayer/TeachPrompt") as TeachPrompt
 

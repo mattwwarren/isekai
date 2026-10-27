@@ -201,6 +201,9 @@ properties/48/replication_mode = 1
 properties/49/path = NodePath(".:stat_modifiers")
 properties/49/spawn = true
 properties/49/replication_mode = 1
+properties/50/path = NodePath(".:will_break_cause")
+properties/50/spawn = true
+properties/50/replication_mode = 1
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
