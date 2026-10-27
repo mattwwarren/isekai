@@ -1399,15 +1399,41 @@ async def _retired_while_waiting(
     Only an offer candidate can be retired by anyone but itself (its offer was
     answered or capped), so every other job skips the read. A skipped candidate
     makes no call and writes no provenance row; its row stays ``declined`` with
-    no answer on it, and the slot passes on the moment the caller returns.
+    no answer on it (this task's claim marker is taken off), and the slot passes
+    on the moment the caller returns.
     """
     if offer_id is None or await _still_running(session, job_id):
         return False
+    await _clear_claim_marker(session, job_id)
     LOGGER.info(
         "invention_offer_candidate_skipped",
         extra=_job_context(job_id, actor, motif_id, 0) | {"offer_id": offer_id},
     )
     return True
+
+
+async def _clear_claim_marker(session: AsyncSession, job_id: UUID) -> None:
+    """Take the claim marker off a candidate that was retired while it waited for its slot.
+
+    ``decline_offer_candidates`` retires a ``running`` row without touching
+    ``response_json``, so the marker ``_mark_claim`` wrote would stay on a
+    ``declined`` row whose answer is, by contract, empty. Only a ``declined``
+    row holding the marker and nothing else is cleared, and the write is a
+    compare-and-swap on the value read, so a row that has since moved on, or
+    holds an answer, is left alone.
+    """
+    held = (await session.execute(select(InventionJob.response_json).where(col(InventionJob.id) == job_id))).scalar()
+    if isinstance(held, dict) and set(held) == {CLAIM_MARKER_KEY}:
+        await session.execute(
+            update(InventionJob)
+            .where(
+                col(InventionJob.id) == job_id,
+                col(InventionJob.status) == JobStatus.DECLINED,
+                InventionJob.response_json == held,
+            )
+            .values(response_json=None)
+        )
+    await session.commit()
 
 
 async def _still_running(session: AsyncSession, job_id: UUID) -> bool:
