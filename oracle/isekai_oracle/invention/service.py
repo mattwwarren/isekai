@@ -1199,8 +1199,8 @@ def aux_job_bound_transition_audit(
         details={
             "job_id": str(job_id),
             "kind": kind.value,
-            "prior_status": "running",
-            "next_status": "failed",
+            "prior_status": JobStatus.RUNNING.value,
+            "next_status": JobStatus.FAILED.value,
             "bound_name": AUX_JOB_BOUND_ERROR_KEY,
             "bound_s": bound,
             "attempt": attempts,
