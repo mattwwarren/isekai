@@ -21,10 +21,13 @@ from collections.abc import Callable
 from uuid import UUID
 
 import pytest
+from sqlalchemy import exc as sa_exc
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.invention import service
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import (
@@ -73,6 +76,15 @@ async def _assert_both_slots_are_free() -> None:
     assert semaphore.waiting == 0
 
 
+async def _transition_rows(session: AsyncSession, job_id: UUID) -> list[ActivityLog]:
+    result = await session.execute(
+        select(ActivityLog).where(
+            ActivityLog.resource_type == service.INVENTION_JOB_TRANSITION_RESOURCE, ActivityLog.resource_id == job_id
+        )
+    )
+    return list(result.scalars().all())
+
+
 async def test_a_call_held_past_the_bound_ends_the_job_failed(
     session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
 ) -> None:
@@ -100,6 +112,12 @@ async def test_a_call_held_past_the_bound_ends_the_job_failed(
     (failed,) = logged_named(records, "invention_job_failed")
     assert INVENTION_JOB_BOUND_ERROR_KEY in logged_text(failed, "error")
     assert "invention_job_crashed" not in logged_events(records)
+    # The timeout ends the job through the same audited transition as a crash: one row, reason == the row's error.
+    (audit,) = await _transition_rows(session, job_id)
+    assert audit.details["reason"] == job.error
+    assert audit.details["actor"] == actor
+    assert audit.details["prior_status"] == JobStatus.RUNNING.value
+    assert audit.details["next_status"] == JobStatus.FAILED.value
     await _assert_both_slots_are_free()
 
 
@@ -269,3 +287,69 @@ async def test_a_cancelled_job_stays_running_and_a_redrive_finishes_it(
 
     assert (await _reload(session, job_id)).status == JobStatus.GRANTED
     assert stub.calls == 1
+
+
+def _statement_error(cls: type[sa_exc.DBAPIError]) -> sa_exc.DBAPIError:
+    return cls("SELECT 1", {}, Exception("driver said no"))
+
+
+PERMANENT_DB_ERRORS = [
+    pytest.param(lambda: _statement_error(sa_exc.IntegrityError), id="integrity"),
+    pytest.param(lambda: _statement_error(sa_exc.ProgrammingError), id="programming"),
+    pytest.param(lambda: sa_exc.SQLAlchemyError("some orm failure"), id="base"),
+]
+TRANSIENT_DB_ERRORS = [
+    pytest.param(lambda: _statement_error(sa_exc.OperationalError), id="operational"),
+    pytest.param(lambda: _statement_error(sa_exc.InterfaceError), id="interface"),
+    pytest.param(lambda: sa_exc.DisconnectionError("connection gone"), id="disconnection"),
+    pytest.param(lambda: sa_exc.TimeoutError("pool exhausted"), id="pool-timeout"),
+    pytest.param(lambda: OSError("socket reset"), id="os-error"),
+]
+
+
+async def _run_with_judge_raising(
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    actor_factory: Callable[[], str],
+    make_error: Callable[[], Exception],
+) -> UUID:
+    monkeypatch.setattr(settings, "invention_job_bound_s", None)
+    _serve(monkeypatch, StubClient(valid_response()))
+
+    def raising_judge(*_args: object, **_kwargs: object) -> service._Outcome:
+        raise make_error()
+
+    monkeypatch.setattr(service, "_judge", raising_judge)
+    return await _run_one(session, actor=actor_factory())
+
+
+@pytest.mark.parametrize("make_error", PERMANENT_DB_ERRORS)
+async def test_a_permanent_database_error_after_the_claim_ends_the_row_failed(
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    actor_factory: Callable[[], str],
+    make_error: Callable[[], Exception],
+) -> None:
+    """``SQLAlchemyError`` is the base of integrity and programming errors too: only transient ones are redriven."""
+    job_id = await _run_with_judge_raising(session, monkeypatch, actor_factory, make_error)
+
+    job = await _reload(session, job_id)
+    assert job.status == JobStatus.FAILED
+    assert job.error is not None
+    assert "invention_job_crashed" in job.error
+    assert len(await _transition_rows(session, job_id)) == 1
+
+
+@pytest.mark.parametrize("make_error", TRANSIENT_DB_ERRORS)
+async def test_a_transient_infrastructure_error_after_the_claim_leaves_the_row_for_redrive(
+    session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    actor_factory: Callable[[], str],
+    make_error: Callable[[], Exception],
+) -> None:
+    job_id = await _run_with_judge_raising(session, monkeypatch, actor_factory, make_error)
+
+    job = await _reload(session, job_id)
+    assert job.status == JobStatus.RUNNING
+    assert job.error is None
+    assert await _transition_rows(session, job_id) == []

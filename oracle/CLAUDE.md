@@ -719,7 +719,9 @@ explicitly, it may not be under `ORACLE_MODEL_TIMEOUT_S`; `validate_config`
 refuses to start otherwise. Startup logs the resolved value once at INFO.
 
 - A call held past the bound ends the job `failed` with an `error` naming
-  `invention_job_bound_s`, logged once as `invention_job_failed`. The cancelled
+  `invention_job_bound_s`, logged once as `invention_job_failed`, and appends
+  one `invention_job_transition` activity audit (`running` to `failed`, reason
+  the row's `error`) in the same transaction, as a crash does. The cancelled
   attempt writes no `model_call` row (`RecordingModelClient` catches
   `Exception`, not `CancelledError`, the same gap `generation_job_service._ask`
   has); `attempts` counts it.
@@ -729,8 +731,10 @@ refuses to start otherwise. Startup logs the resolved value once at INFO.
   operator identity and reason are required by
   `invention.service.requeue_failed`, whose reset and audit commit together;
   scheduling happens only after that commit. A row already terminal is left
-  alone. Known retryable infrastructure failures stay `running` for the
-  redrive; unknown application failures fail closed. A failed terminal write
+  alone. Only transient infrastructure failures stay `running` for the redrive
+  (`OSError` and SQLAlchemy operational, interface, disconnection and
+  pool-timeout errors); permanent database errors such as integrity or
+  programming errors, and unknown application failures, fail closed. A failed terminal write
   is logged as `invention_job_crash_unrecorded`.
 - A cancelled task (the shutdown drain's abandonment) writes nothing and
   re-raises: its row stays `running` and the next boot's `redrive_unfinished`

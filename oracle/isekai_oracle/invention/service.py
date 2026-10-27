@@ -27,7 +27,8 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -85,17 +86,21 @@ JOB_BOUND_MARGIN_S = 30.0
 (``RecordingModelClient._record`` commits a row after each attempt) and scheduling,
 so the bound is never equal to the chain it must not cut."""
 
-CLAIM_TOKEN_KEY = "_claim_token"  # noqa: S105 - this is a JSON field name, not a credential
-"""The transient response marker that identifies the task which claimed a job."""
+CLAIM_MARKER_KEY = "_claim_token"
+"""The transient response field naming the task which claimed a job. The stored string predates the name."""
 
 INVENTION_JOB_TRANSITION_RESOURCE = "invention_job_transition"
 """Activity-log resource type for terminal crash transitions and operator recovery."""
 
-RETRYABLE_POST_CLAIM_ERRORS = (OSError, SQLAlchemyError)
-"""Known transient failures whose row is intentionally left for redrive.
+RETRYABLE_POST_CLAIM_ERRORS = (OSError, OperationalError, InterfaceError, DisconnectionError, PoolTimeoutError)
+"""Transient infrastructure failures whose row is intentionally left for redrive.
 
-Every other ordinary post-claim exception is terminalized: an unknown
-application failure must not silently strand a row in ``running``.
+``OSError`` and the database's connectivity faults: operational, interface,
+disconnection and pool-timeout errors. ``SQLAlchemyError`` itself is not here,
+because it is also the base of integrity, programming and statement errors,
+which a redrive would only repeat. Every other ordinary post-claim exception
+is terminalized: an unknown application failure must not silently strand a row
+in ``running``.
 """
 
 
@@ -460,8 +465,7 @@ async def requeue_failed(
             _transition_audit(
                 job_id,
                 actor=operator,
-                prior_status=JobStatus.FAILED,
-                next_status=JobStatus.QUEUED,
+                transition=(JobStatus.FAILED, JobStatus.QUEUED),
                 reason=reason,
             )
         )
@@ -553,8 +557,7 @@ async def _fail_unknown_motif(
             audit=_transition_audit(
                 job_id,
                 actor=actor or "",
-                prior_status=JobStatus.RUNNING,
-                next_status=JobStatus.FAILED,
+                transition=(JobStatus.RUNNING, JobStatus.FAILED),
                 reason=str(exc),
                 exception_class=type(exc).__name__,
             ),
@@ -608,8 +611,7 @@ async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception,
                 audit=_transition_audit(
                     job_id,
                     actor=actor,
-                    prior_status=JobStatus.RUNNING,
-                    next_status=JobStatus.FAILED,
+                    transition=(JobStatus.RUNNING, JobStatus.FAILED),
                     reason=reason,
                     exception_class=type(exc).__name__,
                 ),
@@ -626,16 +628,20 @@ async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception,
         LOGGER.info("invention_job_failed", extra={**get_logging_context(), "job_id": str(job_id), "error": reason})
 
 
-def _transition_audit(  # noqa: PLR0913 - audit details are deliberately explicit
+def _transition_audit(
     job_id: UUID,
     *,
     actor: str,
-    prior_status: JobStatus,
-    next_status: JobStatus,
+    transition: tuple[JobStatus, JobStatus],
     reason: str,
     exception_class: str | None = None,
 ) -> ActivityLog:
-    """Build the append-only audit row committed with its status transition."""
+    """Build the append-only audit row committed with its status transition.
+
+    ``transition`` is ``(prior_status, next_status)``: the two statuses move together
+    and ``requeue_failed`` does not start from ``running``, so neither has a default.
+    """
+    prior_status, next_status = transition
     details: dict[str, Any] = {
         "job_id": str(job_id),
         "actor": actor,
@@ -790,7 +796,22 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
-        judged = _JudgedJob(job_id=job_id, attempts=attempts, prompt_hash=prompt_hash, claim_token=claim_token)
+        # Only the job bound is audited: a per-attempt timeout inside ``complete_with_retry`` is also a
+        # builtin ``TimeoutError``, so the subclass is what tells the two apart.
+        bound_audit = (
+            _transition_audit(
+                job_id,
+                actor=actor,
+                transition=(JobStatus.RUNNING, JobStatus.FAILED),
+                reason=str(transport_error),
+                exception_class=type(transport_error).__name__,
+            )
+            if isinstance(transport_error, _JobBoundExceededError)
+            else None
+        )
+        judged = _JudgedJob(
+            job_id=job_id, attempts=attempts, prompt_hash=prompt_hash, claim_token=claim_token, audit=bound_audit
+        )
         claimed = await _terminate(session, judged, JobStatus.FAILED, error=str(transport_error))
         if claimed:
             LOGGER.info("invention_job_failed", extra=context | {"error": str(transport_error)})
@@ -846,7 +867,7 @@ def _mark_claim(job: InventionJob, claim: dict[str, str]) -> str:
     token = uuid4().hex
     claim["token"] = token
     job.status = JobStatus.RUNNING
-    job.response_json = {CLAIM_TOKEN_KEY: token}
+    job.response_json = {CLAIM_MARKER_KEY: token}
     return token
 
 
@@ -1044,6 +1065,10 @@ async def complete_with_provenance(
     return raw, attempts, transport_error
 
 
+class _JobBoundExceededError(TimeoutError):
+    """``_bounded_call``'s wall-clock bound elapsed. A subclass so ``_work`` can tell it from a per-attempt timeout."""
+
+
 async def _bounded_call(
     job_id: UUID,
     recorder: RecordingModelClient,
@@ -1074,7 +1099,7 @@ async def _bounded_call(
         return False, (
             None,
             recorder.attempts,
-            TimeoutError(f"no reply within {INVENTION_JOB_BOUND_ERROR_KEY} ({bound} s)"),
+            _JobBoundExceededError(f"no reply within {INVENTION_JOB_BOUND_ERROR_KEY} ({bound} s)"),
         )
 
 
@@ -1117,7 +1142,7 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
         .where(
             col(InventionJob.id) == judged.job_id,
             col(InventionJob.status) == JobStatus.RUNNING,
-            InventionJob.response_json == {CLAIM_TOKEN_KEY: judged.claim_token},
+            InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token},
         )
         .values(
             status=status,
@@ -1189,7 +1214,7 @@ async def _record_declined_straggler(session: AsyncSession, judged: _JudgedJob) 
         .where(
             col(InventionJob.id) == judged.job_id,
             col(InventionJob.status) == JobStatus.DECLINED,
-            InventionJob.response_json == {CLAIM_TOKEN_KEY: judged.claim_token},
+            InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token},
         )
         .values(
             attempts=judged.attempts,
@@ -1231,7 +1256,7 @@ async def _grant(
         col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status
     )
     if from_status is JobStatus.RUNNING:
-        statement = statement.where(InventionJob.response_json == {CLAIM_TOKEN_KEY: judged.claim_token})
+        statement = statement.where(InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token})
     result = await session.execute(
         statement.values(
             status=JobStatus.GRANTED,
