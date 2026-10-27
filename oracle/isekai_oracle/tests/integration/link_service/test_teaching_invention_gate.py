@@ -31,7 +31,13 @@ from isekai_oracle.invention.service import Teaching
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.services import invention_gate, link_service, teaching_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention_actors import ADMITTED_ACTORS, WIRE_REFUSED_ACTORS
+from isekai_oracle.tests.helpers.invention_actors import (
+    ADMITTED_ACTORS,
+    ENEMY_ACTOR,
+    OTHER_ENEMY_ACTOR,
+    WIRE_REFUSED_ACTORS,
+    WITHHELD_ACTOR_BY_KIND,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.link_service.conftest import _bravest_break
 from isekai_oracle.tests.integration.support.credit import _claims, committed_claim
@@ -48,15 +54,6 @@ pytestmark = pytest.mark.usefixtures("parked_invention_jobs")
 PERSONA_TARGET = "npc:persona:3:0"
 PERSONA_FLOOR = 3
 REFUSED_IDS = [actor for _, actor in WIRE_REFUSED_ACTORS]
-
-ENEMY, OTHER_ENEMY = "enemy:room:1:0:0", "enemy:room:2:0:0"
-ONE_OF_EACH_KIND = {
-    "enemy": ENEMY,
-    "miniboss": "enemy:miniboss:event:5:0",
-    "npc": "npc:persona:r1:0:0",
-    "unidentified": "actor:123",
-    "other": "Player:1",
-}
 
 CHORUS_DIVERGENT_KILLER = "player:"
 """The one id the Chorus guard (``has_body``, a ``player:`` prefix test) admits and the allowlist refuses.
@@ -155,7 +152,9 @@ class TestTheBravestPath:
     ) -> None:
         await floor_with_bravest(session, settings.world_id)
 
-        refused = await teaching_service.maybe_enqueue_teaching(session, _bravest_break(ENEMY, SocialBreakState.YIELD))
+        refused = await teaching_service.maybe_enqueue_teaching(
+            session, _bravest_break(ENEMY_ACTOR, SocialBreakState.YIELD)
+        )
         assert refused is None
         assert await _claims(session_maker) == 0
         admitted = await teaching_service.maybe_enqueue_teaching(
@@ -171,14 +170,14 @@ class TestTheBravestPath:
 class TestTheTeachingGateLogsOncePerKind:
     async def test_two_enemies_log_one_record(self, session: AsyncSession, taught: list[Teaching]) -> None:
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            await teaching_service.maybe_enqueue_teaching(session, _persona_break(ENEMY))
-            await teaching_service.maybe_enqueue_teaching(session, _persona_break(OTHER_ENEMY))
+            await teaching_service.maybe_enqueue_teaching(session, _persona_break(ENEMY_ACTOR))
+            await teaching_service.maybe_enqueue_teaching(session, _persona_break(OTHER_ENEMY_ACTOR))
 
         assert taught == []
         [gated] = _gated(records)
         assert gated.levelno == logging.INFO
         assert logged_text(gated, "source") == invention_gate.SOURCE_TEACHING
-        assert logged_text(gated, "actor") == ENEMY
+        assert logged_text(gated, "actor") == ENEMY_ACTOR
         assert gated.__dict__["motif_id"] is None
         assert gated.__dict__["score"] is None
         assert logged_text(gated, "actor_kind") == "enemy"
@@ -188,11 +187,11 @@ class TestTheTeachingGateLogsOncePerKind:
         self, session: AsyncSession, taught: list[Teaching]
     ) -> None:
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            for actor in [*ONE_OF_EACH_KIND.values(), "actor:456"]:
+            for actor in [*WITHHELD_ACTOR_BY_KIND.values(), "actor:456"]:
                 await teaching_service.maybe_enqueue_teaching(session, _persona_break(actor))
 
         assert taught == []
-        assert sorted(logged_text(gated, "actor_kind") for gated in _gated(records)) == sorted(ONE_OF_EACH_KIND)
+        assert sorted(logged_text(gated, "actor_kind") for gated in _gated(records)) == sorted(WITHHELD_ACTOR_BY_KIND)
 
     async def test_a_player_and_the_boss_log_nothing(self, session: AsyncSession, taught: list[Teaching]) -> None:
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
@@ -204,19 +203,21 @@ class TestTheTeachingGateLogsOncePerKind:
 
     async def test_a_reset_logs_the_kind_again(self, session: AsyncSession, taught: list[Teaching]) -> None:
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            await teaching_service.maybe_enqueue_teaching(session, _persona_break(ENEMY))
+            await teaching_service.maybe_enqueue_teaching(session, _persona_break(ENEMY_ACTOR))
             link_service.reset()
-            await teaching_service.maybe_enqueue_teaching(session, _persona_break(OTHER_ENEMY))
+            await teaching_service.maybe_enqueue_teaching(session, _persona_break(OTHER_ENEMY_ACTOR))
 
         assert taught == []
-        assert [logged_text(gated, "actor") for gated in _gated(records)] == [ENEMY, OTHER_ENEMY]
+        assert [logged_text(gated, "actor") for gated in _gated(records)] == [ENEMY_ACTOR, OTHER_ENEMY_ACTOR]
 
     async def test_the_teaching_log_is_independent_of_the_crossing_log(
         self, session: AsyncSession, taught: list[Teaching]
     ) -> None:
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            invention_gate.log_withheld_once(invention_gate.SOURCE_CROSSING, "enemy", ENEMY, "crowd_intimidate", 7.0)
-            await teaching_service.maybe_enqueue_teaching(session, _persona_break(ENEMY))
+            invention_gate.log_withheld_once(
+                invention_gate.SOURCE_CROSSING, "enemy", ENEMY_ACTOR, "crowd_intimidate", 7.0
+            )
+            await teaching_service.maybe_enqueue_teaching(session, _persona_break(ENEMY_ACTOR))
 
         assert taught == []
         assert [(logged_text(r, "source"), logged_text(r, "actor_kind")) for r in _gated(records)] == [
@@ -229,9 +230,11 @@ class TestOnlyARealTeachingBreakIsGated:
     @pytest.mark.parametrize(
         "event",
         [
-            pytest.param(_persona_break(ENEMY, ctx=make_ctx(floor=PERSONA_FLOOR)), id="no_social_break"),
-            pytest.param(_persona_break(ENEMY, verb=Verb.INTIMIDATE, target="player:1"), id="intimidating_the_player"),
-            pytest.param(_persona_break(ENEMY, outcome=Outcome.FAIL), id="a_failed_verb"),
+            pytest.param(_persona_break(ENEMY_ACTOR, ctx=make_ctx(floor=PERSONA_FLOOR)), id="no_social_break"),
+            pytest.param(
+                _persona_break(ENEMY_ACTOR, verb=Verb.INTIMIDATE, target="player:1"), id="intimidating_the_player"
+            ),
+            pytest.param(_persona_break(ENEMY_ACTOR, outcome=Outcome.FAIL), id="a_failed_verb"),
         ],
     )
     async def test_an_enemy_event_that_teaches_nothing_is_not_logged(
@@ -282,9 +285,9 @@ class TestEndToEnd:
         assert crowd_engine is not None
 
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            await link_service.ingest_events(session, [_persona_break(ENEMY), _persona_break("player:1")])
+            await link_service.ingest_events(session, [_persona_break(ENEMY_ACTOR), _persona_break("player:1")])
 
         assert [teaching.actor for teaching in taught] == ["player:1"]
         [gated] = _gated(records)
         assert logged_text(gated, "source") == invention_gate.SOURCE_TEACHING
-        assert logged_text(gated, "actor") == ENEMY
+        assert logged_text(gated, "actor") == ENEMY_ACTOR

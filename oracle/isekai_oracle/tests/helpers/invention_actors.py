@@ -15,10 +15,14 @@ from __future__ import annotations
 ADMITTED_ACTORS: tuple[str, ...] = ("player:1", "enemy:boss")
 """The two ids that may invent: a player body, and the boss exactly."""
 
+ENEMY_ACTOR = "enemy:room:1:0:0"
+OTHER_ENEMY_ACTOR = "enemy:room:2:0:0"
+"""Two distinct ordinary enemy ids for once-per-kind integration checks."""
+
 REFUSED_ACTORS: tuple[tuple[str, str], ...] = (
     ("unidentified", "actor:123"),
     ("miniboss", "enemy:miniboss:event:5:0"),
-    ("enemy", "enemy:room:1:0:0"),
+    ("enemy", ENEMY_ACTOR),
     ("enemy", "enemy:boss:2"),
     ("npc", "npc:persona:r1:0:0"),
     ("other", ""),
@@ -44,3 +48,9 @@ The integration suites parametrize over this one; only the pure predicate sees t
 
 WITHHELD_KINDS: tuple[str, ...] = tuple(dict.fromkeys(kind for kind, _ in REFUSED_ACTORS))
 """The five distinct withheld kinds, in table order: unidentified, miniboss, enemy, npc, other."""
+
+WITHHELD_ACTOR_BY_KIND: dict[str, str] = {
+    kind: next(actor for expected_kind, actor in WIRE_REFUSED_ACTORS if expected_kind == kind and actor.strip())
+    for kind in WITHHELD_KINDS
+}
+"""One representative non-empty id for each withheld kind, derived from ``REFUSED_ACTORS``."""

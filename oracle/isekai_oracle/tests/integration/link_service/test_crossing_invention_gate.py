@@ -23,7 +23,13 @@ from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import invention_gate, link_service, skill_service
 from isekai_oracle.services.link_service import LINK_CROSSING_SKIPPED_HELD
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention_actors import ADMITTED_ACTORS, WIRE_REFUSED_ACTORS
+from isekai_oracle.tests.helpers.invention_actors import (
+    ADMITTED_ACTORS,
+    ENEMY_ACTOR,
+    OTHER_ENEMY_ACTOR,
+    WIRE_REFUSED_ACTORS,
+    WITHHELD_ACTOR_BY_KIND,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
 from isekai_oracle.tests.integration.link_service.conftest import (
     CROWD,
@@ -37,15 +43,6 @@ from isekai_oracle.tests.integration.support.rows import claimed_count, proficie
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 REFUSED_IDS = [actor for _, actor in WIRE_REFUSED_ACTORS]
-
-ENEMY, OTHER_ENEMY = "enemy:room:1:0:0", "enemy:room:2:0:0"
-ONE_OF_EACH_KIND = {
-    "enemy": ENEMY,
-    "miniboss": "enemy:miniboss:event:5:0",
-    "npc": "npc:persona:r1:0:0",
-    "unidentified": "actor:123",
-    "other": "Player:1",
-}
 
 
 def _pairs(crossings: list[MotifCrossing]) -> list[tuple[str, str]]:
@@ -143,14 +140,14 @@ class TestTheGateLogsOncePerKind:
         assert crowd_engine is not None
 
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            await link_service.ingest_events(session, _crossing_run(ENEMY))
-            await link_service.ingest_events(session, _crossing_run(OTHER_ENEMY))
+            await link_service.ingest_events(session, _crossing_run(ENEMY_ACTOR))
+            await link_service.ingest_events(session, _crossing_run(OTHER_ENEMY_ACTOR))
 
         assert enqueued == []
         [gated] = _gated(records)
         assert gated.levelno == logging.INFO
         assert logged_text(gated, "source") == invention_gate.SOURCE_CROSSING
-        assert logged_text(gated, "actor") == ENEMY
+        assert logged_text(gated, "actor") == ENEMY_ACTOR
         assert logged_text(gated, "motif_id") == CROWD
         assert logged_number(gated, "score") > 0
         assert logged_text(gated, "actor_kind") == "enemy"
@@ -173,13 +170,13 @@ class TestTheGateLogsOncePerKind:
         self, session: AsyncSession, crowd_engine: MotifEngine, enqueued: list[MotifCrossing]
     ) -> None:
         assert crowd_engine is not None
-        batch = [event for actor in ONE_OF_EACH_KIND.values() for event in _crossing_run(actor)]
+        batch = [event for actor in WITHHELD_ACTOR_BY_KIND.values() for event in _crossing_run(actor)]
 
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
             await link_service.ingest_events(session, batch)
 
         assert enqueued == []
-        assert sorted(logged_text(gated, "actor_kind") for gated in _gated(records)) == sorted(ONE_OF_EACH_KIND)
+        assert sorted(logged_text(gated, "actor_kind") for gated in _gated(records)) == sorted(WITHHELD_ACTOR_BY_KIND)
 
     async def test_a_player_and_the_boss_log_nothing(
         self, session: AsyncSession, crowd_engine: MotifEngine, enqueued: list[MotifCrossing]
@@ -199,12 +196,12 @@ class TestTheGateLogsOncePerKind:
         assert crowd_engine is not None
 
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            await link_service.ingest_events(session, _crossing_run(ENEMY))
+            await link_service.ingest_events(session, _crossing_run(ENEMY_ACTOR))
             link_service.reset()
-            await link_service.ingest_events(session, _crossing_run(OTHER_ENEMY))
+            await link_service.ingest_events(session, _crossing_run(OTHER_ENEMY_ACTOR))
 
         assert enqueued == []
-        assert [logged_text(gated, "actor") for gated in _gated(records)] == [ENEMY, OTHER_ENEMY]
+        assert [logged_text(gated, "actor") for gated in _gated(records)] == [ENEMY_ACTOR, OTHER_ENEMY_ACTOR]
 
     async def test_a_refused_body_holding_the_motif_is_never_read_or_logged_as_held(
         self,
@@ -215,7 +212,7 @@ class TestTheGateLogsOncePerKind:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert crowd_engine is not None
-        await grant_skill(ENEMY, motif_id=CROWD)
+        await grant_skill(ENEMY_ACTOR, motif_id=CROWD)
         read_for: list[str] = []
         real_held = skill_service.held_motif_ids
 
@@ -229,7 +226,7 @@ class TestTheGateLogsOncePerKind:
             capture_logs(link_service.LOGGER, logging.INFO) as link_records,
             capture_logs(invention_gate.LOGGER, logging.INFO) as gate_records,
         ):
-            await link_service.ingest_events(session, _crossing_run(ENEMY))
+            await link_service.ingest_events(session, _crossing_run(ENEMY_ACTOR))
 
         assert enqueued == []
         assert read_for == []
@@ -244,7 +241,7 @@ class TestMixedAndRepeatedBatches:
         assert crowd_engine is not None
 
         with capture_logs(link_service.LOGGER, logging.INFO) as records:
-            await link_service.ingest_events(session, [*_crossing_run(ENEMY), *_crossing_run(actor)])
+            await link_service.ingest_events(session, [*_crossing_run(ENEMY_ACTOR), *_crossing_run(actor)])
 
         assert _pairs(enqueued) == [(actor, CROWD)]
         [ingested] = logged_named(records, "link_events_ingested")
@@ -256,7 +253,7 @@ class TestMixedAndRepeatedBatches:
     ) -> None:
         assert crowd_engine is not None
 
-        await link_service.ingest_events(session, [*_crossing_run(ENEMY), *_crossing_run("actor:123")])
+        await link_service.ingest_events(session, [*_crossing_run(ENEMY_ACTOR), *_crossing_run("actor:123")])
 
         assert enqueued == []
         assert _in_transaction(session) is False
@@ -267,7 +264,7 @@ class TestMixedAndRepeatedBatches:
         assert crowd_engine is not None
         later = [
             make_event(
-                actor=ENEMY,
+                actor=ENEMY_ACTOR,
                 verb=Verb.INTIMIDATE,
                 t_ticks=(HITS_TO_CROSS + index) * STEP_MS,
                 ctx=make_ctx(enemies_in_range=3),
@@ -276,7 +273,7 @@ class TestMixedAndRepeatedBatches:
         ]
 
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
-            await link_service.ingest_events(session, _crossing_run(ENEMY))
+            await link_service.ingest_events(session, _crossing_run(ENEMY_ACTOR))
             await link_service.ingest_events(session, later)
 
         assert enqueued == []
