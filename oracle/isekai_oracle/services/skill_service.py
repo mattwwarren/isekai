@@ -552,7 +552,7 @@ def _broadcast_death(death: DeathPayload, kept_rows: list[GrantedSkill]) -> None
 
 def _death_should_be_applied(death: DeathPayload) -> bool:
     """Only player deaths reach body mutation."""
-    return death.actor.startswith(social.PLAYER_ACTOR_PREFIX)
+    return social.is_player_actor(death.actor)
 
 
 async def _end_body_if_kept_nothing(session: AsyncSession, death: DeathPayload) -> BodyEnded | None:

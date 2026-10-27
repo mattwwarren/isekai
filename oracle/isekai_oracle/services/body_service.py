@@ -121,7 +121,7 @@ _NO_BODY = BodyState(ordinal=FIRST_ORDINAL, slots=DEFAULT_SLOTS, bested_bravest=
 
 def has_body(actor: str) -> bool:
     """Whether ``actor`` is a player, the only id space that has a body."""
-    return actor.startswith(social.PLAYER_ACTOR_PREFIX)
+    return social.is_player_actor(actor)
 
 
 def actor_ref(actor: str) -> str:
