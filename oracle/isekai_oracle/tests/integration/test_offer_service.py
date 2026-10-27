@@ -39,7 +39,6 @@ from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.invention.offer_progress import QUEUED, THINKING, VALIDATING, GenerationProgress
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
-from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import body_service, link_service, mining_service, offer_service, skill_service
@@ -67,6 +66,7 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.helpers.mining import mining_events
 from isekai_oracle.tests.helpers.motifs import frequency_document
+from isekai_oracle.tests.integration.support.invention import track_motif as _track
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
@@ -170,11 +170,6 @@ async def _land_after(offer_id: str, motif_id: str, *, after_s: float) -> None:
             .values(status=JobStatus.OFFERED, **_offered_fields(f"skill:{offer_id}:{motif_id}"))
         )
         await session.commit()
-
-
-async def _track(session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool = False) -> None:
-    session.add(MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed))
-    await session.commit()
 
 
 async def _credit(session: AsyncSession, actor: str, verb: Verb, use_count: float) -> None:
