@@ -2,33 +2,15 @@
 
 from __future__ import annotations
 
-from collections import deque
-
 import pytest
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.floors import curves, layout
+from isekai_oracle.tests.helpers.floor_edges import edge_offenders, reachable
 
 SEED = 20260905
 FLOORS = [0, 1, 5, 10, 12, 30]
 BOSS_FLOORS = [10, 20, 30]
-
-
-def _reachable(graph: layout.Layout) -> set[str]:
-    adjacency: dict[str, list[str]] = {room.id: [] for room in graph.rooms}
-    for left, right in graph.edges:
-        adjacency[left].append(right)
-        adjacency[right].append(left)
-
-    entry = next(room.id for room in graph.rooms if room.kind is RoomKind.ENTRY)
-    seen = {entry}
-    queue = deque([entry])
-    while queue:
-        for neighbour in adjacency[queue.popleft()]:
-            if neighbour not in seen:
-                seen.add(neighbour)
-                queue.append(neighbour)
-    return seen
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -55,8 +37,9 @@ def test_room_count_is_the_entry_plus_the_chamber_curve(floor: int) -> None:
 @pytest.mark.parametrize("floor", FLOORS)
 def test_every_room_is_reachable_from_the_entry(floor: int) -> None:
     graph = layout.generate_layout(floor, SEED)
+    entry = next(room.id for room in graph.rooms if room.kind is RoomKind.ENTRY)
 
-    assert _reachable(graph) == {room.id for room in graph.rooms}
+    assert reachable(entry, graph.edges) == {room.id for room in graph.rooms}
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -69,10 +52,8 @@ def test_edge_count_is_a_spanning_tree_plus_the_loop_curve(floor: int) -> None:
 @pytest.mark.parametrize("floor", FLOORS)
 def test_no_edge_is_duplicated_or_reflexive(floor: int) -> None:
     graph = layout.generate_layout(floor, SEED)
-    normalised = {tuple(sorted(edge)) for edge in graph.edges}
 
-    assert len(normalised) == len(graph.edges)
-    assert all(left != right for left, right in graph.edges)
+    assert edge_offenders([room.id for room in graph.rooms], graph.edges) == []
 
 
 @pytest.mark.parametrize("floor", FLOORS)

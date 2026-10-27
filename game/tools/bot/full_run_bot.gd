@@ -522,17 +522,20 @@ func _step_off_checkpoint(checkpoint_room: String) -> void:
 
 
 ## The room one hop from the checkpoint toward the entry, else any room that
-## shares an edge with it.
+## shares a drawn corridor with it.
 func _checkpoint_neighbour(checkpoint_room: String) -> String:
 	var floor_doc := _arena.floor_state.floor_doc
+	var corridor_paths := _arena.floor_state.corridor_paths
 	var route := FullRunPolicy.room_route(
-		floor_doc, _arena.floor_state.room_centers, checkpoint_room, _entry_room_id()
+		floor_doc,
+		_arena.floor_state.room_centers,
+		checkpoint_room,
+		_entry_room_id(),
+		corridor_paths
 	)
 	if route.size() >= 2:
 		return route[1]
-	for edge: Array in floor_doc.get("edges", []):
-		if edge.size() < 2:
-			continue
+	for edge: Array in FullRunPolicy.routed_edges(floor_doc, corridor_paths):
 		if String(edge[0]) == checkpoint_room:
 			return String(edge[1])
 		if String(edge[1]) == checkpoint_room:
@@ -616,7 +619,11 @@ func _set_route_to(target_room: String) -> void:
 	if start_room.is_empty():
 		start_room = _nearest_room_id(actor.global_position)
 	_route = FullRunPolicy.room_route(
-		_arena.floor_state.floor_doc, _arena.floor_state.room_centers, start_room, target_room
+		_arena.floor_state.floor_doc,
+		_arena.floor_state.room_centers,
+		start_room,
+		target_room,
+		_arena.floor_state.corridor_paths
 	)
 	_route_index = 0
 
