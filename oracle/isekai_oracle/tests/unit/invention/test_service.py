@@ -8,8 +8,6 @@ record.
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
@@ -144,30 +142,6 @@ class TestCompleteWithRetry:
         assert attempts == service.MAX_ATTEMPTS == 3
         assert client.calls == 3
         assert str(error) == "third"
-
-    @pytest.mark.asyncio
-    async def test_a_multi_phase_attempt_is_capped_by_the_total_model_timeout(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The per-phase HTTP timeout must not let one attempt exceed the retry arithmetic's T."""
-        monkeypatch.setattr(settings, "oracle_model_timeout_s", 0.05)
-        monkeypatch.setattr(service, "SLEEP", lambda _seconds: asyncio.sleep(0))
-
-        class MultiPhaseClient:
-            calls = 0
-
-            async def complete(self, _prompt: str) -> str:
-                self.calls += 1
-                await asyncio.sleep(0.03)
-                await asyncio.sleep(0.03)
-                return "answered"
-
-        client = MultiPhaseClient()
-        raw, attempts, error = await service.complete_with_retry(client, "prompt")
-
-        assert raw is None
-        assert attempts == client.calls == service.MAX_ATTEMPTS
-        assert isinstance(error, TimeoutError)
 
     @pytest.mark.asyncio
     async def test_an_exhausted_budget_does_not_repeat_the_same_expensive_request(

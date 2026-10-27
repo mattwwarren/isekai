@@ -23,7 +23,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.invention import service
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallOutcome
@@ -92,13 +92,13 @@ async def test_a_call_held_past_the_bound_ends_the_job_failed(
     job = await _reload(session, job_id)
     assert job.status == JobStatus.FAILED
     assert job.error is not None
-    assert "invention_job_bound_s" in job.error
+    assert INVENTION_JOB_BOUND_ERROR_KEY in job.error
     assert job.attempts == client.calls == 1
     assert await _skill_count(session, actor) == 0
     # A cancelled attempt writes no ``model_call`` row (the same gap ``generation_job_service._ask`` documents).
     assert await model_calls_for(session, job_id) == []
     (failed,) = logged_named(records, "invention_job_failed")
-    assert "invention_job_bound_s" in logged_text(failed, "error")
+    assert INVENTION_JOB_BOUND_ERROR_KEY in logged_text(failed, "error")
     assert "invention_job_crashed" not in logged_events(records)
     await _assert_both_slots_are_free()
 

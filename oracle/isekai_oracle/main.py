@@ -47,7 +47,7 @@ from sqlalchemy import text
 from isekai_oracle.api.admin import router as admin_internal_router
 from isekai_oracle.api.admin import webhooks_router as admin_webhooks_router
 from isekai_oracle.api.routes import router as api_router
-from isekai_oracle.core.config import ConfigurationError, settings
+from isekai_oracle.core.config import INVENTION_JOB_BOUND_ENV, ConfigurationError, settings
 from isekai_oracle.core.logging import LoggingMiddleware, configure_logging
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
@@ -181,8 +181,9 @@ def _log_startup_settings() -> None:
         settings.oracle_offer_deadline_s,
     )
     logger.info(
-        "Invention job bound: ISEKAI_INVENTION_JOB_BOUND_S=%s (from slot acquisition; unset derives it from "
+        "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "
         "ORACLE_MODEL_TIMEOUT_S)",
+        INVENTION_JOB_BOUND_ENV,
         invention_service.job_bound_s(),
     )
     # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard

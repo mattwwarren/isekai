@@ -707,10 +707,11 @@ D-RETURN), and flipping back to `enforce` does not undo it.
 
 `ISEKAI_INVENTION_JOB_BOUND_S` is optional (#861): the wall-clock seconds an
 invention job may spend in its model call, retries and the malformed re-ask
-included, counted from the moment it holds one of the two shared model-call
-slots (`invention.service._bounded_call`). Time queued for a slot is not
-counted: a claimed job is `running` while it waits, and the queue is unbounded
-here (#860 owns it). Unset, `invention.service.job_bound_s()` derives it from
+included, counted after it holds one of the two shared model-call slots and
+passes the retirement re-check (`invention.service._bounded_call`). Time queued
+for a slot, and that re-check, are not counted: a claimed job is `running` while
+it waits, and the queue is unbounded here (#860 owns it). Unset,
+`invention.service.job_bound_s()` derives it from
 `ORACLE_MODEL_TIMEOUT_S` (`T`) as `2 * (3 * T + 5) + 30`, two rounds of the
 retry policy's attempts plus their backoff plus a margin: 1840 s at the 300 s
 default, so a raised timeout cannot leave a bound that cuts a valid retry. Set
@@ -722,10 +723,13 @@ refuses to start otherwise. Startup logs the resolved value once at INFO.
   attempt writes no `model_call` row (`RecordingModelClient` catches
   `Exception`, not `CancelledError`, the same gap `generation_job_service._ask`
   has); `attempts` counts it.
-- A task that raised after its claim ends its row `failed` too
-  (`_fail_crashed_job`, a compare-and-swap on `running`, so a row already
-  terminal is left alone); if that write fails, `invention_job_crash_unrecorded`
-  is logged and the row stays `running` for the redrive.
+- A known permanent application error after the claim ends its row `failed`
+  (`_fail_crashed_job`, a compare-and-swap on `running`) and appends an
+  activity audit containing the transition and reason. An operator can use
+  `invention.service.requeue_failed` after fixing the cause; a row already
+  terminal is left alone. Retryable infrastructure or unknown failures stay
+  `running` for the redrive; a failed terminal write is logged as
+  `invention_job_crash_unrecorded`.
 - A cancelled task (the shutdown drain's abandonment) writes nothing and
   re-raises: its row stays `running` and the next boot's `redrive_unfinished`
   recovers it (D-TEMPLATE).

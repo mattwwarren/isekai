@@ -22,17 +22,19 @@ import dataclasses
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Provenance, Skill
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
@@ -53,6 +55,7 @@ from isekai_oracle.invention.model_calls import (
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.invention.parse import parse_skill_document
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     UNFINISHED_STATUSES,
@@ -85,9 +88,23 @@ so the bound is never equal to the chain it must not cut."""
 CLAIM_TOKEN_KEY = "_claim_token"  # noqa: S105 - this is a JSON field name, not a credential
 """The transient response marker that identifies the task which claimed a job."""
 
+INVENTION_JOB_TRANSITION_RESOURCE = "invention_job_transition"
+"""Activity-log resource type for terminal crash transitions and operator recovery."""
+
+PERMANENT_POST_CLAIM_ERRORS = (LookupError, RuntimeError, TypeError, ValueError)
+"""Application failures known not to improve on an automatic retry.
+
+Database, timeout, and operating-system failures are deliberately absent: they
+remain ``running`` so the existing startup redrive can recover them. Unknown
+exception types fail closed rather than being terminalized by default.
+"""
+
+RETRYABLE_POST_CLAIM_ERRORS = (OSError, SQLAlchemyError)
+"""Known transient failures whose row is intentionally left for redrive."""
+
 
 def job_bound_s() -> float:
-    """Wall-clock seconds an invention job may spend in its model call once it holds a slot (#861).
+    """Wall-clock seconds an invention job may spend in its model call after the retirement re-check (#861).
 
     ``ISEKAI_INVENTION_JOB_BOUND_S`` when set. Otherwise derived from the model
     timeout ``T`` so that raising the timeout cannot leave a bound that cuts a
@@ -414,6 +431,28 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
     return len(job_ids)
 
 
+async def requeue_failed(session: AsyncSession, job_id: UUID, model_client: ModelClient | None = None) -> bool:
+    """Explicitly requeue one audited failed job for operator recovery.
+
+    This is separate from startup redrive: ordinary boots recover only
+    unfinished rows, while an operator can deliberately retry a terminalized
+    permanent failure after fixing its cause.
+    """
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id) == job_id, col(InventionJob.status) == JobStatus.FAILED)
+        .values(status=JobStatus.QUEUED, error=None, attempts=0, response_json=None)
+        .returning(InventionJob.id)
+    )
+    requeued = result.scalar_one_or_none()
+    await session.commit()
+    if requeued is None:
+        return False
+    _schedule(job_id, model_client)
+    LOGGER.info("invention_job_requeued", extra={**get_logging_context(), "job_id": str(job_id)})
+    return True
+
+
 async def drain_jobs() -> None:
     """Wait for every scheduled job to finish. For shutdown, and for tests that assert on one."""
     while _BACKGROUND_JOBS:
@@ -440,8 +479,10 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
     ``redrive_unfinished`` re-ran it into the same refusal. Anything that
     helper raises still lands in the crash handler below.
 
-    The crash handler ends the row ``failed`` too (``_fail_crashed_job``, #861),
-    so a task that raised after its claim no longer leaves ``running`` behind.
+    The crash handler ends the row ``failed`` only for a known permanent
+    application error (``_fail_crashed_job``, #861), with an activity audit and
+    an explicit ``requeue_failed`` recovery path. Retryable infrastructure
+    failures leave ``running`` for the next boot's redrive.
     A cancelled task (the shutdown drain's abandonment) writes nothing and
     re-raises: its row stays ``running`` for the next boot's redrive.
     """
@@ -490,6 +531,12 @@ async def _fail_unknown_motif(
         error=str(exc),
     )
     if claimed:
+        try:
+            await _record_transition_audit(session, job_id, actor or "", exc, str(exc))
+        except Exception:
+            LOGGER.exception("invention_job_audit_unrecorded", extra={**get_logging_context(), "job_id": str(job_id)})
+            with contextlib.suppress(Exception):
+                await session.rollback()
         LOGGER.info("invention_job_failed", extra=context | {"error": str(exc)})
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
@@ -497,28 +544,35 @@ async def _fail_unknown_motif(
 
 
 async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception, *, claim_token: str | None) -> None:
-    """End the row of a task that raised after its claim ``failed``, best-effort (#861).
+    """End a known-permanent post-claim failure ``failed``, best-effort (#861).
 
-    Through the crash handler alone the row stayed ``running`` until the next
-    boot's redrive, which re-ran a poison row at every boot. ``_terminate`` is
-    a compare-and-swap on ``running`` in a commit of its own, so this is a
-    no-op, and logs nothing more, when the row is already terminal, was never
-    claimed, or was reset and re-claimed by a redrive. ``attempts`` is 0: the
-    handler cannot know the recorder's count, a ``running`` row's ``attempts``
-    is already 0, and the ``model_call`` rows hold the truth. The reason names
-    the exception class only; the full traceback is in ``invention_job_crashed``
-    and model-authored text must not reach ``error`` through a message. The
-    ``invention_job_failed`` line carries ``job_id`` and ``error`` alone, as
-    ``invention_job_crashed`` does, and is correlated to it by ``job_id``: the
-    actor and motif are not at hand here. A write that itself raises is logged
-    and the row stays ``running`` for the redrive. ``CancelledError`` is not an
-    ``Exception``, so a cancelled task never reaches here (the shutdown drain's
-    abandonment stays recoverable by the next boot).
+    Retryable infrastructure failures and unknown exception types are left
+    ``running`` for ``redrive_unfinished``. A permanent transition is audited
+    in the existing append-only activity log with the actor, before/after
+    statuses, timestamp, exception class, and reason. ``_terminate`` is a
+    compare-and-swap, so this is a no-op when the row is already terminal or a
+    redrive reclaimed it. ``CancelledError`` is not an ``Exception``, so a
+    cancelled task never reaches here.
     """
-    if claim_token is None:
+    if claim_token is None or not isinstance(exc, PERMANENT_POST_CLAIM_ERRORS):
+        if claim_token is not None:
+            LOGGER.warning(
+                "invention_job_retryable",
+                extra={
+                    **get_logging_context(),
+                    "job_id": str(job_id),
+                    "exception_class": type(exc).__name__,
+                    "known_retryable": isinstance(exc, RETRYABLE_POST_CLAIM_ERRORS),
+                },
+            )
         return
     reason = f"invention job crashed after its claim ({type(exc).__name__}); see invention_job_crashed"
     try:
+        actor = (
+            await session.execute(select(InventionJob.actor).where(col(InventionJob.id) == job_id))
+        ).scalar_one_or_none()
+        if actor is None:
+            return
         claimed = await _terminate(
             session,
             _JudgedJob(job_id=job_id, attempts=0, claim_token=claim_token),
@@ -531,7 +585,37 @@ async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception,
             await session.rollback()
         return
     if claimed:
+        try:
+            await _record_transition_audit(session, job_id, actor, exc, reason)
+        except Exception:
+            LOGGER.exception("invention_job_audit_unrecorded", extra={**get_logging_context(), "job_id": str(job_id)})
+            with contextlib.suppress(Exception):
+                await session.rollback()
         LOGGER.info("invention_job_failed", extra={**get_logging_context(), "job_id": str(job_id), "error": reason})
+
+
+async def _record_transition_audit(
+    session: AsyncSession, job_id: UUID, actor: str, exc: Exception, reason: str
+) -> None:
+    """Append the durable audit for a terminal post-claim failure."""
+    session.add(
+        ActivityLog(
+            id=uuid4(),
+            action=ActivityAction.UPDATE,
+            resource_type=INVENTION_JOB_TRANSITION_RESOURCE,
+            resource_id=job_id,
+            details={
+                "job_id": str(job_id),
+                "actor": actor,
+                "prior_status": JobStatus.RUNNING.value,
+                "next_status": JobStatus.FAILED.value,
+                "timestamp": datetime.now(UTC).isoformat(),
+                "exception_class": type(exc).__name__,
+                "reason": reason,
+            },
+        )
+    )
+    await session.commit()
 
 
 async def _release_refused_motif(session: AsyncSession, motif_id: str, context: dict[str, Any]) -> None:
@@ -610,9 +694,9 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     ``UnknownMotifError`` out of here, after the claim and before any model
     call; ``run_job`` ends that job ``failed`` (#726).
 
-    The model call is bounded by ``job_bound_s`` from the moment the job holds
-    its slot (``_bounded_call``, #861); time queued for a slot, with the row
-    already ``running``, is not counted.
+    The model call is bounded by ``job_bound_s`` after the job holds its slot
+    and passes the retirement re-check (``_bounded_call``, #861); time queued
+    for a slot, with the row already ``running``, is not counted.
     """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status != JobStatus.QUEUED:
@@ -865,12 +949,7 @@ def _judge(
 
 
 async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
-    """Up to ``MAX_ATTEMPTS`` total-deadline calls, backing off between them.
-
-    Each call is bounded on the total wall clock by ``ORACLE_MODEL_TIMEOUT_S``;
-    the live client's HTTP timeout is per phase, so the outer deadline is what
-    makes the retry arithmetic a real bound rather than an estimate. Only
-    transport failures are retried.
+    """Up to ``MAX_ATTEMPTS`` calls, backing off between them. Only transport failures are retried.
 
     Public since C4, alongside ``model_call_semaphore``: a backfill call fails
     the same three ways a skill call does, and a second copy of this policy
@@ -879,7 +958,7 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            return await asyncio.wait_for(client.complete(prompt), settings.oracle_model_timeout_s), attempt, None
+            return await client.complete(prompt), attempt, None
         except ModelOutputError as exc:
             return None, attempt, exc
         # Broad on purpose: every way a transport can fail is retryable, and
@@ -924,9 +1003,10 @@ async def complete_with_provenance(
 async def _bounded_call(recorder: RecordingModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
     """``complete_with_provenance`` under the job bound; a timeout is the ``raw is None`` outcome (#861).
 
-    Called with the model-call slot already held, so only the time the model
-    has the slot counts against the bound: queueing behind other calls is not
-    the model hanging (#860 bounds the queue). A timeout cancels the in-flight
+    Called after the model-call slot is held and the retirement re-check has
+    passed, so only the model-call time counts against the bound: queueing
+    behind other calls, and that re-check, are not the model hanging (#860
+    bounds the queue). A timeout cancels the in-flight
     attempt, which writes no ``model_call`` row (``RecordingModelClient``
     catches ``Exception``, not ``CancelledError``); the job row's ``error``
     carries the reason and ``attempts`` counts the cancelled attempt. A
@@ -938,7 +1018,7 @@ async def _bounded_call(recorder: RecordingModelClient, prompt: str) -> tuple[st
         # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
         return await asyncio.wait_for(complete_with_provenance(recorder, prompt), bound)
     except TimeoutError:
-        return None, recorder.attempts, TimeoutError(f"no reply within invention_job_bound_s ({bound} s)")
+        return None, recorder.attempts, TimeoutError(f"no reply within {INVENTION_JOB_BOUND_ERROR_KEY} ({bound} s)")
 
 
 @dataclasses.dataclass(frozen=True)

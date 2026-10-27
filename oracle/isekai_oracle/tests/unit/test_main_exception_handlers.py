@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from isekai_oracle.core.config import ConfigurationError
+from isekai_oracle.core.config import INVENTION_JOB_BOUND_ENV, ConfigurationError
 from isekai_oracle.floors.fill import FloorMigrationRequiredError
 from isekai_oracle.main import (
     floor_migration_required_exception_handler,
@@ -266,7 +266,7 @@ class TestLifespanEvents:
             async with lifespan(mock_app):
                 pass
 
-        (bound,) = [record for record in records if "ISEKAI_INVENTION_JOB_BOUND_S" in record.getMessage()]
+        (bound,) = [record for record in records if INVENTION_JOB_BOUND_ENV in record.getMessage()]
         assert bound.levelno == logging.INFO
         assert "1840.0" in bound.getMessage()
         assert "ORACLE_OFFER_DEADLINE_S" not in bound.getMessage()
