@@ -41,6 +41,11 @@ ENEMY_ACTOR_PREFIX = "enemy:"
 """Mirrors ``game/floors/floor_spawner.gd``'s own: hostile bodies are ``enemy:<...>``."""
 
 
+def is_player_actor(actor: str) -> bool:
+    """True when ``actor`` is a player body. A positive prefix test: an unknown prefix is a non-player (#860)."""
+    return actor.startswith(PLAYER_ACTOR_PREFIX)
+
+
 def learns_by_watching(actor: str) -> bool:
     """True when ``actor`` folds an event it merely watched into its own windows.
 

@@ -24,10 +24,18 @@ from isekai_oracle.core.config import settings
 
 
 class SlotPriority(IntEnum):
-    """Which class a waiter asks to be admitted in. Lower is admitted first."""
+    """Which class a waiter asks to be admitted in.
+
+    ``OFFER`` is a player's level-up offer candidate. ``DEFAULT`` is every other
+    model call (mining, persona, account, a player's own invention, ...), which
+    ages: past the window it outranks live offers. ``BACKGROUND`` is non-player
+    invention work (#860), which never ages, so a live offer always beats it
+    however long it has waited.
+    """
 
     OFFER = 0
     DEFAULT = 1
+    BACKGROUND = 2
 
 
 _RANK_AGED_DEFAULT = 0
@@ -44,7 +52,10 @@ class _Waiter:
     offer: bool
     """A live offer: asked for ``OFFER`` and not demoted. Cleared by ``demote``."""
     aging: bool
-    """A native ``DEFAULT`` waiter, which outranks live offers once it has waited the window."""
+    """A native ``DEFAULT`` waiter, which outranks live offers once it has waited the window.
+
+    ``BACKGROUND`` and ``OFFER`` waiters never age (#860).
+    """
 
 
 class PrioritySemaphore:
@@ -58,7 +69,8 @@ class PrioritySemaphore:
     slot across ``complete_with_provenance``'s retries, so one call can outlast
     the offer window (``ORACLE_OFFER_DEADLINE_S``, default 55 s). The
     offer-first guarantee holds only against default waiters younger than the
-    window.
+    window, and against ``BACKGROUND`` waiters (non-player invention work,
+    #860) of any age: those never age into rank 0.
 
     The window is how long an offer waiter outranks default work, and how long
     default work waits before it outranks fresh offers. It is the same setting
@@ -82,8 +94,10 @@ class PrioritySemaphore:
       gain after an ``exhausted`` answer.
     - 1, live offer: an ``OFFER`` waiter that has waited less than the window
       and has not been demoted.
-    - 2, default: a fresh ``DEFAULT`` waiter, and an ``OFFER`` waiter that has
-      waited the window or was demoted. A demoted offer keeps its arrival order.
+    - 2, default: a fresh ``DEFAULT`` waiter, every ``BACKGROUND`` waiter
+      whatever its age, and an ``OFFER`` waiter that has waited the window or
+      was demoted. A demoted offer keeps its arrival order, and a
+      ``BACKGROUND`` waiter ties with a fresh ``DEFAULT`` one by arrival.
 
     ``demote(keys)`` drops matching offer waiters to rank 2 at once, for an
     offer that was answered or retired: its candidates no longer have anyone
@@ -131,8 +145,9 @@ class PrioritySemaphore:
         """Blocked waiters by the class the next hand-over would rank them in, not the one they asked for.
 
         ``OFFER`` counts live offers (rank 1); ``DEFAULT`` counts every other
-        blocked waiter, so the two always sum to ``waiting``. An offer that has
-        waited the window is reported as ``DEFAULT`` before any hand-over
+        blocked waiter, ``BACKGROUND`` ones included, so the two always sum to
+        ``waiting``; asking for ``BACKGROUND`` counts the same as ``DEFAULT``.
+        An offer that has waited the window is reported as ``DEFAULT`` before any hand-over
         notices, because that is how it will be ranked.
         """
         now = self._clock()
@@ -146,14 +161,13 @@ class PrioritySemaphore:
             self._free -= 1
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        is_offer = priority is SlotPriority.OFFER
         waiter = _Waiter(
             future=future,
             key=key,
             enqueued=self._clock(),
             seq=next(self._seq),
-            offer=is_offer,
-            aging=not is_offer,
+            offer=priority is SlotPriority.OFFER,
+            aging=priority is SlotPriority.DEFAULT,
         )
         self._waiters.append(waiter)
         try:

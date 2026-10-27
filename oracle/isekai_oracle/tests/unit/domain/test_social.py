@@ -91,6 +91,17 @@ class TestPlayerActorPrefix:
         assert social.PLAYER_ACTOR_PREFIX == "player:"
 
 
+class TestIsPlayerActor:
+    """A positive prefix test: any actor outside the player id space is a non-player (#860)."""
+
+    def test_a_player_body_is_a_player(self) -> None:
+        assert social.is_player_actor("player:1") is True
+
+    @pytest.mark.parametrize("actor", ["npc:persona:1:0", "enemy:boss", "enemy:miniboss:ev-1", "persona:1:0", ""])
+    def test_every_other_id_space_is_not(self, actor: str) -> None:
+        assert social.is_player_actor(actor) is False
+
+
 class TestPersonaIdFromActor:
     def test_it_strips_the_npc_prefix_from_a_persona_backed_actor(self) -> None:
         assert social.persona_id_from_actor("npc:persona:3:1") == "persona:3:1"
