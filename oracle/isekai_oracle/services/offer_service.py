@@ -38,6 +38,7 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
+from isekai_oracle.domain import social
 from isekai_oracle.invention import offer_progress
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
@@ -52,7 +53,13 @@ from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.motifs.selection import select_candidates
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, motif_tracker_service, skill_service
+from isekai_oracle.services import (
+    credit_service,
+    invention_gate,
+    link_service,
+    motif_tracker_service,
+    skill_service,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -109,8 +116,29 @@ async def drain_offers() -> None:
         await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
 
 
+def _refuses_non_player(actor: str, offer_id: str) -> bool:
+    """True, after answering it, when ``actor`` may not ask for a level-up offer (#879).
+
+    Only ``player:<peer>`` levels up (``social.offer_withheld_kind``). The
+    refusal is logged once per kind (``invention_gate``, source ``offer``) and
+    answered with the empty, exhausted offer the game already releases and
+    falls back to canned upgrades on, so it never waits out its listening
+    window. No candidate is built, no job enqueued, no collection started.
+    """
+    kind = social.offer_withheld_kind(actor)
+    if kind is None:
+        return False
+    invention_gate.log_withheld_once(invention_gate.SOURCE_OFFER, kind, actor, None)
+    link_service.mark_offer_ready(offer_id, [], actor=actor, exhausted=True)
+    return True
+
+
 async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_id: str, prefetch: bool) -> None:
     """Invent up to ``TOP_K_MOTIFS`` candidates for ``offer_id``, then collect them in the background.
+
+    A player is the only actor served (#879). Any other actor is refused before
+    the first read and answered exhausted (``_refuses_non_player``), so this
+    boundary does not depend on the sender being trusted.
 
     Safe to repeat. A second request for an ``offer_id`` that already has rows
     re-collects those rows rather than inventing a second set, which is what
@@ -119,15 +147,18 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     resolved (``GRANTED``/``DECLINED``) is a true no-op -- the menu is closed,
     so there is nothing left to collect or deliver.
     """
+    if _refuses_non_player(actor, offer_id):
+        return
     existing = await _candidate_jobs(session, offer_id)
     if any(job.status in _RESOLVED_STATUSES for job in existing):
         return
     job_ids: list[UUID] = [job.id for job in existing]
     if not existing:
         client = invention_service.default_model_client(request_options=SKILL_MODEL_OPTIONS)
-        # #860: a non-player's candidate may be shed (logged and audited by the
-        # producer). It is left out of the offer; if all are, the offer answers
-        # exhausted through the ordinary empty-collection path.
+        # Defence in depth: the actor is a player here (#879), whose jobs are never
+        # shed (#860). Were one shed anyway (logged and audited by the producer),
+        # it is left out of the offer; if all are, the offer answers exhausted
+        # through the ordinary empty-collection path.
         for crossing in await _candidate_crossings(session, actor, offer_id):
             try:
                 job_ids.append(await invention_service.enqueue(session, crossing, client))
