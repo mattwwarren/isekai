@@ -180,6 +180,15 @@ def _log_startup_settings() -> None:
         settings.oracle_model_timeout_s,
         settings.oracle_offer_deadline_s,
     )
+    # #860. A line of its own: the bounds line above is found by its offer-deadline token, which this one never names.
+    logger.info(
+        "Model queue caps (per process): ORACLE_MAX_BACKGROUND_JOBS=%s ORACLE_MAX_JOBS_PER_ACTOR=%s "
+        "ORACLE_MAX_JOBS_PER_CROSSING=%s; non-player invention jobs only, player: jobs are never shed; "
+        "a shed job is logged as invention_job_shed and leaves an activity_log row",
+        settings.oracle_max_background_jobs,
+        settings.oracle_max_jobs_per_actor,
+        settings.oracle_max_jobs_per_crossing,
+    )
     # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard
     # (RFC 0012 A2, A3, A7). One line for every producer gate, spawn last.
     logger.info(

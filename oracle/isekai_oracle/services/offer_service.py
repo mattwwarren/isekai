@@ -40,6 +40,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import offer_progress
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
@@ -121,14 +122,17 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     existing = await _candidate_jobs(session, offer_id)
     if any(job.status in _RESOLVED_STATUSES for job in existing):
         return
-    if existing:
-        job_ids = [job.id for job in existing]
-    else:
+    job_ids: list[UUID] = [job.id for job in existing]
+    if not existing:
         client = invention_service.default_model_client(request_options=SKILL_MODEL_OPTIONS)
-        job_ids = [
-            await invention_service.enqueue(session, crossing, client)
-            for crossing in await _candidate_crossings(session, actor, offer_id)
-        ]
+        # #860: a non-player's candidate may be shed (logged and audited by the
+        # producer). It is left out of the offer; if all are, the offer answers
+        # exhausted through the ordinary empty-collection path.
+        for crossing in await _candidate_crossings(session, actor, offer_id):
+            try:
+                job_ids.append(await invention_service.enqueue(session, crossing, client))
+            except JobShedError:
+                continue
 
     LOGGER.info(
         "offer_requested",
