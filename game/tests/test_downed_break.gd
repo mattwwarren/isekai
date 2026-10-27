@@ -35,6 +35,25 @@ func _record_downed(payload: Dictionary) -> void:
 	_downed_frames.append(payload)
 
 
+## Params so the next downing empties will and the roll always hijacks, on a
+## ceiling roomy enough that `_check_downed_afford_or_die` does not kill the body.
+func _empty_will_on_next_downing() -> void:
+	var params := _player.downed_panel_params
+	params.downing_break_hijack_chance = 1.0
+	params.downing_will_cost_base = _player.will_max
+	params.downing_will_cost_cap = _player.will_max
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
+
+
+func _assert_ordinary_downed_panel() -> void:
+	assert_str(_player.will_break_state).is_empty()
+	assert_bool(_player.is_dead).is_false()
+	assert_bool(_player.is_downed).is_true()
+	_player.screens.downed_panel()._process(0.0)
+	assert_bool(_player.screens.downed_panel().visible).is_true()
+
+
 # --- Resolver/params unit tests (pure functions, no arena needed) ----------
 
 
@@ -200,6 +219,28 @@ func test_a_downing_that_empties_will_and_always_hijacks_drives_the_body_instead
 		. override_failure_message("the downed panel stayed open on a hijacked body")
 		. is_false()
 	)
+
+
+## #871 (D-RATCHET, D-SOCIAL): a downing from the body's own mana self-bleed has
+## no downer but itself, so a hijack roll has nothing to follow. It falls through
+## to the ordinary downed panel instead of leaving a break with a null target.
+func test_a_self_bleed_downing_that_empties_will_never_hijacks() -> void:
+	_empty_will_on_next_downing()
+
+	_player.take_damage(1.0e6, _player.actor_id)
+
+	_assert_ordinary_downed_panel()
+
+
+## #871: the ownerless variant of the self-bleed case, on a fresh body (a second
+## blow on a downed body is a no-op). An empty `downed_by` is also "no other
+## downer".
+func test_an_ownerless_downing_that_empties_will_never_hijacks() -> void:
+	_empty_will_on_next_downing()
+
+	_player.take_damage(1.0e6, "")
+
+	_assert_ordinary_downed_panel()
 
 
 ## Settled P2's `is_opponent_of` fix: a hijacked body standing at
