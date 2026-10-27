@@ -61,6 +61,24 @@ class TestModelConfiguration:
         with pytest.raises(ValidationError):
             Settings()
 
+    def test_the_invention_job_bound_is_unset_by_default(self) -> None:
+        """#861: unset means derived from the model timeout at use, so the field itself holds no number."""
+        assert Settings.model_fields["invention_job_bound_s"].default is None
+
+    def test_the_invention_job_bound_is_read_from_its_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ISEKAI_INVENTION_JOB_BOUND_S", "45.5")
+
+        assert Settings().invention_job_bound_s == 45.5
+
+    @pytest.mark.parametrize("bound", ["0", "-1"])
+    def test_an_invention_job_bound_that_is_not_positive_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, bound: str
+    ) -> None:
+        monkeypatch.setenv("ISEKAI_INVENTION_JOB_BOUND_S", bound)
+
+        with pytest.raises(ValidationError):
+            Settings()
+
     def test_rotation_moves_default_off(self, test_settings_factory: Callable[..., Settings]) -> None:
         """RFC 0010 A5: the rotation grammar's producer stays off until the operator turns it on."""
         settings = test_settings_factory()
@@ -683,6 +701,34 @@ class TestValidateConfig:
 
         with pytest.raises(ConfigurationError, match="ORACLE_OFFER_DEADLINE_S"):
             Settings().validate_config()
+
+    def test_an_invention_job_bound_under_the_model_timeout_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """#861: an explicit bound must cover at least one model call, and the message names both settings."""
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "300")
+        monkeypatch.setenv("ISEKAI_INVENTION_JOB_BOUND_S", "299.5")
+
+        with pytest.raises(ConfigurationError, match="ISEKAI_INVENTION_JOB_BOUND_S") as exc_info:
+            Settings().validate_config()
+
+        message = str(exc_info.value)
+        assert "ORACLE_MODEL_TIMEOUT_S" in message
+        assert "299.5" in message
+        assert "300.0" in message
+
+    def test_an_invention_job_bound_equal_to_the_model_timeout_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "300")
+        monkeypatch.setenv("ISEKAI_INVENTION_JOB_BOUND_S", "300")
+
+        Settings().validate_config()
+
+    def test_an_unset_invention_job_bound_ignores_a_long_model_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The derived default follows the timeout, so there is nothing to check and nothing to warn about."""
+        monkeypatch.delenv("ISEKAI_INVENTION_JOB_BOUND_S", raising=False)
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "600")
+
+        warnings = Settings().validate_config()
+
+        assert not any("ISEKAI_INVENTION_JOB_BOUND_S" in warning for warning in warnings)
 
     def test_typed_effects_in_recorded_mode_refuses_to_start(
         self, test_settings_factory: Callable[..., Settings]

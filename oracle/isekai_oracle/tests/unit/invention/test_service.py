@@ -20,6 +20,7 @@ from isekai_oracle.invention.client import (
     ModelOutputError,
     RecordedModelClient,
 )
+from isekai_oracle.invention.model_calls import MALFORMED_RETRY_ROUNDS
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.services import backfill_service, mining_service
 from isekai_oracle.tests.helpers.invention import StubClient, _record_sleeps, make_crossing, verdict
@@ -61,6 +62,52 @@ class TestHarsherVerdict:
         dominant, harmful = verdict(DOMINANT, 0.30), verdict(HARMFUL, -0.90)
 
         assert service.harsher_verdict(dominant, harmful) is harmful
+
+
+class TestJobBound:
+    """#861: the unset bound is derived from the model timeout, so a raised timeout cannot cut a valid retry."""
+
+    @pytest.fixture(autouse=True)
+    def _unset_bound(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "invention_job_bound_s", None)
+
+    def test_the_derived_default_at_the_default_timeout_is_1840_seconds(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 300.0)
+
+        assert service.job_bound_s() == 1840.0
+
+    @pytest.mark.parametrize(("timeout", "expected"), [(45.0, 310.0), (300.0, 1840.0), (600.0, 3640.0)])
+    def test_the_derived_default_is_two_rounds_of_the_retry_policy_plus_a_margin(
+        self, monkeypatch: pytest.MonkeyPatch, timeout: float, expected: float
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", timeout)
+
+        assert service.job_bound_s() == 2 * (3 * timeout + 5) + 30
+        assert service.job_bound_s() == expected
+
+    @pytest.mark.parametrize("timeout", [45.0, 300.0, 600.0])
+    def test_the_derived_default_outlasts_the_longest_legitimate_chain(
+        self, monkeypatch: pytest.MonkeyPatch, timeout: float
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", timeout)
+        longest_chain = (1 + MALFORMED_RETRY_ROUNDS) * (service.MAX_ATTEMPTS * timeout + sum(service.BACKOFF_SECONDS))
+
+        assert service.job_bound_s() > longest_chain
+
+    def test_the_derived_default_follows_the_retry_constants(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 300.0)
+        monkeypatch.setattr(service, "BACKOFF_SECONDS", (2.0, 8.0))
+
+        assert service.job_bound_s() == 2 * (900 + 10) + 30
+
+    @pytest.mark.parametrize("explicit", [300.0, 305.5, 5000.0])
+    def test_an_explicit_setting_wins_even_below_the_derived_value(
+        self, monkeypatch: pytest.MonkeyPatch, explicit: float
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_timeout_s", 300.0)
+        monkeypatch.setattr(settings, "invention_job_bound_s", explicit)
+
+        assert service.job_bound_s() == explicit
 
 
 class TestCompleteWithRetry:

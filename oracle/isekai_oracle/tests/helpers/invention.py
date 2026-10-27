@@ -646,6 +646,9 @@ MINING_WORLD = "mining-world"
 GATE_TIMEOUT_S = 10.0
 """How long a test waits for a parked call to be entered before failing, not a bound under test."""
 
+DRAIN_TIMEOUT_S = 5.0
+"""How long a test waits for ``drain_jobs`` to see a job end before failing, not a bound under test."""
+
 JUDGE_HOLD_TIMEOUT_S = 30.0
 """The backstop on ``hold_judge``'s wait, so a failed test cannot park an executor thread forever."""
 

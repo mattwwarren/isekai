@@ -1,0 +1,230 @@
+"""An invention job's model call is bounded from slot acquisition, and a crashed job's row ends ``failed`` (#861).
+
+The five ``running`` rows the ticket saw were not leaked: they waited for one of
+the two shared model-call slots with the row already ``running``. So the bound
+counts from the moment a job holds a slot (time queued is #860's), a call held
+past it ends the job ``failed``, and a task that raised after its claim no
+longer leaves ``running`` behind. A cancelled task (the shutdown drain) still
+writes nothing, so the next boot's ``redrive_unfinished`` recovers it.
+
+Rows are awaited through ``drain_jobs`` under ``asyncio.wait_for`` and then
+reloaded: ``_wait_until`` polls a synchronous predicate, so it can watch
+in-memory state (the semaphore) but not a database row. No test hits a model
+(D-LLM): ``StubClient`` and ``GatedClient`` only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from uuid import UUID
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from isekai_oracle.core.config import settings
+from isekai_oracle.invention import service
+from isekai_oracle.models.invention_job import JobStatus
+from isekai_oracle.models.model_call import ModelCallOutcome
+from isekai_oracle.tests.helpers.invention import (
+    DRAIN_TIMEOUT_S,
+    GATE_TIMEOUT_S,
+    GatedClient,
+    StubClient,
+    _release_all,
+    _reload,
+    _run_one,
+    _serve,
+    _serve_mining,
+    _skill_count,
+    _wait_until,
+    make_crossing,
+    model_calls_for,
+    park_two_slots,
+    valid_response,
+)
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
+from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
+
+SERVICE_LOGGER = logging.getLogger(service.__name__)
+
+HELD_BOUND_S = 0.3
+"""The explicit bound the held-call tests set: short enough to wait out, long enough to be unmistakable."""
+
+
+async def _release_and_drain(*clients: GatedClient) -> None:
+    """Open every gate and let the jobs finish; cancel what a failed test left hung so no task outlives it."""
+    for client in clients:
+        client.release()
+    try:
+        await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
+    except TimeoutError:
+        for task in tuple(service._BACKGROUND_JOBS):
+            task.cancel()
+        await service.drain_jobs()
+
+
+async def _assert_both_slots_are_free() -> None:
+    """Take both shared slots through the public API: this hangs, and so times out, if either leaked."""
+    semaphore = service.model_call_semaphore()
+    async with asyncio.timeout(2), semaphore.slot(), semaphore.slot():
+        pass
+    assert semaphore.waiting == 0
+
+
+async def test_a_call_held_past_the_bound_ends_the_job_failed(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
+) -> None:
+    monkeypatch.setattr(settings, "invention_job_bound_s", HELD_BOUND_S)
+    patch_accepting_balance(monkeypatch)
+    client = _serve(monkeypatch, GatedClient(valid_response()))
+    actor = actor_factory()
+
+    with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
+        try:
+            job_id = await service.enqueue(session, make_crossing(actor=actor))
+            await asyncio.wait_for(client.entered.wait(), GATE_TIMEOUT_S)
+            await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
+        finally:
+            await _release_and_drain(client)
+
+    job = await _reload(session, job_id)
+    assert job.status == JobStatus.FAILED
+    assert job.error is not None
+    assert "invention_job_bound_s" in job.error
+    assert job.attempts == client.calls == 1
+    assert await _skill_count(session, actor) == 0
+    # A cancelled attempt writes no ``model_call`` row (the same gap ``generation_job_service._ask`` documents).
+    assert await model_calls_for(session, job_id) == []
+    (failed,) = logged_named(records, "invention_job_failed")
+    assert "invention_job_bound_s" in logged_text(failed, "error")
+    assert "invention_job_crashed" not in logged_events(records)
+    await _assert_both_slots_are_free()
+
+
+@pytest.mark.usefixtures("configured_engine")
+async def test_time_queued_for_a_slot_does_not_count_against_the_bound(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
+) -> None:
+    """A guard: the bound starts at slot acquisition, so a job waiting behind a backlog is not failed for it."""
+    monkeypatch.setattr(settings, "invention_job_bound_s", HELD_BOUND_S)
+    patch_accepting_balance(monkeypatch)
+    arrivals: list[str] = []
+    mining = _serve_mining(monkeypatch, arrivals, count=2)
+    stub = _serve(monkeypatch, StubClient(valid_response()))
+    semaphore = service.model_call_semaphore()
+
+    try:
+        await park_two_slots(session, mining, actor_factory)
+        job_id = await service.enqueue(session, make_crossing(actor=actor_factory()))
+        await _wait_until(lambda: semaphore.waiting == 1)
+        # A negative assertion needs elapsed time: three times the bound, spent queued.
+        await asyncio.sleep(HELD_BOUND_S * 3)
+
+        queued = await _reload(session, job_id)
+        assert queued.status == JobStatus.RUNNING
+        assert queued.error is None
+        assert stub.calls == 0
+
+        await _release_all(mining)
+        await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
+    finally:
+        await _release_all(mining)
+
+    done = await _reload(session, job_id)
+    assert done.status == JobStatus.GRANTED
+    assert done.error is None
+    assert stub.calls == 1
+
+
+async def test_a_crash_after_the_claim_ends_the_row_failed(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
+) -> None:
+    monkeypatch.setattr(settings, "invention_job_bound_s", None)
+    _serve(monkeypatch, StubClient(valid_response()))
+
+    def exploding_judge(*_args: object, **_kwargs: object) -> service._Outcome:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(service, "_judge", exploding_judge)
+    actor = actor_factory()
+
+    with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
+        job_id = await _run_one(session, actor=actor)
+
+    job = await _reload(session, job_id)
+    assert job.status == JobStatus.FAILED
+    assert job.error is not None
+    assert "RuntimeError" in job.error
+    assert "invention_job_crashed" in job.error
+    # The crash write cannot know the recorder's count; the ``model_call`` rows hold the truth.
+    assert job.attempts == 0
+    assert len(logged_named(records, "invention_job_crashed")) == 1
+    assert len(logged_named(records, "invention_job_failed")) == 1
+    assert await _skill_count(session, actor) == 0
+    (call,) = await model_calls_for(session, job_id)
+    assert call.outcome == ModelCallOutcome.OK
+
+
+async def test_a_crash_after_the_terminal_write_leaves_the_terminal_row_alone(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
+) -> None:
+    """A guard: the crash write is a compare-and-swap on ``running``, so it cannot overwrite a landed grant."""
+    monkeypatch.setattr(settings, "invention_job_bound_s", None)
+    patch_accepting_balance(monkeypatch)
+    _serve(monkeypatch, StubClient(valid_response()))
+
+    def exploding_log(*_args: object, **_kwargs: object) -> None:
+        msg = "boom after the grant"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(service, "_log_balance_gate_recorded", exploding_log)
+    actor = actor_factory()
+
+    with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
+        job_id = await _run_one(session, actor=actor)
+
+    job = await _reload(session, job_id)
+    assert job.status == JobStatus.GRANTED
+    assert job.error is None
+    assert job.skill_id is not None
+    assert await _skill_count(session, actor) == 1
+    assert len(logged_named(records, "invention_job_crashed")) == 1
+    assert "invention_job_failed" not in logged_events(records)
+
+
+async def test_a_cancelled_job_stays_running_and_a_redrive_finishes_it(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch, actor_factory: Callable[[], str]
+) -> None:
+    """A guard: cancellation (the shutdown drain) writes nothing, so the next boot's redrive recovers the row."""
+    monkeypatch.setattr(settings, "invention_job_bound_s", None)
+    patch_accepting_balance(monkeypatch)
+    gated = _serve(monkeypatch, GatedClient(valid_response()))
+    job_id: UUID
+
+    with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
+        try:
+            job_id = await service.enqueue(session, make_crossing(actor=actor_factory()))
+            await asyncio.wait_for(gated.entered.wait(), GATE_TIMEOUT_S)
+            (task,) = tuple(service._BACKGROUND_JOBS)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            await _release_and_drain(gated)
+
+    stranded = await _reload(session, job_id)
+    assert stranded.status == JobStatus.RUNNING
+    assert "invention_job_crashed" not in logged_events(records)
+    assert "invention_job_failed" not in logged_events(records)
+    assert service.model_call_semaphore().waiting == 0
+    await _assert_both_slots_are_free()
+
+    stub = _serve(monkeypatch, StubClient(valid_response()))
+    assert await service.redrive_unfinished(session) == 1
+    await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
+
+    assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+    assert stub.calls == 1
