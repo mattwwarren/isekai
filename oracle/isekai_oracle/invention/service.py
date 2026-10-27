@@ -77,6 +77,31 @@ configurable: C2 tuned these to 1s/4s for a local model that answers in tens of
 seconds. The malformed round waits neither -- see ``invention/model_calls.py``
 for why the two retry loops have different policies."""
 
+JOB_BOUND_MARGIN_S = 30.0
+"""Slack added to the derived job bound. It absorbs the per-attempt provenance write
+(``RecordingModelClient._record`` commits a row after each attempt) and scheduling,
+so the bound is never equal to the chain it must not cut."""
+
+
+def job_bound_s() -> float:
+    """Wall-clock seconds an invention job may spend in its model call once it holds a slot (#861).
+
+    ``ISEKAI_INVENTION_JOB_BOUND_S`` when set. Otherwise derived from the model
+    timeout ``T`` so that raising the timeout cannot leave a bound that cuts a
+    valid retry: one round is ``MAX_ATTEMPTS`` calls of at most ``T`` each plus
+    the backoff between them, ``complete_with_provenance`` may run
+    ``1 + MALFORMED_RETRY_ROUNDS`` rounds (no backoff between rounds), and the
+    margin goes on top. ``2 * (3 * T + 5) + 30`` at the shipped constants: 1840 s
+    at ``T = 300``. It is resolved here and not in ``core/config.py`` because
+    the constants live here and config cannot import this module.
+    """
+    explicit = settings.invention_job_bound_s
+    if explicit is not None:
+        return explicit
+    chain = MAX_ATTEMPTS * settings.oracle_model_timeout_s + sum(BACKOFF_SECONDS)
+    return (1 + MALFORMED_RETRY_ROUNDS) * chain + JOB_BOUND_MARGIN_S
+
+
 MAX_INVENTION_JOBS_IN_FLIGHT = 2
 """How many jobs may be inside a model call at once, process-wide.
 
@@ -99,6 +124,10 @@ waiter outranks a live offer. A call is not preempted and holds its slot across
 ``complete_with_provenance``'s retries, so one call can outlast the offer
 window. The offer-first guarantee holds only against default waiters younger
 than the window.
+
+The queue for these slots is unbounded here: a job waits, ``running``, for as
+long as the jobs ahead of it take (#860 owns that). Only the call itself is
+bounded, from slot acquisition, by ``job_bound_s`` (#861).
 """
 
 MIN_BALANCE_TIER = 1
@@ -407,6 +436,11 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
     handler alone the row stayed ``running``, and every boot's
     ``redrive_unfinished`` re-ran it into the same refusal. Anything that
     helper raises still lands in the crash handler below.
+
+    The crash handler ends the row ``failed`` too (``_fail_crashed_job``, #861),
+    so a task that raised after its claim no longer leaves ``running`` behind.
+    A cancelled task (the shutdown drain's abandonment) writes nothing and
+    re-raises: its row stays ``running`` for the next boot's redrive.
     """
     async with db_session.async_session_maker() as session:
         try:
@@ -414,10 +448,11 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
                 await _work(session, job_id, model_client)
             except UnknownMotifError as exc:
                 await _fail_unknown_motif(session, job_id, exc)
-        except Exception:
+        except Exception as exc:
             LOGGER.exception("invention_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
             with contextlib.suppress(Exception):
                 await session.rollback()
+            await _fail_crashed_job(session, job_id, exc)
         finally:
             # Every exit, a failed claim commit included. A task that bailed at
             # the claim never owned the job, so this ignores it.
@@ -448,6 +483,37 @@ async def _fail_unknown_motif(session: AsyncSession, job_id: UUID, exc: UnknownM
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
     await _release_refused_motif(session, exc.motif_id, context)
+
+
+async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception) -> None:
+    """End the row of a task that raised after its claim ``failed``, best-effort (#861).
+
+    Through the crash handler alone the row stayed ``running`` until the next
+    boot's redrive, which re-ran a poison row at every boot. ``_terminate`` is
+    a compare-and-swap on ``running`` in a commit of its own, so this is a
+    no-op, and logs nothing more, when the row is already terminal, was never
+    claimed, or was reset and re-claimed by a redrive. ``attempts`` is 0: the
+    handler cannot know the recorder's count, a ``running`` row's ``attempts``
+    is already 0, and the ``model_call`` rows hold the truth. The reason names
+    the exception class only; the full traceback is in ``invention_job_crashed``
+    and model-authored text must not reach ``error`` through a message. The
+    ``invention_job_failed`` line carries ``job_id`` and ``error`` alone, as
+    ``invention_job_crashed`` does, and is correlated to it by ``job_id``: the
+    actor and motif are not at hand here. A write that itself raises is logged
+    and the row stays ``running`` for the redrive. ``CancelledError`` is not an
+    ``Exception``, so a cancelled task never reaches here (the shutdown drain's
+    abandonment stays recoverable by the next boot).
+    """
+    reason = f"invention job crashed after its claim ({type(exc).__name__}); see invention_job_crashed"
+    try:
+        claimed = await _terminate(session, _JudgedJob(job_id=job_id, attempts=0), JobStatus.FAILED, error=reason)
+    except Exception:
+        LOGGER.exception("invention_job_crash_unrecorded", extra={**get_logging_context(), "job_id": str(job_id)})
+        with contextlib.suppress(Exception):
+            await session.rollback()
+        return
+    if claimed:
+        LOGGER.info("invention_job_failed", extra={**get_logging_context(), "job_id": str(job_id), "error": reason})
 
 
 async def _release_refused_motif(session: AsyncSession, motif_id: str, context: dict[str, Any]) -> None:
@@ -523,6 +589,10 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     A crossing whose motif the prompt build cannot resolve raises
     ``UnknownMotifError`` out of here, after the claim and before any model
     call; ``run_job`` ends that job ``failed`` (#726).
+
+    The model call is bounded by ``job_bound_s`` from the moment the job holds
+    its slot (``_bounded_call``, #861); time queued for a slot, with the row
+    already ``running``, is not counted.
     """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status != JobStatus.QUEUED:
@@ -571,7 +641,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
             return
         offer_progress.progress.thinking(job_id)
-        raw, attempts, transport_error = await complete_with_provenance(recorder, prompt)
+        raw, attempts, transport_error = await _bounded_call(recorder, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
@@ -814,6 +884,26 @@ async def complete_with_provenance(
         attempts += retried
 
     return raw, attempts, transport_error
+
+
+async def _bounded_call(recorder: RecordingModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
+    """``complete_with_provenance`` under the job bound; a timeout is the ``raw is None`` outcome (#861).
+
+    Called with the model-call slot already held, so only the time the model
+    has the slot counts against the bound: queueing behind other calls is not
+    the model hanging (#860 bounds the queue). A timeout cancels the in-flight
+    attempt, which writes no ``model_call`` row (``RecordingModelClient``
+    catches ``Exception``, not ``CancelledError``); the job row's ``error``
+    carries the reason and ``attempts`` counts the cancelled attempt. A
+    ``TimeoutError`` raised by a client inside a retry is swallowed by
+    ``complete_with_retry``, so only this bound's own reaches the ``except``.
+    """
+    bound = job_bound_s()
+    try:
+        # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
+        return await asyncio.wait_for(complete_with_provenance(recorder, prompt), bound)
+    except TimeoutError:
+        return None, recorder.attempts, TimeoutError(f"no reply within invention_job_bound_s ({bound} s)")
 
 
 @dataclasses.dataclass(frozen=True)
