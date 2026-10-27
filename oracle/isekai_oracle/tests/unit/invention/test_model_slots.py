@@ -369,3 +369,73 @@ class TestDemotion:
         await _hand_over(sem, admitted)
         await offer
         assert sem.demote(["job-1"]) == 0
+
+
+class TestBackground:
+    """Non-player invention work waits at ``BACKGROUND``, which never ages into rank 0 (#860)."""
+
+    @pytest.mark.asyncio
+    async def test_a_live_offer_beats_a_background_waiter_that_has_waited_past_the_window(self) -> None:
+        clock = FakeClock()
+        sem = _gate(clock=clock)
+        admitted: list[str] = []
+        await sem.acquire()
+        tasks = [await _queue(sem, admitted, "background", SlotPriority.BACKGROUND)]
+        clock.advance(WINDOW_S + 1.0)
+        tasks.append(await _queue(sem, admitted, "offer", SlotPriority.OFFER))
+
+        assert await _hand_over(sem, admitted) == "offer"
+        assert await _hand_over(sem, admitted) == "background"
+        await asyncio.gather(*tasks)
+
+    @pytest.mark.asyncio
+    async def test_a_default_waiter_in_the_same_position_wins_instead(self) -> None:
+        """The control: the same arrangement with a native default waiter is the aging rule at work."""
+        clock = FakeClock()
+        sem = _gate(clock=clock)
+        admitted: list[str] = []
+        await sem.acquire()
+        tasks = [await _queue(sem, admitted, "default")]
+        clock.advance(WINDOW_S + 1.0)
+        tasks.append(await _queue(sem, admitted, "offer", SlotPriority.OFFER))
+
+        assert await _hand_over(sem, admitted) == "default"
+        assert await _hand_over(sem, admitted) == "offer"
+        await asyncio.gather(*tasks)
+
+    @pytest.mark.asyncio
+    async def test_waiting_at_still_sums_to_waiting_with_background_waiters(self) -> None:
+        clock = FakeClock()
+        sem = _gate(clock=clock)
+        admitted: list[str] = []
+        await sem.acquire()
+        tasks = [
+            await _queue(sem, admitted, "background", SlotPriority.BACKGROUND),
+            await _queue(sem, admitted, "offer", SlotPriority.OFFER),
+            await _queue(sem, admitted, "default"),
+        ]
+
+        assert sem.waiting_at(SlotPriority.OFFER) == 1
+        assert sem.waiting_at(SlotPriority.OFFER) + sem.waiting_at(SlotPriority.DEFAULT) == sem.waiting
+
+        clock.advance(WINDOW_S + 1.0)
+
+        assert sem.waiting_at(SlotPriority.OFFER) == 0
+        assert sem.waiting_at(SlotPriority.OFFER) + sem.waiting_at(SlotPriority.DEFAULT) == sem.waiting == 3
+        await _cancel_all(tasks)
+
+    @pytest.mark.asyncio
+    async def test_background_and_a_fresh_default_tie_by_arrival_order(self) -> None:
+        sem = _gate()
+        admitted: list[str] = []
+        await sem.acquire()
+        tasks = [
+            await _queue(sem, admitted, "background-1", SlotPriority.BACKGROUND),
+            await _queue(sem, admitted, "default"),
+            await _queue(sem, admitted, "background-2", SlotPriority.BACKGROUND),
+        ]
+
+        for _ in tasks:
+            await _hand_over(sem, admitted)
+
+        assert admitted == ["background-1", "default", "background-2"]

@@ -364,7 +364,7 @@ def event_facts(event: Event) -> list[Fact]:
     body. ``BravestBested.name`` is left for the service to fill from the floor
     document.
     """
-    if not event.actor.startswith(social.PLAYER_ACTOR_PREFIX):
+    if not social.is_player_actor(event.actor):
         return []
     floor = event.ctx.floor
     state = event.ctx.social_break
@@ -405,7 +405,7 @@ def shaped_facts(shaped: WorldShapedPayload) -> list[Fact]:
     Only a player's shaping counts, as only a player's verbs do, and only one
     that wrote a cell: ``cell_count`` 0 is a failed roll or a full cap.
     """
-    if not shaped.actor.startswith(social.PLAYER_ACTOR_PREFIX) or shaped.cell_count <= 0:
+    if not social.is_player_actor(shaped.actor) or shaped.cell_count <= 0:
         return []
     return [CellsShaped(floor=shaped.floor, damage_type=shaped.damage_type.value)]
 
@@ -433,7 +433,7 @@ def kill_facts(death: DeathPayload) -> list[Fact]:
     game that predates RFC 0013 carries no ``overkill`` or ``verb`` and is no
     figure.
     """
-    if killer_label(death.killer) != KILLER_PLAYER or death.actor.startswith(social.PLAYER_ACTOR_PREFIX):
+    if killer_label(death.killer) != KILLER_PLAYER or social.is_player_actor(death.actor):
         return []
     if death.overkill is None or death.verb is None:
         return []
@@ -459,7 +459,7 @@ def weighted_kills(record: RunRecord) -> dict[int, WeightedKillsEntry]:
 
 def killer_label(killer: str) -> str:
     """A killer as the record may name it: never an actor id. Anything unrecognised is an enemy."""
-    if killer.startswith(social.PLAYER_ACTOR_PREFIX):
+    if social.is_player_actor(killer):
         return KILLER_PLAYER
     if killer.startswith(social.NPC_ACTOR_PREFIX):
         return KILLER_NPC

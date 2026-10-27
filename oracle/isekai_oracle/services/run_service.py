@@ -335,7 +335,7 @@ async def fold_events(world: str, events: Sequence[Event]) -> None:
     Only newly claimed events may be passed: verb counts are the record's one
     counted fact, and the ledger is what keeps a replay from counting twice.
     """
-    bodies = {event.actor for event in events if event.actor.startswith(social.PLAYER_ACTOR_PREFIX)}
+    bodies = {event.actor for event in events if social.is_player_actor(event.actor)}
     await _fold(world, bodies, lambda: [fact for event in events for fact in run_record.event_facts(event)])
 
 
@@ -382,7 +382,7 @@ async def fold_rite(world: str, actor: str, skill: Skill, motif_id: str) -> None
     newest one by the fallback. A grant completing after its run closed finds
     no open run of its own and folds nowhere it belongs.
     """
-    if not actor.startswith(social.PLAYER_ACTOR_PREFIX):
+    if not social.is_player_actor(actor):
         return
     await _fold(world, {actor}, lambda: [RiteGranted(skill_id=skill.id, name=skill.name, motif=motif_id)])
 

@@ -1,33 +1,41 @@
 """The invention pipeline's integration seams: job readers, model stubs and the scheduler patches."""
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from types import ModuleType
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import ACCEPTED
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.floors.service import register_generation_job_scheduler
-from isekai_oracle.invention import offer_progress
+from isekai_oracle.invention import admission, offer_progress
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.admission import Reservation
+from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.invention.offer_progress import GenerationProgress
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
+from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import generation_job_service, link_service
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
+    GATE_TIMEOUT_S,
     FakeClock,
+    GatedClient,
     StubClient,
     _run_one,
     _serve,
+    make_crossing,
     valid_response,
     verdict,
 )
@@ -82,8 +90,51 @@ def rite_granter(monkeypatch: pytest.MonkeyPatch, session: AsyncSession) -> Rite
 
 @pytest.fixture
 def parked_invention_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Leave every enqueued invention job ``queued``: for tests pinning what is enqueued, not what a model says."""
-    monkeypatch.setattr(invention_service, "_schedule", lambda *_args, **_kwargs: None)
+    """Leave every enqueued invention job ``queued``: for tests pinning what is enqueued, not what a model says.
+
+    A parked job never reaches the model queue, so it gives its admission
+    reservation (#860) straight back rather than holding depth it never uses.
+    """
+
+    def _park(_job_id: UUID, _model_client: ModelClient | None = None, reservation: Reservation | None = None) -> None:
+        if reservation is not None:
+            reservation.release()
+
+    monkeypatch.setattr(invention_service, "_schedule", _park)
+
+
+async def track_motif(
+    session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool = False
+) -> None:
+    """Seed one committed tracker row: ``actor`` has ``score`` on ``motif_id``, crossed or not."""
+    session.add(MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed))
+    await session.commit()
+
+
+def npc(name: str | None = None) -> str:
+    """A non-player actor id, ``npc:<name>``, or ``npc:<8 hex chars>`` when no name is given (#860)."""
+    return f"npc:{name if name is not None else uuid4().hex[:8]}"
+
+
+async def park_invention(session: AsyncSession, client: GatedClient, actor: str) -> None:
+    """Enqueue one invention job for ``actor`` and wait until it is inside its model call, holding a slot.
+
+    The invention analogue of ``_park_mining``: a non-player holder counts in
+    the admission depth (#860), where a mining holder does not.
+    """
+    await invention_service.enqueue(session, make_crossing(actor=actor), client)
+    await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
+
+
+async def shed_rows(session_maker: async_sessionmaker[AsyncSession]) -> list[ActivityLog]:
+    """Every committed ``invention_job_shed`` audit row, oldest first, read through a session of its own."""
+    async with session_maker() as observer:
+        result = await observer.execute(
+            select(ActivityLog)
+            .where(col(ActivityLog.resource_type) == admission.JOB_SHED_RESOURCE_TYPE)
+            .order_by(col(ActivityLog.created_at))
+        )
+        return list(result.scalars().all())
 
 
 def persona_response(text: str) -> str:
