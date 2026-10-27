@@ -682,7 +682,7 @@ class TestJobBound:
         audit = invention_service.aux_job_bound_transition_audit(
             job_id, kind=ModelCallKind.BACKFILL, bound=HELD_BOUND_S, attempts=1, service_account=KILLER
         )
-        config = job_runner.FinishConfig({JobStatus.FAILED: "failed"}, "claim_lost", backfill_service.LOGGER)
+        config = job_runner.FinishConfig({JobStatus.FAILED: "failed"}, "claim_lost", backfill_service.LOGGER, audit)
 
         landed = await job_runner.finish(
             session,
@@ -690,7 +690,6 @@ class TestJobBound:
             backfill_service._Terminal(job_id, JobStatus.FAILED, attempts=1, error="bound"),
             {},
             config,
-            audit=audit,
         )
 
         assert landed is False

@@ -369,37 +369,13 @@ async def _finish(
     session: AsyncSession, terminal: _Terminal, context: dict[str, Any], *, audit: ActivityLog | None = None
 ) -> bool:
     """Write one terminal status and log the event naming it; whether this task's claim landed."""
-    if audit is None:
-        return await job_runner.finish(
-            session,
-            TauntJob,
-            terminal,
-            context,
-            job_runner.FinishConfig(_TERMINAL_EVENTS, "taunt_job_claim_lost", LOGGER),
-        )
-
-    result = await session.execute(
-        update(TauntJob)
-        .where(col(TauntJob.id) == terminal.job_id, col(TauntJob.status) == JobStatus.RUNNING)
-        .values(
-            status=terminal.status,
-            error=terminal.error,
-            attempts=terminal.attempts,
-            response_json=terminal.response_json,
-            boss_name=terminal.boss_name,
-            boss_archetype=terminal.boss_archetype,
-            text=terminal.text,
-        )
+    return await job_runner.finish(
+        session,
+        TauntJob,
+        terminal,
+        context,
+        job_runner.FinishConfig(_TERMINAL_EVENTS, "taunt_job_claim_lost", LOGGER, audit),
     )
-    if result.rowcount == 1:
-        session.add(audit)
-    await session.commit()
-    landed = bool(result.rowcount == 1)
-    if landed:
-        LOGGER.info(_TERMINAL_EVENTS[terminal.status], extra=context)
-    else:
-        LOGGER.warning("taunt_job_claim_lost", extra=context)
-    return landed
 
 
 _TERMINAL_EVENTS = {
