@@ -241,7 +241,7 @@ class TestWriteFailures:
         assert await mined_motif_status(session, row_id) == MinedMotifStatus.ACTIVE
         assert stub.calls == 0
 
-    async def test_a_failed_terminal_write_is_left_to_the_crash_handler(
+    async def test_a_terminal_write_the_database_refuses_every_time_leaves_the_job_redrivable(
         self,
         session: AsyncSession,
         stub: StubClient,
@@ -249,11 +249,18 @@ class TestWriteFailures:
         actor_factory: Callable[[], str],
         mined_motif_row: MinedMotifRowFactory,
     ) -> None:
-        """The deliberate residual: a database fault on the FAILED write leaves the job redrivable, as today."""
+        """The residual that is left: when no terminal write can land, the row stays ``running`` and redrivable.
+
+        The crash handler tries its own ``failed`` write (#861), so the stale-motif write and the crash write both
+        raise here: two ``_terminate`` calls, and the failure of the second is logged as unrecorded.
+        """
+        terminate_calls = 0
 
         async def broken_terminate(
             _session: AsyncSession, _judged: service._JudgedJob, _status: JobStatus, *, error: str | None
         ) -> bool:
+            nonlocal terminate_calls
+            terminate_calls += 1
             msg = f"the terminal write could not land: {error}"
             raise RuntimeError(msg)
 
@@ -265,5 +272,45 @@ class TestWriteFailures:
 
         job: InventionJob = await _reload(session, job_id)
         assert job.status == JobStatus.RUNNING
+        assert terminate_calls == 2
         assert "invention_job_crashed" in logged_events(records)
+        assert len(logged_named(records, "invention_job_crash_unrecorded")) == 1
         assert stub.calls == 0
+
+    async def test_a_transient_fault_on_the_failed_write_is_ended_by_the_crash_handler(
+        self,
+        session: AsyncSession,
+        stub: StubClient,
+        monkeypatch: pytest.MonkeyPatch,
+        actor_factory: Callable[[], str],
+        mined_motif_row: MinedMotifRowFactory,
+    ) -> None:
+        """#861: a fault on the first ``failed`` write no longer strands the row; the crash handler ends it."""
+        real_terminate = service._terminate
+        terminate_calls = 0
+
+        async def flaky_terminate(
+            terminate_session: AsyncSession, judged: service._JudgedJob, status: JobStatus, *, error: str | None
+        ) -> bool:
+            nonlocal terminate_calls
+            terminate_calls += 1
+            if terminate_calls == 1:
+                msg = "the first terminal write could not land"
+                raise RuntimeError(msg)
+            return await real_terminate(terminate_session, judged, status, error=error)
+
+        monkeypatch.setattr(service, "_terminate", flaky_terminate)
+        actor = actor_factory()
+        row_id = (await mined_motif_row(actor, STALE_WHERE_DOC)).id
+
+        job_id, records = await _run_logged(session, actor=actor, motif_id=STALE_ID)
+
+        job: InventionJob = await _reload(session, job_id)
+        assert job.status == JobStatus.FAILED
+        assert job.error is not None
+        assert "RuntimeError" in job.error
+        assert len(logged_named(records, "invention_job_crashed")) == 1
+        assert len(logged_named(records, "invention_job_failed")) == 1
+        assert stub.calls == 0
+        # ``_fail_unknown_motif`` raised before ``_release_refused_motif``, so the stale row was never retired.
+        assert await mined_motif_status(session, row_id) == MinedMotifStatus.ACTIVE

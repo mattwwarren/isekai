@@ -22,17 +22,20 @@ import dataclasses
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.balance import check
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.skill import Provenance, Skill
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
@@ -79,6 +82,48 @@ configurable: C2 tuned these to 1s/4s for a local model that answers in tens of
 seconds. The malformed round waits neither -- see ``invention/model_calls.py``
 for why the two retry loops have different policies."""
 
+JOB_BOUND_MARGIN_S = 30.0
+"""Slack added to the derived job bound. It absorbs the per-attempt provenance write
+(``RecordingModelClient._record`` commits a row after each attempt) and scheduling,
+so the bound is never equal to the chain it must not cut."""
+
+CLAIM_MARKER_KEY = "_claim_token"
+"""The transient response field naming the task which claimed a job. The stored string predates the name."""
+
+INVENTION_JOB_TRANSITION_RESOURCE = "invention_job_transition"
+"""Activity-log resource type for terminal crash transitions."""
+
+RETRYABLE_POST_CLAIM_ERRORS = (OSError, OperationalError, InterfaceError, DisconnectionError, PoolTimeoutError)
+"""Transient infrastructure failures whose row is intentionally left for redrive.
+
+``OSError`` and the database's connectivity faults: operational, interface,
+disconnection and pool-timeout errors. ``SQLAlchemyError`` itself is not here,
+because it is also the base of integrity, programming and statement errors,
+which a redrive would only repeat. Every other ordinary post-claim exception
+is terminalized: an unknown application failure must not silently strand a row
+in ``running``.
+"""
+
+
+def job_bound_s() -> float:
+    """Wall-clock seconds an invention job may spend after it acquires a model-call slot (#861).
+
+    ``ISEKAI_INVENTION_JOB_BOUND_S`` when set. Otherwise derived from the model
+    timeout ``T`` so that raising the timeout cannot leave a bound that cuts a
+    valid retry: one round is ``MAX_ATTEMPTS`` calls of at most ``T`` each plus
+    the backoff between them, ``complete_with_provenance`` may run
+    ``1 + MALFORMED_RETRY_ROUNDS`` rounds (no backoff between rounds), and the
+    margin goes on top. ``2 * (3 * T + 5) + 30`` at the shipped constants: 1840 s
+    at ``T = 300``. It is resolved here and not in ``core/config.py`` because
+    the constants live here and config cannot import this module.
+    """
+    explicit = settings.invention_job_bound_s
+    if explicit is not None:
+        return explicit
+    chain = MAX_ATTEMPTS * settings.oracle_model_timeout_s + sum(BACKOFF_SECONDS)
+    return (1 + MALFORMED_RETRY_ROUNDS) * chain + JOB_BOUND_MARGIN_S
+
+
 MAX_INVENTION_JOBS_IN_FLIGHT = 2
 """How many jobs may be inside a model call at once, process-wide.
 
@@ -105,7 +150,9 @@ window. The offer-first guarantee holds only against default waiters younger
 than the window, and against every background waiter.
 
 How many non-player invention jobs may queue behind these slots at all is a
-separate, pre-row bound: ``invention/admission.py`` (#860).
+separate, pre-row bound: ``invention/admission.py`` (#860). Once a job holds a
+slot, the call itself is bounded, from slot acquisition, by ``job_bound_s``
+(#861).
 """
 
 MIN_BALANCE_TIER = 1
@@ -526,24 +573,34 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
     handler alone the row stayed ``running``, and every boot's
     ``redrive_unfinished`` re-ran it into the same refusal. Anything that
     helper raises still lands in the crash handler below.
+
+    The crash handler ends the row ``failed`` for ordinary application errors
+    (``_fail_crashed_job``, #861), with an activity audit. Retryable infrastructure failures leave
+    ``running`` for the next boot's redrive.
+    A cancelled task (the shutdown drain's abandonment) writes nothing and
+    re-raises: its row stays ``running`` for the next boot's redrive.
     """
+    claim: dict[str, str] = {}
     async with db_session.async_session_maker() as session:
         try:
             try:
-                await _work(session, job_id, model_client)
+                await _work(session, job_id, model_client, claim)
             except UnknownMotifError as exc:
-                await _fail_unknown_motif(session, job_id, exc)
-        except Exception:
+                await _fail_unknown_motif(session, job_id, exc, claim_token=claim.get("token"))
+        except Exception as exc:
             LOGGER.exception("invention_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
             with contextlib.suppress(Exception):
                 await session.rollback()
+            await _fail_crashed_job(session, job_id, exc, claim_token=claim.get("token"))
         finally:
             # Every exit, a failed claim commit included. A task that bailed at
             # the claim never owned the job, so this ignores it.
             offer_progress.progress.finish(job_id)
 
 
-async def _fail_unknown_motif(session: AsyncSession, job_id: UUID, exc: UnknownMotifError) -> None:
+async def _fail_unknown_motif(
+    session: AsyncSession, job_id: UUID, exc: UnknownMotifError, *, claim_token: str | None = None
+) -> None:
     """End a job the prompt build refused for its motif ``failed``, then retire the motif's stale row.
 
     ``_work`` has already committed the claim (``running``) and raised before
@@ -561,12 +618,117 @@ async def _fail_unknown_motif(session: AsyncSession, job_id: UUID, exc: UnknownM
     await session.rollback()
     actor = (await session.execute(select(InventionJob.actor).where(col(InventionJob.id) == job_id))).scalar()
     context = _job_context(job_id, actor or "", exc.motif_id, 0)
-    claimed = await _terminate(session, _JudgedJob(job_id=job_id, attempts=0), JobStatus.FAILED, error=str(exc))
+    claimed = await _terminate(
+        session,
+        _JudgedJob(
+            job_id=job_id,
+            attempts=0,
+            claim_token=claim_token,
+            audit=_transition_audit(
+                job_id,
+                actor=actor or "",
+                next_status=JobStatus.FAILED,
+                reason=str(exc),
+                exception_class=type(exc).__name__,
+            ),
+        ),
+        JobStatus.FAILED,
+        error=str(exc),
+    )
     if claimed:
         LOGGER.info("invention_job_failed", extra=context | {"error": str(exc)})
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
     await _release_refused_motif(session, exc.motif_id, context)
+
+
+async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception, *, claim_token: str | None) -> None:
+    """End an ordinary post-claim failure ``failed``, best-effort (#861).
+
+    Only known transient infrastructure failures are left ``running`` for
+    ``redrive_unfinished``. Unknown application failures fail closed. The
+    terminal transition and its append-only activity audit are committed as
+    one transaction. ``_terminate`` is a compare-and-swap, so this is a no-op
+    when the row is already terminal or a redrive reclaimed it.
+    ``CancelledError`` is not an ``Exception``, so a cancelled task never
+    reaches here.
+    """
+    if claim_token is None or isinstance(exc, RETRYABLE_POST_CLAIM_ERRORS):
+        if claim_token is not None:
+            LOGGER.warning(
+                "invention_job_retryable",
+                extra={
+                    **get_logging_context(),
+                    "job_id": str(job_id),
+                    "exception_class": type(exc).__name__,
+                    "known_retryable": True,
+                },
+            )
+        return
+    reason = f"invention job crashed after its claim ({type(exc).__name__}); see invention_job_crashed"
+    try:
+        actor = (
+            await session.execute(select(InventionJob.actor).where(col(InventionJob.id) == job_id))
+        ).scalar_one_or_none()
+        if actor is None:
+            return
+        claimed = await _terminate(
+            session,
+            _JudgedJob(
+                job_id=job_id,
+                attempts=0,
+                claim_token=claim_token,
+                audit=_transition_audit(
+                    job_id,
+                    actor=actor,
+                    next_status=JobStatus.FAILED,
+                    reason=reason,
+                    exception_class=type(exc).__name__,
+                ),
+            ),
+            JobStatus.FAILED,
+            error=reason,
+        )
+    except Exception:
+        LOGGER.exception("invention_job_crash_unrecorded", extra={**get_logging_context(), "job_id": str(job_id)})
+        with contextlib.suppress(Exception):
+            await session.rollback()
+        return
+    if claimed:
+        LOGGER.info("invention_job_failed", extra={**get_logging_context(), "job_id": str(job_id), "error": reason})
+
+
+def _transition_audit(
+    job_id: UUID,
+    *,
+    actor: str,
+    next_status: JobStatus,
+    reason: str,
+    exception_class: str | None = None,
+) -> ActivityLog:
+    """Build the append-only audit row committed with its status transition.
+
+    Terminal transitions are only valid from ``running``; derive that prior
+    status here so callers cannot supply an inconsistent audit pair.
+    """
+    prior_status = JobStatus.RUNNING
+    details: dict[str, Any] = {
+        "job_id": str(job_id),
+        "actor": actor,
+        "prior_status": prior_status.value,
+        "next_status": next_status.value,
+        "timestamp": datetime.now(UTC).isoformat(),
+        "reason": reason,
+    }
+    if exception_class is not None:
+        details["exception_class"] = exception_class
+    return ActivityLog(
+        id=uuid4(),
+        action=ActivityAction.UPDATE,
+        resource_type=INVENTION_JOB_TRANSITION_RESOURCE,
+        resource_id=job_id,
+        details=details,
+    )
 
 
 async def _release_refused_motif(session: AsyncSession, motif_id: str, context: dict[str, Any]) -> None:
@@ -628,7 +790,7 @@ def _model_call_slot(job_id: UUID, actor: str, offer_id: str | None) -> contextl
     return model_call_semaphore().slot(priority, key=job_id if priority is SlotPriority.OFFER else None)
 
 
-async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None) -> None:
+async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None, claim: dict[str, str]) -> None:
     """Claim one job and drive it to a terminal status.
 
     The claim only ever accepts a ``queued`` row: ``queued -> running`` is a
@@ -644,7 +806,9 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     silently pick up someone else's state. ``_terminate``/``_grant`` are the
     only writes left, and both are a compare-and-swap on ``status='running'``
     -- if this task's claim was stolen, that update affects zero rows and
-    nothing is written.
+    nothing is written. The claim token is kept in the transient
+    ``response_json`` marker so a crash handler from an old task cannot fail a
+    newer redriven claim.
 
     The prompt-hash commit below (in ``_stamp_prompt``) also ends this task's
     transaction *before* the model-call retry loop, rather than after: holding a checked-out DB
@@ -663,6 +827,10 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     A crossing whose motif the prompt build cannot resolve raises
     ``UnknownMotifError`` out of here, after the claim and before any model
     call; ``run_job`` ends that job ``failed`` (#726).
+
+    The model call is bounded by ``job_bound_s`` after the job holds its slot
+    and passes the retirement re-check (``_bounded_call``, #861); time queued
+    for a slot, with the row already ``running``, is not counted.
     """
     job: InventionJob | None = await session.get(InventionJob, job_id, with_for_update=True)
     if job is None or job.status != JobStatus.QUEUED:
@@ -678,8 +846,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
 
     # Before the claim, with no await since the guard above: no reader can see
     # this row ``running`` before its marker exists (#687).
-    _mark_offer_claim(job_id, offer_id)
-    job.status = JobStatus.RUNNING
+    claim_token = _mark_claim(job, claim)
     await session.commit()
 
     parent = await _parent_skill(session, parent_skill_id)
@@ -708,11 +875,25 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
             return
         offer_progress.progress.thinking(job_id)
-        raw, attempts, transport_error = await complete_with_provenance(recorder, prompt)
+        raw, attempts, transport_error = await _bounded_call(recorder, prompt)
     context = _job_context(job_id, actor, motif_id, attempts)
 
     if raw is None:
-        judged = _JudgedJob(job_id=job_id, attempts=attempts, prompt_hash=prompt_hash)
+        # Only the job bound is audited; transport failures are returned by the retry helper.
+        bound_audit = (
+            _transition_audit(
+                job_id,
+                actor=actor,
+                next_status=JobStatus.FAILED,
+                reason=str(transport_error),
+                exception_class=type(transport_error).__name__,
+            )
+            if isinstance(transport_error, _JobBoundExceededError)
+            else None
+        )
+        judged = _JudgedJob(
+            job_id=job_id, attempts=attempts, prompt_hash=prompt_hash, claim_token=claim_token, audit=bound_audit
+        )
         claimed = await _terminate(session, judged, JobStatus.FAILED, error=str(transport_error))
         if claimed:
             LOGGER.info("invention_job_failed", extra=context | {"error": str(transport_error)})
@@ -734,6 +915,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         balance_delta=outcome.balance_delta,
         skill_id=None if outcome.skill is None else outcome.skill.id,
         prompt_hash=prompt_hash,
+        claim_token=claim_token,
     )
 
     if outcome.skill is None:
@@ -759,6 +941,16 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         _log_balance_gate_recorded(context, outcome)
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
+
+
+def _mark_claim(job: InventionJob, claim: dict[str, str]) -> str:
+    """Mark the offer progress and persist the token that identifies this claim."""
+    _mark_offer_claim(job.id, job.offer_id)
+    token = uuid4().hex
+    claim["token"] = token
+    job.status = JobStatus.RUNNING
+    job.response_json = {CLAIM_MARKER_KEY: token}
+    return token
 
 
 def _mark_offer_claim(job_id: UUID, offer_id: str | None) -> None:
@@ -911,7 +1103,7 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
     last_error: Exception | None = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            return await client.complete(prompt), attempt, None
+            response = await asyncio.wait_for(client.complete(prompt), settings.oracle_model_timeout_s)
         except ModelOutputError as exc:
             return None, attempt, exc
         # Broad on purpose: every way a transport can fail is retryable, and
@@ -921,6 +1113,8 @@ async def complete_with_retry(client: ModelClient, prompt: str) -> tuple[str | N
             last_error = exc
             if attempt < MAX_ATTEMPTS:
                 await SLEEP(BACKOFF_SECONDS[attempt - 1])
+        else:
+            return response, attempt, None
     return None, MAX_ATTEMPTS, last_error
 
 
@@ -953,12 +1147,40 @@ async def complete_with_provenance(
     return raw, attempts, transport_error
 
 
+class _JobBoundExceededError(TimeoutError):
+    """``_bounded_call``'s wall-clock bound elapsed, so ``_work`` can audit that specific failure."""
+
+
+async def _bounded_call(recorder: RecordingModelClient, prompt: str) -> tuple[str | None, int, Exception | None]:
+    """Run the slot-held model call under a wall-clock bound (#861).
+
+    The timer starts after the slot-held retirement re-check and progress
+    update, so queueing behind other calls and the preflight are outside this
+    helper (#860 owns the queue).
+    A timeout cancels the in-flight attempt, which writes no ``model_call`` row
+    (``RecordingModelClient`` catches ``Exception``, not ``CancelledError``);
+    the job row's ``error`` carries the reason and ``attempts`` counts it.
+    """
+    bound = job_bound_s()
+
+    try:
+        # wall-clock: a bounded wait on a downstream round-trip (D-WALL); no run clock waits on this job.
+        return await asyncio.wait_for(complete_with_provenance(recorder, prompt), bound)
+    except TimeoutError:
+        return (
+            None,
+            recorder.attempts,
+            _JobBoundExceededError(f"no reply within {INVENTION_JOB_BOUND_ERROR_KEY} ({bound} s)"),
+        )
+
+
 @dataclasses.dataclass(frozen=True)
 class _JudgedJob:
     """The fields a terminal write sets, gathered so the CAS calls below take one argument, not five."""
 
     job_id: UUID
     attempts: int
+    claim_token: str | None = None
     prompt_hash: str = ""
     """The hash the job's own row already carries, gathered here because
     ``_grant`` copies it onto the ``GrantedSkill`` row it writes. Read by
@@ -972,6 +1194,8 @@ class _JudgedJob:
     """The validated skill's id, for a terminal status that has one without a
     grant behind it (``offered``). A rejection and a failure leave it ``None``,
     which is what they persisted before this field existed."""
+    audit: ActivityLog | None = None
+    """An optional transition audit to commit atomically with the terminal write."""
 
 
 async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatus, *, error: str | None) -> bool:
@@ -986,7 +1210,11 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
     """
     result = await session.execute(
         update(InventionJob)
-        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.RUNNING)
+        .where(
+            col(InventionJob.id) == judged.job_id,
+            col(InventionJob.status) == JobStatus.RUNNING,
+            InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token},
+        )
         .values(
             status=status,
             error=error,
@@ -997,6 +1225,8 @@ async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatu
             skill_id=judged.skill_id,
         )
     )
+    if result.rowcount == 1 and judged.audit is not None:
+        session.add(judged.audit)
     await session.commit()
     return bool(result.rowcount == 1)
 
@@ -1052,7 +1282,11 @@ async def _record_declined_straggler(session: AsyncSession, judged: _JudgedJob) 
     """
     result = await session.execute(
         update(InventionJob)
-        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == JobStatus.DECLINED)
+        .where(
+            col(InventionJob.id) == judged.job_id,
+            col(InventionJob.status) == JobStatus.DECLINED,
+            InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token},
+        )
         .values(
             attempts=judged.attempts,
             response_json=judged.response_json,
@@ -1089,10 +1323,13 @@ async def _grant(
     re-driven; a lost race granting nothing is neither. Returns whether this
     call is the one that granted.
     """
+    statement = update(InventionJob).where(
+        col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status
+    )
+    if from_status is JobStatus.RUNNING:
+        statement = statement.where(InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token})
     result = await session.execute(
-        update(InventionJob)
-        .where(col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status)
-        .values(
+        statement.values(
             status=JobStatus.GRANTED,
             skill_id=skill.id,
             error=None,
@@ -1233,15 +1470,41 @@ async def _retired_while_waiting(
     Only an offer candidate can be retired by anyone but itself (its offer was
     answered or capped), so every other job skips the read. A skipped candidate
     makes no call and writes no provenance row; its row stays ``declined`` with
-    no answer on it, and the slot passes on the moment the caller returns.
+    no answer on it (this task's claim marker is taken off), and the slot passes
+    on the moment the caller returns.
     """
     if offer_id is None or await _still_running(session, job_id):
         return False
+    await _clear_claim_marker(session, job_id)
     LOGGER.info(
         "invention_offer_candidate_skipped",
         extra=_job_context(job_id, actor, motif_id, 0) | {"offer_id": offer_id},
     )
     return True
+
+
+async def _clear_claim_marker(session: AsyncSession, job_id: UUID) -> None:
+    """Take the claim marker off a candidate that was retired while it waited for its slot.
+
+    ``decline_offer_candidates`` retires a ``running`` row without touching
+    ``response_json``, so the marker ``_mark_claim`` wrote would stay on a
+    ``declined`` row whose answer is, by contract, empty. Only a ``declined``
+    row holding the marker and nothing else is cleared, and the write is a
+    compare-and-swap on the value read, so a row that has since moved on, or
+    holds an answer, is left alone.
+    """
+    held = (await session.execute(select(InventionJob.response_json).where(col(InventionJob.id) == job_id))).scalar()
+    if isinstance(held, dict) and set(held) == {CLAIM_MARKER_KEY}:
+        await session.execute(
+            update(InventionJob)
+            .where(
+                col(InventionJob.id) == job_id,
+                col(InventionJob.status) == JobStatus.DECLINED,
+                InventionJob.response_json == held,
+            )
+            .values(response_json=None)
+        )
+    await session.commit()
 
 
 async def _still_running(session: AsyncSession, job_id: UUID) -> bool:

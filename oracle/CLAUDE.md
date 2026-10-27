@@ -751,6 +751,40 @@ only: an `offered` or `declined` row can carry an overridden verdict too. Use a
 disposable database only: a granted skill can carry across runs (D-DEATH,
 D-RETURN), and flipping back to `enforce` does not undo it.
 
+`ISEKAI_INVENTION_JOB_BOUND_S` is optional (#861): the wall-clock seconds an
+invention job may spend in its model call, retries and the malformed re-ask
+included, counted from acquiring one of the two shared model-call slots through
+the retirement re-check, progress update, and model call
+(`invention.service._bounded_call`). Time queued for a slot is not counted: a
+claimed job is `running` while it waits, and the queue is unbounded here (#860 owns it). Unset,
+`invention.service.job_bound_s()` derives it from
+`ORACLE_MODEL_TIMEOUT_S` (`T`) as `2 * (3 * T + 5) + 30`, two rounds of the
+retry policy's attempts plus their backoff plus a margin: 1840 s at the 300 s
+default, so a raised timeout cannot leave a bound that cuts a valid retry. Set
+explicitly, it may not be under `ORACLE_MODEL_TIMEOUT_S`; `validate_config`
+refuses to start otherwise. Startup logs the resolved value once at INFO.
+
+- A call held past the bound ends the job `failed` with an `error` naming
+  `invention_job_bound_s`, logged once as `invention_job_failed`, and appends
+  one `invention_job_transition` activity audit (`running` to `failed`, reason
+  the row's `error`) in the same transaction, as a crash does. The cancelled
+  attempt writes no `model_call` row (`RecordingModelClient` catches
+  `Exception`, not `CancelledError`, the same gap `generation_job_service._ask`
+  has); `attempts` counts it.
+- An ordinary application error after the claim ends its row `failed`
+  (`_fail_crashed_job`, a compare-and-swap on `running`) and atomically appends
+  an activity audit containing the transition and reason. A row already
+  terminal is left alone. Only transient infrastructure failures stay `running` for the redrive
+  (`OSError` and SQLAlchemy operational, interface, disconnection and
+  pool-timeout errors); permanent database errors such as integrity or
+  programming errors, and unknown application failures, fail closed. A failed terminal write
+  is logged as `invention_job_crash_unrecorded`.
+- A cancelled task (the shutdown drain's abandonment) writes nothing and
+  re-raises: its row stays `running` and the next boot's `redrive_unfinished`
+  recovers it (D-TEMPLATE).
+- Backfill, mining and taunt jobs share the slots and have no such bound yet;
+  they are tracked in a follow-up.
+
 `ISEKAI_SPAWN_ATTRIBUTES` is `true` (default) or `false` (RFC 0012 A2, shipped
 on by RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md). It
 gates the producer only: on, a newly generated floor's hostiles, boss and

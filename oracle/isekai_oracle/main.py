@@ -47,7 +47,7 @@ from sqlalchemy import text
 from isekai_oracle.api.admin import router as admin_internal_router
 from isekai_oracle.api.admin import webhooks_router as admin_webhooks_router
 from isekai_oracle.api.routes import router as api_router
-from isekai_oracle.core.config import ConfigurationError, settings
+from isekai_oracle.core.config import INVENTION_JOB_BOUND_ENV, ConfigurationError, settings
 from isekai_oracle.core.logging import LoggingMiddleware, configure_logging
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
@@ -188,6 +188,12 @@ def _log_startup_settings() -> None:
         settings.oracle_max_background_jobs,
         settings.oracle_max_jobs_per_actor,
         settings.oracle_max_jobs_per_crossing,
+    )
+    logger.info(
+        "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "
+        "ORACLE_MODEL_TIMEOUT_S)",
+        INVENTION_JOB_BOUND_ENV,
+        invention_service.job_bound_s(),
     )
     # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard
     # (RFC 0012 A2, A3, A7). One line for every producer gate, spawn last.

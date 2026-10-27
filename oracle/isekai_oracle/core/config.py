@@ -11,6 +11,8 @@ from isekai_oracle.core.storage import StorageProvider
 
 MIN_OFFER_DEADLINE_S = 0.25
 EFFECTS_DEV_OPT_IN_ENV: Final = "ISEKAI_EFFECTS_DEV_OPT_IN"
+INVENTION_JOB_BOUND_ENV: Final = "ISEKAI_INVENTION_JOB_BOUND_S"
+INVENTION_JOB_BOUND_ERROR_KEY: Final = "invention_job_bound_s"
 
 
 class EffectGateMetadata(NamedTuple):
@@ -158,6 +160,19 @@ class Settings(BaseSettings):
         description=(
             "Wall-clock seconds one persona-line job may spend in its model call, retries included, "
             "once it holds a model-call slot; past it the job fails and the recorded text stays"
+        ),
+    )
+    invention_job_bound_s: float | None = Field(
+        default=None,
+        gt=0,
+        alias=INVENTION_JOB_BOUND_ENV,
+        description=(
+            "Wall-clock seconds one invention job may spend in its model call, retries and the malformed "
+            "re-ask included, after it holds a model-call slot and passes the retirement re-check; past it "
+            "the job ends failed. Time queued "
+            "for a slot does not count. Unset, it is derived from ORACLE_MODEL_TIMEOUT_S: two rounds of "
+            "the retry policy's attempts plus their backoff, plus a margin. When set, at least "
+            "ORACLE_MODEL_TIMEOUT_S"
         ),
     )
     rotation_moves: bool = Field(
@@ -525,6 +540,9 @@ class Settings(BaseSettings):
         fixture miss. Shape effects in recorded mode is refused for the same
         reason (RFC 0012 A7), because its flag-on prompt has no recording.
         The live-mode gates for these flags live in ``_validate_effect_gates_config``.
+
+        An invention job bound set explicitly may not be under one model call;
+        unset, it is derived from the timeout (``invention.service.job_bound_s``).
         """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
@@ -548,6 +566,12 @@ class Settings(BaseSettings):
                 f"ORACLE_OFFER_DEADLINE_S={self.oracle_offer_deadline_s} exceeds "
                 f"ORACLE_MODEL_TIMEOUT_S={self.oracle_model_timeout_s}; "
                 "the offer window must be at most the model timeout"
+            )
+        if self.invention_job_bound_s is not None and self.invention_job_bound_s < self.oracle_model_timeout_s:
+            errors.append(
+                f"{INVENTION_JOB_BOUND_ENV}={self.invention_job_bound_s} is under "
+                f"ORACLE_MODEL_TIMEOUT_S={self.oracle_model_timeout_s}; "
+                "the job bound must cover at least one model call"
             )
 
     def _validate_oracle_token_config(self, warnings: list[str]) -> None:
