@@ -112,7 +112,7 @@ class TestJobBound:
 
 
 class TestAuxJobBound:
-    """#873: backfill, mining and taunt run one transport round, so their derived bound is one chain plus the margin."""
+    """#873: backfill, mining and taunt run one transport round, so their derived bound is one chain plus margin."""
 
     @pytest.fixture(autouse=True)
     def _unset_bounds(self, monkeypatch: pytest.MonkeyPatch) -> None:
