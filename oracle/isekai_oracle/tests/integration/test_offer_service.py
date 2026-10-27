@@ -38,7 +38,6 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
 from isekai_oracle.invention.offer_progress import QUEUED, THINKING, VALIDATING, GenerationProgress
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import body_service, link_service, mining_service, offer_service, skill_service
@@ -67,7 +66,7 @@ from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged
 from isekai_oracle.tests.helpers.mining import mining_events
 from isekai_oracle.tests.helpers.motifs import frequency_document
 from isekai_oracle.tests.integration.support.invention import track_motif as _track
-from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, MinedMotifRowFactory
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
 PARRY_THEN_STRIKE = "parry_then_strike"
@@ -412,23 +411,16 @@ class TestCandidateSelection:
 
     @pytest.mark.asyncio
     async def test_an_active_mined_motif_is_selected_by_its_own_verb(
-        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        mined_motif_row: MinedMotifRowFactory,
     ) -> None:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
         document = frequency_document(motif_id=MINED_STRIKE_STREAK, threshold=5, verb="strike", count=2)
-        session.add(
-            MinedMotif(
-                world=settings.world_id,
-                actor=actor,
-                motif_id=MINED_STRIKE_STREAK,
-                document=document,
-                source_window=[],
-                prompt_hash="sha256:0000000000000000",
-                status=MinedMotifStatus.ACTIVE,
-            )
-        )
-        await session.commit()
+        await mined_motif_row(actor, document)
         await _track(session, actor, MINED_STRIKE_STREAK, 9.0)
         await _track(session, actor, DODGE_THEN_STRIKE, 5.0)
 

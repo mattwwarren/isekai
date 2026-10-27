@@ -170,22 +170,13 @@ class TestSchema:
         assert rows[0].source_window == ["event:1", "event:2"]
 
     @pytest.mark.asyncio
-    async def test_two_dropped_rows_may_share_a_motif_id(self, session: AsyncSession) -> None:
+    async def test_two_dropped_rows_may_share_a_motif_id(
+        self, session: AsyncSession, mined_motif_row: MinedMotifRowFactory
+    ) -> None:
         """The partial unique index gates ``active`` only: a rejected candidate is still audited."""
         owner = actor()
         for _ in range(2):
-            session.add(
-                MinedMotif(
-                    world=WORLD,
-                    actor=owner,
-                    motif_id="mined:collides",
-                    document=NOVEL_DOC,
-                    source_window=[],
-                    prompt_hash="deadbeef",
-                    status=MinedMotifStatus.DROPPED,
-                )
-            )
-        await session.commit()
+            await mined_motif_row(owner, NOVEL_DOC, MinedMotifStatus.DROPPED, motif_id="mined:collides", world=WORLD)
 
         assert len(await _mined_rows(session, owner)) == 2
 
@@ -745,20 +736,12 @@ class TestDuplicates:
 
     @pytest.mark.asyncio
     async def test_an_already_active_mined_motif_is_dropped_as_a_duplicate(
-        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+        self,
+        session: AsyncSession,
+        serve_motif: Callable[..., StubClient],
+        mined_motif_row: MinedMotifRowFactory,
     ) -> None:
-        session.add(
-            MinedMotif(
-                world=WORLD,
-                actor=actor(),
-                motif_id=str(NOVEL_DOC["id"]),
-                document=NOVEL_DOC,
-                source_window=[],
-                prompt_hash="deadbeef",
-                status=MinedMotifStatus.ACTIVE,
-            )
-        )
-        await session.commit()
+        await mined_motif_row(actor(), NOVEL_DOC, world=WORLD)
         serve_motif(json.dumps(NOVEL_DOC))
         owner = actor()
 
@@ -769,21 +752,13 @@ class TestDuplicates:
 
     @pytest.mark.asyncio
     async def test_a_dropped_mined_motif_does_not_gate_a_later_candidate(
-        self, session: AsyncSession, serve_motif: Callable[..., StubClient]
+        self,
+        session: AsyncSession,
+        serve_motif: Callable[..., StubClient],
+        mined_motif_row: MinedMotifRowFactory,
     ) -> None:
         """Only active rows gate: a rejected candidate is audit, not a reservation of its id."""
-        session.add(
-            MinedMotif(
-                world=WORLD,
-                actor=actor(),
-                motif_id=str(NOVEL_DOC["id"]),
-                document=NOVEL_DOC,
-                source_window=[],
-                prompt_hash="deadbeef",
-                status=MinedMotifStatus.DROPPED,
-            )
-        )
-        await session.commit()
+        await mined_motif_row(actor(), NOVEL_DOC, MinedMotifStatus.DROPPED, world=WORLD)
         serve_motif(json.dumps(NOVEL_DOC))
         owner = actor()
 
