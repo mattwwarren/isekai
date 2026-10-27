@@ -137,8 +137,11 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     """Invent up to ``TOP_K_MOTIFS`` candidates for ``offer_id``, then collect them in the background.
 
     A player is the only actor served (#879). Any other actor is refused before
-    the first read and answered exhausted (``_refuses_non_player``), so this
-    boundary does not depend on the sender being trusted.
+    the first read and answered exhausted (``_refuses_non_player``), so no
+    candidate is built and no job enqueued for it. That answer is stored under
+    the caller's ``offer_id`` like any other, so a sender that reuses another
+    actor's pending ``offer_id`` can still replace it: the sender stays trusted
+    for that (#883).
 
     Safe to repeat. A second request for an ``offer_id`` that already has rows
     re-collects those rows rather than inventing a second set, which is what
