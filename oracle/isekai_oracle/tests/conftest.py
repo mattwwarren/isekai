@@ -61,7 +61,6 @@ from isekai_oracle.tests.fixtures.settings import (  # noqa: F401
 )
 from isekai_oracle.tests.helpers.docker_sweep import (
     HARNESS_SWEEP_REMOVED,
-    SWEEP_ENABLED,
     SWEEP_ENV,
     controller_pid,
     owner_token,
@@ -220,8 +219,7 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
             )
             if removed:
                 warnings.warn(
-                    f"{HARNESS_SWEEP_REMOVED}: {', '.join(removed)}; "
-                    f"set {SWEEP_ENV}={SWEEP_ENABLED} to enable removal",
+                    f"{HARNESS_SWEEP_REMOVED}: {', '.join(removed)}; set {SWEEP_ENV}=0 to disable removal",
                     stacklevel=2,
                 )
             wait_for_postgres_ready(docker_compose, "postgres")

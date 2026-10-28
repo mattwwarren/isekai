@@ -32,7 +32,6 @@ from isekai_oracle.tests.helpers.docker_sweep import (
     COMPOSE_SERVICE_LABEL,
     HARNESS_LABEL,
     HARNESS_LABEL_VALUE,
-    HARNESS_SWEEP_DRY_RUN,
     HARNESS_SWEEP_REMOVED,
     LOGGER,
     OWNER_ENV,
@@ -40,7 +39,6 @@ from isekai_oracle.tests.helpers.docker_sweep import (
     SHARED_DB_CONTAINER,
     SHARED_DB_LABEL,
     SWEEP_CALL_TIMEOUT_SECONDS,
-    SWEEP_ENABLED,
     SWEEP_ENV,
     OwnerState,
     OwnerToken,
@@ -65,12 +63,9 @@ COMPOSE_FILE = Path(__file__).parents[3] / "tests" / "docker-compose.yml"
 
 PIDNS = "pid:[4026531836]"
 BOOT = "6a1f0c2e-1b7d-4c55-9a8e-0d3f2b1c4e5a"
-HERE_GROUP = 9000
-DEAD_GROUP = 9100
-LIVE_GROUP = 9200
-HERE = OwnerToken(host="box", pid=4242, start=100, pidns=PIDNS, boot_id=BOOT, process_group=HERE_GROUP)
-DEAD = OwnerToken(host="box", pid=1111, start=500, pidns=PIDNS, boot_id=BOOT, process_group=DEAD_GROUP)
-LIVE = OwnerToken(host="box", pid=2222, start=600, pidns=PIDNS, boot_id=BOOT, process_group=LIVE_GROUP)
+HERE = OwnerToken(host="box", pid=4242, start=100, pidns=PIDNS, boot_id=BOOT)
+DEAD = OwnerToken(host="box", pid=1111, start=500, pidns=PIDNS, boot_id=BOOT)
+LIVE = OwnerToken(host="box", pid=2222, start=600, pidns=PIDNS, boot_id=BOOT)
 OWN_PROJECT = "pytest_pytest-9_0000beef"
 
 REMOVED_FIELDS = {"project", "container_ids", "container_names", "owner", "reason", "networks_removed"}
@@ -119,15 +114,6 @@ def killer(alive: Mapping[int, int]) -> Callable[[int, int], None]:
     return kill
 
 
-def group_killer(alive: Mapping[int, int]) -> Callable[[int, int], None]:
-    def kill(group: int, signal: int) -> None:
-        assert signal == 0
-        if group not in alive:
-            raise ProcessLookupError(group)
-
-    return kill
-
-
 def raising_kill(error: OSError) -> Callable[[int, int], None]:
     def kill(pid: int, signal: int) -> None:
         assert (pid, signal) == (DEAD.pid, 0)
@@ -142,14 +128,12 @@ def never_kill(pid: int, signal: int) -> None:
 
 def judge(alive: Mapping[int, int] | None = None) -> Callable[[OwnerToken | None], Verdict]:
     live = dict(alive if alive is not None else {LIVE.pid: 600})
-    live_groups = {LIVE_GROUP: 1}
 
     def verdict(token: OwnerToken | None) -> Verdict:
         return judge_owner(
             token,
             here=HERE,
             kill=killer(live),
-            group_alive=group_killer(live_groups),
             start_of=live.get,
         )
 
@@ -166,10 +150,9 @@ def make_deps(
     return SweepDeps(
         run=docker,
         which=lambda _name: docker_cli,
-        environ=dict(environ if environ is not None else {SWEEP_ENV: SWEEP_ENABLED}),
+        environ=dict(environ if environ is not None else {}),
         here=HERE,
         kill=killer(live),
-        group_alive=group_killer({LIVE_GROUP: 1}),
         start_of=live.get,
     )
 
@@ -284,7 +267,7 @@ def test_a_spared_project_is_logged_at_debug_with_its_reason(owner: OwnerToken |
 
 
 def test_an_owner_token_round_trips_through_its_label() -> None:
-    assert str(DEAD) == f"box/1111/500/{PIDNS}/{BOOT}/9100"
+    assert str(DEAD) == f"box/1111/500/{PIDNS}/{BOOT}"
     assert OwnerToken.parse(str(DEAD)) == DEAD
 
 
@@ -293,14 +276,14 @@ def test_an_owner_token_round_trips_through_its_label() -> None:
     [
         pytest.param("garbage", id="garbage"),
         pytest.param("box/1111/500/pid:[1]", id="too-few-parts"),
-        pytest.param("box/1111/500/pid:[1]/boot/1/extra", id="too-many-parts"),
-        pytest.param("box/pid/500/pid:[1]/boot/1", id="non-int-pid"),
-        pytest.param("box/-1/500/pid:[1]/boot/1", id="negative-pid"),
-        pytest.param("box/1111/x/pid:[1]/boot/1", id="non-int-start"),
-        pytest.param("/1111/500/pid:[1]/boot/1", id="empty-host"),
-        pytest.param("box//500/pid:[1]/boot/1", id="empty-pid"),
-        pytest.param("box/1111//pid:[1]/boot/1", id="empty-start"),
-        pytest.param("box/1111/500//boot/1", id="empty-pidns"),
+        pytest.param("box/1111/500/pid:[1]/boot/1", id="too-many-parts"),
+        pytest.param("box/pid/500/pid:[1]/boot", id="non-int-pid"),
+        pytest.param("box/-1/500/pid:[1]/boot", id="negative-pid"),
+        pytest.param("box/1111/x/pid:[1]/boot", id="non-int-start"),
+        pytest.param("/1111/500/pid:[1]/boot", id="empty-host"),
+        pytest.param("box//500/pid:[1]/boot", id="empty-pid"),
+        pytest.param("box/1111//pid:[1]/boot", id="empty-start"),
+        pytest.param("box/1111/500//boot", id="empty-pidns"),
         pytest.param("box/1111/500/pid:[1]/1/", id="empty-boot-id"),
         pytest.param("", id="empty"),
     ],
@@ -314,7 +297,7 @@ def test_owner_token_reads_start_pid_namespace_and_boot_id(tmp_path: Path) -> No
 
     token = owner_token(77, proc_root=proc_root, hostname="box")
 
-    assert token == OwnerToken(host="box", pid=77, start=9001, pidns=PIDNS, boot_id=BOOT, process_group=9000)
+    assert token == OwnerToken(host="box", pid=77, start=9001, pidns=PIDNS, boot_id=BOOT)
     assert OwnerToken.parse(str(token)) == token
 
 
@@ -327,8 +310,8 @@ def test_owner_token_defaults_to_this_hosts_name(tmp_path: Path) -> None:
 def test_an_unreadable_proc_gives_empty_fields_that_parse_as_unusable(tmp_path: Path) -> None:
     token = owner_token(77, proc_root=tmp_path, hostname="box")
 
-    assert (token.start, token.pidns, token.boot_id, token.process_group) == (None, "", "", None)
-    assert str(token) == "box/77////"
+    assert (token.start, token.pidns, token.boot_id) == (None, "", "")
+    assert str(token) == "box/77///"
     assert OwnerToken.parse(str(token)) is None
 
 
@@ -392,21 +375,11 @@ def test_process_start_of_this_process_is_a_number() -> None:
 def test_judge_owner_probes_a_comparable_owner(
     kill: Callable[[int, int], None], start_of: Callable[[int], int | None], expected: Verdict
 ) -> None:
-    assert judge_owner(DEAD, here=HERE, kill=kill, group_alive=group_killer({}), start_of=start_of) == expected
+    assert judge_owner(DEAD, here=HERE, kill=kill, start_of=start_of) == expected
 
 
 def test_judge_owner_of_no_token_is_unknown() -> None:
     assert judge_owner(None, here=HERE, kill=never_kill) == Verdict(OwnerState.UNKNOWN, "no_token")
-
-
-def test_judge_owner_spares_a_dead_controller_with_a_live_worker_group() -> None:
-    assert judge_owner(
-        DEAD,
-        here=HERE,
-        kill=killer({}),
-        group_alive=group_killer({DEAD_GROUP: 1}),
-        start_of=lambda _pid: None,
-    ) == Verdict(OwnerState.ALIVE, "worker_alive")
 
 
 @pytest.mark.parametrize(
@@ -497,11 +470,12 @@ def test_a_skipped_sweep_makes_no_docker_call(environ: dict[str, str], reason: s
 @pytest.mark.parametrize(
     "environ",
     [
+        pytest.param({}, id="unset"),
         pytest.param({SWEEP_ENV: "1"}, id="one"),
-        pytest.param({SWEEP_ENV: "1", "DOCKER_HOST": "unix:///var/run/docker.sock"}, id="unix-socket"),
+        pytest.param({SWEEP_ENV: "anything", "DOCKER_HOST": "unix:///var/run/docker.sock"}, id="other-value"),
     ],
 )
-def test_explicit_enable_setting_allows_destructive_cleanup(environ: dict[str, str]) -> None:
+def test_nonzero_or_unset_setting_allows_destructive_cleanup(environ: dict[str, str]) -> None:
     docker = scripted([harness_container("pytest_old", DEAD)])
 
     with capture_logs(LOGGER, logging.DEBUG) as records:
@@ -509,19 +483,6 @@ def test_explicit_enable_setting_allows_destructive_cleanup(environ: dict[str, s
 
     assert removed == ["pytest_old"]
     assert logged_named(records, "harness_sweep_skipped") == []
-
-
-def test_unset_sweep_setting_reports_candidates_without_removing_them() -> None:
-    docker = scripted([harness_container("pytest_old", DEAD)])
-
-    with capture_logs(LOGGER, logging.DEBUG) as records:
-        removed = sweep_stale_runs(OWN_PROJECT, deps=make_deps(docker, environ={}))
-
-    assert removed == []
-    assert docker.called("rm") == []
-    [candidate] = logged_named(records, HARNESS_SWEEP_DRY_RUN)
-    assert candidate.levelno == logging.INFO
-    assert logged_text(candidate, "project") == "pytest_old"
 
 
 @pytest.mark.parametrize(
@@ -644,9 +605,7 @@ def test_a_reused_pid_is_removed_with_reason_pid_reused() -> None:
     docker = scripted([harness_container("pytest_old", reused)])
 
     with capture_logs(LOGGER, logging.DEBUG) as records:
-        removed = sweep_stale_runs(
-            OWN_PROJECT, deps=dataclasses.replace(make_deps(docker), group_alive=group_killer({}))
-        )
+        removed = sweep_stale_runs(OWN_PROJECT, deps=make_deps(docker))
 
     assert removed == ["pytest_old"]
     [line] = logged_named(records, HARNESS_SWEEP_REMOVED)

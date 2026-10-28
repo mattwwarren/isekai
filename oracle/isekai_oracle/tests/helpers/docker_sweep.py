@@ -8,15 +8,12 @@ dying process can clean that up, so the next run does it, before its own
 ``up``.
 
 Each run labels its compose containers ``dev.isekai.harness=oracle-pytest``
-and ``dev.isekai.harness-owner=host/pid/start/pidns/boot_id/process_group``,
-naming the pytest controller and its process group. A container is removed
-only when that owner and its process group are provably dead: same host, same
-boot, same pid namespace, and the pid is gone or now belongs to a process that
-started later, with no worker left in the process group. Everything that
-cannot be proven is spared, the shared ``isekai-oracle-postgres`` container
-always is, and ``ISEKAI_HARNESS_SWEEP=1`` explicitly enables removal. By
-default the sweep reports candidates without removing them;
-``ISEKAI_HARNESS_SWEEP=0`` turns it off. Every removal is logged as
+and ``dev.isekai.harness-owner=host/pid/start/pidns/boot_id``, naming the
+pytest controller. A container is removed only when that owner is provably
+dead: same host, same boot, same pid namespace, and the pid is gone or now
+belongs to a process that started later. Everything that cannot be proven is
+spared, the shared ``isekai-oracle-postgres`` container always is, and
+``ISEKAI_HARNESS_SWEEP=0`` turns the sweep off. Every removal is logged as
 ``harness_sweep_removed`` with its evidence, and the sweep never raises into
 the fixture: a failed docker call is logged as ``harness_sweep_failed`` and
 the run goes on.
@@ -52,11 +49,8 @@ OWNER_LABEL = "dev.isekai.harness-owner"
 OWNER_ENV = "ISEKAI_HARNESS_OWNER"
 """The env var ``tests/docker-compose.yml`` interpolates into ``OWNER_LABEL``."""
 SWEEP_ENV = "ISEKAI_HARNESS_SWEEP"
-SWEEP_ENABLED = "1"
 SWEEP_DISABLED = "0"
-"""The explicit values for destructive removal and disabled mode; other values are dry-run."""
 HARNESS_SWEEP_REMOVED = "harness_sweep_removed"
-HARNESS_SWEEP_DRY_RUN = "harness_sweep_dry_run"
 PROJECT_PREFIX = "pytest_"
 SERVICE = "postgres"
 SHARED_DB_CONTAINER = "isekai-oracle-postgres"
@@ -67,7 +61,7 @@ COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
 PROC_ROOT = Path("/proc")
 SWEEP_CALL_TIMEOUT_SECONDS = 60
 
-_TOKEN_PARTS = 6
+_TOKEN_PARTS = 5
 _STAT_START_FIELD = 22
 """``starttime`` in ``proc_pid_stat(5)``, counted from 1."""
 _STAT_FIELDS_BEFORE_REST = 2
@@ -83,7 +77,6 @@ class OwnerToken:
     ``start`` is the process's start time in clock ticks since boot, so a pid
     the kernel has since handed to another process reads as a different
     owner. ``pidns`` and ``boot_id`` say where a pid number means anything.
-    ``process_group`` protects xdist workers that can outlive the controller.
     """
 
     host: str
@@ -91,12 +84,10 @@ class OwnerToken:
     start: int | None
     pidns: str
     boot_id: str
-    process_group: int | None = None
 
     def __str__(self) -> str:
         start = "" if self.start is None else str(self.start)
-        group = "" if self.process_group is None else str(self.process_group)
-        return f"{self.host}/{self.pid}/{start}/{self.pidns}/{self.boot_id}/{group}"
+        return f"{self.host}/{self.pid}/{start}/{self.pidns}/{self.boot_id}"
 
     @classmethod
     def parse(cls, raw: str) -> OwnerToken | None:
@@ -104,14 +95,8 @@ class OwnerToken:
         parts = raw.split("/")
         if len(parts) != _TOKEN_PARTS or not all(parts):
             return None
-        host, pid, start, pidns, boot_id, process_group = parts
-        if (
-            not pid.isdigit()
-            or not start.isdigit()
-            or not process_group.isdigit()
-            or int(pid) == 0
-            or int(process_group) == 0
-        ):
+        host, pid, start, pidns, boot_id = parts
+        if not pid.isdigit() or not start.isdigit() or int(pid) == 0:
             return None
         return cls(
             host=host,
@@ -119,7 +104,6 @@ class OwnerToken:
             start=int(start),
             pidns=pidns,
             boot_id=boot_id,
-            process_group=int(process_group),
         )
 
 
@@ -202,35 +186,23 @@ def controller_pid(worker_id: str) -> int:
 # =============================================================================
 
 
-def process_start(pid: int, *, proc_root: Path = PROC_ROOT) -> int | None:
-    """``pid``'s start time in clock ticks since boot, or ``None`` when it cannot be read.
-
-    ``comm`` (field 2) may hold spaces and parentheses, so the fields are
-    counted from after the last ``)``.
-    """
+def _stat_fields(pid: int, *, proc_root: Path = PROC_ROOT) -> list[str] | None:
+    """Return ``/proc/<pid>/stat`` fields after the final ``comm`` parenthesis."""
     try:
         raw = (proc_root / str(pid) / "stat").read_text()
     except (OSError, ValueError):
         return None
     _, closing, rest = raw.rpartition(")")
-    fields = rest.split()
+    return rest.split() if closing else None
+
+
+def process_start(pid: int, *, proc_root: Path = PROC_ROOT) -> int | None:
+    """``pid``'s start time in clock ticks since boot, or ``None`` when it cannot be read."""
+    fields = _stat_fields(pid, proc_root=proc_root)
     index = _STAT_START_FIELD - _STAT_FIELDS_BEFORE_REST - 1
-    if not closing or len(fields) <= index or not fields[index].isdigit():
+    if fields is None or len(fields) <= index or not fields[index].isdigit():
         return None
     return int(fields[index])
-
-
-def process_group(pid: int, *, proc_root: Path = PROC_ROOT) -> int | None:
-    """Return ``pid``'s process-group id from ``/proc``, or ``None`` if unreadable."""
-    try:
-        raw = (proc_root / str(pid) / "stat").read_text()
-    except (OSError, ValueError):
-        return None
-    _, closing, rest = raw.rpartition(")")
-    fields = rest.split()
-    if not closing or len(fields) <= 2 or not fields[2].isdigit() or int(fields[2]) == 0:
-        return None
-    return int(fields[2])
 
 
 def _read_link(path: Path) -> str:
@@ -255,7 +227,6 @@ def owner_token(pid: int, *, proc_root: Path = PROC_ROOT, hostname: str | None =
         start=process_start(pid, proc_root=proc_root),
         pidns=_read_link(proc_root / "self" / "ns" / "pid"),
         boot_id=_read_text(proc_root / "sys" / "kernel" / "random" / "boot_id"),
-        process_group=process_group(pid, proc_root=proc_root),
     )
 
 
@@ -276,41 +247,20 @@ def _probe(
     token: OwnerToken,
     *,
     kill: Callable[[int, int], None],
-    group_alive: Callable[[int, int], None],
     start_of: Callable[[int], int | None],
 ) -> Verdict:
     try:
         kill(token.pid, 0)
     except ProcessLookupError:
-        return _probe_group(token, reason="pid_gone", group_alive=group_alive)
+        return Verdict(OwnerState.DEAD, "pid_gone")
     except PermissionError:
         return Verdict(OwnerState.ALIVE, "owner_alive")
     except OSError:
         return Verdict(OwnerState.UNKNOWN, "owner_unverifiable")
     current = start_of(token.pid)
     if current is not None and current != token.start:
-        return _probe_group(token, reason="pid_reused", group_alive=group_alive)
+        return Verdict(OwnerState.DEAD, "pid_reused")
     return Verdict(OwnerState.ALIVE, "owner_alive")
-
-
-def _probe_group(
-    token: OwnerToken,
-    *,
-    reason: str,
-    group_alive: Callable[[int, int], None],
-) -> Verdict:
-    """Only call an owner dead once its xdist process group is gone too."""
-    if token.process_group is None:
-        return Verdict(OwnerState.UNKNOWN, "owner_unverifiable")
-    try:
-        group_alive(token.process_group, 0)
-    except ProcessLookupError:
-        return Verdict(OwnerState.DEAD, reason)
-    except PermissionError:
-        return Verdict(OwnerState.ALIVE, "worker_alive")
-    except OSError:
-        return Verdict(OwnerState.UNKNOWN, "owner_unverifiable")
-    return Verdict(OwnerState.ALIVE, "worker_alive")
 
 
 def judge_owner(
@@ -318,21 +268,18 @@ def judge_owner(
     *,
     here: OwnerToken,
     kill: Callable[[int, int], None] = os.kill,
-    group_alive: Callable[[int, int], None] = os.killpg,
     start_of: Callable[[int], int | None] = process_start,
 ) -> Verdict:
-    """Dead only when the owner and its xdist process group are provably gone.
+    """Dead only when the owner process is provably gone or its pid was reused.
 
     A differing or unreadable host, boot id or pid namespace is Unknown, and
     ``kill`` is never called: a pid seen from elsewhere proves nothing. A pid
     that exists under another uid (``PermissionError``) is Alive, and so is
-    one whose start time can no longer be read. When the controller is gone or
-    reused, the process group must also be gone; a surviving xdist worker
-    therefore prevents removal.
+    one whose start time can no longer be read.
     """
     if token is None:
         return Verdict(OwnerState.UNKNOWN, "no_token")
-    return _incomparable(token, here) or _probe(token, kill=kill, group_alive=group_alive, start_of=start_of)
+    return _incomparable(token, here) or _probe(token, kill=kill, start_of=start_of)
 
 
 # =============================================================================
@@ -447,7 +394,6 @@ class SweepDeps:
     environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     here: OwnerToken = field(default_factory=_here)
     kill: Callable[[int, int], None] = os.kill
-    group_alive: Callable[[int, int], None] = os.killpg
     start_of: Callable[[int], int | None] = process_start
     select: Selector = select_stale_runs
 
@@ -483,24 +429,6 @@ def _skip_reason(deps: SweepDeps) -> str | None:
     return None
 
 
-def _destructive(deps: SweepDeps) -> bool:
-    return deps.environ.get(SWEEP_ENV) == SWEEP_ENABLED
-
-
-def _log_dry_run(stale: Sequence[StaleRun]) -> None:
-    for run in stale:
-        LOGGER.info(
-            HARNESS_SWEEP_DRY_RUN,
-            extra={
-                "project": run.project,
-                "container_ids": list(run.container_ids),
-                "container_names": list(run.names),
-                "owner": run.owner,
-                "reason": run.reason,
-            },
-        )
-
-
 def _list_ids(deps: SweepDeps) -> list[str]:
     argv = ["docker", "ps", "-a", "-q", "--filter", f"label={HARNESS_LABEL}={HARNESS_LABEL_VALUE}"]
     out = _call(deps, argv, step="list")
@@ -527,7 +455,6 @@ def _select(deps: SweepDeps, inspected: Sequence[Mapping[str, object]], own_proj
         judge_owner,
         here=deps.here,
         kill=deps.kill,
-        group_alive=deps.group_alive,
         start_of=deps.start_of,
     )
     stale = deps.select(inspected, own_project=own_project, judge=judge)
@@ -585,9 +512,6 @@ def sweep_stale_runs(own_project: str, *, deps: SweepDeps | None = None) -> list
     if not ids:
         return []
     stale = _select(deps, _inspect(deps, ids), own_project)
-    if not _destructive(deps):
-        _log_dry_run(stale)
-        return []
     return sorted(run.project for run in stale if _remove_run(deps, run))
 
 
