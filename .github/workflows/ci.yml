@@ -155,6 +155,10 @@ jobs:
       - name: Headless smoke script
         run: godot --headless --path game -s smoke_test.gd
 
+      # Each worktree's headless runs get their own user:// (#898).
+      - name: Godot user data dir tests
+        run: bash scripts/test-godot-user-dir.sh
+
       # The same entry point ci-local.sh uses: every tracked suite in a fixed
       # order, headless with --ignoreHeadlessMode (#232).
       - name: gdUnit4
