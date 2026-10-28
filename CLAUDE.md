@@ -140,6 +140,19 @@ or without `--auto` — see `.claude/commands/ship-it.md` Step 4.
   same commit, compare per-suite counts before reading it as a test change;
   on this tree the count has been stable across fresh checkouts with and
   without the import (#167).
+- Headless Godot runs get a per-worktree user data dir (#898). Godot puts
+  `user://` at `$XDG_DATA_HOME/godot/app_userdata/isekai`, and gdUnit4's
+  `user://tmp` there was shared by every worktree, so concurrent runs wiped
+  each other's files. `game-tests.sh`, `gameplay-test.sh`, `loop-test.sh`,
+  `soak-game-tests.sh` and `ci-local.sh`'s direct godot steps pass godot
+  `env XDG_DATA_HOME=<dir>` from `scripts/lib/godot_user_dir.sh`: the
+  worktree's `git rev-parse --git-path isekai-godot-data`, inside the git dir,
+  never tracked, removed by `git worktree remove`. Override with
+  `ISEKAI_GODOT_DATA_HOME=<dir>`; `ISEKAI_GODOT_DATA_HOME=~/.local/share`
+  restores the shared dir. `demo.sh`, `repro-startup.sh` and the export
+  scripts keep the real dir on purpose. Never export `XDG_DATA_HOME`
+  script-wide: uv reads it too. Known limit: isolation is per worktree, not
+  per invocation, so two concurrent runs inside one worktree still share it.
 - Playtest capture (a scripted run, as frames) needs a display-backed renderer;
   never combine `--headless` with `--write-movie`. Godot 4.7.2's dummy renderer
   crashes in the movie writer with `texture_2d_get: Parameter "t" is null`,
