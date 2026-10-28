@@ -192,21 +192,34 @@ static func down_player(
 	suite.assert_bool(player.is_downed).is_true()
 
 
+## Arms `player`'s next downing to empty will and to roll `hijack_chance` for the
+## death-vs-hijack branch (D-RATCHET, #376), on a ceiling roomy enough that
+## `_check_downed_afford_or_die` does not kill it. Returns the params it set, for
+## cases that read `downing_break_hijack_state` or `hijack_stand_hp` afterwards.
+## Does not land the blow.
+static func empty_will_on_next_downing(
+	player: PlayerActor, hijack_chance: float = 1.0
+) -> DownedPanelParams:
+	var params := player.downed_panel_params
+	params.downing_break_hijack_chance = hijack_chance
+	params.downing_will_cost_base = player.will_max
+	params.downing_will_cost_cap = player.will_max
+	player.hp_max = ROOMY_CEILING
+	player.hp = ROOMY_CEILING
+	return params
+
+
 ## `down_player`'s hijack-branch counterpart (D-RATCHET, #376): the downing cost
 ## empties the bar and the roll always hijacks, so one blow from `downer_id`
 ## stands `player` back up as a break instead of downing or killing it. Without
-## these params the same blow kills the body. It cannot share `down_player`'s
+## these params the same blow kills the body. Built on
+## `empty_will_on_next_downing`. It cannot share `down_player`'s
 ## `is_downed == true` postcondition, because the hijack clears `is_downed`
 ## inside the same `take_damage` call; and it needs no suite, so it closes on a
 ## plain `assert()`, as `resolve_turn_consuming_decisions` does.
 static func hijack(player: PlayerActor, downer_id: String = "enemy:downer") -> void:
-	var params := player.downed_panel_params
-	params.downing_break_hijack_chance = 1.0
-	params.downing_will_cost_base = player.will_max
-	params.downing_will_cost_cap = player.will_max
+	empty_will_on_next_downing(player)
 	player.is_downed = false
-	player.hp_max = ROOMY_CEILING
-	player.hp = ROOMY_CEILING
 	player.take_damage(1.0e6, downer_id)
 	assert(
 		not player.is_downed and not player.is_dead and not player.will_break_state.is_empty(),
