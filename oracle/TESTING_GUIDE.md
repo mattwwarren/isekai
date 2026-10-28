@@ -36,6 +36,12 @@ worker uses its own database. The per-test engine keeps asyncpg connections on
 the event loop that created them. Capture CLI tests use a no-pool global session
 maker because the CLI starts a separate event loop in a worker thread.
 
+Every test has a 300 s `pytest-timeout` (signal method), set in `pyproject.toml`.
+A hung test fails with its own name instead of stalling the run. Override it with
+`@pytest.mark.timeout(n)` only for a test that is legitimately slower. Never
+assume `asyncio.wait_for` bounds a drain or any loop that can spin without
+yielding: a non-yielding loop cannot be interrupted by it (#899).
+
 **Why real database?**
 - Tests database layer directly (finds N+1 queries, constraint violations)
 - Validates schema matches ORM definitions
