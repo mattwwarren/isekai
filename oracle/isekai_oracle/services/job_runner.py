@@ -52,7 +52,10 @@ async def drain_tasks(tasks: set[asyncio.Task[None]]) -> None:
     the set the done-callbacks are bound to.
     """
     while tasks:
-        tasks.difference_update([task for task in tasks if task.done()])
+        finished = {task for task in tasks if task.done()}
+        if finished:
+            await asyncio.gather(*tuple(finished), return_exceptions=True)
+            tasks.difference_update(finished)
         if tasks:
             await asyncio.gather(*tuple(tasks), return_exceptions=True)
 
