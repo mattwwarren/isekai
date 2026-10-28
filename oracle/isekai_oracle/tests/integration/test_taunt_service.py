@@ -8,6 +8,7 @@ recorded capture's.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable
@@ -22,10 +23,11 @@ from isekai_oracle.contract.common import Outcome, RoomKind, SocialBreakState, V
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.floor import PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.link_death import DeathPayload
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.db import session as db_session
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import roster
+from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
@@ -33,8 +35,23 @@ from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.taunt_job import TauntJob
 from isekai_oracle.services import link_service, taunt_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_number, logged_text
+from isekai_oracle.tests.helpers.invention import (
+    DRAIN_TIMEOUT_S,
+    GATE_TIMEOUT_S,
+    HELD_BOUND_S,
+    QUEUED_BOUND_S,
+    WORLD_FLAVOR,
+    GatedClient,
+    StubClient,
+    _wait_until,
+    assert_both_slots_are_free,
+    assert_one_aux_bound_audit,
+    aux_transition_rows,
+    hold_both_slots,
+    model_calls_for,
+    release_and_drain,
+)
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_number, logged_text
 from isekai_oracle.tests.integration.support.floors import BRAVEST_ACTOR, BRAVEST_EVENT_ID, floor_with_bravest
 from isekai_oracle.tests.integration.support.invention import persona_response
 from isekai_oracle.tests.integration.support.runs import death
@@ -553,6 +570,76 @@ class TestTerminalLogging:
 
         crashed = next(r for r in records if r.getMessage() == "taunt_job_crashed")
         assert logged_text(crashed, "job_id") == str(job_id)
+
+
+class TestJobBound:
+    """#873: a taunt's model call is bounded from slot acquisition by ``ISEKAI_AUX_JOB_BOUND_S``."""
+
+    @pytest.mark.asyncio
+    async def test_a_call_held_past_the_bound_fails_the_job(
+        self, session: AsyncSession, world: str, owner: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "aux_job_bound_s", HELD_BOUND_S)
+        await floor_with_bravest(session, world)
+        gated = GatedClient(persona_response(LINE))
+        monkeypatch.setattr(taunt_service, "default_model_client", lambda: gated)
+
+        with capture_logs(taunt_service.LOGGER, level=logging.INFO) as records:
+            try:
+                job_id = await taunt_service.schedule_taunt_for_death(session, world, _killed_by(owner))
+                await asyncio.wait_for(gated.entered.wait(), GATE_TIMEOUT_S)
+                await asyncio.wait_for(taunt_service.drain_jobs(), DRAIN_TIMEOUT_S)
+            finally:
+                await release_and_drain([gated], taunt_service.drain_jobs)
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.FAILED
+        assert job.error is not None
+        assert AUX_JOB_BOUND_ERROR_KEY in job.error
+        assert str(HELD_BOUND_S) in job.error
+        assert job.attempts == gated.calls == 1
+        assert job.text is None
+        (call,) = await model_calls_for(session, job_id)
+        assert call.kind is ModelCallKind.TAUNT
+        assert call.taunt_job_id == job_id
+        assert call.outcome is ModelCallOutcome.TIMEOUT
+        assert call.response is None
+        assert "taunt_job_failed" in logged_events(records)
+        await assert_one_aux_bound_audit(session, job_id, kind=ModelCallKind.TAUNT, service_account=owner)
+        assert owner not in link_service.actor_taunt_due()
+        assert await taunt_service.stored_taunts(session, [owner]) == []
+        await assert_both_slots_are_free()
+
+    @pytest.mark.asyncio
+    async def test_time_queued_for_a_slot_does_not_count_against_the_bound(
+        self, session: AsyncSession, world: str, owner: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A guard: the bound starts at slot acquisition, so a taunt waiting behind a full cap is not failed."""
+        monkeypatch.setattr(settings, "aux_job_bound_s", QUEUED_BOUND_S)
+        await floor_with_bravest(session, world)
+        gated = GatedClient(persona_response(LINE))
+        monkeypatch.setattr(taunt_service, "default_model_client", lambda: gated)
+        semaphore = invention_service.model_call_semaphore()
+
+        try:
+            async with hold_both_slots():
+                job_id = await taunt_service.schedule_taunt_for_death(session, world, _killed_by(owner))
+                await _wait_until(lambda: semaphore.waiting == 1)
+                # A negative assertion needs elapsed time: three times the bound, spent queued.
+                await asyncio.sleep(QUEUED_BOUND_S * 3)
+
+                assert job_id is not None
+                assert (await _reload(session, job_id)).status != JobStatus.FAILED
+                assert gated.calls == 0
+        finally:
+            await release_and_drain([gated], taunt_service.drain_jobs)
+
+        done = await _reload(session, job_id)
+        assert done.status == JobStatus.GRANTED, done.error
+        assert done.text == LINE
+        assert gated.calls == 1
+        assert await aux_transition_rows(session, job_id) == []
 
 
 async def _queued_job(session: AsyncSession, world: str, owner: str) -> UUID:

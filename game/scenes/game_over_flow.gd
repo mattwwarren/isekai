@@ -114,9 +114,11 @@ func _apply_downing_will_cost(player: PlayerActor, downing_ordinal: int) -> void
 ## The roll once a downing's own will cost empties the bar (D-RATCHET):
 ## death or hijack, seeded off the run seed and this body's downing ordinal
 ## the same way `_downed_rng` seeds the panel's own rolls, so
-## a replay draws the same outcome. Always returns true when called -- hijack
-## and death are its only two branches, and both resolve the will-broken
-## state, so there is no third path that falls through (mirrors
+## a replay draws the same outcome. True when it resolved the will-broken state
+## (a hijack or a death). False for a hijack roll with no other downer (#871):
+## the body's own mana self-bleed, or an ownerless blow, leaves nothing to
+## follow, so the roll is still drawn (replays stay deterministic) but the body
+## falls through to the ordinary downed panel (mirrors
 ## `_check_downed_afford_or_die`'s own documented return contract).
 func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 	var arena := _arena()
@@ -124,6 +126,8 @@ func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 	var key := "%s|downing_break|%d" % [player.actor_id, player.downing_ordinal]
 	var rng := arena.run_state.rng_for(key)
 	if DownedResolver.rolls_hijack(rng, params):
+		if player.downed_by.is_empty() or player.downed_by == player.actor_id:
+			return false
 		_hijack(player, params)
 	else:
 		_die_with_nothing_kept(player)
@@ -136,7 +140,8 @@ func _resolve_broken_will_while_downed(player: PlayerActor) -> bool:
 ## (`_apply_downed_outcome`); `downed_by` is left alone on
 ## purpose -- the hijack's whole point is that the body keeps walking with
 ## whoever downed it, which `_hijack_attention_target` reads straight off this
-## same field.
+## same field. Only reached with a downer other than the body itself
+## (`_resolve_broken_will_while_downed` refuses a self-bleed, #871).
 func _hijack(player: PlayerActor, params: DownedPanelParams) -> void:
 	player.is_downed = false
 	player.hp = minf(params.hijack_stand_hp, player.hp_max)
@@ -602,11 +607,7 @@ func _report_persona_death(actor: Actor) -> void:
 		and actor.disposition_kind() != Actor.DISPOSITION_HOSTILE
 	):
 		return
-	var killer := actor.last_killer_id
-	if killer.is_empty():
-		killer = (
-			actor.downed_by if is_player and not actor.downed_by.is_empty() else actor.actor_id
-		)
+	var killer := _attribution_id(actor)
 	_note_for_record(actor)
 	var payload := {
 		"actor": actor.actor_id,
@@ -651,18 +652,30 @@ func _note_for_record(actor: Actor) -> void:
 	record.note_kept(names)
 
 
+func _attribution_id(actor: Actor) -> String:
+	var attribution := actor.last_killer_id
+	if attribution.is_empty():
+		attribution = (
+			actor.downed_by
+			if actor is PlayerActor and not actor.downed_by.is_empty()
+			else actor.actor_id
+		)
+	return attribution
+
+
 ## A downed frame is a player's alone: only a player is ever downed (D-BRAVEST),
 ## and its downed frame has no other path to the oracle — the state RFC 0006
 ## built the whole bleed around. Not gated on `persona_id`, which is always
 ## empty on a player body. A hostile or NPC sends only its `death` frame.
 func _report_persona_downed(player: PlayerActor, downing_ordinal: int) -> void:
+	var downed_by := _attribution_id(player)
 	(
 		EventSink
 		. submit_downed(
 			{
 				"actor": player.actor_id,
 				"floor": _arena().floor_index,
-				"downed_by": player.downed_by,
+				"downed_by": downed_by,
 				"hp_max": player.hp_max,
 				"downing_ordinal": downing_ordinal,
 				"t_ms": _arena().now_tick(),

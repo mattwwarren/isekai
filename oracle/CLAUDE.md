@@ -420,7 +420,9 @@ paragraph.
   next job continues from the last paragraph that landed.
 - The model call is bounded by `persona_job_bound_s` (env
   `ISEKAI_PERSONA_JOB_BOUND_S`, default 120 s), the bound
-  `generation_job_service._ask` applies to every generation-job kind. It takes
+  `generation_job_service._ask` applies to every generation-job kind through
+  `invention.service.bounded_call` (#873), so the attempt it cuts writes one
+  `timeout` `model_call` row. It takes
   one of the two shared model-call slots (`MAX_INVENTION_JOBS_IN_FLIGHT`), so
   an account call can sit ahead of player-facing persona and invention calls
   for up to that bound.
@@ -495,7 +497,14 @@ A refused offer (#879): a `request_offer` for any actor but `player:<peer>`
 nothing and starts no collection. It is answered with an empty `exhausted`
 offer through `link_service.mark_offer_ready`, which the game releases before
 falling back to canned upgrades, and logs `invention_gated` once per kind
-(`source` `offer`, kinds the five above plus `boss`).
+(`source` `offer`, kinds the five above plus `boss`). The stored refusal never
+replaces a different actor's held offer (#883): the game routes an `offer`
+frame by `offer_id` alone, so `mark_offer_ready` skips a mark whose `offer_id`
+is held by another actor (same-actor re-marks still replace; a taken offer is
+no longer held), stores nothing, and logs `link_offer_skipped_held` at WARNING
+once per sender kind (the six refused kinds plus `player`). The refused sender
+gets no frame and waits out the game's listening window. An offer still being
+collected is not yet held; that gap is #888.
 
 The one setting is both the offer collection deadline (`offer_service._collect`)
 and that aging window. Raised to 300 s, a fresh offer outranks default waiters
@@ -767,7 +776,8 @@ D-RETURN), and flipping back to `enforce` does not undo it.
 invention job may spend in its model call, retries and the malformed re-ask
 included, counted from acquiring one of the two shared model-call slots through
 the retirement re-check, progress update, and model call
-(`invention.service._bounded_call`). Time queued for a slot is not counted: a
+(`invention.service.bounded_call`, the one helper every slot-held call goes
+through since #873). Time queued for a slot is not counted: a
 claimed job is `running` while it waits, and the queue is unbounded here (#860 owns it). Unset,
 `invention.service.job_bound_s()` derives it from
 `ORACLE_MODEL_TIMEOUT_S` (`T`) as `2 * (3 * T + 5) + 30`, two rounds of the
@@ -779,10 +789,16 @@ refuses to start otherwise. Startup logs the resolved value once at INFO.
 - A call held past the bound ends the job `failed` with an `error` naming
   `invention_job_bound_s`, logged once as `invention_job_failed`, and appends
   one `invention_job_transition` activity audit (`running` to `failed`, reason
-  the row's `error`) in the same transaction, as a crash does. The cancelled
-  attempt writes no `model_call` row (`RecordingModelClient` catches
-  `Exception`, not `CancelledError`, the same gap `generation_job_service._ask`
-  has); `attempts` counts it.
+  the row's `error`) in the same transaction, as a crash does. The attempt the
+  bound cut writes one `timeout` `model_call` row (#873): `RecordingModelClient`
+  holds a cancelled attempt's prompt and elapsed time without writing, and
+  `bounded_call`, on its own timeout only, calls `record_cancelled`, which
+  writes it through `_record` (`response` null, `attempt` the cut attempt's
+  number, the `model_calls_total{outcome="timeout"}` and latency metrics, the
+  `model_call` log line); `attempts` counts it. A per-attempt `wait_for`
+  timeout inside `complete_with_retry` followed by another attempt still writes
+  no row for the cut attempt (the next attempt clears it); only a job bound
+  landing mid-attempt, or in the backoff after a cut attempt, writes one.
 - An ordinary application error after the claim ends its row `failed`
   (`_fail_crashed_job`, a compare-and-swap on `running`) and atomically appends
   an activity audit containing the transition and reason. A row already
@@ -792,10 +808,36 @@ refuses to start otherwise. Startup logs the resolved value once at INFO.
   programming errors, and unknown application failures, fail closed. A failed terminal write
   is logged as `invention_job_crash_unrecorded`.
 - A cancelled task (the shutdown drain's abandonment) writes nothing and
-  re-raises: its row stays `running` and the next boot's `redrive_unfinished`
-  recovers it (D-TEMPLATE).
-- Backfill, mining and taunt jobs share the slots and have no such bound yet;
-  they are tracked in a follow-up.
+  re-raises, no `model_call` row included (a task cancel makes `wait_for`
+  raise `CancelledError`, which passes `bounded_call`'s `except TimeoutError`):
+  its row stays `running` and the next boot's `redrive_unfinished` recovers it
+  (D-TEMPLATE).
+
+`ISEKAI_AUX_JOB_BOUND_S` is optional (#873): the same bound for backfill,
+mining and taunt jobs, which share the two slots. Each holds its slot around
+`bounded_call` with `invention.service.aux_job_bound_s()`, so the clock starts
+at slot acquisition and time queued for a slot is not counted. Unset, it is
+derived from `T` for one round, since these jobs call `complete_with_retry`
+directly and have no malformed re-ask: `3 * T + 5 + 30`, 935 s at the 300 s
+default. A separate setting rather than the invention one, because the
+derived defaults differ and the error names the setting that fired. Set
+explicitly, it may not be under `ORACLE_MODEL_TIMEOUT_S`; `validate_config`
+refuses to start otherwise. Startup logs the resolved value once at INFO, on
+a line of its own after the invention bound's. A call held past it ends the
+job `failed` with an `error` naming `aux_job_bound_s` and its value, logged
+once as `backfill_job_failed`, `mining_job_failed` or `taunt_job_failed`, and
+its cut attempt writes one `timeout` `model_call` row as above. The same
+transaction appends one `aux_job_transition` activity audit (job id, kind,
+`running` to `failed`, bound name and value, attempt, timestamp and the
+initiating account: the job's `killer` for backfill, its `actor` for mining
+and taunt), only if the terminal compare-and-swap landed: backfill and taunt
+pass it to `job_runner.finish` on `FinishConfig.audit`, mining to its own
+`_claim_terminal`. A transport failure, a rejection and a lost claim write
+none. Nothing is written to the floor, no motif is mined and no taunt is
+stored. Rollback is unsetting the setting and restarting, which returns the
+derived bound; a job the bound already failed stays `failed`, and its audit
+row is the record of it. A task cancel writes nothing, as for invention.
+`conversation_service` still takes a slot and calls the model unbounded.
 
 `ISEKAI_SPAWN_ATTRIBUTES` is `true` (default) or `false` (RFC 0012 A2, shipped
 on by RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md). It

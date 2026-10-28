@@ -11,7 +11,7 @@ extends GdUnitTestSuite
 # harmless.
 #
 # `_spawn` is a private copy of `test_networking_attributes.gd`'s, kept here
-# deliberately; its promotion into a shared helper is owed to #721.
+# deliberately.
 
 const EPSILON := 0.0001
 ## The keys a stored entry may carry: none of them is a peer.

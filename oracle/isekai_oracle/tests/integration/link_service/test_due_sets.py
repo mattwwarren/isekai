@@ -17,6 +17,7 @@ from isekai_oracle.models.verb_proficiency import ProficiencyDelta
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.services import credit_service, link_service
 from isekai_oracle.tests.helpers.effects import make_skill
+from isekai_oracle.tests.helpers.invention_actors import OFFER_REFUSED_ACTORS
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.link_service.conftest import _crossing_run
 
@@ -177,6 +178,120 @@ class TestReadyOffersAreOwned:
         link_service.reset()
 
         assert link_service.take_ready_offers(["player:a"]) == []
+
+
+class TestAHeldOfferIsNotReplacedByAnotherActor:
+    """An ``offer_id`` held by one actor is not overwritten by another's mark (#883).
+
+    The game routes an ``offer`` frame by ``offer_id`` alone, so a frame stored
+    under a held id would reach the owner's menu. A different actor's mark is
+    skipped, and logged once per sender kind; the same actor's re-mark still
+    replaces (#879). A taken offer is no longer held.
+    """
+
+    SKIPPED = "link_offer_skipped_held"
+
+    def test_a_second_actor_marking_a_held_id_changes_nothing(self) -> None:
+        skill = make_skill(None, id="skill:held")
+        link_service.mark_offer_ready("offer:x", [skill], actor="player:a", exhausted=False)
+        link_service.mark_offer_ready("offer:y", [], actor="player:b", exhausted=True)
+
+        link_service.mark_offer_ready("offer:x", [], actor="enemy:room:1:0:0", exhausted=True)
+
+        assert link_service.take_ready_offers(["enemy:room:1:0:0"]) == []
+        ready = link_service.take_ready_offers(["player:a", "player:b"])
+        assert [offer.offer_id for offer in ready] == ["offer:x", "offer:y"]
+        held = ready[0]
+        assert held.actor == "player:a"
+        assert [candidate.id for candidate in held.candidates] == ["skill:held"]
+        assert held.exhausted is False
+
+    @pytest.mark.parametrize(("kind", "sender"), OFFER_REFUSED_ACTORS)
+    def test_the_skip_is_logged_with_the_senders_kind_and_the_holder(self, kind: str, sender: str) -> None:
+        link_service.mark_offer_ready("offer:x", [], actor="player:a", exhausted=False)
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as records:
+            link_service.mark_offer_ready("offer:x", [], actor=sender, exhausted=True)
+
+        (skipped,) = logged_named(records, self.SKIPPED)
+        assert skipped.levelno == logging.WARNING
+        assert logged_text(skipped, "actor_kind") == kind
+        assert logged_text(skipped, "actor") == sender
+        assert logged_text(skipped, "held_actor") == "player:a"
+        assert logged_text(skipped, "offer_id") == "offer:x"
+        assert logged_text(skipped, "reason") == "held_by_other_actor"
+
+    def test_a_different_player_reusing_a_held_id_is_skipped_as_a_player(self) -> None:
+        link_service.mark_offer_ready("offer:x", [], actor="player:a", exhausted=False)
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as records:
+            link_service.mark_offer_ready("offer:x", [], actor="player:b", exhausted=True)
+
+        (skipped,) = logged_named(records, self.SKIPPED)
+        assert logged_text(skipped, "actor_kind") == "player"
+        assert logged_text(skipped, "held_actor") == "player:a"
+        assert link_service.take_ready_offers(["player:b"]) == []
+        (ready,) = link_service.take_ready_offers(["player:a"])
+        assert ready.exhausted is False
+
+    def test_the_same_actor_marking_again_still_replaces_and_goes_to_the_back(self) -> None:
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+        link_service.mark_offer_ready("offer:b:1", [], actor="player:b", exhausted=True)
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as records:
+            link_service.mark_offer_ready(
+                "offer:a:1", [make_skill(None, id="skill:later")], actor="player:a", exhausted=False
+            )
+
+        ready = link_service.take_ready_offers(["player:a", "player:b"])
+        assert [offer.offer_id for offer in ready] == ["offer:b:1", "offer:a:1"]
+        assert [skill.id for skill in ready[1].candidates] == ["skill:later"]
+        assert ready[1].exhausted is False
+        assert logged_named(records, self.SKIPPED) == []
+
+    def test_a_taken_id_is_free_for_another_actor(self) -> None:
+        link_service.mark_offer_ready("offer:x", [], actor="player:a", exhausted=False)
+        link_service.take_ready_offers(["player:a"])
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as records:
+            link_service.mark_offer_ready("offer:x", [], actor="enemy:room:1:0:0", exhausted=True)
+
+        assert logged_named(records, self.SKIPPED) == []
+        (ready,) = link_service.take_ready_offers(["enemy:room:1:0:0"])
+        assert (ready.offer_id, ready.exhausted) == ("offer:x", True)
+
+    def test_it_logs_once_per_kind_and_a_reset_re_arms_it(self) -> None:
+        link_service.mark_offer_ready("offer:x", [], actor="player:a", exhausted=False)
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as records:
+            link_service.mark_offer_ready("offer:x", [], actor="enemy:room:1:0:0", exhausted=True)
+            link_service.mark_offer_ready("offer:x", [], actor="enemy:room:2:0:0", exhausted=True)
+            link_service.mark_offer_ready("offer:x", [], actor="enemy:boss", exhausted=True)
+            link_service.mark_offer_ready("offer:x", [], actor="player:b", exhausted=True)
+            link_service.mark_offer_ready("offer:x", [], actor="player:c", exhausted=True)
+
+        skipped = logged_named(records, self.SKIPPED)
+        assert [logged_text(record, "actor_kind") for record in skipped] == ["enemy", "boss", "player"]
+
+        link_service.reset()
+        link_service.mark_offer_ready("offer:x", [], actor="player:a", exhausted=False)
+        with capture_logs(link_service.LOGGER, logging.WARNING) as after_reset:
+            link_service.mark_offer_ready("offer:x", [], actor="enemy:room:1:0:0", exhausted=True)
+
+        assert len(logged_named(after_reset, self.SKIPPED)) == 1
+
+    def test_a_skipped_mark_evicts_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(link_service, "MAX_PENDING_OFFERS", 2)
+        link_service.mark_offer_ready("offer:a:1", [], actor="player:a", exhausted=True)
+        link_service.mark_offer_ready("offer:b:1", [], actor="player:b", exhausted=True)
+
+        with capture_logs(link_service.LOGGER, logging.WARNING) as records:
+            link_service.mark_offer_ready("offer:a:1", [], actor="enemy:room:1:0:0", exhausted=True)
+
+        assert logged_named(records, "link_offer_dropped") == []
+        ready = link_service.take_ready_offers(["player:a", "player:b"])
+        assert [offer.offer_id for offer in ready] == ["offer:a:1", "offer:b:1"]
+        assert [offer.actor for offer in ready] == ["player:a", "player:b"]
 
 
 class TestIngestMarksActorGrowth:

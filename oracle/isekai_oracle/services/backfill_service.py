@@ -35,7 +35,7 @@ from sqlmodel import col
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.link_death import DeathPayload
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
 from isekai_oracle.floors import fill as floor_fill
@@ -48,6 +48,7 @@ from isekai_oracle.invention.client import BACKFILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import parse_text_reply
 from isekai_oracle.invention.prompt import BackfillPromptInput, build_backfill_prompt
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
@@ -253,14 +254,30 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         malformed_check=_backfill_is_malformed,
     )
     async with invention_service.model_call_semaphore():
-        raw, attempts, transport_error = await invention_service.complete_with_retry(recorder, prompt)
+        # Bounded from slot acquisition (#873): time queued for the slot is not the model hanging.
+        bound = invention_service.aux_job_bound_s()
+        raw, attempts, transport_error = await invention_service.bounded_call(
+            recorder,
+            prompt,
+            invention_service.complete_with_retry,
+            bound=bound,
+            bound_name=AUX_JOB_BOUND_ERROR_KEY,
+        )
     context = _backfill_job_context(job_id, world, floor, dead_persona_id, attempts)
 
     if raw is None:
+        audit = (
+            invention_service.aux_job_bound_transition_audit(
+                job_id, kind=ModelCallKind.BACKFILL, bound=bound, attempts=attempts, service_account=killer
+            )
+            if isinstance(transport_error, invention_service.JobBoundExceededError)
+            else None
+        )
         await _finish(
             session,
             _Terminal(job_id, JobStatus.FAILED, attempts=attempts, error=str(transport_error)),
             context | {"error": str(transport_error)},
+            audit=audit,
         )
         return
 
@@ -313,7 +330,9 @@ def _reason(exc: Exception) -> str:
     return str(exc)
 
 
-async def _finish(session: AsyncSession, terminal: _Terminal, context: dict[str, Any]) -> None:
+async def _finish(
+    session: AsyncSession, terminal: _Terminal, context: dict[str, Any], *, audit: ActivityLog | None = None
+) -> None:
     """Write one terminal status and log the event that names it.
 
     One helper rather than a branch per outcome, because every terminal here
@@ -325,7 +344,7 @@ async def _finish(session: AsyncSession, terminal: _Terminal, context: dict[str,
         BackfillJob,
         terminal,
         context,
-        job_runner.FinishConfig(_TERMINAL_EVENTS, "backfill_job_claim_lost", LOGGER),
+        job_runner.FinishConfig(_TERMINAL_EVENTS, "backfill_job_claim_lost", LOGGER, audit),
     )
 
 

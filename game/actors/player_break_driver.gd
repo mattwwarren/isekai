@@ -47,9 +47,13 @@ static func _hold_still_and_pass_broken_turn(player: PlayerActor) -> void:
 ## turn. Out of combat `is_player_turn` never goes false on its own, so a break
 ## there takes exactly one step and holds for the rest of the break — the
 ## latch only clears again at `_on_break_entered`/`_leave_break_state` (the
-## authority) or `_track_break_transition` (a replicated change). In an
-## active fight the phase change after a real step clears it before the
-## player's next turn, so the chase continues turn over turn.
+## authority) or `_track_break_transition` (a replicated change). On the
+## authority that break no longer lasts: it ends at the next
+## `VerbController._tick_break_expiry` once no hostile is in reach (#871); the
+## latch note stays accurate for a remote client in the frames before the
+## replicated clear arrives. In an active fight the phase change after a real
+## step clears it before the player's next turn, so the chase continues turn
+## over turn.
 static func _break_step_toward_or_away(player: PlayerActor, target: Actor, flee: bool) -> void:
 	if target == null:
 		_hold_still_and_pass_broken_turn(player)

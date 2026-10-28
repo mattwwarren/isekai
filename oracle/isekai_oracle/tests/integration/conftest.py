@@ -74,6 +74,12 @@ def actor_factory() -> Callable[[], str]:
     return _make
 
 
+@pytest.fixture
+def actor(actor_factory: Callable[[], str]) -> str:
+    """A fresh contract-side actor id for a test that needs exactly one."""
+    return actor_factory()
+
+
 @pytest.fixture(autouse=True)
 def no_generation_job_scheduler() -> Iterator[None]:
     """No generation-job scheduler is registered unless a test asks for one (the post-commit seam, RFC 0010 S3, A4).

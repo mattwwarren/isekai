@@ -5,7 +5,9 @@ extends RefCounted
 ## `StubPeer`, the steps that connect, drop and reconnect it, `sent_of_type` and
 ## the envelope-array filters `first_of_type` / `all_of_type`, `grant_reports`
 ## (the `grant_report` payloads still buffered, #786), the wire-frame
-## builders a suite feeds it (`make_ack_frame` among them), the level-up
+## builders a suite feeds it (`make_ack_frame` among them), `deliver_frame`
+## (feed a built frame and poll) and `read_fixture` (one golden link-message
+## fixture, asserted readable), the level-up
 ## panel's label reader `screen_text`, and `submit_strike_then_parry`, the
 ## history a mined trigger's suite fires on. Not a test suite itself;
 ## `scripts/game-tests.sh` excludes it. Lives apart from `TestSupport` so that
@@ -217,6 +219,31 @@ static func offer_requests_for(peer: StubPeer, actor_id: String) -> int:
 		if String(frame["payload"]["actor"]) == actor_id:
 			count += 1
 	return count
+
+
+## Feeds `peer` the wire `frame` and polls once so the link reads it. The frame is
+## sent as given: unlike `deliver_offer`, nothing numbers or builds it.
+static func deliver_frame(peer: StubPeer, frame: Dictionary) -> void:
+	peer.deliver(frame)
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## One golden contract fixture, read and parsed under `dir_format` (one `%s` for the
+## contract root, one for the file name). Fails the calling case when it is not an
+## object; returns `{}` then, so the caller does not crash on the way out.
+static func read_fixture(
+	suite: GdUnitTestSuite, dir_format: String, file_name: String
+) -> Dictionary:
+	var doc: Variant = ContractLoader.read_json(
+		dir_format % [ContractLoader.contract_dir(), file_name]
+	)
+	(
+		suite
+		. assert_bool(doc is Dictionary)
+		. override_failure_message("unreadable %s" % file_name)
+		. is_true()
+	)
+	return doc if doc is Dictionary else {}
 
 
 ## A WebSocketPeer stand-in with only the surface OracleLink actually uses, so a

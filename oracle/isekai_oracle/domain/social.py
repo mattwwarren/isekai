@@ -52,12 +52,15 @@ is named ``actor:<instance_id>``. It is an unidentified body."""
 
 # The kinds ``invention_withheld_kind`` returns: a closed set of five, so its once-per-kind log is bounded.
 # ``offer_withheld_kind`` adds ``boss`` to it: a closed set of six.
+# ``ACTOR_KIND_PLAYER`` is the sender-kind label for an admitted player (#883), where a
+# sender's kind is wanted although the player is not withheld; it is never a withheld kind.
 ACTOR_KIND_MINIBOSS = "miniboss"
 ACTOR_KIND_ENEMY = "enemy"
 ACTOR_KIND_NPC = "npc"
 ACTOR_KIND_UNIDENTIFIED = "unidentified"
 ACTOR_KIND_OTHER = "other"
 ACTOR_KIND_BOSS = "boss"
+ACTOR_KIND_PLAYER = "player"
 
 _WITHHELD_PREFIX_KINDS = (
     # The miniboss before the generic enemy prefix: ``enemy:miniboss:`` sits under ``enemy:``.

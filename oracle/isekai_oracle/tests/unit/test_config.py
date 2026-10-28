@@ -14,6 +14,7 @@ import pytest
 from pydantic import ValidationError
 
 from isekai_oracle.core.config import (
+    AUX_JOB_BOUND_ENV,
     EFFECT_GATE_METADATA,
     EFFECTS_DEV_OPT_IN_ENV,
     INVENTION_JOB_BOUND_ENV,
@@ -76,6 +77,24 @@ class TestModelConfiguration:
         self, monkeypatch: pytest.MonkeyPatch, bound: str
     ) -> None:
         monkeypatch.setenv(INVENTION_JOB_BOUND_ENV, bound)
+
+        with pytest.raises(ValidationError):
+            Settings()
+
+    def test_the_aux_job_bound_is_unset_by_default(self) -> None:
+        """#873: unset means derived from the model timeout at use, as the invention bound is."""
+        assert Settings.model_fields["aux_job_bound_s"].default is None
+
+    def test_the_aux_job_bound_is_read_from_its_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv(AUX_JOB_BOUND_ENV, "45.5")
+
+        assert Settings().aux_job_bound_s == 45.5
+
+    @pytest.mark.parametrize("bound", ["0", "-1"])
+    def test_an_aux_job_bound_that_is_not_positive_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, bound: str
+    ) -> None:
+        monkeypatch.setenv(AUX_JOB_BOUND_ENV, bound)
 
         with pytest.raises(ValidationError):
             Settings()
@@ -774,6 +793,33 @@ class TestValidateConfig:
         warnings = Settings().validate_config()
 
         assert not any(INVENTION_JOB_BOUND_ENV in warning for warning in warnings)
+
+    def test_an_aux_job_bound_under_the_model_timeout_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """#873: an explicit aux bound must cover one model call too, and the message names both settings."""
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "300")
+        monkeypatch.setenv(AUX_JOB_BOUND_ENV, "299.5")
+
+        with pytest.raises(ConfigurationError, match=AUX_JOB_BOUND_ENV) as exc_info:
+            Settings().validate_config()
+
+        message = str(exc_info.value)
+        assert "ORACLE_MODEL_TIMEOUT_S" in message
+        assert "299.5" in message
+        assert "300.0" in message
+
+    def test_an_aux_job_bound_equal_to_the_model_timeout_passes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "300")
+        monkeypatch.setenv(AUX_JOB_BOUND_ENV, "300")
+
+        Settings().validate_config()
+
+    def test_an_unset_aux_job_bound_ignores_a_long_model_timeout(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv(AUX_JOB_BOUND_ENV, raising=False)
+        monkeypatch.setenv("ORACLE_MODEL_TIMEOUT_S", "600")
+
+        warnings = Settings().validate_config()
+
+        assert not any(AUX_JOB_BOUND_ENV in warning for warning in warnings)
 
     def test_typed_effects_in_recorded_mode_refuses_to_start(
         self, test_settings_factory: Callable[..., Settings]

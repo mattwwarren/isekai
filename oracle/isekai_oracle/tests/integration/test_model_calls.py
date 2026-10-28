@@ -14,6 +14,7 @@ transport rounds, then one malformed round -- becomes observable as a row count.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from typing import cast
@@ -40,6 +41,8 @@ from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import (
+    GATE_TIMEOUT_S,
+    GatedClient,
     StubClient,
     _make_job,
     _raw_model_call,
@@ -446,6 +449,164 @@ class TestTheWholeJobPathRecordsEveryAttempt:
         assert all(row.event_ids == list(event_ids) for row in rows)
         assert all(row.motif_id == MOTIF_ID for row in rows)
         assert all(row.prompt_hash == job.prompt_hash for row in rows)
+
+
+async def _cancel_one_attempt(recorder: RecordingModelClient, gated: GatedClient) -> None:
+    """Start one attempt on a gated client, let it run a moment, then cancel the task holding it."""
+    task = asyncio.create_task(recorder.complete(PROMPT))
+    await asyncio.wait_for(gated.entered.wait(), GATE_TIMEOUT_S)
+    # A measurable elapsed time, so the row's latency is the attempt's and not zero.
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+class TestACancelledAttemptIsRecordedOnRequest:
+    """#873: a cancelled attempt writes nothing by itself; ``record_cancelled`` writes its ``timeout`` row.
+
+    Only ``bounded_call`` asks, after its own bound fired, so a task cancel (the
+    shutdown drain) still writes nothing and the redrive recovers the job (#861).
+    """
+
+    @pytest.mark.asyncio
+    async def test_record_cancelled_writes_one_timeout_row_for_a_cancelled_attempt(
+        self, session: AsyncSession
+    ) -> None:
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        gated = GatedClient(valid_response())
+        recorder = _recorder(gated, job_id)
+        before_timeout = _counter_value(ModelCallOutcome.TIMEOUT)
+        before_latency = _latency_count()
+
+        await _cancel_one_attempt(recorder, gated)
+
+        assert await model_calls_for(session, job_id) == []
+        assert _counter_value(ModelCallOutcome.TIMEOUT) == before_timeout
+
+        with capture_logs(model_calls.LOGGER, level=logging.INFO) as records:
+            await recorder.record_cancelled()
+
+        (row,) = await model_calls_for(session, job_id)
+        assert row.outcome is ModelCallOutcome.TIMEOUT
+        assert row.response is None
+        assert row.prompt == PROMPT
+        assert row.attempt == recorder.attempts == 1
+        assert row.latency_ms > 0.0
+        assert row.job_id == job_id
+        assert row.motif_id == MOTIF_ID
+        assert _counter_value(ModelCallOutcome.TIMEOUT) == before_timeout + 1
+        assert _latency_count() == before_latency + 1
+        (logged,) = [record for record in records if record.getMessage() == "model_call"]
+        assert logged_text(logged, "outcome") == ModelCallOutcome.TIMEOUT.value
+        assert logged_number(logged, "attempt") == 1
+        assert logged_number(logged, "latency_ms") > 0.0
+
+    @pytest.mark.asyncio
+    async def test_record_cancelled_writes_nothing_when_no_attempt_was_cancelled(self, session: AsyncSession) -> None:
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        untouched = _recorder(StubClient(valid_response()), job_id)
+        answered = _recorder(StubClient(valid_response()), job_id)
+
+        await untouched.record_cancelled()
+        await answered.complete(PROMPT)
+        await answered.record_cancelled()
+
+        (row,) = await model_calls_for(session, job_id)
+        assert row.outcome is ModelCallOutcome.OK
+
+    @pytest.mark.asyncio
+    async def test_record_cancelled_is_idempotent(self, session: AsyncSession) -> None:
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        gated = GatedClient(valid_response())
+        recorder = _recorder(gated, job_id)
+
+        await _cancel_one_attempt(recorder, gated)
+        await recorder.record_cancelled()
+        await recorder.record_cancelled()
+
+        (row,) = await model_calls_for(session, job_id)
+        assert row.outcome is ModelCallOutcome.TIMEOUT
+
+    @pytest.mark.asyncio
+    async def test_a_later_attempt_supersedes_an_unrecorded_cancelled_one(self, session: AsyncSession) -> None:
+        """A per-attempt timeout followed by another attempt still writes no row for the cancelled one."""
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        gated = GatedClient(valid_response())
+        recorder = _recorder(gated, job_id)
+
+        await _cancel_one_attempt(recorder, gated)
+        gated.release()
+        assert await recorder.complete(PROMPT) == valid_response()
+        await recorder.record_cancelled()
+
+        (row,) = await model_calls_for(session, job_id)
+        assert row.outcome is ModelCallOutcome.OK
+        assert row.attempt == 2
+
+
+class TestBoundedCall:
+    """#873: one helper bounds every slot-held model call and records the attempt its bound cut."""
+
+    @pytest.mark.asyncio
+    async def test_bounded_call_past_the_bound_returns_the_error_and_records_a_timeout_row(
+        self, session: AsyncSession
+    ) -> None:
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        gated = GatedClient(valid_response())
+        recorder = _recorder(gated, job_id)
+
+        try:
+            raw, attempts, error = await service.bounded_call(
+                recorder, PROMPT, service.complete_with_retry, bound=0.05, bound_name="x_bound_s"
+            )
+        finally:
+            gated.release()
+
+        assert raw is None
+        assert attempts == gated.calls == 1
+        assert isinstance(error, service.JobBoundExceededError)
+        assert isinstance(error, TimeoutError)
+        assert str(error) == "no reply within x_bound_s (0.05 s)"
+        (row,) = await model_calls_for(session, job_id)
+        assert row.outcome is ModelCallOutcome.TIMEOUT
+        assert row.attempt == 1
+        assert row.response is None
+
+    @pytest.mark.asyncio
+    async def test_bounded_call_inside_the_bound_returns_the_reply_untouched(self, session: AsyncSession) -> None:
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        recorder = _recorder(StubClient(valid_response()), job_id)
+
+        result = await service.bounded_call(
+            recorder, PROMPT, service.complete_with_retry, bound=GATE_TIMEOUT_S, bound_name="x_bound_s"
+        )
+
+        assert result == (valid_response(), 1, None)
+        (row,) = await model_calls_for(session, job_id)
+        assert row.outcome is ModelCallOutcome.OK
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_task_inside_bounded_call_writes_no_row(self, session: AsyncSession) -> None:
+        """A guard: a task cancel is the shutdown drain's, not the bound's, so the redrive still owns the job."""
+        job_id = await _make_job(session, status=JobStatus.QUEUED)
+        gated = GatedClient(valid_response())
+        recorder = _recorder(gated, job_id)
+
+        task = asyncio.create_task(
+            service.bounded_call(
+                recorder, PROMPT, service.complete_with_retry, bound=GATE_TIMEOUT_S, bound_name="x_bound_s"
+            )
+        )
+        try:
+            await asyncio.wait_for(gated.entered.wait(), GATE_TIMEOUT_S)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            gated.release()
+
+        assert await model_calls_for(session, job_id) == []
 
 
 async def _generation_job(session: AsyncSession) -> UUID:

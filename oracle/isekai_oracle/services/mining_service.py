@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import mined_motifs_total
 from isekai_oracle.db import session as db_session
@@ -53,6 +53,7 @@ from isekai_oracle.invention.client import MINING_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.model_calls import CallProvenance, RecordingModelClient, classify_client_kind
 from isekai_oracle.invention.parse import strip_wrapper
 from isekai_oracle.invention.prompt import build_mining_prompt
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.actor_mining_state import ActorMiningState
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.mining_job import UNFINISHED_STATUSES, MiningJob, MiningJobStatus
@@ -294,14 +295,30 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         malformed_check=_is_not_a_motif,
     )
     async with invention_service.model_call_semaphore():
-        raw, attempts, transport_error = await invention_service.complete_with_retry(recorder, prompt)
+        # Bounded from slot acquisition (#873): time queued for the slot is not the model hanging.
+        bound = invention_service.aux_job_bound_s()
+        raw, attempts, transport_error = await invention_service.bounded_call(
+            recorder,
+            prompt,
+            invention_service.complete_with_retry,
+            bound=bound,
+            bound_name=AUX_JOB_BOUND_ERROR_KEY,
+        )
 
     context = _mining_job_context(job_id, actor, None, attempts)
     if raw is None:
+        audit = (
+            invention_service.aux_job_bound_transition_audit(
+                job_id, kind=ModelCallKind.MINING, bound=bound, attempts=attempts, service_account=actor
+            )
+            if isinstance(transport_error, invention_service.JobBoundExceededError)
+            else None
+        )
         await _finish(
             session,
             _Terminal(job_id, MiningJobStatus.FAILED, attempts=attempts, error=str(transport_error)),
             context | {"error": str(transport_error)},
+            audit=audit,
         )
         return
 
@@ -580,7 +597,12 @@ async def _release_stale_holder(session: AsyncSession, motif_id: str, context: d
 
 
 async def _finish(
-    session: AsyncSession, terminal: _Terminal, context: dict[str, Any], *, duplicate: bool = False
+    session: AsyncSession,
+    terminal: _Terminal,
+    context: dict[str, Any],
+    *,
+    duplicate: bool = False,
+    audit: ActivityLog | None = None,
 ) -> None:
     """Write one non-accepting terminal status and the log line that names it.
 
@@ -590,7 +612,7 @@ async def _finish(
     other that it answered a question already answered. Collapsing them would
     make the counter unreadable as evidence about the model.
     """
-    if not await _claim_terminal(session, terminal):
+    if not await _claim_terminal(session, terminal, audit=audit):
         LOGGER.warning("mining_job_claim_lost", extra=context)
         return
 
@@ -607,7 +629,9 @@ _TERMINAL_OUTCOMES = {
 _DUPLICATE_OUTCOME = ("duplicate", "mined_motif_duplicate")
 
 
-async def _claim_terminal(session: AsyncSession, terminal: _Terminal, *, commit: bool = True) -> bool:
+async def _claim_terminal(
+    session: AsyncSession, terminal: _Terminal, *, commit: bool = True, audit: ActivityLog | None = None
+) -> bool:
     """Move the job from ``running`` to a terminal status, if this task still owns the claim.
 
     A compare-and-swap, not a blind write: a claim a redrive stole has already
@@ -633,6 +657,8 @@ async def _claim_terminal(session: AsyncSession, terminal: _Terminal, *, commit:
     if result.rowcount != 1:
         await session.rollback()
         return False
+    if audit is not None:
+        session.add(audit)
     if commit:
         await session.commit()
     return True

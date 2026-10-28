@@ -47,7 +47,7 @@ from sqlalchemy import text
 from isekai_oracle.api.admin import router as admin_internal_router
 from isekai_oracle.api.admin import webhooks_router as admin_webhooks_router
 from isekai_oracle.api.routes import router as api_router
-from isekai_oracle.core.config import INVENTION_JOB_BOUND_ENV, ConfigurationError, settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ENV, INVENTION_JOB_BOUND_ENV, ConfigurationError, settings
 from isekai_oracle.core.logging import LoggingMiddleware, configure_logging
 from isekai_oracle.core.metrics import metrics_app
 from isekai_oracle.core.pagination import configure_pagination
@@ -194,6 +194,13 @@ def _log_startup_settings() -> None:
         "ORACLE_MODEL_TIMEOUT_S)",
         INVENTION_JOB_BOUND_ENV,
         invention_service.job_bound_s(),
+    )
+    # #873. A line of its own, so neither bound's token matches the other's line.
+    logger.info(
+        "Aux job bound: %s=%s (backfill, mining and taunt jobs; from slot acquisition; unset derives it from "
+        "ORACLE_MODEL_TIMEOUT_S)",
+        AUX_JOB_BOUND_ENV,
+        invention_service.aux_job_bound_s(),
     )
     # Unconditional, so an off replica says so too: replicas that disagree are a rolling-deploy hazard
     # (RFC 0012 A2, A3, A7). One line for every producer gate, spawn last.
