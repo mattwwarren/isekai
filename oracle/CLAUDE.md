@@ -132,6 +132,49 @@ uv run pytest
 `tests/docker-compose.yml` through `pytest-docker` — not SQLite, not mocks —
 and enforces a 90% coverage gate (`--cov-fail-under=90` in `pyproject.toml`).
 
+Leaked harness containers (#900). `docker_services` runs `down -v` only after
+its `yield`, and only when the worker refcount reaches 0, so a run that never
+gets there leaves its postgres container, network and anonymous volume up: a
+SIGTERM or SIGKILL that reaches the workers (a killed process group, or the
+controller under `-n 0`), a setup command that raises, or an xdist worker that
+crashes and never decrements the refcount. Each run's compose project is
+`pytest_pytest-<n>_<8 hex>`, unique per run, and its container carries
+`dev.isekai.harness=oracle-pytest` and
+`dev.isekai.harness-owner=host/pid/start/pidns/boot_id`, naming the pytest
+controller. The first worker of the next DB-using run sweeps before its own
+`up` (`isekai_oracle/tests/helpers/docker_sweep.py`): it removes, with their network, only
+harness-labelled `pytest_*` containers of service `postgres` whose owner is
+proven dead, meaning the same host, boot id and pid namespace as this run and
+a pid that is gone or now belongs to a process with a different start time.
+Anything it cannot prove is spared and stays until removed by hand: another
+host, another pid namespace, an earlier boot, no `/proc`, a live owner, and
+every container from before this change (no harness label).
+
+- Audit trail: `harness_sweep_removed` (INFO; `project`, `container_ids`,
+  `container_names`, `owner`, `reason` `pid_gone`/`pid_reused`,
+  `networks_removed`), `harness_sweep_spared` (DEBUG), `harness_sweep_skipped`
+  (INFO; `disabled`, `remote_docker_host`, `no_docker_cli`) and
+  `harness_sweep_failed` (WARNING; `step`, `error_class`, `detail`). The
+  sweep fails open: a docker error is logged and the run goes on. Any removal
+  also raises one `harness_sweep_removed: <projects>` warning, which shows in
+  the pytest warnings summary, xdist included. The INFO lines show live with
+  `-n 0 -o log_cli=true -o log_cli_level=INFO`, or in a failing test's
+  captured setup log.
+- `ISEKAI_HARNESS_SWEEP=0` turns the sweep off (any other value leaves it on),
+  for example on a shared or forwarded daemon, or in a sandbox with its own pid
+  namespace. A `DOCKER_HOST` that is not `unix://` skips it too.
+- Telling live from stale by hand: read the owner label
+  (`docker inspect --format '{{index .Config.Labels "dev.isekai.harness-owner"}}' <name>`)
+  and run `kill -0 <pid>` only when its host, boot id
+  (`/proc/sys/kernel/random/boot_id`) and pid namespace
+  (`readlink /proc/self/ns/pid`) match yours. A container from before this
+  change has no owner label: it is stale when no pytest process is running
+  and it is older than a typical run.
+- Safe to remove by hand: a stale `pytest_*` project, as
+  `docker rm -f -v <container>` then `docker network rm <project>_default`.
+  Never remove `isekai-oracle-postgres`: `scripts/db-up.sh` and
+  `scripts/loop-test.sh` share it, and the sweep never selects it.
+
 ## Floors
 
 A stored floor document is immutable. `floors/service.py` never regenerates
