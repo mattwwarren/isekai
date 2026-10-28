@@ -362,12 +362,7 @@ func test_the_cant_pay_fallthrough_clears_the_bodys_slots() -> void:
 ## D-RATCHET's death roll keeps nothing: bought slots are lost on a failed roll.
 func test_the_ratchet_death_roll_clears_the_bodys_slots() -> void:
 	_seed_slots(ACTOR)
-	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = 0.0
-	params.downing_will_cost_base = _player.will_max
-	params.downing_will_cost_cap = _player.will_max
-	_player.hp_max = TestSupport.ROOMY_CEILING
-	_player.hp = TestSupport.ROOMY_CEILING
+	TestSupport.empty_will_on_next_downing(_player, 0.0)
 
 	_player.take_damage(KILLING_BLOW, KILLER)
 	assert_bool(_player.is_dead).is_true()

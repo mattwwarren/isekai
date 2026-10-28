@@ -373,12 +373,7 @@ func test_cause_phrase_and_banner_text_read_the_pinned_copy() -> void:
 ## no downer but itself, so nothing hijacks it. The ordinary downed panel owns the
 ## body, and no break state is left holding a null follow target.
 func test_a_self_downed_body_is_not_hijacked_and_the_stall_is_fixed() -> void:
-	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = 1.0
-	params.downing_will_cost_base = _player.will_max
-	params.downing_will_cost_cap = _player.will_max
-	_player.hp_max = TestSupport.ROOMY_CEILING
-	_player.hp = TestSupport.ROOMY_CEILING
+	TestSupport.empty_will_on_next_downing(_player)
 
 	_player.take_damage(1.0e6, _player.actor_id)
 
