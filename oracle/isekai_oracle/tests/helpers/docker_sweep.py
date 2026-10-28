@@ -14,7 +14,7 @@ owner is provably dead: same host, same boot, same pid namespace, the pid is
 gone or now belongs to a process that started later, and the process group is
 also gone. Everything that cannot be proven is spared, the shared
 ``isekai-oracle-postgres`` container always is, and
-``ISEKAI_HARNESS_SWEEP=1`` explicitly enables the sweep. Every removal is logged as
+``ISEKAI_HARNESS_SWEEP=0`` disables the sweep. Every removal is logged as
 ``harness_sweep_removed`` with its evidence, and the sweep never raises into
 the fixture: a failed docker call is logged as ``harness_sweep_failed`` and
 the run goes on.
@@ -50,7 +50,6 @@ OWNER_LABEL = "dev.isekai.harness-owner"
 OWNER_ENV = "ISEKAI_HARNESS_OWNER"
 """The env var ``tests/docker-compose.yml`` interpolates into ``OWNER_LABEL``."""
 SWEEP_ENV = "ISEKAI_HARNESS_SWEEP"
-SWEEP_ENABLED = "1"
 HARNESS_SWEEP_REMOVED = "harness_sweep_removed"
 PROJECT_PREFIX = "pytest_"
 SERVICE = "postgres"
@@ -470,7 +469,7 @@ def _call(deps: SweepDeps, argv: list[str], *, step: str, project: str | None = 
 
 
 def _skip_reason(deps: SweepDeps) -> str | None:
-    if deps.environ.get(SWEEP_ENV) != SWEEP_ENABLED:
+    if deps.environ.get(SWEEP_ENV) == "0":
         return "disabled"
     docker_host = deps.environ.get("DOCKER_HOST", "")
     if docker_host and not docker_host.startswith("unix://"):
