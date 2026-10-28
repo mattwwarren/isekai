@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.event import Event
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import ModelOutputError
 from isekai_oracle.models.actor_mining_state import ActorMiningState
@@ -39,7 +40,23 @@ from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.window import MINING_WINDOW_EVENTS
 from isekai_oracle.services import mining_service
 from isekai_oracle.tests.helpers.events import make_event, make_turn_event
-from isekai_oracle.tests.helpers.invention import StubClient, _make_job, valid_response
+from isekai_oracle.tests.helpers.invention import (
+    DRAIN_TIMEOUT_S,
+    GATE_TIMEOUT_S,
+    HELD_BOUND_S,
+    QUEUED_BOUND_S,
+    GatedClient,
+    StubClient,
+    _make_job,
+    _wait_until,
+    assert_both_slots_are_free,
+    assert_one_aux_bound_audit,
+    aux_transition_rows,
+    hold_both_slots,
+    model_calls_for,
+    release_and_drain,
+    valid_response,
+)
 from isekai_oracle.tests.helpers.invention import _run_one as _run_invention
 from isekai_oracle.tests.helpers.invention import _serve as _serve_invention
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_text
@@ -1026,6 +1043,72 @@ class TestConcurrency:
 
         assert "mined_motif_duplicate" in logged_events(records)
         assert "mining_job_claim_lost" not in logged_events(records)
+
+
+class TestJobBound:
+    """#873: a mining job's model call is bounded from slot acquisition by ``ISEKAI_AUX_JOB_BOUND_S``."""
+
+    @pytest.mark.asyncio
+    async def test_a_call_held_past_the_bound_fails_the_job(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "aux_job_bound_s", HELD_BOUND_S)
+        gated = GatedClient(mining_response())
+        monkeypatch.setattr(mining_service, "default_model_client", lambda: gated)
+        owner = actor()
+
+        with capture_logs(mining_service.LOGGER, level=logging.INFO) as records:
+            try:
+                job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+                await asyncio.wait_for(gated.entered.wait(), GATE_TIMEOUT_S)
+                await asyncio.wait_for(mining_service.drain_jobs(), DRAIN_TIMEOUT_S)
+            finally:
+                await release_and_drain([gated], mining_service.drain_jobs)
+
+        job = await _reload(session, job_id)
+        assert job.status == MiningJobStatus.FAILED
+        assert job.error is not None
+        assert AUX_JOB_BOUND_ERROR_KEY in job.error
+        assert str(HELD_BOUND_S) in job.error
+        assert job.attempts == gated.calls == 1
+        (call,) = await model_calls_for(session, job_id)
+        assert call.kind is ModelCallKind.MINING
+        assert call.mining_job_id == job_id
+        assert call.outcome is ModelCallOutcome.TIMEOUT
+        assert call.response is None
+        assert "mining_job_failed" in logged_events(records)
+        await assert_one_aux_bound_audit(session, job_id, kind=ModelCallKind.MINING, service_account=owner)
+        assert await _mined_rows(session, owner) == []
+        await assert_both_slots_are_free()
+
+    @pytest.mark.asyncio
+    async def test_time_queued_for_a_slot_does_not_count_against_the_bound(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A guard: the bound starts at slot acquisition, so a mining job waiting behind a full cap is not failed."""
+        monkeypatch.setattr(settings, "aux_job_bound_s", QUEUED_BOUND_S)
+        gated = GatedClient(mining_response())
+        monkeypatch.setattr(mining_service, "default_model_client", lambda: gated)
+        semaphore = invention_service.model_call_semaphore()
+        owner = actor()
+
+        try:
+            async with hold_both_slots():
+                job_id = await mining_service.enqueue(session, owner, WORLD, mining_events())
+                await _wait_until(lambda: semaphore.waiting == 1)
+                # A negative assertion needs elapsed time: three times the bound, spent queued.
+                await asyncio.sleep(QUEUED_BOUND_S * 3)
+
+                assert (await _reload(session, job_id)).status != MiningJobStatus.FAILED
+                assert gated.calls == 0
+        finally:
+            await release_and_drain([gated], mining_service.drain_jobs)
+
+        done = await _reload(session, job_id)
+        assert done.status == MiningJobStatus.ACCEPTED
+        assert done.error is None
+        assert gated.calls == 1
+        assert await aux_transition_rows(session, job_id) == []
 
 
 class _ParkedClient:

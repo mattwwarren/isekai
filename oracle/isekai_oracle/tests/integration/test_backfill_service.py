@@ -23,7 +23,7 @@ from sqlmodel import col
 
 from isekai_oracle.contract.common import RoomKind
 from isekai_oracle.contract.floor import Floor, Persona
-from isekai_oracle.core.config import settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.floors import personas as persona_builder
 from isekai_oracle.floors import turn
@@ -38,8 +38,24 @@ from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.motifs.run_summary import floor_section
-from isekai_oracle.services import backfill_service, link_service
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR, StubClient, model_calls_for, prompt_system_and_user
+from isekai_oracle.services import backfill_service, job_runner, link_service
+from isekai_oracle.tests.helpers.invention import (
+    DRAIN_TIMEOUT_S,
+    GATE_TIMEOUT_S,
+    HELD_BOUND_S,
+    QUEUED_BOUND_S,
+    WORLD_FLAVOR,
+    GatedClient,
+    StubClient,
+    _wait_until,
+    assert_both_slots_are_free,
+    assert_one_aux_bound_audit,
+    aux_transition_rows,
+    hold_both_slots,
+    model_calls_for,
+    prompt_system_and_user,
+    release_and_drain,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, extra_log_fields, logged_events, logged_number, logged_text
 from isekai_oracle.tests.integration.support.floors import _stored_document
 from isekai_oracle.tests.integration.support.invention import persona_response
@@ -275,7 +291,10 @@ class TestTerminalLogging:
         failed = next(r for r in records if r.getMessage() == "backfill_job_failed")
         assert "never answered" in logged_text(failed, "error")
         assert logged_text(failed, "dead_persona_id") == dead.id
-        assert (await _reload(session, (await self._only_job(session, world)).id)).status == JobStatus.FAILED
+        job = await self._only_job(session, world)
+        assert (await _reload(session, job.id)).status == JobStatus.FAILED
+        # #873: only the bound's failure is audited; a transport failure is not.
+        assert await aux_transition_rows(session, job.id) == []
 
     @pytest.mark.asyncio
     async def test_an_unusable_reply_is_rejected_and_logged(
@@ -580,6 +599,102 @@ class TestModelCallCapIsShared:
         await task
         assert entered.is_set()
         assert (await _reload(session, job_id)).status == JobStatus.GRANTED
+
+
+class TestJobBound:
+    """#873: a backfill's model call is bounded from slot acquisition by ``ISEKAI_AUX_JOB_BOUND_S``."""
+
+    @pytest.mark.asyncio
+    async def test_a_call_held_past_the_bound_fails_the_job(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "aux_job_bound_s", HELD_BOUND_S)
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        before = await _stored_document(session, world, FLOOR)
+        gated = GatedClient(persona_response(f"{dead.name} is gone."))
+        monkeypatch.setattr(backfill_service, "default_model_client", lambda: gated)
+
+        with capture_logs(backfill_service.LOGGER, level=logging.INFO) as records:
+            try:
+                job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+                await asyncio.wait_for(gated.entered.wait(), GATE_TIMEOUT_S)
+                await asyncio.wait_for(backfill_service.drain_jobs(), DRAIN_TIMEOUT_S)
+            finally:
+                await release_and_drain([gated], backfill_service.drain_jobs)
+
+        assert job_id is not None
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.FAILED
+        assert job.error is not None
+        assert AUX_JOB_BOUND_ERROR_KEY in job.error
+        assert str(HELD_BOUND_S) in job.error
+        assert job.attempts == gated.calls == 1
+        (call,) = await model_calls_for(session, job_id)
+        assert call.kind is ModelCallKind.BACKFILL
+        assert call.backfill_job_id == job_id
+        assert call.outcome is ModelCallOutcome.TIMEOUT
+        assert call.response is None
+        assert "backfill_job_failed" in logged_events(records)
+        await assert_one_aux_bound_audit(session, job_id, kind=ModelCallKind.BACKFILL, service_account=KILLER)
+        assert await _stored_document(session, world, FLOOR) == before
+        await assert_both_slots_are_free()
+
+    @pytest.mark.asyncio
+    async def test_time_queued_for_a_slot_does_not_count_against_the_bound(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A guard: the bound starts at slot acquisition, so a backfill waiting behind a full cap is not failed."""
+        monkeypatch.setattr(settings, "aux_job_bound_s", QUEUED_BOUND_S)
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        dead = document.personas[0]
+        gated = GatedClient(persona_response(f"{dead.name} is gone."))
+        monkeypatch.setattr(backfill_service, "default_model_client", lambda: gated)
+        semaphore = invention_service.model_call_semaphore()
+
+        try:
+            async with hold_both_slots():
+                job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+                await _wait_until(lambda: semaphore.waiting == 1)
+                # A negative assertion needs elapsed time: three times the bound, spent queued.
+                await asyncio.sleep(QUEUED_BOUND_S * 3)
+
+                assert job_id is not None
+                assert (await _reload(session, job_id)).status != JobStatus.FAILED
+                assert gated.calls == 0
+        finally:
+            await release_and_drain([gated], backfill_service.drain_jobs)
+
+        done = await _reload(session, job_id)
+        assert done.status == JobStatus.GRANTED
+        assert done.error is None
+        assert gated.calls == 1
+        assert await aux_transition_rows(session, job_id) == []
+
+    @pytest.mark.asyncio
+    async def test_a_lost_claim_writes_no_audit(self, session: AsyncSession) -> None:
+        """The audit rides the terminal compare-and-swap: a row no longer ``running`` gets neither."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        job_id = await _queued_job(session, world, document.personas[0].id)
+        audit = invention_service.aux_job_bound_transition_audit(
+            job_id, kind=ModelCallKind.BACKFILL, bound=HELD_BOUND_S, attempts=1, service_account=KILLER
+        )
+        config = job_runner.FinishConfig({JobStatus.FAILED: "failed"}, "claim_lost", backfill_service.LOGGER, audit)
+
+        landed = await job_runner.finish(
+            session,
+            BackfillJob,
+            backfill_service._Terminal(job_id, JobStatus.FAILED, attempts=1, error="bound"),
+            {},
+            config,
+        )
+
+        assert landed is False
+        assert (await _reload(session, job_id)).status == JobStatus.QUEUED
+        assert await aux_transition_rows(session, job_id) == []
 
 
 async def _queued_job(session: AsyncSession, world: str, dead_persona_id: str) -> UUID:

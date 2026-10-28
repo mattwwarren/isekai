@@ -22,6 +22,7 @@ from sqlmodel import SQLModel
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.invention.client import ModelClient
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, JobStatus
 
 
@@ -63,6 +64,8 @@ class FinishConfig:
     terminal_events: dict[JobStatus, str]
     claim_lost_event: str
     logger: logging.Logger
+    audit: ActivityLog | None = None
+    """Committed with the terminal write, and only if the claim landed, so a lost claim writes neither."""
 
 
 async def run_detached(
@@ -126,7 +129,7 @@ async def finish(
     context: dict[str, Any],
     config: FinishConfig,
 ) -> bool:
-    """CAS a running row to its terminal state and emit the shared lifecycle log."""
+    """CAS a running row to its terminal state, with ``config.audit`` if any, and emit the shared lifecycle log."""
     status = model.status  # type: ignore[attr-defined]
     identifier = model.id  # type: ignore[attr-defined]
     excluded = {"job_id", "status", "attempts", "error", "response_json"}
@@ -152,6 +155,8 @@ async def finish(
             **values,
         )
     )
+    if config.audit is not None and result.rowcount == 1:
+        session.add(config.audit)
     await session.commit()
     if result.rowcount != 1:
         config.logger.warning(config.claim_lost_event, extra=context)

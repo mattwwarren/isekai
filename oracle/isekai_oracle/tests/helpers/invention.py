@@ -21,6 +21,9 @@ direction that matters: no module under ``invention/``, ``models/``, ``db/``,
 The slot drivers at the bottom (``_serve_mining``, ``_park_mining``,
 ``park_two_slots``, ``_release_all``) and ``hold_judge`` hold a candidate at a
 chosen stage of its generation, for the offer suite and the link suite alike.
+``hold_both_slots``, ``release_and_drain`` and ``assert_both_slots_are_free``
+are the bound suites' scaffolding (#861, #873): fill the cap, open a gate and
+drain whichever services' jobs ran, then prove no slot leaked.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ import dataclasses
 import json
 import logging
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
@@ -44,13 +47,14 @@ from sqlmodel import col
 from isekai_oracle.balance.check import BalanceVerdict
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.skill import Skill
-from isekai_oracle.core.config import Settings, settings
+from isekai_oracle.core.config import AUX_JOB_BOUND_ERROR_KEY, Settings, settings
 from isekai_oracle.domain.vitals import full_attribute_profile
 from isekai_oracle.invention import evaluation, service
 from isekai_oracle.invention.client import prompt_key
 from isekai_oracle.invention.messages import prompt_messages
 from isekai_oracle.invention.prompt import PromptInput, build_prompt
 from isekai_oracle.invention.schema import MODEL_OWNED_FIELDS
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.generation_job import GenerationJob, GenerationJobKind
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
@@ -609,6 +613,34 @@ async def model_calls_for(session: AsyncSession, job_id: UUID) -> list[ModelCall
     return list(result.scalars().all())
 
 
+async def aux_transition_rows(session: AsyncSession, job_id: UUID) -> list[ActivityLog]:
+    """Every ``aux_job_transition`` audit naming one backfill, mining or taunt job (#873)."""
+    result = await session.execute(
+        select(ActivityLog).where(
+            col(ActivityLog.resource_type) == service.AUX_JOB_TRANSITION_RESOURCE,
+            col(ActivityLog.resource_id) == job_id,
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def assert_one_aux_bound_audit(
+    session: AsyncSession, job_id: UUID, *, kind: ModelCallKind, service_account: str
+) -> None:
+    """The bound-triggered failure wrote exactly one audit, naming the transition, bound and attempt."""
+    (audit,) = await aux_transition_rows(session, job_id)
+    assert audit.action == ActivityAction.UPDATE
+    details = audit.details
+    assert details["job_id"] == str(job_id)
+    assert details["kind"] == kind.value
+    assert (details["prior_status"], details["next_status"]) == ("running", "failed")
+    assert details["bound_name"] == AUX_JOB_BOUND_ERROR_KEY
+    assert details["bound_s"] == HELD_BOUND_S
+    assert details["attempt"] == 1
+    assert details["service_account"] == service_account
+    assert details["timestamp"]
+
+
 async def _run_one(session: AsyncSession, **crossing_overrides: object) -> UUID:
     job_id = await service.enqueue(session, make_crossing(**crossing_overrides))
     await service.drain_jobs()
@@ -649,8 +681,47 @@ GATE_TIMEOUT_S = 10.0
 DRAIN_TIMEOUT_S = 5.0
 """How long a test waits for ``drain_jobs`` to see a job end before failing, not a bound under test."""
 
+HELD_BOUND_S = 0.3
+"""The explicit bound the held-call tests set: short enough to wait out, long enough to be unmistakable."""
+
+QUEUED_BOUND_S = 1.0
+"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
+
 JUDGE_HOLD_TIMEOUT_S = 30.0
 """The backstop on ``hold_judge``'s wait, so a failed test cannot park an executor thread forever."""
+
+
+async def release_and_drain(clients: Sequence[GatedClient], *drains: Callable[[], Awaitable[None]]) -> None:
+    """Open every gate and let the jobs finish; cancel what a failed test left hung so no task outlives it.
+
+    ``drains`` are the services' own ``drain_jobs`` (each keeps its own task
+    set). Past ``DRAIN_TIMEOUT_S`` the ``wait_for`` cancel runs down through
+    ``gather`` into every drain's job tasks, and each drain is awaited once more
+    so the cancelled tasks have ended before the test returns.
+    """
+    for client in clients:
+        client.release()
+    try:
+        await asyncio.wait_for(asyncio.gather(*(drain() for drain in drains)), DRAIN_TIMEOUT_S)
+    except TimeoutError:
+        for drain in drains:
+            await drain()
+
+
+async def assert_both_slots_are_free() -> None:
+    """Take both shared slots through the public API: this hangs, and so times out, if either leaked."""
+    semaphore = service.model_call_semaphore()
+    async with asyncio.timeout(2), semaphore.slot(), semaphore.slot():
+        pass
+    assert semaphore.waiting == 0
+
+
+@contextlib.asynccontextmanager
+async def hold_both_slots() -> AsyncIterator[None]:
+    """Hold both shared model-call slots for the body, so a job started inside it queues behind a full cap."""
+    semaphore = service.model_call_semaphore()
+    async with semaphore.slot(), semaphore.slot():
+        yield
 
 
 async def _settle() -> None:

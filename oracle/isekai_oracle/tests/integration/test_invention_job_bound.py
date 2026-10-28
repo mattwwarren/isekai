@@ -29,10 +29,12 @@ from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.invention import service
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import JobStatus
-from isekai_oracle.models.model_call import ModelCallOutcome
+from isekai_oracle.models.model_call import ModelCallKind, ModelCallOutcome
 from isekai_oracle.tests.helpers.invention import (
     DRAIN_TIMEOUT_S,
     GATE_TIMEOUT_S,
+    HELD_BOUND_S,
+    QUEUED_BOUND_S,
     GatedClient,
     StubClient,
     _release_all,
@@ -42,41 +44,17 @@ from isekai_oracle.tests.helpers.invention import (
     _serve_mining,
     _skill_count,
     _wait_until,
+    assert_both_slots_are_free,
     make_crossing,
     model_calls_for,
     park_two_slots,
+    release_and_drain,
     valid_response,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 
 SERVICE_LOGGER = logging.getLogger(service.__name__)
-
-HELD_BOUND_S = 0.3
-"""The explicit bound the held-call tests set: short enough to wait out, long enough to be unmistakable."""
-
-QUEUED_BOUND_S = 1.0
-"""The queued-wait guard's bound. It covers the provenance DB write, so 0.3 s can expire under load."""
-
-
-async def _release_and_drain(*clients: GatedClient) -> None:
-    """Open every gate and let the jobs finish; cancel what a failed test left hung so no task outlives it."""
-    for client in clients:
-        client.release()
-    try:
-        await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
-    except TimeoutError:
-        for task in tuple(service._BACKGROUND_JOBS):
-            task.cancel()
-        await service.drain_jobs()
-
-
-async def _assert_both_slots_are_free() -> None:
-    """Take both shared slots through the public API: this hangs, and so times out, if either leaked."""
-    semaphore = service.model_call_semaphore()
-    async with asyncio.timeout(2), semaphore.slot(), semaphore.slot():
-        pass
-    assert semaphore.waiting == 0
 
 
 async def _transition_rows(session: AsyncSession, job_id: UUID) -> list[ActivityLog]:
@@ -102,7 +80,7 @@ async def test_a_call_held_past_the_bound_ends_the_job_failed(
             await asyncio.wait_for(client.entered.wait(), GATE_TIMEOUT_S)
             await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
         finally:
-            await _release_and_drain(client)
+            await release_and_drain([client], service.drain_jobs)
 
     job = await _reload(session, job_id)
     assert job.status == JobStatus.FAILED
@@ -110,8 +88,13 @@ async def test_a_call_held_past_the_bound_ends_the_job_failed(
     assert INVENTION_JOB_BOUND_ERROR_KEY in job.error
     assert job.attempts == client.calls == 1
     assert await _skill_count(session, actor) == 0
-    # A cancelled attempt writes no ``model_call`` row (the same gap ``generation_job_service._ask`` documents).
-    assert await model_calls_for(session, job_id) == []
+    # The attempt the bound cut is recorded as a ``timeout`` row (#873), with its real elapsed time.
+    (call,) = await model_calls_for(session, job_id)
+    assert call.kind == ModelCallKind.INVENTION
+    assert call.outcome == ModelCallOutcome.TIMEOUT
+    assert call.attempt == 1
+    assert call.response is None
+    assert call.latency_ms > 0.0
     (failed,) = logged_named(records, "invention_job_failed")
     assert INVENTION_JOB_BOUND_ERROR_KEY in logged_text(failed, "error")
     assert "invention_job_crashed" not in logged_events(records)
@@ -121,7 +104,7 @@ async def test_a_call_held_past_the_bound_ends_the_job_failed(
     assert audit.details["actor"] == actor
     assert audit.details["prior_status"] == JobStatus.RUNNING.value
     assert audit.details["next_status"] == JobStatus.FAILED.value
-    await _assert_both_slots_are_free()
+    await assert_both_slots_are_free()
 
 
 @pytest.mark.usefixtures("configured_engine")
@@ -250,7 +233,7 @@ async def test_a_crash_from_an_old_claim_cannot_fail_a_redriven_claim(
             new_client.release()
             await asyncio.wait_for(service.drain_jobs(), DRAIN_TIMEOUT_S)
         finally:
-            await _release_and_drain(old_client, new_client)
+            await release_and_drain([old_client, new_client], service.drain_jobs)
 
     assert (await _reload(session, job_id)).status == JobStatus.GRANTED
     assert len(logged_named(records, "invention_job_crashed")) == 1
@@ -275,14 +258,16 @@ async def test_a_cancelled_job_stays_running_and_a_redrive_finishes_it(
             with pytest.raises(asyncio.CancelledError):
                 await task
         finally:
-            await _release_and_drain(gated)
+            await release_and_drain([gated], service.drain_jobs)
 
     stranded = await _reload(session, job_id)
     assert stranded.status == JobStatus.RUNNING
+    # A task cancel is not the bound's: the cancelled attempt is never recorded (#873).
+    assert await model_calls_for(session, job_id) == []
     assert "invention_job_crashed" not in logged_events(records)
     assert "invention_job_failed" not in logged_events(records)
     assert service.model_call_semaphore().waiting == 0
-    await _assert_both_slots_are_free()
+    await assert_both_slots_are_free()
 
     stub = _serve(monkeypatch, StubClient(valid_response()))
     assert await service.redrive_unfinished(session) == 1
