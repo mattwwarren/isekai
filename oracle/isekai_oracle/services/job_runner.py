@@ -43,6 +43,23 @@ RunJob = Callable[[UUID, ModelClient | None], Coroutine[Any, Any, None]]
 Schedule = Callable[[UUID, ModelClient | None], None]
 
 
+async def drain_tasks(tasks: set[asyncio.Task[None]]) -> None:
+    """Wait until ``tasks`` holds nothing unfinished, forgetting each finished task as it is seen.
+
+    ``gather`` over only-finished tasks completes eagerly and awaiting it never yields, so a
+    finished task whose ``discard`` done-callback has not run yet (or never will) would
+    otherwise spin this loop forever without letting that callback run. Pruning in place keeps
+    the set the done-callbacks are bound to.
+    """
+    while tasks:
+        finished = {task for task in tasks if task.done()}
+        if finished:
+            await asyncio.gather(*tuple(finished), return_exceptions=True)
+            tasks.difference_update(finished)
+        if tasks:
+            await asyncio.gather(*tuple(tasks), return_exceptions=True)
+
+
 class BackgroundJobs:
     """Keep one service's detached tasks alive until completion or shutdown."""
 
@@ -55,8 +72,7 @@ class BackgroundJobs:
         task.add_done_callback(self._tasks.discard)
 
     async def drain(self) -> None:
-        while self._tasks:
-            await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+        await drain_tasks(self._tasks)
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

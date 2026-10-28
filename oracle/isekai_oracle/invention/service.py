@@ -70,7 +70,13 @@ from isekai_oracle.motifs.engine import SkillFire
 from isekai_oracle.motifs.loader import UnknownMotifError, resolve_motif
 from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
-from isekai_oracle.services import credit_service, motif_tracker_service, run_service, stream_service
+from isekai_oracle.services import (
+    credit_service,
+    job_runner,
+    motif_tracker_service,
+    run_service,
+    stream_service,
+)
 from isekai_oracle.skills import validator
 
 LOGGER = logging.getLogger(__name__)
@@ -569,8 +575,7 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
 
 async def drain_jobs() -> None:
     """Wait for every scheduled job to finish. For shutdown, and for tests that assert on one."""
-    while _BACKGROUND_JOBS:
-        await asyncio.gather(*tuple(_BACKGROUND_JOBS), return_exceptions=True)
+    await job_runner.drain_tasks(_BACKGROUND_JOBS)
 
 
 def _schedule(job_id: UUID, model_client: ModelClient | None = None, reservation: Reservation | None = None) -> None:

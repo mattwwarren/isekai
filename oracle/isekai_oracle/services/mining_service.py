@@ -63,7 +63,7 @@ from isekai_oracle.motifs.dedupe import is_duplicate
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.motifs.summary import summarise
-from isekai_oracle.services import link_service
+from isekai_oracle.services import job_runner, link_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -219,8 +219,7 @@ async def redrive_unfinished(session: AsyncSession, model_client: ModelClient | 
 
 async def drain_jobs() -> None:
     """Wait for every scheduled mining job to finish. For shutdown, and for tests that assert on one."""
-    while _BACKGROUND_JOBS:
-        await asyncio.gather(*tuple(_BACKGROUND_JOBS), return_exceptions=True)
+    await job_runner.drain_tasks(_BACKGROUND_JOBS)
 
 
 def _schedule(job_id: UUID, model_client: ModelClient | None = None) -> None:
