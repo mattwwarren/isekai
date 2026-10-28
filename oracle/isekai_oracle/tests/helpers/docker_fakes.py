@@ -122,7 +122,14 @@ def fake_proc(tmp_path: Path, *, pid_starts: Mapping[int, int], pidns: str, boot
     """
     proc_root = tmp_path / "proc"
     for pid, start in pid_starts.items():
-        fields = ["S", *(["0"] * _STAT_FIELDS_BEFORE_START), str(start), *(["0"] * _STAT_FIELDS_AFTER_START)]
+        fields = [
+            "S",
+            "9000",
+            "9000",
+            *(["0"] * (_STAT_FIELDS_BEFORE_START - 2)),
+            str(start),
+            *(["0"] * _STAT_FIELDS_AFTER_START),
+        ]
         (proc_root / str(pid)).mkdir(parents=True)
         (proc_root / str(pid) / "stat").write_text(f"{pid} (py test) x) {' '.join(fields)}\n")
     (proc_root / "self" / "ns").mkdir(parents=True)
