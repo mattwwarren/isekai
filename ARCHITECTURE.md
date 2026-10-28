@@ -68,7 +68,10 @@ floor N, and Godot only instantiates the validated document. The local
 mechanics playground has a deliberately bounded, deterministic mirror for
 floor 3 onward so it remains playable without an oracle; that mirror is not an
 online source of truth and is never used when `--oracle` is configured.
-See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions).
+A floor document's tree edges must be walkable: every corridor between rooms is
+reachable on foot.
+See [RFC 0001](docs/rfcs/0001-skill-engine-and-sandbox.md#resolved-decisions);
+the walkable-edges rule is from #831 (found by #459's plan, PR #851).
 The boss-floor amendment is [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions)'s D-CADENCE.
 
 ### D-NPC — NPCs run the player's engine
@@ -580,6 +583,10 @@ less one, a frequency pattern's span, a context pattern none) and trims a body's
 events by that body's own turns. Nothing in a motif is measured in ticks.
 See [RFC 0009](docs/rfcs/0009-the-clock.md#resolved-decisions); the motif rule
 landed in #431 (PR #444) and #442 (PR #458).
+
+A dead body is not an obstacle; its fade is presentation only. A corpse's
+collision was tied to the render-clock fade and so depended on frame rate;
+#459 (PR #851) moved it to the death edge. See #459 and #831.
 
 ### D-TICKS — Effect time is counted in turns
 This restates D-WALL and D-COOLDOWN for effects. An effect's `duration` is
