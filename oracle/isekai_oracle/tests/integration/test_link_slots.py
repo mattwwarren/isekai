@@ -530,8 +530,3 @@ class TestHelloGating:
         [payload] = refresh_payloads(frames)
         assert payload["actor"] == npc
         assert "slots" not in payload
-
-
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()

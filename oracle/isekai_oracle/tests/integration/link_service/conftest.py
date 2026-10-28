@@ -1,13 +1,12 @@
 """Fixtures and helpers the ``link_service`` suites share.
 
-The ``actor``, ``crowd_engine`` and ``enqueued`` fixtures, and the crowd motif's constants and
+The ``crowd_engine`` and ``enqueued`` fixtures, and the crowd motif's constants and
 run, are used across the suites; the test files import the non-fixture helpers
 from here, as ``tests/unit/floors/`` does.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -49,11 +48,6 @@ def crowd_engine() -> MotifEngine:
     engine = MotifEngine(_crowd_motifs())
     link_service.configure(engine)
     return engine
-
-
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
 
 
 def _in_transaction(session: AsyncSession) -> bool:

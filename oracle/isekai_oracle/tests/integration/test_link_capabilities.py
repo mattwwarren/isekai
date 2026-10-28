@@ -57,11 +57,6 @@ SHAPE_ID = "skill:b-shape"
 OFFER_ID = "offer:capabilities-1"
 
 
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
-
-
 async def _grant_plain_and_shape(grant_skill: GrantSkillFactory, actor: str) -> None:
     await grant_skill(actor, id=PLAIN_ID, motif_id="crowd_intimidate")
     await grant_skill(actor, id=SHAPE_ID, motif_id="crowd_intimidate", effects=[make_shape()])

@@ -1,10 +1,13 @@
-"""The grant-delivery suites' Prometheus reader and their hello drivers."""
+"""The grant-delivery suites' Prometheus reader, grant-report readers and hello drivers."""
 
 from collections.abc import Callable
 from typing import Any
 
 from prometheus_client import Counter
 
+from isekai_oracle.core.config import settings
+from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
+from isekai_oracle.services import link_service
 from isekai_oracle.tests.helpers.contract_fixtures import grant_report_frame
 from isekai_oracle.tests.integration.support.link_frames import hello_frame, of_type, reply_to
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
@@ -14,6 +17,28 @@ def counter_value(counter: Counter, **labels: str) -> float:
     """One labelled Prometheus series' current value; the single typed reader of ``_value.get()``."""
     value: float = counter.labels(**labels)._value.get()
     return value
+
+
+def _reports(outcome: str, disposition: str) -> float:
+    """This world's ``link_grant_reports_total`` for one outcome and disposition."""
+    return counter_value(link_grant_reports_total, world=settings.world_id, outcome=outcome, disposition=disposition)
+
+
+def _undeliverable(reason: str) -> float:
+    """This world's ``link_grants_undeliverable_total`` for one reason."""
+    return counter_value(link_grants_undeliverable_total, world=settings.world_id, reason=reason)
+
+
+def _attempts_or_none(actor: str, skill_id: str) -> link_service.GrantAttempts | None:
+    """The link's per-item delivery attempts for ``actor``'s ``skill_id``, or ``None`` when none are tracked."""
+    return link_service._STATE.delivery[actor].attempts.get(skill_id)
+
+
+def _attempts(actor: str, skill_id: str) -> link_service.GrantAttempts:
+    """The link's per-item delivery attempts for ``actor``'s ``skill_id``, which must be tracked."""
+    attempts = _attempts_or_none(actor, skill_id)
+    assert attempts is not None
+    return attempts
 
 
 # The grant-delivery suites' shared multi-hello drivers (#786): the motif suite

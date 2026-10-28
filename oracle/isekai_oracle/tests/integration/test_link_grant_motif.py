@@ -32,14 +32,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, GrantMessage
 from isekai_oracle.contract.skill import Skill
-from isekai_oracle.core.config import settings
-from isekai_oracle.core.metrics import link_grants_undeliverable_total
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service
 from isekai_oracle.tests.helpers.effects import make_simple, make_skill
 from isekai_oracle.tests.helpers.logs import logged_extra_fields, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
-from isekai_oracle.tests.integration.support.grant_reports import ANSWER_ACK, counter_value, hello_reply, hello_rounds
+from isekai_oracle.tests.integration.support.grant_reports import ANSWER_ACK, _undeliverable, hello_reply, hello_rounds
 from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
     dispatched_ids,
@@ -71,11 +69,6 @@ STALE_DOC: dict[str, Any] = {
     "pattern": {"verb": "dodge", "where": {"field": "mood", "op": "eq", "value": "angry"}},
 }
 """A row the pre-S3 grammar stored (any string field) and the typed grammar no longer compiles."""
-
-
-@pytest.fixture
-def actor(actor_factory: Callable[[], str]) -> str:
-    return actor_factory()
 
 
 def _skill_document(row: GrantedSkill) -> dict[str, Any]:
@@ -297,10 +290,6 @@ OLDER_GAME = [SHAPE_EFFECT]
 """A game that cannot read a grant's document: it gets the grant stripped."""
 LATER_ID = "skill:c-later"
 CAP = link_service.MAX_DEGRADED_HELLOS
-
-
-def _undeliverable(reason: str) -> float:
-    return counter_value(link_grants_undeliverable_total, world=settings.world_id, reason=reason)
 
 
 def _sent(rounds: list[list[dict[str, Any]]]) -> list[list[str]]:
