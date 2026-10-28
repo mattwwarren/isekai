@@ -9,8 +9,8 @@ extends GdUnitTestSuite
 # This suite covers what now reads on the player's own screen: the `BreakStatus`
 # line (cause, state and the turns left on the run clock), the hijack's own badge
 # colour, and the banner that no longer calls the player an NPC. Its last section
-# pins the finding behind the stationary body — a run-clock stall out of combat —
-# as it stands today. Those cases invert when the stall is fixed (#871).
+# covers the finding behind the stationary body — a run-clock stall out of combat —
+# which #871 fixed: a player's break ends as soon as no hostile is in reach.
 #
 # No test here hits a model (D-LLM).
 
@@ -22,6 +22,7 @@ const _TEN_TURNS_TICKS := 7000
 ## Well past any reach, so a hostile there is never in the player's fight, and far
 ## off screen.
 const _DOWNER_AT := Vector2(2000.0, 0.0)
+const _DOWNER_ID := "enemy:downer"
 ## Where the blocked-step case stands the player, clear of the origin.
 const _BLOCKED_PLAYER_AT := Vector2(400.0, 0.0)
 
@@ -71,6 +72,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	Input.action_release("move_left")
 	EventSink.clear()
 	DamageNumbers.clear()
 	TestSupport.assert_input_flag_clear(self)
@@ -364,76 +366,60 @@ func test_cause_phrase_and_banner_text_read_the_pinned_copy() -> void:
 	assert_str(SocialParams.banner_text("")).is_empty()
 
 
-# --- pins the #863 finding, invert when the stall is fixed (#871) ---
+# --- #871: a broken player body out of combat recovers ---
 
 
-## Pins the #863 finding, invert when the stall is fixed (follow-up #871): a
-## self-downed hijack has no follow target, holds still out of combat, and the run
-## clock never moves, so the break never ends.
-func test_a_self_downed_hijack_out_of_combat_holds_the_body_and_never_advances_the_clock() -> void:
-	TestSupport.hijack(_player, _player.actor_id)
-	_arena.turn_controller.enabled = true
-	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
-	assert_object(_player._attention_target()).is_null()
-	var start := _player.global_position
-	var start_tick := _arena.turn_controller.current_tick
-	_status._process(0.0)
-	var start_text := _status.prompt_text()
+## #871 (option (c), D-SOCIAL): a downing from the body's own mana self-bleed has
+## no downer but itself, so nothing hijacks it. The ordinary downed panel owns the
+## body, and no break state is left holding a null follow target.
+func test_a_self_downed_body_is_not_hijacked_and_the_stall_is_fixed() -> void:
+	var params := _player.downed_panel_params
+	params.downing_break_hijack_chance = 1.0
+	params.downing_will_cost_base = _player.will_max
+	params.downing_will_cost_cap = _player.will_max
+	_player.hp_max = TestSupport.ROOMY_CEILING
+	_player.hp = TestSupport.ROOMY_CEILING
 
-	for _tick: int in 5:
-		PlayerBreakDriver.tick(_player)
+	_player.take_damage(1.0e6, _player.actor_id)
 
 	_status._process(0.0)
-	assert_vector(_player.global_position).is_equal_approx(
-		start, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
-	)
-	assert_int(_arena.turn_controller.current_tick).is_equal(start_tick)
-	assert_bool(_player.is_will_broken()).is_true()
-	assert_str(_status.prompt_text()).is_equal(start_text)
+	assert_str(_player.will_break_state).is_empty()
+	assert_bool(_player.is_will_broken()).is_false()
+	assert_bool(_player.is_dead).is_false()
+	assert_bool(_player.is_downed).is_true()
+	assert_str(_player.downed_by).is_equal(_player.actor_id)
+	assert_str(_player.attention_id).is_empty()
+	assert_bool(_status.visible).is_false()
 
 
-## Pins the #863 finding, invert when the stall is fixed (follow-up #871): a far,
-## reachable downer out of combat gets one billed step, then the clock stalls.
-func test_a_hijack_with_a_far_target_out_of_combat_takes_one_step_then_the_clock_stalls() -> void:
+## #871: a far, reachable downer out of combat no longer stalls the body. The
+## break ends on the next authority tick, with the clock never having moved, so it
+## was the fight ending that released the body and not the deadline.
+func test_a_hijack_with_a_far_target_out_of_combat_ends_at_once_with_the_stall_fixed() -> void:
 	_add_downer_out_of_reach()
-	TestSupport.hijack(_player, "enemy:downer")
+	TestSupport.hijack(_player, _DOWNER_ID)
 	_arena.turn_controller.enabled = true
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
-	var start := _player.global_position
 	var start_tick := _arena.turn_controller.current_tick
 	_status._process(0.0)
-	assert_str(_status.prompt_text()).ends_with("— 86 turns left")
+	assert_bool(_status.visible).is_true()
 
-	PlayerBreakDriver.tick(_player)
+	_player.verb_controller._physics_process(_DT)
 
-	var stepped := start + Vector2.RIGHT * PlayerActor.TURN_MOVE_STEP_PX
+	_status._process(0.0)
 	(
-		assert_vector(_player.global_position)
-		. override_failure_message("the first driven step did not land toward the downer")
-		. is_equal_approx(stepped, Vector2(_POSITION_EPSILON, _POSITION_EPSILON))
+		assert_str(_player.will_break_state)
+		. override_failure_message("the break outlived the fight it was part of")
+		. is_empty()
 	)
-	assert_int(_arena.turn_controller.current_tick).is_equal(
-		start_tick + TimelineClock.BASE_INTERVAL_TICKS
-	)
-	_status._process(0.0)
-	assert_str(_status.prompt_text()).ends_with("— 85 turns left")
-
-	for _tick: int in 5:
-		PlayerBreakDriver.tick(_player)
-
-	_status._process(0.0)
-	assert_vector(_player.global_position).is_equal_approx(
-		stepped, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
-	)
-	assert_int(_arena.turn_controller.current_tick).is_equal(
-		start_tick + TimelineClock.BASE_INTERVAL_TICKS
-	)
-	assert_str(_status.prompt_text()).ends_with("— 85 turns left")
+	assert_bool(_status.visible).is_false()
+	assert_int(_arena.turn_controller.current_tick).is_equal(start_tick)
 
 
-## Pins the #863 finding, invert when the stall is fixed (follow-up #871): a step
-## blocked by a body costs no clock out of combat, so the break stalls.
-func test_a_hijack_with_a_blocked_step_out_of_combat_costs_no_clock_and_stalls() -> void:
+## #871: a step blocked by a body costs no clock out of combat, and used to hold
+## the break forever. The authority tick now releases the body anyway.
+func test_a_hijack_with_a_blocked_step_out_of_combat_releases_the_body_with_the_stall_fixed(
+) -> void:
 	_add_downer_out_of_reach()
 	# Off the origin: `add_static_blocker` places its body after it enters the tree,
 	# so for one physics step a ghost of it stands at the origin, and a player
@@ -452,50 +438,103 @@ func test_a_hijack_with_a_blocked_step_out_of_combat_costs_no_clock_and_stalls()
 	assert_vector(_player.global_position).is_equal_approx(
 		_BLOCKED_PLAYER_AT, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
 	)
-	TestSupport.hijack(_player, "enemy:downer")
+	TestSupport.hijack(_player, _DOWNER_ID)
 	_arena.turn_controller.enabled = true
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
 	var start := _player.global_position
 	var start_tick := _arena.turn_controller.current_tick
-	_status._process(0.0)
-	var start_text := _status.prompt_text()
 
-	for _tick: int in 5:
-		PlayerBreakDriver.tick(_player)
+	PlayerBreakDriver.tick(_player)
 
-	_status._process(0.0)
+	# Not vacuous: the driver did take its step, and the body in the way cut it short.
 	(
 		assert_float(_player.global_position.distance_to(start))
 		. override_failure_message("the blocked step walked through the body in the way")
 		. is_less(PlayerActor.TURN_MOVE_STEP_PX)
 	)
-	# Not vacuous: the driver did take its step, and the body in the way cut it short.
 	assert_float(_player.global_position.distance_to(start)).is_greater(0.0)
+
+	_player.verb_controller._physics_process(_DT)
+
+	_status._process(0.0)
+	assert_str(_player.will_break_state).is_empty()
+	assert_bool(_status.visible).is_false()
 	assert_int(_arena.turn_controller.current_tick).is_equal(start_tick)
-	assert_str(_status.prompt_text()).is_equal(start_text)
 
 
-## Pins the #863 finding, invert when the stall is fixed (follow-up #871): a
-## downer already inside follow range holds the body still, and out of combat the
-## clock never moves.
-func test_a_hijack_with_the_target_in_follow_range_out_of_combat_holds_and_stalls() -> void:
+## #871: a downer already inside follow range held the body still, and out of
+## combat the clock never moved. The break now ends when no hostile is in reach.
+func test_a_hijack_with_the_target_in_follow_range_out_of_combat_ends_with_the_stall_fixed(
+) -> void:
 	var npc: NPCSquare = auto_free(TestSupport.add_npc_to_arena(_arena, "npc:downer", Vector2.ZERO))
 	TestSupport.place_at_edge_gap(_player, npc, 8.0)
 	TestSupport.hijack(_player, "npc:downer")
 	_arena.turn_controller.enabled = true
 	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
 	assert_object(_player._attention_target()).is_same(npc)
-	var start := _player.global_position
-	var start_tick := _arena.turn_controller.current_tick
 
+	_player.verb_controller._physics_process(_DT)
+
+	assert_str(_player.will_break_state).is_empty()
+	assert_bool(_player.is_will_broken()).is_false()
+
+
+## #871, the ticket's acceptance: a hijacked player body out of combat regains
+## control by the end of the break, not when the clock reaches the deadline. A
+## hostile in reach leaves the break alone (combat still passes the broken turn);
+## once it is out of reach the break ends and the player's own input steps again.
+func test_a_hijacked_body_out_of_combat_regains_control_by_the_end_of_the_break() -> void:
+	# Left of the downer, so the step the player takes below walks away from the
+	# downer's old position: a body moved after `add_child` leaves a ghost there
+	# until the next physics step, and the player's mask includes ACTOR.
+	var downer: EnemySquare = auto_free(
+		TestSupport.add_enemy_to_arena(_arena, _DOWNER_ID, Vector2(40.0, 0.0))
+	)
+	downer.set_physics_process(false)
+	_arena.turn_controller.enabled = true
+	TestSupport.hijack(_player, _DOWNER_ID)
+	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_true()
+
+	_player.verb_controller._physics_process(_DT)
+
+	(
+		assert_str(_player.will_break_state)
+		. override_failure_message("a break with a hostile in reach must be left to combat")
+		. is_not_empty()
+	)
+	downer.global_position = _DOWNER_AT
+	assert_bool(_arena.turn_controller.is_combat_for(_player)).is_false()
+	var until := _player.will_break_until_ms
+
+	# No physics-frame await in the loop: the player's own tick would run too, and
+	# could end the break for a reason other than the authority tick under test.
 	for _tick: int in 5:
 		PlayerBreakDriver.tick(_player)
+		_player.verb_controller._physics_process(_DT)
 
-	assert_vector(_player.global_position).is_equal_approx(
-		start, Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+	_status._process(0.0)
+	assert_str(_player.will_break_state).is_empty()
+	assert_bool(_player.is_will_broken()).is_false()
+	assert_bool(_status.visible).is_false()
+	(
+		assert_int(Arena.now_tick_of(_player))
+		. override_failure_message("the break ended by the clock reaching its deadline")
+		. is_less(until)
 	)
-	assert_int(_arena.turn_controller.current_tick).is_equal(start_tick)
-	assert_bool(_player.is_will_broken()).is_true()
+
+	Input.action_press("move_left")
+	var start := _player.global_position
+	_player._physics_process(_DT)
+	_player.movement_component._physics_process(_DT)
+
+	(
+		assert_vector(_player.global_position)
+		. override_failure_message("the player's own input did not move the body after the break")
+		. is_equal_approx(
+			start + Vector2.LEFT * PlayerActor.TURN_MOVE_STEP_PX,
+			Vector2(_POSITION_EPSILON, _POSITION_EPSILON)
+		)
+	)
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -514,7 +553,7 @@ func _settle() -> void:
 ## moved after `add_child` leaves a ghost of itself at the origin until the next
 ## physics step, and the player's first driven step would collide with it there.
 func _add_downer_out_of_reach() -> EnemySquare:
-	var downer: EnemySquare = auto_free(TestSupport.make_enemy("enemy:downer"))
+	var downer: EnemySquare = auto_free(TestSupport.make_enemy(_DOWNER_ID))
 	downer.position = _DOWNER_AT
 	_arena.actors.add_child(downer, true)
 	downer.set_physics_process(false)

@@ -142,7 +142,8 @@ func modified_spec(verb: String) -> VerbSpec:
 ## running the actor arbitrarily deep.
 ##
 ## Break expiry runs ahead of that gate: a body that broke and fled out of range
-## is out of combat by construction, and its break still has to end.
+## is out of combat by construction, and its break still has to end. A player's
+## break also ends there once its fight does (#871).
 func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
@@ -173,9 +174,32 @@ func _physics_process(delta: float) -> void:
 ## authority is the server's for every body, and `is_will_broken()` is exact
 ## only on the process that advances the clock; the cleared state then
 ## replicates to whichever peer is driving the body.
+##
+## A player's break also ends once no hostile is in reach (#871, D-SOCIAL, option
+## (c)): out of combat the run clock does not advance for a body that cannot act
+## (D-TURN), so the deadline alone would never arrive and the break would hold
+## the body for good. In a fight nothing changes — `_pass_broken_turn` still
+## passes the broken turn, so beats move the clock toward the deadline.
 func _tick_break_expiry() -> void:
-	if not _actor.will_break_state.is_empty() and not _actor.is_will_broken():
+	if _actor.will_break_state.is_empty():
+		return
+	if not _actor.is_will_broken() or _player_break_outlived_its_fight():
 		_actor._leave_break_state()
+
+
+## True for a `PlayerActor` whose turn controller is running and has no hostile
+## in reach of it. Asks `TurnBasedCombat.is_combat_for` directly, the predicate
+## that gates combat, mana and `_pass_broken_turn`, rather than `_in_combat()`:
+## that one falls back to a real-time check when the controller is disabled,
+## which would end every break in a bare arena. Enemies and NPCs are unchanged
+## (their wall-clock break is #618, a separate question on the same axis).
+func _player_break_outlived_its_fight() -> bool:
+	if not _actor is PlayerActor:
+		return false
+	var arena := Arena.containing(_actor)
+	if arena == null or arena.turn_controller == null or not arena.turn_controller.enabled:
+		return false
+	return not arena.turn_controller.is_combat_for(_actor)
 
 
 ## One full pool below zero — the same cap D-RED prices a deficit against, so a
