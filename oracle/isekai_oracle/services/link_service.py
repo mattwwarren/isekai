@@ -91,6 +91,9 @@ LOGGER = logging.getLogger(__name__)
 LINK_CROSSING_SKIPPED_HELD = "link_crossing_skipped_held"
 LINK_CROSSING_SKIP_REASON_HELD_MOTIF = "held_motif"
 
+LINK_OFFER_SKIPPED_HELD = "link_offer_skipped_held"
+LINK_OFFER_SKIP_REASON_HELD_BY_OTHER_ACTOR = "held_by_other_actor"
+
 MAX_PENDING_OFFERS = 32
 """The most ready offers held for a connection that has not claimed them yet (#613).
 
@@ -244,6 +247,12 @@ class _LinkState:
     claimed only by a connection hosting that actor (#613): unlike a floor, a
     level-up is a possession. Bounded by ``MAX_PENDING_OFFERS``.
     """
+    offer_skip_kinds_logged: set[str] = field(default_factory=set)
+    """The sender kinds (``social.ACTOR_KIND_*``, ``player`` included) whose
+    ``link_offer_skipped_held`` line has been logged (#883), so a sender that
+    keeps colliding with a held ``offer_id`` costs one line per kind and not one
+    per mark. At most seven entries; cleared by ``reset()``.
+    """
     pending_actor_growth: set[str] = field(default_factory=set)
     """Actors whose vitals moved and whose growth frame no connection has carried
     yet (A2). Keyed by actor rather than by floor, unlike ``pending_refresh``:
@@ -282,16 +291,18 @@ def configure(engine: MotifEngine) -> None:
 
 
 def reset() -> None:
-    """Drop every actor's delivery state, the pending refreshes, the outbound counter and the once-per-kind gate log.
+    """Drop every actor's delivery state, the pending refreshes, the outbound counter and the once-per-kind logs.
 
     Process-lifetime state has no other owner, so a test that needs a clean one
     has nowhere else to ask. ``invention_gate``'s dedupe set (#869) is cleared
-    here too, so the one reset the integration suite runs covers it.
+    here too, so the one reset the integration suite runs covers it, as does
+    the set of sender kinds whose held-offer skip was logged (#883).
     """
     invention_gate.reset()
     _STATE.delivery.clear()
     _STATE.pending_refresh.clear()
     _STATE.pending_offers.clear()
+    _STATE.offer_skip_kinds_logged.clear()
     _STATE.pending_actor_growth.clear()
     _STATE.pending_actor_taunts.clear()
     _STATE.pending_actor_skills.clear()
@@ -440,6 +451,25 @@ def _mark_skills_due(deltas: Sequence[skill_service.SkillProficiencyDelta]) -> N
             mark_actor_skills_due(delta.actor)
 
 
+def _log_offer_skip_once(held: OfferReady, sender: str) -> None:
+    """Log ``link_offer_skipped_held`` for ``sender``'s kind, the first time that kind collides (#883)."""
+    kind = social.offer_withheld_kind(sender) or social.ACTOR_KIND_PLAYER
+    if kind in _STATE.offer_skip_kinds_logged:
+        return
+    _STATE.offer_skip_kinds_logged.add(kind)
+    LOGGER.warning(
+        LINK_OFFER_SKIPPED_HELD,
+        extra={
+            **get_logging_context(),
+            "actor": sender,
+            "held_actor": held.actor,
+            "offer_id": held.offer_id,
+            "actor_kind": kind,
+            "reason": LINK_OFFER_SKIP_REASON_HELD_BY_OTHER_ACTOR,
+        },
+    )
+
+
 def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, actor: str, exhausted: bool) -> None:
     """Note that ``offer_id``'s collection finished and ``actor``'s game should be told (#141).
 
@@ -452,7 +482,18 @@ def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, actor: str, 
 
     Marking an id again replaces the held offer, since a replayed request
     re-collects the same rows; the newer answer wins and goes to the back.
+    That holds for the same ``actor`` only. An id held by a different actor is
+    left alone and the call is skipped (#883): the game routes an ``offer``
+    frame by ``offer_id`` alone, so storing under a held id would hand the
+    owner's menu another sender's answer. The skip is logged once per sender
+    kind as ``link_offer_skipped_held``. A skipped call stores nothing (so its
+    sender gets no frame) and evicts nothing. An offer already taken is no
+    longer held, and its id is free for any actor.
     """
+    held = _STATE.pending_offers.get(offer_id)
+    if held is not None and held.actor != actor:
+        _log_offer_skip_once(held, actor)
+        return
     _STATE.pending_offers.pop(offer_id, None)
     _STATE.pending_offers[offer_id] = OfferReady(
         offer_id=offer_id, actor=actor, candidates=tuple(candidates), exhausted=exhausted

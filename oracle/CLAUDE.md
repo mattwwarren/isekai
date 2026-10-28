@@ -495,7 +495,14 @@ A refused offer (#879): a `request_offer` for any actor but `player:<peer>`
 nothing and starts no collection. It is answered with an empty `exhausted`
 offer through `link_service.mark_offer_ready`, which the game releases before
 falling back to canned upgrades, and logs `invention_gated` once per kind
-(`source` `offer`, kinds the five above plus `boss`).
+(`source` `offer`, kinds the five above plus `boss`). The stored refusal never
+replaces a different actor's held offer (#883): the game routes an `offer`
+frame by `offer_id` alone, so `mark_offer_ready` skips a mark whose `offer_id`
+is held by another actor (same-actor re-marks still replace; a taken offer is
+no longer held), stores nothing, and logs `link_offer_skipped_held` at WARNING
+once per sender kind (the six refused kinds plus `player`). The refused sender
+gets no frame and waits out the game's listening window. An offer still being
+collected is not yet held; that gap is #888.
 
 The one setting is both the offer collection deadline (`offer_service._collect`)
 and that aging window. Raised to 300 s, a fresh offer outranks default waiters

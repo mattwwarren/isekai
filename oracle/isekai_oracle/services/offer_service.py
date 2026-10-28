@@ -124,6 +124,9 @@ def _refuses_non_player(actor: str, offer_id: str) -> bool:
     answered with the empty, exhausted offer the game already releases and
     falls back to canned upgrades on, so it never waits out its listening
     window. No candidate is built, no job enqueued, no collection started.
+    The answer is skipped, not stored, when another actor holds ``offer_id``
+    (``link_service.mark_offer_ready``, #883); that sender then waits out its
+    window.
     """
     kind = social.offer_withheld_kind(actor)
     if kind is None:
@@ -139,9 +142,11 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     A player is the only actor served (#879). Any other actor is refused before
     the first read and answered exhausted (``_refuses_non_player``), so no
     candidate is built and no job enqueued for it. That answer is stored under
-    the caller's ``offer_id`` like any other, so a sender that reuses another
-    actor's pending ``offer_id`` can still replace it: the sender stays trusted
-    for that (#883).
+    the caller's ``offer_id`` only if no other actor holds that id: a sender
+    that reuses another actor's pending ``offer_id`` is skipped and logged
+    (``link_offer_skipped_held``, once per sender kind), so it cannot replace
+    the owner's offer (#883). The refused sender then gets no frame and falls
+    back to canned upgrades after the game's listening window.
 
     Safe to repeat. A second request for an ``offer_id`` that already has rows
     re-collects those rows rather than inventing a second set, which is what
@@ -376,7 +381,9 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
 
     An ``exhausted`` frame lost before the game reads it -- the socket dropping
     at the send, or ``link_service.mark_offer_ready`` evicting it over
-    ``MAX_PENDING_OFFERS`` (warning ``link_offer_dropped``) -- is not
+    ``MAX_PENDING_OFFERS`` (warning ``link_offer_dropped``), or
+    ``link_service.mark_offer_ready`` skipping it because a different actor
+    holds the same ``offer_id`` (warning ``link_offer_skipped_held``, #883) -- is not
     re-delivered: the request was acked before collection began so it is not
     replayed, and a repeat request finds the rows ``declined`` and does
     nothing. The game waits out its listening window and falls back to canned
