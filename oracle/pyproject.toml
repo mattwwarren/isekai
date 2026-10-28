@@ -142,6 +142,11 @@ exclude_lines = [
 [tool.pytest.ini_options]
 addopts = "--tb=short -n auto --cov=isekai_oracle --cov-report=term-missing --cov-fail-under=90"
 asyncio_mode = "auto"
+# Per-test ceiling (#899). The slowest observed phase is ~18 s under 24-way load and the whole
+# suite runs in ~2 min, so 300 s is >16x headroom: a hang fails in 5 min, naming its test, instead
+# of stalling the gate. "signal" interrupts a pure-CPU spin and keeps the xdist worker alive.
+timeout = 300
+timeout_method = "signal"
 testpaths = ["isekai_oracle/tests"]
 markers = ["slow: runs a thousand-fight Monte Carlo loop (CPU-bound, real simulation)"]
 tmp_path_retention_policy = "failed"
@@ -168,6 +173,7 @@ dev = [
   "pytest-alembic>=0.11.1",
   "pytest-cov>=7.0.0",
   "pytest-docker>=3.1.1",
+  "pytest-timeout>=2.3.0",
   "pytest-xdist>=3.5.0",
   "ruff>=0.5.0",
   "sphinx>=7.3.0",
