@@ -113,7 +113,11 @@ class OfferStatusReport:
 async def drain_offers() -> None:
     """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
     while _COLLECTING:
-        await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
+        for offer_id, task in tuple(_COLLECTING.items()):
+            if task.done():
+                _collection_done(offer_id, task)
+        if _COLLECTING:
+            await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
 
 
 def _refuses_non_player(actor: str, offer_id: str) -> bool:
