@@ -31,11 +31,12 @@ def bounded_gather(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     real_gather = asyncio.gather
     calls: list[int] = []
 
-    def bounded(*aws: Awaitable[Any], **kwargs: Any) -> asyncio.Future[Any]:
+    def bounded(*aws: Awaitable[Any], return_exceptions: bool = False) -> asyncio.Future[Any]:
         calls.append(1)
         if len(calls) > SPIN_LIMIT:
-            raise AssertionError(f"drain called gather {len(calls)} times without yielding to the loop")
-        return real_gather(*aws, **kwargs)
+            message = f"drain called gather {len(calls)} times without yielding to the loop"
+            raise AssertionError(message)
+        return real_gather(*aws, return_exceptions=return_exceptions)
 
     monkeypatch.setattr(asyncio, "gather", bounded)
     return calls
@@ -56,7 +57,7 @@ async def _finished_task() -> asyncio.Task[None]:
 async def test_drain_returns_when_a_task_finishes_before_its_done_callback_runs() -> None:
     jobs = job_runner.BackgroundJobs()
 
-    async def run(job_id: UUID, model_client: ModelClient | None) -> None:
+    async def run(_job_id: UUID, _model_client: ModelClient | None) -> None:
         return None
 
     jobs.schedule(run, uuid4())
@@ -86,7 +87,7 @@ async def test_drain_still_waits_for_an_unfinished_task() -> None:
     jobs = job_runner.BackgroundJobs()
     release = asyncio.Event()
 
-    async def run(job_id: UUID, model_client: ModelClient | None) -> None:
+    async def run(_job_id: UUID, _model_client: ModelClient | None) -> None:
         await release.wait()
 
     jobs.schedule(run, uuid4())
