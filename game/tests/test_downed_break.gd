@@ -35,18 +35,6 @@ func _record_downed(payload: Dictionary) -> void:
 	_downed_frames.append(payload)
 
 
-## Params so the next downing empties will and uses the requested roll branch, on
-## a ceiling roomy enough that `_check_downed_afford_or_die` does not kill it.
-func _empty_will_on_next_downing(hijack_chance: float = 1.0) -> DownedPanelParams:
-	var params := _player.downed_panel_params
-	params.downing_break_hijack_chance = hijack_chance
-	params.downing_will_cost_base = _player.will_max
-	params.downing_will_cost_cap = _player.will_max
-	_player.hp_max = TestSupport.ROOMY_CEILING
-	_player.hp = TestSupport.ROOMY_CEILING
-	return params
-
-
 func _assert_ordinary_downed_panel() -> void:
 	assert_str(_player.will_break_state).is_empty()
 	assert_bool(_player.is_dead).is_false()
@@ -175,8 +163,7 @@ func test_a_downing_that_does_not_empty_will_falls_through_to_the_ordinary_panel
 
 
 func test_a_will_broken_downing_still_reports_the_downed_frame() -> void:
-	_empty_will_on_next_downing()
-	_player.take_damage(1.0e6, "enemy:downer")
+	TestSupport.hijack(_player)
 
 	assert_int(_downed_frames.size()).is_equal(1)
 	var frame: Dictionary = _downed_frames[0]
@@ -187,10 +174,11 @@ func test_a_will_broken_downing_still_reports_the_downed_frame() -> void:
 ## always hijacks stands the body back up as a D-SOCIAL break instead of
 ## killing it. `TestSupport.down_player`'s `is_downed == true` postcondition
 ## does not hold here -- this branch clears `is_downed` synchronously within
-## the same `take_damage` call -- so the blow is landed directly.
+## the same `take_damage` call -- so the blow lands through `TestSupport.hijack`,
+## which asserts the break exists.
 func test_a_downing_that_empties_will_and_always_hijacks_drives_the_body_instead_of_dying() -> void:
-	var params := _empty_will_on_next_downing()
-	_player.take_damage(1.0e6, "enemy:downer")
+	var params := _player.downed_panel_params
+	TestSupport.hijack(_player)
 
 	assert_bool(_player.is_downed).is_false()
 	assert_bool(_player.is_dead).is_false()
@@ -214,7 +202,7 @@ func test_a_downing_that_empties_will_and_always_hijacks_drives_the_body_instead
 ## no downer but itself, so a hijack roll has nothing to follow. It falls through
 ## to the ordinary downed panel instead of leaving a break with a null target.
 func test_a_self_bleed_downing_that_empties_will_never_hijacks() -> void:
-	_empty_will_on_next_downing()
+	TestSupport.empty_will_on_next_downing(_player)
 
 	_player.take_damage(1.0e6, _player.actor_id)
 
@@ -225,7 +213,7 @@ func test_a_self_bleed_downing_that_empties_will_never_hijacks() -> void:
 ## blow on a downed body is a no-op). An empty `downed_by` is also "no other
 ## downer".
 func test_an_ownerless_downing_that_empties_will_never_hijacks() -> void:
-	_empty_will_on_next_downing()
+	TestSupport.empty_will_on_next_downing(_player)
 
 	_player.take_damage(1.0e6, "")
 
@@ -237,12 +225,10 @@ func test_an_ownerless_downing_that_empties_will_never_hijacks() -> void:
 ## at `hp == 0` (`Actor.is_opponent_of` rejects `hp <= 0.0` before ever
 ## reaching `is_targetable()`).
 func test_a_hijacked_body_is_an_opponent_during_and_after_the_break() -> void:
-	_empty_will_on_next_downing()
 	var other: EnemySquare = auto_free(
 		TestSupport.add_enemy_to_arena(_arena, "enemy:opponent", Vector2(200.0, 0.0))
 	)
-
-	_player.take_damage(1.0e6, "enemy:downer")
+	TestSupport.hijack(_player)
 
 	(
 		assert_bool(other.is_opponent_of(_player))
@@ -264,10 +250,11 @@ func test_a_hijacked_body_is_an_opponent_during_and_after_the_break() -> void:
 
 ## Seeded branch 2 of the death-vs-hijack roll: a will-emptying downing that
 ## always kills dies with nothing kept, the same door D-DOWNED's own
-## unpayable fallthrough uses. Direct `take_damage`, for the same postcondition
-## reason as the hijack test above.
+## unpayable fallthrough uses. The blow is direct here: `TestSupport.down_player`
+## asserts `is_downed == true` and `TestSupport.hijack` asserts a break exists,
+## while a killed body is dead, not downed or broken.
 func test_a_downing_that_empties_will_and_always_kills_dies_with_nothing_kept() -> void:
-	_empty_will_on_next_downing(0.0)
+	TestSupport.empty_will_on_next_downing(_player, 0.0)
 	_player.take_damage(1.0e6, "enemy:downer")
 
 	assert_bool(_player.is_downed).is_false()
