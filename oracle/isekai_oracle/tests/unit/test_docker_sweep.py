@@ -115,6 +115,7 @@ def killer(alive: Mapping[int, int]) -> Callable[[int, int], None]:
 
 def raising_kill(error: OSError) -> Callable[[int, int], None]:
     def kill(pid: int, signal: int) -> None:
+        assert (pid, signal) == (DEAD.pid, 0)
         raise error
 
     return kill
@@ -150,7 +151,9 @@ def make_deps(
     )
 
 
-def scripted(containers: Sequence[Mapping[str, object]], **extra: list[subprocess.CompletedProcess[str] | Exception]) -> FakeDocker:
+def scripted(
+    containers: Sequence[Mapping[str, object]], **extra: list[subprocess.CompletedProcess[str] | Exception]
+) -> FakeDocker:
     """A docker whose ``ps`` lists ``containers`` and whose ``inspect`` returns them."""
     ids = "\n".join(str(container["Id"]) for container in containers)
     responses: dict[str, list[subprocess.CompletedProcess[str] | Exception]] = {
@@ -488,7 +491,9 @@ def test_any_other_setting_leaves_the_sweep_on(environ: dict[str, str]) -> None:
             "exit_1",
             id="ps-nonzero",
         ),
-        pytest.param(FakeDocker({"ps": [FileNotFoundError(2, "docker")]}), "list", "FileNotFoundError", id="ps-oserror"),
+        pytest.param(
+            FakeDocker({"ps": [FileNotFoundError(2, "docker")]}), "list", "FileNotFoundError", id="ps-oserror"
+        ),
         pytest.param(
             FakeDocker({"ps": [subprocess.TimeoutExpired(["docker", "ps"], SWEEP_CALL_TIMEOUT_SECONDS)]}),
             "list",
@@ -641,6 +646,7 @@ def test_a_failed_network_step_still_counts_the_project_removed() -> None:
 def test_the_guard_wired_in_stops_every_removal() -> None:
     docker = scripted([harness_container("pytest_old", DEAD)])
     shared = stale_run("pytest_old", names=(SHARED_DB_CONTAINER,), labels=({},))
+    selected_for: list[str] = []
 
     def select(
         inspected: Sequence[Mapping[str, object]],
@@ -648,12 +654,16 @@ def test_the_guard_wired_in_stops_every_removal() -> None:
         own_project: str,
         judge: Callable[[OwnerToken | None], Verdict],
     ) -> list[StaleRun]:
+        assert len(inspected) == 1
+        assert judge(None) == Verdict(OwnerState.UNKNOWN, "no_token")
+        selected_for.append(own_project)
         return [shared]
 
     with capture_logs(LOGGER, logging.DEBUG) as records:
         removed = sweep_stale_runs(OWN_PROJECT, deps=dataclasses.replace(make_deps(docker), select=select))
 
     assert removed == []
+    assert selected_for == [OWN_PROJECT]
     assert docker.called("rm") == []
     assert docker.called("network ls") == []
     [failed] = logged_named(records, "harness_sweep_failed")
@@ -752,9 +762,7 @@ def test_start_services_restores_an_owner_env_set_before_it(monkeypatch: pytest.
     monkeypatch.setenv(OWNER_ENV, "outer")
     executor = FakeExecutor([])
 
-    start_services(
-        executor, setup_commands=["up"], own_project=OWN_PROJECT, owner=HERE, deps=make_deps(FakeDocker())
-    )
+    start_services(executor, setup_commands=["up"], own_project=OWN_PROJECT, owner=HERE, deps=make_deps(FakeDocker()))
 
     assert executor.owners == [str(HERE)]
     assert os.environ[OWNER_ENV] == "outer"
