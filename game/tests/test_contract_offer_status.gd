@@ -59,11 +59,17 @@ func test_the_latency_ceiling_is_inclusive() -> void:
 		["link_message.payload.latency_ms: exceeds 600000"]
 	)
 	var floor_errors: Array = ContractLoader.validate(
-		"link_message", _fixture("valid", "60_offer_status_validating_latency_zero.json")
+		"link_message",
+		ContractFixtures.link_message_fixture(
+			self, "valid", "60_offer_status_validating_latency_zero.json"
+		)
 	)
 	assert_array(floor_errors).is_empty()
 	var ceiling_errors: Array = ContractLoader.validate(
-		"link_message", _fixture("valid", "61_offer_status_latency_at_ceiling.json")
+		"link_message",
+		ContractFixtures.link_message_fixture(
+			self, "valid", "61_offer_status_latency_at_ceiling.json"
+		)
 	)
 	assert_array(ceiling_errors).is_empty()
 
@@ -90,10 +96,6 @@ func test_the_states_and_the_latency_bounds_match_the_schema() -> void:
 
 
 func _errors(invalid_file_name: String) -> Array:
-	return ContractLoader.validate("link_message", _fixture("invalid", invalid_file_name))
-
-
-func _fixture(kind: String, file_name: String) -> Dictionary:
-	var path := "%s/fixtures/link_message/%s/%s" % [ContractLoader.contract_dir(), kind, file_name]
-	var doc: Variant = ContractLoader.read_json(path)
-	return doc if doc is Dictionary else {}
+	return ContractLoader.validate(
+		"link_message", ContractFixtures.link_message_fixture(self, "invalid", invalid_file_name)
+	)

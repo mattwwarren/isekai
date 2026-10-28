@@ -18,7 +18,6 @@ const KILLER := "enemy:downer"
 const HELD_TWO := {"held": 2, "unlocked": true, "next_price": 10.0}
 const HELD_TWO_LOCKED := {"held": 2, "unlocked": false, "next_price": 10.0}
 const HELD_FIVE := {"held": 5, "unlocked": true, "next_price": 10.0}
-const VALID_DIR := "%s/fixtures/link_message/valid/%s"
 
 var _arena: Arena
 var _player: PlayerActor
@@ -189,7 +188,8 @@ func test_with_no_slots_one_name_sends_the_one_id_frame() -> void:
 
 	var frame: Dictionary = _deaths[-1]
 	var captured: Dictionary = (
-		LinkSupport.read_fixture(self, VALID_DIR, "37_death_keeps_a_skill.json")["payload"]
+		ContractFixtures
+		. link_message_fixture(self, "valid", "37_death_keeps_a_skill.json")["payload"]
 	)
 	var keys: Array = frame.keys()
 	var captured_keys: Array = captured.keys()

@@ -9,10 +9,8 @@ extends GdUnitTestSuite
 ## against a stub socket: no test opens a real one or reaches a model (D-LLM).
 ## The account hello is its own concern, so these live beside `test_oracle_link.gd`.
 
-const VALID_ACCOUNT_HELLO := "fixtures/link_message/valid/47_hello_with_account.json"
-const INVALID_ACCOUNT_HELLO := (
-	"fixtures/link_message/invalid/" + "62_hello_account_negative_rotation.json"
-)
+const VALID_ACCOUNT_HELLO := "47_hello_with_account.json"
+const INVALID_ACCOUNT_HELLO := "62_hello_account_negative_rotation.json"
 
 var _peer: LinkSupport.StubPeer
 var _seen: Array = []
@@ -36,7 +34,7 @@ func after_test() -> void:
 
 func test_a_recorded_hello_with_an_account_emits_it_once_as_sent() -> void:
 	LinkSupport.connect_oracle_link()
-	var frame := _fixture(VALID_ACCOUNT_HELLO)
+	var frame := ContractFixtures.link_message_fixture(self, "valid", VALID_ACCOUNT_HELLO)
 	var sent: Dictionary = (frame["payload"] as Dictionary)["account"]
 
 	_peer.deliver(frame)
@@ -64,7 +62,7 @@ func test_a_hello_without_an_account_emits_nothing() -> void:
 func test_a_hello_whose_account_breaks_the_contract_is_dropped_whole() -> void:
 	LinkSupport.connect_oracle_link()
 
-	_peer.deliver(_fixture(INVALID_ACCOUNT_HELLO))
+	_peer.deliver(ContractFixtures.link_message_fixture(self, "invalid", INVALID_ACCOUNT_HELLO))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 	assert_array(_seen).is_empty()
@@ -101,12 +99,3 @@ func test_a_refresh_never_emits_an_account() -> void:
 
 func _on_account(account: Dictionary) -> void:
 	_seen.append(account)
-
-
-## A recorded frame, its `_reason` annotation erased: the schema has no such key,
-## so the frame would otherwise be refused for that alone.
-func _fixture(relative: String) -> Dictionary:
-	var frame := TestSupport.make_floor_doc("%s/%s" % [ContractLoader.contract_dir(), relative])
-	assert_dict(frame).is_not_empty()
-	frame.erase("_reason")
-	return frame
