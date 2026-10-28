@@ -21,6 +21,11 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GODOT="${GODOT:-godot}"
+# gdUnit4's `user://tmp` is per worktree, so two checkouts' runs don't share it
+# (#898).
+# shellcheck source=scripts/lib/godot_user_dir.sh
+. "${REPO_ROOT}/scripts/lib/godot_user_dir.sh"
+GODOT_DATA_HOME="$(isekai_godot_data_home "${REPO_ROOT}")"
 
 REVERSE=0
 if [ "${1:-}" = "--reverse" ]; then
@@ -50,7 +55,8 @@ if [ "$#" -eq 0 ]; then
   fi
 fi
 
-"${GODOT}" --headless --path "${REPO_ROOT}/game" --import >/dev/null 2>&1 || true
+env XDG_DATA_HOME="${GODOT_DATA_HOME}" "${GODOT}" --headless --path "${REPO_ROOT}/game" \
+  --import >/dev/null 2>&1 || true
 
-exec "${GODOT}" --headless --path "${REPO_ROOT}/game" \
+exec env XDG_DATA_HOME="${GODOT_DATA_HOME}" "${GODOT}" --headless --path "${REPO_ROOT}/game" \
   -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd --ignoreHeadlessMode "$@"

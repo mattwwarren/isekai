@@ -1,6 +1,11 @@
 services:
   postgres:
     image: postgres:18.1-alpine
+    # The harness's leak sweep (#900, isekai_oracle/tests/helpers/docker_sweep.py)
+    # removes a run only by these labels; the owner names the pytest controller.
+    labels:
+      dev.isekai.harness: oracle-pytest
+      dev.isekai.harness-owner: "${ISEKAI_HARNESS_OWNER:-}"
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app

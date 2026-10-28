@@ -1,0 +1,37 @@
+[
+  {
+    "Id": "573f07a899dced96f47f6fcb3b8ef73233d60993cf0495667be2160fb31beecb",
+    "Name": "/pytest_pytest-582-postgres-1",
+    "State": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 3286509,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-10-27T21:18:06.504871849Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0
+      }
+    },
+    "Config": {
+      "Labels": {
+        "com.docker.compose.config-hash": "d3f2d38cd6c32520f6b3b43a789b4136dad51b4ae904ce1b914b6c5ab41f226c",
+        "com.docker.compose.container-number": "1",
+        "com.docker.compose.depends_on": "",
+        "com.docker.compose.image": "sha256:04468c397044e22f2311a8fd8e5ddb478ab686b67634da068b9bd4b2d2eb3252",
+        "com.docker.compose.oneoff": "False",
+        "com.docker.compose.project": "pytest_pytest-582",
+        "com.docker.compose.project.config_files": "/<worktree>/oracle/tests/docker-compose.yml",
+        "com.docker.compose.project.working_dir": "/<worktree>/oracle/tests",
+        "com.docker.compose.service": "postgres",
+        "com.docker.compose.version": "5.5.1"
+      }
+    }
+  }
+]

@@ -17,6 +17,12 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export REPO_ROOT
 GODOT="${GODOT:-godot}"
+# The direct godot steps below get this worktree's own user:// (#898), passed
+# per command with `env`, never exported: uv runs here too. game-tests.sh and
+# gameplay-test.sh resolve the same dir themselves.
+# shellcheck source=scripts/lib/godot_user_dir.sh
+. "${REPO_ROOT}/scripts/lib/godot_user_dir.sh"
+GODOT_DATA_HOME="$(isekai_godot_data_home "${REPO_ROOT}")"
 ALL_JOBS=(oracle viewer scripts game)
 
 is_valid_job() {
@@ -95,11 +101,12 @@ run_game_job() {
       run_step game "Verify bundled runtime contract" -- bash -c '"${REPO_ROOT}/scripts/sync-game-contract.sh" && git -C "${REPO_ROOT}" diff --exit-code -- game/contract' &&
       run_step game "gdlint" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/tests/*" ":!game/addons/*" | xargs -0 -r gdlint && cd "${REPO_ROOT}/game/tests" && gdlint .' &&
       run_step game "gdformat --check" -- bash -c 'git -C "${REPO_ROOT}" ls-files -z -- "game/*.gd" ":!game/addons/*" | xargs -0 -r gdformat --check' &&
-      run_step game "Import Godot project" -- "${GODOT}" --headless --path game --import &&
-      run_step game "Headless smoke script" -- "${GODOT}" --headless --path game -s smoke_test.gd &&
+      run_step game "Import Godot project" -- env XDG_DATA_HOME="${GODOT_DATA_HOME}" "${GODOT}" --headless --path game --import &&
+      run_step game "Headless smoke script" -- env XDG_DATA_HOME="${GODOT_DATA_HOME}" "${GODOT}" --headless --path game -s smoke_test.gd &&
+      run_step game "Godot user data dir tests" -- env GODOT="${GODOT}" bash "${REPO_ROOT}/scripts/test-godot-user-dir.sh" &&
       run_step game "gdUnit4" -- env GODOT="${GODOT}" "${REPO_ROOT}/scripts/game-tests.sh" &&
       run_step game "Full-run gameplay integration" -- "${REPO_ROOT}/scripts/gameplay-test.sh" &&
-      run_step game "Contract fixture matrix" -- "${GODOT}" --headless --path game -s contract_matrix_dump.gd &&
+      run_step game "Contract fixture matrix" -- env XDG_DATA_HOME="${GODOT_DATA_HOME}" "${GODOT}" --headless --path game -s contract_matrix_dump.gd &&
       run_step game "ruff check contract/scripts" -- uv tool run ruff check contract/scripts &&
       run_step game "mypy --strict contract/scripts" -- uv tool run mypy --strict --config-file contract/pyproject.toml contract/scripts &&
       run_step game "Unit test the drift detector" -- python3 -m unittest contract/scripts/test_diff_fixture_matrix.py &&

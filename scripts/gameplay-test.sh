@@ -48,6 +48,10 @@ GAMEPLAY_FIXED_FPS_ALT="${FIXED_FPS_ALT-30}"
 GAMEPLAY_SEEDS="${SEEDS:-42 43 2 1:1:4}"
 GAMEPLAY_REPLAY="${REPLAY:-1}"
 GAMEPLAY_REPEAT="${GAMEPLAY_REPEAT:-2}"
+# Godot's user:// is per worktree, so two checkouts' runs don't share it (#898).
+# shellcheck source=scripts/lib/godot_user_dir.sh
+. "${GAMEPLAY_REPO_ROOT}/scripts/lib/godot_user_dir.sh"
+GAMEPLAY_DATA_HOME="$(isekai_godot_data_home "${GAMEPLAY_REPO_ROOT}")"
 
 case "${GAMEPLAY_REPEAT}" in
   '' | *[!0-9]* | 0)
@@ -113,7 +117,7 @@ gameplay_run_once() {
   echo "gameplay-test: seed=${gameplay_seed} start=${gameplay_start_floor} floors=${gameplay_run_floors} fixed-fps=${gameplay_fixed_fps:-omitted}"
   if ! gameplay_output="$(
     cd "${GAMEPLAY_REPO_ROOT}" &&
-    "${GAMEPLAY_GODOT}" --headless --path game \
+    env XDG_DATA_HOME="${GAMEPLAY_DATA_HOME}" "${GAMEPLAY_GODOT}" --headless --path game \
       --max-fps "${GAMEPLAY_MAX_FPS}" \
       "${gameplay_fps_args[@]}" \
       -- \
