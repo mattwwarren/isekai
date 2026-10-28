@@ -8,12 +8,13 @@ dying process can clean that up, so the next run does it, before its own
 ``up``.
 
 Each run labels its compose containers ``dev.isekai.harness=oracle-pytest``
-and ``dev.isekai.harness-owner=host/pid/start/pidns/boot_id``, naming the
-pytest controller. A container is removed only when that owner is provably
-dead: same host, same boot, same pid namespace, and the pid is gone or now
-belongs to a process that started later. Everything that cannot be proven is
-spared, the shared ``isekai-oracle-postgres`` container always is, and
-``ISEKAI_HARNESS_SWEEP=0`` turns the sweep off. Every removal is logged as
+and ``dev.isekai.harness-owner=host/pid/start/pidns/boot_id/pgid``, naming the
+pytest controller and its process group. A container is removed only when that
+owner is provably dead: same host, same boot, same pid namespace, the pid is
+gone or now belongs to a process that started later, and the process group is
+also gone. Everything that cannot be proven is spared, the shared
+``isekai-oracle-postgres`` container always is, and
+``ISEKAI_HARNESS_SWEEP=1`` explicitly enables the sweep. Every removal is logged as
 ``harness_sweep_removed`` with its evidence, and the sweep never raises into
 the fixture: a failed docker call is logged as ``harness_sweep_failed`` and
 the run goes on.
@@ -49,7 +50,7 @@ OWNER_LABEL = "dev.isekai.harness-owner"
 OWNER_ENV = "ISEKAI_HARNESS_OWNER"
 """The env var ``tests/docker-compose.yml`` interpolates into ``OWNER_LABEL``."""
 SWEEP_ENV = "ISEKAI_HARNESS_SWEEP"
-SWEEP_DISABLED = "0"
+SWEEP_ENABLED = "1"
 HARNESS_SWEEP_REMOVED = "harness_sweep_removed"
 PROJECT_PREFIX = "pytest_"
 SERVICE = "postgres"
@@ -77,6 +78,8 @@ class OwnerToken:
     ``start`` is the process's start time in clock ticks since boot, so a pid
     the kernel has since handed to another process reads as a different
     owner. ``pidns`` and ``boot_id`` say where a pid number means anything.
+    ``pgid`` lets the sweep spare a run while an xdist worker remains in the
+    owner's process group.
     """
 
     host: str
@@ -84,26 +87,34 @@ class OwnerToken:
     start: int | None
     pidns: str
     boot_id: str
+    pgid: int | None = None
 
     def __str__(self) -> str:
         start = "" if self.start is None else str(self.start)
-        return f"{self.host}/{self.pid}/{start}/{self.pidns}/{self.boot_id}"
+        group = "" if self.pgid is None else str(self.pgid)
+        return f"{self.host}/{self.pid}/{start}/{self.pidns}/{self.boot_id}/{group}"
 
     @classmethod
     def parse(cls, raw: str) -> OwnerToken | None:
         """The token a label holds, or ``None`` for a label nothing can be proven from (any field empty)."""
         parts = raw.split("/")
-        if len(parts) != _TOKEN_PARTS or not all(parts):
+        if len(parts) not in {_TOKEN_PARTS, _TOKEN_PARTS + 1} or not all(parts[:_TOKEN_PARTS]):
             return None
-        host, pid, start, pidns, boot_id = parts
+        host, pid, start, pidns, boot_id = parts[:_TOKEN_PARTS]
         if not pid.isdigit() or not start.isdigit() or int(pid) == 0:
             return None
+        pgid = None
+        if len(parts) == _TOKEN_PARTS + 1:
+            if not parts[-1].isdigit() or int(parts[-1]) == 0:
+                return None
+            pgid = int(parts[-1])
         return cls(
             host=host,
             pid=int(pid),
             start=int(start),
             pidns=pidns,
             boot_id=boot_id,
+            pgid=pgid,
         )
 
 
@@ -205,6 +216,15 @@ def process_start(pid: int, *, proc_root: Path = PROC_ROOT) -> int | None:
     return int(fields[index])
 
 
+def process_group(pid: int, *, proc_root: Path = PROC_ROOT) -> int | None:
+    """Return ``pid``'s process-group id, or ``None`` when it cannot be read."""
+    fields = _stat_fields(pid, proc_root=proc_root)
+    index = 5 - _STAT_FIELDS_BEFORE_REST - 1
+    if fields is None or len(fields) <= index or not fields[index].isdigit() or int(fields[index]) == 0:
+        return None
+    return int(fields[index])
+
+
 def _read_link(path: Path) -> str:
     try:
         return os.readlink(path)
@@ -227,6 +247,7 @@ def owner_token(pid: int, *, proc_root: Path = PROC_ROOT, hostname: str | None =
         start=process_start(pid, proc_root=proc_root),
         pidns=_read_link(proc_root / "self" / "ns" / "pid"),
         boot_id=_read_text(proc_root / "sys" / "kernel" / "random" / "boot_id"),
+        pgid=process_group(pid, proc_root=proc_root),
     )
 
 
@@ -243,24 +264,51 @@ def _incomparable(token: OwnerToken, here: OwnerToken) -> Verdict | None:
     return None
 
 
+def _dead_verdict(token: OwnerToken, reason: str, group_alive: Callable[[int], bool | None]) -> Verdict:
+    if token.pgid is None:
+        return Verdict(OwnerState.UNKNOWN, "worker_unverifiable")
+    group = group_alive(token.pgid)
+    if group is True:
+        return Verdict(OwnerState.ALIVE, "worker_alive")
+    if group is None:
+        return Verdict(OwnerState.UNKNOWN, "worker_unverifiable")
+    return Verdict(OwnerState.DEAD, reason)
+
+
 def _probe(
     token: OwnerToken,
     *,
     kill: Callable[[int, int], None],
     start_of: Callable[[int], int | None],
+    group_alive: Callable[[int], bool | None],
 ) -> Verdict:
     try:
         kill(token.pid, 0)
     except ProcessLookupError:
-        return Verdict(OwnerState.DEAD, "pid_gone")
+        reason = "pid_gone"
     except PermissionError:
         return Verdict(OwnerState.ALIVE, "owner_alive")
     except OSError:
         return Verdict(OwnerState.UNKNOWN, "owner_unverifiable")
-    current = start_of(token.pid)
-    if current is not None and current != token.start:
-        return Verdict(OwnerState.DEAD, "pid_reused")
-    return Verdict(OwnerState.ALIVE, "owner_alive")
+    else:
+        current = start_of(token.pid)
+        if current is None or current == token.start:
+            return Verdict(OwnerState.ALIVE, "owner_alive")
+        reason = "pid_reused"
+    return _dead_verdict(token, reason, group_alive)
+
+
+def process_group_alive(pgid: int) -> bool | None:
+    """Whether a process remains in ``pgid``: false means the group is gone, unknown spares it."""
+    try:
+        os.kill(-pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
 
 
 def judge_owner(
@@ -269,17 +317,19 @@ def judge_owner(
     here: OwnerToken,
     kill: Callable[[int, int], None] = os.kill,
     start_of: Callable[[int], int | None] = process_start,
+    group_alive: Callable[[int], bool | None] = process_group_alive,
 ) -> Verdict:
-    """Dead only when the owner process is provably gone or its pid was reused.
+    """Dead only when the owner process and its process group are provably gone.
 
     A differing or unreadable host, boot id or pid namespace is Unknown, and
     ``kill`` is never called: a pid seen from elsewhere proves nothing. A pid
     that exists under another uid (``PermissionError``) is Alive, and so is
-    one whose start time can no longer be read.
+    one whose start time can no longer be read. A live or unverifiable process
+    group is spared because an xdist worker may still be using the database.
     """
     if token is None:
         return Verdict(OwnerState.UNKNOWN, "no_token")
-    return _incomparable(token, here) or _probe(token, kill=kill, start_of=start_of)
+    return _incomparable(token, here) or _probe(token, kill=kill, start_of=start_of, group_alive=group_alive)
 
 
 # =============================================================================
@@ -395,6 +445,7 @@ class SweepDeps:
     here: OwnerToken = field(default_factory=_here)
     kill: Callable[[int, int], None] = os.kill
     start_of: Callable[[int], int | None] = process_start
+    group_alive: Callable[[int], bool | None] = process_group_alive
     select: Selector = select_stale_runs
 
 
@@ -419,7 +470,7 @@ def _call(deps: SweepDeps, argv: list[str], *, step: str, project: str | None = 
 
 
 def _skip_reason(deps: SweepDeps) -> str | None:
-    if deps.environ.get(SWEEP_ENV) == SWEEP_DISABLED:
+    if deps.environ.get(SWEEP_ENV) != SWEEP_ENABLED:
         return "disabled"
     docker_host = deps.environ.get("DOCKER_HOST", "")
     if docker_host and not docker_host.startswith("unix://"):
@@ -456,6 +507,7 @@ def _select(deps: SweepDeps, inspected: Sequence[Mapping[str, object]], own_proj
         here=deps.here,
         kill=deps.kill,
         start_of=deps.start_of,
+        group_alive=deps.group_alive,
     )
     stale = deps.select(inspected, own_project=own_project, judge=judge)
     try:

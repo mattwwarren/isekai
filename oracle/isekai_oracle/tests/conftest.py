@@ -219,7 +219,7 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
             )
             if removed:
                 warnings.warn(
-                    f"{HARNESS_SWEEP_REMOVED}: {', '.join(removed)}; set {SWEEP_ENV}=0 to disable removal",
+                    f"{HARNESS_SWEEP_REMOVED}: {', '.join(removed)}; set {SWEEP_ENV}=1 to enable removal",
                     stacklevel=2,
                 )
             wait_for_postgres_ready(docker_compose, "postgres")

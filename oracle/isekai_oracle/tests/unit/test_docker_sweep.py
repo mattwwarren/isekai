@@ -50,6 +50,7 @@ from isekai_oracle.tests.helpers.docker_sweep import (
     controller_pid,
     judge_owner,
     owner_token,
+    process_group,
     process_start,
     project_name,
     read_or_create_project_name,
@@ -63,9 +64,9 @@ COMPOSE_FILE = Path(__file__).parents[3] / "tests" / "docker-compose.yml"
 
 PIDNS = "pid:[4026531836]"
 BOOT = "6a1f0c2e-1b7d-4c55-9a8e-0d3f2b1c4e5a"
-HERE = OwnerToken(host="box", pid=4242, start=100, pidns=PIDNS, boot_id=BOOT)
-DEAD = OwnerToken(host="box", pid=1111, start=500, pidns=PIDNS, boot_id=BOOT)
-LIVE = OwnerToken(host="box", pid=2222, start=600, pidns=PIDNS, boot_id=BOOT)
+HERE = OwnerToken(host="box", pid=4242, start=100, pidns=PIDNS, boot_id=BOOT, pgid=9000)
+DEAD = OwnerToken(host="box", pid=1111, start=500, pidns=PIDNS, boot_id=BOOT, pgid=9000)
+LIVE = OwnerToken(host="box", pid=2222, start=600, pidns=PIDNS, boot_id=BOOT, pgid=9000)
 OWN_PROJECT = "pytest_pytest-9_0000beef"
 
 REMOVED_FIELDS = {"project", "container_ids", "container_names", "owner", "reason", "networks_removed"}
@@ -135,6 +136,7 @@ def judge(alive: Mapping[int, int] | None = None) -> Callable[[OwnerToken | None
             here=HERE,
             kill=killer(live),
             start_of=live.get,
+            group_alive=lambda _pgid: False,
         )
 
     return verdict
@@ -150,10 +152,11 @@ def make_deps(
     return SweepDeps(
         run=docker,
         which=lambda _name: docker_cli,
-        environ=dict(environ if environ is not None else {}),
+        environ=dict(environ if environ is not None else {SWEEP_ENV: "1"}),
         here=HERE,
         kill=killer(live),
         start_of=live.get,
+        group_alive=lambda _pgid: False,
     )
 
 
@@ -267,7 +270,7 @@ def test_a_spared_project_is_logged_at_debug_with_its_reason(owner: OwnerToken |
 
 
 def test_an_owner_token_round_trips_through_its_label() -> None:
-    assert str(DEAD) == f"box/1111/500/{PIDNS}/{BOOT}"
+    assert str(DEAD) == f"box/1111/500/{PIDNS}/{BOOT}/9000"
     assert OwnerToken.parse(str(DEAD)) == DEAD
 
 
@@ -276,7 +279,7 @@ def test_an_owner_token_round_trips_through_its_label() -> None:
     [
         pytest.param("garbage", id="garbage"),
         pytest.param("box/1111/500/pid:[1]", id="too-few-parts"),
-        pytest.param("box/1111/500/pid:[1]/boot/1", id="too-many-parts"),
+        pytest.param("box/1111/500/pid:[1]/boot/1/2", id="too-many-parts"),
         pytest.param("box/pid/500/pid:[1]/boot", id="non-int-pid"),
         pytest.param("box/-1/500/pid:[1]/boot", id="negative-pid"),
         pytest.param("box/1111/x/pid:[1]/boot", id="non-int-start"),
@@ -297,7 +300,7 @@ def test_owner_token_reads_start_pid_namespace_and_boot_id(tmp_path: Path) -> No
 
     token = owner_token(77, proc_root=proc_root, hostname="box")
 
-    assert token == OwnerToken(host="box", pid=77, start=9001, pidns=PIDNS, boot_id=BOOT)
+    assert token == OwnerToken(host="box", pid=77, start=9001, pidns=PIDNS, boot_id=BOOT, pgid=9000)
     assert OwnerToken.parse(str(token)) == token
 
 
@@ -310,8 +313,8 @@ def test_owner_token_defaults_to_this_hosts_name(tmp_path: Path) -> None:
 def test_an_unreadable_proc_gives_empty_fields_that_parse_as_unusable(tmp_path: Path) -> None:
     token = owner_token(77, proc_root=tmp_path, hostname="box")
 
-    assert (token.start, token.pidns, token.boot_id) == (None, "", "")
-    assert str(token) == "box/77///"
+    assert (token.start, token.pidns, token.boot_id, token.pgid) == (None, "", "", None)
+    assert str(token) == "box/77////"
     assert OwnerToken.parse(str(token)) is None
 
 
@@ -344,42 +347,94 @@ def test_process_start_of_this_process_is_a_number() -> None:
     assert isinstance(process_start(os.getpid()), int)
 
 
+def test_process_group_reads_field_5(tmp_path: Path) -> None:
+    proc_root = fake_proc(tmp_path, pid_starts={5: 123456}, pidns=PIDNS, boot_id=BOOT)
+
+    assert process_group(5, proc_root=proc_root) == 9000
+
+
 # =============================================================================
 # judge_owner
 # =============================================================================
 
 
 @pytest.mark.parametrize(
-    ("kill", "start_of", "expected"),
+    ("kill", "start_of", "group_alive", "expected"),
     [
-        pytest.param(killer({}), lambda _pid: None, Verdict(OwnerState.DEAD, "pid_gone"), id="pid-gone"),
+        pytest.param(
+            killer({}),
+            lambda _pid: None,
+            lambda _pgid: False,
+            Verdict(OwnerState.DEAD, "pid_gone"),
+            id="pid-gone",
+        ),
         pytest.param(
             raising_kill(PermissionError(1, "Operation not permitted")),
             lambda _pid: None,
+            lambda _pgid: False,
             Verdict(OwnerState.ALIVE, "owner_alive"),
             id="permission-error",
         ),
         pytest.param(
             raising_kill(OSError(22, "Invalid argument")),
             lambda _pid: None,
+            lambda _pgid: False,
             Verdict(OwnerState.UNKNOWN, "owner_unverifiable"),
             id="other-oserror",
         ),
-        pytest.param(killer({1111: 500}), lambda _pid: 500, Verdict(OwnerState.ALIVE, "owner_alive"), id="same-start"),
-        pytest.param(killer({1111: 500}), lambda _pid: 501, Verdict(OwnerState.DEAD, "pid_reused"), id="pid-reused"),
         pytest.param(
-            killer({1111: 500}), lambda _pid: None, Verdict(OwnerState.ALIVE, "owner_alive"), id="start-unreadable"
+            killer({1111: 500}),
+            lambda _pid: 500,
+            lambda _pgid: False,
+            Verdict(OwnerState.ALIVE, "owner_alive"),
+            id="same-start",
+        ),
+        pytest.param(
+            killer({1111: 500}),
+            lambda _pid: 501,
+            lambda _pgid: False,
+            Verdict(OwnerState.DEAD, "pid_reused"),
+            id="pid-reused",
+        ),
+        pytest.param(
+            killer({1111: 500}),
+            lambda _pid: None,
+            lambda _pgid: False,
+            Verdict(OwnerState.ALIVE, "owner_alive"),
+            id="start-unreadable",
         ),
     ],
 )
 def test_judge_owner_probes_a_comparable_owner(
-    kill: Callable[[int, int], None], start_of: Callable[[int], int | None], expected: Verdict
+    kill: Callable[[int, int], None],
+    start_of: Callable[[int], int | None],
+    group_alive: Callable[[int], bool | None],
+    expected: Verdict,
 ) -> None:
-    assert judge_owner(DEAD, here=HERE, kill=kill, start_of=start_of) == expected
+    assert judge_owner(DEAD, here=HERE, kill=kill, start_of=start_of, group_alive=group_alive) == expected
 
 
 def test_judge_owner_of_no_token_is_unknown() -> None:
     assert judge_owner(None, here=HERE, kill=never_kill) == Verdict(OwnerState.UNKNOWN, "no_token")
+
+
+@pytest.mark.parametrize(
+    ("group_alive", "expected"),
+    [
+        pytest.param(lambda _pgid: True, Verdict(OwnerState.ALIVE, "worker_alive"), id="worker-alive"),
+        pytest.param(lambda _pgid: None, Verdict(OwnerState.UNKNOWN, "worker_unverifiable"), id="worker-unknown"),
+    ],
+)
+def test_judge_owner_spares_a_dead_controller_when_its_worker_group_is_not_gone(
+    group_alive: Callable[[int], bool | None], expected: Verdict
+) -> None:
+    assert judge_owner(DEAD, here=HERE, kill=killer({}), group_alive=group_alive) == expected
+
+
+def test_judge_owner_spares_a_legacy_token_without_a_process_group() -> None:
+    legacy = dataclasses.replace(DEAD, pgid=None)
+
+    assert judge_owner(legacy, here=HERE, kill=killer({})) == Verdict(OwnerState.UNKNOWN, "worker_unverifiable")
 
 
 @pytest.mark.parametrize(
@@ -449,8 +504,8 @@ def test_no_docker_cli_skips_the_sweep_without_a_call() -> None:
 @pytest.mark.parametrize(
     ("environ", "reason"),
     [
-        pytest.param({"DOCKER_HOST": "tcp://10.0.0.5:2376"}, "remote_docker_host", id="tcp"),
-        pytest.param({"DOCKER_HOST": "ssh://box"}, "remote_docker_host", id="ssh"),
+        pytest.param({SWEEP_ENV: "1", "DOCKER_HOST": "tcp://10.0.0.5:2376"}, "remote_docker_host", id="tcp"),
+        pytest.param({SWEEP_ENV: "1", "DOCKER_HOST": "ssh://box"}, "remote_docker_host", id="ssh"),
         pytest.param({SWEEP_ENV: "0"}, "disabled", id="disabled"),
         pytest.param({SWEEP_ENV: "0", "DOCKER_HOST": "tcp://10.0.0.5:2376"}, "disabled", id="disabled-first"),
     ],
@@ -467,22 +522,26 @@ def test_a_skipped_sweep_makes_no_docker_call(environ: dict[str, str], reason: s
     assert logged_text(skipped, "reason") == reason
 
 
-@pytest.mark.parametrize(
-    "environ",
-    [
-        pytest.param({}, id="unset"),
-        pytest.param({SWEEP_ENV: "1"}, id="one"),
-        pytest.param({SWEEP_ENV: "anything", "DOCKER_HOST": "unix:///var/run/docker.sock"}, id="other-value"),
-    ],
-)
-def test_nonzero_or_unset_setting_allows_destructive_cleanup(environ: dict[str, str]) -> None:
+def test_explicit_one_allows_destructive_cleanup() -> None:
     docker = scripted([harness_container("pytest_old", DEAD)])
 
     with capture_logs(LOGGER, logging.DEBUG) as records:
-        removed = sweep_stale_runs(OWN_PROJECT, deps=make_deps(docker, environ=environ))
+        removed = sweep_stale_runs(OWN_PROJECT, deps=make_deps(docker, environ={SWEEP_ENV: "1"}))
 
     assert removed == ["pytest_old"]
     assert logged_named(records, "harness_sweep_skipped") == []
+
+
+def test_unset_setting_disables_destructive_cleanup() -> None:
+    docker = scripted([harness_container("pytest_old", DEAD)])
+
+    with capture_logs(LOGGER, logging.DEBUG) as records:
+        removed = sweep_stale_runs(OWN_PROJECT, deps=make_deps(docker, environ={}))
+
+    assert removed == []
+    assert docker.calls == []
+    [skipped] = logged_named(records, "harness_sweep_skipped")
+    assert logged_text(skipped, "reason") == "disabled"
 
 
 @pytest.mark.parametrize(

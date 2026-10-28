@@ -139,14 +139,15 @@ SIGTERM or SIGKILL of the controller, a setup command that raises, or an xdist
 worker that crashes and never decrements the refcount. Each run's compose
 project is `pytest_pytest-<n>_<8 hex>`, unique per run, and its container
 carries `dev.isekai.harness=oracle-pytest` and
-`dev.isekai.harness-owner=host/pid/start/pidns/boot_id`, naming the pytest
-controller. The first worker of the next DB-using run sweeps before its own
+`dev.isekai.harness-owner=host/pid/start/pidns/boot_id/pgid`, naming the pytest
+controller and its process group. The first worker of the next DB-using run sweeps before its own
 `up`
 (`isekai_oracle/tests/helpers/docker_sweep.py`): it removes, with their
 network, only harness-labelled `pytest_*` containers of service `postgres`
 whose owner is proven dead, meaning the same host, boot id and pid namespace
 as this run, and a pid that is gone or now belongs to a process with a
-different start time.
+different start time, with the owner's process group also gone. A live or
+unverifiable group is spared because an xdist worker may still be using it.
 Anything it cannot prove is spared and stays until removed by hand: another
 host, another pid namespace, an earlier boot, no `/proc`, a live owner, and
 every container from before this change (no harness label).
@@ -160,15 +161,16 @@ every container from before this change (no harness label).
   also raises one `harness_sweep_removed: <projects>` warning, which shows in
   the pytest warnings summary, xdist included. The INFO lines show live with
   `-n 0 -o log_cli=true -o log_cli_level=INFO`, or in a failing test's
-  captured setup log. The sweep is enabled by default; set
-  `ISEKAI_HARNESS_SWEEP=0` to disable it, for example on a shared or forwarded
-  daemon, or in a sandbox with its own pid namespace. A `DOCKER_HOST` that is
-  not `unix://` skips it too.
+  captured setup log. The sweep is disabled by default; set
+  `ISEKAI_HARNESS_SWEEP=1` to explicitly enable removal after checking the
+  daemon. Leave it unset on a shared or forwarded daemon, or in a sandbox with
+  its own pid namespace. A `DOCKER_HOST` that is not `unix://` skips it too.
 - Telling live from stale by hand: read the owner label
   (`docker inspect --format '{{index .Config.Labels "dev.isekai.harness-owner"}}' <name>`)
-  and run `kill -0 <pid>` only when its host, boot id
+  and run `kill -0 <pid>` and `kill -0 -<pgid>` only when its host, boot id
   (`/proc/sys/kernel/random/boot_id`) and pid namespace
-  (`readlink /proc/self/ns/pid`) match yours. A container from before this
+  (`readlink /proc/self/ns/pid`) match yours. Both the controller pid and its
+  process group must be gone. A container from before this
   change has no owner label: it is stale when no pytest process is running and
   it is older than a typical run.
 - Safe to remove by hand: a stale `pytest_*` project, as
