@@ -43,6 +43,8 @@ HEALTH_TRIES="${HEALTH_TRIES:-60}"
 # with them is a test that can be poisoned by one.
 # shellcheck source=scripts/lib/oracle.sh
 . "${REPO_ROOT}/scripts/lib/oracle.sh"
+# shellcheck source=scripts/lib/godot_user_dir.sh
+. "${REPO_ROOT}/scripts/lib/godot_user_dir.sh"
 isekai_oracle_install_cleanup_trap
 isekai_require_ci_skip_db_up
 
@@ -82,7 +84,9 @@ cd "${REPO_ROOT}"
 # `--port=0` asks the OS for a free port: no client ever connects to this server
 # (its bot is local and the oracle is reached over HTTP), and the default 7777
 # collides with a listen server already running on this machine (#244).
-isekai_run_foreground "${GODOT}" --headless --path game --max-fps 60 -- \
+# Godot's user:// is per worktree (#898). `env` execs godot, so the pid
+# isekai_run_foreground tracks is still godot's, and uv keeps the real dir.
+isekai_run_foreground env XDG_DATA_HOME="$(isekai_godot_data_home "${REPO_ROOT}")" "${GODOT}" --headless --path game --max-fps 60 -- \
   --server \
   --port=0 \
   --bot=dodge \
