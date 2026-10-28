@@ -42,7 +42,7 @@ func test_a_remote_client_reads_a_spawned_boss_hp_max_and_will_max() -> void:
 
 	var server_boss := _net.server_arena.actor_for_id(FloorSpawner.BOSS_ACTOR_ID)
 	assert_object(server_boss).is_not_null()
-	var client_boss := await _client_actor_when(
+	var client_boss := await _net.client_actor_when(
 		FloorSpawner.BOSS_ACTOR_ID,
 		func(actor: Actor) -> bool:
 			return (
@@ -77,7 +77,7 @@ func test_a_remote_client_reads_a_named_miniboss_will_max_and_hp_max() -> void:
 	var expected_will_max := float(event["will_max"])
 	assert_float(expected_hp_max).is_not_equal(ACTOR_DEFAULT_POOL)
 	assert_float(expected_will_max).is_not_equal(ACTOR_DEFAULT_POOL)
-	var client_miniboss := await _client_actor_when(
+	var client_miniboss := await _net.client_actor_when(
 		miniboss_id,
 		func(actor: Actor) -> bool:
 			return (
@@ -105,7 +105,7 @@ func test_a_remote_client_reads_an_ordinary_hostiles_hp_max() -> void:
 	_net.server_arena.build_floor(floor_doc)
 
 	assert_object(_net.server_arena.actor_for_id(hostile_id)).is_not_null()
-	var client_hostile := await _client_actor_when(
+	var client_hostile := await _net.client_actor_when(
 		hostile_id,
 		func(actor: Actor) -> bool: return is_equal_approx(actor.hp_max, expected_hp_max)
 	)
@@ -144,7 +144,7 @@ func test_a_late_joining_client_reads_the_boss_maxima() -> void:
 	_net.server_arena.floor_spawner.spawn_player(peer_id)
 	_net.server_arena.sync_floor_to_peer(peer_id)
 
-	var client_boss := await _client_actor_when(
+	var client_boss := await _net.client_actor_when(
 		FloorSpawner.BOSS_ACTOR_ID,
 		func(actor: Actor) -> bool:
 			return (
@@ -163,15 +163,3 @@ func _fixture_floor_doc(file_name: String) -> Dictionary:
 	return TestSupport.make_floor_doc(
 		"%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
 	)
-
-
-## Waits for `actor_id` to reach the client, then for `done` to hold of the
-## client's copy. Returns that copy (null if it never arrived).
-func _client_actor_when(actor_id: String, done: Callable) -> Actor:
-	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_id(actor_id) != null)
-	await _net.pump_until(
-		func() -> bool:
-			var actor := _net.client_arena.actor_for_id(actor_id)
-			return actor != null and done.call(actor)
-	)
-	return _net.client_arena.actor_for_id(actor_id)

@@ -124,8 +124,8 @@ func _assert_link_prunes_as_the_oracle(name: String) -> void:
 		. override_failure_message(_why(name, "the bought death left no record"))
 		. is_true()
 	)
-	_deliver({"type": "ack", "seq": 1, "payload": {"seq": death_seq}})
-	_deliver(refresh)
+	LinkSupport.deliver_frame(_peer, {"type": "ack", "seq": 1, "payload": {"seq": death_seq}})
+	LinkSupport.deliver_frame(_peer, refresh)
 
 	# 1. `trim_keep` alone: the named ids still held are exactly the oracle's
 	# `kept`, in named order, and every other skill is untouched.
@@ -232,11 +232,6 @@ func _grant_all(name: String, actor: String, skills: Dictionary) -> void:
 			. override_failure_message(_why(name, "%s was not granted" % skill_id))
 			. is_true()
 		)
-
-
-func _deliver(frame: Dictionary) -> void:
-	_peer.deliver(frame)
-	OracleLink.poll(TestSupport.LINK_TICK)
 
 
 ## The seq the link sent the death under: the link's own, not the scenario's.

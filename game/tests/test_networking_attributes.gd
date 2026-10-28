@@ -10,9 +10,6 @@ extends GdUnitTestSuite
 # the server's value. Kept apart
 # from `test_networking_authority.gd`, which is at gdlint's file-length ceiling;
 # the loopback is the same `NetLoopback`.
-#
-# `_client_actor_when` is a private copy of `test_networking_enemy_maxima.gd`'s,
-# kept here deliberately; its promotion into `link_support.gd` is owed to #721.
 
 const EPSILON := 0.0001
 ## The frame's wis, kept off `ActorAttributes.NEUTRAL` so a client that never
@@ -52,7 +49,7 @@ func test_a_refresh_carrying_attributes_reaches_every_peer() -> void:
 
 	_net.server_arena._on_attributes_received(server_actor.actor_id, attrs)
 
-	var client_actor := await _client_actor_when(
+	var client_actor := await _net.client_actor_when(
 		server_actor.actor_id,
 		func(actor: Actor) -> bool: return is_equal_approx((actor as PlayerActor).wis, FRAME_WIS)
 	)
@@ -358,15 +355,3 @@ func _attrs(wis: float) -> Dictionary:
 		ActorAttributes.CON: 19.75,
 		ActorAttributes.LCK: 6.0,
 	}
-
-
-## Waits for `actor_id` to reach the client, then for `done` to hold of the
-## client's copy. Returns that copy (null if it never arrived).
-func _client_actor_when(actor_id: String, done: Callable) -> Actor:
-	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_id(actor_id) != null)
-	await _net.pump_until(
-		func() -> bool:
-			var actor := _net.client_arena.actor_for_id(actor_id)
-			return actor != null and done.call(actor)
-	)
-	return _net.client_arena.actor_for_id(actor_id)
