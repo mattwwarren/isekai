@@ -161,10 +161,11 @@ every container from before this change (no harness label).
   also raises one `harness_sweep_removed: <projects>` warning, which shows in
   the pytest warnings summary, xdist included. The INFO lines show live with
   `-n 0 -o log_cli=true -o log_cli_level=INFO`, or in a failing test's
-  captured setup log. The sweep is enabled by default; set
-  `ISEKAI_HARNESS_SWEEP=0` to disable cleanup on a shared or forwarded daemon,
-  or in a sandbox with its own pid namespace. A `DOCKER_HOST` that is not
-  `unix://` skips it too.
+  captured setup log. Cleanup is opt-in: set `ISEKAI_HARNESS_SWEEP=1` to enable
+  it. Unset or other
+  values log `harness_sweep_skipped` with reason `disabled`, which is useful on
+  a shared or forwarded daemon or in a sandbox with its own pid namespace. A
+  `DOCKER_HOST` that is not `unix://` skips it too.
 - Telling live from stale by hand: read the owner label
   (`docker inspect --format '{{index .Config.Labels "dev.isekai.harness-owner"}}' <name>`)
   and run `kill -0 <pid>` and `kill -0 -<pgid>` only when its host, boot id

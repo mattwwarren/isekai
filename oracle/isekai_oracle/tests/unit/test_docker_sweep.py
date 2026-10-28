@@ -522,14 +522,16 @@ def test_a_skipped_sweep_makes_no_docker_call(environ: dict[str, str], reason: s
     assert logged_text(skipped, "reason") == reason
 
 
-def test_unset_setting_allows_destructive_cleanup() -> None:
+def test_unset_setting_disables_destructive_cleanup() -> None:
     docker = scripted([harness_container("pytest_old", DEAD)])
 
     with capture_logs(LOGGER, logging.DEBUG) as records:
         removed = sweep_stale_runs(OWN_PROJECT, deps=make_deps(docker, environ={}))
 
-    assert removed == ["pytest_old"]
-    assert logged_named(records, "harness_sweep_skipped") == []
+    assert removed == []
+    assert docker.calls == []
+    [skipped] = logged_named(records, "harness_sweep_skipped")
+    assert logged_text(skipped, "reason") == "disabled"
 
 
 def test_explicit_zero_disables_destructive_cleanup() -> None:
