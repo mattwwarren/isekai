@@ -8,12 +8,13 @@ prevent data conflicts between parallel test runs.
 import contextlib
 import os
 import socket
+import warnings
 from collections.abc import AsyncGenerator, Callable, Generator
 from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any, cast
 from unittest.mock import AsyncMock, MagicMock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import filelock
 import psycopg
@@ -58,6 +59,14 @@ from isekai_oracle.tests.fixtures.settings import (  # noqa: F401
     test_settings_with_auth,
     test_settings_with_storage,
 )
+from isekai_oracle.tests.helpers.docker_sweep import (
+    SWEEP_ENV,
+    controller_pid,
+    owner_token,
+    project_name,
+    read_or_create_project_name,
+    start_services,
+)
 
 # Port constants
 POSTGRES_PORT = 5432
@@ -96,27 +105,21 @@ def docker_compose_project_name(tmp_path_factory: pytest.TempPathFactory, worker
     This fixture uses FileLock to coordinate: the first worker generates a project
     name and saves it to a shared file; subsequent workers read from that file.
 
+    The name carries a random run id after the temp root's ``pytest-N`` (#900):
+    sessions with different ``TMPDIR``s reuse the same ``pytest-N``, and two
+    concurrent runs sharing one compose project would share, recreate or tear
+    down each other's database.
+
     Args:
         tmp_path_factory: pytest temp path factory for cross-worker coordination
         worker_id: xdist worker ID used to choose the shared coordination root
 
     Returns:
-        A consistent project name like "pytest_abc123" shared across all workers
+        A consistent project name like "pytest_pytest-3_ab12cd34" shared across all workers
     """
     # Get a per-invocation directory shared across workers.
     root_tmp = coordination_root(tmp_path_factory, worker_id)
-    lock_file = root_tmp / "docker_project.lock"
-    name_file = root_tmp / "docker_project_name.txt"
-
-    with filelock.FileLock(lock_file):
-        if name_file.exists():
-            # Another worker already generated the name - read it
-            return name_file.read_text().strip()
-        # First worker - generate a unique project name based on the shared tmp dir
-        # Use the tmp dir basename which is consistent across workers (pytest-XXX)
-        project_name = f"pytest_{root_tmp.name}"
-        name_file.write_text(project_name)
-        return project_name
+    return read_or_create_project_name(root_tmp, lambda: project_name(root_tmp.name, uuid4().hex[:8]))
 
 
 def _postgres_ready_check(docker_compose: DockerComposeExecutor, service: str) -> Callable[[], bool]:
@@ -171,6 +174,12 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
     Uses reference counting to track active workers - the last worker to finish
     performs the cleanup.
 
+    A run that never reaches the cleanup (a killed controller, a setup command
+    that raises, a crashed worker holding a refcount) leaves its containers up.
+    The first worker of the next run removes those whose owner is provably dead
+    before its own setup (``helpers/docker_sweep.py``, #900), once per run under
+    the startup lock.
+
     Args:
         docker_compose_command: Docker compose command (e.g., "docker compose")
         docker_compose_file: Path to docker-compose.yml
@@ -199,11 +208,19 @@ def docker_services(  # noqa: PLR0913 - pytest fixture params can't be restructu
         refcount_file.write_text(str(count))
 
         if not ready_file.exists():
-            # First worker - start Docker
-            if docker_setup:
-                setup_commands = [docker_setup] if isinstance(docker_setup, str) else docker_setup
-                for command in setup_commands:
-                    docker_compose.execute(command)
+            # First worker - sweep leaked runs, then start Docker
+            setup_commands = [docker_setup] if isinstance(docker_setup, str) else docker_setup
+            removed = start_services(
+                docker_compose,
+                setup_commands=setup_commands if docker_setup else [],
+                own_project=docker_compose_project_name,
+                owner=owner_token(controller_pid(worker_id)),
+            )
+            if removed:
+                warnings.warn(
+                    f"harness_sweep_removed: {', '.join(removed)}; set {SWEEP_ENV}=0 to disable",
+                    stacklevel=2,
+                )
             wait_for_postgres_ready(docker_compose, "postgres")
             ready_file.write_text("ready")
 
