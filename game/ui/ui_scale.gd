@@ -21,3 +21,13 @@ static func centered_panel_position(
 	viewport_size: Vector2, panel_size: Vector2, scale: float
 ) -> Vector2:
 	return (viewport_size - panel_size * scale) * 0.5
+
+
+## `factor_for_viewport` is driven by width alone, so a panel can be taller than
+## the window at that scale. This caps `base_scale` so the whole panel fits the
+## viewport height; it only ever lowers a scale, never raises one. An unmeasured
+## viewport or panel height returns `base_scale` unchanged.
+static func fit_to_height(viewport_size: Vector2, panel_size: Vector2, base_scale: float) -> float:
+	if viewport_size.y <= 0.0 or panel_size.y <= 0.0:
+		return base_scale
+	return minf(base_scale, viewport_size.y / panel_size.y)

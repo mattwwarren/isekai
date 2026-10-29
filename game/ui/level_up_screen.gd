@@ -64,11 +64,10 @@ static func wait_state_text(state: String) -> String:
 ## `UIScale.factor_for_viewport` is driven by width alone, so a panel that grew
 ## to fit its buttons can be taller than the window. This shrinks it just enough
 ## that the whole panel, first button and hint included, is on screen, and never
-## enlarges it. `ui_scale.gd` is shared by four screens and is left alone.
+## enlarges it. The arithmetic is `UIScale.fit_to_height`, shared with the
+## ModalFrame height clamp.
 static func fit_scale(viewport_size: Vector2, panel_size: Vector2, base_scale: float) -> float:
-	if viewport_size.y <= 0.0 or panel_size.y <= 0.0:
-		return base_scale
-	return minf(base_scale, viewport_size.y / panel_size.y)
+	return UIScale.fit_to_height(viewport_size, panel_size, base_scale)
 
 
 ## Also the re-render: the authority calls this again to swap an open menu from

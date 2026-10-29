@@ -98,28 +98,50 @@ func _scales_with_viewport() -> bool:
 	return true
 
 
+## Whether the panel scale is also capped so the panel fits the viewport height,
+## after the width scale. Opt-in; a panel that already fits is never shrunk.
+## MODAL caps against the viewport height; DOCKED against the viewport height
+## less both `dock_margin_px`, so a clamped panel's bottom lands at
+## `size.y - dock_margin_px`.
+func _clamps_to_viewport_height() -> bool:
+	return false
+
+
 ## Called by `close()` after the frame is hidden. A subclass drops its own state
 ## here; it does not set `visible`.
 func _reset_state() -> void:
 	pass
 
 
-## Sizes, scales and places the panel. A subclass overrides this when its panel
-## is placed by its own rule (level-up clamps to the viewport height).
+## Sizes, scales and places the panel, capping the scale to the viewport height
+## when `_clamps_to_viewport_height` is on. A subclass overrides this when its
+## panel is placed by its own rule (level-up clamps only a grown panel).
 func _layout_panel() -> void:
 	if _panel == null:
 		return
 	var panel_size := _panel_size()
+	var panel_scale := _panel_scale(panel_size)
 	_panel.size = panel_size
-	_panel.scale = Vector2.ONE * _ui_scale
+	_panel.scale = Vector2.ONE * panel_scale
 	if presentation == Presentation.DOCKED:
 		_panel.position = Vector2(
-			maxf(dock_margin_px, (size.x - panel_size.x * _ui_scale) * 0.5),
-			maxf(dock_margin_px, size.y - panel_size.y * _ui_scale - dock_margin_px)
+			maxf(dock_margin_px, (size.x - panel_size.x * panel_scale) * 0.5),
+			maxf(dock_margin_px, size.y - panel_size.y * panel_scale - dock_margin_px)
 		)
 	else:
-		_panel.position = UIScale.centered_panel_position(size, panel_size, _ui_scale)
+		_panel.position = UIScale.centered_panel_position(size, panel_size, panel_scale)
 	_fit_scroll()
+
+
+## The width scale, capped to the room the panel has when the frame opts in to
+## the height clamp. Reads `size`, which `_fit_to` sets before laying out.
+func _panel_scale(panel_size: Vector2) -> float:
+	if not _clamps_to_viewport_height():
+		return _ui_scale
+	var room := size
+	if presentation == Presentation.DOCKED:
+		room.y -= 2.0 * dock_margin_px
+	return UIScale.fit_to_height(room, panel_size, _ui_scale)
 
 
 ## Frees every child, then builds the backdrop (modal only) and the panel, and
