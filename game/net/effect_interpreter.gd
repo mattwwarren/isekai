@@ -42,6 +42,14 @@ extends RefCounted
 ## shift. It is also not re-scaled by `effect_scale_for_proficiency` — the oracle
 ## already derived it from proficiency, and scaling it here would apply
 ## proficiency twice.
+##
+## #922: only a player body and the boss apply skills (`may_apply_skills`). The
+## oracle invents for those two alone (#859, #869), but its `skills` table still
+## holds `npc:` and `enemy:` rows from before that gate, and floor spawn ids are
+## deterministic, so an old row attaches to the same-id body in a later run. A
+## body outside the allowlist folds, fires, charges and stamps nothing. What stays
+## on every body is the verb modifier: proficiency is engine, not a skill
+## (D-CREDIT, D-NPC).
 
 ## Mirror of `oracle/isekai_oracle/domain/skill_progress.py`'s
 ## EFFECT_SCALE_MIN / EFFECT_SCALE_MAX. D-SPLIT keeps the two runtimes
@@ -74,6 +82,21 @@ const TIMED_MODIFIERS_KEY := "timed_modifiers"
 ## default `FeedbackParams.pool_cap`: a fire past it in one sync gap would have
 ## its floating line recycled by the label pool anyway.
 const FIRE_RING_SIZE := 8
+
+
+## Whether `actor_id` is a body whose granted skills change the game: the boss,
+## or a player (`player:` and a non-empty peer part). The game twin of the
+## oracle's `social.invention_withheld_kind(actor) is None`, so the two sides
+## agree on who can hold a skill. Everything else, miniboss and `npc:` ids
+## included, holds none that applies (#922).
+static func may_apply_skills(actor_id: String) -> bool:
+	return (
+		actor_id == FloorSpawner.BOSS_ACTOR_ID
+		or (
+			actor_id.begins_with(FloorSpawner.PLAYER_ACTOR_PREFIX)
+			and actor_id.length() > FloorSpawner.PLAYER_ACTOR_PREFIX.length()
+		)
+	)
 
 
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array,
@@ -112,7 +135,13 @@ static func effective_spec(
 	var strike_type := ""
 	var shapes: Array = []
 	var timed_modifiers: Array = []
-	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
+	# Gated here, at the point of application, and not at `SkillLedger.apply_grant`:
+	# a refused grant would be reported `apply_failed` and the oracle would keep it
+	# owed and resend it (`ContractLinkChecks.grant_refusal_reason`).
+	var held: Array = (
+		SkillLedger.skills_for(actor.actor_id) if may_apply_skills(actor.actor_id) else []
+	)
+	for skill: Dictionary in held:
 		if not _trigger_matches(actor, skill):
 			continue
 		var cost := _mana_cost(skill)

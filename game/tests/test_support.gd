@@ -589,20 +589,20 @@ static func force_red_failure(actor: Actor) -> void:
 	actor.mana_component.current = 0.0
 
 
-## One dodge, with the cooldown and the pool cleared first so the gate cannot
-## refuse it: a refused dodge never reaches `_apply`, and what the callers
-## assert on is what a *resolved* dodge folds.
-static func resolve_dodge(player: PlayerActor) -> Dictionary:
-	player.cooldowns.clear()
-	player.mana_component.reset()
-	return player.verb_controller.resolve(VerbParams.DODGE, {})
+## One dodge on any body, with the cooldown and the pool cleared first so the
+## gate cannot refuse it: a refused dodge never reaches `_apply`, and what the
+## callers assert on is what a *resolved* dodge folds.
+static func resolve_dodge(body: Actor) -> Dictionary:
+	body.cooldowns.clear()
+	body.mana_component.reset()
+	return body.verb_controller.resolve(VerbParams.DODGE, {})
 
 
 ## The three dodges that complete `dodge_burst`'s pattern in history, leaving the
 ## next verb as the first one that resolves with a matching trigger behind it.
-static func prime_dodge_burst(player: PlayerActor) -> void:
+static func prime_dodge_burst(body: Actor) -> void:
 	for _index in 3:
-		resolve_dodge(player)
+		resolve_dodge(body)
 
 
 ## The minimal ctx the contract accepts, so a suite only states the fields it

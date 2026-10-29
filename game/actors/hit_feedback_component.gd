@@ -212,8 +212,8 @@ func _say_rested() -> void:
 ## One line per skill whose effects applied since the last frame (#782): the
 ## last `fresh` ids of the replicated ring, each looked up in the replicated
 ## ledger and floated as `SkillReadout.fire_line`, one row above the last. An id
-## this peer's ledger does not hold is skipped. Drawn over any body that fires,
-## enemies and NPCs included, since they run the player's engine (D-NPC).
+## this peer's ledger does not hold is skipped. Drawn over any body whose skills
+## apply: players and the boss (#922, #859). A non-player body never fires one.
 func _say_skills_fired(fresh: int) -> void:
 	if HitStop.is_headless_server() or fresh <= 0:
 		return
