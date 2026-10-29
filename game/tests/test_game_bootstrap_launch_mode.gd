@@ -310,6 +310,50 @@ func test_the_join_screen_is_never_armed_for_a_scripted_or_headless_launch() -> 
 	assert_bool(GameBootstrap.join_screen_armed(no_args, "", false, false, "headless")).is_false()
 
 
+func test_a_server_on_a_real_display_is_a_windowed_server() -> void:
+	var bare := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
+	var scripted := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--server", "--port=0", "--bot=dodge"])
+	)
+
+	for display_name in ["x11", "windows", "macos", "android"]:
+		assert_bool(GameBootstrap.windowed_server_launch(bare, display_name)).is_true()
+	assert_bool(GameBootstrap.windowed_server_launch(scripted, "x11")).is_true()
+
+
+func test_a_server_under_the_headless_display_is_not_windowed() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
+
+	assert_bool(GameBootstrap.windowed_server_launch(parsed, "headless")).is_false()
+
+
+func test_a_launch_that_is_not_a_server_is_never_a_windowed_server() -> void:
+	var launches := [
+		PackedStringArray(),
+		PackedStringArray(["--connect=h:1"]),
+		# The last flag wins, so this is a client, and a client with a window is fine.
+		PackedStringArray(["--server", "--connect=h"]),
+		PackedStringArray(["--max-stats"]),
+	]
+
+	for args: PackedStringArray in launches:
+		var parsed := GameBootstrap.parse_launch_mode(args)
+		assert_bool(GameBootstrap.windowed_server_launch(parsed, "x11")).is_false()
+		assert_bool(GameBootstrap.windowed_server_launch(parsed, "headless")).is_false()
+	# A malformed dictionary must not warn: the missing mode defaults to LISTEN.
+	assert_bool(GameBootstrap.windowed_server_launch({}, "x11")).is_false()
+
+
+func test_the_windowed_server_warning_names_the_stall_and_the_fix() -> void:
+	var warning := GameBootstrap.windowed_server_warning()
+
+	assert_str(warning).contains("godot --headless")
+	assert_str(warning).contains("--server")
+	assert_str(warning).contains("main thread")
+	assert_str(warning).contains("stops polling")
+	assert_bool(warning.contains("\n")).is_false()
+
+
 func test_no_join_answer_is_held_until_the_screen_gives_one() -> void:
 	assert_bool(GameBootstrap.join_answered).is_false()
 	assert_int(GameBootstrap.join_answer.size()).is_equal(0)

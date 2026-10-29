@@ -481,13 +481,21 @@ static func assert_oracle_link_idle(suite: GdUnitTestSuite) -> void:
 ## Takes the calling suite for the reason `assert_input_flag_clear` does. The node
 ## is added to `root`, which the caller owns and frees. `extra_args` rides after
 ## the port, for a case about what a launch switch does to the booted game.
+## `display_name` fakes `DisplayServer.get_name()` (every suite runs `--headless`),
+## for a case about what a real display changes; empty means the real one.
 static func boot_game(
-	suite: GdUnitTestSuite, root: Node, port: int = 0, extra_args := PackedStringArray()
+	suite: GdUnitTestSuite,
+	root: Node,
+	port: int = 0,
+	extra_args := PackedStringArray(),
+	display_name := ""
 ) -> GameBootstrap:
 	var bootstrap := GameBootstrap.new()
 	var args := PackedStringArray(["--port=%d" % port])
 	args.append_array(extra_args)
 	bootstrap.use_launch_args(args)
+	if not display_name.is_empty():
+		bootstrap.use_display_name(display_name)
 	root.add_child(bootstrap)
 	assert_game_listening(suite, bootstrap, port)
 	return bootstrap
