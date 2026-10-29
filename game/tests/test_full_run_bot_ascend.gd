@@ -25,6 +25,10 @@ extends GdUnitTestSuite
 
 const _MAX_PHYSICS_TICKS := 6000
 const _START_FLOOR := 1
+## The stall that stages a physics catch-up burst (after `test_dodge_trail.gd`): the
+## engine pays a stalled frame back as up to `max_physics_steps_per_frame` (8) ticks
+## at once, so one loop iteration can see the bot cross a whole floor.
+const _BURST_STALL_MS := 120
 
 var _arena: Arena
 var _player: PlayerActor
@@ -34,11 +38,13 @@ var _floors_seen: Array[int] = []
 
 func before_test() -> void:
 	EventSink.clear()
-	_floors_seen = []
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.run_state.start_run(1)
 	_arena.floor_loader.configure("", "world-1", "", 1)
+	# Off the loader's signal rather than sampled off `floor_index` once per
+	# iteration, so a catch-up burst cannot hide a floor the bot entered and left.
+	_floors_seen = FloorFixtures.record_floor_loads(_arena)
 
 	# Recorded before the first build, so floor one is clear the moment it is
 	# stood up and floor zero is clear the moment the ascent lands on it.
@@ -68,6 +74,14 @@ func after_test() -> void:
 
 
 func test_the_full_run_bot_ascends_once_and_descends_again() -> void:
+	await _assert_the_ascent(false)
+
+
+func test_the_full_run_bot_ascends_once_and_descends_again_under_catch_up_bursts() -> void:
+	await _assert_the_ascent(true)
+
+
+func _assert_the_ascent(stall: bool) -> void:
 	var stairs_up := FloorFixtures.find_stairs_up(_arena)
 	(
 		assert_object(stairs_up)
@@ -76,9 +90,10 @@ func test_the_full_run_bot_ascends_once_and_descends_again() -> void:
 	)
 
 	for _tick in _MAX_PHYSICS_TICKS:
+		if stall:
+			OS.delay_msec(_BURST_STALL_MS)
 		await get_tree().physics_frame
 		await get_tree().process_frame
-		_observe_floor()
 		if _floors_seen.size() >= 3:
 			break
 		if _bot._finished:
@@ -100,8 +115,3 @@ func test_the_full_run_bot_ascends_once_and_descends_again() -> void:
 		. is_false()
 	)
 	assert_int(_bot._ascents).is_equal(1)
-
-
-func _observe_floor() -> void:
-	if _floors_seen.is_empty() or _floors_seen.back() != _arena.floor_index:
-		_floors_seen.append(_arena.floor_index)

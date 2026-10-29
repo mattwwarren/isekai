@@ -164,6 +164,11 @@ func _panel_size() -> Vector2:
 	return PANEL_SIZE
 
 
+## #920: on a short phone the width scale must not push the panel off screen.
+func _clamps_to_viewport_height() -> bool:
+	return true
+
+
 func _backdrop_color() -> Color:
 	return BACKDROP
 

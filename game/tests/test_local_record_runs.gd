@@ -21,6 +21,10 @@ const _VESS_UNSAID := "Vess died on floor 2, and nobody has said who"
 ## the physics-tick budget and the dead rosters.
 const _MAX_PHYSICS_TICKS := 6000
 const _START_FLOOR := 1
+## The stall that stages a physics catch-up burst (after `test_dodge_trail.gd`): the
+## engine pays a stalled frame back as up to `max_physics_steps_per_frame` (8) ticks
+## at once, so one loop iteration can see the bot cross a whole floor.
+const _BURST_STALL_MS := 120
 
 var _arena: Arena
 var _player: PlayerActor
@@ -216,7 +220,15 @@ func test_an_anonymous_hostile_kill_files_nothing_in_the_record() -> void:
 
 
 func test_the_full_run_bot_passes_both_launches() -> void:
-	var forgetful := await _bot_run(null)
+	await _assert_the_bot_passes_both_launches(false)
+
+
+func test_the_full_run_bot_passes_both_launches_under_catch_up_bursts() -> void:
+	await _assert_the_bot_passes_both_launches(true)
+
+
+func _assert_the_bot_passes_both_launches(stall: bool) -> void:
+	var forgetful := await _bot_run(null, stall)
 	var seeded := (
 		LocalRecord
 		. from_dict(
@@ -231,7 +243,7 @@ func test_the_full_run_bot_passes_both_launches() -> void:
 			}
 		)
 	)
-	var remembered := await _bot_run(seeded)
+	var remembered := await _bot_run(seeded, stall)
 
 	var expected := [_START_FLOOR, _START_FLOOR - 1, _START_FLOOR]
 	assert_array(forgetful["floors_seen"]).is_equal(expected)
@@ -305,9 +317,9 @@ func _launch_docs(record: LocalRecord, floors: Array) -> Dictionary:
 
 
 ## The ascend-and-descend run `test_full_run_bot_ascend.gd` drives, on a launch
-## whose loader holds `record`. Reports the floors seen, whether the bot gave up,
-## and the rotation of every document it loaded.
-func _bot_run(record: LocalRecord) -> Dictionary:
+## whose loader holds `record`. Reports the floors loaded (off `floor_loaded`),
+## whether the bot gave up, and the rotation of every document it loaded.
+func _bot_run(record: LocalRecord, stall := false) -> Dictionary:
 	var arena := TestSupport.make_arena()
 	_bot_nodes.append(arena)
 	add_child(arena)
@@ -318,6 +330,9 @@ func _bot_run(record: LocalRecord) -> Dictionary:
 	arena.floor_loader.floor_loaded.connect(
 		func(doc: Dictionary) -> void: rotations.append(int(doc.get("rotation", 0)))
 	)
+	# Off the loader's signal rather than sampled off `floor_index` once per
+	# iteration, so a catch-up burst cannot hide a floor the bot entered and left.
+	var floors_seen := FloorFixtures.record_floor_loads(arena)
 	FloorFixtures.record_roster_dead(arena, 0)
 	FloorFixtures.record_roster_dead(arena, _START_FLOOR)
 	arena.floor_loader.load_floor(_START_FLOOR)
@@ -335,12 +350,11 @@ func _bot_run(record: LocalRecord) -> Dictionary:
 	add_child(bot)
 	assert_object(FloorFixtures.find_stairs_up(arena)).is_not_null()
 
-	var floors_seen: Array[int] = []
 	for _tick in _MAX_PHYSICS_TICKS:
+		if stall:
+			OS.delay_msec(_BURST_STALL_MS)
 		await get_tree().physics_frame
 		await get_tree().process_frame
-		if floors_seen.is_empty() or floors_seen.back() != arena.floor_index:
-			floors_seen.append(arena.floor_index)
 		if floors_seen.size() >= 3 or bot._finished:
 			break
 	var result := {"floors_seen": floors_seen, "finished": bot._finished, "rotations": rotations}

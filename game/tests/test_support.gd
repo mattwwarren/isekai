@@ -481,13 +481,21 @@ static func assert_oracle_link_idle(suite: GdUnitTestSuite) -> void:
 ## Takes the calling suite for the reason `assert_input_flag_clear` does. The node
 ## is added to `root`, which the caller owns and frees. `extra_args` rides after
 ## the port, for a case about what a launch switch does to the booted game.
+## `display_name` fakes `DisplayServer.get_name()` (every suite runs `--headless`),
+## for a case about what a real display changes; empty means the real one.
 static func boot_game(
-	suite: GdUnitTestSuite, root: Node, port: int = 0, extra_args := PackedStringArray()
+	suite: GdUnitTestSuite,
+	root: Node,
+	port: int = 0,
+	extra_args := PackedStringArray(),
+	display_name := ""
 ) -> GameBootstrap:
 	var bootstrap := GameBootstrap.new()
 	var args := PackedStringArray(["--port=%d" % port])
 	args.append_array(extra_args)
 	bootstrap.use_launch_args(args)
+	if not display_name.is_empty():
+		bootstrap.use_display_name(display_name)
 	root.add_child(bootstrap)
 	assert_game_listening(suite, bootstrap, port)
 	return bootstrap
@@ -581,20 +589,20 @@ static func force_red_failure(actor: Actor) -> void:
 	actor.mana_component.current = 0.0
 
 
-## One dodge, with the cooldown and the pool cleared first so the gate cannot
-## refuse it: a refused dodge never reaches `_apply`, and what the callers
-## assert on is what a *resolved* dodge folds.
-static func resolve_dodge(player: PlayerActor) -> Dictionary:
-	player.cooldowns.clear()
-	player.mana_component.reset()
-	return player.verb_controller.resolve(VerbParams.DODGE, {})
+## One dodge on any body, with the cooldown and the pool cleared first so the
+## gate cannot refuse it: a refused dodge never reaches `_apply`, and what the
+## callers assert on is what a *resolved* dodge folds.
+static func resolve_dodge(body: Actor) -> Dictionary:
+	body.cooldowns.clear()
+	body.mana_component.reset()
+	return body.verb_controller.resolve(VerbParams.DODGE, {})
 
 
 ## The three dodges that complete `dodge_burst`'s pattern in history, leaving the
 ## next verb as the first one that resolves with a matching trigger behind it.
-static func prime_dodge_burst(player: PlayerActor) -> void:
+static func prime_dodge_burst(body: Actor) -> void:
 	for _index in 3:
-		resolve_dodge(player)
+		resolve_dodge(body)
 
 
 ## The minimal ctx the contract accepts, so a suite only states the fields it

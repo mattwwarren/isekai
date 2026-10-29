@@ -470,9 +470,11 @@ paragraph.
   `generation_job_service._ask` applies to every generation-job kind through
   `invention.service.bounded_call` (#873), so the attempt it cuts writes one
   `timeout` `model_call` row. It takes
-  one of the two shared model-call slots (`MAX_INVENTION_JOBS_IN_FLIGHT`), so
-  an account call can sit ahead of player-facing persona and invention calls
-  for up to that bound.
+  one of the two shared model-call slots (`MAX_INVENTION_JOBS_IN_FLIGHT`). It
+  is non-offer work, so it holds only the unreserved slot (#916, below): an
+  account call can sit ahead of player-facing persona, conversation and
+  non-offer invention calls for up to that bound, but not ahead of a live
+  offer candidate, which takes the reserved slot.
 
 The two shared slots are handed out by priority (#656,
 `invention/model_slots.py`). A player's level-up offer candidates are admitted
@@ -485,11 +487,68 @@ checked at startup only when the window is set explicitly. Against default
 waiters the guarantee holds only while they are younger than the window: a
 default waiter that has waited the window outranks fresh offers, and an offer
 waiter that has waited it, or whose offer was answered or retired, drops to
-default. A call already inside the model is not preempted and holds its slot
-across retries, so an offer waits for the in-flight calls and, under a
-sustained backlog of aged default waiters (mining, persona, account and the
-other non-invention kinds), behind those too. Reorder only: no slot is
-reserved for offers.
+default.
+
+One slot is reserved for offers (#916). `ORACLE_OFFER_RESERVED_SLOTS`
+(default 1, `ge=0`, clamped to the slot count minus 1 by
+`model_slots.effective_reserve`, the one clamp the gate and the startup line
+share) is how many of the two slots only a live offer candidate may take.
+Every other model call is restricted: a `DEFAULT` waiter, aged or not, a
+`BACKGROUND` one, and an offer waiter that was demoted or has waited the
+window. Restricted calls hold at most `slots - reserved` slots at once (1 of 2
+by default); a free slot beyond that goes only to a live offer and idles
+otherwise. A live offer therefore takes the reserved slot at once, with no
+in-flight call to wait out. The class a slot was granted in is fixed at
+hand-over (`acquire` returns it, `slot()` releases with it), so a holder's
+window lapsing later changes nothing. What still holds: a call already inside
+the model is not preempted and holds its slot across retries; an offer
+candidate waits for another offer's call in flight (offer-versus-offer
+contention, and the slot count, belong to a later ticket); an aged default
+waiter still outranks a live offer for the unreserved slot, so a stream of
+offers cannot starve default work, but never takes the reserved one, which
+narrows #656's aging guarantee; and a demoted or lapsed offer is restricted.
+The evaluation sweep builds its own gate with no reserve, because it models
+offer-only traffic.
+
+- The cost is standing, not only while an offer is pending: with the default
+  reserve, non-offer concurrency is 1 of 2, so conversation turns
+  (`conversation_service.py:159`), mining, persona, account, backfill, taunt,
+  rotation, floor names and every non-offer invention job share one slot even
+  when no offer is pending. A conversation turn is restricted work and can
+  queue behind a mining call (~48 s) or an account call (up to the 120 s
+  persona bound), against the game's 60 s conversation client timeout
+  (`ORACLE_CONVERSATION_TIMEOUT_S`, `game/net/conversation_client.gd:19`), so
+  conversation timeouts and fallbacks are likelier by default. Boot-time
+  redrive of `running` rows drains through the one non-offer slot, about half
+  as fast, and one wedged non-offer call now stalls all non-offer work until
+  its bound cuts it.
+- The escape hatch is `ORACLE_OFFER_RESERVED_SLOTS=0`, which restores the old
+  reorder-only behaviour exactly: an offer then waits for the in-flight calls
+  and, under a sustained backlog of aged default waiters, behind those too.
+- Startup logs the setting, the effective reserve and the slot count once at
+  INFO, on a line of its own after the model queue caps line (`Model slot
+  reserve (per process): ORACLE_OFFER_RESERVED_SLOTS=...`).
+- A non-offer invention job deferred by the reserve logs
+  `invention_job_deferred` at INFO from `invention.service._model_call_slot`
+  (`actor`, `job_id`, `motif_id`, `kind`, `reason` `slot_reserved_for_offers`,
+  `reserved`, `held`). It is logged once, at ask time, when the restricted cap
+  is full, whether or not a slot is free; a job that asked while restricted
+  room existed and was admitted late is not logged. Nothing is shed, so there
+  is no `activity_log` row. Only invention jobs log it: mining, persona,
+  account, backfill, taunt and conversation take the gate through `async with
+  model_call_semaphore().slot():` with no actor at that point, and their deferral is
+  covered by the startup line and this paragraph.
+- `acquire` returns a `SlotGrant` and `release(grant)` frees exactly that
+  slot, in the class it was granted in; a second release of the same grant
+  raises `ValueError`. There is no bare `release()` and no `async with` on the
+  gate itself: every holder goes through `slot()`, which takes and returns the
+  grant. A caller must never take a second restricted slot while
+  holding one: with the default reserve on 2 slots that deadlocks with a slot
+  free. No production caller nests.
+- Tests run with the reserve pinned to 0 by the autouse
+  `offer_slot_reserve_off` fixture (`tests/conftest.py`), because many suites
+  park two non-offer holders on both slots; `offer_slot_reserve_on` opts a
+  test into the shipped default.
 
 Non-player invention work is bounded twice (#860). First, every invention job
 of a non-`player:` actor (an NPC's, an enemy's, the boss's) waits at
@@ -508,7 +567,10 @@ that sets `offer_id` on a non-player's crossings directly, one offer's
 candidates (grouped by `offer_id`). The caps cover non-player invention jobs
 only; `player:` jobs are never counted and never shed, because the game already
 bounds a player to one live offer of three candidates and shedding a player's
-offer is worse than making it wait. Three non-player candidates grouped by
+offer is worse than making it wait. A player's non-offer work is not shed
+either: it is deferred behind the offer reserve (#916, above) and logged as
+`invention_job_deferred` (invention jobs only, at ask time when the restricted
+cap is full). Three non-player candidates grouped by
 one `offer_id` would exceed the per-crossing default of 2 and shed the third as
 `crossing_cap`; the offer path never produces them (#879), and the tests drive
 that grouping through `invention_service.enqueue`. A job past a cap is shed: no `invention_job` row is written,

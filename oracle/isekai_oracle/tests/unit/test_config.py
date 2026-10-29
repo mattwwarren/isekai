@@ -261,6 +261,44 @@ class TestModelQueueCaps:
             Settings()
 
 
+class TestOfferReservedSlots:
+    """The model-call slots held back for level-up offer candidates (#916): default 1, 0 allowed, never negative."""
+
+    FIELD = "oracle_offer_reserved_slots"
+    ENV = "ORACLE_OFFER_RESERVED_SLOTS"
+
+    def test_the_default_is_one_read_off_the_field(self) -> None:
+        """Off the field, not the live value, so a dev ``.env`` or the autouse test pin cannot move it."""
+        assert Settings.model_fields[self.FIELD].default == 1
+        assert Settings.model_fields[self.FIELD].alias == self.ENV
+
+    @pytest.mark.parametrize("value", [0, 1, 3])
+    def test_it_is_read_from_its_env_var_and_zero_is_allowed(
+        self, monkeypatch: pytest.MonkeyPatch, value: int
+    ) -> None:
+        monkeypatch.setenv(self.ENV, str(value))
+
+        assert Settings().oracle_offer_reserved_slots == value
+
+    @pytest.mark.parametrize("value", ["-1", "many"])
+    def test_negative_and_non_integer_values_are_refused(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+        monkeypatch.setenv(self.ENV, value)
+
+        with pytest.raises(ValidationError):
+            Settings()
+
+    def test_the_description_names_the_clamp_the_standing_cost_and_the_escape_hatch(self) -> None:
+        description = Settings.model_fields[self.FIELD].description
+        assert description is not None
+        for expected in (
+            "per process",
+            "Clamped to the slot count minus 1",
+            "even with no offer pending",
+            "0 restores the old reorder-only behaviour",
+        ):
+            assert expected in description
+
+
 class TestJwtAlgorithmValidator:
     """Tests for JWT algorithm validation."""
 

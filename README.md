@@ -259,9 +259,10 @@ output directory and resolves the game path from any working directory):
 scripts/build-desktop.sh builds
 ```
 
-Both desktop clients can connect with `--connect`; the same binaries can host a
-listen server with `-- --server`. Build them locally when you want a playtest
-package. The player-facing combat mode in both exports is turn-based.
+Both desktop clients can connect with `--connect`; the same binaries host a
+listen server when launched with no flags, or a dedicated host with
+`--headless -- --server` (`--server` alone still opens a window). Build them
+locally when you want a playtest package. The player-facing combat mode in both exports is turn-based.
 
 The Android preset is intentionally export-only, using the prebuilt APK
 template, arm64, landscape, the Godot 4.7.2 default minimum SDK, and Internet

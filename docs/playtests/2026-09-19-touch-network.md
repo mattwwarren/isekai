@@ -66,8 +66,11 @@ still pending.
 For a desktop host:
 
 ```bash
-godot --path game -- --server --turn-based --port=7777
+godot --headless --path game -- --server --turn-based --port=7777
 ```
+
+`--headless` added by #917: without it the host opens a window that stalls its
+network polling once hidden.
 
 For a desktop client:
 

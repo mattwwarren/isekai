@@ -39,6 +39,10 @@ const HOSTILE_ACTOR_KIND := "hostile"
 ## The one `actor_id` `_spawn_boss` ever uses. Spelled once so the dead-spawn
 ## record and the spawn that reads it cannot drift.
 const BOSS_ACTOR_ID := "enemy:boss"
+## What `_spawn_player_node` puts in front of a peer id. Mirrors the oracle's
+## `social.PLAYER_ACTOR_PREFIX`; `EffectInterpreter.may_apply_skills` reads it, so
+## the id this mints and the id the skill gate accepts cannot drift (#922).
+const PLAYER_ACTOR_PREFIX := LocalRecord._PLAYER_PREFIX
 const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## What `spawn_actor_id` puts in front of every hostile id and nothing else —
 ## the boss and any miniboss included, while every non-hostile body is
@@ -164,7 +168,7 @@ func _network_actor_name(kind: String, actor_id: String) -> String:
 func _spawn_player_node(peer_id: int) -> PlayerActor:
 	var player: PlayerActor = load(PLAYER_SCENE).instantiate()
 	player.name = "Player%d" % peer_id
-	player.actor_id = "player:%d" % peer_id
+	player.actor_id = PLAYER_ACTOR_PREFIX + str(peer_id)
 	player.owner_peer_id = peer_id
 	# Two constraints hold this block's shape, and neither is visible from the
 	# lines themselves:
