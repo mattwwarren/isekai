@@ -1,5 +1,5 @@
 class_name LevelUpScreen
-extends Control
+extends ModalFrame
 
 ## A short, local decision at the end of a progression threshold. The choices
 ## are the oracle's when it has named any, and RunState's sampled upgrades when
@@ -42,8 +42,6 @@ var _buttons: Dictionary = {}
 var _status_label: Label = null
 var _status_override := ""
 var _awaiting_result := false
-var _panel: ColorRect = null
-var _ui_scale := 1.0
 var _panel_height := PANEL_SIZE.y
 
 
@@ -73,15 +71,6 @@ static func fit_scale(viewport_size: Vector2, panel_size: Vector2, base_scale: f
 	return minf(base_scale, viewport_size.y / panel_size.y)
 
 
-func _ready() -> void:
-	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_fit_viewport()
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.size_changed.connect(_fit_viewport)
-
-
 ## Also the re-render: the authority calls this again to swap an open menu from
 ## `LISTENING` to `ORACLE` when the answer lands, or back to `CANNED` when a
 ## deadline passes. Every field a previous mode set is reset here, so a menu
@@ -105,8 +94,7 @@ func open(
 	_rebuild()
 
 
-func close() -> void:
-	visible = false
+func _reset_state() -> void:
 	_choices_override.clear()
 	_mode = Mode.CANNED
 	_offer_id = ""
@@ -117,8 +105,16 @@ func close() -> void:
 	_awaiting_result = false
 
 
-func is_open() -> bool:
-	return visible
+func _panel_size() -> Vector2:
+	return Vector2(PANEL_SIZE.x, _panel_height)
+
+
+func _backdrop_color() -> Color:
+	return BACKDROP
+
+
+func _panel_color() -> Color:
+	return PANEL_COLOR
 
 
 func choices() -> Array:
@@ -215,21 +211,13 @@ func _unhandled_input(input: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _fit_viewport() -> void:
-	position = Vector2.ZERO
-	size = get_viewport_rect().size
-	_ui_scale = UIScale.factor_for_viewport(size)
-	_apply_panel_layout()
-
-
-## Size, scale and place the panel for the current `_panel_height`. The
-## viewport-height clamp runs only for a panel that actually grew past
+## The viewport-height clamp runs only for a panel that actually grew past
 ## `PANEL_SIZE.y`; the canned and listening panels keep the width-only scale and
 ## centring they always had, at any window height.
-func _apply_panel_layout() -> void:
+func _layout_panel() -> void:
 	if _panel == null:
 		return
-	var panel_size := Vector2(PANEL_SIZE.x, _panel_height)
+	var panel_size := _panel_size()
 	var panel_scale := _ui_scale
 	if _panel_height > PANEL_SIZE.y:
 		panel_scale = fit_scale(size, panel_size, _ui_scale)
@@ -239,25 +227,9 @@ func _apply_panel_layout() -> void:
 
 
 func _rebuild() -> void:
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
 	_buttons.clear()
 	_panel_height = PANEL_SIZE.y
-
-	var backdrop := ColorRect.new()
-	backdrop.name = "Backdrop"
-	backdrop.color = BACKDROP
-	backdrop.size = size
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
-
-	_panel = ColorRect.new()
-	_panel.name = "Panel"
-	_panel.color = PANEL_COLOR
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_panel)
-	_apply_panel_layout()
+	_rebuild_frame()
 
 	var title := _label("Level up", 30)
 	title.position = Vector2(28.0, 18.0)
@@ -312,7 +284,7 @@ func _rebuild() -> void:
 	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	_panel.add_child(hint)
 	_panel_height = maxf(PANEL_SIZE.y, hint_y + 28.0)
-	_apply_panel_layout()
+	_layout_panel()
 
 
 func _explanation_text() -> String:
