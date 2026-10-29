@@ -4,8 +4,9 @@ extends RefCounted
 ## The floor-document fixtures the floor suites share: one anonymous hostile
 ## spawn entry, the two-room floor built around it, the checkpoint and stairs up
 ## a built floor stands, the roster recorded dead, the bare room-graph documents
-## the layout suites embed, and every valid contract floor fixture's path. Not a
-## test suite itself; `scripts/game-tests.sh` excludes it.
+## the layout suites embed, a record of every floor a loader loads, and every
+## valid contract floor fixture's path. Not a test suite itself;
+## `scripts/game-tests.sh` excludes it.
 ## Lives apart from `TestSupport` so that file stays under gdlint's
 ## `max-file-lines` (#813); `TestSupport.make_floor_doc` stays there.
 
@@ -131,6 +132,22 @@ static func record_roster_dead(arena: Arena, floor: int) -> void:
 		for index in int(spawn["count"]) if hostile else 0:
 			var id := arena.floor_spawner.spawn_actor_id(spawn, spawn["room"], entry, index, true)
 			arena.floor_state.record_dead_spawn(floor, id)
+
+
+## Every floor `arena`'s loader loads from here on, in order, as the `floor` of each
+## document off `floor_loaded`. A test loop that samples `arena.floor_index` once per
+## iteration can miss a floor that was entered and left inside one iteration: the
+## engine runs up to `max_physics_steps_per_frame` physics ticks to catch up after a
+## stalled frame, and the next load overwrites `floor_index`. A signal cannot miss
+## one. Call it after `add_child(arena)`, so `Arena.build_floor`, connected first,
+## has already run when an entry is appended; a refused load emits nothing and is
+## not recorded.
+static func record_floor_loads(arena: Arena) -> Array[int]:
+	var loaded: Array[int] = []
+	arena.floor_loader.floor_loaded.connect(
+		func(doc: Dictionary) -> void: loaded.append(int(doc["floor"]))
+	)
+	return loaded
 
 
 ## Four rooms in a square: placed right, down, and right-of-down by the ordered
