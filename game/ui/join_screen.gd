@@ -22,7 +22,6 @@ const KEYPAD_KEY_HEIGHT_PX := 44.0
 const KEYPAD_GAP_PX := 6.0
 const KEYPAD_BLOCK_PX := 104.0
 const KEYPAD_PANEL_SIZE := Vector2(PANEL_SIZE.x, PANEL_SIZE.y + KEYPAD_BLOCK_PX)
-const KEYPAD_CHARS := "0123456789.:"
 ## Named ACTION_* so they do not shadow Godot's global `Key` enum.
 const ACTION_BACKSPACE := "backspace"
 const ACTION_CLEAR := "clear"
@@ -103,8 +102,10 @@ static func apply_key(text: String, key: String) -> String:
 		return text.substr(0, maxi(text.length() - 1, 0))
 	if key == ACTION_CLEAR:
 		return ""
-	if key.length() == 1 and key in KEYPAD_CHARS:
-		return text + key
+	if key.length() == 1:
+		for spec in KEYPAD_KEYS:
+			if String(spec[2]) == key:
+				return text + key
 	return text
 
 
@@ -180,7 +181,6 @@ func press_key(key: String) -> void:
 	_entry.deselect()
 	_entry.text = apply_key(_entry.text, key)
 	_entry.caret_column = _entry.text.length()
-	_entry.text_changed.emit(_entry.text)
 
 
 func _panel_size() -> Vector2:
