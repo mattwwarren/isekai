@@ -70,6 +70,17 @@ static var suppress_intro := false
 ## record the death that ended the last run just wrote. Tests reset it as they
 ## reset `suppress_intro`.
 static var fresh_record_applied := false
+## The join screen's answer (menu system spec, 2026-10-28), exactly as the screen
+## emitted it, held for the life of the process. A static for `suppress_intro`'s
+## reason: `GameOverScreen.restart` reloads the scene, so `_ready` runs again in
+## the same process, and a restart is not a new launch: the answer stands and the
+## screen is not asked again. `join_answered` is the flag, because `[]` ("Play
+## here") is a real answer and an empty `join_answer` alone could not say so.
+## Written only by `hold_join_answer`, from the screen's answer handler. Tests
+## that need the unanswered state call `forget_join_answer` in `before_test` and
+## `after_test`, as they reset `suppress_intro`.
+static var join_answered := false
+static var join_answer := PackedStringArray()
 
 var arena: Arena = null
 ## The port `_start_server` actually bound: -1 before it has, and when it could
@@ -82,6 +93,7 @@ var listen_error: Error = OK
 
 var _launch_args := PackedStringArray()
 var _launch_args_set := false
+var _display_name := ""
 var _mode := LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT
 var _debug_categories: Array = []
 var _client_peer: ENetMultiplayerPeer = null
@@ -350,6 +362,41 @@ static func local_record_path(parsed: Dictionary, suppressed: bool, args_injecte
 	return ""
 
 
+## Whether this launch shows the join screen before building the arena (menu
+## system spec, 2026-10-28; D-ASK). Only a launch with a player at the keys: no
+## arguments, no default host, not a tool main's scripted capture (`suppressed`),
+## not a test that injected its own arguments (`args_injected`), and a real
+## display, so a headless server, CI and every test never see it. Pure for
+## `origin_armed`'s reason. A held answer is a further reason not to arm; `_ready`
+## checks it before calling this.
+static func join_screen_armed(
+	args: PackedStringArray,
+	default_connect_host: String,
+	suppressed: bool,
+	args_injected: bool,
+	display_name: String
+) -> bool:
+	return (
+		args.is_empty()
+		and default_connect_host.is_empty()
+		and not suppressed
+		and not args_injected
+		and display_name != "headless"
+	)
+
+
+## The one write of the held answer: the join screen's answer handler calls it.
+static func hold_join_answer(args: PackedStringArray) -> void:
+	join_answered = true
+	join_answer = args
+
+
+## Back to "no answer held". Tests only.
+static func forget_join_answer() -> void:
+	join_answered = false
+	join_answer = PackedStringArray()
+
+
 static func _parse_endpoint(endpoint: String, into: Dictionary) -> void:
 	var colon := endpoint.rfind(":")
 	if colon == -1:
@@ -368,20 +415,69 @@ func use_launch_args(args: PackedStringArray) -> void:
 	_launch_args_set = true
 
 
+## Test seam: replaces `DisplayServer.get_name()` for this node's `_ready()`, so a
+## test can ask whether the join screen arms on a real display. Every suite runs
+## `--headless`, where it never does. Same idiom as `use_launch_args`.
+func use_display_name(display_name: String) -> void:
+	_display_name = display_name
+
+
 func _ready() -> void:
-	var default_connect_host := (
+	# A restart (`GameOverScreen.restart` -> `reload_current_scene`) re-runs this in
+	# the same process. The player's earlier answer stands: relaunch it, no screen.
+	if join_answered:
+		_launch(_parse_with_settings(join_answer))
+		return
+	var args := _launch_args if _launch_args_set else OS.get_cmdline_user_args()
+	var display_name := _display_name if not _display_name.is_empty() else DisplayServer.get_name()
+	if join_screen_armed(
+		args, _default_connect_host(), suppress_intro, _launch_args_set, display_name
+	):
+		_show_join_screen()
+		return
+	_launch(_parse_with_settings(args))
+
+
+static func _default_connect_host() -> String:
+	return (
 		String(ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_HOST_SETTING))
 		. strip_edges()
 	)
+
+
+## The launch arguments, parsed with the project's connect defaults. Shared by
+## `_ready` and the join screen's answer, so the two cannot disagree.
+func _parse_with_settings(args: PackedStringArray) -> Dictionary:
 	var default_connect_port := int(
 		ProjectSettings.get_setting_with_override(DEFAULT_CONNECT_PORT_SETTING)
 	)
-	var parsed := parse_launch_mode(
-		_launch_args if _launch_args_set else OS.get_cmdline_user_args(),
-		OS.get_environment(ORACLE_TOKEN_ENV),
-		default_connect_host,
-		default_connect_port
+	return parse_launch_mode(
+		args, OS.get_environment(ORACLE_TOKEN_ENV), _default_connect_host(), default_connect_port
 	)
+
+
+func _show_join_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "JoinLayer"
+	var screen := JoinScreen.new()
+	screen.name = "JoinScreen"
+	layer.add_child(screen)
+	add_child(layer)
+	screen.chosen.connect(_on_join_chosen.bind(layer))
+	screen.open()
+
+
+## The only writer of the held answer. `_launch_args_set` is deliberately NOT set,
+## so a launch the screen answered still counts as interactive for
+## `local_record_path` and the offline record is kept.
+func _on_join_chosen(args: PackedStringArray, layer: CanvasLayer) -> void:
+	hold_join_answer(args)
+	layer.queue_free()
+	_launch(_parse_with_settings(args))
+
+
+## The arena-building body `_ready` used to hold, taking the parsed launch.
+func _launch(parsed: Dictionary) -> void:
 	_mode = parsed["mode"]
 	_debug_categories = parsed["max_categories"]
 	arena = load(ARENA_SCENE).instantiate()
