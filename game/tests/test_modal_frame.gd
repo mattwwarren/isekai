@@ -1,0 +1,171 @@
+extends GdUnitTestSuite
+
+## ModalFrame (menu system spec, 2026-10-28): the backdrop, panel, fit to the
+## viewport and `is_open`/`close` every local menu draws on. The frame holds no
+## ordering and no hold logic, so nothing here opens a second modal.
+
+const REFERENCE_VIEWPORT := Vector2(1152.0, 648.0)
+const PHONE_VIEWPORT := Vector2(2640.0, 1080.0)
+
+
+class Probe:
+	extends ModalFrame
+
+	var reset_calls := 0
+	var scales := true
+	var panel_dims := Vector2(700.0, 360.0)
+
+	func _panel_size() -> Vector2:
+		return panel_dims
+
+	func _scales_with_viewport() -> bool:
+		return scales
+
+	func _reset_state() -> void:
+		reset_calls += 1
+
+
+func after_test() -> void:
+	TestSupport.assert_input_flag_clear(self)
+
+
+func _probe(presentation := ModalFrame.Presentation.MODAL) -> Probe:
+	var probe := Probe.new()
+	probe.presentation = presentation
+	add_child(auto_free(probe))
+	return probe
+
+
+func test_a_modal_frame_builds_a_blocking_backdrop_and_a_panel() -> void:
+	var probe := _probe()
+	probe._fit_to(REFERENCE_VIEWPORT)
+
+	probe._rebuild_frame()
+
+	assert_object(probe._backdrop).is_not_null()
+	assert_int(probe._backdrop.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	assert_object(probe._panel).is_not_null()
+	assert_int(probe._panel.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	assert_int(probe.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+
+
+func test_a_docked_frame_has_no_backdrop_and_lets_clicks_through() -> void:
+	var probe := _probe(ModalFrame.Presentation.DOCKED)
+	probe._fit_to(REFERENCE_VIEWPORT)
+
+	probe._rebuild_frame()
+
+	assert_object(probe._backdrop).is_null()
+	assert_object(probe._panel).is_not_null()
+	assert_int(probe._panel.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	assert_int(probe.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+
+
+func test_a_modal_panel_is_centred_at_the_reference_viewport() -> void:
+	var probe := _probe()
+	probe._fit_to(REFERENCE_VIEWPORT)
+	probe._rebuild_frame()
+
+	assert_float(probe._ui_scale).is_equal_approx(1.0, 0.001)
+	assert_vector(probe._panel.position).is_equal_approx(Vector2(226.0, 144.0), Vector2.ONE * 0.001)
+	assert_vector(probe._backdrop.size).is_equal_approx(REFERENCE_VIEWPORT, Vector2.ONE * 0.001)
+
+
+func test_a_modal_panel_scales_on_a_phone_viewport() -> void:
+	var probe := _probe()
+	probe._fit_to(PHONE_VIEWPORT)
+	probe._rebuild_frame()
+
+	assert_float(probe._ui_scale).is_equal_approx(2.0, 0.001)
+	assert_vector(probe._panel.scale).is_equal_approx(Vector2(2.0, 2.0), Vector2.ONE * 0.001)
+	assert_vector(probe._panel.position).is_equal_approx(Vector2(620.0, 180.0), Vector2.ONE * 0.001)
+
+
+func test_a_frame_that_does_not_scale_keeps_scale_one_on_a_phone() -> void:
+	var probe := _probe()
+	probe.scales = false
+	probe._fit_to(PHONE_VIEWPORT)
+	probe._rebuild_frame()
+
+	assert_float(probe._ui_scale).is_equal_approx(1.0, 0.001)
+	assert_vector(probe._panel.scale).is_equal_approx(Vector2.ONE, Vector2.ONE * 0.001)
+
+
+func test_a_docked_panel_sits_on_the_bottom_edge_inside_the_margin() -> void:
+	var probe := _probe(ModalFrame.Presentation.DOCKED)
+	probe.scales = false
+	probe.panel_dims = Vector2(880.0, 132.0)
+	probe._fit_to(REFERENCE_VIEWPORT)
+	probe._rebuild_frame()
+
+	assert_vector(probe._panel.position).is_equal_approx(Vector2(136.0, 496.0), Vector2.ONE * 0.001)
+
+
+func test_a_docked_panel_never_leaves_the_margin_on_a_narrow_viewport() -> void:
+	var probe := _probe(ModalFrame.Presentation.DOCKED)
+	probe.scales = false
+	probe.panel_dims = Vector2(880.0, 132.0)
+	probe._fit_to(Vector2(800.0, 600.0))
+	probe._rebuild_frame()
+
+	assert_float(probe._panel.position.x).is_equal_approx(ModalFrame.DOCK_MARGIN_PX, 0.001)
+
+
+func test_close_hides_the_frame_and_resets_the_subclass() -> void:
+	var probe := _probe()
+	probe.visible = true
+	assert_bool(probe.is_open()).is_true()
+
+	probe.close()
+
+	assert_bool(probe.is_open()).is_false()
+	assert_int(probe.reset_calls).is_equal(1)
+
+
+func test_a_rebuild_replaces_the_previous_frame() -> void:
+	var probe := _probe()
+	probe._fit_to(REFERENCE_VIEWPORT)
+	probe._rebuild_frame()
+	var first_panel := probe._panel
+
+	probe._rebuild_frame()
+	await get_tree().process_frame
+
+	assert_bool(is_instance_valid(first_panel)).is_false()
+	assert_int(probe.get_child_count()).is_equal(2)
+
+
+func test_scroll_content_is_made_once_and_never_scrolls_sideways() -> void:
+	var probe := _probe()
+	probe._fit_to(REFERENCE_VIEWPORT)
+	probe._rebuild_frame()
+
+	var first := probe.scroll_content()
+	var second := probe.scroll_content()
+
+	assert_object(first).is_same(second)
+	var scroll := first.get_parent() as ScrollContainer
+	assert_object(scroll).is_not_null()
+	assert_int(scroll.horizontal_scroll_mode).is_equal(ScrollContainer.SCROLL_MODE_DISABLED)
+
+
+func test_scroll_content_before_a_rebuild_is_null() -> void:
+	var probe := _probe()
+
+	assert_object(probe.scroll_content()).is_null()
+
+
+func test_the_scroll_region_follows_a_refit() -> void:
+	var probe := _probe()
+	probe._fit_to(REFERENCE_VIEWPORT)
+	probe._rebuild_frame()
+	var content := probe.scroll_content()
+	probe.panel_dims = Vector2(500.0, 200.0)
+
+	probe._fit_to(REFERENCE_VIEWPORT)
+
+	var scroll := content.get_parent() as ScrollContainer
+	var inset := ModalFrame.SCROLL_INSET_PX * 2.0
+	assert_vector(scroll.size).is_equal_approx(
+		Vector2(500.0 - inset, 200.0 - inset), Vector2.ONE * 0.001
+	)
