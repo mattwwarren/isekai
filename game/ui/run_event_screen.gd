@@ -1,5 +1,5 @@
 class_name RunEventScreen
-extends Control
+extends ModalFrame
 
 ## The small decision screen for a generated room. It is local-only like the
 ## warp and decay screens: a solo build choice should never pause somebody
@@ -13,19 +13,9 @@ var arena: Arena = null
 var player: PlayerActor = null
 var _event: Dictionary = {}
 var _buttons: Dictionary = {}
-var _panel: ColorRect = null
 var _status_label: Label = null
 var _status_override := ""
 var _awaiting_result := false
-
-
-func _ready() -> void:
-	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_fit_viewport()
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.size_changed.connect(_fit_viewport)
 
 
 func open_event(event: Dictionary, choices: Array, owner: PlayerActor) -> void:
@@ -37,8 +27,7 @@ func open_event(event: Dictionary, choices: Array, owner: PlayerActor) -> void:
 	_rebuild(choices)
 
 
-func close() -> void:
-	visible = false
+func _reset_state() -> void:
 	_event = {}
 	_buttons.clear()
 	_status_label = null
@@ -52,10 +41,6 @@ func cancel_event(event_id: String = "") -> void:
 	if not event_id.is_empty() and String(_event.get("id", "")) != event_id:
 		return
 	close()
-
-
-func is_open() -> bool:
-	return visible
 
 
 func current_event() -> Dictionary:
@@ -120,32 +105,21 @@ func _unhandled_input(input: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _fit_viewport() -> void:
-	position = Vector2.ZERO
-	size = get_viewport_rect().size
+func _panel_size() -> Vector2:
+	return PANEL_SIZE
+
+
+func _backdrop_color() -> Color:
+	return BACKDROP
+
+
+func _panel_color() -> Color:
+	return PANEL_COLOR
 
 
 func _rebuild(choices: Array) -> void:
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
 	_buttons.clear()
-
-	var backdrop := ColorRect.new()
-	backdrop.name = "Backdrop"
-	backdrop.color = BACKDROP
-	backdrop.position = Vector2.ZERO
-	backdrop.size = size
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
-
-	_panel = ColorRect.new()
-	_panel.name = "Panel"
-	_panel.color = PANEL_COLOR
-	_panel.size = PANEL_SIZE
-	_panel.position = (size - PANEL_SIZE) * 0.5
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_panel)
+	_panel = _rebuild_frame()
 
 	var title := _label(String(_event.get("title", "A strange room")), 28)
 	title.position = Vector2(28.0, 20.0)

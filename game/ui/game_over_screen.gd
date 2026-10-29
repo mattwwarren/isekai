@@ -1,5 +1,5 @@
 class_name GameOverScreen
-extends Control
+extends ModalFrame
 
 ## A terminal run screen. It is local presentation of the authority-owned
 ## `PlayerActor.is_game_over` flag, so a death that cannot be paid never leaves
@@ -31,15 +31,6 @@ var _floor_name := ""
 var _restarting := false
 
 
-func _ready() -> void:
-	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_fit_viewport()
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.size_changed.connect(_fit_viewport)
-
-
 ## `floor_name` is the floor's name, taken now so a floor rebuilt under the open
 ## screen does not rename the one the run ended on.
 func open(owner: PlayerActor, reason: String, floor_index: int, floor_name := "") -> void:
@@ -49,14 +40,6 @@ func open(owner: PlayerActor, reason: String, floor_index: int, floor_name := ""
 	_floor_name = floor_name
 	visible = true
 	_rebuild()
-
-
-func close() -> void:
-	visible = false
-
-
-func is_open() -> bool:
-	return visible
 
 
 ## Restarts the current launch mode after the player explicitly chooses to try
@@ -110,36 +93,20 @@ func _await_terminal_ack() -> void:
 		await tree.process_frame
 
 
-func _fit_viewport() -> void:
-	position = Vector2.ZERO
-	size = get_viewport_rect().size
-	var backdrop := get_node_or_null("Backdrop") as ColorRect
-	if backdrop != null:
-		backdrop.size = size
-	var panel := get_node_or_null("Panel") as ColorRect
-	if panel != null:
-		panel.position = (size - PANEL_SIZE) * 0.5
+func _panel_size() -> Vector2:
+	return PANEL_SIZE
+
+
+func _backdrop_color() -> Color:
+	return BACKDROP
+
+
+func _panel_color() -> Color:
+	return PANEL_COLOR
 
 
 func _rebuild() -> void:
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
-
-	var backdrop := ColorRect.new()
-	backdrop.name = "Backdrop"
-	backdrop.color = BACKDROP
-	backdrop.size = size
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
-
-	var panel := ColorRect.new()
-	panel.name = "Panel"
-	panel.color = PANEL_COLOR
-	panel.size = PANEL_SIZE
-	panel.position = (size - PANEL_SIZE) * 0.5
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(panel)
+	var panel := _rebuild_frame()
 
 	var title := _label("Game over", 34, ACCENT)
 	title.position = Vector2(32.0, 26.0)
