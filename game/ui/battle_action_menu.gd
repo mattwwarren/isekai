@@ -1,5 +1,5 @@
 class_name BattleActionMenu
-extends Control
+extends ModalFrame
 
 ## The first readable battle surface. It is deliberately an action bar rather
 ## than another hidden gesture: a player can see Strike, Observe, Dodge and
@@ -30,7 +30,6 @@ var player: PlayerActor = null
 ## Input poll, so this panel must not also resolve a mouse/key action.
 var touch_controls_active := false
 
-var _panel: ColorRect = null
 var _status: Label = null
 var _main_row: HBoxContainer = null
 var _social_row: HBoxContainer = null
@@ -38,13 +37,13 @@ var _social_open := false
 var _buttons: Dictionary = {}
 
 
+func _init() -> void:
+	presentation = Presentation.DOCKED
+	dock_margin_px = PANEL_MARGIN_PX
+
+
 func _ready() -> void:
-	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_fit_viewport()
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.size_changed.connect(_fit_viewport)
+	super()
 	_build()
 
 
@@ -77,10 +76,6 @@ func _process(_delta: float) -> void:
 		return
 	visible = true
 	refresh()
-
-
-func is_open() -> bool:
-	return visible
 
 
 func is_talk_open() -> bool:
@@ -178,27 +173,21 @@ func _unhandled_input(input: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _fit_viewport() -> void:
-	position = Vector2.ZERO
-	size = get_viewport_rect().size
-	if _panel != null:
-		_panel.position = Vector2(
-			maxf(PANEL_MARGIN_PX, (size.x - PANEL_SIZE.x) * 0.5),
-			maxf(PANEL_MARGIN_PX, size.y - PANEL_SIZE.y - PANEL_MARGIN_PX)
-		)
+func _panel_size() -> Vector2:
+	return PANEL_SIZE
+
+
+func _panel_color() -> Color:
+	return PANEL_COLOR
+
+
+## The bar does not scale: touch mode hides it on a phone.
+func _scales_with_viewport() -> bool:
+	return false
 
 
 func _build() -> void:
-	_panel = ColorRect.new()
-	_panel.name = "Panel"
-	_panel.color = PANEL_COLOR
-	_panel.size = PANEL_SIZE
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.position = Vector2(
-		maxf(PANEL_MARGIN_PX, (size.x - PANEL_SIZE.x) * 0.5),
-		maxf(PANEL_MARGIN_PX, size.y - PANEL_SIZE.y - PANEL_MARGIN_PX)
-	)
-	add_child(_panel)
+	_rebuild_frame()
 
 	_status = _label("YOUR TURN", 14)
 	_status.position = Vector2(18.0, 10.0)

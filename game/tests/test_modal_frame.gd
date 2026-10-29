@@ -169,3 +169,14 @@ func test_the_scroll_region_follows_a_refit() -> void:
 	assert_vector(scroll.size).is_equal_approx(
 		Vector2(500.0 - inset, 200.0 - inset), Vector2.ONE * 0.001
 	)
+
+
+func test_the_battle_menu_is_docked_and_keeps_its_old_position() -> void:
+	var menu := BattleActionMenu.new()
+	add_child(auto_free(menu))
+	menu._fit_to(REFERENCE_VIEWPORT)
+
+	assert_int(menu.presentation).is_equal(ModalFrame.Presentation.DOCKED)
+	assert_int(menu.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	assert_object(menu._backdrop).is_null()
+	assert_vector(menu._panel.position).is_equal_approx(Vector2(136.0, 496.0), Vector2.ONE * 0.001)
