@@ -536,11 +536,13 @@ offer-only traffic.
   room existed and was admitted late is not logged. Nothing is shed, so there
   is no `activity_log` row. Only invention jobs log it: mining, persona,
   account, backfill, taunt and conversation take the gate through `async with
-  model_call_semaphore():` with no actor at that point, and their deferral is
+  model_call_semaphore().slot():` with no actor at that point, and their deferral is
   covered by the startup line and this paragraph.
-- A holder of a live-offer slot must release it with `offer=True` (`slot()`
-  does); a bare `release()` books a restricted slot and never drives the
-  count below zero. A caller must never take a second restricted slot while
+- `acquire` returns a `SlotGrant` and `release(grant)` frees exactly that
+  slot, in the class it was granted in; a second release of the same grant
+  raises `ValueError`. There is no bare `release()` and no `async with` on the
+  gate itself: every holder goes through `slot()`, which takes and returns the
+  grant. A caller must never take a second restricted slot while
   holding one: with the default reserve on 2 slots that deadlocks with a slot
   free. No production caller nests.
 - Tests run with the reserve pinned to 0 by the autouse
