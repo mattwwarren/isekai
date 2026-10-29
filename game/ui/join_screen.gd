@@ -7,10 +7,42 @@ extends ModalFrame
 ## line would, so `GameBootstrap` parses the same thing either way. It decides
 ## nothing about the connection: D-JOIN's waits, reconnects and status overlay
 ## are the bootstrap's and are untouched.
+##
+## On a touchscreen (or with `--touch`, as `TouchControls` decides) an on-screen
+## keypad edits the same entry, because a tap on a `LineEdit` never focuses it
+## with mouse emulation off and so never raises the OS keyboard (#919). The
+## entry stays editable for hostnames.
 
 signal chosen(args: PackedStringArray)
 
 const PANEL_SIZE := Vector2(560.0, 300.0)
+## The keypad is two rows of seven keys between the entry and Join.
+const KEYPAD_COLUMNS := 7
+const KEYPAD_KEY_HEIGHT_PX := 44.0
+const KEYPAD_GAP_PX := 6.0
+const KEYPAD_BLOCK_PX := 104.0
+const KEYPAD_PANEL_SIZE := Vector2(PANEL_SIZE.x, PANEL_SIZE.y + KEYPAD_BLOCK_PX)
+const KEYPAD_CHARS := "0123456789.:"
+## Named ACTION_* so they do not shadow Godot's global `Key` enum.
+const ACTION_BACKSPACE := "backspace"
+const ACTION_CLEAR := "clear"
+## Grid order: node name, label, key value. A character key's value is itself.
+const KEYPAD_KEYS: Array = [
+	["Key1", "1", "1"],
+	["Key2", "2", "2"],
+	["Key3", "3", "3"],
+	["Key4", "4", "4"],
+	["Key5", "5", "5"],
+	["Key6", "6", "6"],
+	["Key7", "7", "7"],
+	["Key8", "8", "8"],
+	["Key9", "9", "9"],
+	["Key0", "0", "0"],
+	["KeyDot", ".", "."],
+	["KeyColon", ":", ":"],
+	["KeyBackspace", "Back", ACTION_BACKSPACE],
+	["KeyClear", "Clear", ACTION_CLEAR],
+]
 const TITLE := "Where to?"
 const PLAY_HERE_TEXT := "Play here"
 const JOIN_TEXT := "Join"
@@ -27,6 +59,9 @@ const REMEMBER_KEY := "last_host"
 ## Where this screen remembers the host. A test points it at a temp file.
 var remember_path := REMEMBER_PATH
 
+var _touch_injected := false
+var _touchscreen_available := false
+var _launch_args := PackedStringArray()
 var _entry: LineEdit = null
 var _status_label: Label = null
 var _status := ""
@@ -58,6 +93,19 @@ static func parse_entry(text: String) -> Dictionary:
 		"args": PackedStringArray([GameBootstrap.CONNECT_ARGUMENT_PREFIX + entry]),
 		"error": "",
 	}
+
+
+## Pure: the entry text after one keypad key. A character is appended, backspace
+## drops the last character (nothing on an empty entry), clear empties it, and
+## an unknown key leaves the text alone. Validity is `parse_entry`'s, not this.
+static func apply_key(text: String, key: String) -> String:
+	if key == ACTION_BACKSPACE:
+		return text.substr(0, maxi(text.length() - 1, 0))
+	if key == ACTION_CLEAR:
+		return ""
+	if key.length() == 1 and key in KEYPAD_CHARS:
+		return text + key
+	return text
 
 
 static func remembered_host(path: String = REMEMBER_PATH) -> String:
@@ -107,8 +155,36 @@ func join(text: String) -> void:
 	chosen.emit(result["args"])
 
 
+## A test replaces what the device reports, as `GameBootstrap.use_launch_args`
+## does: a headless display has no touchscreen and a suite has no user args.
+func use_touch_environment(touchscreen_available: bool, args: PackedStringArray) -> void:
+	_touch_injected = true
+	_touchscreen_available = touchscreen_available
+	_launch_args = args
+
+
+## Whether the keypad is built, decided by the rule the touch controls use.
+func keypad_shown() -> bool:
+	if _touch_injected:
+		return TouchControls.should_show(_touchscreen_available, _launch_args)
+	return TouchControls.should_show(
+		DisplayServer.is_touchscreen_available(), OS.get_cmdline_user_args()
+	)
+
+
+## One keypad tap. Edits always land at the end: a caret cannot be placed by
+## touch with mouse emulation off, and assigning `text` resets it to the start.
+func press_key(key: String) -> void:
+	if _entry == null:
+		return
+	_entry.deselect()
+	_entry.text = apply_key(_entry.text, key)
+	_entry.caret_column = _entry.text.length()
+	_entry.text_changed.emit(_entry.text)
+
+
 func _panel_size() -> Vector2:
-	return PANEL_SIZE
+	return KEYPAD_PANEL_SIZE if keypad_shown() else PANEL_SIZE
 
 
 func _rebuild() -> void:
