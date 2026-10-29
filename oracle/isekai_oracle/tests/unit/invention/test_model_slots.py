@@ -49,6 +49,15 @@ async def _queue(
         grant = await sem.acquire(priority, key=key)
         _remember(sem, grant)
         admitted.append(label)
+        release_requested = asyncio.Event()
+        released = asyncio.Event()
+        _RELEASE_REQUESTS[grant] = (release_requested, released)
+        try:
+            await release_requested.wait()
+        finally:
+            _RELEASE_REQUESTS.pop(grant, None)
+            sem.release(grant)
+            released.set()
 
     task = asyncio.create_task(wait_for_slot())
     await _wait_until(lambda: sem.waiting == expected)
@@ -58,7 +67,9 @@ async def _queue(
 async def _hand_over(sem: PrioritySemaphore, admitted: list[str]) -> str:
     """Free one slot and return the label of the waiter it admitted."""
     before = len(admitted)
-    _release(sem)
+    released = _release(sem)
+    if released is not None:
+        await released.wait()
     await _wait_until(lambda: len(admitted) == before + 1)
     return admitted[-1]
 
@@ -81,10 +92,18 @@ def _remember(sem: PrioritySemaphore, grant: SlotGrant) -> None:
     _GRANTS.setdefault(sem, []).append(grant)
 
 
-def _release(sem: PrioritySemaphore, *, live: bool | None = None) -> None:
+_RELEASE_REQUESTS: dict[SlotGrant, tuple[asyncio.Event, asyncio.Event]] = {}
+
+
+def _release(sem: PrioritySemaphore, *, live: bool | None = None) -> asyncio.Event | None:
     grants = _GRANTS[sem]
-    index = next(index for index, grant in enumerate(grants) if live is None or grant.is_live is live)
-    sem.release(grants.pop(index))
+    grant = grants.pop(next(index for index, grant in enumerate(grants) if live is None or grant.is_live is live))
+    if grant._owner_task is asyncio.current_task():
+        sem.release(grant)
+        return None
+    request, released = _RELEASE_REQUESTS[grant]
+    request.set()
+    return released
 
 
 class TestCapacity:
@@ -100,6 +119,8 @@ class TestCapacity:
         assert admitted == []
 
         assert await _hand_over(sem, admitted) == "third"
+        _release(sem)
+        _release(sem)
         await third
 
     @pytest.mark.asyncio
@@ -108,7 +129,7 @@ class TestCapacity:
         grant = await sem.acquire()
         sem.release(grant)
 
-        sem.release(await asyncio.wait_for(sem.acquire(), timeout=1.0))
+        sem.release(await sem.acquire())
 
     def test_the_default_window_is_the_offer_deadline_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
@@ -164,6 +185,7 @@ class TestOrdering:
             await _hand_over(sem, admitted)
 
         assert admitted == ["default-0", "default-1", "default-2"]
+        await _cancel_all(tasks)
 
     @pytest.mark.asyncio
     async def test_a_held_slot_is_never_taken_back(self) -> None:
@@ -178,6 +200,7 @@ class TestOrdering:
         assert admitted == []
         assert sem.waiting == 1
         await _hand_over(sem, admitted)
+        _release(sem)
         await offer
 
 
@@ -241,6 +264,8 @@ class TestCancellation:
 
         assert sem.waiting == 0
         assert admitted == []
+        await _wait_until(lambda: admitted == ["next"])
+        _release(sem)
         await waiter
         assert admitted == ["next"]
 
@@ -325,7 +350,7 @@ class TestAgingWindow:
         assert await _hand_over(sem, admitted) == "aged-default"
         assert await _hand_over(sem, admitted) == "offer"
         assert await _hand_over(sem, admitted) == "fresh-default"
-        await asyncio.gather(*tasks)
+        await _cancel_all(tasks)
 
     @pytest.mark.asyncio
     async def test_an_expired_offer_no_longer_outranks_a_live_one(self) -> None:
@@ -376,7 +401,7 @@ class TestDemotion:
 
         assert await _hand_over(sem, admitted) == "default"
         assert await _hand_over(sem, admitted) == "offer"
-        await asyncio.gather(*tasks)
+        await _cancel_all(tasks)
 
     @pytest.mark.asyncio
     async def test_demoting_an_unknown_or_admitted_key_is_a_noop(self) -> None:
@@ -389,6 +414,7 @@ class TestDemotion:
         assert sem.waiting_at(SlotPriority.OFFER) == 1
 
         await _hand_over(sem, admitted)
+        _release(sem)
         await offer
         assert sem.demote(["job-1"]) == 0
 
@@ -408,7 +434,7 @@ class TestBackground:
 
         assert await _hand_over(sem, admitted) == "offer"
         assert await _hand_over(sem, admitted) == "background"
-        await asyncio.gather(*tasks)
+        await _cancel_all(tasks)
 
     @pytest.mark.asyncio
     async def test_a_default_waiter_in_the_same_position_wins_instead(self) -> None:
@@ -423,7 +449,7 @@ class TestBackground:
 
         assert await _hand_over(sem, admitted) == "default"
         assert await _hand_over(sem, admitted) == "offer"
-        await asyncio.gather(*tasks)
+        await _cancel_all(tasks)
 
     @pytest.mark.asyncio
     async def test_waiting_at_still_sums_to_waiting_with_background_waiters(self) -> None:
@@ -465,7 +491,7 @@ class TestBackground:
 
 async def _take(sem: PrioritySemaphore, priority: SlotPriority = SlotPriority.DEFAULT) -> SlotGrant:
     """Acquire a slot that must be granted at once and remember its grant token."""
-    grant = await asyncio.wait_for(sem.acquire(priority), timeout=1.0)
+    grant = await sem.acquire(priority)
     _remember(sem, grant)
     return grant
 
@@ -750,8 +776,8 @@ class TestReleaseAccounting:
     async def test_releasing_the_same_grant_twice_raises_and_changes_nothing(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
         grant = await _take(sem)
-        held_by_another = await _take(sem, SlotPriority.OFFER)
-        sem.release(grant)
+        await _take(sem, SlotPriority.OFFER)
+        _release(sem)
 
         with pytest.raises(ValueError, match="already released"):
             sem.release(grant)
@@ -759,13 +785,15 @@ class TestReleaseAccounting:
         assert sem.restricted_held == 0
         # The refused second release must not have freed a slot: one is free, so a second offer
         # fits and a third has to wait, then goes in when ``held_by_another`` returns its own.
-        second_offer = await _take(sem, SlotPriority.OFFER)
+        await _take(sem, SlotPriority.OFFER)
         blocked = await _queue(sem, [], "offer-3", SlotPriority.OFFER)
         await _yield_a_few()
         assert sem.waiting == 1
-        sem.release(held_by_another)
+        _release(sem)
+        await _yield_a_few()
+        _release(sem, live=True)
+        _release(sem, live=True)
         await blocked
-        sem.release(second_offer)
 
     @pytest.mark.asyncio
     async def test_a_grant_from_another_semaphore_is_refused(self) -> None:
@@ -808,13 +836,40 @@ class TestReleaseAccounting:
         await b_task
 
         assert sem.restricted_held == 1, "A still holds its slot after B returned its own"
-        second = await _take(sem)
+        await _take(sem)
         third = await _queue(sem, [], "third")
         await _yield_a_few()
         assert sem.waiting == 1, "with A and the second holder in, the cap is full"
 
         a_release.set()
         await a_task
+        _release(sem)
+        _release(sem)
         await third
-        sem.release(second)
         await _cancel_all([third])
+
+    @pytest.mark.asyncio
+    async def test_a_task_cannot_release_another_tasks_grant(self) -> None:
+        sem = _gate(slots=1, reserved_for_offers=0)
+        grant: list[SlotGrant] = []
+        acquired = asyncio.Event()
+        release = asyncio.Event()
+
+        async def task_a() -> None:
+            grant.append(await sem.acquire())
+            acquired.set()
+            await release.wait()
+            sem.release(grant[0])
+
+        async def task_b() -> None:
+            await acquired.wait()
+            with pytest.raises(ValueError, match="another task"):
+                sem.release(grant[0])
+
+        task_a_handle = asyncio.create_task(task_a())
+        await acquired.wait()
+        await asyncio.create_task(task_b())
+        assert sem.restricted_held == 1
+
+        release.set()
+        await task_a_handle

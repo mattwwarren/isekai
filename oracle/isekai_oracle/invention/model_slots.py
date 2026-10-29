@@ -21,7 +21,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Hashable, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import cast
+from typing import Any, cast
 
 from isekai_oracle.core.config import settings
 
@@ -47,13 +47,14 @@ _RANK_DEFAULT = 2
 
 
 class SlotGrant:
-    """Opaque proof of one slot acquisition, consumed exactly once by ``release``."""
+    """Opaque proof of one slot acquisition, bound to its acquiring task and consumed once."""
 
-    __slots__ = ("_live", "_owner")
+    __slots__ = ("_live", "_owner", "_owner_task")
 
-    def __init__(self, owner: PrioritySemaphore, *, live: bool) -> None:
+    def __init__(self, owner: PrioritySemaphore, *, live: bool, owner_task: asyncio.Task[Any]) -> None:
         self._owner = owner
         self._live = live
+        self._owner_task = owner_task
 
     @property
     def is_live(self) -> bool:
@@ -75,6 +76,7 @@ def effective_reserve(requested: int, slots: int) -> int:
 @dataclass(eq=False)
 class _Waiter:
     future: asyncio.Future[None]
+    task: asyncio.Task[Any]
     key: Hashable | None
     enqueued: float
     seq: int
@@ -253,8 +255,13 @@ class PrioritySemaphore:
         state now, and only the hand-over knows who may take it.
         """
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        task = asyncio.current_task()
+        if task is None:
+            msg = "slot acquisition must run in an asyncio task"
+            raise RuntimeError(msg)
         waiter = _Waiter(
             future=future,
+            task=task,
             key=key,
             enqueued=self._clock(),
             seq=next(self._seq),
@@ -281,13 +288,16 @@ class PrioritySemaphore:
     def release(self, grant: SlotGrant) -> None:
         """Give back the slot ``grant`` was taken for, and hand it to the best-ranked eligible waiter if there is one.
 
-        A grant is spent by its release: releasing it again, or a grant from
-        another semaphore, raises ``ValueError`` and changes nothing. The grant
-        alone says which class the slot was taken in, so the restricted count
-        drops for a restricted grant and never for a live-offer one.
+        A grant is spent by its release: releasing it again, from another task,
+        or from another semaphore raises ``ValueError`` and changes nothing.
+        The grant alone says which class the slot was taken in, so the
+        restricted count drops for a restricted grant and never for a live-offer one.
         """
         if grant._owner is not self:
             msg = "slot grant belongs to another semaphore"
+            raise ValueError(msg)
+        if grant._owner_task is not asyncio.current_task():
+            msg = "slot grant belongs to another task"
             raise ValueError(msg)
         if grant not in self._grants:
             msg = "slot grant was already released"
@@ -312,7 +322,7 @@ class PrioritySemaphore:
             rank, chosen = min(eligible, key=lambda pair: (pair[0], pair[1].seq))
             self._waiters.remove(chosen)
             self._free -= 1
-            chosen.grant = SlotGrant(self, live=rank == _RANK_LIVE_OFFER)
+            chosen.grant = SlotGrant(self, live=rank == _RANK_LIVE_OFFER, owner_task=chosen.task)
             self._grants.add(chosen.grant)
             if not chosen.grant.is_live:
                 self._held_restricted += 1
