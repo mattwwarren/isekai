@@ -1,5 +1,5 @@
 class_name BottomScreen
-extends Control
+extends ModalFrame
 
 ## The false bottom's question (D-BOTTOM, RFC 0008 B3), on the asked body's own
 ## screen: go back up, or go on. Plain and lit, the origin screen's register —
@@ -63,9 +63,6 @@ var _send_answer: Callable
 var _buttons: Dictionary = {}
 var _status := ""
 var _status_label: Label = null
-var _backdrop: ColorRect = null
-var _panel: ColorRect = null
-var _ui_scale := 1.0
 ## This ask's card has been shown. Reset only when the body's replicated state
 ## leaves `ASKED` — never on an empty answer set, so a body that dies after the
 ## card and comes back still asked is not shown it twice.
@@ -74,15 +71,6 @@ var _card_shown := false
 
 func _init() -> void:
 	_send_answer = _rpc_answer
-
-
-func _ready() -> void:
-	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_fit_viewport()
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.size_changed.connect(_fit_viewport)
 
 
 func _process(_delta: float) -> void:
@@ -143,8 +131,7 @@ func open() -> void:
 	_rebuild()
 
 
-func close() -> void:
-	visible = false
+func _reset_state() -> void:
 	_buttons.clear()
 	_status_label = null
 	_backdrop = null
@@ -154,8 +141,16 @@ func close() -> void:
 	_ticks_waiting = 0
 
 
-func is_open() -> bool:
-	return visible
+func _panel_size() -> Vector2:
+	return PANEL_SIZE
+
+
+func _backdrop_color() -> Color:
+	return BACKDROP
+
+
+func _panel_color() -> Color:
+	return PANEL_COLOR
 
 
 func button_for(choice: String) -> Button:
@@ -255,40 +250,9 @@ func _set_buttons_disabled(disabled: bool) -> void:
 		button.disabled = disabled
 
 
-func _fit_viewport() -> void:
-	position = Vector2.ZERO
-	size = get_viewport_rect().size
-	_ui_scale = UIScale.factor_for_viewport(size)
-	if _backdrop != null:
-		_backdrop.size = size
-	if _panel != null:
-		_panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
-		_panel.scale = Vector2.ONE * _ui_scale
-
-
 func _rebuild() -> void:
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
 	_buttons.clear()
-
-	var backdrop := ColorRect.new()
-	backdrop.name = "Backdrop"
-	backdrop.color = BACKDROP
-	backdrop.size = size
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
-	_backdrop = backdrop
-
-	var panel := ColorRect.new()
-	panel.name = "Panel"
-	panel.color = PANEL_COLOR
-	panel.size = PANEL_SIZE
-	panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
-	panel.scale = Vector2.ONE * _ui_scale
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(panel)
-	_panel = panel
+	var panel := _rebuild_frame()
 
 	var offline := arena.run_bottom.is_offline_for(player)
 	var title := _label(OFFLINE_TITLE if offline else TITLE, 30, ACCENT)

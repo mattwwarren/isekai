@@ -1,5 +1,5 @@
 class_name ConversationScreen
-extends Control
+extends ModalFrame
 
 ## A local transcript surface. It owns no game state: submitting sends the
 ## player text to Arena, and only Arena's authority response is rendered here.
@@ -31,21 +31,10 @@ var _history: Array[Dictionary] = []
 var _request_sequence := 0
 var _pending_request_id := ""
 var _ticks_waiting := 0
-var _panel: ColorRect = null
 var _transcript: VBoxContainer = null
 var _input: LineEdit = null
 var _send: Button = null
 var _status: Label = null
-
-
-func _ready() -> void:
-	visible = false
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_fit_viewport()
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.size_changed.connect(_fit_viewport)
 
 
 ## The bound on a lost reply, one tick at a time.
@@ -75,16 +64,11 @@ func open(target: NPCSquare, owner: PlayerActor) -> bool:
 	return true
 
 
-func close() -> void:
-	visible = false
+func _reset_state() -> void:
 	_pending_request_id = ""
 	_ticks_waiting = 0
 	_npc = null
 	_history = []
-
-
-func is_open() -> bool:
-	return visible
 
 
 func submit_text() -> bool:
@@ -176,36 +160,24 @@ func _unhandled_input(input: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _fit_viewport() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if _panel != null:
-		_panel.position = (size - PANEL_SIZE) * 0.5
+func _panel_size() -> Vector2:
+	return PANEL_SIZE
+
+
+func _backdrop_color() -> Color:
+	return BACKDROP
+
+
+func _panel_color() -> Color:
+	return PANEL_COLOR
 
 
 func _rebuild() -> void:
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
-	_panel = null
 	_transcript = null
 	_input = null
 	_send = null
 	_status = null
-
-	var backdrop := ColorRect.new()
-	backdrop.name = "Backdrop"
-	backdrop.color = BACKDROP
-	backdrop.size = size
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
-
-	_panel = ColorRect.new()
-	_panel.name = "Panel"
-	_panel.color = PANEL_COLOR
-	_panel.size = PANEL_SIZE
-	_panel.position = (size - PANEL_SIZE) * 0.5
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_panel)
+	_panel = _rebuild_frame()
 
 	var title := _label(
 		_npc.persona_name if not _npc.persona_name.is_empty() else "NPC", 28, NPC_COLOR
