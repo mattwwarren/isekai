@@ -156,6 +156,17 @@ class Settings(BaseSettings):
             "jobs only; `player:` jobs are never shed"
         ),
     )
+    oracle_offer_reserved_slots: int = Field(
+        default=1,
+        ge=0,
+        alias="ORACLE_OFFER_RESERVED_SLOTS",
+        description=(
+            "Model-call slots held back for level-up offer candidates, per process. Clamped to the slot count "
+            "minus 1. Non-offer model calls hold at most the remaining slots, so by default non-offer concurrency "
+            "is 1 of 2 even with no offer pending, and a conversation turn can queue behind a slow mining or "
+            "account call. 0 restores the old reorder-only behaviour."
+        ),
+    )
     persona_job_bound_s: float = Field(
         default=120.0,
         gt=0,
