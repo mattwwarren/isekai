@@ -91,6 +91,9 @@ var listen_port := -1
 ## Why `_start_server` could not listen: `OK` until it fails, then the error
 ## `create_server` returned.
 var listen_error: Error = OK
+## Whether `_launch` warned that this `--server` host has a window (#917). Plain
+## observable state: `push_warning` output is not assertable in a test.
+var windowed_server_warned := false
 
 var _launch_args := PackedStringArray()
 var _launch_args_set := false
@@ -115,7 +118,9 @@ var _client_status: Label = null
 
 
 ## Pure so the three modes can be asserted without binding a socket.
-## `--server` is headless; `--connect=<host>[:<port>]` joins an existing one;
+## `--server` is the mode with no local body (HEADLESS_SERVER). It does not hide
+## the window; pass Godot's `--headless` before `--path` for that.
+## `--connect=<host>[:<port>]` joins an existing one;
 ## nothing at all is a listen server that also plays, unless the platform-aware
 ## `isekai/default_connect_host` setting supplies a host for a packaged client.
 ## `--oracle=<url>` points floor loading at a running oracle — with no oracle,
@@ -386,6 +391,33 @@ static func join_screen_armed(
 	)
 
 
+## Whether this launch is a `--server` host that still has a window (#917). Such a
+## host stalls once the window is hidden: the main thread blocks presenting a frame
+## and stops polling the network, so clients time out. Reads `parsed["mode"]`, so
+## `--server --connect=h` (a client, the last flag wins) never counts, and a missing
+## mode is not a server, unlike `origin_armed`: a malformed dictionary must not warn.
+## Pure for `origin_armed`'s reason.
+static func windowed_server_launch(parsed: Dictionary, display_name: String) -> bool:
+	return (
+		(
+			int(parsed.get("mode", LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT))
+			== LaunchMode.HEADLESS_SERVER
+		)
+		and display_name != "headless"
+	)
+
+
+## The one-line warning `_launch` logs for `windowed_server_launch`. Pure so the
+## text can be asserted.
+static func windowed_server_warning() -> String:
+	return (
+		"net: --server is running with a window and a renderer. When the window is "
+		+ "hidden the main thread blocks presenting a frame and stops polling the network, "
+		+ "so clients time out. "
+		+ "Launch the host with `godot --headless --path game -- --server ...`."
+	)
+
+
 ## The one write of the held answer: the join screen's answer handler calls it.
 static func hold_join_answer(args: PackedStringArray) -> void:
 	join_answered = true
@@ -430,13 +462,18 @@ func _ready() -> void:
 		_launch(_parse_with_settings(join_answer))
 		return
 	var args := _launch_args if _launch_args_set else OS.get_cmdline_user_args()
-	var display_name := _display_name if not _display_name.is_empty() else DisplayServer.get_name()
 	if join_screen_armed(
-		args, _default_connect_host(), suppress_intro, _launch_args_set, display_name
+		args, _default_connect_host(), suppress_intro, _launch_args_set, _display_server_name()
 	):
 		_show_join_screen()
 		return
 	_launch(_parse_with_settings(args))
+
+
+## The display server's name, or the one a test faked with `use_display_name`: the
+## single engine read behind the join screen and the windowed-server warning.
+func _display_server_name() -> String:
+	return _display_name if not _display_name.is_empty() else DisplayServer.get_name()
 
 
 static func _default_connect_host() -> String:
@@ -480,6 +517,11 @@ func _on_join_chosen(args: PackedStringArray, layer: CanvasLayer) -> void:
 ## The arena-building body `_ready` used to hold, taking the parsed launch.
 func _launch(parsed: Dictionary) -> void:
 	_mode = parsed["mode"]
+	# Every launch path reaches here, the held answer and the join screen's included,
+	# and a scene restart re-enters it: the warning repeats per launch, on purpose.
+	if windowed_server_launch(parsed, _display_server_name()):
+		windowed_server_warned = true
+		push_warning(windowed_server_warning())
 	_debug_categories = parsed["max_categories"]
 	arena = load(ARENA_SCENE).instantiate()
 	add_child(arena)
