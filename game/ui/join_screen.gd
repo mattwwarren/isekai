@@ -188,6 +188,8 @@ func _panel_size() -> Vector2:
 
 
 func _rebuild() -> void:
+	var keypad := keypad_shown()
+	var block := KEYPAD_BLOCK_PX if keypad else 0.0
 	var panel := _rebuild_frame()
 
 	var title := Label.new()
@@ -214,21 +216,50 @@ func _rebuild() -> void:
 	_entry.text_submitted.connect(join)
 	panel.add_child(_entry)
 
+	if keypad:
+		_build_keypad(panel)
+
 	var join_button := Button.new()
 	join_button.name = "Join"
 	join_button.text = JOIN_TEXT
-	join_button.position = Vector2(28.0, 192.0)
+	join_button.position = Vector2(28.0, 192.0 + block)
 	join_button.size = Vector2(PANEL_SIZE.x - 56.0, 44.0)
 	join_button.pressed.connect(func() -> void: join(_entry.text))
 	panel.add_child(join_button)
 
 	_status_label = Label.new()
 	_status_label.text = _status
-	_status_label.position = Vector2(28.0, 246.0)
+	_status_label.position = Vector2(28.0, 246.0 + block)
 	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
 	panel.add_child(_status_label)
 
 	play.grab_focus()
+
+
+## Fourteen absolutely placed buttons in a seven-column grid under the entry.
+## Keys take no focus: a tap must not move it off Play, and a desktop Enter
+## afterwards must not press the last key again.
+func _build_keypad(panel: Control) -> void:
+	var width := PANEL_SIZE.x - 56.0
+	var key_width := (width - KEYPAD_GAP_PX * (KEYPAD_COLUMNS - 1)) / KEYPAD_COLUMNS
+	var keypad := Control.new()
+	keypad.name = "Keypad"
+	keypad.position = Vector2(28.0, 190.0)
+	keypad.size = Vector2(width, 2.0 * KEYPAD_KEY_HEIGHT_PX + KEYPAD_GAP_PX)
+	panel.add_child(keypad)
+	for index in KEYPAD_KEYS.size():
+		var spec: Array = KEYPAD_KEYS[index]
+		var key := Button.new()
+		key.name = String(spec[0])
+		key.text = String(spec[1])
+		key.focus_mode = Control.FOCUS_NONE
+		key.position = Vector2(
+			(index % KEYPAD_COLUMNS) * (key_width + KEYPAD_GAP_PX),
+			(index / KEYPAD_COLUMNS) * (KEYPAD_KEY_HEIGHT_PX + KEYPAD_GAP_PX)
+		)
+		key.size = Vector2(key_width, KEYPAD_KEY_HEIGHT_PX)
+		key.pressed.connect(press_key.bind(String(spec[2])))
+		keypad.add_child(key)
 
 
 func _reset_state() -> void:

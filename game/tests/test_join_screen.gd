@@ -646,6 +646,8 @@ func test_reopening_does_not_duplicate_the_keypad() -> void:
 
 	screen.open()
 	screen.open()
+	# The rebuilt frames are queued for freeing; let them go so none is an orphan.
+	await get_tree().process_frame
 
 	assert_int(screen.find_children("Keypad", "", true, false).size()).is_equal(1)
 	assert_int(_keypad(screen).get_child_count()).is_equal(14)
