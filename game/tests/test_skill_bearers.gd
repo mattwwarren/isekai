@@ -48,12 +48,14 @@ func test_the_boss_and_a_player_still_fire_their_own_skills() -> void:
 	var boss: EnemySquare = auto_free(TestSupport.make_enemy(BOSS))
 	add_child(boss)
 	boss.set_physics_process(false)
-	assert_bool(
-		TestSupport.grant_to(player, [TestSupport.make_shape_effect()], "skill:player")
-	).is_true()
-	assert_bool(
-		TestSupport.grant_to(boss, [TestSupport.make_shape_effect()], "skill:boss")
-	).is_true()
+	(
+		assert_bool(TestSupport.grant_to(player, [TestSupport.make_shape_effect()], "skill:player"))
+		. is_true()
+	)
+	(
+		assert_bool(TestSupport.grant_to(boss, [TestSupport.make_shape_effect()], "skill:boss"))
+		. is_true()
+	)
 	TestSupport.prime_dodge_burst(player)
 	TestSupport.prime_dodge_burst(boss)
 	DamageNumbers.clear()
@@ -79,21 +81,27 @@ func test_a_non_player_non_boss_body_applies_no_skill() -> void:
 		var body: Actor = auto_free(_make_body(actor_id))
 		add_child(body)
 		body.set_physics_process(false)
-		assert_bool(
-			TestSupport.grant_to(
-				body,
-				[
-					{
-						"target": "verb.dodge.range",
-						"op": "add",
-						"value": WIDENING,
-						"when": null,
-						"duration": "instant",
-					}
-				],
-				"skill:legacy"
+		(
+			assert_bool(
+				(
+					TestSupport
+					. grant_to(
+						body,
+						[
+							{
+								"target": "verb.dodge.range",
+								"op": "add",
+								"value": WIDENING,
+								"when": null,
+								"duration": "instant",
+							}
+						],
+						"skill:legacy"
+					)
+				)
 			)
-		).is_true()
+			. is_true()
+		)
 		TestSupport.prime_dodge_burst(body)
 		DamageNumbers.clear()
 
@@ -146,15 +154,15 @@ func test_no_event_lists_a_skill_its_actor_does_not_own() -> void:
 	var npc: NPCSquare = auto_free(TestSupport.make_npc(NPC))
 	add_child(npc)
 	npc.set_physics_process(false)
-	assert_bool(
-		TestSupport.grant_to(player, [TestSupport.make_shape_effect()], "skill:a")
-	).is_true()
-	assert_bool(
-		TestSupport.grant_to(boss, [TestSupport.make_shape_effect()], "skill:b")
-	).is_true()
-	assert_bool(
-		TestSupport.grant_to(legacy, [TestSupport.make_shape_effect()], "skill:c")
-	).is_true()
+	(
+		assert_bool(TestSupport.grant_to(player, [TestSupport.make_shape_effect()], "skill:a"))
+		. is_true()
+	)
+	assert_bool(TestSupport.grant_to(boss, [TestSupport.make_shape_effect()], "skill:b")).is_true()
+	(
+		assert_bool(TestSupport.grant_to(legacy, [TestSupport.make_shape_effect()], "skill:c"))
+		. is_true()
+	)
 
 	for body: Actor in [player, boss, legacy, npc]:
 		for _index in 4:
