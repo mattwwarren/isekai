@@ -19,6 +19,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from isekai_oracle.core.config import AUX_JOB_BOUND_ENV, INVENTION_JOB_BOUND_ENV, ConfigurationError
 from isekai_oracle.floors.fill import FloorMigrationRequiredError
+from isekai_oracle.invention import service as invention_service
 from isekai_oracle.main import (
     floor_migration_required_exception_handler,
     generic_exception_handler,
@@ -425,7 +426,7 @@ class TestLifespanEvents:
             "per process",
             "clamped to slots-1",
             f"non-offer model calls hold at most {2 - effective}",
-            "invention_job_deferred",
+            invention_service.INVENTION_JOB_DEFERRED_EVENT,
         ):
             assert expected in message
         assert "ORACLE_OFFER_DEADLINE_S" not in message

@@ -20,7 +20,7 @@ import pytest
 
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority, effective_reserve
+from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotGrant, SlotPriority, effective_reserve
 from isekai_oracle.tests.helpers.invention import FakeClock, _wait_until
 
 WINDOW_S = 10.0
@@ -46,7 +46,8 @@ async def _queue(
     expected = sem.waiting + 1
 
     async def wait_for_slot() -> None:
-        await sem.acquire(priority, key=key)
+        grant = await sem.acquire(priority, key=key)
+        _remember(sem, grant)
         admitted.append(label)
 
     task = asyncio.create_task(wait_for_slot())
@@ -57,7 +58,7 @@ async def _queue(
 async def _hand_over(sem: PrioritySemaphore, admitted: list[str]) -> str:
     """Free one slot and return the label of the waiter it admitted."""
     before = len(admitted)
-    sem.release()
+    _release(sem)
     await _wait_until(lambda: len(admitted) == before + 1)
     return admitted[-1]
 
@@ -73,13 +74,26 @@ async def _cancel_all(tasks: list[asyncio.Task[None]]) -> None:
     await asyncio.gather(*tasks, return_exceptions=True)
 
 
+_GRANTS: dict[PrioritySemaphore, list[SlotGrant]] = {}
+
+
+def _remember(sem: PrioritySemaphore, grant: SlotGrant) -> None:
+    _GRANTS.setdefault(sem, []).append(grant)
+
+
+def _release(sem: PrioritySemaphore, *, live: bool | None = None) -> None:
+    grants = _GRANTS[sem]
+    index = next(index for index, grant in enumerate(grants) if live is None or grant.is_live is live)
+    sem.release(grants.pop(index))
+
+
 class TestCapacity:
     @pytest.mark.asyncio
     async def test_a_third_acquire_blocks_until_a_release(self) -> None:
         sem = _gate(slots=2)
         admitted: list[str] = []
-        await sem.acquire()
-        await sem.acquire()
+        await _take(sem)
+        await _take(sem)
 
         third = await _queue(sem, admitted, "third")
         await _yield_a_few()
@@ -92,10 +106,10 @@ class TestCapacity:
     async def test_bare_acquire_and_release_need_no_argument(self) -> None:
         """Existing suites take and give back the shared slots directly."""
         sem = _gate(slots=1)
-        await sem.acquire()
-        sem.release()
-        await asyncio.wait_for(sem.acquire(), timeout=1.0)
-        sem.release()
+        await _take(sem)
+        _release(sem)
+        await asyncio.wait_for(_take(sem), timeout=1.0)
+        _release(sem)
 
     def test_the_default_window_is_the_offer_deadline_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
@@ -130,7 +144,7 @@ class TestOrdering:
     async def test_an_offer_queued_after_two_defaults_is_woken_first(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [
             await _queue(sem, admitted, "default-1"),
             await _queue(sem, admitted, "default-2"),
@@ -144,7 +158,7 @@ class TestOrdering:
     async def test_one_level_is_first_in_first_out(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, f"default-{index}") for index in range(3)]
 
         for _ in tasks:
@@ -157,7 +171,7 @@ class TestOrdering:
         """Non-preemption: an offer waits for a release, however many defaults hold the slots."""
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         offer = await _queue(sem, admitted, "offer", SlotPriority.OFFER)
 
         await _yield_a_few()
@@ -173,14 +187,14 @@ class TestCancellation:
     async def test_a_cancelled_waiter_leaks_no_slot_and_stops_counting_at_once(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         waiter = await _queue(sem, admitted, "cancelled")
 
         waiter.cancel()
         assert sem.waiting == 0
 
         await asyncio.gather(waiter, return_exceptions=True)
-        sem.release()
+        _release(sem)
         await asyncio.wait_for(sem.acquire(), timeout=1.0)
 
     @pytest.mark.asyncio
@@ -188,13 +202,13 @@ class TestCancellation:
         """A cancelled future is ``done()`` too; releasing a slot for it would admit two."""
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         waiter = await _queue(sem, admitted, "cancelled")
 
         waiter.cancel()
         with pytest.raises(asyncio.CancelledError):
             await waiter
-        sem.release()
+        _release(sem)
 
         await asyncio.wait_for(sem.acquire(), timeout=1.0)
         second = await _queue(sem, admitted, "second")
@@ -206,10 +220,10 @@ class TestCancellation:
     async def test_a_waiter_cancelled_after_hand_over_returns_its_slot(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         waiter = await _queue(sem, admitted, "handed-over")
 
-        sem.release()
+        _release(sem)
         waiter.cancel()
         with pytest.raises(asyncio.CancelledError):
             await waiter
@@ -221,10 +235,10 @@ class TestCancellation:
     async def test_hand_over_pops_the_waiter_before_it_resumes(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         waiter = await _queue(sem, admitted, "next")
 
-        sem.release()
+        _release(sem)
 
         assert sem.waiting == 0
         assert admitted == []
@@ -261,7 +275,7 @@ class TestAgingWindow:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, "default"), await _queue(sem, admitted, "offer", SlotPriority.OFFER)]
         clock.advance(5.0)
         assert await _hand_over(sem, admitted) == "offer"
@@ -270,7 +284,7 @@ class TestAgingWindow:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, "default"), await _queue(sem, admitted, "offer", SlotPriority.OFFER)]
         clock.advance(5.0)
         monkeypatch.setattr(sem, "offer_window_s", 3.0)
@@ -283,7 +297,7 @@ class TestAgingWindow:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, "mining")]
 
         step_s = 3.0
@@ -303,7 +317,7 @@ class TestAgingWindow:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, "aged-default")]
         clock.advance(WINDOW_S + 1.0)
         tasks.append(await _queue(sem, admitted, "offer", SlotPriority.OFFER))
@@ -319,7 +333,7 @@ class TestAgingWindow:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, "expired-offer", SlotPriority.OFFER)]
         clock.advance(WINDOW_S + 1.0)
         tasks.append(await _queue(sem, admitted, "live-offer", SlotPriority.OFFER))
@@ -332,7 +346,7 @@ class TestAgingWindow:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         offer = await _queue(sem, admitted, "offer", SlotPriority.OFFER)
 
         assert sem.waiting_at(SlotPriority.OFFER) == 1
@@ -352,7 +366,7 @@ class TestDemotion:
     async def test_a_demoted_offer_loses_to_an_earlier_default(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [
             await _queue(sem, admitted, "default"),
             await _queue(sem, admitted, "offer", SlotPriority.OFFER, key="job-1"),
@@ -369,7 +383,7 @@ class TestDemotion:
     async def test_demoting_an_unknown_or_admitted_key_is_a_noop(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         offer = await _queue(sem, admitted, "offer", SlotPriority.OFFER, key="job-1")
 
         assert sem.demote(["job-unknown"]) == 0
@@ -388,7 +402,7 @@ class TestBackground:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, "background", SlotPriority.BACKGROUND)]
         clock.advance(WINDOW_S + 1.0)
         tasks.append(await _queue(sem, admitted, "offer", SlotPriority.OFFER))
@@ -403,7 +417,7 @@ class TestBackground:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [await _queue(sem, admitted, "default")]
         clock.advance(WINDOW_S + 1.0)
         tasks.append(await _queue(sem, admitted, "offer", SlotPriority.OFFER))
@@ -417,7 +431,7 @@ class TestBackground:
         clock = FakeClock()
         sem = _gate(clock=clock)
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [
             await _queue(sem, admitted, "background", SlotPriority.BACKGROUND),
             await _queue(sem, admitted, "offer", SlotPriority.OFFER),
@@ -437,7 +451,7 @@ class TestBackground:
     async def test_background_and_a_fresh_default_tie_by_arrival_order(self) -> None:
         sem = _gate()
         admitted: list[str] = []
-        await sem.acquire()
+        await _take(sem)
         tasks = [
             await _queue(sem, admitted, "background-1", SlotPriority.BACKGROUND),
             await _queue(sem, admitted, "default"),
@@ -450,9 +464,11 @@ class TestBackground:
         assert admitted == ["background-1", "default", "background-2"]
 
 
-async def _take(sem: PrioritySemaphore, priority: SlotPriority = SlotPriority.DEFAULT) -> bool:
-    """Acquire a slot that must be granted at once, returning the class ``acquire`` booked it in."""
-    return await asyncio.wait_for(sem.acquire(priority), timeout=1.0)
+async def _take(sem: PrioritySemaphore, priority: SlotPriority = SlotPriority.DEFAULT) -> SlotGrant:
+    """Acquire a slot that must be granted at once and remember its grant token."""
+    grant = await asyncio.wait_for(sem.acquire(priority), timeout=1.0)
+    _remember(sem, grant)
+    return grant
 
 
 class TestReservedForOffers:
@@ -462,7 +478,7 @@ class TestReservedForOffers:
     async def test_a_second_default_stays_blocked_while_a_slot_is_free(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
 
         second = await _queue(sem, admitted, "default-2")
         await _yield_a_few()
@@ -476,10 +492,10 @@ class TestReservedForOffers:
     async def test_a_later_offer_takes_the_reserved_slot_at_once_with_no_release(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
         blocked = await _queue(sem, admitted, "default-2")
 
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
 
         await _yield_a_few()
         assert admitted == []
@@ -491,12 +507,12 @@ class TestReservedForOffers:
     async def test_background_is_restricted_the_same_way(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem, SlotPriority.BACKGROUND) is False
+        assert not (await _take(sem, SlotPriority.BACKGROUND)).is_live
         blocked = await _queue(sem, admitted, "background-2", SlotPriority.BACKGROUND)
         await _yield_a_few()
 
         assert admitted == []
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         await _cancel_all([blocked])
 
     @pytest.mark.asyncio
@@ -505,13 +521,13 @@ class TestReservedForOffers:
         clock = FakeClock()
         sem = _gate(slots=2, clock=clock, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem) is False
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert not (await _take(sem)).is_live
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         tasks = [await _queue(sem, admitted, "aged-default")]
         clock.advance(WINDOW_S + 1.0)
         tasks.append(await _queue(sem, admitted, "offer-1", SlotPriority.OFFER))
 
-        sem.release(offer=True)
+        _release(sem, live=True)
         await _wait_until(lambda: len(admitted) == 1)
         assert admitted == ["offer-1"]
 
@@ -525,12 +541,12 @@ class TestReservedForOffers:
     async def test_a_demoted_offer_is_restricted(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem) is False
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert not (await _take(sem)).is_live
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         demoted = await _queue(sem, admitted, "demoted", SlotPriority.OFFER, key="job-1")
         assert sem.demote(["job-1"]) == 1
 
-        sem.release(offer=True)
+        _release(sem, live=True)
         await _yield_a_few()
 
         assert admitted == []
@@ -542,12 +558,12 @@ class TestReservedForOffers:
         clock = FakeClock()
         sem = _gate(slots=2, clock=clock, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem) is False
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert not (await _take(sem)).is_live
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         lapsed = await _queue(sem, admitted, "lapsed", SlotPriority.OFFER)
         clock.advance(WINDOW_S + 1.0)
 
-        sem.release(offer=True)
+        _release(sem, live=True)
         await _yield_a_few()
 
         assert admitted == []
@@ -557,36 +573,36 @@ class TestReservedForOffers:
     @pytest.mark.asyncio
     async def test_releasing_by_class_books_the_restricted_count(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
-        assert await _take(sem) is False
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert not (await _take(sem)).is_live
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
 
-        sem.release(offer=True)
+        _release(sem, live=True)
         assert sem.restricted_held == 1
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
 
-        sem.release()
+        _release(sem)
         assert sem.restricted_held == 0
 
     @pytest.mark.asyncio
     async def test_slot_releases_a_live_offer_in_its_own_class(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
 
         async with sem.slot(SlotPriority.OFFER, key="job"):
             assert sem.restricted_held == 1
 
         assert sem.restricted_held == 1
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
 
     @pytest.mark.asyncio
     async def test_a_cancelled_granted_live_offer_returns_its_slot_in_its_own_class(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem) is False
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert not (await _take(sem)).is_live
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         late = await _queue(sem, admitted, "late-offer", SlotPriority.OFFER)
 
-        sem.release(offer=True)
+        _release(sem, live=True)
         late.cancel()
         with pytest.raises(asyncio.CancelledError):
             await late
@@ -596,7 +612,7 @@ class TestReservedForOffers:
         blocked = await _queue(sem, admitted, "default-2")
         await _yield_a_few()
         assert admitted == []
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         await _cancel_all([blocked])
 
     @pytest.mark.asyncio
@@ -604,8 +620,8 @@ class TestReservedForOffers:
         """``_dispatch`` recomputes the room each iteration: a grant can use the last of it."""
         sem = _gate(slots=3, reserved_for_offers=1)
         admitted: list[str] = []
-        assert await _take(sem) is False
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
+        assert not (await _take(sem)).is_live
         tasks = [await _queue(sem, admitted, "default-3"), await _queue(sem, admitted, "default-4")]
 
         assert await _hand_over(sem, admitted) == "default-3"
@@ -614,7 +630,7 @@ class TestReservedForOffers:
         assert admitted == ["default-3"]
         assert sem.restricted_held == 2
         assert sem.waiting == 1
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         await _cancel_all(tasks)
 
     def test_the_reserve_clamps_to_one_less_than_the_slots(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -630,16 +646,16 @@ class TestReservedForOffers:
         monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
         sem = PrioritySemaphore(1)
 
-        assert await _take(sem) is False
-        sem.release()
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
+        _release(sem)
+        assert not (await _take(sem)).is_live
 
     @pytest.mark.asyncio
     async def test_a_zero_reserve_is_the_old_reorder_only_gate(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=0)
 
-        assert await _take(sem) is False
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
+        assert not (await _take(sem)).is_live
         assert sem.restricted_held == 2
         assert sem.blocked_by_reserve(SlotPriority.DEFAULT) is False
 
@@ -672,13 +688,13 @@ class TestReservedForOffers:
         for priority in SlotPriority:
             assert sem.blocked_by_reserve(priority) is False
 
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
         assert sem.blocked_by_reserve(SlotPriority.OFFER) is False
         assert sem.blocked_by_reserve(SlotPriority.DEFAULT) is True
         assert sem.blocked_by_reserve(SlotPriority.BACKGROUND) is True
 
         # The cap is full and now no slot is free either: still the reserve that defers a non-offer ask.
-        assert await _take(sem, SlotPriority.OFFER) is True
+        assert (await _take(sem, SlotPriority.OFFER)).is_live
         assert sem.blocked_by_reserve(SlotPriority.OFFER) is False
         assert sem.blocked_by_reserve(SlotPriority.DEFAULT) is True
         assert sem.blocked_by_reserve(SlotPriority.BACKGROUND) is True
@@ -686,8 +702,8 @@ class TestReservedForOffers:
     @pytest.mark.asyncio
     async def test_blocked_by_reserve_is_always_false_with_no_reserve(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=0)
-        assert await _take(sem) is False
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
+        assert not (await _take(sem)).is_live
 
         for priority in SlotPriority:
             assert sem.blocked_by_reserve(priority) is False
@@ -711,34 +727,35 @@ class TestEffectiveReserve:
 
 
 class TestReleaseAccounting:
-    """A bare ``release()`` books a restricted slot; the count never goes below zero (#916)."""
+    """Grant tokens account for exactly one slot and reject bare releases (#916)."""
 
     @pytest.mark.asyncio
-    async def test_a_bare_release_after_a_live_offer_acquire_leaves_the_count_at_zero(self) -> None:
+    async def test_a_bare_release_after_a_live_offer_acquire_is_rejected(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
-        assert await _take(sem, SlotPriority.OFFER) is True
+        offer = await _take(sem, SlotPriority.OFFER)
+        assert offer.is_live
 
-        sem.release()
+        with pytest.raises(TypeError):
+            sem.release()
         assert sem.restricted_held == 0
 
-        # A second release in a row is a caller bug; it still cannot take the count below zero.
-        sem.release()
+        sem.release(offer)
         assert sem.restricted_held == 0
 
     @pytest.mark.asyncio
     async def test_a_bare_release_after_a_default_acquire_lowers_the_count(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
         assert sem.restricted_held == 1
 
-        sem.release()
+        _release(sem)
         assert sem.restricted_held == 0
 
     @pytest.mark.asyncio
     async def test_releasing_with_the_flag_acquire_returned_never_lowers_the_count(self) -> None:
         sem = _gate(slots=2, reserved_for_offers=1)
-        assert await _take(sem) is False
+        assert not (await _take(sem)).is_live
         offer = await _take(sem, SlotPriority.OFFER)
 
-        sem.release(offer=offer)
+        sem.release(offer)
         assert sem.restricted_held == 1

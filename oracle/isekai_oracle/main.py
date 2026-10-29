@@ -195,11 +195,12 @@ def _log_startup_settings() -> None:
     logger.info(
         "Model slot reserve (per process): ORACLE_OFFER_RESERVED_SLOTS=%s, effective %s of %s slots (clamped to "
         "slots-1) held back for level-up offer candidates; non-offer model calls hold at most %s; a deferred "
-        "invention job is logged as invention_job_deferred",
+        "invention job is logged as %s",
         settings.oracle_offer_reserved_slots,
         effective,
         invention_service.MAX_INVENTION_JOBS_IN_FLIGHT,
         invention_service.MAX_INVENTION_JOBS_IN_FLIGHT - effective,
+        invention_service.INVENTION_JOB_DEFERRED_EVENT,
     )
     logger.info(
         "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "

@@ -81,6 +81,9 @@ from isekai_oracle.skills import validator
 
 LOGGER = logging.getLogger(__name__)
 
+INVENTION_JOB_DEFERRED_EVENT = "invention_job_deferred"
+INVENTION_JOB_DEFERRED_REASON = "slot_reserved_for_offers"
+
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = (1.0, 4.0)
 """Waits *between* attempts, so three attempts wait twice. Literal rather than
@@ -832,14 +835,14 @@ async def _model_call_slot(
     semaphore = model_call_semaphore()
     if semaphore.blocked_by_reserve(priority):
         LOGGER.info(
-            "invention_job_deferred",
+            INVENTION_JOB_DEFERRED_EVENT,
             extra={
                 **get_logging_context(),
                 "job_id": str(job_id),
                 "actor": actor,
                 "motif_id": motif_id,
                 "kind": kind.value,
-                "reason": "slot_reserved_for_offers",
+                "reason": INVENTION_JOB_DEFERRED_REASON,
                 "reserved": semaphore.reserved_for_offers,
                 "held": semaphore.restricted_held,
             },

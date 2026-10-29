@@ -44,7 +44,8 @@ from isekai_oracle.tests.helpers.mining import shipped_motif_ids
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, shed_rows, track_motif
 
 QUEUED_JOBS = 5
-DEFERRED = "invention_job_deferred"
+DEFERRED = invention_service.INVENTION_JOB_DEFERRED_EVENT
+DEFERRED_REASON = invention_service.INVENTION_JOB_DEFERRED_REASON
 
 
 @pytest.fixture(autouse=True)
@@ -146,7 +147,7 @@ class TestOfferSlotReserve:
             for record in deferred:
                 assert record.levelno == logging.INFO
                 assert logged_text(record, "actor") == player_a
-                assert logged_text(record, "reason") == "slot_reserved_for_offers"
+                assert logged_text(record, "reason") == DEFERRED_REASON
                 assert logged_text(record, "kind") == "invention"
                 assert logged_text(record, "motif_id") in motifs[: QUEUED_JOBS + 1]
                 assert logged_number(record, "reserved") == 1

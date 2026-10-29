@@ -19,9 +19,11 @@ import contextlib
 import itertools
 import time
 from collections.abc import AsyncIterator, Callable, Hashable, Iterable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
 from types import TracebackType
+from typing import cast
 
 from isekai_oracle.core.config import settings
 
@@ -44,6 +46,24 @@ class SlotPriority(IntEnum):
 _RANK_AGED_DEFAULT = 0
 _RANK_LIVE_OFFER = 1
 _RANK_DEFAULT = 2
+
+
+class SlotGrant:
+    """Opaque proof of one slot acquisition, consumed exactly once by ``release``."""
+
+    __slots__ = ("_live", "_owner")
+
+    def __init__(self, owner: PrioritySemaphore, *, live: bool) -> None:
+        self._owner = owner
+        self._live = live
+
+    @property
+    def is_live(self) -> bool:
+        """Whether this grant was admitted as a live offer."""
+        return self._live
+
+
+_DEFAULT_SLOT_GRANTS: ContextVar[tuple[SlotGrant, ...]] = ContextVar("default_slot_grants", default=())
 
 
 def effective_reserve(requested: int, slots: int) -> int:
@@ -70,8 +90,8 @@ class _Waiter:
 
     ``BACKGROUND`` and ``OFFER`` waiters never age (#860).
     """
-    granted_live: bool = False
-    """Set at hand-over: True when the slot was granted as a live offer, outside the restricted count (#916)."""
+    grant: SlotGrant | None = None
+    """Set at hand-over to the exact grant the waiter must return."""
 
 
 class PrioritySemaphore:
@@ -92,12 +112,10 @@ class PrioritySemaphore:
     offer takes the other slot at once.
 
     The class a slot was granted in, live or restricted, is decided once, at
-    hand-over, and ``acquire`` returns it (True for a live offer). A holder
-    that was granted a live-offer slot must release it with
-    ``release(offer=True)``; ``slot()`` does that. A bare ``release()`` books a
-    restricted slot, which is what ``__aexit__`` holders (always ``DEFAULT``)
-    and every production caller hold. A holder whose window lapses while it
-    holds keeps its class. A caller must never acquire a second restricted
+    hand-over, and ``acquire`` returns its opaque grant token. A holder that
+    was granted a live-offer slot must return that token; ``slot()`` does that.
+    A holder whose window lapses while it holds keeps its class. A caller must
+    never acquire a second restricted
     slot while holding one: with the default reserve on 2 slots that
     deadlocks even though a slot is free. No production caller nests today.
 
@@ -177,6 +195,7 @@ class PrioritySemaphore:
         self._reserved = effective_reserve(requested, slots)
         self._free = slots
         self._held_restricted = 0
+        self._grants: set[SlotGrant] = set()
         # D-WALL: a waiter's age bounds a wait on a downstream round trip (the
         # model call holding the slot), so it is measured on the wall clock.
         self._clock = clock
@@ -227,8 +246,10 @@ class PrioritySemaphore:
             and self._held_restricted >= self._slots - self._reserved
         )
 
-    async def acquire(self, priority: SlotPriority = SlotPriority.DEFAULT, *, key: Hashable | None = None) -> bool:
-        """Take a slot, waiting until a hand-over admits this waiter. Returns True when granted as a live offer.
+    async def acquire(
+        self, priority: SlotPriority = SlotPriority.DEFAULT, *, key: Hashable | None = None
+    ) -> SlotGrant:
+        """Take a slot, waiting until a hand-over admits this waiter, and return its grant token.
 
         The waiter always queues and the hand-over runs at once, so a slot
         free for this waiter is taken with no suspension. There is no fast
@@ -255,21 +276,26 @@ class PrioritySemaphore:
             # one for a cancelled future would admit a waiter the capacity does
             # not have room for.
             if future.done() and not future.cancelled():
-                self.release(offer=waiter.granted_live)
+                self.release(cast(SlotGrant, waiter.grant))
             elif waiter in self._waiters:
                 self._waiters.remove(waiter)
             raise
-        return waiter.granted_live
+        return cast(SlotGrant, waiter.grant)
 
-    def release(self, offer: bool = False) -> None:
+    def release(self, grant: SlotGrant) -> None:
         """Give a slot back and hand it straight to the best-ranked eligible waiter if there is one.
 
-        ``offer`` is the class ``acquire`` returned. The restricted count is
-        lowered only while it is positive, so a bare ``release()`` after a
-        live-offer acquire (a caller bug) cannot drive it below zero.
+        ``grant`` must be the live token returned by this semaphore's ``acquire``
+        for the slot being returned. Foreign and reused tokens are rejected so a
+        release cannot silently decrement another holder's restricted accounting.
         """
+        if not isinstance(grant, SlotGrant) or grant._owner is not self or grant not in self._grants:
+            raise ValueError
+        if not grant.is_live and self._held_restricted <= 0:
+            raise RuntimeError
+        self._grants.remove(grant)
         self._free += 1
-        if not offer and self._held_restricted > 0:
+        if not grant.is_live:
             self._held_restricted -= 1
         self._dispatch()
 
@@ -287,8 +313,9 @@ class PrioritySemaphore:
             rank, chosen = min(eligible, key=lambda pair: (pair[0], pair[1].seq))
             self._waiters.remove(chosen)
             self._free -= 1
-            chosen.granted_live = rank == _RANK_LIVE_OFFER
-            if not chosen.granted_live:
+            chosen.grant = SlotGrant(self, live=rank == _RANK_LIVE_OFFER)
+            self._grants.add(chosen.grant)
+            if not chosen.grant.is_live:
                 self._held_restricted += 1
             chosen.future.set_result(None)
 
@@ -310,14 +337,15 @@ class PrioritySemaphore:
         self, priority: SlotPriority = SlotPriority.DEFAULT, key: Hashable | None = None
     ) -> AsyncIterator[None]:
         """Hold one slot for the body of an ``async with``, admitted at ``priority``, released in its own class."""
-        offer = await self.acquire(priority, key=key)
+        grant = await self.acquire(priority, key=key)
         try:
             yield
         finally:
-            self.release(offer=offer)
+            self.release(grant)
 
     async def __aenter__(self) -> None:
-        await self.acquire()
+        grant = await self.acquire()
+        _DEFAULT_SLOT_GRANTS.set((*_DEFAULT_SLOT_GRANTS.get(), grant))
 
     async def __aexit__(
         self,
@@ -325,7 +353,11 @@ class PrioritySemaphore:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        self.release()
+        grants = _DEFAULT_SLOT_GRANTS.get()
+        if not grants or grants[-1]._owner is not self:
+            raise RuntimeError
+        _DEFAULT_SLOT_GRANTS.set(grants[:-1])
+        self.release(grants[-1])
 
     def _rank(self, waiter: _Waiter, now: float) -> int:
         window = self.offer_window_s
