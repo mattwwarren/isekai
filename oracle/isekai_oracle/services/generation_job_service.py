@@ -467,7 +467,7 @@ async def _ask(recorder: RecordingModelClient, prompt: str) -> tuple[str | None,
     The attempt the bound cuts is counted and written as one ``timeout``
     ``model_call`` row (``invention_service.bounded_call``, #873).
     """
-    async with invention_service.model_call_semaphore():
+    async with invention_service.model_call_semaphore().slot():
         raw, attempts, transport_error = await invention_service.bounded_call(
             recorder,
             prompt,

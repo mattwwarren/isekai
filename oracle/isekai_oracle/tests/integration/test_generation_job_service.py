@@ -250,16 +250,11 @@ class TestTheStaleLockAtJobLevel:
         world = _world()
         serve_persona(generation_job_service, persona_response(LINE))
         semaphore = invention_service.model_call_semaphore()
-        await semaphore.acquire()
-        await semaphore.acquire()
-        try:
+        async with semaphore.slot(), semaphore.slot():
             generated = await generate_floor(
                 session, world, DEEP_FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True)
             )
             await _until_every_prompt_is_hashed(session, world, len(generated.personas))
-        finally:
-            semaphore.release()
-            semaphore.release()
         await generation_job_service.drain_jobs()
 
         stored = await _stored_document(session, world, DEEP_FLOOR)
@@ -625,16 +620,11 @@ class TestTheSharedCap:
         world, _, job_id = await _floor_and_one_job(session)
         client = StubClient(persona_response(LINE))
         semaphore = invention_service.model_call_semaphore()
-        await semaphore.acquire()
-        await semaphore.acquire()
-        try:
+        async with semaphore.slot(), semaphore.slot():
             task = asyncio.create_task(generation_job_service.run_generation_job(job_id, client))
             await _until_every_prompt_is_hashed(session, world, 1)
             await asyncio.sleep(bound * 1.5)
             assert client.calls == 0, "the job reached the model while the shared cap was full"
-        finally:
-            semaphore.release()
-            semaphore.release()
         await task
 
         assert (await reload_generation_job(session, job_id)).status == JobStatus.GRANTED

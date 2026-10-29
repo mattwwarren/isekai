@@ -21,7 +21,6 @@ import time
 from collections.abc import AsyncIterator, Callable, Hashable, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
-from types import TracebackType
 from typing import cast
 
 from isekai_oracle.core.config import settings
@@ -108,12 +107,13 @@ class PrioritySemaphore:
     offer takes the other slot at once.
 
     The class a slot was granted in, live or restricted, is decided once, at
-    hand-over, and ``acquire`` returns its opaque grant token. A holder that
-    was granted a live-offer slot must return that token; ``slot()`` does that.
-    A holder whose window lapses while it holds keeps its class. A caller must
-    never acquire a second restricted
-    slot while holding one: with the default reserve on 2 slots that
-    deadlocks even though a slot is free. No production caller nests today.
+    hand-over, and ``acquire`` returns its opaque ``SlotGrant``. ``release``
+    takes that grant and frees exactly that slot, once; every production
+    holder goes through ``slot()``, which does both. A holder whose window
+    lapses while it holds keeps its class. A caller must never acquire a
+    second restricted slot while holding one: with the default reserve on 2
+    slots that deadlocks even though a slot is free. No production caller
+    nests today.
 
     An offer candidate still waits for another offer's call already in flight
     (offer-versus-offer contention is not this gate's), and a call is not
@@ -192,11 +192,6 @@ class PrioritySemaphore:
         self._free = slots
         self._held_restricted = 0
         self._grants: set[SlotGrant] = set()
-        # This lives on the semaphore rather than in a ContextVar: asyncio child
-        # tasks inherit context, but a direct acquire/release pair may cross a
-        # task boundary in existing callers.
-        self._direct_grants: list[SlotGrant] = []
-        self._context_grants: list[SlotGrant] = []
         # D-WALL: a waiter's age bounds a wait on a downstream round trip (the
         # model call holding the slot), so it is measured on the wall clock.
         self._clock = clock
@@ -281,32 +276,23 @@ class PrioritySemaphore:
             elif waiter in self._waiters:
                 self._waiters.remove(waiter)
             raise
-        grant = cast(SlotGrant, waiter.grant)
-        self._direct_grants.append(grant)
-        return grant
+        return cast(SlotGrant, waiter.grant)
 
-    def release(self, grant: SlotGrant | None = None) -> None:
-        """Give a slot back and hand it straight to the best-ranked eligible waiter if there is one.
+    def release(self, grant: SlotGrant) -> None:
+        """Give back the slot ``grant`` was taken for, and hand it to the best-ranked eligible waiter if there is one.
 
-        ``grant`` must be the live token returned by this semaphore's ``acquire``
-        for the slot being returned. For compatibility with existing direct
-        acquire/release consumers, a bare release returns the most recent
-        restricted grant recorded on this semaphore, even when the release
-        crosses an asyncio task boundary. Live-offer grants must always be
-        returned explicitly so a release cannot silently decrement restricted
-        accounting for the wrong class.
+        A grant is spent by its release: releasing it again, or a grant from
+        another semaphore, raises ``ValueError`` and changes nothing. The grant
+        alone says which class the slot was taken in, so the restricted count
+        drops for a restricted grant and never for a live-offer one.
         """
-        if grant is None:
-            grant = next((candidate for candidate in reversed(self._direct_grants) if not candidate.is_live), None)
-            if grant is None or grant.is_live:
-                raise TypeError
-        if not isinstance(grant, SlotGrant) or grant._owner is not self or grant not in self._grants:
-            raise ValueError
-        if not grant.is_live and self._held_restricted <= 0:
-            raise RuntimeError
+        if grant._owner is not self:
+            msg = "slot grant belongs to another semaphore"
+            raise ValueError(msg)
+        if grant not in self._grants:
+            msg = "slot grant was already released"
+            raise ValueError(msg)
         self._grants.remove(grant)
-        if grant in self._direct_grants:
-            self._direct_grants.remove(grant)
         self._free += 1
         if not grant.is_live:
             self._held_restricted -= 1
@@ -355,21 +341,6 @@ class PrioritySemaphore:
             yield
         finally:
             self.release(grant)
-
-    async def __aenter__(self) -> None:
-        grant = await self.acquire()
-        self._direct_grants.remove(grant)
-        self._context_grants.append(grant)
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        if not self._context_grants:
-            raise RuntimeError
-        self.release(self._context_grants.pop())
 
     def _rank(self, waiter: _Waiter, now: float) -> int:
         window = self.offer_window_s

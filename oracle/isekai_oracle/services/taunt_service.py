@@ -299,7 +299,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         ),
         malformed_check=_taunt_is_malformed,
     )
-    async with invention_service.model_call_semaphore():
+    async with invention_service.model_call_semaphore().slot():
         # Bounded from slot acquisition (#873): time queued for the slot is not the model hanging.
         bound = invention_service.aux_job_bound_s()
         raw, attempts, transport_error = await invention_service.bounded_call(
