@@ -53,7 +53,11 @@ static func parse_entry(text: String) -> Dictionary:
 		var port := port_text.to_int()
 		if port < MIN_PORT or port > MAX_PORT:
 			return _refused(BAD_PORT_TEXT)
-	return {"ok": true, "args": PackedStringArray(["--connect=%s" % entry]), "error": ""}
+	return {
+		"ok": true,
+		"args": PackedStringArray([GameBootstrap.CONNECT_ARGUMENT_PREFIX + entry]),
+		"error": "",
+	}
 
 
 static func remembered_host(path: String = REMEMBER_PATH) -> String:

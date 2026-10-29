@@ -8,6 +8,7 @@ extends Node2D
 enum LaunchMode { HEADLESS_SERVER, LISTEN_SERVER_WITH_LOCAL_CLIENT, REMOTE_CLIENT }
 
 const DEFAULT_PORT := 7777
+const CONNECT_ARGUMENT_PREFIX := "--connect="
 const MAX_CLIENTS := 8
 const ARENA_SCENE := "res://scenes/arena.tscn"
 ## Matches the oracle's own `world_id` default, so the offline sandbox and a
@@ -209,9 +210,9 @@ static func parse_launch_mode(
 	for arg in args:
 		if arg == "--server":
 			parsed["mode"] = LaunchMode.HEADLESS_SERVER
-		elif arg.begins_with("--connect="):
+		elif arg.begins_with(CONNECT_ARGUMENT_PREFIX):
 			parsed["mode"] = LaunchMode.REMOTE_CLIENT
-			_parse_endpoint(arg.trim_prefix("--connect="), parsed)
+			_parse_endpoint(arg.trim_prefix(CONNECT_ARGUMENT_PREFIX), parsed)
 		elif arg.begins_with("--port="):
 			parsed["port"] = int(arg.trim_prefix("--port="))
 		# Tested before `--oracle=`, which is its own prefix: matching the
