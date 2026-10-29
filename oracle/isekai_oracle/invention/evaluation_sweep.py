@@ -332,7 +332,8 @@ async def _offer_batch(
 ) -> None:
     resumed = len(pending) < len(batch.candidates)
     progress(session.progress_path, f"start {batch.offer_key} ({len(pending)} candidate(s))", session.scrub)
-    slots = PrioritySemaphore(MAX_INVENTION_JOBS_IN_FLIGHT)
+    # Offer-only traffic: no reserve (#916), so a window-lapsed candidate is not held back as restricted.
+    slots = PrioritySemaphore(MAX_INVENTION_JOBS_IN_FLIGHT, reserved_for_offers=0)
     rows, wall = await _run_batch(client, pending, session, slots)
     for row in rows:
         row["batch_wall_s"] = wall

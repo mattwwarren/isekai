@@ -19,6 +19,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from isekai_oracle.core.config import AUX_JOB_BOUND_ENV, INVENTION_JOB_BOUND_ENV, ConfigurationError
 from isekai_oracle.floors.fill import FloorMigrationRequiredError
+from isekai_oracle.invention import service as invention_service
 from isekai_oracle.main import (
     floor_migration_required_exception_handler,
     generic_exception_handler,
@@ -178,6 +179,50 @@ def _boot_doubles() -> tuple[MagicMock, AsyncMock, MagicMock]:
     mock_session_context.__aexit__ = AsyncMock(return_value=None)
     mock_session_maker = MagicMock(return_value=mock_session_context)
     return mock_app, mock_engine, mock_session_maker
+
+
+async def _lifespan_records(**settings_values: object) -> list[logging.LogRecord]:
+    """Boot and stop the lifespan against ``_boot_doubles`` and return ``main``'s INFO records.
+
+    The boot settings every lifespan test sets are set here; ``settings_values``
+    adds or overrides attributes on the patched ``settings``. An attribute left
+    unset reads as a ``MagicMock``, as in the older lifespan tests.
+    """
+    mock_app, mock_engine, mock_session_maker = _boot_doubles()
+
+    with (
+        patch("isekai_oracle.main.settings") as mock_settings,
+        patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+        patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+        capture_logs(main_logger, logging.INFO) as records,
+    ):
+        mock_settings.validate_config.return_value = []
+        mock_settings.db_pool_size = 5
+        mock_settings.db_max_overflow = 10
+        mock_settings.db_pool_timeout = 30
+        mock_settings.db_pool_recycle = 1800
+        mock_settings.db_pool_pre_ping = True
+        mock_settings.database_url = "postgresql://user:pass@host/db"
+        mock_settings.sqlalchemy_echo = False
+        mock_settings.shutdown_drain_timeout_s = 5.0
+        for name, value in settings_values.items():
+            setattr(mock_settings, name, value)
+
+        async with lifespan(mock_app):
+            pass
+
+    return records
+
+
+def _the_reserve_line(records: list[logging.LogRecord]) -> tuple[int, logging.LogRecord]:
+    """The one startup record naming ``ORACLE_OFFER_RESERVED_SLOTS=`` (#916), with its index."""
+    matches = [
+        (index, record)
+        for index, record in enumerate(records)
+        if "ORACLE_OFFER_RESERVED_SLOTS=" in record.getMessage()
+    ]
+    assert len(matches) == 1, [record.getMessage() for _, record in matches]
+    return matches[0]
 
 
 class TestLifespanEvents:
@@ -355,6 +400,46 @@ class TestLifespanEvents:
             assert expected in message
         assert "ORACLE_OFFER_DEADLINE_S" not in message
         assert "Model call bounds:" in records[caps_index - 1].getMessage()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("requested", "effective"), [(5, 1), (0, 0)])
+    async def test_lifespan_startup_logs_the_offer_slot_reserve_once_after_the_caps(
+        self, requested: int, effective: int
+    ) -> None:
+        """#916: the raw setting and the clamped reserve the gate enforces, on a line of their own after the caps."""
+        records = await _lifespan_records(
+            oracle_model_timeout_s=300.0,
+            oracle_offer_deadline_s=120.0,
+            oracle_max_background_jobs=7,
+            oracle_offer_reserved_slots=requested,
+        )
+
+        reserve_index, reserve = _the_reserve_line(records)
+        caps_index = next(
+            index for index, record in enumerate(records) if "ORACLE_MAX_BACKGROUND_JOBS=" in record.getMessage()
+        )
+        message = reserve.getMessage()
+        assert reserve.levelno == logging.INFO
+        for expected in (
+            f"ORACLE_OFFER_RESERVED_SLOTS={requested}",
+            f"effective {effective} of 2 slots",
+            "per process",
+            "clamped to slots-1",
+            f"non-offer model calls hold at most {2 - effective}",
+            invention_service.INVENTION_JOB_DEFERRED_EVENT,
+        ):
+            assert expected in message
+        assert "ORACLE_OFFER_DEADLINE_S" not in message
+        assert "ORACLE_MAX_BACKGROUND_JOBS=" not in message
+        assert reserve_index > caps_index
+
+    @pytest.mark.asyncio
+    async def test_lifespan_startup_logs_the_reserve_when_the_mock_settings_never_set_it(self) -> None:
+        """The MagicMock regression: an unset attribute is a ``MagicMock``, which the clamp coerces to 1."""
+        records = await _lifespan_records()
+
+        _, reserve = _the_reserve_line(records)
+        assert "effective 1 of 2 slots" in reserve.getMessage()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("gate", [True, False])

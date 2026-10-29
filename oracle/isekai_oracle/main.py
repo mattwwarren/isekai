@@ -55,6 +55,7 @@ from isekai_oracle.db.session import PoolConfig, create_db_engine, create_sessio
 from isekai_oracle.floors.fill import FloorMigrationRequiredError
 from isekai_oracle.floors.service import register_generation_job_scheduler
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.model_slots import effective_reserve
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.services import (
@@ -188,6 +189,18 @@ def _log_startup_settings() -> None:
         settings.oracle_max_background_jobs,
         settings.oracle_max_jobs_per_actor,
         settings.oracle_max_jobs_per_crossing,
+    )
+    # #916. A line of its own after the caps; the clamp is effective_reserve's, the one the gate enforces.
+    effective = effective_reserve(settings.oracle_offer_reserved_slots, invention_service.MAX_INVENTION_JOBS_IN_FLIGHT)
+    logger.info(
+        "Model slot reserve (per process): ORACLE_OFFER_RESERVED_SLOTS=%s, effective %s of %s slots (clamped to "
+        "slots-1) held back for level-up offer candidates; non-offer model calls hold at most %s; a deferred "
+        "invention job is logged as %s",
+        settings.oracle_offer_reserved_slots,
+        effective,
+        invention_service.MAX_INVENTION_JOBS_IN_FLIGHT,
+        invention_service.MAX_INVENTION_JOBS_IN_FLIGHT - effective,
+        invention_service.INVENTION_JOB_DEFERRED_EVENT,
     )
     logger.info(
         "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "

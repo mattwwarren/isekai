@@ -585,16 +585,11 @@ class TestModelCallCapIsShared:
 
         job_id = await _queued_job(session, world, dead.id)
         semaphore = invention_service.model_call_semaphore()
-        await semaphore.acquire()
-        await semaphore.acquire()
-        try:
+        async with semaphore.slot(), semaphore.slot():
             task = asyncio.create_task(backfill_service.run_backfill_job(job_id, _Probe()))
             await asyncio.sleep(0)
             await asyncio.sleep(0)
             assert not entered.is_set(), "backfill reached the model while the shared cap was full"
-        finally:
-            semaphore.release()
-            semaphore.release()
 
         await task
         assert entered.is_set()

@@ -156,7 +156,7 @@ async def converse(
         malformed_check=_conversation_is_malformed,
     )
 
-    async with invention_service.model_call_semaphore():
+    async with invention_service.model_call_semaphore().slot():
         raw, attempts, transport_error = await invention_service.complete_with_provenance(recorder, prompt)
 
     if raw is None:

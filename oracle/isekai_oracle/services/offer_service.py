@@ -367,10 +367,13 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     ``_collect``; the window from the moment a candidate's ``_work`` queues for
     a model-call slot, after its claim and prompt build. The skew is that
     pre-slot prep time, and it is absorbed because this cap retires or demotes
-    every unfinished candidate itself when it lapses. An offer can wait behind
-    calls already in flight and, under a sustained backlog, behind default
-    waiters that have aged past the window, so the cap can lapse before any
-    candidate started.
+    every unfinished candidate itself when it lapses. A live candidate takes
+    the slot held back for offers (``ORACLE_OFFER_RESERVED_SLOTS``, #916) at
+    once, so non-offer calls already in flight no longer delay the first one;
+    a candidate can still wait behind another offer's call in flight, and,
+    with the reserve set to 0, behind non-offer calls in flight and default
+    waiters aged past the window, so the cap can lapse before any candidate
+    started.
 
     The late-candidate rule, once the cap lapses with candidates unfinished:
 

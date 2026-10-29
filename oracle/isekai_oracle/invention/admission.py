@@ -14,7 +14,9 @@ process**: unfinished jobs in all (``ORACLE_MAX_BACKGROUND_JOBS``), per actor
 (``ORACLE_MAX_JOBS_PER_CROSSING``). They cover non-player invention jobs only:
 a ``player:`` actor is never counted and never shed, because shedding a
 player's offer is worse than making it wait (the game already bounds a player
-to one live offer of three candidates).
+to one live offer of three candidates). A player's non-offer work is instead
+deferred behind the offer slot reserve (``ORACLE_OFFER_RESERVED_SLOTS``, #916,
+``invention/model_slots.py``), which logs ``invention_job_deferred``.
 
 A shed crossing is lost until its score decays: the motif tracker has already
 latched the (actor, motif) pair, and this gate does not un-latch it. That is

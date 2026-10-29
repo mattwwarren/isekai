@@ -20,7 +20,7 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
@@ -80,6 +80,9 @@ from isekai_oracle.services import (
 from isekai_oracle.skills import validator
 
 LOGGER = logging.getLogger(__name__)
+
+INVENTION_JOB_DEFERRED_EVENT = "invention_job_deferred"
+INVENTION_JOB_DEFERRED_REASON = "slot_reserved_for_offers"
 
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = (1.0, 4.0)
@@ -166,15 +169,19 @@ The slots are handed out by priority (#656, ``invention/model_slots.py``): a
 player's level-up offer candidates go ahead of every other waiter that has
 waited less than the offer window (``ORACLE_OFFER_DEADLINE_S``, default 55 s),
 and ahead of non-player invention work of any age, which waits at the
-non-aging ``SlotPriority.BACKGROUND`` (#860, ``_slot_priority``). That
-reorders the queue and nothing more -- there is no third slot reserved for
-offers, because a third concurrent call slows every call on a local model. An offer candidate waits for the calls
-already in flight to free a slot, and, while default waiters that have waited
-at least the window are queued, behind those too, because an aged default
-waiter outranks a live offer. A call is not preempted and holds its slot across
-``complete_with_provenance``'s retries, so one call can outlast the offer
-window. The offer-first guarantee holds only against default waiters younger
-than the window, and against every background waiter.
+non-aging ``SlotPriority.BACKGROUND`` (#860, ``_slot_priority``). There is no
+third slot, because a third concurrent call slows every call on a local model.
+Instead ``ORACLE_OFFER_RESERVED_SLOTS`` of these two (default 1, clamped to
+one less than the cap) are held back for live offer candidates (#916): every
+other model call holds at most the rest, so by default non-offer work runs one
+call at a time even with no offer pending, and a live offer candidate takes
+the reserved slot at once rather than waiting out a call already in flight.
+It still waits for another offer's call in flight. A call is not preempted
+and holds its slot across ``complete_with_provenance``'s retries, so one call
+can outlast the offer window. An aged default waiter still outranks a live
+offer for the unreserved slot, never for the reserved one. A non-offer
+invention job deferred by the reserve logs ``invention_job_deferred``
+(``_model_call_slot``).
 
 How many non-player invention jobs may queue behind these slots at all is a
 separate, pre-row bound: ``invention/admission.py`` (#860). Once a job holds a
@@ -206,17 +213,17 @@ def model_call_semaphore() -> PrioritySemaphore:
     ``demote_offer_candidates`` can drop it once its offer is answered or
     retired; a non-player's invention job, an offer candidate included, asks at
     the non-aging ``SlotPriority.BACKGROUND`` (#860); every other caller takes
-    the default. A default waiter that has waited the window outranks fresh
-    offers, and an offer waiter that has waited it drops to default. An offer
-    candidate waits for the calls already in flight to free a slot, and, while
-    default waiters that have waited at least the window are queued, behind
-    those too, because an aged default waiter outranks a live offer. A call is
-    not preempted and holds its slot across ``complete_with_provenance``'s
-    retries, so one call can outlast the offer window
-    (``ORACLE_OFFER_DEADLINE_S``, default 55 s). The offer-first guarantee
-    holds only against default waiters younger than the window, and against
-    background waiters of any age. The window is read from the setting once
-    per build, when the gate is constructed.
+    the default. ``ORACLE_OFFER_RESERVED_SLOTS`` of the slots (default 1)
+    are held for live offer candidates (#916), so every caller but a live
+    offer shares the rest: a live offer takes a reserved slot at once, and
+    waits only for another offer's call in flight. A default waiter that has
+    waited the window outranks fresh offers for an unreserved slot, and an
+    offer waiter that has waited it, or was demoted, drops to default and is
+    restricted. A call is not preempted and holds its slot across
+    ``complete_with_provenance``'s retries, so one call can outlast the offer
+    window (``ORACLE_OFFER_DEADLINE_S``, default 55 s). The window and the
+    reserve are read from the settings once per build, when the gate is
+    constructed.
     """
     loop = asyncio.get_running_loop()
     semaphore = _MODEL_CALL_SEMAPHORES.get(loop)
@@ -811,10 +818,37 @@ def _slot_priority(actor: str, offer_id: str | None) -> SlotPriority:
     return SlotPriority.OFFER if offer_id is not None else SlotPriority.DEFAULT
 
 
-def _model_call_slot(job_id: UUID, actor: str, offer_id: str | None) -> contextlib.AbstractAsyncContextManager[None]:
-    """The shared slot ``_work`` holds for its model call, at ``_slot_priority``; only an ``OFFER`` waiter is keyed."""
+@contextlib.asynccontextmanager
+async def _model_call_slot(
+    job_id: UUID, actor: str, motif_id: str, offer_id: str | None, kind: ModelCallKind
+) -> AsyncIterator[None]:
+    """The shared slot ``_work`` holds for its model call, at ``_slot_priority``; only an ``OFFER`` waiter is keyed.
+
+    A non-offer job that asks while the restricted cap is full is deferred by
+    the offer reserve (#916), and logs ``invention_job_deferred`` at INFO once,
+    at ask time, whether or not a slot is free: a free slot then idles for an
+    offer. Nothing is lost, so there is no ``activity_log`` row. A job that
+    asks while restricted room exists is not logged, even if it is admitted
+    late.
+    """
     priority = _slot_priority(actor, offer_id)
-    return model_call_semaphore().slot(priority, key=job_id if priority is SlotPriority.OFFER else None)
+    semaphore = model_call_semaphore()
+    if semaphore.blocked_by_reserve(priority):
+        LOGGER.info(
+            INVENTION_JOB_DEFERRED_EVENT,
+            extra={
+                **get_logging_context(),
+                "job_id": str(job_id),
+                "actor": actor,
+                "motif_id": motif_id,
+                "kind": kind.value,
+                "reason": INVENTION_JOB_DEFERRED_REASON,
+                "reserved": semaphore.reserved_for_offers,
+                "held": semaphore.restricted_held,
+            },
+        )
+    async with semaphore.slot(priority, key=job_id if priority is SlotPriority.OFFER else None):
+        yield
 
 
 async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient | None, claim: dict[str, str]) -> None:
@@ -883,16 +917,17 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     prompt, prompt_hash = await _stamp_prompt(session, job_id, crossing, parent, teacher_text)
 
     client = model_client or default_model_client()
-    client_kind = classify_client_kind(client)
+    # One derivation for the provenance row and the slot's deferral log (#916).
+    kind = _job_kind(parent_skill_id, teacher_persona_id, offer_id)
     recorder = RecordingModelClient(
         client,
         # ``model``/``base_url`` are passed unconditionally and nulled by
         # ``CallProvenance`` for anything but a live client, so the "an endpoint
         # only appears on a real capture" rule has one home rather than two.
         CallProvenance(
-            kind=_job_kind(parent_skill_id, teacher_persona_id, offer_id),
+            kind=kind,
             job_id=job_id,
-            client_kind=client_kind,
+            client_kind=classify_client_kind(client),
             motif_id=motif_id,
             event_ids=crossing.event_ids,
             prompt_hash=prompt_hash,
@@ -900,7 +935,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             base_url=settings.oracle_model_base_url,
         ),
     )
-    async with _model_call_slot(job_id, actor, offer_id):
+    async with _model_call_slot(job_id, actor, motif_id, offer_id, kind):
         if await _retired_while_waiting(session, job_id, offer_id=offer_id, actor=actor, motif_id=motif_id):
             return
         offer_progress.progress.thinking(job_id)
