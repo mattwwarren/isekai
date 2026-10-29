@@ -5,7 +5,12 @@ extends GdUnitTestSuite
 # are the same build behind a flag).
 
 
+func before_test() -> void:
+	GameBootstrap.forget_join_answer()
+
+
 func after_test() -> void:
+	GameBootstrap.forget_join_answer()
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -282,3 +287,52 @@ func test_the_parser_does_not_clamp_the_level_up_wait() -> void:
 
 	assert_int(short[GameBootstrap.LEVEL_UP_WAIT_S_KEY]).is_equal(5)
 	assert_int(long[GameBootstrap.LEVEL_UP_WAIT_S_KEY]).is_equal(99999)
+
+
+func test_the_join_screen_is_armed_only_for_an_interactive_launch() -> void:
+	var no_args := PackedStringArray()
+
+	assert_bool(GameBootstrap.join_screen_armed(no_args, "", false, false, "x11")).is_true()
+	assert_bool(GameBootstrap.join_screen_armed(no_args, "", false, false, "android")).is_true()
+
+
+func test_the_join_screen_is_never_armed_for_a_scripted_or_headless_launch() -> void:
+	var no_args := PackedStringArray()
+	var with_args := PackedStringArray(["--server"])
+
+	assert_bool(GameBootstrap.join_screen_armed(with_args, "", false, false, "x11")).is_false()
+	(
+		assert_bool(GameBootstrap.join_screen_armed(no_args, "192.168.1.50", false, false, "x11"))
+		. is_false()
+	)
+	assert_bool(GameBootstrap.join_screen_armed(no_args, "", true, false, "x11")).is_false()
+	assert_bool(GameBootstrap.join_screen_armed(no_args, "", false, true, "x11")).is_false()
+	assert_bool(GameBootstrap.join_screen_armed(no_args, "", false, false, "headless")).is_false()
+
+
+func test_no_join_answer_is_held_until_the_screen_gives_one() -> void:
+	assert_bool(GameBootstrap.join_answered).is_false()
+	assert_int(GameBootstrap.join_answer.size()).is_equal(0)
+
+
+func test_a_held_empty_answer_is_an_answer_and_is_not_the_unanswered_state() -> void:
+	GameBootstrap.hold_join_answer(PackedStringArray())
+
+	assert_bool(GameBootstrap.join_answered).is_true()
+	assert_int(GameBootstrap.join_answer.size()).is_equal(0)
+
+
+func test_a_held_answer_keeps_the_exact_arguments() -> void:
+	GameBootstrap.hold_join_answer(PackedStringArray(["--connect=10.0.0.7:9000"]))
+
+	assert_bool(GameBootstrap.join_answered).is_true()
+	assert_array(Array(GameBootstrap.join_answer)).is_equal(["--connect=10.0.0.7:9000"])
+
+
+func test_forgetting_the_answer_returns_to_unanswered() -> void:
+	GameBootstrap.hold_join_answer(PackedStringArray())
+
+	GameBootstrap.forget_join_answer()
+
+	assert_bool(GameBootstrap.join_answered).is_false()
+	assert_int(GameBootstrap.join_answer.size()).is_equal(0)
