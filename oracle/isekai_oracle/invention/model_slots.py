@@ -1,12 +1,15 @@
-"""The shared model-call slots, handed out by priority rather than by arrival (#656).
+"""The shared model-call slots, handed out by priority rather than by arrival (#656), some held for offers (#916).
 
 Every model call in the oracle -- invention, offers, mining, persona lines,
 floor names, the account, rotation moves, backfill, taunts, conversation --
 takes one of ``invention.service.MAX_INVENTION_JOBS_IN_FLIGHT`` slots before it
 reaches the model. A plain ``asyncio.Semaphore`` admits its waiters first in,
 first out, so a level-up offer the player is watching queued behind whatever
-background work arrived first. This gate only changes *who gets the next free
-slot*: it never adds a slot and never takes one back.
+background work arrived first. This gate changes *who gets the next free
+slot*, and holds ``ORACLE_OFFER_RESERVED_SLOTS`` of them (default 1, clamped to
+the slot count minus 1) back for live offer candidates, so a pair of non-offer
+calls already inside the model can no longer keep an offer out for a whole
+call. It never adds a slot and never takes one back.
 """
 
 from __future__ import annotations
@@ -28,9 +31,9 @@ class SlotPriority(IntEnum):
 
     ``OFFER`` is a player's level-up offer candidate. ``DEFAULT`` is every other
     model call (mining, persona, account, a player's own invention, ...), which
-    ages: past the window it outranks live offers. ``BACKGROUND`` is non-player
-    invention work (#860), which never ages, so a live offer always beats it
-    however long it has waited.
+    ages: past the window it outranks live offers for an unreserved slot.
+    ``BACKGROUND`` is non-player invention work (#860), which never ages, so a
+    live offer always beats it however long it has waited.
     """
 
     OFFER = 0
@@ -41,6 +44,17 @@ class SlotPriority(IntEnum):
 _RANK_AGED_DEFAULT = 0
 _RANK_LIVE_OFFER = 1
 _RANK_DEFAULT = 2
+
+
+def effective_reserve(requested: int, slots: int) -> int:
+    """The reserve a gate of ``slots`` enforces for a requested ``ORACLE_OFFER_RESERVED_SLOTS``: 0 to ``slots - 1``.
+
+    The one clamp, shared by ``PrioritySemaphore`` and the startup line, so the
+    logged reserve cannot drift from the enforced one. At least one slot always
+    stays open to non-offer work. ``int()`` makes it total over a ``MagicMock``
+    settings object, as a lifespan test patches in (``int(MagicMock())`` is 1).
+    """
+    return max(0, min(int(requested), slots - 1))
 
 
 @dataclass(eq=False)
@@ -56,21 +70,45 @@ class _Waiter:
 
     ``BACKGROUND`` and ``OFFER`` waiters never age (#860).
     """
+    granted_live: bool = False
+    """Set at hand-over: True when the slot was granted as a live offer, outside the restricted count (#916)."""
 
 
 class PrioritySemaphore:
-    """A counting semaphore whose next free slot goes to the best-ranked waiter.
+    """A counting semaphore whose next free slot goes to the best-ranked eligible waiter.
 
-    Reorder only. There is no reserved slot for offers and no preemption: a
-    held slot is released only by its holder. An offer candidate waits for the
-    calls already in flight to free a slot, and, while default waiters that have
-    waited at least the window are queued, behind those too, because an aged
-    default waiter outranks a live offer. A call is not preempted and holds its
-    slot across ``complete_with_provenance``'s retries, so one call can outlast
-    the offer window (``ORACLE_OFFER_DEADLINE_S``, default 55 s). The
-    offer-first guarantee holds only against default waiters younger than the
-    window, and against ``BACKGROUND`` waiters (non-player invention work,
-    #860) of any age: those never age into rank 0.
+    Reorder plus one reservation (#916), and no preemption: a held slot is
+    released only by its holder. ``reserved_for_offers`` slots (the setting
+    ``ORACLE_OFFER_RESERVED_SLOTS``, default 1, clamped by
+    ``effective_reserve`` to ``slots - 1``) are held back for live offers.
+    Every other waiter is *restricted*: a ``DEFAULT`` waiter (aged or not), a
+    ``BACKGROUND`` one, and an ``OFFER`` waiter that was demoted or has waited
+    the window. Restricted holders hold at most ``slots - reserved_for_offers``
+    slots at once. A free slot beyond that cap goes only to a live offer, and
+    idles otherwise: the gate is not work-conserving, on purpose, because with
+    no preemption a slot handed to non-offer work cannot be had back for an
+    offer until its call ends. With 2 slots and the default reserve, non-offer
+    work runs one call at a time even when no offer is pending, and a live
+    offer takes the other slot at once.
+
+    The class a slot was granted in, live or restricted, is decided once, at
+    hand-over, and ``acquire`` returns it (True for a live offer). A holder
+    that was granted a live-offer slot must release it with
+    ``release(offer=True)``; ``slot()`` does that. A bare ``release()`` books a
+    restricted slot, which is what ``__aexit__`` holders (always ``DEFAULT``)
+    and every production caller hold. A holder whose window lapses while it
+    holds keeps its class. A caller must never acquire a second restricted
+    slot while holding one: with the default reserve on 2 slots that
+    deadlocks even though a slot is free. No production caller nests today.
+
+    An offer candidate still waits for another offer's call already in flight
+    (offer-versus-offer contention is not this gate's), and a call is not
+    preempted and holds its slot across ``complete_with_provenance``'s retries,
+    so one call can outlast the offer window (``ORACLE_OFFER_DEADLINE_S``,
+    default 55 s). For an unreserved slot an aged default waiter still
+    outranks a live offer (#656), so a stream of offers cannot starve default
+    work; it never takes a reserved slot. With ``reserved_for_offers=0`` the
+    gate is the old reorder-only one exactly.
 
     The window is how long an offer waiter outranks default work, and how long
     default work waits before it outranks fresh offers. It is the same setting
@@ -86,18 +124,19 @@ class PrioritySemaphore:
 
     A waiter's rank is read when a slot frees, from a monotonic clock stamped
     at enqueue, against ``offer_window_s`` as it stands at that moment. Lowest
-    rank wins; ties go to the earlier arrival:
+    rank wins among the eligible; ties go to the earlier arrival:
 
     - 0, aged: a native ``DEFAULT`` waiter that has waited at least the window.
       Without this, a stream of fresh offers could hold mining, persona or
       account work indefinitely, because the game re-arms an offer on every XP
-      gain after an ``exhausted`` answer.
+      gain after an ``exhausted`` answer. Restricted.
     - 1, live offer: an ``OFFER`` waiter that has waited less than the window
-      and has not been demoted.
+      and has not been demoted. The only rank eligible for a reserved slot.
     - 2, default: a fresh ``DEFAULT`` waiter, every ``BACKGROUND`` waiter
       whatever its age, and an ``OFFER`` waiter that has waited the window or
       was demoted. A demoted offer keeps its arrival order, and a
       ``BACKGROUND`` waiter ties with a fresh ``DEFAULT`` one by arrival.
+      Restricted.
 
     ``demote(keys)`` drops matching offer waiters to rank 2 at once, for an
     offer that was answered or retired: its candidates no longer have anyone
@@ -110,6 +149,9 @@ class PrioritySemaphore:
     hand-over, never captured at construction, so a test can shrink it. Only
     its default is resolved at construction, once, from
     ``settings.oracle_offer_deadline_s``; an explicit ``offer_window_s`` wins.
+    The reserve is resolved the same way, once, from
+    ``settings.oracle_offer_reserved_slots``; an explicit
+    ``reserved_for_offers`` wins.
 
     Waiters sit in a plain list scanned with ``min`` at each hand-over rather
     than in a heap: a waiter's rank changes with time, so a heap's order would
@@ -124,17 +166,32 @@ class PrioritySemaphore:
         *,
         offer_window_s: float | None = None,
         clock: Callable[[], float] = time.monotonic,
+        reserved_for_offers: int | None = None,
     ) -> None:
         if slots < 1:
             msg = f"a semaphore needs at least one slot, not {slots}"
             raise ValueError(msg)
         self.offer_window_s: float = settings.oracle_offer_deadline_s if offer_window_s is None else offer_window_s
+        requested = settings.oracle_offer_reserved_slots if reserved_for_offers is None else reserved_for_offers
+        self._slots = slots
+        self._reserved = effective_reserve(requested, slots)
         self._free = slots
+        self._held_restricted = 0
         # D-WALL: a waiter's age bounds a wait on a downstream round trip (the
         # model call holding the slot), so it is measured on the wall clock.
         self._clock = clock
         self._waiters: list[_Waiter] = []
         self._seq = itertools.count()
+
+    @property
+    def reserved_for_offers(self) -> int:
+        """The slots held back for live offers, after ``effective_reserve``'s clamp."""
+        return self._reserved
+
+    @property
+    def restricted_held(self) -> int:
+        """Slots held now by restricted (non-live-offer) holders; at most ``slots - reserved_for_offers``."""
+        return self._held_restricted
 
     @property
     def waiting(self) -> int:
@@ -155,11 +212,29 @@ class PrioritySemaphore:
         offers = sum(1 for waiter in live if self._rank(waiter, now) == _RANK_LIVE_OFFER)
         return offers if priority is SlotPriority.OFFER else len(live) - offers
 
-    async def acquire(self, priority: SlotPriority = SlotPriority.DEFAULT, *, key: Hashable | None = None) -> None:
-        """Take a slot, waiting for a release if none is free or someone is already queued."""
-        if self._free > 0 and not self._has_blocked_waiter():
-            self._free -= 1
-            return
+    def blocked_by_reserve(self, priority: SlotPriority) -> bool:
+        """Whether a waiter asking at ``priority`` now would be held back by the reserve (#916).
+
+        True for any priority but ``OFFER`` while the restricted cap is full,
+        whether or not a slot is free: a free slot then idles for an offer, and
+        one held by a live offer goes back to an offer when it frees. Always
+        False with no reserve. Read at ask time; a waiter that asked while
+        restricted room existed and was admitted late is not reported.
+        """
+        return (
+            priority is not SlotPriority.OFFER
+            and self._reserved > 0
+            and self._held_restricted >= self._slots - self._reserved
+        )
+
+    async def acquire(self, priority: SlotPriority = SlotPriority.DEFAULT, *, key: Hashable | None = None) -> bool:
+        """Take a slot, waiting until a hand-over admits this waiter. Returns True when granted as a live offer.
+
+        The waiter always queues and the hand-over runs at once, so a slot
+        free for this waiter is taken with no suspension. There is no fast
+        path: a free reserved slot with restricted waiters blocked is a legal
+        state now, and only the hand-over knows who may take it.
+        """
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         waiter = _Waiter(
             future=future,
@@ -170,28 +245,51 @@ class PrioritySemaphore:
             aging=priority is SlotPriority.DEFAULT,
         )
         self._waiters.append(waiter)
+        self._dispatch()
         try:
             await future
         except asyncio.CancelledError:
-            # A cancelled future is ``done()`` too. Only a future ``release``
+            # A cancelled future is ``done()`` too. Only a future the hand-over
             # actually resolved holds a slot (and was already popped), so only
-            # that one gives it back; returning one for a cancelled future would
-            # admit a waiter the capacity does not have room for.
+            # that one gives it back, in the class it was granted in; returning
+            # one for a cancelled future would admit a waiter the capacity does
+            # not have room for.
             if future.done() and not future.cancelled():
-                self.release()
+                self.release(offer=waiter.granted_live)
             elif waiter in self._waiters:
                 self._waiters.remove(waiter)
             raise
+        return waiter.granted_live
 
-    def release(self) -> None:
-        """Give a slot back, handing it straight to the best-ranked blocked waiter if there is one."""
+    def release(self, offer: bool = False) -> None:
+        """Give a slot back and hand it straight to the best-ranked eligible waiter if there is one.
+
+        ``offer`` is the class ``acquire`` returned. The restricted count is
+        lowered only while it is positive, so a bare ``release()`` after a
+        live-offer acquire (a caller bug) cannot drive it below zero.
+        """
         self._free += 1
+        if not offer and self._held_restricted > 0:
+            self._held_restricted -= 1
+        self._dispatch()
+
+    def _dispatch(self) -> None:
+        """Hand free slots to eligible waiters: anyone while restricted room exists, else only a live offer."""
         self._waiters = [waiter for waiter in self._waiters if not waiter.future.done()]
         while self._free > 0 and self._waiters:
             now = self._clock()
-            chosen = min(self._waiters, key=lambda waiter: (self._rank(waiter, now), waiter.seq))
+            # Recomputed per iteration: a restricted grant just now may have used the last room.
+            room = self._held_restricted < self._slots - self._reserved
+            ranked = [(self._rank(waiter, now), waiter) for waiter in self._waiters]
+            eligible = ranked if room else [(rank, waiter) for rank, waiter in ranked if rank == _RANK_LIVE_OFFER]
+            if not eligible:
+                break
+            rank, chosen = min(eligible, key=lambda pair: (pair[0], pair[1].seq))
             self._waiters.remove(chosen)
             self._free -= 1
+            chosen.granted_live = rank == _RANK_LIVE_OFFER
+            if not chosen.granted_live:
+                self._held_restricted += 1
             chosen.future.set_result(None)
 
     def demote(self, keys: Iterable[Hashable]) -> int:
@@ -211,12 +309,12 @@ class PrioritySemaphore:
     async def slot(
         self, priority: SlotPriority = SlotPriority.DEFAULT, key: Hashable | None = None
     ) -> AsyncIterator[None]:
-        """Hold one slot for the body of an ``async with``, admitted at ``priority``."""
-        await self.acquire(priority, key=key)
+        """Hold one slot for the body of an ``async with``, admitted at ``priority``, released in its own class."""
+        offer = await self.acquire(priority, key=key)
         try:
             yield
         finally:
-            self.release()
+            self.release(offer=offer)
 
     async def __aenter__(self) -> None:
         await self.acquire()
@@ -228,9 +326,6 @@ class PrioritySemaphore:
         traceback: TracebackType | None,
     ) -> None:
         self.release()
-
-    def _has_blocked_waiter(self) -> bool:
-        return any(not waiter.future.done() for waiter in self._waiters)
 
     def _rank(self, waiter: _Waiter, now: float) -> int:
         window = self.offer_window_s
