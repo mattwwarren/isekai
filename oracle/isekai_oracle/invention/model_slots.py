@@ -64,6 +64,7 @@ class SlotGrant:
 
 
 _DEFAULT_SLOT_GRANTS: ContextVar[tuple[SlotGrant, ...]] = ContextVar("default_slot_grants", default=())
+_DIRECT_SLOT_GRANTS: ContextVar[tuple[SlotGrant, ...]] = ContextVar("direct_slot_grants", default=())
 
 
 def effective_reserve(requested: int, slots: int) -> int:
@@ -280,15 +281,30 @@ class PrioritySemaphore:
             elif waiter in self._waiters:
                 self._waiters.remove(waiter)
             raise
-        return cast(SlotGrant, waiter.grant)
+        grant = cast(SlotGrant, waiter.grant)
+        _DIRECT_SLOT_GRANTS.set((*_DIRECT_SLOT_GRANTS.get(), grant))
+        return grant
 
-    def release(self, grant: SlotGrant) -> None:
+    def release(self, grant: SlotGrant | None = None) -> None:
         """Give a slot back and hand it straight to the best-ranked eligible waiter if there is one.
 
         ``grant`` must be the live token returned by this semaphore's ``acquire``
-        for the slot being returned. Foreign and reused tokens are rejected so a
-        release cannot silently decrement another holder's restricted accounting.
+        for the slot being returned. For compatibility with existing direct
+        acquire/release consumers, a bare release returns the most recent
+        restricted grant acquired in this task. Live-offer grants must always be
+        returned explicitly so a release cannot silently decrement restricted
+        accounting for the wrong class.
         """
+        if grant is None:
+            grants = _DIRECT_SLOT_GRANTS.get()
+            grant = next((candidate for candidate in reversed(grants) if candidate._owner is self), None)
+            if grant is None or grant.is_live:
+                raise TypeError
+            _DIRECT_SLOT_GRANTS.set(tuple(candidate for candidate in grants if candidate is not grant))
+        else:
+            grants = _DIRECT_SLOT_GRANTS.get()
+            if grant in grants:
+                _DIRECT_SLOT_GRANTS.set(tuple(candidate for candidate in grants if candidate is not grant))
         if not isinstance(grant, SlotGrant) or grant._owner is not self or grant not in self._grants:
             raise ValueError
         if not grant.is_live and self._held_restricted <= 0:
