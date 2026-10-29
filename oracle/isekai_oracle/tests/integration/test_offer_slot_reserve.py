@@ -214,7 +214,9 @@ class TestOfferSlotReserve:
             await _one_holder(clients, semaphore)
             await track_motif(session, player_b, motifs[0], 9.0)
             await track_motif(session, player_b, motifs[1], 8.0)
-            await offer_service.request_offer(session, actor=player_b, level=4, offer_id="offer:retire", prefetch=False)
+            await offer_service.request_offer(
+                session, actor=player_b, level=4, offer_id="offer:retire", prefetch=False
+            )
             await asyncio.wait_for(offer_client.entered.wait(), timeout=GATE_TIMEOUT_S)
             await _wait_until(lambda: semaphore.waiting_at(SlotPriority.OFFER) == 1)
 

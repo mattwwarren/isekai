@@ -273,7 +273,9 @@ class TestOfferReservedSlots:
         assert Settings.model_fields[self.FIELD].alias == self.ENV
 
     @pytest.mark.parametrize("value", [0, 1, 3])
-    def test_it_is_read_from_its_env_var_and_zero_is_allowed(self, monkeypatch: pytest.MonkeyPatch, value: int) -> None:
+    def test_it_is_read_from_its_env_var_and_zero_is_allowed(
+        self, monkeypatch: pytest.MonkeyPatch, value: int
+    ) -> None:
         monkeypatch.setenv(self.ENV, str(value))
 
         assert Settings().oracle_offer_reserved_slots == value

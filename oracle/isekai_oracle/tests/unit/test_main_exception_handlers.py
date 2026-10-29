@@ -216,7 +216,9 @@ async def _lifespan_records(**settings_values: object) -> list[logging.LogRecord
 def _the_reserve_line(records: list[logging.LogRecord]) -> tuple[int, logging.LogRecord]:
     """The one startup record naming ``ORACLE_OFFER_RESERVED_SLOTS=`` (#916), with its index."""
     matches = [
-        (index, record) for index, record in enumerate(records) if "ORACLE_OFFER_RESERVED_SLOTS=" in record.getMessage()
+        (index, record)
+        for index, record in enumerate(records)
+        if "ORACLE_OFFER_RESERVED_SLOTS=" in record.getMessage()
     ]
     assert len(matches) == 1, [record.getMessage() for _, record in matches]
     return matches[0]
