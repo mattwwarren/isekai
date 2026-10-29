@@ -181,6 +181,7 @@ func press_key(key: String) -> void:
 	_entry.deselect()
 	_entry.text = apply_key(_entry.text, key)
 	_entry.caret_column = _entry.text.length()
+	_entry.text_changed.emit(_entry.text)
 
 
 func _panel_size() -> Vector2:
