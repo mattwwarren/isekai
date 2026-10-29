@@ -28,6 +28,10 @@ const _MAX_PHYSICS_TICKS := 6000
 const _FLOOR := 2
 const _CEILING := 100.0
 const _HURT_HP := 40.0
+## The stall that stages a physics catch-up burst (after `test_dodge_trail.gd`),
+## applied only while the body is near the checkpoint, so the case stays short.
+const _BURST_STALL_MS := 120
+const _BURST_WINDOW_PX := 160.0
 
 var _arena: Arena
 var _player: PlayerActor
@@ -123,6 +127,15 @@ func test_meditation_still_precedes_the_stairs_when_it_is_the_last_floor_to_clea
 ## trigger that polls the overlap -- so a body that is already on the checkpoint
 ## when the floor clears has to leave and come back before anything happens.
 func test_a_body_already_standing_on_the_checkpoint_steps_off_and_back() -> void:
+	await _assert_a_body_on_the_checkpoint_steps_off_and_back(false)
+
+
+func test_a_body_already_standing_on_the_checkpoint_steps_off_and_back_under_catch_up_bursts(
+) -> void:
+	await _assert_a_body_on_the_checkpoint_steps_off_and_back(true)
+
+
+func _assert_a_body_on_the_checkpoint_steps_off_and_back(stall_near_checkpoint: bool) -> void:
 	_stand_on_floor(false)
 	var checkpoint := FloorFixtures.find_checkpoint(_arena)
 	assert_object(checkpoint).is_not_null()
@@ -138,7 +151,7 @@ func test_a_body_already_standing_on_the_checkpoint_steps_off_and_back() -> void
 	assert_bool(_arena.evaluate_floor_clear()).is_true()
 	_start_bot(_FLOOR, 5)
 
-	await _run_until(func() -> bool: return not _meditations.is_empty())
+	await _run_until(func() -> bool: return not _meditations.is_empty(), stall_near_checkpoint)
 
 	assert_int(_meditations.size()).is_equal(1)
 	(
@@ -256,14 +269,28 @@ func _start_bot(meditate_floor: int, floors_to_clear: int) -> void:
 	add_child(_bot)
 
 
-## Ticks until `done` or the bot gives up, recording on each tick whether the body
-## stood clear of the checkpoint.
-func _run_until(done: Callable) -> void:
+## Ticks until `done` or the bot gives up. Whether the body stood clear of the
+## checkpoint is read on every physics tick, off `physics_frame`, not once per
+## iteration: the step-off window is a handful of ticks, and an iteration can
+## carry a catch-up burst of up to `max_physics_steps_per_frame` (8) of them.
+func _run_until(done: Callable, stall_near_checkpoint := false) -> void:
+	get_tree().physics_frame.connect(_note_clear_of_checkpoint)
 	for _tick in _MAX_PHYSICS_TICKS:
+		if stall_near_checkpoint:
+			var near := FloorFixtures.find_checkpoint(_arena)
+			if (
+				near != null
+				and _player.global_position.distance_to(near.global_position) <= _BURST_WINDOW_PX
+			):
+				OS.delay_msec(_BURST_STALL_MS)
 		await get_tree().physics_frame
 		await get_tree().process_frame
-		var checkpoint := FloorFixtures.find_checkpoint(_arena)
-		if checkpoint != null and not checkpoint.overlaps_body(_player):
-			_saw_clear_of_checkpoint = true
 		if done.call() or _bot._finished:
-			return
+			break
+	get_tree().physics_frame.disconnect(_note_clear_of_checkpoint)
+
+
+func _note_clear_of_checkpoint() -> void:
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
+	if checkpoint != null and not checkpoint.overlaps_body(_player):
+		_saw_clear_of_checkpoint = true

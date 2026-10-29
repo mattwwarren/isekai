@@ -5,7 +5,10 @@ extends GdUnitTestSuite
 # So every case drives `VerbController.resolve()` the way the rest of the suites
 # do and then reads the visual state back, rather than pinning a tween's
 # intermediate values — the only timing assertions are on wall-clock deadlines,
-# which are back-dated rather than waited out.
+# which are back-dated rather than waited out. A tween is never awaited on its
+# `finished` signal (it fires once, and a tween that ended before the case
+# looked never fires it again): `_run_tween_out` steps it to its end on its own
+# clock, within a bound.
 #
 # R4 draws the line these cases police: a landed strike whitens the body and
 # lurches it away from the attacker; a landed social verb flashes the will bar
@@ -13,6 +16,10 @@ extends GdUnitTestSuite
 
 const _STRIKE_SHAPE := "sweep"
 const _POSITION_EPSILON := 0.5
+## The bound on `_run_tween_out`: 200 steps of 50ms is ten seconds of tween time
+## against a longest real tween of about 0.3s (the knockback's 60 + 80 + 160 ms).
+const _MAX_TWEEN_STEPS := 200
+const _TWEEN_STEP_S := 0.05
 
 var _player: PlayerActor
 var _enemy: EnemySquare
@@ -82,7 +89,11 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 		. is_true()
 	)
 
-	await component.offset_tween.finished
+	(
+		assert_bool(_run_tween_out(component.offset_tween))
+		. override_failure_message("the knockback tween never reached its end")
+		. is_true()
+	)
 	(
 		assert_float(_visual_offset_of(_player).position.x)
 		. override_failure_message(
@@ -149,7 +160,11 @@ func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
 
 	# The waveform's whole point is that it ends where it started: a square that
 	# was talked at should not have drifted across the floor by the end of it.
-	await component.offset_tween.finished
+	(
+		assert_bool(_run_tween_out(component.offset_tween))
+		. override_failure_message("the shiver tween never reached its end")
+		. is_true()
+	)
 	(
 		assert_float(_visual_offset_of(_enemy).position.x)
 		. override_failure_message("the shiver has to settle at exactly zero net displacement")
@@ -328,6 +343,51 @@ func test_the_knockback_lurch_waits_out_the_hit_stop_freeze() -> void:
 		. override_failure_message("the lurch has to reach its full peak once the picture is back")
 		. is_equal_approx(params.strike.knockback_px, 0.05)
 	)
+
+
+## A `Tween.finished` that already fired never fires again, so a case that awaits
+## it on a tween which ended before the case looked waits out gdUnit4's whole case
+## timeout. The helper has to treat an ended tween as done.
+func test_a_shiver_that_was_over_before_the_case_looked_still_settles_at_zero() -> void:
+	_player.verb_controller.resolve("intimidate", {"target": _enemy})
+	var component := _enemy.hit_feedback_component
+	component._process(0.0)
+	var tween := component.offset_tween
+	assert_object(tween).is_not_null()
+	tween.pause()
+	tween.custom_step(10.0)
+
+	(
+		assert_bool(_run_tween_out(tween))
+		. override_failure_message("a tween that had already ended counts as run out")
+		. is_true()
+	)
+	assert_float(_visual_offset_of(_enemy).position.x).is_equal_approx(0.0, 0.001)
+
+
+func test_running_a_tween_out_finishes_one_that_is_mid_flight() -> void:
+	var node: Node2D = auto_free(Node2D.new())
+	add_child(node)
+	var tween := node.create_tween()
+	tween.tween_property(node, "position:x", 12.0, 0.3)
+
+	assert_bool(_run_tween_out(tween)).is_true()
+	assert_float(node.position.x).is_equal_approx(12.0, 0.001)
+
+
+func test_running_a_tween_out_gives_up_on_a_tween_that_never_ends() -> void:
+	var node: Node2D = auto_free(Node2D.new())
+	add_child(node)
+	var tween := node.create_tween()
+	tween.set_loops(0)
+	tween.tween_property(node, "position:x", 12.0, 0.3)
+
+	(
+		assert_bool(_run_tween_out(tween))
+		. override_failure_message("a tween with no end has to be given up on, not waited for")
+		. is_false()
+	)
+	tween.kill()
 
 
 func test_two_hits_in_one_frame_each_flash_and_number_but_hit_stop_arms_once() -> void:
@@ -651,14 +711,28 @@ func _spawn_quiet_enemy(actor_id: String, offset: Vector2) -> EnemySquare:
 
 ## The component diffs hp/will in its own `_process`, which runs after the parent
 ## Actor's — so a hit landed between frames is detected on the next tick and
-## drawn on the one after it. A third frame is slack, not signal: the strike
-## case now awaits a real knockback tween to completion before the suite
-## reaches the will-hit case, and that real wait left the will profile's 60ms
-## flash margin too thin to survive on exactly two frames.
+## drawn on the one after it. A third frame is slack, not signal: it keeps the
+## 60ms flash-margin assertions off the edge of exactly two frames. It does not
+## advance a tween to its end; `_run_tween_out` does that.
 func _settle() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	await get_tree().process_frame
+
+
+## Steps `tween` to its end on its own clock, paused, so how long a frame took is
+## not part of the answer, and says whether it got there within the bound. A
+## `Tween.finished` that already fired never fires again, so awaiting it on a
+## tween that ended before the case looked would wait out the case timeout. A
+## tween that is gone counts as run out. No wall-clock wait, no retry.
+func _run_tween_out(tween: Tween) -> bool:
+	if tween == null or not tween.is_valid():
+		return true
+	tween.pause()
+	for _step in _MAX_TWEEN_STEPS:
+		if not tween.custom_step(_TWEEN_STEP_S):
+			return true
+	return false
 
 
 func _feedback_params() -> FeedbackParams:

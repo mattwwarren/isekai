@@ -69,6 +69,36 @@ func test_spawn_counts_are_honoured_per_entry() -> void:
 		)
 
 
+## Offline loads are synchronous, so three of them back to back are one burst
+## inside one iteration of a test loop, the way a physics catch-up can deliver
+## them. A sample of `floor_index` taken after the burst sees the last floor
+## only; the recorder hears each one.
+func test_the_floor_recorder_hears_every_load_of_a_burst_that_a_sample_would_miss() -> void:
+	_arena.run_state.start_run(1)
+	_arena.floor_loader.configure("", "world-1", "", 1)
+	var loaded := FloorFixtures.record_floor_loads(_arena)
+
+	_arena.floor_loader.load_floor(1)
+	_arena.floor_loader.load_floor(0)
+	_arena.floor_loader.load_floor(1)
+	await get_tree().process_frame
+
+	assert_array(loaded).is_equal([1, 0, 1])
+	assert_array([_arena.floor_index]).is_equal([1])
+
+
+func test_the_floor_recorder_ignores_a_load_that_was_refused() -> void:
+	_arena.run_state.start_run(1)
+	_arena.floor_loader.configure("", "world-1", "", 1)
+	var loaded := FloorFixtures.record_floor_loads(_arena)
+
+	_arena.floor_loader.load_floor(1)
+	_arena.floor_loader.load_floor(-1)
+	await get_tree().process_frame
+
+	assert_array(loaded).is_equal([1])
+
+
 func _actor_count() -> int:
 	var total := 0
 	for child in _arena.actors.get_children():
