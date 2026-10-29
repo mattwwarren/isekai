@@ -592,6 +592,34 @@ def shape_effects_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "shape_effects", True)
 
 
+@pytest.fixture(autouse=True)
+def offer_slot_reserve_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No model-call slot is held back for offers unless a test opts in (#916).
+
+    The shipped default reserves one of the two shared slots for level-up
+    offer candidates, so non-offer work holds at most one. Many suites park
+    two mining, invention or generation jobs on both slots to queue work
+    behind a full cap; with the reserve on, the second of those would never
+    enter. ``typed_effects_off``'s reason applies too: ``settings`` reads the
+    process environment and a local ``.env``, so a developer's
+    ``ORACLE_OFFER_RESERVED_SLOTS`` would otherwise move the arithmetic. The
+    shipped default itself is asserted by ``test_config.py``. A test that
+    wants the reserve requests ``offer_slot_reserve_on``. The pin is read when
+    ``model_call_semaphore()`` builds its gate, once per event loop, so it
+    holds for every per-test loop.
+    """
+    monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 0)
+
+
+@pytest.fixture
+def offer_slot_reserve_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold one model-call slot back for level-up offer candidates for one test: the shipped default (#916).
+
+    Requested explicitly, so it instantiates after the autouse ``offer_slot_reserve_off`` pin and wins over it.
+    """
+    monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
+
+
 class TestAuthMiddleware(BaseHTTPMiddleware):
     """Test middleware that injects a test user and tenant context into all requests.
 

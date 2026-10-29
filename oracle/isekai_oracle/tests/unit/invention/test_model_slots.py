@@ -1,29 +1,38 @@
 """The shared model-call gate's ordering, by itself, with no database (#656).
 
-``PrioritySemaphore`` only reorders who gets the next free slot: it never adds
-one and never takes one back. So what is pinned here is the hand-over -- which
-waiter a ``release()`` admits, and when -- and the cancel paths that must not
-leak or over-admit a slot. The aging window runs on ``FakeClock``, so no test
-sleeps for it or races a loaded runner on it.
+``PrioritySemaphore`` reorders who gets the next free slot and, since #916,
+holds ``reserved_for_offers`` slots back for live offer candidates: it never
+adds a slot and never takes one back. So what is pinned here is the hand-over
+-- which waiter a ``release()`` admits, and when -- the reserve's bookkeeping,
+and the cancel paths that must not leak or over-admit a slot. The aging window
+runs on ``FakeClock``, so no test sleeps for it or races a loaded runner on it.
+Every test outside ``TestReservedForOffers`` and ``TestReleaseAccounting``
+runs with the reserve the autouse ``offer_slot_reserve_off`` pin sets, 0.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Hashable
+from unittest.mock import MagicMock
 
 import pytest
 
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
+from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority, effective_reserve
 from isekai_oracle.tests.helpers.invention import FakeClock, _wait_until
 
 WINDOW_S = 10.0
 
 
-def _gate(slots: int = 1, clock: FakeClock | None = None) -> PrioritySemaphore:
-    return PrioritySemaphore(slots, offer_window_s=WINDOW_S, clock=clock if clock is not None else FakeClock())
+def _gate(slots: int = 1, clock: FakeClock | None = None, reserved_for_offers: int | None = None) -> PrioritySemaphore:
+    return PrioritySemaphore(
+        slots,
+        offer_window_s=WINDOW_S,
+        clock=clock if clock is not None else FakeClock(),
+        reserved_for_offers=reserved_for_offers,
+    )
 
 
 async def _queue(
@@ -439,3 +448,297 @@ class TestBackground:
             await _hand_over(sem, admitted)
 
         assert admitted == ["background-1", "default", "background-2"]
+
+
+async def _take(sem: PrioritySemaphore, priority: SlotPriority = SlotPriority.DEFAULT) -> bool:
+    """Acquire a slot that must be granted at once, returning the class ``acquire`` booked it in."""
+    return await asyncio.wait_for(sem.acquire(priority), timeout=1.0)
+
+
+class TestReservedForOffers:
+    """One slot held back for live offer candidates: non-offer work holds at most ``slots - reserved`` (#916)."""
+
+    @pytest.mark.asyncio
+    async def test_a_second_default_stays_blocked_while_a_slot_is_free(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem) is False
+
+        second = await _queue(sem, admitted, "default-2")
+        await _yield_a_few()
+
+        assert admitted == []
+        assert sem.restricted_held == 1
+        assert sem.waiting == 1
+        await _cancel_all([second])
+
+    @pytest.mark.asyncio
+    async def test_a_later_offer_takes_the_reserved_slot_at_once_with_no_release(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem) is False
+        blocked = await _queue(sem, admitted, "default-2")
+
+        assert await _take(sem, SlotPriority.OFFER) is True
+
+        await _yield_a_few()
+        assert admitted == []
+        assert sem.waiting == 1
+        assert sem.restricted_held == 1
+        await _cancel_all([blocked])
+
+    @pytest.mark.asyncio
+    async def test_background_is_restricted_the_same_way(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem, SlotPriority.BACKGROUND) is False
+        blocked = await _queue(sem, admitted, "background-2", SlotPriority.BACKGROUND)
+        await _yield_a_few()
+
+        assert admitted == []
+        assert await _take(sem, SlotPriority.OFFER) is True
+        await _cancel_all([blocked])
+
+    @pytest.mark.asyncio
+    async def test_an_aged_default_outranks_a_live_offer_only_for_a_restricted_slot(self) -> None:
+        """#656's aging still holds for the unreserved slot, but an aged default never takes the reserved one."""
+        clock = FakeClock()
+        sem = _gate(slots=2, clock=clock, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem) is False
+        assert await _take(sem, SlotPriority.OFFER) is True
+        tasks = [await _queue(sem, admitted, "aged-default")]
+        clock.advance(WINDOW_S + 1.0)
+        tasks.append(await _queue(sem, admitted, "offer-1", SlotPriority.OFFER))
+
+        sem.release(offer=True)
+        await _wait_until(lambda: len(admitted) == 1)
+        assert admitted == ["offer-1"]
+
+        tasks.append(await _queue(sem, admitted, "offer-2", SlotPriority.OFFER))
+        assert await _hand_over(sem, admitted) == "aged-default"
+        assert sem.restricted_held == 1
+        assert sem.waiting == 1
+        await _cancel_all(tasks)
+
+    @pytest.mark.asyncio
+    async def test_a_demoted_offer_is_restricted(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem) is False
+        assert await _take(sem, SlotPriority.OFFER) is True
+        demoted = await _queue(sem, admitted, "demoted", SlotPriority.OFFER, key="job-1")
+        assert sem.demote(["job-1"]) == 1
+
+        sem.release(offer=True)
+        await _yield_a_few()
+
+        assert admitted == []
+        assert sem.waiting == 1
+        await _cancel_all([demoted])
+
+    @pytest.mark.asyncio
+    async def test_a_window_lapsed_offer_is_restricted(self) -> None:
+        clock = FakeClock()
+        sem = _gate(slots=2, clock=clock, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem) is False
+        assert await _take(sem, SlotPriority.OFFER) is True
+        lapsed = await _queue(sem, admitted, "lapsed", SlotPriority.OFFER)
+        clock.advance(WINDOW_S + 1.0)
+
+        sem.release(offer=True)
+        await _yield_a_few()
+
+        assert admitted == []
+        assert sem.waiting == 1
+        await _cancel_all([lapsed])
+
+    @pytest.mark.asyncio
+    async def test_releasing_by_class_books_the_restricted_count(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        assert await _take(sem) is False
+        assert await _take(sem, SlotPriority.OFFER) is True
+
+        sem.release(offer=True)
+        assert sem.restricted_held == 1
+        assert await _take(sem, SlotPriority.OFFER) is True
+
+        sem.release()
+        assert sem.restricted_held == 0
+
+    @pytest.mark.asyncio
+    async def test_slot_releases_a_live_offer_in_its_own_class(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        assert await _take(sem) is False
+
+        async with sem.slot(SlotPriority.OFFER, key="job"):
+            assert sem.restricted_held == 1
+
+        assert sem.restricted_held == 1
+        assert await _take(sem, SlotPriority.OFFER) is True
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_granted_live_offer_returns_its_slot_in_its_own_class(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem) is False
+        assert await _take(sem, SlotPriority.OFFER) is True
+        late = await _queue(sem, admitted, "late-offer", SlotPriority.OFFER)
+
+        sem.release(offer=True)
+        late.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await late
+
+        assert admitted == []
+        assert sem.restricted_held == 1
+        blocked = await _queue(sem, admitted, "default-2")
+        await _yield_a_few()
+        assert admitted == []
+        assert await _take(sem, SlotPriority.OFFER) is True
+        await _cancel_all([blocked])
+
+    @pytest.mark.asyncio
+    async def test_one_release_admits_only_as_many_restricted_waiters_as_there_is_room(self) -> None:
+        """``_dispatch`` recomputes the room each iteration: a grant can use the last of it."""
+        sem = _gate(slots=3, reserved_for_offers=1)
+        admitted: list[str] = []
+        assert await _take(sem) is False
+        assert await _take(sem) is False
+        tasks = [await _queue(sem, admitted, "default-3"), await _queue(sem, admitted, "default-4")]
+
+        assert await _hand_over(sem, admitted) == "default-3"
+        await _yield_a_few()
+
+        assert admitted == ["default-3"]
+        assert sem.restricted_held == 2
+        assert sem.waiting == 1
+        assert await _take(sem, SlotPriority.OFFER) is True
+        await _cancel_all(tasks)
+
+    def test_the_reserve_clamps_to_one_less_than_the_slots(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
+
+        assert PrioritySemaphore(1).reserved_for_offers == 0
+        assert PrioritySemaphore(2, reserved_for_offers=5).reserved_for_offers == 1
+
+    @pytest.mark.asyncio
+    async def test_a_single_slot_gate_with_the_default_reserve_still_admits_default_work(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
+        sem = PrioritySemaphore(1)
+
+        assert await _take(sem) is False
+        sem.release()
+        assert await _take(sem) is False
+
+    @pytest.mark.asyncio
+    async def test_a_zero_reserve_is_the_old_reorder_only_gate(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=0)
+
+        assert await _take(sem) is False
+        assert await _take(sem) is False
+        assert sem.restricted_held == 2
+        assert sem.blocked_by_reserve(SlotPriority.DEFAULT) is False
+
+    def test_the_default_reserve_is_the_setting_and_an_explicit_value_wins(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
+        assert PrioritySemaphore(2).reserved_for_offers == 1
+        assert PrioritySemaphore(2, reserved_for_offers=0).reserved_for_offers == 0
+
+        monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 0)
+        assert PrioritySemaphore(2).reserved_for_offers == 0
+        assert PrioritySemaphore(2, reserved_for_offers=1).reserved_for_offers == 1
+
+    @pytest.mark.asyncio
+    async def test_the_shared_gate_resolves_its_reserve_once_per_build(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(invention_service, "_MODEL_CALL_SEMAPHORES", {})
+        monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
+
+        gate = invention_service.model_call_semaphore()
+        assert gate.reserved_for_offers == 1
+
+        monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 0)
+        assert invention_service.model_call_semaphore() is gate
+        assert gate.reserved_for_offers == 1
+
+    @pytest.mark.asyncio
+    async def test_blocked_by_reserve_is_true_once_the_restricted_cap_is_full(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        for priority in SlotPriority:
+            assert sem.blocked_by_reserve(priority) is False
+
+        assert await _take(sem) is False
+        assert sem.blocked_by_reserve(SlotPriority.OFFER) is False
+        assert sem.blocked_by_reserve(SlotPriority.DEFAULT) is True
+        assert sem.blocked_by_reserve(SlotPriority.BACKGROUND) is True
+
+        # The cap is full and now no slot is free either: still the reserve that defers a non-offer ask.
+        assert await _take(sem, SlotPriority.OFFER) is True
+        assert sem.blocked_by_reserve(SlotPriority.OFFER) is False
+        assert sem.blocked_by_reserve(SlotPriority.DEFAULT) is True
+        assert sem.blocked_by_reserve(SlotPriority.BACKGROUND) is True
+
+    @pytest.mark.asyncio
+    async def test_blocked_by_reserve_is_always_false_with_no_reserve(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=0)
+        assert await _take(sem) is False
+        assert await _take(sem) is False
+
+        for priority in SlotPriority:
+            assert sem.blocked_by_reserve(priority) is False
+
+
+class TestEffectiveReserve:
+    """The one clamp the gate and the startup line both use, so the logged reserve is the enforced one."""
+
+    @pytest.mark.parametrize(
+        ("requested", "slots", "expected"),
+        [(1, 2, 1), (5, 2, 1), (0, 2, 0), (-3, 2, 0), (1, 1, 0)],
+    )
+    def test_the_reserve_is_clamped_to_zero_through_one_less_than_the_slots(
+        self, requested: int, slots: int, expected: int
+    ) -> None:
+        assert effective_reserve(requested, slots) == expected
+
+    def test_a_mock_settings_value_is_coerced_rather_than_raising(self) -> None:
+        """A lifespan test patches ``settings`` with a ``MagicMock``; ``int()`` of one is 1."""
+        assert effective_reserve(MagicMock(), 2) == 1
+
+
+class TestReleaseAccounting:
+    """A bare ``release()`` books a restricted slot; the count never goes below zero (#916)."""
+
+    @pytest.mark.asyncio
+    async def test_a_bare_release_after_a_live_offer_acquire_leaves_the_count_at_zero(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        assert await _take(sem, SlotPriority.OFFER) is True
+
+        sem.release()
+        assert sem.restricted_held == 0
+
+        # A second release in a row is a caller bug; it still cannot take the count below zero.
+        sem.release()
+        assert sem.restricted_held == 0
+
+    @pytest.mark.asyncio
+    async def test_a_bare_release_after_a_default_acquire_lowers_the_count(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        assert await _take(sem) is False
+        assert sem.restricted_held == 1
+
+        sem.release()
+        assert sem.restricted_held == 0
+
+    @pytest.mark.asyncio
+    async def test_releasing_with_the_flag_acquire_returned_never_lowers_the_count(self) -> None:
+        sem = _gate(slots=2, reserved_for_offers=1)
+        assert await _take(sem) is False
+        offer = await _take(sem, SlotPriority.OFFER)
+
+        sem.release(offer=offer)
+        assert sem.restricted_held == 1
