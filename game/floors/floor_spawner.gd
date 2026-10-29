@@ -42,7 +42,7 @@ const BOSS_ACTOR_ID := "enemy:boss"
 ## What `_spawn_player_node` puts in front of a peer id. Mirrors the oracle's
 ## `social.PLAYER_ACTOR_PREFIX`; `EffectInterpreter.may_apply_skills` reads it, so
 ## the id this mints and the id the skill gate accepts cannot drift (#922).
-const PLAYER_ACTOR_PREFIX := "player:"
+const PLAYER_ACTOR_PREFIX := LocalRecord._PLAYER_PREFIX
 const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## What `spawn_actor_id` puts in front of every hostile id and nothing else —
 ## the boss and any miniboss included, while every non-hostile body is
