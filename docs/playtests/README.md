@@ -88,7 +88,7 @@ Expected result:
 For a network smoke, start a host in one terminal:
 
 ```bash
-godot --path game -- --server --turn-based --port=7777
+godot --headless --path game -- --server --turn-based --port=7777
 ```
 
 Join from a second desktop client with:
@@ -97,9 +97,19 @@ Join from a second desktop client with:
 godot --path game -- --connect=<host-address>:7777
 ```
 
-`--server` makes the host a headless dedicated server. A host launched without
-it is a listen server that also spawns its own player, which puts a second body
-in the world.
+`--server` is the game's own flag. It makes the host a dedicated server with no
+local body (`LaunchMode.HEADLESS_SERVER`); a host launched without it is a listen
+server that also spawns its own player, which puts a second body in the world.
+`--server` does not mean no window and no renderer. That is Godot's own
+`--headless`, an engine flag, so it goes before `--path` and not after the `--`.
+
+Without `--headless`, a `--server` host opens a window. If that window is hidden
+or minimised, the compositor stops asking it to draw, the main thread blocks
+presenting a frame, and it stops polling the network too. The 2026-10-28
+symptoms were a full UDP receive buffer on port 7777, client timeouts, delayed
+movement, the account screen reappearing, and the D-SAME and #499 failures that
+followed. A bare `--server` on a real display logs a warning at boot
+(`windowed_server_warning`, #917); it warns and does nothing else.
 
 Join from an exported client (`scripts/build-desktop.sh` writes the binaries).
 Keep the `--` before `--connect`: the game reads its flags only after it, and

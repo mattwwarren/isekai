@@ -19,8 +19,8 @@ isekai_demo_print_banner() {
       --oracle=${ORACLE_URL} --oracle-token=${ORACLE_TOKEN} \
       --world=${WORLD} --turn-based
 
-  This host is a listen server: it also spawns its own player. A headless
-  dedicated host is launched with --server (after the --) and has no player.
+  This host is a listen server: it also spawns its own player. A dedicated
+  host has no player: ${GODOT} --headless --path game -- --server
 
   Join from this machine:
     ${GODOT} --path game -- --connect=127.0.0.1:7777
