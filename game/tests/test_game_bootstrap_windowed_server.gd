@@ -40,7 +40,11 @@ func test_a_server_on_a_real_display_warns() -> void:
 
 func test_a_server_under_headless_does_not_warn() -> void:
 	_bootstrap = TestSupport.boot_game(
-		self, _net.server_root, 0, PackedStringArray(["--server"]), "headless"
+		self,
+		_net.server_root,
+		0,
+		PackedStringArray(["--server"]),
+		GameBootstrap.HEADLESS_DISPLAY_SERVER
 	)
 
 	assert_bool(_bootstrap.windowed_server_warned).is_false()

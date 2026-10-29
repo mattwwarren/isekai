@@ -307,7 +307,14 @@ func test_the_join_screen_is_never_armed_for_a_scripted_or_headless_launch() -> 
 	)
 	assert_bool(GameBootstrap.join_screen_armed(no_args, "", true, false, "x11")).is_false()
 	assert_bool(GameBootstrap.join_screen_armed(no_args, "", false, true, "x11")).is_false()
-	assert_bool(GameBootstrap.join_screen_armed(no_args, "", false, false, "headless")).is_false()
+	(
+		assert_bool(
+			GameBootstrap.join_screen_armed(
+				no_args, "", false, false, GameBootstrap.HEADLESS_DISPLAY_SERVER
+			)
+		)
+		. is_false()
+	)
 
 
 func test_a_server_on_a_real_display_is_a_windowed_server() -> void:
@@ -324,7 +331,12 @@ func test_a_server_on_a_real_display_is_a_windowed_server() -> void:
 func test_a_server_under_the_headless_display_is_not_windowed() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--server"]))
 
-	assert_bool(GameBootstrap.windowed_server_launch(parsed, "headless")).is_false()
+	(
+		assert_bool(
+			GameBootstrap.windowed_server_launch(parsed, GameBootstrap.HEADLESS_DISPLAY_SERVER)
+		)
+		. is_false()
+	)
 
 
 func test_a_launch_that_is_not_a_server_is_never_a_windowed_server() -> void:
@@ -339,7 +351,12 @@ func test_a_launch_that_is_not_a_server_is_never_a_windowed_server() -> void:
 	for args: PackedStringArray in launches:
 		var parsed := GameBootstrap.parse_launch_mode(args)
 		assert_bool(GameBootstrap.windowed_server_launch(parsed, "x11")).is_false()
-		assert_bool(GameBootstrap.windowed_server_launch(parsed, "headless")).is_false()
+		(
+			assert_bool(
+				GameBootstrap.windowed_server_launch(parsed, GameBootstrap.HEADLESS_DISPLAY_SERVER)
+			)
+			. is_false()
+		)
 	# A malformed dictionary must not warn: the missing mode defaults to LISTEN.
 	assert_bool(GameBootstrap.windowed_server_launch({}, "x11")).is_false()
 

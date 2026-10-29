@@ -8,6 +8,7 @@ extends Node2D
 enum LaunchMode { HEADLESS_SERVER, LISTEN_SERVER_WITH_LOCAL_CLIENT, REMOTE_CLIENT }
 
 const DEFAULT_PORT := 7777
+const HEADLESS_DISPLAY_SERVER := "headless"
 const CONNECT_ARGUMENT_PREFIX := "--connect="
 const MAX_CLIENTS := 8
 const ARENA_SCENE := "res://scenes/arena.tscn"
@@ -387,7 +388,7 @@ static func join_screen_armed(
 		and default_connect_host.is_empty()
 		and not suppressed
 		and not args_injected
-		and display_name != "headless"
+		and display_name != HEADLESS_DISPLAY_SERVER
 	)
 
 
@@ -403,7 +404,7 @@ static func windowed_server_launch(parsed: Dictionary, display_name: String) -> 
 			int(parsed.get("mode", LaunchMode.LISTEN_SERVER_WITH_LOCAL_CLIENT))
 			== LaunchMode.HEADLESS_SERVER
 		)
-		and display_name != "headless"
+		and display_name != HEADLESS_DISPLAY_SERVER
 	)
 
 
