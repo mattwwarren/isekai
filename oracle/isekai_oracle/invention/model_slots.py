@@ -19,7 +19,6 @@ import contextlib
 import itertools
 import time
 from collections.abc import AsyncIterator, Callable, Hashable, Iterable
-from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
 from types import TracebackType
@@ -61,10 +60,6 @@ class SlotGrant:
     def is_live(self) -> bool:
         """Whether this grant was admitted as a live offer."""
         return self._live
-
-
-_DEFAULT_SLOT_GRANTS: ContextVar[tuple[SlotGrant, ...]] = ContextVar("default_slot_grants", default=())
-_DIRECT_SLOT_GRANTS: ContextVar[tuple[SlotGrant, ...]] = ContextVar("direct_slot_grants", default=())
 
 
 def effective_reserve(requested: int, slots: int) -> int:
@@ -197,6 +192,11 @@ class PrioritySemaphore:
         self._free = slots
         self._held_restricted = 0
         self._grants: set[SlotGrant] = set()
+        # This lives on the semaphore rather than in a ContextVar: asyncio child
+        # tasks inherit context, but a direct acquire/release pair may cross a
+        # task boundary in existing callers.
+        self._direct_grants: list[SlotGrant] = []
+        self._context_grants: list[SlotGrant] = []
         # D-WALL: a waiter's age bounds a wait on a downstream round trip (the
         # model call holding the slot), so it is measured on the wall clock.
         self._clock = clock
@@ -282,7 +282,7 @@ class PrioritySemaphore:
                 self._waiters.remove(waiter)
             raise
         grant = cast(SlotGrant, waiter.grant)
-        _DIRECT_SLOT_GRANTS.set((*_DIRECT_SLOT_GRANTS.get(), grant))
+        self._direct_grants.append(grant)
         return grant
 
     def release(self, grant: SlotGrant | None = None) -> None:
@@ -291,25 +291,22 @@ class PrioritySemaphore:
         ``grant`` must be the live token returned by this semaphore's ``acquire``
         for the slot being returned. For compatibility with existing direct
         acquire/release consumers, a bare release returns the most recent
-        restricted grant acquired in this task. Live-offer grants must always be
+        restricted grant recorded on this semaphore, even when the release
+        crosses an asyncio task boundary. Live-offer grants must always be
         returned explicitly so a release cannot silently decrement restricted
         accounting for the wrong class.
         """
         if grant is None:
-            grants = _DIRECT_SLOT_GRANTS.get()
-            grant = next((candidate for candidate in reversed(grants) if candidate._owner is self), None)
+            grant = next((candidate for candidate in reversed(self._direct_grants) if not candidate.is_live), None)
             if grant is None or grant.is_live:
                 raise TypeError
-            _DIRECT_SLOT_GRANTS.set(tuple(candidate for candidate in grants if candidate is not grant))
-        else:
-            grants = _DIRECT_SLOT_GRANTS.get()
-            if grant in grants:
-                _DIRECT_SLOT_GRANTS.set(tuple(candidate for candidate in grants if candidate is not grant))
         if not isinstance(grant, SlotGrant) or grant._owner is not self or grant not in self._grants:
             raise ValueError
         if not grant.is_live and self._held_restricted <= 0:
             raise RuntimeError
         self._grants.remove(grant)
+        if grant in self._direct_grants:
+            self._direct_grants.remove(grant)
         self._free += 1
         if not grant.is_live:
             self._held_restricted -= 1
@@ -361,7 +358,8 @@ class PrioritySemaphore:
 
     async def __aenter__(self) -> None:
         grant = await self.acquire()
-        _DEFAULT_SLOT_GRANTS.set((*_DEFAULT_SLOT_GRANTS.get(), grant))
+        self._direct_grants.remove(grant)
+        self._context_grants.append(grant)
 
     async def __aexit__(
         self,
@@ -369,11 +367,9 @@ class PrioritySemaphore:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        grants = _DEFAULT_SLOT_GRANTS.get()
-        if not grants or grants[-1]._owner is not self:
+        if not self._context_grants:
             raise RuntimeError
-        _DEFAULT_SLOT_GRANTS.set(grants[:-1])
-        self.release(grants[-1])
+        self.release(self._context_grants.pop())
 
     def _rank(self, waiter: _Waiter, now: float) -> int:
         window = self.offer_window_s

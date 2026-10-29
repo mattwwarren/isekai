@@ -111,6 +111,23 @@ class TestCapacity:
         await asyncio.wait_for(_take(sem), timeout=1.0)
         _release(sem)
 
+    @pytest.mark.asyncio
+    async def test_bare_release_does_not_inherit_a_parent_grant_into_a_child(self) -> None:
+        """Direct acquire/release tracking is shared by the semaphore, not copied with task context."""
+        sem = _gate(slots=1)
+        await sem.acquire()
+
+        async def child() -> None:
+            await sem.acquire()
+            sem.release()
+            with pytest.raises(TypeError):
+                sem.release()
+
+        task = asyncio.create_task(child())
+        await asyncio.sleep(0)
+        sem.release()
+        await task
+
     def test_the_default_window_is_the_offer_deadline_setting(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             settings, "oracle_offer_deadline_s", Settings.model_fields["oracle_offer_deadline_s"].default
