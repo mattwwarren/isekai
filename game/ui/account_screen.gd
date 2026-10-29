@@ -1,5 +1,5 @@
 class_name AccountScreen
-extends Control
+extends ModalFrame
 
 ## The account from above (RFC 0010 B2, #535), on the offered body's own screen:
 ## one paragraph from the people above, under a plain title. It is the game's
@@ -50,9 +50,6 @@ var _ticks_waiting := 0
 ## The send, as a seam: a suite swaps in one that drops the dismissal.
 var _send_dismiss: Callable
 var _status := ""
-var _backdrop: ColorRect = null
-var _panel: ColorRect = null
-var _ui_scale := 1.0
 
 
 ## The bot's dismissal (`FullRunBot`), static here so the bot file keeps under its
@@ -76,15 +73,6 @@ static func bot_dismiss(on_arena: Arena, actor: PlayerActor) -> bool:
 
 func _init() -> void:
 	_send_dismiss = _rpc_dismiss
-
-
-func _ready() -> void:
-	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	_fit_viewport()
-	var viewport := get_viewport()
-	if viewport != null:
-		viewport.size_changed.connect(_fit_viewport)
 
 
 func _process(_delta: float) -> void:
@@ -132,14 +120,21 @@ func open() -> void:
 	_rebuild()
 
 
-func close() -> void:
-	visible = false
+func _reset_state() -> void:
 	_backdrop = null
 	_panel = null
 
 
-func is_open() -> bool:
-	return visible
+func _panel_size() -> Vector2:
+	return PANEL_SIZE
+
+
+func _backdrop_color() -> Color:
+	return BACKDROP
+
+
+func _panel_color() -> Color:
+	return PANEL_COLOR
 
 
 ## The notice under the title: no reply from the host, or nothing.
@@ -218,41 +213,10 @@ func _is_held() -> bool:
 	)
 
 
-func _fit_viewport() -> void:
-	position = Vector2.ZERO
-	size = get_viewport_rect().size
-	_ui_scale = UIScale.factor_for_viewport(size)
-	if _backdrop != null:
-		_backdrop.size = size
-	if _panel != null:
-		_panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
-		_panel.scale = Vector2.ONE * _ui_scale
-
-
 func _rebuild() -> void:
-	for child in get_children():
-		remove_child(child)
-		child.queue_free()
-
-	var backdrop := ColorRect.new()
-	backdrop.name = "Backdrop"
-	backdrop.color = BACKDROP
-	backdrop.size = size
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	backdrop.gui_input.connect(_on_backdrop_input)
-	add_child(backdrop)
-	_backdrop = backdrop
-
-	var panel := ColorRect.new()
-	panel.name = "Panel"
-	panel.color = PANEL_COLOR
-	panel.size = PANEL_SIZE
-	panel.position = UIScale.centered_panel_position(size, PANEL_SIZE, _ui_scale)
-	panel.scale = Vector2.ONE * _ui_scale
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var panel := _rebuild_frame()
+	_backdrop.gui_input.connect(_on_backdrop_input)
 	panel.gui_input.connect(_on_backdrop_input)
-	add_child(panel)
-	_panel = panel
 
 	var title := _label(TITLE, 28, ACCENT)
 	title.name = "Title"
