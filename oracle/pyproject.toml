@@ -123,11 +123,16 @@ ignore_missing_imports = true
 
 [tool.coverage.run]
 source = ["isekai_oracle"]
-# Required for accurate coverage with FastAPI + async SQLAlchemy
-# SQLAlchemy async uses greenlets internally, and coverage.py loses track
-# of execution across greenlet boundaries without this setting.
-# See: https://github.com/nedbat/coveragepy/issues/1240
-concurrency = ["greenlet", "thread"]
+# sys.monitoring core (Python 3.12+). The default C tracer is the only core that
+# can follow greenlets, so listing "greenlet" in `concurrency` pinned every run
+# to it: ~4.6x slower on CPU-bound tests and the reason the CI `oracle` job hit
+# its timeout. sys.monitoring reports line events per code object rather than
+# per greenlet stack, so SQLAlchemy async's greenlet switches
+# (https://github.com/nedbat/coveragepy/issues/1240) need no special handling;
+# full-suite runs under either core report the same coverage (98%), the
+# differences being run-to-run test-order noise.
+core = "sysmon"
+concurrency = ["thread"]
 omit = [
     "isekai_oracle/tests/*",
 ]

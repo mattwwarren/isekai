@@ -61,7 +61,7 @@ run_oracle_job() {
   (
     cd "${REPO_ROOT}/oracle" &&
       run_step oracle "Sync dependencies" -- uv sync --frozen &&
-      run_step oracle "pytest" -- uv run pytest &&
+      run_step oracle "pytest" -- uv run pytest --durations=15 &&
       run_step oracle "ruff check" -- uv run ruff check &&
       run_step oracle "ruff format --check" -- uv run ruff format --check &&
       run_step oracle "mypy" -- uv run mypy --strict isekai_oracle &&

@@ -60,6 +60,19 @@ __all__ = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def instant_model_backoff(request: pytest.FixtureRequest) -> None:
+    """No integration test waits out the model-call retry backoff for real.
+
+    A test that schedules a job without serving a model reaches the default
+    client, which cannot connect; ``invention_service`` then sleeps its
+    ``BACKOFF_SECONDS`` (1 s + 4 s) between the three attempts. Nine link tests
+    paid that five seconds each just to let a detached job end. A test that
+    asserts on the sleeps patches ``SLEEP`` itself, after this fixture.
+    """
+    request.getfixturevalue("no_backoff")
+
+
 @pytest.fixture
 def actor_factory() -> Callable[[], str]:
     """A factory for fresh contract-side actor ids, so rows never collide across the suite.

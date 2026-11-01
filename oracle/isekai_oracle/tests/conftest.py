@@ -420,16 +420,50 @@ def run_migrations(config: Config, engine: Engine) -> None:
 
 
 async def truncate_tables(engine: AsyncEngine) -> None:
+    """Empty every table, paying for a TRUNCATE only on the ones a test left rows in.
+
+    ``TRUNCATE`` swaps a table's storage even when it is empty, so truncating
+    the whole schema before each of the ~2,000 database tests dominated the
+    suite's setup time. One ``EXISTS`` probe per table is a single round trip
+    over empty tables, and truncating just the non-empty ones leaves the same
+    state: an empty table is already what ``TRUNCATE`` would produce, as long as
+    no sequence has advanced (``assert_no_sequences`` guards that premise).
+    ``CASCADE`` still reaches any referencing table, as before.
+    """
     table_names = [table.name for table in SQLModel.metadata.sorted_tables]
     if not table_names:
         return
+    quote = engine.sync_engine.dialect.identifier_preparer.quote
+    probe = " UNION ALL ".join(
+        f"SELECT '{name}' AS name WHERE EXISTS (SELECT 1 FROM {quote(name)})" for name in table_names
+    )
     async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE TABLE " + ", ".join(table_names) + " RESTART IDENTITY CASCADE"))
+        populated = (await connection.execute(text(probe))).scalars().all()
+        if populated:
+            await connection.execute(
+                text("TRUNCATE TABLE " + ", ".join(quote(name) for name in populated) + " RESTART IDENTITY CASCADE")
+            )
+
+
+def assert_no_sequences(engine: Engine) -> None:
+    """Fail loudly if the schema grows a sequence, which ``truncate_tables`` does not reset on empty tables.
+
+    ``RESTART IDENTITY`` only matters for a table that owns a sequence; the
+    schema has none (every key is a UUID or a natural key). A table that gained
+    one would keep its advanced counter across tests once the table was empty,
+    so the premise is checked once per worker rather than assumed.
+    """
+    with engine.connect() as connection:
+        sequences = connection.execute(text("SELECT sequencename FROM pg_sequences")).scalars().all()
+    assert not sequences, (
+        f"the schema now has sequences {sequences}: truncate_tables must RESTART IDENTITY on them even when empty"
+    )
 
 
 @pytest.fixture(scope="session")
 def migrated_database(alembic_config: Config, alembic_engine: Engine) -> None:
     run_migrations(alembic_config, alembic_engine)
+    assert_no_sequences(alembic_engine)
 
 
 @pytest.fixture

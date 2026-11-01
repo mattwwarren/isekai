@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request supersedes the run still going on the old
+# commit, so cancel it rather than bill its remaining minutes. Pushes to main
+# are never cancelled: each one is a record of what main looked like.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   GODOT_VERSION: 4.7.2-stable
   GDTOOLKIT_VERSION: 4.5.0
@@ -16,7 +23,10 @@ jobs:
   oracle:
     name: oracle
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A safety net, not a budget: the suite is expected to finish well inside
+    # it. The pytest step prints its slowest tests so growth shows up in the log
+    # before it shows up as a cancelled job.
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: oracle
@@ -32,7 +42,7 @@ jobs:
         run: uv sync --frozen
 
       - name: pytest
-        run: uv run pytest
+        run: uv run pytest --durations=15
 
       - name: ruff check
         run: uv run ruff check
