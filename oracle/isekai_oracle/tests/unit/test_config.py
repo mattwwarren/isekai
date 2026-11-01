@@ -41,6 +41,22 @@ class TestModelConfiguration:
 
         assert settings.oracle_model_timeout_s == 300.0
 
+    def test_the_dominant_skip_defaults_to_three_refusals_and_a_six_hour_cooldown(
+        self,
+        test_settings_factory: Callable[..., Settings],
+    ) -> None:
+        settings = test_settings_factory()
+
+        assert (settings.oracle_dominant_skip_after, settings.oracle_dominant_skip_cooldown_s) == (3, 21600.0)
+
+    @pytest.mark.parametrize("env", ["ORACLE_DOMINANT_SKIP_AFTER=-1", "ORACLE_DOMINANT_SKIP_COOLDOWN_S=0"])
+    def test_a_dominant_skip_setting_out_of_range_is_refused(self, monkeypatch: pytest.MonkeyPatch, env: str) -> None:
+        name, value = env.split("=")
+        monkeypatch.setenv(name, value)
+
+        with pytest.raises(ValidationError):
+            Settings()
+
     def test_the_persona_job_bound_defaults_to_two_minutes(
         self,
         test_settings_factory: Callable[..., Settings],

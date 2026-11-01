@@ -62,7 +62,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
 from isekai_oracle.domain import social
 from isekai_oracle.domain.rounding import round_half_away_from_zero
-from isekai_oracle.invention import admission
+from isekai_oracle.invention import admission, dominance
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.models.skill import GrantedSkill
@@ -859,7 +859,7 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
 async def _partition_held_crossings(
     session: AsyncSession, crossings: Sequence[MotifCrossing]
 ) -> tuple[list[MotifCrossing], list[MotifCrossing]]:
-    """Split ``crossings`` into those to invent from and those skipped: refused actor, or held motif.
+    """Split ``crossings`` into those to invent from and those skipped: refused actor, held motif, or dominant motif.
 
     Two checks, gate first. The actor allowlist (#869, ``social.invention_withheld_kind``): only a
     player body and exactly the boss may call the model, so every other actor's crossing is
@@ -869,9 +869,16 @@ async def _partition_held_crossings(
     admitted crossing actor (none when there are no crossings), so a held set is up front and a
     crossing enqueued earlier in the batch does not count for a later one.
 
-    Order of ``to_invent`` is preserved; ``skipped`` lists refused crossings, then held ones, and
-    only its length is read. A skipped crossing is already latched and persisted by the engine,
-    so it does not fire again until its score decays and re-arms.
+    Third (#862), after the held read: a motif whose latest verdicts were all ``balance_dominant``
+    refusals is suppressed for a cooldown (``invention.dominance``), and a crossing on it is skipped
+    and logged as ``invention_motif_skipped_dominant``. A held motif is logged as held, never as
+    suppressed, and is left out of the suppression read. Unlike a held crossing, a suppressed one
+    loses something: the tracker has latched it, so it cannot fire again until its score decays,
+    the same loss as a shed crossing (see ``oracle/CLAUDE.md``).
+
+    Order of ``to_invent`` is preserved; ``skipped`` lists refused crossings, then held and
+    suppressed ones in arrival order, and only its length is read. A skipped crossing is already
+    latched and persisted by the engine, so it does not fire again until its score decays and re-arms.
     """
     if not crossings:
         return list(crossings), []
@@ -889,6 +896,11 @@ async def _partition_held_crossings(
     held = {
         actor: await skill_service.held_motif_ids(session, actor) for actor in sorted({c.actor for c in candidates})
     }
+    # #862: one read for the distinct motifs the actor does not already hold, none when the policy is off or
+    # nothing is left to ask about: a held crossing never uses the answer.
+    dominant = await dominance.suppressed_motifs(
+        session, {c.motif_id for c in candidates if c.motif_id not in held[c.actor]}
+    )
     to_invent: list[MotifCrossing] = []
     for crossing in candidates:
         if crossing.motif_id in held[crossing.actor]:
@@ -902,6 +914,11 @@ async def _partition_held_crossings(
                     "score": crossing.score,
                     "reason": LINK_CROSSING_SKIP_REASON_HELD_MOTIF,
                 },
+            )
+        elif crossing.motif_id in dominant:
+            skipped.append(crossing)
+            dominance.log_skipped(
+                source=invention_gate.SOURCE_CROSSING, actor=crossing.actor, motif_id=crossing.motif_id
             )
         else:
             to_invent.append(crossing)

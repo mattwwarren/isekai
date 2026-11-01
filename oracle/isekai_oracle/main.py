@@ -54,6 +54,7 @@ from isekai_oracle.core.pagination import configure_pagination
 from isekai_oracle.db.session import PoolConfig, create_db_engine, create_session_maker
 from isekai_oracle.floors.fill import FloorMigrationRequiredError
 from isekai_oracle.floors.service import register_generation_job_scheduler
+from isekai_oracle.invention import dominance
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.model_slots import effective_reserve
 from isekai_oracle.motifs.engine import MotifEngine
@@ -213,6 +214,18 @@ def _log_startup_settings() -> None:
     else:
         chat_route = "NPC conversation turns use the main model and queue for a shared model-call slot"
     logger.info("Chat model: base_url=%s model=%s; %s", chat_base_url, chat_model, chat_route)
+    # #862. A line of its own, so an operator can tell a quiet model queue from a policy that is on.
+    logger.info(
+        "Dominant-motif skip: ORACLE_DOMINANT_SKIP_AFTER=%s ORACLE_DOMINANT_SKIP_COOLDOWN_S=%s "
+        "ISEKAI_BALANCE_GATE=%s; %s; a skipped call is logged as %s",
+        settings.oracle_dominant_skip_after,
+        settings.oracle_dominant_skip_cooldown_s,
+        settings.balance_gate,
+        "on: a motif whose latest verdicts were all balance_dominant is not asked about until the cooldown lapses"
+        if dominance.enabled()
+        else "off",
+        dominance.MOTIF_SKIPPED_DOMINANT,
+    )
     logger.info(
         "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "
         "ORACLE_MODEL_TIMEOUT_S)",
