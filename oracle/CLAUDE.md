@@ -922,6 +922,36 @@ refuses to start otherwise. Startup logs the resolved value once at INFO.
   its row stays `running` and the next boot's `redrive_unfinished` recovers it
   (D-TEMPLATE).
 
+`ORACLE_DOMINANT_SKIP_AFTER` (default 3, `ge=0`) and
+`ORACLE_DOMINANT_SKIP_COOLDOWN_S` (default 21600, six hours) stop the oracle spending a
+model call on a motif that keeps coming back `balance_dominant` (#862, the
+`skip_motif` candidate of `docs/evaluations/2026-10-26-dominant-call-spend.md`,
+re-measured on live play in `docs/evaluations/2026-11-01-live-dominant-skip.md`).
+`invention/dominance.py` suppresses a motif while its latest N verdicts are all
+dominant refusals (`balance_code = balance_dominant` and status `rejected`)
+and the newest is younger than the cooldown. Then one call goes through as a
+probe: another dominant refusal restarts the cooldown, anything else breaks
+the run. It is stateless, read from `invention_job` (so a restart or a second
+replica agrees), judges the motif across all actors, and counts only plain
+crossings and offer candidates (an evolution or taught job has another prompt).
+`0`, or `ISEKAI_BALANCE_GATE=record` (which refuses nothing), turns it off. The
+gate itself is untouched.
+
+- Two producers consult it. `link_service._partition_held_crossings` drops a
+  crossing on a suppressed motif after the held check, and the tracker has
+  already latched it, so it does not fire again until its score decays, as for
+  a held motif. `offer_service._select_candidates` leaves a suppressed motif
+  out like a held one, so its slot goes to the next-ranked motif; an offer
+  with nothing left answers `exhausted` at once instead of at the deadline.
+  Both log `invention_motif_skipped_dominant` at INFO (`source`
+  `crossing` or `offer`); a skipped call writes no `invention_job` row and no
+  `activity_log` row, and is not a shed (`invention_job_shed`).
+- It applies to a player's jobs, which admission never sheds (#860). That is
+  deliberate: a shed is load shedding, and this is a refusal to repeat a
+  question the gate has already answered three times for the motif.
+- Evolution and taught jobs are never skipped. Startup logs the setting once at
+  INFO (`Dominant-motif skip:`).
+
 `ISEKAI_AUX_JOB_BOUND_S` is optional (#873): the same bound for backfill,
 mining and taunt jobs, which share the two slots. Each holds its slot around
 `bounded_call` with `invention.service.aux_job_bound_s()`, so the clock starts

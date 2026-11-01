@@ -39,7 +39,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
-from isekai_oracle.invention import offer_progress
+from isekai_oracle.invention import dominance, offer_progress
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
@@ -541,27 +541,36 @@ async def _select_candidates(session: AsyncSession, actor: str) -> list[tuple[st
     """Which motifs to invent from, as ``(motif_id, score)`` pairs.
 
     The tracker first, through ``motifs.selection.select_candidates``: never a
-    motif the actor already holds a skill from, one motif per primary verb, then
+    motif the actor already holds a skill from nor one suppressed as dominant
+    (#862, ``invention.dominance``), one motif per primary verb, then
     the rest by rank (#773). Only when nothing eligible remains -- no tracker
     rows, or every one held or unresolvable -- does the verb fallback run, and
     it skips held motifs too. A binary switch, not a per-slot top-up: a fresh
     actor is the case the fallback exists for.
     """
     granted = await skill_service.held_motif_ids(session, actor)
+    scores = await motif_tracker_service.scores_for(session, actor)
+    by_verb = _motifs_by_verb()
+    # #862: a motif whose latest verdicts were all dominant refusals is not worth one of the offer's slots, so
+    # it is left out like a held one and the slot goes to the next-ranked motif. One read covers the tracker
+    # rows and the verb fallback's motifs; an offer whose every candidate is suppressed answers exhausted at
+    # once, instead of after the deadline.
+    dominant = await dominance.suppressed_motifs(session, {*scores, *by_verb.values()})
+    for suppressed_id in sorted(dominant & set(scores)):
+        dominance.log_skipped(source="offer", actor=actor, motif_id=suppressed_id)
     picked = select_candidates(
-        await motif_tracker_service.scores_for(session, actor),
+        scores,
         await _motif_index(session),
         limit=TOP_K_MOTIFS,
-        excluded=granted,
+        excluded=granted | dominant,
     )
     if picked:
         return picked
 
-    by_verb = _motifs_by_verb()
     seen: set[str] = set()
     for verb in await credit_service.top_verbs_by_use_count(session, actor, TOP_K_MOTIFS):
         motif_id = by_verb.get(verb)
-        if motif_id is None or motif_id in seen or motif_id in granted:
+        if motif_id is None or motif_id in seen or motif_id in granted or motif_id in dominant:
             continue
         seen.add(motif_id)
         picked.append((motif_id, 0.0))
