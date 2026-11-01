@@ -154,6 +154,24 @@ class TestLiveModelClient:
         assert client.timeout_s == 45.0
         assert client.temperature == 0.3
 
+    def test_a_caller_can_point_it_at_another_backend_and_keeps_the_settings_timeout(self) -> None:
+        settings = Settings(
+            ORACLE_MODEL_BASE_URL="http://192.0.2.10:1234/v1",
+            ORACLE_MODEL_NAME="qwen3.8-27b",
+            ORACLE_MODEL_TIMEOUT_S=45.0,
+        )
+
+        client = LiveModelClient.from_settings(settings, base_url="http://192.0.2.20:1234/v1", model="gemma-chat")
+
+        assert client.base_url == "http://192.0.2.20:1234/v1"
+        assert client.model == "gemma-chat"
+        assert client.timeout_s == 45.0
+
+    def test_an_override_builds_without_the_main_base_url(self) -> None:
+        client = LiveModelClient.from_settings(Settings(ORACLE_MODEL_BASE_URL=None), base_url="http://192.0.2.20/v1")
+
+        assert client.base_url == "http://192.0.2.20/v1"
+
     def test_it_refuses_to_build_without_a_base_url(self) -> None:
         with pytest.raises(ValueError, match="ORACLE_MODEL_BASE_URL"):
             LiveModelClient.from_settings(Settings(ORACLE_MODEL_BASE_URL=None))

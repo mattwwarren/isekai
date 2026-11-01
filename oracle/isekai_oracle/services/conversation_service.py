@@ -8,7 +8,9 @@ it. Transcript history comes from these rows rather than from the game client.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from uuid import UUID
 
@@ -37,6 +39,14 @@ from isekai_oracle.motifs import run_summary
 MAX_MESSAGE_LENGTH = 500
 MAX_RESPONSE_LENGTH = 800
 MAX_HISTORY_TURNS = 8
+CHAT_BACKEND_BOUND_S = 90.0
+"""Wall-clock bound on one turn's model call when conversation has its own backend (tuning, not contract).
+
+The game stops waiting at 60 s (`ORACLE_CONVERSATION_TIMEOUT_S`), so this lets the oracle give up a little
+after it. Without a shared slot nothing else caps a turn: a hung chat host would otherwise hold the turn's
+task and its database session for the retry policy's full 3 x ``ORACLE_MODEL_TIMEOUT_S``. Not applied to the
+slotted path, which is unchanged.
+"""
 CONVERSATION_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "conversation"
 
 
@@ -76,11 +86,43 @@ class ConversationInput:
     message: str
 
 
+def has_chat_backend() -> bool:
+    """Whether conversation has a backend of its own: live mode with ``ORACLE_CHAT_MODEL_BASE_URL`` set.
+
+    Recorded mode never has one, since it calls no endpoint. A turn on its own backend does not take one
+    of the shared model-call slots: those two slots are the capacity of the main model's host, and a chat
+    turn on another host is not competing for it.
+    """
+    return settings.oracle_model_mode == "live" and bool(settings.oracle_chat_model_base_url)
+
+
+def chat_endpoint() -> tuple[str | None, str]:
+    """The ``(base_url, model)`` a turn is recorded against: the chat backend's when it has one.
+
+    Read from settings, not from the client, so an injected client (a test double, a tool) is recorded
+    against the endpoint a turn would have used. ``CallProvenance`` drops both for a non-live client.
+    """
+    chat_model = settings.oracle_chat_model_name
+    if has_chat_backend() and chat_model is not None:
+        return settings.oracle_chat_model_base_url, chat_model
+    return settings.oracle_model_base_url, settings.oracle_model_name
+
+
 def default_model_client() -> ModelClient:
     """Use the same live/recorded switch as invention, with its own captures."""
     if settings.oracle_model_mode == "live":
-        return LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
+        base_url, model = chat_endpoint()
+        return LiveModelClient.from_settings(
+            settings, request_options=NON_THINKING_MODEL_OPTIONS, base_url=base_url, model=model
+        )
     return RecordedModelClient(directory=CONVERSATION_FIXTURE_DIR)
+
+
+def _turn_slot() -> AbstractAsyncContextManager[object]:
+    """The shared model-call slot a turn waits on, or nothing when conversation has its own backend."""
+    if has_chat_backend():
+        return contextlib.nullcontext()
+    return invention_service.model_call_semaphore().slot()
 
 
 async def converse(
@@ -141,6 +183,7 @@ async def converse(
     await session.refresh(turn)
 
     client = model_client or default_model_client()
+    recorded_base_url, recorded_model = chat_endpoint()
     recorder = RecordingModelClient(
         client,
         CallProvenance(
@@ -150,14 +193,23 @@ async def converse(
             motif_id=None,
             event_ids=[request.actor, f"floor:{request.floor}", f"persona:{request.persona_id}"],
             prompt_hash=prompt_hash,
-            model=settings.oracle_model_name,
-            base_url=settings.oracle_model_base_url,
+            model=recorded_model,
+            base_url=recorded_base_url,
         ),
         malformed_check=_conversation_is_malformed,
     )
 
-    async with invention_service.model_call_semaphore().slot():
-        raw, attempts, transport_error = await invention_service.complete_with_provenance(recorder, prompt)
+    async with _turn_slot():
+        if has_chat_backend():
+            raw, attempts, transport_error = await invention_service.bounded_call(
+                recorder,
+                prompt,
+                invention_service.complete_with_provenance,
+                bound=CHAT_BACKEND_BOUND_S,
+                bound_name="CHAT_BACKEND_BOUND_S",
+            )
+        else:
+            raw, attempts, transport_error = await invention_service.complete_with_provenance(recorder, prompt)
 
     if raw is None:
         reason = str(transport_error or "the model did not answer")

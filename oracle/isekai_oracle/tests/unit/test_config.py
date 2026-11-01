@@ -508,6 +508,33 @@ class TestValidateConfig:
 
         assert "DATABASE_URL" in str(exc_info.value)
 
+    @pytest.mark.parametrize(
+        "chat",
+        [
+            {"oracle_chat_model_base_url": "http://chat.test/v1"},
+            {"oracle_chat_model_name": "google/gemma-4-12b-qat"},
+        ],
+    )
+    def test_a_chat_endpoint_without_its_model_id_or_the_reverse_is_refused(
+        self, test_settings_factory: Callable[..., Settings], chat: dict[str, str]
+    ) -> None:
+        settings = test_settings_factory(**LIVE, **chat)
+
+        with pytest.raises(ConfigurationError, match="ORACLE_CHAT_MODEL_BASE_URL and ORACLE_CHAT_MODEL_NAME"):
+            settings.validate_config()
+
+    def test_a_chat_endpoint_with_its_model_id_is_accepted_and_unset_is_the_default(
+        self, test_settings_factory: Callable[..., Settings]
+    ) -> None:
+        assert test_settings_factory(**LIVE).oracle_chat_model_base_url is None
+        both = test_settings_factory(
+            **LIVE,
+            oracle_chat_model_base_url="http://chat.test/v1",
+            oracle_chat_model_name="google/gemma-4-12b-qat",
+        )
+
+        both.validate_config()
+
     def test_auth_provider_requires_url(
         self,
         test_settings_factory: Callable[..., Settings],

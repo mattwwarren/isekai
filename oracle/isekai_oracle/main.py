@@ -62,6 +62,7 @@ from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.services import (
     actor_window_service,
     backfill_service,
+    conversation_service,
     generation_job_service,
     kind_boundary,
     link_service,
@@ -203,6 +204,16 @@ def _log_startup_settings() -> None:
         invention_service.MAX_INVENTION_JOBS_IN_FLIGHT - effective,
         invention_service.INVENTION_JOB_DEFERRED_EVENT,
     )
+    # Conversation's own backend, when set: its turns skip the shared slots, so say so where the reserve is said.
+    chat_base_url, chat_model = conversation_service.chat_endpoint()
+    if conversation_service.has_chat_backend():
+        chat_route = (
+            "NPC conversation turns use their own backend: no shared model-call slot, "
+            f"bounded at {conversation_service.CHAT_BACKEND_BOUND_S}s"
+        )
+    else:
+        chat_route = "NPC conversation turns use the main model and queue for a shared model-call slot"
+    logger.info("Chat model: base_url=%s model=%s; %s", chat_base_url, chat_model, chat_route)
     # #862. A line of its own, so an operator can tell a quiet model queue from a policy that is on.
     logger.info(
         "Dominant-motif skip: ORACLE_DOMINANT_SKIP_AFTER=%s ORACLE_DOMINANT_SKIP_COOLDOWN_S=%s "
