@@ -8,6 +8,7 @@ an LM Studio process or spend a model call (D-LLM).
 from __future__ import annotations
 
 from http import HTTPStatus
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
@@ -19,6 +20,8 @@ from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import turn
 from isekai_oracle.floors.service import generate_floor, seed_for_world
+from isekai_oracle.invention import service as invention_service
+from isekai_oracle.invention.client import LiveModelClient
 from isekai_oracle.invention.prompt import STAIR_RECORD_HEADING, ConversationPromptInput, build_conversation_prompt
 from isekai_oracle.models.conversation_turn import ConversationTurn, ConversationTurnStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind, ModelCallOutcome
@@ -294,3 +297,89 @@ async def test_a_rotation_zero_persona_speaks_with_no_record(session: AsyncSessi
 
     assert call.prompt == _expected_prompt(document, persona)
     assert STAIR_RECORD_HEADING not in call.prompt
+
+
+def _count_slot_requests(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count how often a turn asks for the shared model-call gate, leaving the gate itself real."""
+    asked: list[int] = []
+    real = invention_service.model_call_semaphore
+
+    def counting() -> object:
+        asked.append(1)
+        return real()
+
+    monkeypatch.setattr(invention_service, "model_call_semaphore", counting)
+    return asked
+
+
+class _LiveSpeaker(LiveModelClient):
+    """A live-kind client that answers from memory, so the row records the backend it was built against."""
+
+    async def complete(self, prompt: str) -> str:
+        return "Only me."
+
+
+async def _only_call(session: AsyncSession, turn_id: UUID) -> ModelCall:
+    result = await session.execute(select(ModelCall).where(col(ModelCall.conversation_turn_id) == turn_id))
+    call: ModelCall = result.scalars().one()
+    return call
+
+
+async def test_a_turn_on_the_main_model_waits_for_a_shared_slot(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = _count_slot_requests(monkeypatch)
+    persona = (await _floor_with_persona(session)).personas[0]
+
+    result = await conversation_service.converse(
+        session, _asking("player:main-model", persona.id, "Who is there?"), PromptCaptureClient("Only me.")
+    )
+
+    assert asked == [1]
+    assert result.response == "Only me."
+
+
+async def test_a_turn_on_its_own_chat_backend_takes_no_shared_slot_and_records_that_backend(
+    session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chat host is not the invention host, so a backlog of invention jobs cannot hold the turn."""
+    monkeypatch.setattr(settings, "oracle_model_mode", "live")
+    monkeypatch.setattr(settings, "oracle_chat_model_base_url", "http://192.0.2.24:1234/v1")
+    monkeypatch.setattr(settings, "oracle_chat_model_name", "google/gemma-4-12b-qat")
+    asked = _count_slot_requests(monkeypatch)
+    persona = (await _floor_with_persona(session)).personas[0]
+
+    client = conversation_service.default_model_client()
+    assert isinstance(client, LiveModelClient)
+    speaker = _LiveSpeaker(base_url=client.base_url, model=client.model, timeout_s=client.timeout_s, temperature=0.0)
+
+    result = await conversation_service.converse(
+        session, _asking("player:chat-model", persona.id, "Who is there?"), speaker
+    )
+
+    assert asked == []
+    assert result.response == "Only me."
+    call = await _only_call(session, result.turn_id)
+    assert (call.model, call.base_url) == ("google/gemma-4-12b-qat", "http://192.0.2.24:1234/v1")
+
+
+async def test_the_default_client_for_a_live_turn_is_built_against_the_chat_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "oracle_model_mode", "live")
+    monkeypatch.setattr(settings, "oracle_model_base_url", "http://192.0.2.32:1234/v1")
+    monkeypatch.setattr(settings, "oracle_chat_model_base_url", "http://192.0.2.24:1234/v1")
+    monkeypatch.setattr(settings, "oracle_chat_model_name", "google/gemma-4-12b-qat")
+
+    client = conversation_service.default_model_client()
+
+    assert isinstance(client, LiveModelClient)
+    assert (client.base_url, client.model) == ("http://192.0.2.24:1234/v1", "google/gemma-4-12b-qat")
+
+
+async def test_recorded_mode_ignores_a_chat_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "oracle_model_mode", "recorded")
+    monkeypatch.setattr(settings, "oracle_chat_model_base_url", "http://192.0.2.24:1234/v1")
+    monkeypatch.setattr(settings, "oracle_chat_model_name", "google/gemma-4-12b-qat")
+
+    assert conversation_service.has_chat_backend() is False

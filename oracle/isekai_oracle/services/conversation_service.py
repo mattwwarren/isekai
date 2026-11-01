@@ -8,7 +8,9 @@ it. Transcript history comes from these rows rather than from the game client.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 from uuid import UUID
 
@@ -76,11 +78,38 @@ class ConversationInput:
     message: str
 
 
+def has_chat_backend() -> bool:
+    """Whether conversation has a backend of its own: live mode with ``ORACLE_CHAT_MODEL_BASE_URL`` set.
+
+    Recorded mode never has one, since it calls no endpoint. A turn on its own backend does not take one
+    of the shared model-call slots: those two slots are the capacity of the main model's host, and a chat
+    turn on another host is not competing for it.
+    """
+    return settings.oracle_model_mode == "live" and bool(settings.oracle_chat_model_base_url)
+
+
+def chat_endpoint() -> tuple[str | None, str]:
+    """The ``(base_url, model)`` a turn is recorded against: the chat backend's when it has one."""
+    if has_chat_backend():
+        return settings.oracle_chat_model_base_url, settings.oracle_chat_model_name or settings.oracle_model_name
+    return settings.oracle_model_base_url, settings.oracle_model_name
+
+
 def default_model_client() -> ModelClient:
     """Use the same live/recorded switch as invention, with its own captures."""
     if settings.oracle_model_mode == "live":
-        return LiveModelClient.from_settings(settings, request_options=NON_THINKING_MODEL_OPTIONS)
+        base_url, model = chat_endpoint()
+        return LiveModelClient.from_settings(
+            settings, request_options=NON_THINKING_MODEL_OPTIONS, base_url=base_url, model=model
+        )
     return RecordedModelClient(directory=CONVERSATION_FIXTURE_DIR)
+
+
+def _turn_slot() -> AbstractAsyncContextManager[object]:
+    """The shared model-call slot a turn waits on, or nothing when conversation has its own backend."""
+    if has_chat_backend():
+        return contextlib.nullcontext()
+    return invention_service.model_call_semaphore().slot()
 
 
 async def converse(
@@ -141,6 +170,7 @@ async def converse(
     await session.refresh(turn)
 
     client = model_client or default_model_client()
+    recorded_base_url, recorded_model = chat_endpoint()
     recorder = RecordingModelClient(
         client,
         CallProvenance(
@@ -150,13 +180,13 @@ async def converse(
             motif_id=None,
             event_ids=[request.actor, f"floor:{request.floor}", f"persona:{request.persona_id}"],
             prompt_hash=prompt_hash,
-            model=settings.oracle_model_name,
-            base_url=settings.oracle_model_base_url,
+            model=recorded_model,
+            base_url=recorded_base_url,
         ),
         malformed_check=_conversation_is_malformed,
     )
 
-    async with invention_service.model_call_semaphore().slot():
+    async with _turn_slot():
         raw, attempts, transport_error = await invention_service.complete_with_provenance(recorder, prompt)
 
     if raw is None:

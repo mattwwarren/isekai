@@ -271,13 +271,21 @@ class LiveModelClient:
         settings: Settings,
         *,
         request_options: Mapping[str, Any] | None = None,
+        base_url: str | None = None,
+        model: str | None = None,
     ) -> LiveModelClient:
-        if not settings.oracle_model_base_url:
+        """Build the client from settings; ``base_url`` and ``model`` point one caller at another backend.
+
+        NPC conversation is the only caller that passes them (``ORACLE_CHAT_MODEL_*``). The timeout and
+        temperature stay the settings' own.
+        """
+        resolved_url = base_url or settings.oracle_model_base_url
+        if not resolved_url:
             msg = "ORACLE_MODEL_BASE_URL is required to build a LiveModelClient"
             raise ValueError(msg)
         return cls(
-            base_url=settings.oracle_model_base_url,
-            model=settings.oracle_model_name,
+            base_url=resolved_url,
+            model=model or settings.oracle_model_name,
             timeout_s=settings.oracle_model_timeout_s,
             temperature=settings.oracle_model_temperature,
             request_options=request_options,

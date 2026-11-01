@@ -202,6 +202,15 @@ def _log_startup_settings() -> None:
         invention_service.MAX_INVENTION_JOBS_IN_FLIGHT - effective,
         invention_service.INVENTION_JOB_DEFERRED_EVENT,
     )
+    # Conversation's own backend, when set: its turns skip the shared slots, so say so where the reserve is said.
+    logger.info(
+        "Chat model: ORACLE_CHAT_MODEL_BASE_URL=%s ORACLE_CHAT_MODEL_NAME=%s; %s",
+        settings.oracle_chat_model_base_url or "unset",
+        settings.oracle_chat_model_name or "unset",
+        "NPC conversation turns use this backend and take no shared model-call slot"
+        if settings.oracle_chat_model_base_url
+        else "NPC conversation turns use ORACLE_MODEL_BASE_URL and queue for a shared model-call slot",
+    )
     logger.info(
         "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "
         "ORACLE_MODEL_TIMEOUT_S)",

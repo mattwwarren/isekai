@@ -107,6 +107,22 @@ class Settings(BaseSettings):
     # address is a wrong answer that looks like a working one.
     oracle_model_base_url: str | None = Field(default=None, alias="ORACLE_MODEL_BASE_URL")
     oracle_model_name: str = Field(default="qwen3.8-27b", alias="ORACLE_MODEL_NAME")
+    oracle_chat_model_base_url: str | None = Field(
+        default=None,
+        alias="ORACLE_CHAT_MODEL_BASE_URL",
+        description=(
+            "OpenAI-compatible endpoint for NPC conversation turns only. Unset, a turn uses ORACLE_MODEL_BASE_URL "
+            "and queues for one of the shared model-call slots like every other call. Set, it is a separate "
+            "backend: a turn goes there and does not take a shared slot, so a backlog of invention jobs on the "
+            "main model cannot hold a player's chat past the game's 60 s conversation timeout. Needs "
+            "ORACLE_CHAT_MODEL_NAME; only read with ORACLE_MODEL_MODE=live"
+        ),
+    )
+    oracle_chat_model_name: str | None = Field(
+        default=None,
+        alias="ORACLE_CHAT_MODEL_NAME",
+        description="Model id served at ORACLE_CHAT_MODEL_BASE_URL. Required with it, refused without it",
+    )
     oracle_model_timeout_s: float = Field(
         default=300.0,
         gt=0,
@@ -574,6 +590,11 @@ class Settings(BaseSettings):
         """
         if self.oracle_model_mode == "live" and not self.oracle_model_base_url:
             errors.append("ORACLE_MODEL_BASE_URL required for ORACLE_MODEL_MODE=live")
+        if bool(self.oracle_chat_model_base_url) != bool(self.oracle_chat_model_name):
+            errors.append(
+                "ORACLE_CHAT_MODEL_BASE_URL and ORACLE_CHAT_MODEL_NAME go together: a chat endpoint needs the "
+                "model id it serves, and a chat model id without an endpoint names nothing"
+            )
         if self.typed_effects and self.oracle_model_mode == "recorded":
             errors.append(
                 "ISEKAI_TYPED_EFFECTS=true with ORACLE_MODEL_MODE=recorded - no recording of the flag-on "

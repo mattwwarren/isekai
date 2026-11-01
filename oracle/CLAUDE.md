@@ -865,6 +865,22 @@ Configuration is `pydantic_settings.BaseSettings` reading `.env`
 per instance in v0.1.0), `LOG_LEVEL`, `ORACLE_TOKEN` (see Floors above). Copy
 `dotenv.example` to `.env`.
 
+`ORACLE_CHAT_MODEL_BASE_URL` and `ORACLE_CHAT_MODEL_NAME` (both or neither;
+`validate_config` refuses one alone) give NPC conversation a backend of its
+own, read only with `ORACLE_MODEL_MODE=live`. Unset (the default), a turn uses
+`ORACLE_MODEL_BASE_URL` and waits for one of the two shared model-call slots
+like every other call. Set, `conversation_service` builds its client against
+that endpoint (`LiveModelClient.from_settings(..., base_url=, model=)`), records
+that endpoint and model on the turn's `model_call` row, and takes **no** shared
+slot: the slots are the main model host's capacity, and a chat turn on another
+host does not use it, so a backlog of invention jobs can no longer hold a turn
+past the game's 60 s conversation timeout. The turn is still unbounded on the
+oracle side (`conversation_service` takes no `bounded_call`); the game's 60 s
+timeout is the bound. The chat host's own concurrency is not limited here.
+Startup logs both values and which path turns take once at INFO (`Chat model:`).
+Introduced because with the offer reserve (#916) a turn queued behind
+mining or invention calls for longer than the game waited.
+
 `ISEKAI_BALANCE_GATE` is `enforce` (default) or `record` (#607). `record` keeps
 the balance check and its persisted `balance_code`/`balance_delta` but stops it
 refusing, at grant, evolution, offer candidates and teaching; the validator's
@@ -946,7 +962,8 @@ none. Nothing is written to the floor, no motif is mined and no taunt is
 stored. Rollback is unsetting the setting and restarting, which returns the
 derived bound; a job the bound already failed stays `failed`, and its audit
 row is the record of it. A task cancel writes nothing, as for invention.
-`conversation_service` still takes a slot and calls the model unbounded.
+`conversation_service` still calls the model unbounded, and takes a slot unless it has its own
+chat backend (`ORACLE_CHAT_MODEL_BASE_URL`, below).
 
 `ISEKAI_SPAWN_ATTRIBUTES` is `true` (default) or `false` (RFC 0012 A2, shipped
 on by RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md). It
