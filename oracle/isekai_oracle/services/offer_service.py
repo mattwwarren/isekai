@@ -550,27 +550,36 @@ async def _select_candidates(session: AsyncSession, actor: str) -> list[tuple[st
     """
     granted = await skill_service.held_motif_ids(session, actor)
     scores = await motif_tracker_service.scores_for(session, actor)
-    by_verb = _motifs_by_verb()
+    index = await _motif_index(session)
     # #862: a motif whose latest verdicts were all dominant refusals is not worth one of the offer's slots, so
-    # it is left out like a held one and the slot goes to the next-ranked motif. One read covers the tracker
-    # rows and the verb fallback's motifs; an offer whose every candidate is suppressed answers exhausted at
-    # once, instead of after the deadline.
-    dominant = await dominance.suppressed_motifs(session, {*scores, *by_verb.values()})
-    for suppressed_id in sorted(dominant & set(scores)):
-        dominance.log_skipped(source="offer", actor=actor, motif_id=suppressed_id)
-    picked = select_candidates(
-        scores,
-        await _motif_index(session),
-        limit=TOP_K_MOTIFS,
-        excluded=granted | dominant,
-    )
+    # it is left out like a held one and the slot goes to the next-ranked motif. Only motifs the actor does not
+    # hold are asked about. An offer whose every candidate is suppressed answers exhausted at once, instead of
+    # after the deadline.
+    dominant = await dominance.suppressed_motifs(session, set(scores) - granted)
+    picked = select_candidates(scores, index, limit=TOP_K_MOTIFS, excluded=granted | dominant)
+    if dominant:
+        # Logged for what the policy changed, not for every suppressed tracker row: a motif that would not have
+        # made the menu anyway (held, unresolvable, ranked past the top K) was never going to be asked about.
+        would_have_picked = {m for m, _ in select_candidates(scores, index, limit=TOP_K_MOTIFS, excluded=granted)}
+        for suppressed_id in sorted(would_have_picked & dominant):
+            dominance.log_skipped(source=invention_gate.SOURCE_OFFER, actor=actor, motif_id=suppressed_id)
     if picked:
         return picked
 
+    by_verb = _motifs_by_verb()
+    verb_motifs = [
+        by_verb.get(verb) for verb in await credit_service.top_verbs_by_use_count(session, actor, TOP_K_MOTIFS)
+    ]
+    # The fallback's own read, made only when the tracker gave nothing: a fresh actor is its case.
+    fallback_dominant = await dominance.suppressed_motifs(
+        session, {m for m in verb_motifs if m is not None and m not in granted}
+    )
     seen: set[str] = set()
-    for verb in await credit_service.top_verbs_by_use_count(session, actor, TOP_K_MOTIFS):
-        motif_id = by_verb.get(verb)
-        if motif_id is None or motif_id in seen or motif_id in granted or motif_id in dominant:
+    for motif_id in verb_motifs:
+        if motif_id is None or motif_id in seen or motif_id in granted:
+            continue
+        if motif_id in fallback_dominant:
+            dominance.log_skipped(source=invention_gate.SOURCE_OFFER, actor=actor, motif_id=motif_id)
             continue
         seen.add(motif_id)
         picked.append((motif_id, 0.0))

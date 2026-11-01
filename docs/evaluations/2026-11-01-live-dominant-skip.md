@@ -34,10 +34,12 @@ no `D-*` id and changes none.
   0 of 10, `tier_zero_high_hp_strike_lock` 0 of 9, `solo_strike_focus` 0 of 8,
   `strike_reliability` 0 of 8, `strike_heal_cycle` 1 of 6, and
   `tier_zero_strike_dominance`, `tier_zero_neutral_strike_rhythm` and
-  `strike_heavy_dodge_light` 0 of 5, 5 and 4. The motifs that do pass are the
-  low-HP ones: `low_hp_strike_risk` 3 of 3, `hp_low_strike_persistence` 2 of 3,
-  `low_hp_striking` 2 of 2. A condition the simulator can hold is what is
-  priced; an unconditioned strike motif is dominant.
+  `strike_heavy_dodge_light` 0 of 5, 5 and 4. The motifs that pass are listed
+  whatever their job count, and they are the low-HP ones plus one shipped
+  motif: `low_hp_strike_risk` 3 of 3, `hp_low_strike_persistence` 2 of 3,
+  `low_hp_striking` 2 of 2, `dodge_then_strike` 1 of 2. Those four plus
+  `strike_heal_cycle` are the 9 accepted jobs. A condition the simulator can
+  hold is what is priced; an unconditioned strike motif is dominant.
 - The motifs that fill the queue are the ones that never pass. The latest
   playtest was 17 jobs for three players, in bursts of 5, 8 and 4, all
   rejected, about 28 s of the one non-offer model slot each (17 calls, about
@@ -72,17 +74,24 @@ dominant motifs.
 
 ## Choices behind the defaults
 
-- N=3, the sweep report's middle variant: N=2 saves 9 more calls for the same
-  one loss, N=5 saves 7 and loses none. All three clear the report's bar on
-  this sample; the operator may move it with `ORACLE_DOMINANT_SKIP_AFTER`.
+- N=3, the sweep report's middle variant: N=2 saves 9 more calls than N=3 for
+  the same one loss (24 of 81 against 15), and N=5 saves 7 fewer (8 of 81) and
+  loses none. All three clear the sweep report's bar on this sample; the
+  operator may move it with `ORACLE_DOMINANT_SKIP_AFTER`.
 - Cooldown 6 h: the replay does not separate 1 h from 24 h (the play sessions
-  are further apart than either), so the default is the shortest value that
-  still lets a probe through a few times a day on a server that stays up. A
-  probe is one call per motif per cooldown.
+  are further apart than either), so the default is the longest value that still
+  gives a server that stays up about four probes a day per motif, and 1 h would
+  give 24. A probe costs a call per motif that is let through after a cooldown.
+  The probe is not serialized (`oracle/CLAUDE.md`): concurrent callers that
+  arrive before the first verdict all pass, so the live saving can be lower
+  than the sequential replay figures above.
 - Keyed on `motif_id` across actors. The sweep report cautioned that a motif
   dominant for one player need not be for another; in this database
-  `strike_streak` was judged for 9 different players and passed for none. A per-actor key would
-  not have saved the second player's calls.
+  `strike_streak` was judged for 9 different players and passed for none. A
+  per-actor key would not have saved the second player's calls. It is
+  tier-blind (`InventionJob` stores no tier; the crossing's is in
+  `crossing_json`), which the replay cannot test: 75 of the 81 jobs are at
+  tier 0 and the 6 offer candidates at tier 1, and nothing deeper occurs.
 
 ## What this does not claim
 

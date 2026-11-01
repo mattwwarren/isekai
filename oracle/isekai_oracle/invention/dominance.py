@@ -7,13 +7,21 @@ the fourth, while each of those calls spends 25 to 50 s of one of the two model
 slots. This module is the policy ``docs/evaluations/2026-10-26-dominant-call-spend.md``
 named ``skip_motif`` and the operator chose: a motif is *suppressed* while its
 latest ``N`` verdicts are all dominant refusals and the newest is younger than
-a cooldown. Once the cooldown lapses one call goes through as a probe; if it is
-dominant again the cooldown restarts, if it is anything else the run is broken.
+a cooldown. Once the cooldown lapses calls go through as probes; the first
+probe's verdict that is dominant again restarts the cooldown, anything else
+breaks the run. The probe is not serialized: the history holds only finished
+jobs, so every caller that arrives before the first probe's verdict lands is
+let through too.
 
 It is stateless on purpose. The history is the ``invention_job`` table, so a
 restart forgets nothing, a second replica agrees with the first, and there is
 no counter to reset or leak. A skipped call writes no row, so a suppressed
 motif's window does not move until the cooldown lets a probe through.
+
+The key is the motif alone: not the actor, which is deliberate (the verdict
+judges the skill, not the player), and not the difficulty tier, which is a known
+gap (``InventionJob`` stores no tier, so verdicts at tier 0 suppress the motif
+for a tier-3 crossing too).
 
 Which rows count as the run:
 

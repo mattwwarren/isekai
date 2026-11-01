@@ -8,19 +8,23 @@ against the same seeded history. No test here calls a model (D-LLM).
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
+from isekai_oracle.contract.common import Verb
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import dominance
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.models.verb_proficiency import VerbProficiency
+from isekai_oracle.services import invention_gate, link_service, offer_service
 from isekai_oracle.tests.helpers.invention import make_crossing
-from isekai_oracle.tests.helpers.logs import capture_logs, logged_text
+from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.support.invention import track_motif
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 pytestmark = pytest.mark.asyncio
 
@@ -28,9 +32,7 @@ STREAK = "mined:strike_streak"
 SNEAK_OBSERVE = "sneak_observe"
 RHYTHM = "mined:high_hp_rhythm"
 DODGE_THEN_STRIKE = "dodge_then_strike"
-ACCEPTED = "balance_accepted"
-DOMINANT = "balance_dominant"
-HARMFUL = "balance_harmful"
+DODGE_BURST = "dodge_burst"
 NOW = datetime.now(UTC)
 """Real time at import: the producers read the clock themselves, so the seeded ages must be relative to it."""
 
@@ -71,6 +73,11 @@ async def _refusals(session: AsyncSession, motif_id: str, count: int, *, first_a
         await _verdict(session, motif_id, DOMINANT, age_s=first_age_s + (count - 1 - index) * 30)
 
 
+async def _no_read(*_args: object, **_kwargs: object) -> object:
+    msg = "the policy must not read the database here"
+    raise AssertionError(msg)
+
+
 async def _suppressed(session: AsyncSession, *motif_ids: str) -> set[str]:
     return await dominance.suppressed_motifs(session, motif_ids, now=NOW)
 
@@ -106,11 +113,21 @@ class TestWhichMotifsAreSuppressed:
 
         assert await _suppressed(session, STREAK) == set()
 
-    async def test_the_cooldown_lets_a_probe_through_and_a_probe_that_is_dominant_restarts_it(
-        self, session: AsyncSession
-    ) -> None:
+    async def test_the_cooldown_lets_a_probe_through(self, session: AsyncSession) -> None:
         await _refusals(session, STREAK, 3, first_age_s=21601)
+
         assert await _suppressed(session, STREAK) == set()
+
+    async def test_the_cooldown_boundary_holds_on_both_sides(self, session: AsyncSession) -> None:
+        """The same three rows: suppressed 100 s before the cooldown lapses, free once it has."""
+        await _refusals(session, STREAK, 3, first_age_s=21700)
+
+        before_lapse = NOW - timedelta(seconds=200)
+        assert await dominance.suppressed_motifs(session, [STREAK], now=before_lapse) == {STREAK}
+        assert await dominance.suppressed_motifs(session, [STREAK], now=NOW) == set()
+
+    async def test_a_probe_that_is_dominant_restarts_the_cooldown(self, session: AsyncSession) -> None:
+        await _refusals(session, STREAK, 3, first_age_s=21601)
 
         await _verdict(session, STREAK, DOMINANT, age_s=5)
 
@@ -151,17 +168,26 @@ class TestWhichMotifsAreSuppressed:
 
         assert await _suppressed(session, STREAK) == set()
 
-    async def test_zero_turns_the_policy_off(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_zero_turns_the_policy_off_without_a_read(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         await _refusals(session, STREAK, 5)
         monkeypatch.setattr(settings, "oracle_dominant_skip_after", 0)
+        monkeypatch.setattr(session, "execute", _no_read)
 
         assert await _suppressed(session, STREAK) == set()
+
+    async def test_no_motifs_is_no_read(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(session, "execute", _no_read)
+
+        assert await _suppressed(session) == set()
 
     async def test_a_gate_on_record_does_not_refuse_so_nothing_is_suppressed(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         await _refusals(session, STREAK, 5)
         monkeypatch.setattr(settings, "balance_gate", "record")
+        monkeypatch.setattr(session, "execute", _no_read)
 
         assert await _suppressed(session, STREAK) == set()
 
@@ -178,11 +204,49 @@ class TestTheCrossingProducer:
         assert [c.motif_id for c in to_invent] == [RHYTHM]
         assert [c.motif_id for c in skipped] == [STREAK]
         skip = next(r for r in records if r.getMessage() == dominance.MOTIF_SKIPPED_DOMINANT)
-        assert (logged_text(skip, "source"), logged_text(skip, "motif_id")) == ("crossing", STREAK)
+        assert (logged_text(skip, "source"), logged_text(skip, "motif_id")) == (
+            invention_gate.SOURCE_CROSSING,
+            STREAK,
+        )
+
+    async def test_a_held_motif_is_logged_as_held_never_as_suppressed(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:holder", motif_id=STREAK)
+        await _refusals(session, STREAK, 3, first_age_s=1)
+        crossing = make_crossing(actor="player:holder", motif_id=STREAK)
+
+        with (
+            capture_logs(dominance.LOGGER, logging.INFO) as dominance_records,
+            capture_logs(link_service.LOGGER, logging.INFO) as link_records,
+        ):
+            to_invent, skipped = await link_service._partition_held_crossings(session, [crossing])
+
+        assert to_invent == []
+        assert len(skipped) == 1
+        assert len(logged_named(link_records, link_service.LINK_CROSSING_SKIPPED_HELD)) == 1
+        assert logged_named(dominance_records, dominance.MOTIF_SKIPPED_DOMINANT) == []
+
+    async def test_a_held_crossing_costs_no_suppression_read(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await grant_skill("player:holder", motif_id=STREAK)
+        real = dominance.suppressed_motifs
+        asked: list[set[str]] = []
+
+        async def spy(db: AsyncSession, motif_ids: Collection[str], *, now: datetime | None = None) -> set[str]:
+            asked.append(set(motif_ids))
+            return await real(db, motif_ids, now=now)
+
+        monkeypatch.setattr(dominance, "suppressed_motifs", spy)
+
+        await link_service._partition_held_crossings(session, [make_crossing(actor="player:holder", motif_id=STREAK)])
+
+        assert asked == [set()]
 
 
 class TestTheOfferProducer:
-    async def test_a_suppressed_motif_gives_its_slot_to_the_next_ranked_one(
+    async def test_a_suppressed_motif_gives_its_slot_to_the_next_ranked_one_and_is_logged(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
@@ -194,9 +258,29 @@ class TestTheOfferProducer:
         ]
         await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=1)
 
-        picked = await offer_service._select_candidates(session, actor)
+        with capture_logs(dominance.LOGGER, logging.INFO) as records:
+            picked = await offer_service._select_candidates(session, actor)
 
         assert [motif_id for motif_id, _ in picked] == [SNEAK_OBSERVE]
+        skips = logged_named(records, dominance.MOTIF_SKIPPED_DOMINANT)
+        assert [(logged_text(r, "source"), logged_text(r, "motif_id")) for r in skips] == [
+            (invention_gate.SOURCE_OFFER, DODGE_THEN_STRIKE)
+        ]
+
+    async def test_a_held_suppressed_motif_is_not_logged_as_skipped(
+        self, session: AsyncSession, actor_factory: Callable[[], str], grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = actor_factory()
+        await grant_skill(actor, motif_id=DODGE_THEN_STRIKE)
+        await track_motif(session, actor, DODGE_THEN_STRIKE, 30.0)
+        await track_motif(session, actor, SNEAK_OBSERVE, 5.0)
+        await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=1)
+
+        with capture_logs(dominance.LOGGER, logging.INFO) as records:
+            picked = await offer_service._select_candidates(session, actor)
+
+        assert [motif_id for motif_id, _ in picked] == [SNEAK_OBSERVE]
+        assert logged_named(records, dominance.MOTIF_SKIPPED_DOMINANT) == []
 
     async def test_a_motif_past_its_cooldown_is_offered_again_as_the_probe(
         self, session: AsyncSession, actor_factory: Callable[[], str]
@@ -204,6 +288,8 @@ class TestTheOfferProducer:
         actor = actor_factory()
         await track_motif(session, actor, DODGE_THEN_STRIKE, 30.0)
         await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=21700)
+        before_lapse = NOW - timedelta(seconds=200)
+        assert await dominance.suppressed_motifs(session, [DODGE_THEN_STRIKE], now=before_lapse) == {DODGE_THEN_STRIKE}
 
         picked = await offer_service._select_candidates(session, actor)
 
@@ -218,3 +304,39 @@ class TestTheOfferProducer:
         await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=1)
 
         assert await offer_service._select_candidates(session, actor) == []
+
+    async def test_the_verb_fallback_leaves_out_a_suppressed_motif_and_says_so(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VerbProficiency(actor=actor, verb=Verb.DODGE, use_count=12.0))
+        await session.commit()
+        assert await offer_service._select_candidates(session, actor) == [(DODGE_BURST, 0.0)]
+        await _refusals(session, DODGE_BURST, 3, first_age_s=1)
+
+        with capture_logs(dominance.LOGGER, logging.INFO) as records:
+            picked = await offer_service._select_candidates(session, actor)
+
+        assert picked == []
+        skips = logged_named(records, dominance.MOTIF_SKIPPED_DOMINANT)
+        assert [(logged_text(r, "source"), logged_text(r, "motif_id")) for r in skips] == [
+            (invention_gate.SOURCE_OFFER, DODGE_BURST)
+        ]
+
+    async def test_a_tracker_pick_costs_no_fallback_read(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        await track_motif(session, actor, SNEAK_OBSERVE, 5.0)
+        real = dominance.suppressed_motifs
+        asked: list[set[str]] = []
+
+        async def spy(db: AsyncSession, motif_ids: Collection[str], *, now: datetime | None = None) -> set[str]:
+            asked.append(set(motif_ids))
+            return await real(db, motif_ids, now=now)
+
+        monkeypatch.setattr(dominance, "suppressed_motifs", spy)
+
+        await offer_service._select_candidates(session, actor)
+
+        assert asked == [{SNEAK_OBSERVE}]

@@ -872,7 +872,9 @@ async def _partition_held_crossings(
     Third (#862), after the held read: a motif whose latest verdicts were all ``balance_dominant``
     refusals is suppressed for a cooldown (``invention.dominance``), and a crossing on it is skipped
     and logged as ``invention_motif_skipped_dominant``. A held motif is logged as held, never as
-    suppressed.
+    suppressed, and is left out of the suppression read. Unlike a held crossing, a suppressed one
+    loses something: the tracker has latched it, so it cannot fire again until its score decays,
+    the same loss as a shed crossing (see ``oracle/CLAUDE.md``).
 
     Order of ``to_invent`` is preserved; ``skipped`` lists refused crossings, then held and
     suppressed ones in arrival order, and only its length is read. A skipped crossing is already
@@ -894,14 +896,14 @@ async def _partition_held_crossings(
     held = {
         actor: await skill_service.held_motif_ids(session, actor) for actor in sorted({c.actor for c in candidates})
     }
-    # #862: one read for the batch's distinct motifs, none when the policy is off or nothing is a candidate.
-    dominant = await dominance.suppressed_motifs(session, {crossing.motif_id for crossing in candidates})
+    # #862: one read for the distinct motifs the actor does not already hold, none when the policy is off or
+    # nothing is left to ask about: a held crossing never uses the answer.
+    dominant = await dominance.suppressed_motifs(
+        session, {c.motif_id for c in candidates if c.motif_id not in held[c.actor]}
+    )
     to_invent: list[MotifCrossing] = []
     for crossing in candidates:
-        if crossing.motif_id in dominant and crossing.motif_id not in held[crossing.actor]:
-            skipped.append(crossing)
-            dominance.log_skipped(source="crossing", actor=crossing.actor, motif_id=crossing.motif_id)
-        elif crossing.motif_id in held[crossing.actor]:
+        if crossing.motif_id in held[crossing.actor]:
             skipped.append(crossing)
             LOGGER.info(
                 LINK_CROSSING_SKIPPED_HELD,
@@ -912,6 +914,11 @@ async def _partition_held_crossings(
                     "score": crossing.score,
                     "reason": LINK_CROSSING_SKIP_REASON_HELD_MOTIF,
                 },
+            )
+        elif crossing.motif_id in dominant:
+            skipped.append(crossing)
+            dominance.log_skipped(
+                source=invention_gate.SOURCE_CROSSING, actor=crossing.actor, motif_id=crossing.motif_id
             )
         else:
             to_invent.append(crossing)
