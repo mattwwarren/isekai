@@ -127,6 +127,27 @@ class Settings(BaseSettings):
             "be at least this plus its poll headroom; nothing checks that"
         ),
     )
+    oracle_dominant_skip_after: int = Field(
+        default=3,
+        ge=0,
+        alias="ORACLE_DOMINANT_SKIP_AFTER",
+        description=(
+            "Stop asking the model about a motif whose latest this-many invention verdicts were all refused as "
+            "balance_dominant, until ORACLE_DOMINANT_SKIP_COOLDOWN_S has passed since the newest of them (#862). "
+            "A crossing on it invents nothing and a level-up offer draws another motif instead. 0 turns the "
+            "policy off; it is also off with ISEKAI_BALANCE_GATE=record, which does not refuse. Read at call "
+            "time, from the invention_job table, so it is per database and survives a restart"
+        ),
+    )
+    oracle_dominant_skip_cooldown_s: float = Field(
+        default=21600.0,
+        gt=0,
+        alias="ORACLE_DOMINANT_SKIP_COOLDOWN_S",
+        description=(
+            "How long a suppressed motif stays suppressed after its newest dominant refusal. Then one call goes "
+            "through as a probe: a pass breaks the run, another dominant refusal restarts this clock"
+        ),
+    )
     oracle_max_background_jobs: int = Field(
         default=6,
         ge=1,
