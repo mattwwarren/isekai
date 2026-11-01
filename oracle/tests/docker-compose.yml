@@ -6,12 +6,18 @@ services:
     labels:
       dev.isekai.harness: oracle-pytest
       dev.isekai.harness-owner: "${ISEKAI_HARNESS_OWNER:-}"
+    # Throwaway test database: durability is worth nothing here, and each test
+    # commits and reconnects, so skipping fsync and the SCRAM handshake is a
+    # measurable share of the suite's wall time.
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
       POSTGRES_DB: app_test
+      POSTGRES_HOST_AUTH_METHOD: trust
+    # Loopback only: trust auth must not be reachable from the network.
     ports:
-      - "5432"
+      - "127.0.0.1::5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d app_test"]
       interval: 2s
