@@ -536,8 +536,9 @@ offer-only traffic.
   room existed and was admitted late is not logged. Nothing is shed, so there
   is no `activity_log` row. Only invention jobs log it: mining, persona,
   account, backfill, taunt and conversation take the gate through `async with
-  model_call_semaphore().slot():` with no actor at that point, and their deferral is
-  covered by the startup line and this paragraph.
+  model_call_semaphore().slot():` with no actor at that point (conversation not at all
+  when it has its own chat backend, see `ORACLE_CHAT_MODEL_BASE_URL`), and their
+  deferral is covered by the startup line and this paragraph.
 - `acquire` returns a `SlotGrant` and `release(grant)` frees exactly that
   slot, in the class it was granted in; a second release of the same grant
   raises `ValueError`. There is no bare `release()` and no `async with` on the
@@ -870,16 +871,26 @@ per instance in v0.1.0), `LOG_LEVEL`, `ORACLE_TOKEN` (see Floors above). Copy
 own, read only with `ORACLE_MODEL_MODE=live`. Unset (the default), a turn uses
 `ORACLE_MODEL_BASE_URL` and waits for one of the two shared model-call slots
 like every other call. Set, `conversation_service` builds its client against
-that endpoint (`LiveModelClient.from_settings(..., base_url=, model=)`), records
-that endpoint and model on the turn's `model_call` row, and takes **no** shared
-slot: the slots are the main model host's capacity, and a chat turn on another
-host does not use it, so a backlog of invention jobs can no longer hold a turn
-past the game's 60 s conversation timeout. The turn is still unbounded on the
-oracle side (`conversation_service` takes no `bounded_call`); the game's 60 s
-timeout is the bound. The chat host's own concurrency is not limited here.
-Startup logs both values and which path turns take once at INFO (`Chat model:`).
-Introduced because with the offer reserve (#916) a turn queued behind
-mining or invention calls for longer than the game waited.
+that endpoint (`LiveModelClient.from_settings(..., base_url=, model=)`) and
+takes **no** shared slot: the slots are the main model host's capacity, and a
+chat turn on another host does not use it, so a backlog of invention jobs can
+no longer hold a turn past the game's 60 s conversation timeout. Introduced
+because with the offer reserve (#916) a turn queued behind mining or
+invention calls for longer than the game waited.
+
+- Bound: without a slot nothing else caps a turn, so a chat-backend turn runs
+  under `conversation_service.CHAT_BACKEND_BOUND_S` (90 s, a little past the
+  game's 60 s), through `bounded_call`. A turn past it ends `failed`, writes
+  one `timeout` `model_call` row and answers 502, as any other model failure
+  does. The slotted path is unchanged and unbounded beyond the per-attempt
+  `ORACLE_MODEL_TIMEOUT_S` and the retry policy. The number of concurrent chat
+  turns is not capped: at most the request rate times the bound.
+- Recording: the turn's `model_call` row names the chat endpoint and model,
+  taken from settings, not from the client, so an injected client is recorded
+  against the endpoint a turn would have used and `CallProvenance` nulls both
+  for a non-live client. The slot decision follows settings the same way.
+- Startup logs the endpoint, the model and which path turns take once at INFO
+  (`Chat model:`).
 
 `ISEKAI_BALANCE_GATE` is `enforce` (default) or `record` (#607). `record` keeps
 the balance check and its persisted `balance_code`/`balance_delta` but stops it
@@ -962,8 +973,9 @@ none. Nothing is written to the floor, no motif is mined and no taunt is
 stored. Rollback is unsetting the setting and restarting, which returns the
 derived bound; a job the bound already failed stays `failed`, and its audit
 row is the record of it. A task cancel writes nothing, as for invention.
-`conversation_service` still calls the model unbounded, and takes a slot unless it has its own
-chat backend (`ORACLE_CHAT_MODEL_BASE_URL`, below).
+`conversation_service` takes a slot and calls the model unbounded, unless it has its own chat
+backend (`ORACLE_CHAT_MODEL_BASE_URL`, above), where it takes no slot and runs under
+`CHAT_BACKEND_BOUND_S`.
 
 `ISEKAI_SPAWN_ATTRIBUTES` is `true` (default) or `false` (RFC 0012 A2, shipped
 on by RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md). It

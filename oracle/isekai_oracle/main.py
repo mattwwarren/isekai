@@ -61,6 +61,7 @@ from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.services import (
     actor_window_service,
     backfill_service,
+    conversation_service,
     generation_job_service,
     kind_boundary,
     link_service,
@@ -203,14 +204,15 @@ def _log_startup_settings() -> None:
         invention_service.INVENTION_JOB_DEFERRED_EVENT,
     )
     # Conversation's own backend, when set: its turns skip the shared slots, so say so where the reserve is said.
-    logger.info(
-        "Chat model: ORACLE_CHAT_MODEL_BASE_URL=%s ORACLE_CHAT_MODEL_NAME=%s; %s",
-        settings.oracle_chat_model_base_url or "unset",
-        settings.oracle_chat_model_name or "unset",
-        "NPC conversation turns use this backend and take no shared model-call slot"
-        if settings.oracle_chat_model_base_url
-        else "NPC conversation turns use ORACLE_MODEL_BASE_URL and queue for a shared model-call slot",
-    )
+    chat_base_url, chat_model = conversation_service.chat_endpoint()
+    if conversation_service.has_chat_backend():
+        chat_route = (
+            "NPC conversation turns use their own backend: no shared model-call slot, "
+            f"bounded at {conversation_service.CHAT_BACKEND_BOUND_S}s"
+        )
+    else:
+        chat_route = "NPC conversation turns use the main model and queue for a shared model-call slot"
+    logger.info("Chat model: base_url=%s model=%s; %s", chat_base_url, chat_model, chat_route)
     logger.info(
         "Invention job bound: %s=%s (from slot acquisition after the retirement re-check; unset derives it from "
         "ORACLE_MODEL_TIMEOUT_S)",

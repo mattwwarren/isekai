@@ -39,6 +39,14 @@ from isekai_oracle.motifs import run_summary
 MAX_MESSAGE_LENGTH = 500
 MAX_RESPONSE_LENGTH = 800
 MAX_HISTORY_TURNS = 8
+CHAT_BACKEND_BOUND_S = 90.0
+"""Wall-clock bound on one turn's model call when conversation has its own backend (tuning, not contract).
+
+The game stops waiting at 60 s (`ORACLE_CONVERSATION_TIMEOUT_S`), so this lets the oracle give up a little
+after it. Without a shared slot nothing else caps a turn: a hung chat host would otherwise hold the turn's
+task and its database session for the retry policy's full 3 x ``ORACLE_MODEL_TIMEOUT_S``. Not applied to the
+slotted path, which is unchanged.
+"""
 CONVERSATION_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "conversation"
 
 
@@ -89,9 +97,14 @@ def has_chat_backend() -> bool:
 
 
 def chat_endpoint() -> tuple[str | None, str]:
-    """The ``(base_url, model)`` a turn is recorded against: the chat backend's when it has one."""
-    if has_chat_backend():
-        return settings.oracle_chat_model_base_url, settings.oracle_chat_model_name or settings.oracle_model_name
+    """The ``(base_url, model)`` a turn is recorded against: the chat backend's when it has one.
+
+    Read from settings, not from the client, so an injected client (a test double, a tool) is recorded
+    against the endpoint a turn would have used. ``CallProvenance`` drops both for a non-live client.
+    """
+    chat_model = settings.oracle_chat_model_name
+    if has_chat_backend() and chat_model is not None:
+        return settings.oracle_chat_model_base_url, chat_model
     return settings.oracle_model_base_url, settings.oracle_model_name
 
 
@@ -187,7 +200,16 @@ async def converse(
     )
 
     async with _turn_slot():
-        raw, attempts, transport_error = await invention_service.complete_with_provenance(recorder, prompt)
+        if has_chat_backend():
+            raw, attempts, transport_error = await invention_service.bounded_call(
+                recorder,
+                prompt,
+                invention_service.complete_with_provenance,
+                bound=CHAT_BACKEND_BOUND_S,
+                bound_name="CHAT_BACKEND_BOUND_S",
+            )
+        else:
+            raw, attempts, transport_error = await invention_service.complete_with_provenance(recorder, prompt)
 
     if raw is None:
         reason = str(transport_error or "the model did not answer")

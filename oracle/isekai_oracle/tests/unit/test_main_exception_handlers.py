@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from isekai_oracle.core.config import AUX_JOB_BOUND_ENV, INVENTION_JOB_BOUND_ENV, ConfigurationError
+from isekai_oracle.core.config import AUX_JOB_BOUND_ENV, INVENTION_JOB_BOUND_ENV, ConfigurationError, settings
 from isekai_oracle.floors.fill import FloorMigrationRequiredError
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.main import (
@@ -400,6 +400,40 @@ class TestLifespanEvents:
             assert expected in message
         assert "ORACLE_OFFER_DEADLINE_S" not in message
         assert "Model call bounds:" in records[caps_index - 1].getMessage()
+
+    @pytest.mark.asyncio
+    async def test_lifespan_startup_logs_a_chat_backend_and_that_turns_skip_the_shared_slots(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(settings, "oracle_model_mode", "live")
+        monkeypatch.setattr(settings, "oracle_chat_model_base_url", "http://chat.test/v1")
+        monkeypatch.setattr(settings, "oracle_chat_model_name", "gemma-chat")
+
+        records = await _lifespan_records(oracle_model_timeout_s=300.0, oracle_offer_deadline_s=120.0)
+
+        lines = [r for r in records if "Chat model:" in r.getMessage()]
+        assert len(lines) == 1
+        assert lines[0].levelno == logging.INFO
+        message = lines[0].getMessage()
+        for expected in ("http://chat.test/v1", "gemma-chat", "no shared model-call slot", "bounded at"):
+            assert expected in message
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["live", "recorded"])
+    async def test_lifespan_startup_logs_that_turns_queue_when_there_is_no_chat_backend(
+        self, monkeypatch: pytest.MonkeyPatch, mode: str
+    ) -> None:
+        """Recorded mode never has a chat backend, even with the settings present, and the line must say so."""
+        monkeypatch.setattr(settings, "oracle_model_mode", mode)
+        monkeypatch.setattr(settings, "oracle_chat_model_base_url", None if mode == "live" else "http://chat.test/v1")
+        monkeypatch.setattr(settings, "oracle_chat_model_name", None if mode == "live" else "gemma-chat")
+
+        records = await _lifespan_records(oracle_model_timeout_s=300.0, oracle_offer_deadline_s=120.0)
+
+        lines = [r for r in records if "Chat model:" in r.getMessage()]
+        assert len(lines) == 1
+        assert "queue for a shared model-call slot" in lines[0].getMessage()
+        assert "no shared model-call slot" not in lines[0].getMessage()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("requested", "effective"), [(5, 1), (0, 0)])

@@ -208,8 +208,9 @@ def model_call_semaphore() -> PrioritySemaphore:
     holds one entry, and an entry already present for the running loop is
     returned as it is.
 
-    Every model call takes one of these slots. A player's level-up offer
-    candidate asks at ``SlotPriority.OFFER``, keyed by its job id so
+    Every model call takes one of these slots, except an NPC conversation turn on its own chat backend
+    (``ORACLE_CHAT_MODEL_BASE_URL``, ``conversation_service``), which is another host's capacity.
+    A player's level-up offer candidate asks at ``SlotPriority.OFFER``, keyed by its job id so
     ``demote_offer_candidates`` can drop it once its offer is answered or
     retired; a non-player's invention job, an offer candidate included, asks at
     the non-aging ``SlotPriority.BACKGROUND`` (#860); every other caller takes
