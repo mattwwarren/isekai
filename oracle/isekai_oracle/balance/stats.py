@@ -43,6 +43,7 @@ from isekai_oracle.balance import modeled
 from isekai_oracle.contract import common
 from isekai_oracle.contract.common import ATTRIBUTES, Condition, DamageType, EffectOp, Verb
 from isekai_oracle.contract.effect import Effect, SimpleEffect
+from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL
 
 ROUND_MS = 500
 """How much game time one simulated round stands for."""
@@ -109,7 +110,7 @@ ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
 """The enemy's hp and will both start here; neither is a stat a player skill can move."""
 
-NEUTRAL_ATTRIBUTE_VALUE: float = 50.0
+NEUTRAL_ATTRIBUTE_VALUE: float = float(ATTRIBUTE_NEUTRAL)
 """The attribute value at which D-ATTR's curves are exactly D-RED's flat one.
 
 The midpoint of the 0..100 attribute scale, and the reference every attribute

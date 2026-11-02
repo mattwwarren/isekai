@@ -52,10 +52,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from isekai_oracle.balance.stats import NEUTRAL_ATTRIBUTE_VALUE
 from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.contract.event import RedRoll
-from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN
+from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL, ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN
 from isekai_oracle.domain.credit import (
     DIFFICULTY_MAX,
     DIFFICULTY_MIN,
@@ -216,7 +215,7 @@ def attribute_on_neutral_scale(proficiency: float) -> float:
 
     Proficiency is a logistic over weighted use, so an untrained verb sits near
     1.7 and the 50 midpoint is about ninety uses away. A generated hostile's
-    block centres on ``NEUTRAL_ATTRIBUTE_VALUE`` and RFC 0012 calibrates the
+    block centres on ``ATTRIBUTE_NEUTRAL`` and RFC 0012 calibrates the
     floor-zero roster so a neutral player sits near equality with it. Reported
     raw, a fresh player's ~2 against a hostile's ~50 made every strike
     ``2 * gap(2, 66)`` ~ 0.14 and every blow taken ~1.7x. So the untrained
@@ -233,10 +232,10 @@ def attribute_on_neutral_scale(proficiency: float) -> float:
     baseline = proficiency_from_use_count(0.0)
     clamped = min(max(proficiency, 0.0), PCT_SCALE)
     if clamped < baseline:
-        below = NEUTRAL_ATTRIBUTE_VALUE - ATTRIBUTE_SCALE_MIN
+        below = ATTRIBUTE_NEUTRAL - ATTRIBUTE_SCALE_MIN
         return ATTRIBUTE_SCALE_MIN + below * clamped / baseline
-    above = ATTRIBUTE_SCALE_MAX - NEUTRAL_ATTRIBUTE_VALUE
-    return NEUTRAL_ATTRIBUTE_VALUE + above * (clamped - baseline) / (PCT_SCALE - baseline)
+    above = ATTRIBUTE_SCALE_MAX - ATTRIBUTE_NEUTRAL
+    return ATTRIBUTE_NEUTRAL + above * (clamped - baseline) / (PCT_SCALE - baseline)
 
 
 def full_attribute_profile(

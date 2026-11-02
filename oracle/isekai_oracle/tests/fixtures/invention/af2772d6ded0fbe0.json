@@ -54,7 +54,7 @@
       },
       {
         "date": "2026-11-01",
-        "ticket": "none filed (the attribute-scale fix, branch worktree-abundant-humming-salamander)",
+        "ticket": "none filed; introduced with vitals.attribute_on_neutral_scale (find the change with git log -S attribute_on_neutral_scale)",
         "from": "4ea9ba3c1c568199",
         "reason": "the invention prompt's derived-attributes section now reports an untrained body's six attributes as 50.0 (vitals.attribute_on_neutral_scale pins the untrained proficiency baseline, 1.7124, to the neutral attribute) where it reported 1.7124; the prompt this reply answered differs from the current one in those figures alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
