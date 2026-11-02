@@ -30,6 +30,13 @@ ATTRIBUTE_SCALE_MAX = 100
 """A body's attribute scale, inclusive at both ends (RFC 0012 S2). Also written in
 ``floor.json``'s ``attribute_score`` and ``contract_floor_checks.gd``; the unit
 test ties the schema to these, and the drift matrix ties the game to the schema."""
+ATTRIBUTE_NEUTRAL = 50
+"""The attribute of a body the oracle names nothing about: the scale's midpoint.
+
+A generated hostile's block centres on it (``floors.curves.ATTRIBUTE_BASE``), the
+balance sim's neutral body is it (``balance.stats.NEUTRAL_ATTRIBUTE_VALUE``), the
+game reads it for a body with no attribute (``ActorAttributes.NEUTRAL``), and an
+untrained player reports it (``domain.vitals.attribute_on_neutral_scale``)."""
 RESIST_MIN = -1.0
 RESIST_MAX = 1.0
 """A body's resistance range per damage type, closed (RFC 0012 S2): -1 is a full

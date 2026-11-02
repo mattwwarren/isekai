@@ -54,6 +54,7 @@ from collections.abc import Mapping
 
 from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.contract.event import RedRoll
+from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL, ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN
 from isekai_oracle.domain.credit import (
     DIFFICULTY_MAX,
     DIFFICULTY_MIN,
@@ -209,6 +210,34 @@ def luck_credit_delta(red: RedRoll | None) -> float:
     return LUCK_CREDIT_PER_SURVIVED_ROLL
 
 
+def attribute_on_neutral_scale(proficiency: float) -> float:
+    """A proficiency restated as an attribute, on the scale a hostile's block and the gap curve share.
+
+    Proficiency is a logistic over weighted use, so an untrained verb sits near
+    1.7 and the 50 midpoint is about ninety uses away. A generated hostile's
+    block centres on ``ATTRIBUTE_NEUTRAL`` and RFC 0012 calibrates the
+    floor-zero roster so a neutral player sits near equality with it. Reported
+    raw, a fresh player's ~2 against a hostile's ~50 made every strike
+    ``2 * gap(2, 66)`` ~ 0.14 and every blow taken ~1.7x. So the untrained
+    baseline is pinned to the neutral attribute and the two halves run linearly
+    to the scale's ends: 0 stays 0 and a full 100 stays 100. A body wiped below
+    its baseline by a death still reads below neutral, which keeps D-DEATH's
+    decay visible in the attribute.
+
+    Applied where an attribute is *reported* (``full_attribute_profile``). The
+    pools that read ``dex`` through ``attribute_means`` (``mana_max_bonus``) keep
+    reading raw proficiency: their curves are proficiency-shaped, with 0 as
+    "nothing earned".
+    """
+    baseline = proficiency_from_use_count(0.0)
+    clamped = min(max(proficiency, 0.0), PCT_SCALE)
+    if clamped < baseline:
+        below = ATTRIBUTE_NEUTRAL - ATTRIBUTE_SCALE_MIN
+        return ATTRIBUTE_SCALE_MIN + below * clamped / baseline
+    above = ATTRIBUTE_SCALE_MAX - ATTRIBUTE_NEUTRAL
+    return ATTRIBUTE_NEUTRAL + above * (clamped - baseline) / (PCT_SCALE - baseline)
+
+
 def full_attribute_profile(
     proficiencies: Mapping[Verb, float],
     vitality_proficiency: float | None,
@@ -216,13 +245,16 @@ def full_attribute_profile(
 ) -> dict[str, float]:
     """All six of D-ATTR's attributes: ``attribute_means``'s four, plus ``con`` and ``lck``.
 
+    Each is a proficiency restated by ``attribute_on_neutral_scale``, so an
+    untrained body reports the neutral attribute on all six.
+
     A ``None`` proficiency is a kind the actor holds no ``vital_credit`` row
     for, and reports the curve's own untrained baseline for the reason
     ``attribute_means`` gives an unused verb one: a body that has never been
     hit is untested, not feeble.
     """
     baseline = proficiency_from_use_count(0.0)
-    profile = attribute_means(proficiencies)
-    profile["con"] = con_from_vitality(vitality_proficiency if vitality_proficiency is not None else baseline)
-    profile["lck"] = luck_proficiency if luck_proficiency is not None else baseline
-    return profile
+    raw = attribute_means(proficiencies)
+    raw["con"] = con_from_vitality(vitality_proficiency if vitality_proficiency is not None else baseline)
+    raw["lck"] = luck_proficiency if luck_proficiency is not None else baseline
+    return {attribute: attribute_on_neutral_scale(value) for attribute, value in raw.items()}

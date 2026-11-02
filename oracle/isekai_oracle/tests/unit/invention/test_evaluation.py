@@ -36,6 +36,7 @@ from isekai_oracle.invention.client import (
     LiveModelClient,
     ModelOutputError,
     RecordedModelClient,
+    prompt_key,
 )
 from isekai_oracle.invention.evaluation import CaseSpec, JudgeContext, Scrubber
 from isekai_oracle.invention.messages import prompt_response_format
@@ -710,7 +711,15 @@ class TestJudgeReply:
 
 
 REPLY_FIXTURES = sorted([*FIXTURE_DIR.glob("*.json"), *(FIXTURE_DIR / BY_MOTIF_DIRNAME).glob("*.json")])
-FENCED_FIXTURES = ("392cf38ee11b16d3.json", "ae35ea88daf0b0ad.json")
+FENCED_FIXTURES = ("dea7eefe25655ccc.json", "ae35ea88daf0b0ad.json")
+STORED_PROMPT_FIXTURES = [path for path in REPLY_FIXTURES if "prompt" in json.loads(path.read_text())]
+
+
+@pytest.mark.parametrize("path", STORED_PROMPT_FIXTURES, ids=lambda path: path.name)
+def test_a_fixture_that_stores_its_prompt_is_filed_under_that_prompts_key(path: Path) -> None:
+    """A re-key edits the file name and the stored prompt by hand; this holds the two together."""
+    assert STORED_PROMPT_FIXTURES
+    assert prompt_key(json.loads(path.read_text())["prompt"]) == path.stem
 
 
 def _fixture_motif(path: Path) -> str:
@@ -746,7 +755,7 @@ def test_judge_matches_production_judge(path: Path, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.parametrize(
     ("name", "flag"),
-    [("4ea9ba3c1c568199.json", ("last_verbs",)), ("68c0e50cd1b0e982.json", ())],
+    [("af2772d6ded0fbe0.json", ("last_verbs",)), ("b77f1418b8b5cbd8.json", ())],
     ids=["observe-persuade-strike", "dodge-strike-strike"],
 )
 def test_a_recorded_last_verbs_reply_is_flagged_only_when_no_bot_holds_it(
