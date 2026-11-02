@@ -48,6 +48,13 @@
         "from": "de941545a7db622d",
         "reason": "D-PCT (RFC 0013 S3) gave hp_pct its own response-schema branches with a 1..100 range and a description, so every skill-invention prompt hash moved; the prompt this reply was keyed to under #776 differs from the current one in that schema region alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+      },
+      {
+        "date": "2026-11-01",
+        "ticket": "none filed (the attribute-scale fix, branch worktree-abundant-humming-salamander)",
+        "from": "1bab70c09fe3f04b",
+        "reason": "the invention prompt's derived-attributes section now reports an untrained body's six attributes as 50.0 (vitals.attribute_on_neutral_scale pins the untrained proficiency baseline, 1.7124, to the neutral attribute) where it reported 1.7124; the prompt this reply answered differs from the current one in those figures alone",
+        "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       }
     ]
   }

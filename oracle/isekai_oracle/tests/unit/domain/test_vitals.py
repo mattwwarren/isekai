@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import pytest
 
+from isekai_oracle.balance.gap import gap
+from isekai_oracle.balance.stats import NEUTRAL_ATTRIBUTE_VALUE
 from isekai_oracle.contract.common import ATTRIBUTES, Outcome, Verb
 from isekai_oracle.contract.event import RedRoll
+from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN
 from isekai_oracle.domain.credit import (
     DIFFICULTY_MAX,
     DIFFICULTY_MIN,
@@ -26,6 +29,7 @@ from isekai_oracle.domain.vitals import (
     VITAL_POOL_COEF,
     VITALS_DECAY_RATE,
     WILL_MAX_BONUS_CAP,
+    attribute_on_neutral_scale,
     calm_bonus,
     con_from_vitality,
     full_attribute_profile,
@@ -203,6 +207,39 @@ class TestLuckCreditDelta:
         assert luck_credit_delta(None) == 0.0
 
 
+class TestAttributeOnTheNeutralScale:
+    """A proficiency, restated on the scale the hostiles' attributes and the gap curve share.
+
+    Proficiency is a logistic over use: an untrained verb sits at ~1.7 and the
+    midpoint (50) is ~90 weighted uses away. A hostile's attribute block centres
+    on 50 and RFC 0012 asks that a neutral player and a floor-zero hostile sit
+    near equality, so the untrained body has to land on 50, not on 1.7.
+    """
+
+    def test_the_untrained_baseline_is_the_neutral_attribute(self) -> None:
+        assert attribute_on_neutral_scale(proficiency_from_use_count(0.0)) == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
+
+    def test_the_top_of_the_proficiency_scale_is_the_top_of_the_attribute_scale(self) -> None:
+        assert attribute_on_neutral_scale(100.0) == pytest.approx(ATTRIBUTE_SCALE_MAX)
+
+    def test_zero_proficiency_is_the_bottom_of_the_attribute_scale(self) -> None:
+        assert attribute_on_neutral_scale(0.0) == pytest.approx(ATTRIBUTE_SCALE_MIN)
+
+    def test_it_rises_with_proficiency_and_has_no_step_at_the_baseline(self) -> None:
+        baseline = proficiency_from_use_count(0.0)
+        samples = [0.0, 0.5, baseline - 1e-6, baseline, baseline + 1e-6, 10.0, 50.0, 99.0, 100.0]
+        values = [attribute_on_neutral_scale(sample) for sample in samples]
+
+        assert values == sorted(values)
+        assert values[3] - values[2] < 1e-3
+        assert values[4] - values[3] < 1e-3
+
+    def test_an_untrained_body_trades_evenly_with_a_neutral_one(self) -> None:
+        untrained = attribute_on_neutral_scale(proficiency_from_use_count(0.0))
+
+        assert gap(untrained, NEUTRAL_ATTRIBUTE_VALUE) == pytest.approx(0.5)
+
+
 class TestFullAttributeProfile:
     """All six attributes in one object -- the four averaged ones plus ``con`` and ``lck``."""
 
@@ -211,21 +248,27 @@ class TestFullAttributeProfile:
 
         assert sorted(profile) == sorted(ATTRIBUTES)
 
-    def test_an_actor_with_no_credit_at_all_sits_on_the_curves_baseline(self) -> None:
-        baseline = proficiency_from_use_count(0.0)
+    def test_an_actor_with_no_credit_at_all_sits_on_the_neutral_attribute(self) -> None:
         profile = full_attribute_profile({}, None, None)
 
-        assert all(value == pytest.approx(baseline) for value in profile.values())
+        assert all(value == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE) for value in profile.values())
 
-    def test_con_and_lck_read_their_stored_proficiencies(self) -> None:
+    def test_con_and_lck_read_their_stored_proficiencies_on_the_neutral_scale(self) -> None:
         profile = full_attribute_profile({Verb.DODGE: 80.0}, 61.0, 14.0)
 
-        assert profile["con"] == pytest.approx(61.0)
-        assert profile["lck"] == pytest.approx(14.0)
+        assert profile["con"] == pytest.approx(attribute_on_neutral_scale(con_from_vitality(61.0)))
+        assert profile["lck"] == pytest.approx(attribute_on_neutral_scale(14.0))
 
-    def test_the_averaged_four_are_left_to_attribute_means(self) -> None:
+    def test_the_averaged_four_are_the_mean_proficiency_on_the_neutral_scale(self) -> None:
         """``con``/``lck`` are merged in beside them, never folded into their average."""
         baseline = proficiency_from_use_count(0.0)
         profile = full_attribute_profile({Verb.DODGE: 100.0}, 61.0, 14.0)
 
-        assert profile["dex"] == pytest.approx((100.0 + baseline * 3) / 4)
+        assert profile["dex"] == pytest.approx(attribute_on_neutral_scale((100.0 + baseline * 3) / 4))
+        assert profile["str"] == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
+
+    def test_a_body_wiped_to_zero_proficiency_reports_the_bottom_of_the_scale(self) -> None:
+        profile = full_attribute_profile({}, 0.0, 0.0)
+
+        assert profile["con"] == pytest.approx(ATTRIBUTE_SCALE_MIN)
+        assert profile["lck"] == pytest.approx(ATTRIBUTE_SCALE_MIN)

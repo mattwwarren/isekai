@@ -12,7 +12,12 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 ## What this owns
 
 - Motif detection (`motifs/` — compiler, engine, evaluators, tracker) — D-MOTIF
-- Usage credit and proficiency (`domain/credit.py` pure math, `services/credit_service.py`) — D-CREDIT
+- Usage credit and proficiency (`domain/credit.py` pure math, `services/credit_service.py`) — D-CREDIT.
+  An attribute reaches the game and the invention prompt on the neutral scale
+  (`vitals.attribute_on_neutral_scale`: the untrained baseline, ~1.7
+  proficiency, reports as `NEUTRAL_ATTRIBUTE_VALUE` 50; 0 stays 0, 100 stays
+  100), because hostiles' blocks and the gap curve are centred on 50. Pools that
+  read `dex` through `attribute_means` (`mana_max_bonus`) stay on raw proficiency.
 - Validation (`contract/validate.py`, `skills/validator.py`) — D-GEN
 - Power budget and clamps (`skills/budget.py`, `skills/clamps.py`) — D-BUDGET. The
   budget nets signed effects: a per-target good-direction table

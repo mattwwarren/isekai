@@ -24,7 +24,6 @@ from isekai_oracle.contract.floor import (
     RESIST_MIN,
     AttributeBlock,
 )
-from isekai_oracle.domain.credit import proficiency_from_use_count
 from isekai_oracle.domain.vitals import full_attribute_profile
 from isekai_oracle.floors import curves, layout, roster, stat_block
 from isekai_oracle.floors.personas import PERSONA_ARCHETYPES
@@ -251,25 +250,23 @@ class TestCalibration:
 class TestTheFreshBody:
     """R2: a body with no credit at all, read from ``full_attribute_profile``, never restated.
 
-    D-FODDER says ordinary hostiles start weaker than the player. Against a
-    neutral 50 body they are even (the calibration above), but a fresh body --
-    a player who has used no verb yet -- sits far below 50 on every attribute,
-    so at the shipped 50 baseline the opening hostiles are AHEAD of a fresh
-    player. That does not hold D-FODDER for a fresh body. This ticket keeps 50
-    and reports both baselines; retuning toward the fresh body is the
-    a separate tuning decision, now that ``ISEKAI_SPAWN_ATTRIBUTES`` ships on
-    (RFC 0013 A1), not this ticket's.
+    D-FODDER says ordinary hostiles start weaker than the player, and the
+    calibration above holds their blocks even with a neutral 50 body. A fresh
+    body -- a player who has used no verb yet -- used to report its raw
+    proficiency (~1.7), which put every opening hostile far AHEAD of it. The
+    profile now restates proficiency on the neutral scale
+    (``vitals.attribute_on_neutral_scale``), so a fresh body *is* the neutral
+    body the calibration is written against.
     """
 
-    def test_a_fresh_body_is_six_equal_untrained_values_below_the_base(self) -> None:
+    def test_a_fresh_body_is_six_equal_values_on_the_neutral_attribute(self) -> None:
         fresh = full_attribute_profile({}, None, None)
 
         assert set(fresh) == set(ATTRIBUTES)
-        assert len(set(fresh.values())) == 1
-        assert all(value == proficiency_from_use_count(0.0) for value in fresh.values())
-        assert all(value < curves.ATTRIBUTE_BASE for value in fresh.values())
+        assert all(value == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE) for value in fresh.values())
+        assert all(value == pytest.approx(curves.ATTRIBUTE_BASE) for value in fresh.values())
 
-    def test_a_fresh_body_is_behind_every_floor_zero_hostile_on_average(self) -> None:
+    def test_a_fresh_body_is_even_with_floor_zero_hostiles_on_average(self) -> None:
         fresh = full_attribute_profile({}, None, None)
         gaps = [
             gap(fresh[attribute], getattr(spawn.attributes, attribute))
@@ -280,4 +277,4 @@ class TestTheFreshBody:
         ]
 
         assert gaps
-        assert sum(gaps) / len(gaps) < 0.5
+        assert abs(sum(gaps) / len(gaps) - 0.5) <= MEAN_GAP_TOLERANCE

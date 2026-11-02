@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlmodel import col
 
+from isekai_oracle.balance.stats import NEUTRAL_ATTRIBUTE_VALUE
 from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Outcome, Verb
 from isekai_oracle.contract.event import RedRoll
 from isekai_oracle.contract.link_report import MeditatePayload
@@ -35,6 +36,7 @@ from isekai_oracle.domain.credit import (
 from isekai_oracle.domain.vitals import (
     CALM_CREDIT_PER_MEDITATION,
     LUCK_CREDIT_PER_SURVIVED_ROLL,
+    attribute_on_neutral_scale,
     calm_bonus,
     con_from_vitality,
     hp_max_bonus,
@@ -1857,8 +1859,7 @@ class TestGetAttributeProfile:
         profile = await credit_service.get_attribute_profile(session, actor_factory())
 
         assert sorted(profile) == sorted(ATTRIBUTES)
-        baseline = proficiency_from_use_count(0.0)
-        assert all(value == pytest.approx(baseline) for value in profile.values())
+        assert all(value == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE) for value in profile.values())
 
     @pytest.mark.asyncio
     async def test_it_reads_con_and_lck_off_the_stored_vital_rows(
@@ -1883,8 +1884,8 @@ class TestGetAttributeProfile:
         luck = await _vital_row(session, actor, VitalKind.LUCK)
         assert vitality is not None
         assert luck is not None
-        assert profile["con"] == pytest.approx(con_from_vitality(vitality.proficiency))
-        assert profile["lck"] == pytest.approx(luck.proficiency)
+        assert profile["con"] == pytest.approx(attribute_on_neutral_scale(con_from_vitality(vitality.proficiency)))
+        assert profile["lck"] == pytest.approx(attribute_on_neutral_scale(luck.proficiency))
 
 
 class TestGetAttributes:
@@ -1907,7 +1908,7 @@ class TestGetAttributes:
         attributes = await credit_service.get_attributes(session, actor)
 
         assert attributes is not None
-        assert attributes.con == pytest.approx(proficiency_from_use_count(0.0))
+        assert attributes.con == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
 
     @pytest.mark.asyncio
     async def test_it_reports_the_same_six_values_the_profile_does(
@@ -1951,6 +1952,5 @@ class TestGetAttributes:
 
         profile = await credit_service.get_attribute_profile(session, actor)
 
-        baseline = proficiency_from_use_count(0.0)
         assert sorted(profile) == sorted(ATTRIBUTES)
-        assert all(value == pytest.approx(baseline) for value in profile.values())
+        assert all(value == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE) for value in profile.values())

@@ -112,10 +112,14 @@ ENEMY_POOL = 100.0
 NEUTRAL_ATTRIBUTE_VALUE: float = 50.0
 """The attribute value at which D-ATTR's curves are exactly D-RED's flat one.
 
-The midpoint of the 0..100 proficiency scale, and the reference every attribute
+The midpoint of the 0..100 attribute scale, and the reference every attribute
 effect in ``fight`` is expressed as a distance from -- which is what lets the
-balance check simulate an unnamed body without inventing one. Mirrored by the
-game (#192) and tuned at hardening -- a D-SPLIT parity requirement.
+balance check simulate an unnamed body without inventing one. It is also what
+an untrained body reports: ``vitals.attribute_on_neutral_scale`` pins the
+untrained proficiency baseline (~1.7, not the proficiency scale's midpoint)
+here, so the body this check simulates is the body a fresh player is.
+Mirrored by the game (#192) and tuned at hardening -- a D-SPLIT parity
+requirement.
 """
 
 NEUTRAL_ATTRIBUTES: Mapping[str, float] = MappingProxyType(
