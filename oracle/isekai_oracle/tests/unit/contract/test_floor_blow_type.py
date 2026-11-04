@@ -20,19 +20,19 @@ from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import DamageType
-from isekai_oracle.contract.floor import Floor
+from isekai_oracle.contract.floor import BLOW_TYPE_FIELD, Floor
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, refusal
 
 NO_BOSS = "04_no_boss.json"
 WITH_BLOCKS = "09_hostile_attributes_and_resist.json"
-EACH_OF_FIVE = "15_spawn_blow_type_each_of_five.json"
-UNKNOWN = "40_spawn_blow_type_unknown.json"
-NULL = "41_spawn_blow_type_null.json"
-ON_PERSONA = "42_persona_blow_type.json"
-ON_BOSS = "43_boss_blow_type.json"
+EACH_OF_FIVE = f"15_spawn_{BLOW_TYPE_FIELD}_each_of_five.json"
+UNKNOWN = f"40_spawn_{BLOW_TYPE_FIELD}_unknown.json"
+NULL = f"41_spawn_{BLOW_TYPE_FIELD}_null.json"
+ON_PERSONA = f"42_persona_{BLOW_TYPE_FIELD}.json"
+ON_BOSS = f"43_boss_{BLOW_TYPE_FIELD}.json"
 NEW_VALID = {EACH_OF_FIVE}
 NEW_INVALID = {UNKNOWN, NULL, ON_PERSONA, ON_BOSS}
-NULL_MESSAGE = "Value error, blow_type must be omitted, not null: absent means an untyped blow"
+NULL_MESSAGE = f"Value error, {BLOW_TYPE_FIELD} must be omitted, not null: absent means an untyped blow"
 
 
 def _entries(document: JsonValue, key: str) -> list[dict[str, JsonValue]]:
@@ -45,7 +45,7 @@ def _entries(document: JsonValue, key: str) -> list[dict[str, JsonValue]]:
 def _with_spawn_key(name: str, index: int, value: JsonValue) -> dict[str, JsonValue]:
     """A deep copy of a valid floor with ``blow_type`` set on one spawn."""
     document = copy.deepcopy(doc_fixture("floor", "valid", name))
-    _entries(document, "spawns")[index]["blow_type"] = value
+    _entries(document, "spawns")[index][BLOW_TYPE_FIELD] = value
     return document
 
 
@@ -70,7 +70,7 @@ def test_the_each_of_five_fixture_is_valid_on_both_sides_and_round_trips() -> No
     assert check.pydantic_valid, check.detail
     dumped = validate.round_trip("floor", document)
     assert dumped == document
-    assert [spawn["blow_type"] for spawn in _entries(dumped, "spawns")] == [member.value for member in DamageType]
+    assert [spawn[BLOW_TYPE_FIELD] for spawn in _entries(dumped, "spawns")] == [member.value for member in DamageType]
 
 
 def test_a_neutral_spawn_may_carry_the_key() -> None:
@@ -87,11 +87,11 @@ def test_a_neutral_spawn_may_carry_the_key() -> None:
 
 
 def test_an_unknown_value_is_refused_as_an_enum_error() -> None:
-    assert refusal(Floor, "floor", UNKNOWN) == [("enum", ("spawns", 0, "blow_type"))]
+    assert refusal(Floor, "floor", UNKNOWN) == [("enum", ("spawns", 0, BLOW_TYPE_FIELD))]
 
 
 def test_a_null_is_refused_naming_the_rule() -> None:
-    assert refusal(Floor, "floor", NULL) == [("value_error", ("spawns", 0, "blow_type"))]
+    assert refusal(Floor, "floor", NULL) == [("value_error", ("spawns", 0, BLOW_TYPE_FIELD))]
     with pytest.raises(ValidationError) as caught:
         Floor.model_validate(doc_fixture("floor", "invalid", NULL))
     assert [error["msg"] for error in caught.value.errors()] == [NULL_MESSAGE]
@@ -100,8 +100,8 @@ def test_a_null_is_refused_naming_the_rule() -> None:
 
 
 def test_a_persona_and_a_boss_refuse_the_key_as_an_extra() -> None:
-    assert refusal(Floor, "floor", ON_PERSONA) == [("extra_forbidden", ("personas", 0, "blow_type"))]
-    assert refusal(Floor, "floor", ON_BOSS) == [("extra_forbidden", ("boss", "blow_type"))]
+    assert refusal(Floor, "floor", ON_PERSONA) == [("extra_forbidden", ("personas", 0, BLOW_TYPE_FIELD))]
+    assert refusal(Floor, "floor", ON_BOSS) == [("extra_forbidden", ("boss", BLOW_TYPE_FIELD))]
 
 
 def test_the_three_refusal_codes_are_pairwise_distinct() -> None:
@@ -121,7 +121,7 @@ def test_a_spawn_without_the_key_dumps_without_it(name: str) -> None:
     dumped = validate.round_trip("floor", document)
 
     assert dumped == document
-    assert all("blow_type" not in spawn for spawn in _entries(dumped, "spawns"))
+    assert all(BLOW_TYPE_FIELD not in spawn for spawn in _entries(dumped, "spawns"))
 
 
 def test_no_other_fixture_mentions_the_key() -> None:
@@ -130,16 +130,16 @@ def test_no_other_fixture_mentions_the_key() -> None:
         for path in validate.iter_fixtures("floor", kind):
             if path.name in new:
                 continue
-            assert "blow_type" not in path.read_text(), f"{path.name} names blow_type"
+            assert BLOW_TYPE_FIELD not in path.read_text(), f"{path.name} names {BLOW_TYPE_FIELD}"
 
 
 def test_the_schema_puts_the_key_on_a_spawn_only() -> None:
     defs = validate.load_schema("floor")["$defs"]
 
-    blow_type = dict(defs["spawn"]["properties"]["blow_type"])
+    blow_type = dict(defs["spawn"]["properties"][BLOW_TYPE_FIELD])
     assert blow_type.pop("description")
     assert blow_type == {"$ref": "common.json#/$defs/damage_type"}
-    assert "blow_type" not in defs["spawn"]["required"]
+    assert BLOW_TYPE_FIELD not in defs["spawn"]["required"]
     assert defs["spawn"]["additionalProperties"] is False
-    assert "blow_type" not in defs["persona"]["properties"]
-    assert "blow_type" not in defs["boss"]["properties"]
+    assert BLOW_TYPE_FIELD not in defs["persona"]["properties"]
+    assert BLOW_TYPE_FIELD not in defs["boss"]["properties"]

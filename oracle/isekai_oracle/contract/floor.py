@@ -24,6 +24,7 @@ PERSONA_NAME_MAX_LEN = 40
 PERSONA_TEXT_MAX_LEN = 400
 EDGE_LEN = 2
 RESPAWN_AFTER_TICKS_FIELD = "respawn_after_ticks"
+BLOW_TYPE_FIELD = "blow_type"
 
 ATTRIBUTE_SCALE_MIN = 0
 ATTRIBUTE_SCALE_MAX = 100
@@ -183,12 +184,12 @@ class Spawn(ContractModel):
     def _stat_block_is_absent_not_null(cls, value: object) -> object:
         return _reject_null_stat_block(value)
 
-    @field_validator("blow_type", mode="before")
+    @field_validator(BLOW_TYPE_FIELD, mode="before")
     @classmethod
     def _blow_type_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch; omitted is the only untyped form."""
         if value is None:
-            msg = "blow_type must be omitted, not null: absent means an untyped blow"
+            msg = f"{BLOW_TYPE_FIELD} must be omitted, not null: absent means an untyped blow"
             raise ValueError(msg)
         return value
 
