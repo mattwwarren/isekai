@@ -1449,6 +1449,76 @@ the factor regenerates this file in the same change. Its readers:
   `fixtures/gap_curve/01_vectors.json` times the factor. Pinning this file on
   the game side is still to do, and adds no copy of it.
 
+## The rider table and its vectors (RFC 0014 S1)
+
+RFC 0014 proposals D-RIDERTABLE, D-RIDERSCALE and D-RIDERSTACK are not yet in
+ARCHITECTURE.md (C1 restates them). A typed blow, or a typed hazard tick,
+attaches a rider to the body it lands on.
+
+**The table.** `common.json#/$defs/rider` is the one rider table, keyed by
+`damage_type`. It has three rows: `heat` is an `attr` rider on `con`, `chill`
+an `attr` rider on `dex`, `shock` a `delay`. `dark` and `light` have no row.
+It is a `const` and no document validates against it, so it is pinned by
+`oracle/isekai_oracle/tests/unit/contract/test_rider_table.py` and
+`game/tests/test_rider_table.gd`, not by any schema check. Adding a row or
+changing a row's kind or attribute is a contract change. Retuning a magnitude
+is not.
+
+**Starting values.** The magnitudes are starting values that E1 retunes, not
+contract. `heat` and `chill` carry `base_delta` 3.0 and `turns` 3, anchored to
+the attribute clamp `ATTR_ADD_MIN` -5.0 and `ATTR_ADD_MAX` 10.0
+(`game/actors/stat_modifiers.gd:51-52`). `shock` carries `base_delay` 350
+ticks, half of `TimelineClock.BASE_INTERVAL_TICKS` 700
+(`game/combat/timeline_clock.gd:11`).
+
+**Strength.** A bare non-negative float. Where it comes from (a strike's final
+multiplier, a hazard's intensity figure) is B1's and B2's and is not encoded
+here.
+
+**Formula.** An `attr` rider's delta is `-(base_delta * strength)`, unrounded,
+and its turns are the row's `turns`, not scaled. A `delay` rider's ticks are
+`roundi(base_delay * strength)`, an integer, rounded half away from zero as
+Godot's `roundi` does. Python's `round` rounds half to even, so `round(0.5)` is
+0, not 1; a reader in Python must not use it. A rider attaches only when
+strength is greater than 0, and a delay that rounds to 0 ticks is no rider.
+Clamping is `stat_modifiers.apply`'s job, not the vectors'.
+
+**Keys.** `rider_vectors/01_vectors.json` holds `_reason`, `magnitudes`,
+`strength_cases`, `refresh_cases` and `coexist_cases`.
+
+- `strength_cases` are `{id, type, strength, expect}`, `expect` being null,
+  `{kind: "attr", attribute, delta, turns}` or `{kind: "delay", ticks}`.
+- `refresh_cases` are `{id, type, existing: {strength, remaining_turns},
+  incoming: {strength}, expect: {strength, remaining_turns}}`, attr types only.
+  The same-type rule is: keep the larger strength, reset remaining turns to the
+  row's `turns`, whichever strength was larger. `remaining_turns` is counted in
+  the body's own turns (D-TICKS), not wall time. `shock` has no refresh: its
+  delay applies once per landed blow and nothing persists.
+- `coexist_cases` are `{id, held, incoming: {type, strength}, expect}` with
+  rows `{type, strength, remaining_turns}`. Different types coexist as two
+  rows. The order of the rows (held order kept, a new type appended) is
+  illustrative: a reader that stores riders keyed by type is not wrong, and C1
+  may restate it.
+
+Every strength is dyadic so every value is exact in binary: no tolerance, no
+decimals. Values are hand-derived from the formula, never copied from a
+reader's output (D-SPLIT).
+
+**What a reader that does not know the table does.** One rule: no row, no
+rider, never an error. It covers an older build that lacks the table and a type
+with no row (`dark`, `light`, a future type). There is no wire field
+(D-RIDERREPLAY: no Event or condition field), so there is no deploy order, no
+capability flag and no reader-first constraint. Contrast "Attributes and
+resistance on hostiles (RFC 0012 S2)", whose rolling deploy is reader-first
+because a floor document carries the new keys.
+
+**The directory.** No matrix judges the directory and
+`scripts/sync-game-contract.sh` does not copy it into `game/contract/`; a
+reader takes it from the dev tree. Today the only readers are the two pin tests,
+which hold that the directory holds exactly this one file and that the header
+keys are the documented ones. The formula's readers are A1 (oracle) and B1
+(game); a retune of a magnitude regenerates this file in the same change.
+
 ## Hazards and terrain reads (RFC 0012 B10)
 
 D-OVERLAY, D-READ, D-TYPE and D-GAP are in ARCHITECTURE.md (RFC 0012).
