@@ -1,0 +1,34 @@
+{
+  "_reason": "Golden vectors for the rider table (RFC 0014 S1; the D-RIDERTABLE, D-RIDERSCALE and D-RIDERSTACK proposals are not yet in ARCHITECTURE.md, C1 restates them). The rows (which type attaches which kind of rider, on which attribute) are contract in common.json $defs/rider; the magnitudes below are starting values that E1 retunes, and retuning one is not a contract change: it edits this file in the same change as the readers' constants. magnitudes: per type, an attr rider's base_delta and turns, a delay rider's base_delay in ticks. Formula: strength is a bare non-negative float. An attr rider's delta is -(base_delta * strength), unrounded, and its turns are the row's turns, not scaled. A delay rider's ticks are roundi(base_delay * strength), rounded half away from zero as Godot's roundi does, NOT Python's round, which rounds half to even (round(0.5) is 0). A rider attaches only when strength is greater than 0, and a delay that rounds to 0 ticks is no rider; both expect null. Clamping is stat_modifiers.apply's job, not the vectors'. strength_cases: {id, type, strength, expect}, expect null or {kind attr, attribute, delta, turns} or {kind delay, ticks}. refresh_cases (attr types only; shock has no refresh, its delay applies once per landed blow and nothing persists): {id, type, existing {strength, remaining_turns}, incoming {strength}, expect {strength, remaining_turns}}; the same-type rule keeps the larger strength and resets remaining_turns to the row's turns, whichever strength was larger. coexist_cases: {id, held, incoming {type, strength}, expect}, rows {type, strength, remaining_turns}; different types coexist as two rows, the held order is kept and a new type is appended (the order is illustrative, a reader that keys riders by type is not wrong). remaining_turns are counted in the body's own turns (D-TICKS), not wall time. Hand-derived from the formula, never copied from either reader's output (D-SPLIT). Every strength is dyadic so every value is exact in binary: no tolerance, no decimals. No key inside a case may start with an underscore, the loaders strip those at any depth.",
+  "magnitudes": {
+    "heat": { "base_delta": 3.0, "turns": 3 },
+    "chill": { "base_delta": 3.0, "turns": 3 },
+    "shock": { "base_delay": 350 }
+  },
+  "strength_cases": [
+    { "id": "heat_full_resistance", "type": "heat", "strength": 0.0, "expect": null },
+    { "id": "heat_resisted", "type": "heat", "strength": 0.25, "expect": { "kind": "attr", "attribute": "con", "delta": -0.75, "turns": 3 } },
+    { "id": "heat_hazard_half", "type": "heat", "strength": 0.5, "expect": { "kind": "attr", "attribute": "con", "delta": -1.5, "turns": 3 } },
+    { "id": "heat_neutral", "type": "heat", "strength": 1.0, "expect": { "kind": "attr", "attribute": "con", "delta": -3.0, "turns": 3 } },
+    { "id": "heat_weakness", "type": "heat", "strength": 1.5, "expect": { "kind": "attr", "attribute": "con", "delta": -4.5, "turns": 3 } },
+    { "id": "chill_full_resistance", "type": "chill", "strength": 0.0, "expect": null },
+    { "id": "chill_resisted", "type": "chill", "strength": 0.25, "expect": { "kind": "attr", "attribute": "dex", "delta": -0.75, "turns": 3 } },
+    { "id": "chill_hazard_half", "type": "chill", "strength": 0.5, "expect": { "kind": "attr", "attribute": "dex", "delta": -1.5, "turns": 3 } },
+    { "id": "chill_neutral", "type": "chill", "strength": 1.0, "expect": { "kind": "attr", "attribute": "dex", "delta": -3.0, "turns": 3 } },
+    { "id": "chill_weakness", "type": "chill", "strength": 1.5, "expect": { "kind": "attr", "attribute": "dex", "delta": -4.5, "turns": 3 } },
+    { "id": "shock_full_resistance", "type": "shock", "strength": 0.0, "expect": null },
+    { "id": "shock_hazard_half", "type": "shock", "strength": 0.5, "expect": { "kind": "delay", "ticks": 175 } },
+    { "id": "shock_neutral", "type": "shock", "strength": 1.0, "expect": { "kind": "delay", "ticks": 350 } },
+    { "id": "shock_weakness", "type": "shock", "strength": 1.5, "expect": { "kind": "delay", "ticks": 525 } },
+    { "id": "shock_rounds_to_zero", "type": "shock", "strength": 0.0009765625, "expect": null }
+  ],
+  "refresh_cases": [
+    { "id": "heat_smaller_incoming_keeps_larger", "type": "heat", "existing": { "strength": 1.5, "remaining_turns": 1 }, "incoming": { "strength": 0.5 }, "expect": { "strength": 1.5, "remaining_turns": 3 } },
+    { "id": "heat_larger_incoming_replaces", "type": "heat", "existing": { "strength": 0.5, "remaining_turns": 2 }, "incoming": { "strength": 1.5 }, "expect": { "strength": 1.5, "remaining_turns": 3 } },
+    { "id": "chill_equal_incoming_resets_turns", "type": "chill", "existing": { "strength": 1.0, "remaining_turns": 1 }, "incoming": { "strength": 1.0 }, "expect": { "strength": 1.0, "remaining_turns": 3 } }
+  ],
+  "coexist_cases": [
+    { "id": "different_type_adds_a_row", "held": [{ "type": "heat", "strength": 1.0, "remaining_turns": 2 }], "incoming": { "type": "chill", "strength": 0.5 }, "expect": [{ "type": "heat", "strength": 1.0, "remaining_turns": 2 }, { "type": "chill", "strength": 0.5, "remaining_turns": 3 }] },
+    { "id": "refresh_leaves_the_other_type", "held": [{ "type": "heat", "strength": 0.5, "remaining_turns": 1 }, { "type": "chill", "strength": 1.0, "remaining_turns": 2 }], "incoming": { "type": "heat", "strength": 1.0 }, "expect": [{ "type": "heat", "strength": 1.0, "remaining_turns": 3 }, { "type": "chill", "strength": 1.0, "remaining_turns": 2 }] }
+  ]
+}
