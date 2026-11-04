@@ -1,0 +1,82 @@
+{
+  "_note": "RFC 0014 S2: a hostile spawn may carry blow_type, the damage type its blows carry, one of the five damage_type values: heat, chill, shock and the reserved dark and light (valid here, inert in play). Five husk spawns, one per value, in the two chambers of 04_no_boss.json. Built on 04_no_boss.json, which already carries the serializer's explicit empty events list.",
+  "id": "floor:world-1:7",
+  "world": "world-1",
+  "floor": 7,
+  "seed": 20260915,
+  "rooms": [
+    { "id": "room:0", "kind": "entry", "depth": 0, "w": 6, "h": 6 },
+    { "id": "room:1", "kind": "chamber", "depth": 1, "w": 8, "h": 6 },
+    { "id": "room:2", "kind": "checkpoint", "depth": 1, "w": 5, "h": 5 },
+    { "id": "room:3", "kind": "chamber", "depth": 2, "w": 9, "h": 7 }
+  ],
+  "edges": [
+    ["room:0", "room:1"],
+    ["room:0", "room:2"],
+    ["room:1", "room:3"]
+  ],
+  "spawns": [
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11,
+      "blow_type": "heat"
+    },
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11,
+      "blow_type": "chill"
+    },
+    {
+      "room": "room:1",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11,
+      "blow_type": "shock"
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11,
+      "blow_type": "dark"
+    },
+    {
+      "room": "room:3",
+      "actor_kind": "hostile",
+      "archetype": "husk",
+      "telegraph_tier": 2,
+      "count": 1,
+      "persona_id": null,
+      "hp_max": 65,
+      "strike_power": 11,
+      "blow_type": "light"
+    }
+  ],
+  "personas": [],
+  "rumors": [],
+  "checkpoint": "room:2",
+  "heal_on_kill": 0.5,
+  "stairs_room": "room:3",
+  "respawn_after_ticks": 300000,
+  "events": []
+}
