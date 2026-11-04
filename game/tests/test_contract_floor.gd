@@ -4,11 +4,13 @@ extends GdUnitTestSuite
 # floor five's bravest, a boss's own name and a rotation-one floor. Split out of
 # `test_contract_loader.gd` by document (#712); the calm fixtures whose reason
 # the bravest case cites live in `test_contract_link_message.gd`. The stat
-# block a spawn, persona or boss may carry (RFC 0012 S2) closes the file.
+# block a spawn, persona or boss may carry (RFC 0012 S2) and the blow type a
+# spawn alone may carry (RFC 0014 S2) close the file.
 
 const STAT_BLOCK_FIXTURE := "09_hostile_attributes_and_resist.json"
 const STAT_BLOCK_BOUNDS := "10_stat_block_at_its_bounds.json"
 const STAT_BLOCK_ERASE := "<erase>"
+const BLOW_TYPE_FIXTURE := "15_spawn_blow_type_each_of_five.json"
 
 
 func after_test() -> void:
@@ -265,6 +267,101 @@ func test_every_damage_type_is_a_legal_resist_key() -> void:
 		)
 
 
+## A spawn alone may carry `blow_type`, one of the five damage types (RFC 0014
+## S2, D-BLOWTYPE proposal): the five-spawn fixture is accepted with each value
+## intact, in the vocabulary's order.
+func test_a_spawn_blow_type_of_each_of_the_five_is_accepted() -> void:
+	var doc: Dictionary = ContractFixtures.load_doc(self, _floor_fixture_path(BLOW_TYPE_FIXTURE))
+
+	var errors: Array = ContractLoader.validate("floor", doc)
+
+	(
+		assert_array(errors)
+		. override_failure_message("the blow-type floor should be accepted, got %s" % str(errors))
+		. is_empty()
+	)
+	var expected := ["heat", "chill", "shock", "dark", "light"]
+	assert_int((doc["spawns"] as Array).size()).is_equal(expected.size())
+	for i in expected.size():
+		assert_str(str(doc["spawns"][i]["blow_type"])).is_equal(expected[i])
+	assert_str(ContractLoader.contract_dir()).is_not_empty()
+	var damage_types: Array = ContractLoader._damage_types
+	assert_array(damage_types).is_not_empty()
+	for damage_type: String in damage_types:
+		var typed: Dictionary = ContractFixtures.load_doc(
+			self, _floor_fixture_path(STAT_BLOCK_FIXTURE)
+		)
+		typed["spawns"][0]["blow_type"] = damage_type
+
+		var typed_errors: Array = ContractLoader.validate("floor", typed)
+
+		(
+			assert_array(typed_errors)
+			. override_failure_message(
+				"%s should be a legal blow_type, got %s" % [damage_type, typed_errors]
+			)
+			. is_empty()
+		)
+
+
+## A neutral spawn is still a spawn: the key is inert there and no conditional
+## rule refuses it.
+func test_a_neutral_spawn_may_carry_a_blow_type() -> void:
+	var doc: Dictionary = ContractFixtures.load_doc(self, _floor_fixture_path(STAT_BLOCK_FIXTURE))
+	assert_str(str(doc["spawns"][1]["actor_kind"])).is_equal("neutral")
+	doc["spawns"][1]["blow_type"] = "heat"
+
+	var errors: Array = ContractLoader.validate("floor", doc)
+
+	assert_array(errors).is_empty()
+
+
+## The three refusals, each by its exact message: an unknown value, an explicit
+## null (the schema has no null branch) and the key on a persona or the boss,
+## which the closed shapes already refuse.
+func test_a_blow_type_is_held_to_the_vocabulary_on_a_spawn_only() -> void:
+	var cases := [
+		[
+			"40_spawn_blow_type_unknown.json",
+			"floor.spawns[0].blow_type: magic is not a legal value"
+		],
+		["41_spawn_blow_type_null.json", "floor.spawns[0].blow_type: <null> is not a legal value"],
+		["42_persona_blow_type.json", "floor.personas[0]: unexpected key blow_type"],
+		["43_boss_blow_type.json", "floor.boss: unexpected key blow_type"],
+	]
+	for case: Array in cases:
+		var doc: Dictionary = ContractFixtures.load_doc(
+			self, _floor_fixture_path(case[0], "invalid")
+		)
+
+		var errors: Array = ContractLoader.validate("floor", doc)
+
+		(
+			assert_array(errors)
+			. override_failure_message("%s: expected [%s], got %s" % [case[0], case[1], errors])
+			. is_equal([case[1]])
+		)
+
+
+## `STAT_BLOCK_KEYS` is shared by a spawn, a persona and a boss and indexed by
+## position in `ActorAttributes`, so `blow_type` is a constant of its own.
+func test_the_stat_block_keys_are_unchanged() -> void:
+	assert_array(ContractFloorChecks.STAT_BLOCK_KEYS).is_equal(["attributes", "resist"])
+	assert_str(ContractFloorChecks.BLOW_TYPE_KEY).is_equal("blow_type")
+	assert_bool(ContractFloorChecks.BLOW_TYPE_KEY in ContractFloorChecks.STAT_BLOCK_KEYS).is_false()
+
+
+## A spawn without the key is accepted and stays without it.
+func test_a_spawn_without_a_blow_type_is_accepted() -> void:
+	var doc: Dictionary = ContractFixtures.load_doc(self, _floor_fixture_path("04_no_boss.json"))
+
+	var errors: Array = ContractLoader.validate("floor", doc)
+
+	assert_array(errors).is_empty()
+	for spawn: Dictionary in doc["spawns"]:
+		assert_bool(spawn.has("blow_type")).is_false()
+
+
 func _stat_block_carrier(doc: Dictionary, carrier: String) -> Dictionary:
 	match carrier:
 		"spawn":
@@ -274,8 +371,8 @@ func _stat_block_carrier(doc: Dictionary, carrier: String) -> Dictionary:
 	return doc["boss"]
 
 
-func _floor_fixture_path(file_name: String) -> String:
-	return "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
+func _floor_fixture_path(file_name: String, kind := "valid") -> String:
+	return "%s/fixtures/floor/%s/%s" % [ContractLoader.contract_dir(), kind, file_name]
 
 
 func _bravest_event() -> Dictionary:
