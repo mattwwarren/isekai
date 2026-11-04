@@ -13,6 +13,10 @@ extends RefCounted
 const MINIBOSS_KEYS := ["name", "will_max", "motif_id"]
 ## The two optional keys a spawn, a persona and a boss may carry (RFC 0012 S2).
 const STAT_BLOCK_KEYS := ["attributes", "resist"]
+## The one optional key only a spawn may carry (RFC 0014 S2, D-BLOWTYPE
+## proposal); apart from STAT_BLOCK_KEYS, which a persona and a boss share and
+## ActorAttributes indexes by position.
+const BLOW_TYPE_KEY := "blow_type"
 ## All six travel together, the way the refresh frame's attributes do.
 const ATTRIBUTE_KEYS := ["dex", "str", "wis", "cha", "con", "lck"]
 ## The attribute scale and the resist range, inclusive at both ends. Also written
@@ -168,7 +172,9 @@ static func _validate_spawns(
 	for index in spawns.size():
 		var spawn_where := "%s.spawns[%d]" % [where, index]
 		var spawn: Variant = spawns[index]
-		if not ContractChecks.shape(spawn, required, STAT_BLOCK_KEYS, spawn_where, errors):
+		if not ContractChecks.shape(
+			spawn, required, STAT_BLOCK_KEYS + [BLOW_TYPE_KEY], spawn_where, errors
+		):
 			continue
 		ContractChecks.non_empty_string(spawn, "room", spawn_where, errors)
 		ContractChecks.enum_value(spawn, "actor_kind", actor_kinds, spawn_where, errors)
@@ -181,6 +187,7 @@ static func _validate_spawns(
 		if spawn.has("persona_id") and spawn["persona_id"] != null:
 			ContractChecks.non_empty_string(spawn, "persona_id", spawn_where, errors)
 		_validate_stat_block(spawn, spawn_where, errors, damage_types)
+		ContractChecks.enum_value(spawn, BLOW_TYPE_KEY, damage_types, spawn_where, errors)
 
 
 static func _validate_personas(
