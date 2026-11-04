@@ -158,6 +158,10 @@
         "resist": {
           "description": "How much this body resists each damage type (RFC 0012 S2, D-TYPE), signed: negative is a weakness, 0 is none, 1 is full, and damage of that type is multiplied by one minus the value. A type left out is 0. Optional, and never null: absent means no resistance in any type and behaves exactly as before.",
           "$ref": "#/$defs/resist"
+        },
+        "blow_type": {
+          "description": "The damage type this body's blows carry (RFC 0014 S2, D-BLOWTYPE proposal, not yet in ARCHITECTURE.md; D-TYPE): one of `common.json#/$defs/damage_type`, reserved `dark` and `light` included and inert. A spawn only: a persona and a boss do not carry it. Optional, and never null: absent means an untyped blow and behaves exactly as before.",
+          "$ref": "common.json#/$defs/damage_type"
         }
       },
       "required": [

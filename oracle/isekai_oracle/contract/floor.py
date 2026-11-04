@@ -175,10 +175,22 @@ class Spawn(ContractModel):
     resist: Resist | None = None
     """This body's signed resistance per damage type (RFC 0012 S2); absent means none in any type."""
 
+    blow_type: DamageType | None = None
+    """The type this spawn's blows carry (RFC 0014 S2, D-BLOWTYPE proposal); absent means untyped, as before."""
+
     @field_validator("attributes", "resist", mode="before")
     @classmethod
     def _stat_block_is_absent_not_null(cls, value: object) -> object:
         return _reject_null_stat_block(value)
+
+    @field_validator("blow_type", mode="before")
+    @classmethod
+    def _blow_type_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only untyped form."""
+        if value is None:
+            msg = "blow_type must be omitted, not null: absent means an untyped blow"
+            raise ValueError(msg)
+        return value
 
 
 PersonaName = Annotated[str, Field(min_length=1, max_length=PERSONA_NAME_MAX_LEN)]
