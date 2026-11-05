@@ -27,6 +27,14 @@ draws nothing, so every stream is the one it was. ``persona_fields`` takes no
 answer: personas never see one. Whether an answer reaches these functions at
 all is the roster's call, made on the gate (``roster.generate_roster``).
 
+A spawn's blow type (RFC 0014 A2, proposal D-BLOWTYPE, not yet in
+ARCHITECTURE.md) is a static per-archetype lookup too, ``blow_type_for``, not
+drawn, so it moves no stream. Only a hostile spawn gets one -- never a persona,
+her neutral spawn or a boss -- and an archetype with no entry carries no
+``blow_type`` key at all, never null. It is not part of ``StatBlockFields``
+(a ``Persona`` and a ``Boss`` forbid the key); ``roster._hostile_spawn`` sets
+it, under the same gate as the block (``ISEKAI_SPAWN_ATTRIBUTES``).
+
 The field functions are pure and ungated: callers decide whether to call them.
 ``derivation_enabled`` is the one reader of ``ISEKAI_SPAWN_ATTRIBUTES``, read at
 the two production sites that build a ``MintContext`` (``floors.service`` and
@@ -41,7 +49,8 @@ not bit-portable to Godot, so only the tables and constants port, never the
 draws. Their parity vectors are ``contract/fixtures/stat_block/01_tables.json``,
 held to this module's and ``curves``' constants by
 ``tests/unit/floors/test_stat_block_parity.py``; a retune edits the three
-together.
+together. The blow type table is in the same file (``blow_type_by_archetype``);
+its game half is B5 (RFC 0014), until which the file is its only twin.
 """
 
 from __future__ import annotations
@@ -110,12 +119,34 @@ RESIST_BY_ARCHETYPE: dict[str, dict[DamageType, float]] = {
     "the-choirmaster": {DamageType.SHOCK: 0.5},
 }
 
+# A tuning proposal E1 retunes (RFC 0014 A2, D-BLOWTYPE). Hostile archetypes
+# only -- no boss, persona or ``npc`` key -- and heat and shock only, as
+# ``dark`` and ``light`` are never derived. Deliberately not derived from
+# ``RESIST_BY_ARCHETYPE``: that would also type ``lamp-thief``, and
+# ``kennel-hound``'s only entry is a weakness. An archetype left out blows
+# untyped and carries no ``blow_type`` key.
+BLOW_TYPE_BY_ARCHETYPE: dict[str, DamageType] = {
+    "censer-bearer": DamageType.HEAT,
+    "stitched-choir": DamageType.SHOCK,
+}
+
 
 class StatBlockFields(TypedDict, total=False):
     """The keywords a ``Spawn``, ``Persona`` or ``Boss`` takes by omission rather than as null."""
 
     attributes: AttributeBlock
     resist: Resist
+
+
+class SpawnOnlyFields(TypedDict, total=False):
+    """The keyword only a hostile ``Spawn`` takes by omission rather than as null: ``Persona`` and ``Boss`` forbid it."""
+
+    blow_type: DamageType
+
+
+def blow_type_for(archetype: str) -> DamageType | None:
+    """The type a hostile archetype's blows carry, or ``None`` for an untabled name: pure, ungated, draws nothing."""
+    return BLOW_TYPE_BY_ARCHETYPE.get(archetype)
 
 
 def derivation_enabled() -> bool:

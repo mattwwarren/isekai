@@ -26,8 +26,14 @@ FLOORS = list(range(31))
 SEEDS = (SEED, 7, 424242)
 DOCUMENT_FLOORS = (3, 10, 20)
 ROTATIONS = (0, 1, 2)
-TYPED_SHARE = 1 / 3
-"""Two of the six hostile archetypes are tabled, drawn uniformly per chamber."""
+MEASURED_SHARE = {0: (412, 1161), 1: (330, 1161), 2: (274, 1161), 3: (224, 1161)}
+"""Typed and total hostile spawns over ``SEEDS`` x ``FLOORS``, by answer strength (0 is no answer).
+
+Measured, and deterministic under the fixed seeds. Expected from the draw: two
+of the six archetypes are tabled, so 1/3 with no answer; a ``con`` answer
+tilts pikeman alone (weight ``1 + strength``), so 2/7 at strength 1 and 2/9 at
+strength 3. A layout or roster retune moves the counts: re-measure them, and
+the bound below is the invariant that must hold."""
 
 
 def _roster(floor: int, seed: int, *, answer: Answer | None = None) -> list[Spawn]:
@@ -77,7 +83,7 @@ class TestTheGeneratorSweep:
         typed, total = _share(None)
 
         assert 0 < typed / total < 1 / 2
-        assert typed / total == pytest.approx(TYPED_SHARE, abs=0.1)
+        assert (typed, total) == MEASURED_SHARE[0]
 
     @pytest.mark.parametrize("strength", [1, 2, 3])
     def test_the_typed_share_stays_inside_the_bound_under_a_derivable_answer(self, strength: int) -> None:
@@ -85,6 +91,7 @@ class TestTheGeneratorSweep:
         typed, total = _share(_answer(strength))
 
         assert 0 < typed / total < 1 / 2
+        assert (typed, total) == MEASURED_SHARE[strength]
 
     @pytest.mark.parametrize("floor", [10, 20, 30])
     @pytest.mark.parametrize("seed", SEEDS)
@@ -128,9 +135,7 @@ class TestWholeDocuments:
         assert check.pydantic_valid, check.detail
 
     @pytest.mark.parametrize("floor", DOCUMENT_FLOORS)
-    def test_the_same_floor_and_seed_build_the_same_document(
-        self, floor: int, source: RecordedPersonaSource
-    ) -> None:
+    def test_the_same_floor_and_seed_build_the_same_document(self, floor: int, source: RecordedPersonaSource) -> None:
         first = _build(floor, source, SEED, 0, stat_blocks=True).model_dump(mode="json")
         second = _build(floor, source, SEED, 0, stat_blocks=True).model_dump(mode="json")
 
@@ -148,9 +153,7 @@ class TestNoStreamDraw:
         on, _ = roster.generate_roster(floor, seed, graph, stat_blocks=True)
         off, _ = roster.generate_roster(floor, seed, graph)
 
-        stripped = [
-            spawn.model_copy(update={"attributes": None, "resist": None, "blow_type": None}) for spawn in on
-        ]
+        stripped = [spawn.model_copy(update={"attributes": None, "resist": None, "blow_type": None}) for spawn in on]
         assert stripped == off
 
 
