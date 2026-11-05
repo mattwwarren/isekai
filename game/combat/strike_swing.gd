@@ -23,8 +23,8 @@ extends RefCounted
 ##
 ## Riders (RFC 0014 B1, the D-RIDER* proposals, not yet in ARCHITECTURE.md): a
 ## landed typed blow also attaches a timed attribute modifier to its target
-## (`BlowRider`), sized by the blow's final multiplier. `resolve` is the only
-## caller that passes a strength; a hazard tick and the default attach nothing.
+## (`BlowRider`), sized by the blow's final multiplier. `resolve` and
+## `HazardTick._tick` pass a strength; only the default attaches nothing.
 
 
 ## Resolution order is i-frames, then height, then the defender's guard: a dodge
@@ -113,8 +113,8 @@ static func opposition_multiplier_in(table: Dictionary, attacker: Actor, target:
 ## `rider_strength` is the blow's final multiplier, worked out by `resolve` and
 ## never recomputed here. Above 0.0 it attaches `blow_type`'s rider to a target
 ## still standing, after the damage and the exhaustion credit (a dead hostile or a
-## downed player gets nothing). The default 0.0 attaches nothing, which is what
-## `HazardTick` passes. The attach is the authority's: `request_verb` refuses a
+## downed player gets nothing). The default 0.0 attaches nothing; `resolve` and
+## `HazardTick._tick` pass the blow's or tick's strength. The attach is the authority's: `request_verb` refuses a
 ## non-authority, and `StatModifiers.set_timed` is a no-op on a replica (D-AUTH).
 static func deal(
 	target: Actor,
