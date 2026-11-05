@@ -8,11 +8,10 @@ extends GdUnitTestSuite
 ## the directory, the header keys and each case's consistency with the table.
 ## Magnitudes are tuning and never compared here; the readers (A1, B1) hold them.
 ## Read from the dev tree: `scripts/sync-game-contract.sh` does not bundle the
-## vectors directory. There is no `ContractLoader` rider accessor in S1, so the
-## table is read straight from the schema.
+## vectors directory. `ContractLoader.rider_table()` now exists (B1), but this
+## suite still reads the table straight from the schema on purpose, as an
+## independent pin of the accessor.
 
-const VECTORS_DIR := "%s/fixtures/rider_vectors"
-const VECTORS_FILE := "01_vectors.json"
 const RETUNE := "retune: update contract/fixtures/rider_vectors/ and the oracle's twin"
 const CASE_LISTS := ["strength_cases", "refresh_cases", "coexist_cases"]
 
@@ -52,11 +51,13 @@ func test_an_attr_row_names_an_attribute() -> void:
 
 
 func test_the_directory_holds_exactly_the_one_file() -> void:
-	ContractFixtures.assert_vectors_dir_holds_only(self, VECTORS_DIR, VECTORS_FILE, RETUNE)
+	ContractFixtures.assert_vectors_dir_holds_only(
+		self, ContractFixtures.RIDER_VECTORS_DIR, ContractFixtures.RIDER_VECTORS_FILE, RETUNE
+	)
 
 
 func test_the_header_keys_are_the_documented_ones() -> void:
-	var vectors := _vectors()
+	var vectors := ContractFixtures.rider_vectors(self)
 	var table := _table()
 	assert_array(vectors.keys()).contains_exactly_in_any_order(
 		["magnitudes", "strength_cases", "refresh_cases", "coexist_cases"]
@@ -74,7 +75,7 @@ func test_the_header_keys_are_the_documented_ones() -> void:
 
 
 func test_every_case_list_is_non_empty_with_unique_ids() -> void:
-	var vectors := _vectors()
+	var vectors := ContractFixtures.rider_vectors(self)
 	for list_name: String in CASE_LISTS:
 		var cases: Array = vectors[list_name]
 		assert_array(cases).is_not_empty()
@@ -91,7 +92,7 @@ func test_every_case_list_is_non_empty_with_unique_ids() -> void:
 
 func test_every_strength_case_is_consistent_with_the_table() -> void:
 	var table := _table()
-	var cases: Array = _vectors()["strength_cases"]
+	var cases: Array = ContractFixtures.rider_vectors(self)["strength_cases"]
 	for case: Dictionary in cases:
 		assert_bool(table.has(case["type"])).override_failure_message(str(case["id"])).is_true()
 		var expect: Variant = case["expect"]
@@ -109,7 +110,7 @@ func test_every_strength_case_is_consistent_with_the_table() -> void:
 
 func test_a_strength_zero_case_per_type_expects_no_rider_and_a_weakness_exists() -> void:
 	var table := _table()
-	var cases: Array = _vectors()["strength_cases"]
+	var cases: Array = ContractFixtures.rider_vectors(self)["strength_cases"]
 	for damage_type: String in table:
 		var zero := cases.filter(
 			func(case: Dictionary) -> bool:
@@ -130,7 +131,7 @@ func test_a_strength_zero_case_per_type_expects_no_rider_and_a_weakness_exists()
 
 func test_every_refresh_case_is_an_attr_type() -> void:
 	var table := _table()
-	var cases: Array = _vectors()["refresh_cases"]
+	var cases: Array = ContractFixtures.rider_vectors(self)["refresh_cases"]
 	for case: Dictionary in cases:
 		assert_bool(table.has(case["type"])).override_failure_message(str(case["id"])).is_true()
 		assert_str(table[case["type"]]["kind"]).override_failure_message(str(case["id"])).is_equal(
@@ -141,7 +142,7 @@ func test_every_refresh_case_is_an_attr_type() -> void:
 
 func test_every_coexist_row_is_a_known_type() -> void:
 	var table := _table()
-	var cases: Array = _vectors()["coexist_cases"]
+	var cases: Array = ContractFixtures.rider_vectors(self)["coexist_cases"]
 	for case: Dictionary in cases:
 		for key: String in ["held", "expect"]:
 			var rows: Array = case[key]
@@ -162,10 +163,3 @@ func _entry() -> Dictionary:
 
 func _table() -> Dictionary:
 	return _entry()["const"]
-
-
-## The vectors file with its `_reason` annotations stripped. Godot parses every
-## number as a float, so this suite compares key sets and kinds, never a number.
-func _vectors() -> Dictionary:
-	var path := "%s/%s" % [VECTORS_DIR % ContractLoader.contract_dir(), VECTORS_FILE]
-	return ContractLoader.strip_underscore_keys(ContractFixtures.load_doc(self, path))

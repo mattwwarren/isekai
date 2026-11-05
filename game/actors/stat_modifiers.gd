@@ -20,6 +20,8 @@ extends RefCounted
 ## are at gdlint's public-method ceiling, and every piece of state lives on the
 ## body. Every write reassigns the list rather than editing it in place, because
 ## a `MultiplayerSynchronizer` watches the property, not the Array behind it.
+## `set_timed` is the one writer that is not a fired skill's: the rider a landed
+## typed blow attaches (RFC 0014 B1).
 ## Every write is the authority's: a null actor and a replica
 ## (`ActorAttributes.is_replica`) are no-ops, the list reaching a client by
 ## replication (D-AUTH). Emits no Event and logs nothing: the Event a firing verb
@@ -124,6 +126,41 @@ static func apply(actor: Actor, prepared: Array) -> void:
 				{
 					ENTRY_SKILL_KEY: str(modifier[PREPARED_SKILL_KEY]),
 					ENTRY_EFFECT_KEY: int(modifier[PREPARED_EFFECT_KEY]),
+					ENTRY_TARGET_KEY: target,
+					ENTRY_DELTA_KEY: delta,
+					ENTRY_UNTIL_TURN_KEY: until_turn,
+				}
+			)
+		)
+	actor.stat_modifiers = entries
+
+
+## The writer a blow's rider uses (RFC 0014 B1, `BlowRider`): one `attr.*` entry
+## on `actor`, keyed on (`skill`, `index`) as `apply` keys its own, lasting until
+## `turns_taken + turns`. Unlike `apply`, a (skill, effect) pair already live takes
+## the larger of the two deltas (both are negative, so the more negative wins: the
+## larger strength) and always has its deadline reset to this one. It does not
+## clamp: `BlowRider` bounds the delta before it gets here, and `prepare`, which
+## holds the other clamp, is not called. The entry is the same five keys `apply`
+## writes. A null actor and a replica are no-ops, as everywhere in this class.
+static func set_timed(
+	actor: Actor, skill: String, index: int, target: String, delta: float, turns: int
+) -> void:
+	if actor == null or ActorAttributes.is_replica(actor):
+		return
+	var entries: Array = actor.stat_modifiers.duplicate(true)
+	var until_turn := actor.turns_taken + turns
+	var live := _index_of(entries, skill, index)
+	if live >= 0:
+		entries[live][ENTRY_DELTA_KEY] = minf(float(entries[live][ENTRY_DELTA_KEY]), delta)
+		entries[live][ENTRY_UNTIL_TURN_KEY] = until_turn
+	else:
+		(
+			entries
+			. append(
+				{
+					ENTRY_SKILL_KEY: skill,
+					ENTRY_EFFECT_KEY: index,
 					ENTRY_TARGET_KEY: target,
 					ENTRY_DELTA_KEY: delta,
 					ENTRY_UNTIL_TURN_KEY: until_turn,
