@@ -147,8 +147,9 @@ means written before the field and is treated as `recorded`. All four are
 optional and never null. Persona ids are `persona:{floor}:{index}` at rotation
 zero and `persona:r{rotation}:{floor}:{index}` from rotation one on; the floor's
 own id and every event id are unchanged by rotation. A spawn, a persona and a
-boss may each carry an attribute block and a resist map; see "Attributes and
-resistance on hostiles" below.
+boss may each carry an attribute block and a resist map; a spawn alone may also
+carry an optional `blow_type` (RFC 0014 S2, D-BLOWTYPE proposal, not yet in
+ARCHITECTURE.md); see "Attributes and resistance on hostiles" below.
 
 `rotation.json` is the rotation grammar: a reply is `{"moves": [...]}`, each
 move a `roster_mix` (one floor's `shift`, clamped to -0.25..+0.25; positive
@@ -307,6 +308,37 @@ and nothing in the contract checks one against the other. B3 applied the
 hostile spawn's and the boss's blocks to their bodies and left persona and
 neutral-spawn blocks unread; see "Applying a spawn's stat block" below.
 
+A `spawn` alone may carry a third optional key, `blow_type` (RFC 0014 S2,
+D-BLOWTYPE proposal, not yet in ARCHITECTURE.md): the damage type this body's
+blows carry.
+
+- It is a `$ref` to `common.json#/$defs/damage_type`, so it is one of `heat`,
+  `chill`, `shock`, `dark` and `light`. The reserved `dark` and `light` are
+  valid and inert, as they are for a resist key.
+- It is optional and never null: absent means an untyped blow and behaves
+  exactly as before. A floor without the key dumps byte-identically to one
+  written before it existed.
+- A spawn only. A persona and a boss are closed shapes
+  (`additionalProperties: false` in the schema, `extra="forbid"` on the oracle's
+  models), so the key on either is refused with no new rule.
+- A neutral spawn is still a `spawn` and may carry it, inert there, with no
+  conditional rule (as fixture 09 gives a neutral spawn a `resist`).
+
+The three refusals each have their own signal. An unknown value is an `enum`
+error on the oracle at `loc` `(..., "spawns", <i>, "blow_type")` and
+`<where>.blow_type: <value> is not a legal value` in the game. An explicit null
+is a `value_error` on the oracle carrying `blow_type must be omitted, not null:
+absent means an untyped blow`, and `<where>.blow_type: <null> is not a legal
+value` in the game. The key on a persona or the boss is `extra_forbidden` on the
+oracle and `<where>: unexpected key blow_type` in the game. The game keeps the
+key apart from `ContractFloorChecks.STAT_BLOCK_KEYS` (shared by all three
+carriers and indexed by position in `ActorAttributes`) in a constant of its
+own, `BLOW_TYPE_KEY`, so only a spawn admits it. Fixtures
+`valid/15_spawn_blow_type_each_of_five.json` and `invalid/40`, `41`, `42` and
+`43` (unknown value, null, on a persona, on the boss) hold both sides to the
+schema through the drift matrix; `test_floor_blow_type.py` pins the oracle's
+codes.
+
 The oracle generates both (A2, #690) unless its producer setting
 `ISEKAI_SPAWN_ATTRIBUTES` is `false`; it ships on (RFC 0013 A1, proposal
 D-SPAWNATTR, not yet in ARCHITECTURE.md), and off it writes neither key. On,
@@ -345,6 +377,20 @@ this build is on every oracle and every installed game: this build's oracle
 writes one by default (A2, #690; shipped on by RFC 0013 A1), so deploying the
 oracle crosses the boundary. Every installed game build must be S2 (#728) or
 later first, or the deploy sets `ISEKAI_SPAWN_ATTRIBUTES=false`.
+
+`blow_type` (RFC 0014 S2, D-BLOWTYPE proposal, not yet in ARCHITECTURE.md)
+follows the same order, in both directions. Every oracle and every installed
+game build must be RFC 0014 S2 or later before A2 deploys, because A2 on the
+oracle is what writes the field: an older game's `ContractChecks.shape` reports
+`unexpected key`, which D-JOIN makes a floor that fails at once, and an older
+oracle's `extra="forbid"` models refuse a stored floor carrying it. Rolling back
+below RFC 0014 S2 once any floor stores a `blow_type` is unsafe. The RFC's
+"ship the oracle on every instance before a game build that sends or reads the
+field" holds only for a game that reads it. No `hello.capabilities` member is
+added: floors travel the floor route, not the link, and the capabilities enum
+is closed. Whether A2 needs an off switch like `ISEKAI_SPAWN_ATTRIBUTES` is
+A2's call. This section calls the build "RFC 0014 S2" because the bare "S2
+(#728)" above means RFC 0012 S2.
 
 ## Typed conditions (RFC 0012 S3)
 
