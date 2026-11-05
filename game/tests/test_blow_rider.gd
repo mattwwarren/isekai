@@ -618,7 +618,7 @@ func test_a_blow_that_kills_attaches_nothing() -> void:
 # --- the deal door -------------------------------------------------------------
 
 
-func test_deal_without_a_strength_is_the_hazard_path_and_attaches_nothing() -> void:
+func test_deal_without_a_strength_attaches_nothing() -> void:
 	var dealt := StrikeSwing.deal(_enemy, 10.0, "hazard:heat", "", "heat")
 
 	assert_float(dealt).is_equal(10.0)

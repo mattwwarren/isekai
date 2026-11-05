@@ -145,9 +145,11 @@ static func is_replica(actor: Actor) -> bool:
 
 ## Writes a floor document's stat block onto the body it spawned (RFC 0012 B3).
 ## `carrier` is the hostile spawn or boss dictionary. Its `attributes` replace
-## the store whole, as floats, and its `resist` replaces `Actor.resist`; a key
-## the carrier does not hold writes nothing, so a floor without a block leaves
-## `{}` and `{}` exactly as before. Called on the authority by `Arena` and
+## the store whole, as floats, and its `resist` replaces `Actor.resist`; its
+## `blow_type` (RFC 0014 B5) is stored raw on an `EnemySquare` and neutralised at
+## read time (`Attack.engine_type`) and is not replicated. A key the carrier does
+## not hold writes nothing, so a floor without a block leaves `{}` and `{}` (and
+## an untyped blow) exactly as before. Called on the authority by `Arena` and
 ## `FloorSpawner` after the spawn returns, never gated: a block a document
 ## carries is always applied. A null actor and a replica (`is_replica`) are
 ## no-ops, the value reaching a client by replication (D-AUTH). Emits no event
@@ -168,3 +170,5 @@ static func apply_spawn_block(actor: Actor, carrier: Dictionary) -> void:
 		for damage_type: String in table:
 			resist[damage_type] = float(table[damage_type])
 		actor.resist = resist
+	if actor is EnemySquare and carrier.has(ContractFloorChecks.BLOW_TYPE_KEY):
+		(actor as EnemySquare).blow_type = str(carrier[ContractFloorChecks.BLOW_TYPE_KEY])

@@ -16,6 +16,12 @@ extends RefCounted
 ## does. It reads no body attribute and not the floor's `resilience`, which
 ## already bounded a shaped cell when it was written (B9).
 ##
+## A landed typed tick also attaches the type's rider through `StrikeSwing.deal`
+## (RFC 0014 B2; the D-RIDER* ids are RFC 0014 proposals, not yet in
+## ARCHITECTURE.md). Its strength is the intensity figure the damage already used
+## (`strength_for`), a standing cell refreshes the rider each beat, and it still
+## reads no attribute the damage did not already read.
+##
 ## Everything a hazard owns lives here, each in one named place: the magnitude,
 ## the attribution and the persona floor. Authority only (D-AUTH). Stateless and
 ## static, like `ShapeCast` and `StrikeSwing`; emits no Event, draws from no
@@ -56,6 +62,15 @@ static func damage_for(intensity: int, resist: Dictionary, type: String) -> floa
 	return HAZARD_BASE_DAMAGE * share * (1.0 - Attack.resist_for(type, resist))
 
 
+## The multiplier part of `damage_for`: the gap of the intensity over a neutral
+## attribute, times one minus the body's resistance to the type. The strength of
+## the rider a tick attaches (D-RIDERSCALE). No factor 2, unlike a strike's:
+## exactly 0.5 at intensity 50, about 0.12 to 1.76 over the contract's range.
+static func strength_for(intensity: int, resist: Dictionary, type: String) -> float:
+	var share := GapCurve.gap(float(intensity), ActorAttributes.NEUTRAL)
+	return share * (1.0 - Attack.resist_for(type, resist))
+
+
 ## One beat's hazard for every body in `arena`. Operator note 1 (#703): this does
 ## not run where an ordinary lethal blow does, since a hostile's blow downs a
 ## player inside `TurnBasedCombat._consume_turn` (turn_based_combat.gd:464) before
@@ -88,11 +103,14 @@ static func _tick(overlay: FloorOverlay, body: Actor) -> void:
 	if type.is_empty():
 		return
 	var intensity := int(cell.get(FloorOverlay.INTENSITY_KEY, 0))
-	var damage := _floored(body, damage_for(intensity, body.resist, type))
-	if damage > 0.0:
+	var strength := strength_for(intensity, body.resist, type)
+	if strength > 0.0:
+		# The guard is on the strength, not the damage: a floored persona takes none
+		# (`damage` 0.0, which `deal` leaves inert) and still holds a fresh rider.
+		var damage := _floored(body, damage_for(intensity, body.resist, type))
 		# A hazard is not a verb, but a death frame needs one: "" lets `KillingBlow`
 		# supply its default, and the `hazard:` killer id tells the cases apart.
-		StrikeSwing.deal(body, damage, source_id(type), "", type)
+		StrikeSwing.deal(body, damage, source_id(type), "", type, strength)
 
 
 ## `damage`, cut so a persona-backed body ends at `PERSONA_FLOOR_HP` at the

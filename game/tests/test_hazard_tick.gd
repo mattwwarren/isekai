@@ -31,6 +31,8 @@ const ROAMING_ID := "enemy:room:1:0:0"
 ## A body this low dies or is downed by one tick at `SCORCHING`.
 const LAST_LEGS := 1.0
 const EPSILON := 0.000001
+## The attribute each rider type lowers (RFC 0014's table, `contract/schema/common.json`).
+const RIDER_ATTR := {"heat": "con", "chill": "dex"}
 
 var _arena: Arena
 var _player: PlayerActor
@@ -254,6 +256,7 @@ func test_dark_light_and_unknown_types_deal_nothing() -> void:
 
 	for body: EnemySquare in bodies:
 		assert_float(body.hp).override_failure_message(body.actor_id).is_equal(body.hp_max)
+		assert_array(body.stat_modifiers).is_empty()
 
 
 # --- Which bodies --------------------------------------------------------------
@@ -339,6 +342,7 @@ func test_a_non_authority_arena_applies_nothing() -> void:
 	_arena.set_multiplayer_authority(1)
 
 	assert_float(enemy.hp).is_equal(enemy.hp_max)
+	assert_array(enemy.stat_modifiers).is_empty()
 
 
 func test_a_null_arena_or_a_freed_overlay_ticks_without_error() -> void:
@@ -386,6 +390,7 @@ func test_a_persona_body_at_or_below_the_floor_takes_nothing_and_is_never_raised
 
 	assert_float(persona.hp).is_equal(0.5)
 	assert_float(persona.exhaustion_component.current).is_equal(0.0)
+	assert_array(_riders(persona)).has_size(1)
 
 
 func test_a_persona_npc_is_floored_the_same_way() -> void:
@@ -415,6 +420,8 @@ func test_a_non_persona_hostile_on_the_same_cell_dies_normally() -> void:
 	assert_float(anonymous.hp).is_equal(0.0)
 	assert_bool(_arena.game_over._dying_non_players.has(anonymous)).is_true()
 	assert_str(anonymous.last_killer_id).is_equal(HazardTick.source_id(_heat_type))
+	# A hostile the tick kills holds no rider (`deal` attaches only to a body left standing).
+	assert_array(anonymous.stat_modifiers).is_empty()
 
 
 func test_a_player_is_never_floored() -> void:
@@ -661,6 +668,219 @@ func test_a_downed_co_op_player_drops_out_and_the_other_keeps_the_turn() -> void
 	_assert_queue(turns, [behind])
 
 
+# --- Riders (RFC 0014 B2) ------------------------------------------------------
+
+
+func test_a_heat_or_chill_cell_attaches_one_rider_on_the_tables_attribute() -> void:
+	var index := 0
+	for type: String in ["heat", "chill"]:
+		var cell := CELL + Vector2i(index, 0)
+		var enemy := _hostile_at("enemy:rider:%s" % type, cell)
+		_type_at(cell, type, INTENSITY)
+		index += 1
+
+		HazardTick.after_beat(_arena)
+
+		var riders := _riders(enemy)
+		assert_array(riders).override_failure_message(type).has_size(1)
+		if riders.size() != 1:
+			return
+		var rider: Dictionary = riders[0]
+		assert_str(str(rider["skill"])).is_equal("rider:%s" % type)
+		assert_str(str(rider["target"])).is_equal("attr.%s" % RIDER_ATTR[type])
+		assert_float(float(rider["delta"])).is_equal_approx(
+			_rider_delta(type, INTENSITY, {}), EPSILON
+		)
+		assert_int(int(rider["until_turn"])).is_equal(enemy.turns_taken + 3)
+
+
+func test_a_standing_body_holds_one_rider_that_refreshes_each_beat() -> void:
+	var enemy := _roomy_hostile("enemy:standing", CELL)
+	_type_at(CELL, "chill", INTENSITY)
+	var clock := TimelineClock.new()
+
+	for beat in 5:
+		clock.advance(enemy)
+		HazardTick.after_beat(_arena)
+
+		var riders := _riders(enemy)
+		assert_array(riders).override_failure_message("beat %d" % beat).has_size(1)
+		assert_array(enemy.stat_modifiers).has_size(1)
+		assert_int(int(riders[0]["until_turn"])).is_equal(enemy.turns_taken + 3)
+		assert_float(float(riders[0]["delta"])).is_equal_approx(
+			_rider_delta("chill", INTENSITY, {}), EPSILON
+		)
+
+
+func test_the_rider_lapses_its_vector_turns_after_the_body_leaves_the_cell() -> void:
+	var enemy := _roomy_hostile("enemy:lapse", CELL)
+	_type_at(CELL, "chill", INTENSITY)
+	var base := ActorAttributes.effective(enemy, "dex")
+	HazardTick.after_beat(_arena)
+	assert_float(ActorAttributes.effective(enemy, "dex")).is_less(base)
+	enemy.global_position = TestSupport.cell_center(AWAY + Vector2i.LEFT)
+	var clock := TimelineClock.new()
+
+	clock.advance(enemy)
+	clock.advance(enemy)
+	assert_array(enemy.stat_modifiers).has_size(1)
+	clock.advance(enemy)
+
+	assert_array(enemy.stat_modifiers).is_empty()
+	assert_float(ActorAttributes.effective(enemy, "dex")).is_equal(base)
+
+
+func test_a_weaker_cell_keeps_the_larger_strength_and_a_second_type_coexists() -> void:
+	var enemy := _roomy_hostile("enemy:stack", CELL)
+	_type_at(CELL, "chill", SCORCHING)
+	_type_at(CELL + Vector2i.RIGHT, "chill", 20)
+	_type_at(CELL + Vector2i(2, 0), "heat", INTENSITY)
+	var strong := _rider_delta("chill", SCORCHING, {})
+	HazardTick.after_beat(_arena)
+	enemy.global_position = TestSupport.cell_center(CELL + Vector2i.RIGHT)
+	TimelineClock.new().advance(enemy)
+
+	HazardTick.after_beat(_arena)
+
+	assert_array(enemy.stat_modifiers).has_size(1)
+	assert_float(float(enemy.stat_modifiers[0]["delta"])).is_equal_approx(strong, EPSILON)
+	assert_int(int(enemy.stat_modifiers[0]["until_turn"])).is_equal(enemy.turns_taken + 3)
+	enemy.global_position = TestSupport.cell_center(CELL + Vector2i(2, 0))
+
+	HazardTick.after_beat(_arena)
+
+	assert_array(enemy.stat_modifiers).has_size(2)
+	assert_str(str(enemy.stat_modifiers[0]["skill"])).is_equal("rider:chill")
+	assert_str(str(enemy.stat_modifiers[1]["skill"])).is_equal("rider:heat")
+
+
+func test_resistance_weakens_the_rider_and_full_resistance_attaches_none() -> void:
+	var enemy := _roomy_hostile("enemy:resist:rider", CELL)
+	_heat_at(CELL, INTENSITY)
+	var unresisted := _rider_delta("heat", INTENSITY, {})
+	for row: Array in [[0.5, 0.5], [-0.5, 1.5]]:
+		enemy.stat_modifiers = []
+		enemy.resist = {"heat": row[0]}
+
+		HazardTick.after_beat(_arena)
+
+		assert_array(_riders(enemy)).has_size(1)
+		assert_float(float(enemy.stat_modifiers[0]["delta"])).is_equal_approx(
+			unresisted * float(row[1]), EPSILON
+		)
+	enemy.stat_modifiers = []
+	enemy.resist = {"heat": 1.0}
+	var hp_before := enemy.hp
+
+	HazardTick.after_beat(_arena)
+
+	assert_float(enemy.hp).is_equal(hp_before)
+	assert_array(enemy.stat_modifiers).is_empty()
+
+
+func test_strength_for_is_the_multiplier_part_of_damage_for() -> void:
+	assert_float(HazardTick.strength_for(50, {}, "heat")).is_equal(0.5)
+	for intensity: int in [1, 20, 50, 100]:
+		for resist: Dictionary in [{}, {"heat": 0.5}, {"heat": -0.5}, {"heat": 1.0}]:
+			assert_float(HazardTick.damage_for(intensity, resist, "heat")).is_equal_approx(
+				HazardTick.HAZARD_BASE_DAMAGE * HazardTick.strength_for(intensity, resist, "heat"),
+				EPSILON
+			)
+	var enemy := _roomy_hostile("enemy:half", CELL)
+	_heat_at(CELL, 50)
+
+	HazardTick.after_beat(_arena)
+
+	# The S1 vector `heat_hazard_half`.
+	assert_float(float(enemy.stat_modifiers[0]["delta"])).is_equal(-1.5)
+
+
+## R1: a floored persona takes no damage past the floor and still holds a fresh
+## rider each beat, since the tick landed.
+func test_a_floored_persona_refreshes_the_rider_each_beat() -> void:
+	var persona := _persona_hostile("enemy:persona:rider", CELL)
+	persona.hp = 3.0
+	_heat_at(CELL, SCORCHING)
+	var clock := TimelineClock.new()
+
+	for beat in 3:
+		clock.advance(persona)
+		HazardTick.after_beat(_arena)
+
+		assert_float(persona.hp).is_equal(HazardTick.PERSONA_FLOOR_HP)
+		assert_array(persona.stat_modifiers).override_failure_message("beat %d" % beat).has_size(1)
+		assert_int(int(persona.stat_modifiers[0]["until_turn"])).is_equal(persona.turns_taken + 3)
+
+
+## R6: `TimelineClock` never advances an NPC, so its rider never lapses.
+func test_a_plain_npc_holds_the_rider_and_nothing_lapses_it() -> void:
+	var npc := TestSupport.add_npc_to_arena(_arena, "npc:plain", TestSupport.cell_center(CELL))
+	npc.hp_max = TestSupport.ROOMY_CEILING
+	npc.hp = TestSupport.ROOMY_CEILING
+	_heat_at(CELL, INTENSITY)
+
+	for beat in 3:
+		HazardTick.after_beat(_arena)
+
+	assert_array(npc.stat_modifiers).has_size(1)
+	assert_int(npc.turns_taken).is_equal(0)
+	assert_int(int(npc.stat_modifiers[0]["until_turn"])).is_equal(3)
+
+
+## Shock's rider is a delay, B3's; `rider_for` returns nothing for it.
+func test_a_shock_cell_deals_damage_but_attaches_nothing_in_b2() -> void:
+	var enemy := _hostile_at("enemy:shock", CELL)
+	_type_at(CELL, "shock", INTENSITY)
+
+	HazardTick.after_beat(_arena)
+
+	assert_float(enemy.hp).is_less(enemy.hp_max)
+	assert_array(enemy.stat_modifiers).is_empty()
+
+
+## R5: each decision is a beat, so two players double the ticks and the hp loss,
+## but a refresh is a refresh: one entry, one strength, not two or six.
+func test_co_op_doubles_the_beats_and_hp_loss_but_the_rider_does_not_stack() -> void:
+	var second := TestSupport.add_player_to_arena(self, _arena, "player:peer2")
+	second.global_position = TestSupport.cell_center(AWAY + Vector2i.LEFT)
+	var enemy := _roomy_hostile("enemy:coop", CELL)
+	_type_at(CELL, "chill", INTENSITY)
+
+	for decision in 3:
+		for player: PlayerActor in [_player, second]:
+			_arena.on_turn_consumed(player)
+
+	assert_float(enemy.hp_max - enemy.hp).is_equal_approx(
+		6.0 * HazardTick.damage_for(INTENSITY, {}, "chill"), EPSILON
+	)
+	assert_array(enemy.stat_modifiers).has_size(1)
+	assert_float(float(enemy.stat_modifiers[0]["delta"])).is_equal_approx(
+		_rider_delta("chill", INTENSITY, {}), EPSILON
+	)
+	assert_int(int(enemy.stat_modifiers[0]["until_turn"])).is_equal(enemy.turns_taken + 3)
+
+
+func test_each_co_op_player_standing_on_the_cell_holds_its_own_single_rider() -> void:
+	var second := TestSupport.add_player_to_arena(self, _arena, "player:peer2")
+	var players: Array[PlayerActor] = [_player, second]
+	for player: PlayerActor in players:
+		player.global_position = TestSupport.cell_center(CELL)
+		player.hp_max = TestSupport.ROOMY_CEILING
+		player.hp = TestSupport.ROOMY_CEILING
+	_type_at(CELL, "chill", INTENSITY)
+
+	for decision in 2:
+		for player: PlayerActor in players:
+			_arena.on_turn_consumed(player)
+
+	for player: PlayerActor in players:
+		assert_array(_riders(player)).override_failure_message(player.actor_id).has_size(1)
+		assert_float(float(player.stat_modifiers[0]["delta"])).is_equal_approx(
+			_rider_delta("chill", INTENSITY, {}), EPSILON
+		)
+		assert_int(int(player.stat_modifiers[0]["until_turn"])).is_equal(player.turns_taken + 3)
+
+
 func _assert_queue(turns: TurnBasedCombat, expected: Array) -> void:
 	assert_array(turns._turn_queue).is_equal(expected)
 	if expected.is_empty():
@@ -696,6 +916,37 @@ func _persona_hostile(actor_id: String, cell: Vector2i) -> EnemySquare:
 
 func _heat_at(cell: Vector2i, intensity: int, expires := FloorOverlay.NO_EXPIRY) -> void:
 	assert_int(_arena.floor_overlay.write_cells([cell], "heat", intensity, expires)).is_equal(1)
+
+
+func _type_at(cell: Vector2i, type: String, intensity: int) -> void:
+	var written := _arena.floor_overlay.write_cells([cell], type, intensity, FloorOverlay.NO_EXPIRY)
+	assert_int(written).is_equal(1)
+
+
+## A hostile no number of ticks in a case can kill.
+func _roomy_hostile(actor_id: String, cell: Vector2i) -> EnemySquare:
+	var enemy := _hostile_at(actor_id, cell)
+	enemy.hp_max = TestSupport.ROOMY_CEILING
+	enemy.hp = TestSupport.ROOMY_CEILING
+	return enemy
+
+
+## The `rider:` entries `body` holds.
+func _riders(body: Actor) -> Array:
+	return body.stat_modifiers.filter(
+		func(entry: Variant) -> bool:
+			return str((entry as Dictionary)["skill"]).begins_with(BlowRider.RIDER_SKILL_PREFIX)
+	)
+
+
+## The rider delta a tick at `intensity` leaves on a body with `resist`, from the
+## production constants and not through `HazardTick.strength_for`: the table's base
+## times the gap of the intensity over a neutral attribute, times one minus the
+## resist, clamped at the attribute floor.
+func _rider_delta(type: String, intensity: int, resist: Dictionary) -> float:
+	var base := float(BlowRider.ATTR_MAGNITUDES[type]["base_delta"])
+	var share := GapCurve.gap(float(intensity), ActorAttributes.NEUTRAL)
+	return maxf(StatModifiers.ATTR_ADD_MIN, -(base * share * (1.0 - float(resist.get(type, 0.0)))))
 
 
 ## The R1 formula, from the production constants: base times the gap of the

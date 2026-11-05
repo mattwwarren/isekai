@@ -404,8 +404,12 @@ drops attributes and resist. This is the same shape as RFC 0013 A1. The RFC's
 "ship the oracle first" is true only for a game that reads the field; this
 paragraph states the writer direction. The table lives in
 `fixtures/stat_block/01_tables.json` as `blow_type_by_archetype`, held to the
-oracle's by `test_stat_block_parity.py`; B5 adds the game's twin and its
-equality test.
+oracle's by `test_stat_block_parity.py`; the game's twin is
+`LocalFloorGenerator.BLOW_TYPE_BY_ARCHETYPE`, held to the file by
+`test_local_floor_stat_block.gd`. B5 (#949) is the game's reader: it stores the
+key on `EnemySquare.blow_type` and uses it as a hostile's strike type, so the
+oracle must be deployed before any game build that reads it. An older oracle
+never sends the key and the game stays untyped.
 
 The A2 deployment check is an operator-run preflight; this repository does not
 implement an automated deployment or CI compatibility gate. Before enabling the
@@ -1191,9 +1195,9 @@ the gap curve's; its keys:
   an archetype left out carries no `resist` key.
 - `blow_type_by_archetype` — the static blow type table (RFC 0014 A2), hostile
   archetype to damage type; an archetype left out carries no `blow_type` key.
-  The game's twin of this table arrives with B5, which adds the game-side
-  equality test; until then `game/tests/test_local_floor_stat_block.gd` ignores
-  the key.
+  The game's twin is `LocalFloorGenerator.BLOW_TYPE_BY_ARCHETYPE`, held to
+  this table by `game/tests/test_local_floor_stat_block.gd`; B5 reads the key on
+  the game as `EnemySquare.blow_type`, so deploy the oracle first.
 - `base_by_floor` — worked `{floor, hostile_base, boss_base}` rows.
 
 No matrix judges the directory and `scripts/sync-game-contract.sh` does not

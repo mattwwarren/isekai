@@ -1,25 +1,25 @@
 class_name BlowRider
 extends RefCounted
 
-## The rider a landed typed blow leaves on its target (RFC 0014 B1 and B3; the
-## D-RIDERTABLE, D-RIDERSCALE, D-RIDERSTACK and D-RIDERREPLAY proposals are not
-## yet in ARCHITECTURE.md). Heat lowers the target's `con` and chill its `dex`,
-## by `base_delta * strength`, for the target's next three own turns
+## The rider a landed typed blow or hazard tick leaves on its target (RFC 0014
+## B1, B2 and B3; the D-RIDERTABLE, D-RIDERSCALE, D-RIDERSTACK and D-RIDERREPLAY
+## proposals are not yet in ARCHITECTURE.md). Heat lowers the target's `con` and
+## chill its `dex`, by `base_delta * strength`, for the target's next three own turns
 ## (D-TICKS). Shock is a delay: it pushes a hostile's `next_at` later by
 ## `DELAY_BASE_TICKS * strength` ticks, once per landed blow, and writes no
 ## modifier. Which kind a type names is the contract's
 ## (`ContractLoader.rider_table`, common.json `$defs/rider`); how big it is and
 ## how long it lasts are tuning, held here as constants.
 ##
-## Stateless and static, like `StrikeSwing`, which calls `attach` from `deal`.
-## `rider_for` is the pure half and the seam the golden vectors drive;
-## `attach` writes through `StatModifiers.set_timed` (an attribute rider) or
-## `next_at` (a delay), both the authority's alone (a replica is a no-op in
-## each). Emits no Event and logs nothing. It reads no wall clock and no random
-## stream; the delay reads the run clock tick through `Arena.now_tick_of`
-## (D-WALL, D-TICKS, D-CLOCK). A replay without a typed landed strike is
-## byte-identical, and one with a landed shock differs only in the delayed
-## hostile's Event ticks.
+## Stateless and static, like `StrikeSwing`, which calls `attach` from `deal`;
+## `HazardTick` reaches it the same way, through `deal`. `rider_for` is the pure
+## half and the seam the golden vectors drive; `attach` writes through
+## `StatModifiers.set_timed` (an attribute rider) or `next_at` (a delay), both
+## the authority's alone (a replica is a no-op in each). Emits no Event and logs
+## nothing. It reads no wall clock and no random stream; the delay reads the run
+## clock tick through `Arena.now_tick_of` (D-WALL, D-TICKS, D-CLOCK). A replay of
+## a floor with no typed cells and no typed landed strike is byte-identical, and
+## one with a landed shock differs only in the delayed hostile's Event ticks.
 ##
 ## `ATTR_MAGNITUDES` and `DELAY_BASE_TICKS` mirror
 ## `contract/fixtures/rider_vectors/01_vectors.json`'s `magnitudes` header, and a
@@ -37,6 +37,9 @@ extends RefCounted
 ## starting at the player's `next_at`, so a pushed player `next_at` shifts the
 ## window and gives the hostiles no extra actions. A shock on a player (or an
 ## NPC, whose `next_at` has no reader) attaches nothing.
+##
+## A shock cell therefore delays a standing hostile on each hazard beat, under the
+## same cap (RFC 0014 B2 passes the tick's strength through `deal`).
 ##
 ## The cap bounds a body's recovery time and does not prevent a lock: a delay
 ## per turn at or above the hostile's window still starves it. A speed-1 player
