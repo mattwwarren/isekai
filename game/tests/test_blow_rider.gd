@@ -188,7 +188,7 @@ func test_every_coexist_case_keeps_the_held_order_and_appends_a_new_type() -> vo
 			var entry: Dictionary = _enemy.stat_modifiers[position]
 			var label := "%s[%d]" % [id, position]
 			assert_str(str(entry["skill"])).override_failure_message(label).is_equal(
-				"rider:%s" % row["type"]
+				_rider_skill(str(row["type"]))
 			)
 			(
 				assert_float(-float(entry["delta"]) / _base_delta(str(row["type"])))
@@ -219,7 +219,7 @@ func test_attach_writes_the_row_s_attribute_for_each_type() -> void:
 		assert_array(
 			_enemy.stat_modifiers.map(func(entry: Dictionary) -> String: return entry["target"])
 		)
-		. is_equal(["attr.con", "attr.dex"])
+		. is_equal([_attr_target("con"), _attr_target("dex")])
 	)
 	assert_float(ActorAttributes.effective(_enemy, "con")).is_equal(47.0)
 	assert_float(ActorAttributes.effective(_enemy, "dex")).is_equal(47.0)
@@ -229,7 +229,7 @@ func test_attach_writes_the_row_s_attribute_for_each_type() -> void:
 
 
 func test_set_timed_on_a_null_body_is_a_no_op() -> void:
-	StatModifiers.set_timed(null, "rider:heat", 0, "attr.con", -1.0, 3)
+	StatModifiers.set_timed(null, _rider_skill("heat"), 0, _attr_target("con"), -1.0, 3)
 
 	assert_array(_enemy.stat_modifiers).is_empty()
 
@@ -237,7 +237,7 @@ func test_set_timed_on_a_null_body_is_a_no_op() -> void:
 func test_set_timed_writes_a_new_entry_with_exactly_the_five_keys() -> void:
 	_enemy.turns_taken = 2
 
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -2.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -2.0, 3)
 
 	assert_array(_enemy.stat_modifiers).has_size(1)
 	var entry: Dictionary = _enemy.stat_modifiers[0]
@@ -246,9 +246,9 @@ func test_set_timed_writes_a_new_entry_with_exactly_the_five_keys() -> void:
 		assert_dict(entry)
 		. is_equal(
 			{
-				"skill": "rider:heat",
+				"skill": _rider_skill("heat"),
 				"effect": 0,
-				"target": "attr.con",
+				"target": _attr_target("con"),
 				"delta": -2.0,
 				"until_turn": 5,
 			}
@@ -257,16 +257,16 @@ func test_set_timed_writes_a_new_entry_with_exactly_the_five_keys() -> void:
 
 
 func test_set_timed_on_a_live_entry_keeps_the_larger_and_resets_the_deadline() -> void:
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -3.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -3.0, 3)
 	_enemy.turns_taken = 2
 
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -1.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -1.0, 3)
 
 	assert_array(_enemy.stat_modifiers).has_size(1)
 	assert_float(float(_enemy.stat_modifiers[0]["delta"])).is_equal(-3.0)
 	assert_int(int(_enemy.stat_modifiers[0]["until_turn"])).is_equal(5)
 
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -4.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -4.0, 3)
 
 	assert_array(_enemy.stat_modifiers).has_size(1)
 	assert_float(float(_enemy.stat_modifiers[0]["delta"])).is_equal(-4.0)
@@ -274,11 +274,11 @@ func test_set_timed_on_a_live_entry_keeps_the_larger_and_resets_the_deadline() -
 
 
 func test_set_timed_replaces_the_list_it_does_not_edit_it() -> void:
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -3.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -3.0, 3)
 	var before: Array = _enemy.stat_modifiers
 	var snapshot := before.duplicate(true)
 
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -4.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -4.0, 3)
 
 	assert_bool(is_same(before, _enemy.stat_modifiers)).is_false()
 	assert_array(before).is_equal(snapshot)
@@ -286,15 +286,15 @@ func test_set_timed_replaces_the_list_it_does_not_edit_it() -> void:
 
 ## The caller clamps; `set_timed` is not `prepare`, which holds the one clamp.
 func test_set_timed_stores_the_delta_it_is_handed() -> void:
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -9.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -9.0, 3)
 
 	assert_float(float(_enemy.stat_modifiers[0]["delta"])).is_equal(-9.0)
 
 
 func test_set_timed_keeps_another_skill_and_another_effect_apart() -> void:
-	StatModifiers.set_timed(_enemy, "rider:heat", 0, "attr.con", -3.0, 3)
-	StatModifiers.set_timed(_enemy, "rider:chill", 0, "attr.dex", -3.0, 3)
-	StatModifiers.set_timed(_enemy, "rider:heat", 1, "attr.con", -1.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 0, _attr_target("con"), -3.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("chill"), 0, _attr_target("dex"), -3.0, 3)
+	StatModifiers.set_timed(_enemy, _rider_skill("heat"), 1, _attr_target("con"), -1.0, 3)
 
 	assert_array(_enemy.stat_modifiers).has_size(3)
 
@@ -317,7 +317,7 @@ func test_a_neutral_chill_strike_lowers_dex_and_a_heat_strike_lowers_con() -> vo
 	assert_float(ActorAttributes.effective(_enemy, "con")).is_equal(47.0)
 	assert_float(ActorAttributes.effective(_enemy, "dex")).is_equal(50.0)
 	assert_array(_enemy.stat_modifiers).has_size(1)
-	assert_str(str(_enemy.stat_modifiers[0]["skill"])).is_equal("rider:heat")
+	assert_str(str(_enemy.stat_modifiers[0]["skill"])).is_equal(_rider_skill("heat"))
 
 
 func test_the_rider_strength_is_one_minus_resist_as_the_vectors_say() -> void:
@@ -584,7 +584,7 @@ func test_two_heat_strikes_leave_one_entry_and_reset_the_deadline() -> void:
 	_strike()
 
 	assert_array(_enemy.stat_modifiers).has_size(1)
-	assert_str(str(_enemy.stat_modifiers[0]["skill"])).is_equal("rider:heat")
+	assert_str(str(_enemy.stat_modifiers[0]["skill"])).is_equal(_rider_skill("heat"))
 	assert_int(int(_enemy.stat_modifiers[0]["until_turn"])).is_equal(_enemy.turns_taken + 3)
 	assert_int(_enemy.turns_taken).is_equal(1)
 
@@ -599,8 +599,8 @@ func test_heat_then_chill_coexist_and_chill_reads_the_lowered_con() -> void:
 	_strike()
 
 	assert_array(_enemy.stat_modifiers).has_size(2)
-	assert_str(str(_enemy.stat_modifiers[0]["skill"])).is_equal("rider:heat")
-	assert_str(str(_enemy.stat_modifiers[1]["skill"])).is_equal("rider:chill")
+	assert_str(str(_enemy.stat_modifiers[0]["skill"])).is_equal(_rider_skill("heat"))
+	assert_str(str(_enemy.stat_modifiers[1]["skill"])).is_equal(_rider_skill("chill"))
 	assert_float(float(_enemy.stat_modifiers[1]["delta"])).is_equal_approx(-(3.0 * gap), APPROX)
 
 
@@ -618,7 +618,7 @@ func test_a_replica_s_list_is_unchanged_by_an_attach() -> void:
 
 	BlowRider.attach(replica, "heat", 2.0)
 	BlowRider.attach(replica, "chill", 1.0)
-	StatModifiers.set_timed(replica, "rider:heat", 0, "attr.con", -4.0, 3)
+	StatModifiers.set_timed(replica, _rider_skill("heat"), 0, _attr_target("con"), -4.0, 3)
 	StrikeSwing.deal(replica, 1.0, "k", "", "heat", 1.0)
 
 	assert_array(replica.stat_modifiers).is_equal([entry])
@@ -677,14 +677,22 @@ func _vector_delta(id: String) -> float:
 	return 0.0
 
 
+func _rider_skill(damage_type: String) -> String:
+	return BlowRider.RIDER_SKILL_PREFIX + damage_type
+
+
+func _attr_target(attribute: String) -> String:
+	return StatModifiers.ATTR_PREFIX + attribute
+
+
 ## A rider entry as `StatModifiers.set_timed` writes it, on the attribute the
 ## table names for `damage_type`.
 func _entry(damage_type: String, delta: float, until_turn: int) -> Dictionary:
 	var row: Dictionary = ContractLoader.rider_table()[damage_type]
 	return {
-		"skill": "rider:%s" % damage_type,
+		"skill": _rider_skill(damage_type),
 		"effect": 0,
-		"target": "attr.%s" % row["attribute"],
+		"target": _attr_target(str(row["attribute"])),
 		"delta": delta,
 		"until_turn": until_turn,
 	}
