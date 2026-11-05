@@ -722,7 +722,9 @@ func nearest_peer_in_range(reach: float, exclude: Callable = Callable()) -> Acto
 ## offset the same way. `_tell_overridden_by_body_color()` gives a momentary
 ## base colour (the enemy windup flash) the same "reading, not a blend" outcome
 ## the hit-flash override below already has, or a woozy hostile's own alarm
-## colour would read as diluted instead of urgent.
+## colour would read as diluted instead of urgent. The rider mark (RFC 0014 B4,
+## `RiderMark`) composes on top of the tell, is skipped under the windup flash
+## the same way, and loses to the hit flash by its later overwrite.
 func _update_body_visual() -> void:
 	var base_color := body_color()
 	var tint := (
@@ -730,6 +732,8 @@ func _update_body_visual() -> void:
 		if _tell_overridden_by_body_color()
 		else exhaustion_component.tell_color(base_color)
 	)
+	if not _tell_overridden_by_body_color():
+		tint = RiderMark.tint(self, tint)
 	var fill := HeightLayer.fill_multiplier(height_layer)
 	_body.color = Color(tint.r * fill, tint.g * fill, tint.b * fill, tint.a)
 	# Applied after the height dimming rather than through it: the flash is an
