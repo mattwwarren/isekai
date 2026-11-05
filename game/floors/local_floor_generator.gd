@@ -19,6 +19,8 @@ extends RefCounted
 ## byte-identical to a build without the twin, as the oracle's producer is with
 ## `ISEKAI_SPAWN_ATTRIBUTES` off. Only the tables and constants port; Python's
 ## `randint` is not bit-portable here, so the draws never equal the oracle's.
+## The same switch also types a tabled archetype's blow (RFC 0014 B5,
+## `BLOW_TYPE_BY_ARCHETYPE`), drawing nothing, so no random stream shifts.
 
 const TILE_PX := 32
 const LAYOUT_SALT := 0x10F
@@ -89,6 +91,13 @@ const RESIST_BY_ARCHETYPE := {
 	"the-warden": {"heat": 0.75, "chill": -0.25},
 	"the-choirmaster": {"shock": 0.5},
 }
+## The damage type a tabled archetype's blow carries (RFC 0014 B5), the twin of
+## `stat_block.BLOW_TYPE_BY_ARCHETYPE` and `blow_type_by_archetype` in
+## `contract/fixtures/stat_block/01_tables.json`. Heat, chill and shock only: `dark`
+## and `light` are valid but never derived. An archetype left out carries no
+## `blow_type` key, never `""`, and a boss never carries one. A retune edits the
+## file, the oracle and this table in the same change.
+const BLOW_TYPE_BY_ARCHETYPE := {"censer-bearer": "heat", "stitched-choir": "shock"}
 ## The oracle's `keyed_random` namespaces, here salting each body's own stream.
 const HOSTILE_ATTRIBUTE_KIND := "spawn-attributes"
 const BOSS_ATTRIBUTE_KIND := "boss-attributes"
@@ -308,6 +317,9 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 					seed, floor, HOSTILE_ATTRIBUTE_KIND, room["id"], hostile["archetype"]
 				)
 			)
+			# Not in `spawn_stat_block`: the boss shares it and must stay untyped.
+			if BLOW_TYPE_BY_ARCHETYPE.has(hostile["archetype"]):
+				hostile[ContractFloorChecks.BLOW_TYPE_KEY] = BLOW_TYPE_BY_ARCHETYPE[hostile["archetype"]]
 		spawns.append(hostile)
 
 	var event_result := _events(world, floor, seed, rooms, stairs_room)
