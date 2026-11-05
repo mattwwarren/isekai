@@ -827,15 +827,20 @@ func test_a_plain_npc_holds_the_rider_and_nothing_lapses_it() -> void:
 	assert_int(int(npc.stat_modifiers[0]["until_turn"])).is_equal(3)
 
 
-## Shock's rider is a delay, B3's; `rider_for` returns nothing for it.
-func test_a_shock_cell_deals_damage_but_attaches_nothing_in_b2() -> void:
+## Shock's rider is a delay (B3, #948): the tick pushes the hostile's `next_at` by
+## the delay its strength gives and writes no modifier.
+func test_a_shock_cell_deals_damage_and_delays_the_hostile_without_a_modifier() -> void:
 	var enemy := _hostile_at("enemy:shock", CELL)
 	_type_at(CELL, "shock", INTENSITY)
+	var ticks := int(
+		BlowRider.rider_for("shock", HazardTick.strength_for(INTENSITY, {}, "shock"))["ticks"]
+	)
 
 	HazardTick.after_beat(_arena)
 
 	assert_float(enemy.hp).is_less(enemy.hp_max)
 	assert_array(enemy.stat_modifiers).is_empty()
+	assert_int(enemy.next_at).is_equal(_arena.now_tick() + ticks)
 
 
 ## R5: each decision is a beat, so two players double the ticks and the hp loss,

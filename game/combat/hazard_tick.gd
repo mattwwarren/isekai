@@ -20,7 +20,9 @@ extends RefCounted
 ## (RFC 0014 B2; the D-RIDER* ids are RFC 0014 proposals, not yet in
 ## ARCHITECTURE.md). Its strength is the intensity figure the damage already used
 ## (`strength_for`), a standing cell refreshes the rider each beat, and it still
-## reads no attribute the damage did not already read.
+## reads no attribute the damage did not already read. A shock cell's rider is a
+## delay (RFC 0014 B3): it pushes a standing hostile's `next_at` each beat, under
+## `BlowRider`'s cap.
 ##
 ## Everything a hazard owns lives here, each in one named place: the magnitude,
 ## the attribution and the persona floor. Authority only (D-AUTH). Stateless and
