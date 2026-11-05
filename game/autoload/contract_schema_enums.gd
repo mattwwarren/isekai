@@ -31,6 +31,7 @@ var _downed_options: Array = []
 var _paid_with: Array = []
 var _damage_types: Array = []
 var _opposition: Dictionary = {}
+var _rider: Dictionary = {}
 
 
 func verbs() -> Array:
@@ -131,6 +132,16 @@ func opposition() -> Dictionary:
 	return _opposition
 
 
+## The rider table (RFC 0014 proposal D-RIDERTABLE, not yet in ARCHITECTURE.md):
+## damage type to the kind of rider a landed blow of that type attaches,
+## common.json's `$defs/rider` `const`, read rather than restated. A type with no
+## row (`dark`, `light`, a future type) is a silent lookup: `get` answers null, it
+## never errors. `BlowRider` (B1) reads it.
+func rider_table() -> Dictionary:
+	_ensure_loaded()
+	return _rider
+
+
 ## Every accessor calls this before it answers. `ContractLoader` overrides it to
 ## read common.json; on its own this script has no contract root to read from,
 ## so it says so rather than answering every accessor with an empty vocabulary.
@@ -163,6 +174,7 @@ func _load_vocabulary(schema: Dictionary) -> void:
 	_duration_strings = _schema_oneof_enum(schema, "duration", 0)
 	_floor_event_kinds = _schema_enum(schema, "floor_event_kind")
 	_opposition = _schema_const_dict(schema, "opposition")
+	_rider = _schema_const_dict(schema, "rider")
 
 
 func _schema_enum(schema: Dictionary, defs_key: String) -> Array:

@@ -1527,7 +1527,9 @@ and its turns are the row's `turns`, not scaled. A `delay` rider's ticks are
 Godot's `roundi` does. Python's `round` rounds half to even, so `round(0.5)` is
 0, not 1; a reader in Python must not use it. A rider attaches only when
 strength is greater than 0, and a delay that rounds to 0 ticks is no rider.
-Clamping is `stat_modifiers.apply`'s job, not the vectors'.
+The vectors state the unclamped figure and each reader applies its own bound
+(the game's rider path clamps an attribute delta at `StatModifiers.ATTR_ADD_MIN`,
+-5.0).
 
 **Keys.** `rider_vectors/01_vectors.json` holds `_reason`, `magnitudes`,
 `strength_cases`, `refresh_cases` and `coexist_cases`.
@@ -1560,10 +1562,11 @@ because a floor document carries the new keys.
 
 **The directory.** No matrix judges the directory and
 `scripts/sync-game-contract.sh` does not copy it into `game/contract/`; a
-reader takes it from the dev tree. Today the only readers are the two pin tests,
-which hold that the directory holds exactly this one file and that the header
-keys are the documented ones. The formula's readers are A1 (oracle) and B1
-(game); a retune of a magnitude regenerates this file in the same change.
+reader takes it from the dev tree. The two pin tests hold that the directory
+holds exactly this one file and that the header keys are the documented ones;
+the game's `test_blow_rider.gd` (B1) drives `BlowRider` through every case. The
+formula's readers are A1 (oracle) and B1 (game); a retune of a magnitude
+regenerates this file in the same change.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

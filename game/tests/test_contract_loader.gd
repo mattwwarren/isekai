@@ -153,6 +153,38 @@ func test_the_opposition_follows_the_loaded_schema() -> void:
 	enums.free()
 
 
+## The rider table (RFC 0014 proposal D-RIDERTABLE, not yet in ARCHITECTURE.md)
+## is read from common.json, not restated: it is the schema's `const`, one row
+## per type that attaches a rider. A type with no row (`dark`, `light`, a future
+## type) is a silent lookup, never an error.
+func test_the_rider_table_is_the_schemas() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/common.json" % ContractLoader.contract_dir()
+	)
+	var table: Dictionary = ContractLoader.rider_table()
+	assert_dict(table).is_equal(schema["$defs"]["rider"]["const"])
+	assert_array(table.keys()).contains_exactly_in_any_order(["heat", "chill", "shock"])
+	assert_bool(table.has("dark")).is_false()
+	assert_bool(table.has("light")).is_false()
+	assert_object(table.get("unknown")).is_null()
+
+
+## The table follows the schema it is loaded from: a doctored common.json moves
+## it, so a hardcoded table would fail here. A fresh instance of the vocabulary
+## script keeps the shared `ContractLoader` state untouched.
+func test_the_rider_table_follows_the_loaded_schema() -> void:
+	var schema: Variant = ContractLoader.read_json(
+		"%s/schema/common.json" % ContractLoader.contract_dir()
+	)
+	var doctored: Dictionary = (schema as Dictionary).duplicate(true)
+	var row := {"kind": "attr", "attribute": "str"}
+	doctored["$defs"]["rider"]["const"] = {"heat": row}
+	var enums: Node = load("res://autoload/contract_schema_enums.gd").new()
+	enums.call("_load_vocabulary", doctored)
+	assert_dict(enums.get("_rider")).is_equal({"heat": row})
+	enums.free()
+
+
 ## An answer's clamp (RFC 0013 proposal D-ANSWER, not yet in ARCHITECTURE.md)
 ## is defined once on `ContractRotationChecks` and must be the schema's, and its
 ## attributes the floor's six.
