@@ -184,17 +184,29 @@ func test_a_shock_blow_types_the_event_but_attaches_nothing_until_b3() -> void:
 
 
 func test_an_untyped_spawns_blow_is_byte_identical() -> void:
+	# A default-initialised hostile and one holding an explicit "", each fresh (a
+	# verb history or an id counter would otherwise differ), identical but for the
+	# actor's own name and the id minted from it.
 	var first := _hit()
 	var first_damage := HP - _player.hp
 	_reset_player()
-	_enemy.blow_type = ""
-	var second := _hit()
+	_enemy.global_position = Vector2(5000.0, 0.0)
+	var twin: EnemySquare = auto_free(TestSupport.make_enemy("enemy:twin"))
+	add_child(twin)
+	twin.blow_type = ""
+	TestSupport.place_at_edge_gap(twin, _player, GAP_PX)
+	twin.cooldowns.clear()
+	twin.mana_component.reset()
+	var second := twin.verb_controller.resolve("strike", {"target": _player})
 
-	assert_str(JSON.stringify(second, "", true)).is_equal(JSON.stringify(first, "", true))
+	assert_array(first.keys()).is_equal(UNTYPED_KEYS)
 	assert_array(second.keys()).is_equal(UNTYPED_KEYS)
-	assert_float(first_damage).is_equal(
-		_enemy.verb_controller.verb_params.get_spec("strike").power
-	)
+	for event: Dictionary in [first, second]:
+		event.erase("id")
+		event.erase("actor")
+	assert_str(JSON.stringify(second, "", true)).is_equal(JSON.stringify(first, "", true))
+	assert_float(first_damage).is_equal(_enemy.verb_controller.verb_params.get_spec("strike").power)
+	assert_float(HP - _player.hp).is_equal(first_damage)
 	assert_array(_player.stat_modifiers).is_empty()
 
 
@@ -212,7 +224,16 @@ func test_a_non_strike_verb_of_a_typed_hostile_is_not_stamped() -> void:
 	assert_array(event.keys()).is_equal(UNTYPED_KEYS)
 
 
+## Only the boss holds a skill that applies among the hostiles
+## (`EffectInterpreter.may_apply_skills`, #922: an `enemy:` id, a miniboss's
+## included, holds none), so the boss's id is the one a hostile can carry a
+## skill under. No oracle spawn gives a boss a `blow_type`; the rule under test
+## is the `strike_type.is_empty()` guard, whatever body reaches it.
 func test_a_skill_derived_type_wins_over_blow_type() -> void:
+	var boss: EnemySquare = auto_free(TestSupport.make_enemy(FloorSpawner.BOSS_ACTOR_ID))
+	add_child(boss)
+	TestSupport.place_at_edge_gap(boss, _player, GAP_PX)
+	_enemy.global_position = Vector2(5000.0, 0.0)
 	var skill := TestSupport.make_effect_skill(
 		[
 			{
@@ -226,11 +247,13 @@ func test_a_skill_derived_type_wins_over_blow_type() -> void:
 		],
 		{"id": SKILL_ID}
 	)
-	assert_bool(SkillLedger.apply_grant(_enemy.actor_id, skill)).is_true()
-	TestSupport.prime_dodge_burst(_enemy)
-	_enemy.blow_type = "chill"
+	assert_bool(SkillLedger.apply_grant(boss.actor_id, skill)).is_true()
+	TestSupport.prime_dodge_burst(boss)
+	boss.blow_type = "chill"
+	boss.cooldowns.clear()
+	boss.mana_component.reset()
 
-	var event := _hit()
+	var event := boss.verb_controller.resolve("strike", {"target": _player})
 
 	assert_array(event["skills_fired"]).contains_exactly([SKILL_ID])
 	assert_str(str(event[DAMAGE_TYPE])).is_equal("heat")
