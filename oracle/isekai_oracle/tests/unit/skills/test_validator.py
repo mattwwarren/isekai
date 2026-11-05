@@ -335,17 +335,19 @@ def test_an_explicit_null_type_keeps_the_schema_code() -> None:
 
 
 @pytest.mark.parametrize("damage_type", ["heat", "chill", "shock"])
-def test_a_typed_simple_effect_is_judged_exactly_as_an_untyped_one(damage_type: str) -> None:
+def test_a_typed_simple_effect_is_judged_as_an_untyped_one_plus_the_surcharge(damage_type: str) -> None:
+    """RFC 0014 A1: accepted as its twin is, its total higher by ``RIDER_SURCHARGE`` and still unscaled."""
     typed = validator.validate(
         make_skill_doc([make_simple(damage_type=damage_type)]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH
     )
     untyped = validator.validate(make_skill_doc([make_simple()]), difficulty_tier=HIGH_TIER, lineage_depth=HIGH_DEPTH)
 
     assert typed.accepted is not None
+    assert untyped.accepted is not None
     assert isinstance(effect := typed.accepted.effects[0], SimpleEffect)
     assert effect.damage_type == damage_type
-    assert typed.power_total == untyped.power_total
-    assert typed.scaled_by == untyped.scaled_by
+    assert typed.power_total == pytest.approx(untyped.power_total + budget.RIDER_SURCHARGE)
+    assert typed.scaled_by == untyped.scaled_by == 1.0
 
 
 @pytest.fixture(params=["typed_effects_off", "typed_effects_on"])

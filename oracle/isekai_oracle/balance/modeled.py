@@ -15,6 +15,10 @@ only the five modeled fields, so a world leaf that reached
 over it true), exactly as the shared condition vectors pin. There is
 therefore no event/world split to own on this side.
 
+Two effect forms are named rather than evaluated: a shape (``"shape"``) and
+an effect that carries a rider (``"rider"``, RFC 0014 A1; D-RIDERPRICE, not
+yet in ARCHITECTURE.md), which the sim never sees or models.
+
 A leaf module on purpose: ``stats`` and ``fight`` import it, ``check`` and
 ``skills.budget`` read it, and it imports none of them, so no cycle can form
 through it. It names no stat key.
@@ -28,6 +32,7 @@ from typing import Any
 
 from isekai_oracle.contract.common import WHEN_CONDITION_FIELDS, Condition, EffectForm, Verb, condition_leaves
 from isekai_oracle.contract.effect import AuraEffect, Effect, ShapeEffect, SimpleEffect
+from isekai_oracle.contract.rider import carries_rider
 from isekai_oracle.motifs.conditions import evaluate_condition
 
 
@@ -88,34 +93,59 @@ SHAPE_UNMODELED = EffectForm.SHAPE.value
 A code constant, outside ``WHEN_CONDITION_FIELDS``: a shape writes terrain on
 a floor and the sim has no position model, so it never sees one.
 """
-UNMODELED_NAMES: frozenset[str] = WHEN_CONDITION_FIELDS | {SHAPE_UNMODELED}
-"""Every name an ``unmodeled_fields`` can carry: a closed-enum ``when`` field or the shape sentinel."""
+RIDER_UNMODELED = "rider"
+"""The name an effect carrying a rider flags a verdict with (RFC 0014 A1; D-RIDERPRICE, not yet in ARCHITECTURE.md).
+
+A code constant, outside ``WHEN_CONDITION_FIELDS``: a simple or shape effect
+whose ``damage_type`` has a row in the contract's rider table
+(``contract.rider.carries_rider``) attaches a timed debuff or a delay to what
+it lands on, and the sim never models a rider, so the budget prices it in full
+(``skills.budget.RIDER_SURCHARGE``) and the verdict says so (D-NET).
+"""
+UNMODELED_NAMES: frozenset[str] = WHEN_CONDITION_FIELDS | {SHAPE_UNMODELED, RIDER_UNMODELED}
+"""Every name an ``unmodeled_fields`` can carry: a closed-enum ``when`` field, the shape or the rider sentinel."""
 
 
 def unmodeled_form_names(effects: Sequence[Effect]) -> tuple[str, ...]:
-    """``(SHAPE_UNMODELED,)`` when any effect is a shape, else ``()``: the forms the sim never sees by name.
+    """The sentinels of what the sim never sees by name, sorted: ``"rider"`` and ``"shape"``, or ``()``.
 
+    ``SHAPE_UNMODELED`` when any effect is a shape; ``RIDER_UNMODELED`` when any
+    effect carries a rider (RFC 0014 A1), so the default heat shape names both.
     Chain, convert and aura are not named, though the sim does not read them
     either; flagging them would move every recorded ``balance_unmodeled`` rate.
     """
-    return (SHAPE_UNMODELED,) if any(isinstance(effect, ShapeEffect) for effect in effects) else ()
+    names: set[str] = set()
+    if any(isinstance(effect, ShapeEffect) for effect in effects):
+        names.add(SHAPE_UNMODELED)
+    if any(carries_rider(effect) for effect in effects):
+        names.add(RIDER_UNMODELED)
+    return tuple(sorted(names))
+
+
+def unmodeled_when_fields(effects: Sequence[Effect]) -> tuple[str, ...]:
+    """The ``when`` half of ``unmodeled_fields``: closed-enum ``when`` field names only, sorted and deduped.
+
+    An unmodeled leaf of a simple or aura effect's ``when``, filtered to
+    ``WHEN_CONDITION_FIELDS``; no form sentinel, so a reader that counts
+    condition-unmodeled effects is not moved by a shape or a rider.
+    """
+    names: set[str] = set()
+    for effect in effects:
+        if isinstance(effect, SimpleEffect | AuraEffect) and effect.when is not None:
+            names |= unmodeled_leaf_fields(effect.when) & WHEN_CONDITION_FIELDS
+    return tuple(sorted(names))
 
 
 def unmodeled_fields(effects: Sequence[Effect]) -> tuple[str, ...]:
     """What the sim cannot model across a skill's effects: static, tier-free.
 
-    Sorted and deduped. Each name is a closed-enum ``when`` field name (an
-    unmodeled leaf of a simple or aura effect's ``when``, filtered to
-    ``WHEN_CONDITION_FIELDS``) or the code-constant form sentinel ``"shape"``
-    (``SHAPE_UNMODELED``), never a model-authored string. An aura's ``when``
-    counts; the aura form itself does not (the sim does not read it either
-    way).
+    Sorted and deduped. Each name is a closed-enum ``when`` field name
+    (``unmodeled_when_fields``) or a code-constant form sentinel, ``"shape"``
+    (``SHAPE_UNMODELED``) or ``"rider"`` (``RIDER_UNMODELED``), never a
+    model-authored string. An aura's ``when`` counts; the aura form itself does
+    not (the sim does not read it either way).
     """
-    names: set[str] = set(unmodeled_form_names(effects))
-    for effect in effects:
-        if isinstance(effect, SimpleEffect | AuraEffect) and effect.when is not None:
-            names |= unmodeled_leaf_fields(effect.when) & WHEN_CONDITION_FIELDS
-    return tuple(sorted(names))
+    return tuple(sorted({*unmodeled_form_names(effects), *unmodeled_when_fields(effects)}))
 
 
 def evaluate_round(condition: Condition, context: RoundContext) -> bool:

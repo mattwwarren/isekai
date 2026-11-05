@@ -683,7 +683,10 @@ class TestTheShapePrice:
         shape = make_shape(**overrides)
 
         assert budget.normalize_effect(shape, tier=tier) == bare_shape_price(shape)
-        assert budget.power_total([shape], tier=tier) == bare_shape_price(shape)
+        # Every parametrized shape is the default heat, so its total carries the rider surcharge (RFC 0014 A1).
+        assert budget.power_total([shape], tier=tier) == pytest.approx(
+            bare_shape_price(shape) + budget.RIDER_SURCHARGE
+        )
 
     def test_the_neutral_shape_prices_within_the_base_budget(self) -> None:
         """Invariant 2: the least powerful legal shape fits any budget."""
@@ -928,7 +931,12 @@ class TestInfinityStaysInfinite:
         total = budget.power_total(effects, tier=tier)
         resolution = budget.resolve_budget(effects, 3.5, tier=tier)
 
-        assert total == budget.normalize_effect(effects[0], tier=tier) + budget.normalize_effect(effects[1])
+        # The default shape is heat, so the total carries one rider surcharge (RFC 0014 A1).
+        assert total == pytest.approx(
+            budget.normalize_effect(effects[0], tier=tier)
+            + budget.normalize_effect(effects[1])
+            + budget.RIDER_SURCHARGE
+        )
         assert resolution.unreachable is False
         assert resolution.effects[1] == make_shape()
 
@@ -1030,8 +1038,15 @@ def test_an_effect_outside_the_union_raises(function: Callable[[Effect], object]
         function(cast("Effect", object()))
 
 
-class TestATypedEffectIsPricedAsItsUntypedTwin:
-    """RFC 0012 A3 (Q2): the budget reads value, op, target, duration and when; never the type."""
+class TestATypedEffectIsPricedAsItsUntypedTwinPlusTheSurcharge:
+    """RFC 0014 A1: a typed effect is its untyped twin plus a flat ``RIDER_SURCHARGE``.
+
+    ``normalize_effect``, ``is_drawback``, ``_credit`` and the scaling still
+    read value, op, target, duration and ``when`` only (RFC 0012 A3, Q2): the
+    type reaches the price through one separate term in ``power_total``,
+    charged once per effect whose ``damage_type`` has a rider-table row (RFC
+    0014 D-RIDERPRICE, not yet in ARCHITECTURE.md).
+    """
 
     @pytest.mark.parametrize(
         "overrides",
@@ -1048,13 +1063,140 @@ class TestATypedEffectIsPricedAsItsUntypedTwin:
         ids=["buff", "drawback", "conditional"],
     )
     @pytest.mark.parametrize("tier", [None, 1], ids=["unmeasured", "hold-fraction"])
-    def test_price_and_drawback_are_equal(self, overrides: dict[str, object], tier: int | None) -> None:
-        """At both pricing paths of a ``when`` (D-NET in ARCHITECTURE.md)."""
+    def test_price_and_drawback_are_equal_and_the_total_adds_the_surcharge(
+        self, overrides: dict[str, object], tier: int | None
+    ) -> None:
+        """At both pricing paths of a ``when`` (D-NET in ARCHITECTURE.md); a flat surcharge, whatever the path.
+
+        A lone typed drawback's total floors at zero after netting, so its
+        surcharge is pinned in ``test_a_drawback_nets_the_surcharge`` instead.
+        """
         typed, untyped = typed_and_untyped("heat", **overrides)
 
         assert budget.normalize_effect(typed, tier=tier) == budget.normalize_effect(untyped, tier=tier)
         assert budget.is_drawback(typed) is budget.is_drawback(untyped)
-        assert budget.power_total([typed], tier=tier) == budget.power_total([untyped], tier=tier)
+        if not budget.is_drawback(typed):
+            assert budget.power_total([typed], tier=tier) == pytest.approx(
+                budget.power_total([untyped], tier=tier) + budget.RIDER_SURCHARGE
+            )
+
+    def test_the_surcharge_is_the_tuning_proposal(self) -> None:
+        """R1: about the price of a timed -3 attribute add (0.32), under tier 0's budget."""
+        assert budget.RIDER_SURCHARGE == 0.3
+        assert budget.RIDER_SURCHARGE < budget.BASE_BUDGET
+
+    @pytest.mark.parametrize("tier", [None, 1], ids=["unmeasured", "hold-fraction"])
+    def test_a_typed_strike_buff_costs_its_twin_plus_the_surcharge(self, tier: int | None) -> None:
+        """The pinned case (R7): no drawback, both totals under tier 0's budget."""
+        typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.1)
+
+        typed_total = budget.power_total([typed], tier=tier)
+
+        assert typed_total == pytest.approx(budget.power_total([untyped], tier=tier) + budget.RIDER_SURCHARGE)
+        assert typed_total == pytest.approx(abs(math.log(1.1)) + budget.RIDER_SURCHARGE)
+        assert typed_total < budget.BASE_BUDGET
+
+    @pytest.mark.parametrize("tier", [None, 1], ids=["unmeasured", "hold-fraction"])
+    def test_an_untyped_total_is_unchanged(self, tier: int | None) -> None:
+        typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.1)
+
+        assert budget.power_total([untyped], tier=tier) == budget.normalize_effect(untyped, tier=tier)
+        assert budget.normalize_effect(typed, tier=tier) == budget.normalize_effect(untyped, tier=tier)
+
+    @pytest.mark.parametrize("damage_type", ["heat", "chill", "shock"])
+    def test_every_type_with_a_row_is_charged(self, damage_type: str) -> None:
+        typed, untyped = typed_and_untyped(damage_type, target="verb.strike.power", op="mul", value=1.1)
+
+        assert budget.power_total([typed], tier=None) == pytest.approx(
+            budget.power_total([untyped], tier=None) + budget.RIDER_SURCHARGE
+        )
+
+    @pytest.mark.parametrize("damage_type", ["dark", "light"])
+    def test_a_type_with_no_row_is_not_charged(self, damage_type: str) -> None:
+        """R3: reserved types follow the table, with no special case; the validator refuses them anyway."""
+        typed, untyped = typed_and_untyped(damage_type, target="verb.strike.power", op="mul", value=1.1)
+
+        assert budget.power_total([typed], tier=None) == budget.power_total([untyped], tier=None)
+
+    def test_the_surcharge_is_charged_once_per_typed_effect(self) -> None:
+        """R1: per effect, not per distinct type; the refresh rule (RFC 0014 D-RIDERSTACK) is game-side."""
+        heat, plain = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.1)
+        chill = make_simple(damage_type="chill", target="verb.dodge.cost", op="add", value=-2.0)
+        untyped_chill = make_simple(target="verb.dodge.cost", op="add", value=-2.0)
+        bare = budget.normalize_effect(plain) + budget.normalize_effect(untyped_chill)
+
+        assert budget.power_total([heat, chill], tier=None) == pytest.approx(bare + 2 * budget.RIDER_SURCHARGE)
+        assert budget.power_total([heat, heat], tier=None) == pytest.approx(
+            2 * budget.normalize_effect(plain) + 2 * budget.RIDER_SURCHARGE
+        )
+        assert budget.power_total([heat, untyped_chill], tier=None) == pytest.approx(bare + budget.RIDER_SURCHARGE)
+
+    def test_a_typed_effect_on_a_non_strike_target_is_charged(self) -> None:
+        typed, untyped = typed_and_untyped("shock", target="attr.con", op="add", value=2.0)
+
+        assert budget.power_total([typed], tier=None) == pytest.approx(
+            budget.power_total([untyped], tier=None) + budget.RIDER_SURCHARGE
+        )
+
+    @pytest.mark.parametrize("tier", [None, 1], ids=["unmeasured", "hold-fraction"])
+    def test_a_drawback_nets_the_surcharge(self, tier: int | None) -> None:
+        """D-NET: a typed drawback credits as its twin and is charged the surcharge; the netting floors at zero.
+
+        ``-2.0`` rather than ``-3.0``: on ``verb.strike.power`` a ``-3.0``
+        credit is the size of the surcharge and would mask a netting bug.
+        """
+        typed_drawback, untyped_drawback = typed_and_untyped("heat", target="verb.strike.power", op="add", value=-2.0)
+        buff = make_simple(target="verb.strike.power", op="mul", value=1.4)
+        credit = budget._credit(untyped_drawback, tier)
+
+        assert budget._credit(typed_drawback, tier) == credit
+        assert budget.is_drawback(typed_drawback) is budget.is_drawback(untyped_drawback) is True
+        assert budget.power_total([buff, typed_drawback], tier=tier) == pytest.approx(
+            max(budget.normalize_effect(buff, tier=tier) + budget.RIDER_SURCHARGE - credit, 0.0)
+        )
+        assert budget.power_total([buff, typed_drawback], tier=tier) == pytest.approx(
+            budget.power_total([buff, untyped_drawback], tier=tier) + budget.RIDER_SURCHARGE
+        )
+
+    @pytest.mark.parametrize("effect", [make_chain(), make_convert(), make_aura()], ids=["chain", "convert", "aura"])
+    def test_a_form_with_no_type_adds_nothing(self, effect: Effect) -> None:
+        assert budget.power_total([effect], tier=None) == budget.normalize_effect(effect)
+
+    def test_four_typed_effects_overspend_tier_zero_even_at_neutral(self) -> None:
+        """Accepted: the surcharge survives at neutral, so four typed effects cannot fit tier 0's budget."""
+        effects = [make_simple(damage_type="heat", value=1.05) for _ in range(4)]
+
+        resolution = budget.resolve_budget(effects, budget.compute_budget(0, 0), tier=None)
+
+        assert resolution.unreachable is True
+        assert resolution.scaled_by == 0.0
+        assert resolution.power_total >= 4 * budget.RIDER_SURCHARGE
+        assert resolution.power_total == pytest.approx(4 * budget.RIDER_SURCHARGE)
+
+    def test_an_over_budget_typed_effect_scales_and_keeps_its_type(self) -> None:
+        typed = make_simple(damage_type="heat", value=2.4)
+        allowance = budget.compute_budget(0, 0)
+
+        resolution = budget.resolve_budget([typed], allowance, tier=None)
+
+        assert budget.power_total([typed], tier=None) > allowance
+        assert resolution.unreachable is False
+        assert 0.0 < resolution.scaled_by < 1.0
+        assert resolution.power_total <= allowance
+        assert resolution.power_total >= budget.RIDER_SURCHARGE
+        scaled = resolution.effects[0]
+        assert isinstance(scaled, SimpleEffect)
+        assert scaled.damage_type == "heat"
+
+    def test_the_price_stays_monotone_in_the_scale_factor(self) -> None:
+        """A constant additive term keeps the bisection's premise."""
+        typed = make_simple(damage_type="heat", value=2.4)
+        factors = [index / 8 for index in range(9)]
+
+        totals = [budget.power_total([budget.scale_toward_neutral(typed, factor)], tier=None) for factor in factors]
+
+        assert totals == sorted(totals)
+        assert totals[0] == pytest.approx(budget.RIDER_SURCHARGE)
 
     def test_scaling_toward_neutral_keeps_the_type(self) -> None:
         typed, untyped = typed_and_untyped("chill", target="verb.strike.power", op="mul", value=2.0)
