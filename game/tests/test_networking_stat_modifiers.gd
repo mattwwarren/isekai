@@ -6,9 +6,10 @@ extends GdUnitTestSuite
 # `hp_max`, `will_max` and `ManaComponent:mana_params:max_mana` already carry
 # the maxima it moves. A client never applies, expires or clears one itself
 # (`ActorAttributes.is_replica`). Entries are keyed on the body, never on a
-# peer (D-SAME in ARCHITECTURE.md). Player-scoped:
-# the hostile scene replicates neither list nor `max_mana`, which D-AUTH makes
-# harmless.
+# peer (D-SAME in ARCHITECTURE.md). Player-scoped: the hostile scene now
+# replicates `stat_modifiers` too (RFC 0014 B4, proven in
+# `test_networking_hostile_rider.gd`), while its maxima ride `hp_max` and
+# `will_max`; it still has no `max_mana` entry, which D-AUTH makes harmless.
 #
 # `_spawn` is a private copy of `test_networking_attributes.gd`'s, kept here
 # deliberately.
