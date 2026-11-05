@@ -407,19 +407,21 @@ paragraph states the writer direction. The table lives in
 oracle's by `test_stat_block_parity.py`; B5 adds the game's twin and its
 equality test.
 
-The A2 deployment gate is fail-closed: before enabling the writer, deployment
-must verify every installed game consumer in the active fleet against its
-release manifest or health check and require an explicit RFC 0014 S2 (#943)
-or-later result. A missing, unknown or older result aborts the deployment and
-leaves `ISEKAI_SPAWN_ATTRIBUTES=false`; record the fleet inventory, release
-identifier and check result with the deployment audit. If the gate is bypassed
-or an incompatible floor is written, immediately set the writer false for
-future floors, stop or quarantine incompatible consumers, preserve the affected
-floor IDs and deployment evidence in the incident record, and upgrade every
-consumer before reopening the floor route. Do not roll the oracle below S2:
-stored floors are immutable, so the setting does not repair an already-written
-floor; if an upgrade cannot be completed, keep that floor quarantined and serve
-it only to an S2-compatible consumer.
+The A2 deployment check is an operator-run preflight; this repository does not
+implement an automated deployment or CI compatibility gate. Before enabling the
+writer, the operator must manually verify every installed game consumer in the
+active fleet against its release manifest or health check and require an
+explicit RFC 0014 S2 (#943)-or-later result. Missing, unknown or older evidence
+means the operator must abort enabling the writer and keep
+`ISEKAI_SPAWN_ATTRIBUTES=false`; record the fleet inventory, release identifier
+and check result in the deployment system's normal audit. If an incompatible
+floor is written, immediately set the writer false for future floors, stop or
+quarantine incompatible consumers, preserve the affected floor IDs and
+deployment evidence in the incident record, and upgrade every consumer before
+reopening the floor route. Do not roll the oracle below S2: stored floors are
+immutable, so the setting does not repair an already-written floor; if an
+upgrade cannot be completed, keep that floor quarantined and serve it only to
+an S2-compatible consumer.
 
 ## Typed conditions (RFC 0012 S3)
 
