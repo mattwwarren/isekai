@@ -18,22 +18,6 @@ extends GdUnitTestSuite
 
 const GAP_PX := 20.0
 const HP := 1000.0
-const DAMAGE_TYPE := "damage_type"
-const RESIST_APPLIED := "resist_applied"
-## The key list and order of every untyped strike event, whatever its outcome,
-## copied from `test_typed_strikes.gd::UNTYPED_KEYS`, which keeps it private.
-const UNTYPED_KEYS := [
-	"id",
-	"t_ticks",
-	"actor_turn",
-	"actor",
-	"verb",
-	"outcome",
-	"target",
-	"observers",
-	"skills_fired",
-	"ctx",
-]
 const APPROX := 1e-9
 const SKILL_ID := "skill:test:heat"
 const DOWNER_ID := "enemy:downer"
@@ -42,6 +26,12 @@ var _player: PlayerActor
 var _enemy: EnemySquare
 var _arena: Arena
 var _deaths: Array = []
+
+
+func _untyped_event_keys() -> Array:
+	var keys := TestSupport.make_event().keys()
+	keys.insert(keys.size() - 1, ContractVocabulary.EVENT_SKILLS_FIRED_FIELD)
+	return keys
 
 
 func before_test() -> void:
@@ -74,9 +64,14 @@ func test_a_typed_hostiles_landed_heat_blow_stamps_type_and_zero_resist() -> voi
 	var event := _hit()
 
 	assert_str(str(event["outcome"])).is_equal("success")
-	assert_str(str(event[DAMAGE_TYPE])).is_equal("heat")
-	assert_float(float(event[RESIST_APPLIED])).is_equal(0.0)
-	assert_array(event.keys()).is_equal(UNTYPED_KEYS + [DAMAGE_TYPE, RESIST_APPLIED])
+	assert_str(str(event[ContractVocabulary.DAMAGE_TYPE_FIELD])).is_equal("heat")
+	assert_float(float(event[ContractVocabulary.EVENT_RESIST_APPLIED_FIELD])).is_equal(0.0)
+	assert_array(event.keys()).is_equal(
+		(
+			_untyped_event_keys()
+			+ [ContractVocabulary.DAMAGE_TYPE_FIELD, ContractVocabulary.EVENT_RESIST_APPLIED_FIELD]
+		)
+	)
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
@@ -161,9 +156,19 @@ func test_dark_and_light_blow_types_are_inert() -> void:
 		var event := _hit()
 
 		assert_str(str(event["outcome"])).override_failure_message(blow_type).is_equal("success")
-		assert_bool(event.has(DAMAGE_TYPE)).override_failure_message(blow_type).is_false()
-		assert_bool(event.has(RESIST_APPLIED)).override_failure_message(blow_type).is_false()
-		assert_array(event.keys()).override_failure_message(blow_type).is_equal(UNTYPED_KEYS)
+		(
+			assert_bool(event.has(ContractVocabulary.DAMAGE_TYPE_FIELD))
+			. override_failure_message(blow_type)
+			. is_false()
+		)
+		(
+			assert_bool(event.has(ContractVocabulary.EVENT_RESIST_APPLIED_FIELD))
+			. override_failure_message(blow_type)
+			. is_false()
+		)
+		assert_array(event.keys()).override_failure_message(blow_type).is_equal(
+			_untyped_event_keys()
+		)
 		assert_array(_player.stat_modifiers).override_failure_message(blow_type).is_empty()
 
 
@@ -174,7 +179,7 @@ func test_a_shock_blow_types_the_event_but_attaches_nothing_until_b3() -> void:
 
 	var event := _hit()
 
-	assert_str(str(event[DAMAGE_TYPE])).is_equal("shock")
+	assert_str(str(event[ContractVocabulary.DAMAGE_TYPE_FIELD])).is_equal("shock")
 	assert_float(_player.hp).is_less(HP)
 	assert_array(_player.stat_modifiers).is_empty()
 	assert_int(_player.next_at).is_equal(0)
@@ -199,8 +204,8 @@ func test_an_untyped_spawns_blow_is_byte_identical() -> void:
 	twin.mana_component.reset()
 	var second := twin.verb_controller.resolve("strike", {"target": _player})
 
-	assert_array(first.keys()).is_equal(UNTYPED_KEYS)
-	assert_array(second.keys()).is_equal(UNTYPED_KEYS)
+	assert_array(first.keys()).is_equal(_untyped_event_keys())
+	assert_array(second.keys()).is_equal(_untyped_event_keys())
 	for event: Dictionary in [first, second]:
 		event.erase("id")
 		event.erase("actor")
@@ -220,8 +225,8 @@ func test_a_non_strike_verb_of_a_typed_hostile_is_not_stamped() -> void:
 	var event := _enemy.verb_controller.resolve(VerbParams.DODGE, {})
 
 	assert_str(str(event["verb"])).is_equal(VerbParams.DODGE)
-	assert_bool(event.has(DAMAGE_TYPE)).is_false()
-	assert_array(event.keys()).is_equal(UNTYPED_KEYS)
+	assert_bool(event.has(ContractVocabulary.DAMAGE_TYPE_FIELD)).is_false()
+	assert_array(event.keys()).is_equal(_untyped_event_keys())
 
 
 ## Only the boss holds a skill that applies among the hostiles
@@ -259,7 +264,7 @@ func test_a_skill_derived_type_wins_over_blow_type() -> void:
 	var event := boss.verb_controller.resolve("strike", {"target": _player})
 
 	assert_array(event["skills_fired"]).contains_exactly([SKILL_ID])
-	assert_str(str(event[DAMAGE_TYPE])).is_equal("heat")
+	assert_str(str(event[ContractVocabulary.DAMAGE_TYPE_FIELD])).is_equal("heat")
 	assert_array(_player.stat_modifiers).has_size(1)
 	assert_str(str(_player.stat_modifiers[0]["skill"])).is_equal(
 		BlowRider.RIDER_SKILL_PREFIX + "heat"
@@ -275,7 +280,7 @@ func test_a_soothed_typed_hostile_that_strikes_keeps_its_type() -> void:
 	var event := _hit()
 
 	assert_str(str(event["outcome"])).is_equal("success")
-	assert_str(str(event[DAMAGE_TYPE])).is_equal("heat")
+	assert_str(str(event[ContractVocabulary.DAMAGE_TYPE_FIELD])).is_equal("heat")
 
 
 # --- the death frame -----------------------------------------------------------
@@ -284,7 +289,7 @@ func test_a_soothed_typed_hostile_that_strikes_keeps_its_type() -> void:
 func test_a_downing_typed_blow_names_its_type_in_the_death_frame() -> void:
 	var frame := _down_the_player_with("heat")
 
-	assert_str(str(frame.get(DAMAGE_TYPE, ""))).is_equal("heat")
+	assert_str(str(frame.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))).is_equal("heat")
 	assert_str(str(frame.get("verb", ""))).is_equal(VerbParams.STRIKE)
 	assert_str(str(frame.get("killer", ""))).is_equal(DOWNER_ID)
 	assert_array(ContractLoader.validate("death", frame)).is_empty()
@@ -293,7 +298,7 @@ func test_a_downing_typed_blow_names_its_type_in_the_death_frame() -> void:
 func test_the_untyped_twin_death_frame_carries_no_damage_type_key() -> void:
 	var frame := _down_the_player_with("")
 
-	assert_bool(frame.has(DAMAGE_TYPE)).is_false()
+	assert_bool(frame.has(ContractVocabulary.DAMAGE_TYPE_FIELD)).is_false()
 	assert_str(str(frame.get("verb", ""))).is_equal(VerbParams.STRIKE)
 	assert_str(str(frame.get("killer", ""))).is_equal(DOWNER_ID)
 	assert_array(ContractLoader.validate("death", frame)).is_empty()

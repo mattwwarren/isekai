@@ -337,7 +337,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# (RFC 0014 B5): the authority's too, never the aim's, and `dark` and `light`
 	# are neutralised by the same call. Strike only: `stamp` runs on every verb.
 	var strike_type := Attack.engine_type(interpreted["strike_damage_type"])
-	if strike_type.is_empty() and verb == "strike" and _actor is EnemySquare:
+	if strike_type.is_empty() and verb == VerbParams.STRIKE and _actor is EnemySquare:
 		strike_type = Attack.engine_type((_actor as EnemySquare).blow_type)
 	# A drifting aim cannot line the shot up, so it costs reach — folded onto the
 	# same per-resolution duplicate woozy folds `cooldown_turns` onto, and gone
@@ -373,7 +373,9 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	if target != null and target.will_break_until_ms > break_deadline_before:
 		ctx["social_break"] = target.will_break_state
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
-	StrikeSwing.stamp(event, strike_type, target, verb == "strike" and outcome == "success")
+	StrikeSwing.stamp(
+		event, strike_type, target, verb == VerbParams.STRIKE and outcome == "success"
+	)
 	_last_damage_type = str(event.get(ContractVocabulary.DAMAGE_TYPE_FIELD, ""))
 	EventSink.submit(event)
 	# RFC 0012 B9 (an RFC 0012 proposal): the shapes this verb carried, after its
