@@ -234,18 +234,21 @@ func test_a_skill_derived_type_wins_over_blow_type() -> void:
 	add_child(boss)
 	TestSupport.place_at_edge_gap(boss, _player, GAP_PX)
 	_enemy.global_position = Vector2(5000.0, 0.0)
-	var skill := TestSupport.make_effect_skill(
-		[
-			{
-				"target": "verb.strike.power",
-				"op": "mul",
-				"value": 1.0,
-				"when": null,
-				"duration": "instant",
-				"damage_type": "heat",
-			}
-		],
-		{"id": SKILL_ID}
+	var skill := (
+		TestSupport
+		. make_effect_skill(
+			[
+				{
+					"target": "verb.strike.power",
+					"op": "mul",
+					"value": 1.0,
+					"when": null,
+					"duration": "instant",
+					"damage_type": "heat",
+				}
+			],
+			{"id": SKILL_ID}
+		)
 	)
 	assert_bool(SkillLedger.apply_grant(boss.actor_id, skill)).is_true()
 	TestSupport.prime_dodge_burst(boss)
@@ -258,7 +261,9 @@ func test_a_skill_derived_type_wins_over_blow_type() -> void:
 	assert_array(event["skills_fired"]).contains_exactly([SKILL_ID])
 	assert_str(str(event[DAMAGE_TYPE])).is_equal("heat")
 	assert_array(_player.stat_modifiers).has_size(1)
-	assert_str(str(_player.stat_modifiers[0]["skill"])).is_equal(BlowRider.RIDER_SKILL_PREFIX + "heat")
+	assert_str(str(_player.stat_modifiers[0]["skill"])).is_equal(
+		BlowRider.RIDER_SKILL_PREFIX + "heat"
+	)
 
 
 ## #892: a soothed body can still strike, and the type is not gated on disposition.

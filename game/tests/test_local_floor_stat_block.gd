@@ -33,7 +33,9 @@ const RETUNE := (
 )
 ## Every key a hostile or boss body may carry for B3 and B5: the stat block, and
 ## RFC 0014's `blow_type`, which `STAT_BLOCK_KEYS` deliberately does not hold.
-const BLOCK_AND_BLOW_KEYS := ContractFloorChecks.STAT_BLOCK_KEYS + [ContractFloorChecks.BLOW_TYPE_KEY]
+const BLOCK_AND_BLOW_KEYS := (
+	ContractFloorChecks.STAT_BLOCK_KEYS + [ContractFloorChecks.BLOW_TYPE_KEY]
+)
 const SEEDS := [4242, 7, 991]
 const EVENT_SEEDS := [4242, 7, 991, 1, 2, 3, 4, 5, 6, 8, 9, 10]
 const LOCAL_FLOOR_MAX := 10
@@ -365,9 +367,11 @@ func test_a_booted_game_without_the_switch_leaves_every_hostile_store_empty() ->
 	for hostile: Actor in hostiles:
 		assert_dict(hostile.attributes).override_failure_message(hostile.actor_id).is_empty()
 		assert_dict(hostile.resist).override_failure_message(hostile.actor_id).is_empty()
-		assert_str((hostile as EnemySquare).blow_type).override_failure_message(
-			hostile.actor_id
-		).is_empty()
+		(
+			assert_str((hostile as EnemySquare).blow_type)
+			. override_failure_message(hostile.actor_id)
+			. is_empty()
+		)
 
 
 ## RFC 0014 B5: the booted game types exactly the hostiles whose archetype the
@@ -382,7 +386,11 @@ func test_a_booted_game_with_the_switch_types_exactly_the_tabled_hostiles() -> v
 			for spawn: Dictionary in doc["spawns"]:
 				if String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND:
 					typed_in_sweep += int(spawn.has(ContractFloorChecks.BLOW_TYPE_KEY))
-	assert_int(typed_in_sweep).override_failure_message("no tabled archetype was rolled").is_greater(0)
+	(
+		assert_int(typed_in_sweep)
+		. override_failure_message("no tabled archetype was rolled")
+		. is_greater(0)
+	)
 
 	_bootstrap = TestSupport.boot_game(self, _net.server_root, 0, _boot_args(true))
 
@@ -484,12 +492,18 @@ func _assert_blow_type(
 	var key := ContractFloorChecks.BLOW_TYPE_KEY
 	var table: Dictionary = tables["blow_type_by_archetype"]
 	if boss or not table.has(archetype):
-		assert_bool(carrier.has(key)).override_failure_message("%s %s" % [where, archetype]).is_false()
+		(
+			assert_bool(carrier.has(key))
+			. override_failure_message("%s %s" % [where, archetype])
+			. is_false()
+		)
 		return
 	assert_bool(carrier.has(key)).override_failure_message("%s %s" % [where, archetype]).is_true()
-	assert_str(String(carrier.get(key, ""))).override_failure_message(
-		"%s %s; %s" % [where, archetype, RETUNE]
-	).is_equal(String(table[archetype]))
+	(
+		assert_str(String(carrier.get(key, "")))
+		. override_failure_message("%s %s; %s" % [where, archetype, RETUNE])
+		. is_equal(String(table[archetype]))
+	)
 
 
 func _carries_a_block(body: Dictionary) -> bool:
