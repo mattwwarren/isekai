@@ -172,9 +172,10 @@ func test_dark_and_light_blow_types_are_inert() -> void:
 		assert_array(_player.stat_modifiers).override_failure_message(blow_type).is_empty()
 
 
-## B3 (#948) owns the shock rider, a delay: until it lands the blow is typed and
-## attaches nothing, and the target's place in the turn order is not touched.
-func test_a_shock_blow_types_the_event_but_attaches_nothing_until_b3() -> void:
+## B3 (#948): shock's rider is a delay, and a player takes none (#959 designs it),
+## so the blow is typed and attaches nothing, and the target's place in the turn
+## order is not touched.
+func test_a_shock_blow_types_the_event_but_attaches_nothing_to_a_player() -> void:
 	_enemy.blow_type = "shock"
 
 	var event := _hit()
