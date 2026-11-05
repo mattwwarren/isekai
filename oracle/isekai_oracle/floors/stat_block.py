@@ -139,7 +139,7 @@ class StatBlockFields(TypedDict, total=False):
 
 
 class SpawnOnlyFields(TypedDict, total=False):
-    """The keyword only a hostile ``Spawn`` takes by omission rather than as null: ``Persona`` and ``Boss`` forbid it."""
+    """The keyword only a hostile ``Spawn`` takes by omission, not as null; ``Persona`` and ``Boss`` forbid it."""
 
     blow_type: DamageType
 

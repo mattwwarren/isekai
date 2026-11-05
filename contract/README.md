@@ -341,8 +341,8 @@ codes.
 
 The oracle generates both (A2, #690) unless its producer setting
 `ISEKAI_SPAWN_ATTRIBUTES` is `false`; it ships on (RFC 0013 A1, proposal
-D-SPAWNATTR, not yet in ARCHITECTURE.md), and off it writes neither key. On,
-every hostile spawn, the boss and every persona of a newly generated
+D-SPAWNATTR, not yet in ARCHITECTURE.md), and off it writes none of the keys
+(no `attributes`, no `resist` and no `blow_type`). On, every hostile spawn, the boss and every persona of a newly generated
 floor carry a block, each derived from that body's own key, and a persona's
 neutral spawn carries her persona's values. A hostile or boss carries `resist`
 only when its archetype resists something; no persona does. Only `heat`,
@@ -388,9 +388,24 @@ below RFC 0014 S2 once any floor stores a `blow_type` is unsafe. The RFC's
 "ship the oracle on every instance before a game build that sends or reads the
 field" holds only for a game that reads it. No `hello.capabilities` member is
 added: floors travel the floor route, not the link, and the capabilities enum
-is closed. Whether A2 needs an off switch like `ISEKAI_SPAWN_ATTRIBUTES` is
-A2's call. This section calls the build "RFC 0014 S2" because the bare "S2
+is closed. This section calls the build "RFC 0014 S2" because the bare "S2
 (#728)" above means RFC 0012 S2.
+
+A2 (#945) is that writer. It derives `blow_type` for `censer-bearer` (`heat`)
+and `stitched-choir` (`shock`), about a third of hostile spawns, from a static
+per-archetype table (`stat_block.BLOW_TYPE_BY_ARCHETYPE`, a tuning proposal E1
+retunes), never drawn, so no stream moves. An archetype with no entry carries
+no key; no boss, persona or neutral spawn ever does. It rides the existing
+`ISEKAI_SPAWN_ATTRIBUTES` and is written only when that is on; there is no new
+setting (D-NOFLAGS). A default deploy therefore writes `blow_type`, which
+crosses the RFC 0014 S2 boundary: every installed game build must be S2 (#943)
+or later first, or the deploy sets `ISEKAI_SPAWN_ATTRIBUTES=false`, which also
+drops attributes and resist. This is the same shape as RFC 0013 A1. The RFC's
+"ship the oracle first" is true only for a game that reads the field; this
+paragraph states the writer direction. The table lives in
+`fixtures/stat_block/01_tables.json` as `blow_type_by_archetype`, held to the
+oracle's by `test_stat_block_parity.py`; B5 adds the game's twin and its
+equality test.
 
 ## Typed conditions (RFC 0012 S3)
 
@@ -1158,6 +1173,11 @@ the gap curve's; its keys:
 - `bias_by_archetype` — the per-archetype lean, each entry summing to zero.
 - `resist_by_archetype` — the static resistance table, damage type to value;
   an archetype left out carries no `resist` key.
+- `blow_type_by_archetype` — the static blow type table (RFC 0014 A2), hostile
+  archetype to damage type; an archetype left out carries no `blow_type` key.
+  The game's twin of this table arrives with B5, which adds the game-side
+  equality test; until then `game/tests/test_local_floor_stat_block.gd` ignores
+  the key.
 - `base_by_floor` — worked `{floor, hostile_base, boss_base}` rows.
 
 No matrix judges the directory and `scripts/sync-game-contract.sh` does not
