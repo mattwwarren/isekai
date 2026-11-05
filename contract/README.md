@@ -1605,10 +1605,17 @@ because a floor document carries the new keys.
 `scripts/sync-game-contract.sh` does not copy it into `game/contract/`; a
 reader takes it from the dev tree. The two pin tests hold that the directory
 holds exactly this one file and that the header keys are the documented ones;
-the game's `test_blow_rider.gd` (B1) drives `BlowRider` through every case. The
-formula's reader is B1 (game); A1 (oracle) reads only the table's keys, never
-this file (`contract/rider.py`). A retune of a magnitude regenerates this file
-in the same change.
+the game's `test_blow_rider.gd` (B1) drives `BlowRider` through every case,
+and B3's delay rows too: `shock_half_away` (strength 0.75, 262.5 ticks, which
+rounds to 263 where Python's `round` would give 262) pins the rounding. The
+formula's reader is B1 and B3 (game); A1 (oracle) reads only the table's keys,
+never this file (`contract/rider.py`). A retune of a magnitude regenerates this
+file in the same change.
+
+The game's `SHOCK_MAX_PENDING_TICKS` (1400, twice `BASE_INTERVAL_TICKS`) is the
+reader's own bound on how far past now a stack of delays can push a hostile's
+`next_at`, not a vector. A delay applies to hostiles only until #959 designs
+the player's.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 
