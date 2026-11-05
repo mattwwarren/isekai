@@ -156,7 +156,7 @@ func test_a_timed_attribute_modifier_narrows_the_written_disc_and_expiry_restore
 	assert_array(_cast_on({})).is_equal([5, 7])
 
 	TimelineClock.new().advance(_player)
-	assert_array(_player.stat_modifiers).is_empty()
+	assert_array(_authored_modifiers(_player)).is_empty()
 	assert_array(_cast_on({})).is_equal([81, 33])
 
 
@@ -194,7 +194,7 @@ func test_the_firing_cast_reads_its_own_modifier() -> void:
 
 	var firing := _cast_on({})
 
-	assert_int(_player.stat_modifiers.size()).is_equal(1)
+	assert_int(_authored_modifiers(_player).size()).is_equal(1)
 	# The modifier is still live, so the comparison cast drops it and the skill.
 	SkillLedger.clear()
 	_player.stat_modifiers = []
@@ -574,3 +574,12 @@ func _on_event(event: Dictionary) -> void:
 
 func _on_frame(payload: Dictionary) -> void:
 	_order.append(["frame", payload])
+
+
+## The skill-authored entries of `actor`: the dodge's heat disc is centred on the
+## caster, so the hazard tick (RFC 0014 B2) also leaves a `rider:` entry on it.
+func _authored_modifiers(actor: Actor) -> Array:
+	return actor.stat_modifiers.filter(
+		func(entry: Variant) -> bool:
+			return not str((entry as Dictionary)["skill"]).begins_with(BlowRider.RIDER_SKILL_PREFIX)
+	)
