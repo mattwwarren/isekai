@@ -170,4 +170,6 @@ func _live_hostiles(types: Array) -> Dictionary:
 
 
 func _fixture() -> Dictionary:
-	return TestSupport.make_floor_doc(FIXTURE_FORMAT % [ContractLoader.contract_dir(), BASIC_FIXTURE])
+	return TestSupport.make_floor_doc(
+		FIXTURE_FORMAT % [ContractLoader.contract_dir(), BASIC_FIXTURE]
+	)

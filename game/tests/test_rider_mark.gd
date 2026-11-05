@@ -116,9 +116,7 @@ func test_a_skills_attribute_debuff_does_not_tint() -> void:
 		"skill": "skill:foo", "effect": 0, "target": "attr.con", "delta": -3.0, "until_turn": 4
 	}
 
-	assert_that(RiderMark.tint(_actor([debuff]), Actor.COLOR_HOSTILE)).is_equal(
-		Actor.COLOR_HOSTILE
-	)
+	assert_that(RiderMark.tint(_actor([debuff]), Actor.COLOR_HOSTILE)).is_equal(Actor.COLOR_HOSTILE)
 	var beside := RiderMark.tint(_actor([debuff, _entry("heat")]), Actor.COLOR_HOSTILE)
 	_assert_color(beside, RiderMark.tint(_actor([_entry("heat")]), Actor.COLOR_HOSTILE))
 
