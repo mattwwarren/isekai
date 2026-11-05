@@ -133,7 +133,9 @@ class TestStatBlocks:
         blocked, blocked_boss = roster.generate_roster(floor, seed, graph, stat_blocks=True)
         plain, plain_boss = roster.generate_roster(floor, seed, graph)
 
-        assert [spawn.model_copy(update={"attributes": None, "resist": None}) for spawn in blocked] == plain
+        assert [
+            spawn.model_copy(update={"attributes": None, "resist": None, "blow_type": None}) for spawn in blocked
+        ] == plain
         assert [spawn.archetype for spawn in blocked] == drawn
         if blocked_boss is not None:
             assert blocked_boss.model_copy(update={"attributes": None, "resist": None}) == plain_boss
@@ -149,6 +151,7 @@ class TestStatBlocks:
         for body in bodies:
             assert "attributes" not in body
             assert "resist" not in body
+            assert "blow_type" not in body
 
     @pytest.mark.parametrize("seed", SEEDS)
     @pytest.mark.parametrize("floor", [10, 20, 30])
@@ -166,10 +169,11 @@ class TestStatBlocks:
     def test_a_roster_shift_keeps_each_spawns_block(self) -> None:
         floor = 7
         spawns, _ = roster.generate_roster(floor, SEEDS[0], layout.generate_layout(floor, SEEDS[0]), stat_blocks=True)
-        by_room = {spawn.room: (spawn.attributes, spawn.resist) for spawn in spawns}
+        by_room = {spawn.room: (spawn.attributes, spawn.resist, spawn.blow_type) for spawn in spawns}
+        assert any(blow_type is not None for _, _, blow_type in by_room.values())
 
         shifted = roster.apply_roster_shift(spawns, 0.25)
 
         assert shifted
         for spawn in shifted:
-            assert (spawn.attributes, spawn.resist) == by_room[spawn.room]
+            assert (spawn.attributes, spawn.resist, spawn.blow_type) == by_room[spawn.room]
