@@ -32,7 +32,8 @@ RFC 0012 A5 (D-NET in ARCHITECTURE.md) prices an effect's
 ``when`` by how often the condition holds in a baseline fight, so the 19
 fixtures that carry one no longer price as they did. The old file stays
 immutable and kept pinning the 8 that carry neither a drawback, a ``when`` nor
-a shape (13 before RFC 0012 A7 took the five shape ids out, 6 since A6 below).
+a shape (13 before RFC 0012 A7 took the five shape ids out, 6 since A6 below,
+5 since RFC 0014 A1 below).
 ``fixtures/budget/post_a5_resolutions.json`` holds the 19 conditional ids at
 tiers 0 and 3, one JSON line per ``(id, tier)``, priced under the pinned
 synthetic ``GOLDEN_HISTORY`` (Decisions R-C), never under the live sim: those
@@ -49,8 +50,8 @@ three re-keyed invention ids keep their old hashes in the frozen files
 ids and the two new duration fixtures (``effect/18`` and ``effect/19``, whose
 only golden it is) at tiers 0 and 3, one JSON line per ``(id, tier)``,
 generated once through ``post_a5_row`` under ``GOLDEN_HISTORY`` and never
-regenerated. The frozen files now pin 6 unconditional ids and 10 conditional
-ones.
+regenerated. The frozen files then pinned 6 unconditional ids and 10
+conditional ones; since RFC 0014 A1 (below) they pin 5 unconditional ones.
 
 RFC 0012 A6, then #776, moved every skill-invention prompt hash: #776's
 steering paragraph re-keyed the three invention ids once more without changing
@@ -61,6 +62,23 @@ re-keyed the three ids again, by a response-schema change alone; the map values
 are always the current ids, so only they moved. The attribute-scale fix moved
 them once more (the prompt's derived-attributes figures, 1.7124 to 50.0, with
 no change to any reply), and the map values moved with them.
+
+RFC 0014 A1 (#944; D-RIDERPRICE, an RFC 0014 proposal not yet in
+ARCHITECTURE.md) charges ``budget.RIDER_SURCHARGE`` per effect whose
+``damage_type`` has a rider-table row, so the four fixtures carrying one
+(``RIDER_IDS``: ``effect/09`` and the heat, chill and shock shapes ``effect/13``
+to ``effect/15``) no longer price as their frozen rows say. Their per-effect
+``normalized`` does not move. ``fixtures/budget/post_rider_resolutions.json``
+holds the four ids at tiers 0 and 3, one JSON line per ``(id, tier)``, derived
+by hand from the planned formula (``0.3 + bare_shape_price`` and ``ln(1.05) +
+0.3``, resolved through the bisection) with a script outside the code under
+test, and never regenerated. ``TestRiderFixturesPostA1`` also re-derives each
+row from its ``dark`` twin, which carries no rider. The
+``post_a7_resolutions.json`` rows for ids 13, 14 and 15 are orphaned reference
+data after RFC 0014 A1: current code no longer reproduces them (a typed shape
+now carries the rider surcharge), no test pins them, and the file stays
+byte-immutable. Only 16 and 17, which carry no rider, are still pinned from it
+(``POST_A7_PINNED_IDS``).
 
 The one sim-to-fraction pin is ``EXPECTED_HOLD_FRACTIONS``, asserted against
 the live ``check.hold_fraction``. Its values depend on ``stats.ENEMY_BASE_POWER``,
@@ -81,8 +99,9 @@ import pytest
 from pydantic import TypeAdapter
 
 from isekai_oracle.balance import check, modeled
+from isekai_oracle.contract import rider
 from isekai_oracle.contract import validate as contract_validate
-from isekai_oracle.contract.common import DurationTurns, Verb, condition_leaves
+from isekai_oracle.contract.common import DamageType, DurationTurns, Verb, condition_leaves
 from isekai_oracle.contract.effect import (
     AuraEffect,
     ChainEffect,
@@ -104,6 +123,7 @@ GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "pr
 POST_A5_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a5_resolutions.json"
 POST_A7_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a7_resolutions.json"
 POST_A6_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_a6_resolutions.json"
+POST_RIDER_GOLDENS_PATH = Path(__file__).resolve().parents[2] / "fixtures" / "budget" / "post_rider_resolutions.json"
 SWEEP_ROWS_PATH = (
     Path(__file__).resolve().parents[5] / "docs" / "evaluations" / "2026-10-14-invention-sweep" / "sample-rows.jsonl"
 )
@@ -228,6 +248,15 @@ SHAPE_IDS = (
     "effect/16_shape_dark_reserved",
     "effect/17_shape_light_reserved",
 )
+# The fixtures carrying a rider (RFC 0014 A1): a heat, chill or shock simple or shape effect.
+RIDER_IDS = (
+    "effect/09_simple_typed",
+    "effect/13_shape_at_lower_bounds",
+    "effect/14_shape_at_upper_bounds",
+    "effect/15_shape_shock",
+)
+# The shape ids the frozen post_a7 file still pins: dark and light have no rider row (RFC 0014 A1).
+POST_A7_PINNED_IDS = ("effect/16_shape_dark_reserved", "effect/17_shape_light_reserved")
 # The fixtures carrying a chain, repriced by RFC 0012 A6's turns (0.667 at the one-turn neutral, was 0.453).
 CHAIN_IDS = (
     "effect/04_chain",
@@ -245,11 +274,14 @@ POST_A6_ONLY_IDS = ("effect/18_simple_duration_turns", "effect/19_simple_duratio
 POST_A6_IDS = (*CHAIN_IDS, *POST_A6_ONLY_IDS)
 # Conditional ids whose frozen post_a5 rows carry a millisecond ``duration``: unmatched byte for byte, prices unmoved.
 DURATION_ONLY_IDS = ("effect/02_simple_mul_conditional", "effect/11_when_world_fields")
-# Neither a drawback, a ``when``, a shape nor anything A6 moved: priced exactly as the pre-netting golden says (C1).
+# Neither a drawback, a ``when``, a shape, a rider nor anything A6 moved: priced as the pre-netting golden says (C1).
 BYTE_IDENTICAL_IDS = tuple(
     fixture_id
     for fixture_id in NO_DRAWBACK_IDS
-    if fixture_id not in CONDITIONAL_IDS and fixture_id not in SHAPE_IDS and fixture_id not in POST_A6_IDS
+    if fixture_id not in CONDITIONAL_IDS
+    and fixture_id not in SHAPE_IDS
+    and fixture_id not in POST_A6_IDS
+    and fixture_id not in RIDER_IDS
 )
 # The conditional ids the frozen post_a5 file still pins byte for byte.
 POST_A5_PINNED_IDS = tuple(
@@ -360,6 +392,13 @@ CHAIN_NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset(
 )
 
 
+# ``(id, tier, budget)`` rows the post-rider golden resolves ``unreachable`` and the frozen one did not (RFC 0014 A1):
+# every rider id at the two budgets under ``RIDER_SURCHARGE`` plus its neutral price.
+RIDER_NEWLY_UNREACHABLE: frozenset[tuple[str, int, float]] = frozenset(
+    (fixture_id, tier, allowance) for fixture_id in RIDER_IDS for tier in POST_A5_TIERS for allowance in (0.1, 0.25)
+)
+
+
 def _effects_of_reply(reply: object) -> list[Effect] | None:
     """The effect list of a recorded model reply, or ``None`` when the reply is not a bare skill draft."""
     if not isinstance(reply, str):
@@ -427,18 +466,25 @@ def _goldens() -> dict[str, dict[str, Any]]:
     return {row["id"]: row for row in rows}
 
 
-def _post_a5_goldens() -> dict[tuple[str, int], dict[str, Any]]:
-    lines = POST_A5_GOLDENS_PATH.read_text(encoding="utf-8").splitlines()
-    rows = [json.loads(line) for line in lines if line.strip()]
-    return {(row["id"], row["tier"]): row for row in rows}
-
-
-def _post_a7_goldens() -> dict[tuple[str, int], dict[str, Any]]:
-    lines = POST_A7_GOLDENS_PATH.read_text(encoding="utf-8").splitlines()
+def _keyed_goldens(path: Path) -> dict[tuple[str, int], dict[str, Any]]:
+    """A golden file of one JSON line per ``(id, tier)``, keyed by that pair."""
+    lines = path.read_text(encoding="utf-8").splitlines()
     rows = [json.loads(line) for line in lines if line.strip()]
     keyed = {(row["id"], row["tier"]): row for row in rows}
     assert len(keyed) == len(rows), "a duplicate (id, tier) line would silently overwrite another"
     return keyed
+
+
+def _post_a5_goldens() -> dict[tuple[str, int], dict[str, Any]]:
+    return _keyed_goldens(POST_A5_GOLDENS_PATH)
+
+
+def _post_a7_goldens() -> dict[tuple[str, int], dict[str, Any]]:
+    return _keyed_goldens(POST_A7_GOLDENS_PATH)
+
+
+def _post_rider_goldens() -> dict[tuple[str, int], dict[str, Any]]:
+    return _keyed_goldens(POST_RIDER_GOLDENS_PATH)
 
 
 def _post_a6_goldens() -> dict[tuple[str, int], dict[str, Any]]:
@@ -508,6 +554,7 @@ def test_the_recorded_fixture_set_is_exactly_the_known_ids() -> None:
         (row_id, tier) for row_id in CONDITIONAL_IDS for tier in POST_A5_TIERS
     }
     assert set(_post_a7_goldens()) == {(row_id, tier) for row_id in SHAPE_IDS for tier in POST_A5_TIERS}
+    assert set(_post_rider_goldens()) == {(row_id, tier) for row_id in RIDER_IDS for tier in POST_A5_TIERS}
     assert set(post_a6) == {(row_id, tier) for row_id in POST_A6_IDS for tier in POST_A5_TIERS}
 
 
@@ -532,7 +579,7 @@ def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
 
     assert set(UNCONDITIONAL_IDS) == set(recorded) - carrying
     assert set(CONDITIONAL_IDS) == carrying
-    assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 19, 6)
+    assert (len(CONDITIONAL_IDS), len(UNCONDITIONAL_IDS), len(BYTE_IDENTICAL_IDS)) == (19, 19, 5)
     assert len(POST_A5_PINNED_IDS) == 10
     assert {
         fixture_id for fixture_id, effects in recorded.items() if any(isinstance(e, ChainEffect) for e in effects)
@@ -543,6 +590,10 @@ def test_the_conditional_and_unconditional_ids_partition_the_set() -> None:
         if any(isinstance(effect, ShapeEffect) for effect in effects)
     } == set(SHAPE_IDS)
     assert set(SHAPE_IDS) <= set(UNCONDITIONAL_IDS)
+    assert {
+        fixture_id for fixture_id, effects in recorded.items() if any(rider.carries_rider(e) for e in effects)
+    } == set(RIDER_IDS)
+    assert set(POST_A7_PINNED_IDS) == set(SHAPE_IDS) - set(RIDER_IDS)
     assert {
         fixture_id
         for fixture_id in CONDITIONAL_IDS
@@ -635,43 +686,134 @@ def _the_shape(fixture_id: str) -> ShapeEffect:
 
 
 class TestShapeFixturesPostA7:
-    """RFC 0012 A7: every S4 shape fixture is priced finitely and reachable (proposal D-NET)."""
+    """RFC 0012 A7: every S4 shape fixture is priced finitely and reachable (proposal D-NET).
+
+    Pinned from the frozen file for the two shapes with no rider only
+    (``POST_A7_PINNED_IDS``); the three that carry one are ``TestRiderFixturesPostA1``'s.
+    """
 
     @pytest.mark.parametrize("tier", POST_A5_TIERS)
-    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    @pytest.mark.parametrize("fixture_id", POST_A7_PINNED_IDS)
     def test_a_shape_fixture_prices_as_its_post_a7_golden(self, fixture_id: str, tier: int) -> None:
         fresh = post_a5_row(fixture_id, load_recorded_effects()[fixture_id], tier)
 
         assert fresh == _post_a7_goldens()[(fixture_id, tier)]
 
     @pytest.mark.parametrize("tier", POST_A5_TIERS)
-    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    @pytest.mark.parametrize("fixture_id", POST_A7_PINNED_IDS)
     def test_the_golden_normalized_price_is_the_bare_formula(self, fixture_id: str, tier: int) -> None:
         golden = _post_a7_goldens()[(fixture_id, tier)]
 
         assert golden["normalized"] == [bare_shape_price(_the_shape(fixture_id)).hex()]
 
     @pytest.mark.parametrize("tier", POST_A5_TIERS)
-    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    @pytest.mark.parametrize("fixture_id", POST_A7_PINNED_IDS)
     def test_every_shape_row_is_reachable_at_every_budget(self, fixture_id: str, tier: int) -> None:
         resolutions = _post_a7_goldens()[(fixture_id, tier)]["resolutions"]
 
         assert set(resolutions) == {str(allowance) for allowance in BUDGETS}
         assert not any(resolution["unreachable"] for resolution in resolutions.values())
 
+    @pytest.mark.parametrize("fixture_id", POST_A7_PINNED_IDS)
+    def test_the_two_tier_rows_agree_apart_from_the_tier(self, fixture_id: str) -> None:
+        goldens = _post_a7_goldens()
+        low = {key: value for key, value in goldens[(fixture_id, 0)].items() if key != "tier"}
+        high = {key: value for key, value in goldens[(fixture_id, 3)].items() if key != "tier"}
+
+        assert low == high
+
+
+def _without_type(effects: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{key: value for key, value in effect.items() if key != "damage_type"} for effect in effects]
+
+
+def _rider_fixture(fixture_id: str) -> SimpleEffect | ShapeEffect:
+    effects = load_recorded_effects()[fixture_id]
+    assert len(effects) == 1
+    effect = effects[0]
+    assert isinstance(effect, SimpleEffect | ShapeEffect)
+    assert rider.carries_rider(effect)
+    return effect
+
+
+def _frozen_rider_row(fixture_id: str, tier: int) -> dict[str, Any]:
+    """The frozen row the id priced as before RFC 0014 A1: pre-netting for ``effect/09``, post-A7 for a shape."""
+    if fixture_id in SHAPE_IDS:
+        return _post_a7_goldens()[(fixture_id, tier)]
+    return _goldens()[fixture_id]
+
+
+class TestRiderFixturesPostA1:
+    """RFC 0014 A1: each fixture that carries a rider is its frozen price plus ``RIDER_SURCHARGE`` (D-RIDERPRICE).
+
+    "Plus the surcharge" holds row for row only where the row neither scales nor
+    floors; elsewhere the row is the untyped twin resolved at the budget less the
+    surcharge, plus the surcharge, which (c) derives from a ``dark`` twin.
+    """
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", RIDER_IDS)
+    def test_a_rider_fixture_prices_as_its_post_rider_golden(self, fixture_id: str, tier: int) -> None:
+        fresh = post_a5_row(fixture_id, load_recorded_effects()[fixture_id], tier)
+
+        assert fresh == _post_rider_goldens()[(fixture_id, tier)]
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", RIDER_IDS)
+    def test_the_per_effect_price_is_the_frozen_one(self, fixture_id: str, tier: int) -> None:
+        """``normalize_effect`` never reads the type, so ``normalized`` is the frozen row's."""
+        golden = _post_rider_goldens()[(fixture_id, tier)]
+
+        assert golden["normalized"] == _frozen_rider_row(fixture_id, tier)["normalized"]
+
+    @pytest.mark.parametrize("tier", POST_A5_TIERS)
+    @pytest.mark.parametrize("fixture_id", RIDER_IDS)
+    def test_each_row_is_its_riderless_twin_at_the_budget_less_the_surcharge(self, fixture_id: str, tier: int) -> None:
+        """Derived, not frozen: a ``dark`` twin carries no rider (no table row), so it prices the bare effect."""
+        effect = _rider_fixture(fixture_id)
+        twin = effect.model_copy(update={"damage_type": DamageType.DARK})
+        assert not rider.carries_rider(twin)
+        golden = _post_rider_goldens()[(fixture_id, tier)]
+
+        for allowance in BUDGETS:
+            row = golden["resolutions"][str(allowance)]
+            resolved = budget.resolve_budget([twin], allowance - budget.RIDER_SURCHARGE, tier=tier)
+
+            assert float.fromhex(row["scaled_by"]) == resolved.scaled_by
+            assert row["unreachable"] is resolved.unreachable
+            assert float.fromhex(row["power_total"]) == pytest.approx(resolved.power_total + budget.RIDER_SURCHARGE)
+            twin_effects = [item.model_dump(by_alias=True, mode="json") for item in resolved.effects]
+            assert _without_type(row["effects"]) == _without_type(twin_effects)
+            assert {item["damage_type"] for item in row["effects"]} == {effect.damage_type}
+
+    def test_a_row_is_unreachable_exactly_under_the_surcharge_plus_the_neutral_price(self) -> None:
+        unreachable: set[tuple[str, int, float]] = set()
+        for (fixture_id, tier), golden in _post_rider_goldens().items():
+            neutral = budget.normalize_effect(budget.scale_toward_neutral(_rider_fixture(fixture_id), 0.0), tier=tier)
+            frozen = _frozen_rider_row(fixture_id, tier)["resolutions"]
+            for allowance in BUDGETS:
+                is_unreachable = golden["resolutions"][str(allowance)]["unreachable"]
+                assert is_unreachable is (allowance < budget.RIDER_SURCHARGE + neutral)
+                assert frozen[str(allowance)]["unreachable"] is False
+                if is_unreachable:
+                    unreachable.add((fixture_id, tier, allowance))
+
+        assert unreachable == RIDER_NEWLY_UNREACHABLE
+        assert len(RIDER_NEWLY_UNREACHABLE) == 16
+
     def test_the_contract_upper_bound_shape_is_priced_though_outside_the_clamps(self) -> None:
         """``effect/14`` is contract-valid and clamp-illegal; ``resolve_budget`` prices it regardless."""
         shape = _the_shape("effect/14_shape_at_upper_bounds")
         assert (shape.radius, shape.intensity, shape.duration_ticks) == (12, 100, 14000)
 
-        golden = _post_a7_goldens()[("effect/14_shape_at_upper_bounds", 0)]
+        golden = _post_rider_goldens()[("effect/14_shape_at_upper_bounds", 0)]
 
         assert float.fromhex(golden["normalized"][0]) == pytest.approx(16.0)
         assert golden["resolutions"]["3.5"]["unreachable"] is False
 
-    @pytest.mark.parametrize("fixture_id", SHAPE_IDS)
+    @pytest.mark.parametrize("fixture_id", RIDER_IDS)
     def test_the_two_tier_rows_agree_apart_from_the_tier(self, fixture_id: str) -> None:
-        goldens = _post_a7_goldens()
+        goldens = _post_rider_goldens()
         low = {key: value for key, value in goldens[(fixture_id, 0)].items() if key != "tier"}
         high = {key: value for key, value in goldens[(fixture_id, 3)].items() if key != "tier"}
 
