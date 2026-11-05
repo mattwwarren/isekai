@@ -477,8 +477,12 @@ func test_a_delay_below_the_beat_floor_is_absorbed_the_accepted_limit() -> void:
 ## out of the fight, so the priming dodges do not spend this fight's beats.
 func test_a_shock_strike_delays_the_hostile_but_its_telegraphed_attack_still_lands_this_beat(
 ) -> void:
-	TestSupport.grant_to(_player, [_shock_strike_effect()], "skill:typed")
+	SkillLedger.clear()
+	assert_bool(TestSupport.grant_to(_player, [_shock_strike_effect()], "skill:typed")).is_true()
 	TestSupport.prime_dodge_burst(_player)
+	# The priming dodges left the player ahead of the run clock; meet it there, so
+	# the hostile joins on the player's schedule rather than behind its beat floor.
+	TestSupport.set_tick(_arena, _player.next_at)
 	var hostile := _add_enemy(_arena, "enemy:shocked-beat", Vector2(40.0, 0.0))
 	hostile.hp_max = 1000.0
 	hostile.hp = 1000.0
@@ -487,7 +491,6 @@ func test_a_shock_strike_delays_the_hostile_but_its_telegraphed_attack_still_lan
 	assert_int(turns.pending_attack_count(_player)).is_equal(1)
 	var base := hostile.next_at
 	var interval := TimelineClock.interval(hostile)
-	EventSink.clear()
 	_player.cooldowns.clear()
 	_player.mana_component.reset()
 
