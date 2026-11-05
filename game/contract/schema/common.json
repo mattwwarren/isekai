@@ -95,6 +95,15 @@
       "type": "object",
       "const": { "str": "con" }
     },
+    "rider": {
+      "description": "The rider table (RFC 0014 proposal D-RIDERTABLE, not yet in ARCHITECTURE.md): what a typed blow, or a typed hazard tick, attaches to the body it lands on. It is keyed by `damage_type` member and valued by the rider's kind. An `attr` rider is a timed negative delta on one attribute, named by `attribute`, a key of `floor.json`'s `attribute_block`; a `delay` rider pushes the body's next action back and names no attribute. This RFC fills exactly three rows: `heat` is an `attr` rider on `con`, `chill` is an `attr` rider on `dex`, `shock` is a `delay`. `dark` and `light` have no row and so no rider. The rows are contract; the magnitudes (the base delta, the turns and the base delay in ticks) are tuning, not contract, and are not values in this table: golden vectors in `fixtures/rider_vectors/` hold them and both runtimes prove parity against them. Retuning a magnitude is not a contract change; adding a row or changing a row's kind or attribute is. A reader that does not know a type's row attaches no rider and raises no error.",
+      "type": "object",
+      "const": {
+        "heat": { "kind": "attr", "attribute": "con" },
+        "chill": { "kind": "attr", "attribute": "dex" },
+        "shock": { "kind": "delay" }
+      }
+    },
     "world_scale": {
       "description": "A whole number from 0 to 100, inclusive at both ends, on the same scale as `floor.json`'s `attribute_score` (RFC 0012 proposal). The one shared definition of the world scale: a shape's intensity, a floor's ambient intensity and a floor's resilience all point here, so they cannot diverge.",
       "type": "integer",
