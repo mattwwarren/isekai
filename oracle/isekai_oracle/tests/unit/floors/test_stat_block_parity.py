@@ -1,12 +1,14 @@
 """The stat block parity file against the oracle's own tables (RFC 0012 B3).
 
 ``contract/fixtures/stat_block/01_tables.json`` carries the constants and the
-two archetype tables ``floors.stat_block`` and ``floors.curves`` derive a block
-from, plus a few worked base rows. The game's offline mirror
-(``game/floors/local_floor_generator.gd``) asserts the same file in
-``game/tests/test_local_floor_stat_block.gd``; the draws are not bit-portable
-between the two runtimes, so only the tables and constants are shared, and a
-retune that forgets either side fails on one of the two.
+three archetype tables ``floors.stat_block`` and ``floors.curves`` derive from
+(bias, resist and, since RFC 0014 A2, blow type), plus a few worked base rows.
+The game's offline mirror (``game/floors/local_floor_generator.gd``) asserts
+the same file in ``game/tests/test_local_floor_stat_block.gd``; the draws are
+not bit-portable between the two runtimes, so only the tables and constants are
+shared, and a retune that forgets either side fails on one of the two. The
+game half of the blow type table arrives with B5; until then this file is its
+only twin, and ``TestBlowTypeTable`` is the A2 parity test.
 
 Only file-versus-constants parity lives here. The range, vocabulary,
 absent-not-empty and calibration checks are ``test_stat_block.py``'s
@@ -22,9 +24,9 @@ from typing import Any
 import pytest
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import ATTRIBUTES
+from isekai_oracle.contract.common import ATTRIBUTES, DamageType
 from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN
-from isekai_oracle.floors import curves, stat_block
+from isekai_oracle.floors import curves, personas, roster, stat_block
 from isekai_oracle.tests.helpers.stat_blocks import attribute_envelope, expected_attributes
 from isekai_oracle.tests.unit.floors.conftest import SEED
 
@@ -60,6 +62,9 @@ def _expected() -> dict[str, Any]:
         "resist_by_archetype": {
             name: {str(damage_type): value for damage_type, value in resist.items()}
             for name, resist in stat_block.RESIST_BY_ARCHETYPE.items()
+        },
+        "blow_type_by_archetype": {
+            name: str(damage_type) for name, damage_type in stat_block.BLOW_TYPE_BY_ARCHETYPE.items()
         },
         "base_by_floor": [
             {
@@ -103,11 +108,35 @@ class TestTheParityFile:
             "scale_max",
             "bias_by_archetype",
             "resist_by_archetype",
+            "blow_type_by_archetype",
             "base_by_floor",
         ],
     )
     def test_each_entry_equals_the_oracles(self, key: str) -> None:
         assert _tables()[key] == _expected()[key], _mismatch(key)
+
+
+class TestBlowTypeTable:
+    """RFC 0014 A2: the blow type table the file carries is the oracle's, and names only hostile archetypes."""
+
+    def test_the_file_names_the_oracles_archetypes(self) -> None:
+        assert set(_tables()["blow_type_by_archetype"]) == set(stat_block.BLOW_TYPE_BY_ARCHETYPE), RETUNE
+
+    def test_every_key_is_a_hostile_archetype(self) -> None:
+        assert set(stat_block.BLOW_TYPE_BY_ARCHETYPE) <= set(roster.HOSTILE_ARCHETYPES)
+
+    def test_no_key_is_a_boss_or_a_persona_archetype(self) -> None:
+        keys = set(stat_block.BLOW_TYPE_BY_ARCHETYPE)
+        assert not keys & set(roster.BOSS_ARCHETYPES)
+        assert not keys & set(personas.PERSONA_ARCHETYPES)
+        assert personas.NPC_ARCHETYPE not in keys
+
+    def test_every_value_is_a_damage_type(self) -> None:
+        assert all(isinstance(value, DamageType) for value in stat_block.BLOW_TYPE_BY_ARCHETYPE.values())
+
+    def test_the_files_values_are_damage_type_names(self) -> None:
+        valid = {str(damage_type) for damage_type in DamageType}
+        assert set(_tables()["blow_type_by_archetype"].values()) <= valid, RETUNE
 
 
 class TestTheEnvelope:

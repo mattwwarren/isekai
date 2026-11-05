@@ -66,9 +66,12 @@ def generate_roster(
 
     With ``stat_blocks`` every hostile and the boss carry an attribute block
     and their archetype's resistance (RFC 0012 A2, ``stat_block``), each keyed
-    on its own room. The shared ``rng`` still makes exactly one draw per
-    chamber, the archetype, in room order, so a gate-on roster with no answer
-    is the gate-off one plus its blocks.
+    on its own room, and a hostile of an archetype in
+    ``stat_block.BLOW_TYPE_BY_ARCHETYPE`` also carries its ``blow_type`` (RFC
+    0014 A2), a static lookup on the archetype drawn. The shared ``rng`` still
+    makes exactly one draw per chamber, the archetype, in room order, so a
+    gate-on roster with no answer is the gate-off one plus its blocks and blow
+    types.
 
     ``answer`` is the world's answer (RFC 0013 A5), and it applies only with
     ``stat_blocks``: with the gate off it is ignored whole, so a gate-off
@@ -93,7 +96,7 @@ def generate_roster(
         blocks: stat_block.StatBlockFields = (
             stat_block.hostile_fields(seed, floor, room.id, archetype, answer=answer) if stat_blocks else {}
         )
-        spawns.append(_hostile_spawn(floor, room.id, archetype, blocks))
+        spawns.append(_hostile_spawn(floor, room.id, archetype, blocks, stat_blocks=stat_blocks))
     if not curves.is_boss_floor(floor):
         return spawns, None
     name, archetype = _boss_identity(seed, floor, graph.boss_room)
@@ -117,8 +120,19 @@ def _draw(rng: random.Random, weights: tuple[int, ...] | None) -> str:
     return rng.choices(HOSTILE_ARCHETYPES, weights=weights)[0]
 
 
-def _hostile_spawn(floor: int, room_id: str, archetype: str, blocks: stat_block.StatBlockFields) -> Spawn:
-    """One chamber's hostile pack; ``archetype`` is the shared stream's draw and ``blocks`` its fields, both made."""
+def _hostile_spawn(
+    floor: int, room_id: str, archetype: str, blocks: stat_block.StatBlockFields, *, stat_blocks: bool = False
+) -> Spawn:
+    """One chamber's hostile pack; ``archetype`` is the shared stream's draw and ``blocks`` its fields, both made.
+
+    With ``stat_blocks`` an archetype in the blow type table also gets its
+    ``blow_type`` (RFC 0014 A2): the key is passed only when there is one, as
+    the contract refuses an explicit null, and the lookup draws nothing.
+    """
+    typed: stat_block.SpawnOnlyFields = {}
+    blow = stat_block.blow_type_for(archetype) if stat_blocks else None
+    if blow is not None:
+        typed["blow_type"] = blow
     return Spawn(
         room=room_id,
         actor_kind=ActorKind.HOSTILE,
@@ -129,6 +143,7 @@ def _hostile_spawn(floor: int, room_id: str, archetype: str, blocks: stat_block.
         hp_max=curves.hostile_hp_max(floor),
         strike_power=curves.hostile_strike_power(floor),
         **blocks,
+        **typed,
     )
 
 
