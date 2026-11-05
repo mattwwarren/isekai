@@ -24,6 +24,7 @@ const GAP_PX := 20.0
 const HP := 1000.0
 const TYPED_ID := "skill:typed"
 const DAMAGE_TYPE := "damage_type"
+const SHOCK := BlowRider.SHOCK_DAMAGE_TYPE
 const ENTRY_KEYS := ["skill", "effect", "target", "delta", "until_turn"]
 const EVENT_KEYS := [
 	"id",
@@ -107,8 +108,8 @@ func test_rider_for_gives_nothing_for_a_type_with_no_row() -> void:
 		)
 	assert_dict(BlowRider.rider_for("heat", 0.0)).is_empty()
 	assert_dict(BlowRider.rider_for("heat", -1.0)).is_empty()
-	assert_dict(BlowRider.rider_for("shock", 0.0)).is_empty()
-	assert_dict(BlowRider.rider_for("shock", -1.0)).is_empty()
+	assert_dict(BlowRider.rider_for(SHOCK, 0.0)).is_empty()
+	assert_dict(BlowRider.rider_for(SHOCK, -1.0)).is_empty()
 
 
 ## The constants are a mirror of the vectors' header, not a second source: a
@@ -121,19 +122,19 @@ func test_the_magnitude_constants_mirror_the_vectors_header() -> void:
 		var vector: Dictionary = magnitudes[damage_type]
 		assert_float(float(held["base_delta"])).is_equal(float(vector["base_delta"]))
 		assert_int(int(held["turns"])).is_equal(int(vector["turns"]))
-	assert_int(BlowRider.DELAY_BASE_TICKS).is_equal(int(magnitudes["shock"]["base_delay"]))
+	assert_int(BlowRider.DELAY_BASE_TICKS).is_equal(int(magnitudes[SHOCK]["base_delay"]))
 
 
 ## B3: the delay is the header's base times the strength, rounded half away from
 ## zero, and a delay that rounds to nothing is no rider.
 func test_shock_rider_for_is_the_delay_the_header_gives() -> void:
-	assert_dict(BlowRider.rider_for("shock", 1.0)).is_equal(
+	assert_dict(BlowRider.rider_for(SHOCK, 1.0)).is_equal(
 		{"kind": BlowRider.RIDER_KIND_DELAY, "ticks": 350}
 	)
-	assert_dict(BlowRider.rider_for("shock", 0.75)).is_equal(
+	assert_dict(BlowRider.rider_for(SHOCK, 0.75)).is_equal(
 		{"kind": BlowRider.RIDER_KIND_DELAY, "ticks": 263}
 	)
-	assert_dict(BlowRider.rider_for("shock", 0.0009765625)).is_empty()
+	assert_dict(BlowRider.rider_for(SHOCK, 0.0009765625)).is_empty()
 
 
 ## R4: the vectors state the unclamped figure, so the saturation pin is here.
@@ -230,7 +231,7 @@ func test_every_coexist_case_keeps_the_held_order_and_appends_a_new_type() -> vo
 
 func test_attach_gives_nothing_for_a_null_body_a_dark_and_a_light() -> void:
 	BlowRider.attach(null, "heat", 1.0)
-	BlowRider.attach(null, "shock", 1.0)
+	BlowRider.attach(null, SHOCK, 1.0)
 	for damage_type: String in ["dark", "light", "", "unknown"]:
 		BlowRider.attach(_enemy, damage_type, 1.0)
 	BlowRider.attach(_enemy, "heat", 0.0)
@@ -242,16 +243,16 @@ func test_attach_gives_nothing_for_a_null_body_a_dark_and_a_light() -> void:
 ## B3: a delay pushes from the later of the hostile's `next_at` and now (a bare
 ## fixture reads now as 0), and each landed blow adds its own: no refresh.
 func test_attach_delays_a_hostile_from_the_later_of_next_at_and_now() -> void:
-	BlowRider.attach(_enemy, "shock", 1.0)
+	BlowRider.attach(_enemy, SHOCK, 1.0)
 	assert_int(_enemy.next_at).is_equal(350)
 
 	_enemy.next_at = 100
-	BlowRider.attach(_enemy, "shock", 1.0)
+	BlowRider.attach(_enemy, SHOCK, 1.0)
 	assert_int(_enemy.next_at).is_equal(450)
 
 	_enemy.next_at = 0
-	BlowRider.attach(_enemy, "shock", 1.0)
-	BlowRider.attach(_enemy, "shock", 1.0)
+	BlowRider.attach(_enemy, SHOCK, 1.0)
+	BlowRider.attach(_enemy, SHOCK, 1.0)
 	assert_int(_enemy.next_at).is_equal(700)
 	assert_array(_enemy.stat_modifiers).is_empty()
 
@@ -540,11 +541,11 @@ func test_full_resistance_gives_strength_zero_and_attaches_nothing() -> void:
 ## later on the clock by the base delay, and no timed modifier is written.
 func test_a_shock_strike_delays_a_hostile_once_and_adds_no_modifier() -> void:
 	_enemy.next_at = 123
-	_grant([_strike_effect("shock")])
+	_grant([_strike_effect(SHOCK)])
 
 	var event := _strike()
 
-	assert_str(str(event[DAMAGE_TYPE])).is_equal("shock")
+	assert_str(str(event[DAMAGE_TYPE])).is_equal(SHOCK)
 	assert_float(_enemy.hp).is_less(HP)
 	assert_int(_enemy.next_at).is_equal(123 + 350)
 	assert_array(_enemy.stat_modifiers).is_empty()
@@ -553,11 +554,11 @@ func test_a_shock_strike_delays_a_hostile_once_and_adds_no_modifier() -> void:
 ## Full resistance makes the strength 0, so `deal` never calls `attach`: the
 ## seam and the strike agree.
 func test_full_resistance_does_not_delay() -> void:
-	BlowRider.attach(_enemy, "shock", 0.0)
+	BlowRider.attach(_enemy, SHOCK, 0.0)
 	assert_int(_enemy.next_at).is_equal(0)
 
-	_grant([_strike_effect("shock")])
-	_enemy.resist = {"shock": 1.0}
+	_grant([_strike_effect(SHOCK)])
+	_enemy.resist = {SHOCK: 1.0}
 
 	_strike()
 
@@ -567,7 +568,7 @@ func test_full_resistance_does_not_delay() -> void:
 
 ## The `hp > 0` guard in `deal`: a blow that empties its target delays nothing.
 func test_a_shock_that_kills_delays_nothing() -> void:
-	StrikeSwing.deal(_enemy, HP * 2.0, "k", "", "shock", 1.0)
+	StrikeSwing.deal(_enemy, HP * 2.0, "k", "", SHOCK, 1.0)
 
 	assert_float(_enemy.hp).is_equal(0.0)
 	assert_int(_enemy.next_at).is_equal(0)
@@ -581,8 +582,8 @@ func test_a_shock_on_a_player_or_an_npc_attaches_nothing() -> void:
 	for body: Actor in [_player, npc]:
 		body.next_at = 77
 
-		BlowRider.attach(body, "shock", 4.0)
-		StrikeSwing.deal(body, 1.0, "k", "", "shock", 4.0)
+		BlowRider.attach(body, SHOCK, 4.0)
+		StrikeSwing.deal(body, 1.0, "k", "", SHOCK, 4.0)
 
 		assert_int(body.next_at).override_failure_message(body.actor_id).is_equal(77)
 		assert_array(body.stat_modifiers).override_failure_message(body.actor_id).is_empty()
@@ -717,8 +718,8 @@ func test_a_replica_hostile_is_not_delayed() -> void:
 	assert_bool(ActorAttributes.is_replica(replica)).is_true()
 	replica.next_at = 50
 
-	BlowRider.attach(replica, "shock", 2.0)
-	StrikeSwing.deal(replica, 1.0, "k", "", "shock", 1.0)
+	BlowRider.attach(replica, SHOCK, 2.0)
+	StrikeSwing.deal(replica, 1.0, "k", "", SHOCK, 1.0)
 
 	assert_int(replica.next_at).is_equal(50)
 	(side["root"] as Node).remove_child(replica)
@@ -738,9 +739,9 @@ func test_a_typed_run_adds_no_event_key_beyond_the_type_and_its_resistance() -> 
 	assert_array((landed["enemy"] as EnemySquare).stat_modifiers).has_size(1)
 	assert_array((twin["enemy"] as EnemySquare).stat_modifiers).is_empty()
 
-	var shock := _run_schedule("player:rider-f", Vector2(0.0, 11000.0), {}, "shock")
+	var shock := _run_schedule("player:rider-f", Vector2(0.0, 11000.0), {}, SHOCK)
 	var shock_twin := _run_schedule(
-		"player:rider-g", Vector2(0.0, 13000.0), {"shock": 1.0}, "shock"
+		"player:rider-g", Vector2(0.0, 13000.0), {SHOCK: 1.0}, SHOCK
 	)
 	var shock_event: Dictionary = shock["events"][SCHEDULE.size() - 1]
 	var twin_event: Dictionary = shock_twin["events"][SCHEDULE.size() - 1]

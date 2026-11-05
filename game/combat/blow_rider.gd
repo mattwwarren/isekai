@@ -54,6 +54,7 @@ extends RefCounted
 const RIDER_SKILL_PREFIX := "rider:"
 const RIDER_KIND_ATTR := "attr"
 const RIDER_KIND_DELAY := "delay"
+const SHOCK_DAMAGE_TYPE := "shock"
 const ATTR_MAGNITUDES := {
 	"heat": {"base_delta": 3.0, "turns": 3},
 	"chill": {"base_delta": 3.0, "turns": 3},
