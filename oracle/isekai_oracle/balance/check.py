@@ -103,10 +103,11 @@ class BalanceVerdict:
     """Whether a skill may be granted, and the two win rates that decided it.
 
     ``unmodeled`` is set when some ``when`` was unmeasured at this verdict's
-    tier, or the skill carries a shape (D-NET in ARCHITECTURE.md);
-    ``unmodeled_fields`` names the fields it read and, for a
-    shape, the sentinel ``"shape"`` (``modeled.SHAPE_UNMODELED``, a code
-    constant, never model-authored), sorted. Two fields, because an empty
+    tier, or the skill carries a shape or an effect that carries a rider
+    (D-NET in ARCHITECTURE.md); ``unmodeled_fields`` names the fields it read
+    and, for a shape, the sentinel ``"shape"`` (``modeled.SHAPE_UNMODELED``)
+    and, for a rider, ``"rider"`` (``modeled.RIDER_UNMODELED``, RFC 0014 A1),
+    code constants, never model-authored, sorted. Two fields, because an empty
     ``any`` is unmeasured with no field to name.
     """
 
@@ -178,7 +179,7 @@ def unmeasured_field_names(condition: Condition) -> tuple[str, ...]:
     reads (a never-held ``last_verbs`` reports ``("last_verbs",)``); an empty
     ``any`` reports nothing. Filtered to ``WHEN_CONDITION_FIELDS``, so only a
     closed-enum name can reach a log line; the only other name a verdict can
-    carry is ``_measure``'s code-constant shape sentinel (``modeled.UNMODELED_NAMES``).
+    carry are ``_measure``'s code-constant shape and rider sentinels (``modeled.UNMODELED_NAMES``).
     """
     outside = modeled.unmodeled_leaf_fields(condition)
     names = outside or modeled.condition_fields(condition)
@@ -214,8 +215,10 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
     flagged ``unmodeled`` and names the fields. A shape (RFC 0012 A7) is
     flagged and named ``"shape"`` too, and moves nothing in the fight: a
     shape-only skill always passes, so the budget's price is the only gate on
-    a shape's power. The input skill is never mutated, and the baseline run is
-    untouched.
+    a shape's power. An effect that carries a rider (RFC 0014 A1) is flagged
+    and named ``"rider"``: the sim never models the rider, so the fight is
+    its untyped twin's and the budget's ``RIDER_SURCHARGE`` prices it. The
+    input skill is never mutated, and the baseline run is untouched.
     """
     tier = crossing.difficulty_tier
     policy = policy_for(crossing.motif_id)
@@ -243,10 +246,11 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
 def _measure(skill: Skill, tier: int) -> tuple[Skill, bool, tuple[str, ...]]:
     """The skill the sim plays, whether anything was unmodeled, and the names it read.
 
-    The names start from the form sentinel (``modeled.unmodeled_form_names``:
-    ``"shape"`` for a skill carrying a shape, RFC 0012 A7), then add each
+    The names start from the form sentinels (``modeled.unmodeled_form_names``:
+    ``"shape"`` for a skill carrying a shape, RFC 0012 A7, and ``"rider"`` for
+    one with an effect that carries a rider, RFC 0014 A1), then add each
     unmeasured ``when``'s fields. The skill is copied only when a ``when`` was
-    cleared; a shape is handed to the sim as is, which ignores it.
+    cleared; a shape or a typed effect is handed to the sim as is.
     ``model_copy(update=...)`` does not validate, the convention
     ``budget.scale_toward_neutral`` follows; clearing a ``when`` cannot make a
     valid effect invalid.
