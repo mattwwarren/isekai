@@ -341,6 +341,8 @@ func test_a_hazard_tick_on_a_client_arena_changes_nothing() -> void:
 	HazardTick.after_beat(_net.client_arena)
 
 	assert_array([server_body.hp, client_body.hp]).is_equal(before)
+	assert_array(server_body.stat_modifiers).is_empty()
+	assert_array(client_body.stat_modifiers).is_empty()
 
 
 func _on_world_shaped(payload: Dictionary) -> void:

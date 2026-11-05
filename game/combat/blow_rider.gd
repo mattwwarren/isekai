@@ -1,20 +1,21 @@
 class_name BlowRider
 extends RefCounted
 
-## The rider a landed typed blow leaves on its target (RFC 0014 B1; the
-## D-RIDERTABLE, D-RIDERSCALE, D-RIDERSTACK and D-RIDERREPLAY proposals are not
-## yet in ARCHITECTURE.md). Heat lowers the target's `con` and chill its `dex`,
+## The rider a landed typed blow or hazard tick leaves on its target (RFC 0014
+## B1 and B2; the D-RIDERTABLE, D-RIDERSCALE, D-RIDERSTACK and D-RIDERREPLAY
+## proposals are not yet in ARCHITECTURE.md). Heat lowers the target's `con` and chill its `dex`,
 ## by `base_delta * strength`, for the target's next three own turns
 ## (D-TICKS). Which attribute a type names is the contract's
 ## (`ContractLoader.rider_table`, common.json `$defs/rider`); how big it is and
 ## how long it lasts are tuning, held here as constants.
 ##
-## Stateless and static, like `StrikeSwing`, which calls `attach` from `deal`.
-## `rider_for` is the pure half and the seam the golden vectors drive;
-## `attach` writes through `StatModifiers.set_timed`, which is the authority's
-## alone (a replica is a no-op there). Emits no Event, logs nothing and reads no
-## clock or random stream, so a replay without a typed landed strike is
-## byte-identical.
+## Stateless and static, like `StrikeSwing`, which calls `attach` from `deal`;
+## `HazardTick` reaches it the same way, through `deal`. `rider_for` is the pure
+## half and the seam the golden vectors drive; `attach` writes through
+## `StatModifiers.set_timed`, which is the authority's alone (a replica is a
+## no-op there). Emits no Event, logs nothing and reads no clock or random
+## stream, so a replay of a floor with no typed cells and no typed landed strike
+## is byte-identical.
 ##
 ## `ATTR_MAGNITUDES` mirrors `contract/fixtures/rider_vectors/01_vectors.json`'s
 ## `magnitudes` header, and a retune edits both (D-SPLIT keeps the readers
