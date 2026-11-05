@@ -341,8 +341,8 @@ codes.
 
 The oracle generates both (A2, #690) unless its producer setting
 `ISEKAI_SPAWN_ATTRIBUTES` is `false`; it ships on (RFC 0013 A1, proposal
-D-SPAWNATTR, not yet in ARCHITECTURE.md), and off it writes neither key. On,
-every hostile spawn, the boss and every persona of a newly generated
+D-SPAWNATTR, not yet in ARCHITECTURE.md), and off it writes none of the keys
+(no `attributes`, no `resist` and no `blow_type`). On, every hostile spawn, the boss and every persona of a newly generated
 floor carry a block, each derived from that body's own key, and a persona's
 neutral spawn carries her persona's values. A hostile or boss carries `resist`
 only when its archetype resists something; no persona does. Only `heat`,
@@ -388,9 +388,40 @@ below RFC 0014 S2 once any floor stores a `blow_type` is unsafe. The RFC's
 "ship the oracle on every instance before a game build that sends or reads the
 field" holds only for a game that reads it. No `hello.capabilities` member is
 added: floors travel the floor route, not the link, and the capabilities enum
-is closed. Whether A2 needs an off switch like `ISEKAI_SPAWN_ATTRIBUTES` is
-A2's call. This section calls the build "RFC 0014 S2" because the bare "S2
+is closed. This section calls the build "RFC 0014 S2" because the bare "S2
 (#728)" above means RFC 0012 S2.
+
+A2 (#945) is that writer. It derives `blow_type` for `censer-bearer` (`heat`)
+and `stitched-choir` (`shock`), about a third of hostile spawns, from a static
+per-archetype table (`stat_block.BLOW_TYPE_BY_ARCHETYPE`, a tuning proposal E1
+retunes), never drawn, so no stream moves. An archetype with no entry carries
+no key; no boss, persona or neutral spawn ever does. It rides the existing
+`ISEKAI_SPAWN_ATTRIBUTES` and is written only when that is on; there is no new
+setting (D-NOFLAGS). A default deploy therefore writes `blow_type`, which
+crosses the RFC 0014 S2 boundary: every installed game build must be S2 (#943)
+or later first, or the deploy sets `ISEKAI_SPAWN_ATTRIBUTES=false`, which also
+drops attributes and resist. This is the same shape as RFC 0013 A1. The RFC's
+"ship the oracle first" is true only for a game that reads the field; this
+paragraph states the writer direction. The table lives in
+`fixtures/stat_block/01_tables.json` as `blow_type_by_archetype`, held to the
+oracle's by `test_stat_block_parity.py`; B5 adds the game's twin and its
+equality test.
+
+The A2 deployment check is an operator-run preflight; this repository does not
+implement an automated deployment or CI compatibility gate. Before enabling the
+writer, the operator must manually verify every installed game consumer in the
+active fleet against its release manifest or health check and require an
+explicit RFC 0014 S2 (#943)-or-later result. Missing, unknown or older evidence
+means the operator must abort enabling the writer and keep
+`ISEKAI_SPAWN_ATTRIBUTES=false`; record the fleet inventory, release identifier
+and check result in the deployment system's normal audit. If an incompatible
+floor is written, immediately set the writer false for future floors, stop or
+quarantine incompatible consumers, preserve the affected floor IDs and
+deployment evidence in the incident record, and upgrade every consumer before
+reopening the floor route. Do not roll the oracle below S2: stored floors are
+immutable, so the setting does not repair an already-written floor; if an
+upgrade cannot be completed, keep that floor quarantined and serve it only to
+an S2-compatible consumer.
 
 ## Typed conditions (RFC 0012 S3)
 
@@ -1158,6 +1189,11 @@ the gap curve's; its keys:
 - `bias_by_archetype` — the per-archetype lean, each entry summing to zero.
 - `resist_by_archetype` — the static resistance table, damage type to value;
   an archetype left out carries no `resist` key.
+- `blow_type_by_archetype` — the static blow type table (RFC 0014 A2), hostile
+  archetype to damage type; an archetype left out carries no `blow_type` key.
+  The game's twin of this table arrives with B5, which adds the game-side
+  equality test; until then `game/tests/test_local_floor_stat_block.gd` ignores
+  the key.
 - `base_by_floor` — worked `{floor, hostile_base, boss_base}` rows.
 
 No matrix judges the directory and `scripts/sync-game-contract.sh` does not
@@ -1532,7 +1568,9 @@ and its turns are the row's `turns`, not scaled. A `delay` rider's ticks are
 Godot's `roundi` does. Python's `round` rounds half to even, so `round(0.5)` is
 0, not 1; a reader in Python must not use it. A rider attaches only when
 strength is greater than 0, and a delay that rounds to 0 ticks is no rider.
-Clamping is `stat_modifiers.apply`'s job, not the vectors'.
+The vectors state the unclamped figure and each reader applies its own bound
+(the game's rider path clamps an attribute delta at `StatModifiers.ATTR_ADD_MIN`,
+-5.0).
 
 **Keys.** `rider_vectors/01_vectors.json` holds `_reason`, `magnitudes`,
 `strength_cases`, `refresh_cases` and `coexist_cases`.
@@ -1565,11 +1603,12 @@ because a floor document carries the new keys.
 
 **The directory.** No matrix judges the directory and
 `scripts/sync-game-contract.sh` does not copy it into `game/contract/`; a
-reader takes it from the dev tree. Today the only readers are the two pin tests,
-which hold that the directory holds exactly this one file and that the header
-keys are the documented ones. The formula's reader is B1 (game); A1 (oracle)
-reads only the table's keys, never this file. A retune of a magnitude
-regenerates this file in the same change.
+reader takes it from the dev tree. The two pin tests hold that the directory
+holds exactly this one file and that the header keys are the documented ones;
+the game's `test_blow_rider.gd` (B1) drives `BlowRider` through every case. The
+formula's reader is B1 (game); A1 (oracle) reads only the table's keys, never
+this file (`contract/rider.py`). A retune of a magnitude regenerates this file
+in the same change.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

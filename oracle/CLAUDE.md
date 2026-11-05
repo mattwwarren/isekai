@@ -122,7 +122,7 @@ change.
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784)
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — and the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
 - `models/` — SQLModel tables
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
 - `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
@@ -444,12 +444,21 @@ every replica. A stored floor is never edited, so turning the gate off again,
 or rolling back to a pre-S2 oracle, does not remove a block already written:
 that floor is unreadable there (the floor route answers 503). `apply_backfill` can add a block-carrying
 replacement to a floor generated before A2, so an old floor can carry one too.
-Before rolling back below S2, check whether any `floor_record.document` carries
-`attributes` or `resist`, and require 0 rows:
+A hostile spawn of a tabled archetype also carries `blow_type` (RFC 0014 A2,
+proposal D-BLOWTYPE, not yet in ARCHITECTURE.md), a static lookup beside the
+resist table (`stat_block.BLOW_TYPE_BY_ARCHETYPE`: `censer-bearer` heat,
+`stitched-choir` shock) set in `roster._hostile_spawn` under the same gate, drawing
+nothing. It is a second boundary of the same kind: every installed game build
+must be RFC 0014 S2 (#943) or later before this build deploys with the gate
+on, or the deploy sets `ISEKAI_SPAWN_ATTRIBUTES=false`, which also drops
+attributes and resist. A persona, her neutral spawn and the boss never carry
+it, and neither does an untabled archetype. Before rolling back below S2 or
+RFC 0014 S2, check whether any `floor_record.document` carries `attributes`,
+`resist` or (on a spawn) `blow_type`, and require 0 rows:
 
 ```
 SELECT count(*) FROM floor_record
-WHERE jsonb_path_exists(document, '$.spawns[*] ? (exists(@.attributes) || exists(@.resist))')
+WHERE jsonb_path_exists(document, '$.spawns[*] ? (exists(@.attributes) || exists(@.resist) || exists(@.blow_type))')
    OR jsonb_path_exists(document, '$.personas[*] ? (exists(@.attributes) || exists(@.resist))')
    OR jsonb_path_exists(document, '$.boss ? (exists(@.attributes) || exists(@.resist))');
 ```
@@ -1050,9 +1059,11 @@ backend (`ORACLE_CHAT_MODEL_BASE_URL`, above), where it takes no slot and runs u
 on by RFC 0013 A1, proposal D-SPAWNATTR, not yet in ARCHITECTURE.md). It
 gates the producer only: on, a newly generated floor's hostiles, boss and
 personas, and a backfilled replacement, carry an attribute block and their
-archetype's resistance, and the world's answer applies only with it on (RFC
-0013 A5); off, generation is byte-identical to before, a stored answer
-included. Stored
+archetype's resistance, a hostile spawn of a tabled archetype also carries a
+`blow_type` (RFC 0014 A2; an older game build refuses it, see the rolling
+deploy note under Floors), and the world's answer applies only with it on (RFC
+0013 A5); off, generation is byte-identical to before (no attributes, no
+resist, no `blow_type`), a stored answer included. Stored
 floors, readers, validators and fill-on-read behave the same either way.
 Because a written block is never edited, see the rolling deploy note under
 Floors before deploying with it on. The game's offline mirror (B3, #696) is

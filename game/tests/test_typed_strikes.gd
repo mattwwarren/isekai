@@ -416,6 +416,7 @@ func _reset_enemy() -> void:
 	_enemy.block_press_is_fresh = false
 	_enemy.close_iframes()
 	_enemy.height_layer = HeightLayer.GROUND
+	_enemy.stat_modifiers = []
 	TestSupport.place_at_edge_gap(_enemy, _player, GAP_PX)
 
 

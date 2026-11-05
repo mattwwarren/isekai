@@ -20,6 +20,11 @@ extends RefCounted
 ## opposition table. Equal attributes make the factor exactly 1.0, and a body
 ## that holds none reads neutral on both sides, so such a strike deals what it
 ## dealt before. Hazards and every other caller of `deal` never reach it.
+##
+## Riders (RFC 0014 B1, the D-RIDER* proposals, not yet in ARCHITECTURE.md): a
+## landed typed blow also attaches a timed attribute modifier to its target
+## (`BlowRider`), sized by the blow's final multiplier. `resolve` is the only
+## caller that passes a strength; a hazard tick and the default attach nothing.
 
 
 ## Resolution order is i-frames, then height, then the defender's guard: a dodge
@@ -32,6 +37,8 @@ extends RefCounted
 ##
 ## No rounding: `deal` hands the float to `take_damage` and `credit_damage` as it
 ## is, and exhaustion is credited with the damage actually dealt, after resistance.
+## The same three factors, times nothing else, are the strength of the rider a
+## typed blow leaves on its target (`BlowRider`, RFC 0014 B1).
 static func resolve(
 	attacker: Actor, spec: VerbSpec, target: Actor, shape: String, damage_type: String
 ) -> String:
@@ -55,10 +62,17 @@ static func resolve(
 		multiplier = guard.modified_spec(VerbParams.BLOCK).power
 	_stamp_attacker(attacker, target)
 	var damage := attack.power * multiplier
-	damage *= opposition_multiplier(attacker, target)
+	var gap := opposition_multiplier(attacker, target)
+	damage *= gap
+	var typed := 1.0
 	if attack.damage_type != "":
-		damage *= attack.damage_multiplier(target.resist)
-	deal(target, damage, attacker.actor_id, attack.verb, attack.damage_type)
+		typed = attack.damage_multiplier(target.resist)
+		damage *= typed
+	# The rider's strength (D-RIDERSCALE) is the blow's final multiplier, power
+	# left out: it can be 0, and a blocked blow must not debuff at full strength.
+	deal(
+		target, damage, attacker.actor_id, attack.verb, attack.damage_type, multiplier * gap * typed
+	)
 	_stamp_strike(attacker, target, true)
 	return "success"
 
@@ -95,11 +109,25 @@ static func opposition_multiplier_in(table: Dictionary, attacker: Actor, target:
 ## `blow_verb` and `blow_type` are what the target's killing blow reports if this
 ## one empties it (RFC 0013 B2, `KillingBlow`): "" for the verb means none on
 ## record, and `blow_type` is the engine type, "" when untyped.
+##
+## `rider_strength` is the blow's final multiplier, worked out by `resolve` and
+## never recomputed here. Above 0.0 it attaches `blow_type`'s rider to a target
+## still standing, after the damage and the exhaustion credit (a dead hostile or a
+## downed player gets nothing). The default 0.0 attaches nothing, which is what
+## `HazardTick` passes. The attach is the authority's: `request_verb` refuses a
+## non-authority, and `StatModifiers.set_timed` is a no-op on a replica (D-AUTH).
 static func deal(
-	target: Actor, damage: float, killer_id: String, blow_verb: String, blow_type: String
+	target: Actor,
+	damage: float,
+	killer_id: String,
+	blow_verb: String,
+	blow_type: String,
+	rider_strength := 0.0
 ) -> float:
 	target.take_damage(damage, killer_id, blow_verb, blow_type)
 	target.exhaustion_component.credit_damage(damage, target.hp_max)
+	if rider_strength > 0.0 and target.hp > 0.0:
+		BlowRider.attach(target, blow_type, rider_strength)
 	return damage
 
 

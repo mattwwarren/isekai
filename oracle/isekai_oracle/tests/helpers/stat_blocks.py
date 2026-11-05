@@ -1,9 +1,10 @@
-"""A floor dump with every attribute block and resist taken out (RFC 0012 A2).
+"""A floor dump with every attribute block, resist and blow type taken out (RFC 0012 A2, RFC 0014 A2).
 
 Generation with ``ISEKAI_SPAWN_ATTRIBUTES`` on adds ``attributes`` and
-``resist`` to bodies and must move nothing else. Stripping those two keys from
-a gate-on dump and digesting what is left against the gate-off goldens is the
-proof that inserting the block shifted no existing draw.
+``resist`` to bodies, and ``blow_type`` to a tabled hostile spawn, and must move
+nothing else. Stripping those keys from a gate-on dump and digesting what is
+left against the gate-off goldens is the proof that inserting the block shifted
+no existing draw.
 """
 
 from __future__ import annotations
@@ -18,7 +19,8 @@ from isekai_oracle.floors.keyed_rng import keyed_random
 
 ATTRIBUTES_KEY = "attributes"
 RESIST_KEY = "resist"
-STAT_BLOCK_KEYS = frozenset({ATTRIBUTES_KEY, RESIST_KEY})
+BLOW_TYPE_KEY = "blow_type"
+STAT_BLOCK_KEYS = frozenset({ATTRIBUTES_KEY, RESIST_KEY, BLOW_TYPE_KEY})
 
 
 def expected_attributes(kind: str, seed: int, floor: int, key: str, archetype: str) -> AttributeBlock:
@@ -67,7 +69,7 @@ def attribute_envelope(tables: dict[str, Any], floor: int, kind: str, archetype:
 
 
 def blockless(document: dict[str, Any]) -> bool:
-    """Whether no spawn, persona or boss in a stored or served document carries a block."""
+    """Whether no spawn, persona or boss in a stored or served document carries a block or a blow type."""
     boss = [document["boss"]] if "boss" in document else []
     return all(not STAT_BLOCK_KEYS & set(body) for body in [*document["spawns"], *document["personas"], *boss])
 
@@ -78,7 +80,7 @@ def _strip(body: dict[str, Any]) -> None:
 
 
 def strip_stat_blocks(dump: dict[str, Any]) -> dict[str, Any]:
-    """A deep copy of ``dump`` with no ``attributes`` or ``resist`` on any spawn, persona or boss."""
+    """A deep copy of ``dump`` with no ``attributes``, ``resist`` or ``blow_type`` on any spawn, persona or boss."""
     stripped = deepcopy(dump)
     for body in [*stripped["spawns"], *stripped["personas"]]:
         _strip(body)

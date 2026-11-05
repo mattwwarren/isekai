@@ -20,6 +20,7 @@ from isekai_oracle.contract.common import ATTRIBUTES, DamageType
 from isekai_oracle.contract.floor import (
     ATTRIBUTE_SCALE_MAX,
     ATTRIBUTE_SCALE_MIN,
+    BLOW_TYPE_FIELD,
     RESIST_MAX,
     RESIST_MIN,
     AttributeBlock,
@@ -144,6 +145,45 @@ class TestAbsentNotEmpty:
         fields = stat_block.hostile_fields(SEED, 7, ROOM, "censer-bearer")
 
         assert fields["resist"] is not stat_block.RESIST_BY_ARCHETYPE["censer-bearer"]
+
+
+class TestBlowType:
+    """RFC 0014 A2: a hostile archetype's blow type is a static lookup, absent for an untabled name."""
+
+    def test_censer_bearer_blows_heat(self) -> None:
+        assert stat_block.blow_type_for("censer-bearer") is DamageType.HEAT
+
+    def test_stitched_choir_blows_shock(self) -> None:
+        assert stat_block.blow_type_for("stitched-choir") is DamageType.SHOCK
+
+    @pytest.mark.parametrize(
+        "archetype",
+        [
+            "husk",
+            "pikeman",
+            "kennel-hound",
+            "lamp-thief",
+            *BOSS_ARCHETYPES,
+            "npc",
+            "an-unknown-archetype",
+        ],
+    )
+    def test_an_untabled_name_has_no_blow_type(self, archetype: str) -> None:
+        assert stat_block.blow_type_for(archetype) is None
+
+    def test_the_lookup_is_the_table(self) -> None:
+        assert {name: stat_block.blow_type_for(name) for name in stat_block.BLOW_TYPE_BY_ARCHETYPE} == (
+            stat_block.BLOW_TYPE_BY_ARCHETYPE
+        )
+
+    @pytest.mark.parametrize("archetype", [*HOSTILE_ARCHETYPES, *BOSS_ARCHETYPES, *PERSONA_ARCHETYPES])
+    def test_a_field_function_never_carries_a_blow_type(self, archetype: str) -> None:
+        for fields in (
+            stat_block.hostile_fields(SEED, 7, ROOM, archetype),
+            stat_block.boss_fields(SEED, 7, ROOM, archetype),
+            stat_block.persona_fields(SEED, 7, "persona:3:0", archetype),
+        ):
+            assert BLOW_TYPE_FIELD not in fields
 
 
 class TestBiasTable:

@@ -19,7 +19,7 @@ extends RefCounted
 ## runs on its one file, so the bundled `res://contract` fallback fails in one
 ## place: the gap-curve, strike-typing, condition-vectors and stat-block suites
 ## all call it. `strike_typing_vectors` reads the typed-strike vectors
-## (RFC 0012 B4).
+## (RFC 0012 B4), and `rider_vectors` the rider vectors (RFC 0014 S1, B1).
 ##
 ## `link_message_fixture` reads one link frame by name, `grant_motif_fixture`
 ## the one frame of the flat `grant_motif` directory (#781), and
@@ -34,6 +34,8 @@ const CONDITION_VECTORS_DIR := "%s/fixtures/condition_vectors"
 const CONDITION_VECTORS_FILE := "01_vectors.json"
 const STRIKE_TYPING_VECTORS_DIR := "%s/fixtures/strike_typing"
 const STRIKE_TYPING_VECTORS_FILE := "01_vectors.json"
+const RIDER_VECTORS_DIR := "%s/fixtures/rider_vectors"
+const RIDER_VECTORS_FILE := "01_vectors.json"
 const GAP_CURVE_VECTORS_DIR := "%s/fixtures/gap_curve"
 const GAP_CURVE_VECTORS_FILE := "01_vectors.json"
 ## The grant whose `motif.id` is not its `skill.trigger` (#781): a flat directory
@@ -234,6 +236,19 @@ static func strike_typing_vectors(suite: GdUnitTestSuite) -> Dictionary:
 					STRIKE_TYPING_VECTORS_FILE
 				]
 			)
+		)
+	)
+	return doc if doc is Dictionary else {}
+
+
+## The rider vectors document (`contract/README.md`, "The rider table and its
+## vectors", RFC 0014 S1), annotations stripped as `condition_vectors` strips
+## them; a caller reads `["magnitudes"]`, `["strength_cases"]`,
+## `["refresh_cases"]` and `["coexist_cases"]`.
+static func rider_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite, "%s/%s" % [RIDER_VECTORS_DIR % ContractLoader.contract_dir(), RIDER_VECTORS_FILE]
 		)
 	)
 	return doc if doc is Dictionary else {}
