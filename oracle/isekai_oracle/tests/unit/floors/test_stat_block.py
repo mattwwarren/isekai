@@ -20,6 +20,7 @@ from isekai_oracle.contract.common import ATTRIBUTES, DamageType
 from isekai_oracle.contract.floor import (
     ATTRIBUTE_SCALE_MAX,
     ATTRIBUTE_SCALE_MIN,
+    BLOW_TYPE_FIELD,
     RESIST_MAX,
     RESIST_MIN,
     AttributeBlock,
@@ -182,7 +183,7 @@ class TestBlowType:
             stat_block.boss_fields(SEED, 7, ROOM, archetype),
             stat_block.persona_fields(SEED, 7, "persona:3:0", archetype),
         ):
-            assert "blow_type" not in fields
+            assert BLOW_TYPE_FIELD not in fields
 
 
 class TestBiasTable:

@@ -15,7 +15,7 @@ import pytest
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind
-from isekai_oracle.contract.floor import Floor, Persona, Spawn
+from isekai_oracle.contract.floor import BLOW_TYPE_FIELD, Floor, Persona, Spawn
 from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import document, layout, personas, roster, stat_block
@@ -99,7 +99,7 @@ class TestTheGeneratorSweep:
         _, boss = roster.generate_roster(floor, seed, layout.generate_layout(floor, seed), stat_blocks=True)
 
         assert boss is not None
-        assert "blow_type" not in boss.model_dump(mode="json")
+        assert BLOW_TYPE_FIELD not in boss.model_dump(mode="json")
 
 
 class TestWholeDocuments:
@@ -110,15 +110,15 @@ class TestWholeDocuments:
 
         dump = built.model_dump(mode="json")
 
-        assert any("blow_type" in body for body in dump["spawns"])
+        assert any(BLOW_TYPE_FIELD in body for body in dump["spawns"])
         for spawn in built.spawns:
             if spawn.persona_id is not None:
                 assert spawn.actor_kind is ActorKind.NEUTRAL
                 assert spawn.blow_type is None
             if spawn.blow_type is not None:
                 assert spawn.actor_kind is ActorKind.HOSTILE
-        assert all("blow_type" not in persona for persona in dump["personas"])
-        assert "blow_type" not in dump.get("boss", {})
+        assert all(BLOW_TYPE_FIELD not in persona for persona in dump["personas"])
+        assert BLOW_TYPE_FIELD not in dump.get("boss", {})
         if rotation:
             assert all(persona.id.startswith(f"persona:r{rotation}:") for persona in built.personas)
 
@@ -153,7 +153,9 @@ class TestNoStreamDraw:
         on, _ = roster.generate_roster(floor, seed, graph, stat_blocks=True)
         off, _ = roster.generate_roster(floor, seed, graph)
 
-        stripped = [spawn.model_copy(update={"attributes": None, "resist": None, "blow_type": None}) for spawn in on]
+        stripped = [
+            spawn.model_copy(update={"attributes": None, "resist": None, BLOW_TYPE_FIELD: None}) for spawn in on
+        ]
         assert stripped == off
 
 
@@ -170,9 +172,9 @@ class TestTheGateOff:
 
         spawns, boss = roster.generate_roster(floor, seed, graph, stat_blocks=stat_block.derivation_enabled())
 
-        assert all("blow_type" not in spawn.model_dump(mode="json") for spawn in spawns)
+        assert all(BLOW_TYPE_FIELD not in spawn.model_dump(mode="json") for spawn in spawns)
         if boss is not None:
-            assert "blow_type" not in boss.model_dump(mode="json")
+            assert BLOW_TYPE_FIELD not in boss.model_dump(mode="json")
 
     @pytest.mark.parametrize("floor", FLOORS)
     def test_an_explicit_false_yields_none(self, floor: int) -> None:
@@ -190,9 +192,9 @@ class TestTheGateOff:
 
         dump = built.model_dump(mode="json")
 
-        assert all("blow_type" not in body for body in dump["spawns"])
-        assert all("blow_type" not in body for body in dump["personas"])
-        assert "blow_type" not in dump.get("boss", {})
+        assert all(BLOW_TYPE_FIELD not in body for body in dump["spawns"])
+        assert all(BLOW_TYPE_FIELD not in body for body in dump["personas"])
+        assert BLOW_TYPE_FIELD not in dump.get("boss", {})
 
 
 class TestRosterShift:
@@ -218,4 +220,4 @@ class TestANeutralSpawn:
         spawn = personas.spawn_for(persona)
 
         assert spawn.blow_type is None
-        assert "blow_type" not in spawn.model_dump(mode="json")
+        assert BLOW_TYPE_FIELD not in spawn.model_dump(mode="json")

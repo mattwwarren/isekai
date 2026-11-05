@@ -12,6 +12,7 @@ import random
 import pytest
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
+from isekai_oracle.contract.floor import BLOW_TYPE_FIELD
 from isekai_oracle.floors import curves, layout, roster, stat_block
 
 FLOORS = list(range(31))
@@ -134,7 +135,7 @@ class TestStatBlocks:
         plain, plain_boss = roster.generate_roster(floor, seed, graph)
 
         assert [
-            spawn.model_copy(update={"attributes": None, "resist": None, "blow_type": None}) for spawn in blocked
+            spawn.model_copy(update={"attributes": None, "resist": None, BLOW_TYPE_FIELD: None}) for spawn in blocked
         ] == plain
         assert [spawn.archetype for spawn in blocked] == drawn
         if blocked_boss is not None:
@@ -151,7 +152,7 @@ class TestStatBlocks:
         for body in bodies:
             assert "attributes" not in body
             assert "resist" not in body
-            assert "blow_type" not in body
+            assert BLOW_TYPE_FIELD not in body
 
     @pytest.mark.parametrize("seed", SEEDS)
     @pytest.mark.parametrize("floor", [10, 20, 30])
