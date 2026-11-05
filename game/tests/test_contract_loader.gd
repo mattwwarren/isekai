@@ -147,8 +147,7 @@ func test_the_opposition_follows_the_loaded_schema() -> void:
 	)
 	var doctored: Dictionary = (schema as Dictionary).duplicate(true)
 	doctored["$defs"]["opposition"]["const"] = {"str": "dex"}
-	var enums: Node = load("res://autoload/contract_schema_enums.gd").new()
-	enums.call("_load_vocabulary", doctored)
+	var enums := _vocabulary_loaded_from(doctored)
 	assert_dict(enums.get("_opposition")).is_equal({"str": "dex"})
 	enums.free()
 
@@ -179,8 +178,7 @@ func test_the_rider_table_follows_the_loaded_schema() -> void:
 	var doctored: Dictionary = (schema as Dictionary).duplicate(true)
 	var row := {"kind": "attr", "attribute": "str"}
 	doctored["$defs"]["rider"]["const"] = {"heat": row}
-	var enums: Node = load("res://autoload/contract_schema_enums.gd").new()
-	enums.call("_load_vocabulary", doctored)
+	var enums := _vocabulary_loaded_from(doctored)
 	assert_dict(enums.get("_rider")).is_equal({"heat": row})
 	enums.free()
 
@@ -224,6 +222,15 @@ func test_answer_refusals_name_the_field() -> void:
 	assert_array(ContractLoader.validate("rotation", {"moves": [missing]})).is_equal(
 		["%s: missing required key strength" % where]
 	)
+
+
+## A fresh instance of the vocabulary script with `schema` loaded into it, so a
+## doctored schema never touches the shared `ContractLoader` state. The caller
+## frees it.
+func _vocabulary_loaded_from(schema: Dictionary) -> Node:
+	var enums: Node = load("res://autoload/contract_schema_enums.gd").new()
+	enums.call("_load_vocabulary", schema)
+	return enums
 
 
 ## A one-answer rotation with `change` laid over strike, con, strength 2.
