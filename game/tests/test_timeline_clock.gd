@@ -9,6 +9,7 @@ extends GdUnitTestSuite
 const _SEED := 20260927
 const _WALL_HALF_PX := 12.0
 const _WALL_LENGTH_PX := 400.0
+const _BLOW_RIDER_TESTS := preload("res://tests/test_blow_rider.gd")
 
 var _arena: Arena
 var _player: PlayerActor
@@ -478,7 +479,14 @@ func test_a_delay_below_the_beat_floor_is_absorbed_the_accepted_limit() -> void:
 func test_a_shock_strike_delays_the_hostile_but_its_telegraphed_attack_still_lands_this_beat(
 ) -> void:
 	SkillLedger.clear()
-	assert_bool(TestSupport.grant_to(_player, [_shock_strike_effect()], "skill:typed")).is_true()
+	(
+		assert_bool(
+			TestSupport.grant_to(
+				_player, [_BLOW_RIDER_TESTS._strike_effect("shock")], "skill:typed"
+			)
+		)
+		. is_true()
+	)
 	TestSupport.prime_dodge_burst(_player)
 	# The priming dodges left the player ahead of the run clock; meet it there, so
 	# the hostile joins on the player's schedule rather than behind its beat floor.
@@ -524,17 +532,6 @@ func test_a_shock_on_the_player_leaves_its_schedule_and_the_queue_alone_solo() -
 	assert_int(turns.pending_attack_count(_player)).is_equal(pending)
 	assert_array(turns._turn_queue).is_equal(queue)
 	assert_int(hostile.next_at).is_equal(hostile_next)
-
-
-func _shock_strike_effect() -> Dictionary:
-	return {
-		"target": "verb.strike.power",
-		"op": "mul",
-		"value": 1.0,
-		"when": null,
-		"duration": "instant",
-		"damage_type": "shock",
-	}
 
 
 func _add_wall(at: Vector2) -> StaticBody2D:

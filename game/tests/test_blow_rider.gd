@@ -74,11 +74,13 @@ func test_every_strength_case_matches_rider_for() -> void:
 		if expect == null:
 			assert_dict(got).override_failure_message(id).is_empty()
 			continue
-		if str(expect["kind"]) == "delay":
+		if str(expect["kind"]) == BlowRider.RIDER_KIND_DELAY:
 			assert_array(got.keys()).override_failure_message(id).contains_exactly_in_any_order(
 				["kind", "ticks"]
 			)
-			assert_str(str(got["kind"])).override_failure_message(id).is_equal("delay")
+			assert_str(str(got["kind"])).override_failure_message(id).is_equal(
+				BlowRider.RIDER_KIND_DELAY
+			)
 			assert_int(int(got["ticks"])).override_failure_message(id).is_equal(
 				int(expect["ticks"])
 			)
@@ -125,8 +127,12 @@ func test_the_magnitude_constants_mirror_the_vectors_header() -> void:
 ## B3: the delay is the header's base times the strength, rounded half away from
 ## zero, and a delay that rounds to nothing is no rider.
 func test_shock_rider_for_is_the_delay_the_header_gives() -> void:
-	assert_dict(BlowRider.rider_for("shock", 1.0)).is_equal({"kind": "delay", "ticks": 350})
-	assert_dict(BlowRider.rider_for("shock", 0.75)).is_equal({"kind": "delay", "ticks": 263})
+	assert_dict(BlowRider.rider_for("shock", 1.0)).is_equal(
+		{"kind": BlowRider.RIDER_KIND_DELAY, "ticks": 350}
+	)
+	assert_dict(BlowRider.rider_for("shock", 0.75)).is_equal(
+		{"kind": BlowRider.RIDER_KIND_DELAY, "ticks": 263}
+	)
 	assert_dict(BlowRider.rider_for("shock", 0.0009765625)).is_empty()
 
 
@@ -843,12 +849,14 @@ func _grant(effects: Array) -> void:
 
 
 ## `verb.strike.power` times `power`, typed `damage_type` unless that is empty.
-func _strike_effect(damage_type: String, power: float = 1.0) -> Dictionary:
+static func _strike_effect(damage_type: String, power: float = 1.0) -> Dictionary:
 	var extra := {DAMAGE_TYPE: damage_type} if damage_type != "" else {}
 	return _effect("verb.strike.power", "mul", power, extra)
 
 
-func _effect(target: String, op: String, value: Variant, extra: Dictionary = {}) -> Dictionary:
+static func _effect(
+	target: String, op: String, value: Variant, extra: Dictionary = {}
+) -> Dictionary:
 	var effect := {"target": target, "op": op, "value": value, "when": null, "duration": "instant"}
 	for key in extra:
 		effect[key] = extra[key]

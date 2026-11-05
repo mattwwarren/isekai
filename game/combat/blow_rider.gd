@@ -49,6 +49,8 @@ extends RefCounted
 ## in, and `TurnBasedCombat._beat_floor` is private; this is accepted.
 
 const RIDER_SKILL_PREFIX := "rider:"
+const RIDER_KIND_ATTR := "attr"
+const RIDER_KIND_DELAY := "delay"
 const ATTR_MAGNITUDES := {
 	"heat": {"base_delta": 3.0, "turns": 3},
 	"chill": {"base_delta": 3.0, "turns": 3},
@@ -73,9 +75,9 @@ static func rider_for(type: String, strength: float) -> Dictionary:
 		return {}
 	var table_row: Dictionary = row
 	match str(table_row.get("kind")):
-		"attr":
+		RIDER_KIND_ATTR:
 			return _attr_rider(table_row, type, strength)
-		"delay":
+		RIDER_KIND_DELAY:
 			return _delay_rider(strength)
 	return {}
 
@@ -92,9 +94,9 @@ static func attach(target: Actor, damage_type: String, strength: float) -> void:
 	if rider.is_empty():
 		return
 	match str(rider["kind"]):
-		"attr":
+		RIDER_KIND_ATTR:
 			_attach_attr(target, damage_type, rider)
-		"delay":
+		RIDER_KIND_DELAY:
 			_attach_delay(target, rider)
 
 
@@ -103,7 +105,7 @@ static func _attr_rider(row: Dictionary, type: String, strength: float) -> Dicti
 		return {}
 	var magnitude: Dictionary = ATTR_MAGNITUDES[type]
 	return {
-		"kind": "attr",
+		"kind": RIDER_KIND_ATTR,
 		"attribute": str(row["attribute"]),
 		"delta": maxf(StatModifiers.ATTR_ADD_MIN, -(float(magnitude["base_delta"]) * strength)),
 		"turns": int(magnitude["turns"]),
@@ -116,7 +118,7 @@ static func _delay_rider(strength: float) -> Dictionary:
 	var ticks := roundi(DELAY_BASE_TICKS * strength)
 	if ticks <= 0:
 		return {}
-	return {"kind": "delay", "ticks": ticks}
+	return {"kind": RIDER_KIND_DELAY, "ticks": ticks}
 
 
 static func _attach_attr(target: Actor, damage_type: String, rider: Dictionary) -> void:
