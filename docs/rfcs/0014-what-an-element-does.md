@@ -1,10 +1,10 @@
 # RFC 0014 — What an element does
 
 **Date:** 2026-11-04
-**Status:** draft — design approved by the operator in chat 2026-11-04 (one batched approval: riders on typed blows and hazards, `chill` / `shock` / `heat`, the rest deferred); not yet filed
+**Status:** draft — design approved by the operator in chat 2026-11-04 (one batched approval: riders on typed blows and hazards, `chill` / `shock` / `heat`, the rest deferred); filed — [v0.11.0](https://github.com/mattwwarren/isekai/milestone/12), issues #939–#952; RFC merged in #938
 **Project:** isekai (異世界)
-**Milestone:** _(set by `/sprint-buildout`)_
-**Issues:** _(filled by `/sprint-buildout`)_
+**Milestone:** [v0.11.0 — What an element does](https://github.com/mattwwarren/isekai/milestone/12)
+**Issues:** #939–#941 (epics), #942–#952 (tickets)
 
 ## Summary
 
@@ -347,4 +347,4 @@ reversible at ticket-hardening if the code contradicts it.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: Epics #939 (I), #940 (II), #941 (III). Tickets S1 #942, S2 #943, A1 #944, A2 #945, B1 #946, B2 #947, B3 #948, B5 #949, B4 #950, E1 #951, C1 #952. Pulled in: none.
