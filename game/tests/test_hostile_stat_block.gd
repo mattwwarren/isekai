@@ -10,6 +10,7 @@ extends GdUnitTestSuite
 const FIXTURE_FORMAT := "%s/fixtures/floor/valid/%s"
 const BLOCK_FIXTURE := "09_hostile_attributes_and_resist.json"
 const BASIC_FIXTURE := "01_basic.json"
+const BLOW_TYPE_FIXTURE := "15_spawn_blow_type_each_of_five.json"
 const VECTORS_FORMAT := "%s/fixtures/gap_curve/01_vectors.json"
 const HOSTILE_ID := TestSupport.ROOM_ONE_HOSTILE_ID
 
@@ -60,6 +61,8 @@ func test_the_boss_takes_its_own_block() -> void:
 	assert_dict(body.attributes).is_equal(_as_floats(boss[ActorAttributes.ATTRIBUTES_KEY]))
 	assert_dict(body.resist).is_equal(_as_floats(boss[ActorAttributes.RESIST_KEY]))
 	assert_float(body.hp_max).is_equal(float(boss["hp_max"]))
+	# RFC 0014 B5: a boss never carries a blow type, so it stays untyped.
+	assert_str((body as EnemySquare).blow_type).is_empty()
 
 
 ## The hostiles-only decision: fixture 09's persona and her neutral spawn both
@@ -86,6 +89,7 @@ func test_a_floor_without_a_block_leaves_the_hostile_neutral() -> void:
 		return
 	assert_dict(hostile.attributes).is_empty()
 	assert_dict(hostile.resist).is_empty()
+	assert_str((hostile as EnemySquare).blow_type).is_empty()
 	for key: String in ActorAttributes.ATTRIBUTE_KEYS:
 		assert_float(ActorAttributes.value(hostile.attributes, key)).is_equal(
 			ActorAttributes.NEUTRAL
@@ -169,6 +173,53 @@ func test_a_mirrored_floors_blocks_reach_its_bodies() -> void:
 			assert_dict(body.attributes).is_equal(_as_floats(spawn[ActorAttributes.ATTRIBUTES_KEY]))
 			assert_dict(body.resist).is_equal(_as_floats(spawn.get(ActorAttributes.RESIST_KEY, {})))
 	assert_int(checked).is_greater(0)
+
+
+## RFC 0014 B5: a spawn's `blow_type` reaches its body raw (`dark` and `light`
+## are stored, and neutralised only when a blow reads them), in the document's
+## order, and a spawn without one leaves its body untyped.
+func test_a_spawn_carrying_blow_type_reaches_its_body_and_a_neutral_stays_untyped() -> void:
+	var doc := _fixture(BLOW_TYPE_FIXTURE)
+	_net.server_arena.build_floor(doc)
+
+	var spawns: Array = doc["spawns"]
+	var seen: Array = []
+	for entry: int in spawns.size():
+		var spawn: Dictionary = spawns[entry]
+		var actor_id := _net.server_arena.floor_spawner.spawn_actor_id(
+			spawn, String(spawn["room"]), entry, 0, true
+		)
+		var body := _net.server_arena.actor_for_id(actor_id)
+		assert_object(body).override_failure_message(actor_id).is_not_null()
+		if body == null:
+			continue
+		var blow_type := (body as EnemySquare).blow_type
+		assert_str(blow_type).override_failure_message(actor_id).is_equal(
+			String(spawn[ContractFloorChecks.BLOW_TYPE_KEY])
+		)
+		seen.append(blow_type)
+	assert_array(seen).is_equal(["heat", "chill", "shock", "dark", "light"])
+	# The same floor with the key taken out builds untyped bodies.
+	_net.teardown()
+	_net = NetLoopback.new(get_tree())
+	var stripped := _fixture(BLOW_TYPE_FIXTURE)
+	for spawn: Dictionary in stripped["spawns"]:
+		spawn.erase(ContractFloorChecks.BLOW_TYPE_KEY)
+	_net.server_arena.build_floor(stripped)
+	var untyped := 0
+	for entry: int in (stripped["spawns"] as Array).size():
+		var spawn: Dictionary = stripped["spawns"][entry]
+		var body := _net.server_arena.actor_for_id(
+			_net.server_arena.floor_spawner.spawn_actor_id(
+				spawn, String(spawn["room"]), entry, 0, true
+			)
+		)
+		assert_object(body).is_not_null()
+		if body == null:
+			continue
+		untyped += 1
+		assert_str((body as EnemySquare).blow_type).is_empty()
+	assert_int(untyped).is_equal(5)
 
 
 ## R12: applying a block emits nothing.
