@@ -395,6 +395,145 @@ func test_a_body_at_speed_two_gets_its_strike_back_in_half_the_field_ticks() -> 
 	assert_int(2 * TimelineClock.interval(slow)).is_equal(1400)
 
 
+## B3 (#948) on the clock: a shock rider pushes a hostile's `next_at`, and the
+## queue reads it as due that much later.
+func test_a_shocked_hostile_is_due_later_by_the_delay() -> void:
+	var clock := TimelineClock.new()
+	var hostile := _add_enemy(_arena, "enemy:shocked", Vector2(40.0, 0.0))
+	hostile.next_at = 0
+	var hostiles: Array[EnemySquare] = [hostile]
+	assert_int(clock.due_action_plan(hostiles, 0, 350, _arena.run_state).size()).is_equal(1)
+
+	BlowRider.attach(hostile, "shock", 1.0)
+
+	assert_int(hostile.next_at).is_equal(350)
+	assert_int(clock.due_action_plan(hostiles, 0, 350, _arena.run_state).size()).is_equal(0)
+	assert_int(clock.due_action_plan(hostiles, 0, 351, _arena.run_state).size()).is_equal(1)
+	assert_int(clock.advance(hostile)).is_equal(350)
+	assert_int(hostile.next_at).is_equal(350 + TimelineClock.interval(hostile))
+
+
+## R2: the push starts from the later of the hostile's `next_at` and now, so a
+## stale hostile is delayed from the present, and nothing is ever moved earlier.
+func test_the_delay_starts_from_now_for_a_stale_hostile_and_never_moves_a_body_earlier() -> void:
+	var hostile := _add_enemy(_arena, "enemy:stale", Vector2(40.0, 0.0))
+	_arena.turn_controller.current_tick = 2100
+	hostile.next_at = 0
+
+	BlowRider.attach(hostile, "shock", 1.0)
+
+	assert_int(hostile.next_at).is_equal(2450)
+	assert_int(hostile.next_at).is_greater(_arena.turn_controller.current_tick)
+
+	# Beyond now + the cap already: the shock is a no-op, never a pull back.
+	hostile.next_at = 5000
+	BlowRider.attach(hostile, "shock", 1.0)
+
+	assert_int(hostile.next_at).is_equal(5000)
+	assert_int(hostile.next_at).is_greater_equal(5000)
+
+
+## R6: a named bound on how far ahead of now a stack of delays can reach.
+func test_stacked_delays_are_capped_at_now_plus_two_intervals() -> void:
+	assert_int(BlowRider.SHOCK_MAX_PENDING_TICKS).is_equal(2 * TimelineClock.BASE_INTERVAL_TICKS)
+	for now: int in [0, 2100]:
+		_arena.turn_controller.current_tick = now
+		var strong := _add_enemy(_arena, "enemy:strong:%d" % now, Vector2(40.0, 0.0))
+		strong.next_at = now
+		BlowRider.attach(strong, "shock", 4.0)
+		BlowRider.attach(strong, "shock", 4.0)
+		assert_int(strong.next_at).is_equal(now + 1400)
+
+		var steady := _add_enemy(_arena, "enemy:steady:%d" % now, Vector2(40.0, 0.0))
+		steady.next_at = now
+		var seen: Array = []
+		for _landing: int in 3:
+			BlowRider.attach(steady, "shock", 2.0)
+			seen.append(steady.next_at - now)
+		assert_array(seen).is_equal([700, 1400, 1400])
+
+
+## The accepted limit (R2): a hostile that never attacks is never committed, so
+## its `next_at` goes stale below the beat floor and the floor clamps a small
+## push away. A future fix that passes the floor in flips this test.
+func test_a_delay_below_the_beat_floor_is_absorbed_the_accepted_limit() -> void:
+	var clock := TimelineClock.new()
+	var hostile := _add_enemy(_arena, "enemy:absorbed", Vector2(40.0, 0.0))
+	hostile.next_at = 0
+	var hostiles: Array[EnemySquare] = [hostile]
+	var floor_tick := 1400
+
+	BlowRider.attach(hostile, "shock", 1.0)
+
+	assert_int(hostile.next_at).is_equal(350)
+	var plan := clock.due_action_plan(hostiles, floor_tick, floor_tick + 700, _arena.run_state)
+	assert_int(plan.size()).is_equal(1)
+	assert_int(clock.advance(hostile, floor_tick)).is_equal(floor_tick)
+
+
+## R5: the shock lands on the hostile after its attack was telegraphed, and that
+## attack is not cancelled. It lands this beat at the delayed tick, and the
+## delay shows in the hostile's following action. The skill trigger is primed
+## out of the fight, so the priming dodges do not spend this fight's beats.
+func test_a_shock_strike_delays_the_hostile_but_its_telegraphed_attack_still_lands_this_beat(
+) -> void:
+	TestSupport.grant_to(_player, [_shock_strike_effect()], "skill:typed")
+	TestSupport.prime_dodge_burst(_player)
+	var hostile := _add_enemy(_arena, "enemy:shocked-beat", Vector2(40.0, 0.0))
+	hostile.hp_max = 1000.0
+	hostile.hp = 1000.0
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+	assert_int(turns.pending_attack_count(_player)).is_equal(1)
+	var base := hostile.next_at
+	var interval := TimelineClock.interval(hostile)
+	EventSink.clear()
+	_player.cooldowns.clear()
+	_player.mana_component.reset()
+
+	var strike := _player.verb_controller.resolve("strike", {"target": hostile})
+
+	assert_str(str(strike["damage_type"])).is_equal("shock")
+	assert_array(_verbs_by(_take_events(), hostile.actor_id)).is_equal(["strike"])
+	assert_int(hostile.next_at).is_equal(base + 350 + interval)
+	assert_int(turns.current_tick).is_greater_equal(base + 350)
+	assert_int(turns.pending_attack_count(_player)).is_equal(1)
+
+	_player.verb_controller.resolve("observe", {"target": hostile})
+
+	assert_array(_verbs_by(_take_events(), hostile.actor_id)).is_equal(["strike"])
+	assert_int(hostile.next_at).is_equal(base + 350 + 2 * interval)
+
+
+## R1 solo: a shock on the player moves nothing on the clock or in the queue.
+func test_a_shock_on_the_player_leaves_its_schedule_and_the_queue_alone_solo() -> void:
+	var hostile := _add_enemy(_arena, "enemy:solo", Vector2(40.0, 0.0))
+	var turns := _arena.turn_controller
+	turns.begin_battle(_player)
+	var player_next := _player.next_at
+	var pending := turns.pending_attack_count(_player)
+	var queue: Array = turns._turn_queue.duplicate()
+	var hostile_next := hostile.next_at
+
+	BlowRider.attach(_player, "shock", 4.0)
+
+	assert_int(_player.next_at).is_equal(player_next)
+	assert_int(turns.pending_attack_count(_player)).is_equal(pending)
+	assert_array(turns._turn_queue).is_equal(queue)
+	assert_int(hostile.next_at).is_equal(hostile_next)
+
+
+func _shock_strike_effect() -> Dictionary:
+	return {
+		"target": "verb.strike.power",
+		"op": "mul",
+		"value": 1.0,
+		"when": null,
+		"duration": "instant",
+		"damage_type": "shock",
+	}
+
+
 func _add_wall(at: Vector2) -> StaticBody2D:
 	var wall: StaticBody2D = auto_free(StaticBody2D.new())
 	var shape := CollisionShape2D.new()

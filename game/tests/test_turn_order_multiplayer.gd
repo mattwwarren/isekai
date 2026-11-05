@@ -96,6 +96,49 @@ func test_two_players_in_one_fight_alternate_turns_in_a_stable_order() -> void:
 		assert_bool(turns.is_player_turn(b)).is_false()
 
 
+## B3 (#948), R7: a shock delays a hostile only. It moves neither player's
+## `next_at`, so the round-robin keeps its order, and a shock on a player
+## attaches nothing (player delay is a design, tracked in #959).
+func test_a_delayed_hostile_does_not_reorder_the_players_and_a_shocked_player_is_untouched(
+) -> void:
+	var a := _player_in_own_fight("player:a", 0)
+	var b := _player_in_own_fight("player:b", 1)
+	var turns := _arena.turn_controller
+	var a_next := a.next_at
+	var b_next := b.next_at
+
+	BlowRider.attach(_enemies[a], "shock", 4.0)
+
+	assert_int((_enemies[a] as EnemySquare).next_at).is_greater(0)
+	assert_int(a.next_at).is_equal(a_next)
+	assert_int(b.next_at).is_equal(b_next)
+	for round_number: int in 3:
+		a.verb_controller.resolve("observe", {"target": _enemies[a]})
+		(
+			assert_bool(turns.is_player_turn(b))
+			. override_failure_message(
+				"round %d: A's decision did not hand B the turn" % round_number
+			)
+			. is_true()
+		)
+		assert_array(turns._turn_queue).is_equal([b, a])
+		b.verb_controller.resolve("observe", {"target": _enemies[b]})
+		(
+			assert_bool(turns.is_player_turn(a))
+			. override_failure_message(
+				"round %d: B's decision did not hand A the turn" % round_number
+			)
+			. is_true()
+		)
+		assert_array(turns._turn_queue).is_equal([a, b])
+
+	var queue: Array = turns._turn_queue.duplicate()
+	var b_before := b.next_at
+	BlowRider.attach(b, "shock", 4.0)
+	assert_int(b.next_at).is_equal(b_before)
+	assert_array(turns._turn_queue).is_equal(queue)
+
+
 ## One player's fight ending is not everyone's: the leaver drops out of the
 ## queue, the next player's turn opens where the clock stood, and the fight
 ## goes on counting rather than restarting at turn one.

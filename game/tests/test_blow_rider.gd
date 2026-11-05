@@ -4,9 +4,11 @@ extends GdUnitTestSuite
 # and D-RIDERREPLAY proposals are not yet in ARCHITECTURE.md). A landed typed
 # blow attaches a timed attribute modifier to its target, `rider:<type>`, whose
 # size is the blow's final multiplier: block times the opposition gap times
-# `1 - resist`. Heat lowers `con` and chill lowers `dex`; shock attaches nothing
-# in B1 (B3, #948, owns its delay). Everything runs on the authority inside
-# `VerbController.resolve` (D-AUTH), so the suite drives `resolve` directly.
+# `1 - resist`. Heat lowers `con` and chill lowers `dex`; shock pushes a hostile's
+# `next_at` later by a delay (B3, #948) and attaches no modifier. A player or an
+# NPC takes no delay (player delay is a design, tracked in #959). Everything runs
+# on the authority inside `VerbController.resolve` (D-AUTH), so the suite drives
+# `resolve` directly.
 #
 # The pure half drives `BlowRider.rider_for`, `BlowRider.attach` and
 # `StatModifiers.set_timed` through `contract/fixtures/rider_vectors/`, read from
@@ -69,10 +71,17 @@ func test_every_strength_case_matches_rider_for() -> void:
 		var id := str(case["id"])
 		var got := BlowRider.rider_for(str(case["type"]), float(case["strength"]))
 		var expect: Variant = case["expect"]
-		# B3 (#948) owns the delay kind: B1 attaches nothing for shock, so those
-		# rows read empty here. This is the one row family not matched literally.
-		if expect == null or str(expect["kind"]) == "delay":
+		if expect == null:
 			assert_dict(got).override_failure_message(id).is_empty()
+			continue
+		if str(expect["kind"]) == "delay":
+			assert_array(got.keys()).override_failure_message(id).contains_exactly_in_any_order(
+				["kind", "ticks"]
+			)
+			assert_str(str(got["kind"])).override_failure_message(id).is_equal("delay")
+			assert_int(int(got["ticks"])).override_failure_message(id).is_equal(
+				int(expect["ticks"])
+			)
 			continue
 		assert_array(got.keys()).override_failure_message(id).contains_exactly_in_any_order(
 			["kind", "attribute", "delta", "turns"]
@@ -87,8 +96,8 @@ func test_every_strength_case_matches_rider_for() -> void:
 		assert_int(int(got["turns"])).override_failure_message(id).is_equal(int(expect["turns"]))
 
 
-func test_rider_for_gives_nothing_for_a_type_with_no_attr_row() -> void:
-	for damage_type: String in ["dark", "light", "unknown", "", "shock"]:
+func test_rider_for_gives_nothing_for_a_type_with_no_row() -> void:
+	for damage_type: String in ["dark", "light", "unknown", ""]:
 		(
 			assert_dict(BlowRider.rider_for(damage_type, 1.0))
 			. override_failure_message(damage_type)
@@ -96,6 +105,8 @@ func test_rider_for_gives_nothing_for_a_type_with_no_attr_row() -> void:
 		)
 	assert_dict(BlowRider.rider_for("heat", 0.0)).is_empty()
 	assert_dict(BlowRider.rider_for("heat", -1.0)).is_empty()
+	assert_dict(BlowRider.rider_for("shock", 0.0)).is_empty()
+	assert_dict(BlowRider.rider_for("shock", -1.0)).is_empty()
 
 
 ## The constants are a mirror of the vectors' header, not a second source: a
@@ -108,6 +119,15 @@ func test_the_magnitude_constants_mirror_the_vectors_header() -> void:
 		var vector: Dictionary = magnitudes[damage_type]
 		assert_float(float(held["base_delta"])).is_equal(float(vector["base_delta"]))
 		assert_int(int(held["turns"])).is_equal(int(vector["turns"]))
+	assert_int(BlowRider.DELAY_BASE_TICKS).is_equal(int(magnitudes["shock"]["base_delay"]))
+
+
+## B3: the delay is the header's base times the strength, rounded half away from
+## zero, and a delay that rounds to nothing is no rider.
+func test_shock_rider_for_is_the_delay_the_header_gives() -> void:
+	assert_dict(BlowRider.rider_for("shock", 1.0)).is_equal({"kind": "delay", "ticks": 350})
+	assert_dict(BlowRider.rider_for("shock", 0.75)).is_equal({"kind": "delay", "ticks": 263})
+	assert_dict(BlowRider.rider_for("shock", 0.0009765625)).is_empty()
 
 
 ## R4: the vectors state the unclamped figure, so the saturation pin is here.
@@ -202,12 +222,31 @@ func test_every_coexist_case_keeps_the_held_order_and_appends_a_new_type() -> vo
 			)
 
 
-func test_attach_gives_nothing_for_a_null_body_a_shock_and_a_dark() -> void:
+func test_attach_gives_nothing_for_a_null_body_a_dark_and_a_light() -> void:
 	BlowRider.attach(null, "heat", 1.0)
-	for damage_type: String in ["shock", "dark", "light", "", "unknown"]:
+	BlowRider.attach(null, "shock", 1.0)
+	for damage_type: String in ["dark", "light", "", "unknown"]:
 		BlowRider.attach(_enemy, damage_type, 1.0)
 	BlowRider.attach(_enemy, "heat", 0.0)
 
+	assert_array(_enemy.stat_modifiers).is_empty()
+	assert_int(_enemy.next_at).is_equal(0)
+
+
+## B3: a delay pushes from the later of the hostile's `next_at` and now (a bare
+## fixture reads now as 0), and each landed blow adds its own: no refresh.
+func test_attach_delays_a_hostile_from_the_later_of_next_at_and_now() -> void:
+	BlowRider.attach(_enemy, "shock", 1.0)
+	assert_int(_enemy.next_at).is_equal(350)
+
+	_enemy.next_at = 100
+	BlowRider.attach(_enemy, "shock", 1.0)
+	assert_int(_enemy.next_at).is_equal(450)
+
+	_enemy.next_at = 0
+	BlowRider.attach(_enemy, "shock", 1.0)
+	BlowRider.attach(_enemy, "shock", 1.0)
+	assert_int(_enemy.next_at).is_equal(700)
 	assert_array(_enemy.stat_modifiers).is_empty()
 
 
@@ -491,9 +530,9 @@ func test_full_resistance_gives_strength_zero_and_attaches_nothing() -> void:
 	_assert_no_rider()
 
 
-## R5: shock's rider is a delay, B3's (#948). B1 lands the blow and attaches
-## nothing, and the target's place in the turn order is not touched.
-func test_a_shock_strike_attaches_nothing_and_leaves_next_at_alone() -> void:
+## B3 (#948): shock's rider is a delay. The blow lands, the hostile is pushed
+## later on the clock by the base delay, and no timed modifier is written.
+func test_a_shock_strike_delays_a_hostile_once_and_adds_no_modifier() -> void:
 	_enemy.next_at = 123
 	_grant([_strike_effect("shock")])
 
@@ -501,8 +540,46 @@ func test_a_shock_strike_attaches_nothing_and_leaves_next_at_alone() -> void:
 
 	assert_str(str(event[DAMAGE_TYPE])).is_equal("shock")
 	assert_float(_enemy.hp).is_less(HP)
-	assert_int(_enemy.next_at).is_equal(123)
+	assert_int(_enemy.next_at).is_equal(123 + 350)
 	assert_array(_enemy.stat_modifiers).is_empty()
+
+
+## Full resistance makes the strength 0, so `deal` never calls `attach`: the
+## seam and the strike agree.
+func test_full_resistance_does_not_delay() -> void:
+	BlowRider.attach(_enemy, "shock", 0.0)
+	assert_int(_enemy.next_at).is_equal(0)
+
+	_grant([_strike_effect("shock")])
+	_enemy.resist = {"shock": 1.0}
+
+	_strike()
+
+	assert_float(_enemy.hp).is_equal(HP)
+	_assert_no_rider()
+
+
+## The `hp > 0` guard in `deal`: a blow that empties its target delays nothing.
+func test_a_shock_that_kills_delays_nothing() -> void:
+	StrikeSwing.deal(_enemy, HP * 2.0, "k", "", "shock", 1.0)
+
+	assert_float(_enemy.hp).is_equal(0.0)
+	assert_int(_enemy.next_at).is_equal(0)
+
+
+## R1: delay is hostiles only. A player's delay is a design, tracked in #959,
+## and an NPC's `next_at` has no reader.
+func test_a_shock_on_a_player_or_an_npc_attaches_nothing() -> void:
+	var npc: NPCSquare = auto_free(TestSupport.make_npc("npc:rider"))
+	add_child(npc)
+	for body: Actor in [_player, npc]:
+		body.next_at = 77
+
+		BlowRider.attach(body, "shock", 4.0)
+		StrikeSwing.deal(body, 1.0, "k", "", "shock", 4.0)
+
+		assert_int(body.next_at).override_failure_message(body.actor_id).is_equal(77)
+		assert_array(body.stat_modifiers).override_failure_message(body.actor_id).is_empty()
 
 
 ## #744: a type on persuade's power is engine-inert, and will damage is as it was.
@@ -626,6 +703,22 @@ func test_a_replica_s_list_is_unchanged_by_an_attach() -> void:
 	_free_replica_side(side)
 
 
+## R3: `next_at` is authority-owned, so a replica hostile is not delayed either.
+func test_a_replica_hostile_is_not_delayed() -> void:
+	var side := _replica_side()
+	var replica: EnemySquare = auto_free(TestSupport.make_enemy("enemy:replica-delay"))
+	(side["root"] as Node).add_child(replica)
+	assert_bool(ActorAttributes.is_replica(replica)).is_true()
+	replica.next_at = 50
+
+	BlowRider.attach(replica, "shock", 2.0)
+	StrikeSwing.deal(replica, 1.0, "k", "", "shock", 1.0)
+
+	assert_int(replica.next_at).is_equal(50)
+	(side["root"] as Node).remove_child(replica)
+	_free_replica_side(side)
+
+
 ## R11, the typed-strike variant of the stat-modifier replay pin: the rider adds
 ## no Event key, so a typed run's final Event is the riderless twin's.
 func test_a_typed_run_adds_no_event_key_beyond_the_type_and_its_resistance() -> void:
@@ -638,6 +731,18 @@ func test_a_typed_run_adds_no_event_key_beyond_the_type_and_its_resistance() -> 
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 	assert_array((landed["enemy"] as EnemySquare).stat_modifiers).has_size(1)
 	assert_array((twin["enemy"] as EnemySquare).stat_modifiers).is_empty()
+
+	var shock := _run_schedule("player:rider-f", Vector2(0.0, 11000.0), {}, "shock")
+	var shock_twin := _run_schedule(
+		"player:rider-g", Vector2(0.0, 13000.0), {"shock": 1.0}, "shock"
+	)
+	var shock_event: Dictionary = shock["events"][SCHEDULE.size() - 1]
+	var twin_event: Dictionary = shock_twin["events"][SCHEDULE.size() - 1]
+	assert_array(shock_event.keys()).is_equal(EVENT_KEYS + [DAMAGE_TYPE, "resist_applied"])
+	assert_array(shock_event.keys()).is_equal(twin_event.keys())
+	assert_array(ContractLoader.validate("event", shock_event)).is_empty()
+	assert_int((shock["enemy"] as EnemySquare).next_at).is_equal(350)
+	assert_int((shock_twin["enemy"] as EnemySquare).next_at).is_equal(0)
 
 
 func test_the_same_typed_schedule_twice_gives_identical_modifier_lists() -> void:

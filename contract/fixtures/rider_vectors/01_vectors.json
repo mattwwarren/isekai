@@ -20,6 +20,7 @@
     { "id": "shock_hazard_half", "type": "shock", "strength": 0.5, "expect": { "kind": "delay", "ticks": 175 } },
     { "id": "shock_neutral", "type": "shock", "strength": 1.0, "expect": { "kind": "delay", "ticks": 350 } },
     { "id": "shock_weakness", "type": "shock", "strength": 1.5, "expect": { "kind": "delay", "ticks": 525 } },
+    { "id": "shock_half_away", "type": "shock", "strength": 0.75, "expect": { "kind": "delay", "ticks": 263 } },
     { "id": "shock_rounds_to_zero", "type": "shock", "strength": 0.0009765625, "expect": null }
   ],
   "refresh_cases": [
