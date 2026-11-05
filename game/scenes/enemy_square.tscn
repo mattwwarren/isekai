@@ -20,7 +20,12 @@ size = Vector2(24, 24)
 ; same way, so a remote client and a late joiner read the server's values; with
 ; no block in the document both stay empty. dissolves_to_mist is the server's
 ; mist verdict at the killing blow (RFC 0013 B3, D-OVERKILL): the verdict rides
-; the sync, the overkill it was decided from does not (D-AUTH).
+; the sync, the overkill it was decided from does not (D-AUTH). stat_modifiers is
+; the list a typed blow's rider (RFC 0014 B1) lands on, written only on the
+; authority (ActorAttributes.is_replica guards set_timed, expire_due and clear),
+; and read by RiderMark so a client draws the mark (RFC 0014 B4). npc_square.tscn
+; deliberately does not list it, as it lists neither attributes nor resist. A
+; replication-config change: server and client must run the same game build.
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_4l6qd"]
 properties/0/path = NodePath(".:position")
 properties/0/spawn = true
@@ -148,6 +153,9 @@ properties/40/replication_mode = 1
 properties/41/path = NodePath(".:dissolves_to_mist")
 properties/41/spawn = true
 properties/41/replication_mode = 1
+properties/42/path = NodePath(".:stat_modifiers")
+properties/42/spawn = true
+properties/42/replication_mode = 1
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
