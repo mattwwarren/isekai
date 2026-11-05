@@ -740,9 +740,7 @@ func test_a_typed_run_adds_no_event_key_beyond_the_type_and_its_resistance() -> 
 	assert_array((twin["enemy"] as EnemySquare).stat_modifiers).is_empty()
 
 	var shock := _run_schedule("player:rider-f", Vector2(0.0, 11000.0), {}, SHOCK)
-	var shock_twin := _run_schedule(
-		"player:rider-g", Vector2(0.0, 13000.0), {SHOCK: 1.0}, SHOCK
-	)
+	var shock_twin := _run_schedule("player:rider-g", Vector2(0.0, 13000.0), {SHOCK: 1.0}, SHOCK)
 	var shock_event: Dictionary = shock["events"][SCHEDULE.size() - 1]
 	var twin_event: Dictionary = shock_twin["events"][SCHEDULE.size() - 1]
 	assert_array(shock_event.keys()).is_equal(EVENT_KEYS + [DAMAGE_TYPE, "resist_applied"])
