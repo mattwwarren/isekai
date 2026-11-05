@@ -109,7 +109,9 @@ simulated fight. Since RFC 0012 A5 (D-NET in ARCHITECTURE.md) it evaluates a
 ``when`` per round only for the measured set: a condition over the modeled fields that some shipped
 bot holds (``balance.check.is_measured``). A ``when`` outside the measured set is applied always and
 flags the verdict ``unmodeled``, and so does a shape effect (RFC 0012 A7), which never moves a
-simulated fight. Still False, because most of what the name covers is still unseen.
+simulated fight, and so does an effect carrying a rider (RFC 0014 A1: a simple or shape effect
+whose ``damage_type`` has a rider-table row), which the sim never models, flagged ``"rider"``.
+Still False, because most of what the name covers is still unseen.
 ``test_evaluation.TestBalanceInterpretation`` pins each half."""
 
 _OFFER_PREFIX = "offer:"
@@ -392,15 +394,20 @@ def balance_interpretation(effects: Sequence[Effect]) -> dict[str, int]:
     static and tier-free, so a modeled condition no bot ever holds is not in
     it. That dynamic class shows in ``balance_unmodeled`` and in each
     ``balance_tiers`` row's ``unmodeled_fields``, which can also carry the
-    sentinel ``"shape"`` for a skill with a shape effect (RFC 0012 A7) beside
-    the ``when`` field names. ``balance_effects_condition_unmodeled`` reads
-    only simple effects, so a shape never moves it.
+    sentinel ``"shape"`` for a skill with a shape effect (RFC 0012 A7) and
+    ``"rider"`` for a skill with an effect that carries a rider (RFC 0014 A1)
+    beside the ``when`` field names, so a typed skill now counts in
+    ``balance_unmodeled``. ``balance_effects_condition_unmodeled`` reads only
+    the ``when`` of simple effects (``modeled.unmodeled_when_fields``), so
+    neither a shape nor a rider moves it.
     """
     interpreted = [effect for effect in effects if isinstance(effect, SimpleEffect) and effect.target in PLAYER_STATS]
     return {
         "balance_effects_interpreted": len(interpreted),
         "balance_effects_condition_ignored": sum(1 for effect in interpreted if effect.when is not None),
-        "balance_effects_condition_unmodeled": sum(1 for effect in interpreted if modeled.unmodeled_fields([effect])),
+        "balance_effects_condition_unmodeled": sum(
+            1 for effect in interpreted if modeled.unmodeled_when_fields([effect])
+        ),
         "balance_effects_form_ignored": sum(1 for effect in effects if not isinstance(effect, SimpleEffect)),
     }
 
