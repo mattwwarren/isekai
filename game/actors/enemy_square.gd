@@ -21,6 +21,14 @@ var telegraph_params: TelegraphParams = preload("res://resources/defaults/telegr
 ## not the exception).
 var archetype := ""
 
+## The damage type this hostile's strike carries when no skill supplies one: a
+## spawn's optional `blow_type` (RFC 0014 B5, D-BLOWTYPE). "" means untyped. Written
+## only by `ActorAttributes.apply_spawn_block`, on the authority, and stored raw;
+## `VerbController._resolve` reads it through `Attack.engine_type`, which
+## neutralises `dark` and `light`. Not replicated: only the authority resolves a
+## blow. Not gated on disposition, so a soothed body that still strikes keeps it.
+var blow_type := ""
+
 var state := State.IDLE
 var current_tier := 0
 var attack_target: Actor = null

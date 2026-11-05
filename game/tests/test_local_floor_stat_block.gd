@@ -31,6 +31,11 @@ const RETUNE := (
 	"RETUNE: edit contract/fixtures/stat_block/01_tables.json and "
 	+ "game/floors/local_floor_generator.gd in the same change"
 )
+## Every key a hostile or boss body may carry for B3 and B5: the stat block, and
+## RFC 0014's `blow_type`, which `STAT_BLOCK_KEYS` deliberately does not hold.
+const BLOCK_AND_BLOW_KEYS := (
+	ContractFloorChecks.STAT_BLOCK_KEYS + [ContractFloorChecks.BLOW_TYPE_KEY]
+)
 const SEEDS := [4242, 7, 991]
 const EVENT_SEEDS := [4242, 7, 991, 1, 2, 3, 4, 5, 6, 8, 9, 10]
 const LOCAL_FLOOR_MAX := 10
@@ -122,6 +127,24 @@ func test_the_resist_table_equals_the_files() -> void:
 			)
 
 
+## RFC 0014 B5: the archetype to blow type table. Heat, chill and shock only,
+## each a damage type, each an archetype the generator can roll.
+func test_the_blow_type_table_equals_the_files() -> void:
+	var expected: Dictionary = _tables()["blow_type_by_archetype"]
+	var mirror := LocalFloorGenerator.BLOW_TYPE_BY_ARCHETYPE
+	assert_array(_sorted_keys(mirror)).override_failure_message(RETUNE).is_equal(
+		_sorted_keys(expected)
+	)
+	for archetype: String in expected:
+		(
+			assert_str(String(mirror.get(archetype, "")))
+			. override_failure_message("%s blow type; %s" % [archetype, RETUNE])
+			. is_equal(String(expected[archetype]))
+		)
+		assert_array(LocalFloorGenerator.HOSTILE_ARCHETYPES).contains([archetype])
+		assert_array(ContractLoader.damage_types()).contains([String(expected[archetype])])
+
+
 func test_the_base_rows_equal_the_files() -> void:
 	var rows: Array = _tables()["base_by_floor"]
 	assert_array(rows).is_not_empty()
@@ -202,6 +225,12 @@ func test_the_boss_block_rides_the_boss_curve() -> void:
 			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
 			assert_bool(doc.has("boss")).is_true()
 			_assert_block(tables, doc["boss"], floor, true, "boss seed %d floor %d" % [seed, floor])
+			# RFC 0014 B5: the boss shares `spawn_stat_block` and must stay untyped.
+			(
+				assert_bool((doc["boss"] as Dictionary).has(ContractFloorChecks.BLOW_TYPE_KEY))
+				. override_failure_message("boss seed %d floor %d" % [seed, floor])
+				. is_false()
+			)
 
 
 func test_neutral_spawns_and_miniboss_events_carry_no_block() -> void:
@@ -338,6 +367,42 @@ func test_a_booted_game_without_the_switch_leaves_every_hostile_store_empty() ->
 	for hostile: Actor in hostiles:
 		assert_dict(hostile.attributes).override_failure_message(hostile.actor_id).is_empty()
 		assert_dict(hostile.resist).override_failure_message(hostile.actor_id).is_empty()
+		(
+			assert_str((hostile as EnemySquare).blow_type)
+			. override_failure_message(hostile.actor_id)
+			. is_empty()
+		)
+
+
+## RFC 0014 B5: the booted game types exactly the hostiles whose archetype the
+## file tables, and no other. Floor 5 may roll no tabled archetype, so the
+## coverage is proven by a floor sweep over the generator as well.
+func test_a_booted_game_with_the_switch_types_exactly_the_tabled_hostiles() -> void:
+	var table: Dictionary = _tables()["blow_type_by_archetype"]
+	var typed_in_sweep := 0
+	for seed: int in SEEDS:
+		for floor: int in LOCAL_FLOOR_MAX + 1:
+			var doc := LocalFloorGenerator.build(DIGEST_WORLD, floor, seed, true)
+			for spawn: Dictionary in doc["spawns"]:
+				if String(spawn["actor_kind"]) == FloorSpawner.HOSTILE_ACTOR_KIND:
+					typed_in_sweep += int(spawn.has(ContractFloorChecks.BLOW_TYPE_KEY))
+	(
+		assert_int(typed_in_sweep)
+		. override_failure_message("no tabled archetype was rolled")
+		. is_greater(0)
+	)
+
+	_bootstrap = TestSupport.boot_game(self, _net.server_root, 0, _boot_args(true))
+
+	var hostiles := _room_hostiles(_bootstrap.arena)
+	assert_array(hostiles).is_not_empty()
+	for hostile: Actor in hostiles:
+		var square := hostile as EnemySquare
+		(
+			assert_str(square.blow_type)
+			. override_failure_message("%s %s" % [square.actor_id, square.archetype])
+			. is_equal(String(table.get(square.archetype, "")))
+		)
 
 
 # --- Helpers ---------------------------------------------------------------
@@ -402,6 +467,7 @@ func _assert_block(
 			)
 			. is_between(low, high)
 		)
+	_assert_blow_type(tables, carrier, archetype, boss, where)
 	var table: Variant = (tables["resist_by_archetype"] as Dictionary).get(archetype)
 	if table == null:
 		(
@@ -417,8 +483,31 @@ func _assert_block(
 		assert_float(float(resist.get(damage_type, 9.0))).is_equal(float(table[damage_type]))
 
 
+## A hostile carries `blow_type` exactly when its archetype is in the file's
+## table, and then the file's value; a boss never does. Done before the resist
+## branch returns early, so a resist-less archetype is still checked.
+func _assert_blow_type(
+	tables: Dictionary, carrier: Dictionary, archetype: String, boss: bool, where: String
+) -> void:
+	var key := ContractFloorChecks.BLOW_TYPE_KEY
+	var table: Dictionary = tables["blow_type_by_archetype"]
+	if boss or not table.has(archetype):
+		(
+			assert_bool(carrier.has(key))
+			. override_failure_message("%s %s" % [where, archetype])
+			. is_false()
+		)
+		return
+	assert_bool(carrier.has(key)).override_failure_message("%s %s" % [where, archetype]).is_true()
+	(
+		assert_str(String(carrier.get(key, "")))
+		. override_failure_message("%s %s; %s" % [where, archetype, RETUNE])
+		. is_equal(String(table[archetype]))
+	)
+
+
 func _carries_a_block(body: Dictionary) -> bool:
-	for key: String in ContractFloorChecks.STAT_BLOCK_KEYS:
+	for key: String in BLOCK_AND_BLOW_KEYS:
 		if body.has(key):
 			return true
 	return false
@@ -455,7 +544,7 @@ func _stripped(doc: Dictionary) -> Dictionary:
 	if copy.has("boss"):
 		bodies.append(copy["boss"])
 	for body: Dictionary in bodies:
-		for key: String in ContractFloorChecks.STAT_BLOCK_KEYS:
+		for key: String in BLOCK_AND_BLOW_KEYS:
 			body.erase(key)
 	return copy
 
