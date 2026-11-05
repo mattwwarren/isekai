@@ -170,6 +170,109 @@ func test_exhaustion_tell_never_dilutes_the_windup_flash() -> void:
 	)
 
 
+## The rider mark (RFC 0014 B4) is a reading of state like the exhaustion tell,
+## so the hit flash wins over it outright too.
+func test_rider_tint_never_masks_the_hit_flash() -> void:
+	HitStop.reset()
+	var enemy := auto_free(TestSupport.make_enemy()) as EnemySquare
+	add_child(enemy)
+	enemy.set_physics_process(false)
+	StatModifiers.set_timed(enemy, "rider:heat", 0, "attr.con", -3.0, 3)
+	var body: ColorRect = enemy.get_node("VisualOffset/Body")
+
+	enemy.take_damage(10.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var flash := enemy.hit_feedback_component.body_flash_color()
+	(
+		assert_bool(RiderMark.tint(enemy, enemy.body_color()).is_equal_approx(flash))
+		. override_failure_message("a tint that already matched the flash would make this vacuous")
+		. is_false()
+	)
+	(
+		assert_bool(enemy.hit_feedback_component.is_body_flashing())
+		. override_failure_message("this case needs a flash that is actually open")
+		. is_true()
+	)
+	(
+		assert_that(body.color)
+		. override_failure_message("the rider tint bled into the hit flash")
+		. is_equal(flash)
+	)
+	HitStop.reset()
+	DamageNumbers.clear()
+
+
+## The windup flash is a momentary alarm: a chilled hostile's swing must read
+## exactly as urgent as an unmarked one's.
+func test_rider_tint_never_dilutes_the_windup_flash() -> void:
+	var enemy := auto_free(TestSupport.make_enemy()) as EnemySquare
+	add_child(enemy)
+	enemy.set_physics_process(false)
+	enemy.disposition = -1.0
+	enemy.exhaustion_component.current = enemy.exhaustion_component.exhaustion_params.bodily_harm_at
+	StatModifiers.set_timed(enemy, "rider:chill", 0, "attr.dex", -3.0, 3)
+	var body: ColorRect = enemy.get_node("VisualOffset/Body")
+	var span_ms := float(enemy.telegraph_params.ms_for_tier(0))
+	var window_ms := float(enemy.feedback_params.windup_flash_window_ms)
+	enemy.begin_telegraph(0, null)
+	enemy.tick((span_ms - window_ms * 0.5) / 1000.0)
+
+	await get_tree().process_frame
+
+	(
+		assert_bool(enemy.is_in_attack_flash())
+		. override_failure_message("this case needs a square actually mid-flash")
+		. is_true()
+	)
+	var flash := enemy.feedback_params.windup_flash_color
+	(
+		assert_bool(RiderMark.tint(enemy, flash).is_equal_approx(flash))
+		. override_failure_message("a tint that already matched the flash would make this vacuous")
+		. is_false()
+	)
+	(
+		assert_that(body.color)
+		. override_failure_message("the rider tint diluted the windup flash")
+		. is_equal(flash)
+	)
+
+
+## Both are standing readings, so a heated, exhausted body owes the viewer both:
+## the rider tints on top of the exhaustion tell, then the height fill dims it.
+func test_rider_tint_composes_with_the_exhaustion_tell() -> void:
+	var enemy := auto_free(TestSupport.make_enemy()) as EnemySquare
+	add_child(enemy)
+	enemy.set_physics_process(false)
+	var exhaustion := enemy.exhaustion_component
+	exhaustion.current = exhaustion.exhaustion_params.bodily_harm_at
+	StatModifiers.set_timed(enemy, "rider:heat", 0, "attr.con", -3.0, 3)
+	enemy.height_layer = HeightLayer.CROUCHED
+	var body: ColorRect = enemy.get_node("VisualOffset/Body")
+
+	await get_tree().process_frame
+
+	var fill := HeightLayer.fill_multiplier(enemy.height_layer)
+	var base := enemy.body_color()
+	var both := RiderMark.tint(enemy, exhaustion.tell_color(base))
+	var expected := Color(both.r * fill, both.g * fill, both.b * fill, both.a)
+	(
+		assert_bool(body.color.is_equal_approx(expected))
+		. override_failure_message("expected %s, got %s" % [expected, body.color])
+		. is_true()
+	)
+	var tell_only := exhaustion.tell_color(base)
+	var rider_only := RiderMark.tint(enemy, base)
+	for alone: Color in [tell_only, rider_only]:
+		var drawn := Color(alone.r * fill, alone.g * fill, alone.b * fill, alone.a)
+		(
+			assert_bool(body.color.is_equal_approx(drawn))
+			. override_failure_message("one reading swallowed the other")
+			. is_false()
+		)
+
+
 ## `_facing_tick` used to orbit the body's *rest* position, so it stood still
 ## while `Body` itself moved off it — from a height offset or from the
 ## exhaustion tremor (RFC 0006 B5) — leaving a shaking body pointing at a
