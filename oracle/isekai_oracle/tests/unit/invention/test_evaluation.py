@@ -583,10 +583,24 @@ class TestJudgeReply:
         assert judged["balance_unmodeled"] is True
         rows = judged["balance_tiers"]
         assert isinstance(rows, list)
-        assert [row["unmodeled_fields"] for row in rows] == [("shape",), ("shape",)]
+        # The default shape is heat, so it carries a rider too (RFC 0014 A1).
+        assert [row["unmodeled_fields"] for row in rows] == [("rider", "shape"), ("rider", "shape")]
         assert [row["unmodeled"] for row in rows] == [True, True]
         assert judged["typed_effect_count"] == 0
         assert judged["typed_effect_types"] == {}
+
+    @pytest.mark.usefixtures("typed_effects_on")
+    def test_a_typed_reply_is_flagged_rider_on_every_tier_row(self) -> None:
+        """RFC 0014 A1, through the real ``check_balance``: a typed effect's rider reaches each row."""
+        judged = evaluation.judge_reply(model_reply([make_simple(damage_type="heat")]), CONTEXT)
+
+        assert judged["generation_schema_valid"] is True
+        assert judged["balance_unmodeled"] is True
+        rows = judged["balance_tiers"]
+        assert isinstance(rows, list)
+        assert [row["unmodeled_fields"] for row in rows] == [("rider",), ("rider",)]
+        assert [row["unmodeled"] for row in rows] == [True, True]
+        assert judged["typed_effect_count"] == 1
 
     @pytest.mark.usefixtures("shape_effects_on")
     def test_a_shape_beside_an_unmodeled_when_names_both_on_every_row(self) -> None:
@@ -596,7 +610,10 @@ class TestJudgeReply:
 
         rows = judged["balance_tiers"]
         assert isinstance(rows, list)
-        assert [row["unmodeled_fields"] for row in rows] == [("shape", "terrain"), ("shape", "terrain")]
+        assert [row["unmodeled_fields"] for row in rows] == [
+            ("rider", "shape", "terrain"),
+            ("rider", "shape", "terrain"),
+        ]
 
     def test_an_accepted_zero_delta_is_an_inert_pass(self, monkeypatch: pytest.MonkeyPatch) -> None:
         inert = verdict(check.ACCEPTED, 0.0)
@@ -814,6 +831,17 @@ class TestBalanceInterpretation:
             "balance_effects_condition_ignored": 2,
             "balance_effects_condition_unmodeled": 1,
             "balance_effects_form_ignored": 2,
+        }
+
+    def test_a_typed_effect_is_interpreted_and_never_condition_unmodeled(self) -> None:
+        """RFC 0014 A1: the rider flags the verdict, but the condition count stays ``when``-only."""
+        counts = evaluation.balance_interpretation([make_simple(damage_type="heat"), make_simple(damage_type="shock")])
+
+        assert counts == {
+            "balance_effects_interpreted": 2,
+            "balance_effects_condition_ignored": 0,
+            "balance_effects_condition_unmodeled": 0,
+            "balance_effects_form_ignored": 0,
         }
 
     def test_a_shape_is_form_ignored_and_never_interpreted(self) -> None:

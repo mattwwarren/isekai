@@ -48,6 +48,15 @@ A chain is priced ``CHAIN_BASE_POWER + CHAIN_WINDOW_POWER *
 it toward neutral steps among three integers. A duration's length is unpriced,
 as milliseconds were: ``"instant"`` pays in full, and ``"while"`` or any
 ``{"turns": n}`` pays ``TIMED_DISCOUNT`` of it.
+
+A typed effect carries a rider (RFC 0014 A1; D-RIDERPRICE, an RFC 0014
+proposal not yet in ARCHITECTURE.md): a simple or shape effect whose
+``damage_type`` has a row in the contract's rider table
+(``contract.rider.carries_rider``) attaches a timed debuff or a delay to what
+it lands on, which the balance sim never models. So ``power_total`` charges
+each such effect ``RIDER_SURCHARGE`` in full, beside its own price, and the
+balance check flags the verdict ``unmodeled`` with the name ``"rider"``. The
+per-effect price, the credit and the scaling never read the type.
 """
 
 from __future__ import annotations
@@ -78,6 +87,7 @@ from isekai_oracle.contract.effect import (
     ShapeEffect,
     SimpleEffect,
 )
+from isekai_oracle.contract.rider import carries_rider
 from isekai_oracle.skills import clamps
 
 PATH_WEIGHT_OVERRIDES: dict[str, float] = {}
@@ -92,6 +102,18 @@ between a condition held in one baseline round and one held in none.
 """
 TIMED_DISCOUNT = 0.8
 ADD_SPAN_SCALE = 2.0
+RIDER_SURCHARGE = 0.3
+"""What an effect that carries a rider adds to a skill's total (RFC 0014 A1; RFC 0014 D-RIDERPRICE).
+
+A tuning proposal, not a standing value; E1 retunes it. It sits about at the
+price of a timed -3 attribute add, the shape of a rider (3/15 of the attribute
+span x ``ADD_SPAN_SCALE`` 2.0 x ``TIMED_DISCOUNT`` 0.8 = 0.32), and under tier
+0's ``BASE_BUDGET`` 1.0. Flat, because a rider's strength is the blow's final
+damage multiplier (RFC 0014 D-RIDERSCALE), not the skill's value, so nothing
+in the effect scales it. Charged once per effect that carries a rider, not
+once per distinct type: the refresh rule (RFC 0014 D-RIDERSTACK) is the
+game's.
+"""
 
 CHAIN_BASE_POWER = 0.4
 CHAIN_WINDOW_POWER = 0.8
@@ -211,8 +233,20 @@ def power_total(effects: Sequence[Effect], *, tier: int | None) -> float:
 
     ``tier`` is required so no caller prices a condition unmeasured by
     forgetting it; ``None`` asks for exactly that.
+
+    Every effect that ``carries_rider`` adds ``RIDER_SURCHARGE`` to the spend,
+    a drawback included, in a term of its own (RFC 0014 A1): no per-effect
+    price moves, and with no typed effect the total is exactly what it was. A
+    drawback in the same skill can net the surcharge down (D-NET), so a test
+    that pins it uses a skill with none. The surcharge survives at neutral,
+    so a skill of several typed effects can be ``unreachable`` at tier 0
+    (four already floor at 1.2); that is accepted.
     """
-    spend = sum(normalize_effect(effect, tier=tier) for effect in effects if not is_drawback(effect))
+    riders = sum(1 for effect in effects if carries_rider(effect))
+    spend = (
+        sum(normalize_effect(effect, tier=tier) for effect in effects if not is_drawback(effect))
+        + RIDER_SURCHARGE * riders
+    )
     credit = sum(_credit(effect, tier) for effect in effects if is_drawback(effect))
     return max(spend - credit, 0.0)
 

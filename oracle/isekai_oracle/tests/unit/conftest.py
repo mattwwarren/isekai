@@ -9,7 +9,7 @@ from collections.abc import AsyncGenerator, Iterator
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from isekai_oracle.contract import opposition
+from isekai_oracle.contract import opposition, rider
 
 # Import the settings fixtures (they don't require database)
 from isekai_oracle.tests.fixtures.settings import (  # noqa: F401
@@ -42,6 +42,19 @@ def fresh_opposition_table() -> Iterator[None]:
     opposition.opposition_table.cache_clear()
     yield
     opposition.opposition_table.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def fresh_rider_table() -> Iterator[None]:
+    """Clear the cached rider table before and after each test, so a doctored one never reaches a later test.
+
+    RFC 0014 A1, proposal D-RIDERTABLE (not yet in ARCHITECTURE.md). Autouse
+    for the same reason as ``fresh_opposition_table``: the after-clear runs
+    once the real ``load_schema`` is back (``tests/helpers/rider.py`` doctors it).
+    """
+    rider.rider_table.cache_clear()
+    yield
+    rider.rider_table.cache_clear()
 
 
 @pytest.fixture

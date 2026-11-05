@@ -83,25 +83,70 @@ class TestUnmodeledFields:
         assert modeled.unmodeled_fields([make_chain(), make_convert()]) == ()
 
     def test_a_shape_contributes_the_shape_sentinel(self) -> None:
-        """RFC 0012 A7: the sim never sees a shape, so its form names itself, once, sorted with the ``when`` fields."""
-        assert modeled.unmodeled_fields([make_shape()]) == ("shape",)
-        assert modeled.unmodeled_fields([make_shape(), make_shape(verb="soothe")]) == ("shape",)
+        """RFC 0012 A7: the sim never sees a shape, so its form names itself, once, sorted with the ``when`` fields.
+
+        The default shape is heat, so it also carries a rider (RFC 0014 A1); a
+        dark shape has no rider row and names the shape alone.
+        """
+        assert modeled.unmodeled_fields([make_shape()]) == ("rider", "shape")
+        assert modeled.unmodeled_fields([make_shape(), make_shape(verb="soothe")]) == ("rider", "shape")
         assert modeled.unmodeled_fields([make_chain(), make_shape(), make_simple(when=TERRAIN_HEAT)]) == (
+            "rider",
             "shape",
             "terrain",
         )
-        assert modeled.unmodeled_form_names([make_shape(), make_simple()]) == (modeled.SHAPE_UNMODELED,)
+        assert modeled.unmodeled_fields([make_shape(damage_type="dark")]) == ("shape",)
+        assert modeled.unmodeled_form_names([make_shape(), make_simple()]) == (
+            modeled.RIDER_UNMODELED,
+            modeled.SHAPE_UNMODELED,
+        )
         assert modeled.unmodeled_form_names([make_chain(), make_convert(), make_aura(), make_simple()]) == ()
 
     def test_the_unmodeled_names_are_a_closed_set(self) -> None:
-        """The sentinel is a code constant outside the ``when`` fields, so no model-authored string is ever named."""
+        """The sentinels are code constants outside the ``when`` fields, so no model-authored string is ever named."""
         assert modeled.SHAPE_UNMODELED == "shape"
         assert modeled.SHAPE_UNMODELED not in WHEN_CONDITION_FIELDS
-        assert WHEN_CONDITION_FIELDS | {modeled.SHAPE_UNMODELED} == modeled.UNMODELED_NAMES
+        assert modeled.RIDER_UNMODELED == "rider"
+        assert modeled.RIDER_UNMODELED not in WHEN_CONDITION_FIELDS
+        assert WHEN_CONDITION_FIELDS | {modeled.SHAPE_UNMODELED, modeled.RIDER_UNMODELED} == modeled.UNMODELED_NAMES
 
     def test_an_auras_when_counts_but_the_aura_form_does_not(self) -> None:
         assert modeled.unmodeled_fields([make_aura(when=TERRAIN_HEAT)]) == ("terrain",)
         assert modeled.unmodeled_fields([make_aura()]) == ()
+
+
+class TestRiderUnmodeled:
+    """RFC 0014 A1: the sim never models a rider, so an effect carrying one names ``"rider"``."""
+
+    @pytest.mark.parametrize("damage_type", ["heat", "chill", "shock"])
+    def test_a_typed_simple_effect_names_the_rider(self, damage_type: str) -> None:
+        assert modeled.unmodeled_fields([make_simple(damage_type=damage_type)]) == ("rider",)
+
+    @pytest.mark.parametrize(
+        "effect",
+        [make_simple(), make_simple(damage_type="dark"), make_chain(), make_convert(), make_aura()],
+        ids=["untyped", "dark", "chain", "convert", "aura"],
+    )
+    def test_an_effect_without_a_rider_names_nothing(self, effect: Effect) -> None:
+        assert modeled.unmodeled_fields([effect]) == ()
+
+    def test_two_typed_effects_name_the_rider_once(self) -> None:
+        effects: list[Effect] = [make_simple(damage_type="heat"), make_simple(damage_type="chill")]
+
+        assert modeled.unmodeled_fields(effects) == ("rider",)
+
+    def test_the_rider_sorts_beside_an_unmodeled_when(self) -> None:
+        effects: list[Effect] = [make_simple(damage_type="heat"), make_simple(when=TERRAIN_HEAT)]
+
+        assert modeled.unmodeled_fields(effects) == ("rider", "terrain")
+
+    def test_the_when_fields_alone_leave_the_form_names_out(self) -> None:
+        """``unmodeled_when_fields`` is the ``when`` half, which the evaluation's condition count reads."""
+        effects: list[Effect] = [make_shape(), make_simple(damage_type="heat", when=TERRAIN_HEAT)]
+
+        assert modeled.unmodeled_when_fields(effects) == ("terrain",)
+        assert modeled.unmodeled_when_fields([make_simple(damage_type="heat")]) == ()
+        assert modeled.unmodeled_fields(effects) == ("rider", "shape", "terrain")
 
     def test_a_modeled_when_contributes_nothing(self) -> None:
         assert modeled.unmodeled_fields([make_simple(when=HP_LOW), make_simple()]) == ()

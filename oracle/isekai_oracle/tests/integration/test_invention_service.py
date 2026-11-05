@@ -1408,7 +1408,8 @@ class TestBalanceGateRecord:
         [event] = logged_named(records, GATE_EVENT)
         assert logged_extra_fields(event) == GATE_EVENT_FIELDS
         assert event.__dict__["balance_unmodeled"] is True
-        assert logged_list(event, "unmodeled_fields") == ["shape"]
+        # The default shape is heat, so its rider is named beside it (RFC 0014 A1).
+        assert logged_list(event, "unmodeled_fields") == ["rider", "shape"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

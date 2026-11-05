@@ -1550,6 +1550,11 @@ It is a `const` and no document validates against it, so it is pinned by
 changing a row's kind or attribute is a contract change. Retuning a magnitude
 is not.
 
+The oracle prices a typed effect from this table (RFC 0014 A1): it reads only
+the keys, through `oracle/isekai_oracle/contract/rider.py`, so an effect whose
+`damage_type` has a row is charged a flat rider surcharge and flags its balance
+verdict `"rider"`. The magnitudes stay out of the oracle.
+
 **Starting values.** The magnitudes are starting values that E1 retunes, not
 contract. `heat` and `chill` carry `base_delta` 3.0 and `turns` 3, anchored to
 the attribute clamp `ATTR_ADD_MIN` -5.0 and `ATTR_ADD_MAX` 10.0
@@ -1605,8 +1610,9 @@ because a floor document carries the new keys.
 reader takes it from the dev tree. The two pin tests hold that the directory
 holds exactly this one file and that the header keys are the documented ones;
 the game's `test_blow_rider.gd` (B1) drives `BlowRider` through every case. The
-formula's readers are A1 (oracle) and B1 (game); a retune of a magnitude
-regenerates this file in the same change.
+formula's reader is B1 (game); A1 (oracle) reads only the table's keys, never
+this file (`contract/rider.py`). A retune of a magnitude regenerates this file
+in the same change.
 
 ## Hazards and terrain reads (RFC 0012 B10)
 

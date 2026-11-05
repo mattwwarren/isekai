@@ -121,9 +121,10 @@ SIMULATOR_NOTE = (
     "(RFC 0012 proposal D-NET, not yet in ARCHITECTURE.md). Duration is ignored, and chain, convert, aura and "
     "shape effects are never interpreted (a shape also flags the verdict unmodeled). The simulator reads "
     "damage_type only as the tag on a verb.strike.power effect against an enemy with a resist table, and the "
-    "balance check's enemy resists nothing, so a typed effect scores as its untyped twin; typed effects are not "
-    "implemented in the game until B4 #700, so implemented-or-reachable is not measured for types. A shape's "
-    "damage_type is not read by the simulator and is not counted as a typed effect."
+    "balance check's enemy resists nothing, so a typed effect scores as its untyped twin in the fight, but the "
+    "budget prices it a rider surcharge and flags the verdict unmodeled with the name rider (RFC 0014 A1); typed "
+    "effects are not implemented in the game until B4 #700, so implemented-or-reachable is not measured for "
+    "types. A shape's damage_type is not read by the simulator and is not counted as a typed effect."
 )
 TYPED_EFFECTS_NOTE = (
     "A typed row carries at least one effect whose damage_type is a contract type (typed_effect_count above 0). "

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -194,9 +195,25 @@ def test_an_acceptance_is_not_logged(caplog: pytest.LogCaptureFixture) -> None:
     assert [record for record in caplog.records if record.name == CHECK_LOGGER] == []
 
 
-def test_a_typed_skill_gets_its_untyped_twins_verdict() -> None:
-    """RFC 0012 A3: the gate's enemy resists nothing, so a type moves no verdict (R5)."""
+def test_a_typed_skill_gets_its_untyped_twins_verdict_flagged_rider() -> None:
+    """RFC 0012 A3: the gate's enemy resists nothing, so a type moves no rate (R5).
+
+    RFC 0014 A1: the sim never models the rider a typed effect carries, so the
+    verdict is the twin's apart from the two flags, ``unmodeled`` with ``"rider"``.
+    """
     typed, untyped = typed_and_untyped("heat", target="verb.strike.power", op="mul", value=1.1)
+
+    typed_verdict = check.check_balance(make_skill([typed]), crossing(), n=TRIALS)
+    untyped_verdict = check.check_balance(make_skill([untyped]), crossing(), n=TRIALS)
+
+    assert dataclasses.replace(typed_verdict, unmodeled=False, unmodeled_fields=()) == untyped_verdict
+    assert (typed_verdict.unmodeled, typed_verdict.unmodeled_fields) == (True, (modeled.RIDER_UNMODELED,))
+    assert (untyped_verdict.unmodeled, untyped_verdict.unmodeled_fields) == (False, ())
+
+
+def test_a_type_with_no_rider_row_gets_its_untyped_twins_verdict_outright() -> None:
+    """``dark`` has no rider-table row, so nothing flags it (the validator refuses it before the gate anyway)."""
+    typed, untyped = typed_and_untyped("dark", target="verb.strike.power", op="mul", value=1.1)
 
     assert check.check_balance(make_skill([typed]), crossing(), n=TRIALS) == check.check_balance(
         make_skill([untyped]), crossing(), n=TRIALS
@@ -508,7 +525,7 @@ class TestTheUnmodeledFlag:
 
         [record] = [record for record in caplog.records if record.name == CHECK_LOGGER]
         assert record.__dict__["verdict"]["unmodeled"] is True
-        assert record.__dict__["verdict"]["unmodeled_fields"] == ("shape", "terrain")
+        assert record.__dict__["verdict"]["unmodeled_fields"] == ("rider", "shape", "terrain")
 
     def test_a_shape_only_skill_always_passes_and_is_flagged(self) -> None:
         """The sim never sees a shape, so the budget's price is the only gate on its power (RFC 0012 A7)."""
@@ -519,7 +536,8 @@ class TestTheUnmodeledFlag:
 
         assert verdict.code == check.ACCEPTED
         assert verdict.delta == 0.0
-        assert (verdict.unmodeled, verdict.unmodeled_fields) == (True, ("shape",))
+        # The default shape is heat, so it carries a rider too (RFC 0014 A1).
+        assert (verdict.unmodeled, verdict.unmodeled_fields) == (True, ("rider", "shape"))
         assert skill.model_dump() == before
 
     def test_a_shape_beside_an_unmeasured_when_names_both(self) -> None:
@@ -528,8 +546,13 @@ class TestTheUnmodeledFlag:
 
         verdict = check.check_balance(skill, crossing(), n=TRIALS)
 
-        assert (verdict.unmodeled, verdict.unmodeled_fields) == (True, ("shape", "terrain"))
+        assert (verdict.unmodeled, verdict.unmodeled_fields) == (True, ("rider", "shape", "terrain"))
         assert skill.model_dump() == before
+
+    def test_a_shape_with_no_rider_row_names_the_shape_alone(self) -> None:
+        verdict = check.check_balance(make_skill([make_shape(damage_type="dark")]), crossing(), n=TRIALS)
+
+        assert (verdict.unmodeled, verdict.unmodeled_fields) == (True, ("shape",))
 
     def test_a_skill_with_no_shape_is_unchanged(self) -> None:
         verdict = check.check_balance(make_skill([make_simple(), make_aura()]), crossing(), n=TRIALS)
@@ -725,6 +748,9 @@ def test_a_gated_typed_skill_is_never_fought_against_a_resist_table(monkeypatch:
 
     assert len(resists) > 2
     assert all(resist is None for resist in resists)
-    assert check.check_balance(make_skill([typed]), crossing(), n=TRIALS) == check.check_balance(
-        make_skill([untyped]), crossing(), n=TRIALS
-    )
+    typed_verdict = check.check_balance(make_skill([typed]), crossing(), n=TRIALS)
+    untyped_verdict = check.check_balance(make_skill([untyped]), crossing(), n=TRIALS)
+    # The ``when`` is measured here, so only the rider names the typed verdict (RFC 0014 A1).
+    assert dataclasses.replace(typed_verdict, unmodeled=False, unmodeled_fields=()) == untyped_verdict
+    assert (typed_verdict.unmodeled, typed_verdict.unmodeled_fields) == (True, (modeled.RIDER_UNMODELED,))
+    assert (untyped_verdict.unmodeled, untyped_verdict.unmodeled_fields) == (False, ())

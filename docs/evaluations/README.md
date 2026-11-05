@@ -181,7 +181,9 @@ uv run python -m isekai_oracle.invention.evaluation_spend --rows LABEL=ROWS.json
   own form in `effects_by_form`, is never interpreted by balance
   (`balance_effects_form_ignored`), and flags each `balance_tiers` row
   `unmodeled` with the name `"shape"`, so `balance_unmodeled` rises with shape
-  use while the typed rate does not move.
+  use while the typed rate does not move. A typed effect (a `SimpleEffect` or
+  `ShapeEffect` whose `damage_type` has a rider-table row) now also counts
+  toward `balance_unmodeled` and flags the name `"rider"` (RFC 0014 A1).
 - The exporter writes to the git-ignored `oracle/exports/` by default, and
   exports are not committed: they carry play-time model output. `DEFAULT_OUT`
   is ephemeral and untracked in an image (a container's `oracle/exports/` is

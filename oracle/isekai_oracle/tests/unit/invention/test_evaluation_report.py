@@ -411,6 +411,7 @@ class TestTypedEffects:
         assert "#700" in note
         assert "chain, convert, aura and shape effects are never interpreted" in note
         assert "A shape's damage_type is not read by the simulator and is not counted as a typed effect." in note
+        assert "rider" in note
 
 
 def _trait_rows() -> list[dict[str, Any]]:
