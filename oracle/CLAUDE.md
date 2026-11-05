@@ -30,6 +30,11 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   spends `max(f, HOLD_FRACTION_FLOOR)` and credits `f`; an unmeasured one (an
   unmodeled field, any world field, a condition no shipped bot holds) spends
   full and credits nothing. `power_total`/`resolve_budget` require `tier`.
+  An effect that carries a rider (a simple or shape effect whose `damage_type`
+  has a row in `common.json#/$defs/rider`, `contract.rider.carries_rider`) adds
+  a flat `budget.RIDER_SURCHARGE` (0.3, tuning) to the total, once per effect,
+  in a term of its own: no per-effect price, credit or scaling reads the type
+  (RFC 0014 A1, proposal D-RIDERPRICE, not yet in ARCHITECTURE.md).
   This makes `skills` import `balance`; nothing in `balance` imports `skills`
   (`test_modeled` holds it in a fresh interpreter)
 - Balance simulation (`balance/` — modeled, stats, policies, fight, check) —
@@ -39,7 +44,9 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   the five fields its state varies (`balance/modeled.py`); a modeled `when` no
   shipped bot ever holds at the gate tier, and every unmodeled one, is applied
   always and flags the verdict `unmodeled`, and so does a shape effect, which
-  the sim never sees (it names the verdict with the sentinel `"shape"`) —
+  the sim never sees (it names the verdict with the sentinel `"shape"`), and an
+  effect that carries a rider, which the sim never models (the sentinel
+  `"rider"`, `balance.modeled.RIDER_UNMODELED`, RFC 0014 A1) —
   D-NET (ARCHITECTURE.md). The hold fractions are
   cached per process; a sim retune regenerates `EXPECTED_HOLD_FRACTIONS` in
   `tests/unit/skills/test_budget_recorded_fixtures.py`. A landed strike's HP
@@ -743,8 +750,16 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   Its first consumer is the sim's strike (`fight.strike_opposition_multiplier`,
   A2). A test that doctors the table uses `tests/helpers/opposition.py`'s
   `doctored_load_schema` and the `fresh_opposition_table` fixture of
-  `tests/unit/conftest.py` (not autouse; activate it with
-  `pytest.mark.usefixtures`), which clears the cache before and after.
+  `tests/unit/conftest.py` (autouse, so every unit test gets it), which clears
+  the cache before and after.
+- The rider table (RFC 0014 S1, proposal D-RIDERTABLE, not yet in
+  ARCHITECTURE.md) is `common.json#/$defs/rider`, read through
+  `contract/rider.py` (`rider_table()`, cached and validated; `has_rider()`;
+  `carries_rider()`, the one predicate the budget and the balance check share),
+  never restated. The oracle reads only its keys, never the magnitudes in
+  `contract/fixtures/rider_vectors/`. A test that doctors it uses
+  `tests/helpers/rider.py`'s `doctored_rider_schema`; the matching
+  `fresh_rider_table` fixture of `tests/unit/conftest.py` is autouse too.
 
 The world's answer (RFC 0013 A4, #802, proposals D-ANSWER and D-KILLS, not yet
 in ARCHITECTURE.md) is derived at a wipe, with no model call and under neither
@@ -905,7 +920,8 @@ refuses to start. Each overridden verdict logs `invention_balance_gate_recorded`
 once, at WARNING, after the terminal write lands; the event carries
 `balance_unmodeled` and `unmodeled_fields`, the union over both tiers' verdicts
 of the names the sim could not measure: `when` field names, plus the sentinel
-`"shape"` for a shape effect, which the sim never sees (D-NET in
+`"shape"` for a shape effect, which the sim never sees, and `"rider"` for an
+effect that carries a rider, which the sim never models (RFC 0014 A1; D-NET in
 ARCHITECTURE.md). A `record`-granted skill is not
 marked on the `skills` row; the discriminator is `invention_job.status =
 'granted' AND balance_code <> 'balance_accepted'`, and it covers `granted` rows
@@ -1129,7 +1145,10 @@ prompt hash. The flag-on prompt is pinned by
   and no production caller builds one yet: B4 (#700) landed the game's
   reader, not a wiring of a resist table into the sim, so `fight.simulate`,
   and so `check_balance`, still fights an enemy that resists nothing, so a
-  typed skill gets its untyped twin's verdict and no budget or gate moves.
+  typed skill gets its untyped twin's fight. Since RFC 0014 A1 the budget
+  charges `RIDER_SURCHARGE` per typed effect (heat, chill or shock; `dark` and
+  `light` have no rider row), and the verdict is flagged `unmodeled` with the
+  name `"rider"`.
 
 `ISEKAI_SHAPE_EFFECTS` is `false` (default) or `true` (RFC 0012 A7). It gates
 the producer only. Off, the derived skill schema, the invention prompt, the
@@ -1170,7 +1189,10 @@ list appears twice, once per setting, on purpose.
   always passes `check_balance` and the budget's price is the only gate on its
   power. A shape-bearing verdict is flagged `unmodeled` with the code-constant
   sentinel `"shape"` (`balance.modeled.SHAPE_UNMODELED`, never model-authored)
-  beside any `when` field names. With a shape in a skill, that sentinel can now
+  beside any `when` field names; a shape's required `damage_type` is read
+  against the rider table too, so the default heat shape yields
+  `("rider", "shape")` and carries `RIDER_SURCHARGE` (RFC 0014 A1). With a
+  shape in a skill, that sentinel can now
   appear in three existing emissions whose key sets are unchanged:
   `unmodeled_fields` on the `invention_balance_gate_recorded` event (whose
   `balance_unmodeled` is then True), the `balance_rejected` verdict payload
@@ -1188,7 +1210,9 @@ list appears twice, once per setting, on purpose.
   effects `budget.is_drawback` calls a drawback, each validated as an `Effect`
   first; it is `None` when any effect does not validate, and absent on a parse
   failure. `aggregate()["traits"]` reports typed, conditioned, drawback and
-  unmodeled rates over the rows that passed each layer (unlike `typed_effects`,
+  unmodeled rates over the rows that passed each layer (a typed row now counts
+  in the unmodeled trait and rate too, through its `"rider"` flag, RFC 0014 A1;
+  unlike `typed_effects`,
   which is over the rows each layer evaluated), plus `granted_in_play`, a proxy
   stratum for implemented-or-reachable read off a play export's granted final
   attempts, never the balanced stratum and `applicable: false` on a sweep.
