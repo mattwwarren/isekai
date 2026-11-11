@@ -98,20 +98,24 @@ def is_hostile_or_npc(actor: str) -> bool:
     return actor.startswith((ENEMY_ACTOR_PREFIX, NPC_ACTOR_PREFIX))
 
 
-def holds_no_skills(actor: str) -> bool:
-    """True for a hostile body other than the boss: an ``enemy:`` id, a miniboss included.
+def is_non_boss_hostile(actor: str) -> bool:
+    """True for an ``enemy:`` id other than ``enemy:boss``, a miniboss included: a body never owed a grant.
 
-    The grant side of ``invention_withheld_kind``'s allowlist (#869): a body
-    that may not invent holds no skill the link should hand the game. Skills
-    granted to such an id before that gate (ordinary floor hostiles are
-    ``enemy:room:<r>:<s>:<i>``, the same id on every run) stay in Postgres,
-    and an event naming the body used to resend every one, so the game's
-    replicated ledger outgrew one packet and stopped syncing.
+    Only the boss of the hostiles invents (#869), and the game applies a skill
+    only to a player or the boss, so the link has no skill to hand any other
+    hostile. Ordinary floor hostiles are ``enemy:room:<r>:<s>:<i>``, the same id
+    on every run, so a skill row granted to one before that gate would be
+    resent by every event naming it, until the game's ``SkillLedger``
+    synchronizer reported ``Synchronizer delta bigger than MTU``.
 
-    Derived from the allowlist rather than listed again, so a later widening
-    of who may invent (a deeper boss) widens this with it.
+    An exact test, not derived from ``invention_withheld_kind``: that gate also
+    withholds ``npc:``, ``actor:`` and unknown ids, and this one deliberately
+    does not. D-NPC has NPCs accruing proficiency, so whether an NPC's old rows
+    should reach the game is a separate question, left as it was. The
+    ``refresh.skills`` push reads the same rows but only for the bodies a
+    ``hello`` names, which are player bodies, so it needs no filter here.
     """
-    return invention_withheld_kind(actor) in (ACTOR_KIND_ENEMY, ACTOR_KIND_MINIBOSS)
+    return actor.startswith(ENEMY_ACTOR_PREFIX) and actor != BOSS_ACTOR_ID
 
 
 def invention_withheld_kind(actor: str) -> str | None:

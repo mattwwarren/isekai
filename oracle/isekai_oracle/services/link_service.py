@@ -974,8 +974,8 @@ async def undispatched_grants(session: AsyncSession, actors: Iterable[str]) -> l
 
 
 async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispatched: bool) -> list[OwedGrant]:
-    # A body that holds no skills is never owed one, whatever Postgres still has for it.
-    names = sorted(actor for actor in set(actors) if not social.holds_no_skills(actor))
+    # A non-boss hostile is never owed a skill, whatever Postgres still has for it.
+    names = sorted(actor for actor in set(actors) if not social.is_non_boss_hostile(actor))
     owed: list[tuple[str, Skill]] = []
     if names:
         result = await session.execute(
