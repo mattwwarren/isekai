@@ -98,6 +98,26 @@ def is_hostile_or_npc(actor: str) -> bool:
     return actor.startswith((ENEMY_ACTOR_PREFIX, NPC_ACTOR_PREFIX))
 
 
+def is_non_boss_hostile(actor: str) -> bool:
+    """True for an ``enemy:`` id other than ``enemy:boss``, a miniboss included: a body never owed a grant.
+
+    Only the boss of the hostiles invents (#869), and the game applies a skill
+    only to a player or the boss, so the link has no skill to hand any other
+    hostile. Ordinary floor hostiles are ``enemy:room:<r>:<s>:<i>``, the same id
+    on every run, so a skill row granted to one before that gate would be
+    resent by every event naming it, until the game's ``SkillLedger``
+    synchronizer reported ``Synchronizer delta bigger than MTU``.
+
+    An exact test, not derived from ``invention_withheld_kind``: that gate also
+    withholds ``npc:``, ``actor:`` and unknown ids, and this one deliberately
+    does not. D-NPC has NPCs accruing proficiency, so whether an NPC's old rows
+    should reach the game is a separate question, left as it was. The
+    ``refresh.skills`` push reads the same rows but only for the bodies a
+    ``hello`` names, which are player bodies, so it needs no filter here.
+    """
+    return actor.startswith(ENEMY_ACTOR_PREFIX) and actor != BOSS_ACTOR_ID
+
+
 def invention_withheld_kind(actor: str) -> str | None:
     """``None`` when ``actor`` may call the model for a skill; otherwise the kind of id that may not.
 

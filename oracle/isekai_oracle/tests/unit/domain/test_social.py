@@ -215,6 +215,26 @@ class TestBossAndUnidentifiedConstants:
         assert social.UNIDENTIFIED_ACTOR_PREFIX == "actor:"
 
 
+class TestIsNonBossHostile:
+    """An ``enemy:`` id other than exactly ``enemy:boss`` is never owed a grant."""
+
+    @pytest.mark.parametrize(
+        "actor", ["enemy:room:3:2:0", "enemy:miniboss:ev-1", "enemy:boss:2", "enemy:", "enemy:miniboss:"]
+    )
+    def test_a_hostile_other_than_the_boss_is_one(self, actor: str) -> None:
+        assert social.is_non_boss_hostile(actor) is True
+
+    @pytest.mark.parametrize("actor", ["player:1", "player:", "enemy:boss", "npc:persona:1:0", "actor:123", ""])
+    def test_a_player_the_boss_an_npc_or_an_unknown_body_is_not(self, actor: str) -> None:
+        assert social.is_non_boss_hostile(actor) is False
+
+    @pytest.mark.parametrize("actor", ADMITTED_ACTORS)
+    def test_a_body_that_may_invent_is_never_one(self, actor: str) -> None:
+        """A change to who may invent (#869) cannot leave a body that invents refused its own grants."""
+        assert social.invention_withheld_kind(actor) is None
+        assert social.is_non_boss_hostile(actor) is False
+
+
 class TestInventionWithheldKind:
     """The allowlist that fails closed: only ``player:<peer>`` and exactly ``enemy:boss`` may invent (#869)."""
 
