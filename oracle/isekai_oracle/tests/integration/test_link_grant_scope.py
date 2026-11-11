@@ -189,3 +189,32 @@ class TestGrantsAreScopedToTheHostingConnection:
         assert logged_text(line, "actor") == actor_b
         assert logged_text(line, "skill_id") == SKILL_B
         assert set(get_logging_context()) <= set(line.__dict__)
+
+
+class TestAHostileThatMayNotInventIsOwedNothing:
+    """A fodder hostile's pre-#869 skill rows stay in Postgres but never go to the game.
+
+    Ordinary hostiles carry the same ``enemy:room:<r>:<s>:<i>`` id on every run, so a
+    single event naming one resent its whole history and outgrew the game's
+    replicated ledger.
+    """
+
+    FODDER = "enemy:room:6:4:0"
+
+    async def test_neither_resend_reads_a_fodder_hostiles_rows(
+        self, grant_skill: GrantSkillFactory, session: AsyncSession, actor_a: str
+    ) -> None:
+        await grant_skill(self.FODDER, id="skill:fodder-old", motif_id="crowd_intimidate")
+        await grant_skill("enemy:miniboss:ev-1", id="skill:miniboss-old", motif_id="crowd_intimidate")
+        await grant_skill(actor_a, id=SKILL_A, motif_id="crowd_intimidate")
+
+        actors = [self.FODDER, "enemy:miniboss:ev-1", actor_a]
+        for read in (link_service.undelivered_grants, link_service.undispatched_grants):
+            assert [grant.skill.id for grant in await read(session, actors)] == [SKILL_A]
+
+    async def test_the_boss_is_still_owed_its_grants(
+        self, grant_skill: GrantSkillFactory, session: AsyncSession
+    ) -> None:
+        await grant_skill("enemy:boss", id="skill:boss", motif_id="crowd_intimidate")
+
+        assert await _undelivered_ids(session, "enemy:boss") == ["skill:boss"]

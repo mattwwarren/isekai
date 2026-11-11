@@ -98,6 +98,22 @@ def is_hostile_or_npc(actor: str) -> bool:
     return actor.startswith((ENEMY_ACTOR_PREFIX, NPC_ACTOR_PREFIX))
 
 
+def holds_no_skills(actor: str) -> bool:
+    """True for a hostile body other than the boss: an ``enemy:`` id, a miniboss included.
+
+    The grant side of ``invention_withheld_kind``'s allowlist (#869): a body
+    that may not invent holds no skill the link should hand the game. Skills
+    granted to such an id before that gate (ordinary floor hostiles are
+    ``enemy:room:<r>:<s>:<i>``, the same id on every run) stay in Postgres,
+    and an event naming the body used to resend every one, so the game's
+    replicated ledger outgrew one packet and stopped syncing.
+
+    Derived from the allowlist rather than listed again, so a later widening
+    of who may invent (a deeper boss) widens this with it.
+    """
+    return invention_withheld_kind(actor) in (ACTOR_KIND_ENEMY, ACTOR_KIND_MINIBOSS)
+
+
 def invention_withheld_kind(actor: str) -> str | None:
     """``None`` when ``actor`` may call the model for a skill; otherwise the kind of id that may not.
 
