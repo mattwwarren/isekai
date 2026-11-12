@@ -804,7 +804,8 @@ func _downed_option_payable(action: String) -> bool:
 		player.hp_max,
 		player.downed_panel_params,
 		player.can_sacrifice_skill(_downed_skill_id),
-		player.can_sacrifice_scar()
+		player.can_sacrifice_scar(),
+		GameOverFlow.living_downer(player) != null
 	)
 
 
