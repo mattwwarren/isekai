@@ -304,6 +304,7 @@ var _hp_last_seen_percent := 0.0
 @onready var body_component: BodyComponent = $BodyComponent
 @onready var exhaustion_component: ExhaustionComponent = $ExhaustionComponent
 @onready var verb_controller: VerbController = $VerbController
+@onready var verb_momentum_component: VerbMomentumComponent = $VerbMomentumComponent
 @onready var hit_feedback_component: HitFeedbackComponent = $HitFeedbackComponent
 @onready var verb_telegraph_component: VerbTelegraphComponent = $VerbTelegraphComponent
 
@@ -610,6 +611,7 @@ func perception_multiplier() -> float:
 func take_damage(
 	amount: float, killer_id: String = "", blow_verb: String = "", blow_type: String = ""
 ) -> void:
+	verb_momentum_component.note_damage(amount)
 	var hp_before := hp
 	var was_alive := hp_before > 0.0
 	hp = maxf(0.0, hp - amount)
