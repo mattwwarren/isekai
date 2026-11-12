@@ -701,6 +701,46 @@ class TestEveryExitClosesTheTransaction:
 
         assert not session.in_transaction()
 
+    @pytest.mark.asyncio
+    async def test_a_refused_evolve_pick(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        """The evolve branch's early returns (RFC 0015 A4) are exits too: a refusal ends in the ``finally``."""
+        actor = actor_factory()
+
+        await offer_service.resolve_offer_choice(
+            session,
+            offer_id="offer:exit-evolve-refused",
+            skill_id=None,
+            declined=False,
+            entry=offer_service.EntryPick(hosted_actors=frozenset({actor}), evolve_id="skill:never-held"),
+        )
+
+        assert not session.in_transaction()
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_a_successful_evolve_pick(
+        self, session: AsyncSession, actor_factory: Callable[[], str], grant_skill: GrantSkillFactory
+    ) -> None:
+        actor = actor_factory()
+        held = await grant_skill(actor, id="skill:exit-evolve", proficiency=30.0)
+        link_service.mark_offer_ready(
+            "offer:exit-evolve",
+            [],
+            actor=actor,
+            exhausted=False,
+            entries=link_service.OfferEntries(evolve=(held.id,)),
+        )
+
+        await offer_service.resolve_offer_choice(
+            session,
+            offer_id="offer:exit-evolve",
+            skill_id=None,
+            declined=False,
+            entry=offer_service.EntryPick(hosted_actors=frozenset({actor}), evolve_id=held.id),
+        )
+
+        assert not session.in_transaction()
+
 
 class TestStragglerAfterTheDecline:
     """A candidate still inside its model call when the player declines (#141).
