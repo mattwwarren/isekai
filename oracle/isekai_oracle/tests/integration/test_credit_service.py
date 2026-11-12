@@ -49,6 +49,7 @@ from isekai_oracle.domain.vitals import (
 )
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import on_floor_entered
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -1707,6 +1708,50 @@ class TestGetLastSeenFloor:
         await ingest(session, [make_event(actor=actor, ctx=make_ctx(floor=4))])
 
         assert await credit_service.get_last_seen_floor(session, actor) == 4
+
+
+class TestDecayAuditIsExplicit:
+    """The death audit row is keyed by the caller's explicit key, never inferred from a claim (review MUST_FIX)."""
+
+    @pytest.mark.asyncio
+    async def test_a_replay_key_claimed_by_a_non_death_caller_writes_no_decay_audit(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
+        await session.commit()
+        key = f"replay:{actor}:not-a-death"
+
+        claimed = await credit_service._claim_events(session, {key})
+        assert claimed[key] is True
+        await credit_service.decay_vitals_by(session, actor, 15.0)
+        await session.commit()
+
+        rows = await session.execute(
+            select(ActivityLog).where(col(ActivityLog.resource_type) == credit_service.VITAL_DECAY_RESOURCE_TYPE)
+        )
+        assert list(rows.scalars().all()) == []
+
+    @pytest.mark.asyncio
+    async def test_an_explicit_death_key_writes_one_audit_row_per_pool_it_moves(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
+        await session.commit()
+        key = f"replay:{actor}:death"
+
+        await credit_service._claim_events(session, {key})
+        await credit_service.decay_vitals_by(session, actor, 15.0, death_replay_key=key)
+        await session.commit()
+
+        rows = await session.execute(
+            select(ActivityLog).where(col(ActivityLog.resource_type) == credit_service.VITAL_DECAY_RESOURCE_TYPE)
+        )
+        audited = list(rows.scalars().all())
+        assert len(audited) == 1
+        assert audited[0].details["replay_key"] == key
+        assert audited[0].details["kind"] == VitalKind.VITALITY.value
 
 
 class TestDecayVitalsBy:

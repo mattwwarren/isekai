@@ -21,7 +21,6 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -73,7 +72,6 @@ LOGGER = logging.getLogger(__name__)
 
 VITAL_DECAY_RESOURCE_TYPE = "vital_decay"
 VITAL_DECAY_REASON_DEATH = "player_death"
-_death_replay_key: ContextVar[str | None] = ContextVar("death_replay_key", default=None)
 
 
 def _group_by_actor(events: list[Event]) -> dict[str, list[Event]]:
@@ -312,12 +310,6 @@ async def _claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str,
         .returning(col(IngestedEvent.event_id))
     )
     won = set(result.scalars().all())
-    if (
-        len(sorted_ids) == 1
-        and (sorted_ids[0].startswith('["death",') or sorted_ids[0].startswith("replay:"))
-        and sorted_ids[0] in won
-    ):
-        _death_replay_key.set(sorted_ids[0])
     return {event_id: event_id in won for event_id in sorted_ids}
 
 
@@ -875,7 +867,9 @@ def _decay_floored_row(row: VitalCredit, amount: float) -> float:
     return taken
 
 
-async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> dict[VitalKind, float]:
+async def decay_vitals_by(
+    session: AsyncSession, actor: str, amount: float, *, death_replay_key: str | None = None
+) -> dict[VitalKind, float]:
     """Take ``amount`` off each vital pool the actor holds, reporting what was actually taken.
 
     Neither commits nor rolls back: this runs inside ``skill_service``'s decay
@@ -887,9 +881,13 @@ async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> d
     what the caller's log line reports. A kind the actor has never earned reads
     0.0 and gains no row. Body and mana stop at the untrained baseline
     (``_decay_floored_row``); the other kinds may go lower, as before.
+
+    ``death_replay_key`` is passed explicitly by the death path
+    (``skill_service.apply_player_death``). When set, every pool the decay
+    actually moves writes a ``vital_decay`` audit row carrying that key. It is
+    never inferred from the claim, so a ``replay:`` key claimed by any other
+    caller writes no death-audit row.
     """
-    death_replay_key = _death_replay_key.get()
-    _death_replay_key.set(None)
     audit_timestamp = datetime.now(UTC).isoformat() if death_replay_key is not None else None
     rows = await _lock_existing_vital_rows(session, actor)
     taken: dict[VitalKind, float] = {}
