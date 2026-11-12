@@ -133,6 +133,9 @@ func _physics_process(_delta: float) -> void:
 		# wall-clock: presentation — the death beat's pacing, not a decision
 		if game_over._death_armed and Time.get_ticks_msec() >= game_over.death_deadline_ms:
 			game_over.respawn_after_death()
+		# A downer that dies while its victim is already down is neither a downing
+		# nor a spend, so nothing else re-checks the fall-through (D-DEATH).
+		game_over._sweep_downed_without_downer()
 	# The authority decides when a body dies, but each peer owns its own drawing
 	# clock and therefore its own visual cleanup. A replicated hp drop is enough
 	# for a client to discover the corpse; it must not wait for the authority's

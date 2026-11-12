@@ -208,6 +208,9 @@ properties/50/replication_mode = 1
 properties/51/path = NodePath("DownedResultComponent:downed_result")
 properties/51/spawn = true
 properties/51/replication_mode = 2
+properties/52/path = NodePath(".:downed_by")
+properties/52/spawn = true
+properties/52/replication_mode = 2
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")

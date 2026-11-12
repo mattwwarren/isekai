@@ -121,6 +121,11 @@ static func can_afford(option: String, hp_max: float, params: DownedPanelParams)
 ## Always false for let go: it is not paid for, so it can never be the answer
 ## that keeps a panel open (D-DEATH) — `can_afford_any` asks only whether one of
 ## the four paid options is still reachable.
+##
+## Aggress is aimed back at whoever downed the body, so it is also false when
+## `downer_targetable` says nobody is left to hit (RFC 0015 D2). That is the
+## caller's to say, from `GameOverFlow.living_downer`; omitted, it reads true,
+## the answer every caller got before the gate.
 static func can_afford_source(
 	option: String,
 	source: String,
@@ -128,8 +133,11 @@ static func can_afford_source(
 	params: DownedPanelParams,
 	skill_available: bool = false,
 	scar_available: bool = false,
+	downer_targetable: bool = true,
 ) -> bool:
 	if not is_option(option) or option == LET_GO:
+		return false
+	if option == AGGRESS and not downer_targetable:
 		return false
 	match source:
 		ContractLinkChecks.PAID_WITH_DEFAULT:
@@ -148,23 +156,30 @@ static func can_afford_any_source(
 	params: DownedPanelParams,
 	skill_available: bool = false,
 	scar_available: bool = false,
+	downer_targetable: bool = true,
 ) -> bool:
 	for source: String in SOURCES:
-		if can_afford_source(option, source, hp_max, params, skill_available, scar_available):
+		if can_afford_source(
+			option, source, hp_max, params, skill_available, scar_available, downer_targetable
+		):
 			return true
 	return false
 
 
 ## Whether any option is payable by any payer. False is D-DEATH's trigger: the
-## authority never opens a panel with no available answer.
+## authority never opens a panel with no available answer. A body whose downer is
+## gone has lost aggress as an answer, so it can fall through on that alone.
 static func can_afford_any(
 	hp_max: float,
 	params: DownedPanelParams,
 	skill_available: bool = false,
 	scar_available: bool = false,
+	downer_targetable: bool = true,
 ) -> bool:
 	for option: String in OPTIONS:
-		if can_afford_any_source(option, hp_max, params, skill_available, scar_available):
+		if can_afford_any_source(
+			option, hp_max, params, skill_available, scar_available, downer_targetable
+		):
 			return true
 	return false
 

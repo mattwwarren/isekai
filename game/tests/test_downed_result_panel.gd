@@ -45,6 +45,8 @@ func _stamped() -> Dictionary:
 ## fresh body per option: a shared body carries its spent ceiling into the next
 ## downing and changes what the next option can cover.
 func _assert_option_stamps(option: String) -> void:
+	# Aggress is offered only while a living downer remains (#987).
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, Vector2(30.0, 0.0)))
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	_arena.turn_controller.request_downed_action(_player.actor_id, option)
 	var entry := _stamped()
@@ -84,6 +86,7 @@ func test_a_named_skill_payment_stamps_the_skill_name() -> void:
 	var params := _player.downed_panel_params
 	params.aggress_cost = 50.0
 	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 90.0, "Tide Step")
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, Vector2(30.0, 0.0)))
 	TestSupport.down_player(self, _player, 40.0)
 	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress", "skill", "skill:tide")
 	var entry := _stamped()
@@ -93,6 +96,7 @@ func test_a_named_skill_payment_stamps_the_skill_name() -> void:
 
 ## A scar payment stamps the scar payer.
 func test_a_scar_payment_stamps_the_scar() -> void:
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, Vector2(30.0, 0.0)))
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress", "scar")
 	assert_str(str(_stamped().get("paid_with", ""))).is_equal("scar")

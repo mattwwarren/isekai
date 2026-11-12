@@ -661,8 +661,16 @@ func request_downed_action(
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(skill_id)
 	var scar_available := player.can_sacrifice_scar()
+	# Aggress is refused with no living downer to hit (RFC 0015 D2), before the
+	# scar or skill spend below, so a refusal takes no sacrifice and draws no roll.
 	var payable := DownedResolver.can_afford_source(
-		option, paid_with, player.hp_max, params, skill_available, scar_available
+		option,
+		paid_with,
+		player.hp_max,
+		params,
+		skill_available,
+		scar_available,
+		GameOverFlow.living_downer(player) != null
 	)
 	if not payable:
 		return

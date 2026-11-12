@@ -76,6 +76,8 @@ func test_a_players_every_option_spends_and_emits_a_contract_valid_frame() -> vo
 	# later iteration's panel.
 	params.downing_will_cost_base = 0.0
 	params.downing_will_cost_step = 0.0
+	# aggress needs a living downer, which each landed aggress must leave standing
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, _IN_STRIKE_REACH))
 	for option: String in DownedResolver.OPTIONS:
 		if option == DownedResolver.LET_GO:
 			continue
@@ -215,6 +217,7 @@ func test_call_out_ember_spent_at_zero_ceiling_still_spends_but_cannot_stand_the
 ## Same shape as a downed body's refused battle action: the request changes
 ## nothing and reports nothing, and the body is still offered what it can pay.
 func test_an_option_costing_more_than_the_ceiling_is_a_no_op() -> void:
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, _IN_STRIKE_REACH))
 	_player.downed_panel_params.aggress_cost = 50.0
 	TestSupport.down_player(self, _player, 40.0)
 
@@ -391,6 +394,7 @@ func test_the_panel_opens_only_while_downed_and_greys_what_it_cannot_pay() -> vo
 	panel._process(0.0)
 	assert_bool(panel.is_open()).is_false()
 
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, _IN_STRIKE_REACH))
 	_player.downed_panel_params.aggress_cost = 50.0
 	TestSupport.down_player(self, _player, 40.0)
 	panel._process(0.0)
@@ -443,6 +447,7 @@ func test_keyboard_panel_and_touch_reach_the_same_resolver_with_the_same_option(
 	params.struggle_chance = 0.0
 	params.aggress_chance = 0.0
 	params.escape_chance = 0.0
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, _IN_STRIKE_REACH))
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)
@@ -524,6 +529,7 @@ func test_call_out_ember_decrement_replicates_to_every_peer() -> void:
 ## untouched and the frame names the skill that paid and what it paid.
 func test_a_skill_pays_for_an_option_the_ceiling_cannot_cover() -> void:
 	var params := _player.downed_panel_params
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, _IN_STRIKE_REACH))
 	params.aggress_cost = 50.0
 	LedgerSupport.grant_skill(self, _player.actor_id, "skill:tide", 30.0)
 	TestSupport.down_player(self, _player, 40.0)
@@ -574,6 +580,7 @@ func test_the_named_skill_pays_not_the_most_proficient_one() -> void:
 ## Acceptance 2: a scar taken on the panel is the run's scar — the counter goes
 ## up by one and the ceiling takes the existing per-scar cut, floor and all.
 func test_a_scar_pays_for_an_option_and_cuts_the_ceiling_by_the_scar_amount() -> void:
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, _IN_STRIKE_REACH))
 	_player.downed_panel_params.aggress_cost = 50.0
 	TestSupport.down_player(self, _player, 40.0)
 	var scars_before := _arena.run_state.scars
@@ -598,6 +605,7 @@ func test_a_scar_pays_for_an_option_and_cuts_the_ceiling_by_the_scar_amount() ->
 ## low, no proficient skill, the ceiling already at the scar floor — is refused
 ## whichever source the request names, with no spend and no frame.
 func test_an_option_no_source_can_pay_is_refused_on_the_authority() -> void:
+	auto_free(TestSupport.add_enemy_to_arena(_arena, _KILLER_ID, _IN_STRIKE_REACH))
 	_player.downed_panel_params.aggress_cost = 50.0
 	LedgerSupport.grant_skill(self, _player.actor_id, "skill:spent", 0.0)
 	TestSupport.down_player(self, _player, RunState.SCAR_FLOOR_HP)

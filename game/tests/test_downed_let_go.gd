@@ -382,6 +382,7 @@ func test_a_skill_named_hp_max_pays_as_a_skill_not_the_ceiling() -> void:
 	params.aggress_cost = 50.0
 	params.aggress_chance = 0.0
 	_grant("hp_max", 40.0)
+	auto_free(TestSupport.add_enemy_to_arena(_arena, "enemy:downer", Vector2(30.0, 0.0)))
 	TestSupport.down_player(self, _player, 40.0)
 	var panel := _player.screens.downed_panel()
 	panel._process(0.0)

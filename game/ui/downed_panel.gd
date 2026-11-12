@@ -187,6 +187,8 @@ func refresh() -> void:
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(_selected_skill_id)
 	var scar_available := player.can_sacrifice_scar()
+	# Greyed, never hidden, so every number key keeps its option (D-INPUT).
+	var downer_open := GameOverFlow.living_downer(player) != null
 	_status.text = (
 		"DOWNED  •  ceiling %d  •  paying with %s  •  %s"
 		% [
@@ -208,7 +210,13 @@ func refresh() -> void:
 			% [_label_for(option), index + 1, _price_label(cost), _chance_label(option)]
 		)
 		button.disabled = not DownedResolver.can_afford_source(
-			option, _selected_source, player.hp_max, params, skill_available, scar_available
+			option,
+			_selected_source,
+			player.hp_max,
+			params,
+			skill_available,
+			scar_available,
+			downer_open
 		)
 	for entry: Dictionary in _source_entries:
 		var source_button := source_button_for(entry)
