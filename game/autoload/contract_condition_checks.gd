@@ -243,9 +243,10 @@ static func _is_verb_triple(value: Variant, verbs: Array) -> bool:
 static func _is_red_roll(value: Variant) -> bool:
 	var scratch: Array = []
 	if not ContractChecks.shape(
-		value, ["deficit_pct", "chance", "success"], ["backlash_id"], "red", scratch
+		value, ["deficit_pct", "chance", "success"], ["backlash_id", "pool"], "red", scratch
 	):
 		return false
+	ContractChecks.enum_value(value, "pool", ContractLoader.RED_POOLS, "red", scratch)
 	ContractChecks.number(value, "deficit_pct", 0.0, ContractLoader.PCT_MAX, "red", scratch)
 	ContractChecks.number(value, "chance", 0.0, 1.0, "red", scratch)
 	ContractChecks.bool_value(value, "success", "red", scratch)

@@ -52,6 +52,10 @@ const PERSONA_TEXT_MAX_LEN := 400
 ## Where a persona's text came from (RFC 0010). Floor-only, like
 ## `CONVERT_POOLS`, so it is not in common.json and there is nothing to load.
 const PERSONA_SOURCES := ["recorded", "model"]
+## The pool a red roll was rolled against (RFC 0015 S1, proposal D-POOLS). Named
+## in three places that must agree: common.json's red_roll.pool, the oracle's
+## RedPool (contract/common.py), and here. Absent on the wire means mana.
+const RED_POOLS := ["body", "mana"]
 const RUMOR_TEXT_MAX_LEN := 280
 const EDGE_LEN := 2
 ## Restated by value, the same way `contract/decay.py` restates it rather than
@@ -326,7 +330,7 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		"telegraph_tier",
 		"floor",
 	]
-	if not ContractChecks.shape(ctx, required, ["social_break", "red"], where, errors):
+	if not ContractChecks.shape(ctx, required, ["social_break", "red", "body_pct"], where, errors):
 		return
 	# Optional and nullable: only the event that actually broke a will carries
 	# one, and every event written before C4 carries none at all.
@@ -335,6 +339,8 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 	# Mana alone floors at -PCT_MAX rather than 0: spending into the red (D-RED)
 	# leaves the pool below empty, and the size of that hole prices the roll.
 	ContractChecks.number(ctx, "mana_pct", -PCT_MAX, PCT_MAX, where, errors)
+	# Body mirrors mana, optional: absent means the body pool is not reported (RFC 0015 S1).
+	ContractChecks.number(ctx, "body_pct", -PCT_MAX, PCT_MAX, where, errors)
 	ContractChecks.number(ctx, "exhaustion", 0.0, PCT_MAX, where, errors)
 	_validate_red(ctx, where, errors)
 	ContractChecks.number(ctx, "hp_pct", 0.0, PCT_MAX, where, errors)
@@ -358,9 +364,10 @@ func _validate_red(ctx: Dictionary, where: String, errors: Array) -> void:
 	var red: Variant = ctx["red"]
 	var red_where := "%s.red" % where
 	if not ContractChecks.shape(
-		red, ["deficit_pct", "chance", "success"], ["backlash_id"], red_where, errors
+		red, ["deficit_pct", "chance", "success"], ["backlash_id", "pool"], red_where, errors
 	):
 		return
+	ContractChecks.enum_value(red, "pool", RED_POOLS, red_where, errors)
 	ContractChecks.number(red, "deficit_pct", 0.0, PCT_MAX, red_where, errors)
 	ContractChecks.number(red, "chance", 0.0, 1.0, red_where, errors)
 	ContractChecks.bool_value(red, "success", red_where, errors)
