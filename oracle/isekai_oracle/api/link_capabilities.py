@@ -2,7 +2,7 @@
 
 Each side of the link lists on its ``hello`` what it can read
 (``hello.capabilities``): the game ``shape_effect``, ``mined_motif`` and
-``skill_proficiency``, and also ``grant_report``, the oracle ``world_shaped``.
+``skill_proficiency``, and also ``grant_report`` and ``offer_entries``, the oracle ``world_shaped``.
 The oracle puts its own list in the reply ``hello`` only when the game's
 ``hello`` carried the field, so a game from before the field gets
 the hello it always got, and the order "oracle on every instance first, then
@@ -14,8 +14,11 @@ for it: a withheld grant is never recorded as dispatched, so it stays owed in
 Postgres and every later send re-evaluates it -- the next ``hello``'s resend
 included -- while the ack bookkeeping, which walks only dispatched grants, never
 waits on it. A withheld candidate is dropped from its offer; an offer left with
-none goes out exhausted, since the contract ties ``exhausted`` to an empty list
-and the game's canned fallback owns that case.
+no candidate, ``evolve`` or ``fuse`` goes out exhausted, since the contract ties
+``exhausted`` to all three being empty and the game's canned fallback owns that
+case. An offer's ``evolve`` and ``fuse`` (RFC 0015 S4) go only to a game that
+declared ``offer_entries``; the rest are dropped and logged
+(``filter_candidates``), and the oracle never lists the member back.
 
 A grant carrying ``motif``, the document of its mined trigger (#781), goes
 whole only to a game that declared ``mined_motif``. To a game whose ``hello``
@@ -50,16 +53,19 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from isekai_oracle.contract.effect import ShapeEffect
 from isekai_oracle.contract.link_capability import (
     CAPABILITY_GRANT_REPORT,
     CAPABILITY_MINED_MOTIF,
+    CAPABILITY_OFFER_ENTRIES,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_WORLD_SHAPED,
     Capability,
 )
+from isekai_oracle.contract.link_offer import offer_exhausted
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.services.link_service import DEGRADED_MOTIF_STRIPPED, OwedGrant
@@ -77,6 +83,17 @@ GRANT_MOTIF_HELD_SURFACE = "grant_motif_held"
 """A grant carrying a mined document, held because this socket has not sent a ``hello`` yet."""
 SKILL_PROFICIENCY_SURFACE = "skill_proficiency"
 """A skill's proficiency left off a refresh, for a game whose latest ``hello`` did not list ``skill_proficiency``."""
+OFFER_ENTRIES_SURFACE = "offer_entries"
+"""An offer's ``evolve`` or ``fuse`` entry left off, for a game that did not list ``offer_entries``."""
+
+
+class FilteredOffer(NamedTuple):
+    """One offer as this socket's game may read it: what is left of each list and the ``exhausted`` it then carries."""
+
+    candidates: list[Skill]
+    evolve: list[str]
+    fuse: list[tuple[str, str]]
+    exhausted: bool
 
 
 def skill_needs(skill: Skill) -> Capability | None:
@@ -150,14 +167,34 @@ class GameCapabilities:
                 kept.append(grant._replace(motif=None, degraded=DEGRADED_MOTIF_STRIPPED))
         return kept
 
-    def filter_candidates(self, actor: str, candidates: Sequence[Skill]) -> tuple[list[Skill], bool]:
-        """The offer candidates this game can read, in order, and the ``exhausted`` flag they then carry.
+    def filter_candidates(
+        self,
+        actor: str,
+        candidates: Sequence[Skill],
+        *,
+        evolve: Sequence[str] = (),
+        fuse: Sequence[tuple[str, str]] = (),
+    ) -> FilteredOffer:
+        """The offer this game can read, in order, and the ``exhausted`` flag it then carries.
 
-        ``exhausted`` is recomputed from what is left: an offer whose every
-        candidate was withheld goes out as ``([], True)`` rather than not at all.
+        ``exhausted`` is recomputed from what is left (``offer_exhausted``): an
+        offer whose every candidate was withheld goes out exhausted rather than
+        not at all. ``evolve`` and ``fuse`` (RFC 0015 S4) pass whole to a game that
+        listed ``offer_entries`` and are dropped, each logged once per socket,
+        for one that did not; a fuse pair is logged under the composite
+        ``"elder+younger"`` in the log's ``skill_id`` field. An offer left with
+        only entries and no candidates is not exhausted.
         """
         kept = [skill for skill in candidates if self._passes(OFFER_SURFACE, actor, skill)]
-        return kept, not kept
+        if self._reads_offer_entries():
+            evolve_kept, fuse_kept = list(evolve), list(fuse)
+        else:
+            evolve_kept, fuse_kept = [], []
+            for skill_id in evolve:
+                self._log_once(OFFER_ENTRIES_SURFACE, actor, skill_id, CAPABILITY_OFFER_ENTRIES)
+            for elder, younger in fuse:
+                self._log_once(OFFER_ENTRIES_SURFACE, actor, f"{elder}+{younger}", CAPABILITY_OFFER_ENTRIES)
+        return FilteredOffer(kept, evolve_kept, fuse_kept, offer_exhausted(kept, evolve_kept, fuse_kept))
 
     def filter_proficiencies(self, actor: str, entries: Sequence[tuple[str, float]]) -> list[tuple[str, float]]:
         """``actor``'s ``(skill_id, proficiency)`` entries this game can read: all of them, or none (#784).
@@ -179,6 +216,9 @@ class GameCapabilities:
         grants settled by an ack, as before.
         """
         return self._declared is not None and CAPABILITY_GRANT_REPORT in self._declared
+
+    def _reads_offer_entries(self) -> bool:
+        return self._declared is not None and CAPABILITY_OFFER_ENTRIES in self._declared
 
     def _reads_skill_proficiency(self) -> bool:
         return self._declared is not None and CAPABILITY_SKILL_PROFICIENCY in self._declared

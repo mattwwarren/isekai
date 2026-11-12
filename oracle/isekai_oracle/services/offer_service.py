@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, OfferStatusState
+from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, OfferStatusState, offer_exhausted
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
@@ -138,6 +138,7 @@ def _refuses_non_player(actor: str, offer_id: str) -> bool:
     if kind is None:
         return False
     invention_gate.log_withheld_once(invention_gate.SOURCE_OFFER, kind, actor, None)
+    # A refusal carries no entries by construction, so ``exhausted`` is the literal, not ``offer_exhausted``.
     link_service.mark_offer_ready(offer_id, [], actor=actor, exhausted=True)
     return True
 
@@ -434,6 +435,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
         await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates)) if deadline_hit else 0
     )
 
+    exhausted = offer_exhausted(candidates)
     LOGGER.info(
         "offer_collected",
         extra={
@@ -446,10 +448,10 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
             "unfinished": len(unfinished_ids),
             "retired": retired,
             "deadline_hit": deadline_hit,
-            "exhausted": not candidates,
+            "exhausted": exhausted,
         },
     )
-    if not candidates:
+    if exhausted:
         LOGGER.info(
             "offer_exhausted",
             extra={
@@ -462,7 +464,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
         )
     # No await between the two: an offer is never both answered and in flight.
     _FLIGHTS.pop(offer_id, None)
-    link_service.mark_offer_ready(offer_id, candidates, actor=actor, exhausted=not candidates)
+    link_service.mark_offer_ready(offer_id, candidates, actor=actor, exhausted=exhausted)
 
 
 async def _close_unfinished(offer_id: str, actor: str, unfinished_ids: Sequence[UUID], *, delivered: bool) -> int:

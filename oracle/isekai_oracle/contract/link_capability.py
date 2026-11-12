@@ -8,7 +8,10 @@ it, and the oracle sends a ``grant`` or ``offer`` whose skill carries a
 (``api/link_capabilities.py``). A ``grant`` may carry ``motif``, the document of
 a mined trigger, to a game that listed ``mined_motif``. A ``refresh`` may
 carry ``skills``, the proficiency of the skills its ``actor`` holds (#784), to
-a game that listed ``skill_proficiency``.
+a game that listed ``skill_proficiency``. An ``offer`` may carry ``evolve`` and
+``fuse``, an ``offer_choice`` may name ``evolve_id`` or ``fuse_ids`` and a
+``grant`` may carry ``retires`` for a game that listed ``offer_entries``
+(RFC 0015 S4).
 """
 
 from __future__ import annotations
@@ -17,7 +20,9 @@ from typing import Literal, get_args
 
 from pydantic_core import PydanticCustomError
 
-Capability = Literal["shape_effect", "world_shaped", "mined_motif", "skill_proficiency", "grant_report"]
+Capability = Literal[
+    "shape_effect", "world_shaped", "mined_motif", "skill_proficiency", "grant_report", "offer_entries"
+]
 """One thing a side of the link can read, advertised on its ``hello`` (RFC 0012 proposal).
 
 ``shape_effect``: a ``grant`` or ``offer`` whose skill carries a ``shape``; the
@@ -26,7 +31,10 @@ it. ``mined_motif``: a ``grant`` carrying ``motif``, the document of a mined
 trigger; the game lists it. ``skill_proficiency``: a ``refresh`` carrying
 ``skills``; the game lists it. ``grant_report``: the game will send a
 ``grant_report`` for every ``grant`` it is sent (#786); the game lists it, and
-it names what a side sends rather than what it reads. Closed, so a new member
+it names what a side sends rather than what it reads. ``offer_entries``: an
+``offer`` carrying ``evolve`` or ``fuse``, an ``offer_choice`` carrying
+``evolve_id`` or ``fuse_ids`` and a ``grant`` carrying ``retires`` (RFC 0015 S4);
+the game lists it. Closed, so a new member
 is itself a reader-first change.
 """
 CAPABILITIES: tuple[Capability, ...] = get_args(Capability)
@@ -35,6 +43,7 @@ CAPABILITY_WORLD_SHAPED: Capability = "world_shaped"
 CAPABILITY_MINED_MOTIF: Capability = "mined_motif"
 CAPABILITY_SKILL_PROFICIENCY: Capability = "skill_proficiency"
 CAPABILITY_GRANT_REPORT: Capability = "grant_report"
+CAPABILITY_OFFER_ENTRIES: Capability = "offer_entries"
 
 CAPABILITIES_NULL = "capabilities_null"
 """The pydantic error type an explicit ``capabilities: null`` raises."""
@@ -76,7 +85,8 @@ def check_capabilities(value: object) -> object:
     if any(not isinstance(member, str) or member not in CAPABILITIES for member in value):
         raise PydanticCustomError(
             CAPABILITY_UNKNOWN,
-            "capabilities may name only shape_effect, world_shaped, mined_motif, skill_proficiency and grant_report",
+            "capabilities may name only shape_effect, world_shaped, mined_motif, skill_proficiency, grant_report "
+            "and offer_entries",
         )
     if len(set(value)) != len(value):
         raise PydanticCustomError(CAPABILITY_DUPLICATE, "capabilities must not repeat a capability")

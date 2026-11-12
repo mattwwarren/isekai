@@ -406,19 +406,26 @@ class LinkConnection:
         hosts is left where it is for that socket (#613).
 
         A candidate this socket's game cannot read is dropped from the frame
-        (RFC 0012 proposal), and ``exhausted`` follows what is left: an offer
-        with none left still goes out, exhausted, rather than hanging the menu.
+        (RFC 0012 proposal), and so are ``evolve`` and ``fuse`` for a game that
+        did not list ``offer_entries`` (RFC 0015 S4); ``exhausted`` follows what
+        is left: an offer with none left still goes out, exhausted, rather than
+        hanging the menu. An entry list that is empty is left out of the frame,
+        never sent as ``[]`` or null.
         """
         for ready in link_service.take_ready_offers(self.actors):
-            candidates, exhausted = self.capabilities.filter_candidates(ready.actor, ready.candidates)
-            await self.send(
-                "offer",
-                {
-                    "offer_id": ready.offer_id,
-                    "candidates": [skill.model_dump(mode="json", by_alias=True) for skill in candidates],
-                    "exhausted": exhausted,
-                },
+            offer = self.capabilities.filter_candidates(
+                ready.actor, ready.candidates, evolve=ready.evolve, fuse=ready.fuse
             )
+            payload: dict[str, object] = {
+                "offer_id": ready.offer_id,
+                "candidates": [skill.model_dump(mode="json", by_alias=True) for skill in offer.candidates],
+                "exhausted": offer.exhausted,
+            }
+            if offer.evolve:
+                payload["evolve"] = list(offer.evolve)
+            if offer.fuse:
+                payload["fuse"] = [list(pair) for pair in offer.fuse]
+            await self.send("offer", payload)
 
     async def send_offer_statuses(self) -> None:
         """Tell the game where each offer it is still waiting on stands (#687, RFC 0012 A10).

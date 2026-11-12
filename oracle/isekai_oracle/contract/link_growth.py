@@ -28,6 +28,12 @@ the schema states the rule in its description and both validators enforce it.
 
 GRANT_MOTIF_ID_MISMATCH = "grant_motif_id_mismatch"
 """The pydantic error type a ``grant`` raises when its ``motif.id`` is not its ``skill.trigger``."""
+GRANT_RETIRES_SELF = "grant_retires_self"
+"""The pydantic error type a ``grant`` raises when ``retires`` names the granted ``skill.id`` (RFC 0015 S4)."""
+GRANT_RETIRES_DUPLICATE = "grant_retires_duplicate"
+"""The pydantic error type a ``grant`` raises when ``retires`` names one id twice (RFC 0015 S4)."""
+MAX_GRANT_RETIRES = 2
+"""The most skills one grant retires: the two parents of a fusion."""
 
 
 class GrantPayload(ContractModel):
@@ -40,11 +46,35 @@ class GrantPayload(ContractModel):
     mined one, or the game did not list ``mined_motif`` on its ``hello``. Its
     ``id`` equals ``skill.trigger``, which JSON Schema cannot say, so the model
     refuses a mismatch (``GRANT_MOTIF_ID_MISMATCH``).
+
+    ``retires`` (RFC 0015 S4, proposal D-FUSE, not yet in ARCHITECTURE.md) is the
+    skill ids the game removes from ``actor``'s ledger with this grant: the two
+    parents of a fused skill. Optional and never null, one or two unique ids,
+    and never the granted ``skill.id`` itself (``GRANT_RETIRES_SELF``, a
+    cross-field rule the schema cannot say). Sent only to a game that listed
+    ``offer_entries``.
     """
 
     actor: NonEmptyStr
     skill: Skill
     motif: Motif | None = None
+    retires: Annotated[list[NonEmptyStr], Field(min_length=1, max_length=MAX_GRANT_RETIRES)] | None = None
+
+    @field_validator("retires", mode="before")
+    @classmethod
+    def _retires_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "retires must be omitted, not null: absent means the grant retires nothing"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("retires", mode="after")
+    @classmethod
+    def _retires_names_each_skill_once(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise PydanticCustomError(GRANT_RETIRES_DUPLICATE, "retires must not repeat a skill id")
+        return value
 
     @field_validator("motif", mode="before")
     @classmethod
@@ -59,6 +89,8 @@ class GrantPayload(ContractModel):
     def _motif_is_the_trigger(self) -> GrantPayload:
         if self.motif is not None and self.motif.id != self.skill.trigger:
             raise PydanticCustomError(GRANT_MOTIF_ID_MISMATCH, "motif.id must equal skill.trigger")
+        if self.retires is not None and self.skill.id in self.retires:
+            raise PydanticCustomError(GRANT_RETIRES_SELF, "retires must not name the granted skill")
         return self
 
 
