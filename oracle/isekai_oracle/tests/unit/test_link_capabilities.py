@@ -27,14 +27,17 @@ import pytest
 
 from isekai_oracle.api import link_capabilities
 from isekai_oracle.api.link_capabilities import (
+    OFFER_ENTRIES_SURFACE,
     ORACLE_ADVERTISES,
     SKILL_PROFICIENCY_SURFACE,
+    FilteredOffer,
     GameCapabilities,
     skill_needs,
 )
 from isekai_oracle.contract.link_capability import (
     CAPABILITY_GRANT_REPORT,
     CAPABILITY_MINED_MOTIF,
+    CAPABILITY_OFFER_ENTRIES,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_WORLD_SHAPED,
@@ -163,10 +166,10 @@ def test_filter_candidates_drops_the_shape_candidate_and_keeps_the_rest(records:
     capabilities = GameCapabilities(WORLD)
     first, shape, last = _plain_skill("skill:a"), _shape_skill(), _plain_skill("skill:b")
 
-    candidates, exhausted = capabilities.filter_candidates(ACTOR, [first, shape, last])
+    offer = capabilities.filter_candidates(ACTOR, [first, shape, last])
 
-    assert candidates == [first, last]
-    assert exhausted is False
+    assert offer.candidates == [first, last]
+    assert offer.exhausted is False
     withheld = logged_named(records, WITHHELD)
     assert len(withheld) == 1
     assert logged_extra_fields(withheld[0]) == WITHHELD_FIELDS
@@ -178,11 +181,11 @@ def test_filter_candidates_drops_the_shape_candidate_and_keeps_the_rest(records:
 def test_an_offer_whose_every_candidate_is_withheld_is_exhausted() -> None:
     capabilities = GameCapabilities(WORLD)
 
-    assert capabilities.filter_candidates(ACTOR, [_shape_skill()]) == ([], True)
+    assert capabilities.filter_candidates(ACTOR, [_shape_skill()]) == FilteredOffer([], [], [], True)
 
 
 def test_an_empty_offer_stays_exhausted() -> None:
-    assert GameCapabilities(WORLD).filter_candidates(ACTOR, []) == ([], True)
+    assert GameCapabilities(WORLD).filter_candidates(ACTOR, []) == FilteredOffer([], [], [], True)
 
 
 def test_filter_candidates_passes_everything_once_declared() -> None:
@@ -190,7 +193,7 @@ def test_filter_candidates_passes_everything_once_declared() -> None:
     capabilities.declare([CAPABILITY_SHAPE_EFFECT])
     offered = [_plain_skill(), _shape_skill()]
 
-    assert capabilities.filter_candidates(ACTOR, offered) == (offered, False)
+    assert capabilities.filter_candidates(ACTOR, offered) == FilteredOffer(offered, [], [], False)
 
 
 def test_a_withheld_skill_logs_once_per_surface_for_the_socket(records: list[logging.LogRecord]) -> None:
@@ -207,6 +210,72 @@ def test_a_withheld_skill_logs_once_per_surface_for_the_socket(records: list[log
 
     surfaces = [(logged_text(record, "surface"), logged_text(record, "skill_id")) for record in records]
     assert surfaces == [("grant", shape.id), ("offer", shape.id), ("grant", "skill:other")]
+
+
+PAIR = ("skill:elder", "skill:younger")
+
+
+def test_evolve_and_fuse_pass_whole_to_a_game_that_declared_offer_entries(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_OFFER_ENTRIES])
+    offered = [_plain_skill()]
+
+    offer = capabilities.filter_candidates(ACTOR, offered, evolve=["skill:a", "skill:b"], fuse=[PAIR])
+
+    assert offer == FilteredOffer(offered, ["skill:a", "skill:b"], [PAIR], False)
+    assert logged_named(records, WITHHELD) == []
+
+
+@pytest.mark.parametrize("declared", [None, [CAPABILITY_SHAPE_EFFECT]])
+def test_evolve_and_fuse_are_stripped_for_a_game_that_did_not_declare_offer_entries(
+    declared: list[Capability] | None, records: list[logging.LogRecord]
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(declared)
+    offered = [_plain_skill()]
+
+    offer = capabilities.filter_candidates(ACTOR, offered, evolve=["skill:a"], fuse=[PAIR])
+
+    assert offer == FilteredOffer(offered, [], [], False)
+    withheld = logged_named(records, WITHHELD)
+    assert [(logged_text(r, "surface"), logged_text(r, "skill_id")) for r in withheld] == [
+        (OFFER_ENTRIES_SURFACE, "skill:a"),
+        (OFFER_ENTRIES_SURFACE, "skill:elder+skill:younger"),
+    ]
+    assert {logged_text(r, "needs") for r in withheld} == {CAPABILITY_OFFER_ENTRIES}
+    assert logged_extra_fields(withheld[0]) == WITHHELD_FIELDS
+
+
+def test_an_entry_only_offer_to_a_game_without_offer_entries_comes_back_exhausted() -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_SHAPE_EFFECT])
+
+    assert capabilities.filter_candidates(ACTOR, [], evolve=["skill:a"], fuse=[PAIR]) == FilteredOffer(
+        [], [], [], True
+    )
+
+
+def test_an_entry_only_offer_to_a_game_with_offer_entries_is_not_exhausted() -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_OFFER_ENTRIES])
+
+    assert capabilities.filter_candidates(ACTOR, [], fuse=[PAIR]) == FilteredOffer([], [], [PAIR], False)
+    assert capabilities.filter_candidates(ACTOR, [], evolve=["skill:a"]).exhausted is False
+
+
+def test_a_stripped_entry_logs_once_per_socket_and_a_fuse_key_is_stable(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    for _ in range(3):
+        capabilities.filter_candidates(ACTOR, [], evolve=["skill:a"], fuse=[PAIR])
+    capabilities.filter_candidates(ACTOR, [], fuse=[("skill:younger", "skill:elder")])
+
+    keys = [logged_text(record, "skill_id") for record in records]
+    assert keys == ["skill:a", "skill:elder+skill:younger", "skill:younger+skill:elder"]
+
+
+def test_the_oracle_never_lists_offer_entries_back() -> None:
+    assert CAPABILITY_OFFER_ENTRIES not in ORACLE_ADVERTISES
 
 
 def test_two_sockets_keep_their_own_state() -> None:

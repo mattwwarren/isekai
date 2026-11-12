@@ -2278,6 +2278,42 @@ class TestOfferFrames:
         assert closed["type"] == "websocket.close"
         assert closed["code"] == MALFORMED_FRAME_CLOSE_CODE
 
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            {"evolve_id": "skill:riptide"},
+            {"fuse_ids": ["skill:riptide", "skill:answering-cut"]},
+        ],
+        ids=["evolve", "fuse"],
+    )
+    async def test_an_evolve_or_fuse_pick_for_an_offer_that_listed_nothing_grants_nothing(
+        self,
+        open_link: Callable[..., LinkSocket],
+        actor: str,
+        caplog: pytest.LogCaptureFixture,
+        outcome: dict[str, Any],
+    ) -> None:
+        """RFC 0015 S4, R3: the oracle lists nothing yet, so an entry pick is a logged no-op, never an error frame."""
+        frame = {"type": "offer_choice", "seq": 2, "payload": {"offer_id": "offer:link-entry", **outcome}}
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[actor]))
+            assert (await socket.receive_json())["type"] == "hello"
+            with caplog.at_level(logging.INFO, logger=offer_service.LOGGER.name):
+                frames = await reply_to(socket, frame, 3)
+            # The socket survives the refused pick and still answers.
+            after = await reply_to(socket, {"type": "ack", "seq": 4, "payload": {"seq": 1}}, 5)
+
+        assert [reply["type"] for reply in frames] == ["ack"]
+        assert granted_ids(frames) == []
+        assert granted_ids(after) == []
+        refused = [record for record in caplog.records if record.message == "offer_choice_unknown_skill"]
+        assert len(refused) == 1
+        assert logged_text(refused[0], "offer_id") == "offer:link-entry"
+        # Accepted S4 limitation: the refusal log names no pick, because A4 owns the pick-time recompute.
+        assert vars(refused[0])["skill_id"] is None
+
     async def test_an_offer_from_the_game_is_dropped_rather_than_acted_on(
         self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture
     ) -> None:
