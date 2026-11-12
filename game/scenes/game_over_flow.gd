@@ -593,6 +593,7 @@ func _respawn_player_after_death(player: PlayerActor) -> void:
 	player.verb_controller.clear_last_damage_type()
 	player.will = player.will_max
 	player.mana_component.reset()
+	player.body_component.reset()
 	# Death is one of the two things that clear exhaustion (D-EXHAUST); the other
 	# is meditation, which is B5's. A body that came back still carrying the
 	# spiral that killed it would respawn already losing.

@@ -673,7 +673,7 @@ func test_server_owned_state_replicates_to_the_client() -> void:
 ## real authoritative path (VerbController.request_verb on the server actor,
 ## same as the crouch/hp case above) and asserts the client's mirror
 ## converges downward to match.
-func test_a_costed_verb_replicates_mana_to_the_client() -> void:
+func test_a_costed_verb_replicates_body_to_the_client() -> void:
 	var port := await _net.connect_peers()
 	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
 	var peer_id := _net.client_api.get_unique_id()
@@ -681,32 +681,29 @@ func test_a_costed_verb_replicates_mana_to_the_client() -> void:
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 
 	var server_actor: Actor = _net.server_arena.actor_for_peer(peer_id)
-	# Mana is spent only in combat since B4 (D-MANA), so there has to be an
+	# A verb is spent only in combat (D-MANA), so there has to be an
 	# opponent standing there for the spend this case is about to happen at all.
-	var opponent := TestSupport.add_enemy_to_arena(
-		_net.server_arena, "enemy:costed", server_actor.global_position + Vector2(40.0, 0.0)
-	)
+	var opponent: Actor = TestSupport.make_combat_arena(_net.server_arena, server_actor)["enemy"]
 	auto_free(opponent)
-	opponent.set_physics_process(false)
-	var before := server_actor.mana_component.current
+	var before := server_actor.body_component.current
 	server_actor.verb_controller.request_verb("dodge", {})
-	var expected := server_actor.mana_component.current
+	var expected := server_actor.body_component.current
 	(
 		assert_float(expected)
-		. override_failure_message("dodge should have spent mana on the server")
+		. override_failure_message("dodge should have spent body on the server")
 		. is_less(before)
 	)
 
 	var client_actor: Actor = _net.client_arena.actor_for_peer(peer_id)
 	await _net.pump_until(
-		func() -> bool: return is_equal_approx(client_actor.mana_component.current, expected)
+		func() -> bool: return is_equal_approx(client_actor.body_component.current, expected)
 	)
 	(
-		assert_float(client_actor.mana_component.current)
+		assert_float(client_actor.body_component.current)
 		. override_failure_message(
 			(
-				"server holds mana %f, client still reads %f"
-				% [expected, client_actor.mana_component.current]
+				"server holds body %f, client still reads %f"
+				% [expected, client_actor.body_component.current]
 			)
 		)
 		. is_equal_approx(expected, 0.001)

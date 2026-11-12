@@ -151,7 +151,7 @@ func _physics_process(delta: float) -> void:
 	if not _in_combat():
 		return
 	if _actor.blocking:
-		_actor.mana_component.spend(modified_spec(VerbParams.BLOCK).cost * delta)
+		_actor.body_component.spend(modified_spec(VerbParams.BLOCK).cost * delta)
 		if _at_drain_floor():
 			# Set inline rather than through `release_block()`, the same way
 			# sprint's own reversion below is written: this is the drain's own
@@ -161,7 +161,7 @@ func _physics_process(delta: float) -> void:
 	if _actor.movement_component == null:
 		return
 	if _actor.movement_component.mode == MovementComponent.Mode.SPRINT:
-		_actor.mana_component.spend(modified_spec(VerbParams.SPRINT).cost * delta)
+		_actor.body_component.spend(modified_spec(VerbParams.SPRINT).cost * delta)
 		# Rolling for the press is not enough on its own: a sprint that started
 		# on a full pool would otherwise keep running for free once the pool
 		# emptied under it. Same reversion `release_stance("sprint")` performs.
@@ -206,7 +206,7 @@ func _player_break_outlived_its_fight() -> bool:
 ## stance can run into the red exactly as far as a flat-cost verb can spend into
 ## it, and no further.
 func _at_drain_floor() -> bool:
-	return _actor.mana_component.current <= -_actor.mana_component.mana_params.max_mana
+	return _actor.body_component.is_at_floor()
 
 
 ## The only entry point a peer can reach. `call_local` so the listen server's own player
@@ -440,13 +440,13 @@ func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
 ## on a failure. A correct formula rolled in the wrong order desyncs every later
 ## draw in the same resolution even though no single number is wrong.
 func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
-	var mana := _actor.mana_component
+	var pool := _actor.body_component
 	var exhaustion := _actor.exhaustion_component
 	var params := exhaustion.exhaustion_params
 	# Captured before this attempt's own credit: a failure that crosses a
 	# checkpoint must not also trigger it (A5).
 	var before := exhaustion.current
-	var deficit := RedRoll.deficit_pct(mana.current, mana.mana_params.max_mana)
+	var deficit := RedRoll.deficit_pct(pool.current, pool.body_params.max_body)
 
 	var pre := RedRoll.roll_checkpoints_pre(before, params, _red_rng("pre"))
 	var odds := RedRoll.chance(deficit)
@@ -457,7 +457,7 @@ func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 
 	var rolled := RedRoll.attempt(deficit, _red_rng(""), odds)
 	var success: bool = rolled["success"]
-	var record := {"deficit_pct": deficit, "chance": rolled["chance"], "success": success}
+	var record := RedRoll.record(deficit, rolled, success, BodyComponent.POOL)
 
 	var post_rng := _red_rng("post")
 	var post := RedRoll.roll_checkpoints_post(before, params, post_rng, success)
@@ -472,7 +472,7 @@ func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 			# Deliberately does not call `credit_damage` (RFC 0006 A2b) — this is
 			# self-harm, not a landed strike, mirroring `fight._resolve_red_failure`.
 			# If it kills, the attempted `verb` is the killing blow's (RFC 0013 B2).
-			_actor.take_damage(maxf(0.0, -mana.current), _actor.actor_id, verb)
+			_actor.take_damage(maxf(0.0, -pool.current), _actor.actor_id, verb)
 	ctx["red"] = record
 	return success
 
@@ -577,7 +577,7 @@ func resolve_parry(attacker: Actor) -> Dictionary:
 ## requested verb, so neither of these goes through `effective_spec` and the
 ## proficiency layer has to be applied here or not at all.
 func can_afford_parry() -> bool:
-	return _actor.mana_component.can_spend(modified_spec(VerbParams.PARRY).cost)
+	return _actor.body_component.can_spend(modified_spec(VerbParams.PARRY).cost)
 
 
 ## True when this actor's latest decision was the block it is holding (D-WINDOW):
@@ -602,6 +602,7 @@ func build_ctx(target: Actor) -> Dictionary:
 	return {
 		"hp_pct": _actor.hp_percent(),
 		"mana_pct": _actor.mana_component.percent(),
+		"body_pct": _actor.body_component.percent(),
 		"exhaustion": _actor.exhaustion_component.percent(),
 		"target_kind": "none" if target == null else target.disposition_kind(),
 		"target_will_pct": null if target == null else target.will_percent(),
@@ -702,8 +703,8 @@ func _out_of_range(verb: String, spec: VerbSpec, target: Actor) -> bool:
 ## of running.
 func _can_start(verb: String, spec: VerbSpec) -> bool:
 	if verb in DRAINED_WHILE_HELD:
-		return _actor.mana_component.current > 0.0
-	return _actor.mana_component.can_spend(spec.cost)
+		return _actor.body_component.current > 0.0
+	return _actor.body_component.can_spend(spec.cost)
 
 
 ## Edge to edge, not origin to origin: B1's 48px strike range measured between
@@ -732,7 +733,7 @@ func _apply(
 	# per-second drain stops entirely outside a fight.
 	var costed := _in_combat()
 	if costed and not verb in DRAINED_WHILE_HELD:
-		_actor.mana_component.spend(spec.cost)
+		_actor.body_component.spend(spec.cost)
 	# Paid on fire and never refunded, on the same "only if `_apply` is reached
 	# at all" gate the verb's own cost already uses: a skill that fired into a
 	# swing that then missed still fired. Charged even for a held stance, unlike

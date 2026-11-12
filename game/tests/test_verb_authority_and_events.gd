@@ -95,11 +95,11 @@ func test_a_failed_red_roll_still_emits_a_failure() -> void:
 ## deficit yet rolls at a literal certainty, so the verb resolves and the cost
 ## joins the deficit.
 func test_a_successful_red_roll_resolves_the_verb() -> void:
-	_player.mana_component.current = 5.0
+	_player.body_component.current = 5.0
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("success")
 	assert_bool(event["ctx"]["red"]["success"]).is_true()
-	assert_float(_player.mana_component.current).is_less(0.0)
+	assert_float(_player.body_component.current).is_less(0.0)
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
@@ -173,6 +173,7 @@ func _clear_every_gate_condition() -> void:
 	_player.stagger_until_tick = 0
 	_player.cooldowns.clear()
 	_player.mana_component.reset()
+	_player.body_component.reset()
 	_enemy.global_position = Vector2(40.0, 0.0)
 
 
@@ -183,7 +184,7 @@ func _arm_gate_condition(reason: String) -> void:
 		"cooldown":
 			_player.cooldowns["persuade"] = _player.turn_count + 5
 		"mana":
-			_player.mana_component.spend(_player.mana_component.mana_params.max_mana)
+			_player.body_component.spend(_player.body_component.body_params.max_body)
 		"range":
 			_enemy.global_position = Vector2(5000.0, 0.0)
 

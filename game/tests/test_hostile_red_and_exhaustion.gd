@@ -47,8 +47,8 @@ func test_a_hostile_alone_with_other_hostiles_is_not_in_combat() -> void:
 
 
 func test_a_hostile_past_empty_rolls_rather_than_being_refused() -> void:
-	_enemy.mana_component.current = 5.0
-	var before := _enemy.mana_component.current
+	_enemy.body_component.current = 5.0
+	var before := _enemy.body_component.current
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"target": _player, "shape": "swing"}
 	)
@@ -57,7 +57,7 @@ func test_a_hostile_past_empty_rolls_rather_than_being_refused() -> void:
 	assert_bool(red["success"]).is_true()
 	assert_str(event["outcome"]).is_equal("success")
 	(
-		assert_float(_enemy.mana_component.current)
+		assert_float(_enemy.body_component.current)
 		. override_failure_message("a hostile's red success pays the same cost a player's does")
 		. is_less(before)
 	)
@@ -70,7 +70,7 @@ func test_a_hostile_s_failed_roll_credits_its_own_exhaustion() -> void:
 	params.steeper_odds_delta = -1.0
 	params.steeper_odds_floor = 0.0
 	_enemy.exhaustion_component.current = params.steeper_odds_at + 1.0
-	_enemy.mana_component.current = -20.0
+	_enemy.body_component.current = -20.0
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"target": _player, "shape": "swing"}
 	)
@@ -85,7 +85,7 @@ func test_a_hostile_s_failed_roll_credits_its_own_exhaustion() -> void:
 ## RFC 0006 A2b, symmetric-actor coverage: a hostile's landed strike credits its
 ## target's exhaustion the same way a player's does.
 func test_a_hostile_s_landed_strike_credits_its_target_s_exhaustion_too() -> void:
-	_enemy.mana_component.current = 5.0
+	_enemy.body_component.current = 5.0
 	var power: float = _enemy.verb_controller.verb_params.strike.power
 	var hp_max: float = _player.hp_max
 	var params := _player.exhaustion_component.exhaustion_params
@@ -102,11 +102,11 @@ func test_a_hostile_s_landed_strike_credits_its_target_s_exhaustion_too() -> voi
 
 
 func test_a_hostile_s_event_reports_its_own_pools() -> void:
-	_enemy.mana_component.current = -50.0
+	_enemy.body_component.current = -50.0
 	_enemy.exhaustion_component.current = 30.0
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"target": _player, "shape": "swing"}
 	)
-	assert_float(event["ctx"]["mana_pct"]).is_equal_approx(-50.0, 0.001)
+	assert_float(event["ctx"]["body_pct"]).is_equal_approx(-50.0 / 150.0 * 100.0, 0.001)
 	assert_float(event["ctx"]["exhaustion"]).is_equal_approx(30.0, 0.001)
 	assert_array(ContractLoader.validate("event", event)).is_empty()

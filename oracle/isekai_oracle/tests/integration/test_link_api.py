@@ -2996,9 +2996,9 @@ class TestVerbModifierDelivery:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0))
+            await socket.send(damage_frame(1, actor, hp_pct=100.0, t_ticks=0, verb=Verb.DODGE))
             assert (await socket.receive_json())["type"] == "ack"
-            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000))
+            await socket.send(damage_frame(2, actor, hp_pct=60.0, t_ticks=1000, verb=Verb.DODGE))
             frames = [await socket.receive_json(), await socket.receive_json()]
 
         refreshes = refresh_payloads(frames)

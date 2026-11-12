@@ -668,12 +668,12 @@ func test_a_protected_body_drops_out_of_peers_and_nearest_peer_searches() -> voi
 func test_a_protected_bodys_first_verb_pays_mana_under_combat_rules_and_no_verb_is_free() -> void:
 	var enemy := _solo_protected_a()
 	assert_bool(_a.verb_controller.is_in_combat()).is_false()
-	var mana := _a.mana_component.current
+	var mana := _a.body_component.current
 	var cost := _a.verb_controller.modified_spec(VerbParams.STRIKE).cost
 	var event := _a.verb_controller.resolve(VerbParams.STRIKE, {"target": enemy})
 	assert_dict(event).is_not_empty()
 	assert_bool(_a.verb_controller.is_in_combat()).is_true()
-	assert_float(_a.mana_component.current).is_equal_approx(mana - cost, 0.001)
+	assert_float(_a.body_component.current).is_equal_approx(mana - cost, 0.001)
 
 
 func test_a_hostile_near_only_a_protected_body_reads_as_out_of_combat_until_release() -> void:
@@ -742,18 +742,18 @@ func test_no_held_stance_drain_or_out_of_fight_clock_advance_until_release() -> 
 	_solo_protected_a()
 	var turns := _arena.turn_controller
 	_a.blocking = true
-	var mana := _a.mana_component.current
+	var mana := _a.body_component.current
 	_a.verb_controller._physics_process(0.5)
-	assert_float(_a.mana_component.current).is_equal(mana)
+	assert_float(_a.body_component.current).is_equal(mana)
 	_a.verb_controller.resolve("dodge", {})
 	assert_bool(_a.turn_idle_protected).is_false()
 	var tick := turns.current_tick
 	turns.advance_out_of_fight(_a)
 	assert_int(turns.current_tick).is_equal(tick)
 	_a.blocking = true
-	mana = _a.mana_component.current
+	mana = _a.body_component.current
 	_a.verb_controller._physics_process(0.5)
-	assert_float(_a.mana_component.current).is_less(mana)
+	assert_float(_a.body_component.current).is_less(mana)
 	_a.blocking = false
 
 

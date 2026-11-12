@@ -41,9 +41,13 @@ def hello_frame(
 VITALS_FLOOR = 2
 
 
-def damage_frame(seq: int, actor: str, hp_pct: float, t_ticks: int) -> dict[str, Any]:
-    """An event whose only interesting field is the actor's own remaining HP."""
-    ev = make_event(actor=actor, verb=Verb.DODGE, t_ticks=t_ticks, ctx=make_ctx(hp_pct=hp_pct, floor=VITALS_FLOOR))
+def damage_frame(seq: int, actor: str, hp_pct: float, t_ticks: int, *, verb: Verb = Verb.STRIKE) -> dict[str, Any]:
+    """An event whose only interesting field is the actor's own remaining HP.
+
+    A non-dex verb by default: a dex verb also credits a BODY row (RFC 0015 A2),
+    so a dodge needs ``verb=Verb.DODGE`` on purpose.
+    """
+    ev = make_event(actor=actor, verb=verb, t_ticks=t_ticks, ctx=make_ctx(hp_pct=hp_pct, floor=VITALS_FLOOR))
     return {"type": "event", "seq": seq, "payload": ev.model_dump(mode="json", by_alias=True)}
 
 

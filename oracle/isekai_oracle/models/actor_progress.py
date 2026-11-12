@@ -28,6 +28,11 @@ class ActorProgress(SQLModel, table=True):
     """The will reading this actor's most recently credited event reported for
     its target (A2). Resolve is read off the same successive-snapshot shape
     ``last_hp_pct`` is, and ``None`` means no reading has landed yet."""
+    last_mana_pct: float | None = Field(default=None, nullable=True)
+    """The mana reading this actor's most recently credited event reported (RFC 0015 A2).
+
+    Spending is the drop between two readings, as vitality's is for HP, so the
+    first event for an actor only records this. ``None`` means no reading yet."""
     updated_at: datetime = Field(
         sa_type=sa.DateTime(timezone=True),
         sa_column_kwargs={

@@ -419,6 +419,7 @@ func apply_vitals(vitals: Dictionary) -> void:
 	_applied_vitals_hp_bonus = hp_bonus
 	_applied_vitals_will_bonus = will_bonus
 	mana_component.apply_max_mana_bonus(float(vitals[ContractLinkChecks.MANA_MAX_BONUS_FIELD]))
+	body_component.apply_vitals(vitals)
 	calm_bonus = float(vitals.get(ContractLinkChecks.CALM_BONUS_FIELD, 0.0))
 	hp = minf(hp, hp_max)
 	will = minf(will, will_max)

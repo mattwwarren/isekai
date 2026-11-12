@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://actors/player_actor.gd" id="1_nlbyy"]
 [ext_resource type="Script" path="res://actors/movement_component.gd" id="2_b4kdd"]
 [ext_resource type="Script" path="res://actors/mana_component.gd" id="3_7cftg"]
+[ext_resource type="Script" path="res://actors/body_component.gd" id="13_bcmp1"]
+[ext_resource type="Script" path="res://actors/body_bar.gd" id="14_bbar1"]
 [ext_resource type="Script" path="res://actors/exhaustion_component.gd" id="9_exh01"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_kr6up"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc01"]
@@ -20,10 +22,13 @@ size = Vector2(24, 24)
 ; authority, and D-AUTH splits this body two ways — so one synchronizer cannot
 ; carry both halves. The predicted half (position/velocity) flows client ->
 ; server; the server-owned half (hp, will, disposition, owner_peer_id,
-; height_layer, ManaComponent:current and ExhaustionComponent:current —
-; VerbController is the only thing that ever spends, refunds or credits them)
-; flows server -> client. The three maximums those currents are drawn against
-; (hp_max, will_max and ManaComponent:mana_params:max_mana) flow the same way:
+; height_layer, ManaComponent:current, BodyComponent:current and
+; ExhaustionComponent:current — VerbController is the only thing that ever
+; spends, refunds or credits them) flows server -> client. BodyComponent's two
+; properties replicate on change (mode 2) so the always-synced total holds
+; (RFC 0015 B1, C3). The maximums those currents are drawn against
+; (hp_max, will_max, ManaComponent:mana_params:max_mana and
+; BodyComponent:body_params:max_body) flow the same way:
 ; the oracle's grown vitals land on the authority (D-VITALS), and every peer
 ; draws a bar as a share of them. VerbController:verb_modifiers is the third
 ; server-owned, oracle-fed value and rides the same path (D-VERBMOD): the
@@ -211,6 +216,12 @@ properties/51/replication_mode = 2
 properties/52/path = NodePath(".:downed_by")
 properties/52/spawn = true
 properties/52/replication_mode = 2
+properties/53/path = NodePath("BodyComponent:current")
+properties/53/spawn = true
+properties/53/replication_mode = 2
+properties/54/path = NodePath("BodyComponent:body_params:max_body")
+properties/54/spawn = true
+properties/54/replication_mode = 2
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
@@ -294,11 +305,27 @@ mouse_filter = 2
 max_value = 1.0
 show_percentage = false
 
+; The body pool sits at the top of the stack (RFC 0015 B1, D-POOLS): 26x4px with
+; a 2px gap above HpBar, and no existing bar's offsets move.
+[node name="BodyBar" type="ProgressBar" parent="." unique_id=2101440101]
+script = ExtResource("14_bbar1")
+offset_left = -13.0
+offset_top = -41.0
+offset_right = 13.0
+offset_bottom = -37.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
 [node name="MovementComponent" type="Node" parent="." unique_id=483983779]
 script = ExtResource("2_b4kdd")
 
 [node name="ManaComponent" type="Node" parent="." unique_id=1550321911]
 script = ExtResource("3_7cftg")
+
+; The body pool a verb now spends (RFC 0015 B1, proposal D-BODYCOST).
+[node name="BodyComponent" type="Node" parent="." unique_id=2101440102]
+script = ExtResource("13_bcmp1")
 
 ; Invisible on purpose (A1): exhaustion is tracked and replicated, but it gets
 ; no bar of its own this ticket — what it does is read through the effects it

@@ -22,7 +22,8 @@ extends RefCounted
 ##
 ## A4: only `verb.<verb>.*` targets are folded into the spec. Since RFC 0012 B6
 ## an `attr.*` effect, and a `resource.hp.max`, `resource.will.max` or
-## `resource.mana.max` one, with a `{"turns": n}` duration is a timed modifier
+## `resource.mana.max` or `resource.body.max` one, with a `{"turns": n}` duration
+## is a timed modifier
 ## instead (`timed_modifiers`, applied by `StatModifiers`). The same targets with
 ## an `instant` or `while` duration, the two `regen` targets, and the
 ## chain/convert/aura forms stay schema-valid and unapplied. A simple effect's
@@ -127,9 +128,6 @@ static func effective_spec(
 	actor: Actor, verb: String, base_spec: VerbSpec, ctx: Dictionary, world: Dictionary = {}
 ) -> Dictionary:
 	var folded := apply_verb_modifier(base_spec, verb, actor.verb_controller.verb_modifiers)
-	# The verb's real cost once proficiency is in it, captured before the loop
-	# for the gate below.
-	var proficient_cost := folded.cost
 	var fired_skill_ids: Array = []
 	var skill_mana_cost := 0.0
 	var strike_type := ""
@@ -145,13 +143,10 @@ static func effective_spec(
 		if not _trigger_matches(actor, skill):
 			continue
 		var cost := _mana_cost(skill)
-		# Checked against the verb's own cost unmodified *by skills*, not against
-		# one a skill earlier in this loop may already have changed: the question
-		# is "can this actor afford this verb plus this skill", and answering it
-		# against a moving number would make the verdict depend on ledger order.
-		# The verb modifier is already in it, because a trained verb's real cost
-		# is the modified one.
-		if not actor.mana_component.can_spend(proficient_cost + cost):
+		# Mana gates the skill's own `costs.mana` only: the verb's cost is body's
+		# (RFC 0015 B1, proposal D-BODYCOST), so this never double-charges it. A
+		# free skill (cost 0) is never gated off by an empty or negative pool.
+		if cost > 0.0 and not actor.mana_component.can_spend(cost):
 			actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 			actor.last_skill_mana_gate_fail_id = str(skill["id"])
 			continue

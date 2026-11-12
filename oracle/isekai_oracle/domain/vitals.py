@@ -53,22 +53,42 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from isekai_oracle.contract.common import Outcome, Verb
-from isekai_oracle.contract.event import RedRoll
+from isekai_oracle.contract.event import Event, RedRoll
 from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL, ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN
 from isekai_oracle.domain.credit import (
+    DEX_GOVERNING_GROUP,
     DIFFICULTY_MAX,
     DIFFICULTY_MIN,
+    GOVERNING_VERBS,
     PCT_SCALE,
     attribute_means,
+    is_idle,
     outcome_weight,
     proficiency_from_use_count,
+    use_count_delta,
 )
+from isekai_oracle.domain.rounding import round_half_away_from_zero
 
 VITAL_POOL_COEF: float = DIFFICULTY_MAX - DIFFICULTY_MIN
 
 HP_MAX_BONUS_CAP: float = 50.0
 WILL_MAX_BONUS_CAP: float = 50.0
 MANA_MAX_BONUS_CAP: float = 50.0
+BODY_MAX_BONUS_CAP: float = 50.0
+
+UNTRAINED_PROFICIENCY: float = proficiency_from_use_count(0.0)
+"""The proficiency a fresh ``vital_credit`` row starts at, and the floor decay returns a body to.
+
+BODY and MANA are earned above this, not above zero: a body wiped by a death
+lands here, with ``use_count`` 0, and a fresh body reports the same zero figure.
+"""
+
+BODY_CREDIT_SHARE: float = 1.0 / len(GOVERNING_VERBS[DEX_GOVERNING_GROUP])
+"""Share of one dex-governing verb use the BODY accumulator takes.
+
+One accumulator fed by four verbs, so it moves at roughly the pace the old
+four-verb mean did. A placeholder: RFC 0015 defers every starting value to E1.
+"""
 
 CALM_BONUS_CAP: float = 100.0
 """How much exhaustion a maximally calm body clears beyond the base depth (D-CALM).
@@ -160,14 +180,56 @@ def will_max_bonus(resolve_proficiency: float) -> float:
     return _bonus(resolve_proficiency, WILL_MAX_BONUS_CAP)
 
 
-def mana_max_bonus(dex: float) -> float:
-    """Extra maximum mana, read off the derived ``dex`` attribute rather than a stored pool.
+def _earned_bonus(proficiency: float, cap: float) -> float:
+    """A bonus earned above the untrained baseline, so a floored or fresh body reports exactly zero."""
+    clamped = min(proficiency, PCT_SCALE)
+    return _bonus(clamped - UNTRAINED_PROFICIENCY, cap)
 
-    Mana has no credit of its own: D-ATTR grows it through the same dexterity
-    the dodging and sneaking verbs already average into, so this takes
-    ``credit.attribute_means``'s figure and asks nothing new of the ingest path.
+
+def body_max_bonus(body_proficiency: float) -> float:
+    """Extra maximum body, earned by dodging, jumping, sneaking and parrying (D-ATTR, RFC 0015 A2)."""
+    return _earned_bonus(body_proficiency, BODY_MAX_BONUS_CAP)
+
+
+def mana_max_bonus(mana_proficiency: float) -> float:
+    """Extra maximum mana, earned by mana spent in combat and survived (RFC 0015 A2)."""
+    return _earned_bonus(mana_proficiency, MANA_MAX_BONUS_CAP)
+
+
+def body_credit_delta(event: Event) -> float:
+    """Weighted BODY credit one event is worth: its use, shared across the dex verbs.
+
+    Zero for any verb outside ``GOVERNING_VERBS[DEX_GOVERNING_GROUP]``, so a strike or a
+    social verb adds nothing to the body.
     """
-    return _bonus(dex, MANA_MAX_BONUS_CAP)
+    if event.verb not in GOVERNING_VERBS[DEX_GOVERNING_GROUP]:
+        return 0.0
+    return use_count_delta(event) * BODY_CREDIT_SHARE
+
+
+def mana_spend_credit_delta(prior_pct: float, event: Event) -> float:
+    """Weighted MANA credit for the mana this event's reading shows was spent, if the body survived it.
+
+    ``build_ctx`` snapshots ``mana_pct`` before a cost is paid, so the drop
+    between consecutive events N and N+1 is event N's spend. The credit is
+    priced with the reading event N+1's outcome, id and survival gate; that is
+    the accepted approximation of the vitality credit's shape (R6), pinned by
+    tests. Idle events, survival at zero, and refills credit nothing.
+    """
+    if is_idle(event) or event.ctx.hp_pct <= 0.0:
+        return 0.0
+    if prior_pct - event.ctx.mana_pct <= 0.0:
+        return 0.0
+    return vital_credit_delta(prior_pct, event.ctx.mana_pct, event.outcome, require_survival=False)
+
+
+def bonus_step_moved(before: float, after: float) -> bool:
+    """Whether a reported figure crossed a whole point, the displayed-step rule (#784).
+
+    A figure that moves inside one rounded point owes no growth frame: the
+    game shows whole points, so the frame would change nothing the player sees.
+    """
+    return round_half_away_from_zero(before) != round_half_away_from_zero(after)
 
 
 def calm_bonus(calm_proficiency: float) -> float:
@@ -225,9 +287,9 @@ def attribute_on_neutral_scale(proficiency: float) -> float:
     decay visible in the attribute.
 
     Applied where an attribute is *reported* (``full_attribute_profile``). The
-    pools that read ``dex`` through ``attribute_means`` (``mana_max_bonus``) keep
-    reading raw proficiency: their curves are proficiency-shaped, with 0 as
-    "nothing earned".
+    pool bonuses (``body_max_bonus``, ``mana_max_bonus``) read their own
+    ``vital_credit`` rows and keep raw proficiency: their curves are
+    proficiency-shaped, with the untrained baseline as "nothing earned".
     """
     baseline = proficiency_from_use_count(0.0)
     clamped = min(max(proficiency, 0.0), PCT_SCALE)

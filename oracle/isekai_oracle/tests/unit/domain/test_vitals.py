@@ -6,6 +6,7 @@ I/O-free, and ``tests/unit``'s conftest hard-fails a DB fixture.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from itertools import pairwise
 
 import pytest
@@ -23,15 +24,19 @@ from isekai_oracle.domain.credit import (
     proficiency_from_use_count,
 )
 from isekai_oracle.domain.vitals import (
+    BODY_MAX_BONUS_CAP,
     CALM_BONUS_CAP,
     CALM_CREDIT_PER_MEDITATION,
     HP_MAX_BONUS_CAP,
     LUCK_CREDIT_PER_SURVIVED_ROLL,
     MANA_MAX_BONUS_CAP,
+    UNTRAINED_PROFICIENCY,
     VITAL_POOL_COEF,
     VITALS_DECAY_RATE,
     WILL_MAX_BONUS_CAP,
     attribute_on_neutral_scale,
+    body_max_bonus,
+    bonus_step_moved,
     calm_bonus,
     con_from_vitality,
     full_attribute_profile,
@@ -128,7 +133,6 @@ class TestBonusCurves:
     def test_every_bonus_reaches_its_cap_at_full_proficiency(self) -> None:
         assert hp_max_bonus(100.0) == pytest.approx(HP_MAX_BONUS_CAP)
         assert will_max_bonus(100.0) == pytest.approx(WILL_MAX_BONUS_CAP)
-        assert mana_max_bonus(100.0) == pytest.approx(MANA_MAX_BONUS_CAP)
         assert calm_bonus(100.0) == pytest.approx(CALM_BONUS_CAP)
 
     def test_it_is_linear_between_the_ends(self) -> None:
@@ -143,6 +147,39 @@ class TestBonusCurves:
         """The contract's ``vitals`` object is ``minimum: 0``; a clamp here is what keeps it true."""
         assert will_max_bonus(-10.0) == 0.0
         assert calm_bonus(-10.0) == 0.0
+
+
+class TestEarnedBonusCurves:
+    """Body and mana are earned above the untrained baseline, so a floored body reads zero (RFC 0015 A2)."""
+
+    @pytest.mark.parametrize("bonus", [body_max_bonus, mana_max_bonus])
+    def test_fresh_and_floored_both_read_zero(self, bonus: Callable[[float], float]) -> None:
+        assert bonus(proficiency_from_use_count(0.0)) == 0.0
+        assert bonus(UNTRAINED_PROFICIENCY) == 0.0
+        assert bonus(0.0) == 0.0
+
+    @pytest.mark.parametrize(
+        ("bonus", "cap"), [(body_max_bonus, BODY_MAX_BONUS_CAP), (mana_max_bonus, MANA_MAX_BONUS_CAP)]
+    )
+    def test_it_is_linear_above_the_baseline_and_capped_at_the_top(
+        self, bonus: Callable[[float], float], cap: float
+    ) -> None:
+        midpoint = (UNTRAINED_PROFICIENCY + 100.0) / 2
+        assert bonus(midpoint) == pytest.approx(cap * (midpoint - UNTRAINED_PROFICIENCY) / 100.0)
+        assert bonus(140.0) == pytest.approx(cap * (100.0 - UNTRAINED_PROFICIENCY) / 100.0)
+
+    def test_a_negative_input_cannot_go_below_zero(self) -> None:
+        assert body_max_bonus(-10.0) == 0.0
+        assert mana_max_bonus(-10.0) == 0.0
+
+
+class TestBonusStepMoved:
+    @pytest.mark.parametrize(
+        ("before", "after", "moved"),
+        [(0.499, 0.501, True), (0.51, 0.99, False), (1.49, 1.5, True), (5.0, 5.0, False), (2.0, 1.4, True)],
+    )
+    def test_a_whole_point_crossing_is_a_step(self, before: float, after: float, moved: bool) -> None:
+        assert bonus_step_moved(before, after) is moved
 
 
 class TestCalmCurve:

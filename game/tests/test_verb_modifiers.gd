@@ -212,9 +212,9 @@ func test_realtime_resolve_reads_the_modified_cooldown_and_cost() -> void:
 		. is_equal(1)
 	)
 	(
-		assert_float(_player.mana_component.current)
+		assert_float(_player.body_component.current)
 		. override_failure_message("the press is charged the modified cost")
-		. is_equal_approx(100.0 - (TestSupport.BASE_DODGE_COST - 5.0), 0.5)
+		. is_equal_approx(150.0 - (TestSupport.BASE_DODGE_COST - 5.0), 0.5)
 	)
 
 
@@ -233,9 +233,9 @@ func test_turn_based_resolve_reads_the_modified_cooldown_and_cost() -> void:
 		. is_equal(1)
 	)
 	(
-		assert_float(_player.mana_component.current)
+		assert_float(_player.body_component.current)
 		. override_failure_message("the turn-based press is charged the modified cost too")
-		. is_equal_approx(100.0 - (TestSupport.BASE_DODGE_COST - 5.0), 0.5)
+		. is_equal_approx(150.0 - (TestSupport.BASE_DODGE_COST - 5.0), 0.5)
 	)
 
 
@@ -258,7 +258,7 @@ func test_turn_based_reach_reads_the_modified_range() -> void:
 func test_hostile_resolve_reads_its_own_empty_layer() -> void:
 	_arena_battle()
 	_player.verb_controller.apply_verb_modifiers({"strike": {"power": 40.0, "cooldown_turns": 5.0}})
-	_opponent.mana_component.reset()
+	_opponent.body_component.reset()
 	var hp_before := _player.hp
 
 	var event := _opponent.verb_controller.resolve("strike", {"target": _player})
@@ -283,7 +283,7 @@ func test_a_two_turn_cooldown_refuses_the_next_turn_and_accepts_the_one_after() 
 	_player.verb_controller.verb_params.strike.cooldown_turns = 2
 	var outcomes: Array[String] = []
 	for _turn in 3:
-		_player.mana_component.reset()
+		_player.body_component.reset()
 		var event := _player.verb_controller.resolve("strike", {"target": _opponent})
 		outcomes.append(str(event["outcome"]))
 
@@ -300,7 +300,7 @@ func test_a_two_turn_cooldown_refuses_the_next_turn_and_accepts_the_one_after() 
 ## third strike through.
 func test_a_refused_verb_still_spends_the_bodys_turn() -> void:
 	_player.verb_controller.verb_params.strike.cooldown_turns = 2
-	_player.mana_component.reset()
+	_player.body_component.reset()
 	_player.verb_controller.resolve("strike", {"target": _opponent})
 	var before := _player.turn_count
 

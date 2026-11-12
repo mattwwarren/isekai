@@ -11,8 +11,8 @@ extends Node
 ## the whole claim this loop tests is that the oracle notices a *pattern*, not a
 ## count.
 ##
-## Deliberately plays *well* rather than panic-rolling. A roll costs 22 mana
-## against a 100 pool that never refills on its own (D-MANA), so a bot that
+## Deliberately plays *well* rather than panic-rolling. A roll costs 22 body
+## against a 150 pool that refills only out of combat (D-MANA, D-BODYCOST), so a bot that
 ## spammed the roll would spend the run in the red and dead
 ## from the swings it failed to cover. One roll, timed at the swing, then the
 ## strike — which is both the surviving line and the one that reads as play.
@@ -136,7 +136,7 @@ func choose_move(enemy: EnemySquare = null) -> String:
 
 
 ## Whether the square's blow is about to land on this body, which is the one
-## moment a roll is worth its 22 mana.
+## moment a roll is worth its 22 body.
 func swing_is_imminent(enemy: EnemySquare = null) -> bool:
 	var target := enemy
 	if target == null:
@@ -183,10 +183,10 @@ func _cost(verb: String) -> float:
 	return 0.0 if spec == null else spec.cost
 
 
-## `reserve` is mana the bot refuses to spend on this verb — what it is
+## `reserve` is body the bot refuses to spend on this verb — what it is
 ## keeping back for another one.
 func _can_afford(verb: String, reserve: float = 0.0) -> bool:
-	return actor.mana_component.can_spend(_cost(verb) + reserve)
+	return actor.body_component.can_spend(_cost(verb) + reserve)
 
 
 func _axes_are_tied(toward: Vector2) -> bool:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -25,7 +26,6 @@ from isekai_oracle.contract.link_report import MeditatePayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.domain.credit import (
-    attribute_means,
     base_curve_modifiers,
     difficulty_weight,
     proficiency_from_use_count,
@@ -34,18 +34,23 @@ from isekai_oracle.domain.credit import (
     verb_modifier_delta,
 )
 from isekai_oracle.domain.vitals import (
+    BODY_MAX_BONUS_CAP,
     CALM_CREDIT_PER_MEDITATION,
     LUCK_CREDIT_PER_SURVIVED_ROLL,
+    UNTRAINED_PROFICIENCY,
     attribute_on_neutral_scale,
+    body_credit_delta,
+    body_max_bonus,
     calm_bonus,
     con_from_vitality,
     hp_max_bonus,
-    mana_max_bonus,
+    mana_spend_credit_delta,
     vital_credit_delta,
     vitals_decay_amount,
 )
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.service import on_floor_entered
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
@@ -935,8 +940,8 @@ class TestIngestCreditsVitality:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
 
@@ -1494,15 +1499,16 @@ class TestGetVitals:
         assert await credit_service.get_vitals(session, actor_factory()) is None
 
     @pytest.mark.asyncio
-    async def test_it_maps_vitality_resolve_and_dex_onto_the_three_pools(
+    async def test_it_maps_vitality_and_resolve_onto_their_pools(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
+        """A strike grows vitality, not body: the dex verbs alone grow the body pool (RFC 0015 A2)."""
         actor = actor_factory()
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
 
@@ -1513,8 +1519,8 @@ class TestGetVitals:
         assert vitality is not None
         assert vitals.hp_max_bonus == pytest.approx(hp_max_bonus(vitality.proficiency))
         assert vitals.will_max_bonus == 0.0
-        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
-        assert vitals.mana_max_bonus == pytest.approx(mana_max_bonus(dex))
+        assert vitals.mana_max_bonus == 0.0
+        assert vitals.body_max_bonus is None
 
     @pytest.mark.asyncio
     async def test_an_actor_without_calm_emits_no_calm_key_at_all(
@@ -1525,8 +1531,8 @@ class TestGetVitals:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
 
@@ -1560,17 +1566,19 @@ class TestGetVitals:
     async def test_calm_does_not_open_the_pool_gate_for_an_actor_with_verbs(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """A dodge credits a verb but no vital row, so its dex bonus still waits on a real pool."""
+        """A dodge grows the body row, which opens the gate; a meditation alone never does, and adds no mana."""
         actor = actor_factory()
         await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
 
         vitals = await credit_service.get_vitals(session, actor)
 
-        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
-        assert mana_max_bonus(dex) > 0.0
         assert vitals is not None
+        assert vitals.body_max_bonus is not None
+        assert vitals.body_max_bonus > 0.0
         assert vitals.mana_max_bonus == 0.0
+        assert vitals.hp_max_bonus == 0.0
+        assert vitals.will_max_bonus == 0.0
 
     @pytest.mark.asyncio
     async def test_a_real_vital_row_reports_exactly_what_it_did_before_plus_calm(
@@ -1580,8 +1588,9 @@ class TestGetVitals:
         await ingest(
             session,
             [
-                make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
-                make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0)),
+                make_event(actor=actor, verb=Verb.STRIKE, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0)),
+                make_event(actor=actor, verb=Verb.DODGE, t_ticks=3000, ctx=make_ctx(hp_pct=60.0, floor=0)),
             ],
         )
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
@@ -1592,8 +1601,10 @@ class TestGetVitals:
         vitality = await _vital_row(session, actor, VitalKind.VITALITY)
         assert vitality is not None
         assert vitals.hp_max_bonus == pytest.approx(hp_max_bonus(vitality.proficiency))
-        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
-        assert vitals.mana_max_bonus == pytest.approx(mana_max_bonus(dex))
+        body = await _vital_row(session, actor, VitalKind.BODY)
+        assert body is not None
+        assert vitals.body_max_bonus == pytest.approx(body_max_bonus(body.proficiency))
+        assert vitals.mana_max_bonus == 0.0
         assert vitals.calm_bonus is not None
 
     @pytest.mark.asyncio
@@ -1603,7 +1614,7 @@ class TestGetVitals:
         """S1 reads 0.0 and absent alike as the base depth; the row is what decides which is sent."""
         actor = actor_factory()
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
-        await credit_service.decay_vitals_by(session, actor, 500.0)
+        await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:calm")
         await session.commit()
 
         vitals = await credit_service.get_vitals(session, actor)
@@ -1612,6 +1623,22 @@ class TestGetVitals:
         assert vitals.calm_bonus == 0.0
         assert vitals.hp_max_bonus == 0.0
         assert vitals.will_max_bonus == 0.0
+        assert vitals.mana_max_bonus == 0.0
+
+    @pytest.mark.asyncio
+    async def test_a_fully_decayed_body_row_reports_an_explicit_zero(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """A death floors the body at the untrained baseline; the row still sends a zero figure (RFC 0015 A2)."""
+        actor = actor_factory()
+        await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
+        await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:body")
+        await session.commit()
+
+        vitals = await credit_service.get_vitals(session, actor)
+
+        assert vitals is not None
+        assert vitals.body_max_bonus == 0.0
         assert vitals.mana_max_bonus == 0.0
 
 
@@ -1684,12 +1711,54 @@ class TestGetLastSeenFloor:
         assert await credit_service.get_last_seen_floor(session, actor) == 4
 
 
+class TestDecayAuditIsExplicit:
+    """Vital decay requires an explicit audit key at its mutation boundary."""
+
+    @pytest.mark.asyncio
+    async def test_omitting_audit_context_cannot_persist_decay(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
+        await session.commit()
+
+        decay_without_audit = cast(Any, credit_service.decay_vitals_by)
+        with pytest.raises(TypeError):
+            await decay_without_audit(session, actor, 15.0)
+
+        row = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert row is not None
+        assert row.proficiency == 40.0
+
+    @pytest.mark.asyncio
+    async def test_an_explicit_death_key_writes_one_audit_row_per_pool_it_moves(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
+        await session.commit()
+        key = f"replay:{actor}:death"
+
+        await credit_service._claim_events(session, {key})
+        await credit_service.decay_vitals_by(session, actor, 15.0, death_replay_key=key)
+        await session.commit()
+
+        rows = await session.execute(
+            select(ActivityLog).where(col(ActivityLog.resource_type) == credit_service.VITAL_DECAY_RESOURCE_TYPE)
+        )
+        audited = list(rows.scalars().all())
+        assert len(audited) == 1
+        assert audited[0].details["replay_key"] == key
+        assert audited[0].details["kind"] == VitalKind.VITALITY.value
+
+
 class TestDecayVitalsBy:
     @pytest.mark.asyncio
     async def test_an_actor_with_no_rows_decays_nothing(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        decayed = await credit_service.decay_vitals_by(session, actor_factory(), 10.0)
+        actor = actor_factory()
+        decayed = await credit_service.decay_vitals_by(session, actor, 10.0, death_replay_key=f"test:{actor}:empty")
 
         assert decayed == dict.fromkeys(VitalKind, 0.0)
 
@@ -1701,7 +1770,7 @@ class TestDecayVitalsBy:
         session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
         await session.commit()
 
-        decayed = await credit_service.decay_vitals_by(session, actor, 15.0)
+        decayed = await credit_service.decay_vitals_by(session, actor, 15.0, death_replay_key=f"test:{actor}:vitality")
         await session.commit()
 
         assert decayed[VitalKind.VITALITY] == pytest.approx(15.0)
@@ -1719,7 +1788,7 @@ class TestDecayVitalsBy:
         session.add(VitalCredit(actor=actor, kind=VitalKind.RESOLVE, use_count=0.0, proficiency=5.0))
         await session.commit()
 
-        decayed = await credit_service.decay_vitals_by(session, actor, 20.0)
+        decayed = await credit_service.decay_vitals_by(session, actor, 20.0, death_replay_key=f"test:{actor}:resolve")
         await session.commit()
 
         assert decayed[VitalKind.RESOLVE] == pytest.approx(5.0)
@@ -1734,7 +1803,7 @@ class TestDecayVitalsBy:
         """Decay must not mint the very row ``get_vitals`` uses to decide there is growth to send."""
         actor = actor_factory()
 
-        await credit_service.decay_vitals_by(session, actor, 10.0)
+        await credit_service.decay_vitals_by(session, actor, 10.0, death_replay_key=f"test:{actor}:none")
         await session.commit()
 
         assert await _vital_row(session, actor, VitalKind.VITALITY) is None
@@ -1750,7 +1819,7 @@ class TestDecayVitalsBy:
         await session.commit()
         amount = vitals_decay_amount(20.0)
 
-        decayed = await credit_service.decay_vitals_by(session, actor, amount)
+        decayed = await credit_service.decay_vitals_by(session, actor, amount, death_replay_key=f"test:{actor}:calm")
         await session.commit()
 
         assert decayed[VitalKind.CALM] == pytest.approx(amount)
@@ -1954,3 +2023,91 @@ class TestGetAttributes:
 
         assert sorted(profile) == sorted(ATTRIBUTES)
         assert all(value == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE) for value in profile.values())
+
+
+class TestGrownPools:
+    """RFC 0015 A2: body grows by dex-governing verbs, mana by mana spent and survived; decay floors both."""
+
+    @pytest.mark.asyncio
+    async def test_dex_verbs_grow_the_body_and_a_strike_does_not(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        dodge = make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))
+        strike = make_event(actor=actor, verb=Verb.STRIKE, t_ticks=2000, ctx=make_ctx(floor=0))
+        await ingest(session, [dodge, strike])
+
+        body = await _vital_row(session, actor, VitalKind.BODY)
+        assert body is not None
+        assert body.use_count == pytest.approx(body_credit_delta(dodge))
+        vitals = await credit_service.get_vitals(session, actor)
+        assert vitals is not None
+        assert vitals.body_max_bonus == pytest.approx(body_max_bonus(body.proficiency))
+        assert vitals.body_max_bonus is not None
+        assert vitals.body_max_bonus > 0.0
+
+    @pytest.mark.asyncio
+    async def test_mana_spent_and_survived_grows_the_mana_pool_after_a_first_reading(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        first = make_event(actor=actor, verb=Verb.STRIKE, t_ticks=1000, ctx=make_ctx(mana_pct=70.0, floor=0))
+        spend = make_event(
+            actor=actor, verb=Verb.STRIKE, t_ticks=2000, ctx=make_ctx(mana_pct=40.0, hp_pct=100.0, floor=0)
+        )
+        await ingest(session, [first, spend])
+
+        mana = await _vital_row(session, actor, VitalKind.MANA)
+        assert mana is not None
+        assert mana.use_count == pytest.approx(mana_spend_credit_delta(70.0, spend))
+        vitals = await credit_service.get_vitals(session, actor)
+        assert vitals is not None
+        assert vitals.mana_max_bonus > 0.0
+        assert vitals.body_max_bonus is None
+
+    @pytest.mark.asyncio
+    async def test_a_fresh_dodge_crosses_no_whole_point_and_owes_no_frame(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        _, credited = await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, ctx=make_ctx(floor=0))])
+
+        assert await _vital_row(session, actor, VitalKind.BODY) is not None
+        assert credited == set()
+
+    @pytest.mark.asyncio
+    async def test_a_body_just_under_a_step_owes_a_frame_when_a_dodge_crosses_it(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _seed_vitals(session, actor, _proficiency_at_bonus(0.499), kinds=(VitalKind.BODY,))
+
+        _, credited = await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, ctx=make_ctx(floor=0))])
+
+        assert credited == {actor}
+
+    @pytest.mark.asyncio
+    async def test_a_death_floors_the_body_at_the_untrained_baseline(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _seed_vitals(session, actor, 40.0, kinds=(VitalKind.BODY, VitalKind.MANA))
+
+        taken = await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:floor")
+        await session.commit()
+
+        assert taken[VitalKind.BODY] == pytest.approx(40.0 - UNTRAINED_PROFICIENCY)
+        for kind in (VitalKind.BODY, VitalKind.MANA):
+            row = await _vital_row(session, actor, kind)
+            assert row is not None
+            assert row.proficiency == pytest.approx(UNTRAINED_PROFICIENCY)
+            assert row.use_count == 0.0
+        vitals = await credit_service.get_vitals(session, actor)
+        assert vitals is not None
+        assert vitals.body_max_bonus == 0.0
+        assert vitals.mana_max_bonus == 0.0
+
+
+def _proficiency_at_bonus(figure: float) -> float:
+    """The proficiency whose earned body figure is ``figure``, by inverting the linear part of the curve."""
+    return UNTRAINED_PROFICIENCY + figure * 100.0 / BODY_MAX_BONUS_CAP

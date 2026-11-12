@@ -100,7 +100,7 @@ func test_steeper_odds_subtracts_its_penalty_from_this_attempt() -> void:
 func test_steeper_odds_clamps_at_its_floor_rather_than_bottoming_out() -> void:
 	_params.steeper_odds_delta = -0.2
 	_player.exhaustion_component.current = _params.steeper_odds_at + 1.0
-	_player.mana_component.current = -_player.mana_component.mana_params.max_mana
+	_player.body_component.current = -_player.body_component.body_params.max_body
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	(
 		assert_float(event["ctx"]["red"]["chance"])
@@ -129,7 +129,7 @@ func test_bodily_harm_deals_the_accumulated_deficit_not_the_verb_s_cost() -> voi
 		. is_true()
 	)
 	_arm_failure(_params.bodily_harm_at + 1.0)
-	_player.mana_component.current = -20.0
+	_player.body_component.current = -20.0
 	var hp_before := _player.hp
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("fail")
@@ -145,7 +145,7 @@ func test_bodily_harm_deals_the_accumulated_deficit_not_the_verb_s_cost() -> voi
 ## is rolled against the value from before this same failure's own credit.
 func test_a_checkpoint_crossing_failure_cannot_trigger_bodily_harm() -> void:
 	_arm_failure(_params.bodily_harm_at - 1.0)
-	_player.mana_component.current = -20.0
+	_player.body_component.current = -20.0
 	var hp_before := _player.hp
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_array(ContractLoader.validate("event", event)).is_empty()
@@ -165,7 +165,7 @@ func test_a_checkpoint_crossing_failure_cannot_trigger_bodily_harm() -> void:
 
 func test_the_next_failure_past_the_checkpoint_does_fire() -> void:
 	_arm_failure(_params.bodily_harm_at + 1.0)
-	_player.mana_component.current = -20.0
+	_player.body_component.current = -20.0
 	var hp_before := _player.hp
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_float(_player.hp).is_equal_approx(hp_before - 20.0, 0.001)
@@ -207,7 +207,7 @@ func test_a_dark_energy_surge_can_backfire_instead() -> void:
 func test_a_failed_roll_never_surges() -> void:
 	_params.dark_energy_backfire_chance = 1.0
 	_arm_failure(_params.dark_energy_at + 1.0)
-	_player.mana_component.current = -20.0
+	_player.body_component.current = -20.0
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("fail")
 	assert_str(_player.active_backlash_op).is_empty()
@@ -252,7 +252,7 @@ func test_a_dodged_strike_credits_no_exhaustion_from_damage() -> void:
 ## which moves HP on bodily harm without ever calling `_credit_damage_exhaustion`.
 func test_bodily_harms_self_damage_does_not_also_credit_the_damage_channel() -> void:
 	_arm_failure(_params.bodily_harm_at + 1.0)
-	_player.mana_component.current = -20.0
+	_player.body_component.current = -20.0
 	var before := _params.bodily_harm_at + 1.0 + _params.gain_per_failure
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("fail")
@@ -269,7 +269,7 @@ func test_bodily_harms_self_damage_does_not_also_credit_the_damage_channel() -> 
 ## the verb that was attempted, untyped and self-inflicted. 20 deficit into 5 HP.
 func test_a_lethal_bodily_harm_backlash_reports_the_attempted_verb() -> void:
 	_arm_failure(_params.bodily_harm_at + 1.0)
-	_player.mana_component.current = -20.0
+	_player.body_component.current = -20.0
 	_player.hp = 5.0
 
 	var event: Dictionary = _player.verb_controller.resolve(VerbParams.DODGE, {})
@@ -290,7 +290,7 @@ func test_a_lethal_bodily_harm_backlash_reports_the_attempted_verb() -> void:
 ## the roll a certainty.
 func _arm_success(exhaustion: float) -> void:
 	_player.exhaustion_component.current = exhaustion
-	_player.mana_component.current = 5.0
+	_player.body_component.current = 5.0
 	_player.cooldowns.clear()
 
 

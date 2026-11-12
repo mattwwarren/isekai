@@ -320,6 +320,7 @@ func _restore(player: PlayerActor, hp := true, mana := true, will := false) -> v
 		player.hp = player.hp_max
 	if mana:
 		player.mana_component.reset()
+		player.body_component.reset()
 	if will:
 		player.will = player.will_max
 
@@ -522,6 +523,7 @@ func choose_event_option(event: Dictionary, choice_id: String, player: PlayerAct
 		player.hp = player.hp_max
 		player.will = player.will_max
 		player.mana_component.reset()
+		player.body_component.reset()
 	if choice_id != RunUpgrades.REST_CHOICE_ID and choice_id != RunUpgrades.LEAVE_CHOICE_ID:
 		_apply_upgrade(choice_id, player)
 	changed.emit()

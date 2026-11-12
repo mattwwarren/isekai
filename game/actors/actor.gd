@@ -301,6 +301,7 @@ var _hp_last_seen_percent := 0.0
 
 @onready var movement_component: MovementComponent = $MovementComponent
 @onready var mana_component: ManaComponent = $ManaComponent
+@onready var body_component: BodyComponent = $BodyComponent
 @onready var exhaustion_component: ExhaustionComponent = $ExhaustionComponent
 @onready var verb_controller: VerbController = $VerbController
 @onready var hit_feedback_component: HitFeedbackComponent = $HitFeedbackComponent

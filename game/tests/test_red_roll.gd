@@ -408,3 +408,12 @@ func _rng(seed_value: int) -> RandomNumberGenerator:
 
 func _params() -> ExhaustionParams:
 	return ExhaustionParams.new()
+
+
+## The `ctx.red` record names the pool a roll read (RFC 0015 B1): the deficit, the
+## chance it was rolled at, the outcome and `pool`, and nothing else.
+func test_record_builds_the_contract_red_shape_with_its_pool() -> void:
+	var record := RedRoll.record(25.0, {"chance": 0.6, "success": true}, true, "body")
+	assert_dict(record).is_equal(
+		{"deficit_pct": 25.0, "chance": 0.6, "success": true, "pool": "body"}
+	)

@@ -66,8 +66,8 @@ func test_a_parry_is_mana_neutral() -> void:
 	# Deliberately below the ceiling: at a full pool `refund`'s clamp swallows
 	# the whole cost, so a parry that only refunds reads as neutral and the
 	# assertion below measures nothing.
-	_player.mana_component.current = 50.0
-	var before_attack := _player.mana_component.current
+	_player.body_component.current = 50.0
+	var before_attack := _player.body_component.current
 	_enemy.verb_controller.resolve("strike", {"shape": "sweep", "target": _player})
 	(
 		assert_array(_parry_events())
@@ -75,7 +75,7 @@ func test_a_parry_is_mana_neutral() -> void:
 		. has_size(1)
 	)
 	(
-		assert_float(_player.mana_component.current)
+		assert_float(_player.body_component.current)
 		. override_failure_message("a parry spends its cost and refunds it")
 		. is_equal_approx(before_attack, 0.001)
 	)
@@ -104,8 +104,8 @@ func test_a_block_followed_by_another_own_action_is_an_ordinary_block() -> void:
 
 func test_a_parry_does_not_trigger_when_mana_is_short() -> void:
 	_player.verb_controller.resolve("block", {})
-	_player.mana_component.current = 5.0
-	var before_attack := _player.mana_component.current
+	_player.body_component.current = 5.0
+	var before_attack := _player.body_component.current
 	var before_hp := _player.hp
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"shape": "sweep", "target": _player}
@@ -122,7 +122,7 @@ func test_a_parry_does_not_trigger_when_mana_is_short() -> void:
 		. is_true()
 	)
 	(
-		assert_float(_player.mana_component.current)
+		assert_float(_player.body_component.current)
 		. override_failure_message("a failed parry attempt must not raise mana above pre-attack")
 		. is_less_equal(before_attack)
 	)

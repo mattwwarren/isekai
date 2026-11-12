@@ -36,10 +36,20 @@ static func chance(deficit: float) -> float:
 ## How deep in the red this actor already is, as a percentage of one full pool.
 ## The *accumulated* deficit, never the attempted verb's own cost: a success
 ## deepens `current`, and this is what reads that back on the next attempt.
-static func deficit_pct(current: float, mana_max: float) -> float:
-	if mana_max <= 0.0:
+## `pool_max` is the maximum of whichever pool the roll is priced against (body,
+## RFC 0015 B1); the formula is the same for every pool.
+static func deficit_pct(current: float, pool_max: float) -> float:
+	if pool_max <= 0.0:
 		return 0.0
-	return clampf(maxf(0.0, -current) / mana_max * PCT_MAX, 0.0, PCT_MAX)
+	return clampf(maxf(0.0, -current) / pool_max * PCT_MAX, 0.0, PCT_MAX)
+
+
+## The `ctx.red` record an Event carries for one attempt past empty (contract
+## `red`): the deficit it was priced against, the chance it was rolled at, the
+## outcome, and which pool the roll read (`RED_POOLS`). Built here rather than
+## inline in `VerbController` so the verb controller keeps its line budget (C1).
+static func record(deficit: float, rolled: Dictionary, success: bool, pool: String) -> Dictionary:
+	return {"deficit_pct": deficit, "chance": rolled["chance"], "success": success, "pool": pool}
 
 
 ## The exhaustion a landed strike credits to the body it hit, as a percentage of
