@@ -562,6 +562,8 @@ func _on_event_submitted(event: Dictionary) -> void:
 		"hp_pct": actor.hp_percent(),
 		"mana": actor.mana_component.current,
 		"mana_pct": actor.mana_component.percent(),
+		"body": actor.body_component.current,
+		"body_pct": actor.body_component.percent(),
 		"exhaustion": actor.exhaustion_component.percent(),
 	}
 	print(FullRunPolicy.verb_log_line(_frame, event, vitals))
@@ -916,6 +918,7 @@ func _finish(success: bool, reason: String) -> void:
 		"hp_max": actor.hp_max if actor != null else 0.0,
 		"will_max": actor.will_max if actor != null else 0.0,
 		"mana_max": actor.mana_component.mana_params.max_mana if actor != null else 0.0,
+		"body_max": actor.body_component.body_params.max_body if actor != null else 0.0,
 		"frames": _frame,
 		"bottom_answer": _bottom_answer,
 	}

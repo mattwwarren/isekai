@@ -12,6 +12,7 @@ extends Node
 @export var mana_params: ManaParams = preload("res://resources/defaults/mana_params.tres")
 
 var current := 0.0
+var _arithmetic := PoolArithmetic.new()
 
 ## The vitals credit engine's own delta bookkeeping against `mana_params.max_mana`
 ## (D-VITALS, RFC 0004 B2). Deliberately not a captured base: `RunState`'s
@@ -40,7 +41,8 @@ func apply_max_mana_bonus(bonus: float) -> void:
 
 
 func can_spend(amount: float) -> bool:
-	return current >= amount
+	_sync_arithmetic()
+	return _arithmetic.can_spend(amount)
 
 
 ## Returns whether the full amount was available. An exempt verb still calls
@@ -51,15 +53,19 @@ func can_spend(amount: float) -> bool:
 ## the deficit the next roll is priced against (D-RED), and that deficit is
 ## capped at one pool. Mirrors the oracle simulator's own
 ## `mana=max(state.mana - cost, -ceiling)` (D-SPLIT) so the two runtimes price
-## the same attempt identically.
+## the same attempt identically. The arithmetic itself is `PoolArithmetic`'s,
+## shared with `BodyComponent`.
 func spend(amount: float) -> bool:
-	var affordable := can_spend(amount)
-	current = maxf(-mana_params.max_mana, current - amount)
+	_sync_arithmetic()
+	var affordable := _arithmetic.spend(amount)
+	current = _arithmetic.current
 	return affordable
 
 
 func refund(amount: float) -> void:
-	current = minf(mana_params.max_mana, current + amount)
+	_sync_arithmetic()
+	_arithmetic.refund(amount)
+	current = _arithmetic.current
 
 
 ## Out-of-combat actions advance the shared clock in millisecond ticks. Recover
@@ -67,13 +73,22 @@ func refund(amount: float) -> void:
 func recharge_out_of_combat(elapsed_ticks: int) -> void:
 	if elapsed_ticks <= 0:
 		return
-	var amount := mana_params.out_of_combat_regen_per_second * float(elapsed_ticks) / 1000.0
-	refund(amount)
+	_sync_arithmetic()
+	_arithmetic.recharge_out_of_combat(elapsed_ticks)
+	current = _arithmetic.current
 
 
 ## Negative in the red, which is why this floors at -100.0 — `mana_pct` is a
 ## signed percentage in the contract (`event.json`), not a bar fill.
 func percent() -> float:
-	if mana_params.max_mana <= 0.0:
-		return 0.0
-	return clampf(current / mana_params.max_mana * 100.0, -100.0, 100.0)
+	_sync_arithmetic()
+	return _arithmetic.percent()
+
+
+## `max_mana` is written by other systems at any time (`apply_max_mana_bonus`,
+## `RunUpgrades`, `DebugLoadout`), so the arithmetic is re-pointed at it on every
+## call rather than cached.
+func _sync_arithmetic() -> void:
+	_arithmetic.maximum = mana_params.max_mana
+	_arithmetic.regen_per_second = mana_params.out_of_combat_regen_per_second
+	_arithmetic.current = current

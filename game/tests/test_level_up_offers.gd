@@ -119,6 +119,7 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:pick")
 	player.hp = 1.0
 	player.mana_component.current = 0.0
+	player.body_component.current = 0.0
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	var candidate := TestSupport.make_skill({"id": "skill:taken"})
@@ -147,6 +148,9 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
 	assert_float(player.mana_component.current).is_equal_approx(
 		player.mana_component.mana_params.max_mana, 0.001
+	)
+	assert_float(player.body_component.current).is_equal_approx(
+		player.body_component.body_params.max_body, 0.001
 	)
 
 
@@ -220,6 +224,7 @@ func test_level_up_heals_to_max() -> void:
 	player.hp = 5.0
 	player.will = 10.0
 	player.mana_component.current = 0.0
+	player.body_component.current = 0.0
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var candidate := TestSupport.make_skill({"id": "skill:heal"})
 	LinkSupport.deliver_offer(
@@ -236,6 +241,9 @@ func test_level_up_heals_to_max() -> void:
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
 	assert_float(player.mana_component.current).is_equal_approx(
 		player.mana_component.mana_params.max_mana, 0.001
+	)
+	assert_float(player.body_component.current).is_equal_approx(
+		player.body_component.body_params.max_body, 0.001
 	)
 	(
 		assert_float(player.will)

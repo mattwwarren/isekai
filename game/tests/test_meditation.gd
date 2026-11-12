@@ -57,6 +57,10 @@ func test_touching_an_unrecorded_checkpoint_still_meditates_on_neutral_ground() 
 	assert_float(_player.mana_component.current).is_equal(
 		_player.mana_component.mana_params.max_mana
 	)
+	# RFC 0015 B1: meditation refills the body beside mana (pool parity).
+	assert_float(_player.body_component.current).is_equal(
+		_player.body_component.body_params.max_body
+	)
 	assert_int(_meditations.size()).is_equal(1)
 
 
@@ -148,6 +152,10 @@ func test_meditation_at_base_depth_leaves_residue_when_exhaustion_exceeds_it() -
 	assert_float(_player.hp).is_equal(_player.hp_max)
 	assert_float(_player.mana_component.current).is_equal(
 		_player.mana_component.mana_params.max_mana
+	)
+	# RFC 0015 B1: meditation refills the body beside mana (pool parity).
+	assert_float(_player.body_component.current).is_equal(
+		_player.body_component.body_params.max_body
 	)
 
 

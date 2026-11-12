@@ -404,6 +404,7 @@ func advance_out_of_fight(body: Actor) -> void:
 	var acted_at := _clock.advance(body, current_tick + TimelineClock.interval(body))
 	current_tick = maxi(current_tick, acted_at)
 	body.mana_component.recharge_out_of_combat(current_tick - previous_tick)
+	body.body_component.recharge_out_of_combat(current_tick - previous_tick)
 
 
 ## Drops `player` from wherever it stands in the queue (D-ORDER). See

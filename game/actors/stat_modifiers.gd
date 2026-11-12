@@ -12,8 +12,9 @@ extends RefCounted
 ## entry never touches `Actor.attributes`, which the refresh frame replaces whole:
 ## `ActorAttributes.effective` reads the stored base plus the live deltas, so its
 ## restore is exact by construction. A resource entry moves `hp_max`, `will_max`
-## or `ManaComponent.mana_params.max_mana` by the delta it records, the
-## `apply_vitals` discipline, and its expiry subtracts exactly that delta again.
+## or the mana or body maximum (`mana_params.max_mana`, `body_params.max_body`) by
+## the delta it records, the `apply_vitals` discipline, and its expiry subtracts
+## exactly that delta again.
 ## A current value is clamped down under a shrunk maximum and never raised.
 ##
 ## Static, like `BacklashRemap` and `ActorAttributes`: `Actor` and `PlayerActor`
@@ -31,6 +32,9 @@ const ATTR_PREFIX := "attr."
 const HP_MAX_TARGET := "resource.hp.max"
 const WILL_MAX_TARGET := "resource.will.max"
 const MANA_MAX_TARGET := "resource.mana.max"
+## RFC 0015 B1, proposal D-GROWPOOL: the body pool's maximum, the same number the
+## contract's `resource.body.max` addresses.
+const BODY_MAX_TARGET := "resource.body.max"
 const PREPARED_SKILL_KEY := "skill"
 const PREPARED_EFFECT_KEY := "effect"
 const PREPARED_TARGET_KEY := "target"
@@ -44,7 +48,7 @@ const ENTRY_DELTA_KEY := "delta"
 const ENTRY_UNTIL_TURN_KEY := "until_turn"
 ## The resource targets the game has a field for. The two `regen` targets stay
 ## unapplied: the game has no regen field, and D-MANA retired mana regen.
-const RESOURCE_TARGETS := [HP_MAX_TARGET, WILL_MAX_TARGET, MANA_MAX_TARGET]
+const RESOURCE_TARGETS := [HP_MAX_TARGET, WILL_MAX_TARGET, MANA_MAX_TARGET, BODY_MAX_TARGET]
 ## Mirror of `oracle/isekai_oracle/skills/clamps.py`'s `_ATTR_CLAMP`: an attribute
 ## is nudged by an `add` inside (-5.0, 10.0), never multiplied (the game half of
 ## D-NET in ARCHITECTURE.md). D-SPLIT keeps the
@@ -258,6 +262,8 @@ static func _maximum(actor: Actor, target: String) -> float:
 			return actor.hp_max
 		WILL_MAX_TARGET:
 			return actor.will_max
+		BODY_MAX_TARGET:
+			return actor.body_component.body_params.max_body
 		_:
 			return actor.mana_component.mana_params.max_mana
 
@@ -276,6 +282,9 @@ static func _move_maximum(actor: Actor, target: String, delta: float) -> float:
 		WILL_MAX_TARGET:
 			actor.will_max = after
 			actor.will = minf(actor.will, after)
+		BODY_MAX_TARGET:
+			actor.body_component.body_params.max_body = after
+			actor.body_component.current = minf(actor.body_component.current, after)
 		_:
 			actor.mana_component.mana_params.max_mana = after
 			actor.mana_component.current = minf(actor.mana_component.current, after)

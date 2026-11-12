@@ -468,7 +468,7 @@ func test_a_refused_or_gated_verb_applies_no_modifier() -> void:
 	assert_array(_player.stat_modifiers).is_empty()
 	SkillLedger.clear()
 	var dear := TestSupport.make_effect_skill(
-		[_timed("attr.str", "add", -3.0, 3)], {"id": "skill:dear", "costs": {"mana": 90.0}}
+		[_timed("attr.str", "add", -3.0, 3)], {"id": "skill:dear", "costs": {"mana": 120.0}}
 	)
 	assert_bool(SkillLedger.apply_grant(PLAYER_ID, dear)).is_true()
 	var gated := _fire()
@@ -776,3 +776,25 @@ func _free_replica_side(side: Dictionary) -> void:
 	(side["peer"] as ENetMultiplayerPeer).close()
 	get_tree().set_multiplayer(null, root.get_path())
 	root.free()
+
+
+## R2 (RFC 0015 B1): `resource.body.max` is a resource target. A body-max add moves
+## the body maximum and never mana's, and a shrunk maximum clamps the body current.
+func test_a_body_max_add_moves_the_body_maximum_and_leaves_mana_alone() -> void:
+	var actor: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(actor)
+	var effect := {
+		"target": "resource.body.max",
+		"op": "add",
+		"value": -20.0,
+		"when": null,
+		"duration": {"turns": 2},
+	}
+	var prepared := StatModifiers.prepare("skill:body", 0, effect, 1.0, {}, {})
+	assert_bool(prepared.is_empty()).is_false()
+
+	StatModifiers.apply(actor, [prepared])
+
+	assert_float(actor.body_component.body_params.max_body).is_equal_approx(130.0, 0.001)
+	assert_float(actor.body_component.current).is_equal_approx(130.0, 0.001)
+	assert_float(actor.mana_component.mana_params.max_mana).is_equal_approx(100.0, 0.001)

@@ -276,8 +276,12 @@ func test_a_failed_roll_writes_nothing_and_the_event_records_the_roll() -> void:
 ## The natural path: a pool that needs a roll cannot pay a skill's way either
 ## (the skill mana gate), so nothing is cast and only the verb's Event records the
 ## roll.
-func test_a_pool_in_the_red_fires_no_skill_so_no_shape_is_cast() -> void:
-	_prime_and_grant([TestSupport.make_shape_effect()])
+func test_a_failed_red_roll_fires_no_mana_skill_the_pool_cannot_pay_for() -> void:
+	TestSupport.prime_dodge_burst(_player)
+	var skill := TestSupport.make_effect_skill(
+		[TestSupport.make_shape_effect()], {"id": "skill:shape", "costs": {"mana": 120.0}}
+	)
+	assert_bool(SkillLedger.apply_grant(_player.actor_id, skill)).is_true()
 	_player.cooldowns.clear()
 	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	_order = []
@@ -289,6 +293,20 @@ func test_a_pool_in_the_red_fires_no_skill_so_no_shape_is_cast() -> void:
 	assert_array(event["skills_fired"]).is_empty()
 	assert_array(_frames()).is_empty()
 	assert_int(_overlay().stored_count()).is_equal(0)
+
+
+## A free skill is never gated off by the pool (RFC 0015 B1): a body in the red
+## alone does not stop it, so its shape is cast on the failed roll.
+func test_a_body_in_the_red_does_not_stop_a_free_skill() -> void:
+	_prime_and_grant([TestSupport.make_shape_effect()])
+	_player.cooldowns.clear()
+	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
+	_order = []
+
+	var event := _player.verb_controller.resolve("dodge", {})
+
+	assert_array(event["skills_fired"]).contains_exactly(["skill:shape"])
+	assert_array(_frames()).is_not_empty()
 
 
 func test_a_whiffed_strike_writes_nothing_and_still_reports_zero() -> void:
