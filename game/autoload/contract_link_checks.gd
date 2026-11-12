@@ -88,6 +88,18 @@ const SLOTS_NEXT_PRICE_FIELD := "next_price"
 ## spelled as the oracle model's error type (JSON Schema cannot say it).
 const SKILLS_FIELD := "skills"
 const SKILLS_DUPLICATE_ID := "skills_duplicate_id"
+## The game's one spelling of the `vitals` and `meditate` payload field names
+## (#234). `contract/schema/link_message.json` is the authority and a test pins
+## these to it; `test_link_field_literals` fails on a second quoted spelling.
+const HP_MAX_BONUS_FIELD := "hp_max_bonus"
+const WILL_MAX_BONUS_FIELD := "will_max_bonus"
+const MANA_MAX_BONUS_FIELD := "mana_max_bonus"
+const CALM_BONUS_FIELD := "calm_bonus"
+const BODY_MAX_BONUS_FIELD := "body_max_bonus"
+const VITALS_REQUIRED_FIELDS := [HP_MAX_BONUS_FIELD, WILL_MAX_BONUS_FIELD, MANA_MAX_BONUS_FIELD]
+const VITALS_OPTIONAL_FIELDS := [CALM_BONUS_FIELD, BODY_MAX_BONUS_FIELD]
+const EXHAUSTION_CLEARED_FIELD := "exhaustion_cleared"
+const EXHAUSTION_RESIDUE_FIELD := "exhaustion_residue"
 ## How a run ended on the wire (RFC 0010). The oracle's own
 ## `abandoned` close, for a run a dead process left open, never travels.
 const RUN_END_REASONS := ["death", "returned"]
@@ -495,14 +507,18 @@ static func _validate_kept_skills(payload: Dictionary, where: String, errors: Ar
 ## figures say how much the meditation cleared and what remained (RFC 0006 A3),
 ## on the same 0..100 scale as an event's `ctx.exhaustion`.
 static func _validate_link_meditate(payload: Variant, where: String, errors: Array) -> void:
-	var required := ["actor", "floor", "t_ms", "exhaustion_cleared", "exhaustion_residue"]
+	var required := ["actor", "floor", "t_ms", EXHAUSTION_CLEARED_FIELD, EXHAUSTION_RESIDUE_FIELD]
 	if not ContractChecks.shape(payload, required, [], where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "floor", 0.0, where, errors)
 	ContractChecks.integer(payload, "t_ms", 0.0, where, errors)
-	ContractChecks.number(payload, "exhaustion_cleared", 0.0, ContractLoader.PCT_MAX, where, errors)
-	ContractChecks.number(payload, "exhaustion_residue", 0.0, ContractLoader.PCT_MAX, where, errors)
+	ContractChecks.number(
+		payload, EXHAUSTION_CLEARED_FIELD, 0.0, ContractLoader.PCT_MAX, where, errors
+	)
+	ContractChecks.number(
+		payload, EXHAUSTION_RESIDUE_FIELD, 0.0, ContractLoader.PCT_MAX, where, errors
+	)
 
 
 ## A body's HP reached zero and it is downed rather than dead (D-DOWNED,
@@ -665,9 +681,9 @@ static func _validate_slots(slots: Variant, where: String, errors: Array) -> voi
 ## not absence: `number()` skips a key that is missing and refuses one that is
 ## present and not a number.
 static func _validate_vitals(vitals: Variant, where: String, errors: Array) -> void:
-	var required := ["hp_max_bonus", "will_max_bonus", "mana_max_bonus"]
+	var required := VITALS_REQUIRED_FIELDS
 	# body_max_bonus (RFC 0015 S1, proposal D-POOLS) is optional beside calm_bonus.
-	var optional := ["calm_bonus", "body_max_bonus"]
+	var optional := VITALS_OPTIONAL_FIELDS
 	if not ContractChecks.shape(vitals, required, optional, where, errors):
 		return
 	for key in required + optional:
