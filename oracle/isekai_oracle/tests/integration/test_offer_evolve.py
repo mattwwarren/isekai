@@ -33,7 +33,7 @@ from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.skill import GrantedSkill
-from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.services import link_service, offer_service, skill_service
 from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
@@ -230,6 +230,30 @@ class TestAnOfferWithOnlyAnEvolveEntryIsNotExhausted:
         assert [row.status for row in await _offer_rows(session, "offer:alive:3")] == [JobStatus.RUNNING]
 
 
+class TestAFailedListingStillAnswers:
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("no_model")
+    async def test_a_raise_reading_the_entries_lists_none_and_logs_it(
+        self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A raise in ``_collect`` would leave the game with no answer, so it is the offer as it was."""
+
+        async def boom(*_a: object, **_kw: object) -> list[str]:
+            msg = "read failed"
+            raise RuntimeError(msg)
+
+        await grant_skill(actor, id="skill:unreadable", proficiency=30.0)
+        monkeypatch.setattr(skill_service, "evolvable_skill_ids", boom)
+
+        with capture_logs(offer_service.LOGGER, logging.ERROR) as records:
+            ready = await _request(session, actor, "offer:failed:1")
+
+        assert (ready.candidates, ready.evolve, ready.exhausted) == ((), (), True)
+        (failed,) = logged_named(records, "offer_evolve_failed")
+        assert logged_text(failed, "actor") == actor
+        assert logged_text(failed, "offer_id") == "offer:failed:1"
+
+
 class TestTheCapabilityFilterKeepsItDark:
     """Emission has no setting: a game that did not declare ``offer_entries`` is sent no entry."""
 
@@ -337,6 +361,29 @@ class TestThePick:
 
         assert [row.status for row in await _offer_rows(session, "offer:pick:3")] == [JobStatus.DECLINED]
         assert len([job for job in await _jobs(session, actor) if job.parent_skill_id == "skill:parent"]) == 1
+
+
+class TestALostSuccessor:
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("no_model", "parked_invention_jobs")
+    async def test_an_enqueue_that_loses_its_claim_is_logged_and_still_resolves_the_offer(
+        self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def lost(*_a: object, **_kw: object) -> None:
+            return None
+
+        await grant_skill(actor, id="skill:lost", proficiency=30.0)
+        await _seed_candidate(session, actor, "offer:lost:1", DODGE_THEN_STRIKE, JobStatus.OFFERED)
+        ready = await _request(session, actor, "offer:lost:1")
+        monkeypatch.setattr(invention_service, "enqueue_picked_evolution", lost)
+
+        with capture_logs(offer_service.LOGGER, logging.INFO) as records:
+            await _resolve(session, ready.offer_id, _pick(actor, "skill:lost"))
+
+        (warning,) = logged_named(records, "offer_evolve_lost")
+        assert warning.levelno == logging.WARNING
+        assert logged_named(records, "offer_evolve_enqueued") == []
+        assert [row.status for row in await _offer_rows(session, ready.offer_id)] == [JobStatus.DECLINED]
 
 
 @pytest.mark.usefixtures("no_model", "parked_invention_jobs")
