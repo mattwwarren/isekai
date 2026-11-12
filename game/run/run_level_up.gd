@@ -492,6 +492,7 @@ func _fallback_to_canned(actor_id: String, reason: String) -> void:
 	if state.has("listening_opened_ms"):
 		elapsed = now - int(state["listening_opened_ms"])
 		state.erase("listening_opened_ms")
+	_clear_presented_offer(actor_id)
 	print(canned_fallback_log_line(actor_id, reason, elapsed))
 	_rerender_open_menu(
 		actor_id, RunUpgrades.level_up_choices(_run_state()), LevelUpScreen.Mode.CANNED, ""

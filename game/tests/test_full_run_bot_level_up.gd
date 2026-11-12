@@ -138,3 +138,25 @@ func test_policy_never_picks_an_entry() -> void:
 	assert_str(FullRunPolicy.preferred_choice([entry, candidate], 0, 0)).is_equal("skill:tide")
 	assert_str(FullRunPolicy.preferred_choice([candidate, entry], 0, 0)).is_equal("skill:tide")
 	assert_str(FullRunPolicy.preferred_choice([entry], 0, 0)).is_empty()
+
+
+func test_entries_only_bot_fallback_clears_the_old_entry_authorization() -> void:
+	LinkSupport.connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:entry-only")
+	var bot := _add_bot(player)
+	TestSupport.open_level_up_on_link(self, _arena, player)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
+	LinkSupport.deliver_offer(
+		_peer, {"offer_id": offer_id, "candidates": [], "evolve": ["skill:riptide"]}
+	)
+
+	assert_bool(bot._handle_level_up()).is_true()
+	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
+	assert_str(String(state.get("presented_offer_id", ""))).is_empty()
+	assert_dict(state.get("presented_entries", {})).is_equal({})
+
+	_arena.run_level_up._request_oracle_entry_choice(
+		player.actor_id, offer_id, LevelUpEntries.KIND_EVOLVE, ["skill:riptide"]
+	)
+	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)).is_empty()
+	assert_bool(_arena.run_level_up._awaiting_oracle_grant.has(player.actor_id)).is_false()

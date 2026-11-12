@@ -7,8 +7,8 @@ extends RefCounted
 ## whether a pick names a listed entry, and matches a granted child to the pick
 ## that asked for it. `RunLevelUp` and `LevelUpScreen` hold the state.
 
-const KIND_EVOLVE := "evolve"
-const KIND_FUSE := "fuse"
+const KIND_EVOLVE := ContractLinkChecks.OFFER_EVOLVE_FIELD
+const KIND_FUSE := ContractLinkChecks.OFFER_FUSE_FIELD
 const ENTRY_EVOLVE_ID := "entry:evolve"
 const ENTRY_FUSE_ID := "entry:fuse"
 
