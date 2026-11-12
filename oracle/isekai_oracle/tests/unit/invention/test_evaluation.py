@@ -728,7 +728,7 @@ class TestJudgeReply:
 
 
 REPLY_FIXTURES = sorted([*FIXTURE_DIR.glob("*.json"), *(FIXTURE_DIR / BY_MOTIF_DIRNAME).glob("*.json")])
-FENCED_FIXTURES = ("dea7eefe25655ccc.json", "ae35ea88daf0b0ad.json")
+FENCED_FIXTURES = ("2169c2b6ea556233.json", "ae35ea88daf0b0ad.json")
 STORED_PROMPT_FIXTURES = [path for path in REPLY_FIXTURES if "prompt" in json.loads(path.read_text())]
 
 
@@ -772,7 +772,7 @@ def test_judge_matches_production_judge(path: Path, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.parametrize(
     ("name", "flag"),
-    [("af2772d6ded0fbe0.json", ("last_verbs",)), ("b77f1418b8b5cbd8.json", ())],
+    [("4bf6d9c3d903fc28.json", ("last_verbs",)), ("eed7c30ebd3e3b25.json", ())],
     ids=["observe-persuade-strike", "dodge-strike-strike"],
 )
 def test_a_recorded_last_verbs_reply_is_flagged_only_when_no_bot_holds_it(

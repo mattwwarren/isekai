@@ -110,6 +110,8 @@ def test_target_paths_mirror_the_schema_enum() -> None:
     schema_paths = set(validate.load_schema("common")["$defs"]["target_path"]["enum"])
 
     assert schema_paths == common.TARGET_PATHS
+    # RFC 0015 S1: 52 + 4 + 2 + 6 = 64 (verb params, mana/hp/will max+regen, body max, attributes)
+    assert len(schema_paths) == 64
 
 
 def test_verb_enum_mirrors_the_schema_enum() -> None:

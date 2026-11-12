@@ -165,7 +165,14 @@ class TestTheEnumMirrorsTheSchema:
         assert WHEN_CONDITION_FIELDS == EVENT_CONDITION_FIELDS | WORLD_CONDITION_FIELDS
 
     def test_where_is_every_event_context_field(self) -> None:
-        assert set(EventCtx.model_fields) == WHERE_CONDITION_FIELDS
+        # body_pct (RFC 0015 S1, R4) is the one context field deliberately not
+        # legal in a where: the game's when context carries no body_pct until B1.
+        assert set(EventCtx.model_fields) - {"body_pct"} == WHERE_CONDITION_FIELDS
+
+    def test_body_pct_is_in_no_condition_set(self) -> None:
+        assert "body_pct" not in WHERE_CONDITION_FIELDS
+        assert "body_pct" not in WHEN_CONDITION_FIELDS
+        assert "body_pct" not in EVENT_CONDITION_FIELDS
 
     def test_the_event_set_is_the_required_event_context_fields(self) -> None:
         required = {name for name, field in EventCtx.model_fields.items() if field.is_required()}
