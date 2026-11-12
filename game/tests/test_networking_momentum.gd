@@ -23,7 +23,7 @@ func after_test() -> void:
 
 
 func _joined() -> Array:
-	var joined: Array = await TestSupport.join(_net)
+	var joined: Array = await _net.join_player_pair()
 	assert_object(joined[0]).override_failure_message("NetLoopback failed to join").is_not_null()
 	assert_object(joined[1]).is_not_null()
 	return joined

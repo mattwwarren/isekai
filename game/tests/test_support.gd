@@ -77,16 +77,6 @@ static func make_arena() -> Arena:
 	return load(ARENA_SCENE).instantiate()
 
 
-static func join(net: NetLoopback) -> Array:
-	var port := await net.connect_peers()
-	if port <= 0:
-		return [null, null]
-	var peer_id := net.client_api.get_unique_id()
-	net.server_arena.floor_spawner.spawn_player(peer_id)
-	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(peer_id) != null)
-	return [net.server_arena.actor_for_peer(peer_id), net.client_arena.actor_for_peer(peer_id)]
-
-
 static func strike_events() -> Array:
 	return EventSink.events().filter(
 		func(event: Dictionary) -> bool:
