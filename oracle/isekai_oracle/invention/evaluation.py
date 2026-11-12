@@ -421,6 +421,8 @@ class JudgeContext:
     name: str
     lineage: tuple[str, ...] = ()
     difficulty_tier: int = DIFFICULTY_TIER
+    budget_depth: int | None = None
+    """The depth the budget is computed at when it is not ``len(lineage)``: a fusion's (``budget.fusion_basis``)."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -437,6 +439,7 @@ class CaseSpec:
     prompt: str
     lineage: tuple[str, ...] = ()
     difficulty_tier: int = DIFFICULTY_TIER
+    budget_depth: int | None = None
     options: Mapping[str, object] = dataclasses.field(default_factory=dict)
     model: str = ""
     timeout_s: float = 0.0
@@ -450,6 +453,7 @@ class CaseSpec:
             name=self.name,
             lineage=self.lineage,
             difficulty_tier=self.difficulty_tier,
+            budget_depth=self.budget_depth,
         )
 
 
@@ -483,7 +487,7 @@ def judge_reply(raw: str, context: JudgeContext) -> dict[str, object]:
     flavor = document.get("flavor")
     if isinstance(flavor, str):
         record["flavor_at_cap"] = len(flavor) >= SKILL_FLAVOR_MAX_LEN
-    validation = validate(document, difficulty_tier=context.difficulty_tier, lineage_depth=len(context.lineage))
+    validation = validate(document, difficulty_tier=context.difficulty_tier, lineage_depth=_budget_depth(context))
     record.update(_engine_layer(validation, context))
     if validation.accepted is None:
         record["balance_tiers"] = None
@@ -491,6 +495,11 @@ def judge_reply(raw: str, context: JudgeContext) -> dict[str, object]:
         return record
     record.update(_balance_layer(validation.accepted, context))
     return record
+
+
+def _budget_depth(context: JudgeContext) -> int:
+    """The depth the validator and the reported budget share: the override, else the lineage's length."""
+    return len(context.lineage) if context.budget_depth is None else context.budget_depth
 
 
 def _generation_schema_valid(raw: str) -> bool:
@@ -510,7 +519,7 @@ def _engine_layer(validation: ValidationResult, context: JudgeContext) -> dict[s
         "engine_accepted": validation.accepted is not None,
         "engine_scaled_by": validation.scaled_by,
         "engine_power_total": validation.power_total,
-        "engine_budget": compute_budget(context.difficulty_tier, len(context.lineage)),
+        "engine_budget": compute_budget(context.difficulty_tier, _budget_depth(context)),
         "engine_errors": grouped,
         "balance_sees_compositional_and_when": BALANCE_INTERPRETS_COMPOSITIONAL_AND_WHEN,
     }
