@@ -16,9 +16,12 @@ from isekai_oracle.contract.effect import Effect, SimpleEffect
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.invention import service
 from isekai_oracle.motifs.tracker import MotifCrossing
+from isekai_oracle.skills import budget
 from isekai_oracle.tests.helpers.effects import (
     SHAPE_AT_CLAMP_MAX,
     make_aura,
+    make_chain,
+    make_convert,
     make_shape,
     make_simple,
     make_skill,
@@ -754,3 +757,75 @@ def test_a_gated_typed_skill_is_never_fought_against_a_resist_table(monkeypatch:
     assert dataclasses.replace(typed_verdict, unmodeled=False, unmodeled_fields=()) == untyped_verdict
     assert (typed_verdict.unmodeled, typed_verdict.unmodeled_fields) == (True, (modeled.RIDER_UNMODELED,))
     assert (untyped_verdict.unmodeled, untyped_verdict.unmodeled_fields) == (False, ())
+
+
+# RFC 0015 A1: the two pools under the verdict.
+
+BODY_MAX_ADD_40 = make_simple(target="resource.body.max", op="add", value=40.0)
+
+
+def test_a_body_max_only_skill_has_a_nonzero_verdict() -> None:
+    """The body pool is a live sim stat now: a body.max-only skill moves the win rate."""
+    verdict = check.check_balance(make_skill([BODY_MAX_ADD_40]), crossing(), n=TRIALS)
+
+    assert verdict.delta > 0.0
+
+
+@pytest.mark.parametrize("tier", [1, 2])
+def test_a_body_max_effect_at_its_add_clamp_maximum_resolves_into_the_band(tier: int) -> None:
+    """At the gate tiers' budgets, ``budget.PATH_WEIGHT_OVERRIDES``'s 3.0 resolves +40 to +15 and +20.
+
+    Measured at n 1000: delta 0.071 at tier 1 and 0.102 at tier 2, both accepted.
+    At weight 1.0 the same effect resolved unscaled and was dominant (0.206, 0.202).
+    """
+    resolution = budget.resolve_budget([BODY_MAX_ADD_40], budget.compute_budget(tier, 0), tier=tier)
+
+    verdict = check.check_balance(make_skill(resolution.effects), crossing(difficulty_tier=tier))
+
+    assert verdict.code == check.ACCEPTED
+    assert verdict.delta > 0.0
+
+
+def test_the_check_never_hands_the_sim_a_skill_pour(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``skill.costs.mana`` is not read (RFC 0015 A1): every arena the check fights pours nothing."""
+    arenas: list[stats.Arena] = []
+    real = fight.simulate_arena
+
+    def spy(
+        arena: stats.Arena,
+        policy: str,
+        *,
+        seed: int,
+        n: int = fight.DEFAULT_TRIALS,
+        per_round: fight.PerRound | None = None,
+    ) -> fight.SimResult:
+        arenas.append(arena)
+        return real(arena, policy, seed=seed, n=n, per_round=per_round)
+
+    monkeypatch.setattr(fight, "simulate_arena", spy)
+    skill = make_skill([make_simple()], costs={"mana": 12.0})
+    assert skill.costs.mana == 12.0
+
+    check.check_balance(skill, crossing(), n=TRIALS)
+
+    assert len(arenas) == 2
+    assert all(arena.skill_mana_cost == 0.0 for arena in arenas)
+
+
+@pytest.mark.parametrize(
+    "effect",
+    [
+        make_chain(),
+        make_convert(),
+        make_aura(),
+        make_simple(target="resource.hp.regen", op="add", value=2.0),
+        make_simple(target="resource.will.regen", op="add", value=2.0),
+    ],
+    ids=["chain", "convert", "aura", "hp_regen", "will_regen"],
+)
+def test_chain_convert_aura_regen_skills_are_inert_and_unflagged(effect: Effect) -> None:
+    """Proposal D-LIVEFORMS (RFC 0015, not yet in ARCHITECTURE.md): the game applies these, the sim passes them."""
+    verdict = check.check_balance(make_skill([effect]), crossing(), n=TRIALS)
+
+    assert verdict.delta == 0.0
+    assert verdict.unmodeled_fields == ()
