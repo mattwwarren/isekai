@@ -868,7 +868,7 @@ def _decay_floored_row(row: VitalCredit, amount: float) -> float:
 
 
 async def decay_vitals_by(
-    session: AsyncSession, actor: str, amount: float, *, death_replay_key: str | None = None
+    session: AsyncSession, actor: str, amount: float, *, death_replay_key: str
 ) -> dict[VitalKind, float]:
     """Take ``amount`` off each vital pool the actor holds, reporting what was actually taken.
 
@@ -882,13 +882,13 @@ async def decay_vitals_by(
     0.0 and gains no row. Body and mana stop at the untrained baseline
     (``_decay_floored_row``); the other kinds may go lower, as before.
 
-    ``death_replay_key`` is passed explicitly by the death path
-    (``skill_service.apply_player_death``). When set, every pool the decay
-    actually moves writes a ``vital_decay`` audit row carrying that key. It is
-    never inferred from the claim, so a ``replay:`` key claimed by any other
-    caller writes no death-audit row.
+    ``death_replay_key`` is mandatory and is passed explicitly by the death path
+    (``skill_service.apply_player_death``). Every pool the decay actually moves
+    writes a ``vital_decay`` audit row carrying that key. It is never inferred
+    from the claim, so an audit context cannot be accidentally omitted at this
+    mutation boundary.
     """
-    audit_timestamp = datetime.now(UTC).isoformat() if death_replay_key is not None else None
+    audit_timestamp = datetime.now(UTC).isoformat()
     rows = await _lock_existing_vital_rows(session, actor)
     taken: dict[VitalKind, float] = {}
     for kind in VitalKind:
@@ -905,9 +905,7 @@ async def decay_vitals_by(
             # The inverse curve, not a matching subtraction from use_count: the two
             # fields are one point on one curve, the way skill_service keeps them.
             row.use_count = use_count_from_proficiency(row.proficiency)
-        if death_replay_key is not None and (
-            before["proficiency"] != row.proficiency or before["use_count"] != row.use_count
-        ):
+        if before["proficiency"] != row.proficiency or before["use_count"] != row.use_count:
             session.add(
                 ActivityLog(
                     action=ActivityAction.UPDATE,

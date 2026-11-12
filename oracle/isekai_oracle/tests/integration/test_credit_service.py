@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -1613,7 +1614,7 @@ class TestGetVitals:
         """S1 reads 0.0 and absent alike as the base depth; the row is what decides which is sent."""
         actor = actor_factory()
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
-        await credit_service.decay_vitals_by(session, actor, 500.0)
+        await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:calm")
         await session.commit()
 
         vitals = await credit_service.get_vitals(session, actor)
@@ -1631,7 +1632,7 @@ class TestGetVitals:
         """A death floors the body at the untrained baseline; the row still sends a zero figure (RFC 0015 A2)."""
         actor = actor_factory()
         await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
-        await credit_service.decay_vitals_by(session, actor, 500.0)
+        await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:body")
         await session.commit()
 
         vitals = await credit_service.get_vitals(session, actor)
@@ -1711,26 +1712,23 @@ class TestGetLastSeenFloor:
 
 
 class TestDecayAuditIsExplicit:
-    """The death audit row is keyed by the caller's explicit key, never inferred from a claim (review MUST_FIX)."""
+    """Vital decay requires an explicit audit key at its mutation boundary."""
 
     @pytest.mark.asyncio
-    async def test_a_replay_key_claimed_by_a_non_death_caller_writes_no_decay_audit(
+    async def test_omitting_audit_context_cannot_persist_decay(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
         session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
         await session.commit()
-        key = f"replay:{actor}:not-a-death"
 
-        claimed = await credit_service._claim_events(session, {key})
-        assert claimed[key] is True
-        await credit_service.decay_vitals_by(session, actor, 15.0)
-        await session.commit()
+        decay_without_audit = cast(Any, credit_service.decay_vitals_by)
+        with pytest.raises(TypeError):
+            await decay_without_audit(session, actor, 15.0)
 
-        rows = await session.execute(
-            select(ActivityLog).where(col(ActivityLog.resource_type) == credit_service.VITAL_DECAY_RESOURCE_TYPE)
-        )
-        assert list(rows.scalars().all()) == []
+        row = await _vital_row(session, actor, VitalKind.VITALITY)
+        assert row is not None
+        assert row.proficiency == 40.0
 
     @pytest.mark.asyncio
     async def test_an_explicit_death_key_writes_one_audit_row_per_pool_it_moves(
@@ -1759,7 +1757,8 @@ class TestDecayVitalsBy:
     async def test_an_actor_with_no_rows_decays_nothing(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        decayed = await credit_service.decay_vitals_by(session, actor_factory(), 10.0)
+        actor = actor_factory()
+        decayed = await credit_service.decay_vitals_by(session, actor, 10.0, death_replay_key=f"test:{actor}:empty")
 
         assert decayed == dict.fromkeys(VitalKind, 0.0)
 
@@ -1771,7 +1770,7 @@ class TestDecayVitalsBy:
         session.add(VitalCredit(actor=actor, kind=VitalKind.VITALITY, use_count=0.0, proficiency=40.0))
         await session.commit()
 
-        decayed = await credit_service.decay_vitals_by(session, actor, 15.0)
+        decayed = await credit_service.decay_vitals_by(session, actor, 15.0, death_replay_key=f"test:{actor}:vitality")
         await session.commit()
 
         assert decayed[VitalKind.VITALITY] == pytest.approx(15.0)
@@ -1789,7 +1788,7 @@ class TestDecayVitalsBy:
         session.add(VitalCredit(actor=actor, kind=VitalKind.RESOLVE, use_count=0.0, proficiency=5.0))
         await session.commit()
 
-        decayed = await credit_service.decay_vitals_by(session, actor, 20.0)
+        decayed = await credit_service.decay_vitals_by(session, actor, 20.0, death_replay_key=f"test:{actor}:resolve")
         await session.commit()
 
         assert decayed[VitalKind.RESOLVE] == pytest.approx(5.0)
@@ -1804,7 +1803,7 @@ class TestDecayVitalsBy:
         """Decay must not mint the very row ``get_vitals`` uses to decide there is growth to send."""
         actor = actor_factory()
 
-        await credit_service.decay_vitals_by(session, actor, 10.0)
+        await credit_service.decay_vitals_by(session, actor, 10.0, death_replay_key=f"test:{actor}:none")
         await session.commit()
 
         assert await _vital_row(session, actor, VitalKind.VITALITY) is None
@@ -1820,7 +1819,7 @@ class TestDecayVitalsBy:
         await session.commit()
         amount = vitals_decay_amount(20.0)
 
-        decayed = await credit_service.decay_vitals_by(session, actor, amount)
+        decayed = await credit_service.decay_vitals_by(session, actor, amount, death_replay_key=f"test:{actor}:calm")
         await session.commit()
 
         assert decayed[VitalKind.CALM] == pytest.approx(amount)
@@ -2094,7 +2093,7 @@ class TestGrownPools:
         actor = actor_factory()
         await _seed_vitals(session, actor, 40.0, kinds=(VitalKind.BODY, VitalKind.MANA))
 
-        taken = await credit_service.decay_vitals_by(session, actor, 500.0)
+        taken = await credit_service.decay_vitals_by(session, actor, 500.0, death_replay_key=f"test:{actor}:floor")
         await session.commit()
 
         assert taken[VitalKind.BODY] == pytest.approx(40.0 - UNTRAINED_PROFICIENCY)
