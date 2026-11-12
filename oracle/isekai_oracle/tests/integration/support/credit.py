@@ -70,6 +70,7 @@ async def _seed_actor_progress(  # noqa: PLR0913 - test helper pins all progress
     *,
     last_hp_pct: float | None = None,
     last_target_will_pct: float | None = None,
+    last_mana_pct: float | None = None,
     last_seen_floor: int = 0,
 ) -> None:
     """One ``actor_progress`` row with a pinned ``updated_at``, the idle signal the retention command reads."""
@@ -78,6 +79,7 @@ async def _seed_actor_progress(  # noqa: PLR0913 - test helper pins all progress
             actor=actor,
             last_hp_pct=last_hp_pct,
             last_target_will_pct=last_target_will_pct,
+            last_mana_pct=last_mana_pct,
             last_seen_floor=last_seen_floor,
             updated_at=updated_at,
         )

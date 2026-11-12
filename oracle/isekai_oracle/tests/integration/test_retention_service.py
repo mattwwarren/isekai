@@ -233,7 +233,9 @@ class TestFourTableLiveness:
         actor = "npc:persona:1:0"
         seeded = datetime.now(UTC) - timedelta(days=60)
         await _seed_vitals(session, actor, 10.0, kinds=(VitalKind.VITALITY,), updated_at=seeded)
-        await _seed_actor_progress(session, actor, updated_at=seeded, last_hp_pct=80.0, last_target_will_pct=100.0)
+        await _seed_actor_progress(
+            session, actor, updated_at=seeded, last_hp_pct=80.0, last_target_will_pct=100.0, last_mana_pct=70.0
+        )
         await _seed_verb(session, actor, Verb.PERSUADE, updated_at=seeded)
         await _seed_window(session, actor, updated_at=seeded)
 
@@ -394,6 +396,10 @@ class TestReports:
             ("npc:", VitalKind.RESOLVE): 0,
             ("npc:", VitalKind.LUCK): 0,
             ("npc:", VitalKind.CALM): 1,
+            ("enemy:", VitalKind.BODY): 0,
+            ("enemy:", VitalKind.MANA): 0,
+            ("npc:", VitalKind.BODY): 0,
+            ("npc:", VitalKind.MANA): 0,
         }
         assert await _target_rows(session, "enemy:room:0:0") == 4
         assert await _target_rows(session, "enemy:room:0:1") == 1
