@@ -31,12 +31,7 @@ const MANA_GATE_REASON := "mana"
 
 ## The four verbs that spend will rather than hp. Soothe is in the list because
 ## it is aimed and costed like the rest, not because it damages anything.
-const SOCIAL_VERBS := [
-	VerbParams.PERSUADE,
-	VerbParams.INTIMIDATE,
-	VerbParams.DECEIVE,
-	VerbParams.SOOTHE,
-]
+const SOCIAL_VERBS := Infusion.SOCIAL_VERBS
 
 static var _fallback_epoch := LinkBuffer.new().epoch()
 

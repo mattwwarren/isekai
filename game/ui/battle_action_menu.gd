@@ -24,7 +24,7 @@ const BUTTON_WIDTH_PX := 110.0
 const BUTTON_HEIGHT_PX := 38.0
 
 const MAIN_ACTIONS := ["strike", "observe", "dodge", "block", "jump"]
-const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
+const SOCIAL_ACTIONS := Infusion.SOCIAL_VERBS
 ## Not a verb (D-VERBS): spending the turn standing up a downed ally whose
 ## call-out is open (D-ORDER). Shown only while there is one to answer, on the
 ## key after the main row's last.

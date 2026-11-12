@@ -14,16 +14,24 @@ extends RefCounted
 ## for its drift).
 const AIM_KEY := "infusion"
 
-## Only the strike and the four social verbs can be infused (D-INFUSE). Spelled
-## with `VerbParams` consts rather than `VerbController.SOCIAL_VERBS` so this
-## file does not form a script cycle with the controller.
-const INFUSABLE_VERBS := [
-	VerbParams.STRIKE,
-	VerbParams.PERSUADE,
-	VerbParams.INTIMIDATE,
-	VerbParams.DECEIVE,
-	VerbParams.SOOTHE,
+## The shared social-verb collection. This helper is dependency-neutral, so the
+## controller and both battle-panel surfaces can consume one ordered source.
+const SOCIAL_VERBS := [
+	SocialVerbs.PERSUADE,
+	SocialVerbs.INTIMIDATE,
+	SocialVerbs.DECEIVE,
+	SocialVerbs.SOOTHE,
 ]
+
+## Only the strike and the four social verbs can be infused (D-INFUSE). Spelled
+## with the shared social collection so this file does not form a script cycle
+## with the controller.
+const INFUSABLE_VERBS := (
+	[
+		VerbParams.STRIKE,
+	]
+	+ SOCIAL_VERBS
+)
 
 
 ## The damage types `actor_id` holds, in `ContractLoader.damage_types()` order so

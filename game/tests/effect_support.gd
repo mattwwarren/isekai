@@ -7,12 +7,10 @@ extends RefCounted
 ## `max-file-lines`. Promoted from `test_blow_rider.gd`, where the same two
 ## builders were private (RFC 0015 B3).
 
-const DAMAGE_TYPE := "damage_type"
-
 
 ## `verb.strike.power` times `power`, typed `damage_type` unless that is empty.
 static func strike_effect(damage_type: String, power: float = 1.0) -> Dictionary:
-	var extra := {DAMAGE_TYPE: damage_type} if damage_type != "" else {}
+	var extra := {ContractVocabulary.DAMAGE_TYPE_FIELD: damage_type} if damage_type != "" else {}
 	return effect("verb.strike.power", "mul", power, extra)
 
 

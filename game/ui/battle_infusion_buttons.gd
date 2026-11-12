@@ -20,14 +20,6 @@ const PER_LINE := 4
 const LINES := 3
 const MAX_BUTTONS := PER_LINE * LINES
 
-## The four social verbs in their panel order. Strike is shown on its own with Talk closed.
-const SOCIAL_VERBS := [
-	VerbParams.PERSUADE,
-	VerbParams.INTIMIDATE,
-	VerbParams.DECEIVE,
-	VerbParams.SOOTHE,
-]
-
 var _flow: HFlowContainer
 var _buttons: Dictionary
 var _choose: Callable
@@ -62,7 +54,7 @@ func sync(types: Array, talk_open: bool) -> void:
 ## The verbs an infused row shows: the strike while Talk is closed, the four social
 ## verbs while it is open.
 static func _verbs_for(talk_open: bool) -> Array:
-	return SOCIAL_VERBS if talk_open else [VerbParams.STRIKE]
+	return Infusion.SOCIAL_VERBS if talk_open else [VerbParams.STRIKE]
 
 
 func _add(verb: String, damage_type: String) -> void:
