@@ -791,11 +791,11 @@ def hold_judge(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
         raw: str,
         crossing: MotifCrossing,
         prompt_hash: str,
-        lineage: Sequence[str],
+        ancestry: service._Ancestry,
         taught_by: str | None = None,
     ) -> service._Outcome:
         gate.wait(timeout=JUDGE_HOLD_TIMEOUT_S)
-        return judge(raw, crossing, prompt_hash, lineage, taught_by)
+        return judge(raw, crossing, prompt_hash, ancestry, taught_by)
 
     monkeypatch.setattr(service, "_judge", held)
     return gate
