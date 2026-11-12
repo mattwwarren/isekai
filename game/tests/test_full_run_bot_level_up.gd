@@ -147,7 +147,12 @@ func test_entries_only_bot_fallback_clears_the_old_entry_authorization() -> void
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	LinkSupport.deliver_offer(
-		_peer, {"offer_id": offer_id, "candidates": [], "evolve": ["skill:riptide"]}
+		_peer,
+		{
+			"offer_id": offer_id,
+			"candidates": [],
+			ContractLinkChecks.OFFER_EVOLVE_FIELD: ["skill:riptide"],
+		}
 	)
 
 	assert_bool(bot._handle_level_up()).is_true()
