@@ -48,7 +48,7 @@ import logging
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,6 +102,17 @@ actor, so this is four times what a well-behaved game can have outstanding. It
 exists because the owner of a held offer may never come back (a
 ``player:<peer_id>`` churns), and the oracle does not mint the ids it holds.
 Eviction is oldest-first and logged, never silent.
+"""
+
+MAX_ISSUED_OFFERS = 32
+"""The most offers whose issued entries are remembered for a pick (RFC 0015 A4).
+
+A record is held from the offer being marked ready until a pick consumes it, a
+re-mark replaces it, or an eviction drops it, so it outlives
+``take_ready_offers`` and needs a cap of its own. The same value as
+``MAX_PENDING_OFFERS``, for the same reason: four times what a well-behaved game
+can have outstanding (a hello names at most eight actors, one live offer each).
+Eviction is oldest-first and logged as ``link_offer_entries_dropped``.
 """
 
 
@@ -222,7 +233,22 @@ class OfferEntries(NamedTuple):
 
 
 NO_OFFER_ENTRIES = OfferEntries()
-"""An offer with neither entry list: every offer the oracle marks ready until A4 and A5 emit."""
+"""An offer with neither entry list: a refusal, and a level-up with no held skill that may evolve."""
+
+EntryKind = Literal["evolve", "fuse"]
+"""Which ``OfferEntries`` list a pick names: ``evolve`` holds skill ids, ``fuse`` ordered pairs."""
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedEntries:
+    """The entries the oracle listed on one offer, and the actor it listed them for (RFC 0015 A4).
+
+    What a pick is checked against: ``take_ready_offers`` clears the offer itself
+    on read, so this is held apart from ``OfferReady`` until a pick claims it.
+    """
+
+    actor: str
+    entries: OfferEntries
 
 
 @dataclass(frozen=True, slots=True)
@@ -259,6 +285,13 @@ class _LinkState:
     the game minted, but an offer is owned by the actor that requested it and is
     claimed only by a connection hosting that actor (#613): unlike a floor, a
     level-up is a possession. Bounded by ``MAX_PENDING_OFFERS``.
+    """
+    issued_entries: dict[str, IssuedEntries] = field(default_factory=dict)
+    """The ``evolve`` and ``fuse`` entries listed on each offer, by ``offer_id`` and oldest
+    first, from ``mark_offer_ready`` until a pick claims them (RFC 0015 A4). Apart from
+    ``pending_offers`` because that clears on read and a pick comes later. Only an offer
+    with entries has one. Bounded by ``MAX_ISSUED_OFFERS``, and lost to a restart like every
+    other in-process offer record: a pick after one takes the game's canned fallback.
     """
     offer_skip_kinds_logged: set[str] = field(default_factory=set)
     """The sender kinds (``social.ACTOR_KIND_*``, ``player`` included) whose
@@ -315,6 +348,7 @@ def reset() -> None:
     _STATE.delivery.clear()
     _STATE.pending_refresh.clear()
     _STATE.pending_offers.clear()
+    _STATE.issued_entries.clear()
     _STATE.offer_skip_kinds_logged.clear()
     _STATE.pending_actor_growth.clear()
     _STATE.pending_actor_taunts.clear()
@@ -511,9 +545,11 @@ def mark_offer_ready(
     longer held, and its id is free for any actor.
 
     ``entries`` holds the held skills and ordered pairs the menu may evolve or
-    fuse (RFC 0015 S4); nothing passes any yet, and a game that did not
-    list ``offer_entries`` is sent the offer without them
-    (``GameCapabilities.filter_candidates``).
+    fuse (RFC 0015 S4): ``offer_service._collect`` passes ``evolve`` (A4) and A5
+    adds ``fuse``. A game that did not list ``offer_entries`` is sent the offer
+    without them (``GameCapabilities.filter_candidates``). They are also
+    recorded, on the stored branch only, so a later pick can be held to what was
+    listed (``claim_issued_entry``); an offer with none leaves no record.
     """
     held = _STATE.pending_offers.get(offer_id)
     if held is not None and held.actor != actor:
@@ -528,8 +564,11 @@ def mark_offer_ready(
         evolve=entries.evolve,
         fuse=entries.fuse,
     )
+    _record_issued(offer_id, actor, entries)
     while len(_STATE.pending_offers) > MAX_PENDING_OFFERS:
         evicted = _STATE.pending_offers.pop(next(iter(_STATE.pending_offers)))
+        # An offer the game was never sent has nothing to pick.
+        _STATE.issued_entries.pop(evicted.offer_id, None)
         LOGGER.warning(
             "link_offer_dropped",
             extra={
@@ -540,6 +579,53 @@ def mark_offer_ready(
                 "held": len(_STATE.pending_offers),
             },
         )
+
+
+def _record_issued(offer_id: str, actor: str, entries: OfferEntries) -> None:
+    """Hold ``entries`` for ``offer_id`` until a pick claims them, replacing any earlier record."""
+    _STATE.issued_entries.pop(offer_id, None)
+    if entries == NO_OFFER_ENTRIES:
+        return
+    _STATE.issued_entries[offer_id] = IssuedEntries(actor=actor, entries=entries)
+    while len(_STATE.issued_entries) > MAX_ISSUED_OFFERS:
+        dropped_id = next(iter(_STATE.issued_entries))
+        dropped = _STATE.issued_entries.pop(dropped_id)
+        LOGGER.warning(
+            "link_offer_entries_dropped",
+            extra={
+                **get_logging_context(),
+                "actor": dropped.actor,
+                "offer_id": dropped_id,
+                "reason": "capacity",
+                "held": len(_STATE.issued_entries),
+            },
+        )
+
+
+def claim_issued_entry(offer_id: str, *, actor: str, kind: EntryKind, entry: str | tuple[str, str]) -> bool:
+    """Consume the entries issued on ``offer_id`` if ``actor`` was issued ``entry`` of that ``kind``.
+
+    ``False`` when nothing was issued for the offer (never listed, already
+    claimed, discarded, evicted, or lost to a restart), when it was issued to a
+    different actor, or when ``entry`` was not one of the listed. A refusal
+    leaves the record, so a legitimate pick still works. A claim deletes the
+    whole record, not just ``entry``: choosing an entry is the one pick, and a
+    stale connection resending a different entry must not evolve a second
+    skill from one level-up.
+
+    No ``await``, so the check and the delete cannot interleave with another
+    pick on the event loop; one oracle process serves one world (D-WHEEL).
+    """
+    issued = _STATE.issued_entries.get(offer_id)
+    if issued is None or issued.actor != actor or entry not in getattr(issued.entries, kind):
+        return False
+    del _STATE.issued_entries[offer_id]
+    return True
+
+
+def discard_issued_entries(offer_id: str) -> None:
+    """Forget ``offer_id``'s issued entries: the offer was resolved by something other than an entry pick."""
+    _STATE.issued_entries.pop(offer_id, None)
 
 
 def take_ready_offers(actors: Iterable[str]) -> list[OfferReady]:
