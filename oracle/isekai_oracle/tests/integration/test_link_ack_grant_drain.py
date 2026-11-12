@@ -11,7 +11,6 @@ the test writes into ``tmp_path``, keyed by the real prompt, through ``RecordedM
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,22 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import RecordedModelClient
-from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.services.offer_service import OfferStatusReport
-from isekai_oracle.tests.helpers.effects import make_skill_doc
-from isekai_oracle.tests.helpers.invention import (
-    WORLD_FLAVOR,
-    make_fusion_prompt_input,
-    make_prompt_input,
-    write_recorded_response,
-)
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
@@ -52,14 +41,19 @@ from isekai_oracle.tests.integration.support.skills import (
     seed_fused_child,
     seed_runnable_pair,
 )
+from isekai_oracle.tests.integration.test_fuse_pick import record_fusion_of as _record_fusion_of
+from isekai_oracle.tests.integration.test_offer_evolve import record_evolution_of as _record_evolution_of
+
+pytest_plugins = ("isekai_oracle.tests.integration.test_offer_evolve",)
 
 ELDER, YOUNGER = "skill:elder", "skill:younger"
 PAIR = (ELDER, YOUNGER)
 FUSED = "skill:fused"
 PARENT = "skill:parent"
-CHILD_OF_PARENT = f"skill:child:{PARENT}"
 EVOLVE_OFFER = "offer:evolve:drain:1"
 FUSE_OFFER = "offer:fuse:drain:1"
+ORDER_OFFER_ID = "offer:order:1"
+OWED_SKILL_ID = "skill:owed-before-ack"
 
 
 @pytest.fixture(autouse=True)
@@ -70,36 +64,6 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_accepting_balance(monkeypatch)
-
-
-@pytest.fixture
-def capture_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The model client every job resolves reads captures the test writes into ``tmp_path``."""
-    monkeypatch.setattr(
-        invention_service, "default_model_client", lambda *_a, **_kw: RecordedModelClient(directory=tmp_path)
-    )
-    return tmp_path
-
-
-def _record_evolution_of(parent: GrantedSkill, directory: Path) -> None:
-    """The capture for ``parent``'s evolution, keyed by the prompt the service rebuilds for it."""
-    parent_skill = Skill.model_validate(parent.skill_json)
-    prompt = build_prompt(
-        make_prompt_input(motif_id=parent.motif_id, existing_skills=[parent_skill], parent=parent_skill)
-    )
-    write_recorded_response(directory, prompt, json.dumps(make_skill_doc(id=CHILD_OF_PARENT)))
-
-
-def _record_fusion_of(elder: GrantedSkill, younger: GrantedSkill, directory: Path) -> None:
-    """The capture for the pair's fusion, keyed by the prompt the service rebuilds for the pair."""
-    prompt = build_prompt(
-        make_fusion_prompt_input(
-            elder=Skill.model_validate(elder.skill_json),
-            younger=Skill.model_validate(younger.skill_json),
-            world_flavor=WORLD_FLAVOR,
-        )
-    )
-    write_recorded_response(directory, prompt, json.dumps(make_skill_doc(id=FUSED)))
 
 
 def _ack(seq: int, watermark: int) -> dict[str, object]:
@@ -278,23 +242,23 @@ class TestPollAckDrainsTheOwedGrant:
             await reply_to(socket, hello_frame(1, actors=[actor], capabilities=["offer_entries"]), 2)
 
             # Created after hello, so the grant is owed at the ack rather than resent by the hello.
-            await grant_skill(actor, id="skill:owed-before-ack")
+            await grant_skill(actor, id=OWED_SKILL_ID)
             link_service.mark_offer_ready(
-                "offer:order:1",
+                ORDER_OFFER_ID,
                 [],
                 actor=actor,
                 exhausted=False,
-                entries=link_service.OfferEntries(evolve=("skill:owed-before-ack",)),
+                entries=link_service.OfferEntries(evolve=(OWED_SKILL_ID,)),
             )
 
             async def one_status(_actors: object) -> list[OfferStatusReport]:
-                return [OfferStatusReport(offer_id="offer:order:1", state="queued", latency_ms=None)]
+                return [OfferStatusReport(offer_id=ORDER_OFFER_ID, state="queued", latency_ms=None)]
 
             monkeypatch.setattr(offer_service, "offer_statuses", one_status)
             frames = await reply_to(socket, _ack(3, socket.last_received_seq), 4)
 
         assert [frame["type"] for frame in frames] == ["offer", "offer_status", "grant"]
-        assert granted_ids(frames) == ["skill:owed-before-ack"]
+        assert granted_ids(frames) == [OWED_SKILL_ID]
 
 
 class TestFuseGrantStaysWithheld:
