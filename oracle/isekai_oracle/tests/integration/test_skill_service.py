@@ -30,6 +30,7 @@ from isekai_oracle.domain.skill_progress import (
     DORMANCY_FLOOR,
     DORMANT_CREDIT_MULTIPLIER,
     EVOLUTION_THRESHOLD,
+    EVOLVE_USAGE_GATE,
     decay_debt,
     skill_proficiency_from_use_count,
     use_count_from_proficiency,
@@ -379,6 +380,63 @@ class TestProficienciesFor:
     @pytest.mark.asyncio
     async def test_an_actor_with_no_skills_has_none(self, session: AsyncSession) -> None:
         assert await skill_service.proficiencies_for(session, "player:nobody") == []
+
+
+class TestEvolvableSkillIds:
+    """``evolvable_skill_ids``: the held skills a level-up may offer for evolution (RFC 0015 A4).
+
+    The one definition of "qualifies", used to list the entries and to vet the pick.
+    """
+
+    @pytest.mark.asyncio
+    async def test_the_gate_is_inclusive_and_below_it_is_out(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:ev", id="skill:at", proficiency=EVOLVE_USAGE_GATE)
+        await grant_skill("player:ev", id="skill:below", proficiency=EVOLVE_USAGE_GATE - 0.1)
+
+        assert await skill_service.evolvable_skill_ids(session, "player:ev") == ["skill:at"]
+
+    @pytest.mark.asyncio
+    async def test_an_evolved_skill_is_out(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+        await grant_skill("player:ev", id="skill:open", proficiency=40.0)
+        await grant_skill("player:ev", id="skill:done", proficiency=90.0, evolved_at=datetime.now(UTC))
+
+        assert await skill_service.evolvable_skill_ids(session, "player:ev") == ["skill:open"]
+
+    @pytest.mark.asyncio
+    async def test_it_orders_by_proficiency_descending_then_id(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:ev", id="skill:b", proficiency=30.0)
+        await grant_skill("player:ev", id="skill:a", proficiency=30.0)
+        await grant_skill("player:ev", id="skill:top", proficiency=60.0)
+
+        assert await skill_service.evolvable_skill_ids(session, "player:ev") == ["skill:top", "skill:a", "skill:b"]
+
+    @pytest.mark.asyncio
+    async def test_the_limit_keeps_the_strongest(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
+        for index, proficiency in enumerate((30.0, 50.0, 40.0, 60.0)):
+            await grant_skill("player:ev", id=f"skill:{index}", proficiency=proficiency)
+
+        assert await skill_service.evolvable_skill_ids(session, "player:ev", limit=3) == [
+            "skill:3",
+            "skill:1",
+            "skill:2",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_another_actors_skill_is_never_listed(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:ev", id="skill:mine", proficiency=40.0)
+        await grant_skill("player:other", id="skill:theirs", proficiency=90.0)
+
+        assert await skill_service.evolvable_skill_ids(session, "player:ev") == ["skill:mine"]
+
+    @pytest.mark.asyncio
+    async def test_an_actor_with_no_skills_has_none(self, session: AsyncSession) -> None:
+        assert await skill_service.evolvable_skill_ids(session, "player:nobody") == []
 
 
 class TestHeldMotifIds:

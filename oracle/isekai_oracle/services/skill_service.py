@@ -57,6 +57,7 @@ from isekai_oracle.domain.skill_keep import KeepDecision, decide_keep
 from isekai_oracle.domain.skill_progress import (
     DORMANCY_FLOOR,
     EVOLUTION_THRESHOLD,
+    EVOLVE_USAGE_GATE,
     decay_debt,
     fire_credit,
     skill_proficiency_from_use_count,
@@ -148,6 +149,31 @@ async def dormant_skill_ids(session: AsyncSession, actor: str) -> list[str]:
         .where(col(GrantedSkill.actor) == actor, col(GrantedSkill.dormant).is_(True))
         .order_by(col(GrantedSkill.id))
     )
+    return list(result.scalars().all())
+
+
+async def evolvable_skill_ids(session: AsyncSession, actor: str, *, limit: int | None = None) -> list[str]:
+    """The skills ``actor`` holds that a level-up may offer for evolution, strongest first (RFC 0015 A4).
+
+    A skill qualifies at or above ``EVOLVE_USAGE_GATE`` with ``evolved_at`` unset: an
+    evolved skill has had its successor and is not offered again. Dormancy needs no
+    filter, because a skill goes dormant below ``DORMANCY_FLOOR`` and the gate is
+    above it. Ordered by proficiency descending, then id, and cut at ``limit`` when
+    given. The one definition of "qualifies": the offer lists the top of it and the
+    pick is vetted against all of it.
+    """
+    statement = (
+        select(col(GrantedSkill.id))
+        .where(
+            col(GrantedSkill.actor) == actor,
+            col(GrantedSkill.proficiency) >= EVOLVE_USAGE_GATE,
+            col(GrantedSkill.evolved_at).is_(None),
+        )
+        .order_by(col(GrantedSkill.proficiency).desc(), col(GrantedSkill.id))
+    )
+    if limit is not None:
+        statement = statement.limit(limit)
+    result = await session.execute(statement)
     return list(result.scalars().all())
 
 

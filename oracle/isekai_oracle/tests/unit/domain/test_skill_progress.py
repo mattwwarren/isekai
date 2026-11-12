@@ -19,9 +19,12 @@ from isekai_oracle.domain.skill_progress import (
     DECAY_BASE,
     DECAY_CAP,
     DECAY_PER_FLOOR,
+    DORMANCY_FLOOR,
     DORMANT_CREDIT_MULTIPLIER,
     EFFECT_SCALE_MAX,
     EFFECT_SCALE_MIN,
+    EVOLUTION_THRESHOLD,
+    EVOLVE_USAGE_GATE,
     FIRE_CREDIT,
     SKILL_LOGISTIC_K,
     SKILL_LOGISTIC_M,
@@ -153,3 +156,14 @@ class TestFireCredit:
         failed = make_event(outcome=Outcome.FAIL)
 
         assert fire_credit(succeeded, dormant=False) == pytest.approx(fire_credit(failed, dormant=False))
+
+
+class TestEvolveUsageGate:
+    """The proficiency at which a held skill may be offered for a picked evolution (RFC 0015 A4)."""
+
+    def test_the_gate_starts_at_25(self) -> None:
+        assert EVOLVE_USAGE_GATE == 25.0
+
+    def test_the_gate_sits_between_dormancy_and_the_passive_threshold(self) -> None:
+        """A dormant skill is below the gate, and a pick is an earlier door than the passive route's."""
+        assert DORMANCY_FLOOR < EVOLVE_USAGE_GATE < EVOLUTION_THRESHOLD
