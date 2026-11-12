@@ -290,6 +290,6 @@ func test_reset_inputs_clears_the_touch_selector() -> void:
 func test_the_tag_shows_only_on_strike_social_and_the_infuse_circle() -> void:
 	assert_str(TouchInfusion.tag(HEAT, VerbParams.STRIKE)).is_equal("+heat")
 	assert_str(TouchInfusion.tag(HEAT, TouchInfusion.ACTION)).is_equal("+heat")
-	assert_str(TouchInfusion.tag(HEAT, "intimidate")).is_equal("+heat")
-	assert_str(TouchInfusion.tag(HEAT, "observe")).is_empty()
+	assert_str(TouchInfusion.tag(HEAT, VerbParams.INTIMIDATE)).is_equal("+heat")
+	assert_str(TouchInfusion.tag(HEAT, VerbParams.OBSERVE)).is_empty()
 	assert_str(TouchInfusion.tag("", VerbParams.STRIKE)).is_empty()
