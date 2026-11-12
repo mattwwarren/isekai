@@ -1,33 +1,6 @@
 class_name BodyComponent
 extends Node
 
-
-class PoolArithmetic:
-	var maximum := 0.0
-	var regen_per_second := 0.0
-	var current := 0.0
-
-	func can_spend(amount: float) -> bool:
-		return current >= amount
-
-	func spend(amount: float) -> bool:
-		var affordable := can_spend(amount)
-		current = maxf(-maximum, current - amount)
-		return affordable
-
-	func refund(amount: float) -> void:
-		current = minf(maximum, current + amount)
-
-	func recharge_out_of_combat(elapsed_ticks: int) -> void:
-		var amount := regen_per_second * float(elapsed_ticks) / 1000.0
-		refund(amount)
-
-	func percent() -> float:
-		if maximum <= 0.0:
-			return 0.0
-		return clampf(current / maximum * 100.0, -100.0, 100.0)
-
-
 ## The pool a verb spends in combat (RFC 0015 B1, proposal D-BODYCOST). Every
 ## actor carries one (D-POOLS). It mirrors `ManaComponent`'s shape: out of combat,
 ## completed actions restore it from the shared run clock at
