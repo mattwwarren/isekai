@@ -169,8 +169,12 @@ func test_the_base_rows_equal_the_files() -> void:
 ## 3, 7 and 10, and no block key on floors 0 to 10.
 func test_the_default_build_digests_to_main() -> void:
 	for floor: int in MAIN_DIGESTS:
-		var omitted := _digest(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED))
-		var off := _digest(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED, false))
+		var omitted := _digest(
+			_stripped(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED))
+		)
+		var off := _digest(
+			_stripped(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED, false))
+		)
 		(
 			assert_str(omitted)
 			. override_failure_message("floor %d digested to %s" % [floor, omitted])
@@ -538,6 +542,8 @@ func _hostiles_all_carry_blocks(doc: Dictionary) -> bool:
 
 func _stripped(doc: Dictionary) -> Dictionary:
 	var copy := doc.duplicate(true)
+	# RFC 0015 A3: the golden digests predate `pool_on_defeat`; it is asserted separately.
+	copy.erase("pool_on_defeat")
 	var bodies: Array = []
 	bodies.append_array(copy["spawns"])
 	bodies.append_array(copy["personas"])

@@ -355,6 +355,7 @@ func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_r
 			LocalFloorGenerator.heal_on_kill(floor), 0.001
 		)
 		assert_int(int(doc["respawn_after_ticks"])).is_equal(300_000)
+		assert_dict(doc["pool_on_defeat"]).is_equal(LocalFloorGenerator.pool_on_defeat(floor))
 
 
 ## D-FODDER: flat and untelegraphed through floor four, ramping to the first
@@ -405,6 +406,22 @@ func test_the_heal_ramp_pays_less_the_deeper_the_floor() -> void:
 		assert_float(LocalFloorGenerator.heal_on_kill(floor)).is_equal_approx(0.5, 0.001)
 	for floor: int in [10, 20, 30]:
 		assert_float(LocalFloorGenerator.heal_on_kill(floor)).is_equal_approx(0.25, 0.001)
+
+
+## RFC 0015 A3: structure only, never absolute numbers (those live in the parity
+## suite via `contract/fixtures/pool_on_defeat`). Both shares sit on [0, 1], a
+## boss floor's pair is strictly lower, and every non-boss floor shares one pair.
+func test_the_defeat_shares_are_two_tiers_with_the_boss_pair_lower() -> void:
+	var non_boss: Dictionary = LocalFloorGenerator.pool_on_defeat(1)
+	for floor: int in [0, 1, 4, 5, 9, 11, 19, 20, 30]:
+		var pair: Dictionary = LocalFloorGenerator.pool_on_defeat(floor)
+		for key: String in ["body", "mana"]:
+			assert_float(float(pair[key])).is_between(0.0, 1.0)
+		if LocalFloorGenerator.is_boss_floor(floor):
+			assert_float(float(pair["body"])).is_less(float(non_boss["body"]))
+			assert_float(float(pair["mana"])).is_less(float(non_boss["mana"]))
+		else:
+			assert_dict(pair).is_equal(non_boss)
 
 
 ## D-CADENCE: a boss on every tenth floor from ten on, and nothing but the
