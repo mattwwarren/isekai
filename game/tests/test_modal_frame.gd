@@ -180,7 +180,7 @@ func test_the_scroll_region_follows_a_refit() -> void:
 	)
 
 
-func test_the_battle_menu_is_docked_and_keeps_its_old_position() -> void:
+func test_the_battle_menu_is_docked_at_the_pinned_position_of_the_infused_frame() -> void:
 	var menu := BattleActionMenu.new()
 	add_child(auto_free(menu))
 	menu._fit_to(REFERENCE_VIEWPORT)
@@ -188,7 +188,9 @@ func test_the_battle_menu_is_docked_and_keeps_its_old_position() -> void:
 	assert_int(menu.presentation).is_equal(ModalFrame.Presentation.DOCKED)
 	assert_int(menu.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
 	assert_object(menu._backdrop).is_null()
-	assert_vector(menu._panel.position).is_equal_approx(Vector2(136.0, 496.0), Vector2.ONE * 0.001)
+	## The infused frame is 260 tall (`BattleActionMenu.PANEL_SIZE`), so the dock is
+	## 648 - 260 - 20 = 368 on the reference viewport.
+	assert_vector(menu._panel.position).is_equal_approx(Vector2(136.0, 368.0), Vector2.ONE * 0.001)
 
 
 ## The height clamp (#920): a frame that opts in caps its panel scale so the

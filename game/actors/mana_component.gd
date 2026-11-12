@@ -9,6 +9,9 @@ extends Node
 ## below zero the pool sits is what prices the next roll. `percent()` therefore
 ## floors at -100.0 rather than 0.0, matching the contract's `mana_pct` range.
 
+## The `red.pool` value a roll against this pool stamps (contract `RED_POOLS`).
+const POOL := "mana"
+
 @export var mana_params: ManaParams = preload("res://resources/defaults/mana_params.tres")
 
 var current := 0.0
