@@ -13,7 +13,6 @@ through ``RecordedModelClient``.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -25,27 +24,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.api.link_capabilities import GameCapabilities
-from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import RecordedModelClient
-from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service, offer_service, skill_service
-from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
     WORLD_FLAVOR,
     StubClient,
     _serve,
-    make_prompt_input,
     model_calls_for,
     valid_response,
-    write_recorded_response,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
+from isekai_oracle.tests.integration.support.captures import record_evolution_of
 from isekai_oracle.tests.integration.support.credit import _fire
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, track_motif
 from isekai_oracle.tests.integration.support.offers import (
@@ -250,28 +244,6 @@ class TestTheCapabilityFilterKeepsItDark:
 
         assert (list(undeclared.evolve), undeclared.exhausted) == ([], True)
         assert (list(declared.evolve), declared.exhausted) == (["skill:dark"], False)
-
-
-@pytest.fixture
-def capture_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The model client every evolution job resolves reads captures the test writes into ``tmp_path``."""
-    monkeypatch.setattr(
-        invention_service, "default_model_client", lambda *_a, **_kw: RecordedModelClient(directory=tmp_path)
-    )
-    return tmp_path
-
-
-def record_evolution_of(parent: GrantedSkill, directory: Path) -> None:
-    """Write the capture that answers ``parent``'s evolution, keyed by the prompt the service will build.
-
-    The same input ``_prompt_input_for`` rebuilds for an actor with no credit: the only skill held is
-    the parent. A mismatch means no capture is found and the job is rejected, which is the sensor.
-    """
-    parent_skill = Skill.model_validate(parent.skill_json)
-    prompt = build_prompt(
-        make_prompt_input(motif_id=parent.motif_id, existing_skills=[parent_skill], parent=parent_skill)
-    )
-    write_recorded_response(directory, prompt, json.dumps(make_skill_doc(id=f"skill:child:{parent.id}")))
 
 
 class TestThePick:

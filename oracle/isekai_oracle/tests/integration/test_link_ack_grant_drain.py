@@ -11,7 +11,6 @@ the test writes into ``tmp_path``, keyed by the real prompt, through ``RecordedM
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,22 +20,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import RecordedModelClient
-from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.services.offer_service import OfferStatusReport
-from isekai_oracle.tests.helpers.effects import OVER_BUDGET_EFFECTS, make_skill_doc
-from isekai_oracle.tests.helpers.invention import (
-    WORLD_FLAVOR,
-    make_fusion_prompt_input,
-    make_prompt_input,
-    write_recorded_response,
-)
+from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR
+from isekai_oracle.tests.integration.support.captures import record_evolution_of, record_fusion_of
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
@@ -71,36 +61,6 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_accepting_balance(monkeypatch)
-
-
-@pytest.fixture
-def capture_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The model client every invention job resolves reads captures from ``tmp_path``."""
-    monkeypatch.setattr(
-        invention_service, "default_model_client", lambda *_a, **_kw: RecordedModelClient(directory=tmp_path)
-    )
-    return tmp_path
-
-
-def _record_evolution_of(parent: GrantedSkill, directory: Path) -> None:
-    """Write the capture that answers ``parent``'s evolution."""
-    parent_skill = Skill.model_validate(parent.skill_json)
-    prompt = build_prompt(
-        make_prompt_input(motif_id=parent.motif_id, existing_skills=[parent_skill], parent=parent_skill)
-    )
-    write_recorded_response(directory, prompt, json.dumps(make_skill_doc(id=f"skill:child:{parent.id}")))
-
-
-def _record_fusion_of(elder: GrantedSkill, younger: GrantedSkill, directory: Path) -> None:
-    """Write the capture that answers the pair's fusion."""
-    prompt = build_prompt(
-        make_fusion_prompt_input(
-            elder=Skill.model_validate(elder.skill_json),
-            younger=Skill.model_validate(younger.skill_json),
-            world_flavor=WORLD_FLAVOR,
-        )
-    )
-    write_recorded_response(directory, prompt, json.dumps(make_skill_doc(OVER_BUDGET_EFFECTS, id="skill:fused")))
 
 
 def _ack(seq: int, watermark: int) -> dict[str, object]:
@@ -152,7 +112,7 @@ async def picked(
 ) -> _Picked:
     if request.param == "evolve":
         parent = await grant_skill(actor, id=PARENT, proficiency=30.0)
-        _record_evolution_of(parent, capture_dir)
+        record_evolution_of(parent, capture_dir)
         return _Picked(
             EVOLVE_OFFER,
             PARENT,
@@ -161,7 +121,7 @@ async def picked(
             fused=False,
         )
     elder, younger = await seed_runnable_pair(session, actor, grant_skill)
-    _record_fusion_of(elder, younger, capture_dir)
+    record_fusion_of(elder, younger, capture_dir)
     return _Picked(
         FUSE_OFFER,
         ELDER,
@@ -212,7 +172,7 @@ class TestPollAckDrainsTheOwedGrant:
         capture_dir: Path,
     ) -> None:
         parent = await grant_skill(actor, id=PARENT, proficiency=30.0)
-        _record_evolution_of(parent, capture_dir)
+        record_evolution_of(parent, capture_dir)
         entries = link_service.OfferEntries(evolve=(PARENT,))
 
         async with open_link() as socket:

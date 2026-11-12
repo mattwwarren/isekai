@@ -12,7 +12,6 @@ keyed by the real prompt, through ``RecordedModelClient``.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Callable
 from datetime import datetime
@@ -31,8 +30,6 @@ from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.client import RecordedModelClient
-from isekai_oracle.invention.prompt import build_prompt
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.models.model_call import ModelCallKind
@@ -40,15 +37,13 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_pair import SkillPairCount
 from isekai_oracle.services import link_service, offer_service, stream_service
 from isekai_oracle.skills import budget
-from isekai_oracle.tests.helpers.effects import OVER_BUDGET_EFFECTS, make_skill_doc
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
     WORLD_FLAVOR,
-    make_fusion_prompt_input,
     model_calls_for,
-    write_recorded_response,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
+from isekai_oracle.tests.integration.support.captures import record_fusion_of
 from isekai_oracle.tests.integration.support.credit import _fire
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 from isekai_oracle.tests.integration.support.link_frames import LinkLogs, granted_ids, hello_frame, of_type, reply_to
@@ -82,32 +77,6 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_accepting_balance(monkeypatch)
-
-
-@pytest.fixture
-def capture_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The model client every fusion job resolves reads captures the test writes into ``tmp_path``."""
-    monkeypatch.setattr(
-        invention_service, "default_model_client", lambda *_a, **_kw: RecordedModelClient(directory=tmp_path)
-    )
-    return tmp_path
-
-
-def record_fusion_of(elder: GrantedSkill, younger: GrantedSkill, directory: Path) -> None:
-    """Write the capture that answers the pair's fusion, keyed by the prompt the service will build.
-
-    The same input ``_prompt_input_for`` rebuilds for an actor holding only the pair, listed by id. A
-    mismatch means no capture is found and the job is rejected, which is the sensor. The reply
-    over-spends every budget, so the validator's scaling is exercised.
-    """
-    prompt = build_prompt(
-        make_fusion_prompt_input(
-            elder=Skill.model_validate(elder.skill_json),
-            younger=Skill.model_validate(younger.skill_json),
-            world_flavor=WORLD_FLAVOR,
-        )
-    )
-    write_recorded_response(directory, prompt, json.dumps(make_skill_doc(OVER_BUDGET_EFFECTS, id="skill:fused")))
 
 
 def _fuse_pick(
