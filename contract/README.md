@@ -728,6 +728,50 @@ Rolling deploy:
   `None`), and a mixed-version replica set is forbidden anyway.
 - Stored floors are never edited, so there is no migration.
 
+## A floor's defeat shares (RFC 0015 S2, proposal D-DEFEATPAY, not yet in ARCHITECTURE.md)
+
+A floor may carry `pool_on_defeat`: its defeat shares, the fraction of each
+pool's max a defeat refunds to the victor. It is an object of two keys, `body`
+and `mana`, each a number from 0 to 1 inclusive, and both are required when the
+object is present. `{}`, a partial object and an unknown key are refused, and
+`0` is legal and present. The field is optional and never null: absent means
+no refund, and that is the whole contract. The share tuning belongs to A3, not
+to this contract, so no starting share value is written here.
+
+The shares are paid, as their intent, from the same once-per-defeat ledger as
+`heal_on_kill`. This section ships no reader and no producer: nothing in this
+contract generates the field or applies it to a defeat. A3 produces it and B2
+reads it.
+
+Refusals:
+
+- Oracle: a share off 0..1 is `defeat_share_outside_range` at the share's `loc`
+  (`pool_on_defeat.body` or `pool_on_defeat.mana`). An unknown key is
+  `extra_forbidden`, a null object or null share is `float_type` or the
+  "omitted, not null" validator message, as for the other world blocks.
+- Game: `<where>.pool_on_defeat.<body|mana>: defeat_share_outside_range (0..1)`.
+  An unknown key and a null reuse the generic shape errors
+  (`unexpected key`, `expected an object`, `expected a number`).
+
+The 0..1 bound lives in three places: `schema/floor.json` (`$defs.pool_on_defeat`),
+`oracle/isekai_oracle/contract/floor.py` (`DEFEAT_SHARE_MIN`/`MAX`) and
+`game/autoload/contract_floor_checks.gd`. `test_floor_pool_on_defeat.py`, the
+game's bounds test in `test_contract_world_shape.gd` and the CI matrix tie them.
+The matrix is boolean only, so the distinct codes are asserted per side.
+
+Rolling deploy (the same procedure as RFC 0012 S4 `resilience`): the oracle on
+every instance first, because an older model rejects the field
+(`extra="forbid"`); then game builds that carry this validator, because an
+older game rejects the whole floor with `unexpected key`
+(`game/floors/floor_loader.gd` calls `ContractLoader.validate` at lines 206 and
+324); then the producer (A3); then the reader of the share (B2). The
+capability-gate acceptance line is waived for this field, as it was for
+`resilience` and `ambient`: a floor document is fetched over HTTP, not sent on
+the link, so no `hello` field is added. Stored floors are never edited, and
+fill-on-read never adds the field, so there is no migration. After A3 ships,
+rolling the oracle back below this change refuses any stored floor carrying
+the field (`extra="forbid"`), as A9 says of a stored lean.
+
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
 D-TICKS (ARCHITECTURE.md): an effect's time is
