@@ -716,9 +716,9 @@ func test_the_panel_grows_by_the_row_height_only_when_shown_and_the_buy_button_f
 	_store_slots(2, true, 10.0)
 	var panel := _downed_panel()
 
-	assert_float(panel._panel.size.y).is_equal_approx(194.0, 0.001)
+	assert_float(panel._panel.size.y).is_equal_approx(210.0, 0.001)
 	assert_float(panel._options_row.position.y).is_equal_approx(138.0, 0.001)
-	assert_float(panel._panel.position.y).is_equal_approx(648.0 - 194.0 - 20.0, 0.001)
+	assert_float(panel._panel.position.y).is_equal_approx(648.0 - 210.0 - 20.0, 0.001)
 	var entries := panel.keep_entries()
 	assert_int(entries.size()).is_equal(9)
 	var row_width := DownedPanel.PANEL_SIZE.x - 36.0

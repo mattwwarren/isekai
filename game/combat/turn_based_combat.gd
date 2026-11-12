@@ -677,6 +677,7 @@ func request_downed_action(
 		option, player.hp_max, params, rng, ember_paid, paid_with, downing_ordinal
 	)
 	player._downed_panel_attempts += 1
+	DownedResultStamp.stamp(player, option, result, paid_with, skill_id, ember_paid)
 	player.hp_max = float(result["hp_max"])
 	if paid_with == ContractLinkChecks.PAID_WITH_DEFAULT:
 		player._downed_ceiling_spent += float(result["cost"])

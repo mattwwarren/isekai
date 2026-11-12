@@ -35,13 +35,17 @@ extends Control
 ## selected payer through `source_entries()`, one entry per press, wrapping back
 ## to the ceiling, so a keyboard-only player can reach a scar or a skill without
 ## a click or a touch tap.
+##
+## The result line under the options names the last action (RFC 0015 D3, #988).
+## It reads the replicated `DownedResultComponent` state, never a local timer, so
+## authority and client show the same text (D-AUTH). It carries no rule of its own.
 
 ## Grown from 680x142/122 (#360) to fit each option's chance alongside its
 ## cost without clipping, still inside the smallest supported viewport
 ## (1152x648, Android/touch included): `PANEL_SIZE.x + 2*PANEL_MARGIN_PX <=
 ## 1152`. `test_every_option_buttons_minimum_size_fits_its_configured_width` is
 ## the actual gate; these are a reasoned starting point, not a measured one.
-const PANEL_SIZE := Vector2(1018.0, 142.0)
+const PANEL_SIZE := Vector2(1018.0, 158.0)
 const PANEL_MARGIN_PX := 20.0
 const PANEL_COLOR := Color(0.1, 0.04, 0.05, 0.94)
 const STATUS_COLOR := Color(0.92, 0.72, 0.72, 1.0)
@@ -70,6 +74,11 @@ const KEEP_STATUS_HEIGHT_PX := 20.0
 const KEEP_ROW_Y_PX := 98.0
 const KEEP_BUTTON_HEIGHT_PX := 30.0
 const KEEP_ROW_EXTRA_PX := 52.0
+## The last action's result line, always reserved under the options row (#988),
+## so the panel never jumps when it appears. It moves with the options while the
+## keep row is shown.
+const RESULT_Y_PX := 128.0
+const RESULT_HEIGHT_PX := 20.0
 const KEEP_BUTTON_WIDTH_PX := 110.0
 const BUY_BUTTON_WIDTH_PX := 230.0
 ## Plain UI copy (D-CARD); the buy's tooltip is `RunSlots.PRICE_LINE`.
@@ -82,6 +91,7 @@ var player: PlayerActor = null
 var touch_controls_active := false
 
 var _status: Label = null
+var _result: Label = null
 var _panel: ColorRect = null
 var _buttons: Dictionary = {}
 var _source_row: HBoxContainer = null
@@ -155,6 +165,11 @@ func keep_button_for(entry: Dictionary) -> Button:
 	return _keep_buttons[index]
 
 
+## The result line as drawn: "" until an action lands, and after a new downing.
+func result_text() -> String:
+	return _result.text if _result != null else ""
+
+
 func keep_entries() -> Array[Dictionary]:
 	return _keep_entries.duplicate(true)
 
@@ -168,6 +183,7 @@ func refresh() -> void:
 	if not entries.has(_selected_entry()):
 		_select_entry(DownedResolver.entry_for(ContractLinkChecks.PAID_WITH_DEFAULT))
 	_refresh_keep()
+	_result.text = DownedResult.line(DownedResultComponent.current(player))
 	var params := player.downed_panel_params
 	var skill_available := player.can_sacrifice_skill(_selected_skill_id)
 	var scar_available := player.can_sacrifice_scar()
@@ -264,6 +280,19 @@ func _build() -> void:
 	_source_row.add_theme_constant_override("separation", ROW_SEPARATION_PX)
 	_panel.add_child(_source_row)
 
+	_result = Label.new()
+	_result.name = "Result"
+	_result.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
+	_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_result.clip_text = true
+	_result.add_theme_color_override("font_color", STATUS_COLOR)
+	_panel.add_child(_result)
+	# Sized after the tree, as the keep status is: a default label's minimum
+	# height would hold it above the explicit one.
+	_result.position = Vector2(18.0, RESULT_Y_PX)
+	_result.size = Vector2(PANEL_SIZE.x - 36.0, RESULT_HEIGHT_PX)
+
 	_keep_status = Label.new()
 	_keep_status.name = "KeepStatus"
 	_keep_status.visible = false
@@ -338,6 +367,7 @@ func _refresh_keep() -> void:
 	_keep_extra = KEEP_ROW_EXTRA_PX if shown else 0.0
 	_panel.size.y = PANEL_SIZE.y + _keep_extra
 	_options_row.position.y = OPTIONS_ROW_Y_PX + _keep_extra
+	_result.position.y = RESULT_Y_PX + _keep_extra
 	_panel.position = _panel_position()
 	_keep_status.text = _keep.status_line()
 	for index: int in _keep_entries.size():
