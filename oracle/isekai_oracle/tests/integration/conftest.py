@@ -27,6 +27,7 @@ from isekai_oracle.tests.integration.support.invention import (
 )
 from isekai_oracle.tests.integration.support.link_frames import link_logs
 from isekai_oracle.tests.integration.support.link_socket import link_app, open_link
+from isekai_oracle.tests.integration.support.offers import impatient
 from isekai_oracle.tests.integration.support.runs import run_logs
 from isekai_oracle.tests.integration.support.skills import grant_skill, mined_motif_row
 from isekai_oracle.tests.integration.support.statements import (
@@ -43,6 +44,7 @@ __all__ = [
     "count_for_update_statements",
     "generation_jobs_scheduled",
     "grant_skill",
+    "impatient",
     "legacy_floor_record",
     "link_app",
     "link_logs",
