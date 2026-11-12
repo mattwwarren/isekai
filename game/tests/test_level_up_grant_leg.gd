@@ -50,6 +50,7 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:grant-timeout")
 	player.hp = 5.0
 	player.mana_component.current = 0.0
+	player.body_component.current = 0.0
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var candidate := TestSupport.make_skill({"id": "skill:never-granted"})
 	LinkSupport.deliver_offer(
@@ -105,6 +106,9 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
 	assert_float(player.mana_component.current).is_equal_approx(
 		player.mana_component.mana_params.max_mana, 0.001
+	)
+	assert_float(player.body_component.current).is_equal_approx(
+		player.body_component.body_params.max_body, 0.001
 	)
 
 
@@ -163,6 +167,7 @@ func test_late_grant_after_timeout_is_reconciled() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:late-grant")
 	player.hp = 5.0
 	player.mana_component.current = 0.0
+	player.body_component.current = 0.0
 	TestSupport.open_level_up_on_link(self, _arena, player)
 	var candidate := TestSupport.make_skill({"id": "skill:late-grant"})
 	LinkSupport.deliver_offer(

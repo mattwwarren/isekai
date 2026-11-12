@@ -88,6 +88,22 @@ static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> E
 	return enemy
 
 
+## A fight stood up in `arena`, which the caller has already put in the tree:
+## `player` (else a fresh `make_player()` at the origin) and one hostile `gap` px
+## along +x with physics off, so the player is in combat (D-MANA) and nothing
+## walks. Returns {"player", "enemy"}; the caller wraps each in `auto_free()`,
+## as with `add_enemy_to_arena`.
+static func make_combat_arena(arena: Arena, player: Actor = null, gap := 40.0) -> Dictionary:
+	if player == null:
+		player = make_player()
+		arena.actors.add_child(player, true)
+		player.global_position = Vector2.ZERO
+	var at := player.global_position + Vector2(gap, 0.0)
+	var enemy := add_enemy_to_arena(arena, "enemy:near", at)
+	enemy.set_physics_process(false)
+	return {"player": player, "enemy": enemy}
+
+
 ## A body that never moves, on the actor layer at `at`: the stand-in for a
 ## persona NPC planted in the bot's way (#459). A 24x24 box, a body's size, that
 ## collides with nothing itself. Added to `arena` rather than `arena.actors`,
@@ -563,6 +579,14 @@ static func make_mana_component() -> ManaComponent:
 	return component
 
 
+## Sibling of `make_mana_component`: the body pool a verb now spends (RFC 0015 B1).
+static func make_body_component() -> BodyComponent:
+	var component := BodyComponent.new()
+	component.body_params = BodyParams.new()
+	component.reset()
+	return component
+
+
 ## Sibling of `make_mana_component`, in the same shape and for the same reason:
 ## a bare component with its own params, so a suite asserting on exhaustion does
 ## not have to stand a whole actor up.
@@ -585,7 +609,7 @@ static func make_exhaustion_component() -> ExhaustionComponent:
 ## The mirror case needs no helper: an actor whose pool simply cannot cover the
 ## cost, with no deficit yet, has a chance of exactly 1.0 and always succeeds.
 static func pin_failed_red_roll(arena: Arena, actor: Actor, limit: int = 5000) -> bool:
-	actor.mana_component.current = -actor.mana_component.mana_params.max_mana
+	actor.body_component.current = -actor.body_component.body_params.max_body
 	actor.exhaustion_component.reset()
 	var key := "%s|red|%d" % [actor.actor_id, actor.verb_controller._sequence]
 	var chance := RedRoll.chance(RedRoll.PCT_MAX)
@@ -608,7 +632,7 @@ static func force_red_failure(actor: Actor) -> void:
 	params.steeper_odds_delta = -1.0
 	params.steeper_odds_floor = 0.0
 	actor.exhaustion_component.current = params.steeper_odds_at + 1.0
-	actor.mana_component.current = 0.0
+	actor.body_component.current = 0.0
 
 
 ## One dodge on any body, with the cooldown and the pool cleared first so the
@@ -617,6 +641,7 @@ static func force_red_failure(actor: Actor) -> void:
 static func resolve_dodge(body: Actor) -> Dictionary:
 	body.cooldowns.clear()
 	body.mana_component.reset()
+	body.body_component.reset()
 	return body.verb_controller.resolve(VerbParams.DODGE, {})
 
 

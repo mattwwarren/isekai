@@ -49,11 +49,11 @@ func test_a_lone_body_is_not_in_combat() -> void:
 func test_a_successful_roll_resolves_the_verb_and_deepens_the_deficit() -> void:
 	_pin_success()
 	var cost: float = _player.verb_controller.verb_params.dodge.cost
-	var before := _player.mana_component.current
+	var before := _player.body_component.current
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("success")
 	(
-		assert_float(_player.mana_component.current)
+		assert_float(_player.body_component.current)
 		. override_failure_message("a red success still pays; that is what deepens the deficit")
 		. is_equal_approx(before - cost, 0.001)
 	)
@@ -72,11 +72,11 @@ func test_a_successful_roll_records_a_red_on_the_event() -> void:
 
 func test_a_failed_roll_changes_nothing_on_the_body() -> void:
 	_pin_failure()
-	var before := _player.mana_component.current
+	var before := _player.body_component.current
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("fail")
 	(
-		assert_float(_player.mana_component.current)
+		assert_float(_player.body_component.current)
 		. override_failure_message("a failed roll spends nothing — there was nothing to spend")
 		. is_equal_approx(before, 0.001)
 	)
@@ -99,16 +99,16 @@ func test_a_failed_roll_credits_exhaustion() -> void:
 ## roll to answer for. The same action's run-clock time restores its mana.
 func test_out_of_combat_an_empty_pool_is_never_rolled_for() -> void:
 	_enemy.disposition = 1.0
-	_player.mana_component.current = -_player.mana_component.mana_params.max_mana
-	var before := _player.mana_component.current
+	_player.body_component.current = -_player.body_component.body_params.max_body
+	var before := _player.body_component.current
 	var interval := TimelineClock.interval(_player)
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("success")
 	assert_bool(event["ctx"].has("red")).is_false()
-	assert_float(_player.mana_component.current).is_equal_approx(
+	assert_float(_player.body_component.current).is_equal_approx(
 		(
 			before
-			+ _player.mana_component.mana_params.out_of_combat_regen_per_second * interval / 1000.0
+			+ _player.body_component.body_params.out_of_combat_regen_per_second * interval / 1000.0
 		),
 		0.001
 	)
@@ -128,7 +128,7 @@ func test_the_same_seed_reproduces_the_same_outcome() -> void:
 
 ## A held stance rolls once, when it is requested — never per frame.
 func test_a_held_stance_at_an_empty_pool_rolls_once_and_can_start_in_the_red() -> void:
-	_player.mana_component.current = 0.0
+	_player.body_component.current = 0.0
 	var event: Dictionary = _player.verb_controller.resolve("sprint", {})
 	assert_str(event["outcome"]).is_equal("success")
 	assert_bool(event["ctx"]["red"]["success"]).is_true()
@@ -138,17 +138,17 @@ func test_a_held_stance_at_an_empty_pool_rolls_once_and_can_start_in_the_red() -
 
 func test_a_refused_held_stance_never_begins_draining() -> void:
 	_pin_failure()
-	var before := _player.mana_component.current
+	var before := _player.body_component.current
 	var event: Dictionary = _player.verb_controller.resolve("sprint", {})
 	assert_str(event["outcome"]).is_equal("fail")
 	assert_bool(event["ctx"]["red"]["success"]).is_false()
 	assert_int(_player.movement_component.mode).is_not_equal(MovementComponent.Mode.SPRINT)
-	assert_float(_player.mana_component.current).is_equal_approx(before, 0.001)
+	assert_float(_player.body_component.current).is_equal_approx(before, 0.001)
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 
 
 func test_block_reaches_the_roll_like_every_other_verb() -> void:
-	_player.mana_component.current = 0.0
+	_player.body_component.current = 0.0
 	var event: Dictionary = _player.verb_controller.resolve("block", {})
 	(
 		assert_bool(event["ctx"].has("red"))
@@ -165,10 +165,10 @@ func test_a_held_stance_drains_per_second_without_rolling_again() -> void:
 	var rate: float = _player.verb_controller.verb_params.sprint.cost
 	_player.verb_controller.resolve("sprint", {})
 	EventSink.clear()
-	var before := _player.mana_component.current
+	var before := _player.body_component.current
 	for _frame in 30:
 		_player.verb_controller._physics_process(STEP)
-	assert_float(before - _player.mana_component.current).is_equal_approx(rate * 30 * STEP, 0.001)
+	assert_float(before - _player.body_component.current).is_equal_approx(rate * 30 * STEP, 0.001)
 	(
 		assert_array(EventSink.events())
 		. override_failure_message("a drain frame is not a verb and must emit nothing")
@@ -179,11 +179,11 @@ func test_a_held_stance_drains_per_second_without_rolling_again() -> void:
 func test_the_drain_stops_entirely_out_of_combat() -> void:
 	_player.verb_controller.resolve("sprint", {})
 	_enemy.disposition = 1.0
-	var before := _player.mana_component.current
+	var before := _player.body_component.current
 	for _frame in 30:
 		_player.verb_controller._physics_process(STEP)
 	(
-		assert_float(_player.mana_component.current)
+		assert_float(_player.body_component.current)
 		. override_failure_message("a stance held outside a fight costs nothing (D-MANA)")
 		. is_equal_approx(before, 0.001)
 	)
@@ -192,7 +192,7 @@ func test_the_drain_stops_entirely_out_of_combat() -> void:
 func test_a_held_sprint_force_releases_at_one_full_pool_in_the_red() -> void:
 	_player.verb_controller.resolve("sprint", {})
 	assert_int(_player.movement_component.mode).is_equal(MovementComponent.Mode.SPRINT)
-	_player.mana_component.current = -_player.mana_component.mana_params.max_mana + 0.01
+	_player.body_component.current = -_player.body_component.body_params.max_body + 0.01
 	_player.verb_controller._physics_process(STEP)
 	(
 		assert_int(_player.movement_component.mode)
@@ -204,7 +204,7 @@ func test_a_held_sprint_force_releases_at_one_full_pool_in_the_red() -> void:
 func test_a_held_block_force_releases_at_the_same_floor() -> void:
 	_player.verb_controller.resolve("block", {})
 	assert_bool(_player.blocking).is_true()
-	_player.mana_component.current = -_player.mana_component.mana_params.max_mana + 0.01
+	_player.body_component.current = -_player.body_component.body_params.max_body + 0.01
 	_player.verb_controller._physics_process(STEP)
 	assert_bool(_player.blocking).is_false()
 	assert_bool(_player.block_press_is_fresh).is_false()
@@ -214,24 +214,24 @@ func test_a_held_block_force_releases_at_the_same_floor() -> void:
 ## certainty, so no seed search is needed.
 func _pin_success() -> void:
 	_arena.run_state.run_seed = 1
-	_player.mana_component.current = 5.0
+	_player.body_component.current = 5.0
 
 
 ## A grown pool has to be priced as a grown pool everywhere the red reads it,
 ## without `verb_controller.gd` changing at all: both the drain floor and the
-## deficit percentage already read `mana_params.max_mana` directly, so growing
+## deficit percentage already read `body_params.max_body` directly, so growing
 ## that one field in place is what moves them together.
 func test_a_grown_pool_moves_the_drain_floor_and_lowers_the_deficit_pct() -> void:
-	var mana := _player.mana_component
-	mana.current = -mana.mana_params.max_mana
+	var mana := _player.body_component
+	mana.current = -mana.body_params.max_body
 	(
 		assert_bool(_player.verb_controller._at_drain_floor())
 		. override_failure_message("one full pool below zero is the floor before any growth")
 		. is_true()
 	)
-	var deficit_before := RedRoll.deficit_pct(mana.current, mana.mana_params.max_mana)
+	var deficit_before := RedRoll.deficit_pct(mana.current, mana.body_params.max_body)
 
-	_player.apply_vitals(LinkSupport.make_vitals(0.0, 0.0, 50.0))
+	_player.apply_vitals(LinkSupport.make_vitals(0.0, 0.0, 0.0, null, 50.0))
 
 	(
 		assert_bool(_player.verb_controller._at_drain_floor())
@@ -239,7 +239,7 @@ func test_a_grown_pool_moves_the_drain_floor_and_lowers_the_deficit_pct() -> voi
 		. is_false()
 	)
 	(
-		assert_float(RedRoll.deficit_pct(mana.current, mana.mana_params.max_mana))
+		assert_float(RedRoll.deficit_pct(mana.current, mana.body_params.max_body))
 		. override_failure_message("the same deficit is a smaller share of a larger pool")
 		. is_less(deficit_before)
 	)
@@ -249,7 +249,7 @@ func test_a_grown_pool_moves_the_drain_floor_and_lowers_the_deficit_pct() -> voi
 ## through the same generator the resolver will ask, so the draw is known rather
 ## than hoped for.
 func _pin_failure() -> void:
-	_player.mana_component.current = -_player.mana_component.mana_params.max_mana
+	_player.body_component.current = -_player.body_component.body_params.max_body
 	var key := "%s|red|%d" % [_player.actor_id, _player.verb_controller._sequence]
 	var chance := RedRoll.chance(100.0)
 	for candidate in range(1, SEED_SEARCH_LIMIT):
@@ -260,7 +260,7 @@ func _pin_failure() -> void:
 
 
 func _replay_one_attempt(seed_value: int) -> Dictionary:
-	_player.mana_component.current = -50.0
+	_player.body_component.current = -50.0
 	_player.exhaustion_component.reset()
 	_player.cooldowns.clear()
 	_player.verb_controller._sequence = 0

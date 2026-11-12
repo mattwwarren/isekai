@@ -694,9 +694,10 @@ func test_the_production_fold_reads_the_terrain_under_the_body() -> void:
 
 
 func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -> void:
-	# 22 (the verb's own cost) + 90 is more than the 100-point pool, so this
-	# skill can never fire — the verb still resolves, unmodified.
-	var skill := _widening_skill({"costs": {"mana": 90.0}})
+	# The skill's own 120 mana is more than the 100-point mana pool, so this skill
+	# can never fire — the verb still resolves, unmodified. The verb's cost is
+	# body's, so it is no part of this gate.
+	var skill := _widening_skill({"costs": {"mana": 120.0}})
 	SkillLedger.apply_grant("player:interp", skill)
 	TestSupport.prime_dodge_burst(_player)
 
@@ -709,9 +710,14 @@ func test_insufficient_mana_skips_the_fire_and_verb_resolves_as_if_ungranted() -
 		. is_equal_approx(TestSupport.BASE_DODGE_RANGE, 0.001)
 	)
 	(
+		assert_float(_player.body_component.current)
+		. override_failure_message("only the verb's own cost is spent, and it is body's")
+		. is_equal_approx(150.0 - TestSupport.BASE_DODGE_COST, 0.5)
+	)
+	(
 		assert_float(_player.mana_component.current)
-		. override_failure_message("only the verb's own cost is spent")
-		. is_equal_approx(100.0 - TestSupport.BASE_DODGE_COST, 0.5)
+		. override_failure_message("the skipped skill charges no mana")
+		. is_equal_approx(100.0, 0.5)
 	)
 	assert_str(_player.last_skill_mana_gate_fail_id).is_equal("skill:test")
 	assert_int(_player.last_skill_mana_gate_fail_at_ms).is_greater(0)
@@ -727,8 +733,13 @@ func test_sufficient_mana_spends_both_the_verbs_own_cost_and_the_skills_flat_cos
 	assert_array(event["skills_fired"]).contains_exactly(["skill:test"])
 	(
 		assert_float(_player.mana_component.current)
-		. override_failure_message("a fired skill costs its own mana on top of the verb's")
-		. is_equal_approx(100.0 - TestSupport.BASE_DODGE_COST - 10.0, 0.5)
+		. override_failure_message("a fired skill costs its own mana, and only that")
+		. is_equal_approx(100.0 - 10.0, 0.5)
+	)
+	(
+		assert_float(_player.body_component.current)
+		. override_failure_message("the verb's own cost is body's")
+		. is_equal_approx(150.0 - TestSupport.BASE_DODGE_COST, 0.5)
 	)
 	assert_str(_player.last_skill_mana_gate_fail_id).is_empty()
 
@@ -741,9 +752,10 @@ func test_a_skill_with_no_mana_cost_charges_only_the_verb() -> void:
 
 	TestSupport.resolve_dodge(_player)
 
-	assert_float(_player.mana_component.current).is_equal_approx(
-		100.0 - TestSupport.BASE_DODGE_COST, 0.5
+	assert_float(_player.body_component.current).is_equal_approx(
+		150.0 - TestSupport.BASE_DODGE_COST, 0.5
 	)
+	assert_float(_player.mana_component.current).is_equal_approx(100.0, 0.5)
 
 
 func test_a_parry_carries_an_empty_skills_fired_list() -> void:
@@ -786,10 +798,10 @@ func test_a_shape_on_a_skill_that_did_not_fire_is_not_collected() -> void:
 	SkillLedger.clear()
 	TestSupport.prime_dodge_burst(_player)
 	var dear := TestSupport.make_effect_skill(
-		[TestSupport.make_shape_effect()], {"id": "skill:dear", "costs": {"mana": 90.0}}
+		[TestSupport.make_shape_effect()], {"id": "skill:dear", "costs": {"mana": 120.0}}
 	)
 	assert_bool(SkillLedger.apply_grant("player:interp", dear)).is_true()
-	# 22 + 90 is more than the pool: the skill mana gate skips it.
+	# 120 mana is more than the 100-point mana pool: the skill mana gate skips it.
 	assert_array(_shapes_for("dodge")).is_empty()
 
 

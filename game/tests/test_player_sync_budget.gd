@@ -46,8 +46,11 @@ const GROWN := {
 		".:stat_modifiers",
 		"DownedResultComponent:downed_result",
 		".:downed_by",
+		"BodyComponent:current",
+		"BodyComponent:body_params:max_body",
 	],
-	ENEMY_SCENE: [".:recent_skill_fires", ".:attributes", ".:stat_modifiers"],
+	ENEMY_SCENE:
+	[".:recent_skill_fires", ".:attributes", ".:stat_modifiers", "BodyComponent:current"],
 }
 const RUMOR_LENGTH := 160
 const TOP_CONTRIBUTORS := 5

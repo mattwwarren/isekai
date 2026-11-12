@@ -200,6 +200,11 @@ func test_the_end_of_run_report_includes_the_final_maximums() -> void:
 		. override_failure_message("the report reads the live pool, not a starting constant")
 		. is_equal_approx(player.mana_component.mana_params.max_mana, 0.001)
 	)
+	(
+		assert_float(float(bot.last_result["body_max"]))
+		. override_failure_message("the report reads the live body pool too")
+		. is_equal_approx(player.body_component.body_params.max_body, 0.001)
+	)
 
 
 func test_the_end_of_run_report_reflects_growth_the_run_earned() -> void:
@@ -210,9 +215,11 @@ func test_the_end_of_run_report_reflects_growth_the_run_earned() -> void:
 	bot.actor = player
 	add_child(bot)
 	var hp_max_start := player.hp_max
-	player.apply_vitals(LinkSupport.make_vitals(30.0, 0.0, 0.0))
+	player.apply_vitals(LinkSupport.make_vitals(30.0, 0.0, 0.0, null, 12.0))
 
 	bot._finish(true, "test")
+
+	assert_float(float(bot.last_result["body_max"])).is_equal_approx(150.0 + 12.0, 0.001)
 
 	(
 		assert_float(float(bot.last_result["hp_max"]))
@@ -254,14 +261,21 @@ static func _hand_paths(doc: Dictionary, with_loop: bool) -> Dictionary:
 ## columns a parser keys on are pinned without a model or a scene.
 func test_the_verb_log_line_names_the_verb_and_the_bars_after_it() -> void:
 	var event := {"actor": "player:1", "verb": "strike", "outcome": "success", "target": "e:1"}
-	var vitals := {"hp_pct": 80.0, "mana": -8.0, "mana_pct": -8.0, "exhaustion": 4.4}
+	var vitals := {
+		"hp_pct": 80.0,
+		"mana": -8.0,
+		"mana_pct": -8.0,
+		"exhaustion": 4.4,
+		"body": -12.0,
+		"body_pct": -8.0
+	}
 
 	var line := FullRunPolicy.verb_log_line(120, event, vitals)
 
 	assert_str(line).is_equal(
 		(
 			"FULL_RUN_VERB frame=120 actor=player:1 verb=strike outcome=success target=e:1"
-			+ " hp_pct=80.0 mana=-8.0 mana_pct=-8.0 exhaustion=4.4"
+			+ " hp_pct=80.0 mana=-8.0 mana_pct=-8.0 exhaustion=4.4 body=-12.0 body_pct=-8.0"
 		)
 	)
 
@@ -271,3 +285,4 @@ func test_the_verb_log_line_marks_a_targetless_verb() -> void:
 	var vitals := {"hp_pct": 100.0, "mana": 0.0, "mana_pct": 0.0, "exhaustion": 0.0}
 
 	assert_str(FullRunPolicy.verb_log_line(7, event, vitals)).contains("target=none")
+	assert_str(FullRunPolicy.verb_log_line(7, event, vitals)).contains("body=0.0 body_pct=0.0")
