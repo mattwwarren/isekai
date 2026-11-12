@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from isekai_oracle.contract.skill import Skill
+from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.client import RecordedModelClient
 from isekai_oracle.invention.prompt import build_prompt
@@ -26,6 +27,11 @@ def capture_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         invention_service, "default_model_client", lambda *_a, **_kw: RecordedModelClient(directory=tmp_path)
     )
     return tmp_path
+
+
+def pin_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the world flavor the recorded prompts were captured under, so the rebuilt prompt matches."""
+    monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
 
 
 def record_evolution_of(parent: GrantedSkill, directory: Path) -> None:

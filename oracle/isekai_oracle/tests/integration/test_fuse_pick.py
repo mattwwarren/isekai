@@ -39,11 +39,10 @@ from isekai_oracle.services import link_service, offer_service, stream_service
 from isekai_oracle.skills import budget
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
-    WORLD_FLAVOR,
     model_calls_for,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
-from isekai_oracle.tests.integration.support.captures import record_fusion_of
+from isekai_oracle.tests.integration.support.captures import pin_world_flavor, record_fusion_of
 from isekai_oracle.tests.integration.support.credit import _fire
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 from isekai_oracle.tests.integration.support.link_frames import LinkLogs, granted_ids, hello_frame, of_type, reply_to
@@ -71,7 +70,7 @@ PAIR = (ELDER, YOUNGER)
 
 @pytest.fixture(autouse=True)
 def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
+    pin_world_flavor(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

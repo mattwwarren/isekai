@@ -32,14 +32,13 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service, offer_service, skill_service
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
-    WORLD_FLAVOR,
     StubClient,
     _serve,
     model_calls_for,
     valid_response,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
-from isekai_oracle.tests.integration.support.captures import record_evolution_of
+from isekai_oracle.tests.integration.support.captures import pin_world_flavor, record_evolution_of
 from isekai_oracle.tests.integration.support.credit import _fire
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, track_motif
 from isekai_oracle.tests.integration.support.offers import (
@@ -57,7 +56,7 @@ SNEAK_OBSERVE = "sneak_observe"
 
 @pytest.fixture(autouse=True)
 def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
+    pin_world_flavor(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

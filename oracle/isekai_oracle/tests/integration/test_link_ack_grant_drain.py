@@ -20,13 +20,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.services.offer_service import OfferStatusReport
-from isekai_oracle.tests.helpers.invention import WORLD_FLAVOR
-from isekai_oracle.tests.integration.support.captures import record_evolution_of, record_fusion_of
+from isekai_oracle.tests.integration.support.captures import pin_world_flavor, record_evolution_of, record_fusion_of
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
@@ -55,7 +53,7 @@ OWED_SKILL_ID = "skill:owed-before-ack"
 
 @pytest.fixture(autouse=True)
 def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
+    pin_world_flavor(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
