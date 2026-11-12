@@ -44,7 +44,6 @@ from isekai_oracle.tests.helpers.effects import OVER_BUDGET_EFFECTS, make_skill_
 from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
     WORLD_FLAVOR,
-    make_crossing,
     make_fusion_prompt_input,
     model_calls_for,
     write_recorded_response,
@@ -65,6 +64,7 @@ from isekai_oracle.tests.integration.support.skills import (
     GrantSkillFactory,
     MinedMotifRowFactory,
     pair_counts,
+    seed_fused_child,
     seed_runnable_pair,
 )
 
@@ -143,25 +143,6 @@ async def _evolved_at(session: AsyncSession, skill_id: str) -> datetime | None:
     result = await session.execute(select(col(GrantedSkill.evolved_at)).where(col(GrantedSkill.id) == skill_id))
     stamped: datetime | None = result.scalar_one()
     return stamped
-
-
-async def _fused_child(session: AsyncSession, actor: str, grant_skill: GrantSkillFactory) -> str:
-    """A fused skill as the pipeline leaves it: the child row, and the granted job naming both parents."""
-    await grant_skill(actor, id="skill:child", motif_id=DODGE_THEN_STRIKE, lineage=list(PAIR))
-    crossing = make_crossing(actor=actor)
-    session.add(
-        InventionJob(
-            actor=actor,
-            motif_id=crossing.motif_id,
-            crossing_json=invention_service.crossing_to_json(crossing),
-            status=JobStatus.GRANTED,
-            parent_skill_id=ELDER,
-            second_parent_skill_id=YOUNGER,
-            skill_id="skill:child",
-        )
-    )
-    await session.commit()
-    return "skill:child"
 
 
 @pytest.mark.usefixtures("no_model", "parked_invention_jobs")
@@ -243,7 +224,7 @@ class TestTheFusionRuns:
     async def test_the_fused_grant_carries_retires_elder_then_younger(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory
     ) -> None:
-        child = await _fused_child(session, actor, grant_skill)
+        child = await seed_fused_child(session, actor, grant_skill)
         await grant_skill(actor, id="skill:plain", motif_id=SNEAK_OBSERVE)
 
         owed = await link_service.undispatched_grants(session, [actor])
@@ -253,7 +234,7 @@ class TestTheFusionRuns:
     async def test_hello_resend_of_the_fused_grant_carries_retires_every_time(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory
     ) -> None:
-        child = await _fused_child(session, actor, grant_skill)
+        child = await seed_fused_child(session, actor, grant_skill)
 
         first = await link_service.undelivered_grants(session, [actor])
         second = await link_service.undelivered_grants(session, [actor])
@@ -270,7 +251,7 @@ class TestTheFusionRuns:
         link_logs: LinkLogs,
     ) -> None:
         """Withheld, never stripped: the parents are deleted, so a child sent without ``retires`` makes three."""
-        child = await _fused_child(session, actor, grant_skill)
+        child = await seed_fused_child(session, actor, grant_skill)
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -288,7 +269,7 @@ class TestTheFusionRuns:
         actor: str,
         grant_skill: GrantSkillFactory,
     ) -> None:
-        child = await _fused_child(session, actor, grant_skill)
+        child = await seed_fused_child(session, actor, grant_skill)
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -307,7 +288,7 @@ class TestTheFusionRuns:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """``link_connection``'s ``if not skill.lineage`` already excludes it: a fused child's lineage is non-empty."""
-        await _fused_child(session, actor, grant_skill)
+        await seed_fused_child(session, actor, grant_skill)
         broadcasts: list[str] = []
         monkeypatch.setattr(stream_service, "broadcast", lambda _actor, event, _payload: broadcasts.append(event))
 

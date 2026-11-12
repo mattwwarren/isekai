@@ -14,6 +14,7 @@ from isekai_oracle.contract.effect import Effect
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention.service import crossing_to_json
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_pair import SkillPairCount
@@ -199,3 +200,32 @@ async def seed_runnable_pair(
     )
     await seed_pair_count(session, actor, elder_id, younger_id, count)
     return elder, younger
+
+
+async def seed_fused_child(
+    session: AsyncSession,
+    actor: str,
+    grant_skill: GrantSkillFactory,
+    *,
+    parents: tuple[str, str] = ("skill:elder", "skill:younger"),
+    child_id: str = "skill:child",
+) -> str:
+    """A fused skill as the pipeline leaves it: the child row, and the granted job naming both parents.
+
+    The parents are gone, as after a real fusion. The child's lineage is the two ids, a root elder.
+    """
+    await grant_skill(actor, id=child_id, motif_id="dodge_then_strike", lineage=list(parents))
+    crossing = make_crossing(actor=actor)
+    session.add(
+        InventionJob(
+            actor=actor,
+            motif_id=crossing.motif_id,
+            crossing_json=crossing_to_json(crossing),
+            status=JobStatus.GRANTED,
+            parent_skill_id=parents[0],
+            second_parent_skill_id=parents[1],
+            skill_id=child_id,
+        )
+    )
+    await session.commit()
+    return child_id
