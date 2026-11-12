@@ -58,6 +58,15 @@ const LINK_MESSAGE_TYPES := [
 const PANEL_DOWNED_OPTIONS := "downed_options"
 const PANEL_OUTCOMES := "outcomes"
 const PANEL_PAID_WITH := "paid_with"
+const OFFER_ID_FIELD := "offer_id"
+const OFFER_CANDIDATES_FIELD := "candidates"
+const OFFER_EXHAUSTED_FIELD := "exhausted"
+const OFFER_EVOLVE_FIELD := "evolve"
+const OFFER_FUSE_FIELD := "fuse"
+const OFFER_CHOICE_SKILL_ID_FIELD := "skill_id"
+const OFFER_CHOICE_DECLINED_FIELD := "declined"
+const OFFER_CHOICE_EVOLVE_ID_FIELD := "evolve_id"
+const OFFER_CHOICE_FUSE_IDS_FIELD := "fuse_ids"
 const MAX_OFFER_CANDIDATES := 3
 ## The ceiling on `offer_status.latency_ms`, in milliseconds: the game's own cap on
 ## how long a menu listens (`RunLevelUp.MAX_LISTENING_WAIT_S`, 600 s), so a figure
@@ -820,12 +829,12 @@ static func _unique_non_empty_strings(
 ## The actor reached a level and wants candidates to pick from (#141).
 static func _validate_link_offer_request(payload: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(
-		payload, ["actor", "level", "offer_id", "prefetch"], [], where, errors
+		payload, ["actor", "level", OFFER_ID_FIELD, "prefetch"], [], where, errors
 	):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "level", 1.0, where, errors)
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
 	ContractChecks.bool_value(payload, "prefetch", where, errors)
 
 
@@ -837,16 +846,20 @@ static func _validate_link_offer(
 	payload: Variant, where: String, errors: Array, validate_skill: Callable
 ) -> void:
 	if not ContractChecks.shape(
-		payload, ["offer_id", "candidates", "exhausted"], ["evolve", "fuse"], where, errors
+		payload,
+		[OFFER_ID_FIELD, OFFER_CANDIDATES_FIELD, OFFER_EXHAUSTED_FIELD],
+		[OFFER_EVOLVE_FIELD, OFFER_FUSE_FIELD],
+		where,
+		errors
 	):
 		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
-	ContractChecks.bool_value(payload, "exhausted", where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
+	ContractChecks.bool_value(payload, OFFER_EXHAUSTED_FIELD, where, errors)
 	_validate_offer_evolve(payload, where, errors)
 	_validate_offer_fuse(payload, where, errors)
-	if not payload.has("candidates"):
+	if not payload.has(OFFER_CANDIDATES_FIELD):
 		return
-	var candidates: Variant = payload["candidates"]
+	var candidates: Variant = payload[OFFER_CANDIDATES_FIELD]
 	if typeof(candidates) != TYPE_ARRAY:
 		errors.append("%s.candidates: expected an array" % where)
 		return
@@ -854,12 +867,14 @@ static func _validate_link_offer(
 		errors.append("%s.candidates: at most %d candidates" % [where, MAX_OFFER_CANDIDATES])
 	for index in candidates.size():
 		validate_skill.call(candidates[index], "%s.candidates[%d]" % [where, index], errors)
-	if typeof(payload.get("exhausted")) != TYPE_BOOL:
+	if typeof(payload.get(OFFER_EXHAUSTED_FIELD)) != TYPE_BOOL:
 		return
 	var nothing_offered: bool = (
-		candidates.is_empty() and not payload.has("evolve") and not payload.has("fuse")
+		candidates.is_empty()
+		and not payload.has(OFFER_EVOLVE_FIELD)
+		and not payload.has(OFFER_FUSE_FIELD)
 	)
-	if payload["exhausted"] != nothing_offered:
+	if payload[OFFER_EXHAUSTED_FIELD] != nothing_offered:
 		(
 			errors
 			. append(
@@ -873,10 +888,10 @@ static func _validate_link_offer(
 
 ## An offer's `evolve`: one to `MAX_OFFER_CANDIDATES` held skill ids, none repeated.
 static func _validate_offer_evolve(payload: Dictionary, where: String, errors: Array) -> void:
-	if not payload.has("evolve"):
+	if not payload.has(OFFER_EVOLVE_FIELD):
 		return
-	var evolve_where := "%s.evolve" % where
-	var evolve: Variant = payload["evolve"]
+	var evolve_where := "%s.%s" % [where, OFFER_EVOLVE_FIELD]
+	var evolve: Variant = payload[OFFER_EVOLVE_FIELD]
 	if typeof(evolve) != TYPE_ARRAY:
 		errors.append("%s: expected an array" % evolve_where)
 		return
@@ -888,10 +903,10 @@ static func _validate_offer_evolve(payload: Dictionary, where: String, errors: A
 ## An offer's `fuse`: one to `MAX_OFFER_CANDIDATES` pairs, none repeated. The same
 ## pair in reverse order is not a repeat, because a pair is ordered elder first.
 static func _validate_offer_fuse(payload: Dictionary, where: String, errors: Array) -> void:
-	if not payload.has("fuse"):
+	if not payload.has(OFFER_FUSE_FIELD):
 		return
-	var fuse_where := "%s.fuse" % where
-	var fuse: Variant = payload["fuse"]
+	var fuse_where := "%s.%s" % [where, OFFER_FUSE_FIELD]
+	var fuse: Variant = payload[OFFER_FUSE_FIELD]
 	if typeof(fuse) != TYPE_ARRAY:
 		errors.append("%s: expected an array" % fuse_where)
 		return
@@ -925,20 +940,26 @@ static func _validate_fuse_pair(pair: Variant, where: String, errors: Array) -> 
 ## Exactly one outcome for an offer: the candidate taken (`skill_id`), one listed
 ## `evolve` skill (`evolve_id`), one listed `fuse` pair (`fuse_ids`), or a decline.
 static func _validate_link_offer_choice(payload: Variant, where: String, errors: Array) -> void:
-	var optional := ["skill_id", "declined", "evolve_id", "fuse_ids"]
-	if not ContractChecks.shape(payload, ["offer_id"], optional, where, errors):
+	var optional := [
+		OFFER_CHOICE_SKILL_ID_FIELD,
+		OFFER_CHOICE_DECLINED_FIELD,
+		OFFER_CHOICE_EVOLVE_ID_FIELD,
+		OFFER_CHOICE_FUSE_IDS_FIELD,
+	]
+	if not ContractChecks.shape(payload, [OFFER_ID_FIELD], optional, where, errors):
 		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
-	ContractChecks.non_empty_string(payload, "skill_id", where, errors)
-	ContractChecks.non_empty_string(payload, "evolve_id", where, errors)
-	if payload.has("fuse_ids"):
-		_validate_fuse_pair(payload["fuse_ids"], "%s.fuse_ids" % where, errors)
-	ContractChecks.bool_value(payload, "declined", where, errors)
-	var declined: Variant = payload.get("declined", false)
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_CHOICE_SKILL_ID_FIELD, where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_CHOICE_EVOLVE_ID_FIELD, where, errors)
+	if payload.has(OFFER_CHOICE_FUSE_IDS_FIELD):
+		_validate_fuse_pair(payload[OFFER_CHOICE_FUSE_IDS_FIELD], "%s.fuse_ids" % where, errors)
+	ContractChecks.bool_value(payload, OFFER_CHOICE_DECLINED_FIELD, where, errors)
+	var declined: Variant = payload.get(OFFER_CHOICE_DECLINED_FIELD, false)
 	if typeof(declined) != TYPE_BOOL:
 		return
-	var outcomes := int(payload.has("skill_id")) + int(payload.has("evolve_id"))
-	outcomes += int(payload.has("fuse_ids")) + int(declined)
+	var outcomes := int(payload.has(OFFER_CHOICE_SKILL_ID_FIELD))
+	outcomes += int(payload.has(OFFER_CHOICE_EVOLVE_ID_FIELD))
+	outcomes += int(payload.has(OFFER_CHOICE_FUSE_IDS_FIELD)) + int(declined)
 	if outcomes != 1:
 		errors.append("%s: names exactly one of skill_id, evolve_id, fuse_ids or declined" % where)
 
@@ -948,9 +969,9 @@ static func _validate_link_offer_choice(payload: Variant, where: String, errors:
 ## non-integer. `ContractChecks.integer` takes a floor and no ceiling, so the
 ## ceiling is checked here by hand, as `_validate_backlash_duration` does.
 static func _validate_link_offer_status(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["offer_id", "state"], ["latency_ms"], where, errors):
+	if not ContractChecks.shape(payload, [OFFER_ID_FIELD, "state"], ["latency_ms"], where, errors):
 		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
 	ContractChecks.enum_value(payload, "state", OFFER_STATUS_STATES, where, errors)
 	ContractChecks.integer(payload, "latency_ms", 0.0, where, errors)
 	if (
