@@ -17,7 +17,8 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   (`vitals.attribute_on_neutral_scale`: the untrained baseline, ~1.7
   proficiency, reports as `contract.floor.ATTRIBUTE_NEUTRAL` 50; 0 stays 0, 100
   stays 100), because hostiles' blocks and the gap curve are centred on 50. Pools that
-  read `dex` through `attribute_means` (`mana_max_bonus`) stay on raw proficiency.
+  read their own `vital_credit` rows (`body_max_bonus`, `mana_max_bonus`, RFC 0015 A2) and
+  are earned above the untrained baseline, which a death floors them at.
 - Validation (`contract/validate.py`, `skills/validator.py`) — D-GEN
 - Power budget and clamps (`skills/budget.py`, `skills/clamps.py`) — D-BUDGET. The
   budget nets signed effects: a per-target good-direction table

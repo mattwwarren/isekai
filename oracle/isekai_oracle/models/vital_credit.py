@@ -25,7 +25,7 @@ from isekai_oracle.models.base import TimestampedTable
 
 
 class VitalKind(enum.StrEnum):
-    """What credit grows directly on a body. Mana is derived, so it has no member here.
+    """What credit grows directly on a body.
 
     ``LUCK`` is the odd one out: not a pool the body spends, but the tally of
     red rolls it has survived, which D-ATTR reads as the ``lck`` attribute.
@@ -38,12 +38,19 @@ class VitalKind(enum.StrEnum):
     feeds no pool and no attribute -- it sets how deep a meditation reaches
     (D-CALM) and nothing more. What it does share is the decay and the read-back
     gate, which is what earns it a row in this table.
+
+    ``BODY`` is the grown body pool, credited by dex-governing verbs (dodge,
+    jump, sneak, parry); ``MANA`` is the grown mana pool, credited by mana spent
+    in combat and survived (RFC 0015 A2). Both are floored at the untrained
+    baseline by a death's decay (``domain.vitals.UNTRAINED_PROFICIENCY``).
     """
 
     VITALITY = "vitality"
     RESOLVE = "resolve"
     LUCK = "luck"
     CALM = "calm"
+    BODY = "body"
+    MANA = "mana"
 
 
 class VitalCreditBase(SQLModel):
@@ -61,7 +68,7 @@ class VitalCreditBase(SQLModel):
             # the next member a schema change. The rendered VARCHAR is sized by
             # the longest value the type was created with ("vitality", 8), so a
             # member longer than that is the other thing that would need one --
-            # "luck" and "calm" both fit.
+            # "luck", "calm", "body" and "mana" all fit.
             #
             # values_callable, for the reason VerbProficiency.verb uses it: a
             # row read raw out of Postgres should speak the contract's own

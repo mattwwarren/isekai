@@ -157,6 +157,9 @@ GOVERNING_VERBS: dict[str, tuple[Verb, ...]] = {
     "cha": (Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE),
 }
 
+DEX_GOVERNING_GROUP = "dex"
+"""The governing-group key for the verbs that grow the BODY pool."""
+
 
 def outcome_weight(outcome: Outcome) -> float:
     """Credit multiplier for an outcome. Failure credits the floor, never zero."""
@@ -177,6 +180,11 @@ def _telegraph_tier(event: Event) -> int:
     return event.ctx.telegraph_tier
 
 
+def is_idle(event: Event) -> bool:
+    """An idle use: no target and nothing hostile in range (the one definition)."""
+    return event.target is None and event.ctx.enemies_in_range == 0
+
+
 def difficulty_weight(event: Event) -> float:
     """How hard this verb use was, on ``[DIFFICULTY_MIN, DIFFICULTY_MAX]``.
 
@@ -184,7 +192,7 @@ def difficulty_weight(event: Event) -> float:
     ``IDLE_DIFFICULTY_WEIGHT`` and skips the clamp, so it lands below the floor
     the general formula is held to.
     """
-    if event.target is None and event.ctx.enemies_in_range == 0:
+    if is_idle(event):
         return IDLE_DIFFICULTY_WEIGHT
 
     raw = (

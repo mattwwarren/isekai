@@ -465,7 +465,10 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         return
 
     vitals_taken = await credit_service.decay_vitals_by(
-        session, death.actor, vitals_decay_amount(decay_debt(death.floor))
+        session,
+        death.actor,
+        vitals_decay_amount(decay_debt(death.floor)),
+        death_replay_key=replay_key,
     )
 
     rows = await _lock_skills(session, {death.actor})

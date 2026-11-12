@@ -147,12 +147,12 @@ verb_proficiency_updates_total = Counter(
 )
 
 # Credited play only, never decay -- the convention skill_proficiency_updates_total
-# states below, for the same reason: this counts pools grown by surviving damage
-# and trading will, so folding D-DEATH's subtractions in would make the total
-# unreadable as either one.
+# states below, for the same reason: this counts pools grown by surviving damage,
+# trading will, dodging and spending mana (RFC 0015 A2), so folding D-DEATH's
+# subtractions in would make the total unreadable as either one.
 vital_credit_updates_total = Counter(
     "vital_credit_updates_total",
-    "Total number of vitality/resolve credit updates earned by play",
+    "Total number of vitality/resolve/luck/calm/body/mana credit updates earned by play",
     ["kind"],
 )
 

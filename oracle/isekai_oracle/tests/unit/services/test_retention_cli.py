@@ -139,8 +139,8 @@ class TestFormatReport:
             "    enemy:  2",
             "    npc:    1",
             "  vital_credit rows matched, by prefix and kind:",
-            "    enemy:  vitality=2 resolve=1 luck=0 calm=1",
-            "    npc:    vitality=0 resolve=0 luck=0 calm=0",
+            "    enemy:  vitality=2 resolve=1 luck=0 calm=1 body=0 mana=0",
+            "    npc:    vitality=0 resolve=0 luck=0 calm=0 body=0 mana=0",
             "  skipped, idle but not enemy:/npc: (never deleted):",
             "    player:  4",
             LISTING_HEADER,
@@ -153,7 +153,10 @@ class TestFormatReport:
         assert "  older than:  30 days (explicit)" in _format_report(_report(), "explicit").splitlines()
 
     def test_every_kind_is_shown_even_at_zero(self) -> None:
-        assert "    npc:    vitality=0 resolve=0 luck=0 calm=0" in _format_report(_report(), "default").splitlines()
+        assert (
+            "    npc:    vitality=0 resolve=0 luck=0 calm=0 body=0 mana=0"
+            in _format_report(_report(), "default").splitlines()
+        )
 
     def test_skipped_prefixes_are_sorted_and_aligned(self) -> None:
         lines = _format_report(_report(skipped={"player:": 4, "actor:": 1, "(none)": 2}), "default").splitlines()
