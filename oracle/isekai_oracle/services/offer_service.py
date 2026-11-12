@@ -49,6 +49,7 @@ from isekai_oracle.models.invention_job import (
     InventionJob,
     JobStatus,
 )
+from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif
 from isekai_oracle.motifs.loader import load_mined_motifs, load_shipped_motifs
 from isekai_oracle.motifs.selection import select_candidates
@@ -95,6 +96,21 @@ only names rows to read: a flight whose rows are gone reports nothing.
 _RESOLVED_STATUSES = frozenset({JobStatus.GRANTED, JobStatus.DECLINED})
 """A choice already made for this ``offer_id``. Once any candidate lands here,
 the menu is closed and a repeat request has nothing left to do."""
+
+
+@dataclasses.dataclass(frozen=True)
+class EntryPick:
+    """What the game named beside ``skill_id`` on an ``offer_choice``, and the actors its socket hosts (RFC 0015 A4).
+
+    One bundle rather than three keywords on ``resolve_offer_choice``: the lint gate caps a
+    function at five parameters. ``hosted_actors`` is the scoping the link already applies to
+    grants (#849): a pick may only name a skill one of this socket's actors holds. A5
+    consumes ``fuse_ids``; until then a fuse pick is a refused no-op.
+    """
+
+    hosted_actors: frozenset[str]
+    evolve_id: str | None = None
+    fuse_ids: tuple[str, ...] | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -194,8 +210,15 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     _start_collection(offer_id, actor, job_ids)
 
 
-async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id: str | None, declined: bool) -> None:
+async def resolve_offer_choice(
+    session: AsyncSession, *, offer_id: str, skill_id: str | None, declined: bool, entry: EntryPick | None = None
+) -> None:
     """Grant the candidate the player took and retire every other one that is not already terminal.
+
+    ``entry`` carries the other two outcomes an ``offer_choice`` can name (RFC 0015): an
+    ``evolve_id`` is handled by ``_resolve_evolve_pick`` after the already-resolved check, and a
+    ``fuse_ids`` is still a refused no-op (A5). A decline or a candidate pick discards whatever
+    entries the offer issued, since the offer is closed.
 
     An offer the player answered is closed, so no candidate may still be
     reachable afterwards: one left ``offered`` would be a skill the ledger
@@ -225,12 +248,23 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
     try:
         candidates = await _candidate_jobs(session, offer_id)
         actor = candidates[0].actor if candidates else None
+        pick_fields = _pick_fields(entry)
 
         if any(job.status in _RESOLVED_STATUSES for job in candidates):
             LOGGER.info(
                 "offer_choice_already_resolved",
-                extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
+                extra={
+                    **get_logging_context(),
+                    "offer_id": offer_id,
+                    "skill_id": skill_id,
+                    "actor": actor,
+                    **pick_fields,
+                },
             )
+            return
+
+        if entry is not None and entry.evolve_id is not None:
+            await _resolve_evolve_pick(session, offer_id, candidates, entry.evolve_id, entry.hosted_actors)
             return
 
         offered = [job for job in candidates if job.status is JobStatus.OFFERED]
@@ -238,9 +272,16 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
         if not declined and chosen is None:
             LOGGER.info(
                 "offer_choice_unknown_skill",
-                extra={**get_logging_context(), "offer_id": offer_id, "skill_id": skill_id, "actor": actor},
+                extra={
+                    **get_logging_context(),
+                    "offer_id": offer_id,
+                    "skill_id": skill_id,
+                    "actor": actor,
+                    **pick_fields,
+                },
             )
             return
+        link_service.discard_issued_entries(offer_id)
 
         granted_skill_id: str | None = None
         grant_lost = False
@@ -270,12 +311,116 @@ async def resolve_offer_choice(session: AsyncSession, *, offer_id: str, skill_id
                 "offer_id": offer_id,
                 "skill_id": granted_skill_id,
                 "declined": declined,
+                **pick_fields,
             },
         )
         await session.commit()
     finally:
         if session.in_transaction():
             await session.rollback()
+
+
+def _pick_fields(entry: EntryPick | None) -> dict[str, object]:
+    """The ``evolve_id`` and ``fuse_ids`` a pick named, as log extras: ``None`` beside a plain choice."""
+    return {
+        "evolve_id": None if entry is None else entry.evolve_id,
+        "fuse_ids": None if entry is None else entry.fuse_ids,
+    }
+
+
+async def _vet_evolve_pick(
+    session: AsyncSession, evolve_id: str, hosted_actors: frozenset[str]
+) -> tuple[GrantedSkill | None, str | None]:
+    """The held skill an evolve pick names and the reason it may not be evolved, if any: ``(row, reason)``.
+
+    Reads only, so a refusal here consumes nothing. Eligibility is recomputed, uncapped, from
+    the same definition the offer listed from (``evolvable_skill_ids``): the issued record settles
+    whether the skill was *listed*, this settles whether it still *qualifies*. Refreshed from the
+    row, because the link's session is connection-lived and its identity map may hold a copy the
+    passive route has since stamped.
+    """
+    row = await session.get(GrantedSkill, evolve_id, populate_existing=True)
+    if row is None:
+        return None, "no_such_skill"
+    if row.actor not in hosted_actors:
+        return row, "not_hosted"
+    if social.invention_withheld_kind(row.actor) is not None:
+        return row, "withheld_actor"
+    if row.id not in await skill_service.evolvable_skill_ids(session, row.actor):
+        return row, "not_qualifying"
+    return row, None
+
+
+async def _resolve_evolve_pick(
+    session: AsyncSession,
+    offer_id: str,
+    candidates: Sequence[InventionJob],
+    evolve_id: str,
+    hosted_actors: frozenset[str],
+) -> None:
+    """Act on an ``evolve_id`` pick: retire the menu's candidates and queue the picked skill's successor (RFC 0015 A4).
+
+    Inside ``resolve_offer_choice``'s ``try``, so every exit here -- a refusal, a lost claim, a
+    shed -- ends in its ``finally``. Check order: the vet (reads only), then the issued-entry claim
+    (synchronous, so a concurrent resolver that wins it makes the other see ``not_issued``), then
+    the writes. A refusal at either check leaves the record and the candidates untouched, so a
+    legitimate pick on the same offer still works. The child is granted when its job lands; the
+    parent is kept and stamped ``evolved_at``, as on the passive route.
+    """
+    row, reason = await _vet_evolve_pick(session, evolve_id, hosted_actors)
+    if row is not None and reason is None:
+        issued = link_service.claim_issued_entry(
+            offer_id, actor=row.actor, kind=link_service.EntryKind.EVOLVE, entry=row.id
+        )
+        reason = None if issued else "not_issued"
+    owner = None if row is None else row.actor
+    if row is None or reason is not None:
+        LOGGER.info(
+            "offer_choice_unknown_skill",
+            extra={
+                **get_logging_context(),
+                "offer_id": offer_id,
+                "skill_id": None,
+                "evolve_id": evolve_id,
+                "actor": owner,
+                "reason": reason,
+            },
+        )
+        return
+
+    losers = [job.id for job in candidates if job.status in RETIRABLE_STATUSES]
+    if losers:
+        await invention_service.decline_offer_candidates(session, losers)
+    job_id = await invention_service.enqueue_picked_evolution(session, row, offer_id=offer_id)
+    if job_id is None:
+        LOGGER.warning(
+            "offer_evolve_lost",
+            extra={**get_logging_context(), "offer_id": offer_id, "actor": owner, "parent_skill_id": row.id},
+        )
+    else:
+        LOGGER.info(
+            "offer_evolve_enqueued",
+            extra={
+                **get_logging_context(),
+                "offer_id": offer_id,
+                "actor": owner,
+                "parent_skill_id": row.id,
+                "job_id": str(job_id),
+            },
+        )
+    LOGGER.info(
+        "offer_resolved",
+        extra={
+            **get_logging_context(),
+            "actor": owner,
+            "offer_id": offer_id,
+            "skill_id": None,
+            "declined": False,
+            "evolve_id": evolve_id,
+            "parent_skill_id": row.id,
+        },
+    )
+    await session.commit()
 
 
 async def _lock_offer(session: AsyncSession, offer_id: str) -> None:
@@ -384,7 +529,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
       retired candidate still waiting for a slot skips its call; one already
       inside its call lands as a ``declined`` straggler with its answer kept,
       and is never re-marked.
-    - Some delivered: the rest are demoted, not retired, and stay reachable
+    - Some delivered (an ``evolve`` entry counts, RFC 0015 A4): the rest are demoted, not retired, and stay reachable
       only as rows. Retiring one would make the player's pick of a delivered
       candidate read as already resolved. A demoted one that finishes lands
       ``offered``, unread, and the player's choice retires it.
@@ -431,11 +576,14 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
     unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
     deadline_hit = deadline_hit and bool(unfinished_ids)
+    evolve = await _evolve_entries(offer_id, actor)
     retired = (
-        await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates)) if deadline_hit else 0
+        await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates) or bool(evolve))
+        if deadline_hit
+        else 0
     )
 
-    exhausted = offer_exhausted(candidates)
+    exhausted = offer_exhausted(candidates, evolve)
     LOGGER.info(
         "offer_collected",
         extra={
@@ -448,6 +596,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
             "unfinished": len(unfinished_ids),
             "retired": retired,
             "deadline_hit": deadline_hit,
+            "evolve": len(evolve),
             "exhausted": exhausted,
         },
     )
@@ -464,7 +613,25 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
         )
     # No await between the two: an offer is never both answered and in flight.
     _FLIGHTS.pop(offer_id, None)
-    link_service.mark_offer_ready(offer_id, candidates, actor=actor, exhausted=exhausted)
+    link_service.mark_offer_ready(
+        offer_id, candidates, actor=actor, exhausted=exhausted, entries=link_service.OfferEntries(evolve=tuple(evolve))
+    )
+
+
+async def _evolve_entries(offer_id: str, actor: str) -> list[str]:
+    """The held skills the menu may offer for evolution, strongest first and capped like candidates (RFC 0015 A4).
+
+    Read in a session of its own, after the rows, so it is the freshest answer under prefetch.
+    In a ``try`` of its own like ``_close_unfinished``: this runs in the collection task, and a
+    raise here would end it before ``mark_offer_ready``, leaving the game with no answer at all.
+    A failed read lists nothing, which is the offer as it was before evolve entries existed.
+    """
+    try:
+        async with db_session.async_session_maker() as session:
+            return await skill_service.evolvable_skill_ids(session, actor, limit=MAX_OFFER_CANDIDATES)
+    except Exception:
+        LOGGER.exception("offer_evolve_failed", extra={**get_logging_context(), "actor": actor, "offer_id": offer_id})
+        return []
 
 
 async def _close_unfinished(offer_id: str, actor: str, unfinished_ids: Sequence[UUID], *, delivered: bool) -> int:
