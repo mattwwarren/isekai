@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://actors/player_camera_rig.gd" id="8_pcam1"]
 [ext_resource type="Script" path="res://actors/player_local_surfaces.gd" id="10_plsf1"]
 [ext_resource type="Script" path="res://actors/player_social_aim.gd" id="11_psaim1"]
+[ext_resource type="Script" path="res://actors/downed_result_component.gd" id="12_dresc1"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_6ytb4"]
 size = Vector2(24, 24)
@@ -204,9 +205,12 @@ properties/49/replication_mode = 2
 properties/50/path = NodePath(".:will_break_cause")
 properties/50/spawn = true
 properties/50/replication_mode = 1
-properties/51/path = NodePath(".:downed_by")
+properties/51/path = NodePath("DownedResultComponent:downed_result")
 properties/51/spawn = true
 properties/51/replication_mode = 2
+properties/52/path = NodePath(".:downed_by")
+properties/52/spawn = true
+properties/52/replication_mode = 2
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
@@ -336,6 +340,11 @@ script = ExtResource("10_plsf1")
 ; below nor a remote mirror ever sees it.
 [node name="PlayerSocialAim" type="Node" parent="." unique_id=489731307]
 script = ExtResource("11_psaim1")
+
+; The last downed-panel result (#988). Replicated on change, not always: an
+; always-synced property would cost the 1250-byte budget (#966) headroom.
+[node name="DownedResultComponent" type="Node" parent="." unique_id=489731308]
+script = ExtResource("12_dresc1")
 
 [node name="PredictedStateSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=381960003]
 replication_config = SubResource("SceneReplicationConfig_bgfcc")

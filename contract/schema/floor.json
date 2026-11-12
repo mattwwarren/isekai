@@ -57,6 +57,10 @@
       "minimum": 0,
       "maximum": 1
     },
+    "pool_on_defeat": {
+      "description": "The share of each pool's max a defeat refunds to the victor (RFC 0015 S2, proposal D-DEFEATPAY): `body` and `mana`, each a number from 0 to 1 inclusive, both required when the object is present. Paid from the same once-per-defeat ledger as `heal_on_kill`, which is the field's intent; nothing in this contract reads or applies the shares. Optional and never null: absent means no refund, and `0` is legal and present. Nothing generates it yet, and what reads it is a later ticket's.",
+      "$ref": "#/$defs/pool_on_defeat"
+    },
     "stairs_room": {
       "description": "Room id the stairs down stand in (D-CADENCE): the boss room on a boss floor, the chamber farthest from the entry elsewhere.",
       "type": "string",
@@ -286,6 +290,16 @@
         "intensity": { "$ref": "common.json#/$defs/world_intensity" }
       },
       "required": ["damage_type", "intensity"],
+      "additionalProperties": false
+    },
+    "pool_on_defeat": {
+      "description": "A floor's defeat shares (RFC 0015 S2, proposal D-DEFEATPAY): the fraction of each pool's max a defeat refunds, per pool. Both keys together, each a number from 0 to 1 inclusive; an empty object, a partial object, a null share and an extra key are refused.",
+      "type": "object",
+      "properties": {
+        "body": { "type": "number", "minimum": 0, "maximum": 1 },
+        "mana": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "required": ["body", "mana"],
       "additionalProperties": false
     },
     "resist": {

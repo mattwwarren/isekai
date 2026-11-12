@@ -55,6 +55,15 @@ carry a floor, so the skill validator has nothing to map.
 """
 RESILIENCE_OUTSIDE_SCALE = "resilience_outside_scale"
 """The pydantic error type a resilience off the 0..100 world scale raises, distinct from an ambient's."""
+DEFEAT_SHARE_MIN = 0.0
+DEFEAT_SHARE_MAX = 1.0
+"""A defeat share's closed range (RFC 0015 S2): 0 is a legal share, 1 is the whole pool."""
+DEFEAT_SHARE_OUTSIDE_RANGE = "defeat_share_outside_range"
+"""The pydantic error type a defeat share off its 0..1 range raises, distinct from the scale codes.
+
+Raised in this module only, as ``AMBIENT_INTENSITY_OUTSIDE_SCALE`` is: a Skill
+cannot carry a floor, so the skill validator has nothing to map.
+"""
 
 Edge = Annotated[list[NonEmptyStr], Field(min_length=EDGE_LEN, max_length=EDGE_LEN)]
 
@@ -105,12 +114,26 @@ def _within_resilience_scale(value: int) -> int:
     return value
 
 
+def _within_defeat_share(value: float) -> float:
+    """Inclusive at both ends of 0..1; written as a negated range so NaN is refused."""
+    if not (DEFEAT_SHARE_MIN <= value <= DEFEAT_SHARE_MAX):
+        msg = "defeat share {value} is outside the closed {minimum}..{maximum} range"
+        raise PydanticCustomError(
+            DEFEAT_SHARE_OUTSIDE_RANGE,
+            msg,
+            {"value": value, "minimum": DEFEAT_SHARE_MIN, "maximum": DEFEAT_SHARE_MAX},
+        )
+    return value
+
+
 AttributeScore = Annotated[int, AfterValidator(_within_attribute_scale)]
 ResistValue = Annotated[float, AfterValidator(_within_resist_range)]
 AmbientIntensity = Annotated[int, Field(strict=True), AfterValidator(_within_ambient_scale)]
 """Strict, because the oracle writes it and the schema refuses a bool or a numeric string."""
 Resilience = Annotated[int, Field(strict=True), AfterValidator(_within_resilience_scale)]
 """Strict for the same reason as ``AmbientIntensity``."""
+DefeatShare = Annotated[float, Field(strict=True), AfterValidator(_within_defeat_share)]
+"""Strict, so a bool or a numeric string is refused as the schema refuses it; an int 0 or 1 is a float share."""
 
 
 class AttributeBlock(ContractModel):
@@ -144,6 +167,17 @@ class Ambient(ContractModel):
 
     damage_type: DamageType
     intensity: AmbientIntensity
+
+
+class PoolOnDefeat(ContractModel):
+    """A floor's defeat shares (RFC 0015 S2, proposal D-DEFEATPAY).
+
+    Both keys together: a partial, an empty or an extra-keyed object is refused,
+    and each share is a number on the closed 0..1 range. Nothing reads it yet.
+    """
+
+    body: DefeatShare
+    mana: DefeatShare
 
 
 def _reject_null_stat_block(value: object) -> object:
@@ -320,7 +354,20 @@ class FloorEvent(ContractModel):
         return self
 
 
-__all__ = ["Ambient", "AttributeBlock", "Boss", "Edge", "Floor", "FloorEvent", "Persona", "Room", "Rumor", "Spawn"]
+__all__ = [
+    "DEFEAT_SHARE_OUTSIDE_RANGE",
+    "Ambient",
+    "AttributeBlock",
+    "Boss",
+    "Edge",
+    "Floor",
+    "FloorEvent",
+    "Persona",
+    "PoolOnDefeat",
+    "Room",
+    "Rumor",
+    "Spawn",
+]
 
 
 class Floor(ContractModel):
@@ -353,6 +400,9 @@ class Floor(ContractModel):
     resilience: Resilience | None = None
     """One whole number on the 0..100 world scale (RFC 0012 proposal), not a per-type map. ``0`` is
     present, not absent: the serializer drops only ``None``, so a resilience of 0 survives a dump."""
+    pool_on_defeat: PoolOnDefeat | None = None
+    """The floor's defeat shares (RFC 0015 S2): absent means no refund, and ``0`` is a legal present share.
+    Nothing reads or generates it in this contract; the producer and the reader are later tickets'."""
 
     @field_validator("boss", mode="before")
     @classmethod
@@ -372,12 +422,14 @@ class Floor(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("ambient", "resilience", mode="before")
+    @field_validator("ambient", "resilience", "pool_on_defeat", mode="before")
     @classmethod
     def _world_block_is_absent_not_null(cls, value: object) -> object:
-        """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+        """The schema has no null branch for any of them; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
-            msg = "ambient and resilience must be omitted, not null: absent means the floor carries none"
+            msg = (
+                "ambient, resilience and pool_on_defeat must be omitted, not null: absent means the floor carries none"
+            )
             raise ValueError(msg)
         return value
 

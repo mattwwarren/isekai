@@ -59,6 +59,8 @@ func handle_downed(player: PlayerActor, killer_id: String) -> void:
 	# Every downing starts with no open call-out (D-ORDER): an ask left open by
 	# an earlier downing that ended some other way is not this one's.
 	player.awaiting_call_out = false
+	# The last action's result belongs to the previous downing (#988).
+	DownedResultComponent.clear(player)
 	var downing_ordinal := arena.run_state.record_downing(player.actor_id)
 	player.downing_ordinal = downing_ordinal
 	_report_persona_downed(player, downing_ordinal)
@@ -505,6 +507,7 @@ func _settle_one_death(player: PlayerActor) -> void:
 	if kept_ids.is_empty():
 		RunSlots.clear(arena.run_state.body_slots, player.actor_id)
 	player.downing_ordinal = 0
+	DownedResultComponent.clear(player)
 	player._pending_death_kept_skill_ids = PackedStringArray()
 	player._pending_death_bought_slot = false
 

@@ -5,7 +5,8 @@ extends GdUnitTestSuite
 # writes typed cells: a radius of 1 to 12 tiles, an intensity of 1 to 100 on
 # the world scale and a `duration_ticks` of 700 to 14000, with no `when`. A
 # floor may carry an `ambient` (a type and an intensity) and a `resilience`
-# (0 to 100), each optional and never null. `world_shaped` reports the cells one
+# (0 to 100), and its `pool_on_defeat` defeat shares (RFC 0015 S2), each
+# optional and never null. `world_shaped` reports the cells one
 # shape wrote, game to oracle only. The fixture-directory sweeps in the
 # effect, floor and link_message suites already pick the new fixtures up by
 # glob; this suite pins why each invalid fixture is refused and that the
@@ -16,6 +17,10 @@ const VALUES := ["heat", "chill", "shock", "dark", "light"]
 const SHAPE := "13_shape_at_lower_bounds.json"
 const FLOOR_BOTH := "11_ambient_and_resilience.json"
 const FRAME := "62_world_shaped.json"
+const DEFEAT_FIXTURES := [
+	"16_pool_on_defeat.json",
+	"17_pool_on_defeat_at_bounds.json",
+]
 const SHAPE_FIXTURES := [
 	"13_shape_at_lower_bounds.json",
 	"14_shape_at_upper_bounds.json",
@@ -39,6 +44,8 @@ const INTENSITY_MESSAGE := "effect.intensity: shape_intensity_outside_scale (1..
 const DURATION_MESSAGE := "effect.duration_ticks: shape_duration_outside_range (700..14000)"
 const AMBIENT_MESSAGE := "floor.ambient.intensity: ambient_intensity_outside_scale (1..100)"
 const RESILIENCE_MESSAGE := "floor.resilience: resilience_outside_scale (0..100)"
+const DEFEAT_MESSAGE_BODY := "floor.pool_on_defeat.body: defeat_share_outside_range (0..1)"
+const DEFEAT_MESSAGE_MANA := "floor.pool_on_defeat.mana: defeat_share_outside_range (0..1)"
 
 
 func after_test() -> void:
@@ -48,7 +55,7 @@ func after_test() -> void:
 func test_every_valid_fixture_is_accepted() -> void:
 	for file_name: String in SHAPE_FIXTURES:
 		_assert_accepted("effect", _doc("effect", "valid", file_name), file_name)
-	for file_name: String in FLOOR_FIXTURES:
+	for file_name: String in FLOOR_FIXTURES + DEFEAT_FIXTURES:
 		_assert_accepted("floor", _doc("floor", "valid", file_name), file_name)
 	ContractFixtures.assert_named_fixtures(self, "valid", FRAME_FIXTURES, true)
 
@@ -291,6 +298,77 @@ func test_the_game_constants_are_the_schema_bounds() -> void:
 	assert_int(int(common["$defs"]["world_intensity"]["allOf"][1]["minimum"])).is_equal(
 		ContractFloorChecks.WORLD_INTENSITY_MIN
 	)
+
+
+func test_a_defeat_share_off_its_range_names_its_own_code() -> void:
+	_assert_refused("floor", "44_pool_on_defeat_body_above_one.json", [DEFEAT_MESSAGE_BODY])
+	_assert_refused("floor", "45_pool_on_defeat_mana_below_zero.json", [DEFEAT_MESSAGE_MANA])
+
+
+func test_a_malformed_pool_on_defeat_is_refused_naming_the_key() -> void:
+	_assert_refused(
+		"floor",
+		"46_pool_on_defeat_unknown_key.json",
+		["floor.pool_on_defeat: unexpected key spirit"]
+	)
+	_assert_refused(
+		"floor", "47_pool_on_defeat_null.json", ["floor.pool_on_defeat: expected an object"]
+	)
+	_assert_refused(
+		"floor",
+		"48_pool_on_defeat_null_share.json",
+		["floor.pool_on_defeat.mana: expected a number"]
+	)
+	_assert_refused(
+		"floor",
+		"49_pool_on_defeat_empty_object.json",
+		[
+			"floor.pool_on_defeat: missing required key body",
+			"floor.pool_on_defeat: missing required key mana",
+		]
+	)
+	_assert_refused(
+		"floor",
+		"50_pool_on_defeat_string_share.json",
+		["floor.pool_on_defeat.body: expected a number"]
+	)
+	_assert_refused(
+		"floor",
+		"51_pool_on_defeat_boolean_share.json",
+		["floor.pool_on_defeat.body: expected a number"]
+	)
+
+
+func test_a_defeat_share_at_either_end_is_accepted_and_one_past_is_refused() -> void:
+	var field := ContractFloorChecks.POOL_ON_DEFEAT_FIELD
+	for share: Variant in [0, 1, 0.5]:
+		_assert_accepted(
+			"floor", _floor_with(field, _shares(share, share)), "share %s" % str(share)
+		)
+	for share: Variant in [-0.01, 1.01]:
+		(
+			assert_array(ContractLoader.validate("floor", _floor_with(field, _shares(share, 0.5))))
+			. is_equal([DEFEAT_MESSAGE_BODY])
+		)
+		(
+			assert_array(ContractLoader.validate("floor", _floor_with(field, _shares(0.5, share))))
+			. is_equal([DEFEAT_MESSAGE_MANA])
+		)
+
+
+func test_the_game_defeat_bounds_are_the_schema_bounds() -> void:
+	var floor_schema: Dictionary = ContractLoader.read_json(
+		"%s/schema/floor.json" % ContractLoader.contract_dir()
+	)
+	var shares: Dictionary = floor_schema["$defs"]["pool_on_defeat"]["properties"]
+	assert_float(float(shares["body"]["minimum"])).is_equal(ContractFloorChecks.DEFEAT_SHARE_MIN)
+	assert_float(float(shares["body"]["maximum"])).is_equal(ContractFloorChecks.DEFEAT_SHARE_MAX)
+	assert_float(float(shares["mana"]["minimum"])).is_equal(ContractFloorChecks.DEFEAT_SHARE_MIN)
+	assert_float(float(shares["mana"]["maximum"])).is_equal(ContractFloorChecks.DEFEAT_SHARE_MAX)
+
+
+func _shares(body: Variant, mana: Variant) -> Dictionary:
+	return {"body": body, "mana": mana}
 
 
 func _assert_accepted(doc_type: String, doc: Dictionary, label: String) -> void:

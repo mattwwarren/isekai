@@ -45,6 +45,14 @@ const WORLD_INTENSITY_MIN := 1
 ## The oracle raises error types of the same names.
 const AMBIENT_INTENSITY_OUTSIDE_SCALE := "ambient_intensity_outside_scale (1..100)"
 const RESILIENCE_OUTSIDE_SCALE := "resilience_outside_scale (0..100)"
+## A floor's defeat shares (RFC 0015 S2, proposal D-DEFEATPAY): one optional
+## object of two keys, each a number on the closed 0..1 range.
+const POOL_ON_DEFEAT_FIELD := "pool_on_defeat"
+const POOL_ON_DEFEAT_KEYS := ["body", "mana"]
+const DEFEAT_SHARE_MIN := 0.0
+const DEFEAT_SHARE_MAX := 1.0
+## The oracle raises an error type of the same name.
+const DEFEAT_SHARE_OUTSIDE_RANGE := "defeat_share_outside_range (0..1)"
 
 
 static func _validate_floor(
@@ -73,9 +81,11 @@ static func _validate_floor(
 		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS,
 	]
 	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
-	# and `name` are optional and never null (RFC 0010), and so are `ambient`
-	# and `resilience` (RFC 0012 proposal).
-	var optional := ["boss", "events", "rotation", "name", AMBIENT_FIELD, RESILIENCE_FIELD]
+	# and `name` are optional and never null (RFC 0010), and so are `ambient`,
+	# `resilience` (RFC 0012 proposal) and `pool_on_defeat` (RFC 0015 S2).
+	var optional := [
+		"boss", "events", "rotation", "name", AMBIENT_FIELD, RESILIENCE_FIELD, POOL_ON_DEFEAT_FIELD
+	]
 	if not ContractChecks.shape(doc, required, optional, where, errors):
 		return
 	ContractChecks.integer(doc, "rotation", 0.0, where, errors)
@@ -105,6 +115,10 @@ static func _validate_floor(
 		)
 	if doc.has(RESILIENCE_FIELD):
 		_validate_resilience(doc, where, errors)
+	if doc.has(POOL_ON_DEFEAT_FIELD):
+		_validate_pool_on_defeat(
+			doc[POOL_ON_DEFEAT_FIELD], "%s.%s" % [where, POOL_ON_DEFEAT_FIELD], errors
+		)
 
 
 static func _validate_rooms(
@@ -369,6 +383,20 @@ static func bounded_integer(
 		errors.append("%s.%s: %s" % [where, key, code])
 
 
+## A number inside `bounds` (`[minimum, maximum]`, inclusive), naming `code`
+## when it is not: the float twin of `bounded_integer`. Absent is not checked.
+static func bounded_number(
+	doc: Dictionary, key: String, bounds: Array, code: String, where: String, errors: Array
+) -> void:
+	if not doc.has(key):
+		return
+	var value: Variant = doc[key]
+	if not ContractChecks.is_number(value):
+		errors.append("%s.%s: expected a number" % [where, key])
+	elif value < bounds[0] or value > bounds[1]:
+		errors.append("%s.%s: %s" % [where, key, code])
+
+
 ## Keys from the damage-type vocabulary, reserved ones included; each value a
 ## number in the closed range. An empty map is legal.
 static func _validate_resist(
@@ -386,6 +414,30 @@ static func _validate_resist(
 			errors.append("%s.%s: expected a number" % [where, key])
 		elif amount < RESIST_MIN or amount > RESIST_MAX:
 			errors.append("%s.%s: %s" % [where, key, RESIST_OUTSIDE_RANGE])
+
+
+## Both keys required and no others; each share a number on the closed 0..1
+## range. A null object fails the shape check, as it does for every object here.
+static func _validate_pool_on_defeat(value: Variant, where: String, errors: Array) -> void:
+	if not ContractChecks.shape(value, POOL_ON_DEFEAT_KEYS, [], where, errors):
+		return
+	var shares: Dictionary = value
+	bounded_number(
+		shares,
+		"body",
+		[DEFEAT_SHARE_MIN, DEFEAT_SHARE_MAX],
+		DEFEAT_SHARE_OUTSIDE_RANGE,
+		where,
+		errors
+	)
+	bounded_number(
+		shares,
+		"mana",
+		[DEFEAT_SHARE_MIN, DEFEAT_SHARE_MAX],
+		DEFEAT_SHARE_OUTSIDE_RANGE,
+		where,
+		errors
+	)
 
 
 ## `name`, `will_max` and `motif_id` describe floor five's bravest (D-BRAVEST,
