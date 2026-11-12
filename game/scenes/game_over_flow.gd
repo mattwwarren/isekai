@@ -73,17 +73,70 @@ func handle_downed(player: PlayerActor, killer_id: String) -> void:
 ## option is never shown a panel with no available answer (D-DEATH) — it dies,
 ## down the ordinary path, with no `panel_resolved` frame before the death.
 ## Checked at the downing and again after every spend. True if it fell through.
+## Aggress counts as an answer only while a living downer remains to be hit
+## (RFC 0015 D2), so a body whose only payable option was aggress falls through
+## once its downer is gone.
 func _check_downed_afford_or_die(player: PlayerActor) -> bool:
 	if not player.is_downed:
 		return false
 	var skill_available := not player.sacrificeable_skill_ids().is_empty()
 	var payable := DownedResolver.can_afford_any(
-		player.hp_max, player.downed_panel_params, skill_available, player.can_sacrifice_scar()
+		player.hp_max,
+		player.downed_panel_params,
+		skill_available,
+		player.can_sacrifice_scar(),
+		living_downer(player) != null
 	)
 	if payable:
 		return false
 	_die_with_nothing_kept(player)
 	return true
+
+
+## The body that downed `player`, if aggress still has something to hit: null for
+## a hazard or self-bleed (no `downed_by`, or its own id), an id no longer in the
+## arena, and a body that is not targetable — dead, or for a player downed,
+## idle-protected or not yet begun. One definition for every peer: the authority's
+## gate, the downed panel and the touch surface all ask it, and `downed_by`
+## replicates on the player body so a client reads the same answer.
+static func living_downer(player: PlayerActor) -> Actor:
+	var arena := Arena.containing(player)
+	if arena == null or player.downed_by.is_empty() or player.downed_by == player.actor_id:
+		return null
+	var downer := arena.actor_for_id(player.downed_by)
+	if downer == null or not downer.is_targetable():
+		return null
+	return downer
+
+
+## D-DEATH for a downer that dies after its victim is already down: the downing
+## and every spend re-check the fall-through, but the downer's death is neither,
+## so the authority asks again each frame. A downer counts as gone only when it
+## is permanently so — absent from the arena, a dead player, or a non-player at
+## zero HP. A downed player also sits at zero HP and may stand again, and an
+## idle-protected or not-yet-begun one is only out of reach for now, so none of
+## those ends the victim; aggress is merely refused while they hold
+## (`living_downer`). Idempotent: a body with another payable answer is left as
+## it is.
+func _sweep_downed_without_downer() -> void:
+	var arena := _arena()
+	if arena == null:
+		return
+	for child: Node in arena.actors.get_children():
+		var player := child as PlayerActor
+		if player == null or not player.is_downed:
+			continue
+		if _downer_is_gone(arena, player):
+			_check_downed_afford_or_die(player)
+
+
+func _downer_is_gone(arena: Arena, player: PlayerActor) -> bool:
+	var downer := arena.actor_for_id(player.downed_by)
+	if downer == null:
+		return true
+	if downer is PlayerActor:
+		return (downer as PlayerActor).is_dead
+	return downer.hp <= 0.0
 
 
 ## D-DOWNED's nothing-left door, shared by the panel's own unpayable
@@ -189,8 +242,8 @@ func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictiona
 				player.downed_by = ""
 				player.hp = minf(params.struggle_stand_hp, player.hp_max)
 		DownedResolver.AGGRESS:
-			var downer := arena.actor_for_id(player.downed_by)
-			if downer != null and downer != player and downer.is_targetable():
+			var downer := living_downer(player)
+			if downer != null:
 				# Aggress is a panel option, not one of the thirteen verbs (D-VERBS),
 				# so a kill by it reports `strike` (RFC 0013 B2).
 				downer.take_damage(params.aggress_damage, player.actor_id, VerbParams.STRIKE)
