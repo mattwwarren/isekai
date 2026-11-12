@@ -68,6 +68,83 @@ func test_a_body_red_pool_mutation_is_accepted() -> void:
 	assert_array(ContractLoader.validate("event", doc)).is_empty()
 
 
+## RFC 0015 S3: ctx.infused_type, ctx.fallback and ctx.streak, named so a
+## failure says which field broke rather than only that a fixture changed verdict.
+func test_the_infusion_fallback_streak_fixtures_are_accepted() -> void:
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"valid",
+			[
+				"16_infused_type_strike.json",
+				"17_fallback_only.json",
+				"18_streak_only.json",
+				"19_infusion_fallback_streak.json",
+			],
+			true,
+			"event"
+		)
+	)
+
+
+func test_the_infusion_fallback_streak_fixtures_breaking_their_grammar_are_rejected() -> void:
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"invalid",
+			[
+				"16_infused_type_null.json",
+				"17_fallback_null.json",
+				"18_streak_null.json",
+				"19_infused_type_unknown.json",
+				"20_fallback_false.json",
+				"21_streak_negative.json",
+				"22_streak_fractional.json",
+				"23_fallback_not_boolean.json",
+			],
+			false,
+			"event"
+		)
+	)
+
+
+func test_a_negative_streak_mutation_is_rejected() -> void:
+	var doc := _red_success_doc()
+	doc["ctx"]["streak"] = -1
+	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
+
+
+func test_a_string_streak_mutation_is_rejected() -> void:
+	var doc := _red_success_doc()
+	doc["ctx"]["streak"] = "1"
+	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
+
+
+func test_a_null_infused_type_mutation_is_rejected() -> void:
+	var doc := _red_success_doc()
+	doc["ctx"]["infused_type"] = null
+	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
+
+
+func test_a_false_fallback_mutation_is_rejected() -> void:
+	var doc := _red_success_doc()
+	doc["ctx"]["fallback"] = false
+	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
+
+
+## The game's integer check (`ContractChecks.is_integer`) accepts a whole-valued
+## float such as 1.0, as JSON parsing yields one; only the oracle is strict, so
+## the B4 stamper must write an int.
+func test_a_doc_carrying_all_three_is_accepted() -> void:
+	var doc := _red_success_doc()
+	doc["ctx"]["infused_type"] = "heat"
+	doc["ctx"]["fallback"] = true
+	doc["ctx"]["streak"] = 3
+	assert_array(ContractLoader.validate("event", doc)).is_empty()
+
+
 ## _validate_red's rejection branches (D-RED) have no coverage anywhere else:
 ## the fixture sweep above only ever feeds it well-formed `red` objects.
 ## Mutating a captured valid one keeps each case sparse and targeted instead

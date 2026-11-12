@@ -1,0 +1,10 @@
+{
+  "id": "motif:strike-on-a-streak",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "streak", "op": "ge", "value": 3 }
+  }
+}

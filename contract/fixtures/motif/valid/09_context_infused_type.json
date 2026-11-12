@@ -1,0 +1,10 @@
+{
+  "id": "motif:strike-infused-cold",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "infused_type", "op": "in", "value": ["cold", "heat"] }
+  }
+}

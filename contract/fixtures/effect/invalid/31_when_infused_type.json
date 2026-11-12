@@ -1,0 +1,8 @@
+{
+  "_reason": "infused_type is known only after the verb resolves, and an effect's when is evaluated before that, so it is legal under a motif's where only (RFC 0015 S3)",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "infused_type", "op": "eq", "value": "heat" },
+  "duration": "instant"
+}

@@ -585,6 +585,8 @@ CONDITION_CODE_CASES: list[tuple[str, dict[str, Any]]] = [
     ("condition_pct_threshold", {"field": "hp_pct", "op": "ge", "value": 0.5}),
     ("condition_resolution_field_in_when", {"field": "social_break", "op": "eq", "value": "yield"}),
     ("condition_resolution_field_in_when", {"field": "red", "op": "ne", "value": None}),
+    ("condition_resolution_field_in_when", {"field": "infused_type", "op": "eq", "value": "heat"}),
+    ("condition_resolution_field_in_when", {"field": "streak", "op": "ge", "value": 1}),
 ]
 
 

@@ -19,7 +19,9 @@
         { "field": "last_verbs", "op": "in", "value": [["dodge", "dodge", null], ["parry", null, null]] },
         { "field": "target_will_pct", "op": "lt", "value": 40 },
         { "field": "social_break", "op": "eq", "value": null },
-        { "field": "red", "op": "ne", "value": null }
+        { "field": "red", "op": "ne", "value": null },
+        { "field": "infused_type", "op": "eq", "value": "heat" },
+        { "field": "streak", "op": "ge", "value": 2 }
       ]
     }
   }

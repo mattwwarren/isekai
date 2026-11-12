@@ -1,0 +1,11 @@
+{
+  "_reason": "fallback is an event-context field but not a condition field; a motif where naming it names an unknown field (RFC 0015 S3, D-FALLBACK)",
+  "id": "motif:strike-on-fallback",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "fallback", "op": "eq", "value": true }
+  }
+}
