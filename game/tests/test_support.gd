@@ -608,8 +608,18 @@ static func make_exhaustion_component() -> ExhaustionComponent:
 ##
 ## The mirror case needs no helper: an actor whose pool simply cannot cover the
 ## cost, with no deficit yet, has a chance of exactly 1.0 and always succeeds.
-static func pin_failed_red_roll(arena: Arena, actor: Actor, limit: int = 5000) -> bool:
-	actor.body_component.current = -actor.body_component.body_params.max_body
+##
+## `pool` picks the pool that goes into the red. Body is the default, so every
+## existing caller is unchanged. Body mode also drains mana, so the fallback cannot
+## pay for the verb; mana mode leaves the caller's body level alone (infused row 8).
+static func pin_failed_red_roll(
+	arena: Arena, actor: Actor, limit: int = 5000, pool: String = BodyComponent.POOL
+) -> bool:
+	if pool == BodyComponent.POOL:
+		actor.body_component.current = -actor.body_component.body_params.max_body
+		drain_mana(actor)
+	else:
+		actor.mana_component.current = -actor.mana_component.mana_params.max_mana
 	actor.exhaustion_component.reset()
 	var key := "%s|red|%d" % [actor.actor_id, actor.verb_controller._sequence]
 	var chance := RedRoll.chance(RedRoll.PCT_MAX)
@@ -633,6 +643,14 @@ static func force_red_failure(actor: Actor) -> void:
 	params.steeper_odds_floor = 0.0
 	actor.exhaustion_component.current = params.steeper_odds_at + 1.0
 	actor.body_component.current = 0.0
+	drain_mana(actor)
+
+
+## Drops `actor`'s mana one full pool into the red, so a verb it cannot pay in
+## body has no mana to fall back on. A red roll fixture that means "neither pool
+## pays" must drain both pools; the body-only fixtures predate the fallback.
+static func drain_mana(actor: Actor) -> void:
+	actor.mana_component.current = -actor.mana_component.mana_params.max_mana
 
 
 ## One dodge on any body, with the cooldown and the pool cleared first so the

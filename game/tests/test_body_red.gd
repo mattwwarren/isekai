@@ -38,10 +38,12 @@ func _arm_certain_failure(exhaustion: float) -> void:
 	_params.steeper_odds_floor = 0.0
 	_player.exhaustion_component.current = exhaustion
 	_player.cooldowns.clear()
+	TestSupport.drain_mana(_player)
 
 
 func test_a_short_body_rolls_against_the_body_deficit_and_names_the_pool() -> void:
 	_player.body_component.current = -20.0
+	TestSupport.drain_mana(_player)
 	var event := _player.verb_controller.resolve("dodge", {})
 	var red: Dictionary = event["ctx"]["red"]
 	assert_str(red["pool"]).is_equal("body")
@@ -60,13 +62,13 @@ func test_an_empty_mana_pool_with_a_full_body_makes_no_roll_at_all() -> void:
 func test_a_successful_roll_deepens_body_by_the_cost_and_leaves_mana_unchanged() -> void:
 	# A deficit of zero is a literal certainty, so the roll is never in doubt.
 	_player.body_component.current = 5.0
+	TestSupport.drain_mana(_player)
+	var mana_before := _player.mana_component.current
 	var cost := _player.verb_controller.modified_spec("dodge").cost
 	var event := _player.verb_controller.resolve("dodge", {})
 	assert_bool(event["ctx"]["red"]["success"]).is_true()
 	assert_float(_player.body_component.current).is_equal_approx(5.0 - cost, 0.001)
-	assert_float(_player.mana_component.current).is_equal_approx(
-		_player.mana_component.mana_params.max_mana, 0.001
-	)
+	assert_float(_player.mana_component.current).is_equal_approx(mana_before, 0.001)
 
 
 func test_a_failed_roll_changes_neither_pool_and_credits_exhaustion() -> void:
@@ -86,6 +88,7 @@ func test_a_failed_roll_changes_neither_pool_and_credits_exhaustion() -> void:
 func test_bodily_harm_self_damage_is_the_body_deficit_not_a_percentage() -> void:
 	_arm_certain_failure(_params.bodily_harm_at + 1.0)
 	_player.body_component.current = -90.0
+	TestSupport.drain_mana(_player)
 	var hp_before := _player.hp
 
 	var event := _player.verb_controller.resolve("dodge", {})
@@ -104,6 +107,7 @@ func test_the_same_seed_reproduces_the_same_outcome_in_two_fresh_arenas() -> voi
 
 func test_the_red_record_validates_against_the_contract_with_the_pool_enum() -> void:
 	_player.body_component.current = -20.0
+	TestSupport.drain_mana(_player)
 	var event := _player.verb_controller.resolve("dodge", {})
 	assert_array(ContractLoader.validate("event", event)).is_empty()
 
@@ -118,6 +122,7 @@ func _roll_once(seed_value: int) -> Dictionary:
 	auto_free(fight["enemy"])
 	arena.run_state.run_seed = seed_value
 	body.body_component.current = -20.0
+	TestSupport.drain_mana(body)
 	var event := body.verb_controller.resolve("dodge", {})
 	var red: Dictionary = event["ctx"]["red"]
 	return {

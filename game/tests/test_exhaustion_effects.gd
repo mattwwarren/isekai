@@ -101,6 +101,7 @@ func test_steeper_odds_clamps_at_its_floor_rather_than_bottoming_out() -> void:
 	_params.steeper_odds_delta = -0.2
 	_player.exhaustion_component.current = _params.steeper_odds_at + 1.0
 	_player.body_component.current = -_player.body_component.body_params.max_body
+	TestSupport.drain_mana(_player)
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	(
 		assert_float(event["ctx"]["red"]["chance"])
@@ -291,6 +292,7 @@ func test_a_lethal_bodily_harm_backlash_reports_the_attempted_verb() -> void:
 func _arm_success(exhaustion: float) -> void:
 	_player.exhaustion_component.current = exhaustion
 	_player.body_component.current = 5.0
+	TestSupport.drain_mana(_player)
 	_player.cooldowns.clear()
 
 
@@ -301,6 +303,7 @@ func _arm_failure(exhaustion: float) -> void:
 	_params.steeper_odds_floor = 0.0
 	_player.exhaustion_component.current = exhaustion
 	_player.cooldowns.clear()
+	TestSupport.drain_mana(_player)
 
 
 ## One strike into a fresh enemy at the given exhaustion, as the HP it took.
