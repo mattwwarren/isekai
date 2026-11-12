@@ -141,9 +141,9 @@
       ]
     },
     "resolution_condition_field": {
-      "description": "The event-context fields populated only once the verb resolves. Legal in a Motif pattern `where` only: an Effect `when` is evaluated before they exist (RFC 0012 S3).",
+      "description": "The event-context fields populated only once the verb resolves: `red`, `social_break`, and the infusion's `infused_type` and the momentum `streak` (RFC 0015 S3, proposals D-INFUSE and D-MOMENTUM). Legal in a Motif pattern `where` only: an Effect `when` is evaluated before they exist (RFC 0012 S3). `ctx.fallback` is no condition field at all.",
       "type": "string",
-      "enum": ["red", "social_break"]
+      "enum": ["red", "social_break", "infused_type", "streak"]
     },
     "world_condition_field": {
       "description": "Fields read off the world rather than the event: a terrain cell's type and the last event's damage type (both `damage_type`, D-TYPE) and how many opponents are in reach. Legal in an Effect `when` only: a Motif pattern `where` is evaluated over a replayed event, which carries no world state (D-READ). Not shown to the model yet (RFC 0012 S3).",
@@ -298,7 +298,7 @@
       ]
     },
     "resolution_condition_leaf": {
-      "description": "One comparison on a `resolution_condition_field`. Either may be absent from an event's ctx, and an absent field matches no op; `red ne null` means a roll happened.",
+      "description": "One comparison on a `resolution_condition_field`. Any of the four may be absent from an event's ctx, and an absent field matches no op, `ne` included; `red ne null` means a roll happened. `infused_type` compares against a `damage_type`, never null, and `streak` against a number.",
       "oneOf": [
         {
           "type": "object",
@@ -342,6 +342,46 @@
               "type": "array",
               "items": { "oneOf": [{ "$ref": "#/$defs/red_roll" }, { "type": "null" }] }
             }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["infused_type"] },
+            "op": { "enum": ["eq", "ne"] },
+            "value": { "$ref": "#/$defs/damage_type" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["infused_type"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "$ref": "#/$defs/damage_type" } }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["streak"] },
+            "op": { "enum": ["lt", "le", "gt", "ge", "eq", "ne"] },
+            "value": { "type": "number" }
+          },
+          "required": ["field", "op", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": { "enum": ["streak"] },
+            "op": { "enum": ["in"] },
+            "value": { "type": "array", "items": { "type": "number" } }
           },
           "required": ["field", "op", "value"],
           "additionalProperties": false
@@ -394,7 +434,7 @@
       ]
     },
     "condition": {
-      "description": "The Effect `when` grammar: a predicate tree over the context a verb is about to resolve in. A leaf reads an `event_condition_field` or one of the world fields (`world_condition_field`); `red` and `social_break` are not legal here, since a `when` is evaluated before the verb resolves. A Motif pattern `where` uses `where_condition` instead (RFC 0012 S3).",
+      "description": "The Effect `when` grammar: a predicate tree over the context a verb is about to resolve in. A leaf reads an `event_condition_field` or one of the world fields (`world_condition_field`); `red`, `social_break`, `infused_type` and `streak` are not legal here, since a `when` is evaluated before the verb resolves. A Motif pattern `where` uses `where_condition` instead (RFC 0012 S3).",
       "oneOf": [
         {
           "type": "object",
@@ -431,7 +471,7 @@
       ]
     },
     "where_condition": {
-      "description": "The Motif pattern `where` grammar: a predicate tree over a recorded event's ctx. A leaf reads an `event_condition_field` or a `resolution_condition_field`, so `red` and `social_break` are legal here. World fields are not legal here: a replayed event carries no world state (D-READ). An Effect `when` uses `condition` instead (RFC 0012 S3).",
+      "description": "The Motif pattern `where` grammar: a predicate tree over a recorded event's ctx. A leaf reads an `event_condition_field` or a `resolution_condition_field`, so `red`, `social_break`, `infused_type` and `streak` are legal here. World fields are not legal here: a replayed event carries no world state (D-READ). An Effect `when` uses `condition` instead (RFC 0012 S3).",
       "oneOf": [
         {
           "type": "object",
