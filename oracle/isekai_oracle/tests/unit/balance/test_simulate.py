@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import dataclasses
 import random
 
 import pytest
 
 from isekai_oracle.balance import fight, policies, stats
 from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.skill import Skill
 from isekai_oracle.tests.helpers.effects import (
     CON_ATTRIBUTE,
     RESIST_CHILL_HALF,
@@ -228,6 +230,7 @@ def test_an_unknown_policy_name_is_refused() -> None:
 
 SIXTY = {"target": "verb.strike.power", "op": "set", "value": 60.0}
 LOW_MANA = {"field": "mana_pct", "op": "lt", "value": 30}
+HALF_HP = {"field": "hp_pct", "op": "lt", "value": 50}
 TERRAIN_HEAT = {"field": "terrain", "op": "eq", "value": "heat"}
 
 
@@ -237,19 +240,33 @@ class TestConditionsInTheSim:
     @pytest.mark.parametrize(
         ("policy", "tier", "seed", "expected"),
         [
-            ("dodge_strike", 1, 7, fight.SimResult(wins=26, losses=94, yields=0, trials=TRIALS, mean_rounds=25.55)),
-            ("talker", 2, 3, fight.SimResult(wins=0, losses=82, yields=38, trials=TRIALS, mean_rounds=17.55)),
+            (
+                "dodge_strike",
+                1,
+                7,
+                fight.SimResult(wins=72, losses=48, yields=0, trials=TRIALS, mean_rounds=21.783333333333335),
+            ),
+            (
+                "talker",
+                2,
+                3,
+                fight.SimResult(wins=0, losses=8, yields=112, trials=TRIALS, mean_rounds=14.108333333333333),
+            ),
         ],
     )
     def test_the_baseline_is_unchanged(self, policy: str, tier: int, seed: int, expected: fight.SimResult) -> None:
-        """Pinned on the pre-A5 loop; ``test_calibration.EXPECTED_WIN_RATES`` runs unmodified beside it."""
+        """Pinned on the pre-A5 loop and re-measured for RFC 0015 A1 (the body pool of 150).
+
+        ``test_calibration.EXPECTED_WIN_RATES`` runs unmodified beside it.
+        """
         assert fight.simulate(None, policy, tier=tier, seed=seed, n=TRIALS) == expected
 
     def test_a_skill_with_no_when_is_unchanged(self) -> None:
+        """Re-measured for RFC 0015 A1 (was 97/23 on the one-pool loop)."""
         skill = make_skill([make_simple(target="verb.strike.power", op="mul", value=1.4)])
 
         assert fight.simulate(skill, "dodge_strike", tier=1, seed=7, n=TRIALS) == fight.SimResult(
-            wins=97, losses=23, yields=0, trials=TRIALS, mean_rounds=15.908333333333333
+            wins=116, losses=4, yields=0, trials=TRIALS, mean_rounds=12.358333333333333
         )
 
     def test_a_skill_with_no_when_takes_the_static_arena(self) -> None:
@@ -276,15 +293,24 @@ class TestConditionsInTheSim:
         )
 
     def test_a_modeled_when_sits_between_the_baseline_and_the_permanent_twin(self) -> None:
+        """On ``hp_pct`` since RFC 0015 A1: a skill-less fight no longer drains mana, so ``mana_pct`` never gates."""
         baseline = fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS)
         gated = fight.simulate(
-            make_skill([make_simple(**SIXTY, when=LOW_MANA)]), "dodge_strike", tier=2, seed=11, n=TRIALS
+            make_skill([make_simple(**SIXTY, when=HALF_HP)]), "dodge_strike", tier=2, seed=11, n=TRIALS
         )
         permanent = fight.simulate(make_skill([make_simple(**SIXTY)]), "dodge_strike", tier=2, seed=11, n=TRIALS)
 
         assert gated != baseline
         assert gated != permanent
         assert baseline.win_rate < gated.win_rate < permanent.win_rate
+
+    def test_a_low_mana_gate_is_inert_in_a_skill_less_fight(self) -> None:
+        """RFC 0015 A1: verbs charge the body, so mana stays full and ``mana_pct lt 30`` never holds."""
+        gated = fight.simulate(
+            make_skill([make_simple(**SIXTY, when=LOW_MANA)]), "dodge_strike", tier=2, seed=11, n=TRIALS
+        )
+
+        assert gated == fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS)
 
     def test_a_last_verbs_gate_is_strictly_weaker_than_its_permanent_twin(self) -> None:
         """``reckless`` strikes every round, so three straight strikes hold from round four on.
@@ -311,3 +337,47 @@ class TestConditionsInTheSim:
 
         assert gated == fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS)
         assert gated != fight.simulate(make_skill([make_simple(**SIXTY)]), "dodge_strike", tier=2, seed=11, n=TRIALS)
+
+
+def _body_max(value: float) -> Skill:
+    return make_skill([make_simple(target=stats.BODY_MAX, op="set", value=value)])
+
+
+class TestBodyMaxInTheSim:
+    """RFC 0015 A1: ``resource.body.max`` is a live sim stat, and ``resource.mana.max`` alone is inert (D-POOLS)."""
+
+    def test_win_rate_rises_with_the_body_pool(self) -> None:
+        """Measured: 0.017 at 90, 0.35 at 150 (the base), 0.54 at 190 (seed 11, tier 2, n 120)."""
+        low, base, high = (
+            fight.simulate(_body_max(value), "dodge_strike", tier=2, seed=11, n=TRIALS).win_rate
+            for value in (90.0, 150.0, 190.0)
+        )
+
+        assert low < base < high
+        assert base == fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS).win_rate
+
+    def test_a_body_max_skill_beats_the_baseline(self) -> None:
+        skill = make_skill([make_simple(target=stats.BODY_MAX, op="add", value=40.0)])
+
+        with_skill = fight.simulate(skill, "dodge_strike", tier=2, seed=11, n=TRIALS)
+
+        assert with_skill.win_rate > fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS).win_rate
+
+    def test_a_mana_max_skill_alone_is_exactly_the_baseline(self) -> None:
+        skill = make_skill([make_simple(target="resource.mana.max", op="add", value=40.0)])
+
+        assert fight.simulate(skill, "dodge_strike", tier=2, seed=11, n=TRIALS) == fight.simulate(
+            None, "dodge_strike", tier=2, seed=11, n=TRIALS
+        )
+
+    def test_a_mana_raise_pays_for_a_skill_pour(self) -> None:
+        """Measured: a 30-mana pour wins 0.13 on 100 mana and 0.35 on 140 (seed 11, tier 2, n 120)."""
+        poured = dataclasses.replace(stats.arena_for(None, 2), skill_mana_cost=30.0)
+        raised = dataclasses.replace(
+            stats.arena_for([make_simple(target="resource.mana.max", op="add", value=40.0)], 2), skill_mana_cost=30.0
+        )
+
+        without = fight.simulate_arena(poured, "dodge_strike", seed=11, n=TRIALS)
+        with_raise = fight.simulate_arena(raised, "dodge_strike", seed=11, n=TRIALS)
+
+        assert with_raise.win_rate > without.win_rate

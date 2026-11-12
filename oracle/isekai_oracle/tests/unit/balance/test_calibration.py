@@ -16,13 +16,14 @@ SEED = 20260906
 TRIALS = 1000
 TOLERANCE = 0.03
 
-EXPECTED_WIN_RATES = (0.263, 0.151, 0.06, 0.023)
-"""Re-measured for D-EXHAUST/RFC 0006 A2 (#254): damage taken now also credits
-exhaustion, and dodge_strike takes damage regularly on its imperfect dodges, so it
-now climbs the exhaustion checkpoints faster than before and pays their onset
-effects more often. Measured the same way as before --
-``fight.simulate(None, "dodge_strike", tier=<0..3>, seed=20260906, n=1000)`` -- against
-the finished implementation."""
+EXPECTED_WIN_RATES = (0.753, 0.59, 0.347, 0.178)
+"""Re-measured for RFC 0015 A1 (#975): every verb now charges a body pool of 150
+instead of the 100-mana pool, and a red reads the body's deficit over 150, so
+dodge_strike reaches the red later and at gentler odds (it was 0.263, 0.151, 0.06,
+0.023 after D-EXHAUST/RFC 0006 A2, #254). ``stats.ENEMY_BASE_POWER`` is deliberately
+not retuned here: RFC 0015's E1 tuning ticket owns that. Measured the same way as
+before -- ``fight.simulate(None, "dodge_strike", tier=<0..3>, seed=20260906, n=1000)``
+-- against the finished implementation."""
 
 
 @pytest.mark.slow

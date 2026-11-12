@@ -1,0 +1,386 @@
+{
+  "_comment": "Balance verdicts of every recorded fixture with a sim-visible effect, captured once at the commit before RFC 0015 A1 split the sim's pool in two (#975). Evidence of the old behaviour; never regenerated.",
+  "n": 300,
+  "rows": [
+    {
+      "id": "skill/02_with_lineage",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x1.eb851eb851eb8p-6",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.999999999999ap-3"
+    },
+    {
+      "id": "skill/02_with_lineage",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x1.5555555555555p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.1111111111111p-3"
+    },
+    {
+      "id": "effect/02_simple_mul_conditional",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "effect/02_simple_mul_conditional",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "effect/03_simple_set_while",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.5c28f5c28f5c3p-3"
+    },
+    {
+      "id": "effect/03_simple_set_while",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.999999999999ap-5"
+    },
+    {
+      "id": "effect/09_simple_typed",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "effect/09_simple_typed",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "effect/10_when_every_event_field",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "effect/10_when_every_event_field",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "effect/11_when_world_fields",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "effect/11_when_world_fields",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "effect/18_simple_duration_turns",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "effect/18_simple_duration_turns",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "effect/19_simple_duration_turns_at_contract_max",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "effect/19_simple_duration_turns_at_contract_max",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "invention/4bf6d9c3d903fc28",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.5c28f5c28f5c3p-3"
+    },
+    {
+      "id": "invention/4bf6d9c3d903fc28",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.999999999999ap-5"
+    },
+    {
+      "id": "invention/eed7c30ebd3e3b25",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e2p-4",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.0da740da740dap-2"
+    },
+    {
+      "id": "invention/eed7c30ebd3e3b25",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x1.47ae147ae147bp-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.0a3d70a3d70a4p-3"
+    },
+    {
+      "id": "invention/by_motif/dodge_burst",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.b4e81b4e81b40p-9",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.62fc962fc9630p-3"
+    },
+    {
+      "id": "invention/by_motif/dodge_burst",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.1111111111110p-6",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.1111111111111p-4"
+    },
+    {
+      "id": "invention/by_motif/dodge_then_strike",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.5c28f5c28f5c3p-3"
+    },
+    {
+      "id": "invention/by_motif/dodge_then_strike",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.999999999999ap-5"
+    },
+    {
+      "id": "sweep/A-1/capture",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_dominant",
+      "delta": "0x1.851eb851eb851p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.70a3d70a3d70ap-2"
+    },
+    {
+      "id": "sweep/A-1/capture",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.258bf258bf258p-3",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.8bf258bf258bfp-3"
+    },
+    {
+      "id": "sweep/A-2/capture",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_dominant",
+      "delta": "0x1.69d0369d0369dp-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.62fc962fc9630p-2"
+    },
+    {
+      "id": "sweep/A-2/capture",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.258bf258bf258p-3",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.8bf258bf258bfp-3"
+    },
+    {
+      "id": "sweep/A-3/capture",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_dominant",
+      "delta": "0x1.851eb851eb851p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.70a3d70a3d70ap-2"
+    },
+    {
+      "id": "sweep/A-3/capture",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.258bf258bf258p-3",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.8bf258bf258bfp-3"
+    },
+    {
+      "id": "sweep/B-1/capture",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.5c28f5c28f5c3p-3"
+    },
+    {
+      "id": "sweep/B-1/capture",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.999999999999ap-5"
+    },
+    {
+      "id": "sweep/B-2/rerun-1024",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "sweep/B-2/rerun-1024",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "normal",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "sweep/B-3/capture",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x1.3333333333333p-3",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.47ae147ae147bp-2"
+    },
+    {
+      "id": "sweep/B-3/capture",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x1.7e4b17e4b17e5p-4",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.258bf258bf259p-3"
+    },
+    {
+      "id": "sweep/C-2/capture",
+      "tier": 1,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.5c28f5c28f5c3p-3",
+      "skill_win_rate": "0x1.5c28f5c28f5c3p-3"
+    },
+    {
+      "id": "sweep/C-2/capture",
+      "tier": 2,
+      "policy": "dodge_then_strike",
+      "decay_class": "slow",
+      "code": "balance_accepted",
+      "delta": "0x0.0p+0",
+      "baseline_win_rate": "0x1.999999999999ap-5",
+      "skill_win_rate": "0x1.999999999999ap-5"
+    }
+  ]
+}

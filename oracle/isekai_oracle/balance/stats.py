@@ -17,8 +17,12 @@ mana params; the telegraph table mirrors
 independent on purpose, so these are a deliberate copy, not a shared file --
 retuning either side means retuning both.
 
-Mana never regenerates on its own (D-MANA) -- meditation is the only refill,
-and that lives outside this stat-level sim entirely.
+Neither pool regenerates in combat (proposal D-POOLS, RFC 0015, not yet in
+ARCHITECTURE.md; D-MANA's "mana never regenerates" for mana) -- meditation is the
+only refill, and that lives outside this stat-level sim entirely. The body pool
+(RFC 0015 A1) pays for every verb; mana pays only for a fired skill's pour
+(``Arena.skill_mana_cost``). ``BODY_MAX``'s 150 mirrors the game's future body
+params file (D-SPLIT parity; B1 mirrors 150).
 
 An effect's ``when`` (D-NET in ARCHITECTURE.md):
 ``apply_effects`` builds the static block and applies every simple effect
@@ -50,6 +54,7 @@ ROUND_MS = 500
 
 HP_MAX: Final[str] = "resource.hp.max"
 MANA_MAX: Final[str] = "resource.mana.max"
+BODY_MAX: Final[str] = "resource.body.max"
 HP_REGEN: Final[str] = "resource.hp.regen"
 STRIKE_COOLDOWN_TURNS: Final[str] = "verb.strike.cooldown_turns"
 STRIKE_POWER: Final[str] = "verb.strike.power"
@@ -80,6 +85,7 @@ PLAYER_STATS: Mapping[str, float] = MappingProxyType(
         verb_power_key(Verb.PERSUADE): 10.0,
         verb_cost_key(Verb.INTIMIDATE): 20.0,
         verb_power_key(Verb.INTIMIDATE): 14.0,
+        BODY_MAX: 150.0,
         MANA_MAX: 100.0,
         HP_MAX: 100.0,
         HP_REGEN: 0.0,
@@ -103,8 +109,9 @@ cooldown formula against the pre-mana regen economy that shipped at the time
 (measured: ``fight.simulate(None, "dodge_strike", tier=<0..3>, seed=20260906,
 n=1000)``). D-MANA/D-RED/D-EXHAUST (#183) removed that regen and added the
 red and exhaustion, which re-measures ``dodge_strike``'s win rate sharply
-lower without retuning this constant -- see the current pin in
-``tests/unit/balance/test_calibration.py``.
+lower without retuning this constant. RFC 0015 A1's body pool of 150 re-measures
+it much higher again, still without retuning this constant (RFC 0015's E1 owns
+that) -- see the current pin in ``tests/unit/balance/test_calibration.py``.
 """
 ENEMY_POWER_PER_TIER = 4.0
 ENEMY_POOL = 100.0
@@ -161,6 +168,10 @@ class Arena:
     against an enemy nobody gave attributes is the fight it was before. It is
     deliberately not a neutral block, against which a strong body would hit
     harder than it does today.
+
+    ``skill_mana_cost`` (RFC 0015 A1) is the mana a fired skill's
+    ``costs.mana`` charges per resolved verb (proposal D-POOLS, RFC 0015, not
+    yet in ARCHITECTURE.md); 0.0 is every arena any production caller builds.
     """
 
     stats: Mapping[str, float]
@@ -170,6 +181,7 @@ class Arena:
     strike_type: DamageType | None = None
     enemy_resist: Mapping[DamageType, float] = field(default_factory=lambda: NO_RESIST)
     enemy_attributes: Mapping[str, float] | None = None
+    skill_mana_cost: float = 0.0
 
 
 def enemy_power(tier: int) -> float:
@@ -263,7 +275,7 @@ class ConditionalArenas:
     does not hold too. Every round's arena fights ``base``'s
     ``enemy_attributes`` too (RFC 0013 A2), carried by ``replace`` like the
     other two: the per-round rebuild through ``arena_for`` would otherwise
-    drop the block.
+    drop the block. ``skill_mana_cost`` (RFC 0015 A1) is carried the same way.
     """
 
     base: Arena
@@ -284,6 +296,7 @@ class ConditionalArenas:
                 strike_type=self.base.strike_type,
                 enemy_resist=self.base.enemy_resist,
                 enemy_attributes=self.base.enemy_attributes,
+                skill_mana_cost=self.base.skill_mana_cost,
             )
             self._memo[truths] = arena
         return arena

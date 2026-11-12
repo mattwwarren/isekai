@@ -219,6 +219,10 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
     and named ``"rider"``: the sim never models the rider, so the fight is
     its untyped twin's and the budget's ``RIDER_SURCHARGE`` prices it. The
     input skill is never mutated, and the baseline run is untouched.
+
+    ``skill.costs.mana`` is deliberately not read (RFC 0015 A1): the sim has no
+    fire model, so the arena's ``skill_mana_cost`` stays 0.0 and the verdict
+    judges the effects alone.
     """
     tier = crossing.difficulty_tier
     policy = policy_for(crossing.motif_id)

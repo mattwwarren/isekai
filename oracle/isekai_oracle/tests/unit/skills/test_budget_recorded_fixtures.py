@@ -334,15 +334,16 @@ GOLDEN_HISTORY_BY_TIER: dict[int, dict[str, History]] = {
 # ``{fixture id: {effect index: (tier 0, tier 1, tier 2, tier 3) as float.hex()}}``.
 # The only artifact a sim retune regenerates (see the module docstring).
 _NEVER = ("0x0.0p+0", "0x0.0p+0", "0x0.0p+0", "0x0.0p+0")
+# Regenerated for RFC 0015 A1 (#975): the body pool of 150 lengthens and reshapes the baseline fights.
 _DODGE_STRIKE_STRIKE_HELD = (
-    "0x1.3c4c660a8e97dp-2",
-    "0x1.2eeffeac53429p-2",
-    "0x1.214611a5d53bap-2",
-    "0x1.134b6d728cea8p-2",
+    "0x1.3bfdcb4287192p-2",
+    "0x1.32a9b0a60714ap-2",
+    "0x1.2559da1e20b67p-2",
+    "0x1.16fca21652003p-2",
 )
 EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "skill/02_with_lineage": {
-        1: ("0x1.1df362705cecdp-2", "0x1.2b74593b20c1cp-2", "0x1.844e092f7787fp-2", "0x1.02af5608a36dep-2"),
+        1: ("0x1.3ae36c8613a66p-3", "0x1.b8a82d1ed6528p-3", "0x1.6574812f49cc2p-2", "0x1.d7d64c881c075p-3"),
     },
     "invention/4bf6d9c3d903fc28": {2: _NEVER},
     "invention/eed7c30ebd3e3b25": {1: _DODGE_STRIKE_STRIKE_HELD},
@@ -353,17 +354,17 @@ EXPECTED_HOLD_FRACTIONS: dict[str, dict[int, tuple[str, str, str, str]]] = {
     "sweep/B-2/rerun-1024": {
         0: _NEVER,
         1: _NEVER,
-        3: ("0x1.0e9d790d7ba3fp-1", "0x1.d5ff2bb4099eap-2", "0x1.2c93209aade15p-1", "0x1.01f37e1fb7f53p-1"),
+        3: ("0x1.80f326e96369fp-2", "0x1.7e349779cf82ap-2", "0x1.1e0e54de7805ep-1", "0x1.e83e7bb3a3a47p-2"),
     },
     "sweep/B-3/capture": {
         2: _NEVER,
-        3: ("0x1.001a5930c560bp-2", "0x1.53acbd68929e1p-4", "0x1.37ede59f3ec21p-7", "0x1.cd11f5e4e2552p-10"),
+        3: ("0x1.92f73244c1114p-4", "0x1.25c57369e4370p-6", "0x1.7e53b85f01e19p-11", "0x1.180325090a7a0p-14"),
     },
     "sweep/C-1/capture": {0: _NEVER, 1: _NEVER},
     "sweep/C-2/capture": {1: _NEVER, 2: _NEVER},
     "sweep/C-3/capture": {
         1: _NEVER,
-        2: ("0x1.03c890fe5138ap-1", "0x1.c089259151a30p-2", "0x1.5bcf81d68352ap-2", "0x1.e410089b56b5cp-3"),
+        2: ("0x1.2e9f3a439879ap-2", "0x1.2d390ff282a0cp-2", "0x1.24df613e18adcp-2", "0x1.ed29b053fec3dp-3"),
     },
 }
 

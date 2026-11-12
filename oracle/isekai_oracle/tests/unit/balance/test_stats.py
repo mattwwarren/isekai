@@ -11,6 +11,7 @@ import pytest
 from isekai_oracle.balance import stats
 from isekai_oracle.contract import common
 from isekai_oracle.contract.common import TARGET_PATHS, DamageType, Verb
+from isekai_oracle.contract.effect import Effect
 from isekai_oracle.contract.floor import RESIST_MAX, RESIST_MIN
 from isekai_oracle.tests.helpers.effects import (
     RESIST_CHILL_HALF,
@@ -32,6 +33,7 @@ def test_base_block_mirrors_the_game_defaults() -> None:
     assert stats.PLAYER_STATS["verb.persuade.power"] == 10.0
     assert stats.PLAYER_STATS["verb.intimidate.power"] == 14.0
     assert stats.PLAYER_STATS["resource.mana.max"] == 100.0
+    assert stats.PLAYER_STATS["resource.body.max"] == 150.0
 
 
 def test_every_base_path_is_a_legal_contract_target_path() -> None:
@@ -90,6 +92,9 @@ def test_apply_effects_does_not_mutate_the_base_block() -> None:
         ("resource.mana.max", "add", 6.0, 106.0),
         ("resource.mana.max", "mul", 1.5, 150.0),
         ("resource.mana.max", "set", 40.0, 40.0),
+        ("resource.body.max", "add", 40.0, 190.0),
+        ("resource.body.max", "mul", 1.5, 225.0),
+        ("resource.body.max", "set", 90.0, 90.0),
     ],
 )
 def test_apply_effects_resolves_each_simple_op(target: str, op: str, value: float, expected: float) -> None:
@@ -142,6 +147,7 @@ def test_arena_for_bundles_the_stat_block_with_the_tier_enemy() -> None:
 _CONTRACT_STAT_KEYS = {
     "HP_MAX": stats.HP_MAX,
     "MANA_MAX": stats.MANA_MAX,
+    "BODY_MAX": stats.BODY_MAX,
     "HP_REGEN": stats.HP_REGEN,
     "STRIKE_COOLDOWN_TURNS": stats.STRIKE_COOLDOWN_TURNS,
     "STRIKE_POWER": stats.STRIKE_POWER,
@@ -169,7 +175,7 @@ def test_the_verb_key_helpers_spell_the_parameterised_paths() -> None:
 
 _BALANCE_DIR = Path(stats.__file__).parent
 _CONSTANT_NAMES = frozenset(
-    {"HP_MAX", "MANA_MAX", "HP_REGEN", "STRIKE_COOLDOWN_TURNS", "STRIKE_POWER", "DODGE_WINDOW_MS"}
+    {"HP_MAX", "MANA_MAX", "BODY_MAX", "HP_REGEN", "STRIKE_COOLDOWN_TURNS", "STRIKE_POWER", "DODGE_WINDOW_MS"}
 )
 _HELPER_NAMES = frozenset({"verb_cost_key", "verb_power_key"})
 
@@ -483,3 +489,53 @@ class TestConditionalArenas:
         assert arenas.base.enemy_attributes is None
         assert arenas.arena_for_round(make_round_context(hp_pct=30.0)).enemy_attributes is None
         assert arenas.arena_for_round(make_round_context(hp_pct=90.0)).enemy_attributes is None
+
+    def test_conditional_arenas_carry_skill_mana_cost_to_every_round(self) -> None:
+        """RFC 0015 A1: the pour rides on ``base`` and the per-round rebuild must not drop it."""
+        gated = make_simple(target="verb.strike.power", op="set", value=60.0, when=HP_LOW)
+        arenas = stats.conditional_arenas([gated], 0)
+        assert arenas is not None
+        assert arenas.base.skill_mana_cost == 0.0
+        arenas.base = dataclasses.replace(arenas.base, skill_mana_cost=12.0)
+
+        held = arenas.arena_for_round(make_round_context(hp_pct=30.0))
+        not_held = arenas.arena_for_round(make_round_context(hp_pct=90.0))
+
+        assert held.skill_mana_cost == not_held.skill_mana_cost == 12.0
+        assert held.stats[stats.STRIKE_POWER] == 60.0
+
+
+class TestTwoPoolStats:
+    """RFC 0015 A1: the body pool is a live sim stat, and the pour defaults to nothing."""
+
+    def test_arena_skill_mana_cost_defaults_to_zero(self) -> None:
+        assert stats.arena_for(None, tier=0).skill_mana_cost == 0.0
+        assert stats.arena_for([make_simple()], tier=2, enemy_attributes=ENEMY_BODY).skill_mana_cost == 0.0
+
+    def test_body_max_is_the_body_pool_key(self) -> None:
+        assert stats.BODY_MAX == "resource.body.max"
+        assert stats.arena_for(None, tier=0).stats[stats.BODY_MAX] == 150.0
+
+    @pytest.mark.parametrize(
+        "effect",
+        [
+            make_simple(target="resource.will.regen", op="add", value=2.0),
+            make_chain(),
+            make_convert(),
+            make_aura(),
+        ],
+        ids=["will_regen", "chain", "convert", "aura"],
+    )
+    def test_live_forms_pass_through_the_sim_unapplied(self, effect: Effect) -> None:
+        """Proposal D-LIVEFORMS (RFC 0015, not yet in ARCHITECTURE.md): game-applied, unmodeled here."""
+        assert stats.apply_effects([effect]) == dict(stats.PLAYER_STATS)
+
+    def test_hp_regen_is_resolved_into_the_block_but_read_by_nothing_else(self) -> None:
+        """``resource.hp.regen`` is a block key (``HP_REGEN``), so it resolves, but only that key moves.
+
+        The round loop never reads it, so the fight is unchanged; the verdict-level
+        pin is ``test_check_balance``'s D-LIVEFORMS case.
+        """
+        resolved = stats.apply_effects([make_simple(target="resource.hp.regen", op="add", value=2.0)])
+
+        assert resolved == {**stats.PLAYER_STATS, stats.HP_REGEN: 2.0}

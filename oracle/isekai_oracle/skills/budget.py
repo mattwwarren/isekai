@@ -65,7 +65,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from isekai_oracle.balance import check
+from isekai_oracle.balance import check, stats
 from isekai_oracle.contract.common import (
     ATTRIBUTES,
     RESOURCE_STATS_BY_RESOURCE,
@@ -90,7 +90,14 @@ from isekai_oracle.contract.effect import (
 from isekai_oracle.contract.rider import carries_rider
 from isekai_oracle.skills import clamps
 
-PATH_WEIGHT_OVERRIDES: dict[str, float] = {}
+PATH_WEIGHT_OVERRIDES: dict[str, float] = {
+    # RFC 0015 A1 made the body pool the one every verb draws, so the sim reads it, and
+    # at weight 1.0 its add clamp maximum (+40) resolved unscaled and was balance_dominant
+    # at both gate tiers (delta 0.206 at tier 1, 0.202 at tier 2). At 3.0 it resolves to
+    # +15 and +20 and is accepted (0.071, 0.102). A tuning proposal (D-NET), not a
+    # standing value; E1 retunes it.
+    stats.BODY_MAX: 3.0,
+}
 DEFAULT_PATH_WEIGHT = 1.0
 
 HOLD_FRACTION_FLOOR = 0.25
