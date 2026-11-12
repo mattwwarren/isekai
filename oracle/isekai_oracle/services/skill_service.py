@@ -68,7 +68,7 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.services import body_service, credit_service, invention_gate, stream_service
+from isekai_oracle.services import body_service, credit_service, invention_gate, skill_pair_service, stream_service
 from isekai_oracle.services.body_service import BodyEnded, BodyState, SlotPurchase
 
 LOGGER = logging.getLogger(__name__)
@@ -196,7 +196,10 @@ async def lineage_tree(
 
     Keyed by *immediate* parent (``lineage[-1]``), not by root: the tree is
     walked one generation at a time, and a root-keyed map would flatten a
-    three-generation line into one bucket. A skill with no parent is simply
+    three-generation line into one bucket. A fused skill (RFC 0015 A5) has two
+    parents and is placed under both: its lineage alone cannot tell it from a
+    grandchild, and both parents are gone from the ledger by then, so the granted
+    job row names them (``skill_pair_service.fusion_parents``). A skill with no parent is simply
     absent from every value list, which is what makes it a root -- there is no
     sentinel key for "no parent", because a sentinel would be a skill id that
     is not a skill.
@@ -206,9 +209,15 @@ async def lineage_tree(
     a second time; omit it to fetch fresh, as every caller but ``api/skills.py``
     does.
     """
+    held = skills if skills is not None else await skills_for(session, actor)
+    fused = await skill_pair_service.fusion_parents(session, [skill.id for skill in held])
     tree: dict[str, list[str]] = defaultdict(list)
-    for skill in skills if skills is not None else await skills_for(session, actor):
-        if skill.lineage:
+    for skill in held:
+        parents = fused.get(skill.id)
+        if parents is not None:
+            for parent_id in parents:
+                tree[parent_id].append(skill.id)
+        elif skill.lineage:
             tree[skill.lineage[-1]].append(skill.id)
     result = dict(tree)
     LOGGER.info(
@@ -484,6 +493,9 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         if row.id in kept_ids:
             continue
         await session.delete(row)
+    # The dropped skills' pair counts go with them, in this transaction (RFC 0015 A5); ``skills`` is
+    # already locked (rank 6), and the pair rows follow it (6a).
+    await skill_pair_service.delete_pairs_for(session, [row.id for row in rows if row.id not in kept_ids])
     ended = await _end_body_if_kept_nothing(session, death)
     if ended is not None:
         _record_body_transition(session, death, ended)

@@ -43,7 +43,7 @@ from isekai_oracle.domain import skill_pairs, social
 from isekai_oracle.domain.skill_pairs import HeldSkill
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.models.actor_event_window import ActorEventWindow
-from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob
+from isekai_oracle.models.invention_job import UNFINISHED_STATUSES, InventionJob, JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_pair import SkillPairCount
@@ -176,6 +176,34 @@ async def delete_pairs_for(session: AsyncSession, skill_ids: Sequence[str]) -> N
                 )
             )
         )
+
+
+async def fusion_parents(session: AsyncSession, skill_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
+    """Each fused skill's ``(elder, younger)`` by the skill id, read off its granted job row.
+
+    A fusion deletes both parents in the grant's transaction, so the job row is the only durable
+    record of them: ``link_service`` derives a grant's ``retires`` from it on every send, and
+    ``skill_service.lineage_tree`` places the child under both. A column select, so a cached job
+    row is never read. A skill no fusion granted is absent.
+    """
+    if not skill_ids:
+        return {}
+    result = await session.execute(
+        select(
+            col(InventionJob.skill_id),
+            col(InventionJob.parent_skill_id),
+            col(InventionJob.second_parent_skill_id),
+        ).where(
+            col(InventionJob.skill_id).in_(list(skill_ids)),
+            col(InventionJob.second_parent_skill_id).is_not(None),
+            col(InventionJob.status) == JobStatus.GRANTED,
+        )
+    )
+    return {
+        str(skill_id): (str(elder), str(younger))
+        for skill_id, elder, younger in result.all()
+        if elder is not None and younger is not None
+    }
 
 
 async def fusable_pairs(session: AsyncSession, actor: str, *, limit: int | None = None) -> list[tuple[str, str]]:
