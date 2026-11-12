@@ -96,7 +96,7 @@ func test_a_frame_without_attributes_leaves_the_prior_values() -> void:
 				FRAME_FLOOR,
 				{
 					"actor": ACTOR,
-					"vitals": {"hp_max_bonus": 1.0, "will_max_bonus": 2.0, "mana_max_bonus": 3.0},
+					"vitals": LinkSupport.make_vitals(1.0, 2.0, 3.0),
 				}
 			)
 		)

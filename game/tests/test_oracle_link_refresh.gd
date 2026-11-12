@@ -52,9 +52,9 @@ func test_a_refresh_carrying_vitals_emits_vitals_received() -> void:
 	assert_array(seen).has_size(1)
 	assert_str(seen[0][0]).is_equal("player:1")
 	var vitals: Dictionary = seen[0][1]
-	assert_float(float(vitals["hp_max_bonus"])).is_equal_approx(12.5, 0.001)
-	assert_float(float(vitals["will_max_bonus"])).is_equal_approx(4.0, 0.001)
-	assert_float(float(vitals["mana_max_bonus"])).is_equal_approx(0.0, 0.001)
+	assert_float(float(vitals[ContractLinkChecks.HP_MAX_BONUS_FIELD])).is_equal_approx(12.5, 0.001)
+	assert_float(float(vitals[ContractLinkChecks.WILL_MAX_BONUS_FIELD])).is_equal_approx(4.0, 0.001)
+	assert_float(float(vitals[ContractLinkChecks.MANA_MAX_BONUS_FIELD])).is_equal_approx(0.0, 0.001)
 
 
 func test_a_refresh_without_vitals_does_not_emit_vitals_received() -> void:
@@ -109,7 +109,7 @@ func test_a_refresh_carrying_calm_emits_it_inside_the_vitals() -> void:
 
 	assert_array(seen).has_size(1)
 	var vitals: Dictionary = seen[0]
-	assert_float(float(vitals["calm_bonus"])).is_equal_approx(7.5, 0.001)
+	assert_float(float(vitals[ContractLinkChecks.CALM_BONUS_FIELD])).is_equal_approx(7.5, 0.001)
 
 
 ## The old frame shape, which stays legal: the three pools and no calm at all.
@@ -126,7 +126,7 @@ func test_a_refresh_omitting_calm_is_accepted_and_carries_no_calm_key() -> void:
 	assert_array(seen).has_size(1)
 	var vitals: Dictionary = seen[0]
 	(
-		assert_bool(vitals.has("calm_bonus"))
+		assert_bool(vitals.has(ContractLinkChecks.CALM_BONUS_FIELD))
 		. override_failure_message("an omitted calm must not arrive as a figure the game reads")
 		. is_false()
 	)
@@ -146,8 +146,8 @@ func test_a_refresh_carrying_an_explicit_zero_calm_keeps_the_key() -> void:
 
 	assert_array(seen).has_size(1)
 	var vitals: Dictionary = seen[0]
-	assert_bool(vitals.has("calm_bonus")).is_true()
-	assert_float(float(vitals["calm_bonus"])).is_equal_approx(0.0, 0.001)
+	assert_bool(vitals.has(ContractLinkChecks.CALM_BONUS_FIELD)).is_true()
+	assert_float(float(vitals[ContractLinkChecks.CALM_BONUS_FIELD])).is_equal_approx(0.0, 0.001)
 
 
 ## The verb offsets the credit engine derived from proficiency (D-VERBMOD, RFC
@@ -429,13 +429,7 @@ func _vitals_refresh_frame(
 ) -> Dictionary:
 	var payload := {"floor": floor, "actor": actor_id}
 	if include_vitals:
-		payload["vitals"] = {
-			"hp_max_bonus": hp_bonus,
-			"will_max_bonus": will_bonus,
-			"mana_max_bonus": mana_bonus,
-		}
-		if calm != null:
-			(payload["vitals"] as Dictionary)["calm_bonus"] = calm
+		payload["vitals"] = LinkSupport.make_vitals(hp_bonus, will_bonus, mana_bonus, calm)
 	if not verbs.is_empty():
 		payload["verbs"] = verbs
 	return {"type": "refresh", "seq": seq, "payload": payload}

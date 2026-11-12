@@ -412,14 +412,14 @@ func request_answer_call_out(target: PlayerActor) -> void:
 ## the base depth, which is what a zero bonus means, so an omitted key resets
 ## it — a vitals object is an absolute snapshot, not a diff about what moved.
 func apply_vitals(vitals: Dictionary) -> void:
-	var hp_bonus := float(vitals["hp_max_bonus"])
-	var will_bonus := float(vitals["will_max_bonus"])
+	var hp_bonus := float(vitals[ContractLinkChecks.HP_MAX_BONUS_FIELD])
+	var will_bonus := float(vitals[ContractLinkChecks.WILL_MAX_BONUS_FIELD])
 	hp_max += hp_bonus - _applied_vitals_hp_bonus
 	will_max += will_bonus - _applied_vitals_will_bonus
 	_applied_vitals_hp_bonus = hp_bonus
 	_applied_vitals_will_bonus = will_bonus
-	mana_component.apply_max_mana_bonus(float(vitals["mana_max_bonus"]))
-	calm_bonus = float(vitals.get("calm_bonus", 0.0))
+	mana_component.apply_max_mana_bonus(float(vitals[ContractLinkChecks.MANA_MAX_BONUS_FIELD]))
+	calm_bonus = float(vitals.get(ContractLinkChecks.CALM_BONUS_FIELD, 0.0))
 	hp = minf(hp, hp_max)
 	will = minf(will, will_max)
 	mana_component.current = minf(mana_component.current, mana_component.mana_params.max_mana)

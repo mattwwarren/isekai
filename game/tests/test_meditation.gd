@@ -212,8 +212,10 @@ func test_a_later_meditation_after_a_floor_transition_reports_the_carried_residu
 	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
 
 	var payload: Dictionary = _meditations[0]
-	assert_float(float(payload["exhaustion_cleared"])).is_equal(residue_after_first_meditation)
-	assert_float(float(payload["exhaustion_residue"])).is_equal(0.0)
+	assert_float(float(payload[ContractLinkChecks.EXHAUSTION_CLEARED_FIELD])).is_equal(
+		residue_after_first_meditation
+	)
+	assert_float(float(payload[ContractLinkChecks.EXHAUSTION_RESIDUE_FIELD])).is_equal(0.0)
 
 
 ## Will is the social pool and a meditation is not a conversation. Healing it
@@ -270,8 +272,10 @@ func test_meditating_reports_how_much_exhaustion_was_cleared_and_what_remained()
 	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
 
 	var payload: Dictionary = _meditations[0]
-	assert_float(float(payload["exhaustion_cleared"])).is_equal(HURT_EXHAUSTION)
-	assert_float(float(payload["exhaustion_residue"])).is_equal(0.0)
+	assert_float(float(payload[ContractLinkChecks.EXHAUSTION_CLEARED_FIELD])).is_equal(
+		HURT_EXHAUSTION
+	)
+	assert_float(float(payload[ContractLinkChecks.EXHAUSTION_RESIDUE_FIELD])).is_equal(0.0)
 
 
 func test_meditating_reports_the_cleared_and_residual_split_when_exhaustion_exceeds_depth() -> void:
@@ -281,8 +285,10 @@ func test_meditating_reports_the_cleared_and_residual_split_when_exhaustion_exce
 	assert_bool(_arena.meditation.try_meditate(_player)).is_true()
 
 	var payload: Dictionary = _meditations[0]
-	assert_float(float(payload["exhaustion_cleared"])).is_equal(Meditation.BASE_DEPTH)
-	assert_float(float(payload["exhaustion_residue"])).is_equal(30.0)
+	assert_float(float(payload[ContractLinkChecks.EXHAUSTION_CLEARED_FIELD])).is_equal(
+		Meditation.BASE_DEPTH
+	)
+	assert_float(float(payload[ContractLinkChecks.EXHAUSTION_RESIDUE_FIELD])).is_equal(30.0)
 
 
 func test_a_meditate_frame_missing_its_actor_is_refused() -> void:
