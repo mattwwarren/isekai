@@ -1,0 +1,8 @@
+{
+  "_reason": "fallback is an event-context field but not a condition field; an effect when naming it names an unknown field (RFC 0015 S3, D-FALLBACK)",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "fallback", "op": "eq", "value": true },
+  "duration": "instant"
+}

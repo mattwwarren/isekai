@@ -36,6 +36,7 @@ from isekai_oracle.invention.schema import (
     CONDITION_FIELDS,
     MODEL_OWNED_FIELDS,
     UNEXPOSED_SIMPLE_EFFECT_FIELDS,
+    UNEXPOSED_WHERE_FIELDS,
     enabled_damage_types,
     offered_damage_types,
     shape_offered,
@@ -857,7 +858,7 @@ def motif_grammar_excerpt() -> dict[str, Any]:
                 "outcome": "an outcome, or omitted",
                 "where": '{"field": "an event context field", "op": "lt|le|gt|ge|eq|ne|in", "value": ...}',
             },
-            "fields": sorted(WHERE_CONDITION_FIELDS),
+            "fields": sorted(WHERE_CONDITION_FIELDS - UNEXPOSED_WHERE_FIELDS),
         },
         MotifKind.FREQUENCY.value: {
             "means": "one verb, used this many times inside a span",

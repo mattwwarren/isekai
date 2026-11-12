@@ -119,6 +119,20 @@
         "social_break": {
           "description": "Set only on the event that broke this target's will, naming the state it broke into. Absent otherwise. Not derivable from `target_will_pct`, which is snapshotted before the verb applies -- and soothe never spends will at all.",
           "oneOf": [{ "$ref": "common.json#/$defs/social_break_state" }, { "type": "null" }]
+        },
+        "infused_type": {
+          "description": "The damage type the verb was infused with (RFC 0015 S3, proposal D-INFUSE). On an infused strike it equals the event's top-level `damage_type`, an authority rule this schema does not enforce; on an infused social verb it is the rider's type. Optional, never null, and absent on every verb that was not infused.",
+          "$ref": "common.json#/$defs/damage_type"
+        },
+        "fallback": {
+          "description": "Present, and true, only when the verb's cost was paid out of the fallback pool (RFC 0015 S3, proposal D-FALLBACK). Optional and never null or false: omission is the only way to say the fallback did not pay.",
+          "type": "boolean",
+          "const": true
+        },
+        "streak": {
+          "description": "How many consecutive prior decisions of the same verb this body made before the current one (RFC 0015 S3, proposal D-MOMENTUM). The first is 0, and the count is uncapped; it is stamped by the authority before the verb's cost is paid and never written by a client. Optional and never null.",
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [

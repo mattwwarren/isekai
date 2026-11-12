@@ -1,0 +1,11 @@
+{
+  "_reason": "an infused_type condition compares against null; infused_type is a damage type or absent, never null, so a null value is refused (RFC 0015 S3, D-INFUSE)",
+  "id": "motif:strike-uninfused",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "infused_type", "op": "eq", "value": null }
+  }
+}

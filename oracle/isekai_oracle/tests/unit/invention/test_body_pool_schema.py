@@ -13,7 +13,7 @@ import json
 
 from isekai_oracle.contract.common import WHERE_CONDITION_FIELDS
 from isekai_oracle.invention.prompt import motif_grammar_excerpt
-from isekai_oracle.invention.schema import skill_output_schema
+from isekai_oracle.invention.schema import UNEXPOSED_WHERE_FIELDS, skill_output_schema
 
 
 def _enum_lists(node: object) -> list[list[object]]:
@@ -78,5 +78,7 @@ def test_no_schema_branch_names_body_pct_as_a_condition_field() -> None:
 def test_the_mining_excerpt_lists_exactly_the_where_fields_and_not_body_pct() -> None:
     fields = motif_grammar_excerpt()["context"]["fields"]
 
-    assert fields == sorted(WHERE_CONDITION_FIELDS)
+    assert fields == sorted(WHERE_CONDITION_FIELDS - UNEXPOSED_WHERE_FIELDS)
     assert "body_pct" not in fields
+    assert "infused_type" not in fields
+    assert "streak" not in fields

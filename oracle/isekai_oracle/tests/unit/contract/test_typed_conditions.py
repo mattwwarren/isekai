@@ -35,6 +35,9 @@ from isekai_oracle.contract.common import (
     CONDITION_VALUE_TYPE,
     CONDITION_WORLD_FIELD_IN_WHERE,
     EVENT_CONDITION_FIELDS,
+    EVENT_CTX_FALLBACK_FIELD,
+    EVENT_CTX_INFUSED_TYPE_FIELD,
+    EVENT_CTX_STREAK_FIELD,
     RESOLUTION_CONDITION_FIELDS,
     WHEN_CONDITION_FIELDS,
     WHERE_CONDITION_FIELDS,
@@ -67,6 +70,7 @@ NUMBER_FIELDS = (
     "telegraph_tier",
     "floor",
     "opponents_in_reach",
+    EVENT_CTX_STREAK_FIELD,
 )
 ORDERED_FIELDS = (*NUMBER_FIELDS, "target_will_pct")
 ORDERING_OPS = ("lt", "le", "gt", "ge")
@@ -83,6 +87,7 @@ EQUALITY_VALUES: dict[str, JsonValue] = {
     "red": RED_ROLL,
     "terrain": "heat",
     "last_damage_type": "shock",
+    EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
 }
 """One legal ``eq``/``ne`` value per field; ``in`` wraps it in a list."""
 
@@ -165,14 +170,21 @@ class TestTheEnumMirrorsTheSchema:
         assert WHEN_CONDITION_FIELDS == EVENT_CONDITION_FIELDS | WORLD_CONDITION_FIELDS
 
     def test_where_is_every_event_context_field(self) -> None:
-        # body_pct (RFC 0015 S1, R4) is the one context field deliberately not
-        # legal in a where: the game's when context carries no body_pct until B1.
-        assert set(EventCtx.model_fields) - {"body_pct"} == WHERE_CONDITION_FIELDS
+        # body_pct (RFC 0015 S1, R4) is deliberately not legal in a where: the
+        # game's when context carries no body_pct until B1. fallback (RFC 0015
+        # S3, R5) is a ctx field but no condition field at all.
+        assert set(EventCtx.model_fields) - {"body_pct", EVENT_CTX_FALLBACK_FIELD} == WHERE_CONDITION_FIELDS
 
     def test_body_pct_is_in_no_condition_set(self) -> None:
         assert "body_pct" not in WHERE_CONDITION_FIELDS
         assert "body_pct" not in WHEN_CONDITION_FIELDS
         assert "body_pct" not in EVENT_CONDITION_FIELDS
+
+    def test_fallback_is_in_no_condition_set(self) -> None:
+        assert EVENT_CTX_FALLBACK_FIELD not in WHERE_CONDITION_FIELDS
+        assert EVENT_CTX_FALLBACK_FIELD not in WHEN_CONDITION_FIELDS
+        assert EVENT_CTX_FALLBACK_FIELD not in EVENT_CONDITION_FIELDS
+        assert EVENT_CTX_FALLBACK_FIELD not in RESOLUTION_CONDITION_FIELDS
 
     def test_the_event_set_is_the_required_event_context_fields(self) -> None:
         required = {name for name, field in EventCtx.model_fields.items() if field.is_required()}
@@ -197,13 +209,14 @@ class TestDescriptionsArePinned:
 
         assert "Effect `when`" in description
         assert "world fields" in description
-        assert "`red` and `social_break` are not legal here" in description
+        assert "`red`, `social_break`, `infused_type` and `streak` are not legal here" in description
 
     def test_where_condition_is_the_motif_where_grammar(self) -> None:
         description = validate.load_schema("common")["$defs"]["where_condition"]["description"]
 
         assert "Motif pattern `where`" in description
         assert "World fields are not legal here" in description
+        assert "`red`, `social_break`, `infused_type` and `streak` are legal here" in description
 
     def test_red_roll_mirrors_the_event_ctx_red(self) -> None:
         description = validate.load_schema("common")["$defs"]["red_roll"]["description"]
@@ -400,7 +413,17 @@ class TestAPercentThreshold:
             assert check.pydantic_valid is False, f"{doc_type}: {check.detail}"
 
 
-UNKNOWN_FIELDS = ["mood", "attr.dex", "dex", "", "verb", "outcome", "actor_turn", "damage_type"]
+UNKNOWN_FIELDS = [
+    "mood",
+    "attr.dex",
+    "dex",
+    "",
+    "verb",
+    "outcome",
+    "actor_turn",
+    "damage_type",
+    EVENT_CTX_FALLBACK_FIELD,
+]
 
 
 @pytest.mark.parametrize("field", UNKNOWN_FIELDS)
@@ -461,7 +484,7 @@ class TestAWorldFieldIsLegalUnderWhenOnly:
 @pytest.mark.parametrize("field", sorted(RESOLUTION_CONDITION_FIELDS))
 class TestAResolutionFieldIsLegalUnderWhereOnly:
     def test_it_is_accepted_under_where_at_any_depth(self, field: str) -> None:
-        for where in _nestings(_leaf(field, "ne", None)):
+        for where in _nestings(_leaf(field, "ne", EQUALITY_VALUES[field])):
             document = _motif_doc(where)
 
             check = validate.check_document("motif", document)
@@ -470,7 +493,7 @@ class TestAResolutionFieldIsLegalUnderWhereOnly:
             ContextMotif.model_validate(document)
 
     def test_it_is_refused_under_both_when_sites_at_any_depth(self, field: str) -> None:
-        for when in _nestings(_leaf(field, "ne", None)):
+        for when in _nestings(_leaf(field, "ne", EQUALITY_VALUES[field])):
             for builder, document in ((make_simple, _effect_doc(when)), (make_aura, _aura_doc(when))):
                 check = validate.check_document("effect", document)
                 assert check.schema_valid is False, check.detail
@@ -539,8 +562,12 @@ def test_every_shipped_motif_where_compiles() -> None:
 
 
 def test_a_resolution_where_evaluates_over_what_the_evaluator_is_handed() -> None:
-    """``red`` and ``social_break`` are present in the dumped ctx exactly when set, so a ``where`` on them works."""
-    ctx = make_ctx(social_break="yield", red={"deficit_pct": 10, "chance": 0.5, "success": True})
+    """The resolution fields are present in the dumped ctx exactly when set, so a ``where`` on them works."""
+    ctx = make_ctx(
+        social_break="yield",
+        red={"deficit_pct": 10, "chance": 0.5, "success": True},
+        **{EVENT_CTX_INFUSED_TYPE_FIELD: "heat", EVENT_CTX_STREAK_FIELD: 1},
+    )
 
     assert set(ctx.model_dump(mode="json")) == WHERE_CONDITION_FIELDS
 

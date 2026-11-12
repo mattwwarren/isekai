@@ -330,7 +330,15 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		"telegraph_tier",
 		"floor",
 	]
-	if not ContractChecks.shape(ctx, required, ["social_break", "red", "body_pct"], where, errors):
+	var optional := [
+		"social_break",
+		"red",
+		"body_pct",
+		ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD,
+		ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD,
+		ContractConditionChecks.EVENT_CTX_STREAK_FIELD,
+	]
+	if not ContractChecks.shape(ctx, required, optional, where, errors):
 		return
 	# Optional and nullable: only the event that actually broke a will carries
 	# one, and every event written before C4 carries none at all.
@@ -353,6 +361,22 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 	ContractChecks.integer(ctx, "telegraph_tier", 0.0, where, errors)
 	ContractChecks.integer(ctx, "floor", 0.0, where, errors)
 	_validate_last_verbs(ctx, where, errors)
+	_validate_event_ctx_resolution_extras(ctx, where, errors)
+
+
+## RFC 0015 S3: three optional ctx fields, each absent-never-null. `infused_type`
+## is a damage type (null is not in the list, so it is refused); `fallback` is
+## `const true`, so false and a truthy number are refused; `streak` is a
+## non-negative integer with no cap. The integer check accepts a whole-valued
+## float such as 5.0, where the oracle is strict, so a stamper writes an int.
+func _validate_event_ctx_resolution_extras(ctx: Dictionary, where: String, errors: Array) -> void:
+	var infused_type := ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD
+	var fallback := ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD
+	var streak := ContractConditionChecks.EVENT_CTX_STREAK_FIELD
+	ContractChecks.enum_value(ctx, infused_type, _damage_types, where, errors)
+	if ctx.has(fallback) and not (typeof(ctx[fallback]) == TYPE_BOOL and ctx[fallback]):
+		errors.append("%s.%s: expected true or absent" % [where, fallback])
+	ContractChecks.integer(ctx, streak, 0.0, where, errors)
 
 
 ## The roll a spend into the red bought (D-RED), absent whenever the pool covered

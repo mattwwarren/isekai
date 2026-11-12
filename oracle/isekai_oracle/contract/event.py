@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
 
 from isekai_oracle.contract.common import (
+    EVENT_CTX_FALLBACK_FIELD,
+    EVENT_CTX_INFUSED_TYPE_FIELD,
+    EVENT_CTX_STREAK_FIELD,
     ContractModel,
     DamageType,
     NonEmptyStr,
@@ -106,6 +109,63 @@ class EventCtx(ContractModel):
     Optional so every event written before the body pool stays valid. Goes
     negative in the red, like ``mana_pct``, and is never null.
     """
+    infused_type: DamageType | None = None
+    """The damage type the verb was infused with (RFC 0015 S3, proposal D-INFUSE).
+
+    On an infused strike it equals the event's top-level ``damage_type``; on an
+    infused social verb it is the rider's type. That is the authority's rule,
+    not one the model enforces. Optional and never null: absent means the verb
+    was not infused.
+    """
+    fallback: Literal[True] | None = None
+    """True only when the verb's cost was paid out of the fallback pool (RFC 0015 S3, proposal D-FALLBACK).
+
+    ``const true`` in the schema: omission is the only way to say the fallback
+    did not pay, so ``False``, ``None`` and a truthy ``1`` are all refused. Not
+    a condition field in either placement.
+    """
+    streak: Annotated[int, Field(strict=True, ge=0)] | None = None
+    """Consecutive prior decisions of the same verb by this body (RFC 0015 S3, proposal D-MOMENTUM).
+
+    The first decision stamps 0, and the contract sets no cap. Stamped by the
+    authority before the verb's cost is paid, never by a client. Strict, so a
+    float or a bool is refused even where JSON Schema would take ``1.0``.
+    Optional and never null.
+    """
+
+    @field_validator(EVENT_CTX_INFUSED_TYPE_FIELD, mode="before")
+    @classmethod
+    def _infused_type_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only uninfused form (RFC 0015 S3)."""
+        if value is None:
+            msg = f"{EVENT_CTX_INFUSED_TYPE_FIELD} must be omitted, not null: absent means the verb was not infused"
+            raise ValueError(msg)
+        return value
+
+    @field_validator(EVENT_CTX_FALLBACK_FIELD, mode="before")
+    @classmethod
+    def _fallback_is_true_or_absent(cls, value: object) -> object:
+        """``const true`` (RFC 0015 S3).
+
+        ``Literal[True]`` alone lax-accepts ``1``, and ``Field(strict=True)``
+        cannot apply to a Literal, so the predicate is ``value is True``.
+        """
+        if value is None:
+            msg = f"{EVENT_CTX_FALLBACK_FIELD} must be omitted, not null: absent means the fallback pool did not pay"
+            raise ValueError(msg)
+        if value is not True:
+            msg = f"{EVENT_CTX_FALLBACK_FIELD} must be true when present: absent means the fallback pool did not pay"
+            raise ValueError(msg)
+        return value
+
+    @field_validator(EVENT_CTX_STREAK_FIELD, mode="before")
+    @classmethod
+    def _streak_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; omitted is the only unstamped form (RFC 0015 S3)."""
+        if value is None:
+            msg = f"{EVENT_CTX_STREAK_FIELD} must be omitted, not null: absent means no streak was stamped"
+            raise ValueError(msg)
+        return value
 
     @field_validator("body_pct", mode="before")
     @classmethod

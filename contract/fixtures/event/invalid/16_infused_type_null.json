@@ -1,0 +1,24 @@
+{
+  "_reason": "ctx.infused_type is an explicit null; the schema has no null branch for infused_type, and omission is the only way to say the verb was not infused (RFC 0015 S3, D-INFUSE)",
+  "id": "5c1a9d7e-0b42-4f18-8d63-7a0e4c2b9f60",
+  "t_ticks": 204900,
+  "actor": "player:1",
+  "verb": "strike",
+  "outcome": "success",
+  "target": "enemy:hollow-7",
+  "observers": [],
+  "ctx": {
+    "hp_pct": 44.0,
+    "mana_pct": 20.0,
+    "exhaustion": 31.0,
+    "target_kind": "hostile",
+    "target_will_pct": 100.0,
+    "distance": 48.0,
+    "enemies_in_range": 1,
+    "ms_since_last_verb": 320,
+    "last_verbs": ["strike", "dodge", "strike"],
+    "telegraph_tier": 1,
+    "floor": 4,
+    "infused_type": null
+  }
+}

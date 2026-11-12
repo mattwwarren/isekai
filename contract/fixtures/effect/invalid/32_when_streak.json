@@ -1,0 +1,8 @@
+{
+  "_reason": "streak is stamped on the resolved event, and an effect's when is evaluated before that, so it is legal under a motif's where only (RFC 0015 S3)",
+  "target": "verb.strike.power",
+  "op": "mul",
+  "value": 1.05,
+  "when": { "field": "streak", "op": "ge", "value": 1 },
+  "duration": "instant"
+}

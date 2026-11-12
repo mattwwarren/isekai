@@ -1,0 +1,26 @@
+{
+  "_reason": "ctx.infused_type names the infusion's damage type (RFC 0015 S3, proposal D-INFUSE); on an infused strike it equals the event's top-level damage_type, an authority rule the schema does not enforce",
+  "id": "3d8e1b6c-2a7f-4e95-b0c4-9f1a6d2e7b60",
+  "t_ticks": 148330,
+  "actor_turn": 212,
+  "actor": "player:1",
+  "verb": "strike",
+  "outcome": "success",
+  "target": "enemy:hollow-3",
+  "observers": ["npc:warden-1"],
+  "damage_type": "heat",
+  "ctx": {
+    "hp_pct": 82.5,
+    "mana_pct": 61.0,
+    "exhaustion": 0.0,
+    "target_kind": "hostile",
+    "target_will_pct": 100.0,
+    "distance": 56.0,
+    "enemies_in_range": 2,
+    "ms_since_last_verb": 410,
+    "last_verbs": ["dodge", "observe", null],
+    "telegraph_tier": 1,
+    "floor": 2,
+    "infused_type": "heat"
+  }
+}
