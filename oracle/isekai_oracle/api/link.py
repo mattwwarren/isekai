@@ -667,6 +667,9 @@ async def _dispatch_offer(
                 hosted_actors=frozenset(connection.actors),
                 evolve_id=message.payload.evolve_id,
                 fuse_ids=None if message.payload.fuse_ids is None else tuple(message.payload.fuse_ids),
+                reads_offer_entries=connection.declared_offer_entries(
+                    message.payload.offer_id, message.payload.fuse_ids
+                ),
             ),
         )
         await connection.send_undispatched_grants(session)

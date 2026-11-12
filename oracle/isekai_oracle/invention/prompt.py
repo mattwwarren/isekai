@@ -89,6 +89,12 @@ class PromptInput:
     attribute_profile: dict[str, float]
     world_flavor: str
     parent: Skill | None = None
+    second_parent: Skill | None = None
+    """The younger skill of a fusion (RFC 0015 A5); ``parent`` is then the elder. Set only for a fusion.
+
+    Defaults to ``None`` so a prompt without one carries no fusion section and
+    every single-parent prompt (and the capture keyed on its hash) is unchanged.
+    """
     teacher_text: str | None = None
     """The broken persona's own line, set only for a teaching job (C4).
 
@@ -274,6 +280,8 @@ def build_prompt(prompt_input: PromptInput) -> str:
     ]
     if prompt_input.parent is not None:
         sections.append(_section("The skill you are evolving", _parent_section(prompt_input.parent)))
+    if prompt_input.second_parent is not None:
+        sections.append(_section("The skill it is fusing with", _second_parent_section(prompt_input.second_parent)))
     if prompt_input.teacher_text is not None:
         sections.append(_section("Who is teaching you", _teacher_section(prompt_input.teacher_text)))
     return chat_prompt(system=system, user="\n\n".join(sections) + "\n", response_schema=skill_output_schema())
@@ -315,6 +323,24 @@ def _attributes(profile: dict[str, float]) -> str:
     return "\n".join(f"{key}: {profile[key]:.4f}" for key in [*known, *extra])
 
 
+def _rendered_document(skill: Skill) -> dict[str, Any]:
+    """A skill's whole document as the prompt shows it, shared by the parent and the fusion's second parent.
+
+    While no damage type is offered, a simple effect's ``damage_type`` is left
+    out of the rendering (RFC 0012 A3, Q-B), so the prompt never names a field
+    its own schema refuses. An untyped skill renders the same either way.
+    """
+    document = skill.model_dump(mode="json", by_alias=True)
+    if not offered_damage_types():
+        document["effects"] = [
+            {key: value for key, value in effect.items() if key not in UNEXPOSED_SIMPLE_EFFECT_FIELDS}
+            if "form" not in effect
+            else effect
+            for effect in document["effects"]
+        ]
+    return document
+
+
 def _parent_section(parent: Skill) -> str:
     """The parent skill's whole document, plus what the model is being asked to do with it.
 
@@ -330,18 +356,25 @@ def _parent_section(parent: Skill) -> str:
     ``ISEKAI_SHAPE_EFFECTS`` is (RFC 0012 A7, R6's edge); with the setting off
     a shape in the reply is still refused by the live client's schema check.
     """
-    document = parent.model_dump(mode="json", by_alias=True)
-    if not offered_damage_types():
-        document["effects"] = [
-            {key: value for key, value in effect.items() if key not in UNEXPOSED_SIMPLE_EFFECT_FIELDS}
-            if "form" not in effect
-            else effect
-            for effect in document["effects"]
-        ]
     return (
         "This skill has been played to mastery and is evolving. Invent its successor: "
         "the same idea, grown -- not an unrelated skill, and not a copy.\n"
-        f"{_as_json(document)}"
+        f"{_as_json(_rendered_document(parent))}"
+    )
+
+
+def _second_parent_section(second_parent: Skill) -> str:
+    """The skill a fusion's parent is being fused with, and what the model is being asked to do with the pair.
+
+    The first sentence and "the player used it together with this one so often
+    that the two grew into each other" are voice: what happened in the world,
+    spoken as nobody (Lore 0002). The rest is instruction.
+    """
+    return (
+        "The skill above is not evolving alone. The player used it together with this one so often "
+        "that the two grew into each other, and the one above is the older. "
+        "Invent one skill that carries both ideas, grown -- not a copy of either, and not an unrelated skill.\n"
+        f"{_as_json(_rendered_document(second_parent))}"
     )
 
 

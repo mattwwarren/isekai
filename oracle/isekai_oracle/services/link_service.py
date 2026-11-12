@@ -83,6 +83,7 @@ from isekai_oracle.services import (
     invention_gate,
     mining_service,
     run_service,
+    skill_pair_service,
     skill_service,
     teaching_service,
 )
@@ -218,12 +219,20 @@ class OwedGrant(NamedTuple):
     ``degraded`` marks a grant that will go out without the document the oracle
     holds or should hold (#786): ``DEGRADED_MOTIF_UNRESOLVED`` from
     ``_grants``, ``DEGRADED_MOTIF_STRIPPED`` from the capability gate.
+
+    ``retires`` names the two parents a fusion's grant replaces, ``(elder, younger)``
+    (RFC 0015 A5). Derived from the granted job row on every ``_grants`` call, so a
+    ``hello`` resend carries it every time, and empty for every other grant. The
+    capability gate never strips it: a game that did not declare ``offer_entries``
+    is not sent the grant at all (``LinkConnection.send_grants``), because the
+    oracle has already deleted the parents.
     """
 
     actor: str
     skill: Skill
     motif: AnyMotif | None = None
     degraded: str | None = None
+    retires: tuple[str, ...] = ()
 
 
 class OfferEntries(NamedTuple):
@@ -550,8 +559,8 @@ def mark_offer_ready(
     longer held, and its id is free for any actor.
 
     ``entries`` holds the held skills and ordered pairs the menu may evolve or
-    fuse (RFC 0015 S4): ``offer_service._collect`` passes ``evolve`` (A4) and A5
-    adds ``fuse``. A game that did not list ``offer_entries`` is sent the offer
+    fuse (RFC 0015 S4): ``offer_service._collect`` passes ``evolve`` (A4) and
+    ``fuse`` (A5). A game that did not list ``offer_entries`` is sent the offer
     without them (``GameCapabilities.filter_candidates``). They are also
     recorded, on the stored branch only, so a later pick can be held to what was
     listed (``claim_issued_entry``); an offer with none leaves no record.
@@ -626,6 +635,16 @@ def claim_issued_entry(offer_id: str, *, actor: str, kind: EntryKind, entry: str
         return False
     del _STATE.issued_entries[offer_id]
     return True
+
+
+def issued_entry_actor(offer_id: str) -> str | None:
+    """The actor ``offer_id``'s entries were issued to, or ``None`` when nothing is held. Consumes nothing.
+
+    Read by the pick-time capability check (``LinkConnection.declared_offer_entries``): with no
+    record the claim refuses the pick as ``not_issued`` anyway, so no capability read is needed.
+    """
+    issued = _STATE.issued_entries.get(offer_id)
+    return None if issued is None else issued.actor
 
 
 def discard_issued_entries(offer_id: str) -> None:
@@ -880,7 +899,7 @@ def _refuse(delivery: ActorDelivery, report: GrantReportPayload) -> str:
 
 
 async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[OwedGrant]:
-    """Credit, detect, enqueue -- then report the grants this link has yet to dispatch.
+    """Credit, detect, enqueue, count skill pairs -- then report the grants this link has yet to dispatch.
 
     The returned grants are the ones no frame has carried yet, so a caller can
     write each one straight out. Grants a frame already carried but no ack has
@@ -953,6 +972,11 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     if fires:
         skill_deltas = await skill_service.credit_fires(session, fires)
         _mark_skills_due(skill_deltas)
+    # A sixth step, still on the credited events: which held skills the authority fired
+    # together, counted toward a fusion offer (RFC 0015 A5, D-FUSE). After ``credit_fires``
+    # has committed, so its ``skills`` locks are released before the pair rows (6a) are
+    # taken, and best-effort inside: a missed count never aborts the grants below.
+    await skill_pair_service.record_pairs(session, credited_events)
 
     actors = {event.actor for event in events}
     for actor in actors:
@@ -1116,7 +1140,8 @@ async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispa
     # shape the game cannot read) is resolved, and may warn, again on each send.
     mined = {skill.trigger for _, skill in owed if skill.trigger.startswith(mining_service.MINED_ID_PREFIX)}
     documents = await resolve_mined_motifs(session, mined)
-    grants = [_owed_grant(actor, skill, documents) for actor, skill in owed]
+    retires = await skill_pair_service.fusion_parents(session, [skill.id for _, skill in owed])
+    grants = [_owed_grant(actor, skill, documents, retires.get(skill.id, ())) for actor, skill in owed]
     # The link's websocket route injects one session for the connection's
     # whole lifetime and then sits idle in `receive_text()` between frames, so
     # a read with no explicit commit leaves that session idle-in-transaction
@@ -1135,7 +1160,9 @@ def _tracked(delivery: ActorDelivery, skill_id: str) -> bool:
     return attempts is not None and attempts.reason is not None
 
 
-def _owed_grant(actor: str, skill: Skill, documents: Mapping[str, AnyMotif]) -> OwedGrant:
+def _owed_grant(
+    actor: str, skill: Skill, documents: Mapping[str, AnyMotif], retires: tuple[str, ...] = ()
+) -> OwedGrant:
     """One owed grant, its document resolved and, for a ``mined:`` trigger left without one, marked (#786).
 
     Resolved on every call, the item at the cap included, because resolution is
@@ -1144,7 +1171,7 @@ def _owed_grant(actor: str, skill: Skill, documents: Mapping[str, AnyMotif]) -> 
     warn = not _at_cap(_delivery_for(actor), skill.id)
     motif = _mined_document(actor, skill, documents, warn=warn)
     unresolved = motif is None and skill.trigger.startswith(mining_service.MINED_ID_PREFIX)
-    return OwedGrant(actor, skill, motif, DEGRADED_MOTIF_UNRESOLVED if unresolved else None)
+    return OwedGrant(actor, skill, motif, DEGRADED_MOTIF_UNRESOLVED if unresolved else None, retires)
 
 
 def _mined_document(

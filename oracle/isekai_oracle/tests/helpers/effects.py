@@ -175,6 +175,17 @@ def bare_shape_price(shape: ShapeEffect) -> float:
     )
 
 
+OVER_BUDGET_EFFECTS: list[Effect] = [
+    make_simple(target="verb.strike.power", op="mul", value=2.5),
+    make_simple(target="verb.block.cost", op="add", value=-10.0),
+    make_simple(target="verb.parry.power", op="add", value=8.0),
+    make_simple(target="verb.dodge.cost", op="add", value=-8.0),
+    make_simple(target="verb.sprint.power", op="mul", value=2.4),
+    make_simple(target="verb.dodge.power", op="mul", value=2.4),
+]
+"""An effect set spending more than any fusion test budget allows (tier 3, depth 2 is 3.0), so scaling runs."""
+
+
 def make_skill_doc(effects: Sequence[Effect] | None = None, **overrides: object) -> dict[str, Any]:
     """A raw skill document, shaped as it arrives off the wire."""
     chosen = list(effects) if effects is not None else [make_simple()]

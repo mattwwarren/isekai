@@ -1,9 +1,12 @@
 """Level-up offer seams the offer suites share: the collapsed deadline, seeded candidate rows, the delivery read."""
 
+import logging
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service as invention_service
@@ -11,6 +14,8 @@ from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill
+from isekai_oracle.tests.helpers.invention import StubClient, _serve, valid_response
+from isekai_oracle.tests.helpers.logs import logged_named
 
 
 @pytest.fixture
@@ -70,3 +75,31 @@ async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, moti
 def _delivered(actor: str) -> list[link_service.OfferReady]:
     """What the link would hand ``actor``'s socket: an offer is claimed only by its requester (#613)."""
     return link_service.take_ready_offers([actor])
+
+
+@pytest.fixture
+def no_model(monkeypatch: pytest.MonkeyPatch) -> StubClient:
+    """The client every ``request_offer`` here resolves; its ``calls`` pin that an entry-only offer asks no model."""
+    return _serve(monkeypatch, StubClient(valid_response()))
+
+
+async def _request(session: AsyncSession, actor: str, offer_id: str) -> link_service.OfferReady:
+    """Ask for an offer, wait for its collection, and take the one answer the link would carry."""
+    await offer_service.request_offer(session, actor=actor, level=2, offer_id=offer_id, prefetch=False)
+    await offer_service.drain_offers()
+    (ready,) = _delivered(actor)
+    return ready
+
+
+async def _resolve(session: AsyncSession, offer_id: str, entry: offer_service.EntryPick) -> None:
+    await offer_service.resolve_offer_choice(session, offer_id=offer_id, skill_id=None, declined=False, entry=entry)
+
+
+async def _jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
+    session.expire_all()
+    result = await session.execute(select(InventionJob).where(col(InventionJob.actor) == actor))
+    return list(result.scalars().all())
+
+
+def _refusals(records: list[logging.LogRecord]) -> list[logging.LogRecord]:
+    return logged_named(records, "offer_choice_unknown_skill")

@@ -750,7 +750,7 @@ def test_judge_matches_production_judge(path: Path, monkeypatch: pytest.MonkeyPa
     raw = str(json.loads(path.read_text())["response"])
     motif_id = _fixture_motif(path)
 
-    outcome = service._judge(raw, make_crossing(motif_id=motif_id), PROMPT_HASH, ())
+    outcome = service._judge(raw, make_crossing(motif_id=motif_id), PROMPT_HASH, service._Ancestry())
     judged = evaluation.judge_reply(raw, JudgeContext(motif_id=motif_id, prompt_hash=PROMPT_HASH, name=path.stem))
 
     if judged["parse_ok"] is False:
@@ -782,7 +782,7 @@ def test_a_recorded_last_verbs_reply_is_flagged_only_when_no_bot_holds_it(
     monkeypatch.setattr(settings, "balance_gate", "record")
     raw = str(json.loads((FIXTURE_DIR / name).read_text())["response"])
 
-    outcome = service._judge(raw, make_crossing(motif_id=DODGE_THEN_STRIKE), PROMPT_HASH, ())
+    outcome = service._judge(raw, make_crossing(motif_id=DODGE_THEN_STRIKE), PROMPT_HASH, service._Ancestry())
 
     assert outcome.skill is not None
     assert outcome.unmodeled is bool(flag)

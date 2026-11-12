@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -71,13 +71,16 @@ from isekai_oracle.motifs.loader import UnknownMotifError, resolve_motif
 from isekai_oracle.motifs.retire import retire_uncompilable_mined_motifs
 from isekai_oracle.motifs.tracker import MAX_DIFFICULTY_TIER, MotifCrossing
 from isekai_oracle.services import (
+    body_service,
     credit_service,
     job_runner,
     motif_tracker_service,
     run_service,
+    skill_pair_service,
     stream_service,
 )
 from isekai_oracle.skills import validator
+from isekai_oracle.skills.budget import fusion_basis
 
 LOGGER = logging.getLogger(__name__)
 
@@ -104,6 +107,12 @@ INVENTION_JOB_TRANSITION_RESOURCE = "invention_job_transition"
 
 AUX_JOB_TRANSITION_RESOURCE = "aux_job_transition"
 """Activity-log resource type for bound-triggered auxiliary-job transitions."""
+
+FUSION_RETIREMENT_RESOURCE_TYPE = "skill_fusion_retirement"
+"""Activity-log resource type of the audit row a fusion writes for the two parents it retires (RFC 0015 A5).
+
+Its own type rather than ``skill_service.SKILL_DELETION_RESOURCE_TYPE``: ``skill_service`` imports this
+module, so sharing the constant would close an import cycle. A later ticket may unify the two."""
 
 RETRYABLE_POST_CLAIM_ERRORS = (OSError, OperationalError, InterfaceError, DisconnectionError, PoolTimeoutError)
 """Transient infrastructure failures whose row is intentionally left for redrive.
@@ -406,6 +415,88 @@ async def enqueue_picked_evolution(session: AsyncSession, parent: GrantedSkill, 
     )
 
 
+async def enqueue_fusion(
+    session: AsyncSession, elder: GrantedSkill, younger: GrantedSkill, *, offer_id: str
+) -> UUID | None:
+    """Queue the skill that fuses ``elder`` and ``younger``, because the player chose it on the menu (RFC 0015 A5).
+
+    A sibling of ``enqueue_picked_evolution``: the same admission and hand-off, the crossing's
+    evidence is the offer itself (``offer:<id>``), and the actor and motif are the elder's, whose
+    trigger the child inherits. The job carries ``parent_skill_id=elder`` and
+    ``second_parent_skill_id=younger`` and no ``offer_id``, so it is never held as a candidate.
+
+    The claim is the row locks, not ``evolved_at``: both ``skills`` rows are locked sorted by id
+    (``_lock_parents``, refreshed, because the pick's vet loaded them into the link's connection-lived
+    session), and the crossing and motif are read only from the locked rows. ``None`` when either is
+    gone or an unfinished job names either, or the admission sheds; the reservation is given back.
+    Neither parent is stamped or changed: a failed fusion leaves both held.
+
+    The crossing's ``difficulty_tier`` is the fusion basis's tier (``skills.budget.fusion_basis``),
+    so the job is budgeted against the larger parent, never more.
+    """
+    try:
+        reservation = await _admit(
+            session,
+            elder.actor,
+            kind=_job_kind(elder.id, None, None),
+            motif_id=elder.motif_id,
+            group=admission.current_group(),
+        )
+    except JobShedError:
+        return None
+
+    try:
+        locked = {row.id: row for row in await _lock_parents(session, [elder.id, younger.id])}
+        locked_elder, locked_younger = locked.get(elder.id), locked.get(younger.id)
+        if (
+            locked_elder is None
+            or locked_younger is None
+            or await _unfinished_job_names(session, [elder.id, younger.id])
+        ):
+            reservation.release()
+            return None
+        basis_tier, _ = _fusion_basis_of(locked_elder, locked_younger)
+        job = InventionJob(
+            actor=locked_elder.actor,
+            motif_id=locked_elder.motif_id,
+            crossing_json=crossing_to_json(
+                dataclasses.replace(
+                    crossing_from_json(locked_elder.crossing_json),
+                    actor=locked_elder.actor,
+                    motif_id=locked_elder.motif_id,
+                    event_ids=(f"offer:{offer_id}",),
+                    difficulty_tier=basis_tier,
+                )
+            ),
+            status=JobStatus.QUEUED,
+            parent_skill_id=locked_elder.id,
+            second_parent_skill_id=locked_younger.id,
+        )
+    except BaseException:
+        reservation.release()
+        raise
+    return await _enqueue_and_schedule(session, job, reservation=reservation)
+
+
+async def _unfinished_job_names(session: AsyncSession, skill_ids: Sequence[str], *, fusion_only: bool = False) -> bool:
+    """Whether an unfinished invention job names any of ``skill_ids`` as its parent or its second parent.
+
+    A plain column select, so a job's status flip is never hidden by a cached row. ``fusion_only``
+    counts only a job that is a fusion (``second_parent_skill_id`` set): an unfinished single-parent
+    evolve is already refused by ``evolved_at``.
+    """
+    statement = select(col(InventionJob.id)).where(
+        col(InventionJob.status).in_(sorted(UNFINISHED_STATUSES)),
+        or_(
+            col(InventionJob.parent_skill_id).in_(list(skill_ids)),
+            col(InventionJob.second_parent_skill_id).in_(list(skill_ids)),
+        ),
+    )
+    if fusion_only:
+        statement = statement.where(col(InventionJob.second_parent_skill_id).is_not(None))
+    return (await session.execute(statement.limit(1))).first() is not None
+
+
 async def _enqueue_evolution_job(
     session: AsyncSession, parent: GrantedSkill, *, actor: str, motif_id: str, event_ids: tuple[str, ...]
 ) -> UUID | None:
@@ -439,6 +530,13 @@ async def _enqueue_evolution_job(
         return None
 
     try:
+        # A parent mid-fusion is refused, with ``evolved_at`` left unstamped: the fusion deletes it
+        # on success, and a failed one must not have changed it. The row lock comes first, so the
+        # check cannot interleave with a fusion being enqueued (RFC 0015 A5).
+        await session.execute(select(col(GrantedSkill.id)).where(col(GrantedSkill.id) == parent.id).with_for_update())
+        if await _unfinished_job_names(session, [parent.id], fusion_only=True):
+            reservation.release()
+            return None
         claimed = await session.execute(
             update(GrantedSkill)
             .where(col(GrantedSkill.id) == parent.id, col(GrantedSkill.evolved_at).is_(None))
@@ -648,6 +746,8 @@ async def run_job(job_id: UUID, model_client: ModelClient | None = None) -> None
                 await _work(session, job_id, model_client, claim)
             except UnknownMotifError as exc:
                 await _fail_unknown_motif(session, job_id, exc, claim_token=claim.get("token"))
+            except FusionParentGoneError as exc:
+                await _fail_fusion_parent_gone(session, job_id, exc, claim_token=claim.get("token"))
         except Exception as exc:
             LOGGER.exception("invention_job_crashed", extra={**get_logging_context(), "job_id": str(job_id)})
             with contextlib.suppress(Exception):
@@ -701,6 +801,49 @@ async def _fail_unknown_motif(
     else:
         LOGGER.warning("invention_job_claim_lost", extra=context)
     await _release_refused_motif(session, exc.motif_id, context)
+
+
+async def _fail_fusion_parent_gone(
+    session: AsyncSession, job_id: UUID, exc: FusionParentGoneError, *, claim_token: str | None = None
+) -> None:
+    """End a fusion job whose parent is gone ``failed``, with its transition audit; it is never retried.
+
+    Modeled on ``_fail_unknown_motif`` without the motif retire. Raised from ``_resolve_ancestry``
+    (a parent missing at start, so ``attempts`` is 0 and nothing was asked) or from ``_grant`` (a
+    parent deleted mid-call, after the model answered: the grant is rolled back and ``attempts``
+    still reads 0, a minor audit gap, since the ``model_call`` row records the attempt). ``actor``
+    and ``motif_id`` are re-read off the row; one gone reads as empty and the compare-and-swap then
+    affects nothing, which is logged as a lost claim.
+    """
+    await session.rollback()
+    row = (
+        await session.execute(
+            select(col(InventionJob.actor), col(InventionJob.motif_id)).where(col(InventionJob.id) == job_id)
+        )
+    ).one_or_none()
+    actor, motif_id = ("", "") if row is None else (row[0], row[1])
+    context = _job_context(job_id, actor, motif_id, 0)
+    claimed = await _terminate(
+        session,
+        _JudgedJob(
+            job_id=job_id,
+            attempts=0,
+            claim_token=claim_token,
+            audit=_transition_audit(
+                job_id,
+                actor=actor,
+                next_status=JobStatus.FAILED,
+                reason=str(exc),
+                exception_class=type(exc).__name__,
+            ),
+        ),
+        JobStatus.FAILED,
+        error=str(exc),
+    )
+    if claimed:
+        LOGGER.info("invention_job_failed", extra=context | {"error": str(exc)})
+    else:
+        LOGGER.warning("invention_job_claim_lost", extra=context)
 
 
 async def _fail_crashed_job(session: AsyncSession, job_id: UUID, exc: Exception, *, claim_token: str | None) -> None:
@@ -930,6 +1073,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     motif_id = job.motif_id
     crossing = crossing_from_json(job.crossing_json)
     parent_skill_id = job.parent_skill_id
+    second_parent_skill_id = job.second_parent_skill_id
     teacher_persona_id = job.teacher_persona_id
     teacher_text = job.teacher_text
     offer_id = job.offer_id
@@ -939,9 +1083,8 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
     claim_token = _mark_claim(job, claim)
     await session.commit()
 
-    parent = await _parent_skill(session, parent_skill_id)
-    lineage = [*parent.lineage, parent.id] if parent is not None else []
-    prompt, prompt_hash = await _stamp_prompt(session, job_id, crossing, parent, teacher_text)
+    ancestry = await _resolve_ancestry(session, parent_skill_id, second_parent_skill_id)
+    prompt, prompt_hash = await _stamp_prompt(session, job_id, crossing, ancestry, teacher_text)
 
     client = model_client or default_model_client()
     # One derivation for the provenance row and the slot's deferral log (#916).
@@ -999,7 +1142,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         return
 
     offer_progress.progress.validating(job_id)
-    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, lineage, teacher_persona_id)
+    outcome = await asyncio.to_thread(_judge, raw, crossing, prompt_hash, ancestry, teacher_persona_id)
     skill_document = None if outcome.skill is None else outcome.skill.model_dump(mode="json", by_alias=True)
     judged = _JudgedJob(
         job_id=job_id,
@@ -1013,6 +1156,7 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
         skill_id=None if outcome.skill is None else outcome.skill.id,
         prompt_hash=prompt_hash,
         claim_token=claim_token,
+        retires=ancestry.retires,
     )
 
     if outcome.skill is None:
@@ -1061,7 +1205,7 @@ def _mark_offer_claim(job_id: UUID, offer_id: str | None) -> None:
 
 
 async def _stamp_prompt(
-    session: AsyncSession, job_id: UUID, crossing: MotifCrossing, parent: Skill | None, teacher_text: str | None
+    session: AsyncSession, job_id: UUID, crossing: MotifCrossing, ancestry: _Ancestry, teacher_text: str | None
 ) -> tuple[str, str]:
     """Build the job's prompt and commit its hash onto the row; returns the prompt and the hash.
 
@@ -1069,7 +1213,15 @@ async def _stamp_prompt(
     inside the lint gate's statement count once it gained its progress
     markers (#687). The commit here is the one ``_work``'s docstring means.
     """
-    prompt = build_prompt(await _prompt_input_for(session, crossing, parent=parent, teacher_text=teacher_text))
+    prompt = build_prompt(
+        await _prompt_input_for(
+            session,
+            crossing,
+            parent=ancestry.parent,
+            second_parent=ancestry.second_parent,
+            teacher_text=teacher_text,
+        )
+    )
     prompt_hash = compute_prompt_hash(prompt)
     await session.execute(update(InventionJob).where(col(InventionJob.id) == job_id).values(prompt_hash=prompt_hash))
     await session.commit()
@@ -1125,16 +1277,20 @@ def _judge(
     raw: str,
     crossing: MotifCrossing,
     prompt_hash: str,
-    lineage: Sequence[str],
+    ancestry: _Ancestry,
     taught_by: str | None = None,
 ) -> _Outcome:
     """Parse, validate, and balance-check one response. Never retries: none of these get better.
 
-    ``lineage`` is empty for a grant and the parent's ancestry for an
+    ``ancestry.lineage`` is empty for a grant and the parent's ancestry for an
     evolution. Its *length* is what reaches ``compute_budget``, so depth is not
     bookkeeping: a third-generation skill is allowed to be stronger than a
     first-generation one, and this is the only place that permission is granted.
+    A fusion carries an explicit ``budget_depth`` instead (``skills.budget.fusion_basis``):
+    its lineage is two longer than the elder's, and the plain length would let the child
+    out-spend both parents.
     """
+    lineage = ancestry.lineage
     # An untaught skill omits ``taught_by`` rather than naming it null: the
     # schema has no null branch for it, and neither does the model.
     teacher = {} if taught_by is None else {"taught_by": taught_by}
@@ -1152,7 +1308,8 @@ def _judge(
     except ValueError as exc:  # JSONDecodeError is one of these
         return _Outcome(message=f"unparseable: {exc}")
 
-    result = validator.validate(document, difficulty_tier=crossing.difficulty_tier, lineage_depth=len(lineage))
+    depth = len(lineage) if ancestry.budget_depth is None else ancestry.budget_depth
+    result = validator.validate(document, difficulty_tier=crossing.difficulty_tier, lineage_depth=depth)
     if result.accepted is None:
         # Already logged once inside the validator; this only carries it onto the row.
         errors = "; ".join(f"{error.code} at {error.path}: {error.message}" for error in result.errors)
@@ -1332,6 +1489,8 @@ class _JudgedJob:
     which is what they persisted before this field existed."""
     audit: ActivityLog | None = None
     """An optional transition audit to commit atomically with the terminal write."""
+    retires: tuple[str, ...] = ()
+    """The skills ``_grant`` deletes in the same transaction: a fusion's two parents, elder first (RFC 0015 A5)."""
 
 
 async def _terminate(session: AsyncSession, judged: _JudgedJob, status: JobStatus, *, error: str | None) -> bool:
@@ -1479,6 +1638,8 @@ async def _grant(
         await session.rollback()
         return False
 
+    if judged.retires:
+        await _retire_parents(session, judged, crossing)
     session.add(
         GrantedSkill(
             id=skill.id,
@@ -1516,6 +1677,60 @@ async def _grant(
             {"actor": crossing.actor, "skill": skill.model_dump(mode="json", by_alias=True)},
         )
     return True
+
+
+async def _lock_parents(session: AsyncSession, ids: Sequence[str]) -> list[GrantedSkill]:
+    """Lock the named ``skills`` rows, sorted by id, refreshed from the database.
+
+    The shape of ``skill_service._lock_skills``, which locks by actor and cannot be reused here
+    because ``skill_service`` imports this module. ``populate_existing=True`` is required, not
+    decoration: the job's session loaded both parents before a model call that can last minutes,
+    and ``credit_fires`` may have changed ``proficiency`` and ``use_count`` since; without it the
+    lock would hand back the stale copies, and the retirement audit would record them.
+    """
+    result = await session.execute(
+        select(GrantedSkill)
+        .where(col(GrantedSkill.id).in_(sorted(ids)))
+        .order_by(col(GrantedSkill.id))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return list(result.scalars().all())
+
+
+async def _retire_parents(session: AsyncSession, judged: _JudgedJob, crossing: MotifCrossing) -> None:
+    """Delete a fusion's two parents in the grant's transaction, auditing what they were.
+
+    Locks both rows (sorted by id) and verifies both exist and still belong to the actor. If so,
+    snapshots them as locked and refreshed, elder first, adds one ``skill_fusion_retirement`` audit
+    row, deletes both rows and their pair counts. If not, the whole grant is rolled back (the
+    compare-and-swap included, so the job is still ``running``) and ``FusionParentGoneError`` is
+    raised for ``run_job`` to end the job ``failed``.
+    """
+    rows = {row.id: row for row in await _lock_parents(session, judged.retires)}
+    gone = tuple(
+        skill_id for skill_id in judged.retires if skill_id not in rows or rows[skill_id].actor != crossing.actor
+    )
+    if gone:
+        await session.rollback()
+        raise FusionParentGoneError(gone)
+    session.add(
+        ActivityLog(
+            action=ActivityAction.DELETE,
+            resource_type=FUSION_RETIREMENT_RESOURCE_TYPE,
+            resource_id=judged.job_id,
+            details={
+                "actor_ref": body_service.actor_ref(crossing.actor),
+                "job_id": str(judged.job_id),
+                "timestamp": datetime.now(UTC).isoformat(),
+                "reason": "fusion",
+                "skills": [rows[skill_id].model_dump(mode="json") for skill_id in judged.retires],
+            },
+        )
+    )
+    for skill_id in judged.retires:
+        await session.delete(rows[skill_id])
+    await skill_pair_service.delete_pairs_for(session, judged.retires)
 
 
 async def grant_offer_candidate(session: AsyncSession, job: InventionJob) -> bool:
@@ -1660,6 +1875,7 @@ async def _prompt_input_for(
     crossing: MotifCrossing,
     *,
     parent: Skill | None = None,
+    second_parent: Skill | None = None,
     teacher_text: str | None = None,
 ) -> PromptInput:
     """Rebuild everything the prompt conditions on from the crossing and the job's parent.
@@ -1683,7 +1899,87 @@ async def _prompt_input_for(
         attribute_profile=await credit_service.get_attribute_profile(session, crossing.actor),
         world_flavor=settings.world_flavor,
         parent=parent,
+        second_parent=second_parent,
         teacher_text=teacher_text,
+    )
+
+
+class FusionParentGoneError(LookupError):
+    """A fusion's parent is no longer held, so the fused skill cannot be granted (RFC 0015 A5).
+
+    Raised before the model call when a parent row is missing at ``_work`` start, and at grant
+    time when the locked parents are missing or belong to somebody else (a death deleted one
+    during the call). ``run_job`` ends the job ``failed`` and never retries: asking the model
+    again cannot bring a parent back. ``missing`` names the ids that are gone.
+    """
+
+    def __init__(self, missing: tuple[str, ...]) -> None:
+        super().__init__(f"fusion parent(s) no longer held: {', '.join(missing)}")
+        self.missing = missing
+
+
+@dataclasses.dataclass(frozen=True)
+class _Ancestry:
+    """What a job's skill descends from, gathered so ``_judge`` and ``_stamp_prompt`` take one argument.
+
+    Empty for a first-generation grant, ``parent`` alone for an evolution, and both parents for a
+    fusion, in which case ``budget_depth`` is ``fusion_basis``'s depth and ``retires`` names the
+    two parents ``_grant`` deletes, elder first.
+    """
+
+    parent: Skill | None = None
+    second_parent: Skill | None = None
+    budget_depth: int | None = None
+    retires: tuple[str, ...] = ()
+
+    @property
+    def lineage(self) -> list[str]:
+        """``[]``, ``[*parent.lineage, parent.id]``, or for a fusion that plus the younger's id."""
+        if self.parent is None:
+            return []
+        lineage = [*self.parent.lineage, self.parent.id]
+        return lineage if self.second_parent is None else [*lineage, self.second_parent.id]
+
+
+def _row_tier(row: GrantedSkill) -> int:
+    return crossing_from_json(row.crossing_json).difficulty_tier
+
+
+def _fusion_basis_of(elder: GrantedSkill, younger: GrantedSkill) -> tuple[int, int]:
+    """The ``(tier, depth)`` a fusion of these two rows is budgeted at: the larger-budget parent's."""
+    return fusion_basis(
+        [
+            (_row_tier(elder), len(elder.skill_json.get("lineage") or ())),
+            (_row_tier(younger), len(younger.skill_json.get("lineage") or ())),
+        ]
+    )
+
+
+async def _resolve_ancestry(
+    session: AsyncSession, parent_skill_id: str | None, second_parent_skill_id: str | None
+) -> _Ancestry:
+    """The job's ``_Ancestry``: the single parent's, as ``_parent_skill`` read it, or both a fusion's.
+
+    A single parent behaves exactly as before, a gone parent included (an empty ancestry). A fusion
+    needs both rows: either missing raises ``FusionParentGoneError`` before any model call.
+    """
+    if second_parent_skill_id is None:
+        return _Ancestry(parent=await _parent_skill(session, parent_skill_id))
+    elder = None if parent_skill_id is None else await session.get(GrantedSkill, parent_skill_id)
+    younger = await session.get(GrantedSkill, second_parent_skill_id)
+    if elder is None or younger is None:
+        gone = tuple(
+            str(skill_id)
+            for skill_id, row in ((parent_skill_id, elder), (second_parent_skill_id, younger))
+            if row is None
+        )
+        raise FusionParentGoneError(gone)
+    _, depth = _fusion_basis_of(elder, younger)
+    return _Ancestry(
+        parent=Skill.model_validate(elder.skill_json),
+        second_parent=Skill.model_validate(younger.skill_json),
+        budget_depth=depth,
+        retires=(elder.id, younger.id),
     )
 
 

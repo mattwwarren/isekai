@@ -36,6 +36,10 @@ Constants
     The proficiency at which a held skill may be offered for a *picked*
     evolution on the level-up menu (RFC 0015 A4). A starting value that E1
     (#989) evaluates; the passive ``EVOLUTION_THRESHOLD`` is unchanged.
+``FUSE_PAIR_COUNT``
+    How many events must have paired two held skills before a level-up may offer
+    them for a fusion (RFC 0015 A5, proposal D-FUSE). A starting value that E1
+    (#989) evaluates, like ``EVOLVE_USAGE_GATE``.
 ``EFFECT_SCALE_MIN`` / ``EFFECT_SCALE_MAX``
     The band a skill's effects are scaled into by proficiency. The floor is
     well above zero: a granted skill the player barely knows is weak, never
@@ -63,6 +67,7 @@ FIRE_CREDIT: float = 1.0
 DORMANT_CREDIT_MULTIPLIER: float = 2.0
 DORMANCY_FLOOR: float = 15.0
 EVOLVE_USAGE_GATE: float = 25.0
+FUSE_PAIR_COUNT: int = 5
 EVOLUTION_THRESHOLD: float = 75.0
 
 EFFECT_SCALE_MIN: float = 0.6

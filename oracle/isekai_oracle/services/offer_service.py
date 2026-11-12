@@ -59,6 +59,7 @@ from isekai_oracle.services import (
     invention_gate,
     link_service,
     motif_tracker_service,
+    skill_pair_service,
     skill_service,
 )
 
@@ -104,13 +105,19 @@ class EntryPick:
 
     One bundle rather than three keywords on ``resolve_offer_choice``: the lint gate caps a
     function at five parameters. ``hosted_actors`` is the scoping the link already applies to
-    grants (#849): a pick may only name a skill one of this socket's actors holds. A5
-    consumes ``fuse_ids``; until then a fuse pick is a refused no-op.
+    grants (#849): a pick may only name a skill one of this socket's actors holds. ``fuse_ids`` is
+    vetted, claimed against the entries issued on that offer and queued as a fusion (RFC 0015 A5);
+    ``reads_offer_entries`` is whether this socket's game declared ``offer_entries``, which a fuse
+    pick needs: the issued record is made before the capability filter, so a game that never saw the
+    entry still has one, and a fusion for it would delete the parents with the grant withheld. It
+    defaults to ``True`` so A4's evolve picks build unchanged; the one production constructor
+    (``api/link.py``) passes it explicitly.
     """
 
     hosted_actors: frozenset[str]
     evolve_id: str | None = None
     fuse_ids: tuple[str, ...] | None = None
+    reads_offer_entries: bool = True
 
 
 @dataclasses.dataclass(frozen=True)
@@ -216,8 +223,8 @@ async def resolve_offer_choice(
     """Grant the candidate the player took and retire every other one that is not already terminal.
 
     ``entry`` carries the other two outcomes an ``offer_choice`` can name (RFC 0015): an
-    ``evolve_id`` is handled by ``_resolve_evolve_pick`` after the already-resolved check, and a
-    ``fuse_ids`` is still a refused no-op (A5). A decline or a candidate pick discards whatever
+    ``evolve_id`` is handled by ``_resolve_evolve_pick`` and a ``fuse_ids`` by ``_resolve_fuse_pick``
+    (A5), both after the already-resolved check. A decline or a candidate pick discards whatever
     entries the offer issued, since the offer is closed.
 
     An offer the player answered is closed, so no candidate may still be
@@ -263,8 +270,8 @@ async def resolve_offer_choice(
             )
             return
 
-        if entry is not None and entry.evolve_id is not None:
-            await _resolve_evolve_pick(session, offer_id, candidates, entry.evolve_id, entry.hosted_actors)
+        if entry is not None and (entry.evolve_id is not None or entry.fuse_ids is not None):
+            await _resolve_entry_pick(session, offer_id, candidates, entry)
             return
 
         offered = [job for job in candidates if job.status is JobStatus.OFFERED]
@@ -326,6 +333,20 @@ def _pick_fields(entry: EntryPick | None) -> dict[str, object]:
         "evolve_id": None if entry is None else entry.evolve_id,
         "fuse_ids": None if entry is None else entry.fuse_ids,
     }
+
+
+async def _resolve_entry_pick(
+    session: AsyncSession, offer_id: str, candidates: Sequence[InventionJob], entry: EntryPick
+) -> None:
+    """Dispatch an entry pick: an ``evolve_id`` or a ``fuse_ids``.
+
+    The contract allows exactly one of ``skill_id``, ``evolve_id``, ``fuse_ids`` or ``declined``
+    (``contract/link_offer.py``), so the two arms never both apply.
+    """
+    if entry.evolve_id is not None:
+        await _resolve_evolve_pick(session, offer_id, candidates, entry.evolve_id, entry.hosted_actors)
+    elif entry.fuse_ids is not None:
+        await _resolve_fuse_pick(session, offer_id, candidates, entry.fuse_ids, entry)
 
 
 async def _vet_evolve_pick(
@@ -418,6 +439,105 @@ async def _resolve_evolve_pick(
             "declined": False,
             "evolve_id": evolve_id,
             "parent_skill_id": row.id,
+        },
+    )
+    await session.commit()
+
+
+async def _vet_fuse_pick(
+    session: AsyncSession, fuse_ids: tuple[str, ...], entry: EntryPick
+) -> tuple[str | None, tuple[GrantedSkill, GrantedSkill] | None, str | None]:
+    """A fuse pick's ``(owner, pair, reason)``: the owner, the canonical ``(elder, younger)`` rows, the refusal.
+
+    Reads only, so a refusal here consumes nothing. ``owner`` is ``None`` when either row is missing and
+    otherwise the first row's actor; ``pair`` is set only when ``reason`` is ``None``. Both rows are
+    refreshed (``populate_existing``): the link's session is connection-lived. Eligibility is recomputed
+    through ``skill_pair_service.fusable_pair``, the definition the offer listed from, and returns the
+    canonical order, so a pick in reverse order is accepted. The issued record settles whether the pair
+    was *listed*; this settles whether it still *qualifies*.
+    """
+    first = await session.get(GrantedSkill, fuse_ids[0], populate_existing=True)
+    second = await session.get(GrantedSkill, fuse_ids[1], populate_existing=True)
+    if first is None or second is None:
+        return None, None, "no_such_skill"
+    owner = first.actor
+    if first.actor != second.actor or owner not in entry.hosted_actors:
+        return owner, None, "not_hosted"
+    if social.invention_withheld_kind(owner) is not None:
+        return owner, None, "withheld_actor"
+    if not entry.reads_offer_entries:
+        return owner, None, "not_declared"
+    canonical = await skill_pair_service.fusable_pair(session, owner, first.id, second.id)
+    if canonical is None:
+        return owner, None, "not_qualifying"
+    rows = {first.id: first, second.id: second}
+    return owner, (rows[canonical[0]], rows[canonical[1]]), None
+
+
+async def _resolve_fuse_pick(
+    session: AsyncSession,
+    offer_id: str,
+    candidates: Sequence[InventionJob],
+    fuse_ids: tuple[str, ...],
+    entry: EntryPick,
+) -> None:
+    """Act on a ``fuse_ids`` pick: retire the menu's candidates and queue the fusion of the pair (RFC 0015 A5).
+
+    The mirror of ``_resolve_evolve_pick``, inside ``resolve_offer_choice``'s ``try``. Check order: the
+    vet (reads only), then the issued-entry claim (synchronous, so a concurrent resolver that wins it
+    makes the other see ``not_issued``), then the writes. A refusal at either check leaves the record
+    and the candidates untouched. The fused skill is granted when its job lands and both parents are
+    deleted in that same grant; until then, and if the job fails or is rejected, both stay held.
+    """
+    owner, pair, reason = await _vet_fuse_pick(session, fuse_ids, entry)
+    if pair is not None and reason is None:
+        issued = link_service.claim_issued_entry(
+            offer_id, actor=pair[0].actor, kind=link_service.EntryKind.FUSE, entry=(pair[0].id, pair[1].id)
+        )
+        reason = None if issued else "not_issued"
+    if pair is None or reason is not None:
+        LOGGER.info(
+            "offer_choice_unknown_skill",
+            extra={
+                **get_logging_context(),
+                "offer_id": offer_id,
+                "skill_id": None,
+                "evolve_id": None,
+                "fuse_ids": fuse_ids,
+                "actor": owner,
+                "reason": reason,
+            },
+        )
+        return
+
+    elder, younger = pair
+    losers = [job.id for job in candidates if job.status in RETIRABLE_STATUSES]
+    if losers:
+        await invention_service.decline_offer_candidates(session, losers)
+    job_id = await invention_service.enqueue_fusion(session, elder, younger, offer_id=offer_id)
+    fields = {
+        "offer_id": offer_id,
+        "actor": owner,
+        "fuse_ids": (elder.id, younger.id),
+        "elder_id": elder.id,
+        "younger_id": younger.id,
+    }
+    if job_id is None:
+        LOGGER.warning("offer_fuse_lost", extra={**get_logging_context(), **fields})
+    else:
+        LOGGER.info("offer_fuse_enqueued", extra={**get_logging_context(), **fields, "job_id": str(job_id)})
+    LOGGER.info(
+        "offer_resolved",
+        extra={
+            **get_logging_context(),
+            "actor": owner,
+            "offer_id": offer_id,
+            "skill_id": None,
+            "declined": False,
+            "evolve_id": None,
+            "fuse_ids": fuse_ids,
+            "elder_id": elder.id,
+            "younger_id": younger.id,
         },
     )
     await session.commit()
@@ -529,8 +649,8 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
       retired candidate still waiting for a slot skips its call; one already
       inside its call lands as a ``declined`` straggler with its answer kept,
       and is never re-marked.
-    - Some delivered (an ``evolve`` entry counts, RFC 0015 A4): the rest are demoted, not retired, and stay reachable
-      only as rows. Retiring one would make the player's pick of a delivered
+    - Some delivered (an ``evolve`` or ``fuse`` entry counts, RFC 0015 A4, A5): the rest are demoted, not
+      retired, and stay reachable only as rows. Retiring one would make the player's pick of a delivered
       candidate read as already resolved. A demoted one that finishes lands
       ``offered``, unread, and the player's choice retires it.
 
@@ -577,13 +697,14 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
     deadline_hit = deadline_hit and bool(unfinished_ids)
     evolve = await _evolve_entries(offer_id, actor)
+    fuse = await _fuse_entries(offer_id, actor)
     retired = (
-        await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates) or bool(evolve))
+        await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates or evolve or fuse))
         if deadline_hit
         else 0
     )
 
-    exhausted = offer_exhausted(candidates, evolve)
+    exhausted = offer_exhausted(candidates, evolve, fuse)
     LOGGER.info(
         "offer_collected",
         extra={
@@ -597,6 +718,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
             "retired": retired,
             "deadline_hit": deadline_hit,
             "evolve": len(evolve),
+            "fuse": len(fuse),
             "exhausted": exhausted,
         },
     )
@@ -614,7 +736,11 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     # No await between the two: an offer is never both answered and in flight.
     _FLIGHTS.pop(offer_id, None)
     link_service.mark_offer_ready(
-        offer_id, candidates, actor=actor, exhausted=exhausted, entries=link_service.OfferEntries(evolve=tuple(evolve))
+        offer_id,
+        candidates,
+        actor=actor,
+        exhausted=exhausted,
+        entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
     )
 
 
@@ -631,6 +757,22 @@ async def _evolve_entries(offer_id: str, actor: str) -> list[str]:
             return await skill_service.evolvable_skill_ids(session, actor, limit=MAX_OFFER_CANDIDATES)
     except Exception:
         LOGGER.exception("offer_evolve_failed", extra={**get_logging_context(), "actor": actor, "offer_id": offer_id})
+        return []
+
+
+async def _fuse_entries(offer_id: str, actor: str) -> list[tuple[str, str]]:
+    """The ordered ``(elder, younger)`` pairs the menu may fuse, most-paired first and capped (RFC 0015 A5).
+
+    The sibling of ``_evolve_entries``, with the same discipline: a session of its own, read after the
+    rows, and a ``try`` of its own, because this runs in the collection task and a raise would end it
+    before ``mark_offer_ready``. A failed read lists nothing, which is the offer as it was before
+    fuse entries existed.
+    """
+    try:
+        async with db_session.async_session_maker() as session:
+            return await skill_pair_service.fusable_pairs(session, actor, limit=MAX_OFFER_CANDIDATES)
+    except Exception:
+        LOGGER.exception("offer_fuse_failed", extra={**get_logging_context(), "actor": actor, "offer_id": offer_id})
         return []
 
 

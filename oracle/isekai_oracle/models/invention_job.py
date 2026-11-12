@@ -112,6 +112,13 @@ class InventionJobBase(SQLModel):
     separate enum could disagree with the column, and there would be no way to
     tell which of the two was lying.
     """
+    second_parent_skill_id: str | None = Field(default=None, nullable=True)
+    """The younger skill of a fusion (RFC 0015 A5), or ``None`` for every other job.
+
+    A job is a fusion when this is set; ``parent_skill_id`` is then the elder, so
+    the kind is still derived from ``parent_skill_id`` and ``_job_kind`` is
+    unchanged. The fused skill's lineage is the elder's, then both ids.
+    """
 
 
 class InventionJob(TimestampedTable, InventionJobBase, table=True):
