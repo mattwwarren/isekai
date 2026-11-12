@@ -2,7 +2,8 @@
 
 Three shipped policies, each a pure function of the round it can see, so a
 simulation's only source of randomness is the seeded roll in ``fight``. A policy
-names an intent; the round loop is what decides whether mana can pay for it.
+names an intent; the round loop is what decides whether a pool can pay for it
+(the body for every verb, mana for a fired skill's pour, RFC 0015 A1).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ class FightObservation:
 
     round_index: int
     telegraphed: bool
+    body: float
     mana: float
     player_hp: float
     enemy_hp: float

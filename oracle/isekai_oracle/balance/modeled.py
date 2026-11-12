@@ -45,6 +45,11 @@ class RoundContext:
     verdict. ``target_will_pct`` is ``None`` only where an event has no target,
     which the sim never produces; ``last_verbs`` is most recent first, padded
     with ``None``, as the event contract defines it.
+
+    ``mana_pct`` reads the mana pool only, and since RFC 0015 A1 a skill-less
+    fight never draws it (verbs charge the body), so a ``mana_pct`` gate holds
+    in a baseline fight only if it holds at a full pool. The body pool has no
+    field here: ``body_pct`` is not a legal ``when`` field (RFC 0015 S1).
     """
 
     hp_pct: float

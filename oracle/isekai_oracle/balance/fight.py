@@ -1,8 +1,14 @@
 """The abstract 1v1 round loop and the Monte Carlo wrapper over it (D-SIM).
 
-One round is ``stats.ROUND_MS`` of game time: the bot names a verb, mana either
-pays for it or the attempt goes to the red (D-RED), the verb resolves, any
-telegraphed attack lands or is dodged. Mana never regenerates (D-MANA).
+One round is ``stats.ROUND_MS`` of game time: the bot names a verb, the pools
+either pay for it or the attempt goes to the red (D-RED), the verb resolves, any
+telegraphed attack lands or is dodged. There are two pools (RFC 0015 A1,
+proposal D-POOLS, not yet in ARCHITECTURE.md): every verb's cost charges the
+body, and mana is charged only by a fired skill's pour
+(``stats.Arena.skill_mana_cost``, 0.0 in every production arena). A red is
+rolled against the pool the verb was short in, body first, and reads that
+pool's deficit; one exhaustion answers both. Neither pool regenerates
+(proposal D-POOLS).
 Nothing here models position -- reach, facing and spacing are Godot's problem
 (D-SPLIT), and folding them in would make this a second, worse copy of the
 game.
@@ -31,7 +37,7 @@ from dataclasses import dataclass, replace
 from isekai_oracle.balance import gap, modeled, stats
 from isekai_oracle.balance.policies import POLICIES, FightObservation, PolicyFn
 from isekai_oracle.contract import opposition
-from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.common import RedPool, Verb
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.domain.credit import GOVERNING_VERBS
 
@@ -167,7 +173,10 @@ class RoundState:
     """Everything a fight carries from one round to the next."""
 
     player_hp: float
+    body: float
+    """What every verb's cost is charged to (RFC 0015 A1); negative in the red."""
     mana: float
+    """What a fired skill's pour is charged to (RFC 0015 A1); a skill-less fight never draws it."""
     enemy_hp: float
     enemy_will: float
     social_uses: int
@@ -317,6 +326,7 @@ def onset_chance(exhaustion: float, checkpoint: float) -> float:
 def initial_state(arena: stats.Arena) -> RoundState:
     return RoundState(
         player_hp=arena.stats[stats.HP_MAX],
+        body=arena.stats[stats.BODY_MAX],
         mana=arena.stats[stats.MANA_MAX],
         enemy_hp=stats.ENEMY_POOL,
         enemy_will=stats.ENEMY_POOL,
@@ -337,13 +347,17 @@ def resolve_round(
         after = replace(state, backlash_rounds=state.backlash_rounds - 1)
         return _apply_attack(after, arena, roll, verb=None, telegraphed=telegraphed)
 
-    cost = arena.stats.get(stats.verb_cost_key(verb), 0.0) if verb is not None else 0.0
     woozy = False
-    if verb is None or cost <= state.mana:
-        after = _spend(state, arena, verb)
-        after = _apply_verb(after, arena, roll, verb=verb)
+    if verb is None:
+        after = _apply_verb(state, arena, roll, verb=None)
     else:
-        after, woozy = _attempt_red(state, arena, roll, verb=verb, cost=cost)
+        cost = arena.stats.get(stats.verb_cost_key(verb), 0.0)
+        short = _short_pool(state, cost, arena.skill_mana_cost)
+        if short is None:
+            after = _spend(state, arena, verb)
+            after = _apply_verb(after, arena, roll, verb=verb)
+        else:
+            after, woozy = _attempt_red(state, arena, roll, verb=verb, cost=cost, pool=short)
     attack_arena = _woozy_arena(arena) if woozy else arena
     return _apply_attack(after, attack_arena, roll, verb=verb, telegraphed=telegraphed)
 
@@ -354,6 +368,9 @@ def round_context(state: RoundState, arena: stats.Arena) -> modeled.RoundContext
     The base arena carries only the effects applied always, so a condition
     that gates a pool's maximum cannot move the denominator it is read
     against. HP is floored at zero; mana may be negative in the red (D-RED).
+    ``mana_pct`` reads the mana pool only, which a skill-less fight never
+    draws (RFC 0015 A1); the body pool is deliberately not a modeled field
+    (no ``body_pct`` in the ``when`` grammar, RFC 0015 S1).
     """
     return modeled.RoundContext(
         hp_pct=max(0.0, _pct_of_pool(state.player_hp, arena.stats[stats.HP_MAX])),
@@ -516,6 +533,7 @@ def _observe(state: RoundState, round_index: int, *, telegraphed: bool) -> Fight
     return FightObservation(
         round_index=round_index,
         telegraphed=telegraphed,
+        body=state.body,
         mana=state.mana,
         player_hp=state.player_hp,
         enemy_hp=state.enemy_hp,
@@ -525,18 +543,43 @@ def _observe(state: RoundState, round_index: int, *, telegraphed: bool) -> Fight
     )
 
 
-def _spend(state: RoundState, arena: stats.Arena, verb: Verb | None) -> RoundState:
-    if verb is None:
-        return state
-    return replace(state, mana=state.mana - arena.stats.get(stats.verb_cost_key(verb), 0.0))
+def _spend(state: RoundState, arena: stats.Arena, verb: Verb) -> RoundState:
+    """A paid verb: its cost off the body and a fired skill's pour off mana (RFC 0015 A1)."""
+    return replace(
+        state,
+        body=state.body - arena.stats.get(stats.verb_cost_key(verb), 0.0),
+        mana=state.mana - arena.skill_mana_cost,
+    )
+
+
+def _short_pool(state: RoundState, cost: float, pour: float) -> RedPool | None:
+    """The pool a chosen verb cannot pay from, body checked first; ``None`` when both pay (RFC 0015 A1).
+
+    There is no fallback between pools: a verb the body cannot pay rolls red on
+    the body even with mana in hand (D-FALLBACK is another ticket).
+    """
+    if cost > state.body:
+        return RedPool.BODY
+    if pour > state.mana:
+        return RedPool.MANA
+    return None
+
+
+def _pool_value(state: RoundState, pool: RedPool) -> float:
+    return state.body if pool is RedPool.BODY else state.mana
+
+
+def _pool_ceiling(arena: stats.Arena, pool: RedPool) -> float:
+    return arena.stats[stats.BODY_MAX if pool is RedPool.BODY else stats.MANA_MAX]
 
 
 def _pct_of_pool(value: float, ceiling: float) -> float:
     return value / ceiling * 100.0
 
 
-def _deficit_pct(mana: float, ceiling: float) -> float:
-    return _pct_of_pool(max(0.0, -mana), ceiling)
+def _deficit_pct(value: float, ceiling: float) -> float:
+    """How far past empty a pool's ``value`` is, as a percentage of its ``ceiling``."""
+    return _pct_of_pool(max(0.0, -value), ceiling)
 
 
 def _credit_damage_exhaustion(state: RoundState, damage: float, hp_max: float) -> RoundState:
@@ -568,18 +611,19 @@ def _attempt_red(
     *,
     verb: Verb,
     cost: float,
+    pool: RedPool = RedPool.BODY,
 ) -> tuple[RoundState, bool]:
-    """A verb attempted past empty mana (D-RED): succeeds or fails on a seeded roll, at rising odds
-    against the deficit already carried. Exhaustion checkpoints (D-EXHAUST) layer their own onset
-    rolls on top -- woozy and steeper odds scoped to this same attempt regardless of outcome, dark
-    energy's surge only on a success, and bodily harm only on a failure.
+    """A verb attempted past an empty pool (D-RED): succeeds or fails on a seeded roll, at rising
+    odds against the deficit ``pool`` already carries, over that pool's own maximum (RFC 0015 A1).
+    Exhaustion checkpoints (D-EXHAUST) layer their own onset rolls on top -- woozy and steeper odds
+    scoped to this same attempt regardless of outcome, dark energy's surge only on a success, and
+    bodily harm only on a failure. One exhaustion answers both pools.
 
     Roll order: woozy onset, steeper-odds onset, the success/failure roll, then whichever of dark
     energy (success branch) or bodily harm (failure branch) the outcome calls for.
     """
-    ceiling = arena.stats[stats.MANA_MAX]
     chance = red_chance(
-        _deficit_pct(state.mana, ceiling),
+        _deficit_pct(_pool_value(state, pool), _pool_ceiling(arena, pool)),
         attribute=governing_attribute_value(verb, arena.attributes),
         luck=arena.attributes["lck"],
     )
@@ -594,7 +638,7 @@ def _attempt_red(
     if roll() < chance:
         after = _resolve_red_success(state, effective_arena, roll, verb=verb, cost=cost)
     else:
-        after = _resolve_red_failure(state, roll)
+        after = _resolve_red_failure(state, roll, pool)
 
     return after, woozy
 
@@ -607,14 +651,18 @@ def _resolve_red_success(
     verb: Verb,
     cost: float,
 ) -> RoundState:
-    """A red attempt that beat its odds: the cost joins the deficit and the verb resolves, at a
+    """A red attempt that beat its odds: the cost joins the body's deficit, the skill's pour joins
+    mana's, each floored at one full pool below empty (RFC 0015 A1), and the verb resolves, at a
     power bonus or a rare backfire if dark energy surges (D-EXHAUST). The two are exclusive -- one
     sub-roll decides between them, never both. ``arena`` already carries this round's woozy
-    adjustment, if any -- its ``resource.mana.max`` is unaffected by that, so the ceiling below
-    still reads correctly off it.
+    adjustment, if any -- its pool maxima are unaffected by that, so the ceilings below still read
+    correctly off it.
     """
-    ceiling = arena.stats[stats.MANA_MAX]
-    after = replace(state, mana=max(state.mana - cost, -ceiling))
+    after = replace(
+        state,
+        body=max(state.body - cost, -arena.stats[stats.BODY_MAX]),
+        mana=max(state.mana - arena.skill_mana_cost, -arena.stats[stats.MANA_MAX]),
+    )
     power_scale = 1.0
     if _rolls_onset(roll, state.exhaustion, DARK_ENERGY_ONSET):
         if roll() < DARK_ENERGY_BACKFIRE_CHANCE:
@@ -624,13 +672,14 @@ def _resolve_red_success(
     return _apply_verb(after, arena, roll, verb=verb, power_scale=power_scale)
 
 
-def _resolve_red_failure(state: RoundState, roll: Roll) -> RoundState:
-    """A red attempt that missed its odds: nothing resolves, exhaustion rises, and the deficit
-    already carried lands on HP if bodily harm's checkpoint is reached (D-EXHAUST).
+def _resolve_red_failure(state: RoundState, roll: Roll, pool: RedPool) -> RoundState:
+    """A red attempt that missed its odds: nothing is charged and nothing resolves, exhaustion
+    rises, and the deficit the rolled ``pool`` already carries lands on HP if bodily harm's
+    checkpoint is reached (D-EXHAUST, RFC 0015 A1).
     """
     after = replace(state, exhaustion=min(EXHAUSTION_MAX, state.exhaustion + EXHAUSTION_GAIN_PER_RED_FAILURE))
     if _rolls_onset(roll, state.exhaustion, BODILY_HARM_ONSET):
-        after = replace(after, player_hp=after.player_hp - max(0.0, -state.mana))
+        after = replace(after, player_hp=after.player_hp - max(0.0, -_pool_value(state, pool)))
     return after
 
 
