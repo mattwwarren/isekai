@@ -22,11 +22,42 @@ const MANY_PROFICIENCIES := [0.4, 24.6, 50.0, 74.5, 90.5, 100.0]
 ## Grants `skill_id` to `actor_id` at `proficiency` and asserts the grant landed.
 ## Takes the calling suite for the reason `TestSupport.down_player` does: the
 ## assertion methods are instance methods on `GdUnitTestSuite`.
+## `skill_name`, when given, is the display name the ledger shows for the skill
+## (the downed result names a skill payment by it, #988); empty keeps the grant
+## exactly as it was.
 static func grant_skill(
-	suite: GdUnitTestSuite, actor_id: String, skill_id: String, proficiency: float
+	suite: GdUnitTestSuite, actor_id: String, skill_id: String, proficiency: float, skill_name := ""
 ) -> void:
-	var skill := TestSupport.make_skill({"id": skill_id, "proficiency": proficiency})
+	var overrides := {"id": skill_id, "proficiency": proficiency}
+	if not skill_name.is_empty():
+		overrides["name"] = skill_name
+	var skill := TestSupport.make_skill(overrides)
 	suite.assert_bool(SkillLedger.apply_grant(actor_id, skill)).is_true()
+
+
+## Puts `player` downed under a roomy ceiling and opens its downed panel at the
+## 1152x648 floor size, laid out once (#988). The shared form of the private
+## `_downed_panel` the let-go and keep-touch suites keep their own copies of.
+static func open_downed_panel(
+	suite: GdUnitTestSuite, player: PlayerActor, ceiling := TestSupport.ROOMY_CEILING
+) -> DownedPanel:
+	TestSupport.down_player(suite, player, ceiling)
+	var panel := player.screens.downed_panel()
+	panel.size = Vector2(1152.0, 648.0)
+	panel._process(0.0)
+	return panel
+
+
+## Seeds `actor_id`'s keep slots: `held` kept, `unlocked` or not, the next buy at
+## `price` (#988). The shared form of the let-go suite's private `_store_slots`.
+static func seed_slots(
+	arena: Arena, actor_id: String, held: int, unlocked: bool, price: float
+) -> void:
+	RunSlots.store(
+		arena.run_state.body_slots,
+		actor_id,
+		{RunSlots.HELD_KEY: held, RunSlots.UNLOCKED_KEY: unlocked, RunSlots.NEXT_PRICE_KEY: price}
+	)
 
 
 ## Grants `count` distinct skills to `actor_id`: `skill:s00` named `Skill 00`,
