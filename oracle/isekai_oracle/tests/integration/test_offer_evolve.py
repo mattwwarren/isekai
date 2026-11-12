@@ -48,7 +48,13 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.support.credit import _fire
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, track_motif
-from isekai_oracle.tests.integration.support.offers import _delivered, _seed_candidate
+from isekai_oracle.tests.integration.support.offers import (
+    _jobs,
+    _refusals,
+    _request,
+    _resolve,
+    _seed_candidate,
+)
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 PARRY_THEN_STRIKE = "parry_then_strike"
@@ -65,32 +71,8 @@ def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
     patch_accepting_balance(monkeypatch)
 
 
-@pytest.fixture
-def no_model(monkeypatch: pytest.MonkeyPatch) -> StubClient:
-    """The client every ``request_offer`` here resolves; its ``calls`` pin that an evolve-only offer asks no model."""
-    return _serve(monkeypatch, StubClient(valid_response()))
-
-
-async def _request(session: AsyncSession, actor: str, offer_id: str) -> link_service.OfferReady:
-    """Ask for an offer, wait for its collection, and take the one answer the link would carry."""
-    await offer_service.request_offer(session, actor=actor, level=2, offer_id=offer_id, prefetch=False)
-    await offer_service.drain_offers()
-    (ready,) = _delivered(actor)
-    return ready
-
-
 def _pick(actor: str, evolve_id: str, *, hosted: frozenset[str] | None = None) -> offer_service.EntryPick:
     return offer_service.EntryPick(hosted_actors=frozenset({actor}) if hosted is None else hosted, evolve_id=evolve_id)
-
-
-async def _resolve(session: AsyncSession, offer_id: str, entry: offer_service.EntryPick) -> None:
-    await offer_service.resolve_offer_choice(session, offer_id=offer_id, skill_id=None, declined=False, entry=entry)
-
-
-async def _jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
-    session.expire_all()
-    result = await session.execute(select(InventionJob).where(col(InventionJob.actor) == actor))
-    return list(result.scalars().all())
 
 
 async def _offer_rows(session: AsyncSession, offer_id: str) -> list[InventionJob]:
@@ -105,10 +87,6 @@ async def _evolved_at(session: AsyncSession, skill_id: str) -> datetime | None:
     result = await session.execute(select(col(GrantedSkill.evolved_at)).where(col(GrantedSkill.id) == skill_id))
     stamped: datetime | None = result.scalar_one()
     return stamped
-
-
-def _refusals(records: list[logging.LogRecord]) -> list[logging.LogRecord]:
-    return logged_named(records, "offer_choice_unknown_skill")
 
 
 class TestListing:
@@ -579,7 +557,7 @@ class TestRefusals:
         await self._assert_refused(session, records, evolve_id="skill:restart", reason="not_issued", owner=actor)
 
     @pytest.mark.asyncio
-    async def test_a_fuse_pick_is_still_a_refused_no_op_that_keeps_the_evolve_record(
+    async def test_a_fuse_pick_naming_skills_that_are_not_held_is_a_refused_no_op_that_keeps_the_evolve_record(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory
     ) -> None:
         await grant_skill(actor, id="skill:fuse-bystander", proficiency=30.0)

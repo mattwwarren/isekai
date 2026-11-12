@@ -9,7 +9,8 @@ extends GdUnitTestSuite
 const RETUNE := (
 	"RETUNE: edit contract/fixtures/pool_on_defeat/01_vectors.json, "
 	+ "oracle/isekai_oracle/floors/curves.py and "
-	+ "game/floors/local_floor_generator.gd in the same change"
+	+ "game/floors/local_floor_generator.gd and "
+	+ "game/floors/local/floor_0.json to floor_2.json in the same change"
 )
 const PARITY_TOLERANCE := 0.0001
 
@@ -60,6 +61,24 @@ func test_the_generator_pairs_equal_the_file_per_key() -> void:
 	assert_int(int(vectors["boss_floor_interval"])).is_equal(
 		LocalFloorGenerator.BOSS_FLOOR_INTERVAL
 	)
+
+
+## The bundled offline floors carry the generator's non-boss pair (RFC 0015 B2),
+## so a retune of the starting pair cannot leave them behind. Each document is
+## also pushed through the contract validator, so a malformed share fails here.
+func test_the_bundled_floors_carry_the_generators_non_boss_pair() -> void:
+	for index in FloorLoader.LOCAL_FLOOR_COUNT:
+		var doc: Dictionary = TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % index)
+		assert_bool(doc.has(ContractFloorChecks.POOL_ON_DEFEAT_FIELD)).is_true()
+		var shares: Dictionary = doc[ContractFloorChecks.POOL_ON_DEFEAT_FIELD]
+		var pair: Dictionary = LocalFloorGenerator.pool_on_defeat(int(doc["floor"]))
+		for key: String in ContractFloorChecks.POOL_ON_DEFEAT_KEYS:
+			(
+				assert_float(float(shares[key]))
+				. override_failure_message("bundled floor %d %s; %s" % [index, key, RETUNE])
+				. is_equal_approx(float(pair[key]), PARITY_TOLERANCE)
+			)
+		assert_array(ContractLoader.validate("floor", doc)).is_empty()
 
 
 func test_the_returned_dictionary_is_a_copy_not_the_constant() -> void:

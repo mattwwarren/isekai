@@ -752,9 +752,11 @@ no refund, and that is the whole contract. The share tuning belongs to A3, not
 to this contract, so no starting share value is written here.
 
 The shares are paid, as their intent, from the same once-per-defeat ledger as
-`heal_on_kill`. This section ships no reader: nothing in this contract applies
-the field to a defeat. From A3 the oracle produces it (`floors/curves.pool_on_defeat`,
-and the offline generator `LocalFloorGenerator.pool_on_defeat`), and B2 reads it.
+`heal_on_kill`. The game reads it in `DefeatRefund.pay` (`game/run/defeat_refund.gd`), called once
+per defeat from `RunState._record_hostile_defeat`; the three bundled offline floors
+carry the generator's non-boss pair. From A3 the oracle produces it
+(`floors/curves.pool_on_defeat`, and the offline generator
+`LocalFloorGenerator.pool_on_defeat`), and B2 reads it. (Proposal D-DEFEATPAY, not yet in ARCHITECTURE.md.)
 
 Refusals:
 
@@ -1113,9 +1115,9 @@ answer.
 
 The level-up menu may offer a held skill to evolve and a held pair to fuse
 beside the candidates. S4 is the contract and the readers. A4 is the oracle
-emitting `evolve` and acting on an `evolve_id` pick; `fuse` and `retires` stay
-A5's, so no `fuse` entry and no `retires` is sent yet. The game cannot yet
-render an evolve-only offer (B6), and emission has no setting to hold it back:
+emitting `evolve` and acting on an `evolve_id` pick; A5 is the oracle emitting
+`fuse` and `retires` and acting on a `fuse_ids` pick. The game cannot yet
+render an evolve-only or fuse-only offer (B6), and emission has no setting to hold it back:
 what keeps it dark until B6 ships is the capability filter. A game that has not
 declared `offer_entries` is sent no entry (and an `exhausted` recomputed from
 what is left), and the game advertises that capability only once B6 lands.
@@ -1164,11 +1166,20 @@ error frame. The record is not persisted: one oracle process serves one world
 the canned fallback. Choosing an entry is the one pick, and the unchosen
 candidates are retired as the existing `losers` loop retires them. The child is
 granted and the parent is kept and stamped `evolved_at`, as on the passive
-route. A4 adds no table and no migration. A `fuse_ids` pick is still refused
-until A5. The refusal log `offer_choice_unknown_skill` carries `skill_id`,
-which is `None` for an evolve or fuse pick, and now names the pick: `evolve_id`
-or `fuse_ids`, and for an evolve a `reason` (`no_such_skill`, `not_hosted`,
-`withheld_actor`, `not_qualifying` or `not_issued`). A fuse entry's key in
+route. A4 adds no table and no migration. A5 (RFC 0015, proposal D-FUSE) emits
+`fuse` and acts on a `fuse_ids` pick the same way: the pick is bound to the same
+issued record, so a pick for an offer that was never issued, was already consumed,
+or whose pair was not listed is refused, and the record is lost on a restart
+exactly as for an evolve. A5 adds one table (`skill_pair_count`) and one nullable
+column (`invention_job.second_parent_skill_id`) on the oracle side, and no contract
+fixture or schema. The pair's count is incremented from the credited events only,
+by three signals (the fired skills of one resolution, an infused type, a chain link
+read from the persisted event window), and an offer lists a pair at its gate
+(`FUSE_PAIR_COUNT`, tuning). The refusal log `offer_choice_unknown_skill` carries
+`skill_id`, which is `None` for an evolve or fuse pick, and names the pick:
+`evolve_id` or `fuse_ids`, and a `reason` (`no_such_skill`, `not_hosted`,
+`withheld_actor`, `not_qualifying` or `not_issued`; a fuse pick adds `not_declared`,
+for a game that did not declare `offer_entries`). A fuse entry's key in
 `link_capability_withheld` is the composite `"elder+younger"` string, carried
 in that log's `skill_id` field.
 
@@ -1184,7 +1195,11 @@ holds two held parents. The readers that take the last `lineage` id as the sole
 parent are A5's and B6's to adapt, and S4 edits none of them:
 `skill_service.py:186`, `invention/service.py:917,1129,1486`,
 `link_connection.py:214`, `export_calls.py:280`, `evaluation.py:486`, the
-viewer's `store.ts:86` and the game's `skill_readout.gd:136-142`.
+viewer's `store.ts:86` and the game's `skill_readout.gd:136-142`. A5 adapted
+the oracle's: the lineage tree places a fused child under both parents (from the
+granted job row), the job and the export carry an explicit budget depth, and
+`link_connection.py:214` needed no change (a fused child's lineage is non-empty).
+The viewer's and the game's remain.
 
 **Retiring the parents: `grant.retires`.** A refresh's `skills` is update-only
 and never removes (#784), and the only removals today (`death`'s keep list) are
@@ -1206,9 +1221,19 @@ entry, so it never owes a fuse grant; one that received `retires` anyway would
 refuse the whole frame as an unknown key and report `frame_invalid`. A producer
 of `retires` (A5) must withhold the grant from a game that has not declared
 `offer_entries`, never strip the field: stripping would leave the parents
-orphaned in the ledger. S4 builds no such filter because nothing emits yet. The
-game's withholding of `offer_entries` (#1004) does not make that remark false:
-still no producer exists, so still no such filter.
+orphaned in the ledger. A5 is that producer and builds the filter: the oracle
+derives `retires` from the granted fusion job on every send, so a `hello` resend
+carries it every time, and `send_grants` withholds the grant (it is never recorded
+as dispatched, so it stays owed) from a game that did not declare the member. The
+withhold is logged as the capability filter's own `link_capability_withheld` line,
+once per socket per pair. Procedure, not mechanism: a game that reconnects from a
+build that no longer declares `offer_entries` after a fuse was picked keeps both
+parents and is never sent the fused child. The oracle has already deleted the
+parents and still owes the child, which stays withheld (never stripped) until a
+build that declares `offer_entries` connects. The same capability is read at pick
+time, so a fuse pick from a game that did not declare it is refused before anything
+is deleted. The game's withholding of `offer_entries` (#1004) keeps all of it dark
+until B6.
 
 **Deploy.** The member is gated and reader-first like the earlier ones: the
 oracle on every instance first, then game builds. A game that lists

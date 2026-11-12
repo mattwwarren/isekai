@@ -173,6 +173,13 @@ class LinkConnection:
         # it is never recorded as pending and the next send re-evaluates it.
         for grant in self.capabilities.filter_grants(hosted):
             actor, skill = grant.actor, grant.skill
+            # A fusion's grant is withheld, never stripped, from a game that did not declare
+            # ``offer_entries`` (RFC 0015 A5): the oracle has already deleted the parents, and a game
+            # sent the child without ``retires`` would hold all three. It is not recorded as
+            # dispatched, so it stays owed until a build that declares the capability connects. The
+            # capability filter logs the withhold itself (``link_capability_withheld``).
+            if grant.retires and not self._declares_offer_entries(actor, grant.retires):
+                continue
             # After both gates and right before the send, because the check has
             # side effects (#786): it can flag the item unreported, or mark it
             # undeliverable, log and count, which only a grant about to go out may.
@@ -180,6 +187,8 @@ class LinkConnection:
                 continue
             document = skill.model_dump(mode="json", by_alias=True)
             payload: dict[str, Any] = {"actor": actor, "skill": document}
+            if grant.retires:
+                payload["retires"] = list(grant.retires)
             # Only a grant the filter left its document carries the key (#781):
             # absent, never null, for a shipped trigger or a game that cannot read it.
             if grant.motif is not None:
@@ -213,6 +222,32 @@ class LinkConnection:
             # twice under two different event names.
             if not skill.lineage:
                 stream_service.broadcast(actor, "grant", {"actor": actor, "skill": document})
+
+    def _declares_offer_entries(self, actor: str, pair: Sequence[str]) -> bool:
+        """Whether this socket's game declared ``offer_entries``, asked through the capability filter.
+
+        The existing public ``filter_candidates`` with the real pair, so no capability code is
+        edited (RFC 0015 A5). Its one side effect is the once-per-socket ``link_capability_withheld``
+        log under ``"elder+younger"`` when the answer is no.
+        """
+        return bool(self.capabilities.filter_candidates(actor, (), fuse=[(pair[0], pair[1])]).fuse)
+
+    def declared_offer_entries(self, offer_id: str, fuse_ids: Sequence[str] | None) -> bool:
+        """Whether a pick may proceed on this socket's declared ``offer_entries``: the pick-time form.
+
+        ``True`` without any capability call for a plain or evolve pick (``fuse_ids`` is ``None``),
+        and for a pick whose offer has no issued record: the claim then refuses it as
+        ``not_issued``, so no capability read (and no withhold log) is made. Otherwise asked
+        for the issued record's actor (set from ``mark_offer_ready``, never blank) and the pair as sent.
+        A game that did not declare the member must not be picked into a fusion, because the
+        oracle would delete the parents and the withheld grant would never reach the game.
+        """
+        if fuse_ids is None:
+            return True
+        actor = link_service.issued_entry_actor(offer_id)
+        if actor is None:
+            return True
+        return self._declares_offer_entries(actor, fuse_ids)
 
     async def send_undispatched_grants(self, session: AsyncSession) -> None:
         """Hand over the grants no frame has carried yet, for the actors this socket hosts (#614).

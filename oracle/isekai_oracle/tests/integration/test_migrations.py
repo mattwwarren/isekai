@@ -185,8 +185,10 @@ EFFECT_TURNS_DRY_RUN_ENV = "EFFECT_TURNS_MIGRATION_DRY_RUN"
 HP_PCT_REVISION = "d8a2f4c6b150"
 """The revision that converts stored fractional and negative ``hp_pct`` thresholds (D-PCT, RFC 0013 S3, #795)."""
 
-HEAD_REVISION = "aeae010093b6"
-"""The current Alembic head after the actor-progress mana snapshot migration."""
+SKILL_PAIR_REVISION = "a3f7d1c8e502"
+"""The head: ``skill_pair_count`` and ``invention_job.second_parent_skill_id`` (RFC 0015 A5)."""
+ACTOR_PROGRESS_REVISION = "aeae010093b6"
+"""The actor-progress mana snapshot migration (``actor_progress.last_mana_pct``), the skill-pair head's parent."""
 
 HP_PCT_PREDECESSOR = EFFECT_TURNS_REVISION
 """Its ``down_revision``: the last schema whose stored conditions may hold a fraction where a percent belongs."""
@@ -1174,7 +1176,36 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [HEAD_REVISION]
+    assert alembic_runner.heads == [SKILL_PAIR_REVISION]
+
+
+def test_the_skill_pair_migration_adds_the_table_and_the_nullable_column_and_downgrade_drops_both(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """RFC 0015 A5: additive, no backfill; the second parent is nullable so every existing job stays valid."""
+    try:
+        alembic_runner.migrate_up_to(SKILL_PAIR_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        columns = {column["name"]: column for column in inspector.get_columns("invention_job")}
+        assert "skill_pair_count" in inspector.get_table_names()
+        assert inspector.get_pk_constraint("skill_pair_count")["constrained_columns"] == [
+            "actor",
+            "elder_id",
+            "younger_id",
+        ]
+        assert columns["second_parent_skill_id"]["nullable"] is True
+
+        alembic_runner.migrate_down_to(ACTOR_PROGRESS_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        assert "skill_pair_count" not in inspector.get_table_names()
+        assert "second_parent_skill_id" not in {column["name"] for column in inspector.get_columns("invention_job")}
+        # A2's revision (RFC 0015 A2, #976) stays intact below the skill-pair head: its column survives.
+        assert "last_mana_pct" in {column["name"] for column in inspector.get_columns("actor_progress")}
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
 
 
 def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:

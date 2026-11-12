@@ -62,7 +62,13 @@ def _call(index: int, kind: ModelCallKind, outcome: ModelCallOutcome, response: 
     }
 
 
-def _job(*, balance_code: str | None = None, tier: int = 1, parent_skill_id: str | None = None) -> dict[str, Any]:
+def _job(
+    *,
+    balance_code: str | None = None,
+    tier: int = 1,
+    parent_skill_id: str | None = None,
+    second_parent_skill_id: str | None = None,
+) -> dict[str, Any]:
     return {
         "motif_id": MOTIF_ID,
         "status": JobStatus.GRANTED,
@@ -72,6 +78,7 @@ def _job(*, balance_code: str | None = None, tier: int = 1, parent_skill_id: str
         "crossing": {"difficulty_tier": tier},
         "offer_id": None,
         "parent_skill_id": parent_skill_id,
+        "second_parent_skill_id": second_parent_skill_id,
     }
 
 

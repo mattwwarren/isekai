@@ -187,6 +187,7 @@ func test_offline_shows_canned_upgrades() -> void:
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:offline")
 	player.hp = 5.0
 	player.mana_component.current = 0.0
+	player.body_component.current = 0.0
 	var canned_ids := TestSupport.canned_ids(_arena)
 
 	TestSupport.open_level_up_on_link(self, _arena, player)
@@ -213,10 +214,11 @@ func test_offline_shows_canned_upgrades() -> void:
 
 	assert_bool(screen.choose(canned_ids[0])).is_true()
 
+	# The canned first pick can be a SURVIVAL upgrade, whose own effect sets mana to
+	# max (`RunUpgrades`). So only the body is pinned here; the level-up refund pin on
+	# both pools lives in the offers and grant-leg suites.
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
-	assert_float(player.mana_component.current).is_equal_approx(
-		player.mana_component.mana_params.max_mana, 0.001
-	)
+	assert_float(player.body_component.current).is_equal_approx(0.0, 0.001)
 
 
 func test_late_offer_is_cached_and_presented_at_next_level_up() -> void:

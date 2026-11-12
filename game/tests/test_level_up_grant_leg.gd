@@ -104,12 +104,8 @@ func test_offer_grant_timeout_falls_back_to_canned() -> void:
 
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
-	assert_float(player.mana_component.current).is_equal_approx(
-		player.mana_component.mana_params.max_mana, 0.001
-	)
-	assert_float(player.body_component.current).is_equal_approx(
-		player.body_component.body_params.max_body, 0.001
-	)
+	assert_float(player.mana_component.current).is_equal_approx(0.0, 0.001)
+	assert_float(player.body_component.current).is_equal_approx(0.0, 0.001)
 
 
 ## The grant timeout must only clear the offer it was guarding, never the

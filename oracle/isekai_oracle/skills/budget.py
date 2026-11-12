@@ -305,6 +305,20 @@ def compute_budget(difficulty_tier: int, lineage_depth: int) -> float:
     return BASE_BUDGET + TIER_BUDGET_STEP * difficulty_tier + LINEAGE_BUDGET_STEP * lineage_depth
 
 
+def fusion_basis(parents: Sequence[tuple[int, int]]) -> tuple[int, int]:
+    """The ``(tier, depth)`` a fusion's skill is budgeted at (RFC 0015 A5, proposal D-FUSE).
+
+    The pair of the parent with the larger ``compute_budget``, the first on a tie
+    (callers list the elder first). Not ``(max tier, max depth)``: when one parent
+    has the higher tier and the other the deeper lineage, that pair would spend
+    more than either parent was allowed. It equals the max/max pair whenever one
+    parent dominates, and it never lets the child out-spend the larger parent.
+    ``compute_budget`` itself is unchanged: the fused skill's own lineage is two
+    longer than the elder's, so the plain formula on it would exceed both parents.
+    """
+    return max(parents, key=lambda basis: compute_budget(*basis))
+
+
 def _credit(effect: Effect, tier: int | None) -> float:
     """What a drawback pays back: an unconditional one, exactly what a buff of the same size would spend.
 

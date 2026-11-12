@@ -1,6 +1,7 @@
 """Persisted granted-skill and mined-motif rows for the integration suites, and their readers."""
 
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -11,9 +12,12 @@ from sqlmodel import col
 
 from isekai_oracle.contract.effect import Effect
 from isekai_oracle.core.config import settings
+from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention.service import crossing_to_json
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.models.skill_pair import SkillPairCount
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import make_crossing
 
@@ -131,3 +135,97 @@ async def mined_motif_status(session: AsyncSession, row_id: UUID) -> MinedMotifS
     row: MinedMotif | None = await session.get(MinedMotif, row_id)
     assert row is not None
     return row.status
+
+
+async def seed_pair_count(session: AsyncSession, actor: str, elder_id: str, younger_id: str, count: int) -> None:
+    """One ``skill_pair_count`` row, the caller passing the canonical (elder, younger) order."""
+    session.add(SkillPairCount(actor=actor, elder_id=elder_id, younger_id=younger_id, count=count))
+    await session.commit()
+
+
+async def pair_counts(session: AsyncSession, actor: str) -> dict[tuple[str, str], int]:
+    """Every stored pair count of ``actor`` as ``(elder, younger) -> count``, read as columns past the identity map."""
+    result = await session.execute(
+        select(col(SkillPairCount.elder_id), col(SkillPairCount.younger_id), col(SkillPairCount.count)).where(
+            col(SkillPairCount.actor) == actor
+        )
+    )
+    return {(elder, younger): count for elder, younger, count in result.all()}
+
+
+PAIR_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
+"""The elder's pinned ``granted_at`` for ``seed_fusable_pair``; the younger is one minute later."""
+
+
+async def seed_fusable_pair(
+    session: AsyncSession,
+    actor: str,
+    grant_skill: GrantSkillFactory,
+    *,
+    ids: tuple[str, str] = ("skill:elder", "skill:younger"),
+    count: int = FUSE_PAIR_COUNT,
+) -> tuple[GrantedSkill, GrantedSkill]:
+    """Grant two skills that may be fused and seed their pair count: ``ids`` are the elder's and the younger's.
+
+    Distinct ``motif_id`` per skill (a shared motif is excluded) and a pinned ``granted_at`` with the elder
+    first. A below-gate case passes ``count=FUSE_PAIR_COUNT - 1``.
+    """
+    elder_id, younger_id = ids
+    elder = await grant_skill(actor, id=elder_id, motif_id=f"motif:{elder_id}", granted_at=PAIR_EPOCH)
+    younger = await grant_skill(
+        actor, id=younger_id, motif_id=f"motif:{younger_id}", granted_at=PAIR_EPOCH + timedelta(minutes=1)
+    )
+    await seed_pair_count(session, actor, elder_id, younger_id, count)
+    return elder, younger
+
+
+async def seed_runnable_pair(
+    session: AsyncSession,
+    actor: str,
+    grant_skill: GrantSkillFactory,
+    *,
+    ids: tuple[str, str] = ("skill:elder", "skill:younger"),
+    count: int = FUSE_PAIR_COUNT,
+) -> tuple[GrantedSkill, GrantedSkill]:
+    """``seed_fusable_pair`` with shipped triggers, so a fusion job built from the pair can run.
+
+    A job resolves its crossing's motif (the elder's) to build its prompt, and only a shipped or mined
+    motif resolves; ``seed_fusable_pair``'s synthetic motifs would fail the job before any model call.
+    The ids must sort elder first: the service lists an actor's skills by id into the prompt.
+    """
+    elder_id, younger_id = ids
+    elder = await grant_skill(actor, id=elder_id, motif_id="dodge_then_strike", granted_at=PAIR_EPOCH)
+    younger = await grant_skill(
+        actor, id=younger_id, motif_id="parry_then_strike", granted_at=PAIR_EPOCH + timedelta(minutes=1)
+    )
+    await seed_pair_count(session, actor, elder_id, younger_id, count)
+    return elder, younger
+
+
+async def seed_fused_child(
+    session: AsyncSession,
+    actor: str,
+    grant_skill: GrantSkillFactory,
+    *,
+    parents: tuple[str, str] = ("skill:elder", "skill:younger"),
+    child_id: str = "skill:child",
+) -> str:
+    """A fused skill as the pipeline leaves it: the child row, and the granted job naming both parents.
+
+    The parents are gone, as after a real fusion. The child's lineage is the two ids, a root elder.
+    """
+    await grant_skill(actor, id=child_id, motif_id="dodge_then_strike", lineage=list(parents))
+    crossing = make_crossing(actor=actor)
+    session.add(
+        InventionJob(
+            actor=actor,
+            motif_id=crossing.motif_id,
+            crossing_json=crossing_to_json(crossing),
+            status=JobStatus.GRANTED,
+            parent_skill_id=parents[0],
+            second_parent_skill_id=parents[1],
+            skill_id=child_id,
+        )
+    )
+    await session.commit()
+    return child_id

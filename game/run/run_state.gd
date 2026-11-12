@@ -289,6 +289,7 @@ func _record_hostile_defeat(
 		return 0
 	print("progress: gained %d XP for defeating %s" % [gained, actor.actor_id])
 	_heal_victor(victor, arena)
+	DefeatRefund.pay(victor, arena.floor_state.floor_doc)
 	arena._sync_run_state_to_all_players()
 	arena.run_level_up._present_level_up_screens()
 	return gained
@@ -312,7 +313,10 @@ func _heal_victor(victor: Actor, arena: Arena) -> void:
 ## Puts the named resources back to full. The fields are named rather than swept
 ## because "restored" means a different set at each call site: a firepit gives
 ## will back, a level-up and a checkpoint rest deliberately do not. Stating them
-## at the call site is what keeps that difference readable.
+## at the call site is what keeps that difference readable. The `mana` flag
+## restores both the mana and the body pools together; a level-up passes
+## `false` for it, because it refunds no pool (proposal D-DEFEATPAY), so only HP
+## comes back there.
 func _restore(player: PlayerActor, hp := true, mana := true, will := false) -> void:
 	if player == null:
 		return
