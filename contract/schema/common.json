@@ -157,7 +157,11 @@
         "deficit_pct": { "type": "number", "minimum": 0, "maximum": 100 },
         "chance": { "type": "number", "minimum": 0, "maximum": 1 },
         "success": { "type": "boolean" },
-        "backlash_id": { "type": "string", "minLength": 1 }
+        "backlash_id": { "type": "string", "minLength": 1 },
+        "pool": {
+          "description": "The pool the verb was short in (RFC 0015 S1, proposal D-POOLS). Optional and never null; absent means mana, the pool every red roll was rolled against before the body pool existed.",
+          "enum": ["body", "mana"]
+        }
       },
       "required": ["deficit_pct", "chance", "success"],
       "additionalProperties": false
@@ -478,7 +482,7 @@
       ]
     },
     "target_path": {
-      "description": "Every legal Effect target. 13 verbs x 4 params + 2 resources x 2 stats (max, regen) + 1 resource x 1 stat (max) + 6 attributes = 63. A3's clamp table asserts full coverage against this enum.",
+      "description": "Every legal Effect target. 13 verbs x 4 params + 2 resources x 2 stats (max, regen) + 2 resources x 1 stat (max) + 6 attributes = 64. A3's clamp table asserts full coverage against this enum.",
       "type": "string",
       "enum": [
         "verb.dodge.cost", "verb.dodge.range", "verb.dodge.cooldown_turns", "verb.dodge.power",
@@ -494,7 +498,7 @@
         "verb.intimidate.cost", "verb.intimidate.range", "verb.intimidate.cooldown_turns", "verb.intimidate.power",
         "verb.deceive.cost", "verb.deceive.range", "verb.deceive.cooldown_turns", "verb.deceive.power",
         "verb.soothe.cost", "verb.soothe.range", "verb.soothe.cooldown_turns", "verb.soothe.power",
-        "resource.mana.max", "resource.hp.max", "resource.hp.regen", "resource.will.max",
+        "resource.mana.max", "resource.body.max", "resource.hp.max", "resource.hp.regen", "resource.will.max",
         "resource.will.regen", "attr.dex", "attr.str", "attr.wis", "attr.cha",
         "attr.con", "attr.lck"
       ]

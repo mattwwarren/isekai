@@ -208,13 +208,14 @@
       "additionalProperties": false
     },
     "vitals": {
-      "description": "What the credit engine has grown the player's pools to (D-VITALS), as bonuses over their starting numbers rather than totals -- the game owns the base, so a total would be the oracle's opinion of a number it does not hold. The three pool bonuses are named together: a vitals that reported only what moved would leave the game unable to tell a zero bonus from an unreported one. calm_bonus (D-CALM) is the one optional figure: a bonus over the base meditation depth, so absent and 0.0 both mean the base depth and never zero depth. This contract fixes neither the base depth nor the unit of the bonus.",
+      "description": "What the credit engine has grown the player's pools to (D-VITALS), as bonuses over their starting numbers rather than totals -- the game owns the base, so a total would be the oracle's opinion of a number it does not hold. The three pool bonuses are named together: a vitals that reported only what moved would leave the game unable to tell a zero bonus from an unreported one. calm_bonus (D-CALM) and body_max_bonus (D-POOLS, proposal RFC 0015) are the optional figures: calm_bonus is a bonus over the base meditation depth, so absent and 0.0 both mean the base depth and never zero depth; body_max_bonus is a bonus over the base body pool, and an absent body_max_bonus is 0. This contract fixes neither the base depth nor the unit of the bonus.",
       "type": "object",
       "properties": {
         "hp_max_bonus": { "type": "number", "minimum": 0 },
         "will_max_bonus": { "type": "number", "minimum": 0 },
         "mana_max_bonus": { "type": "number", "minimum": 0 },
-        "calm_bonus": { "type": "number", "minimum": 0 }
+        "calm_bonus": { "type": "number", "minimum": 0 },
+        "body_max_bonus": { "type": "number", "minimum": 0 }
       },
       "required": ["hp_max_bonus", "will_max_bonus", "mana_max_bonus"],
       "additionalProperties": false

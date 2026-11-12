@@ -1,0 +1,29 @@
+{
+  "_reason": "red.pool is stamina, outside the closed pool enum body | mana (RFC 0015 S1, D-POOLS)",
+  "id": "5c1a9d7e-0b42-4f18-8d63-7a0e4c2b9f43",
+  "t_ticks": 204884,
+  "actor": "player:1",
+  "verb": "strike",
+  "outcome": "success",
+  "target": "enemy:hollow-7",
+  "observers": [],
+  "ctx": {
+    "hp_pct": 44.0,
+    "mana_pct": -8.5,
+    "exhaustion": 31.0,
+    "target_kind": "hostile",
+    "target_will_pct": 100.0,
+    "distance": 48.0,
+    "enemies_in_range": 1,
+    "ms_since_last_verb": 320,
+    "last_verbs": ["strike", "dodge", "strike"],
+    "telegraph_tier": 1,
+    "floor": 4,
+    "red": {
+      "deficit_pct": 8.5,
+      "chance": 0.79,
+      "success": true,
+      "pool": "stamina"
+    }
+  }
+}

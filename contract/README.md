@@ -445,7 +445,7 @@ sets, and two placements built from them:
 
 A Motif pattern's `where` (`where_condition`) is evaluated over a recorded
 event's ctx, so it admits the event and resolution fields: thirteen, every key
-`EventCtx` has. World fields are not legal there, since a replayed event carries
+`EventCtx` has except the optional `body_pct`. World fields are not legal there, since a replayed event carries
 no world state (D-READ). An Effect `when` (`condition`, the name kept so
 `effect.json` is untouched) is evaluated before the verb resolves, so it admits
 the event and world fields, fourteen; `red` and `social_break` do not exist yet
@@ -1475,6 +1475,70 @@ build that sends `resist_applied` is installed is the same refusal. Exposure
 is confined to a development server that set the opt-in: typed skills exist
 only behind `ISEKAI_TYPED_EFFECTS`, which `validate_config` refuses by default
 and never in production.
+
+### The body pool (RFC 0015 S1)
+
+RFC 0015 (`docs/rfcs/0015-the-body-and-the-pour.md`) proposes a second pool
+beside mana. The decision text is inlined here so a reader without the RFC can
+follow it. These are proposals, not standing ids: none is in ARCHITECTURE.md
+yet.
+
+- D-POOLS (proposal, RFC 0015): every actor has a body pool and a mana pool.
+  Each of the Thirteen costs body in combat; mana pays only for infusion, a
+  fired skill's `costs.mana`, restoration and shape. Neither pool regenerates
+  in combat. A red roll is rolled against the pool the verb was short in. This
+  supersedes D-MANA's single pool.
+- D-GROWPOOL (proposal, RFC 0015): the dexterity bonus that feeds `mana_max`
+  moves to `body_max`, and mana spent in combat and survived feeds `mana_max`.
+  Both are delivered in the refresh frame's `vitals` object.
+
+Fields, all optional and never null, following the `calm_bonus` pattern:
+
+- `ctx.body_pct`, the body pool's share, negative in the red as `mana_pct` is.
+- `ctx.red.pool`, `body` or `mana`. Absent means `mana`.
+- `vitals.body_max_bonus`, a bonus over the base body pool. Absent is 0.
+- `resource.body.max`, a target that reuses mana's `max` clamp.
+
+"Absent means mana" is a reading rule for consumers of a recorded event. It is
+not applied inside conditions. `eq` and `ne` on `red` compare the whole object,
+so a recorded event whose `red` has no `pool` does not equal a condition value
+`{..., "pool": "mana"}`. A condition that must match a mana roll names
+`pool: "mana"` and matches only events that carry it.
+
+`body_pct` is deliberately not legal in a motif `where` or an effect `when` in
+S1. The game's `when` context (`verb_controller.gd`, `build_ctx`) carries no
+`body_pct` until B1, so a condition on it would silently never hold. S3 adds its
+own legal fields. The `red` condition's value gained `pool`, restating
+`ctx.red`. This is the first event-context field deliberately not legal in
+either placement, which is why the PR proposes a D-READ rewording.
+
+Deploy order, per field:
+
+- `body_pct` and `red.pool` flow game to oracle. The oracle's `EventCtx` and
+  `RedRoll` are `extra="forbid"`, so the oracle ships first, then game builds.
+  A game emitting either to an older oracle is refused, and the refusal can
+  close-loop the link.
+- `vitals.body_max_bonus` flows oracle to game. `ContractChecks.shape` rejects
+  unknown keys, so a game build carrying the validator must ship before any
+  oracle that sets it.
+- `resource.body.max` flows both ways, because the model may emit it into a
+  skill that is granted to the game. The game's schema mirror (the 64-entry
+  enum) ships before any oracle build that exposes it. This build is the first
+  exposure, because the derived schema is built from `sorted(TARGET_PATHS)`.
+- Installed older game builds. A game build without S1's validator refuses a
+  document carrying `resource.body.max`, because its enum has 63 entries. "One
+  cutover, no overlap" (lines 753-765) records what follows: the validator
+  fails the document, `OracleLink.receive_frame` logs a `push_error`, the grant
+  frame is not applied, and a build that predates `grant_report` still lets
+  the oracle count that grant as delivered, so the grant is lost. There is no
+  `hello.capabilities` gate and no oracle-side withhold of `resource.body.max`:
+  the repo is single-tenant and the game builds are the operator's own, so the
+  reader-first order (a game build with the validator ships before the oracle
+  that emits) is the control.
+- Between S1 and B1 the game's `_applies` drops a model-authored
+  `resource.body.max` effect.
+
+The enum count now reads 64.
 
 ## The strike opposition vectors (RFC 0013 A2, proposal D-OPPOSE)
 

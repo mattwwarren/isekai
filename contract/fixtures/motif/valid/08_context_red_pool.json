@@ -1,0 +1,14 @@
+{
+  "id": "motif:strike-body-red",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": {
+      "field": "red",
+      "op": "ne",
+      "value": { "deficit_pct": 8.5, "chance": 0.79, "success": true, "pool": "body" }
+    }
+  }
+}

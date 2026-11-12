@@ -1,0 +1,15 @@
+{
+  "_reason": "vitals.body_max_bonus is an explicit null; omission is the only way to say no body bonus, the way calm_bonus is absent rather than null (RFC 0015 S1, proposal D-GROWPOOL)",
+  "type": "refresh",
+  "seq": 129,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0,
+      "body_max_bonus": null
+    }
+  }
+}
