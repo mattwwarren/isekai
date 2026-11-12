@@ -78,6 +78,8 @@ class Vitals(ContractModel):
     will_max_bonus: Annotated[float, Field(ge=0)]
     mana_max_bonus: Annotated[float, Field(ge=0)]
     calm_bonus: Annotated[float, Field(ge=0)] | None = None
+    body_max_bonus: Annotated[float, Field(ge=0)] | None = None
+    """A bonus over the base body pool (D-POOLS, proposal RFC 0015); absent is 0."""
 
     @field_validator("calm_bonus", mode="before")
     @classmethod
@@ -90,6 +92,15 @@ class Vitals(ContractModel):
         """
         if value is None:
             msg = "calm_bonus must be omitted, not null: absent means the base depth (D-CALM)"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("body_max_bonus", mode="before")
+    @classmethod
+    def _body_max_bonus_is_absent_not_null(cls, value: object) -> object:
+        """The calm validator's reason, for the body bonus (RFC 0015 S1): absent is 0, never null."""
+        if value is None:
+            msg = "body_max_bonus must be omitted, not null: absent means no body bonus (D-POOLS)"
             raise ValueError(msg)
         return value
 

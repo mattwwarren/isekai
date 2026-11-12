@@ -12,6 +12,7 @@ from isekai_oracle.contract.common import (
     NonEmptyStr,
     Outcome,
     Percent,
+    RedPool,
     SocialBreakState,
     TargetKind,
     Verb,
@@ -47,6 +48,7 @@ class RedRoll(ContractModel):
     chance: Annotated[float, Field(ge=0, le=1)]
     success: bool
     backlash_id: NonEmptyStr | None = None
+    pool: RedPool | None = None
 
     @field_validator("backlash_id", mode="before")
     @classmethod
@@ -54,6 +56,15 @@ class RedRoll(ContractModel):
         """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
             msg = "backlash_id must be omitted, not null: absent means a clean success or a failure"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("pool", mode="before")
+    @classmethod
+    def _pool_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; absent means mana (RFC 0015 S1, D-POOLS)."""
+        if value is None:
+            msg = "pool must be omitted, not null: absent means mana"
             raise ValueError(msg)
         return value
 
@@ -89,6 +100,21 @@ class EventCtx(ContractModel):
     ``follow`` without spending any will at all. Optional, so every event written
     before C4 stays valid.
     """
+    body_pct: Annotated[float, Field(ge=PCT_MIN, le=PCT_MAX)] | None = None
+    """The body pool's share, as ``mana_pct`` is for mana (RFC 0015 S1, proposal D-POOLS).
+
+    Optional so every event written before the body pool stays valid. Goes
+    negative in the red, like ``mana_pct``, and is never null.
+    """
+
+    @field_validator("body_pct", mode="before")
+    @classmethod
+    def _body_pct_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix (RFC 0015 S1)."""
+        if value is None:
+            msg = "body_pct must be omitted, not null: absent means the body pool is not reported"
+            raise ValueError(msg)
+        return value
 
     @field_validator("red", mode="before")
     @classmethod

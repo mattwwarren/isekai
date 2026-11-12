@@ -109,6 +109,12 @@ class ActorKind(enum.StrEnum):
     FRIENDLY = "friendly"
 
 
+# The pool a red roll was rolled against (D-RED; proposal D-POOLS, RFC 0015). Absent on the wire means mana.
+class RedPool(enum.StrEnum):
+    BODY = "body"
+    MANA = "mana"
+
+
 class SocialBreakState(enum.StrEnum):
     """What a social verb turned a body's will into (D-SOCIAL). Not a death: a break is a decision."""
 
@@ -208,11 +214,13 @@ class ConditionOp(enum.StrEnum):
 VERB_PARAMS = ("cost", "range", "cooldown_turns", "power")
 RESOURCE_STATS_BY_RESOURCE: dict[str, tuple[str, ...]] = {
     "mana": ("max",),
+    "body": ("max",),
     "hp": ("max", "regen"),
     "will": ("max", "regen"),
 }
 """Which stats each resource actually has. Mana does not regen (D-MANA) -- it is
-restored by meditating, not by waiting -- so the resource segment of the target
+restored by meditating, not by waiting. Body, like mana, has no regen either
+(RFC 0015 S1, proposal D-POOLS), so the resource segment of the target
 path enum is no longer a clean cross product of resources and stats. Both this
 module's ``TARGET_PATHS`` and ``skills.clamps.CLAMPS`` read the same mapping, so
 the clamp table cannot drift out of step with the enum it must cover."""
@@ -390,7 +398,7 @@ and never an unknown field's own string -- both are model-authored.
 _ORDERING_OPS = frozenset({ConditionOp.LT, ConditionOp.LE, ConditionOp.GT, ConditionOp.GE})
 _LAST_VERBS_LEN = 3
 _RED_ROLL_REQUIRED = frozenset({"deficit_pct", "chance", "success"})
-_RED_ROLL_KEYS = _RED_ROLL_REQUIRED | {"backlash_id"}
+_RED_ROLL_KEYS = _RED_ROLL_REQUIRED | {"backlash_id", "pool"}
 
 
 def _is_number(value: object) -> bool:
@@ -461,6 +469,7 @@ def _is_red_roll(value: object) -> bool:
         and isinstance(value["success"], bool)
         and isinstance(backlash_id, str)
         and len(backlash_id) >= 1
+        and ("pool" not in value or _is_member(value["pool"], RedPool))
     )
 
 

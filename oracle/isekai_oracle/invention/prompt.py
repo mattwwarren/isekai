@@ -19,8 +19,8 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
-from isekai_oracle.contract.common import ATTRIBUTES, MotifKind, Outcome, Verb
-from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD, EventCtx
+from isekai_oracle.contract.common import ATTRIBUTES, WHERE_CONDITION_FIELDS, MotifKind, Outcome, Verb
+from isekai_oracle.contract.event import EVENT_DAMAGE_TYPE_FIELD
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, PERSONA_TEXT_MAX_LEN
 from isekai_oracle.contract.link_session import MAX_ACCOUNT_TEXT_LEN
 from isekai_oracle.contract.rotation import (
@@ -857,7 +857,7 @@ def motif_grammar_excerpt() -> dict[str, Any]:
                 "outcome": "an outcome, or omitted",
                 "where": '{"field": "an event context field", "op": "lt|le|gt|ge|eq|ne|in", "value": ...}',
             },
-            "fields": sorted(EventCtx.model_fields),
+            "fields": sorted(WHERE_CONDITION_FIELDS),
         },
         MotifKind.FREQUENCY.value: {
             "means": "one verb, used this many times inside a span",
