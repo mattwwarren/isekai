@@ -27,7 +27,7 @@ from isekai_oracle.tests.integration.support.invention import (
 )
 from isekai_oracle.tests.integration.support.link_frames import link_logs
 from isekai_oracle.tests.integration.support.link_socket import link_app, open_link
-from isekai_oracle.tests.integration.support.offers import impatient
+from isekai_oracle.tests.integration.support.offers import impatient, no_model
 from isekai_oracle.tests.integration.support.runs import run_logs
 from isekai_oracle.tests.integration.support.skills import grant_skill, mined_motif_row
 from isekai_oracle.tests.integration.support.statements import (
@@ -50,6 +50,7 @@ __all__ = [
     "link_logs",
     "mined_motif_row",
     "no_backoff",
+    "no_model",
     "open_link",
     "org_a_with_user_a",
     "org_b_with_membership",
