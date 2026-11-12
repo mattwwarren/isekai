@@ -35,6 +35,9 @@ from isekai_oracle.contract.common import (
     CONDITION_VALUE_TYPE,
     CONDITION_WORLD_FIELD_IN_WHERE,
     EVENT_CONDITION_FIELDS,
+    EVENT_CTX_FALLBACK_FIELD,
+    EVENT_CTX_INFUSED_TYPE_FIELD,
+    EVENT_CTX_STREAK_FIELD,
     RESOLUTION_CONDITION_FIELDS,
     WHEN_CONDITION_FIELDS,
     WHERE_CONDITION_FIELDS,
@@ -67,7 +70,7 @@ NUMBER_FIELDS = (
     "telegraph_tier",
     "floor",
     "opponents_in_reach",
-    "streak",
+    EVENT_CTX_STREAK_FIELD,
 )
 ORDERED_FIELDS = (*NUMBER_FIELDS, "target_will_pct")
 ORDERING_OPS = ("lt", "le", "gt", "ge")
@@ -84,7 +87,7 @@ EQUALITY_VALUES: dict[str, JsonValue] = {
     "red": RED_ROLL,
     "terrain": "heat",
     "last_damage_type": "shock",
-    "infused_type": "heat",
+    EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
 }
 """One legal ``eq``/``ne`` value per field; ``in`` wraps it in a list."""
 
@@ -170,7 +173,7 @@ class TestTheEnumMirrorsTheSchema:
         # body_pct (RFC 0015 S1, R4) is deliberately not legal in a where: the
         # game's when context carries no body_pct until B1. fallback (RFC 0015
         # S3, R5) is a ctx field but no condition field at all.
-        assert set(EventCtx.model_fields) - {"body_pct", "fallback"} == WHERE_CONDITION_FIELDS
+        assert set(EventCtx.model_fields) - {"body_pct", EVENT_CTX_FALLBACK_FIELD} == WHERE_CONDITION_FIELDS
 
     def test_body_pct_is_in_no_condition_set(self) -> None:
         assert "body_pct" not in WHERE_CONDITION_FIELDS
@@ -178,10 +181,10 @@ class TestTheEnumMirrorsTheSchema:
         assert "body_pct" not in EVENT_CONDITION_FIELDS
 
     def test_fallback_is_in_no_condition_set(self) -> None:
-        assert "fallback" not in WHERE_CONDITION_FIELDS
-        assert "fallback" not in WHEN_CONDITION_FIELDS
-        assert "fallback" not in EVENT_CONDITION_FIELDS
-        assert "fallback" not in RESOLUTION_CONDITION_FIELDS
+        assert EVENT_CTX_FALLBACK_FIELD not in WHERE_CONDITION_FIELDS
+        assert EVENT_CTX_FALLBACK_FIELD not in WHEN_CONDITION_FIELDS
+        assert EVENT_CTX_FALLBACK_FIELD not in EVENT_CONDITION_FIELDS
+        assert EVENT_CTX_FALLBACK_FIELD not in RESOLUTION_CONDITION_FIELDS
 
     def test_the_event_set_is_the_required_event_context_fields(self) -> None:
         required = {name for name, field in EventCtx.model_fields.items() if field.is_required()}
@@ -410,7 +413,17 @@ class TestAPercentThreshold:
             assert check.pydantic_valid is False, f"{doc_type}: {check.detail}"
 
 
-UNKNOWN_FIELDS = ["mood", "attr.dex", "dex", "", "verb", "outcome", "actor_turn", "damage_type", "fallback"]
+UNKNOWN_FIELDS = [
+    "mood",
+    "attr.dex",
+    "dex",
+    "",
+    "verb",
+    "outcome",
+    "actor_turn",
+    "damage_type",
+    EVENT_CTX_FALLBACK_FIELD,
+]
 
 
 @pytest.mark.parametrize("field", UNKNOWN_FIELDS)
@@ -553,8 +566,7 @@ def test_a_resolution_where_evaluates_over_what_the_evaluator_is_handed() -> Non
     ctx = make_ctx(
         social_break="yield",
         red={"deficit_pct": 10, "chance": 0.5, "success": True},
-        infused_type="heat",
-        streak=1,
+        **{EVENT_CTX_INFUSED_TYPE_FIELD: "heat", EVENT_CTX_STREAK_FIELD: 1},
     )
 
     assert set(ctx.model_dump(mode="json")) == WHERE_CONDITION_FIELDS

@@ -7,6 +7,9 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 
 from isekai_oracle.contract.common import (
+    EVENT_CTX_FALLBACK_FIELD,
+    EVENT_CTX_INFUSED_TYPE_FIELD,
+    EVENT_CTX_STREAK_FIELD,
     ContractModel,
     DamageType,
     NonEmptyStr,
@@ -130,16 +133,16 @@ class EventCtx(ContractModel):
     Optional and never null.
     """
 
-    @field_validator("infused_type", mode="before")
+    @field_validator(EVENT_CTX_INFUSED_TYPE_FIELD, mode="before")
     @classmethod
     def _infused_type_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch; omitted is the only uninfused form (RFC 0015 S3)."""
         if value is None:
-            msg = "infused_type must be omitted, not null: absent means the verb was not infused"
+            msg = f"{EVENT_CTX_INFUSED_TYPE_FIELD} must be omitted, not null: absent means the verb was not infused"
             raise ValueError(msg)
         return value
 
-    @field_validator("fallback", mode="before")
+    @field_validator(EVENT_CTX_FALLBACK_FIELD, mode="before")
     @classmethod
     def _fallback_is_true_or_absent(cls, value: object) -> object:
         """``const true`` (RFC 0015 S3).
@@ -148,19 +151,19 @@ class EventCtx(ContractModel):
         cannot apply to a Literal, so the predicate is ``value is True``.
         """
         if value is None:
-            msg = "fallback must be omitted, not null: absent means the fallback pool did not pay"
+            msg = f"{EVENT_CTX_FALLBACK_FIELD} must be omitted, not null: absent means the fallback pool did not pay"
             raise ValueError(msg)
         if value is not True:
-            msg = "fallback must be true when present: absent means the fallback pool did not pay"
+            msg = f"{EVENT_CTX_FALLBACK_FIELD} must be true when present: absent means the fallback pool did not pay"
             raise ValueError(msg)
         return value
 
-    @field_validator("streak", mode="before")
+    @field_validator(EVENT_CTX_STREAK_FIELD, mode="before")
     @classmethod
     def _streak_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch; omitted is the only unstamped form (RFC 0015 S3)."""
         if value is None:
-            msg = "streak must be omitted, not null: absent means no streak was stamped"
+            msg = f"{EVENT_CTX_STREAK_FIELD} must be omitted, not null: absent means no streak was stamped"
             raise ValueError(msg)
         return value
 

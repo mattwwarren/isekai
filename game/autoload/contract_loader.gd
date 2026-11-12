@@ -330,7 +330,14 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 		"telegraph_tier",
 		"floor",
 	]
-	var optional := ["social_break", "red", "body_pct", "infused_type", "fallback", "streak"]
+	var optional := [
+		"social_break",
+		"red",
+		"body_pct",
+		ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD,
+		ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD,
+		ContractConditionChecks.EVENT_CTX_STREAK_FIELD,
+	]
 	if not ContractChecks.shape(ctx, required, optional, where, errors):
 		return
 	# Optional and nullable: only the event that actually broke a will carries
@@ -363,10 +370,13 @@ func _validate_event_ctx(ctx: Variant, where: String, errors: Array) -> void:
 ## non-negative integer with no cap. The integer check accepts a whole-valued
 ## float such as 5.0, where the oracle is strict, so a stamper writes an int.
 func _validate_event_ctx_resolution_extras(ctx: Dictionary, where: String, errors: Array) -> void:
-	ContractChecks.enum_value(ctx, "infused_type", _damage_types, where, errors)
-	if ctx.has("fallback") and not (typeof(ctx["fallback"]) == TYPE_BOOL and ctx["fallback"]):
-		errors.append("%s.fallback: expected true or absent" % where)
-	ContractChecks.integer(ctx, "streak", 0.0, where, errors)
+	var infused_type := ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD
+	var fallback := ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD
+	var streak := ContractConditionChecks.EVENT_CTX_STREAK_FIELD
+	ContractChecks.enum_value(ctx, infused_type, _damage_types, where, errors)
+	if ctx.has(fallback) and not (typeof(ctx[fallback]) == TYPE_BOOL and ctx[fallback]):
+		errors.append("%s.%s: expected true or absent" % [where, fallback])
+	ContractChecks.integer(ctx, streak, 0.0, where, errors)
 
 
 ## The roll a spend into the red bought (D-RED), absent whenever the pool covered

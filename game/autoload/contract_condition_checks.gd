@@ -28,6 +28,11 @@ const KIND_LAST_VERBS := "last_verbs"
 const KIND_SOCIAL_BREAK := "social_break"
 const KIND_RED_ROLL := "red_roll"
 const KIND_DAMAGE_TYPE := "damage_type"
+## EventCtx keys introduced by RFC 0015 S3. Keep validation tables and the
+## event loader on the same wire identifiers.
+const EVENT_CTX_INFUSED_TYPE_FIELD := "infused_type"
+const EVENT_CTX_FALLBACK_FIELD := "fallback"
+const EVENT_CTX_STREAK_FIELD := "streak"
 ## The smallest non-zero threshold on `hp_pct` (D-PCT, RFC 0013 S3): a
 ## threshold is exactly 0 or at least this, with no upper bound. Restates
 ## common.json's `hp_pct_threshold` and the oracle's `PERCENT_THRESHOLD_MIN`.
@@ -65,8 +70,9 @@ const FIELD_RULES := {
 	{"placements": [PLACEMENT_WHERE, PLACEMENT_WHEN], "kind": KIND_WILL_PCT, "ordered": true},
 	"red": {"placements": [PLACEMENT_WHERE], "kind": KIND_RED_ROLL, "ordered": false},
 	"social_break": {"placements": [PLACEMENT_WHERE], "kind": KIND_SOCIAL_BREAK, "ordered": false},
-	"infused_type": {"placements": [PLACEMENT_WHERE], "kind": KIND_DAMAGE_TYPE, "ordered": false},
-	"streak": {"placements": [PLACEMENT_WHERE], "kind": KIND_NUMBER, "ordered": true},
+	EVENT_CTX_INFUSED_TYPE_FIELD:
+	{"placements": [PLACEMENT_WHERE], "kind": KIND_DAMAGE_TYPE, "ordered": false},
+	EVENT_CTX_STREAK_FIELD: {"placements": [PLACEMENT_WHERE], "kind": KIND_NUMBER, "ordered": true},
 	"terrain": {"placements": [PLACEMENT_WHEN], "kind": KIND_DAMAGE_TYPE, "ordered": false},
 	"last_damage_type":
 	{"placements": [PLACEMENT_WHEN], "kind": KIND_DAMAGE_TYPE, "ordered": false},

@@ -31,8 +31,8 @@ const MATCHING := {
 	"target_will_pct": null,
 	"red": RED_ROLL,
 	"social_break": "yield",
-	"infused_type": "heat",
-	"streak": 2,
+	ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
+	ContractConditionChecks.EVENT_CTX_STREAK_FIELD: 2,
 	"terrain": "heat",
 	"last_damage_type": "shock",
 	"opponents_in_reach": 2,
@@ -52,8 +52,8 @@ const MISMATCHING := {
 	"target_will_pct": 150,
 	"red": {"deficit_pct": 12.5, "chance": 0.4},
 	"social_break": "shatter",
-	"infused_type": "magic",
-	"streak": "two",
+	ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD: "magic",
+	ContractConditionChecks.EVENT_CTX_STREAK_FIELD: "two",
 	"terrain": "magic",
 	"last_damage_type": null,
 	"opponents_in_reach": true,
@@ -97,8 +97,16 @@ func test_the_field_tables_mirror_the_schema_enums() -> void:
 ## The `where` set is every key an event's ctx can carry once the verb has
 ## resolved, which is why a `where` on a resolution field works today.
 func test_the_where_fields_are_every_resolved_ctx_key() -> void:
-	var ctx := TestSupport.make_ctx(
-		{"red": RED_ROLL, "social_break": "yield", "infused_type": "heat", "streak": 2}
+	var ctx := (
+		TestSupport
+		. make_ctx(
+			{
+				"red": RED_ROLL,
+				"social_break": "yield",
+				ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD: "heat",
+				ContractConditionChecks.EVENT_CTX_STREAK_FIELD: 2,
+			}
+		)
 	)
 	assert_array(ctx.keys()).contains_exactly_in_any_order(
 		ContractConditionChecks.event_fields() + ContractConditionChecks.resolution_fields()
@@ -132,7 +140,15 @@ func test_a_mismatching_value_is_refused_per_field() -> void:
 
 func test_an_unknown_field_has_its_own_message() -> void:
 	for field: Variant in [
-		"mood", "attr.dex", "dex", "", "verb", "outcome", "actor_turn", "fallback", 3
+		"mood",
+		"attr.dex",
+		"dex",
+		"",
+		"verb",
+		"outcome",
+		"actor_turn",
+		ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD,
+		3,
 	]:
 		var leaf := ContractFixtures.leaf(field, "eq", 1)
 		(
@@ -436,18 +452,21 @@ func _legal_verdicts(field: String, leaf: Dictionary) -> Array:
 
 
 func test_infused_type_eq_null_is_refused() -> void:
-	var leaf := ContractFixtures.leaf("infused_type", "eq", null)
+	var leaf := ContractFixtures.leaf(
+		ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD, "eq", null
+	)
 	(
 		assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
 		. is_equal(
 			[
 				(
-					"%s.value: expected %s for infused_type"
+					"%s.value: expected %s for %s"
 					% [
 						MOTIF_WHERE,
 						ContractConditionChecks.KIND_LABELS[
 							ContractConditionChecks.KIND_DAMAGE_TYPE
-						]
+						],
+						ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD,
 					]
 				)
 			]
@@ -457,7 +476,7 @@ func test_infused_type_eq_null_is_refused() -> void:
 
 func test_streak_is_ordered_under_where() -> void:
 	for op: String in NUMBER_OPS:
-		var leaf := ContractFixtures.leaf("streak", op, 2)
+		var leaf := ContractFixtures.leaf(ContractConditionChecks.EVENT_CTX_STREAK_FIELD, op, 2)
 		(
 			assert_array(ContractLoader.validate("motif", ContractFixtures.motif_with_where(leaf)))
 			. override_failure_message(op)
@@ -466,7 +485,10 @@ func test_streak_is_ordered_under_where() -> void:
 
 
 func test_infused_type_and_streak_are_refused_under_when() -> void:
-	for field: String in ["infused_type", "streak"]:
+	for field: String in [
+		ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD,
+		ContractConditionChecks.EVENT_CTX_STREAK_FIELD,
+	]:
 		var leaf := ContractFixtures.leaf(field, "eq", MATCHING[field])
 		(
 			assert_array(

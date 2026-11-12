@@ -345,7 +345,16 @@ EVENT_CONDITION_FIELDS: frozenset[str] = frozenset(
 Legal in a motif's ``where`` and an effect's ``when``. Mirrors
 ``common.json#/$defs/event_condition_field``.
 """
-RESOLUTION_CONDITION_FIELDS: frozenset[str] = frozenset({"red", "social_break", "infused_type", "streak"})
+EVENT_CTX_INFUSED_TYPE_FIELD = "infused_type"
+"""The ``EventCtx`` key for the authority's infusion damage type (RFC 0015 S3)."""
+EVENT_CTX_FALLBACK_FIELD = "fallback"
+"""The ``EventCtx`` key marking payment from the fallback pool (RFC 0015 S3)."""
+EVENT_CTX_STREAK_FIELD = "streak"
+"""The ``EventCtx`` key for consecutive prior same-verb decisions (RFC 0015 S3)."""
+
+RESOLUTION_CONDITION_FIELDS: frozenset[str] = frozenset(
+    {"red", "social_break", EVENT_CTX_INFUSED_TYPE_FIELD, EVENT_CTX_STREAK_FIELD}
+)
 """Populated only once the verb resolves, so legal in a motif's ``where`` only.
 
 An effect's ``when`` is evaluated before resolution, where none of them
@@ -508,7 +517,7 @@ _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
             "telegraph_tier",
             "floor",
             "opponents_in_reach",
-            "streak",
+            EVENT_CTX_STREAK_FIELD,
         ),
         _NUMBER,
     ),
@@ -517,7 +526,7 @@ _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
     "target_will_pct": _FieldRule(holds=_is_will_pct, ordered=True),
     "social_break": _FieldRule(holds=_is_social_break),
     "red": _FieldRule(holds=_is_red_roll),
-    "infused_type": _FieldRule(holds=_is_damage_type),
+    EVENT_CTX_INFUSED_TYPE_FIELD: _FieldRule(holds=_is_damage_type),
     "terrain": _FieldRule(holds=_is_damage_type),
     "last_damage_type": _FieldRule(holds=_is_damage_type),
 }

@@ -17,14 +17,19 @@ import pytest
 from pydantic import ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.common import (
+    EVENT_CTX_FALLBACK_FIELD,
+    EVENT_CTX_INFUSED_TYPE_FIELD,
+    EVENT_CTX_STREAK_FIELD,
+    DamageType,
+)
 from isekai_oracle.contract.event import Event
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
-NEW_FIELDS = ("infused_type", "fallback", "streak")
+NEW_FIELDS = (EVENT_CTX_INFUSED_TYPE_FIELD, EVENT_CTX_FALLBACK_FIELD, EVENT_CTX_STREAK_FIELD)
 
 VALID_FIXTURES = (
     "16_infused_type_strike.json",
@@ -55,11 +60,11 @@ def test_each_field_is_optional_and_not_required(field: str) -> None:
 def test_the_schema_pins_streak_as_a_non_negative_integer_and_fallback_as_const_true() -> None:
     properties = validate.load_schema("event")["$defs"]["event_ctx"]["properties"]
 
-    assert properties["streak"]["type"] == "integer"
-    assert properties["streak"]["minimum"] == 0
-    assert "maximum" not in properties["streak"]
-    assert properties["fallback"]["const"] is True
-    assert properties["infused_type"]["$ref"] == "common.json#/$defs/damage_type"
+    assert properties[EVENT_CTX_STREAK_FIELD]["type"] == "integer"
+    assert properties[EVENT_CTX_STREAK_FIELD]["minimum"] == 0
+    assert "maximum" not in properties[EVENT_CTX_STREAK_FIELD]
+    assert properties[EVENT_CTX_FALLBACK_FIELD]["const"] is True
+    assert properties[EVENT_CTX_INFUSED_TYPE_FIELD]["$ref"] == "common.json#/$defs/damage_type"
 
 
 @pytest.mark.parametrize("field", NEW_FIELDS)
@@ -69,22 +74,22 @@ def test_a_null_is_refused_as_absent_not_null(field: str) -> None:
 
 
 def test_fallback_accepts_true() -> None:
-    assert make_ctx(fallback=True).fallback is True
+    assert make_ctx(**{EVENT_CTX_FALLBACK_FIELD: True}).fallback is True
 
 
 @pytest.mark.parametrize("value", [False, 1, "true", 0])
 def test_fallback_refuses_anything_but_true(value: object) -> None:
     with pytest.raises(ValidationError, match="fallback must be true"):
-        make_ctx(fallback=value)
+        make_ctx(**{EVENT_CTX_FALLBACK_FIELD: value})
 
 
 @pytest.mark.parametrize("value", [0, 5, 6, 1000])
 def test_streak_accepts_any_non_negative_integer_uncapped(value: int) -> None:
-    assert make_ctx(streak=value).streak == value
+    assert make_ctx(**{EVENT_CTX_STREAK_FIELD: value}).streak == value
 
 
 def test_streak_six_still_stamps_six() -> None:
-    dumped = make_ctx(streak=6).model_dump(mode="json")
+    dumped = make_ctx(**{EVENT_CTX_STREAK_FIELD: 6}).model_dump(mode="json")
 
     assert dumped["streak"] == 6
 
@@ -92,23 +97,23 @@ def test_streak_six_still_stamps_six() -> None:
 @pytest.mark.parametrize("value", [-1, 1.5, True, 1.0, "1"])
 def test_streak_refuses_a_negative_a_fraction_a_bool_a_float_and_a_string(value: object) -> None:
     with pytest.raises(ValidationError):
-        make_ctx(streak=value)
+        make_ctx(**{EVENT_CTX_STREAK_FIELD: value})
 
 
 @pytest.mark.parametrize("damage_type", list(DamageType))
 def test_infused_type_accepts_every_damage_type(damage_type: DamageType) -> None:
-    assert make_ctx(infused_type=damage_type.value).infused_type == damage_type
+    assert make_ctx(**{EVENT_CTX_INFUSED_TYPE_FIELD: damage_type.value}).infused_type == damage_type
 
 
 def test_infused_type_accepts_dark_and_light() -> None:
-    assert make_ctx(infused_type="dark").infused_type == DamageType("dark")
-    assert make_ctx(infused_type="light").infused_type == DamageType("light")
+    assert make_ctx(**{EVENT_CTX_INFUSED_TYPE_FIELD: "dark"}).infused_type == DamageType("dark")
+    assert make_ctx(**{EVENT_CTX_INFUSED_TYPE_FIELD: "light"}).infused_type == DamageType("light")
 
 
 @pytest.mark.parametrize("value", ["magic", "", "Heat"])
 def test_infused_type_refuses_an_unknown_damage_type(value: str) -> None:
     with pytest.raises(ValidationError):
-        make_ctx(infused_type=value)
+        make_ctx(**{EVENT_CTX_INFUSED_TYPE_FIELD: value})
 
 
 def test_an_event_without_the_fields_dumps_without_the_keys() -> None:

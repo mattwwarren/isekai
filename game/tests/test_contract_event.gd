@@ -112,25 +112,25 @@ func test_the_infusion_fallback_streak_fixtures_breaking_their_grammar_are_rejec
 
 func test_a_negative_streak_mutation_is_rejected() -> void:
 	var doc := _red_success_doc()
-	doc["ctx"]["streak"] = -1
+	doc["ctx"][ContractConditionChecks.EVENT_CTX_STREAK_FIELD] = -1
 	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
 
 
 func test_a_string_streak_mutation_is_rejected() -> void:
 	var doc := _red_success_doc()
-	doc["ctx"]["streak"] = "1"
+	doc["ctx"][ContractConditionChecks.EVENT_CTX_STREAK_FIELD] = "1"
 	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
 
 
 func test_a_null_infused_type_mutation_is_rejected() -> void:
 	var doc := _red_success_doc()
-	doc["ctx"]["infused_type"] = null
+	doc["ctx"][ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD] = null
 	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
 
 
 func test_a_false_fallback_mutation_is_rejected() -> void:
 	var doc := _red_success_doc()
-	doc["ctx"]["fallback"] = false
+	doc["ctx"][ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD] = false
 	assert_array(ContractLoader.validate("event", doc)).is_not_empty()
 
 
@@ -139,9 +139,9 @@ func test_a_false_fallback_mutation_is_rejected() -> void:
 ## the B4 stamper must write an int.
 func test_a_doc_carrying_all_three_is_accepted() -> void:
 	var doc := _red_success_doc()
-	doc["ctx"]["infused_type"] = "heat"
-	doc["ctx"]["fallback"] = true
-	doc["ctx"]["streak"] = 3
+	doc["ctx"][ContractConditionChecks.EVENT_CTX_INFUSED_TYPE_FIELD] = "heat"
+	doc["ctx"][ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD] = true
+	doc["ctx"][ContractConditionChecks.EVENT_CTX_STREAK_FIELD] = 3
 	assert_array(ContractLoader.validate("event", doc)).is_empty()
 
 
