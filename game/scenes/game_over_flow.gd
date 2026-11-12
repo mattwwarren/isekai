@@ -133,6 +133,8 @@ func _sweep_downed_without_downer() -> void:
 
 
 func _downer_is_gone(arena: Arena, player: PlayerActor) -> bool:
+	if player.downed_by.is_empty() or player.downed_by == player.actor_id:
+		return true
 	var downer := arena.actor_for_id(player.downed_by)
 	if downer == null:
 		return true

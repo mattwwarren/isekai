@@ -133,6 +133,16 @@ func test_aggress_with_no_downer_named_is_refused_for_every_payer() -> void:
 	_assert_refused_for_every_payer("")
 
 
+func test_a_self_bleed_with_only_aggress_payable_dies_at_the_downing() -> void:
+	_only_aggress_payable_params(_player.downed_panel_params)
+	_player.hp_max = RunState.SCAR_FLOOR_HP
+	_player.take_damage(_KILLING_BLOW, _player.actor_id)
+
+	assert_bool(_player.is_dead).is_true()
+	assert_bool(_player.is_downed).is_false()
+	assert_array(_panel_frames).is_empty()
+
+
 func test_aggress_against_a_self_bleed_is_refused_for_every_payer() -> void:
 	_assert_refused_for_every_payer(_player.actor_id)
 
