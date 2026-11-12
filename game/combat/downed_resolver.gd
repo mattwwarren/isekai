@@ -217,6 +217,19 @@ static func rolls_hijack(rng: RandomNumberGenerator, params: DownedPanelParams) 
 	return rng.randf() < hijack_chance_for(params)
 
 
+## The death-stand roll after a landed aggress kills the body's downer
+## (D-STAND, RFC 0015). Caller owns the RNG, this owns the odds. A ceiling spent
+## to zero cannot stand, the same rule `ends_downed` applies to struggle.
+static func rolls_aggress_stand(rng: RandomNumberGenerator, params: DownedPanelParams) -> bool:
+	return rng.randf() < params.aggress_stand_chance
+
+
+## The HP a body stood up by an aggress kill gets: `share` of the ceiling it
+## has now, capped at that ceiling (D-STAND, RFC 0015). Zero means no stand.
+static func aggress_stand_hp_for(hp_max: float, params: DownedPanelParams) -> float:
+	return minf(hp_max, hp_max * params.aggress_stand_share)
+
+
 ## The odds `option` lands. Call out is never rolled — its landing is the
 ## caller's own `ember_paid` decision, not a chance (D-EMBER). Struggle alone
 ## is ratcheted by `downing_ordinal` (D-RATCHET, RFC 0007 B4).

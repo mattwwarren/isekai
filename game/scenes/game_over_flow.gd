@@ -230,6 +230,33 @@ func _hijack_attention_target(player: PlayerActor, state: String) -> void:
 			player.set_attention(null)
 
 
+## A landed aggress killed its downer (D-STAND, RFC 0015). A player downer is
+## downed by `take_damage`, not killed, so it pays no XP and is not a kill.
+static func _aggress_killed(downer: Actor) -> bool:
+	return not downer is PlayerActor and downer.hp <= 0.0
+
+
+## The death-stand roll after a landed aggress kill (D-STAND, RFC 0015). Keyed
+## apart from `_downed_rng`: `_downed_panel_attempts` has already advanced by
+## the time this runs, so `aggress_stand|N` is read after the `downed|N` key
+## that `request_downed_action` reads before the increment (`turn_based_combat.gd`),
+## and the two streams stay distinct. A miss, or a stand that would leave no HP
+## (zero share or a spent ceiling), draws nothing and leaves the body downed.
+## The stand overrides the kill's full heal (D-HEAL) with the share of the
+## ceiling (D-STAND). Records no downing and reads no clock (D-RATCHET, D-WALL).
+func _stand_after_aggress_kill(player: PlayerActor) -> void:
+	var stand_hp := DownedResolver.aggress_stand_hp_for(player.hp_max, player.downed_panel_params)
+	if stand_hp <= 0.0:
+		return
+	var key := "%s|aggress_stand|%d" % [player.actor_id, player._downed_panel_attempts]
+	var rng := _arena().run_state.rng_for(key)
+	if not DownedResolver.rolls_aggress_stand(rng, player.downed_panel_params):
+		return
+	player.is_downed = false
+	player.downed_by = ""
+	player.hp = stand_hp
+
+
 ## What a landed downed panel option does to the world, for
 ## `TurnBasedCombat.request_downed_action`. A failure spends and does nothing
 ## else; a landed call out stands the body up the same way struggle does,
@@ -251,6 +278,8 @@ func _apply_downed_outcome(player: PlayerActor, option: String, result: Dictiona
 				# Aggress is a panel option, not one of the thirteen verbs (D-VERBS),
 				# so a kill by it reports `strike` (RFC 0013 B2).
 				downer.take_damage(params.aggress_damage, player.actor_id, VerbParams.STRIKE)
+				if _aggress_killed(downer):
+					_stand_after_aggress_kill(player)
 		DownedResolver.ESCAPE:
 			# Disengages only this body (D-ORDER): the fight ends only if nobody
 			# else is still queued in it, and escaping spends nobody else's turn.

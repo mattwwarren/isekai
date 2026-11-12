@@ -53,6 +53,16 @@ extends Resource
 ## hardening.
 @export var aggress_damage: float = 10.0
 
+## The odds a landed aggress that kills the body's downer stands the body back
+## up (D-STAND, RFC 0015). A miss leaves it downed with the kill's heal. Tune at
+## hardening.
+@export var aggress_stand_chance: float = 0.35
+
+## The share of the ceiling left (`hp_max`, after the aggress payment) that a
+## body stood up by a landed aggress kill gets back (D-STAND, RFC 0015). Tune at
+## hardening.
+@export var aggress_stand_share: float = 0.25
+
 ## D-RATCHET (RFC 0007 B4): the downing ordinal (counting from 1) at which the
 ## ratchet starts lowering struggle_chance. Downings before this one struggle
 ## at the unmodified struggle_chance. Tune at hardening.
