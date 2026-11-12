@@ -224,6 +224,9 @@ func test_a_scar_keeps_a_body_with_no_downer_downed() -> void:
 func test_an_aggress_that_kills_the_downer_ends_a_body_with_nothing_else_to_pay() -> void:
 	var params := _only_aggress_payable_params(_player.downed_panel_params)
 	params.aggress_chance = 1.0
+	# Pinned so the default stand odds (D-STAND) cannot stand the body here: this
+	# case asserts the body dies once nothing else is payable.
+	params.aggress_stand_chance = 0.0
 	var downer := _add_downer()
 	downer.hp = 1.0
 	_player.hp_max = RunState.SCAR_FLOOR_HP

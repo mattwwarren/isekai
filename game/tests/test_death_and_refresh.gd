@@ -182,20 +182,51 @@ func test_a_killing_strikes_death_frame_is_sequenced_before_its_strike_event() -
 ## kills a hostile from the floor (`GameOverFlow._apply_downed_outcome`). The
 ## hostile dies inside that resolution, so its defeat is credited and the heal
 ## applied while the victor is still downed — and nothing in that path breaks.
-func test_a_downed_players_aggress_kills_its_downer_at_the_blow() -> void:
+func test_a_downed_players_aggress_kill_leaves_it_downed_when_the_stand_roll_misses() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:aggress"))
 	_arena.actors.add_child(player, true)
 	player.global_position = Vector2.ZERO
-	var enemy: EnemySquare = auto_free(
-		TestSupport.add_enemy_to_arena(_arena, "enemy:downer", Vector2(30.0, 0.0))
-	)
-	player.downed_panel_params.aggress_chance = 1.0
-	TestSupport.down_player(self, player, TestSupport.ROOMY_CEILING, enemy.actor_id)
-	enemy.hp = 1.0
+	var enemy := TestSupport.down_beside_one_hp_downer(self, _arena, player, "enemy:downer", 0.0)
 	var experience_before := _arena.run_state.experience
+	var downing_before := _arena.run_state.downing_count(player.actor_id)
 
 	_arena.turn_controller.request_downed_action(player.actor_id, "aggress")
 
+	_assert_kill_credited(enemy, experience_before, player)
+	assert_bool(player.is_downed).is_true()
+	assert_str(player.downed_by).is_equal("enemy:downer")
+	# The kill's heal stands on a miss: full ceiling (KILL_HEAL_FRACTION 1.0).
+	assert_float(player.hp).is_equal(player.hp_max)
+	assert_bool(player.is_dead).is_false()
+	# D-RATCHET: a stand-up never records a downing.
+	assert_int(_arena.run_state.downing_count(player.actor_id)).is_equal(downing_before)
+
+
+func test_a_downed_players_aggress_kill_stands_the_body_when_the_stand_roll_lands() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:aggress"))
+	_arena.actors.add_child(player, true)
+	player.global_position = Vector2.ZERO
+	var enemy := TestSupport.down_beside_one_hp_downer(self, _arena, player, "enemy:downer", 1.0)
+	var experience_before := _arena.run_state.experience
+	var downing_before := _arena.run_state.downing_count(player.actor_id)
+
+	_arena.turn_controller.request_downed_action(player.actor_id, "aggress")
+
+	_assert_kill_credited(enemy, experience_before, player)
+	assert_bool(player.is_downed).is_false()
+	assert_str(player.downed_by).is_equal("")
+	# The share multiplies the ceiling after the aggress payment (D-STAND).
+	var share := player.downed_panel_params.aggress_stand_share
+	assert_float(player.hp).is_equal_approx(share * player.hp_max, 0.001)
+	assert_bool(player.is_dead).is_false()
+	assert_bool(player.is_targetable()).is_true()
+	assert_int(_arena.run_state.downing_count(player.actor_id)).is_equal(downing_before)
+
+
+## What both aggress-kill cases assert about the kill itself: the hostile died at
+## the blow, paid XP, and was reported once, named for the downed body that
+## landed it. Aggress is a panel option, not a verb, so it reports `strike`.
+func _assert_kill_credited(enemy: Actor, experience_before: int, player: PlayerActor) -> void:
 	assert_float(enemy.hp).is_equal(0.0)
 	assert_bool(enemy.is_downed).is_false()
 	(
@@ -208,15 +239,6 @@ func test_a_downed_players_aggress_kills_its_downer_at_the_blow() -> void:
 		. override_failure_message("the aggress kill paid no XP")
 		. is_greater(experience_before)
 	)
-	(
-		assert_float(player.hp)
-		. override_failure_message("the aggress kill did not heal its downed author")
-		. is_greater(0.0)
-	)
-	assert_bool(player.is_downed).is_true()
-	assert_bool(player.is_dead).is_false()
-	# B2 (#799): the hostile's death is reported, named for the downed body that
-	# landed it; aggress is a panel option, not a verb, so it reports `strike`.
 	assert_int(_deaths.size()).is_equal(1)
 	if _deaths.size() != 1:
 		return
