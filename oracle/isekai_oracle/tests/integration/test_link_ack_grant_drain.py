@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
+from isekai_oracle.contract.link_capability import CAPABILITY_OFFER_ENTRIES
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.services import link_service, offer_service
@@ -84,7 +85,7 @@ async def _owed_ids(session: AsyncSession, actor: str) -> list[str]:
 
 async def _hello_and_settle(socket: LinkSocket, actor: str, offer_id: str, entries: link_service.OfferEntries) -> None:
     """Hello the actor declaring ``offer_entries``, settle its own grants, and get one ready offer out."""
-    await reply_to(socket, hello_frame(1, actors=[actor], capabilities=["offer_entries"]), 2)
+    await reply_to(socket, hello_frame(1, actors=[actor], capabilities=[CAPABILITY_OFFER_ENTRIES]), 2)
     link_service.mark_offer_ready(offer_id, [], actor=actor, exhausted=False, entries=entries)
     await reply_to(socket, _ack(3, socket.last_received_seq), 4)
 
@@ -234,7 +235,7 @@ class TestPollAckDrainsTheOwedGrant:
     ) -> None:
         async with open_link() as socket:
             assert await socket.accepted()
-            await reply_to(socket, hello_frame(1, actors=[actor], capabilities=["offer_entries"]), 2)
+            await reply_to(socket, hello_frame(1, actors=[actor], capabilities=[CAPABILITY_OFFER_ENTRIES]), 2)
 
             # Created after hello, so the grant is owed at the ack rather than resent by the hello.
             await grant_skill(actor, id=OWED_SKILL_ID)
