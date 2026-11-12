@@ -1085,7 +1085,7 @@ actor each change nothing and are logged at INFO (`link_grant_report_ignored`).
 The cap. A grant that stays owed for a failure (`motif_stripped`,
 `motif_unresolved`, `refused`, or `unreported`, a capable game's grant with no
 report) is tracked per `(actor, skill_id)` and resent at `hello`, never on an
-event or pick reply. The cap bounds hello dispatches to a connection that hosts
+event, a pick reply or a poll `ack`. The cap bounds hello dispatches to a connection that hosts
 the actor to 3 (`MAX_DEGRADED_HELLOS`): the grant is sent 3 times in total when
 its first dispatch is at a hello, and 4 times when its first dispatch was on an
 event reply. The next hello does not send it: the oracle marks it
@@ -1200,6 +1200,18 @@ the oracle's: the lineage tree places a fused child under both parents (from the
 granted job row), the job and the export carry an explicit budget depth, and
 `link_connection.py:214` needed no change (a fused child's lineage is non-empty).
 The viewer's and the game's remain.
+
+**The owed grant rides the poll `ack` (#1014).** An evolve or fuse pick queues
+a model job and its reply is only the `ack`; the child is granted when the job
+lands, after that reply has gone. While its menu waits the game sends nothing
+but a poll `ack`, so an `ack` now also carries any grant owed to a hosted actor,
+once, after the `offer` and `offer_status` frames it already drained, in that
+order. The `ack`'s watermark is applied before the grant is sent, so it cannot
+settle the grant it caused. A replayed `ack` sends nothing: a dispatched grant
+is confirmed only by a later ack covering its seq, and a grant the game has not
+declared `offer_entries` for is still withheld. No contract, capability or
+schema change: the grant is an ordinary `grant` frame, and an older oracle
+delivers it on the next `event` or `hello`.
 
 **Retiring the parents: `grant.retires`.** A refresh's `skills` is update-only
 and never removes (#784), and the only removals today (`death`'s keep list) are

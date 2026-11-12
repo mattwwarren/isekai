@@ -2245,10 +2245,10 @@ class TestOfferFrames:
 
         assert frame["payload"]["actor"] == actor
 
-    async def test_an_ack_drains_offers_and_nothing_else_a_due_refresh_waits_for_the_next_event(
+    async def test_an_ack_does_not_drain_a_due_refresh_that_waits_for_the_next_event(
         self, open_link: Callable[..., LinkSocket], actor: str
     ) -> None:
-        """Pins the left-alone decision (#614): the poll ack of #609 drains offers only."""
+        """Pins the left-alone decision (#614): a poll ack drains offers and owed grants, never a refresh (#1014)."""
         link_service.mark_refresh_due(4)
 
         async with open_link() as socket:

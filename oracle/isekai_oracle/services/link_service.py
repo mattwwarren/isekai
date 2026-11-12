@@ -1114,7 +1114,7 @@ async def undelivered_grants(session: AsyncSession, actors: Iterable[str]) -> li
 
 
 async def undispatched_grants(session: AsyncSession, actors: Iterable[str]) -> list[OwedGrant]:
-    """Grants no frame has carried yet; what the reply to an ``offer_choice`` and an ``event`` send."""
+    """Grants no frame has carried yet; what the reply to an ``offer_choice``, an ``event`` and a poll ``ack`` send."""
     return await _grants(session, actors, include_dispatched=False)
 
 

@@ -14,6 +14,7 @@ import pytest
 from isekai_oracle.floors.service import register_generation_job_scheduler
 from isekai_oracle.invention import offer_progress
 from isekai_oracle.services import link_service
+from isekai_oracle.tests.integration.support.captures import capture_dir
 from isekai_oracle.tests.integration.support.floors import legacy_floor_record
 from isekai_oracle.tests.integration.support.invention import (
     configured_engine,
@@ -38,6 +39,7 @@ from isekai_oracle.tests.integration.support.statements import (
 from isekai_oracle.tests.integration.support.tenancy import org_a_with_user_a, org_b_with_membership
 
 __all__ = [
+    "capture_dir",
     "configured_engine",
     "count_actor_event_window_locks",
     "count_floor_record_updates",

@@ -138,10 +138,14 @@ async def _dispatch(
     if isinstance(message, AckMessage):
         link_service.apply_ack(message.payload.seq, connection.actors)
         # A game with a level-up menu listening sends nothing else, so the ack is
-        # its poll for a ready offer (#609), and for where an unanswered one
-        # stands (#687). Only offers and their statuses are drained here.
+        # its poll for a ready offer (#609), for where an unanswered one stands
+        # (#687), and for the owed grant of an evolve or fuse pick the menu is
+        # waiting on (#1014, RFC 0015 A4/A5, B6). apply_ack runs first so the
+        # watermark cannot settle the grant the drain is about to dispatch. A
+        # refresh stays undrained: it waits for the next event.
         await connection.send_offers()
         await connection.send_offer_statuses()
+        await connection.send_undispatched_grants(session)
         return
 
     if isinstance(message, OfferRequestMessage | OfferChoiceMessage):
