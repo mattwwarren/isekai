@@ -73,8 +73,8 @@ func try_meditate(player: PlayerActor) -> bool:
 				"t_ms": arena.now_tick(),
 				# Read around the clear rather than assumed from it, so the
 				# frame stays true whatever depth the clear goes to (RFC 0006 A3).
-				"exhaustion_cleared": exhaustion_before - exhaustion_after,
-				"exhaustion_residue": exhaustion_after,
+				ContractLinkChecks.EXHAUSTION_CLEARED_FIELD: exhaustion_before - exhaustion_after,
+				ContractLinkChecks.EXHAUSTION_RESIDUE_FIELD: exhaustion_after,
 			}
 		)
 	)
