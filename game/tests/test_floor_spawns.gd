@@ -417,7 +417,7 @@ func test_the_defeat_shares_are_two_tiers_with_the_boss_pair_lower() -> void:
 	var non_boss: Dictionary = LocalFloorGenerator.pool_on_defeat(1)
 	for floor: int in [0, 1, 4, 5, 9, 11, 19, 20, 30]:
 		var pair: Dictionary = LocalFloorGenerator.pool_on_defeat(floor)
-		for key: String in ["body", "mana"]:
+		for key: String in ContractFloorChecks.POOL_ON_DEFEAT_KEYS:
 			assert_float(float(pair[key])).is_between(0.0, 1.0)
 		if LocalFloorGenerator.is_boss_floor(floor):
 			assert_float(float(pair["body"])).is_less(float(non_boss["body"]))

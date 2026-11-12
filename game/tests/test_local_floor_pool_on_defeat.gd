@@ -77,7 +77,7 @@ func _row_for(vectors: Dictionary, floor: int) -> Dictionary:
 
 
 func _assert_pair_equals(pair: Dictionary, expected: Dictionary, name: String) -> void:
-	for key: String in ["body", "mana"]:
+	for key: String in ContractFloorChecks.POOL_ON_DEFEAT_KEYS:
 		(
 			assert_float(float(pair[key]))
 			. override_failure_message("%s.%s; %s" % [name, key, RETUNE])
