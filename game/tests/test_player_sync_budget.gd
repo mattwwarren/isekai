@@ -44,6 +44,7 @@ const GROWN := {
 		"VerbController:verb_modifiers",
 		".:attributes",
 		".:stat_modifiers",
+		".:downed_by",
 	],
 	ENEMY_SCENE: [".:recent_skill_fires", ".:attributes", ".:stat_modifiers"],
 }
