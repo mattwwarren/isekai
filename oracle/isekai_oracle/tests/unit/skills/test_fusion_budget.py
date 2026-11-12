@@ -14,18 +14,8 @@ import dataclasses
 from isekai_oracle.invention.evaluation import JudgeContext, judge_reply
 from isekai_oracle.skills import budget, validator
 from isekai_oracle.skills.budget import compute_budget, fusion_basis
-from isekai_oracle.tests.helpers.effects import make_simple, make_skill_doc
+from isekai_oracle.tests.helpers.effects import OVER_BUDGET_EFFECTS, make_skill_doc
 from isekai_oracle.tests.helpers.invention import model_reply
-
-OVER_BUDGET = [
-    make_simple(target="verb.strike.power", op="mul", value=2.5),
-    make_simple(target="verb.block.cost", op="add", value=-10.0),
-    make_simple(target="verb.parry.power", op="add", value=8.0),
-    make_simple(target="verb.dodge.cost", op="add", value=-8.0),
-    make_simple(target="verb.sprint.power", op="mul", value=2.4),
-    make_simple(target="verb.dodge.power", op="mul", value=2.4),
-]
-"""An effect set that spends more than any budget the cases below allow, so scaling is exercised."""
 
 DOMINATED = [(3, 2), (1, 0)]
 """One parent has both the higher tier and the deeper lineage."""
@@ -72,16 +62,16 @@ def test_fused_power_total_is_at_most_max_parent_budget() -> None:
     for parents in (DOMINATED, CROSSWISE):
         tier, depth = fusion_basis(parents)
 
-        result = validator.validate(make_skill_doc(OVER_BUDGET), difficulty_tier=tier, lineage_depth=depth)
+        result = validator.validate(make_skill_doc(OVER_BUDGET_EFFECTS), difficulty_tier=tier, lineage_depth=depth)
 
         assert result.accepted is not None
         assert result.scaled_by < 1.0
         assert result.power_total <= _larger_budget(parents)
-        assert budget.power_total(OVER_BUDGET, tier=tier) > _larger_budget(parents)
+        assert budget.power_total(OVER_BUDGET_EFFECTS, tier=tier) > _larger_budget(parents)
 
 
 def test_judge_reply_engine_budget_uses_the_budget_depth_override() -> None:
-    reply = model_reply(OVER_BUDGET)
+    reply = model_reply(OVER_BUDGET_EFFECTS)
     context = JudgeContext(
         motif_id="motif:dodge-then-strike",
         prompt_hash="sha256:0000000000000000",

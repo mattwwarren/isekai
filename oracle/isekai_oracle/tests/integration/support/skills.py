@@ -176,3 +176,26 @@ async def seed_fusable_pair(
     )
     await seed_pair_count(session, actor, elder_id, younger_id, count)
     return elder, younger
+
+
+async def seed_runnable_pair(
+    session: AsyncSession,
+    actor: str,
+    grant_skill: GrantSkillFactory,
+    *,
+    ids: tuple[str, str] = ("skill:elder", "skill:younger"),
+    count: int = FUSE_PAIR_COUNT,
+) -> tuple[GrantedSkill, GrantedSkill]:
+    """``seed_fusable_pair`` with shipped triggers, so a fusion job built from the pair can run.
+
+    A job resolves its crossing's motif (the elder's) to build its prompt, and only a shipped or mined
+    motif resolves; ``seed_fusable_pair``'s synthetic motifs would fail the job before any model call.
+    The ids must sort elder first: the service lists an actor's skills by id into the prompt.
+    """
+    elder_id, younger_id = ids
+    elder = await grant_skill(actor, id=elder_id, motif_id="dodge_then_strike", granted_at=PAIR_EPOCH)
+    younger = await grant_skill(
+        actor, id=younger_id, motif_id="parry_then_strike", granted_at=PAIR_EPOCH + timedelta(minutes=1)
+    )
+    await seed_pair_count(session, actor, elder_id, younger_id, count)
+    return elder, younger
