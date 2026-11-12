@@ -445,7 +445,9 @@ func test_infused_type_eq_null_is_refused() -> void:
 					"%s.value: expected %s for infused_type"
 					% [
 						MOTIF_WHERE,
-						ContractConditionChecks.KIND_LABELS[ContractConditionChecks.KIND_DAMAGE_TYPE]
+						ContractConditionChecks.KIND_LABELS[
+							ContractConditionChecks.KIND_DAMAGE_TYPE
+						]
 					]
 				)
 			]
