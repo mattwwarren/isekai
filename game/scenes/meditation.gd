@@ -54,6 +54,7 @@ func try_meditate(player: PlayerActor) -> bool:
 	player._restore_downed_ceiling()
 	player.hp = player.hp_max
 	player.mana_component.reset()
+	player.body_component.reset()
 	# The second of D-EXHAUST's two clears; `GameOverFlow._respawn_player_after_death`
 	# is the first, and stays a full `reset()` — a dead body carries nothing
 	# forward. A meditating body is different: it is still descending, so what

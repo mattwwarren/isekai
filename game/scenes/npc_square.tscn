@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://actors/npc_square.gd" id="1_npc01"]
 [ext_resource type="Script" path="res://actors/movement_component.gd" id="2_npc02"]
 [ext_resource type="Script" path="res://actors/mana_component.gd" id="3_npc03"]
+[ext_resource type="Script" path="res://actors/body_component.gd" id="8_npc08"]
+[ext_resource type="Script" path="res://actors/body_bar.gd" id="9_npc09"]
 [ext_resource type="Script" path="res://actors/exhaustion_component.gd" id="7_npc07"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_npc04"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_npc05"]
@@ -135,6 +137,9 @@ properties/36/replication_mode = 1
 properties/37/path = NodePath(".:is_downed")
 properties/37/spawn = true
 properties/37/replication_mode = 1
+properties/38/path = NodePath("BodyComponent:current")
+properties/38/spawn = true
+properties/38/replication_mode = 2
 
 [node name="NPCSquare" type="CharacterBody2D" unique_id=465637882]
 script = ExtResource("1_npc01")
@@ -155,11 +160,25 @@ pivot_offset = Vector2(12, 12)
 mouse_filter = 2
 color = Color(0.55, 0.55, 0.58, 1)
 
+; The body pool's bar sits 2px above HpBar (RFC 0015 B1, D-POOLS).
+[node name="BodyBar" type="ProgressBar" parent="." unique_id=2101440121]
+script = ExtResource("9_npc09")
+offset_left = -13.0
+offset_top = -49.0
+offset_right = 13.0
+offset_bottom = -45.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
 [node name="MovementComponent" type="Node" parent="." unique_id=1952581267]
 script = ExtResource("2_npc02")
 
 [node name="ManaComponent" type="Node" parent="." unique_id=1541751229]
 script = ExtResource("3_npc03")
+
+[node name="BodyComponent" type="Node" parent="." unique_id=2101440122]
+script = ExtResource("8_npc08")
 
 ; Invisible on purpose (A1) — see the same node in `player_actor.tscn`.
 [node name="ExhaustionComponent" type="Node" parent="." unique_id=1541751231]

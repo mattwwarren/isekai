@@ -3,6 +3,8 @@
 [ext_resource type="Script" path="res://actors/enemy_square.gd" id="1_lbo48"]
 [ext_resource type="Script" path="res://actors/movement_component.gd" id="2_wpql2"]
 [ext_resource type="Script" path="res://actors/mana_component.gd" id="3_pmw46"]
+[ext_resource type="Script" path="res://actors/body_component.gd" id="11_bcmp2"]
+[ext_resource type="Script" path="res://actors/body_bar.gd" id="12_bbar2"]
 [ext_resource type="Script" path="res://actors/exhaustion_component.gd" id="8_exh02"]
 [ext_resource type="Script" path="res://actors/verb_controller.gd" id="4_on418"]
 [ext_resource type="Script" path="res://actors/hit_feedback_component.gd" id="5_hfc02"]
@@ -156,6 +158,9 @@ properties/41/replication_mode = 1
 properties/42/path = NodePath(".:stat_modifiers")
 properties/42/spawn = true
 properties/42/replication_mode = 2
+properties/43/path = NodePath("BodyComponent:current")
+properties/43/spawn = true
+properties/43/replication_mode = 2
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
@@ -184,11 +189,26 @@ color = Color(0.72, 0.24, 0.28, 1)
 [node name="WindupPreview" type="Node2D" parent="." unique_id=1488938247]
 script = ExtResource("6_wnd57")
 
+; The body pool's bar sits 2px above HpBar (RFC 0015 B1, D-POOLS), and the
+; body pool is what a verb spends (D-BODYCOST).
+[node name="BodyBar" type="ProgressBar" parent="." unique_id=2101440111]
+script = ExtResource("12_bbar2")
+offset_left = -13.0
+offset_top = -49.0
+offset_right = 13.0
+offset_bottom = -45.0
+mouse_filter = 2
+max_value = 1.0
+show_percentage = false
+
 [node name="MovementComponent" type="Node" parent="." unique_id=1952581266]
 script = ExtResource("2_wpql2")
 
 [node name="ManaComponent" type="Node" parent="." unique_id=1541751228]
 script = ExtResource("3_pmw46")
+
+[node name="BodyComponent" type="Node" parent="." unique_id=2101440112]
+script = ExtResource("11_bcmp2")
 
 ; Invisible on purpose (A1) — see the same node in `player_actor.tscn`.
 [node name="ExhaustionComponent" type="Node" parent="." unique_id=1541751230]
