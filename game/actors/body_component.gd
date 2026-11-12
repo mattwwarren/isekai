@@ -26,8 +26,15 @@ var _arithmetic := PoolArithmetic.new()
 var _applied_vitals_body_bonus := 0.0
 
 
-func _ready() -> void:
+## Copies the shared default at construction, not in `_ready`: a replicated
+## mirror has `body_params:max_body` written before its `_ready` runs, and a
+## write made that early lands on the preloaded default and leaks into every
+## later body (the networking suite's late joiner, RFC 0015 B1).
+func _init() -> void:
 	body_params = body_params.duplicate(true)
+
+
+func _ready() -> void:
 	reset()
 
 
