@@ -10,7 +10,6 @@ extends GdUnitTestSuite
 # found immediately.
 
 const STEP := 1.0 / 60.0
-const SEED_SEARCH_LIMIT := 5000
 
 var _arena: Arena
 var _player: PlayerActor
@@ -71,7 +70,7 @@ func test_a_successful_roll_records_a_red_on_the_event() -> void:
 
 
 func test_a_failed_roll_changes_nothing_on_the_body() -> void:
-	_pin_failure()
+	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	var before := _player.body_component.current
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("fail")
@@ -89,7 +88,7 @@ func test_a_failed_roll_changes_nothing_on_the_body() -> void:
 
 
 func test_a_failed_roll_credits_exhaustion() -> void:
-	_pin_failure()
+	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	var gain := _player.exhaustion_component.exhaustion_params.gain_per_failure
 	_player.verb_controller.resolve("dodge", {})
 	assert_float(_player.exhaustion_component.current).is_equal_approx(gain, 0.0001)
@@ -137,7 +136,7 @@ func test_a_held_stance_at_an_empty_pool_rolls_once_and_can_start_in_the_red() -
 
 
 func test_a_refused_held_stance_never_begins_draining() -> void:
-	_pin_failure()
+	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	var before := _player.body_component.current
 	var event: Dictionary = _player.verb_controller.resolve("sprint", {})
 	assert_str(event["outcome"]).is_equal("fail")
@@ -215,6 +214,7 @@ func test_a_held_block_force_releases_at_the_same_floor() -> void:
 func _pin_success() -> void:
 	_arena.run_state.run_seed = 1
 	_player.body_component.current = 5.0
+	TestSupport.drain_mana(_player)
 
 
 ## A grown pool has to be priced as a grown pool everywhere the red reads it,
@@ -245,22 +245,9 @@ func test_a_grown_pool_moves_the_drain_floor_and_lowers_the_deficit_pct() -> voi
 	)
 
 
-## A full pool of deficit drops the chance to its 0.2 floor; the seed is searched
-## through the same generator the resolver will ask, so the draw is known rather
-## than hoped for.
-func _pin_failure() -> void:
-	_player.body_component.current = -_player.body_component.body_params.max_body
-	var key := "%s|red|%d" % [_player.actor_id, _player.verb_controller._sequence]
-	var chance := RedRoll.chance(100.0)
-	for candidate in range(1, SEED_SEARCH_LIMIT):
-		_arena.run_state.run_seed = candidate
-		if _arena.run_state.rng_for(key).randf() >= chance:
-			return
-	fail("no seed in range produced a failed red roll")
-
-
 func _replay_one_attempt(seed_value: int) -> Dictionary:
 	_player.body_component.current = -50.0
+	TestSupport.drain_mana(_player)
 	_player.exhaustion_component.reset()
 	_player.cooldowns.clear()
 	_player.verb_controller._sequence = 0

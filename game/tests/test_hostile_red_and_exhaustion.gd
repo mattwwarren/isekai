@@ -48,6 +48,7 @@ func test_a_hostile_alone_with_other_hostiles_is_not_in_combat() -> void:
 
 func test_a_hostile_past_empty_rolls_rather_than_being_refused() -> void:
 	_enemy.body_component.current = 5.0
+	TestSupport.drain_mana(_enemy)
 	var before := _enemy.body_component.current
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"target": _player, "shape": "swing"}
@@ -71,6 +72,7 @@ func test_a_hostile_s_failed_roll_credits_its_own_exhaustion() -> void:
 	params.steeper_odds_floor = 0.0
 	_enemy.exhaustion_component.current = params.steeper_odds_at + 1.0
 	_enemy.body_component.current = -20.0
+	TestSupport.drain_mana(_enemy)
 	var event: Dictionary = _enemy.verb_controller.resolve(
 		"strike", {"target": _player, "shape": "swing"}
 	)

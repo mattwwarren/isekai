@@ -96,6 +96,7 @@ func test_a_failed_red_roll_still_emits_a_failure() -> void:
 ## joins the deficit.
 func test_a_successful_red_roll_resolves_the_verb() -> void:
 	_player.body_component.current = 5.0
+	TestSupport.drain_mana(_player)
 	var event: Dictionary = _player.verb_controller.resolve("dodge", {})
 	assert_str(event["outcome"]).is_equal("success")
 	assert_bool(event["ctx"]["red"]["success"]).is_true()
@@ -185,6 +186,7 @@ func _arm_gate_condition(reason: String) -> void:
 			_player.cooldowns["persuade"] = _player.turn_count + 5
 		"mana":
 			_player.body_component.spend(_player.body_component.body_params.max_body)
+			TestSupport.drain_mana(_player)
 		"range":
 			_enemy.global_position = Vector2(5000.0, 0.0)
 

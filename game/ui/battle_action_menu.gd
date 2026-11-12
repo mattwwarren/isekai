@@ -9,8 +9,14 @@ extends ModalFrame
 ## presents the current decision and forwards a click/key to that same path, so
 ## the menu cannot create a second authority for combat.
 
+## The infused region sits under the social row (RFC 0015 B3). The panel is one fixed
+## height sized for its most buttons, so the frame never re-lays out or rebuilds.
+const INFUSED_ROW_Y := 130.0
+const INFUSED_ROW_HEIGHT_PX := (
+	BattleInfusionButtons.LINES * BattleInfusionButtons.BUTTON_HEIGHT_PX + 2.0 * 4.0
+)
 ## Wide enough for the main row plus the Answer button when a call-out is open.
-const PANEL_SIZE := Vector2(880.0, 132.0)
+const PANEL_SIZE := Vector2(880.0, INFUSED_ROW_Y + INFUSED_ROW_HEIGHT_PX + 8.0)
 const PANEL_MARGIN_PX := 20.0
 const PANEL_COLOR := Color(0.06, 0.07, 0.1, 0.94)
 const STATUS_COLOR := Color(0.78, 0.82, 0.9, 1.0)
@@ -18,7 +24,7 @@ const BUTTON_WIDTH_PX := 110.0
 const BUTTON_HEIGHT_PX := 38.0
 
 const MAIN_ACTIONS := ["strike", "observe", "dodge", "block", "jump"]
-const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
+const SOCIAL_ACTIONS := Infusion.SOCIAL_VERBS
 ## Not a verb (D-VERBS): spending the turn standing up a downed ally whose
 ## call-out is open (D-ORDER). Shown only while there is one to answer, on the
 ## key after the main row's last.
@@ -33,6 +39,7 @@ var touch_controls_active := false
 var _status: Label = null
 var _main_row: HBoxContainer = null
 var _social_row: HBoxContainer = null
+var _infused: BattleInfusionButtons = null
 var _social_open := false
 var _buttons: Dictionary = {}
 
@@ -110,6 +117,7 @@ func refresh() -> void:
 	_status.text = (
 		"TURN %d  •  %s  •  target: %s" % [arena.turn_controller.turn_index, intent, target_name]
 	)
+	_infused.sync(Infusion.held_types(player.actor_id), _social_open)
 	for button: Button in _buttons.values():
 		button.disabled = not enabled
 	var answer := _buttons.get(ANSWER_ACTION) as Button
@@ -223,6 +231,15 @@ func _build() -> void:
 	var back := _add_button(_social_row, "Back", "")
 	back.pressed.connect(_toggle_social.bind(false))
 
+	var infused_flow := HFlowContainer.new()
+	infused_flow.name = "InfusedActions"
+	infused_flow.position = Vector2(18.0, INFUSED_ROW_Y)
+	infused_flow.size = Vector2(PANEL_SIZE.x - 36.0, INFUSED_ROW_HEIGHT_PX)
+	infused_flow.add_theme_constant_override("h_separation", 8)
+	infused_flow.add_theme_constant_override("v_separation", 4)
+	_panel.add_child(infused_flow)
+	_infused = BattleInfusionButtons.new(infused_flow, _buttons, _choose_infused)
+
 
 func _add_button(row: HBoxContainer, text: String, verb: String) -> Button:
 	var button := Button.new()
@@ -243,13 +260,26 @@ func _toggle_social(open := true) -> void:
 	_social_row.visible = _social_open
 
 
+func _can_choose() -> bool:
+	return (
+		arena != null
+		and player != null
+		and not arena.run_level_up.has_pending(player)
+		and arena.turn_controller.is_player_turn(player)
+	)
+
+
+## An infused press: the same resolver as a plain one, carrying the chosen type.
+func _choose_infused(verb: String, damage_type: String) -> void:
+	if not _can_choose():
+		return
+	_social_open = false
+	_social_row.visible = false
+	player.request_battle_action(verb, null, 0, damage_type)
+
+
 func _choose(verb: String) -> void:
-	if (
-		arena == null
-		or player == null
-		or arena.run_level_up.has_pending(player)
-		or not arena.turn_controller.is_player_turn(player)
-	):
+	if not _can_choose():
 		return
 	_social_open = false
 	_social_row.visible = false

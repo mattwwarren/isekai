@@ -650,11 +650,12 @@ func _leave_break_state() -> void:
 
 
 func request_battle_action(
-	verb: String, target: Actor = null, dodge_prediction_id: int = 0
+	verb: String, target: Actor = null, dodge_prediction_id: int = 0, infusion := ""
 ) -> void:
 	if not _can_request_battle_action(verb):
 		return
 	var aim := {}
+	aim.merge(Infusion.aim_for(verb, infusion))
 	if VerbController.TARGETED_VERBS.has(verb):
 		if _has_active_multiplayer_peer():
 			if target != null:

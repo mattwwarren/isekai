@@ -9,7 +9,6 @@ extends GdUnitTestSuite
 const _SEED := 20260927
 const _WALL_HALF_PX := 12.0
 const _WALL_LENGTH_PX := 400.0
-const _BLOW_RIDER_TESTS := preload("res://tests/test_blow_rider.gd")
 
 var _arena: Arena
 var _player: PlayerActor
@@ -481,9 +480,7 @@ func test_a_shock_strike_delays_the_hostile_but_its_telegraphed_attack_still_lan
 	SkillLedger.clear()
 	(
 		assert_bool(
-			TestSupport.grant_to(
-				_player, [_BLOW_RIDER_TESTS._strike_effect("shock")], "skill:typed"
-			)
+			TestSupport.grant_to(_player, [EffectSupport.strike_effect("shock")], "skill:typed")
 		)
 		. is_true()
 	)

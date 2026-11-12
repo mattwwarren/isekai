@@ -31,12 +31,7 @@ const MANA_GATE_REASON := "mana"
 
 ## The four verbs that spend will rather than hp. Soothe is in the list because
 ## it is aimed and costed like the rest, not because it damages anything.
-const SOCIAL_VERBS := [
-	VerbParams.PERSUADE,
-	VerbParams.INTIMIDATE,
-	VerbParams.DECEIVE,
-	VerbParams.SOOTHE,
-]
+const SOCIAL_VERBS := Infusion.SOCIAL_VERBS
 
 static var _fallback_epoch := LinkBuffer.new().epoch()
 
@@ -343,6 +338,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# same per-resolution duplicate woozy folds `cooldown_turns` onto, and gone
 	# with it the moment this resolution ends.
 	BacklashRemap.apply_drift(effective, aim)
+	strike_type = VerbPayment.begin(_actor, verb, spec, effective, aim, strike_type)
 	# The break deadline before the verb, so a break can be recognised as a
 	# *change* to it. `build_ctx` snapshots before the cost is paid, which is why
 	# the breaking event's own `target_will_pct` is still nonzero — and soothe
@@ -372,6 +368,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 		_stamp_mana_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:
 		ctx["social_break"] = target.will_break_state
+	VerbPayment.stamp(ctx, effective)
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
 	StrikeSwing.stamp(
 		event, strike_type, target, verb == VerbParams.STRIKE and outcome == "success"
@@ -440,13 +437,13 @@ func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
 ## on a failure. A correct formula rolled in the wrong order desyncs every later
 ## draw in the same resolution even though no single number is wrong.
 func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
-	var pool := _actor.body_component
+	var pool := ShortPool.of(_actor, effective)
 	var exhaustion := _actor.exhaustion_component
 	var params := exhaustion.exhaustion_params
 	# Captured before this attempt's own credit: a failure that crosses a
 	# checkpoint must not also trigger it (A5).
 	var before := exhaustion.current
-	var deficit := RedRoll.deficit_pct(pool.current, pool.body_params.max_body)
+	var deficit := pool.deficit_pct()
 
 	var pre := RedRoll.roll_checkpoints_pre(before, params, _red_rng("pre"))
 	var odds := RedRoll.chance(deficit)
@@ -457,7 +454,7 @@ func _roll_the_red(verb: String, effective: VerbSpec, ctx: Dictionary) -> bool:
 
 	var rolled := RedRoll.attempt(deficit, _red_rng(""), odds)
 	var success: bool = rolled["success"]
-	var record := RedRoll.record(deficit, rolled, success, BodyComponent.POOL)
+	var record := RedRoll.record(deficit, rolled, success, pool.pool_name)
 
 	var post_rng := _red_rng("post")
 	var post := RedRoll.roll_checkpoints_post(before, params, post_rng, success)
@@ -704,7 +701,7 @@ func _out_of_range(verb: String, spec: VerbSpec, target: Actor) -> bool:
 func _can_start(verb: String, spec: VerbSpec) -> bool:
 	if verb in DRAINED_WHILE_HELD:
 		return _actor.body_component.current > 0.0
-	return _actor.body_component.can_spend(spec.cost)
+	return VerbPayment.can_start(_actor, spec)
 
 
 ## Edge to edge, not origin to origin: B1's 48px strike range measured between
@@ -733,7 +730,7 @@ func _apply(
 	# per-second drain stops entirely outside a fight.
 	var costed := _in_combat()
 	if costed and not verb in DRAINED_WHILE_HELD:
-		_actor.body_component.spend(spec.cost)
+		VerbPayment.charge(_actor, spec)
 	# Paid on fire and never refunded, on the same "only if `_apply` is reached
 	# at all" gate the verb's own cost already uses: a skill that fired into a
 	# swing that then missed still fired. Charged even for a held stance, unlike
@@ -747,6 +744,7 @@ func _apply(
 		var was_hostile := target != null and target.disposition_kind() == Actor.DISPOSITION_HOSTILE
 		var social_outcome := SocialResolution.resolve(_actor, social_params, verb, spec, target)
 		_stamp_social(verb, social_outcome, target)
+		VerbPayment.attach_social_rider(spec, target, social_outcome)
 		if (
 			was_hostile
 			and target != null

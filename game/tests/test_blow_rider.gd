@@ -349,7 +349,7 @@ func test_set_timed_keeps_another_skill_and_another_effect_apart() -> void:
 
 
 func test_a_neutral_chill_strike_lowers_dex_and_a_heat_strike_lowers_con() -> void:
-	_grant([_strike_effect("chill")])
+	_grant([EffectSupport.strike_effect("chill")])
 	_strike()
 
 	assert_float(ActorAttributes.effective(_enemy, "dex")).is_equal(50.0 - 3.0)
@@ -357,7 +357,7 @@ func test_a_neutral_chill_strike_lowers_dex_and_a_heat_strike_lowers_con() -> vo
 
 	SkillLedger.clear()
 	_reset_enemy()
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 	_strike()
 
 	assert_float(ActorAttributes.effective(_enemy, "con")).is_equal(47.0)
@@ -370,7 +370,7 @@ func test_the_rider_strength_is_one_minus_resist_as_the_vectors_say() -> void:
 	for pair: Array in [[0.75, "heat_resisted"], [-0.5, "heat_weakness"]]:
 		SkillLedger.clear()
 		_reset_enemy()
-		_grant([_strike_effect("heat")])
+		_grant([EffectSupport.strike_effect("heat")])
 		_enemy.resist = {"heat": pair[0]}
 
 		_strike()
@@ -385,7 +385,7 @@ func test_the_rider_strength_is_one_minus_resist_as_the_vectors_say() -> void:
 
 ## D-TICKS: three of the target's own turns, and the third takes it away.
 func test_the_rider_lasts_three_of_the_targets_own_turns() -> void:
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 	_strike()
 	var clock := TimelineClock.new()
 
@@ -406,7 +406,7 @@ func test_the_rider_lasts_three_of_the_targets_own_turns() -> void:
 ## R2: a blocked blow debuffs less, at the block column's power, whatever the
 ## strike's own power was.
 func test_a_blocking_target_gets_a_weaker_rider() -> void:
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 	_enemy.blocking = true
 	_enemy.block_press_is_fresh = false
 	var block_power := _enemy.verb_controller.modified_spec(VerbParams.BLOCK).power
@@ -420,7 +420,7 @@ func test_a_blocking_target_gets_a_weaker_rider() -> void:
 
 
 func test_the_rider_does_not_depend_on_the_strikes_power() -> void:
-	_grant([_strike_effect("heat", 2.0)])
+	_grant([EffectSupport.strike_effect("heat", 2.0)])
 	_enemy.blocking = true
 	_enemy.block_press_is_fresh = false
 	var block_power := _enemy.verb_controller.modified_spec(VerbParams.BLOCK).power
@@ -439,7 +439,7 @@ func test_the_opposition_gap_scales_the_rider() -> void:
 	_enemy.attributes = {"con": 40.0}
 	var gap := StrikeSwing.opposition_multiplier(_player, _enemy)
 	assert_float(gap).is_greater(1.0)
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 
 	_strike()
 
@@ -454,7 +454,7 @@ func test_the_gap_and_a_weakness_compose_and_saturate_at_the_floor() -> void:
 	_enemy.resist = {"heat": -0.5}
 	var gap := StrikeSwing.opposition_multiplier(_player, _enemy)
 	assert_float(3.0 * gap * 1.5).is_greater(5.0)
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 
 	_strike()
 
@@ -470,7 +470,7 @@ func test_an_untyped_strike_attaches_nothing() -> void:
 
 	SkillLedger.clear()
 	_reset_enemy()
-	_grant([_strike_effect("")])
+	_grant([EffectSupport.strike_effect("")])
 	_strike()
 
 	assert_float(_enemy.hp).is_less(HP)
@@ -481,7 +481,7 @@ func test_dark_and_light_strike_untyped_and_attach_nothing() -> void:
 	for damage_type: String in ["dark", "light"]:
 		SkillLedger.clear()
 		_reset_enemy()
-		_grant([_strike_effect(damage_type)])
+		_grant([EffectSupport.strike_effect(damage_type)])
 		_enemy.resist = {damage_type: -0.5}
 
 		_strike()
@@ -494,7 +494,7 @@ func test_a_dodge_a_parry_and_a_gate_refusal_attach_nothing() -> void:
 	for outcome: String in ["dodge", "parry", "gate"]:
 		SkillLedger.clear()
 		_reset_enemy()
-		_grant([_strike_effect("heat")])
+		_grant([EffectSupport.strike_effect("heat")])
 		_enemy.resist = {"heat": -0.5}
 		match outcome:
 			"dodge":
@@ -518,7 +518,7 @@ func test_a_jump_and_a_crouch_that_miss_attach_nothing() -> void:
 	]:
 		SkillLedger.clear()
 		_reset_enemy()
-		_grant([_strike_effect("heat")])
+		_grant([EffectSupport.strike_effect("heat")])
 		_enemy.height_layer = pair[0]
 
 		var event := _strike({"shape": pair[1]})
@@ -528,7 +528,7 @@ func test_a_jump_and_a_crouch_that_miss_attach_nothing() -> void:
 
 
 func test_full_resistance_gives_strength_zero_and_attaches_nothing() -> void:
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 	_enemy.resist = {"heat": 1.0}
 
 	_strike()
@@ -541,7 +541,7 @@ func test_full_resistance_gives_strength_zero_and_attaches_nothing() -> void:
 ## later on the clock by the base delay, and no timed modifier is written.
 func test_a_shock_strike_delays_a_hostile_once_and_adds_no_modifier() -> void:
 	_enemy.next_at = 123
-	_grant([_strike_effect(SHOCK)])
+	_grant([EffectSupport.strike_effect(SHOCK)])
 
 	var event := _strike()
 
@@ -557,7 +557,7 @@ func test_full_resistance_does_not_delay() -> void:
 	BlowRider.attach(_enemy, SHOCK, 0.0)
 	assert_int(_enemy.next_at).is_equal(0)
 
-	_grant([_strike_effect(SHOCK)])
+	_grant([EffectSupport.strike_effect(SHOCK)])
 	_enemy.resist = {SHOCK: 1.0}
 
 	_strike()
@@ -591,7 +591,7 @@ func test_a_shock_on_a_player_or_an_npc_attaches_nothing() -> void:
 
 ## #744: a type on persuade's power is engine-inert, and will damage is as it was.
 func test_a_typed_persuade_attaches_nothing() -> void:
-	_grant([_effect("verb.persuade.power", "mul", 1.0, {DAMAGE_TYPE: "heat"})])
+	_grant([EffectSupport.effect("verb.persuade.power", "mul", 1.0, {DAMAGE_TYPE: "heat"})])
 	_enemy.resist = {"heat": -0.5}
 	_enemy.disposition = 0.0
 	var will_before := _enemy.will
@@ -608,7 +608,7 @@ func test_a_typed_persuade_attaches_nothing() -> void:
 
 func test_a_blow_that_kills_attaches_nothing() -> void:
 	_enemy.hp = 5.0
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 
 	_strike()
 
@@ -660,7 +660,7 @@ func test_deal_attaches_nothing_to_a_target_it_empties_or_finds_at_zero() -> voi
 ## The first heat rider lowers `con`, so the second strike's gap, and its
 ## strength, is higher: only the entry count and the deadline are asserted.
 func test_two_heat_strikes_leave_one_entry_and_reset_the_deadline() -> void:
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 	_strike()
 	assert_int(int(_enemy.stat_modifiers[0]["until_turn"])).is_equal(3)
 	TimelineClock.new().advance(_enemy)
@@ -674,10 +674,10 @@ func test_two_heat_strikes_leave_one_entry_and_reset_the_deadline() -> void:
 
 
 func test_heat_then_chill_coexist_and_chill_reads_the_lowered_con() -> void:
-	_grant([_strike_effect("heat")])
+	_grant([EffectSupport.strike_effect("heat")])
 	_strike()
 	SkillLedger.clear()
-	_grant([_strike_effect("chill")])
+	_grant([EffectSupport.strike_effect("chill")])
 	var gap := StrikeSwing.opposition_multiplier(_player, _enemy)
 
 	_strike()
@@ -847,21 +847,6 @@ func _grant(effects: Array) -> void:
 	assert_bool(TestSupport.grant_to(_player, effects, TYPED_ID)).is_true()
 
 
-## `verb.strike.power` times `power`, typed `damage_type` unless that is empty.
-static func _strike_effect(damage_type: String, power: float = 1.0) -> Dictionary:
-	var extra := {DAMAGE_TYPE: damage_type} if damage_type != "" else {}
-	return _effect("verb.strike.power", "mul", power, extra)
-
-
-static func _effect(
-	target: String, op: String, value: Variant, extra: Dictionary = {}
-) -> Dictionary:
-	var effect := {"target": target, "op": op, "value": value, "when": null, "duration": "instant"}
-	for key in extra:
-		effect[key] = extra[key]
-	return effect
-
-
 ## `SCHEDULE` for one fresh player against one fresh enemy holding `resist`,
 ## with a `damage_type` strike skill granted first ("" for an untyped one).
 ## Returns the events the player emitted and the enemy.
@@ -875,7 +860,12 @@ func _run_schedule(
 	add_child(enemy)
 	TestSupport.place_at_edge_gap(enemy, player, GAP_PX)
 	enemy.resist = resist
-	assert_bool(TestSupport.grant_to(player, [_strike_effect(damage_type)], TYPED_ID)).is_true()
+	(
+		assert_bool(
+			TestSupport.grant_to(player, [EffectSupport.strike_effect(damage_type)], TYPED_ID)
+		)
+		. is_true()
+	)
 
 	for verb in SCHEDULE:
 		var aim := {"shape": "swing", "target": enemy} if verb == "strike" else {}
