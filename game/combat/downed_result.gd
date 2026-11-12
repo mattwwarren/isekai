@@ -52,7 +52,10 @@ static func line(entry: Dictionary) -> String:
 	var verdict := _verdict(str(entry["outcome"]))
 	if verdict.is_empty():
 		return ""
-	return "%s %s. Paid %s." % [label, verdict, _paid_phrase(entry)]
+	var paid_phrase := _paid_phrase(entry)
+	if paid_phrase.is_empty():
+		return ""
+	return "%s %s. Paid %s." % [label, verdict, paid_phrase]
 
 
 static func _verdict(outcome: String) -> String:
