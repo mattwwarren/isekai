@@ -65,7 +65,7 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from isekai_oracle.balance import check
+from isekai_oracle.balance import check, stats
 from isekai_oracle.contract.common import (
     ATTRIBUTES,
     RESOURCE_STATS_BY_RESOURCE,
@@ -96,7 +96,7 @@ PATH_WEIGHT_OVERRIDES: dict[str, float] = {
     # at both gate tiers (delta 0.206 at tier 1, 0.202 at tier 2). At 3.0 it resolves to
     # +15 and +20 and is accepted (0.071, 0.102). A tuning proposal (D-NET), not a
     # standing value; E1 retunes it.
-    "resource.body.max": 3.0,
+    stats.BODY_MAX: 3.0,
 }
 DEFAULT_PATH_WEIGHT = 1.0
 
