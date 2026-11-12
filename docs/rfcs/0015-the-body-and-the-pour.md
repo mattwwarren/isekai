@@ -1,9 +1,9 @@
 # RFC 0015 — The body and the pour
 
-**Status:** draft — design approved by the operator in chat 2026-11-11 (ideate Survey session: two pools, infusion on the verb, momentum, slower levels with picked evolution and fusion, the aggress stand-up)
+**Status:** filed — [v0.12.0](https://github.com/mattwwarren/isekai/milestone/13), issues #967–#990; design approved by the operator in chat 2026-11-11 (ideate Survey session: two pools, infusion on the verb, momentum, slower levels with picked evolution and fusion, the aggress stand-up); #775, #234, #487 pulled in
 **Project:** isekai (異世界)
-**Milestone:** to be filed by `sprint-buildout`
-**Issues:** to be filed
+**Milestone:** [v0.12.0 — The body and the pour](https://github.com/mattwwarren/isekai/milestone/13)
+**Issues:** #967–#970 (epics), #971–#990 (tickets); #775, #234, #487 pulled in
 
 ## Summary
 
@@ -541,3 +541,7 @@ below is a starting value and tuning, not contract.
 - **Drives:** `/sprint-buildout` on this RFC; then dispatch by wave. S1 and S3 edit `event.json` and run in that order; S1 and S4 both touch oracle contract models and should not run in parallel with each other. D2 and D3 are independent of everything and can ship first. B-lane files near the gdlint cap (`verb_controller.gd`, `effect_interpreter.gd`, `player_actor.gd`, `turn_based_combat.gd`) must not grow; new behaviour goes in new files.
 - **Gates:** sprint-buildout's Approve/Abort; the operator merges every PR, including this RFC; E1 needs the operator at the machine; C1 is the operator's `ARCHITECTURE.md` pull request.
 - **Terminal state:** the tickets merged, E1's report filed, C1 merged by the operator.
+
+## Issues
+
+Issues: Epics #967 (I), #968 (II), #969 (III), #970 (IV). Tickets S1 #971, S2 #972, S3 #973, S4 #974, A1 #975, A2 #976, A3 #977, A4 #978, A5 #979, B1 #980, B2 #981, B3 #982, B4 #983, B5 #984, B6 #985, D1 #986, D2 #987, D3 #988, E1 #989, C1 #990. Pulled in: #775 (closes on B5), #234 (B1's prerequisite), #487 (closes on B1 and B3).
