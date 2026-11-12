@@ -76,6 +76,69 @@ async def _granted_for(session: AsyncSession, actor: str) -> list[GrantedSkill]:
 
 
 @pytest.mark.usefixtures("accept_everything", "serve_a_valid_response")
+class TestEnqueuePickedEvolution:
+    """``enqueue_picked_evolution``: the menu's pick, with the passive route's gate and job shape (RFC 0015 A4)."""
+
+    @pytest.mark.asyncio
+    async def test_it_writes_a_job_carrying_the_parent_and_the_offer_in_its_evidence(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:picked", proficiency=30.0)
+
+        job_id = await service.enqueue_picked_evolution(session, parent, offer_id="offer:picked:1")
+        await service.drain_jobs()
+
+        job = await session.get(InventionJob, job_id, populate_existing=True)
+        assert job is not None
+        assert job.parent_skill_id == parent.id
+        assert job.actor == "player:picked"
+        assert job.motif_id == parent.motif_id
+        assert job.offer_id is None
+        assert service.crossing_from_json(job.crossing_json).event_ids == ("offer:offer:picked:1",)
+
+    @pytest.mark.asyncio
+    async def test_it_stamps_the_parent_and_keeps_it(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:picked-stamp", proficiency=30.0)
+
+        await service.enqueue_picked_evolution(session, parent, offer_id="offer:picked:2")
+        await service.drain_jobs()
+
+        reloaded = await session.get(GrantedSkill, parent.id, populate_existing=True)
+        assert reloaded is not None
+        assert reloaded.evolved_at is not None
+        assert reloaded.dormant is False
+        children = [row for row in await _granted_for(session, "player:picked-stamp") if row.id != parent.id]
+        assert [child.skill_json["lineage"] for child in children] == [[parent.id]]
+
+    @pytest.mark.asyncio
+    async def test_it_is_recorded_as_an_evolution_call(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:picked-kind", proficiency=30.0)
+
+        job_id = await service.enqueue_picked_evolution(session, parent, offer_id="offer:picked:3")
+        await service.drain_jobs()
+
+        assert job_id is not None
+        rows = await model_calls_for(session, job_id)
+        assert [row.kind for row in rows] == [ModelCallKind.EVOLUTION]
+
+    @pytest.mark.asyncio
+    async def test_a_parent_that_already_evolved_is_refused_and_writes_no_job(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        parent = await grant_skill("player:picked-twice", proficiency=30.0)
+        assert await service.enqueue_picked_evolution(session, parent, offer_id="offer:picked:4") is not None
+
+        assert await service.enqueue_picked_evolution(session, parent, offer_id="offer:picked:4") is None
+        await service.drain_jobs()
+
+        assert await _job_count(session, "player:picked-twice") == 1
+
+
+@pytest.mark.usefixtures("accept_everything", "serve_a_valid_response")
 class TestEnqueueEvolution:
     @pytest.mark.asyncio
     async def test_it_writes_a_job_carrying_the_parent(

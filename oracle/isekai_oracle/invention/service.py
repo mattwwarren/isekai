@@ -381,6 +381,34 @@ async def enqueue(session: AsyncSession, crossing: MotifCrossing, model_client: 
 
 
 async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: SkillFire) -> UUID | None:
+    """Queue ``parent``'s successor after a fire crossed the evolution threshold, or ``None`` if it already evolved.
+
+    The passive route's entry point; ``_enqueue_evolution_job`` holds the contract
+    (the at-most-once ``evolved_at`` claim, the parent kept, the admission order).
+    """
+    return await _enqueue_evolution_job(
+        session, parent, actor=fire.actor, motif_id=fire.motif_id, event_ids=fire.event_ids
+    )
+
+
+async def enqueue_picked_evolution(session: AsyncSession, parent: GrantedSkill, *, offer_id: str) -> UUID | None:
+    """Queue ``parent``'s successor because the player chose it on the level-up menu (RFC 0015 A4).
+
+    The same claim and job as the passive route, so a skill evolves at most once
+    however it was reached. No fire exists, so the crossing's evidence is the offer
+    itself, ``offer:<id>`` (the convention ``_candidate_crossings`` uses), and the
+    actor and motif are the parent row's: the passive route fires on that same pair.
+    The job's own ``offer_id`` stays unset: setting it would make the offer
+    collection and ``_work`` treat the evolution as one of the menu's candidates.
+    """
+    return await _enqueue_evolution_job(
+        session, parent, actor=parent.actor, motif_id=parent.motif_id, event_ids=(f"offer:{offer_id}",)
+    )
+
+
+async def _enqueue_evolution_job(
+    session: AsyncSession, parent: GrantedSkill, *, actor: str, motif_id: str, event_ids: tuple[str, ...]
+) -> UUID | None:
     """Queue ``parent``'s successor, returning the job id -- or ``None`` if it already evolved.
 
     The at-most-once gate is ``skills.evolved_at``, and it is stamped here, in
@@ -402,9 +430,9 @@ async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: S
     try:
         reservation = await _admit(
             session,
-            fire.actor,
+            actor,
             kind=_job_kind(parent.id, None, None),
-            motif_id=fire.motif_id,
+            motif_id=motif_id,
             group=admission.current_group(),
         )
     except JobShedError:
@@ -422,15 +450,13 @@ async def enqueue_evolution(session: AsyncSession, parent: GrantedSkill, fire: S
 
         parent_crossing = crossing_from_json(parent.crossing_json)
         job = InventionJob(
-            actor=fire.actor,
-            motif_id=fire.motif_id,
-            # The fire itself carries no threshold score or tier -- it is a match,
-            # not a crossing. The successor inherits the difficulty it was earned
-            # at, which is the tier stored on the parent's own crossing.
+            actor=actor,
+            motif_id=motif_id,
+            # The evidence carries no threshold score or tier -- it is a match or a
+            # pick, not a crossing. The successor inherits the difficulty it was
+            # earned at, which is the tier stored on the parent's own crossing.
             crossing_json=crossing_to_json(
-                dataclasses.replace(
-                    parent_crossing, actor=fire.actor, motif_id=fire.motif_id, event_ids=fire.event_ids
-                )
+                dataclasses.replace(parent_crossing, actor=actor, motif_id=motif_id, event_ids=event_ids)
             ),
             status=JobStatus.QUEUED,
             parent_skill_id=parent.id,
