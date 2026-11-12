@@ -13,7 +13,12 @@ from copy import deepcopy
 from typing import Any
 
 from isekai_oracle.contract.common import ATTRIBUTES
-from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN, AttributeBlock
+from isekai_oracle.contract.floor import (
+    ATTRIBUTE_SCALE_MAX,
+    ATTRIBUTE_SCALE_MIN,
+    POOL_ON_DEFEAT_FIELD,
+    AttributeBlock,
+)
 from isekai_oracle.floors import curves, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 
@@ -96,5 +101,5 @@ def strip_pool_on_defeat(dump: dict[str, Any]) -> dict[str, Any]:
     stripped, and the field is asserted separately.
     """
     stripped = deepcopy(dump)
-    stripped.pop("pool_on_defeat", None)
+    stripped.pop(POOL_ON_DEFEAT_FIELD, None)
     return stripped

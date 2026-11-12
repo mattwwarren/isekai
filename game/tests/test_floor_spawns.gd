@@ -355,7 +355,9 @@ func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_r
 			LocalFloorGenerator.heal_on_kill(floor), 0.001
 		)
 		assert_int(int(doc["respawn_after_ticks"])).is_equal(300_000)
-		assert_dict(doc["pool_on_defeat"]).is_equal(LocalFloorGenerator.pool_on_defeat(floor))
+		assert_dict(doc[ContractFloorChecks.POOL_ON_DEFEAT_FIELD]).is_equal(
+			LocalFloorGenerator.pool_on_defeat(floor)
+		)
 
 
 ## D-FODDER: flat and untelegraphed through floor four, ramping to the first

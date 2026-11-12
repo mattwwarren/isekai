@@ -25,6 +25,7 @@ PERSONA_TEXT_MAX_LEN = 400
 EDGE_LEN = 2
 RESPAWN_AFTER_TICKS_FIELD = "respawn_after_ticks"
 BLOW_TYPE_FIELD = "blow_type"
+POOL_ON_DEFEAT_FIELD = "pool_on_defeat"
 
 ATTRIBUTE_SCALE_MIN = 0
 ATTRIBUTE_SCALE_MAX = 100
@@ -425,7 +426,7 @@ class Floor(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("ambient", "resilience", "pool_on_defeat", mode="before")
+    @field_validator("ambient", "resilience", POOL_ON_DEFEAT_FIELD, mode="before")
     @classmethod
     def _world_block_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch for any of them; ``Vitals.calm_bonus``'s reason, and its fix."""

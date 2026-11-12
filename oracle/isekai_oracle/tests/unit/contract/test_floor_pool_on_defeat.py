@@ -16,12 +16,17 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.floor import DEFEAT_SHARE_OUTSIDE_RANGE, Floor, PoolOnDefeat
+from isekai_oracle.contract.floor import (
+    DEFEAT_SHARE_OUTSIDE_RANGE,
+    POOL_ON_DEFEAT_FIELD,
+    Floor,
+    PoolOnDefeat,
+)
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, refusal
 from isekai_oracle.tests.unit.contract.test_floor_stat_block import _with_events
 
 NO_BOSS = "04_no_boss.json"
-DEFEAT_FIELD = "pool_on_defeat"
+DEFEAT_FIELD = POOL_ON_DEFEAT_FIELD
 VALID_SHARES = "16_pool_on_defeat.json"
 VALID_AT_BOUNDS = "17_pool_on_defeat_at_bounds.json"
 VALID = [VALID_SHARES, VALID_AT_BOUNDS]

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, RoomKind
-from isekai_oracle.contract.floor import Floor, FloorEvent, Persona
+from isekai_oracle.contract.floor import POOL_ON_DEFEAT_FIELD, Floor, FloorEvent, Persona
 from isekai_oracle.core.config import Settings, settings
 from isekai_oracle.floors import curves, document_migration, events, fill, layout, service, stat_block, writers
 from isekai_oracle.floors import personas as personas_module
@@ -273,7 +273,7 @@ class TestReadFloor:
         fill_record = next(r for r in records if r.getMessage() == "floor_document_filled")
         assert not hasattr(fill_record, "pool_on_defeat_filled")
         assert await _stored_document(session, WORLD, 3) == before
-        assert "pool_on_defeat" not in before
+        assert POOL_ON_DEFEAT_FIELD not in before
 
     @pytest.mark.asyncio
     async def test_a_stored_document_carrying_pool_on_defeat_is_served_untouched(
@@ -370,7 +370,7 @@ class TestReadFloor:
         assert "stairs_room" in stored
         assert "respawn_after_ticks" in stored
         assert stored["events"] == []
-        assert "pool_on_defeat" not in stored
+        assert POOL_ON_DEFEAT_FIELD not in stored
 
     @pytest.mark.asyncio
     async def test_a_legacy_seconds_wait_migrates_to_ticks_and_loses_the_old_key(

@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from isekai_oracle.contract import validate
+from isekai_oracle.contract.floor import POOL_ON_DEFEAT_FIELD
 from isekai_oracle.floors import curves, document
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.personas import MintContext
@@ -77,7 +78,7 @@ def test_a_remembered_view_with_moves_carries_the_same_shares() -> None:
 @pytest.mark.parametrize("floor", [0, 3, 10])
 def test_the_dump_passes_the_contract_and_names_the_key(floor: int) -> None:
     dump = _build(floor, RecordedPersonaSource()).model_dump(mode="json")
-    assert "pool_on_defeat" in dump
+    assert POOL_ON_DEFEAT_FIELD in dump
     check = validate.check_document("floor", dump)
     assert check.schema_valid, check.detail
     assert check.pydantic_valid, check.detail

@@ -543,7 +543,7 @@ func _hostiles_all_carry_blocks(doc: Dictionary) -> bool:
 func _stripped(doc: Dictionary) -> Dictionary:
 	var copy := doc.duplicate(true)
 	# RFC 0015 A3: the golden digests predate `pool_on_defeat`; it is asserted separately.
-	copy.erase("pool_on_defeat")
+	copy.erase(ContractFloorChecks.POOL_ON_DEFEAT_FIELD)
 	var bodies: Array = []
 	bodies.append_array(copy["spawns"])
 	bodies.append_array(copy["personas"])

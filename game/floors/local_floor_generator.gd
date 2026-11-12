@@ -368,7 +368,7 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 		"rumors": [],
 		"checkpoint": checkpoint_room,
 		"heal_on_kill": heal_on_kill(floor),
-		"pool_on_defeat": pool_on_defeat(floor),
+		ContractFloorChecks.POOL_ON_DEFEAT_FIELD: pool_on_defeat(floor),
 		"stairs_room": stairs_room,
 		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS: RESPAWN_AFTER_TICKS,
 		"events": event_result,

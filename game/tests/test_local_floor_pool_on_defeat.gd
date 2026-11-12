@@ -44,7 +44,7 @@ func test_the_generator_matches_each_vector_row() -> void:
 func test_a_built_floor_carries_its_row() -> void:
 	var vectors: Dictionary = ContractFixtures.pool_on_defeat_vectors(self)
 	var doc := LocalFloorGenerator.build("world-1", 10, 4242)
-	var built: Dictionary = doc["pool_on_defeat"]
+	var built: Dictionary = doc[ContractFloorChecks.POOL_ON_DEFEAT_FIELD]
 	var row := _row_for(vectors, 10)
 	assert_float(float(built["body"])).is_equal_approx(float(row["body"]), PARITY_TOLERANCE)
 	assert_float(float(built["mana"])).is_equal_approx(float(row["mana"]), PARITY_TOLERANCE)
