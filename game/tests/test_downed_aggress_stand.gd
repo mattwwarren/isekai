@@ -67,7 +67,7 @@ func _stood_after_kill(stand_chance: float, seed_value: int) -> bool:
 ## The first seed whose aggress stand draw (`aggress_stand|1`) equals `stands`,
 ## found by scanning as `TestSupport.pin_failed_red_roll` does. -1 if none.
 func _first_seed_where(stands: bool) -> int:
-	var key := "%s|aggress_stand|1" % _player.actor_id
+	var key := DownedResolver.aggress_stand_rng_key(_player.actor_id, 1)
 	for candidate in range(1, 5000):
 		_arena.run_state.run_seed = candidate
 		var roll := DownedResolver.rolls_aggress_stand(

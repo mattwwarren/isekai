@@ -248,7 +248,7 @@ func _stand_after_aggress_kill(player: PlayerActor) -> void:
 	var stand_hp := DownedResolver.aggress_stand_hp_for(player.hp_max, player.downed_panel_params)
 	if stand_hp <= 0.0:
 		return
-	var key := "%s|aggress_stand|%d" % [player.actor_id, player._downed_panel_attempts]
+	var key := DownedResolver.aggress_stand_rng_key(player.actor_id, player._downed_panel_attempts)
 	var rng := _arena().run_state.rng_for(key)
 	if not DownedResolver.rolls_aggress_stand(rng, player.downed_panel_params):
 		return

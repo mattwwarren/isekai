@@ -39,6 +39,11 @@ const SCAR_COST := 1.0
 
 const SUCCESS := "success"
 const FAIL := "fail"
+const AGGRESS_STAND_RNG_TAG := "aggress_stand"
+
+
+static func aggress_stand_rng_key(actor_id: String, attempt: int) -> String:
+	return "%s|%s|%d" % [actor_id, AGGRESS_STAND_RNG_TAG, attempt]
 
 
 static func is_option(option: String) -> bool:
