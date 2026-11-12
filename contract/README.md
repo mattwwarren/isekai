@@ -1796,7 +1796,7 @@ D-PCT was not when it first shipped.
 - D-FALLBACK (proposal, RFC 0015): a verb the body cannot cover may be paid
   wholly in mana, at a markup on its price, instead of rolling red.
 - D-MOMENTUM (proposal, RFC 0015): repeating the same verb builds a streak that
-  later tickets discount.
+  discounts its body cost (B4).
 
 Fields, all optional on `event.json`'s ctx, absent and never null:
 
@@ -1820,12 +1820,34 @@ absent field matches no operator, `ne` included, so `streak ne 0` is false on
 an event without a streak and `not (streak ne 0)` is true
 (`condition_vectors/01_vectors.json`).
 
-The game stamps `infused_type` and `fallback` (RFC 0015 B3); `streak` is still
-unstamped until B4. The rules B3 applies, which the oracle does not yet twin:
+The game stamps `infused_type` and `fallback` (RFC 0015 B3) and `streak`
+(RFC 0015 B4). The rules B4 applies, which the oracle does not yet twin:
+
+- `streak` is the count of prior consecutive same-verb decisions this body
+  took: the first is 0, the sixth is 5. It is stamped on every decision Event,
+  the verbs in `TurnBasedCombat.TURN_ACTIONS`. Parry, sprint, sneak and crouch
+  carry none, and neither count nor reset the run; nor do a board step, a pass,
+  will damage or zero damage.
+- The run resets on a different verb, on a miss, and on HP damage taken. A miss
+  is `outcome` `fail` and nothing else; `partial` advances the run as `success`
+  does. A reset applies to the next decision: the missed or hit decision still
+  stamps its prior streak and pays its discounted cost.
+- The momentum discount is `min(0.4, 0.1 * streak)` off the verb's body cost,
+  applied after the verb modifier (D-VERBMOD) and the skill fold. It touches
+  body cost only: the infusion share, a skill's `costs.mana` and the fallback
+  price are undiscounted.
+- The streak is authority-side and not replicated. An `aim.streak` a client
+  sends is never read.
+
+The rules B3 applies, which the oracle does not yet twin:
 
 - An infused verb is priced as a unit: the body pays the verb's cost and mana
   pays half the authored cost as the infusion. The infusion is taken from the
   undiscounted spec, so no momentum discount shrinks it.
+- The fallback is priced on the undiscounted unit too (B4): `markup * (cost +
+  infusion)` reads the cost before any momentum discount, so a body out of body
+  cannot spam one verb for cheaper mana. Only the body-pool gate, the red roll
+  and the body charge read the discounted cost.
 - The fallback markup runs from 2.0, at a mana pool no bigger than the body
   pool, down to 1.25, at a mana pool twice the body pool, linear between. An
   infused verb's fallback is `markup * (cost + infusion)`, all in mana, and
@@ -1856,8 +1878,8 @@ SELECT count(*) FROM actor_event_window
 WHERE jsonb_path_exists(events, '$[*].ctx ? (exists(@.infused_type) || exists(@.fallback) || exists(@.streak))');
 ```
 
-The game stamps `infused_type` and `fallback` now, so the check is live for
-those two. `streak` stays unstamped until B4.
+The game stamps `infused_type`, `fallback` and `streak` now (B4 made the
+`streak` term live), so the check is live for all three.
 
 ## The strike opposition vectors (RFC 0013 A2, proposal D-OPPOSE)
 
