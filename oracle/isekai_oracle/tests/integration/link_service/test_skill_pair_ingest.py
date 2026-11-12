@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -26,7 +27,12 @@ from isekai_oracle.tests.helpers.events import make_ctx, make_turn_event
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named
 from isekai_oracle.tests.integration.link_service.conftest import CROWD, _no_enqueue
 from isekai_oracle.tests.integration.support.runs import death
-from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, pair_counts, seed_pair_count
+from isekai_oracle.tests.integration.support.skills import (
+    PAIR_EPOCH,
+    GrantSkillFactory,
+    pair_counts,
+    seed_pair_count,
+)
 from isekai_oracle.tests.integration.support.statements import _capture_statements
 
 
@@ -109,6 +115,30 @@ class TestCounting:
         await link_service.ingest_events(session, events)
 
         assert await pair_counts(session, actor) == {(elder, younger): 2}
+
+    @pytest.mark.parametrize(
+        ("minutes", "expected"),
+        [((0, 5), ("z", "a")), ((5, 0), ("a", "z")), ((3, 3), ("a", "z"))],
+        ids=["z-granted-first", "a-granted-first", "tie-breaks-by-id"],
+    )
+    async def test_elder_is_earlier_granted_at_and_ties_break_by_skill_id(
+        self,
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        minutes: tuple[int, int],
+        expected: tuple[str, str],
+    ) -> None:
+        """The stored key is the pair in elder-first order, whichever id sorts first."""
+        suffix = actor.removeprefix("player:")
+        z_id, a_id = f"skill:z:{suffix}", f"skill:a:{suffix}"
+        await grant_skill(actor, id=z_id, motif_id=CROWD, granted_at=PAIR_EPOCH + timedelta(minutes=minutes[0]))
+        await grant_skill(actor, id=a_id, motif_id="motif:a", granted_at=PAIR_EPOCH + timedelta(minutes=minutes[1]))
+        ids = {"z": z_id, "a": a_id}
+
+        await link_service.ingest_events(session, [make_turn_event(0, actor=actor, skills_fired=[z_id, a_id])])
+
+        assert await pair_counts(session, actor) == {(ids[expected[0]], ids[expected[1]]): 1}
 
     async def test_infused_type_ingest_counts_via_ctx_infused_type(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory
