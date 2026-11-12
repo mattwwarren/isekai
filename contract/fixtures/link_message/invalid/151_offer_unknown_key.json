@@ -1,0 +1,43 @@
+{
+  "_reason": "An offer carrying a key the contract does not name, `merge`, beside the two entry lists it does (RFC 0015 S4): the offer stays closed",
+  "type": "offer",
+  "seq": 66,
+  "payload": {
+    "offer_id": "4e8b2a10-7c35-4f9d-a216-0b5d93e1c7a4",
+    "candidates": [
+      {
+        "id": "skill:tide-step",
+        "name": "Tide Step",
+        "flavor": "The roll that outlasts the swing.",
+        "lineage": [],
+        "trigger": "motif:three-dodges-in-two-seconds",
+        "effects": [
+          {
+            "target": "verb.dodge.cooldown_turns",
+            "op": "add",
+            "value": 1,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:three-dodges-in-two-seconds",
+          "event_ids": [
+            "3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02"
+          ],
+          "prompt_hash": "sha256:8f1c0b2d4e6a7931"
+        },
+        "proficiency": 0
+      }
+    ],
+    "exhausted": false,
+    "evolve": [
+      "skill:riptide"
+    ],
+    "merge": [
+      "skill:riptide"
+    ]
+  }
+}

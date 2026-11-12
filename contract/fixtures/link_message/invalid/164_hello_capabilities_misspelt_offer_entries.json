@@ -1,0 +1,12 @@
+{
+  "_reason": "hello.capabilities is a closed enum: a misspelt `offer_entry` is not the member `offer_entries` (RFC 0015 S4)",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": [
+      "offer_entry"
+    ]
+  }
+}

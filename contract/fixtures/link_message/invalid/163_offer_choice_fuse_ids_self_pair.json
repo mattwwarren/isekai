@@ -1,0 +1,12 @@
+{
+  "_reason": "`fuse_ids` naming one skill twice; fusing a skill with itself is no pair (RFC 0015 S4)",
+  "type": "offer_choice",
+  "seq": 78,
+  "payload": {
+    "offer_id": "4e8b2a10-7c35-4f9d-a216-0b5d93e1c7a4",
+    "fuse_ids": [
+      "skill:riptide",
+      "skill:riptide"
+    ]
+  }
+}

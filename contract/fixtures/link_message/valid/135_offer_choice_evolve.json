@@ -1,0 +1,9 @@
+{
+  "_reason": "Game to oracle (RFC 0015 S4, proposal D-EVOLVEPICK): the pick of one listed `evolve` skill. Exactly one of skill_id, evolve_id, fuse_ids or declined; `declined: false` beside it would be redundant and is legal",
+  "type": "offer_choice",
+  "seq": 52,
+  "payload": {
+    "offer_id": "4e8b2a10-7c35-4f9d-a216-0b5d93e1c7a4",
+    "evolve_id": "skill:riptide"
+  }
+}

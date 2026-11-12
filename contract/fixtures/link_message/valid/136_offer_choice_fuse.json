@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle (RFC 0015 S4, proposal D-FUSE): the pick of one listed `fuse` pair, [elder_id, younger_id]",
+  "type": "offer_choice",
+  "seq": 53,
+  "payload": {
+    "offer_id": "7a2d5c93-1e68-4b40-9f07-d3c8a6b5e219",
+    "fuse_ids": [
+      "skill:riptide",
+      "skill:answering-cut"
+    ]
+  }
+}
