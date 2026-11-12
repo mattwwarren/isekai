@@ -75,7 +75,7 @@ func _strike_press_by(path: String) -> void:
 	_show()
 	match path:
 		"panel":
-			_menu._choose_infused("strike", HEAT)
+			_menu._choose_infused(VerbParams.STRIKE, HEAT)
 		"hotkey":
 			_menu._unhandled_input(TestSupport.key_event(BattleActionMenu.CYCLE_INFUSION_KEY, true))
 			_menu._unhandled_input(TestSupport.key_event(KEY_1, true))
@@ -85,7 +85,7 @@ func _strike_press_by(path: String) -> void:
 			controls.player = _player
 			controls.size = Vector2(1152.0, 648.0)
 			controls._press_button(1, TouchInfusion.ACTION)
-			controls._press_button(2, "strike")
+			controls._press_button(2, VerbParams.STRIKE)
 
 
 ## Parity (acceptance 1), affordable: each surface sends the same infused strike and the
@@ -94,7 +94,7 @@ func _assert_affordable_infused_strike(path: String) -> void:
 	TestSupport.set_pools(_player, AFFORDABLE_BODY, AFFORDABLE_MANA)
 	_strike_press_by(path)
 	var event := _first_event()
-	assert_str(event["verb"]).is_equal("strike")
+	assert_str(event["verb"]).is_equal(VerbParams.STRIKE)
 	assert_str(str(_ctx(event)["infused_type"])).is_equal(HEAT)
 	assert_float(_player.body_component.current).is_equal_approx(AFFORDABLE_BODY - 15.0, 0.001)
 	assert_float(_player.mana_component.current).is_equal_approx(AFFORDABLE_MANA - 7.5, 0.001)
@@ -123,31 +123,31 @@ func test_a_mana_short_infused_press_is_sent_and_rolls_red() -> void:
 
 
 func test_an_unheld_type_is_not_sent() -> void:
-	assert_bool(InfusionRequest.press(_player, "strike", CHILL)).is_false()
+	assert_bool(InfusionRequest.press(_player, VerbParams.STRIKE, CHILL)).is_false()
 	assert_array(EventSink.events()).is_empty()
 
 
 func test_a_type_on_a_non_infusable_verb_is_not_sent() -> void:
-	assert_bool(InfusionRequest.press(_player, "dodge", HEAT)).is_false()
+	assert_bool(InfusionRequest.press(_player, VerbParams.DODGE, HEAT)).is_false()
 	assert_array(EventSink.events()).is_empty()
 
 
 func test_an_empty_type_sends_a_plain_request() -> void:
 	TestSupport.set_pools(_player, AFFORDABLE_BODY, AFFORDABLE_MANA)
 	_show()
-	assert_bool(InfusionRequest.press(_player, "strike", "")).is_true()
+	assert_bool(InfusionRequest.press(_player, VerbParams.STRIKE, "")).is_true()
 	assert_bool(_ctx(_first_event()).has("infused_type")).is_false()
 
 
 func test_a_dead_downed_or_game_over_body_sends_nothing() -> void:
 	_player.is_dead = true
-	assert_bool(InfusionRequest.press(_player, "strike", HEAT)).is_false()
+	assert_bool(InfusionRequest.press(_player, VerbParams.STRIKE, HEAT)).is_false()
 	_player.is_dead = false
 	_player.is_downed = true
-	assert_bool(InfusionRequest.press(_player, "strike", HEAT)).is_false()
+	assert_bool(InfusionRequest.press(_player, VerbParams.STRIKE, HEAT)).is_false()
 	_player.is_downed = false
 	_player.is_game_over = true
-	assert_bool(InfusionRequest.press(_player, "strike", HEAT)).is_false()
+	assert_bool(InfusionRequest.press(_player, VerbParams.STRIKE, HEAT)).is_false()
 	_player.is_game_over = false
 	assert_array(EventSink.events()).is_empty()
 
@@ -158,14 +158,14 @@ func test_press_armed_consumes_the_type_on_an_infusable_press() -> void:
 	TestSupport.set_pools(_player, AFFORDABLE_BODY, AFFORDABLE_MANA)
 	var selector := InfusionSelector.new()
 	selector.cycle([HEAT])
-	assert_bool(InfusionRequest.press_armed(_player, "strike", selector)).is_true()
+	assert_bool(InfusionRequest.press_armed(_player, VerbParams.STRIKE, selector)).is_true()
 	assert_str(selector.armed([HEAT])).is_empty()
 
 
 func test_press_armed_keeps_the_type_on_a_non_infusable_press() -> void:
 	var selector := InfusionSelector.new()
 	selector.cycle([HEAT])
-	InfusionRequest.press_armed(_player, "dodge", selector)
+	InfusionRequest.press_armed(_player, VerbParams.DODGE, selector)
 	assert_str(selector.armed([HEAT])).is_equal(HEAT)
 
 
@@ -274,7 +274,7 @@ func test_the_infuse_circle_arms_and_the_next_strike_carries_the_type() -> void:
 	_arena.turn_controller.begin_battle(_player)
 	controls._press_button(1, TouchInfusion.ACTION)
 	assert_str(TouchInfusion.armed(controls._infusion, _player)).is_equal(HEAT)
-	controls._press_button(2, "strike")
+	controls._press_button(2, VerbParams.STRIKE)
 	assert_str(str(_ctx(_first_event())["infused_type"])).is_equal(HEAT)
 
 
@@ -288,8 +288,8 @@ func test_reset_inputs_clears_the_touch_selector() -> void:
 
 
 func test_the_tag_shows_only_on_strike_social_and_the_infuse_circle() -> void:
-	assert_str(TouchInfusion.tag(HEAT, "strike")).is_equal("+heat")
+	assert_str(TouchInfusion.tag(HEAT, VerbParams.STRIKE)).is_equal("+heat")
 	assert_str(TouchInfusion.tag(HEAT, TouchInfusion.ACTION)).is_equal("+heat")
 	assert_str(TouchInfusion.tag(HEAT, "intimidate")).is_equal("+heat")
 	assert_str(TouchInfusion.tag(HEAT, "observe")).is_empty()
-	assert_str(TouchInfusion.tag("", "strike")).is_empty()
+	assert_str(TouchInfusion.tag("", VerbParams.STRIKE)).is_empty()
