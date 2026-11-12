@@ -69,9 +69,10 @@ class Vitals(ContractModel):
     base, so a total would be the oracle's opinion of a number it does not
     hold. The three pool bonuses travel together even when only one moved -- a
     payload that reported only the changed pool would leave the game unable to
-    tell a zero bonus from an unreported one. ``calm_bonus`` (D-CALM) is the one
-    optional figure: a bonus over the base meditation depth, so absent and 0.0
-    both mean the base depth and never zero depth.
+    tell a zero bonus from an unreported one. ``calm_bonus`` (D-CALM) and
+    ``body_max_bonus`` (D-POOLS) are the two optional figures. ``calm_bonus`` is
+    a bonus over the base meditation depth, so absent and 0.0 both mean the base
+    depth and never zero depth; an absent ``body_max_bonus`` means 0.
     """
 
     hp_max_bonus: Annotated[float, Field(ge=0)]

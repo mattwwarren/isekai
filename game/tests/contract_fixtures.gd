@@ -133,24 +133,24 @@ static func assert_fixture_verdicts(suite: GdUnitTestSuite, doc_type: String) ->
 		)
 
 
-## Judges `link_message` fixtures named one by one, where `assert_fixture_verdicts`
-## globs a whole directory. Every caller is a link_message suite
-## (`test_contract_link_message.gd` and `test_contract_link_downed.gd`) — the floor
-## cases each load a single document to edit — so the doc type is fixed rather than
-## taken as an argument; a second doc type needing lists of names is what would
-## earn the parameter.
+## Judges fixtures named one by one, where `assert_fixture_verdicts` globs a
+## whole directory. `doc_type` defaults to `link_message`, so the link_message
+## suites keep their calls unchanged; the `event` document is the second doc type
+## that names fixtures one by one (the RFC 0015 body-pool cases), and it earns
+## the parameter.
 static func assert_named_fixtures(
-	suite: GdUnitTestSuite, kind: String, file_names: Array, expect_valid: bool
+	suite: GdUnitTestSuite,
+	kind: String,
+	file_names: Array,
+	expect_valid: bool,
+	doc_type: String = ContractLoader.LINK_MESSAGE_DOC_TYPE
 ) -> void:
 	for file_name in file_names:
 		var path := (
-			"%s/fixtures/%s/%s/%s"
-			% [ContractLoader.contract_dir(), ContractLoader.LINK_MESSAGE_DOC_TYPE, kind, file_name]
+			"%s/fixtures/%s/%s/%s" % [ContractLoader.contract_dir(), doc_type, kind, file_name]
 		)
 
-		var errors: Array = ContractLoader.validate(
-			ContractLoader.LINK_MESSAGE_DOC_TYPE, load_doc(suite, path)
-		)
+		var errors: Array = ContractLoader.validate(doc_type, load_doc(suite, path))
 
 		if expect_valid:
 			(

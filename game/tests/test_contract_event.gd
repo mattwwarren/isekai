@@ -15,35 +15,31 @@ func test_event_fixtures() -> void:
 
 ## RFC 0015 S1: ctx.body_pct and ctx.red.pool, named so a failure says which
 ## field broke rather than only that a fixture changed verdict.
-func _assert_event_fixtures(kind: String, file_names: Array, expect_valid: bool) -> void:
-	for file_name in file_names:
-		var path := "%s/fixtures/event/%s/%s" % [ContractLoader.contract_dir(), kind, file_name]
-		var file := FileAccess.open(path, FileAccess.READ)
-		assert_bool(file != null).override_failure_message("cannot read %s" % path).is_true()
-		var errors := ContractLoader.validate("event", JSON.parse_string(file.get_as_text()))
-		(
-			assert_bool(errors.is_empty())
-			. override_failure_message("%s verdict wrong: %s" % [file_name, errors])
-			. is_equal(expect_valid)
-		)
-
-
 func test_the_body_pool_fixtures_are_accepted() -> void:
-	_assert_event_fixtures(
-		"valid", ["13_body_pct_only.json", "14_red_pool_body.json", "15_red_pool_mana.json"], true
+	ContractFixtures.assert_named_fixtures(
+		self,
+		"valid",
+		["13_body_pct_only.json", "14_red_pool_body.json", "15_red_pool_mana.json"],
+		true,
+		"event"
 	)
 
 
 func test_the_body_pool_fixtures_breaking_their_grammar_are_rejected() -> void:
-	_assert_event_fixtures(
-		"invalid",
-		[
-			"12_red_pool_unknown.json",
-			"13_red_pool_null.json",
-			"14_body_pct_out_of_range.json",
-			"15_body_pct_null.json",
-		],
-		false
+	(
+		ContractFixtures
+		. assert_named_fixtures(
+			self,
+			"invalid",
+			[
+				"12_red_pool_unknown.json",
+				"13_red_pool_null.json",
+				"14_body_pct_out_of_range.json",
+				"15_body_pct_null.json",
+			],
+			false,
+			"event"
+		)
 	)
 
 
