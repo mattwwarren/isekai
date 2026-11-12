@@ -83,7 +83,9 @@ func test_an_offer_for_an_id_this_process_never_requested_is_a_quiet_counted_dro
 	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.offer_received.connect(
-		func(id: String, _actor: String, _candidates: Array, _exhausted: bool) -> void:
+		func(
+			id: String, _actor: String, _candidates: Array, _exhausted: bool, _entries: Dictionary
+		) -> void:
 			seen.append(id)
 	)
 	var stranger := _offer_frame(1, "offer:player:1:9")

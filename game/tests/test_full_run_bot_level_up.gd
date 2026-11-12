@@ -128,3 +128,13 @@ func _add_bot(player: PlayerActor) -> FullRunBot:
 	add_child(bot)
 	bot._arena = _arena
 	return bot
+
+
+## RFC 0015 B6: the policy never picks an evolve or fuse entry, whatever the menu
+## order, and an entry-only menu has no pick (the bot takes its canned escape).
+func test_policy_never_picks_an_entry() -> void:
+	var entry: Dictionary = LevelUpEntries.merge([], {"evolve": ["skill:riptide"]})[0]
+	var candidate := {"id": "skill:tide", "cost_points": 0, "cost_embers": 0, "category": ""}
+	assert_str(FullRunPolicy.preferred_choice([entry, candidate], 0, 0)).is_equal("skill:tide")
+	assert_str(FullRunPolicy.preferred_choice([candidate, entry], 0, 0)).is_equal("skill:tide")
+	assert_str(FullRunPolicy.preferred_choice([entry], 0, 0)).is_empty()

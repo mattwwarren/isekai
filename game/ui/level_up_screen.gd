@@ -39,6 +39,13 @@ var _mode := Mode.CANNED
 var _offer_id := ""
 var _wait_state := ""
 var _buttons: Dictionary = {}
+# RFC 0015 B6: the entry (evolve or fuse) whose second pick is open, `{}` when
+# none. Screen-local, like `_buttons`: no clock runs on it (D-ORDER) and no frame
+# is sent until the second pick names a skill or pair.
+var _second_pick: Dictionary = {}
+# The Back button of the second pick. Deliberately not in `_buttons`: it is not a
+# number-key target, not in `selectable_choices()`, and not counted in the hint.
+var _back_button: Button = null
 var _status_label: Label = null
 var _status_override := ""
 var _awaiting_result := false
@@ -89,6 +96,7 @@ func open(
 	_wait_state = wait_state
 	_status_override = ""
 	_awaiting_result = false
+	_second_pick = {}
 	visible = true
 	_rebuild()
 
@@ -98,7 +106,9 @@ func _reset_state() -> void:
 	_mode = Mode.CANNED
 	_offer_id = ""
 	_wait_state = ""
+	_second_pick = {}
 	_buttons.clear()
+	_back_button = null
 	_status_label = null
 	_status_override = ""
 	_awaiting_result = false
@@ -117,6 +127,8 @@ func _panel_color() -> Color:
 
 
 func choices() -> Array:
+	if not _second_pick.is_empty():
+		return LevelUpEntries.options(_second_pick, _skill_names())
 	if not _choices_override.is_empty():
 		return _choices_override
 	if arena == null:
@@ -143,7 +155,7 @@ func choose(choice_id: String) -> bool:
 	if not _buttons.has(choice_id):
 		return false
 	if _mode == Mode.ORACLE:
-		return _choose_oracle(choice_id)
+		return _choose_oracle_any(choice_id)
 	if arena.is_multiplayer_authority():
 		if not arena.run_level_up._complete_level_up(player, choice_id):
 			return false
@@ -153,13 +165,21 @@ func choose(choice_id: String) -> bool:
 	return _choose_remote(choice_id)
 
 
-func _choose_oracle(choice_id: String) -> bool:
-	if not arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
-		_set_status("The multiplayer connection is not active.")
+## An oracle button is a candidate, an entry (opens its second pick) or, while a
+## second pick is open, one of its options (sends the entry pick).
+func _choose_oracle_any(choice_id: String) -> bool:
+	var picked := _find_choice(choice_id)
+	if LevelUpEntries.is_entry(picked):
+		_open_second_pick(picked)
 		return false
-	_awaiting_result = true
-	_set_buttons_disabled(true)
-	_set_status("The oracle is writing it down…")
+	if not _second_pick.is_empty():
+		return _choose_oracle_entry(choice_id)
+	return _choose_oracle(choice_id)
+
+
+func _choose_oracle(choice_id: String) -> bool:
+	if not _begin_oracle_pick():
+		return false
 	# The listen server handles its own choice locally; remote clients use RPC.
 	if arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
 		arena.run_level_up._request_oracle_offer_choice(player.actor_id, _offer_id, choice_id)
@@ -168,6 +188,69 @@ func _choose_oracle(choice_id: String) -> bool:
 			1, player.actor_id, _offer_id, choice_id
 		)
 	return true
+
+
+## An entry's second pick, once a skill or pair is named (RFC 0015 B6). The
+## option's `ids` come from `_choose_oracle`'s button id, so the pick sent is the
+## one the second pick offered.
+func _choose_oracle_entry(option_id: String) -> bool:
+	var kind := String(_second_pick.get("entry", ""))
+	var ids: Array = []
+	for option: Dictionary in choices():
+		if String(option.get("id", "")) == option_id:
+			ids = option["ids"]
+	if ids.is_empty() or not _begin_oracle_pick():
+		return false
+	if arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
+		arena.run_level_up._request_oracle_entry_choice(player.actor_id, _offer_id, kind, ids)
+	else:
+		arena.run_level_up._request_oracle_entry_choice.rpc_id(
+			1, player.actor_id, _offer_id, kind, ids
+		)
+	return true
+
+
+## The shared start of an oracle pick: the connection check, then the buttons
+## (Back included) go inert until the grant or a refusal re-enables them.
+func _begin_oracle_pick() -> bool:
+	if not arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
+		_set_status("The multiplayer connection is not active.")
+		return false
+	_awaiting_result = true
+	_set_buttons_disabled(true)
+	_set_status("The oracle is writing it down…")
+	return true
+
+
+func _find_choice(choice_id: String) -> Dictionary:
+	for choice: Dictionary in choices():
+		if String(choice.get("id", "")) == choice_id:
+			return choice
+	return {}
+
+
+## Opens an entry's second pick. Local: no RPC and no frame until a pick is named.
+func _open_second_pick(entry: Dictionary) -> void:
+	_second_pick = entry
+	_rebuild()
+
+
+func _leave_second_pick() -> void:
+	if _awaiting_result or _second_pick.is_empty():
+		return
+	_second_pick = {}
+	_rebuild()
+
+
+## The display names the second pick labels its options with: the actor's own
+## ledger, an id it does not hold labels as the id (`LevelUpEntries.options`).
+func _skill_names() -> Dictionary:
+	var names := {}
+	if arena == null or player == null:
+		return names
+	for skill: Dictionary in SkillLedger.skills_for(player.actor_id):
+		names[String(skill.get("id", ""))] = String(skill.get("name", ""))
+	return names
 
 
 func _choose_remote(choice_id: String) -> bool:
@@ -186,6 +269,7 @@ func resolve_choice(accepted: bool, message: String = "") -> void:
 	if accepted:
 		if arena != null and arena.run_level_up.has_pending(player):
 			_choices_override.clear()
+			_second_pick = {}
 			_status_override = ""
 			_awaiting_result = false
 			_rebuild()
@@ -276,6 +360,17 @@ func _rebuild() -> void:
 		_buttons[id] = button
 		y += height + CHOICE_GAP
 
+	if not _second_pick.is_empty():
+		_back_button = Button.new()
+		_back_button.name = "BackButton"
+		_back_button.text = LevelUpEntries.LABEL_BACK
+		_back_button.position = Vector2(28.0, y)
+		_back_button.size = Vector2(PANEL_SIZE.x - 56.0, CHOICE_MIN_HEIGHT)
+		_back_button.disabled = _awaiting_result
+		_back_button.pressed.connect(_leave_second_pick)
+		_panel.add_child(_back_button)
+		y += CHOICE_MIN_HEIGHT + CHOICE_GAP
+
 	var hint_y := maxf(PANEL_SIZE.y - 34.0, y + CHOICE_GAP)
 	var hint := _label("Press 1–%d or click." % max(1, _buttons.size()), 13)
 	hint.name = "Hint"
@@ -287,6 +382,12 @@ func _rebuild() -> void:
 
 
 func _explanation_text() -> String:
+	if not _second_pick.is_empty():
+		return (
+			LevelUpEntries.HEADING_EVOLVE
+			if _second_pick.get("entry", "") == LevelUpEntries.KIND_EVOLVE
+			else LevelUpEntries.HEADING_FUSE
+		)
 	match _mode:
 		Mode.ORACLE:
 			return "The oracle watched how you fought. Take one of the things it named."
@@ -302,6 +403,14 @@ func _explanation_text() -> String:
 ## flavor stays in the skill document, `SkillLedger` and the viewer. A candidate
 ## with nothing readable to say is its name alone.
 func _choice_text(choice: Dictionary, id: String) -> String:
+	if choice.has("label"):
+		return String(choice["label"])
+	if LevelUpEntries.is_entry(choice):
+		return (
+			LevelUpEntries.LABEL_EVOLVE
+			if choice["entry"] == LevelUpEntries.KIND_EVOLVE
+			else LevelUpEntries.LABEL_FUSE
+		)
 	if _mode == Mode.ORACLE:
 		var title := String(choice.get("name", id))
 		var line := EffectsSummary.summarize_skill(choice)
@@ -335,6 +444,8 @@ func _status_text() -> String:
 func _set_buttons_disabled(disabled: bool) -> void:
 	for button: Button in _buttons.values():
 		button.disabled = disabled
+	if _back_button != null:
+		_back_button.disabled = disabled
 
 
 func _label(text: String, font_size: int) -> Label:

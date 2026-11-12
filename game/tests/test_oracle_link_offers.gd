@@ -79,7 +79,9 @@ func test_receive_frame_offer_emits_offer_received_with_the_correlated_actor() -
 	var offer_id := OracleLink.request_offer("player:1", 1, true)
 	var seen: Array = []
 	OracleLink.offer_received.connect(
-		func(id: String, actor_id: String, candidates: Array, exhausted: bool) -> void:
+		func(
+			id: String, actor_id: String, candidates: Array, exhausted: bool, _entries: Dictionary
+		) -> void:
 			seen.append([id, actor_id, candidates.size(), exhausted])
 	)
 
@@ -107,7 +109,9 @@ func test_receive_frame_offer_with_an_unknown_id_is_dropped_and_logged() -> void
 	LinkSupport.connect_oracle_link()
 	var seen: Array = []
 	OracleLink.offer_received.connect(
-		func(_id: String, _actor: String, _candidates: Array, _exhausted: bool) -> void:
+		func(
+			_id: String, _actor: String, _candidates: Array, _exhausted: bool, _entries: Dictionary
+		) -> void:
 			seen.append(true)
 	)
 
@@ -136,7 +140,9 @@ func test_receive_frame_offer_status_is_accepted_without_an_offer() -> void:
 	var offer_id := OracleLink.request_offer("player:1", 1, true)
 	var seen: Array = []
 	OracleLink.offer_received.connect(
-		func(_id: String, _actor: String, _candidates: Array, _exhausted: bool) -> void:
+		func(
+			_id: String, _actor: String, _candidates: Array, _exhausted: bool, _entries: Dictionary
+		) -> void:
 			seen.append(true)
 	)
 	var frame := LinkSupport.make_offer_status_frame(7, offer_id)
@@ -357,6 +363,6 @@ func _record_status(offer_id: String, actor_id: String, state: String) -> void:
 
 
 func _record_answer(
-	offer_id: String, actor_id: String, _candidates: Array, _exhausted: bool
+	offer_id: String, actor_id: String, _candidates: Array, _exhausted: bool, _entries: Dictionary
 ) -> void:
 	_answers.append([offer_id, actor_id])
