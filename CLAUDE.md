@@ -129,7 +129,7 @@ or without `--auto` — see `.claude/commands/ship-it.md` Step 4.
   non-suite helpers `test_support.gd`, `paced_event.gd`, `node_loopback.gd`,
   `net_loopback.gd`, `link_support.gd`, `stalled_server.gd`,
   `contract_fixtures.gd`, `floor_fixtures.gd`, `source_sweep.gd`,
-  `ledger_support.gd`, `effect_support.gd` and `refund_support.gd`) in that listed order, the same list and order in CI
+  `ledger_support.gd`, `effect_support.gd`, `refund_support.gd` and `momentum_support.gd`) in that listed order, the same list and order in CI
   and locally, and exits 2 if that list is empty rather than passing on zero suites (#232). gdUnit4 stops a suite at its first failing case; add `-c`
   with `-a` selections to see every failing case in a suite.
   `scripts/game-tests.sh --reverse` runs the same suites in the opposite order and
