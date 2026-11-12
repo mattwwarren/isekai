@@ -1107,10 +1107,13 @@ answer.
 ### Evolve and fuse on the level-up offer (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md)
 
 The level-up menu may offer a held skill to evolve and a held pair to fuse
-beside the candidates. S4 is the contract and the readers only: the oracle
-emits no entry, no pick is acted on and no `retires` is sent until A4 and A5
-land, and the game cannot yet render an evolve-only offer (B6). A4 and A5 must
-not enable emission before B6 ships.
+beside the candidates. S4 is the contract and the readers. A4 is the oracle
+emitting `evolve` and acting on an `evolve_id` pick; `fuse` and `retires` stay
+A5's, so no `fuse` entry and no `retires` is sent yet. The game cannot yet
+render an evolve-only offer (B6), and emission has no setting to hold it back:
+what keeps it dark until B6 ships is the capability filter. A game that has not
+declared `offer_entries` is sent no entry (and an `exhausted` recomputed from
+what is left), and the game advertises that capability only once B6 lands.
 
 **The offer.** `offer` gains two optional keys, absent and never null, omitted
 when empty (an empty list is refused). `evolve` is a list of qualifying held
@@ -1137,20 +1140,27 @@ the game sends it today; `declined: false` alone names nothing and is refused.
 The pick of `evolve_id` carries the skill itself, so the second choice of
 D-EVOLVEPICK is the player's, made in the menu.
 
-**Where the entries live, and refusal.** The oracle does not persist the
-listed entries. At pick time it recomputes the qualifying sets, which are pure
-over proficiency and pair counts, and compares. A pick naming an `evolve` skill
-or `fuse` pair the recompute does not list is refused the way an unknown
-candidate is today: a logged no-op (`offer_choice_unknown_skill`) and the game's
-canned fallback, never an error frame. Choosing an entry is the one pick, and
-the unchosen candidates are retired as the existing `losers` loop retires them.
-S4 adds no table and no migration. Until A4 and A5 emit, the oracle lists
-nothing, so every `evolve_id` or `fuse_ids` pick is refused. The refusal log
-`offer_choice_unknown_skill` carries `skill_id`, which is `None` for an evolve
-or fuse pick: an accepted limitation in S4, because A4 owns the pick-time
-recompute and its refusal log, which will name the pick (S4 does not edit
-`api/link.py`). A fuse entry's key in `link_capability_withheld` is the
-composite `"elder+younger"` string, carried in that log's `skill_id` field.
+**Where the entries live, and refusal.** The oracle emits `evolve` for up to
+three held skills at or above its usage gate, strongest first, and keeps a
+small bounded in-process record of the `evolve` entries it issued for each
+`offer_id`: set when the offer is marked ready, consumed whole by the first
+accepted evolve pick. Eligibility is still recomputed at pick time, from the
+same definition the offer listed from; the record only binds the pick to an
+issued offer, so a pick for an offer that was never issued, was already
+consumed, or whose entry was not listed is refused. A refusal is the logged
+no-op (`offer_choice_unknown_skill`) and the game's canned fallback, never an
+error frame. The record is not persisted: one oracle process serves one world
+(D-WHEEL), and a restart loses it, so a pick in flight across a restart takes
+the canned fallback. Choosing an entry is the one pick, and the unchosen
+candidates are retired as the existing `losers` loop retires them. The child is
+granted and the parent is kept and stamped `evolved_at`, as on the passive
+route. A4 adds no table and no migration. A `fuse_ids` pick is still refused
+until A5. The refusal log `offer_choice_unknown_skill` carries `skill_id`,
+which is `None` for an evolve or fuse pick, and now names the pick: `evolve_id`
+or `fuse_ids`, and for an evolve a `reason` (`no_such_skill`, `not_hosted`,
+`withheld_actor`, `not_qualifying` or `not_issued`). A fuse entry's key in
+`link_capability_withheld` is the composite `"elder+younger"` string, carried
+in that log's `skill_id` field.
 
 **Two parents in `lineage`.** An evolved skill's `lineage` is its parent's own
 `lineage` then the parent's id. A fused skill's is the elder parent's own

@@ -365,13 +365,24 @@ returns a `FilteredOffer`: it strips the entries for a game that did not list
 the member (surface `offer_entries`, once per socket, a fuse logged under the
 composite `"elder+younger"` in `skill_id`) and recomputes `exhausted` through
 `link_offer.offer_exhausted`, the one definition (no candidate, no `evolve`, no
-`fuse`). S4 emits nothing: A4 and A5 do, through `mark_offer_ready(...,
-entries=OfferEntries(...))`, and an unlisted evolve or fuse pick reaches
-`resolve_offer_choice` as `skill_id=None` and is the existing
-`offer_choice_unknown_skill` no-op, its log carrying no pick identity until A4
-recomputes the qualifying sets at pick time. A producer of `retires` (A5) must
-withhold, not strip, the grant for a game without the member. Same reader-first
-order and rollback rule.
+`fuse`). A4 emits `evolve`, through `mark_offer_ready(...,
+entries=OfferEntries(...))`: `_collect` always lists up to three held skills at
+or above `skill_progress.EVOLVE_USAGE_GATE` (25.0), strongest first. Emission
+has no setting. The capability filter is what withholds it from a game that has
+not declared `offer_entries`, and ticket #1004 keeps the game from declaring it
+until B6. An `evolve_id` pick reaches `resolve_offer_choice` as `skill_id=None`
+with an `EntryPick`; it is vetted (read-only), claimed against the entries
+issued on that offer, then the candidates are retired and the successor is
+queued through the passive route's own `evolved_at` claim: the child is
+granted, the parent kept. The issued record is a bounded in-process map in
+`link_service` (`MAX_ISSUED_OFFERS`, oldest evicted as
+`link_offer_entries_dropped`), whole offer consumed by the first accepted pick
+and lost on restart (the pick then takes the game's canned fallback), with
+eligibility still recomputed at pick time. Any refusal is the existing
+`offer_choice_unknown_skill` no-op, its log naming `evolve_id` or `fuse_ids` and,
+for an evolve, a `reason`. `fuse` is still A5: a `fuse_ids` pick is a refused
+no-op. A producer of `retires` (A5) must withhold, not strip, the grant for a
+game without the member. Same reader-first order and rollback rule.
 
 What a run shaped (RFC 0012 proposal A8, #699): a `world_shaped` frame from a
 `player:` actor with `cell_count > 0` adds one count to the open run's record
