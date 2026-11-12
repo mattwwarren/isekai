@@ -752,9 +752,11 @@ no refund, and that is the whole contract. The share tuning belongs to A3, not
 to this contract, so no starting share value is written here.
 
 The shares are paid, as their intent, from the same once-per-defeat ledger as
-`heal_on_kill`. This section ships no reader: nothing in this contract applies
-the field to a defeat. From A3 the oracle produces it (`floors/curves.pool_on_defeat`,
-and the offline generator `LocalFloorGenerator.pool_on_defeat`), and B2 reads it.
+`heal_on_kill`. The game reads it in `DefeatRefund.pay` (`game/run/defeat_refund.gd`), called once
+per defeat from `RunState._record_hostile_defeat`; the three bundled offline floors
+carry the generator's non-boss pair. From A3 the oracle produces it
+(`floors/curves.pool_on_defeat`, and the offline generator
+`LocalFloorGenerator.pool_on_defeat`), and B2 reads it. (Proposal D-DEFEATPAY, not yet in ARCHITECTURE.md.)
 
 Refusals:
 
