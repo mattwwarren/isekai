@@ -340,7 +340,7 @@ class TestConditionsInTheSim:
 
 
 def _body_max(value: float) -> Skill:
-    return make_skill([make_simple(target="resource.body.max", op="set", value=value)])
+    return make_skill([make_simple(target=stats.BODY_MAX, op="set", value=value)])
 
 
 class TestBodyMaxInTheSim:
@@ -357,7 +357,7 @@ class TestBodyMaxInTheSim:
         assert base == fight.simulate(None, "dodge_strike", tier=2, seed=11, n=TRIALS).win_rate
 
     def test_a_body_max_skill_beats_the_baseline(self) -> None:
-        skill = make_skill([make_simple(target="resource.body.max", op="add", value=40.0)])
+        skill = make_skill([make_simple(target=stats.BODY_MAX, op="add", value=40.0)])
 
         with_skill = fight.simulate(skill, "dodge_strike", tier=2, seed=11, n=TRIALS)
 
