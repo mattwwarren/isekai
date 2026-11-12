@@ -378,25 +378,13 @@ func test_a_floor_naming_no_share_falls_back_to_the_constant() -> void:
 ## One full cycle: build the floor, hurt a player, have it kill a hostile, and
 ## report the HP the player is left standing on. The frame at the end is what
 ## actually runs the `queue_free` the death path queues for the fallen body.
+## The offset-before-`add_child` rule (D-MEDITATE) lives in `RefundSupport.stand_player`.
 func _hp_after_a_credited_kill(fraction: float, doc: Dictionary = {}) -> float:
-	_arena.build_floor(doc if not doc.is_empty() else _floor_doc(fraction))
-	var player: PlayerActor = auto_free(TestSupport.make_player("player:heal"))
-	# Stood clear of the entry room's centre, where the checkpoint is, and stood
-	# there *before* entering the tree: on floor zero that room is the hub, so a
-	# body that overlaps the trigger even for the frame it is added meditates
-	# (D-MEDITATE) and comes back to full, hiding whatever share the kill
-	# restored. The trigger reads the position the body arrived at, not the one
-	# it is moved to afterwards.
-	player.position = _arena.floor_state.entry_room_center() + Vector2(Arena.TILE_PX * 3.0, 0.0)
-	_arena.actors.add_child(player, true)
+	var floor_doc := doc if not doc.is_empty() else _floor_doc(fraction)
+	var player := RefundSupport.stand_player(self, _arena, floor_doc, "heal")
 	player.hp_max = PLAYER_HP_MAX
 	player.hp = HURT_HP
-	var enemy: EnemySquare = auto_free(TestSupport.make_enemy("enemy:heal"))
-	_arena.actors.add_child(enemy, true)
-
-	enemy.take_damage(enemy.hp_max * 2.0, player.actor_id)
-	await get_tree().process_frame
-
+	await RefundSupport.credited_kill(self, _arena, player, "heal")
 	return player.hp
 
 

@@ -51,7 +51,7 @@ func test_a_crossing_raises_one_pick_per_live_body_and_one_run_level() -> void:
 
 
 func test_two_levels_in_one_award_raise_two_picks_each() -> void:
-	_arena.run_state.add_experience(250)
+	_arena.run_state.add_experience(300)
 
 	assert_int(_arena.run_state.level).is_equal(3)
 	assert_int(_pending(_host)).is_equal(2)
@@ -115,7 +115,7 @@ func test_an_idle_body_keeps_its_pick_while_the_other_levels_through() -> void:
 	_present_after(100)
 	assert_bool(_guest._level_up_screen().choose(TestSupport.canned_ids(_arena)[0])).is_true()
 
-	_present_after(150)
+	_present_after(200)
 
 	assert_int(_arena.run_state.level).is_equal(3)
 	assert_int(_pending(_host)).is_equal(2)
@@ -328,7 +328,7 @@ func test_a_rejoining_body_is_not_frozen_by_the_departed_bodys_pick() -> void:
 ## R4 and playtest failure 3: a joiner is owed nothing for a crossing it was not
 ## there for, and is frozen by nobody else's pick.
 func test_a_late_joiner_is_neither_frozen_nor_given_a_retroactive_pick() -> void:
-	_arena.run_state.add_experience(250)
+	_arena.run_state.add_experience(300)
 	var late := TestSupport.add_player_to_arena(self, _arena, "player:late")
 	var turns := _arena.turn_controller
 
