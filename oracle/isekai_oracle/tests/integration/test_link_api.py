@@ -2098,7 +2098,9 @@ class TestOfferFrames:
     ) -> None:
         seen: list[dict[str, Any]] = []
 
-        async def record(_session: object, *, offer_id: str, skill_id: str | None, declined: bool) -> None:
+        async def record(
+            _session: object, *, offer_id: str, skill_id: str | None, declined: bool, **_entry: object
+        ) -> None:
             seen.append({"offer_id": offer_id, "skill_id": skill_id, "declined": declined})
 
         monkeypatch.setattr(offer_service, "resolve_offer_choice", record)
@@ -2293,7 +2295,10 @@ class TestOfferFrames:
         caplog: pytest.LogCaptureFixture,
         outcome: dict[str, Any],
     ) -> None:
-        """RFC 0015 S4, R3: the oracle lists nothing yet, so an entry pick is a logged no-op, never an error frame."""
+        """RFC 0015 S4, R3: a pick for an offer the oracle never listed is a logged no-op, never an error frame.
+
+        A4 names the pick in the log: ``evolve_id`` (with the refusal ``reason``) or ``fuse_ids``.
+        """
         frame = {"type": "offer_choice", "seq": 2, "payload": {"offer_id": "offer:link-entry", **outcome}}
 
         async with open_link() as socket:
@@ -2311,8 +2316,58 @@ class TestOfferFrames:
         refused = [record for record in caplog.records if record.message == "offer_choice_unknown_skill"]
         assert len(refused) == 1
         assert logged_text(refused[0], "offer_id") == "offer:link-entry"
-        # Accepted S4 limitation: the refusal log names no pick, because A4 owns the pick-time recompute.
         assert vars(refused[0])["skill_id"] is None
+        if "evolve_id" in outcome:
+            assert logged_text(refused[0], "evolve_id") == "skill:riptide"
+            assert logged_text(refused[0], "reason") == "no_such_skill"
+        else:
+            assert vars(refused[0])["fuse_ids"] == ("skill:riptide", "skill:answering-cut")
+
+    @pytest.mark.usefixtures("parked_invention_jobs")
+    async def test_an_evolve_entry_is_sent_to_a_game_that_declared_it_and_its_pick_queues_the_evolution(
+        self,
+        open_link: Callable[..., LinkSocket],
+        actor: str,
+        session: AsyncSession,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """RFC 0015 A4 end to end on the socket: the entry rides the offer frame, the pick is acked and acted on."""
+        await grant_skill(actor, id="skill:link-evolve", proficiency=30.0)
+        drains = _spy_on_offer_drains(monkeypatch)
+        pick = {
+            "type": "offer_choice",
+            "seq": 3,
+            "payload": {"offer_id": "offer:link-evolve", "evolve_id": "skill:link-evolve"},
+        }
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(hello_frame(1, actors=[actor], capabilities=["offer_entries"]))
+            hello = await socket.receive_json()
+            assert hello["type"] == "hello"
+            await _await_drains(drains, 1)
+            link_service.mark_offer_ready(
+                "offer:link-evolve",
+                [],
+                actor=actor,
+                exhausted=False,
+                entries=link_service.OfferEntries(evolve=("skill:link-evolve",)),
+            )
+            await socket.send({"type": "ack", "seq": 2, "payload": {"seq": hello["seq"]}})
+            # The seeded skill is an undispatched grant, so it rides ahead of the offer.
+            offer = await socket.receive_json()
+            while offer["type"] != "offer":
+                offer = await socket.receive_json()
+            frames = await reply_to(socket, pick, 4)
+
+        assert offer["type"] == "offer"
+        assert offer["payload"]["evolve"] == ["skill:link-evolve"]
+        assert offer["payload"]["exhausted"] is False
+        assert [reply["type"] for reply in frames] == ["ack"]
+        session.expire_all()
+        queued = (await session.execute(select(InventionJob).where(col(InventionJob.actor) == actor))).scalars().all()
+        assert [job.parent_skill_id for job in queued] == ["skill:link-evolve"]
 
     async def test_an_offer_from_the_game_is_dropped_rather_than_acted_on(
         self, open_link: Callable[..., LinkSocket], caplog: pytest.LogCaptureFixture

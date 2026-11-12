@@ -663,6 +663,11 @@ async def _dispatch_offer(
             offer_id=message.payload.offer_id,
             skill_id=message.payload.skill_id,
             declined=message.payload.declined,
+            entry=offer_service.EntryPick(
+                hosted_actors=frozenset(connection.actors),
+                evolve_id=message.payload.evolve_id,
+                fuse_ids=None if message.payload.fuse_ids is None else tuple(message.payload.fuse_ids),
+            ),
         )
         await connection.send_undispatched_grants(session)
     await connection.send_refreshes(session)
