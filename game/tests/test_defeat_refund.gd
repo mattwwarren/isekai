@@ -210,8 +210,6 @@ func test_a_bundled_floor_pays_through_its_own_shares() -> void:
 	assert_float(player.mana_component.current).is_equal_approx(_mana_max(player) * 0.15, 0.001)
 
 
-## 11. The reader's key constants equal the validator's.
-func test_the_reader_keys_equal_the_validator_keys() -> void:
-	assert_array([DefeatRefund.BODY_KEY, DefeatRefund.MANA_KEY]).is_equal(
-		ContractFloorChecks.POOL_ON_DEFEAT_KEYS
-	)
+## 11. The shared defeat-share keys are the validator's authoritative keys.
+func test_the_defeat_share_keys_are_the_validator_keys() -> void:
+	assert_array(ContractFloorChecks.POOL_ON_DEFEAT_KEYS).is_equal(["body", "mana"])

@@ -9,11 +9,6 @@ extends RefCounted
 ## `record_defeat` ledger has let the defeat through, so kill and social
 ## neutralisation share one payment and a replicated death cannot pay twice.
 
-## Private mirrors of `ContractFloorChecks.POOL_ON_DEFEAT_KEYS`, pinned to it by
-## the test suite so a rename on either side fails loudly.
-const BODY_KEY := "body"
-const MANA_KEY := "mana"
-
 
 ## Refunds the victor's pools by the floor's shares. Only a player benefits; an
 ## enemy or hazard victor is skipped, mirroring `_heal_victor`.
@@ -25,10 +20,16 @@ static func pay(victor: Actor, floor_doc: Dictionary) -> void:
 	if not shares is Dictionary:
 		return
 	player.body_component.refund(
-		player.body_component.body_params.max_body * _share(shares, BODY_KEY)
+		(
+			player.body_component.body_params.max_body
+			* _share(shares, ContractFloorChecks.POOL_ON_DEFEAT_KEYS[0])
+		)
 	)
 	player.mana_component.refund(
-		player.mana_component.mana_params.max_mana * _share(shares, MANA_KEY)
+		(
+			player.mana_component.mana_params.max_mana
+			* _share(shares, ContractFloorChecks.POOL_ON_DEFEAT_KEYS[1])
+		)
 	)
 	print(
 		(
