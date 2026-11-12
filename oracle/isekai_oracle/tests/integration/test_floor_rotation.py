@@ -30,7 +30,7 @@ from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers.logs import capture_logs
-from isekai_oracle.tests.helpers.stat_blocks import strip_stat_blocks
+from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks
 from isekai_oracle.tests.integration.support.floors import (
     _legacy_floor_document,
     _record_count,
@@ -53,7 +53,8 @@ GOLDEN_STORED_DIGESTS = {
     22: "e1059b68cdb2192e969b400f3687033a63b1589b75fd52d8dbb55cd2208a3f28",
     30: "c55a817a2e6e1250a72c4f9e68c82eff574cef2b1899b14a2717acf0c7f0eba3",
 }
-"""Captured at ``b82814f``, before this ticket touched floor code: the sha256 of each stored
+"""Captured at ``b82814f``, before this ticket touched floor code (the golden predates RFC 0015 A3's
+``pool_on_defeat``, so it is compared with that key stripped): the sha256 of each stored
 ``floor_record.document`` (sorted keys, compact separators) after
 ``generate_floor(session, "golden-world", floor, seed_for_world("golden-world"))``.
 
@@ -96,7 +97,7 @@ class TestRotationZeroIsUntouched:
         assert row is not None
         assert row.rotation == 0
         assert "rotation" not in row.document
-        assert _digest(row.document) == golden
+        assert _digest(strip_pool_on_defeat(row.document)) == golden
 
     @pytest.mark.usefixtures("spawn_attributes_on")
     @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))
@@ -110,7 +111,7 @@ class TestRotationZeroIsUntouched:
         assert row is not None
         assert any("attributes" in spawn for spawn in row.document["spawns"])
         assert all("attributes" in persona for persona in row.document["personas"])
-        assert _digest(strip_stat_blocks(row.document)) == golden
+        assert _digest(strip_pool_on_defeat(strip_stat_blocks(row.document))) == golden
 
     async def test_a_turn_leaves_a_stored_rotation_zero_floor_byte_identical(self, session: AsyncSession) -> None:
         world = settings.world_id

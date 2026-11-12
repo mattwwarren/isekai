@@ -6,8 +6,8 @@ optional and never null: absent means no refund, and ``0`` is a legal present
 share. A share off its range is refused with ``defeat_share_outside_range`` at
 the full ``loc`` of the share. An unknown key, a null object and a null share
 reuse the generic shape errors. Strict on the model, so a bool and a numeric
-string are refused, as the schema refuses them. Nothing reads or generates the
-shares here.
+string are refused, as the schema refuses them. Nothing here reads the shares;
+their generator is tested in ``test_pool_on_defeat_generation.py``.
 """
 
 from __future__ import annotations
@@ -16,12 +16,17 @@ import pytest
 from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.floor import DEFEAT_SHARE_OUTSIDE_RANGE, Floor, PoolOnDefeat
+from isekai_oracle.contract.floor import (
+    DEFEAT_SHARE_OUTSIDE_RANGE,
+    POOL_ON_DEFEAT_FIELD,
+    Floor,
+    PoolOnDefeat,
+)
 from isekai_oracle.tests.helpers.contract_fixtures import doc_fixture, refusal
 from isekai_oracle.tests.unit.contract.test_floor_stat_block import _with_events
 
 NO_BOSS = "04_no_boss.json"
-DEFEAT_FIELD = "pool_on_defeat"
+DEFEAT_FIELD = POOL_ON_DEFEAT_FIELD
 VALID_SHARES = "16_pool_on_defeat.json"
 VALID_AT_BOUNDS = "17_pool_on_defeat_at_bounds.json"
 VALID = [VALID_SHARES, VALID_AT_BOUNDS]

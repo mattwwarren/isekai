@@ -752,9 +752,9 @@ no refund, and that is the whole contract. The share tuning belongs to A3, not
 to this contract, so no starting share value is written here.
 
 The shares are paid, as their intent, from the same once-per-defeat ledger as
-`heal_on_kill`. This section ships no reader and no producer: nothing in this
-contract generates the field or applies it to a defeat. A3 produces it and B2
-reads it.
+`heal_on_kill`. This section ships no reader: nothing in this contract applies
+the field to a defeat. From A3 the oracle produces it (`floors/curves.pool_on_defeat`,
+and the offline generator `LocalFloorGenerator.pool_on_defeat`), and B2 reads it.
 
 Refusals:
 
@@ -783,7 +783,11 @@ capability-gate acceptance line is waived for this field, as it was for
 the link, so no `hello` field is added. Stored floors are never edited, and
 fill-on-read never adds the field, so there is no migration. After A3 ships,
 rolling the oracle back below this change refuses any stored floor carrying
-the field (`extra="forbid"`), as A9 says of a stored lean.
+the field (`extra="forbid"`), as A9 says of a stored lean. A3 is the producer:
+this oracle build must be on every instance before any game build that reads
+the field (B2), and once a generated floor is stored carrying `pool_on_defeat`,
+rolling the oracle back below this build is unsafe, because a stored floor is
+never edited and an older oracle's floor documents are `extra="forbid"`.
 
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
@@ -1382,6 +1386,22 @@ copy it; a reader takes it from the dev tree. Its readers:
 
 A retune edits this file, the oracle and `local_floor_generator.gd` in the same
 change.
+
+## The defeat-share parity vectors (RFC 0015 A3)
+
+`contract/fixtures/pool_on_defeat/01_vectors.json` carries `_reason`,
+`non_boss` and `boss` (each `{"body", "mana"}`), `boss_floor_interval` and
+`vectors` (rows `{"floor", "body", "mana"}` for floors 0 to 10, 15 and 20). The
+boss pair is an E1 (#989) placeholder, not a product ruling. Non-boss floors,
+fodder included, take `non_boss`; a floor with `is_boss_floor` takes `boss`.
+
+Its readers: `oracle/isekai_oracle/tests/unit/floors/test_pool_on_defeat_parity.py`,
+which prints the expected JSON on a mismatch, and
+`game/tests/test_local_floor_pool_on_defeat.gd`, which reads it through
+`ContractFixtures.pool_on_defeat_vectors`. No matrix judges the directory and
+`scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
+tree. A retune edits `curves.POOL_ON_DEFEAT_*`, `LocalFloorGenerator.POOL_ON_DEFEAT_*`
+and regenerates this file in the same change.
 
 ## Floor opening vectors (#864)
 

@@ -14,10 +14,8 @@ import pytest
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
 from isekai_oracle.floors import curves
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
-from isekai_oracle.tests.unit.floors.conftest import _build
+from isekai_oracle.tests.unit.floors.conftest import FLOOR_CORPUS, SEED_CORPUS, _build
 
-SEED_CORPUS = (20260905, 1, 424242, 99991, 7)
-FLOOR_CORPUS = tuple(range(31))
 FODDER_FLOORS = tuple(range(5))
 
 

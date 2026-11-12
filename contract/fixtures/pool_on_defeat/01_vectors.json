@@ -1,0 +1,79 @@
+{
+  "_reason": "The defeat-share parity vectors (RFC 0015 A3, D-DEFEATPAY): the two starting pairs (body, mana) the oracle generates a floor's pool_on_defeat from (floors/curves.py POOL_ON_DEFEAT_NON_BOSS and POOL_ON_DEFEAT_BOSS), re-typed by the game's offline mirror (game/floors/local_floor_generator.gd POOL_ON_DEFEAT_*). Non-boss floors, fodder included, take non_boss; a floor with is_boss_floor (a multiple of boss_floor_interval above 0) takes boss. The boss pair is an E1 (#989) placeholder, not a product ruling. Generated from the oracle's curve: test_pool_on_defeat_parity.py prints the expected JSON on a mismatch. A retune edits curves.py, the game twin and this file in the same change.",
+  "non_boss": {
+    "body": 0.25,
+    "mana": 0.15
+  },
+  "boss": {
+    "body": 0.125,
+    "mana": 0.075
+  },
+  "boss_floor_interval": 10,
+  "vectors": [
+    {
+      "floor": 0,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 1,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 2,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 3,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 4,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 5,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 6,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 7,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 8,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 9,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 10,
+      "body": 0.125,
+      "mana": 0.075
+    },
+    {
+      "floor": 15,
+      "body": 0.25,
+      "mana": 0.15
+    },
+    {
+      "floor": 20,
+      "body": 0.125,
+      "mana": 0.075
+    }
+  ]
+}

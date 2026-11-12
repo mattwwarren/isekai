@@ -58,7 +58,7 @@
       "maximum": 1
     },
     "pool_on_defeat": {
-      "description": "The share of each pool's max a defeat refunds to the victor (RFC 0015 S2, proposal D-DEFEATPAY): `body` and `mana`, each a number from 0 to 1 inclusive, both required when the object is present. Paid from the same once-per-defeat ledger as `heal_on_kill`, which is the field's intent; nothing in this contract reads or applies the shares. Optional and never null: absent means no refund, and `0` is legal and present. Nothing generates it yet, and what reads it is a later ticket's.",
+      "description": "The share of each pool's max a defeat refunds to the victor (RFC 0015 S2, proposal D-DEFEATPAY): `body` and `mana`, each a number from 0 to 1 inclusive, both required when the object is present. Paid from the same once-per-defeat ledger as `heal_on_kill`, which is the field's intent; nothing in this contract reads or applies the shares. Optional and never null: absent means no refund, and `0` is legal and present. The oracle generates it (`floors/curves.pool_on_defeat`) and the game reads it in B2.",
       "$ref": "#/$defs/pool_on_defeat"
     },
     "stairs_room": {

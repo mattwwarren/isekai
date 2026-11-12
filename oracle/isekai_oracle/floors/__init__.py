@@ -24,6 +24,7 @@ from isekai_oracle.floors.curves import (
     persona_count,
     persona_hp_max,
     persona_will_max,
+    pool_on_defeat,
     rumor_count,
     telegraph_tier,
 )
@@ -80,6 +81,7 @@ __all__ = [
     "persona_disposition",
     "persona_hp_max",
     "persona_will_max",
+    "pool_on_defeat",
     "read_floor",
     "room_size",
     "rumor_count",

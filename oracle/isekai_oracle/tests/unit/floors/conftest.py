@@ -21,6 +21,8 @@ from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves
 
 SEED = 20260905
 WORLD = "world-1"
+SEED_CORPUS = (20260905, 1, 424242, 99991, 7)
+FLOOR_CORPUS = tuple(range(31))
 
 
 @pytest.fixture

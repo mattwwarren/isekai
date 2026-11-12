@@ -54,6 +54,15 @@ const HEAL_ON_KILL_FODDER := 1.0
 const HEAL_ON_KILL_DEEP := 0.5
 const HEAL_ON_KILL_BOSS := 0.25
 
+## The defeat shares (D-DEFEATPAY, proposal): a defeat refunds this share of
+## each pool's max, as {body, mana}. Two tiers only: every non-boss floor,
+## fodder included, takes the non-boss pair. The boss pair is an E1 (#989)
+## placeholder, not a product ruling. Mirrors `oracle/isekai_oracle/floors/curves.py`
+## and `contract/fixtures/pool_on_defeat/01_vectors.json`; a retune edits the
+## constant, its oracle twin, and regenerates the vector file.
+const POOL_ON_DEFEAT_NON_BOSS := {"body": 0.25, "mana": 0.15}
+const POOL_ON_DEFEAT_BOSS := {"body": 0.125, "mana": 0.075}
+
 ## How long a cleared floor stays cleared, in clock ticks (D-ASCENT): the shipped
 ## 300 s at one tick per nominal millisecond. Flat for now; B5 brings the curve
 ## that shortens it with depth.
@@ -181,6 +190,12 @@ static func heal_on_kill(floor: int) -> float:
 	if floor <= FODDER_FLOOR_MAX:
 		return HEAL_ON_KILL_FODDER
 	return HEAL_ON_KILL_BOSS if is_boss_floor(floor) else HEAL_ON_KILL_DEEP
+
+
+## The defeat shares of `floor` (D-DEFEATPAY): a fresh copy, so no caller can
+## mutate the constant.
+static func pool_on_defeat(floor: int) -> Dictionary:
+	return (POOL_ON_DEFEAT_BOSS if is_boss_floor(floor) else POOL_ON_DEFEAT_NON_BOSS).duplicate()
 
 
 ## The attribute value an ordinary body on `floor` centres on: neutral through
@@ -353,6 +368,7 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 		"rumors": [],
 		"checkpoint": checkpoint_room,
 		"heal_on_kill": heal_on_kill(floor),
+		ContractFloorChecks.POOL_ON_DEFEAT_FIELD: pool_on_defeat(floor),
 		"stairs_room": stairs_room,
 		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS: RESPAWN_AFTER_TICKS,
 		"events": event_result,

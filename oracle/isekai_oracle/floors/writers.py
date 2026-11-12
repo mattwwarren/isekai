@@ -65,7 +65,7 @@ async def apply_backfill(
 
     The immutability rule this module exists to enforce is specific, not blanket:
     no value already stored in ``rooms``, ``edges``, ``seed``, ``boss``,
-    ``checkpoint``, ``stairs_room``, ``heal_on_kill`` or ``rumors`` ever changes,
+    ``checkpoint``, ``stairs_room``, ``heal_on_kill``, ``pool_on_defeat`` or ``rumors`` ever changes,
     because a player may be standing in those rooms and the rumor pool is a
     floor's own record. A document that predates a contract field first gets the
     same fill as the explicit migration, from the same keyed functions, so a

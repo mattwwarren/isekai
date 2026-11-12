@@ -25,6 +25,7 @@ PERSONA_TEXT_MAX_LEN = 400
 EDGE_LEN = 2
 RESPAWN_AFTER_TICKS_FIELD = "respawn_after_ticks"
 BLOW_TYPE_FIELD = "blow_type"
+POOL_ON_DEFEAT_FIELD = "pool_on_defeat"
 
 ATTRIBUTE_SCALE_MIN = 0
 ATTRIBUTE_SCALE_MAX = 100
@@ -173,7 +174,9 @@ class PoolOnDefeat(ContractModel):
     """A floor's defeat shares (RFC 0015 S2, proposal D-DEFEATPAY).
 
     Both keys together: a partial, an empty or an extra-keyed object is refused,
-    and each share is a number on the closed 0..1 range. Nothing reads it yet.
+    and each share is a number on the closed 0..1 range. The oracle's
+    ``floors/curves.pool_on_defeat`` generates it; nothing in this contract
+    applies it, and the game reads it in B2.
     """
 
     body: DefeatShare
@@ -402,7 +405,8 @@ class Floor(ContractModel):
     present, not absent: the serializer drops only ``None``, so a resilience of 0 survives a dump."""
     pool_on_defeat: PoolOnDefeat | None = None
     """The floor's defeat shares (RFC 0015 S2): absent means no refund, and ``0`` is a legal present share.
-    Nothing reads or generates it in this contract; the producer and the reader are later tickets'."""
+    The oracle's ``floors/curves.pool_on_defeat`` generates it; nothing in this
+    contract applies it, and the game reads it in B2."""
 
     @field_validator("boss", mode="before")
     @classmethod
@@ -422,7 +426,7 @@ class Floor(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("ambient", "resilience", "pool_on_defeat", mode="before")
+    @field_validator("ambient", "resilience", POOL_ON_DEFEAT_FIELD, mode="before")
     @classmethod
     def _world_block_is_absent_not_null(cls, value: object) -> object:
         """The schema has no null branch for any of them; ``Vitals.calm_bonus``'s reason, and its fix."""

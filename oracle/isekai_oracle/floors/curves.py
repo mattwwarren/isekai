@@ -84,6 +84,16 @@ HEAL_ON_KILL_FODDER = 1.0
 HEAL_ON_KILL_DEEP = 0.5
 HEAL_ON_KILL_BOSS = 0.25
 
+# The defeat shares (D-DEFEATPAY, proposal): a defeat refunds this share of
+# each pool's max, as (body, mana). Two tiers only: every non-boss floor,
+# fodder included, takes the non-boss pair. The boss pair is an E1 (#989)
+# placeholder, not a product ruling. Mirrors
+# `game/floors/local_floor_generator.gd` and
+# `contract/fixtures/pool_on_defeat/01_vectors.json`; a retune edits the
+# constant, its GDScript twin, and regenerates the vector file.
+POOL_ON_DEFEAT_NON_BOSS: tuple[float, float] = (0.25, 0.15)
+POOL_ON_DEFEAT_BOSS: tuple[float, float] = (0.125, 0.075)
+
 # How long a cleared floor stays cleared, in the game's clock ticks (D-ASCENT):
 # the shipped 300 seconds at one tick per nominal millisecond (RFC 0009's
 # `BASE_INTERVAL_TICKS = 700` per 700 ms action). A flat constant for the same
@@ -168,6 +178,11 @@ def heal_on_kill(floor: int) -> float:
     if is_fodder_floor(floor):
         return HEAL_ON_KILL_FODDER
     return HEAL_ON_KILL_BOSS if is_boss_floor(floor) else HEAL_ON_KILL_DEEP
+
+
+def pool_on_defeat(floor: int) -> tuple[float, float]:
+    """The (body, mana) shares of each pool's max a defeat refunds on ``floor`` (D-DEFEATPAY)."""
+    return POOL_ON_DEFEAT_BOSS if is_boss_floor(floor) else POOL_ON_DEFEAT_NON_BOSS
 
 
 def _ramp(floor: int) -> int:
