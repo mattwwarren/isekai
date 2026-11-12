@@ -255,7 +255,10 @@ class LinkConnection:
         Why it exists: a level-up pick's ``GrantedSkill`` is committed inside
         the ``offer_choice`` dispatch itself, and the menu waits on it while the
         game sends nothing, so the reply to the pick is the only frame the grant
-        can ride before ``GRANT_TIMEOUT_MS`` runs out. Scoped by this socket's
+        can ride before ``GRANT_TIMEOUT_MS`` runs out. A fused or evolved job
+        can also commit its grant after the pick reply has gone, so the poll
+        ``ack`` is a second caller (#1014): the game's menu polls with an ``ack``
+        while it waits, and that is the frame the late grant rides. Scoped by this socket's
         hosted actors the way ``send_offers`` is (#613): an ``offer_choice`` names
         no actor, and another socket's grant is left for that socket's ``hello``.
         Goes through ``send_grants``, so it is dispatched once and confirmed only
