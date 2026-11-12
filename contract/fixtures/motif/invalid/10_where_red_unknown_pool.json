@@ -1,0 +1,15 @@
+{
+  "_reason": "a red condition value carries pool stamina, outside the closed pool enum (RFC 0015 S1, R3: the red condition restates ctx.red)",
+  "id": "motif:strike-red-stamina",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": {
+      "field": "red",
+      "op": "ne",
+      "value": { "deficit_pct": 8.5, "chance": 0.79, "success": true, "pool": "stamina" }
+    }
+  }
+}

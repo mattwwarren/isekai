@@ -666,7 +666,8 @@ static func _validate_slots(slots: Variant, where: String, errors: Array) -> voi
 ## present and not a number.
 static func _validate_vitals(vitals: Variant, where: String, errors: Array) -> void:
 	var required := ["hp_max_bonus", "will_max_bonus", "mana_max_bonus"]
-	var optional := ["calm_bonus"]
+	# body_max_bonus (RFC 0015 S1, proposal D-POOLS) is optional beside calm_bonus.
+	var optional := ["calm_bonus", "body_max_bonus"]
 	if not ContractChecks.shape(vitals, required, optional, where, errors):
 		return
 	for key in required + optional:

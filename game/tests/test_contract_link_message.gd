@@ -44,6 +44,25 @@ func test_a_grant_frame_with_absent_optionals_is_accepted() -> void:
 ## for the grant frame's reason — a sweep that says "one of thirty-seven files"
 ## cannot say which distinction broke, and absent-versus-zero is precisely a
 ## distinction only a named test states.
+## RFC 0015 S1: vitals.body_max_bonus is optional, never null, never negative.
+func test_the_vitals_fixture_carrying_body_max_bonus_is_accepted() -> void:
+	ContractFixtures.assert_named_fixtures(
+		self, "valid", ["81_refresh_vitals_body_max_bonus.json"], true
+	)
+
+
+func test_the_vitals_fixtures_breaking_the_body_max_bonus_grammar_are_rejected() -> void:
+	ContractFixtures.assert_named_fixtures(
+		self,
+		"invalid",
+		[
+			"128_refresh_vitals_body_max_bonus_negative.json",
+			"129_refresh_vitals_body_max_bonus_null.json"
+		],
+		false
+	)
+
+
 func test_the_vitals_fixtures_carrying_calm_are_accepted() -> void:
 	(
 		ContractFixtures

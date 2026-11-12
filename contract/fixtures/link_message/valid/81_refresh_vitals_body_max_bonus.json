@@ -1,0 +1,15 @@
+{
+  "_reason": "Oracle to game: a refresh whose vitals object carries body_max_bonus, the optional body-pool bonus over the base (RFC 0015 S1, proposal D-GROWPOOL), beside the three required pool bonuses",
+  "type": "refresh",
+  "seq": 81,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "vitals": {
+      "hp_max_bonus": 12.5,
+      "will_max_bonus": 4.0,
+      "mana_max_bonus": 0.0,
+      "body_max_bonus": 6.0
+    }
+  }
+}

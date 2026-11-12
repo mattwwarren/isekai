@@ -274,7 +274,19 @@ func test_verb_enum_loaded_from_schema() -> void:
 
 
 func test_target_path_enum_loaded_from_schema() -> void:
-	assert_array(ContractLoader.target_paths()).has_size(63)
+	assert_array(ContractLoader.target_paths()).has_size(64)
+
+
+## RFC 0015 S1: the closed red-roll pool enum, mirrored from common.json.
+func test_red_pools_mirror_the_schema_enum() -> void:
+	var schema_path := "%s/schema/common.json" % ContractLoader.contract_dir()
+	var file := FileAccess.open(schema_path, FileAccess.READ)
+	assert_bool(file != null).override_failure_message("cannot read %s" % schema_path).is_true()
+	if file == null:
+		return
+	var schema: Dictionary = JSON.parse_string(file.get_as_text())
+	var pool_enum: Array = schema["$defs"]["red_roll"]["properties"]["pool"]["enum"]
+	assert_array(ContractLoader.RED_POOLS).is_equal(pool_enum)
 
 
 func test_unknown_doc_type_is_rejected() -> void:

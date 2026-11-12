@@ -55,6 +55,13 @@
         "from": "1bab70c09fe3f04b",
         "reason": "the invention prompt's derived-attributes section now reports an untrained body's six attributes as 50.0 (vitals.attribute_on_neutral_scale pins the untrained proficiency baseline, 1.7124, to the neutral attribute) where it reported 1.7124; the prompt this reply answered differs from the current one in those figures alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+      },
+      {
+        "date": "2026-11-11",
+        "ticket": "#971",
+        "from": "1290b87d690f9ca0",
+        "reason": "the derived response schema gained resource.body.max in the target enum, RedRoll.pool and $defs.RedPool, and the system prompt's clamp-group excerpt gained resource.body.max (RFC 0015 S1, #971); the prompt this reply answered differs from the current one in those alone",
+        "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       }
     ]
   }

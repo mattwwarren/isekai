@@ -55,6 +55,12 @@
           "minimum": -100,
           "maximum": 100
         },
+        "body_pct": {
+          "description": "The body pool's share, as mana_pct is for mana (RFC 0015 S1, proposal D-POOLS). Goes negative when the actor's verb was short in body and the red roll paid for it. Optional, never null, and absent on every event written before the body pool existed.",
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        },
         "exhaustion": {
           "description": "How far the actor has run themselves down (D-EXHAUST). Climbs with red spending and drains with meditation; 0 is rested.",
           "type": "number",
@@ -62,9 +68,13 @@
           "maximum": 100
         },
         "red": {
-          "description": "The red roll this verb use paid for, present only when the actor spent mana they did not have (D-RED). Absent on every resolution funded out of a non-negative pool.",
+          "description": "The red roll this verb use paid for, present only when the actor spent a pool they did not have (D-RED): the pool is named by `pool`. Absent on every resolution funded out of a non-negative pool.",
           "type": "object",
           "properties": {
+            "pool": {
+              "description": "The pool the verb was short in (RFC 0015 S1, proposal D-POOLS). Optional and never null; absent means mana, the pool every red roll was rolled against before the body pool existed.",
+              "enum": ["body", "mana"]
+            },
             "deficit_pct": {
               "description": "How far into the red the spend took them, as a share of the pool.",
               "type": "number",

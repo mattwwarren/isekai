@@ -1,0 +1,11 @@
+{
+  "_reason": "body_pct is an event-context field deliberately not legal in a motif where (RFC 0015 S1, R4): the game's when context carries no body_pct until B1, so a condition on it would silently never hold",
+  "id": "motif:strike-body-low",
+  "kind": "context",
+  "threshold": 3,
+  "decay_half_life_s": 600,
+  "pattern": {
+    "verb": "strike",
+    "where": { "field": "body_pct", "op": "lt", "value": 25 }
+  }
+}

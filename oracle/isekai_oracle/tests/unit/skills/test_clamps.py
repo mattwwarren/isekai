@@ -74,6 +74,19 @@ def test_mana_has_no_regen_leg() -> None:
     assert "resource.mana.regen" not in clamps.CLAMPS
 
 
+def test_body_max_shares_the_mana_max_clamp() -> None:
+    """RFC 0015 S1, R6: body reuses mana's max clamp; one line in RESOURCE_STATS_BY_RESOURCE."""
+    assert clamps.CLAMPS["resource.body.max"] == clamps.CLAMPS["resource.mana.max"]
+    assert clamps.CLAMPS["resource.body.max"].mul == (0.8, 1.6)
+    assert clamps.CLAMPS["resource.body.max"].add == (-20, 40)
+
+
+def test_body_has_no_regen_leg() -> None:
+    """RFC 0015 D-POOLS: neither pool regenerates in combat, so body has no regen target either."""
+    assert "resource.body.regen" not in common.TARGET_PATHS
+    assert "resource.body.regen" not in clamps.CLAMPS
+
+
 @pytest.mark.parametrize("attribute", common.ATTRIBUTES)
 def test_attribute_clamps_forbid_mul(attribute: str) -> None:
     clamp = clamps.CLAMPS[f"attr.{attribute}"]

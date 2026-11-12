@@ -363,7 +363,8 @@ class TestGoodDirectionTable:
 
     def test_covers_exactly_the_clamped_targets_and_the_target_enum(self) -> None:
         assert set(budget.GOOD_DIRECTION) == set(clamps.CLAMPS) == common.TARGET_PATHS
-        assert len(budget.GOOD_DIRECTION) == 63
+        # 52 verb params + 4 mana/hp/will resource stats... see the arithmetic in common.json: 52 + 4 + 2 + 6 = 64
+        assert len(budget.GOOD_DIRECTION) == 64
 
     def test_every_direction_is_one_way_or_the_other(self) -> None:
         assert set(budget.GOOD_DIRECTION.values()) == {-1, 1}
@@ -384,8 +385,9 @@ class TestGoodDirectionTable:
             for stat in stats
         ]
 
-        assert len(paths) == 5
+        assert len(paths) == 6
         assert {budget.GOOD_DIRECTION[path] for path in paths} == {1}
+        assert budget.GOOD_DIRECTION["resource.body.max"] == 1
 
     def test_every_attribute_is_a_buff_when_raised(self) -> None:
         assert {budget.GOOD_DIRECTION[f"attr.{attribute}"] for attribute in common.ATTRIBUTES} == {1}

@@ -1,63 +1,69 @@
 {
-  "response": "{\n  \"costs\": {\n    \"mana\": 5\n  },\n  \"decay_class\": \"slow\",\n  \"effects\": [\n    {\n      \"form\": \"chain\",\n      \"from\": \"dodge\",\n      \"to\": \"strike\",\n      \"window_turns\": 1\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"mul\",\n      \"target\": \"verb.strike.power\",\n      \"value\": 1.15,\n      \"when\": {\n        \"field\": \"last_verbs\",\n        \"op\": \"in\",\n        \"value\": [\n          [\n            \"dodge\",\n            \"strike\",\n            \"strike\"\n          ]\n        ]\n      }\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"add\",\n      \"target\": \"verb.dodge.power\",\n      \"value\": 2.0,\n      \"when\": null\n    }\n  ],\n  \"flavor\": \"A rhythmic dance of evasion and retaliation. Every step back is a coiled spring, every lunge a release of tension.\",\n  \"name\": \"Reactive Momentum\"\n}",
+  "response": "{\n  \"costs\": {\n    \"mana\": 5\n  },\n  \"decay_class\": \"slow\",\n  \"effects\": [\n    {\n      \"form\": \"chain\",\n      \"from\": \"observe\",\n      \"to\": \"persuade\",\n      \"window_turns\": 1\n    },\n    {\n      \"disposition_delta\": 0.15,\n      \"form\": \"aura\",\n      \"radius\": 128.0,\n      \"when\": null\n    },\n    {\n      \"duration\": \"instant\",\n      \"op\": \"mul\",\n      \"target\": \"verb.persuade.power\",\n      \"value\": 1.15,\n      \"when\": {\n        \"field\": \"last_verbs\",\n        \"op\": \"in\",\n        \"value\": [\n          [\"observe\", \"persuade\", \"strike\"]\n        ]\n      }\n    }\n  ],\n  \"flavor\": \"The lamplighter's gaze is heavy; she sees the truth in the shadows before she speaks the words that open the gate.\",\n  \"name\": \"Watchful Diplomacy\"\n}",
   "model": "google/gemma-4-12b-qat",
-  "recorded_at": "2026-09-28T08:32:10.800716+00:00",
+  "recorded_at": "2026-09-28T08:29:07.251571+00:00",
   "_provenance": {
     "source": "live LM Studio capture for #416 (re-record against the cooldown_turns clamp add bound (-1.0, 1.0)), exact response, no edits",
     "base_url": "http://<lm-studio-host>:1234/v1",
-    "case": "base-dodge-2",
-    "captured_at": "2026-09-28T08:32:10.800716+00:00",
+    "case": "teaching-observe-persuade",
+    "captured_at": "2026-09-28T08:29:07.251571+00:00",
     "temperature": 0.7,
-    "attempt": "3 of 3 against this prompt; the pipeline rejected attempts 1 and 2, and this is the first it granted",
-    "note": "captured via python -m isekai_oracle.invention.record; replaces fe2a6bdaf8e6e682.json, orphaned by the #416 clamp-bound prompt-hash change",
+    "note": "captured via python -m isekai_oracle.invention.record; replaces 4b661504c322a124.json, orphaned by the #416 clamp-bound prompt-hash change",
     "rekeyed": [
       {
         "date": "2026-09-28",
         "ticket": "#431",
-        "from": "5d6a71a599024222",
-        "reason": "the triggering motif dodge_then_strike's max_gap_ms: 500 became max_gap_turns: 1 in the rendered motif document; the prompt this reply answered differs from the current one in that field alone (the current prompt with max_gap_turns: 1 rendered back as max_gap_ms: 500 hashes to 5d6a71a599024222)",
+        "from": "842c5d0ee910bf20",
+        "reason": "the triggering motif observe_then_persuade's max_gap_ms: 4000 became max_gap_turns: 6 in the rendered motif document; the prompt this reply answered differs from the current one in that field alone (the current prompt with max_gap_turns: 6 rendered back as max_gap_ms: 4000 hashes to 842c5d0ee910bf20)",
         "status": "re-keyed, not re-recorded: the response above is the unedited live reply to the old prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       },
       {
         "date": "2026-09-30",
         "ticket": "#442",
-        "from": "2dcb55e53e8c03aa",
-        "reason": "a motif carries no authored window, so the triggering motif dodge_then_strike's window_ticks left the rendered motif document; the prompt this reply was keyed to under #431 differs from the current one in that field alone",
+        "from": "ba52d751f3ea2d8e",
+        "reason": "a motif carries no authored window, so the triggering motif observe_then_persuade's window_ticks left the rendered motif document; the prompt this reply was keyed to under #431 differs from the current one in that field alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       },
       {
         "date": "2026-10-05",
         "ticket": "#493",
-        "from": "2e701c1b5e471e86",
+        "from": "fbdd236294dec9b1",
         "reason": "the invention prompt now JSON-encodes world_flavor, teacher_text and existing-skill name/flavor as string values, and the system prompt's boundary sentence changed to say so; the prompt this reply was keyed to under #442 differs from the current one in those regions alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       },
       {
         "date": "2026-10-18",
         "ticket": "#686",
-        "from": "eb15d87e24de8510",
+        "from": "be5906c01baecd64",
         "reason": "RFC 0012 A6 counts effect time in turns: the derived response schema gained DurationTurns and lost the integer duration branch, the chain's window_ms became window_turns (clamp (1, 3)), and the effect grammar excerpt gained a duration key and a window_turns chain example; every skill-invention prompt hash moved, and the prompt this reply was keyed to under #493 differs from the current one in those regions alone",
         "status": "re-keyed, not re-recorded: the response above is the reply to an older prompt with one hand edit, its chain's window_ms: 400 converted to window_turns: 1 by the migration's rule max(1, ceil(ms / 700)), because the contract no longer accepts window_ms; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       },
       {
         "date": "2026-10-18",
         "ticket": "#776",
-        "from": "5bfa30be27b6b7a5",
+        "from": "f5cd6e2da586cec6",
         "reason": "the operator's anchored-costs steering paragraph replaced the small-advantage paragraph in the invention system prompt; the prompt this reply was keyed to under #686 differs from the current one in that paragraph alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       },
       {
         "date": "2026-10-24",
         "ticket": "#795",
-        "from": "baa28b8e5f1bfb71",
+        "from": "e302b9ba81114153",
         "reason": "D-PCT (RFC 0013 S3) gave hp_pct its own response-schema branches with a 1..100 range and a description, so every skill-invention prompt hash moved; the prompt this reply was keyed to under #776 differs from the current one in that schema region alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       },
       {
         "date": "2026-11-01",
         "ticket": "none filed; introduced with vitals.attribute_on_neutral_scale (find the change with git log -S attribute_on_neutral_scale)",
-        "from": "68c0e50cd1b0e982",
+        "from": "4ea9ba3c1c568199",
         "reason": "the invention prompt's derived-attributes section now reports an untrained body's six attributes as 50.0 (vitals.attribute_on_neutral_scale pins the untrained proficiency baseline, 1.7124, to the neutral attribute) where it reported 1.7124; the prompt this reply answered differs from the current one in those figures alone",
+        "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
+      },
+      {
+        "date": "2026-11-11",
+        "ticket": "#971",
+        "from": "af2772d6ded0fbe0",
+        "reason": "the derived response schema gained resource.body.max in the target enum, RedRoll.pool and $defs.RedPool, and the system prompt's clamp-group excerpt gained resource.body.max (RFC 0015 S1, #971); the prompt this reply answered differs from the current one in those alone",
         "status": "re-keyed, not re-recorded: the response above is the unedited reply to an older prompt; re-record it with python -m isekai_oracle.invention.record to make it a capture of this prompt"
       }
     ]
