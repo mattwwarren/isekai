@@ -204,6 +204,9 @@ properties/49/replication_mode = 2
 properties/50/path = NodePath(".:will_break_cause")
 properties/50/spawn = true
 properties/50/replication_mode = 1
+properties/51/path = NodePath(".:downed_by")
+properties/51/spawn = true
+properties/51/replication_mode = 2
 
 [node name="PlayerActor" type="CharacterBody2D" unique_id=984998353]
 script = ExtResource("1_nlbyy")
