@@ -57,9 +57,9 @@ static func line(entry: Dictionary) -> String:
 
 static func _verdict(outcome: String) -> String:
 	match outcome:
-		"success":
+		DownedResolver.SUCCESS:
 			return "landed"
-		"fail":
+		DownedResolver.FAIL:
 			return "failed"
 	return ""
 
@@ -67,6 +67,16 @@ static func _verdict(outcome: String) -> String:
 ## The payer part, then " and an ember" when one was spent. A payer that rounds
 ## to nothing reads "nothing", or just the ember when one was spent.
 static func _paid_phrase(entry: Dictionary) -> String:
+	var paid_with := str(entry["paid_with"])
+	if not (
+		[
+			ContractLinkChecks.PAID_WITH_DEFAULT,
+			ContractLinkChecks.PAID_WITH_SKILL,
+			ContractLinkChecks.PAID_WITH_SCAR,
+		]
+		. has(paid_with)
+	):
+		return ""
 	var payer := _payer_part(entry)
 	var ember := bool(entry["ember"])
 	if payer.is_empty():
@@ -76,12 +86,16 @@ static func _paid_phrase(entry: Dictionary) -> String:
 
 static func _payer_part(entry: Dictionary) -> String:
 	var paid_with := str(entry["paid_with"])
-	if paid_with == ContractLinkChecks.PAID_WITH_SCAR:
-		return "a scar"
-	var amount := roundi(float(entry["cost"]))
-	if amount <= 0:
-		return ""
-	if paid_with == ContractLinkChecks.PAID_WITH_SKILL:
-		var skill := str(entry["skill"])
-		return "%d %s proficiency" % [amount, skill if not skill.is_empty() else "skill"]
-	return "%d ceiling" % amount
+	match paid_with:
+		ContractLinkChecks.PAID_WITH_SCAR:
+			return "a scar"
+		ContractLinkChecks.PAID_WITH_DEFAULT:
+			var amount := roundi(float(entry["cost"]))
+			return "" if amount <= 0 else "%d ceiling" % amount
+		ContractLinkChecks.PAID_WITH_SKILL:
+			var amount := roundi(float(entry["cost"]))
+			if amount <= 0:
+				return ""
+			var skill := str(entry["skill"])
+			return "%d %s proficiency" % [amount, skill if not skill.is_empty() else "skill"]
+	return ""
