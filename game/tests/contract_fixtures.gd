@@ -24,7 +24,8 @@ extends RefCounted
 ## `link_message_fixture` reads one link frame by name, `grant_motif_fixture`
 ## the one frame of the flat `grant_motif` directory (#781), and
 ## `skills_duplicate_id_fixture` the one of the flat `skills_duplicate_id`
-## directory (#784); both read through `flat_frame_fixture`.
+## directory (#784), and `grant_retires_self_fixture` the one of the flat
+## `grant_retires_self` directory (RFC 0015 S4); all read through `flat_frame_fixture`.
 
 const EFFECT := "effect/valid/02_simple_mul_conditional.json"
 const AURA := "effect/valid/06_aura.json"
@@ -47,6 +48,10 @@ const GRANT_MOTIF_ID_MISMATCH_FILE := "01_id_mismatch.json"
 ## since JSON Schema cannot compare items by a key.
 const SKILLS_DUPLICATE_ID_DIR := "%s/fixtures/skills_duplicate_id"
 const SKILLS_DUPLICATE_ID_FILE := "01_duplicate_id.json"
+## The grant whose `retires` names its own `skill.id` (RFC 0015 S4): flat for
+## `grant_motif`'s reason, since JSON Schema cannot compare two fields.
+const GRANT_RETIRES_SELF_DIR := "%s/fixtures/grant_retires_self"
+const GRANT_RETIRES_SELF_FILE := "01_names_the_child.json"
 
 
 static func load_doc(suite: GdUnitTestSuite, path: String) -> Dictionary:
@@ -203,6 +208,11 @@ static func grant_motif_fixture(suite: GdUnitTestSuite, file_name: String) -> Di
 ## One whole `refresh` frame of the flat `skills_duplicate_id` directory (#784).
 static func skills_duplicate_id_fixture(suite: GdUnitTestSuite, file_name: String) -> Dictionary:
 	return flat_frame_fixture(suite, SKILLS_DUPLICATE_ID_DIR, file_name)
+
+
+## One whole `grant` frame of the flat `grant_retires_self` directory (RFC 0015 S4).
+static func grant_retires_self_fixture(suite: GdUnitTestSuite, file_name: String) -> Dictionary:
+	return flat_frame_fixture(suite, GRANT_RETIRES_SELF_DIR, file_name)
 
 
 ## The condition vectors document (`contract/README.md`, "Condition vectors").

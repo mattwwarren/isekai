@@ -51,6 +51,7 @@ from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 SHAPE_EFFECT = "shape_effect"
 WORLD_SHAPED = "world_shaped"
+OFFER_ENTRIES = "offer_entries"
 # Grant rows are resent in id order, so the plain one sorts ahead of the shape one.
 PLAIN_ID = "skill:a-plain"
 SHAPE_ID = "skill:b-shape"
@@ -426,3 +427,91 @@ class TestShapeOfferCandidates:
         ]
         assert offer["payload"]["exhausted"] is False
         assert withheld(link_logs.gate) == []
+
+
+class TestOfferEntries:
+    """``evolve`` and ``fuse`` reach only a game that declared ``offer_entries`` (RFC 0015 S4)."""
+
+    PLAIN = "skill:entry-plain"
+    ELDER = "skill:entry-elder"
+    YOUNGER = "skill:entry-younger"
+
+    @staticmethod
+    async def _offer(
+        open_link: Callable[..., LinkSocket], actor: str, capabilities: list[str] | None
+    ) -> dict[str, Any]:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            frames = await reply_to(socket, hello_frame(1, actors=[actor], capabilities=capabilities), 2)
+        offers = of_type(frames, "offer")
+        assert len(offers) == 1, frames
+        assert isinstance(LINK_MESSAGE_ADAPTER.validate_python(offers[0]), OfferMessage)
+        return offers[0]
+
+    def _mark(self, actor: str, *, candidates: bool = True, evolve: tuple[str, ...] = (), fuse: bool = False) -> None:
+        link_service.mark_offer_ready(
+            OFFER_ID,
+            [make_skill([make_simple()], id=self.PLAIN)] if candidates else [],
+            actor=actor,
+            exhausted=False,
+            entries=link_service.OfferEntries(evolve=evolve, fuse=((self.ELDER, self.YOUNGER),) if fuse else ()),
+        )
+
+    async def test_a_game_that_declared_offer_entries_gets_evolve_and_fuse(
+        self, open_link: Callable[..., LinkSocket], actor: str, link_logs: LinkLogs
+    ) -> None:
+        self._mark(actor, evolve=(self.ELDER,), fuse=True)
+
+        offer = await self._offer(open_link, actor, [OFFER_ENTRIES])
+
+        assert offer["payload"]["evolve"] == [self.ELDER]
+        assert offer["payload"]["fuse"] == [[self.ELDER, self.YOUNGER]]
+        assert offer["payload"]["exhausted"] is False
+        assert withheld(link_logs.gate) == []
+
+    async def test_an_entry_only_offer_reaches_a_capable_game_not_exhausted(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        self._mark(actor, candidates=False, fuse=True)
+
+        offer = await self._offer(open_link, actor, [OFFER_ENTRIES])
+
+        assert offer["payload"]["candidates"] == []
+        assert offer["payload"]["fuse"] == [[self.ELDER, self.YOUNGER]]
+        assert "evolve" not in offer["payload"]
+        assert offer["payload"]["exhausted"] is False
+
+    @pytest.mark.parametrize("capabilities", [None, [SHAPE_EFFECT]], ids=["no-capabilities", "other-members"])
+    async def test_a_game_without_offer_entries_gets_the_offer_without_them(
+        self, open_link: Callable[..., LinkSocket], actor: str, link_logs: LinkLogs, capabilities: list[str] | None
+    ) -> None:
+        self._mark(actor, evolve=(self.ELDER,), fuse=True)
+
+        offer = await self._offer(open_link, actor, capabilities)
+
+        assert [candidate["id"] for candidate in offer["payload"]["candidates"]] == [self.PLAIN]
+        assert "evolve" not in offer["payload"]
+        assert "fuse" not in offer["payload"]
+        assert offer["payload"]["exhausted"] is False
+        assert withheld(link_logs.gate) == [
+            ("offer_entries", actor, self.ELDER),
+            ("offer_entries", actor, f"{self.ELDER}+{self.YOUNGER}"),
+        ]
+
+    async def test_an_entry_only_offer_to_a_game_without_offer_entries_arrives_exhausted(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        self._mark(actor, candidates=False, evolve=(self.ELDER,))
+
+        offer = await self._offer(open_link, actor, None)
+
+        assert offer["payload"] == {"offer_id": OFFER_ID, "candidates": [], "exhausted": True}
+
+    async def test_an_offer_with_no_entries_is_the_frame_it_always_was(
+        self, open_link: Callable[..., LinkSocket], actor: str
+    ) -> None:
+        self._mark(actor)
+
+        offer = await self._offer(open_link, actor, [OFFER_ENTRIES])
+
+        assert set(offer["payload"]) == {"offer_id", "candidates", "exhausted"}

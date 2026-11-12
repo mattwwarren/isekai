@@ -1,0 +1,42 @@
+{
+  "_reason": "`retires` names one id twice (RFC 0015 S4): no duplicates",
+  "type": "grant",
+  "seq": 6,
+  "payload": {
+    "actor": "player:1",
+    "skill": {
+      "id": "skill:undertow",
+      "name": "Undertow",
+      "flavor": "Two skills that kept working together learned to be one.",
+      "lineage": [
+        "skill:wave-sense",
+        "skill:tide-step",
+        "skill:answering-cut"
+      ],
+      "trigger": "motif:three-dodges-in-two-seconds",
+      "effects": [
+        {
+          "target": "verb.strike.power",
+          "op": "add",
+          "value": 0.05,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "normal",
+      "provenance": {
+        "motif_id": "motif:three-dodges-in-two-seconds",
+        "event_ids": [
+          "5f7b1d24-9c03-4a68-b1de-2c8e40f7a913"
+        ],
+        "prompt_hash": "sha256:2a9d4c71e0b38f56"
+      },
+      "proficiency": 0
+    },
+    "retires": [
+      "skill:tide-step",
+      "skill:tide-step"
+    ]
+  }
+}

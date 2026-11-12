@@ -1,0 +1,9 @@
+{
+  "_reason": "`fuse_ids` is never null (RFC 0015 S4); absent is the only way to not name it",
+  "type": "offer_choice",
+  "seq": 74,
+  "payload": {
+    "offer_id": "4e8b2a10-7c35-4f9d-a216-0b5d93e1c7a4",
+    "fuse_ids": null
+  }
+}

@@ -58,6 +58,15 @@ const LINK_MESSAGE_TYPES := [
 const PANEL_DOWNED_OPTIONS := "downed_options"
 const PANEL_OUTCOMES := "outcomes"
 const PANEL_PAID_WITH := "paid_with"
+const OFFER_ID_FIELD := "offer_id"
+const OFFER_CANDIDATES_FIELD := "candidates"
+const OFFER_EXHAUSTED_FIELD := "exhausted"
+const OFFER_EVOLVE_FIELD := "evolve"
+const OFFER_FUSE_FIELD := "fuse"
+const OFFER_CHOICE_SKILL_ID_FIELD := "skill_id"
+const OFFER_CHOICE_DECLINED_FIELD := "declined"
+const OFFER_CHOICE_EVOLVE_ID_FIELD := "evolve_id"
+const OFFER_CHOICE_FUSE_IDS_FIELD := "fuse_ids"
 const MAX_OFFER_CANDIDATES := 3
 ## The ceiling on `offer_status.latency_ms`, in milliseconds: the game's own cap on
 ## how long a menu listens (`RunLevelUp.MAX_LISTENING_WAIT_S`, 600 s), so a figure
@@ -113,19 +122,23 @@ const MAX_ACCOUNT_TEXT_LEN := 600
 ## it), `skill_proficiency` a refresh carrying `skills` (#784, the game lists
 ## it), `grant_report` the game will send a `grant_report` for every grant it is
 ## sent (#786, the game lists it, and it names what a side sends rather than
-## what it reads). Closed, so a new member is itself a reader-first change; a
+## what it reads), `offer_entries` an offer carrying `evolve` or `fuse`, a pick
+## naming `evolve_id` or `fuse_ids` and a grant carrying `retires` (RFC 0015 S4,
+## the game lists it). Closed, so a new member is itself a reader-first change; a
 ## test pins it to the schema, in the schema's order.
 const CAPABILITY_SHAPE_EFFECT := "shape_effect"
 const CAPABILITY_WORLD_SHAPED := "world_shaped"
 const CAPABILITY_MINED_MOTIF := "mined_motif"
 const CAPABILITY_SKILL_PROFICIENCY := "skill_proficiency"
 const CAPABILITY_GRANT_REPORT := "grant_report"
+const CAPABILITY_OFFER_ENTRIES := "offer_entries"
 const LINK_CAPABILITIES := [
 	CAPABILITY_SHAPE_EFFECT,
 	CAPABILITY_WORLD_SHAPED,
 	CAPABILITY_MINED_MOTIF,
 	CAPABILITY_SKILL_PROFICIENCY,
 	CAPABILITY_GRANT_REPORT,
+	CAPABILITY_OFFER_ENTRIES,
 ]
 ## What the game did with one `grant` (#786): `applied` when it holds the skill
 ## after the call, `refused` otherwise, with a closed `reason` exactly then.
@@ -148,6 +161,17 @@ const GRANT_REPORT_REASON_UNEXPECTED := "grant_report_reason_unexpected"
 ## spelled as the oracle model's error type.
 const GRANT_MOTIF_FIELD := "motif"
 const GRANT_MOTIF_ID_MISMATCH := "grant_motif_id_mismatch"
+## `grant.retires` (RFC 0015 S4): the one or two skill ids the game removes from the
+## actor's ledger with the grant. Never the granted skill itself, which JSON Schema
+## cannot say (`GRANT_RETIRES_SELF`).
+const GRANT_RETIRES_FIELD := "retires"
+const MAX_GRANT_RETIRES := 2
+const GRANT_RETIRES_SELF := "grant_retires_self"
+const GRANT_RETIRES_DUPLICATE := "grant_retires_duplicate"
+## An offer's `evolve` repeating an id, or its `fuse` repeating a pair; a pair, or a
+## pick's `fuse_ids`, naming one skill twice (RFC 0015 S4).
+const OFFER_ENTRY_DUPLICATE := "offer_entry_duplicate"
+const FUSE_PAIR_REPEATS_SKILL := "fuse_pair_repeats_skill"
 ## One message per way `hello.capabilities` can be wrong, the oracle model's
 ## error types spelled the same.
 const CAPABILITIES_NULL := "capabilities_null"
@@ -746,7 +770,8 @@ static func _validate_link_ack(payload: Variant, where: String, errors: Array) -
 ## A granted skill and its actor. `motif`, when present, is the document of the
 ## skill's mined trigger: a motif the contract accepts, never null, whose `id`
 ## equals `skill.trigger` (`GRANT_MOTIF_ID_MISMATCH`; JSON Schema cannot compare
-## two fields).
+## two fields). `retires`, when present, is one or two unique skill ids and never
+## the granted skill's own id.
 static func _validate_link_grant(
 	payload: Variant,
 	where: String,
@@ -754,11 +779,13 @@ static func _validate_link_grant(
 	validate_skill: Callable,
 	validate_motif: Callable
 ) -> void:
-	if not ContractChecks.shape(payload, ["actor", "skill"], [GRANT_MOTIF_FIELD], where, errors):
+	var optional := [GRANT_MOTIF_FIELD, GRANT_RETIRES_FIELD]
+	if not ContractChecks.shape(payload, ["actor", "skill"], optional, where, errors):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	if payload.has("skill"):
 		validate_skill.call(payload["skill"], "%s.skill" % where, errors)
+	_validate_grant_retires(payload, where, errors)
 	if not payload.has(GRANT_MOTIF_FIELD):
 		return
 	var motif_where := "%s.%s" % [where, GRANT_MOTIF_FIELD]
@@ -775,32 +802,80 @@ static func _validate_link_grant(
 		errors.append("%s.id: %s" % [motif_where, GRANT_MOTIF_ID_MISMATCH])
 
 
+## `grant.retires` (RFC 0015 S4): one or two unique non-empty skill ids, none of them
+## the granted skill's own id (`GRANT_RETIRES_SELF`, a cross-field rule).
+static func _validate_grant_retires(payload: Dictionary, where: String, errors: Array) -> void:
+	if not payload.has(GRANT_RETIRES_FIELD):
+		return
+	var retires_where := "%s.%s" % [where, GRANT_RETIRES_FIELD]
+	var retires: Variant = payload[GRANT_RETIRES_FIELD]
+	if typeof(retires) != TYPE_ARRAY:
+		errors.append("%s: expected an array" % retires_where)
+		return
+	if retires.is_empty() or retires.size() > MAX_GRANT_RETIRES:
+		errors.append("%s: between 1 and %d skill ids" % [retires_where, MAX_GRANT_RETIRES])
+	if not _unique_non_empty_strings(retires, GRANT_RETIRES_DUPLICATE, retires_where, errors):
+		return
+	var skill: Variant = payload.get("skill")
+	if typeof(skill) != TYPE_DICTIONARY:
+		return
+	var skill_id: Variant = skill.get("id")
+	if typeof(skill_id) == TYPE_STRING and retires.has(skill_id):
+		errors.append("%s: %s" % [retires_where, GRANT_RETIRES_SELF])
+
+
+## Whether `ids` is made of non-empty strings, each once; the first failure is
+## appended, a repeat as `duplicate_code`, and stops the check, as
+## `_validate_kept_skills` does.
+static func _unique_non_empty_strings(
+	ids: Array, duplicate_code: String, where: String, errors: Array
+) -> bool:
+	var seen := {}
+	for entry in ids:
+		if typeof(entry) != TYPE_STRING or entry.is_empty():
+			errors.append("%s: expected non-empty strings" % where)
+			return false
+		if seen.has(entry):
+			errors.append("%s: %s" % [where, duplicate_code])
+			return false
+		seen[entry] = true
+	return true
+
+
 ## The actor reached a level and wants candidates to pick from (#141).
 static func _validate_link_offer_request(payload: Variant, where: String, errors: Array) -> void:
 	if not ContractChecks.shape(
-		payload, ["actor", "level", "offer_id", "prefetch"], [], where, errors
+		payload, ["actor", "level", OFFER_ID_FIELD, "prefetch"], [], where, errors
 	):
 		return
 	ContractChecks.non_empty_string(payload, "actor", where, errors)
 	ContractChecks.integer(payload, "level", 1.0, where, errors)
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
 	ContractChecks.bool_value(payload, "prefetch", where, errors)
 
 
-## The candidates one offer_request produced. `exhausted` is true exactly when
-## there are none, so an empty offer reads as an answer rather than a gap.
+## The candidates one offer_request produced, and, for RFC 0015 S4, the optional
+## `evolve` (held skill ids) and `fuse` (held `[elder, younger]` pairs) the menu may
+## offer. `exhausted` is true exactly when there are no candidates, no `evolve` and
+## no `fuse`, so an empty offer reads as an answer rather than a gap.
 static func _validate_link_offer(
 	payload: Variant, where: String, errors: Array, validate_skill: Callable
 ) -> void:
 	if not ContractChecks.shape(
-		payload, ["offer_id", "candidates", "exhausted"], [], where, errors
+		payload,
+		[OFFER_ID_FIELD, OFFER_CANDIDATES_FIELD, OFFER_EXHAUSTED_FIELD],
+		[OFFER_EVOLVE_FIELD, OFFER_FUSE_FIELD],
+		where,
+		errors
 	):
 		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
-	ContractChecks.bool_value(payload, "exhausted", where, errors)
-	if not payload.has("candidates"):
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
+	ContractChecks.bool_value(payload, OFFER_EXHAUSTED_FIELD, where, errors)
+	_validate_offer_evolve(payload, where, errors)
+	_validate_offer_fuse(payload, where, errors)
+	if not payload.has(OFFER_CANDIDATES_FIELD):
 		return
-	var candidates: Variant = payload["candidates"]
+	var candidates: Variant = payload[OFFER_CANDIDATES_FIELD]
 	if typeof(candidates) != TYPE_ARRAY:
 		errors.append("%s.candidates: expected an array" % where)
 		return
@@ -808,24 +883,101 @@ static func _validate_link_offer(
 		errors.append("%s.candidates: at most %d candidates" % [where, MAX_OFFER_CANDIDATES])
 	for index in candidates.size():
 		validate_skill.call(candidates[index], "%s.candidates[%d]" % [where, index], errors)
-	if typeof(payload.get("exhausted")) != TYPE_BOOL:
+	if typeof(payload.get(OFFER_EXHAUSTED_FIELD)) != TYPE_BOOL:
 		return
-	if payload["exhausted"] != candidates.is_empty():
-		errors.append("%s: exhausted is true exactly when candidates is empty" % where)
+	var nothing_offered: bool = (
+		candidates.is_empty()
+		and not payload.has(OFFER_EVOLVE_FIELD)
+		and not payload.has(OFFER_FUSE_FIELD)
+	)
+	if payload[OFFER_EXHAUSTED_FIELD] != nothing_offered:
+		(
+			errors
+			. append(
+				(
+					"%s: exhausted is true exactly when candidates, evolve and fuse are all empty or absent"
+					% where
+				)
+			)
+		)
 
 
-## Exactly one outcome for an offer: the skill taken, or a decline.
+## An offer's `evolve`: one to `MAX_OFFER_CANDIDATES` held skill ids, none repeated.
+static func _validate_offer_evolve(payload: Dictionary, where: String, errors: Array) -> void:
+	if not payload.has(OFFER_EVOLVE_FIELD):
+		return
+	var evolve_where := "%s.%s" % [where, OFFER_EVOLVE_FIELD]
+	var evolve: Variant = payload[OFFER_EVOLVE_FIELD]
+	if typeof(evolve) != TYPE_ARRAY:
+		errors.append("%s: expected an array" % evolve_where)
+		return
+	if evolve.is_empty() or evolve.size() > MAX_OFFER_CANDIDATES:
+		errors.append("%s: between 1 and %d skills" % [evolve_where, MAX_OFFER_CANDIDATES])
+	_unique_non_empty_strings(evolve, OFFER_ENTRY_DUPLICATE, evolve_where, errors)
+
+
+## An offer's `fuse`: one to `MAX_OFFER_CANDIDATES` pairs, none repeated. The same
+## pair in reverse order is not a repeat, because a pair is ordered elder first.
+static func _validate_offer_fuse(payload: Dictionary, where: String, errors: Array) -> void:
+	if not payload.has(OFFER_FUSE_FIELD):
+		return
+	var fuse_where := "%s.%s" % [where, OFFER_FUSE_FIELD]
+	var fuse: Variant = payload[OFFER_FUSE_FIELD]
+	if typeof(fuse) != TYPE_ARRAY:
+		errors.append("%s: expected an array" % fuse_where)
+		return
+	if fuse.is_empty() or fuse.size() > MAX_OFFER_CANDIDATES:
+		errors.append("%s: between 1 and %d pairs" % [fuse_where, MAX_OFFER_CANDIDATES])
+	var seen: Array = []
+	for index in fuse.size():
+		_validate_fuse_pair(fuse[index], "%s[%d]" % [fuse_where, index], errors)
+		if seen.has(fuse[index]):
+			errors.append("%s: %s" % [fuse_where, OFFER_ENTRY_DUPLICATE])
+			return
+		seen.append(fuse[index])
+
+
+## One fuse pair, an offer's entry or a pick's `fuse_ids`: exactly two distinct
+## non-empty skill ids, elder first (RFC 0015 S4).
+static func _validate_fuse_pair(pair: Variant, where: String, errors: Array) -> void:
+	if typeof(pair) != TYPE_ARRAY:
+		errors.append("%s: expected an array" % where)
+		return
+	if pair.size() != 2:
+		errors.append("%s: expected exactly two skill ids" % where)
+	for entry in pair:
+		if typeof(entry) != TYPE_STRING or entry.is_empty():
+			errors.append("%s: expected non-empty strings" % where)
+			return
+	if pair.size() == 2 and pair[0] == pair[1]:
+		errors.append("%s: %s" % [where, FUSE_PAIR_REPEATS_SKILL])
+
+
+## Exactly one outcome for an offer: the candidate taken (`skill_id`), one listed
+## `evolve` skill (`evolve_id`), one listed `fuse` pair (`fuse_ids`), or a decline.
 static func _validate_link_offer_choice(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["offer_id"], ["skill_id", "declined"], where, errors):
+	var optional := [
+		OFFER_CHOICE_SKILL_ID_FIELD,
+		OFFER_CHOICE_DECLINED_FIELD,
+		OFFER_CHOICE_EVOLVE_ID_FIELD,
+		OFFER_CHOICE_FUSE_IDS_FIELD,
+	]
+	if not ContractChecks.shape(payload, [OFFER_ID_FIELD], optional, where, errors):
 		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
-	ContractChecks.non_empty_string(payload, "skill_id", where, errors)
-	ContractChecks.bool_value(payload, "declined", where, errors)
-	var declined: Variant = payload.get("declined", false)
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_CHOICE_SKILL_ID_FIELD, where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_CHOICE_EVOLVE_ID_FIELD, where, errors)
+	if payload.has(OFFER_CHOICE_FUSE_IDS_FIELD):
+		_validate_fuse_pair(payload[OFFER_CHOICE_FUSE_IDS_FIELD], "%s.fuse_ids" % where, errors)
+	ContractChecks.bool_value(payload, OFFER_CHOICE_DECLINED_FIELD, where, errors)
+	var declined: Variant = payload.get(OFFER_CHOICE_DECLINED_FIELD, false)
 	if typeof(declined) != TYPE_BOOL:
 		return
-	if payload.has("skill_id") == declined:
-		errors.append("%s: names either skill_id or declined, never both and never neither" % where)
+	var outcomes := int(payload.has(OFFER_CHOICE_SKILL_ID_FIELD))
+	outcomes += int(payload.has(OFFER_CHOICE_EVOLVE_ID_FIELD))
+	outcomes += int(payload.has(OFFER_CHOICE_FUSE_IDS_FIELD)) + int(declined)
+	if outcomes != 1:
+		errors.append("%s: names exactly one of skill_id, evolve_id, fuse_ids or declined" % where)
 
 
 ## An oracle-to-game report of where one offer stands (RFC 0012 S5). `latency_ms`
@@ -833,9 +985,9 @@ static func _validate_link_offer_choice(payload: Variant, where: String, errors:
 ## non-integer. `ContractChecks.integer` takes a floor and no ceiling, so the
 ## ceiling is checked here by hand, as `_validate_backlash_duration` does.
 static func _validate_link_offer_status(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, ["offer_id", "state"], ["latency_ms"], where, errors):
+	if not ContractChecks.shape(payload, [OFFER_ID_FIELD, "state"], ["latency_ms"], where, errors):
 		return
-	ContractChecks.non_empty_string(payload, "offer_id", where, errors)
+	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
 	ContractChecks.enum_value(payload, "state", OFFER_STATUS_STATES, where, errors)
 	ContractChecks.integer(payload, "latency_ms", 0.0, where, errors)
 	if (

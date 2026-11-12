@@ -1,0 +1,16 @@
+{
+  "_reason": "Oracle to game (RFC 0015 S4): an offer with no candidates but a `fuse` entry is not exhausted; see 133_offer_evolve_only_not_exhausted.json",
+  "type": "offer",
+  "seq": 51,
+  "payload": {
+    "offer_id": "7a2d5c93-1e68-4b40-9f07-d3c8a6b5e219",
+    "candidates": [],
+    "exhausted": false,
+    "fuse": [
+      [
+        "skill:riptide",
+        "skill:answering-cut"
+      ]
+    ]
+  }
+}

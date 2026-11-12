@@ -9,7 +9,7 @@
     "name": { "type": "string", "minLength": 1, "maxLength": 40 },
     "flavor": { "type": "string", "maxLength": 280 },
     "lineage": {
-      "description": "Parent skill ids, oldest first. Empty for a first-generation skill.",
+      "description": "Parent skill ids, oldest first. Empty for a first-generation skill. An evolved skill is its parent's own `lineage` then the parent's id. A fused skill (two parents of one generation) is the elder parent's own `lineage`, then the elder's id, then the younger's id: the last two ids are the two parents, elder then younger.",
       "type": "array",
       "items": { "type": "string", "minLength": 1 }
     },

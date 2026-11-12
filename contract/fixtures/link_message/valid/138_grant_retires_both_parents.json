@@ -1,0 +1,42 @@
+{
+  "_reason": "Oracle to game (RFC 0015 S4, proposal D-FUSE, not yet in ARCHITECTURE.md): the grant of a fused skill. Its lineage is the elder parent's own ancestry (skill:wave-sense), then the elder (skill:tide-step), then the younger (skill:answering-cut): the last two ids are the two parents, elder then younger, and `retires` names the same two, which the game removes from the actor's ledger with the grant. Sent only to a game that listed offer_entries. 04_grant.json is the same frame with no retires",
+  "type": "grant",
+  "seq": 2,
+  "payload": {
+    "actor": "player:1",
+    "skill": {
+      "id": "skill:undertow",
+      "name": "Undertow",
+      "flavor": "Two skills that kept working together learned to be one.",
+      "lineage": [
+        "skill:wave-sense",
+        "skill:tide-step",
+        "skill:answering-cut"
+      ],
+      "trigger": "motif:three-dodges-in-two-seconds",
+      "effects": [
+        {
+          "target": "verb.strike.power",
+          "op": "add",
+          "value": 0.05,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "normal",
+      "provenance": {
+        "motif_id": "motif:three-dodges-in-two-seconds",
+        "event_ids": [
+          "5f7b1d24-9c03-4a68-b1de-2c8e40f7a913"
+        ],
+        "prompt_hash": "sha256:2a9d4c71e0b38f56"
+      },
+      "proficiency": 0
+    },
+    "retires": [
+      "skill:tide-step",
+      "skill:answering-cut"
+    ]
+  }
+}

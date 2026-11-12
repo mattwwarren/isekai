@@ -15,9 +15,11 @@ receives one behaves as it did before.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from isekai_oracle.contract.common import ContractModel, NonEmptyStr
 from isekai_oracle.contract.skill import Skill
@@ -27,8 +29,34 @@ OfferStatusState = Literal["queued", "thinking", "validating"]
 
 
 MAX_OFFER_CANDIDATES = 3
+"""The most candidates one offer carries; ``evolve`` and ``fuse`` reuse it as their own cap (RFC 0015 S4)."""
+FUSE_PAIR_REPEATS_SKILL = "fuse_pair_repeats_skill"
+"""The pydantic error type a fuse pair raises when it names one skill twice (RFC 0015 S4)."""
+OFFER_ENTRY_DUPLICATE = "offer_entry_duplicate"
+"""The pydantic error type an offer raises when ``evolve`` repeats an id or ``fuse`` repeats a pair (RFC 0015 S4)."""
 MAX_OFFER_STATUS_LATENCY_MS = 600_000
 """The ceiling on ``offer_status.latency_ms``: the game's ``MAX_LISTENING_WAIT_S`` (600 s), in milliseconds."""
+
+
+def offer_exhausted(candidates: Sequence[object], evolve: Sequence[object] = (), fuse: Sequence[object] = ()) -> bool:
+    """The one definition of ``exhausted``: no candidate, no ``evolve`` entry and no ``fuse`` entry (RFC 0015 S4).
+
+    Every site that sets or checks the flag calls this, so the next kind of
+    entry changes one place. ``candidates`` alone is the rule an offer with no
+    entries has always had.
+    """
+    return not (candidates or evolve or fuse)
+
+
+def _pair_names_two_skills(pair: list[str]) -> list[str]:
+    """A pair is two distinct skills; ``uniqueItems`` says the same in the schema."""
+    if pair[0] == pair[1]:
+        raise PydanticCustomError(FUSE_PAIR_REPEATS_SKILL, "a fuse pair must name two different skills")
+    return pair
+
+
+FusePair = Annotated[list[NonEmptyStr], Field(min_length=2, max_length=2), AfterValidator(_pair_names_two_skills)]
+"""Two distinct skill ids, elder first: the two parents of a fusion (RFC 0015 S4, proposal D-FUSE)."""
 
 
 class OfferRequestPayload(ContractModel):
@@ -48,37 +76,71 @@ class OfferRequestPayload(ContractModel):
 
 
 class OfferPayload(ContractModel):
-    """What one ``offer_request`` produced, at most three candidates.
+    """What one ``offer_request`` produced: at most three candidates and, optionally, entries.
 
-    ``exhausted`` is true exactly when there are none. An empty offer is a real
-    answer -- the oracle looked and had nothing to invent from, or the deadline
-    passed with nothing validated -- and the game's own canned fallback owns
-    that case, so it must be distinguishable from a frame that never arrived.
+    ``evolve`` and ``fuse`` (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not
+    yet in ARCHITECTURE.md) are the held skills the menu may evolve and the held
+    pairs, elder first, it may fuse. Each is optional and never null, absent
+    when empty (an empty list is refused), at most ``MAX_OFFER_CANDIDATES``
+    entries, with no repeated id and no repeated pair. Only a game that listed
+    ``offer_entries`` is sent them.
+
+    ``exhausted`` is true exactly when there are no candidates, no ``evolve``
+    and no ``fuse`` (``offer_exhausted``). An empty offer is a real answer --
+    the oracle looked and had nothing to invent from, or the deadline passed
+    with nothing validated -- and the game's own canned fallback owns that
+    case, so it must be distinguishable from a frame that never arrived.
     """
 
     offer_id: NonEmptyStr
     candidates: Annotated[list[Skill], Field(max_length=MAX_OFFER_CANDIDATES)]
+    evolve: Annotated[list[NonEmptyStr], Field(min_length=1, max_length=MAX_OFFER_CANDIDATES)] | None = None
+    fuse: Annotated[list[FusePair], Field(min_length=1, max_length=MAX_OFFER_CANDIDATES)] | None = None
     exhausted: bool
+
+    @field_validator("evolve", "fuse", mode="before")
+    @classmethod
+    def _entries_are_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "evolve and fuse must be omitted, not null: absent means the offer lists none"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _entries_name_each_once(self) -> OfferPayload:
+        evolve = self.evolve or []
+        fuse = self.fuse or []
+        if len(set(evolve)) != len(evolve) or len({tuple(pair) for pair in fuse}) != len(fuse):
+            raise PydanticCustomError(OFFER_ENTRY_DUPLICATE, "evolve and fuse must not repeat an entry")
+        return self
 
     @model_validator(mode="after")
     def _exhausted_means_empty(self) -> OfferPayload:
-        if self.exhausted != (not self.candidates):
-            msg = "exhausted is true exactly when candidates is empty"
+        if self.exhausted != offer_exhausted(self.candidates, self.evolve or (), self.fuse or ()):
+            msg = "exhausted is true exactly when candidates, evolve and fuse are all empty or absent"
             raise ValueError(msg)
         return self
 
 
 class OfferChoicePayload(ContractModel):
-    """Exactly one outcome for an offer: the skill taken, or a decline.
+    """Exactly one outcome for an offer: a candidate, an evolve entry, a fuse entry, or a decline.
 
-    Both set, or neither, leaves no way to say whether the ledger should gain a
-    skill -- the same "exactly one" shape ``CallProvenance`` holds over its
-    provenance parents, and for the same reason: the ambiguity is unresolvable
-    downstream, so it is refused at the boundary.
+    ``skill_id`` names the candidate taken, ``evolve_id`` one listed ``evolve``
+    skill and ``fuse_ids`` one listed ``fuse`` pair, elder first (RFC 0015 S4);
+    the last two only for a game that listed ``offer_entries``. Two outcomes,
+    or none, leave no way to say whether the ledger should change -- the same
+    "exactly one" shape ``CallProvenance`` holds over its provenance parents,
+    and for the same reason: the ambiguity is unresolvable downstream, so it is
+    refused at the boundary. Whether a named entry is one the oracle would list
+    is not this model's to say; the oracle recomputes the qualifying sets at
+    pick time.
     """
 
     offer_id: NonEmptyStr
     skill_id: NonEmptyStr | None = None
+    evolve_id: NonEmptyStr | None = None
+    fuse_ids: FusePair | None = None
     declined: bool = False
 
     @field_validator("skill_id", mode="before")
@@ -90,10 +152,20 @@ class OfferChoicePayload(ContractModel):
             raise ValueError(msg)
         return value
 
+    @field_validator("evolve_id", "fuse_ids", mode="before")
+    @classmethod
+    def _entry_pick_is_absent_not_null(cls, value: object) -> object:
+        """The same refusal for the two entry picks (RFC 0015 S4)."""
+        if value is None:
+            msg = "evolve_id and fuse_ids must be omitted, not null: name one outcome or set declined"
+            raise ValueError(msg)
+        return value
+
     @model_validator(mode="after")
     def _exactly_one_outcome(self) -> OfferChoicePayload:
-        if (self.skill_id is not None) == self.declined:
-            msg = "an offer_choice names either skill_id or declined, never both and never neither"
+        outcomes = [self.skill_id is not None, self.evolve_id is not None, self.fuse_ids is not None, self.declined]
+        if sum(outcomes) != 1:
+            msg = "an offer_choice names exactly one of skill_id, evolve_id, fuse_ids or declined"
             raise ValueError(msg)
         return self
 

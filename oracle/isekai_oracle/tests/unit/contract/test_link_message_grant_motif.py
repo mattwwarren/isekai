@@ -29,6 +29,7 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
     GRANT_MOTIF_ID_MISMATCH_FILE,
     doc_fixture,
     grant_motif_fixture,
+    link_message_def,
     link_message_fixture,
     payload_of,
     refusal,
@@ -41,11 +42,6 @@ GRANT_MOTIF_NULL = "105_grant_motif_null.json"
 GRANT_MOTIF_UNKNOWN_KIND = "106_grant_motif_unknown_kind.json"
 SHIPPED_GRANT = "04_grant.json"
 MOTIF_LOC = ("payload", "motif")
-
-
-def _grant_schema() -> dict[str, JsonValue]:
-    schema: dict[str, JsonValue] = validate.load_schema("link_message")["$defs"]["grant"]
-    return schema
 
 
 def _mined_context_motif() -> dict[str, JsonValue]:
@@ -149,7 +145,7 @@ def test_the_fixture_motif_is_the_recorded_reply_as_the_pipeline_stores_it() -> 
 
 
 def test_the_schema_and_the_model_both_describe_the_motif() -> None:
-    schema = _grant_schema()
+    schema = link_message_def("grant")
     properties = schema["properties"]
     required = schema["required"]
     assert isinstance(properties, dict)

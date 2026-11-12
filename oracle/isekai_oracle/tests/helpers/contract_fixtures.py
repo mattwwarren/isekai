@@ -34,7 +34,10 @@ both validators judge; ``grant_report_frame`` does the same for the
 ``grant_motif`` directory (#781), a grant whose ``motif.id`` differs from its
 ``skill.trigger``. ``skills_duplicate_id_fixture`` loads the one frame of the
 flat ``skills_duplicate_id`` directory (#784), a refresh whose ``skills`` names
-one id twice; both loaders read through ``flat_frame_fixture``.
+one id twice, and ``grant_retires_self_fixture`` the one frame of the flat
+``grant_retires_self`` directory (RFC 0015 S4), a grant whose ``retires`` names
+its own skill; the three loaders read through ``flat_frame_fixture``.
+``link_message_def`` reads one ``$defs`` entry of the link schema by name.
 
 The death payload and its field sets (``LEGACY_DEATH``, ``DEATH``,
 ``LEGACY_DEATH_FIELDS``, ``DEATH_REQUIRED_FIELDS``, ``DEATH_OPTIONAL_FIELDS``)
@@ -111,6 +114,12 @@ def is_stored_only(document: JsonValue) -> bool:
 def link_message_fixture(kind: str, name: str) -> dict[str, JsonValue]:
     """One golden ``link_message`` fixture; ``doc_fixture`` for the link."""
     return doc_fixture("link_message", kind, name)
+
+
+def link_message_def(name: str) -> dict[str, JsonValue]:
+    """One definition of ``link_message.json``'s ``$defs`` by name, the schema half of a frame's contract."""
+    definition: dict[str, JsonValue] = validate.load_schema("link_message")["$defs"][name]
+    return definition
 
 
 def payload_of(document: JsonValue) -> dict[str, JsonValue]:
@@ -269,6 +278,21 @@ def grant_motif_fixture(name: str) -> dict[str, JsonValue]:
     each side's validator refuses it by name.
     """
     return flat_frame_fixture(GRANT_MOTIF_DIR, name)
+
+
+GRANT_RETIRES_SELF_DIR = validate.FIXTURE_DIR / "grant_retires_self"
+GRANT_RETIRES_SELF_FILE = "01_names_the_child.json"
+"""The one frame by name, not by glob: a missing file is a ``FileNotFoundError``."""
+
+
+def grant_retires_self_fixture(name: str) -> dict[str, JsonValue]:
+    """One whole ``grant`` frame of the flat ``grant_retires_self`` directory (RFC 0015 S4), annotations stripped.
+
+    Flat for ``grant_motif``'s reason: JSON Schema cannot compare ``retires``
+    with ``skill.id``, so the schema accepts a grant that retires the skill it
+    carries and no matrix can judge it; each side's validator refuses it by name.
+    """
+    return flat_frame_fixture(GRANT_RETIRES_SELF_DIR, name)
 
 
 SKILLS_DUPLICATE_ID_DIR = validate.FIXTURE_DIR / "skills_duplicate_id"

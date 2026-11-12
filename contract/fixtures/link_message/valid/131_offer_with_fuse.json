@@ -1,0 +1,47 @@
+{
+  "_reason": "Oracle to game (RFC 0015 S4, proposal D-FUSE, not yet in ARCHITECTURE.md): an offer carrying one candidate and `fuse`, held pairs the menu may fuse, each [elder, younger]; the game listed offer_entries",
+  "type": "offer",
+  "seq": 48,
+  "payload": {
+    "offer_id": "7a2d5c93-1e68-4b40-9f07-d3c8a6b5e219",
+    "candidates": [
+      {
+        "id": "skill:tide-step",
+        "name": "Tide Step",
+        "flavor": "The roll that outlasts the swing.",
+        "lineage": [],
+        "trigger": "motif:three-dodges-in-two-seconds",
+        "effects": [
+          {
+            "target": "verb.dodge.cooldown_turns",
+            "op": "add",
+            "value": 1,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:three-dodges-in-two-seconds",
+          "event_ids": [
+            "3d1c8a97-5f20-41d6-8b7c-9e4a0d2c6b02"
+          ],
+          "prompt_hash": "sha256:8f1c0b2d4e6a7931"
+        },
+        "proficiency": 0
+      }
+    ],
+    "exhausted": false,
+    "fuse": [
+      [
+        "skill:riptide",
+        "skill:answering-cut"
+      ],
+      [
+        "skill:answering-cut",
+        "skill:held-look"
+      ]
+    ]
+  }
+}

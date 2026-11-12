@@ -21,7 +21,7 @@ from pydantic import JsonValue, ValidationError
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.link_offer import MAX_OFFER_STATUS_LATENCY_MS, OfferStatusPayload, OfferStatusState
-from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, payload_of
+from isekai_oracle.tests.helpers.contract_fixtures import link_message_def, link_message_fixture, payload_of
 
 OFFER_ID = "9b1f2c7a-0d64-4d1e-8a3b-5c7e2f409a11"
 OFFER_STATUS_FIELDS = {"offer_id", "state", "latency_ms"}
@@ -52,13 +52,8 @@ INVALID_OFFER_STATUS = [
 ]
 
 
-def _offer_status_schema() -> dict[str, JsonValue]:
-    schema: dict[str, JsonValue] = validate.load_schema("link_message")["$defs"]["offer_status"]
-    return schema
-
-
 def _latency_schema() -> dict[str, JsonValue]:
-    properties = _offer_status_schema()["properties"]
+    properties = link_message_def("offer_status")["properties"]
     assert isinstance(properties, dict)
     latency = properties["latency_ms"]
     assert isinstance(latency, dict)
@@ -70,7 +65,7 @@ def _frame(**payload: JsonValue) -> dict[str, JsonValue]:
 
 
 def test_the_schema_and_the_model_name_the_same_offer_status_fields() -> None:
-    schema = _offer_status_schema()
+    schema = link_message_def("offer_status")
     properties = schema["properties"]
     required = schema["required"]
     assert isinstance(properties, dict)
@@ -87,7 +82,7 @@ def test_offer_status_is_a_link_message_type() -> None:
 
 def test_the_states_are_queued_thinking_and_validating_only() -> None:
     """There is no terminal state: the answer is the ``offer`` frame itself."""
-    properties = _offer_status_schema()["properties"]
+    properties = link_message_def("offer_status")["properties"]
     assert isinstance(properties, dict)
     state = properties["state"]
     assert isinstance(state, dict)

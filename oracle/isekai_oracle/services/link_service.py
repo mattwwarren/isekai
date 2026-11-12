@@ -214,6 +214,17 @@ class OwedGrant(NamedTuple):
     degraded: str | None = None
 
 
+class OfferEntries(NamedTuple):
+    """The held skills the menu may evolve and the ordered ``[elder, younger]`` pairs it may fuse (RFC 0015 S4)."""
+
+    evolve: tuple[str, ...] = ()
+    fuse: tuple[tuple[str, str], ...] = ()
+
+
+NO_OFFER_ENTRIES = OfferEntries()
+"""An offer with neither entry list: every offer the oracle marks ready until A4 and A5 emit."""
+
+
 @dataclass(frozen=True, slots=True)
 class OfferReady:
     """One level-up offer the oracle has finished collecting and nothing has carried yet.
@@ -226,6 +237,8 @@ class OfferReady:
     actor: str
     candidates: tuple[Skill, ...]
     exhausted: bool
+    evolve: tuple[str, ...] = ()
+    fuse: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(slots=True)
@@ -470,7 +483,14 @@ def _log_offer_skip_once(held: OfferReady, sender: str) -> None:
     )
 
 
-def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, actor: str, exhausted: bool) -> None:
+def mark_offer_ready(
+    offer_id: str,
+    candidates: Sequence[Skill],
+    *,
+    actor: str,
+    exhausted: bool,
+    entries: OfferEntries = NO_OFFER_ENTRIES,
+) -> None:
     """Note that ``offer_id``'s collection finished and ``actor``'s game should be told (#141).
 
     Recorded rather than pushed, the same way a refresh is: collection ends in a
@@ -489,6 +509,11 @@ def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, actor: str, 
     kind as ``link_offer_skipped_held``. A skipped call stores nothing (so its
     sender gets no frame) and evicts nothing. An offer already taken is no
     longer held, and its id is free for any actor.
+
+    ``entries`` holds the held skills and ordered pairs the menu may evolve or
+    fuse (RFC 0015 S4); nothing passes any yet, and a game that did not
+    list ``offer_entries`` is sent the offer without them
+    (``GameCapabilities.filter_candidates``).
     """
     held = _STATE.pending_offers.get(offer_id)
     if held is not None and held.actor != actor:
@@ -496,7 +521,12 @@ def mark_offer_ready(offer_id: str, candidates: Sequence[Skill], *, actor: str, 
         return
     _STATE.pending_offers.pop(offer_id, None)
     _STATE.pending_offers[offer_id] = OfferReady(
-        offer_id=offer_id, actor=actor, candidates=tuple(candidates), exhausted=exhausted
+        offer_id=offer_id,
+        actor=actor,
+        candidates=tuple(candidates),
+        exhausted=exhausted,
+        evolve=entries.evolve,
+        fuse=entries.fuse,
     )
     while len(_STATE.pending_offers) > MAX_PENDING_OFFERS:
         evicted = _STATE.pending_offers.pop(next(iter(_STATE.pending_offers)))

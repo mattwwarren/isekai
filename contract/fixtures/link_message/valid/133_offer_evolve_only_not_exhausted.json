@@ -1,0 +1,13 @@
+{
+  "_reason": "Oracle to game (RFC 0015 S4): an offer with no candidates but an `evolve` entry is not exhausted (candidates, evolve and fuse are all empty or absent exactly when exhausted is true), and it still carries `candidates: []`. The game's canned fallback (run_level_up.gd) is B6's, not this contract's",
+  "type": "offer",
+  "seq": 50,
+  "payload": {
+    "offer_id": "4e8b2a10-7c35-4f9d-a216-0b5d93e1c7a4",
+    "candidates": [],
+    "exhausted": false,
+    "evolve": [
+      "skill:riptide"
+    ]
+  }
+}
