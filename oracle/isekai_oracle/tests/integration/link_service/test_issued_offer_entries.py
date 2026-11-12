@@ -30,7 +30,7 @@ def _held(offer_id: str = OFFER) -> link_service.IssuedEntries | None:
 
 
 def _claim(offer_id: str = OFFER, *, actor: str = ACTOR, entry: str = "a") -> bool:
-    return link_service.claim_issued_entry(offer_id, actor=actor, kind="evolve", entry=entry)
+    return link_service.claim_issued_entry(offer_id, actor=actor, kind=link_service.EntryKind.EVOLVE, entry=entry)
 
 
 class TestRecording:
@@ -103,8 +103,18 @@ class TestClaiming:
     def test_a_fuse_pair_is_claimed_in_the_issued_order_only(self) -> None:
         _mark(entries=link_service.OfferEntries(fuse=(("elder", "younger"),)))
 
-        assert link_service.claim_issued_entry(OFFER, actor=ACTOR, kind="fuse", entry=("younger", "elder")) is False
-        assert link_service.claim_issued_entry(OFFER, actor=ACTOR, kind="fuse", entry=("elder", "younger")) is True
+        assert (
+            link_service.claim_issued_entry(
+                OFFER, actor=ACTOR, kind=link_service.EntryKind.FUSE, entry=("younger", "elder")
+            )
+            is False
+        )
+        assert (
+            link_service.claim_issued_entry(
+                OFFER, actor=ACTOR, kind=link_service.EntryKind.FUSE, entry=("elder", "younger")
+            )
+            is True
+        )
 
 
 class TestDiscarding:

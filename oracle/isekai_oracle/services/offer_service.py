@@ -369,7 +369,9 @@ async def _resolve_evolve_pick(
     """
     row, reason = await _vet_evolve_pick(session, evolve_id, hosted_actors)
     if row is not None and reason is None:
-        issued = link_service.claim_issued_entry(offer_id, actor=row.actor, kind="evolve", entry=row.id)
+        issued = link_service.claim_issued_entry(
+            offer_id, actor=row.actor, kind=link_service.EntryKind.EVOLVE, entry=row.id
+        )
         reason = None if issued else "not_issued"
     owner = None if row is None else row.actor
     if row is None or reason is not None:

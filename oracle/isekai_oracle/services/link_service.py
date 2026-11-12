@@ -48,7 +48,8 @@ import logging
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal, NamedTuple
+from enum import StrEnum
+from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -235,8 +236,12 @@ class OfferEntries(NamedTuple):
 NO_OFFER_ENTRIES = OfferEntries()
 """An offer with neither entry list: a refusal, and a level-up with no held skill that may evolve."""
 
-EntryKind = Literal["evolve", "fuse"]
-"""Which ``OfferEntries`` list a pick names: ``evolve`` holds skill ids, ``fuse`` ordered pairs."""
+
+class EntryKind(StrEnum):
+    """Which ``OfferEntries`` list a pick names."""
+
+    EVOLVE = "evolve"
+    FUSE = "fuse"
 
 
 @dataclass(frozen=True, slots=True)
