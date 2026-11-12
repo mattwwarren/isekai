@@ -61,6 +61,7 @@ from uuid import UUID
 
 from sqlalchemy import Select, Subquery, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlmodel import col
 
 from isekai_oracle.db import session as db_session
@@ -79,6 +80,7 @@ from isekai_oracle.invention.evaluation import (
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.model_call import ModelCall, ModelCallClientKind, ModelCallKind, ModelCallOutcome
 from isekai_oracle.models.skill import GrantedSkill
+from isekai_oracle.skills.budget import fusion_basis
 
 RECORDED = "recorded"
 """``balance_source`` when the verdict is the one the job row kept, because the reply could not be re-judged."""
@@ -148,13 +150,21 @@ class ExportFilters:
 
 @dataclasses.dataclass(frozen=True)
 class CallJoin:
-    """One ``model_call`` row's selected columns, its job's (``None`` on a join miss) and its parent's document."""
+    """One ``model_call`` row's selected columns, its job's (``None`` on a join miss) and its parent's document.
+
+    A fusion (RFC 0015 A5) also carries its younger parent's document, and both
+    parents' stored crossings, since a parent's tier lives there and not in its
+    skill document. The three trailing fields are ``None`` for every other job.
+    """
 
     call: Mapping[str, Any]
     job: Mapping[str, Any] | None
     parent: Mapping[str, Any] | None
     prompt_chars: int
     final_attempt: bool
+    second_parent: Mapping[str, Any] | None = None
+    parent_crossing: Mapping[str, Any] | None = None
+    second_parent_crossing: Mapping[str, Any] | None = None
 
 
 def _ranked_attempts() -> Subquery:
@@ -175,6 +185,7 @@ def _ranked_attempts() -> Subquery:
 
 def _statement(filters: ExportFilters) -> Select[Any]:
     ranked = _ranked_attempts()
+    second_parent = aliased(GrantedSkill)
     statement = (
         select(
             col(ModelCall.id).label("id"),
@@ -201,11 +212,16 @@ def _statement(filters: ExportFilters) -> Select[Any]:
             col(InventionJob.crossing_json).label("job_crossing"),
             col(InventionJob.offer_id).label("job_offer_id"),
             col(InventionJob.parent_skill_id).label("job_parent_skill_id"),
+            col(InventionJob.second_parent_skill_id).label("job_second_parent_skill_id"),
             col(GrantedSkill.skill_json).label("parent_skill_json"),
+            col(GrantedSkill.crossing_json).label("parent_crossing_json"),
+            col(second_parent.skill_json).label("second_parent_skill_json"),
+            col(second_parent.crossing_json).label("second_parent_crossing_json"),
         )
         .join(ranked, ranked.c.call_id == col(ModelCall.id))
         .outerjoin(InventionJob, col(InventionJob.id) == col(ModelCall.job_id))
         .outerjoin(GrantedSkill, col(GrantedSkill.id) == col(InventionJob.parent_skill_id))
+        .outerjoin(second_parent, col(second_parent.id) == col(InventionJob.second_parent_skill_id))
         .where(col(ModelCall.kind).in_(KINDS))
         .order_by(col(ModelCall.created_at), col(ModelCall.attempt), col(ModelCall.id))
     )
@@ -238,11 +254,15 @@ def _join(mapping: Mapping[str, Any]) -> CallJoin:
             "crossing": mapping["job_crossing"] or {},
             "offer_id": mapping["job_offer_id"],
             "parent_skill_id": mapping["job_parent_skill_id"],
+            "second_parent_skill_id": mapping["job_second_parent_skill_id"],
         }
     return CallJoin(
         call=dict(mapping),
         job=job,
         parent=mapping["parent_skill_json"],
+        second_parent=mapping["second_parent_skill_json"],
+        parent_crossing=mapping["parent_crossing_json"],
+        second_parent_crossing=mapping["second_parent_crossing_json"],
         prompt_chars=int(mapping["prompt_chars"] or 0),
         final_attempt=bool(mapping["final_attempt"]),
     )
@@ -272,12 +292,54 @@ def _offer_keys(joins: Sequence[CallJoin]) -> dict[str, str]:
 
 
 def _lineage(join: CallJoin) -> tuple[str, ...] | None:
-    """``[*parent.lineage, parent.id]``, as ``service._work`` builds it; ``None`` when the parent is gone."""
+    """The lineage ``service._work`` builds for the job, or ``None`` when a parent is gone.
+
+    ``[*parent.lineage, parent.id]`` for an evolution, and for a fusion (RFC 0015 A5) the
+    elder's lineage, the elder, then the younger. A successful fusion deletes both parents,
+    so its row reads ``None`` here; only a failed or rejected one still has them.
+    """
     if join.job is None or join.job["parent_skill_id"] is None:
         return ()
     if join.parent is None:
         return None
-    return (*(str(ancestor) for ancestor in join.parent.get("lineage") or ()), str(join.job["parent_skill_id"]))
+    elder = (*(str(ancestor) for ancestor in join.parent.get("lineage") or ()), str(join.job["parent_skill_id"]))
+    younger_id = join.job.get("second_parent_skill_id")
+    if younger_id is None:
+        return elder
+    if join.second_parent is None:
+        return None
+    return (*elder, str(younger_id))
+
+
+def _crossing_tier(crossing: Mapping[str, Any] | None) -> int:
+    tier = None if crossing is None else crossing.get("difficulty_tier")
+    return tier if isinstance(tier, int) else DIFFICULTY_TIER
+
+
+def _budget_depth(join: CallJoin) -> int | None:
+    """The depth the job's budget was computed at: the lineage's length, or a fusion's ``fusion_basis`` depth.
+
+    ``None`` when a parent is gone. A fusion's own lineage is two longer than the elder's, so
+    the plain length would not be the budget the job was held to (R3).
+    """
+    lineage = _lineage(join)
+    if lineage is None or join.job is None or join.job.get("second_parent_skill_id") is None:
+        return None if lineage is None else len(lineage)
+    elder, younger = join.parent or {}, join.second_parent or {}
+    _, depth = fusion_basis(
+        [
+            (_crossing_tier(join.parent_crossing), len(elder.get("lineage") or ())),
+            (_crossing_tier(join.second_parent_crossing), len(younger.get("lineage") or ())),
+        ]
+    )
+    return depth
+
+
+def _fusion_budget_depth(join: CallJoin) -> int | None:
+    """The judge's ``budget_depth`` override: set only for a fusion, so every other row judges as before."""
+    if join.job is None or join.job.get("second_parent_skill_id") is None:
+        return None
+    return _budget_depth(join)
 
 
 def _tier(join: CallJoin) -> int | None:
@@ -316,10 +378,9 @@ def _call_fields(join: CallJoin) -> dict[str, Any]:
 
 def _job_fields(join: CallJoin, offer_keys: Mapping[str, str]) -> dict[str, Any]:
     job = join.job
-    lineage = _lineage(join)
     fields: dict[str, Any] = {
         "difficulty_tier": _tier(join),
-        "lineage_depth": None if lineage is None else len(lineage),
+        "lineage_depth": _budget_depth(join),
         "offer_key": None if job is None or job["offer_id"] is None else offer_keys[job["offer_id"]],
     }
     if job is not None and join.final_attempt:
@@ -428,6 +489,7 @@ def _judge_fields(join: CallJoin, row: Mapping[str, Any], *, rejudge: bool = Tru
         name="play-export",
         lineage=_lineage(join) or (),
         difficulty_tier=_tier(join) or DIFFICULTY_TIER,
+        budget_depth=_fusion_budget_depth(join),
     )
     return {**judge_reply(str(row["response"]), context), "balance_source": SIMULATED_NOW}
 
