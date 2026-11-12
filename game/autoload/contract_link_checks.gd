@@ -123,8 +123,9 @@ const MAX_ACCOUNT_TEXT_LEN := 600
 ## it), `grant_report` the game will send a `grant_report` for every grant it is
 ## sent (#786, the game lists it, and it names what a side sends rather than
 ## what it reads), `offer_entries` an offer carrying `evolve` or `fuse`, a pick
-## naming `evolve_id` or `fuse_ids` and a grant carrying `retires` (RFC 0015 S4,
-## the game lists it). Closed, so a new member is itself a reader-first change; a
+## naming `evolve_id` or `fuse_ids` and a grant carrying `retires` (RFC 0015 S4;
+## the game validates it but does not list it until B6 renders the entries, #1004
+## and #985). Closed, so a new member is itself a reader-first change; a
 ## test pins it to the schema, in the schema's order.
 const CAPABILITY_SHAPE_EFFECT := "shape_effect"
 const CAPABILITY_WORLD_SHAPED := "world_shaped"
