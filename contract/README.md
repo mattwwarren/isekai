@@ -18,7 +18,10 @@ because a Skill carries no actor of its own. A `grant` may also carry `motif`,
 the document of the skill's trigger when that trigger is a mined motif (an id
 beginning `mined:`). It is optional, never null, and its `id` equals
 `skill.trigger`; JSON Schema cannot compare two fields, so both validators
-check it, and `fixtures/grant_motif/` holds the mismatch.
+check it, and `fixtures/grant_motif/` holds the mismatch. A `grant` may also
+carry `retires`, the one or two parents a fused skill replaces (RFC 0015 S4);
+a `retires` naming the grant's own skill is the same kind of cross-field
+refusal, and `fixtures/grant_retires_self/` holds it.
 
 `downed` and `panel_resolved` travel game-to-oracle only: `downed` records a
 body entering the downed state (D-DOWNED, RFC 0006) and names who emptied its
@@ -819,8 +822,8 @@ member; `grant_report` (#786) is a separate, later one.
 
 `hello.capabilities` is what the sender can read. It is optional and never
 null: an array of the closed enum `$defs/capability`, exactly `shape_effect`,
-`world_shaped`, `mined_motif`, `skill_proficiency` and `grant_report`, with
-`minItems: 1` and `uniqueItems: true`.
+`world_shaped`, `mined_motif`, `skill_proficiency`, `grant_report` and
+`offer_entries`, with `minItems: 1` and `uniqueItems: true`.
 Absent is the only way to advertise nothing; an empty list is refused rather
 than read as a second spelling of absent.
 
@@ -839,6 +842,11 @@ than read as a second spelling of absent.
   `LinkCapabilities.REQUIRES` has no line for it: an oracle that predates the
   member refuses the whole `hello` with `capability_unknown`, so a report never
   reaches an oracle that cannot read it.
+- The game also lists `offer_entries` (RFC 0015 S4): it can read an `offer`
+  carrying `evolve` or `fuse`, and a `grant` carrying `retires`, and it may send
+  an `offer_choice` naming `evolve_id` or `fuse_ids`. Like the other readers it
+  is not listed back, and `LinkCapabilities.REQUIRES` has no line for it; see
+  "Evolve and fuse on the level-up offer" below.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -861,8 +869,11 @@ Enforcement, per socket and per link session:
   dispatched, so it stays owed in Postgres and is re-evaluated by every later
   send and by the next `hello`'s resend, and the ack and resend bookkeeping,
   which walks only dispatched grants, never waits on it. An offer candidate
-  carrying a shape is dropped from its `offer`; an offer left with none goes
-  out with `candidates: []` and `exhausted: true`. Each refusal logs
+  carrying a shape is dropped from its `offer`; an offer left with no
+  candidate, `evolve` or `fuse` goes out with `candidates: []` and
+  `exhausted: true`. A candidate-only offer is unchanged; a game that did not
+  list `offer_entries` gets `evolve` and `fuse` stripped and `exhausted`
+  recomputed on what remains. Each refusal logs
   `link_capability_withheld` once per `(surface, skill_id)` per socket and
   never closes.
 - Oracle, the grant's mined document (`GameCapabilities.filter_grants`). A
@@ -879,8 +890,8 @@ Enforcement, per socket and per link session:
   each withheld skill is logged by `link_capability_withheld`, surface
   `skill_proficiency`, once per skill per socket.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
-  always lists `shape_effect`, `mined_motif`, `skill_proficiency` and
-  `grant_report` (`LinkCapabilities.ADVERTISED`).
+  always lists `shape_effect`, `mined_motif`, `skill_proficiency`,
+  `grant_report` and `offer_entries` (`LinkCapabilities.ADVERTISED`).
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -935,6 +946,13 @@ Rolling deploy (a reader-first boundary, taken once):
   build, or running a mixed-version replica set, is forbidden; rollback to
   oracle build X is allowed only if no installed game build that lists
   `grant_report` is newer than X. There is no migration.
+- `offer_entries` (RFC 0015 S4) is a fifth reader-first member, and the same
+  order and rollback rule apply: a game build that lists it, against an oracle
+  that predates it, is refused with `capability_unknown` (1008) and close-loops.
+  Once any installed game build lists it, rolling the oracle back below this
+  build, or running a mixed-version replica set, is forbidden; rollback to
+  oracle build X is allowed only if no installed game build that lists
+  `offer_entries` is newer than X. There is no migration.
 
 Every later gated frame or form is then mechanical:
 
@@ -1071,6 +1089,99 @@ Prerequisite. Hello resend and ack release are limited to the actors a socket
 hosts (#849, merged; see the paragraph on grant resend near the top of this
 file), which is what makes the cap count only dispatches to a socket that can
 answer.
+
+### Evolve and fuse on the level-up offer (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md)
+
+The level-up menu may offer a held skill to evolve and a held pair to fuse
+beside the candidates. S4 is the contract and the readers only: the oracle
+emits no entry, no pick is acted on and no `retires` is sent until A4 and A5
+land, and the game cannot yet render an evolve-only offer (B6). A4 and A5 must
+not enable emission before B6 ships.
+
+**The offer.** `offer` gains two optional keys, absent and never null, omitted
+when empty (an empty list is refused). `evolve` is a list of qualifying held
+skill ids with no repeat; `fuse` is a list of pairs `[elder_id, younger_id]`,
+elder first, each exactly two distinct ids, with no repeated pair (the same
+pair in reverse order is not a repeat). Each list holds at most three entries,
+the candidates cap (`MAX_OFFER_CANDIDATES`; the game's constant matches).
+Qualification, a usage gate on proficiency for `evolve` and a count for `fuse`,
+is the oracle's tuning, not the contract's. An offer carrying neither key is the
+frame it always was.
+
+**`exhausted`.** It is true exactly when `candidates`, `evolve` and `fuse` are
+all empty or absent. An offer with no candidate but an entry is valid with
+`candidates: []` and `exhausted: false` (`candidates` stays required). The
+oracle holds the rule in one function, `link_offer.offer_exhausted`; the schema
+states it as two `if`/`then` clauses and the game's validator as one check. The
+game's canned fallback (`run_level_up.gd`) is B6's.
+
+**The pick.** `offer_choice` is exactly one of four outcomes: `skill_id` (a
+candidate), `evolve_id` (one listed `evolve` skill), `fuse_ids` (`[elder_id,
+younger_id]`, one listed pair) or `declined`. None or two is refused on both
+sides. `declined: false` beside a pick key is redundant and stays valid, since
+the game sends it today; `declined: false` alone names nothing and is refused.
+The pick of `evolve_id` carries the skill itself, so the second choice of
+D-EVOLVEPICK is the player's, made in the menu.
+
+**Where the entries live, and refusal.** The oracle does not persist the
+listed entries. At pick time it recomputes the qualifying sets, which are pure
+over proficiency and pair counts, and compares. A pick naming an `evolve` skill
+or `fuse` pair the recompute does not list is refused the way an unknown
+candidate is today: a logged no-op (`offer_choice_unknown_skill`) and the game's
+canned fallback, never an error frame. Choosing an entry is the one pick, and
+the unchosen candidates are retired as the existing `losers` loop retires them.
+S4 adds no table and no migration. Until A4 and A5 emit, the oracle lists
+nothing, so every `evolve_id` or `fuse_ids` pick is refused. The refusal log
+`offer_choice_unknown_skill` carries `skill_id`, which is `None` for an evolve
+or fuse pick: an accepted limitation in S4, because A4 owns the pick-time
+recompute and its refusal log, which will name the pick (S4 does not edit
+`api/link.py`). A fuse entry's key in `link_capability_withheld` is the
+composite `"elder+younger"` string, carried in that log's `skill_id` field.
+
+**Two parents in `lineage`.** An evolved skill's `lineage` is its parent's own
+`lineage` then the parent's id. A fused skill's is the elder parent's own
+`lineage`, then the elder's id, then the younger's id: the last two ids are the
+two parents, elder then younger. `skill.json` caps nothing, so two parents
+already validate; only its description changed, and the invention prompt does
+not move (descriptions are stripped from the model's schema and `lineage` is
+pipeline-owned). `skill/valid/02_with_lineage.json` holds two ids of ancestry,
+and the fused child embedded in `link_message/valid/138_grant_retires_both_parents.json`
+holds two held parents. The readers that take the last `lineage` id as the sole
+parent are A5's and B6's to adapt, and S4 edits none of them:
+`skill_service.py:186`, `invention/service.py:917,1129,1486`,
+`link_connection.py:214`, `export_calls.py:280`, `evaluation.py:486`, the
+viewer's `store.ts:86` and the game's `skill_readout.gd:136-142`.
+
+**Retiring the parents: `grant.retires`.** A refresh's `skills` is update-only
+and never removes (#784), and the only removals today (`death`'s keep list) are
+derived from a `death` frame, so the link had no way to take a skill away. An
+evolve keeps the passive route's semantics: the child is granted, the parent is
+kept and stamped `evolved_at`. A fuse replaces both parents, and `grant` carries
+that: an optional `retires`, absent and never null, of one or two unique skill
+ids the game removes from `actor`'s ledger with the grant. It rides the grant
+because that is the one frame that already carries the child and is resent until
+reported, so the removal is atomic with the arrival and idempotent on a resend
+(an id the actor does not hold is ignored). B6 applies the grant first, then
+removes the listed ids, and never removes the child: the contract refuses a
+`retires` naming the grant's own `skill.id` (`grant_retires_self`). JSON Schema
+cannot compare two fields, so `fixtures/grant_retires_self/` is a third flat
+directory beside `grant_motif/` and `skills_duplicate_id/`, whose one file,
+`01_names_the_child.json`, is a whole `grant` frame the schema accepts and both
+validators refuse by name. A game without the member never receives a fuse
+entry, so it never owes a fuse grant; one that received `retires` anyway would
+refuse the whole frame as an unknown key and report `frame_invalid`. A producer
+of `retires` (A5) must withhold the grant from a game that has not declared
+`offer_entries`, never strip the field: stripping would leave the parents
+orphaned in the ledger. S4 builds no such filter because nothing emits yet.
+
+**Deploy.** The member is gated and reader-first like the earlier ones: the
+oracle on every instance first, then game builds. A game that lists
+`offer_entries` against an older oracle is refused with `capability_unknown`
+(1008) and close-loops. The rollback rule is the one above, and there is no
+migration. `GameCapabilities.filter_candidates` strips `evolve` and `fuse` for
+a game that did not list the member, logs `link_capability_withheld` once per
+entry per socket (surface `offer_entries`), and recomputes `exhausted` on what
+remains, so an offer left with only entries goes out exhausted.
 
 ## Shipped data
 

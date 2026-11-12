@@ -269,8 +269,8 @@ latest hello; `send_grants` withholds, and `send_offers` drops, any skill
 carrying a `shape` (`skill_needs`) unless that game declared `shape_effect`
 (the `mined_motif` member below gates a grant's document, not the grant).
 A withheld grant is never recorded as dispatched, so it stays owed and every
-later send re-evaluates it; an offer left with no candidates goes out
-exhausted. Each refusal logs `link_capability_withheld` at INFO, once per
+later send re-evaluates it; an offer left with no candidates, `evolve` or
+`fuse` goes out exhausted (a candidate-only offer is unchanged). Each refusal logs `link_capability_withheld` at INFO, once per
 `(surface, skill_id)` per socket, and never closes. The oracle lists
 `world_shaped` in its reply hello only when the game's hello carried the
 field, so an older game gets the hello it always got. The deploy order is the
@@ -339,6 +339,21 @@ row clamps at 0.0, so a second payment in the game's one-round-trip window
 rollback rule: once any installed game build lists `skill_proficiency`,
 rolling the oracle back below this build, or running a mixed-version
 replica set, is forbidden.
+RFC 0015 S4 adds a sixth member, `offer_entries`, declared by the game and
+never advertised back. It gates an offer's `evolve` and `fuse`, a pick's
+`evolve_id` and `fuse_ids`, and a grant's `retires` (proposals D-EVOLVEPICK and
+D-FUSE, not yet in ARCHITECTURE.md). `GameCapabilities.filter_candidates`
+returns a `FilteredOffer`: it strips the entries for a game that did not list
+the member (surface `offer_entries`, once per socket, a fuse logged under the
+composite `"elder+younger"` in `skill_id`) and recomputes `exhausted` through
+`link_offer.offer_exhausted`, the one definition (no candidate, no `evolve`, no
+`fuse`). S4 emits nothing: A4 and A5 do, through `mark_offer_ready(...,
+entries=OfferEntries(...))`, and an unlisted evolve or fuse pick reaches
+`resolve_offer_choice` as `skill_id=None` and is the existing
+`offer_choice_unknown_skill` no-op, its log carrying no pick identity until A4
+recomputes the qualifying sets at pick time. A producer of `retires` (A5) must
+withhold, not strip, the grant for a game without the member. Same reader-first
+order and rollback rule.
 
 What a run shaped (RFC 0012 proposal A8, #699): a `world_shaped` frame from a
 `player:` actor with `cell_count > 0` adds one count to the open run's record
@@ -620,7 +635,7 @@ holds the skill. A shed evolution is safe: it is admitted before the
 `evolved_at` stamp, so the door stays open and later credit queues it again
 (each shed fire writes another audit row). A shed teaching returns `None`.
 `offer_service.request_offer` still leaves a shed candidate out of the offer
-(answering `exhausted` if none remain) as defence in depth, but a player's jobs
+(answering `exhausted` if no candidates, `evolve` or `fuse` remain) as defence in depth, but a player's jobs
 are never shed, so it does not fire.
 
 A refused offer (#879): a `request_offer` for any actor but `player:<peer>`
@@ -1001,7 +1016,7 @@ evolution or taught job has another prompt). `0`, or `ISEKAI_BALANCE_GATE=record
   as held and left out of the read). `offer_service._select_candidates` leaves
   a suppressed motif out like a held one, so its slot goes to the next-ranked
   motif; the verb fallback does the same, with its own read made only when the
-  tracker gave nothing. An offer with nothing left answers `exhausted` at once
+  tracker gave nothing. An offer with no candidate, `evolve` or `fuse` left answers `exhausted` at once
   instead of at the deadline. Both log `invention_motif_skipped_dominant` at
   INFO (`source` `crossing` or `offer`), the offer path only for a suppressed
   motif the menu would otherwise have taken. A skipped call writes no
