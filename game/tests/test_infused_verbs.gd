@@ -113,8 +113,9 @@ func test_an_unheld_type_resolves_plain_with_no_infusion_keys_and_no_rider() -> 
 
 func test_a_plain_verb_context_has_none_of_the_infusion_keys() -> void:
 	var event := _player.verb_controller.resolve("observe", {})
-	for key in [INFUSED, "fallback", "streak"]:
+	for key in [INFUSED, "fallback"]:
 		assert_bool(event["ctx"].has(key)).is_false()
+	assert_int(event["ctx"][ContractConditionChecks.EVENT_CTX_STREAK_FIELD]).is_equal(0)
 
 
 # --- Social verbs --------------------------------------------------------------------

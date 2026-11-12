@@ -660,6 +660,7 @@ static func resolve_dodge(body: Actor) -> Dictionary:
 	body.cooldowns.clear()
 	body.mana_component.reset()
 	body.body_component.reset()
+	body.verb_momentum_component.reset()
 	return body.verb_controller.resolve(VerbParams.DODGE, {})
 
 

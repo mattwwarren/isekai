@@ -859,6 +859,7 @@ func test_the_collected_shape_is_a_copy() -> void:
 
 func test_an_attr_or_resource_effect_never_folds_into_a_verb_spec() -> void:
 	TestSupport.prime_dodge_burst(_player)
+	_player.verb_momentum_component.reset()
 	var timed := {"when": null, "duration": {"turns": 3}}
 	var effects: Array = []
 	for target: String in ["attr.dex", "resource.mana.max", "resource.hp.max"]:
