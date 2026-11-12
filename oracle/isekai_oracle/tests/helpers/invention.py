@@ -173,6 +173,17 @@ def make_teaching_prompt_input(*, teacher_text: str = TEACHER_TEXT, **overrides:
     return dataclasses.replace(make_prompt_input(**overrides), teacher_text=teacher_text)  # type: ignore[arg-type]
 
 
+def make_fusion_prompt_input(*, elder: Skill, younger: Skill, world_flavor: str | None = None) -> PromptInput:
+    """``make_prompt_input`` for a fusion (RFC 0015 A5): the elder as ``parent``, the younger as ``second_parent``.
+
+    A sibling rather than a sixth parameter on ``make_prompt_input`` (which is at
+    the five-parameter cap, as ``tests/**`` is not exempt from PLR0913), built
+    through it so every other default is shared by construction.
+    """
+    base = make_prompt_input(existing_skills=[elder, younger], parent=elder, world_flavor=world_flavor)
+    return dataclasses.replace(base, second_parent=younger)
+
+
 LIVE_MODEL = "qwen3.8-27b"
 LIVE_BASE_URL = "http://192.0.2.10:1234/v1"
 """What a ``live`` row names, a TEST-NET address (RFC 5737), never a LAN one."""
@@ -210,6 +221,7 @@ class ModelCallSpec:
     job_response_json: dict[str, Any] | None = None
     job_error: str | None = None
     parent_skill_id: str | None = None
+    second_parent_skill_id: str | None = None
     teacher_text: str | None = None
     teacher_persona_id: str | None = None
     difficulty_tier: int = 1
@@ -249,6 +261,7 @@ async def _make_job(
         job.response_json = spec.job_response_json
         job.error = spec.job_error
         job.parent_skill_id = spec.parent_skill_id
+        job.second_parent_skill_id = spec.second_parent_skill_id
         job.teacher_text = spec.teacher_text
         job.teacher_persona_id = spec.teacher_persona_id
     session.add(job)
