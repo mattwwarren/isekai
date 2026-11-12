@@ -1756,8 +1756,8 @@ D-PCT was not when it first shipped.
 
 - D-INFUSE (proposal, RFC 0015): a verb may be infused with a damage type,
   paid in mana.
-- D-FALLBACK (proposal, RFC 0015): a verb whose pool cannot cover it may be
-  paid out of a fallback.
+- D-FALLBACK (proposal, RFC 0015): a verb the body cannot cover may be paid
+  wholly in mana, at a markup on its price, instead of rolling red.
 - D-MOMENTUM (proposal, RFC 0015): repeating the same verb builds a streak that
   later tickets discount.
 
@@ -1783,8 +1783,23 @@ absent field matches no operator, `ne` included, so `streak ne 0` is false on
 an event without a streak and `not (streak ne 0)` is true
 (`condition_vectors/01_vectors.json`).
 
-No event the game or oracle builds today carries any of the three: stamping is
-B3 and B4.
+The game stamps `infused_type` and `fallback` (RFC 0015 B3); `streak` is still
+unstamped until B4. The rules B3 applies, which the oracle does not yet twin:
+
+- An infused verb is priced as a unit: the body pays the verb's cost and mana
+  pays half the authored cost as the infusion. The infusion is taken from the
+  undiscounted spec, so no momentum discount shrinks it.
+- The fallback markup runs from 2.0, at a mana pool no bigger than the body
+  pool, down to 1.25, at a mana pool twice the body pool, linear between. An
+  infused verb's fallback is `markup * (cost + infusion)`, all in mana, and
+  `fallback` is stamped only when that charge happened.
+- A red roll is rolled against the pool the verb was short in. An infused verb
+  whose body cost is payable but whose infusion mana is not rolls against
+  `mana` (`red.pool` is `mana`) and stays infused; otherwise the roll is
+  against `body`. An infused verb is never silently demoted to the plain verb.
+- The client names the type in the request's `aim` under `infusion`. The
+  authority honours it only when the verb is infusable and the acting body's
+  own skill ledger holds the type; anything else resolves the plain verb.
 
 Deploy order: the fields flow game to oracle, and `EventCtx` is
 `extra="forbid"`, so the oracle ships on every instance before any game build
@@ -1804,7 +1819,8 @@ SELECT count(*) FROM actor_event_window
 WHERE jsonb_path_exists(events, '$[*].ctx ? (exists(@.infused_type) || exists(@.fallback) || exists(@.streak))');
 ```
 
-The check is moot until B3 or B4 stamps a field.
+The game stamps `infused_type` and `fallback` now, so the check is live for
+those two. `streak` stays unstamped until B4.
 
 ## The strike opposition vectors (RFC 0013 A2, proposal D-OPPOSE)
 
