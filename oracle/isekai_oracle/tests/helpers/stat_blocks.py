@@ -87,3 +87,14 @@ def strip_stat_blocks(dump: dict[str, Any]) -> dict[str, Any]:
     if "boss" in stripped:
         _strip(stripped["boss"])
     return stripped
+
+
+def strip_pool_on_defeat(dump: dict[str, Any]) -> dict[str, Any]:
+    """A deep copy of ``dump`` with no ``pool_on_defeat`` (RFC 0015 A3).
+
+    The pre-A3 golden digests predate the field; they are compared with it
+    stripped, and the field is asserted separately.
+    """
+    stripped = deepcopy(dump)
+    stripped.pop("pool_on_defeat", None)
+    return stripped

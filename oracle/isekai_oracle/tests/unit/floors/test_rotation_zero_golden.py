@@ -25,7 +25,7 @@ from isekai_oracle.floors.document import build_floor_document, build_remembered
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.personas import MintContext
 from isekai_oracle.floors.rotation_moves import FloorMoves
-from isekai_oracle.tests.helpers.stat_blocks import strip_stat_blocks
+from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
 GOLDEN_BUILD_DIGESTS = {
@@ -39,7 +39,11 @@ GOLDEN_BUILD_DIGESTS = {
     22: "a71fd03f117b0984a6bdd78e77252a168bf6871d4d27d47d0af3621ce595a8b6",
     30: "70a926d1f17d1e3ef96c604ab774c99f25fa50c3ea303b9551c796992e9599d4",
 }
-"""Captured at ``b82814f`` (world ``world-1``, seed ``20260905``), before this ticket touched floor code."""
+"""Captured at ``b82814f`` (world ``world-1``, seed ``20260905``), before this ticket touched floor code.
+
+The golden predates RFC 0015 A3's ``pool_on_defeat``: each digest is compared
+with that key stripped, and the key is asserted separately.
+"""
 
 
 def _digest(dump: object) -> str:
@@ -51,7 +55,8 @@ def test_rotation_zero_builds_the_golden_document(floor: int, golden: str) -> No
     document = build_floor_document(WORLD, floor, SEED, RecordedPersonaSource(), 0)
     dump = document.model_dump(mode="json")
 
-    assert _digest(dump) == golden
+    assert "pool_on_defeat" in dump
+    assert _digest(strip_pool_on_defeat(dump)) == golden
     assert "rotation" not in dump
     assert all(re.fullmatch(rf"persona:{floor}:\d+", persona.id) for persona in document.personas)
     assert all(re.fullmatch(rf"event:{floor}:\d+", event.id) for event in document.events)
@@ -67,7 +72,7 @@ def test_a_view_with_no_answer_builds_the_golden_document(floor: int, golden: st
         MintContext(floor, SEED, 0), WORLD, RecordedPersonaSource(), None, moves=FloorMoves(answer=None)
     )
 
-    assert _digest(document.model_dump(mode="json")) == golden
+    assert _digest(strip_pool_on_defeat(document.model_dump(mode="json"))) == golden
 
 
 @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_BUILD_DIGESTS.items()))
@@ -83,7 +88,7 @@ def test_a_gate_off_answer_builds_the_golden_document(floor: int, golden: str) -
         moves=FloorMoves(answer=answer),
     )
 
-    assert _digest(document.model_dump(mode="json")) == golden
+    assert _digest(strip_pool_on_defeat(document.model_dump(mode="json"))) == golden
 
 
 @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_BUILD_DIGESTS.items()))
@@ -100,7 +105,7 @@ def test_a_gate_on_build_is_the_golden_document_plus_its_blocks(floor: int, gold
     assert all("attributes" in body for body in [*hostiles, *neutral, *dump["personas"]])
     if "boss" in dump:
         assert "attributes" in dump["boss"]
-    assert _digest(strip_stat_blocks(dump)) == golden
+    assert _digest(strip_pool_on_defeat(strip_stat_blocks(dump))) == golden
     check = validate.check_document("floor", dump)
     assert check.schema_valid, check.detail
     assert check.pydantic_valid, check.detail

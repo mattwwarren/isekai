@@ -258,6 +258,43 @@ class TestReadFloor:
         assert await _stored_document(session, WORLD, 3) == before
 
     @pytest.mark.asyncio
+    async def test_fill_never_adds_pool_on_defeat_to_a_legacy_document(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """RFC 0015 A3: absent means no refund, so fill-on-read leaves the key out (D-DEFEATPAY)."""
+        await legacy_floor_record(WORLD, 3, seed_for_world(WORLD))
+        before = await _stored_document(session, WORLD, 3)
+
+        with capture_logs(fill.LOGGER) as records:
+            read = await read_floor(session, WORLD, 3)
+
+        assert read is not None
+        assert read.pool_on_defeat is None
+        fill_record = next(r for r in records if r.getMessage() == "floor_document_filled")
+        assert not hasattr(fill_record, "pool_on_defeat_filled")
+        assert await _stored_document(session, WORLD, 3) == before
+        assert "pool_on_defeat" not in before
+
+    @pytest.mark.asyncio
+    async def test_a_stored_document_carrying_pool_on_defeat_is_served_untouched(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        await legacy_floor_record(
+            WORLD,
+            7,
+            seed_for_world(WORLD),
+            pool_on_defeat={"body": 0.1, "mana": 0.2},
+        )
+        before = await _stored_document(session, WORLD, 7)
+
+        read = await read_floor(session, WORLD, 7)
+
+        assert read is not None
+        assert read.pool_on_defeat is not None
+        assert (read.pool_on_defeat.body, read.pool_on_defeat.mana) == (0.1, 0.2)
+        assert await _stored_document(session, WORLD, 7) == before
+
+    @pytest.mark.asyncio
     async def test_a_stored_bossless_document_reads_without_inventing_a_boss(
         self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
     ) -> None:
@@ -333,6 +370,7 @@ class TestReadFloor:
         assert "stairs_room" in stored
         assert "respawn_after_ticks" in stored
         assert stored["events"] == []
+        assert "pool_on_defeat" not in stored
 
     @pytest.mark.asyncio
     async def test_a_legacy_seconds_wait_migrates_to_ticks_and_loses_the_old_key(

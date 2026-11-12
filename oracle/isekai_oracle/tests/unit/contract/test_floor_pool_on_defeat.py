@@ -6,8 +6,8 @@ optional and never null: absent means no refund, and ``0`` is a legal present
 share. A share off its range is refused with ``defeat_share_outside_range`` at
 the full ``loc`` of the share. An unknown key, a null object and a null share
 reuse the generic shape errors. Strict on the model, so a bool and a numeric
-string are refused, as the schema refuses them. Nothing reads or generates the
-shares here.
+string are refused, as the schema refuses them. Nothing here reads the shares;
+their generator is tested in ``test_pool_on_defeat_generation.py``.
 """
 
 from __future__ import annotations

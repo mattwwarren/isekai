@@ -173,7 +173,9 @@ class PoolOnDefeat(ContractModel):
     """A floor's defeat shares (RFC 0015 S2, proposal D-DEFEATPAY).
 
     Both keys together: a partial, an empty or an extra-keyed object is refused,
-    and each share is a number on the closed 0..1 range. Nothing reads it yet.
+    and each share is a number on the closed 0..1 range. The oracle's
+    ``floors/curves.pool_on_defeat`` generates it; nothing in this contract
+    applies it, and the game reads it in B2.
     """
 
     body: DefeatShare
@@ -402,7 +404,8 @@ class Floor(ContractModel):
     present, not absent: the serializer drops only ``None``, so a resilience of 0 survives a dump."""
     pool_on_defeat: PoolOnDefeat | None = None
     """The floor's defeat shares (RFC 0015 S2): absent means no refund, and ``0`` is a legal present share.
-    Nothing reads or generates it in this contract; the producer and the reader are later tickets'."""
+    The oracle's ``floors/curves.pool_on_defeat`` generates it; nothing in this
+    contract applies it, and the game reads it in B2."""
 
     @field_validator("boss", mode="before")
     @classmethod

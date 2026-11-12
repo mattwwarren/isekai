@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TypedDict, overload
 
-from isekai_oracle.contract.floor import Ambient, Boss, Floor
+from isekai_oracle.contract.floor import Ambient, Boss, Floor, PoolOnDefeat
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import PersonaSource
@@ -175,6 +175,7 @@ def build_remembered_floor_document(
     boss_field: _BossField = {} if boss is None else {"boss": boss}
     rotation_field: _RotationField = {} if rotation == 0 else {"rotation": rotation}
 
+    body_share, mana_share = curves.pool_on_defeat(floor)
     return Floor(
         id=f"floor:{world}:{floor}",
         world=world,
@@ -189,6 +190,7 @@ def build_remembered_floor_document(
         **boss_field,
         checkpoint=graph.checkpoint_room,
         heal_on_kill=curves.heal_on_kill(floor),
+        pool_on_defeat=PoolOnDefeat(body=body_share, mana=mana_share),
         stairs_room=stairs_room,
         respawn_after_ticks=curves.RESPAWN_AFTER_TICKS_DEFAULT,
         events=floor_events,
