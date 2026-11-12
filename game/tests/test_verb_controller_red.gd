@@ -231,7 +231,7 @@ func test_a_grown_pool_moves_the_drain_floor_and_lowers_the_deficit_pct() -> voi
 	)
 	var deficit_before := RedRoll.deficit_pct(mana.current, mana.mana_params.max_mana)
 
-	_player.apply_vitals({"hp_max_bonus": 0.0, "will_max_bonus": 0.0, "mana_max_bonus": 50.0})
+	_player.apply_vitals(LinkSupport.make_vitals(0.0, 0.0, 50.0))
 
 	(
 		assert_bool(_player.verb_controller._at_drain_floor())

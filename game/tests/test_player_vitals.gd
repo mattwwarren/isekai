@@ -28,7 +28,7 @@ func test_apply_vitals_raises_all_three_maximums_by_the_bonus() -> void:
 	var will_max_before := player.will_max
 	var mana_max_before := player.mana_component.mana_params.max_mana
 
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
 
 	assert_float(player.hp_max).is_equal_approx(hp_max_before + HP_BONUS, EPSILON)
 	assert_float(player.will_max).is_equal_approx(will_max_before + WILL_BONUS, EPSILON)
@@ -41,12 +41,12 @@ func test_apply_vitals_raises_all_three_maximums_by_the_bonus() -> void:
 
 func test_apply_vitals_applied_twice_with_the_same_bonus_is_a_no_op() -> void:
 	var player := _player()
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
 	var hp_max_once := player.hp_max
 	var will_max_once := player.will_max
 	var mana_max_once := player.mana_component.mana_params.max_mana
 
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
 
 	(
 		assert_float(player.hp_max)
@@ -59,10 +59,10 @@ func test_apply_vitals_applied_twice_with_the_same_bonus_is_a_no_op() -> void:
 
 func test_two_vitals_frames_in_a_row_move_the_maximum_by_the_difference_only() -> void:
 	var player := _player()
-	player.apply_vitals(_vitals(10.0, 0.0, 0.0))
+	player.apply_vitals(LinkSupport.make_vitals(10.0, 0.0, 0.0))
 	var hp_max_after_first := player.hp_max
 
-	player.apply_vitals(_vitals(25.0, 0.0, 0.0))
+	player.apply_vitals(LinkSupport.make_vitals(25.0, 0.0, 0.0))
 
 	(
 		assert_float(player.hp_max)
@@ -73,13 +73,13 @@ func test_two_vitals_frames_in_a_row_move_the_maximum_by_the_difference_only() -
 
 func test_a_lower_refresh_after_decay_lowers_the_maximum_and_clamps_current() -> void:
 	var player := _player()
-	player.apply_vitals(_vitals(40.0, 40.0, 40.0))
+	player.apply_vitals(LinkSupport.make_vitals(40.0, 40.0, 40.0))
 	player.hp = player.hp_max
 	player.will = player.will_max
 	player.mana_component.current = player.mana_component.mana_params.max_mana
 	var hp_max_grown := player.hp_max
 
-	player.apply_vitals(_vitals(10.0, 10.0, 10.0))
+	player.apply_vitals(LinkSupport.make_vitals(10.0, 10.0, 10.0))
 
 	(
 		assert_float(player.hp_max)
@@ -103,7 +103,7 @@ func test_apply_vitals_never_raises_current_on_its_own() -> void:
 	player.will = 12.0
 	player.mana_component.current = 14.0
 
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
 
 	(
 		assert_float(player.hp)
@@ -124,7 +124,7 @@ func test_a_survival_upgrade_composes_with_a_later_vitals_frame() -> void:
 	var hp_max_after_upgrade := player.hp_max
 	var mana_max_after_upgrade := player.mana_component.mana_params.max_mana
 
-	player.apply_vitals(_vitals(HP_BONUS, 0.0, 0.0))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, 0.0, 0.0))
 
 	(
 		assert_float(player.hp_max)
@@ -147,7 +147,7 @@ func test_a_scar_survives_a_later_vitals_frame() -> void:
 	run_state.apply_to_player(player)
 	var hp_max_after_scar := player.hp_max
 
-	player.apply_vitals(_vitals(HP_BONUS, 0.0, 0.0))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, 0.0, 0.0))
 
 	(
 		assert_float(player.hp_max)
@@ -163,7 +163,7 @@ func test_a_scar_survives_a_later_vitals_frame() -> void:
 func test_apply_vitals_stores_the_calm_bonus() -> void:
 	var player := _player()
 
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
 
 	assert_float(player.calm_bonus).is_equal_approx(CALM_BONUS, EPSILON)
 
@@ -175,7 +175,7 @@ func test_a_vitals_frame_omitting_calm_leaves_the_bonus_at_the_base() -> void:
 	var player := _player()
 	var hp_max_before := player.hp_max
 
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
 
 	(
 		assert_float(player.calm_bonus)
@@ -189,9 +189,9 @@ func test_a_vitals_frame_omitting_calm_leaves_the_bonus_at_the_base() -> void:
 ## frame that names no calm takes the body back to the base depth.
 func test_a_later_frame_without_calm_resets_the_bonus_to_the_base() -> void:
 	var player := _player()
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
 
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
 
 	(
 		assert_float(player.calm_bonus)
@@ -204,12 +204,12 @@ func test_a_later_frame_without_calm_resets_the_bonus_to_the_base() -> void:
 
 func test_calm_does_not_move_the_three_maximums() -> void:
 	var player := _player()
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS))
 	var hp_max_before := player.hp_max
 	var will_max_before := player.will_max
 	var mana_max_before := player.mana_component.mana_params.max_mana
 
-	player.apply_vitals(_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
+	player.apply_vitals(LinkSupport.make_vitals(HP_BONUS, WILL_BONUS, MANA_BONUS, CALM_BONUS))
 
 	assert_float(player.hp_max).is_equal_approx(hp_max_before, EPSILON)
 	assert_float(player.will_max).is_equal_approx(will_max_before, EPSILON)
@@ -222,20 +222,3 @@ func _player() -> PlayerActor:
 	var player: PlayerActor = auto_free(TestSupport.make_player())
 	add_child(player)
 	return player
-
-
-## `calm` trails the three pools and defaults to `null`, which means *omit the
-## key* — never `0.0`. The two mean the same depth but are not the same frame,
-## so a test about an omitted calm cannot silently become a test about a zero
-## one; passing `0.0` is a real argument and yields a present key.
-func _vitals(
-	hp_bonus: float, will_bonus: float, mana_bonus: float, calm: Variant = null
-) -> Dictionary:
-	var vitals := {
-		"hp_max_bonus": hp_bonus,
-		"will_max_bonus": will_bonus,
-		"mana_max_bonus": mana_bonus,
-	}
-	if calm != null:
-		vitals["calm_bonus"] = calm
-	return vitals

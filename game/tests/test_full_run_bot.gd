@@ -210,7 +210,7 @@ func test_the_end_of_run_report_reflects_growth_the_run_earned() -> void:
 	bot.actor = player
 	add_child(bot)
 	var hp_max_start := player.hp_max
-	player.apply_vitals({"hp_max_bonus": 30.0, "will_max_bonus": 0.0, "mana_max_bonus": 0.0})
+	player.apply_vitals(LinkSupport.make_vitals(30.0, 0.0, 0.0))
 
 	bot._finish(true, "test")
 

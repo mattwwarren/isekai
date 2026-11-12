@@ -6,7 +6,8 @@ extends RefCounted
 ## the envelope-array filters `first_of_type` / `all_of_type`, `grant_reports`
 ## (the `grant_report` payloads still buffered, #786), the wire-frame
 ## builders a suite feeds it (`make_ack_frame` among them), `deliver_frame`
-## (feed a built frame and poll) and `read_fixture` (one golden link-message
+## (feed a built frame and poll), `make_vitals` (a `vitals` object from floats)
+## and `read_fixture` (one golden link-message
 ## fixture, asserted readable), the level-up
 ## panel's label reader `screen_text`, and `submit_strike_then_parry`, the
 ## history a mined trigger's suite fires on. Not a test suite itself;
@@ -79,6 +80,26 @@ static func make_skills_refresh_frame(
 	if not actor_id.is_empty():
 		payload["actor"] = actor_id
 	return {"type": "refresh", "seq": seq, "payload": payload}
+
+
+## A `vitals` object built from the three required pool bonuses. `calm` and `body`
+## trail them and default to `null`, which means *omit the key* — never `0.0`.
+## The two mean the same bonus but are not the same frame, so a test about an
+## omitted key cannot silently become a test about a zero one; passing `0.0` is a
+## real argument and yields a present key.
+static func make_vitals(
+	hp: float, will: float, mana: float, calm: Variant = null, body: Variant = null
+) -> Dictionary:
+	var vitals := {
+		ContractLinkChecks.HP_MAX_BONUS_FIELD: hp,
+		ContractLinkChecks.WILL_MAX_BONUS_FIELD: will,
+		ContractLinkChecks.MANA_MAX_BONUS_FIELD: mana,
+	}
+	if calm != null:
+		vitals[ContractLinkChecks.CALM_BONUS_FIELD] = calm
+	if body != null:
+		vitals[ContractLinkChecks.BODY_MAX_BONUS_FIELD] = body
+	return vitals
 
 
 ## An `ack` from the oracle, shaped like `03_ack.json`: `seq` is the frame's own

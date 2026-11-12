@@ -817,7 +817,7 @@ func test_a_refresh_carrying_vitals_raises_maximums_on_every_peer() -> void:
 		. server_arena
 		. _on_vitals_received(
 			server_actor.actor_id,
-			{"hp_max_bonus": 12.5, "will_max_bonus": 4.0, "mana_max_bonus": 6.0},
+			LinkSupport.make_vitals(12.5, 4.0, 6.0),
 		)
 	)
 
@@ -854,12 +854,12 @@ func test_a_lowered_refresh_after_decay_clamps_current_on_every_peer() -> void:
 	await _net.pump_until(func() -> bool: return _net.client_arena.actor_for_peer(peer_id) != null)
 	var client_actor := _net.client_arena.actor_for_peer(peer_id) as PlayerActor
 	var hp_max_start := server_actor.hp_max
-	var grown := {"hp_max_bonus": 40.0, "will_max_bonus": 40.0, "mana_max_bonus": 40.0}
+	var grown := LinkSupport.make_vitals(40.0, 40.0, 40.0)
 	_net.server_arena._on_vitals_received(server_actor.actor_id, grown)
 	server_actor.hp = server_actor.hp_max
 	server_actor.will = server_actor.will_max
 
-	var decayed := {"hp_max_bonus": 10.0, "will_max_bonus": 10.0, "mana_max_bonus": 10.0}
+	var decayed := LinkSupport.make_vitals(10.0, 10.0, 10.0)
 	_net.server_arena._on_vitals_received(server_actor.actor_id, decayed)
 
 	var expected_hp_max := hp_max_start + 10.0

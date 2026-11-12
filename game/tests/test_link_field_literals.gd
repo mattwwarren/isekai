@@ -43,10 +43,12 @@ func test_each_link_field_name_is_spelled_once_in_game() -> void:
 			assert_int(counts[field_name])
 			. override_failure_message(
 				(
-					"%s is spelled %d times in %s; spell it once, as its ContractLinkChecks"
-					+ " const (#234)"
+					(
+						"%s is spelled %d times in %s; spell it once, as its ContractLinkChecks"
+						+ " const (#234)"
+					)
+					% [field_name, counts[field_name], homes[field_name]]
 				)
-				% [field_name, counts[field_name], homes[field_name]]
 			)
 			. is_equal(1)
 		)
@@ -69,7 +71,9 @@ func test_the_sweep_flags_a_literal_and_ignores_a_constant_or_comment() -> void:
 	var field_name := ContractLinkChecks.HP_MAX_BONUS_FIELD
 	assert_int(quoted_count('var x := "%s"' % field_name, field_name)).is_equal(1)
 	assert_int(quoted_count("var x := '%s'" % field_name, field_name)).is_equal(1)
-	assert_int(quoted_count('{"%s": 1, "%s": 2}' % [field_name, field_name], field_name)).is_equal(2)
+	assert_int(quoted_count('{"%s": 1, "%s": 2}' % [field_name, field_name], field_name)).is_equal(
+		2
+	)
 	for clean: String in [
 		"var x := ContractLinkChecks.HP_MAX_BONUS_FIELD",
 		'var file := "81_refresh_vitals_%s.json"' % field_name,
