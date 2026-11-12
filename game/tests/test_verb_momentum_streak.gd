@@ -7,6 +7,9 @@ extends GdUnitTestSuite
 # reset. A reset applies to the next decision.
 
 const STREAK := ContractConditionChecks.EVENT_CTX_STREAK_FIELD
+const RED := "red"
+const OUTCOME_SUCCESS := "success"
+const OUTCOME_PARTIAL := "partial"
 const STRIKE_COST := 15.0
 
 var _arena: Arena
@@ -90,11 +93,23 @@ func test_partial_advances_the_run_like_success() -> void:
 	var momentum := _momentum()
 	var spec := VerbSpec.new()
 	momentum.discount(spec, VerbParams.STRIKE)
-	momentum.settle(VerbParams.STRIKE, {"outcome": "success", "ctx": {}})
+	(
+		momentum
+		. settle(
+			VerbParams.STRIKE,
+			{
+				ContractVocabulary.EVENT_OUTCOME_FIELD: OUTCOME_SUCCESS,
+				ContractVocabulary.EVENT_CTX_FIELD: {},
+			}
+		)
+	)
 	momentum.discount(spec, VerbParams.STRIKE)
-	var partial := {"outcome": "partial", "ctx": {}}
+	var partial := {
+		ContractVocabulary.EVENT_OUTCOME_FIELD: OUTCOME_PARTIAL,
+		ContractVocabulary.EVENT_CTX_FIELD: {},
+	}
 	momentum.settle(VerbParams.STRIKE, partial)
-	assert_int(int(partial["ctx"][STREAK])).is_equal(1)
+	assert_int(int(partial[ContractVocabulary.EVENT_CTX_FIELD][STREAK])).is_equal(1)
 	assert_int(momentum.streak_for(VerbParams.STRIKE)).is_equal(2)
 	assert_int(int(_streak_of(_hit()))).is_equal(2)
 
@@ -103,9 +118,27 @@ func test_fail_is_the_value_that_resets_the_run() -> void:
 	var momentum := _momentum()
 	var spec := VerbSpec.new()
 	momentum.discount(spec, VerbParams.STRIKE)
-	momentum.settle(VerbParams.STRIKE, {"outcome": "success", "ctx": {}})
+	(
+		momentum
+		. settle(
+			VerbParams.STRIKE,
+			{
+				ContractVocabulary.EVENT_OUTCOME_FIELD: OUTCOME_SUCCESS,
+				ContractVocabulary.EVENT_CTX_FIELD: {},
+			}
+		)
+	)
 	momentum.discount(spec, VerbParams.STRIKE)
-	momentum.settle(VerbParams.STRIKE, {"outcome": "fail", "ctx": {}})
+	(
+		momentum
+		. settle(
+			VerbParams.STRIKE,
+			{
+				ContractVocabulary.EVENT_OUTCOME_FIELD: VerbMomentumComponent.OUTCOME_FAIL,
+				ContractVocabulary.EVENT_CTX_FIELD: {},
+			}
+		)
+	)
 	assert_int(momentum.streak_for(VerbParams.STRIKE)).is_equal(0)
 	_assert_fresh(_hit(), "after a fail")
 
@@ -125,7 +158,9 @@ func test_a_strike_with_no_target_is_a_miss_and_resets_the_run() -> void:
 	_hit()
 	_hit()
 	var missed := _miss()
-	assert_str(str(missed["event"]["outcome"])).is_equal("fail")
+	assert_str(str(missed["event"][ContractVocabulary.EVENT_OUTCOME_FIELD])).is_equal(
+		VerbMomentumComponent.OUTCOME_FAIL
+	)
 	_assert_fresh(_hit(), "the strike after a miss")
 
 
@@ -134,7 +169,9 @@ func test_a_strike_into_iframes_is_a_miss_and_resets_the_run() -> void:
 	_hit()
 	_enemy.open_iframes()
 	var missed := _hit()
-	assert_str(str(missed["event"]["outcome"])).is_equal("fail")
+	assert_str(str(missed["event"][ContractVocabulary.EVENT_OUTCOME_FIELD])).is_equal(
+		VerbMomentumComponent.OUTCOME_FAIL
+	)
 	_enemy.close_iframes()
 	_assert_fresh(_hit(), "the strike after a dodged one")
 
@@ -144,7 +181,9 @@ func test_a_cooldown_refusal_is_a_fail_and_resets_the_run() -> void:
 	_hit()
 	_player.cooldowns[VerbParams.STRIKE] = _player.turn_count + 5
 	var refused := _hit()
-	assert_str(str(refused["event"]["outcome"])).is_equal("fail")
+	assert_str(str(refused["event"][ContractVocabulary.EVENT_OUTCOME_FIELD])).is_equal(
+		VerbMomentumComponent.OUTCOME_FAIL
+	)
 	_player.cooldowns.clear()
 	_assert_fresh(_hit(), "the strike after a refusal")
 
@@ -154,8 +193,10 @@ func test_a_failed_red_roll_resets_the_run() -> void:
 	_hit()
 	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	var rolled := _hit()
-	assert_str(str(rolled["event"]["outcome"])).is_equal("fail")
-	assert_bool(rolled["event"]["ctx"].has("red")).is_true()
+	assert_str(str(rolled["event"][ContractVocabulary.EVENT_OUTCOME_FIELD])).is_equal(
+		VerbMomentumComponent.OUTCOME_FAIL
+	)
+	assert_bool(rolled["event"][ContractVocabulary.EVENT_CTX_FIELD].has(RED)).is_true()
 	assert_int(_momentum().streak_for(VerbParams.STRIKE)).is_equal(0)
 
 
@@ -270,7 +311,7 @@ func test_each_body_keeps_its_own_run_and_a_blow_resets_only_the_victims() -> vo
 		var social: Dictionary = _enemy.verb_controller.resolve(
 			VerbParams.INTIMIDATE, {"target": _player}
 		)
-		assert_int(int(social["ctx"][STREAK])).is_equal(expected)
+		assert_int(int(social[ContractVocabulary.EVENT_CTX_FIELD][STREAK])).is_equal(expected)
 	assert_int(_enemy.verb_momentum_component.streak_for(VerbParams.INTIMIDATE)).is_equal(2)
 	assert_int(int(_streak_of(_hit()))).is_equal(2)
 	assert_int(_enemy.verb_momentum_component.streak_for(VerbParams.INTIMIDATE)).is_equal(0)
@@ -280,8 +321,26 @@ func test_a_reset_between_discount_and_settle_does_not_advance_the_run() -> void
 	var momentum := _momentum()
 	var spec := VerbSpec.new()
 	momentum.discount(spec, VerbParams.STRIKE)
-	momentum.settle(VerbParams.STRIKE, {"outcome": "success", "ctx": {}})
+	(
+		momentum
+		. settle(
+			VerbParams.STRIKE,
+			{
+				ContractVocabulary.EVENT_OUTCOME_FIELD: OUTCOME_SUCCESS,
+				ContractVocabulary.EVENT_CTX_FIELD: {},
+			}
+		)
+	)
 	momentum.discount(spec, VerbParams.STRIKE)
 	momentum.note_damage(5.0)
-	momentum.settle(VerbParams.STRIKE, {"outcome": "success", "ctx": {}})
+	(
+		momentum
+		. settle(
+			VerbParams.STRIKE,
+			{
+				ContractVocabulary.EVENT_OUTCOME_FIELD: OUTCOME_SUCCESS,
+				ContractVocabulary.EVENT_CTX_FIELD: {},
+			}
+		)
+	)
 	assert_int(momentum.streak_for(VerbParams.STRIKE)).is_equal(0)

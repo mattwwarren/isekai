@@ -23,7 +23,7 @@ func after_test() -> void:
 
 
 func _joined() -> Array:
-	var joined: Array = await MomentumSupport.join(_net)
+	var joined: Array = await TestSupport.join(_net)
 	assert_object(joined[0]).override_failure_message("NetLoopback failed to join").is_not_null()
 	assert_object(joined[1]).is_not_null()
 	return joined
@@ -47,12 +47,12 @@ func test_a_client_named_streak_is_ignored_and_the_authority_counts_its_own() ->
 	var body_start := server_actor.body_component.current
 
 	client_actor.verb_controller.request_verb.rpc_id(1, VerbParams.STRIKE, aim, 0)
-	await _net.pump_until(func() -> bool: return MomentumSupport.strike_events().size() >= 1)
+	await _net.pump_until(func() -> bool: return TestSupport.strike_events().size() >= 1)
 	var body_after_first := server_actor.body_component.current
 	client_actor.verb_controller.request_verb.rpc_id(1, VerbParams.STRIKE, aim, 0)
-	await _net.pump_until(func() -> bool: return MomentumSupport.strike_events().size() >= 2)
+	await _net.pump_until(func() -> bool: return TestSupport.strike_events().size() >= 2)
 
-	var strikes := MomentumSupport.strike_events()
+	var strikes := TestSupport.strike_events()
 	assert_str(str(strikes[0]["outcome"])).is_equal("success")
 	assert_int(int(strikes[0]["ctx"][STREAK])).is_equal(0)
 	assert_int(int(strikes[1]["ctx"][STREAK])).is_equal(1)

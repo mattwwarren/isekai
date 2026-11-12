@@ -77,10 +77,26 @@ static func make_arena() -> Arena:
 	return load(ARENA_SCENE).instantiate()
 
 
-## Spawns an enemy into `arena` at `at`. `auto_free()` lives on
-## `GdUnitTestSuite`, which this class deliberately does not extend (see
-## `NetLoopback`), so the caller is the one that wraps the return value
-## in `auto_free()`.
+static func join(net: NetLoopback) -> Array:
+	var port := await net.connect_peers()
+	if port <= 0:
+		return [null, null]
+	var peer_id := net.client_api.get_unique_id()
+	net.server_arena.floor_spawner.spawn_player(peer_id)
+	await net.pump_until(func() -> bool: return net.client_arena.actor_for_peer(peer_id) != null)
+	return [net.server_arena.actor_for_peer(peer_id), net.client_arena.actor_for_peer(peer_id)]
+
+
+static func strike_events() -> Array:
+	return EventSink.events().filter(
+		func(event: Dictionary) -> bool:
+			return event.get(ContractVocabulary.EVENT_VERB_FIELD) == VerbParams.STRIKE
+	)
+
+
+## Spawns an enemy into `arena` at `at`. `auto_free()` lives on `GdUnitTestSuite`,
+## which this class deliberately does not extend (see `NetLoopback`), so the
+## caller wraps the return value in `auto_free()`.
 static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> EnemySquare:
 	var enemy: EnemySquare = make_enemy(actor_id)
 	arena.actors.add_child(enemy, true)
