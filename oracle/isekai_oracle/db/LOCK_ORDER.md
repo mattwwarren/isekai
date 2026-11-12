@@ -28,6 +28,7 @@ has to be total across all four rather than a pair of local conventions.
 4. **`motif_tracker_state`** — rows sorted by `(actor, motif_id)`, locked fourth.
 5. **`actor_event_window`** — rows sorted by `actor`, locked fifth.
 6. **`skills`** — rows sorted by granted-skill id, locked sixth.
+   6a. **`skill_pair_count`** — rows sorted by `(actor, elder_id, younger_id)`, locked immediately after `skills`.
 7. **`run`** — rows sorted by `run_id`, locked seventh.
 8. **`world_record`** — one row per world, taken after `run`, locked eighth.
 9. **`body`** — rows sorted by `(actor, ordinal)`, locked ninth and last; no transaction holds it with `run` or `world_record`.
@@ -83,10 +84,37 @@ one commit — see the `vital_credit` paragraph above.
 `skills` alone and take the same single-table exemption everything else on
 this page does.
 
-`invention_job` is deliberately absent from the list. Every touch of it is a
-single `SELECT ... FOR UPDATE` by primary key, never a sorted multi-key batch,
-so it cannot be half of a cycle — the same exemption a single-table
-transaction gets above.
+`skill_pair_count` (RFC 0015 A5) is ranked 6a, immediately after `skills`, so the existing
+numbers after it do not move. The reason is the three transactions that touch it: the counting step
+(`skill_pair_service.record_pairs`) runs after `credit_fires` has committed and locks only pair rows,
+through `db.locking.lock_or_create_rows`, which sorts internally; `apply_player_death` deletes the dropped
+skills' pair rows after it holds `skills`; and the fusion's `_grant` deletes both parents' pair rows after
+it has locked the parents. Each takes `skills` and then `skill_pair_count`, never the other way round, and
+`skill_pair_service.delete_pairs_for` locks its rows `ORDER BY (actor, elder_id, younger_id) FOR UPDATE`
+before it deletes exactly those keys, so it takes rank-6a rows in the same key order `lock_or_create_rows`
+does (a bare `DELETE ... WHERE` would lock in scan order and could disagree with it). Taking 6a before 6
+anywhere is forbidden.
+
+`invention_job` is exempt from the list for one reason that has narrowed with A5: it is ranked by no
+number, but no transaction waits on one of its rows while holding `skills` or `skill_pair_count` in a way
+that could close a cycle. Most touches are a single `SELECT ... FOR UPDATE` by primary key, never a sorted
+multi-key batch. A fusion's `_grant` is the one transaction that holds a job row and then locks `skills`
+(6) and `skill_pair_count` (6a): its compare-and-swap `UPDATE ... WHERE id` takes the job row first. A cycle
+would need a transaction that holds `skills` or `skill_pair_count` and then waits on that same, existing
+fusion job row, and none does:
+
+- `apply_player_death` locks `skills` and never touches `invention_job`.
+- `credit_fires` locks `skills` alone, and its `_enqueue_evolutions` fan-out runs after that commit, in
+  sessions of its own.
+- `enqueue_fusion` locks `skills` and then only INSERTs a new job row, which nothing else can hold; its
+  in-flight checks are plain, non-locking column selects. `_enqueue_evolution_job` is the same shape (parent
+  row lock, plain select, new INSERT).
+- `record_pairs` locks `skill_pair_count` alone, after `credit_fires` has committed.
+- `resolve_offer_choice`'s batch `UPDATE` retires only an offer's candidate rows (a fusion job carries no
+  `offer_id`), and does so before `enqueue_fusion` locks `skills`: job rows, then `skills`, the same
+  direction as `_grant`.
+- Two grants of one fusion cannot meet: the compare-and-swap lets one through, and `enqueue_fusion`
+  refuses a pair that has an unfinished job.
 
 The one exception is `offer_service.resolve_offer_choice`'s batch retirement of
 a level-up offer's losing candidates (#141): an unordered `UPDATE ... WHERE id

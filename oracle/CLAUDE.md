@@ -379,10 +379,51 @@ granted, the parent kept. The issued record is a bounded in-process map in
 `link_offer_entries_dropped`), whole offer consumed by the first accepted pick
 and lost on restart (the pick then takes the game's canned fallback), with
 eligibility still recomputed at pick time. Any refusal is the existing
-`offer_choice_unknown_skill` no-op, its log naming `evolve_id` or `fuse_ids` and,
-for an evolve, a `reason`. `fuse` is still A5: a `fuse_ids` pick is a refused
-no-op. A producer of `retires` (A5) must withhold, not strip, the grant for a
-game without the member. Same reader-first order and rollback rule.
+`offer_choice_unknown_skill` no-op, its log naming `evolve_id` or `fuse_ids` and a
+`reason`. Same reader-first order and rollback rule.
+
+RFC 0015 A5 (proposal D-FUSE) fills the other half. `fuse` is emitted: `_collect`
+lists up to three pairs of held skills whose pair count has reached
+`skill_progress.FUSE_PAIR_COUNT` (5, an E1 starting value), from the one definition
+`skill_pair_service.fusable_pairs`, and records them in the same issued record.
+The counts live in `skill_pair_count`, one row per unordered pair in canonical
+elder-first order (`granted_at`, then id), incremented in `link_service.ingest_events`
+for the *credited* events only (a replayed frame cannot count twice) by three
+signals, each counted once per event (`domain/skill_pairs.py`): both ids in
+`skills_fired`, an event's `ctx.infused_type` against a held skill carrying a simple
+effect of that type, and a chain skill whose `from` event sits in the persisted
+`ActorEventWindow` within its `window_turns` (the game does not apply chains until
+B5, so only the first two count in a real run today). A pair is not counted, listed
+or fusable when either skill is in the other's lineage or both share a `motif_id`
+(a fire credits every skill of one motif), when an unfinished job names either, or
+when the elder's trigger is a retired mined motif (the child inherits it; no fresh id
+is minted). The pair counter folded at ingest is best-effort: a failure logs
+`skill_pair_record_failed` and skips the batch's counts, and never aborts the batch
+that carries the credit and the grants; only a failed commit rolls the session back.
+A `fuse_ids` pick is vetted (reads only), claimed against the issued record, then
+`invention_service.enqueue_fusion` locks both parents sorted by id and queues one job
+with `parent_skill_id` the elder, the new nullable `second_parent_skill_id` the younger
+and no `offer_id`. A pick is refused as `not_declared` when its socket's game did not
+list `offer_entries`: the issued record is made before the capability filter, so a game
+that never saw the entry still has one. The job is budgeted at `skills.budget.fusion_basis`,
+the `(tier, depth)` of the parent with the larger `compute_budget`, carried as an explicit
+`_Ancestry.budget_depth` (and `JudgeContext.budget_depth` in the evaluation), because
+the fused skill's lineage, `[*elder.lineage, elder.id, younger.id]`, is two longer than the
+elder's and the plain formula would out-spend both parents. `_grant` deletes both parents,
+their pair counts and writes one `skill_fusion_retirement` audit row in the grant's own
+transaction; a parent gone by then fails the job (`FusionParentGoneError`), and a rejected,
+failed or bound-cut fusion changes neither parent. A producer of `retires`: `OwedGrant.retires`
+is derived from the granted job row on every `_grants` call, so a `hello` resend carries it every
+time, and `send_grants` withholds, never strips, that grant from a game that did not declare
+`offer_entries`: the oracle has already deleted the parents, so a game that reconnects from a
+build that no longer declares the member after a fuse was picked keeps both parents and is not
+sent the fused child until a build that declares it connects. The export of a *successful*
+fusion reads "lineage not recorded" (both parents are gone, as for an evolve whose parent
+died); only failed and rejected fusions re-judge at the fusion basis. `skill_pair_count` is lock
+rank 6a (`db/LOCK_ORDER.md`). Two ceilings bind later edits: `invention.service._work` sits at
+the lint caps (complexity 10, 12 branches, 50 statements) and any net-positive edit to it
+fails the gate (`_resolve_ancestry` and `_Ancestry` exist to keep it net-zero), and
+`ingest_events` is at complexity 10, so the pair step there is a plain call.
 
 What a run shaped (RFC 0012 proposal A8, #699): a `world_shaped` frame from a
 `player:` actor with `cell_count > 0` adds one count to the open run's record
