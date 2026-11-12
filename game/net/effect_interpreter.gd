@@ -166,6 +166,7 @@ static func effective_spec(
 			strike_type = typed
 		skill_mana_cost += cost
 		fired_skill_ids.append(str(skill["id"]))
+	actor.verb_momentum_component.discount(folded, verb)
 	return {
 		"spec": folded,
 		"skill_mana_cost": skill_mana_cost,
