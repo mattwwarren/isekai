@@ -50,7 +50,13 @@ const GROWN := {
 		"BodyComponent:body_params:max_body",
 	],
 	ENEMY_SCENE:
-	[".:recent_skill_fires", ".:attributes", ".:stat_modifiers", "BodyComponent:current"],
+	[
+		".:recent_skill_fires",
+		".:attributes",
+		".:stat_modifiers",
+		"BodyComponent:current",
+		"BodyComponent:body_params:max_body",
+	],
 }
 const RUMOR_LENGTH := 160
 const TOP_CONTRIBUTORS := 5

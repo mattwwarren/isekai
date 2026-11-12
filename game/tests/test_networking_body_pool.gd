@@ -80,7 +80,7 @@ func test_a_body_max_skill_modifier_reaches_the_client() -> void:
 	var server_actor: Actor = joined[0]
 	var client_actor: Actor = joined[1]
 	var effect := {
-		"target": "resource.body.max",
+		"target": StatModifiers.BODY_MAX_TARGET,
 		"op": "add",
 		"value": -20.0,
 		"when": null,
@@ -96,3 +96,35 @@ func test_a_body_max_skill_modifier_reaches_the_client() -> void:
 	)
 	assert_float(client_actor.body_component.body_params.max_body).is_equal_approx(130.0, EPSILON)
 	assert_float(server_actor.body_component.body_params.max_body).is_equal_approx(130.0, EPSILON)
+
+
+func test_a_late_joiner_reads_a_boss_body_maximum_modifier() -> void:
+	var floor_doc := TestSupport.make_floor_doc(
+		"%s/fixtures/floor/valid/02_deeper_floor.json" % ContractLoader.contract_dir()
+	)
+	var peer_id := await _net.late_join(
+		func() -> void:
+			_net.server_arena.build_floor(floor_doc)
+			var boss := _net.server_arena.actor_for_id(FloorSpawner.BOSS_ACTOR_ID)
+			var effect := {
+				"target": StatModifiers.BODY_MAX_TARGET,
+				"op": "add",
+				"value": -20.0,
+				"when": null,
+				"duration": {"turns": 3},
+			}
+			var prepared := StatModifiers.prepare("skill:boss-net", 0, effect, 1.0, {}, {})
+			StatModifiers.apply(boss, [prepared])
+	)
+	assert_int(peer_id).override_failure_message("NetLoopback failed to connect peers").is_greater(
+		0
+	)
+	var client_boss := await _net.client_actor_when(
+		FloorSpawner.BOSS_ACTOR_ID,
+		func(actor: Actor) -> bool:
+			return is_equal_approx(actor.body_component.body_params.max_body, 130.0)
+	)
+	assert_object(client_boss).is_not_null()
+	if client_boss == null:
+		return
+	assert_float(client_boss.body_component.body_params.max_body).is_equal_approx(130.0, EPSILON)

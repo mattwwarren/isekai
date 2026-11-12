@@ -17,12 +17,20 @@ const POOL := "body"
 @export var body_params: BodyParams = preload("res://resources/defaults/body_params.tres")
 
 var current := 0.0
+var _arithmetic := ManaComponent.new()
 
 ## The vitals credit engine's own delta bookkeeping against `body_params.max_body`
 ## (D-VITALS, RFC 0004 B2). Applying only the change since the last vitals frame
 ## composes with any other writer of `max_body` by construction, as
 ## `ManaComponent` does for mana.
 var _applied_vitals_body_bonus := 0.0
+
+
+func _init() -> void:
+	# Reuse ManaComponent's pool arithmetic while keeping this component's
+	# body_params and current properties as the replicated body path.
+	add_child(_arithmetic)
+	_arithmetic.mana_params = ManaParams.new()
 
 
 func _ready() -> void:
@@ -45,7 +53,8 @@ func apply_vitals(vitals: Dictionary) -> void:
 
 
 func can_spend(amount: float) -> bool:
-	return current >= amount
+	_sync_arithmetic()
+	return _arithmetic.can_spend(amount)
 
 
 ## Returns whether the full amount was available. An exempt verb still calls
@@ -58,13 +67,16 @@ func can_spend(amount: float) -> bool:
 ## `body=max(state.body - cost, -BODY_MAX)` (D-SPLIT) so the two runtimes price
 ## the same attempt identically.
 func spend(amount: float) -> bool:
-	var affordable := can_spend(amount)
-	current = maxf(-body_params.max_body, current - amount)
+	_sync_arithmetic()
+	var affordable := _arithmetic.spend(amount)
+	current = _arithmetic.current
 	return affordable
 
 
 func refund(amount: float) -> void:
-	current = minf(body_params.max_body, current + amount)
+	_sync_arithmetic()
+	_arithmetic.refund(amount)
+	current = _arithmetic.current
 
 
 ## True at one full pool below zero: the same cap D-RED prices a deficit against,
@@ -78,13 +90,21 @@ func is_at_floor() -> bool:
 func recharge_out_of_combat(elapsed_ticks: int) -> void:
 	if elapsed_ticks <= 0:
 		return
-	var amount := body_params.out_of_combat_regen_per_second * float(elapsed_ticks) / 1000.0
-	refund(amount)
+	_sync_arithmetic()
+	_arithmetic.recharge_out_of_combat(elapsed_ticks)
+	current = _arithmetic.current
 
 
 ## Negative in the red, which is why this floors at -100.0 — `body_pct` is a
 ## signed percentage in the contract (`event.json`), not a bar fill.
 func percent() -> float:
-	if body_params.max_body <= 0.0:
-		return 0.0
-	return clampf(current / body_params.max_body * 100.0, -100.0, 100.0)
+	_sync_arithmetic()
+	return _arithmetic.percent()
+
+
+func _sync_arithmetic() -> void:
+	_arithmetic.mana_params.max_mana = body_params.max_body
+	_arithmetic.mana_params.out_of_combat_regen_per_second = (
+		body_params.out_of_combat_regen_per_second
+	)
+	_arithmetic.current = current

@@ -161,6 +161,9 @@ properties/42/replication_mode = 2
 properties/43/path = NodePath("BodyComponent:current")
 properties/43/spawn = true
 properties/43/replication_mode = 2
+properties/44/path = NodePath("BodyComponent:body_params:max_body")
+properties/44/spawn = true
+properties/44/replication_mode = 2
 
 [node name="EnemySquare" type="CharacterBody2D" unique_id=465637881]
 script = ExtResource("1_lbo48")
