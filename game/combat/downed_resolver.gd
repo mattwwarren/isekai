@@ -39,6 +39,11 @@ const SCAR_COST := 1.0
 
 const SUCCESS := "success"
 const FAIL := "fail"
+const AGGRESS_STAND_RNG_TAG := "aggress_stand"
+
+
+static func aggress_stand_rng_key(actor_id: String, attempt: int) -> String:
+	return "%s|%s|%d" % [actor_id, AGGRESS_STAND_RNG_TAG, attempt]
 
 
 static func is_option(option: String) -> bool:
@@ -215,6 +220,19 @@ static func hijack_chance_for(params: DownedPanelParams) -> float:
 ## every other roll here keeps.
 static func rolls_hijack(rng: RandomNumberGenerator, params: DownedPanelParams) -> bool:
 	return rng.randf() < hijack_chance_for(params)
+
+
+## The death-stand roll after a landed aggress kills the body's downer
+## (D-STAND, RFC 0015). Caller owns the RNG, this owns the odds. A ceiling spent
+## to zero cannot stand, the same rule `ends_downed` applies to struggle.
+static func rolls_aggress_stand(rng: RandomNumberGenerator, params: DownedPanelParams) -> bool:
+	return rng.randf() < params.aggress_stand_chance
+
+
+## The HP a body stood up by an aggress kill gets: `share` of the ceiling it
+## has now, capped at that ceiling (D-STAND, RFC 0015). Zero means no stand.
+static func aggress_stand_hp_for(hp_max: float, params: DownedPanelParams) -> float:
+	return minf(hp_max, hp_max * params.aggress_stand_share)
 
 
 ## The odds `option` lands. Call out is never rolled — its landing is the

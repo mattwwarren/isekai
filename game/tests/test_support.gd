@@ -209,6 +209,28 @@ static func empty_will_on_next_downing(
 	return params
 
 
+## D-STAND (RFC 0015 D1) setup: downs `player` to a ROOMY_CEILING by a blow from a
+## fresh enemy `downer_id` placed in reach, then sets that enemy to 1 hp so a
+## landed aggress kills it. Stops short of the aggress request so each caller can
+## read its counters first. `aggress_chance` is set to 1.0 and the stand odds to
+## `stand_chance`. Returns the downer.
+static func down_beside_one_hp_downer(
+	suite: GdUnitTestSuite,
+	arena: Arena,
+	player: PlayerActor,
+	downer_id: String,
+	stand_chance: float,
+) -> EnemySquare:
+	var downer: EnemySquare = suite.auto_free(
+		add_enemy_to_arena(arena, downer_id, Vector2(30.0, 0.0))
+	)
+	player.downed_panel_params.aggress_chance = 1.0
+	player.downed_panel_params.aggress_stand_chance = stand_chance
+	down_player(suite, player, ROOMY_CEILING, downer_id)
+	downer.hp = 1.0
+	return downer
+
+
 ## `down_player`'s hijack-branch counterpart (D-RATCHET, #376): the downing cost
 ## empties the bar and the roll always hijacks, so one blow from `downer_id`
 ## stands `player` back up as a break instead of downing or killing it. Without
