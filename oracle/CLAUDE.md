@@ -49,7 +49,17 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   `"rider"`, `balance.modeled.RIDER_UNMODELED`, RFC 0014 A1) —
   D-NET (ARCHITECTURE.md). The hold fractions are
   cached per process; a sim retune regenerates `EXPECTED_HOLD_FRACTIONS` in
-  `tests/unit/skills/test_budget_recorded_fixtures.py`. A landed strike's HP
+  `tests/unit/skills/test_budget_recorded_fixtures.py`. The sim has two pools
+  (RFC 0015 A1, proposal D-POOLS, not yet in ARCHITECTURE.md): body
+  (`resource.body.max`, 150) pays every verb's cost, and mana (100) pays only a
+  fired skill's `costs.mana`, through `stats.Arena.skill_mana_cost`, which no
+  production caller sets, so `check_balance` never charges mana and a
+  `mana_pct` gate or a `resource.mana.max` effect is inert in a skill-less
+  fight. A red rolls against the pool the verb was short in, body first, and
+  reads that pool's deficit; one exhaustion answers both. The pre-split
+  verdict of every recorded fixture is frozen in
+  `tests/fixtures/balance/pre_pools_verdicts.json`, and the rows that moved are
+  `NAMED_MOVES` in `tests/unit/balance/test_recorded_verdicts.py`. A landed strike's HP
   damage is multiplied by `fight.STRIKE_OPPOSITION_FACTOR` (2.0) times
   `gap(arena.attributes['str'], arena.enemy_attributes['con'])`, the opposing
   attribute read through `opposition.opposing_attribute`

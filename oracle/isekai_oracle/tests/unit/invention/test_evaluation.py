@@ -811,6 +811,27 @@ class TestBalanceInterpretation:
     def test_compositional_forms_leave_the_stat_block_alone(self) -> None:
         assert stats.apply_effects([make_chain(), make_convert(), make_aura()]) == dict(stats.PLAYER_STATS)
 
+    def test_a_body_max_effect_is_interpreted_now_the_sim_reads_it(self) -> None:
+        """RFC 0015 A1: ``resource.body.max`` joined ``PLAYER_STATS``; behavior change, intended."""
+        counts = evaluation.balance_interpretation([make_simple(target="resource.body.max", op="add", value=40.0)])
+
+        assert counts == {
+            "balance_effects_interpreted": 1,
+            "balance_effects_condition_ignored": 0,
+            "balance_effects_condition_unmodeled": 0,
+            "balance_effects_form_ignored": 0,
+        }
+
+    def test_a_gated_body_max_effect_builds_a_conditional_arena(self) -> None:
+        """The second ``PLAYER_STATS`` consumer, ``stats.conditional_arenas``'s gate, picks the stat up too."""
+        effect = make_simple(target="resource.body.max", op="add", value=40.0)
+        gated = make_simple(
+            target="resource.body.max", op="add", value=40.0, when={"field": "hp_pct", "op": "lt", "value": 40}
+        )
+
+        assert stats.conditional_arenas([gated], 0) is not None
+        assert stats.apply_effects([effect])[stats.BODY_MAX] == 190.0
+
     def test_the_constant_states_what_was_measured(self) -> None:
         """Still False: chain, convert, aura and duration are never seen, and ``when`` only for the measured set."""
         assert evaluation.BALANCE_INTERPRETS_COMPOSITIONAL_AND_WHEN is False
