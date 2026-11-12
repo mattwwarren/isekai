@@ -48,6 +48,16 @@ CONDITION_FIELDS = tuple(sorted(f for f in WHEN_CONDITION_FIELDS if f not in UNE
 ``red`` and ``social_break`` arrive afterward and are never legal under a
 ``when``; the world fields are held back by ``UNEXPOSED_CONDITION_FIELDS``.
 """
+UNEXPOSED_WHERE_FIELDS: frozenset[str] = frozenset({"infused_type", "streak"})
+"""Contract ``where`` fields the mining model is not shown yet (D-SCHEMA, RFC 0015 S3, R7).
+
+S3 makes ``infused_type`` and ``streak`` legal in a motif ``where``, so a
+mined motif reading them compiles. They are held back from the mining
+excerpt so its prompt hash stays byte-identical, and because a mined motif
+reading them could be granted to a game that predates S3, whose validator
+refuses the unknown field: the ``mined_motif`` capability gates a grant's
+document, not its field vocabulary. Exposing them is a later ticket.
+"""
 UNEXPOSED_SIMPLE_EFFECT_FIELDS = (EVENT_DAMAGE_TYPE_FIELD,)
 """Contract fields of a simple effect the model is not shown while nothing is offered (D-SCHEMA).
 
@@ -124,7 +134,12 @@ def skill_output_schema() -> dict[str, Any]:
     definitions["SimpleEffect"] = _simple_effect_schema(definitions["SimpleEffect"], offered)
     definitions["EffectOp"]["enum"] = [EffectOp.ADD.value, EffectOp.MUL.value]
     context = EventCtx.model_json_schema()
-    definitions.update(context["$defs"])
+    # ``EventCtx.infused_type`` (RFC 0015 S3) puts the full five-value
+    # ``DamageType`` in the context's defs. Merging it would overwrite the
+    # narrowed enum above, or re-add the one popped while nothing is offered,
+    # and move every prompt hash (R6). No ``when`` field the model is shown
+    # references it, so it is left out of the merge.
+    definitions.update({name: value for name, value in context["$defs"].items() if name != "DamageType"})
     definitions["LeafCondition"] = _condition_schema(context)
     definitions["Costs"]["properties"]["mana"] = {"type": "number", "minimum": 0}
     _range(definitions["ChainEffect"]["properties"]["window_turns"], clamps.CHAIN_WINDOW_TURNS_CLAMP)

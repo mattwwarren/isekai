@@ -88,7 +88,7 @@ def test_the_mining_excerpt_is_byte_stable_at_the_thirteen_s1_fields() -> None:
     "where",
     [
         {"field": "infused_type", "op": "eq", "value": "heat"},
-        {"field": "infused_type", "op": "in", "value": ["cold", "shock"]},
+        {"field": "infused_type", "op": "in", "value": ["chill", "shock"]},
         {"field": "streak", "op": "ge", "value": 2},
         {"field": "streak", "op": "in", "value": [0, 1]},
     ],

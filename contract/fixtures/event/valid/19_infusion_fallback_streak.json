@@ -7,7 +7,7 @@
   "outcome": "success",
   "target": "enemy:hollow-7",
   "observers": [],
-  "damage_type": "cold",
+  "damage_type": "chill",
   "ctx": {
     "hp_pct": 44.0,
     "mana_pct": 20.0,
@@ -20,7 +20,7 @@
     "last_verbs": ["strike", "strike", "dodge"],
     "telegraph_tier": 1,
     "floor": 4,
-    "infused_type": "cold",
+    "infused_type": "chill",
     "fallback": true,
     "streak": 2
   }

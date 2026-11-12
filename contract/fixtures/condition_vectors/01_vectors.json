@@ -130,14 +130,14 @@
     { "id": "social_break_absent_ne_null_false", "placement": "where", "condition": { "field": "social_break", "op": "ne", "value": null }, "ctx": { "hp_pct": 30 }, "expect": false },
 
     { "id": "infused_type_eq_true", "placement": "where", "condition": { "field": "infused_type", "op": "eq", "value": "heat" }, "ctx": { "infused_type": "heat" }, "expect": true },
-    { "id": "infused_type_eq_false", "placement": "where", "condition": { "field": "infused_type", "op": "eq", "value": "cold" }, "ctx": { "infused_type": "heat" }, "expect": false },
-    { "id": "infused_type_ne_true", "placement": "where", "condition": { "field": "infused_type", "op": "ne", "value": "cold" }, "ctx": { "infused_type": "heat" }, "expect": true },
+    { "id": "infused_type_eq_false", "placement": "where", "condition": { "field": "infused_type", "op": "eq", "value": "chill" }, "ctx": { "infused_type": "heat" }, "expect": false },
+    { "id": "infused_type_ne_true", "placement": "where", "condition": { "field": "infused_type", "op": "ne", "value": "chill" }, "ctx": { "infused_type": "heat" }, "expect": true },
     { "id": "infused_type_ne_false", "placement": "where", "condition": { "field": "infused_type", "op": "ne", "value": "heat" }, "ctx": { "infused_type": "heat" }, "expect": false },
-    { "id": "infused_type_in_true", "placement": "where", "condition": { "field": "infused_type", "op": "in", "value": ["cold", "heat"] }, "ctx": { "infused_type": "heat" }, "expect": true },
+    { "id": "infused_type_in_true", "placement": "where", "condition": { "field": "infused_type", "op": "in", "value": ["chill", "heat"] }, "ctx": { "infused_type": "heat" }, "expect": true },
     { "id": "infused_type_in_false", "placement": "where", "condition": { "field": "infused_type", "op": "in", "value": ["dark", "light"] }, "ctx": { "infused_type": "heat" }, "expect": false },
     { "id": "infused_type_absent_eq_false", "placement": "where", "condition": { "field": "infused_type", "op": "eq", "value": "heat" }, "ctx": { "hp_pct": 30 }, "expect": false },
     { "id": "infused_type_absent_ne_false", "placement": "where", "condition": { "field": "infused_type", "op": "ne", "value": "heat" }, "ctx": { "hp_pct": 30 }, "expect": false },
-    { "id": "infused_type_absent_in_false", "placement": "where", "condition": { "field": "infused_type", "op": "in", "value": ["cold", "dark", "heat", "light", "shock"] }, "ctx": { "hp_pct": 30 }, "expect": false },
+    { "id": "infused_type_absent_in_false", "placement": "where", "condition": { "field": "infused_type", "op": "in", "value": ["chill", "dark", "heat", "light", "shock"] }, "ctx": { "hp_pct": 30 }, "expect": false },
 
     { "id": "streak_eq_true", "placement": "where", "condition": { "field": "streak", "op": "eq", "value": 3 }, "ctx": { "streak": 3 }, "expect": true },
     { "id": "streak_eq_false", "placement": "where", "condition": { "field": "streak", "op": "eq", "value": 2 }, "ctx": { "streak": 3 }, "expect": false },

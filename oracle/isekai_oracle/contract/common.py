@@ -345,12 +345,14 @@ EVENT_CONDITION_FIELDS: frozenset[str] = frozenset(
 Legal in a motif's ``where`` and an effect's ``when``. Mirrors
 ``common.json#/$defs/event_condition_field``.
 """
-RESOLUTION_CONDITION_FIELDS: frozenset[str] = frozenset({"red", "social_break"})
+RESOLUTION_CONDITION_FIELDS: frozenset[str] = frozenset({"red", "social_break", "infused_type", "streak"})
 """Populated only once the verb resolves, so legal in a motif's ``where`` only.
 
-An effect's ``when`` is evaluated before resolution, where neither exists, so a
-``when`` on either would always be false. Mirrors
-``common.json#/$defs/resolution_condition_field``.
+An effect's ``when`` is evaluated before resolution, where none of them
+exists, so a ``when`` on any would always be false. ``infused_type`` and
+``streak`` joined in RFC 0015 S3 (proposals D-INFUSE, D-MOMENTUM); the
+optional ``EventCtx.fallback`` and ``EventCtx.body_pct`` are in no condition
+set. Mirrors ``common.json#/$defs/resolution_condition_field``.
 """
 WORLD_CONDITION_FIELDS: frozenset[str] = frozenset({"terrain", "last_damage_type", "opponents_in_reach"})
 """Read off the world rather than the event, so legal in an effect's ``when`` only.
@@ -370,7 +372,10 @@ CONDITION_VALUE_TYPE = "condition_value_type"
 CONDITION_WORLD_FIELD_IN_WHERE = "condition_world_field_in_where"
 """A world field in a motif's ``where``, at any depth."""
 CONDITION_RESOLUTION_FIELD_IN_WHEN = "condition_resolution_field_in_when"
-"""``red`` or ``social_break`` in an effect's ``when``, at any depth."""
+"""A ``RESOLUTION_CONDITION_FIELDS`` member in an effect's ``when``, at any depth.
+
+``red``, ``social_break``, ``infused_type`` or ``streak`` (RFC 0015 S3).
+"""
 CONDITION_PCT_THRESHOLD = "condition_pct_threshold"
 """A threshold on ``hp_pct`` that is neither exactly 0 nor at least 1 (D-PCT, RFC 0013 S3).
 
@@ -503,6 +508,7 @@ _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
             "telegraph_tier",
             "floor",
             "opponents_in_reach",
+            "streak",
         ),
         _NUMBER,
     ),
@@ -511,6 +517,7 @@ _CONDITION_FIELD_RULES: dict[str, _FieldRule] = {
     "target_will_pct": _FieldRule(holds=_is_will_pct, ordered=True),
     "social_break": _FieldRule(holds=_is_social_break),
     "red": _FieldRule(holds=_is_red_roll),
+    "infused_type": _FieldRule(holds=_is_damage_type),
     "terrain": _FieldRule(holds=_is_damage_type),
     "last_damage_type": _FieldRule(holds=_is_damage_type),
 }
@@ -619,7 +626,7 @@ def refuse_world_fields(condition: Condition) -> Condition:
 
 
 def refuse_resolution_fields(condition: Condition | None) -> Condition | None:
-    """An effect's ``when`` placement check: neither ``red`` nor ``social_break`` at any depth."""
+    """An effect's ``when`` placement check: no ``RESOLUTION_CONDITION_FIELDS`` member at any depth."""
     if condition is None:
         return None
     for leaf in condition_leaves(condition):
