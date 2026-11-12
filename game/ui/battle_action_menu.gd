@@ -29,6 +29,11 @@ const SOCIAL_ACTIONS := Infusion.SOCIAL_VERBS
 ## call-out is open (D-ORDER). Shown only while there is one to answer, on the
 ## key after the main row's last.
 const ANSWER_ACTION := "answer_call_out"
+## Cycles the armed infused type (RFC 0015 B3, #1012). The downed panel uses the same key
+## for its payer cycle; the two panels are never shown together, and the cycle handler
+## here does nothing (and does not consume the event) for a downed body, so the downed
+## handler gets it.
+const CYCLE_INFUSION_KEY := KEY_BRACKETRIGHT
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -42,6 +47,8 @@ var _social_row: HBoxContainer = null
 var _infused: BattleInfusionButtons = null
 var _social_open := false
 var _buttons: Dictionary = {}
+## The armed infused type for the next number-key press. Cleared when the panel hides.
+var _selector := InfusionSelector.new()
 
 
 func _init() -> void:
@@ -58,6 +65,7 @@ func _process(_delta: float) -> void:
 	if touch_controls_active:
 		visible = false
 		_social_open = false
+		_selector.clear()
 		return
 	# An idle-protected body rejoins from here too, where there is a fight to
 	# rejoin and no other screen is up (D-ORDER, #635).
@@ -80,6 +88,7 @@ func _process(_delta: float) -> void:
 	):
 		visible = false
 		_social_open = false
+		_selector.clear()
 		return
 	visible = true
 	refresh()
@@ -114,10 +123,15 @@ func refresh() -> void:
 			intent = "INCOMING STRIKE ×%d — answer the tell" % pending
 		else:
 			intent = "YOUR TURN — choose an action"
+	var held := Infusion.held_types(player.actor_id)
+	var armed := _selector.armed(held)
+	var infusing := "" if armed.is_empty() else "  •  infusing: %s" % armed
 	_status.text = (
-		"TURN %d  •  %s  •  target: %s" % [arena.turn_controller.turn_index, intent, target_name]
+		"TURN %d  •  %s  •  target: %s%s"
+		% [arena.turn_controller.turn_index, intent, target_name, infusing]
 	)
-	_infused.sync(Infusion.held_types(player.actor_id), _social_open)
+	_infused.sync(held, _social_open)
+	_infused.refresh_hints(player)
 	for button: Button in _buttons.values():
 		button.disabled = not enabled
 	var answer := _buttons.get(ANSWER_ACTION) as Button
@@ -165,20 +179,46 @@ func _unhandled_input(input: InputEvent) -> void:
 		if key == KEY_ESCAPE and _social_open:
 			_toggle_social(false)
 			handled = true
+		elif key == CYCLE_INFUSION_KEY:
+			handled = _cycle_infusion(input as InputEventKey)
 		else:
 			var index := key - KEY_1
 			if index >= 0:
 				if _social_open and index < SOCIAL_ACTIONS.size():
-					_choose(SOCIAL_ACTIONS[index])
+					_choose_key(SOCIAL_ACTIONS[index])
 					handled = true
 				elif not _social_open and index < MAIN_ACTIONS.size():
-					_choose(MAIN_ACTIONS[index])
+					_choose_key(MAIN_ACTIONS[index])
 					handled = true
 				elif not _social_open and index == MAIN_ACTIONS.size() and answer_target() != null:
 					_choose(ANSWER_ACTION)
 					handled = true
 	if handled:
 		get_viewport().set_input_as_handled()
+
+
+## Advances the armed type. Echo is ignored, and the event is consumed only when the
+## selector actually moved (the downed panel's `]` handler follows the same rule).
+func _cycle_infusion(key: InputEventKey) -> bool:
+	if key.echo or not InfusionRequest.can_cycle(player):
+		return false
+	return _selector.cycle(Infusion.held_types(player.actor_id))
+
+
+## A number-key press. With a type armed and an infusable verb it goes infused; otherwise
+## it is the plain press it always was.
+func _choose_key(verb: String) -> void:
+	var armed := ""
+	if player != null:
+		armed = _selector.armed(Infusion.held_types(player.actor_id))
+	if armed.is_empty() or not verb in Infusion.INFUSABLE_VERBS:
+		_choose(verb)
+		return
+	if not _can_choose():
+		return
+	_social_open = false
+	_social_row.visible = false
+	InfusionRequest.press_armed(player, verb, _selector)
 
 
 func _panel_size() -> Vector2:
@@ -275,7 +315,7 @@ func _choose_infused(verb: String, damage_type: String) -> void:
 		return
 	_social_open = false
 	_social_row.visible = false
-	player.request_battle_action(verb, null, 0, damage_type)
+	InfusionRequest.press(player, verb, damage_type)
 
 
 func _choose(verb: String) -> void:
