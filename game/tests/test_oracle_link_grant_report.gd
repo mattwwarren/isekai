@@ -190,12 +190,15 @@ func test_an_inbound_grant_report_is_refused_by_the_direction_guard() -> void:
 	)
 
 
-func test_the_hello_lists_grant_report_last_and_stays_valid() -> void:
+func test_the_hello_lists_grant_report_then_offer_entries_and_stays_valid() -> void:
 	LinkSupport.connect_oracle_link()
 
 	var hello := LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	var capabilities: Array = hello["payload"]["capabilities"]
-	assert_str(str(capabilities.back())).is_equal(ContractLinkChecks.CAPABILITY_GRANT_REPORT)
+	assert_str(str(capabilities[capabilities.size() - 2])).is_equal(
+		ContractLinkChecks.CAPABILITY_GRANT_REPORT
+	)
+	assert_str(str(capabilities.back())).is_equal(ContractLinkChecks.CAPABILITY_OFFER_ENTRIES)
 	assert_array(ContractLoader.validate("link_message", hello)).is_empty()
 	assert_bool(OracleLink._capabilities.reports_grants()).is_true()
 
