@@ -56,6 +56,7 @@ from isekai_oracle.contract.common import Outcome, Verb
 from isekai_oracle.contract.event import Event, RedRoll
 from isekai_oracle.contract.floor import ATTRIBUTE_NEUTRAL, ATTRIBUTE_SCALE_MAX, ATTRIBUTE_SCALE_MIN
 from isekai_oracle.domain.credit import (
+    DEX_GOVERNING_GROUP,
     DIFFICULTY_MAX,
     DIFFICULTY_MIN,
     GOVERNING_VERBS,
@@ -82,7 +83,7 @@ BODY and MANA are earned above this, not above zero: a body wiped by a death
 lands here, with ``use_count`` 0, and a fresh body reports the same zero figure.
 """
 
-BODY_CREDIT_SHARE: float = 1.0 / len(GOVERNING_VERBS["dex"])
+BODY_CREDIT_SHARE: float = 1.0 / len(GOVERNING_VERBS[DEX_GOVERNING_GROUP])
 """Share of one dex-governing verb use the BODY accumulator takes.
 
 One accumulator fed by four verbs, so it moves at roughly the pace the old
@@ -198,10 +199,10 @@ def mana_max_bonus(mana_proficiency: float) -> float:
 def body_credit_delta(event: Event) -> float:
     """Weighted BODY credit one event is worth: its use, shared across the dex verbs.
 
-    Zero for any verb outside ``GOVERNING_VERBS["dex"]``, so a strike or a
+    Zero for any verb outside ``GOVERNING_VERBS[DEX_GOVERNING_GROUP]``, so a strike or a
     social verb adds nothing to the body.
     """
-    if event.verb not in GOVERNING_VERBS["dex"]:
+    if event.verb not in GOVERNING_VERBS[DEX_GOVERNING_GROUP]:
         return 0.0
     return use_count_delta(event) * BODY_CREDIT_SHARE
 

@@ -182,8 +182,11 @@ EFFECT_TURNS_RUN_ID_ENV = "EFFECT_TURNS_MIGRATION_RUN_ID"
 EFFECT_TURNS_BATCH_SIZE_ENV = "EFFECT_TURNS_MIGRATION_BATCH_SIZE"
 EFFECT_TURNS_DRY_RUN_ENV = "EFFECT_TURNS_MIGRATION_DRY_RUN"
 
-HP_PCT_REVISION = "aeae010093b6"
+HP_PCT_REVISION = "d8a2f4c6b150"
 """The revision that converts stored fractional and negative ``hp_pct`` thresholds (D-PCT, RFC 0013 S3, #795)."""
+
+HEAD_REVISION = "aeae010093b6"
+"""The current Alembic head after the actor-progress mana snapshot migration."""
 
 HP_PCT_PREDECESSOR = EFFECT_TURNS_REVISION
 """Its ``down_revision``: the last schema whose stored conditions may hold a fraction where a percent belongs."""
@@ -1171,7 +1174,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [HP_PCT_REVISION]
+    assert alembic_runner.heads == [HEAD_REVISION]
 
 
 def _insert_floor_row(connection: Connection, world: str, floor: int, rotation: int | None = None) -> None:

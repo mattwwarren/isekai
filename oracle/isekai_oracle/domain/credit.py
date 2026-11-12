@@ -157,6 +157,9 @@ GOVERNING_VERBS: dict[str, tuple[Verb, ...]] = {
     "cha": (Verb.PERSUADE, Verb.INTIMIDATE, Verb.DECEIVE, Verb.SOOTHE),
 }
 
+DEX_GOVERNING_GROUP = "dex"
+"""The governing-group key for the verbs that grow the BODY pool."""
+
 
 def outcome_weight(outcome: Outcome) -> float:
     """Credit multiplier for an outcome. Failure credits the floor, never zero."""

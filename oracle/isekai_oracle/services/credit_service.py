@@ -21,7 +21,9 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select, tuple_
@@ -60,6 +62,7 @@ from isekai_oracle.domain.vitals import (
     will_max_bonus,
 )
 from isekai_oracle.floors.service import on_floor_entered
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
@@ -67,6 +70,10 @@ from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, Vit
 from isekai_oracle.skills import clamps
 
 LOGGER = logging.getLogger(__name__)
+
+VITAL_DECAY_RESOURCE_TYPE = "vital_decay"
+VITAL_DECAY_REASON_DEATH = "player_death"
+_death_replay_key: ContextVar[str | None] = ContextVar("death_replay_key", default=None)
 
 
 def _group_by_actor(events: list[Event]) -> dict[str, list[Event]]:
@@ -305,6 +312,12 @@ async def _claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str,
         .returning(col(IngestedEvent.event_id))
     )
     won = set(result.scalars().all())
+    if (
+        len(sorted_ids) == 1
+        and (sorted_ids[0].startswith('["death",') or sorted_ids[0].startswith("replay:"))
+        and sorted_ids[0] in won
+    ):
+        _death_replay_key.set(sorted_ids[0])
     return {event_id: event_id in won for event_id in sorted_ids}
 
 
@@ -875,6 +888,9 @@ async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> d
     0.0 and gains no row. Body and mana stop at the untrained baseline
     (``_decay_floored_row``); the other kinds may go lower, as before.
     """
+    death_replay_key = _death_replay_key.get()
+    _death_replay_key.set(None)
+    audit_timestamp = datetime.now(UTC).isoformat() if death_replay_key is not None else None
     rows = await _lock_existing_vital_rows(session, actor)
     taken: dict[VitalKind, float] = {}
     for kind in VitalKind:
@@ -882,14 +898,34 @@ async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> d
         if row is None:
             taken[kind] = 0.0
             continue
+        before = {"proficiency": row.proficiency, "use_count": row.use_count}
         if kind in _FLOORED_VITAL_KINDS:
             taken[kind] = _decay_floored_row(row, amount)
-            continue
-        taken[kind] = min(amount, row.proficiency)
-        row.proficiency = max(row.proficiency - amount, 0.0)
-        # The inverse curve, not a matching subtraction from use_count: the two
-        # fields are one point on one curve, the way skill_service keeps them.
-        row.use_count = use_count_from_proficiency(row.proficiency)
+        else:
+            taken[kind] = min(amount, row.proficiency)
+            row.proficiency = max(row.proficiency - amount, 0.0)
+            # The inverse curve, not a matching subtraction from use_count: the two
+            # fields are one point on one curve, the way skill_service keeps them.
+            row.use_count = use_count_from_proficiency(row.proficiency)
+        if death_replay_key is not None and (
+            before["proficiency"] != row.proficiency or before["use_count"] != row.use_count
+        ):
+            session.add(
+                ActivityLog(
+                    action=ActivityAction.UPDATE,
+                    resource_type=VITAL_DECAY_RESOURCE_TYPE,
+                    details={
+                        "actor": actor,
+                        "replay_key": death_replay_key,
+                        "kind": kind.value,
+                        "before": before,
+                        "after": {"proficiency": row.proficiency, "use_count": row.use_count},
+                        "amount_taken": taken[kind],
+                        "timestamp": audit_timestamp,
+                        "reason": VITAL_DECAY_REASON_DEATH,
+                    },
+                )
+            )
     return taken
 
 
