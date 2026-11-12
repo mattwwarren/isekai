@@ -140,15 +140,16 @@ var killing_blow: KillingBlow = null
 ## D-DOWNED: emptied HP downs a player rather than killing it. Only ever set on
 ## a `PlayerActor` (D-BRAVEST: every other body dies at the blow); the field
 ## stays on `Actor` because the scene replication configs of all three body
-## scenes list it. Only `is_downed` replicates; who downed it is the
-## authority's, like `last_killer_id` above.
+## scenes list it. `is_downed` replicates everywhere; `downed_by` replicates on
+## change on the player body only, so a client's panel can tell whether a living
+## downer remains for aggress (RFC 0015 D2). It is still written only on the
+## authority and read-only on a client, as `last_killer_id` above is.
 var is_downed := false
 var downed_by := ""
 ## D-ORDER (#262): set when this body's own call-out found no ember to pay for
 ## it, and cleared when a living ally answers it on their turn or the body's own
-## later call-out lands. Unlike `downed_by` this one replicates,
-## beside `is_downed`: a living ally's client needs to see the open ask to offer
-## the answer.
+## later call-out lands. Replicates beside `is_downed`: a living ally's client
+## needs to see the open ask to offer the answer.
 var awaiting_call_out := false
 ## Mirrors `RunState.downing_count(actor_id)` at the moment this body was last
 ## downed (D-RATCHET, RFC 0007 B4). Replicated beside `is_downed`, like
@@ -266,7 +267,7 @@ var last_skill_mana_gate_fail_id := ""
 
 ## How many panel options this body has resolved, ever: the key of the next one's
 ## seeded roll (`"<actor>|downed|<n>"`), so a replay draws the same outcomes in the
-## same order. Authority-only, like `downed_by`.
+## same order. Authority-only: the seeded roll key never leaves the authority.
 var _downed_panel_attempts := 0
 ## Ceiling spent on the downed panel since the last meditation or respawn
 ## (D-DOWNED, D-MEDITATE, D-DEATH, RFC 0007 B1): the running total
