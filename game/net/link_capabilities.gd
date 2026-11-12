@@ -24,14 +24,16 @@ extends RefCounted
 ## skip is logged once however many flushes see it, a flush cut short by a
 ## failed write included.
 
-## What this game can read (`offer_entries`, RFC 0015 S4, included), and that it reports its grants,
-## sent on every hello.
+## What this game can read, and that it reports its grants, sent on every hello.
+## `CAPABILITY_OFFER_ENTRIES` is deliberately absent: the game validates those
+## entries (RFC 0015 S4) but cannot render an evolve-only or fuse-only offer
+## until B6 (#985). B6 re-adds it in the same change that renders them, so the
+## oracle's capability filter withholds the entries from this game until then.
 const ADVERTISED := [
 	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
 	ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 	ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 	ContractLinkChecks.CAPABILITY_GRANT_REPORT,
-	ContractLinkChecks.CAPABILITY_OFFER_ENTRIES,
 ]
 ## Frame type to the capability the oracle must have advertised for it to be written.
 const REQUIRES := {

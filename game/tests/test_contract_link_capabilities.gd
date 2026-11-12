@@ -5,8 +5,9 @@ extends GdUnitTestSuite
 ## exactly `shape_effect`, `world_shaped`, `mined_motif` (#781),
 ## `skill_proficiency` (#784), `grant_report` (#786) and `offer_entries` (RFC 0015
 ## S4) — with at least one member and no repeat. The game lists `shape_effect`,
-## `mined_motif`, `skill_proficiency`, `grant_report` and `offer_entries`; the
-## oracle lists `world_shaped`. The
+## `mined_motif`, `skill_proficiency` and `grant_report`; it does not yet list
+## `offer_entries` (#1004, until B6 #985 renders the entries); the oracle lists
+## `world_shaped`. The
 ## generic sweep in `test_contract_link_message.gd` already asserts every
 ## fixture's verdict; this suite pins why each invalid fixture is refused, with
 ## one message per case, and that the game's constants are the schema's.
@@ -125,6 +126,8 @@ func test_the_capabilities_match_the_schema() -> void:
 
 ## `grant_report` (#786) is declared and gated by nothing: it says what the
 ## game sends, and an oracle that predates it refuses the whole hello.
+## `offer_entries` (#1004) is validated by the game but not advertised until B6
+## (#985) renders evolve and fuse entries; B6 flips these pins back.
 func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_shaped() -> void:
 	(
 		assert_array(LinkCapabilities.ADVERTISED)
@@ -134,9 +137,14 @@ func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_sha
 				ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 				ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 				ContractLinkChecks.CAPABILITY_GRANT_REPORT,
-				ContractLinkChecks.CAPABILITY_OFFER_ENTRIES,
 			]
 		)
+	)
+	assert_array(LinkCapabilities.ADVERTISED).not_contains(
+		[ContractLinkChecks.CAPABILITY_OFFER_ENTRIES]
+	)
+	assert_array(LinkCapabilities.new().hello_field()).not_contains(
+		[ContractLinkChecks.CAPABILITY_OFFER_ENTRIES]
 	)
 	assert_bool(LinkCapabilities.new().reports_grants()).is_true()
 	assert_dict(LinkCapabilities.REQUIRES).is_equal(

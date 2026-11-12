@@ -856,11 +856,13 @@ than read as a second spelling of absent.
   `LinkCapabilities.REQUIRES` has no line for it: an oracle that predates the
   member refuses the whole `hello` with `capability_unknown`, so a report never
   reaches an oracle that cannot read it.
-- The game also lists `offer_entries` (RFC 0015 S4): it can read an `offer`
-  carrying `evolve` or `fuse`, and a `grant` carrying `retires`, and it may send
-  an `offer_choice` naming `evolve_id` or `fuse_ids`. Like the other readers it
-  is not listed back, and `LinkCapabilities.REQUIRES` has no line for it; see
-  "Evolve and fuse on the level-up offer" below.
+- `offer_entries` (RFC 0015 S4): the game validates it, so it can read an
+  `offer` carrying `evolve` or `fuse`, and a `grant` carrying `retires`, and it
+  may send an `offer_choice` naming `evolve_id` or `fuse_ids`. The game does not
+  list it on its hello until B6 (#985) renders the entries (#1004), so it is
+  advertised only once B6 lands. Like the other readers it is not listed back,
+  and `LinkCapabilities.REQUIRES` has no line for it; see "Evolve and fuse on
+  the level-up offer" below.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -904,8 +906,9 @@ Enforcement, per socket and per link session:
   each withheld skill is logged by `link_capability_withheld`, surface
   `skill_proficiency`, once per skill per socket.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
-  always lists `shape_effect`, `mined_motif`, `skill_proficiency`,
-  `grant_report` and `offer_entries` (`LinkCapabilities.ADVERTISED`).
+  always lists `shape_effect`, `mined_motif`, `skill_proficiency` and
+  `grant_report` (`LinkCapabilities.ADVERTISED`). It validates `offer_entries`
+  but does not list it until B6 (#985) lands (#1004).
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -963,10 +966,12 @@ Rolling deploy (a reader-first boundary, taken once):
 - `offer_entries` (RFC 0015 S4) is a fifth reader-first member, and the same
   order and rollback rule apply: a game build that lists it, against an oracle
   that predates it, is refused with `capability_unknown` (1008) and close-loops.
-  Once any installed game build lists it, rolling the oracle back below this
-  build, or running a mixed-version replica set, is forbidden; rollback to
-  oracle build X is allowed only if no installed game build that lists
-  `offer_entries` is newer than X. There is no migration.
+  No build lists it yet (#1004 withholds it until B6, #985, re-adds it), so the
+  rollback constraint is inert until B6 ships. Once any installed game build
+  lists it, rolling the oracle back below this build, or running a mixed-version
+  replica set, is forbidden; rollback to oracle build X is allowed only if no
+  installed game build that lists `offer_entries` is newer than X. There is no
+  migration.
 
 Every later gated frame or form is then mechanical:
 
@@ -1112,6 +1117,11 @@ emits no entry, no pick is acted on and no `retires` is sent until A4 and A5
 land, and the game cannot yet render an evolve-only offer (B6). A4 and A5 must
 not enable emission before B6 ships.
 
+The game does not list `offer_entries` on its hello until B6 (#985) lands. B6
+adds it in the same change that renders the entries. Until then the oracle's
+filter (`GameCapabilities.filter_candidates`) strips `evolve` and `fuse` and
+recomputes `exhausted` for this game.
+
 **The offer.** `offer` gains two optional keys, absent and never null, omitted
 when empty (an empty list is refused). `evolve` is a list of qualifying held
 skill ids with no repeat; `fuse` is a list of pairs `[elder_id, younger_id]`,
@@ -1186,7 +1196,9 @@ entry, so it never owes a fuse grant; one that received `retires` anyway would
 refuse the whole frame as an unknown key and report `frame_invalid`. A producer
 of `retires` (A5) must withhold the grant from a game that has not declared
 `offer_entries`, never strip the field: stripping would leave the parents
-orphaned in the ledger. S4 builds no such filter because nothing emits yet.
+orphaned in the ledger. S4 builds no such filter because nothing emits yet. The
+game's withholding of `offer_entries` (#1004) does not make that remark false:
+still no producer exists, so still no such filter.
 
 **Deploy.** The member is gated and reader-first like the earlier ones: the
 oracle on every instance first, then game builds. A game that lists
