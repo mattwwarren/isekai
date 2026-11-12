@@ -11,6 +11,7 @@ extends GdUnitTestSuite
 # adds no such enemy, so every case here that wants a living downer adds one.
 
 const _DOWNER_ID := "enemy:downer"
+const _GHOST_ID := "enemy:ghost"
 const _AT_REACH := Vector2(30.0, 0.0)
 const _SKILL_ID := "skill:tide"
 const _KILLING_BLOW := 1.0e6
@@ -137,12 +138,12 @@ func test_aggress_against_a_self_bleed_is_refused_for_every_payer() -> void:
 
 
 func test_aggress_against_an_id_not_in_the_arena_is_refused_for_every_payer() -> void:
-	_assert_refused_for_every_payer("enemy:ghost")
+	_assert_refused_for_every_payer(_GHOST_ID)
 
 
 func test_aggress_against_a_downer_that_is_itself_downed_is_refused_for_every_payer() -> void:
 	var other := _add_other_player()
-	TestSupport.down_player(self, other, TestSupport.ROOMY_CEILING, "enemy:ghost")
+	TestSupport.down_player(self, other, TestSupport.ROOMY_CEILING, _GHOST_ID)
 	assert_bool(other.is_targetable()).is_false()
 	_assert_refused_for_every_payer(other.actor_id)
 
@@ -156,7 +157,7 @@ func test_aggress_against_a_living_downer_is_unchanged() -> void:
 	var downer_hp := downer.hp
 	TestSupport.down_player(self, _player, TestSupport.ROOMY_CEILING, _DOWNER_ID)
 
-	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress")
+	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.AGGRESS)
 
 	assert_float(_player.hp_max).is_equal_approx(
 		TestSupport.ROOMY_CEILING - params.aggress_cost, 0.001
@@ -219,11 +220,11 @@ func test_an_aggress_that_kills_the_downer_ends_a_body_with_nothing_else_to_pay(
 	_player.take_damage(_KILLING_BLOW, _DOWNER_ID)
 	assert_bool(_player.is_downed).is_true()
 
-	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress")
+	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.AGGRESS)
 
 	assert_float(downer.hp).is_equal(0.0)
 	assert_int(_panel_frames.size()).is_equal(1)
-	assert_str(str(_panel_frames[-1]["option"])).is_equal("aggress")
+	assert_str(str(_panel_frames[-1]["option"])).is_equal(DownedResolver.AGGRESS)
 	assert_bool(_player.is_dead).is_true()
 	assert_bool(_player.is_downed).is_false()
 
@@ -257,7 +258,7 @@ func test_a_downer_dying_mid_panel_leaves_a_body_with_other_options_downed() -> 
 
 	_arena.game_over._sweep_downed_without_downer()
 	_arena.game_over._sweep_downed_without_downer()
-	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress")
+	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.AGGRESS)
 
 	assert_bool(_player.is_downed).is_true()
 	assert_bool(_player.is_dead).is_false()
@@ -278,11 +279,11 @@ func test_the_sweep_never_ends_a_body_over_a_transient_player_downer() -> void:
 	_arena.game_over._sweep_downed_without_downer()
 	assert_bool(_player.is_downed).is_true()
 	assert_bool(GameOverFlow.living_downer(_player) == null).is_true()
-	_arena.turn_controller.request_downed_action(_player.actor_id, "aggress")
+	_arena.turn_controller.request_downed_action(_player.actor_id, DownedResolver.AGGRESS)
 	assert_array(_panel_frames).is_empty()
 
 	other.turn_idle_protected = false
-	TestSupport.down_player(self, other, TestSupport.ROOMY_CEILING, "enemy:ghost")
+	TestSupport.down_player(self, other, TestSupport.ROOMY_CEILING, _GHOST_ID)
 	_arena.game_over._sweep_downed_without_downer()
 	assert_bool(_player.is_downed).is_true()
 	assert_bool(_player.is_dead).is_false()
@@ -305,15 +306,15 @@ func test_the_panel_and_touch_surface_grey_aggress_without_a_living_downer() -> 
 	add_child(controls)
 	controls.size = Vector2(1152.0, 648.0)
 	controls.player = _player
-	assert_bool(panel.button_for("aggress").disabled).is_false()
-	assert_bool(controls._downed_option_payable("aggress")).is_true()
+	assert_bool(panel.button_for(DownedResolver.AGGRESS).disabled).is_false()
+	assert_bool(controls._downed_option_payable(DownedResolver.AGGRESS)).is_true()
 
 	downer.hp = 0.0
 	panel._process(0.0)
 
-	assert_bool(panel.button_for("aggress").visible).is_true()
-	assert_bool(panel.button_for("aggress").disabled).is_true()
-	assert_bool(controls._downed_option_payable("aggress")).is_false()
+	assert_bool(panel.button_for(DownedResolver.AGGRESS).visible).is_true()
+	assert_bool(panel.button_for(DownedResolver.AGGRESS).disabled).is_true()
+	assert_bool(controls._downed_option_payable(DownedResolver.AGGRESS)).is_false()
 	for option: String in ["struggle", "escape", "call_out"]:
 		assert_bool(panel.button_for(option).disabled).is_false()
 		assert_bool(controls._downed_option_payable(option)).is_true()
@@ -359,7 +360,7 @@ func test_a_remote_clients_panel_follows_the_downers_replicated_state() -> void:
 	assert_str(client_body.downed_by).is_equal(server_downer.actor_id)
 	var panel := client_body.screens.downed_panel()
 	panel._process(0.0)
-	assert_bool(panel.button_for("aggress").disabled).is_false()
+	assert_bool(panel.button_for(DownedResolver.AGGRESS).disabled).is_false()
 
 	server_downer.hp = 0.0
 	await net.pump_until(
@@ -369,7 +370,7 @@ func test_a_remote_clients_panel_follows_the_downers_replicated_state() -> void:
 	)
 	panel._process(0.0)
 
-	assert_bool(panel.button_for("aggress").disabled).is_true()
+	assert_bool(panel.button_for(DownedResolver.AGGRESS).disabled).is_true()
 	assert_bool(panel.button_for("struggle").disabled).is_false()
 	net.teardown()
 
@@ -413,7 +414,7 @@ func _assert_refused_for_every_payer(killer_id: String) -> void:
 		var frames := _panel_frames.size()
 
 		_arena.turn_controller.request_downed_action(
-			_player.actor_id, "aggress", str(paid[0]), str(paid[1])
+			_player.actor_id, DownedResolver.AGGRESS, str(paid[0]), str(paid[1])
 		)
 
 		var why := "aggress paid by %s against '%s'" % [paid[0], killer_id]
