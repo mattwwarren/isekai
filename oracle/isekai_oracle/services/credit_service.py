@@ -38,7 +38,6 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain.credit import (
-    attribute_means,
     base_curve_modifiers,
     proficiency_from_use_count,
     use_count_delta,
@@ -47,11 +46,16 @@ from isekai_oracle.domain.credit import (
 )
 from isekai_oracle.domain.vitals import (
     CALM_CREDIT_PER_MEDITATION,
+    UNTRAINED_PROFICIENCY,
+    body_credit_delta,
+    body_max_bonus,
+    bonus_step_moved,
     calm_bonus,
     full_attribute_profile,
     hp_max_bonus,
     luck_credit_delta,
     mana_max_bonus,
+    mana_spend_credit_delta,
     vital_credit_delta,
     will_max_bonus,
 )
@@ -333,6 +337,19 @@ class _VitalCreditEntry:
     event_id: str
 
 
+def _grown_pool_entries(event: Event, prior_mana: float | None) -> list[_VitalCreditEntry]:
+    """The body and mana credits one event earns; mana needs the actor's prior reading (RFC 0015 A2)."""
+    entries: list[_VitalCreditEntry] = []
+    body = body_credit_delta(event)
+    if body > 0.0:
+        entries.append(_VitalCreditEntry(event.actor, VitalKind.BODY, body, event.id))
+    if prior_mana is not None:
+        mana = mana_spend_credit_delta(prior_mana, event)
+        if mana > 0.0:
+            entries.append(_VitalCreditEntry(event.actor, VitalKind.MANA, mana, event.id))
+    return entries
+
+
 def _vital_credit_entries(progress_rows: dict[str, ActorProgress], events: list[Event]) -> list[_VitalCreditEntry]:
     """Read pool *movements* off successive events, advancing each actor's snapshots.
 
@@ -352,11 +369,20 @@ def _vital_credit_entries(progress_rows: dict[str, ActorProgress], events: list[
     already credit it. Like vitality it lands on the acting body alone -- the
     gamble was its own.
 
+    Body and mana are the two pools grown by spending them (RFC 0015 A2). Body
+    is credited per dex-governing verb use, on any event, from the event
+    itself. Mana is the drop between two ``mana_pct`` readings: the reading
+    event N+1 carries the cost event N paid. The credit is priced with event
+    N+1's outcome, id and survival gate, an accepted approximation shared with
+    the vitality shape; a mana snapshot is only recorded, never credited, on an
+    actor's first reading.
+
     The snapshots move through local dicts and are written back at the end, so
     the walk is a pure function of what the locked rows said when it started.
     """
     last_hp = {actor: row.last_hp_pct for actor, row in progress_rows.items()}
     last_will = {actor: row.last_target_will_pct for actor, row in progress_rows.items()}
+    last_mana = {actor: row.last_mana_pct for actor, row in progress_rows.items()}
     entries: list[_VitalCreditEntry] = []
 
     for event in events:
@@ -370,6 +396,9 @@ def _vital_credit_entries(progress_rows: dict[str, ActorProgress], events: list[
         luck = luck_credit_delta(event.ctx.red)
         if luck > 0.0:
             entries.append(_VitalCreditEntry(event.actor, VitalKind.LUCK, luck, event.id))
+
+        entries.extend(_grown_pool_entries(event, last_mana.get(event.actor)))
+        last_mana[event.actor] = event.ctx.mana_pct
 
         will = event.ctx.target_will_pct
         if will is None:
@@ -386,6 +415,7 @@ def _vital_credit_entries(progress_rows: dict[str, ActorProgress], events: list[
     for actor, row in progress_rows.items():
         row.last_hp_pct = last_hp[actor]
         row.last_target_will_pct = last_will[actor]
+        row.last_mana_pct = last_mana[actor]
     return entries
 
 
@@ -585,6 +615,8 @@ async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[Profi
     vital_entries = _vital_credit_entries(progress_rows, surviving)
     vital_pairs = list({(entry.actor, entry.kind) for entry in vital_entries})
     locked_vital_rows = await _lock_vital_rows(session, vital_pairs)
+    # Read before the write: _write_vital_credit expires these rows.
+    vital_before = {key: row.proficiency for key, row in locked_vital_rows.items()}
     pairs = list({(event.actor, event.verb) for event in surviving})
     locked_rows = await _lock_rows(session, pairs)
 
@@ -624,7 +656,45 @@ async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[Profi
         },
     )
 
-    return deltas, {vital_delta.actor for vital_delta in vital_deltas}
+    return deltas, _actors_owed_growth(vital_deltas, vital_before)
+
+
+_STEPPED_FIGURES: dict[VitalKind, Callable[[float], float]] = {
+    VitalKind.BODY: body_max_bonus,
+    VitalKind.MANA: mana_max_bonus,
+}
+"""The reported figure a pool's growth frame carries, for the kinds grown by spending (RFC 0015 A2).
+
+A dex or mana credit moves its row on almost every event, so a frame owed per
+moved row would owe one on nearly every dodge. These kinds owe a frame only
+when the figure the game displays crosses a whole point (D8).
+"""
+
+
+def _actors_owed_growth(
+    vital_deltas: list[VitalCreditDelta],
+    before: dict[tuple[str, VitalKind], float],
+) -> set[str]:
+    """The actors whose vitals this call moved enough to owe a growth frame.
+
+    Every kind the link has always pushed on still owes a frame whenever its row
+    moved. A ``_STEPPED_FIGURES`` kind owes one only when its reported figure
+    changed by a whole point across this call. A row that never existed before
+    this call reads the untrained baseline, so its before-figure is 0.0.
+    """
+    after: dict[tuple[str, VitalKind], float] = {}
+    for vital_delta in vital_deltas:
+        after[(vital_delta.actor, vital_delta.kind)] = vital_delta.proficiency
+    owed: set[str] = set()
+    for (actor, kind), proficiency_after in after.items():
+        figure = _STEPPED_FIGURES.get(kind)
+        if figure is None:
+            owed.add(actor)
+            continue
+        proficiency_before = before.get((actor, kind), UNTRAINED_PROFICIENCY)
+        if bonus_step_moved(figure(proficiency_before), figure(proficiency_after)):
+            owed.add(actor)
+    return owed
 
 
 async def get_verb_proficiencies(session: AsyncSession, actor: str) -> dict[Verb, float]:
@@ -675,10 +745,11 @@ async def get_vitals(session: AsyncSession, actor: str) -> Vitals | None:
         return None
     figures: dict[str, float] = {"hp_max_bonus": 0.0, "will_max_bonus": 0.0, "mana_max_bonus": 0.0}
     if _pool_feeding(rows):
-        dex = attribute_means(await get_verb_proficiencies(session, actor))["dex"]
         figures["hp_max_bonus"] = hp_max_bonus(rows.get(VitalKind.VITALITY, 0.0))
         figures["will_max_bonus"] = will_max_bonus(rows.get(VitalKind.RESOLVE, 0.0))
-        figures["mana_max_bonus"] = mana_max_bonus(dex)
+        figures["mana_max_bonus"] = mana_max_bonus(rows.get(VitalKind.MANA, UNTRAINED_PROFICIENCY))
+        if VitalKind.BODY in rows:
+            figures["body_max_bonus"] = body_max_bonus(rows[VitalKind.BODY])
     calm = rows.get(VitalKind.CALM)
     if calm is not None:
         figures["calm_bonus"] = calm_bonus(calm)
@@ -769,6 +840,28 @@ async def get_last_seen_floor(session: AsyncSession, actor: str) -> int:
     return 0 if floor is None else int(floor)
 
 
+_FLOORED_VITAL_KINDS = frozenset({VitalKind.BODY, VitalKind.MANA})
+"""Pools that a death returns to the untrained baseline and no lower (RFC 0015 A2).
+
+The other kinds keep their historical decay, which can take ``use_count`` below
+the untrained one (Non-Goal of RFC 0015 A2).
+"""
+
+
+def _decay_floored_row(row: VitalCredit, amount: float) -> float:
+    """Decay a body or mana row, floored at the untrained baseline, returning what was taken.
+
+    The floored row is set to ``use_count`` 0.0 exactly, so it is
+    indistinguishable from a freshly claimed one and regrows from the same
+    point. The taken figure is clamped to the proficiency above the baseline.
+    """
+    after = max(row.proficiency - amount, UNTRAINED_PROFICIENCY)
+    taken = min(amount, max(row.proficiency - UNTRAINED_PROFICIENCY, 0.0))
+    row.proficiency = after
+    row.use_count = 0.0 if after <= UNTRAINED_PROFICIENCY else max(use_count_from_proficiency(after), 0.0)
+    return taken
+
+
 async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> dict[VitalKind, float]:
     """Take ``amount`` off each vital pool the actor holds, reporting what was actually taken.
 
@@ -779,7 +872,8 @@ async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> d
     The returned figure is the real subtraction, floor-clamped -- a pool with
     five points left absorbs five of a twenty-point debt, not twenty -- which is
     what the caller's log line reports. A kind the actor has never earned reads
-    0.0 and gains no row.
+    0.0 and gains no row. Body and mana stop at the untrained baseline
+    (``_decay_floored_row``); the other kinds may go lower, as before.
     """
     rows = await _lock_existing_vital_rows(session, actor)
     taken: dict[VitalKind, float] = {}
@@ -787,6 +881,9 @@ async def decay_vitals_by(session: AsyncSession, actor: str, amount: float) -> d
         row = rows.get(kind)
         if row is None:
             taken[kind] = 0.0
+            continue
+        if kind in _FLOORED_VITAL_KINDS:
+            taken[kind] = _decay_floored_row(row, amount)
             continue
         taken[kind] = min(amount, row.proficiency)
         row.proficiency = max(row.proficiency - amount, 0.0)
