@@ -1,6 +1,8 @@
 class_name MomentumSupport
 extends RefCounted
 
+const EVENT_CTX_RED_FIELD := "red"
+
 ## Setup the verb-momentum suites (RFC 0015 B4, D-MOMENTUM) share: the per-press
 ## pool delta and the scripted-decision runner. Not a test suite itself;
 ## `scripts/game-tests.sh` excludes it. Lives

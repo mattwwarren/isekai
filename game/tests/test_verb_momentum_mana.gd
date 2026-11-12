@@ -8,6 +8,7 @@ extends GdUnitTestSuite
 
 const STREAK := ContractConditionChecks.EVENT_CTX_STREAK_FIELD
 const FALLBACK := ContractConditionChecks.EVENT_CTX_FALLBACK_FIELD
+const RED := MomentumSupport.EVENT_CTX_RED_FIELD
 const STRIKE_COST := 15.0
 const MARKUP := 2.0
 
@@ -108,7 +109,7 @@ func test_the_discount_keeps_a_body_that_covers_it_out_of_the_fallback() -> void
 	_short_body(10.0)
 	var pressed := _strike()
 	assert_bool(_ctx(pressed).has(FALLBACK)).is_false()
-	assert_bool(_ctx(pressed).has("red")).is_false()
+	assert_bool(_ctx(pressed).has(RED)).is_false()
 	assert_float(pressed["body_delta"]).is_equal_approx(STRIKE_COST * 0.6, 0.001)
 	assert_float(pressed["mana_delta"]).is_equal_approx(0.0, 0.001)
 
@@ -126,7 +127,7 @@ func test_the_fallback_gate_reads_the_undiscounted_unit() -> void:
 	var pressed := _strike()
 	var ctx := _ctx(pressed)
 	assert_bool(ctx.has(FALLBACK)).is_false()
-	assert_str(str(ctx["red"]["pool"])).is_equal("body")
+	assert_str(str(ctx[RED]["pool"])).is_equal("body")
 
 
 func test_route_reads_the_plans_full_cost_for_the_fallback_share() -> void:
