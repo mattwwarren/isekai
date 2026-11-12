@@ -437,19 +437,20 @@ sets, and two placements built from them:
   of `event.json`'s ctx): `hp_pct`, `mana_pct`, `exhaustion`, `distance`,
   `enemies_in_range`, `ms_since_last_verb`, `telegraph_tier`, `floor`,
   `target_kind`, `last_verbs`, `target_will_pct`.
-- `resolution_condition_field`: `red` and `social_break`, populated only once
-  the verb resolves.
+- `resolution_condition_field`: `red`, `social_break`, `infused_type` and
+  `streak`, populated only once the verb resolves (the last two RFC 0015 S3,
+  below).
 - `world_condition_field`: `terrain` and `last_damage_type` (each a
   `damage_type`, D-TYPE) and `opponents_in_reach`, read off the world rather
   than the event.
 
 A Motif pattern's `where` (`where_condition`) is evaluated over a recorded
-event's ctx, so it admits the event and resolution fields: thirteen, every key
-`EventCtx` has except the optional `body_pct`. World fields are not legal there, since a replayed event carries
+event's ctx, so it admits the event and resolution fields: fifteen, every key
+`EventCtx` has except the optional `body_pct` and `fallback`. World fields are not legal there, since a replayed event carries
 no world state (D-READ). An Effect `when` (`condition`, the name kept so
 `effect.json` is untouched) is evaluated before the verb resolves, so it admits
-the event and world fields, fourteen; `red` and `social_break` do not exist yet
-when it runs. No top-level Event key is a condition field: `verb`, `outcome`,
+the event and world fields, fourteen; `red`, `social_break`, `infused_type` and
+`streak` do not exist yet when it runs. No top-level Event key is a condition field: `verb`, `outcome`,
 `actor_turn`, `damage_type` and the rest are never handed to either evaluator,
 only `ctx` is. An attribute (`attr.dex`, `dex`) is an unknown field: no condition
 reads an attribute (D-READ). D-READ and D-TYPE are in ARCHITECTURE.md (RFC 0012).
@@ -479,6 +480,11 @@ Value types, grouped as the leaf `oneOf` groups them:
 - `social_break` takes a `social_break_state` or null; `red` takes a `red_roll`
   (a restatement of `event.json`'s `ctx.red`, pinned to it by a test) or null.
   `red ne null` means a roll happened.
+- `infused_type` takes a `damage_type` under `eq` and `ne`, and an array of
+  them under `in`, never null: an uninfused verb cannot be asked for. No
+  ordering op.
+- `streak` takes a number under `lt`, `le`, `gt`, `ge`, `eq` and `ne`, and an
+  array of numbers under `in`, as the other numeric fields do.
 
 Five failures, each with its own signal on each side:
 
@@ -496,7 +502,8 @@ Five failures, each with its own signal on each side:
 - A world field under a motif's `where`, at any depth. Oracle
   `condition_world_field_in_where`; game `<where>.field: <v> reads the world and
   is legal under when only`.
-- `red` or `social_break` under an effect's `when`, at any depth. Oracle
+- A resolution field (`red`, `social_break`, `infused_type`, `streak`) under an
+  effect's `when`, at any depth. Oracle
   `condition_resolution_field_in_when`; game `<where>.field: <v> is known only
   after the verb resolves and is legal under where only`.
 
@@ -521,7 +528,10 @@ same holds for the event fields the sim holds constant (`distance`,
 `mana_pct`, `exhaustion`, `target_will_pct`, `last_verbs`) that no shipped bot
 ever satisfies at the tier. A condition the sim does measure is priced by the
 share of baseline rounds in which it holds. The mining prompt already lists the
-thirteen `where` fields.
+thirteen `where` fields. It still lists exactly those thirteen after RFC 0015
+S3: `UNEXPOSED_WHERE_FIELDS` in `oracle/isekai_oracle/invention/schema.py` holds
+`infused_type` and `streak` back, so the mining prompt hash does not move and a
+mined motif cannot read a field an older game refuses.
 
 The model-facing schema offers `hp_pct` in branches of its own, its value (and
 each `in` item) a number from 1 to 100 with the schema's one `description`,
@@ -1351,7 +1361,8 @@ declared here:
 Every expected value is derived by hand from the grammar, never copied from
 either evaluator's output (D-SPLIT).
 
-`placement` is `where` for a case reading `red` or `social_break`, `when` for
+`placement` is `where` for a case reading `red`, `social_break`,
+`infused_type` or `streak`, `when` for
 one reading a world field (`terrain`, `last_damage_type`,
 `opponents_in_reach`) and `both` for one reading event fields only. Each case is
 legal in its placement, and both readers check it.
@@ -1583,6 +1594,64 @@ Deploy order, per field:
   `resource.body.max` effect.
 
 The enum count now reads 64.
+
+### Infusion, fallback and streak on the event (RFC 0015 S3)
+
+RFC 0015 also proposes three facts the authority stamps on a resolved verb.
+These are proposals, not standing ids: none is in ARCHITECTURE.md yet, as
+D-PCT was not when it first shipped.
+
+- D-INFUSE (proposal, RFC 0015): a verb may be infused with a damage type,
+  paid in mana.
+- D-FALLBACK (proposal, RFC 0015): a verb whose pool cannot cover it may be
+  paid out of a fallback.
+- D-MOMENTUM (proposal, RFC 0015): repeating the same verb builds a streak that
+  later tickets discount.
+
+Fields, all optional on `event.json`'s ctx, absent and never null:
+
+- `ctx.infused_type`, a `damage_type`. On an infused strike it equals the
+  event's top-level `damage_type`; on an infused social verb it carries the
+  rider's type. That is the authority's rule; the schema does not enforce it.
+- `ctx.fallback`, `const true`, present only when the fallback paid. `false`
+  is refused: omission is the only way to say it did not pay.
+- `ctx.streak`, a non-negative integer: how many consecutive prior decisions
+  of the same verb this body made before the current one. The first is 0. The
+  contract sets no cap; the discount's cap is B4's. It is stamped on every
+  verb-decision event, before the cost is paid, by the authority, and never
+  written by a client. The oracle is strict (`Field(strict=True)`: `1.0` and
+  `true` are refused); the game's `integer` check accepts a whole-valued float
+  such as `5.0`, so the B4 stamper must write an int.
+
+`infused_type` and `streak` are `resolution_condition_field`s: legal in a motif
+`where`, refused in an effect `when` (`condition_resolution_field_in_when`).
+`fallback` is in neither placement; a leaf naming it is an unknown field. An
+absent field matches no operator, `ne` included, so `streak ne 0` is false on
+an event without a streak and `not (streak ne 0)` is true
+(`condition_vectors/01_vectors.json`).
+
+No event the game or oracle builds today carries any of the three: stamping is
+B3 and B4.
+
+Deploy order: the fields flow game to oracle, and `EventCtx` is
+`extra="forbid"`, so the oracle ships on every instance before any game build
+that stamps them. There is no `hello.capabilities` member, following the body
+pool above.
+
+Rollback rule: `ActorEventWindow.events` stores ctx JSON, and
+`services/actor_window_service.py` re-validates each stored event with
+`Event.model_validate` when it loads a window. The mining job is a second
+stored-event consumer: `services/mining_service.py` runs `Event.model_validate`
+on `job.window_json`. Rolling the oracle back below S3 after any event carrying
+a field is stored therefore fails window load and mining, not only a frame.
+Before such a rollback, require 0 rows from:
+
+```
+SELECT count(*) FROM actor_event_window
+WHERE jsonb_path_exists(events, '$[*].ctx ? (exists(@.infused_type) || exists(@.fallback) || exists(@.streak))');
+```
+
+The check is moot until B3 or B4 stamps a field.
 
 ## The strike opposition vectors (RFC 0013 A2, proposal D-OPPOSE)
 
