@@ -27,7 +27,9 @@ extends Node
 ## canned menu itself is sampled by `RunUpgrades.level_up_choices`.
 
 const XP_PER_LEVEL := 100
-const XP_LEVEL_STEP := 50
+## Starting 100, from 50: each level costs 100 more than the one before it, so a
+## level-up is paced by the whole run, not the first two floors (proposal D-LEVELPACE).
+const XP_LEVEL_STEP := 100
 ## How full the current level has to be before an offer is worth asking for
 ## ahead of time, so a slow answer costs the player nothing.
 const PREFETCH_PERCENT := 75.0
@@ -280,7 +282,8 @@ func choose_level_up(choice_id: String, player: PlayerActor) -> bool:
 	if choice_id != RunUpgrades.REST_CHOICE_ID:
 		run_state._apply_upgrade(choice_id, player)
 	_spend_pending(player.actor_id)
-	run_state._restore(player)
+	# A level-up refunds no pool (proposal D-DEFEATPAY): HP only.
+	run_state._restore(player, true, false)
 	run_state.changed.emit()
 	run_state.build_changed.emit()
 	return true
@@ -724,7 +727,8 @@ func _finish_level_up(player: PlayerActor) -> void:
 	_clear_presented_offer(player.actor_id)
 	if _spend_pending(player.actor_id):
 		arena.turn_controller._release_and_join(player, TurnIdleBound.REASON_OFFER)
-	run_state._restore(player)
+	# A level-up refunds no pool (proposal D-DEFEATPAY): HP only.
+	run_state._restore(player, true, false)
 	run_state.changed.emit()
 	run_state.build_changed.emit()
 	# Closes this body's menu through the existing run-state sync once it owes

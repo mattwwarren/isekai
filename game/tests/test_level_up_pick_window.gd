@@ -809,7 +809,7 @@ func test_a_canned_click_leaving_a_pick_owed_keeps_the_marker_against_a_re_decid
 	_strip_screen(_guest)
 	var level_up := _arena.run_level_up
 	var guest_id := _guest.actor_id
-	_present_after(250)
+	_present_after(300)
 	OracleLink.poll(TICK)
 	TestSupport.back_date_listening(_arena, guest_id)
 	await TestSupport.advance_one_physics_frame(self)

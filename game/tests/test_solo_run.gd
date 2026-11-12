@@ -106,7 +106,7 @@ func test_a_maxed_level_up_can_be_cleared_and_dead_players_cannot_choose() -> vo
 func test_level_progression_survives_a_run_snapshot_round_trip() -> void:
 	var player: PlayerActor = auto_free(TestSupport.make_player("player:round-trip"))
 	_arena.actors.add_child(player, true)
-	_arena.run_state.add_experience(250)
+	_arena.run_state.add_experience(300)
 	var snapshot := _arena.run_state.snapshot()
 
 	_arena.run_state.level = 1

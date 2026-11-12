@@ -146,12 +146,8 @@ func test_choice_sends_offer_choice_and_closes_on_grant() -> void:
 	assert_bool(screen.is_open()).is_false()
 	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
-	assert_float(player.mana_component.current).is_equal_approx(
-		player.mana_component.mana_params.max_mana, 0.001
-	)
-	assert_float(player.body_component.current).is_equal_approx(
-		player.body_component.body_params.max_body, 0.001
-	)
+	assert_float(player.mana_component.current).is_equal_approx(0.0, 0.001)
+	assert_float(player.body_component.current).is_equal_approx(0.0, 0.001)
 
 
 ## The oracle answers an `offer_choice` with the grant it just created (#614), so
@@ -218,7 +214,7 @@ func test_quickstep_floors_the_cooldowns_at_zero() -> void:
 	assert_int(params.parry.cooldown_turns).is_equal(0)
 
 
-func test_level_up_heals_to_max() -> void:
+func test_level_up_heals_hp_and_leaves_both_pools() -> void:
 	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:heal")
 	player.hp = 5.0
@@ -239,12 +235,8 @@ func test_level_up_heals_to_max() -> void:
 	SkillLedger.apply_grant(player.actor_id, candidate)
 
 	assert_float(player.hp).is_equal_approx(player.hp_max, 0.001)
-	assert_float(player.mana_component.current).is_equal_approx(
-		player.mana_component.mana_params.max_mana, 0.001
-	)
-	assert_float(player.body_component.current).is_equal_approx(
-		player.body_component.body_params.max_body, 0.001
-	)
+	assert_float(player.mana_component.current).is_equal_approx(0.0, 0.001)
+	assert_float(player.body_component.current).is_equal_approx(0.0, 0.001)
 	(
 		assert_float(player.will)
 		. override_failure_message("A2: will is deliberately not part of the level-up heal")
