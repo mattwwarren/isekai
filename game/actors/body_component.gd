@@ -1,6 +1,33 @@
 class_name BodyComponent
 extends Node
 
+
+class PoolArithmetic:
+	var maximum := 0.0
+	var regen_per_second := 0.0
+	var current := 0.0
+
+	func can_spend(amount: float) -> bool:
+		return current >= amount
+
+	func spend(amount: float) -> bool:
+		var affordable := can_spend(amount)
+		current = maxf(-maximum, current - amount)
+		return affordable
+
+	func refund(amount: float) -> void:
+		current = minf(maximum, current + amount)
+
+	func recharge_out_of_combat(elapsed_ticks: int) -> void:
+		var amount := regen_per_second * float(elapsed_ticks) / 1000.0
+		refund(amount)
+
+	func percent() -> float:
+		if maximum <= 0.0:
+			return 0.0
+		return clampf(current / maximum * 100.0, -100.0, 100.0)
+
+
 ## The pool a verb spends in combat (RFC 0015 B1, proposal D-BODYCOST). Every
 ## actor carries one (D-POOLS). It mirrors `ManaComponent`'s shape: out of combat,
 ## completed actions restore it from the shared run clock at
@@ -17,20 +44,13 @@ const POOL := "body"
 @export var body_params: BodyParams = preload("res://resources/defaults/body_params.tres")
 
 var current := 0.0
-var _arithmetic := ManaComponent.new()
+var _arithmetic := PoolArithmetic.new()
 
 ## The vitals credit engine's own delta bookkeeping against `body_params.max_body`
 ## (D-VITALS, RFC 0004 B2). Applying only the change since the last vitals frame
 ## composes with any other writer of `max_body` by construction, as
 ## `ManaComponent` does for mana.
 var _applied_vitals_body_bonus := 0.0
-
-
-func _init() -> void:
-	# Reuse ManaComponent's pool arithmetic while keeping this component's
-	# body_params and current properties as the replicated body path.
-	add_child(_arithmetic)
-	_arithmetic.mana_params = ManaParams.new()
 
 
 func _ready() -> void:
@@ -103,8 +123,6 @@ func percent() -> float:
 
 
 func _sync_arithmetic() -> void:
-	_arithmetic.mana_params.max_mana = body_params.max_body
-	_arithmetic.mana_params.out_of_combat_regen_per_second = (
-		body_params.out_of_combat_regen_per_second
-	)
+	_arithmetic.maximum = body_params.max_body
+	_arithmetic.regen_per_second = body_params.out_of_combat_regen_per_second
 	_arithmetic.current = current
