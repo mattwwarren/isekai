@@ -357,7 +357,7 @@ def resolve_round(
             after = _spend(state, arena, verb)
             after = _apply_verb(after, arena, roll, verb=verb)
         else:
-            after, woozy = _attempt_red(state, arena, roll, verb=verb, cost=cost, pool=short)
+            after, woozy = _attempt_red(state, arena, roll, verb=verb, pool=short)
     attack_arena = _woozy_arena(arena) if woozy else arena
     return _apply_attack(after, attack_arena, roll, verb=verb, telegraphed=telegraphed)
 
@@ -610,7 +610,6 @@ def _attempt_red(
     roll: Roll,
     *,
     verb: Verb,
-    cost: float,
     pool: RedPool = RedPool.BODY,
 ) -> tuple[RoundState, bool]:
     """A verb attempted past an empty pool (D-RED): succeeds or fails on a seeded roll, at rising
@@ -636,7 +635,7 @@ def _attempt_red(
 
     effective_arena = _woozy_arena(arena) if woozy else arena
     if roll() < chance:
-        after = _resolve_red_success(state, effective_arena, roll, verb=verb, cost=cost)
+        after = _resolve_red_success(state, effective_arena, roll, verb=verb)
     else:
         after = _resolve_red_failure(state, roll, pool)
 
@@ -649,18 +648,17 @@ def _resolve_red_success(
     roll: Roll,
     *,
     verb: Verb,
-    cost: float,
 ) -> RoundState:
-    """A red attempt that beat its odds: the cost joins the body's deficit, the skill's pour joins
-    mana's, each floored at one full pool below empty (RFC 0015 A1), and the verb resolves, at a
-    power bonus or a rare backfire if dark energy surges (D-EXHAUST). The two are exclusive -- one
+    """A red attempt that beat its odds: the verb's cost joins the body's deficit, the skill's pour
+    joins mana's, each floored at one full pool below empty (RFC 0015 A1), and the verb resolves, at
+    a power bonus or a rare backfire if dark energy surges (D-EXHAUST). The two are exclusive -- one
     sub-roll decides between them, never both. ``arena`` already carries this round's woozy
-    adjustment, if any -- its pool maxima are unaffected by that, so the ceilings below still read
-    correctly off it.
+    adjustment, if any -- its verb costs and pool maxima are unaffected by that, so the cost and the
+    ceilings below still read correctly off it.
     """
     after = replace(
         state,
-        body=max(state.body - cost, -arena.stats[stats.BODY_MAX]),
+        body=max(state.body - arena.stats.get(stats.verb_cost_key(verb), 0.0), -arena.stats[stats.BODY_MAX]),
         mana=max(state.mana - arena.skill_mana_cost, -arena.stats[stats.MANA_MAX]),
     )
     power_scale = 1.0

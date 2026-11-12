@@ -628,10 +628,9 @@ def test_golden_red_attempt_pins_the_roll_order_on_failure() -> None:
     # A 60-point body deficit is 40% of the 150 pool (RFC 0015 A1): the same 0.68 the twin's
     # 40-point mana deficit read before the pools split, so the draws are unchanged.
     start = state(body=-60.0, exhaustion=90.0)
-    cost = ARENA.stats["verb.observe.cost"]
 
     after, woozy = fight._attempt_red(
-        start, ARENA, sequence(0.05, 0.05, 0.55, 0.05), verb=Verb.OBSERVE, cost=cost, pool=RedPool.BODY
+        start, ARENA, sequence(0.05, 0.05, 0.55, 0.05), verb=Verb.OBSERVE, pool=RedPool.BODY
     )
 
     assert woozy is True
@@ -652,7 +651,7 @@ def test_golden_red_attempt_pins_the_roll_order_on_success() -> None:
     cost = ARENA.stats["verb.strike.cost"]
 
     after, woozy = fight._attempt_red(
-        start, ARENA, sequence(0.05, 0.05, 0.05, 0.05, 0.99, 0.0), verb=Verb.STRIKE, cost=cost, pool=RedPool.BODY
+        start, ARENA, sequence(0.05, 0.05, 0.05, 0.05, 0.99, 0.0), verb=Verb.STRIKE, pool=RedPool.BODY
     )
 
     assert woozy is True
@@ -678,7 +677,6 @@ def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swa
     discriminating_draw = 0.55
 
     start = state(body=-60.0, exhaustion=50.0)
-    cost = ARENA.stats["verb.observe.cost"]
 
     # Proved here rather than only asserted in the comment above: a swap that left the
     # outcome unchanged either way would make this test pass for the wrong reason.
@@ -696,7 +694,6 @@ def test_golden_red_attempt_pins_the_roll_order_against_a_woozy_steeper_odds_swa
         ARENA,
         sequence(woozy_draw, steeper_odds_draw, discriminating_draw),
         verb=Verb.OBSERVE,
-        cost=cost,
         pool=RedPool.BODY,
     )
 
@@ -1090,9 +1087,7 @@ class TestTwoPools:
         # The two pools disagree, and the draw tells them apart: it beats the body's odds only.
         assert mana_chance < draw < body_chance
 
-        after, woozy = fight._attempt_red(
-            start, ARENA, always(draw), verb=Verb.OBSERVE, cost=ARENA.stats["verb.observe.cost"], pool=RedPool.BODY
-        )
+        after, woozy = fight._attempt_red(start, ARENA, always(draw), verb=Verb.OBSERVE, pool=RedPool.BODY)
 
         assert woozy is False
         assert after.observed is True
