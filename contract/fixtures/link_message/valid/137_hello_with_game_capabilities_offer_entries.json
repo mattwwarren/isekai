@@ -1,5 +1,5 @@
 {
-  "_reason": "Game to oracle (RFC 0015 S4): the hello the game will send once B6 (#985) renders the entries, advertising shape_effect, mined_motif, skill_proficiency, grant_report and offer_entries; the game does not send it yet (#1004); 76_hello_with_game_capabilities_grant_report.json is the same frame before offer_entries",
+  "_reason": "Game to oracle (RFC 0015 S4): the hello the game sends (B6 #985 renders the entries; re-advertised by #1015), advertising shape_effect, mined_motif, skill_proficiency, grant_report and offer_entries; 76_hello_with_game_capabilities_grant_report.json is the same frame before offer_entries",
   "type": "hello",
   "seq": 1,
   "payload": {

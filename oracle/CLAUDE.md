@@ -370,9 +370,9 @@ composite `"elder+younger"` in `skill_id`) and recomputes `exhausted` through
 entries=OfferEntries(...))`: `_collect` always lists up to three held skills at
 or above `skill_progress.EVOLVE_USAGE_GATE` (25.0), strongest first. Emission
 has no setting. The capability filter is what withholds it from a game that has
-not declared `offer_entries`, and ticket #1004 keeps the game from declaring it
-until B6. An `evolve_id` pick reaches `resolve_offer_choice` as `skill_id=None`
-with an `EntryPick`; it is vetted (read-only), claimed against the entries
+not declared `offer_entries`; the game declares it from B6 and #1015. An
+`evolve_id` pick reaches `resolve_offer_choice` as `skill_id=None` with an
+`EntryPick`; it is vetted (read-only), claimed against the entries
 issued on that offer, then the candidates are retired and the successor is
 queued through the passive route's own `evolved_at` claim: the child is
 granted, the parent kept. The issued record is a bounded in-process map in
