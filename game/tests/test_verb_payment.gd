@@ -63,8 +63,7 @@ func _infused(effective: VerbSpec) -> void:
 
 
 func _set_pools(body: float, mana: float) -> void:
-	_player.body_component.current = body
-	_player.mana_component.current = mana
+	TestSupport.set_pools(_player, body, mana)
 
 
 ## The 4-tuple (B, I, Fp, Fi) of the routing rule for `effective`, read through the

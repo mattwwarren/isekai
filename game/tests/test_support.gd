@@ -597,6 +597,12 @@ static func make_exhaustion_component() -> ExhaustionComponent:
 	return component
 
 
+## Sets `actor`'s body and mana pools (RFC 0015 B3 suites), so each does not carry a copy.
+static func set_pools(actor: Actor, body: float, mana: float) -> void:
+	actor.body_component.current = body
+	actor.mana_component.current = mana
+
+
 ## Drops `actor` a full pool into the red and seeds the run so its next red roll
 ## is a known failure. Returns false when no seed in range produced one, which a
 ## caller should assert on rather than ignore.

@@ -19,6 +19,13 @@ const PER_LINE := 4
 ## Three held types at most, so three lines; enough for every social verb of each.
 const LINES := 3
 const MAX_BUTTONS := PER_LINE * LINES
+## The affordability hint (RFC 0015 B3, #1012): an infused row whose mana cannot cover
+## the infusion may roll red. It stays pressable. The copy names no pool, because a
+## body-short press rolls against body and that case is not hinted.
+const HINT_MARK := " !"
+const HINT_TOOLTIP := "not enough mana to infuse: this press may roll red"
+const HINT_COLOR := BreakStatus.STATUS_COLOR
+const HINT_COLOR_SLOTS := ["font_color", "font_hover_color", "font_focus_color"]
 
 var _flow: HFlowContainer
 var _buttons: Dictionary
@@ -27,6 +34,11 @@ var _shown := ""
 ## The buttons this region put in the shared map, by key, so a rebuild removes
 ## exactly its own and never a sibling's.
 var _owned: Dictionary = {}
+## key -> [verb, damage_type], so a hint refresh can rebuild a row's label.
+var _rows: Dictionary = {}
+## key -> whether the hint is applied now. Applied only on a change, so the theme is
+## not re-notified on every refresh.
+var _hinted: Dictionary = {}
 
 
 ## `flow` is the container the buttons join, `buttons` the panel's shared key-to-button
@@ -67,7 +79,27 @@ func _add(verb: String, damage_type: String) -> void:
 	button.pressed.connect(_choose.bind(verb, damage_type))
 	_buttons[key] = button
 	_owned[key] = button
+	_rows[key] = [verb, damage_type]
 	_flow.add_child(button)
+
+
+## Applies the mana hint to every owned row. Runs on every panel refresh, since mana
+## moves without any change of held types or Talk, which `sync` alone would not see.
+func refresh_hints(player: PlayerActor) -> void:
+	for key: String in _rows:
+		var row: Array = _rows[key]
+		var short := player != null and InfusionRequest.short_on_mana(player, row[0])
+		if _hinted.get(key, false) == short:
+			continue
+		_hinted[key] = short
+		var button: Button = _owned[key]
+		button.text = Infusion.label(row[0], row[1]) + (HINT_MARK if short else "")
+		button.tooltip_text = HINT_TOOLTIP if short else ""
+		for slot: String in HINT_COLOR_SLOTS:
+			if short:
+				button.add_theme_color_override(slot, HINT_COLOR)
+			else:
+				button.remove_theme_color_override(slot)
 
 
 ## Drops every button this region owns: out of the shared map and off the container
@@ -79,3 +111,5 @@ func _clear() -> void:
 		_flow.remove_child(button)
 		button.queue_free()
 	_owned.clear()
+	_rows.clear()
+	_hinted.clear()

@@ -88,6 +88,7 @@ const BUTTON_LABELS := {
 	"call_out": "call out",
 	"let_go": "let go",
 	ANSWER_ACTION: "answer",
+	TouchInfusion.ACTION: "infuse",
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
 ## The downed payer row's fixed labels; a skill entry is labelled by its name,
@@ -133,6 +134,8 @@ var _modal_was_active := false
 var _safe_insets := Vector4.ZERO
 var _touch_surface_enabled := false
 var _combat_controls_active := false
+## The armed infused type for the next strike or social press (RFC 0015 B3, #1012).
+var _infusion := InfusionSelector.new()
 
 
 ## The desktop override is deliberately a user argument, not an editor or
@@ -275,6 +278,8 @@ func visible_button_actions() -> Array[String]:
 		actions.assign(COMBAT_BUTTON_ACTIONS)
 		if _answer_target() != null:
 			actions.append(ANSWER_ACTION)
+		if player != null and not Infusion.held_types(player.actor_id).is_empty():
+			actions.append(TouchInfusion.ACTION)
 		return actions
 	return button_actions()
 
@@ -661,8 +666,8 @@ func _press_button(index: int, action: String) -> void:
 	if DOWNED_BUTTON_ACTIONS.has(action):
 		_submit_downed_action(action)
 		return
-	if action == ANSWER_ACTION:
-		_submit_answer_call_out()
+	if action == ANSWER_ACTION or action == TouchInfusion.ACTION:
+		_press_answer_or_infuse(action)
 		return
 	if action == "social_menu" and _is_turn_based_combat():
 		_social_menu_open = not _social_menu_open
@@ -691,11 +696,22 @@ func _press_button(index: int, action: String) -> void:
 	queue_redraw()
 
 
+## The answer button stands up the called-out ally; the infuse circle cycles the armed type
+## under the same turn guard as a turn action (so a press that cannot act cycles nothing).
+func _press_answer_or_infuse(action: String) -> void:
+	if action == ANSWER_ACTION:
+		_submit_answer_call_out()
+		return
+	if _can_choose_turn_action():
+		_set_turn_feedback(TouchInfusion.cycle(_infusion, player))
+	queue_redraw()
+
+
 func _press_social_button(index: int, action: String) -> void:
 	_social_touches[index] = action
 	if _can_choose_turn_action() and player != null:
 		_set_turn_feedback(action.to_upper())
-		player.request_battle_action(action)
+		InfusionRequest.press_armed(player, action, _infusion)
 		_social_menu_open = false
 	queue_redraw()
 
@@ -712,7 +728,7 @@ func _submit_turn_action(action: String) -> void:
 		player.last_dodge_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 	_social_menu_open = false
 	_set_turn_feedback(String(BUTTON_LABELS.get(action, action)).to_upper())
-	player.request_battle_action(action)
+	InfusionRequest.press_armed(player, action, _infusion)
 	queue_redraw()
 
 
@@ -850,6 +866,7 @@ func reset_inputs() -> void:
 	_keep.reset()
 	_turn_feedback = ""
 	_turn_feedback_until_ms = 0
+	_infusion.clear()
 	_aim_pointers.clear()
 	_aim_pointer_index = -1
 	queue_redraw()
@@ -870,6 +887,7 @@ func _draw() -> void:
 
 	var buttons_enabled := not combat or _can_choose_turn_action()
 	var downed := _is_downed()
+	var armed := TouchInfusion.armed(_infusion, player)
 	for action: String in visible_button_actions():
 		var button := button_center(action)
 		var color := BUTTON_ACTIVE_COLOR if _button_is_active(action) else BUTTON_COLOR
@@ -877,7 +895,13 @@ func _draw() -> void:
 			color.a = 0.38
 		draw_circle(button, BUTTON_RADIUS_PX, color)
 		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
-		_draw_label(font, button, String(BUTTON_LABELS[action]))
+		TouchInfusion.draw_label(
+			font,
+			button,
+			String(BUTTON_LABELS[action]),
+			TouchInfusion.tag(armed, action),
+			_draw_label
+		)
 	if _social_menu_open:
 		for action: String in SOCIAL_ACTIONS:
 			var button := social_button_center(action)
@@ -888,7 +912,9 @@ func _draw() -> void:
 				color.a = 0.38
 			draw_circle(button, BUTTON_RADIUS_PX, color)
 			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
-			_draw_label(font, button, action)
+			TouchInfusion.draw_label(
+				font, button, action, TouchInfusion.tag(armed, action), _draw_label
+			)
 	var chosen := _downed_source_entry()
 	for entry: Dictionary in _downed_source_actions():
 		var button := downed_source_button_center(entry)
