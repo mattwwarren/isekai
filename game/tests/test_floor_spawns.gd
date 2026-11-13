@@ -663,6 +663,97 @@ func test_the_local_generators_floor_five_carries_a_named_bravest_that_validates
 	assert_array(ContractLoader.validate("floor", doc)).is_empty()
 
 
+## Floor 9 of the 2026-11-12 playtest stood its one persona on the stairs down: a
+## lone body in a room other than the entry spawns at the room's centre, and the
+## stairs stand there too. The checkpoint has the same shape. A spawn keeps every
+## trigger's tile clear.
+func test_a_lone_neutral_spawn_never_stands_on_the_stairs_or_the_checkpoint() -> void:
+	for trigger_key: String in ["stairs_room", "checkpoint"]:
+		var doc := _fixture("01_basic.json")
+		var spawn := _entry_neutral_spawn()
+		spawn["room"] = doc[trigger_key]
+		doc["spawns"].append(spawn)
+		_arena.build_floor(doc)
+		await get_tree().process_frame
+		assert_object(_first_npc()).is_not_null()
+		_assert_no_body_on_a_trigger()
+
+
+## Guard over the offline generator, which can put a persona in the stairs or
+## checkpoint room the same way the oracle's roster can.
+func test_local_floors_never_stand_a_body_on_a_trigger() -> void:
+	for floor: int in [0, 1, 3, 4, 6, 7, 9, 15]:
+		_arena.build_floor(LocalFloorGenerator.build("world-1", floor, 4242))
+		await get_tree().process_frame
+		_assert_no_body_on_a_trigger()
+
+
+## A warp lands on its checkpoint, but never on a body standing there. Two bodies
+## put down on one point cannot step apart: a turn step is one
+## `move_and_collide`, and from a coincident overlap it moves nothing.
+func test_a_warp_onto_an_occupied_checkpoint_lands_a_tile_clear_of_the_body() -> void:
+	_arena.build_floor(_fixture("01_basic.json"))
+	var checkpoint := _arena.find_child("Checkpoint", true, false) as Checkpoint
+	var hostiles := _enemies_in_room({}, HOSTILE_ROOM_ID)
+	assert_object(checkpoint).is_not_null()
+	assert_int(hostiles.size()).is_equal(1)
+	if checkpoint == null or hostiles.is_empty():
+		return
+	var standing: EnemySquare = hostiles[0]
+	standing.global_position = checkpoint.global_position
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:warp")
+	var key := FloorState.checkpoint_key(_arena.floor_index, checkpoint.room_id)
+
+	assert_bool(_arena.floor_transitions.place_at_checkpoint(player, key)).is_true()
+
+	assert_float(player.global_position.distance_to(standing.global_position)).is_greater_equal(
+		Arena.TILE_PX
+	)
+
+
+func test_a_warp_onto_a_clear_checkpoint_lands_on_it() -> void:
+	_arena.build_floor(_fixture("01_basic.json"))
+	var checkpoint := _arena.find_child("Checkpoint", true, false) as Checkpoint
+	assert_object(checkpoint).is_not_null()
+	if checkpoint == null:
+		return
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:warp")
+	var key := FloorState.checkpoint_key(_arena.floor_index, checkpoint.room_id)
+
+	assert_bool(_arena.floor_transitions.place_at_checkpoint(player, key)).is_true()
+
+	assert_vector(player.global_position).is_equal_approx(
+		checkpoint.global_position, Vector2.ONE * 0.001
+	)
+
+
+## Every non-player body stands at least a tile from every trigger on the floor.
+## The boss is the one body placed on a trigger by design (its room's centre is
+## the stairs room's on a boss floor), so it is left out.
+func _assert_no_body_on_a_trigger() -> void:
+	var triggers: Array[Node2D] = []
+	for trigger_name: String in ["Stairs", "Checkpoint", "StairsUp"]:
+		var trigger := _arena.floor_state.floor_root.get_node_or_null(trigger_name) as Node2D
+		if trigger != null:
+			triggers.append(trigger)
+	assert_int(triggers.size()).is_greater_equal(2)
+	for child in _arena.actors.get_children():
+		if child is PlayerActor or not child is Actor:
+			continue
+		var body := child as Actor
+		if body.actor_id == FloorSpawner.BOSS_ACTOR_ID:
+			continue
+		for trigger in triggers:
+			var apart := body.global_position.distance_to(trigger.global_position)
+			(
+				assert_float(apart)
+				. override_failure_message(
+					"%s stands %s px from %s" % [body.actor_id, apart, trigger.name]
+				)
+				. is_greater_equal(Arena.TILE_PX)
+			)
+
+
 func _fixture(file_name: String) -> Dictionary:
 	var path := "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
 	var doc := TestSupport.make_floor_doc(path)

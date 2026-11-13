@@ -303,10 +303,17 @@ func test_two_simultaneous_cross_floor_warps_both_land_on_the_checkpoint() -> vo
 		. override_failure_message("the first player to warp was left at the entry room")
 		. is_equal_approx(checkpoint.global_position, Vector2.ONE)
 	)
+	# The second lands beside the first rather than on it: two bodies put down on
+	# one point cannot step apart (`FloorSpawner.landing_position`).
 	(
-		assert_vector(other.global_position)
+		assert_float(other.global_position.distance_to(checkpoint.global_position))
 		. override_failure_message("the second player to warp was left at the entry room")
-		. is_equal_approx(checkpoint.global_position, Vector2.ONE)
+		. is_less_equal(Arena.TILE_PX * 2.0)
+	)
+	(
+		assert_float(other.global_position.distance_to(_player.global_position))
+		. override_failure_message("the two warps landed on each other")
+		. is_greater_equal(Arena.TILE_PX)
 	)
 	await _retire_floors()
 

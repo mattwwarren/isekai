@@ -156,7 +156,9 @@ func place_at_checkpoint(player: PlayerActor, key: String) -> bool:
 		return false
 	if FloorState.checkpoint_key(arena.floor_index, checkpoint.room_id) != key:
 		return false
-	player.global_position = checkpoint.global_position
+	player.global_position = arena.floor_spawner.landing_position(
+		checkpoint.global_position, checkpoint.room_id, player
+	)
 	return true
 
 
@@ -167,7 +169,11 @@ func _place_at_stairs_down(player: PlayerActor) -> bool:
 	var stairs := arena.floor_state.floor_root.get_node_or_null("Stairs") as Stairs
 	if stairs == null:
 		return false
-	player.global_position = stairs.global_position + TRIGGER_STANDOFF_PX
+	player.global_position = arena.floor_spawner.landing_position(
+		stairs.global_position + TRIGGER_STANDOFF_PX,
+		String(arena.floor_state.floor_doc.get("stairs_room", "")),
+		player
+	)
 	return true
 
 
