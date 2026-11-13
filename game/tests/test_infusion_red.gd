@@ -50,8 +50,7 @@ func _strike_at_target() -> Dictionary:
 
 
 func _set_pools(body: float, mana: float) -> void:
-	_player.body_component.current = body
-	_player.mana_component.current = mana
+	TestSupport.set_pools(_player, body, mana)
 
 
 ## A D-VERBMOD offset that lowers the strike's effective cost from 15 to 3, while the

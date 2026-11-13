@@ -204,3 +204,42 @@ func _child(overrides: Dictionary) -> Dictionary:
 
 func _step(from: float, to: float) -> Array[String]:
 	return SkillReadout.notices_between([_tide(from)], [_tide(to)], {PARENT: true})
+
+
+## RFC 0015 B6: a fused child's lineage ends in both parents, and both are gone
+## from `after`. It reads as the pair fused, never as the younger parent evolving.
+func test_a_fused_child_reads_as_a_fusion_of_both_parents() -> void:
+	var tide := TestSupport.make_skill({"id": "skill:tide-step", "name": "Tide Step"})
+	var answer := TestSupport.make_skill({"id": "skill:answering-cut", "name": "Answering Cut"})
+	var undertow := (
+		TestSupport
+		. make_skill(
+			{
+				"id": "skill:undertow",
+				"name": "Undertow",
+				"lineage": ["skill:wave-sense", "skill:tide-step", "skill:answering-cut"],
+			}
+		)
+	)
+	var lines := SkillReadout.notices_between(
+		[tide, answer], [undertow], {"skill:tide-step": true, "skill:answering-cut": true}
+	)
+	assert_array(lines).is_equal(["Tide Step and Answering Cut fused into Undertow"])
+
+
+## The evolve notice is unchanged when only the last parent is in play: a parent
+## that is still held after the grant is an evolution, not a fusion.
+func test_an_evolution_still_reads_as_evolved_into() -> void:
+	var tide := TestSupport.make_skill({"id": "skill:tide-step", "name": "Tide Step"})
+	var riptide := (
+		TestSupport
+		. make_skill(
+			{
+				"id": "skill:riptide",
+				"name": "Riptide",
+				"lineage": ["skill:tide-step"],
+			}
+		)
+	)
+	var lines := SkillReadout.notices_between([tide], [tide, riptide], {"skill:tide-step": true})
+	assert_array(lines).is_equal(["Tide Step evolved into Riptide"])

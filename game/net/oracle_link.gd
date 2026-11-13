@@ -25,7 +25,11 @@ signal refresh_requested(floor: int)
 ## here rather than read off the frame: an `offer` carries only its `offer_id`
 ## (`contract/schema/link_message.json`), so this node's own correlation table is
 ## the only thing that can name the player it belongs to.
-signal offer_received(offer_id: String, actor_id: String, candidates: Array, exhausted: bool)
+## `entries` (RFC 0015 B6) holds the `evolve` and `fuse` keys only when the
+## oracle sent them; empty otherwise.
+signal offer_received(
+	offer_id: String, actor_id: String, candidates: Array, exhausted: bool, entries: Dictionary
+)
 
 ## The credit engine has grown one body's pools (D-VITALS, RFC 0004 B2). Emitted
 ## rather than applied here for `refresh_requested`'s reason: this node owns the
@@ -298,14 +302,17 @@ func request_offer(actor_id: String, level: int, prefetch: bool) -> String:
 
 
 ## Names the candidate the player took. The correlation ends here: an offer with
-## a stated outcome has nothing left to arrive for.
-func send_offer_choice(offer_id: String, skill_id: String) -> void:
+## a stated outcome has nothing left to arrive for. A non-empty `entry` (RFC 0015
+## B6: `evolve_id` or `fuse_ids`, from `LevelUpEntries.choice_frame`) names the
+## entry pick instead of a candidate; it replaces `skill_id` and `declined`.
+func send_offer_choice(offer_id: String, skill_id: String, entry := {}) -> void:
 	if _buffer == null:
 		return
-	_buffer.enqueue(
-		ContractLinkChecks.TYPE_OFFER_CHOICE,
-		{"offer_id": offer_id, "skill_id": skill_id, "declined": false}
-	)
+	var payload := {"offer_id": offer_id, "skill_id": skill_id, "declined": false}
+	if not entry.is_empty():
+		payload = {"offer_id": offer_id}
+		payload.merge(entry)
+	_buffer.enqueue(ContractLinkChecks.TYPE_OFFER_CHOICE, payload)
 	_forget_offer(offer_id)
 
 
@@ -480,7 +487,9 @@ func receive_frame(frame: Variant) -> void:
 					payload[ContractLinkChecks.GRANT_MOTIF_FIELD]
 				)
 			var actor := str(payload["actor"])
-			SkillLedger.apply_grant(actor, payload["skill"])
+			SkillLedger.apply_grant(
+				actor, payload["skill"], payload.get(ContractLinkChecks.GRANT_RETIRES_FIELD, [])
+			)
 			# Read after the call, never off its return: `apply_grant` returns
 			# false for an already-held skill too, which is an applied resend.
 			var held := SkillLedger.has_skill_for(actor, str(payload["skill"]["id"]))
@@ -586,6 +595,10 @@ func _emit_offer(payload: Dictionary) -> void:
 		return
 	# The answer supersedes where the offer stood.
 	_offer_states.erase(offer_id)
+	var entries := {}
+	for key: String in [ContractLinkChecks.OFFER_EVOLVE_FIELD, ContractLinkChecks.OFFER_FUSE_FIELD]:
+		if payload.has(key):
+			entries[key] = payload[key]
 	(
 		offer_received
 		. emit(
@@ -593,6 +606,7 @@ func _emit_offer(payload: Dictionary) -> void:
 			String(_offer_actors[offer_id]),
 			payload["candidates"],
 			bool(payload["exhausted"]),
+			entries,
 		)
 	)
 

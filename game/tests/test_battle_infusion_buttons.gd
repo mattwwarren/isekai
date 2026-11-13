@@ -126,3 +126,78 @@ func test_the_frame_keeps_one_size_and_its_rows_survive_a_type_change() -> void:
 	assert_vector(_menu._panel.size).is_equal_approx(size_before, Vector2.ONE * 0.001)
 	assert_int(_menu._main_row.get_child_count()).is_equal(rows_before)
 	assert_object(_menu._status).is_not_null()
+
+
+## Grants one shape-effect skill per damage type, for the width sweep.
+func _grant_all(types: Array) -> void:
+	for damage_type: String in types:
+		TestSupport.grant_to(
+			_player,
+			[TestSupport.make_shape_effect({"damage_type": damage_type})],
+			"skill:%s" % damage_type
+		)
+
+
+func test_a_short_mana_row_is_hinted_and_a_full_one_is_not() -> void:
+	TestSupport.set_pools(_player, 150.0, 5.0)
+	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()], "skill:heat")
+	_show()
+	var hinted := _button_text("strike+heat")
+	assert_str(hinted).ends_with(BattleInfusionButtons.HINT_MARK)
+	var button := _menu._buttons.get("strike+heat") as Button
+	assert_str(button.tooltip_text).is_equal(BattleInfusionButtons.HINT_TOOLTIP)
+	assert_object(button.get_theme_color("font_color")).is_equal(BreakStatus.STATUS_COLOR)
+	TestSupport.set_pools(_player, 150.0, 100.0)
+	_show()
+	assert_str(_button_text("strike+heat")).is_equal("strike + heat")
+	assert_str((_menu._buttons.get("strike+heat") as Button).tooltip_text).is_empty()
+
+
+## Mana-only: a body-short press whose mana covers the infusion is not hinted, yet the
+## authority still rolls red against body (the case the hint does not cover).
+func test_a_short_body_with_covering_mana_is_not_hinted() -> void:
+	TestSupport.set_pools(_player, 10.0, 40.0)
+	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()], "skill:heat")
+	_show()
+	assert_str(_button_text("strike+heat")).is_equal("strike + heat")
+
+
+func test_plain_rows_are_never_hinted() -> void:
+	TestSupport.set_pools(_player, 150.0, 0.0)
+	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()], "skill:heat")
+	_show()
+	var plain := str(_menu._buttons["strike"].text)
+	assert_bool(plain.contains(BattleInfusionButtons.HINT_MARK)).is_false()
+
+
+func test_a_hinted_row_still_presses() -> void:
+	TestSupport.set_pools(_player, 150.0, 5.0)
+	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()], "skill:heat")
+	_show()
+	var button := _menu._buttons.get("strike+heat") as Button
+	assert_bool(button.disabled).is_false()
+	_menu._choose_infused("strike", "heat")
+	assert_bool(EventSink.events().size() >= 1).is_true()
+
+
+## Width: every engine-accepted type hinted, four still fit one 844 px line.
+func test_four_hinted_buttons_fit_one_line() -> void:
+	var types: Array = []
+	for damage_type: String in ContractLoader.damage_types():
+		if not Attack.engine_type(damage_type).is_empty():
+			types.append(damage_type)
+	TestSupport.set_pools(_player, 150.0, 0.0)
+	_grant_all(types)
+	_show()
+	for key: String in _infused_keys():
+		var button := _menu._buttons[key] as Button
+		assert_float(button.get_minimum_size().x).is_less_equal(
+			BattleInfusionButtons.BUTTON_WIDTH_PX
+		)
+	var per_line := BattleInfusionButtons.PER_LINE
+	var line_width := per_line * BattleInfusionButtons.BUTTON_WIDTH_PX + (per_line - 1) * 8.0
+	assert_float(line_width).is_less_equal(BattleActionMenu.PANEL_SIZE.x - 36.0)
+	(
+		assert_float((per_line + 1) * BattleInfusionButtons.BUTTON_WIDTH_PX + per_line * 8.0)
+		. is_greater(BattleActionMenu.PANEL_SIZE.x - 36.0)
+	)

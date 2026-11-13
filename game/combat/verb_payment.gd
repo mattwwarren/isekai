@@ -61,7 +61,7 @@ static func begin(
 	var damage_type := Infusion.chosen_type(actor, verb, aim)
 	if not damage_type.is_empty():
 		plan.type = damage_type
-		plan.infusion_mana = maxf(0.0, INFUSION_MANA_SHARE * spec.cost)
+		plan.infusion_mana = infusion_mana(spec)
 	plan.full_cost = float(
 		effective.get_meta(VerbMomentumComponent.UNDISCOUNTED_COST_META, effective.cost)
 	)
@@ -69,6 +69,19 @@ static func begin(
 	if verb == VerbParams.STRIKE and not damage_type.is_empty():
 		return damage_type
 	return strike_type
+
+
+## The mana an infusion of `spec` costs. `begin` (the authority) and the affordability
+## hint (the client) both read it, so there is one cost source.
+static func infusion_mana(spec: VerbSpec) -> float:
+	return maxf(0.0, INFUSION_MANA_SHARE * spec.cost)
+
+
+## Whether an infused press of `spec` is short in mana now: the infusion costs something
+## and the actor's mana cannot cover it. A pure read.
+static func infusion_short(actor: Actor, spec: VerbSpec) -> bool:
+	var infusion := infusion_mana(spec)
+	return infusion > 0.0 and not actor.mana_component.can_spend(infusion)
 
 
 ## The markup a fallback pays over the body price, from the actor's own pools.

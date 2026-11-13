@@ -31,6 +31,9 @@ const STEP_NOTICE := "%s reached %d%%"
 const EVOLVE_READY_NOTICE := "%s reached %d%% and can now evolve"
 ## The parent's name, then the child's: "Tide Step evolved into Riptide".
 const EVOLVED_NOTICE := "%s evolved into %s"
+## RFC 0015 B6: the elder parent's name, the younger's, then the fused child's.
+## A fuse retires both parents, so this reads the pair, not one parent.
+const FUSED_NOTICE := "%s and %s fused into %s"
 ## The skill's name, then its `EffectsSummary.summarize_skill` line.
 const FIRE_LINE := "%s: %s"
 ## A row's effects text when the summary reads nothing.
@@ -104,6 +107,9 @@ static func step_of(displayed_percent: int) -> int:
 ##   "can now evolve" unless a skill in `before` already evolved from it.
 ## - A new skill whose `lineage` ends in an id held in `before` and settled is
 ##   that parent's evolution. Any other new skill gets nothing.
+## - A new skill whose last two `lineage` ids were both held and settled in
+##   `before`, and neither is held in `after`, is a fusion of that pair (the
+##   grant retired them). It reads as `FUSED_NOTICE`, not as an evolution.
 ##
 ## Step lines first, then evolutions, each in ledger order.
 static func notices_between(before: Array, after: Array, settled: Dictionary) -> Array[String]:
@@ -113,6 +119,12 @@ static func notices_between(before: Array, after: Array, settled: Dictionary) ->
 		var skill_id := str(skill["id"])
 		var previous := find_skill(before, skill_id)
 		if previous.is_empty():
+			var fused := _fused_parents(skill, before, after, settled)
+			if not fused.is_empty():
+				evolutions.append(
+					FUSED_NOTICE % [fused[0]["name"], fused[1]["name"], skill["name"]]
+				)
+				continue
 			var parent := _held_parent(skill, before)
 			if not parent.is_empty() and settled.has(str(parent["id"])):
 				evolutions.append(EVOLVED_NOTICE % [parent["name"], skill["name"]])
@@ -140,6 +152,28 @@ static func _parent_id(skill: Dictionary) -> String:
 	if not lineage is Array or (lineage as Array).is_empty():
 		return ""
 	return str((lineage as Array).back())
+
+
+## The two parents `skill` fused from, elder then younger, when both were held
+## and settled in `before` and both are gone from `after`; `[]` otherwise.
+static func _fused_parents(
+	skill: Dictionary, before: Array, after: Array, settled: Dictionary
+) -> Array:
+	var lineage: Variant = skill.get("lineage", [])
+	if not lineage is Array or (lineage as Array).size() < 2:
+		return []
+	var ids: Array = lineage
+	var pair: Array = []
+	for parent_id: String in [str(ids[ids.size() - 2]), str(ids.back())]:
+		var held := find_skill(before, parent_id)
+		if (
+			held.is_empty()
+			or not settled.has(parent_id)
+			or not find_skill(after, parent_id).is_empty()
+		):
+			return []
+		pair.append(held)
+	return pair
 
 
 ## The parent `skill` evolved from, when it is held in `before`; `{}` otherwise.

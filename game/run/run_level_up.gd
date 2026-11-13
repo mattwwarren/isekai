@@ -81,6 +81,14 @@ const GRANT_TIMEOUT_MS := 20_000
 const REASON_LISTENING_DEADLINE := "listening_deadline"
 const REASON_OFFER_EXHAUSTED := "offer_exhausted"
 const REASON_GRANT_TIMEOUT := "grant_timeout"
+## RFC 0015 B6: an offer whose only choices are entries. The bot takes the canned
+## fallback for it, since an entry-only offer is not exhausted and nothing else
+## would ever end its wait.
+const REASON_ENTRIES_ONLY := "entries_only"
+## The `site` a pick guard names in its refusal line, so the line still says
+## which RPC refused. One per pick RPC.
+const SITE_OFFER_CHOICE := "_request_oracle_offer_choice"
+const SITE_ENTRY_CHOICE := "_request_oracle_entry_choice"
 
 # `actor_id -> {offer_id, requested_at_ms, listening_until_ms, listening_opened_ms,
 # late_offer, presented_offer_id, late_grant_skill_id}`. `offer_id` empty means no
@@ -89,16 +97,21 @@ const REASON_GRANT_TIMEOUT := "grant_timeout"
 # `late_offer` is `{offer_id, candidates}` for an answer that arrived
 # too late to show and is being kept for this actor's next level-up (A3);
 # `presented_offer_id` is the offer whose candidates are on screen right now,
-# which is what a pick is checked against. `late_grant_skill_id` is the skill a
-# grant-timeout abandoned (see `_poll_grant_deadline`), kept so a grant that
-# still lands after the timeout is reconciled instead of silently absorbed.
+# which is what a pick is checked against. `presented_entries` (RFC 0015 B6) is
+# `LevelUpEntries.listed` of that same offer, so an entry pick is checked against
+# the entries it was shown with, and `{}` once the offer is cleared.
+# `late_grant_skill_id` is the skill a grant-timeout abandoned (see
+# `_poll_grant_deadline`), kept so a grant that still lands after the timeout is
+# reconciled instead of silently absorbed. `late_grant_entry` is the same record
+# for an entry pick, `{kind, ids}`, matched by lineage since its child is unknown.
 var _offer_state: Dictionary = {}
 # The listening wait and the offer TTL this host runs with. The constants are the
 # defaults; `configure_listening_wait` sets both together (#664).
 var _listening_deadline_ms := LISTENING_DEADLINE_MS
 var _offer_ttl_ms := OFFER_TTL_MS
-# `actor_id -> {skill_id, requested_at_ms}` between sending an `offer_choice`
-# and the grant landing.
+# `actor_id -> {skill_id, entry, requested_at_ms}` between sending an
+# `offer_choice` and the grant landing. `entry` is `{kind, ids}` for an entry pick
+# (`skill_id` is then empty), `{}` otherwise.
 var _awaiting_oracle_grant: Dictionary = {}
 # Wall-clock stamp (D-AUTH) the next listening poll is due at. 0 is due now.
 var _next_offer_poll_ms := 0
@@ -208,7 +221,7 @@ func _poll_grant_deadline(actor_id: String, now: int) -> void:
 	var pending: Dictionary = _awaiting_oracle_grant[actor_id]
 	if now - int(pending.get("requested_at_ms", now)) < GRANT_TIMEOUT_MS:
 		return
-	_mark_grant_abandoned(actor_id, String(pending.get("skill_id", "")))
+	_mark_grant_abandoned(actor_id, String(pending.get("skill_id", "")), pending.get("entry", {}))
 	_awaiting_oracle_grant.erase(actor_id)
 	_clear_presented_offer(actor_id)
 	_fallback_to_canned(actor_id, REASON_GRANT_TIMEOUT)
@@ -218,16 +231,18 @@ func _clear_presented_offer(actor_id: String) -> void:
 	var state: Dictionary = _offer_state.get(actor_id, {})
 	if not state.is_empty():
 		state["presented_offer_id"] = ""
+		state["presented_entries"] = {}
 
 
 ## Keeps the skill a grant-timeout is about to give up on, so a grant that
 ## still lands afterwards is recognized as late rather than absorbed with no
 ## trace (see `_on_skill_granted`).
-func _mark_grant_abandoned(actor_id: String, skill_id: String) -> void:
+func _mark_grant_abandoned(actor_id: String, skill_id: String, entry: Dictionary = {}) -> void:
 	var state: Dictionary = _offer_state.get(actor_id, {})
-	if state.is_empty() or skill_id.is_empty():
+	if state.is_empty() or (skill_id.is_empty() and entry.is_empty()):
 		return
 	state["late_grant_skill_id"] = skill_id
+	state["late_grant_entry"] = entry
 
 
 func _arena() -> Arena:
@@ -385,6 +400,7 @@ func _offer_presentation(actor_id: String, level: int) -> Dictionary:
 		OracleLink.release_offer(late_id)
 		state["late_offer"] = {}
 		state["presented_offer_id"] = late_id
+		state["presented_entries"] = LevelUpEntries.listed(late_offer["candidates"])
 		_offer_state[actor_id] = state
 		return {
 			"mode": LevelUpScreen.Mode.ORACLE,
@@ -402,6 +418,7 @@ func _offer_presentation(actor_id: String, level: int) -> Dictionary:
 		state["requested_at_ms"] = Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
 		state["late_offer"] = {}
 		state["presented_offer_id"] = ""
+		state["presented_entries"] = {}
 	var opened := Time.get_ticks_msec()  # wall-clock: round-trip (D-AUTH)
 	state["listening_opened_ms"] = opened
 	state["listening_until_ms"] = opened + _listening_deadline_ms
@@ -475,6 +492,7 @@ func _fallback_to_canned(actor_id: String, reason: String) -> void:
 	if state.has("listening_opened_ms"):
 		elapsed = now - int(state["listening_opened_ms"])
 		state.erase("listening_opened_ms")
+	_clear_presented_offer(actor_id)
 	print(canned_fallback_log_line(actor_id, reason, elapsed))
 	_rerender_open_menu(
 		actor_id, RunUpgrades.level_up_choices(_run_state()), LevelUpScreen.Mode.CANNED, ""
@@ -602,8 +620,11 @@ func _maybe_prefetch_offer(actor_id: String, level: int) -> void:
 
 
 func _on_offer_received(
-	offer_id: String, actor_id: String, candidates: Array, exhausted: bool
+	offer_id: String, actor_id: String, offered: Array, exhausted: bool, entries: Dictionary
 ) -> void:
+	# The entries join the candidates here, so the menu, the late cache and the
+	# prefetched path all see one list (RFC 0015 B6).
+	var candidates := LevelUpEntries.merge(offered, entries)
 	var state: Dictionary = _offer_state.get(actor_id, {})
 	if String(state.get("offer_id", "")) != offer_id:
 		# Not this peer's offer, or one already abandoned. `OracleLink`'s own
@@ -623,6 +644,7 @@ func _on_offer_received(
 		# The candidates are on screen now; the pick is checked against
 		# `presented_offer_id`, not the wire correlation, so the slot frees here.
 		state["presented_offer_id"] = offer_id
+		state["presented_entries"] = LevelUpEntries.listed(candidates)
 		state.erase("listening_opened_ms")
 		OracleLink.release_offer(offer_id)
 		_rerender_open_menu(actor_id, candidates, LevelUpScreen.Mode.ORACLE, offer_id)
@@ -651,34 +673,73 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority():
 		return
+	if _vetted_pick_player(arena, actor_id, offer_id, SITE_OFFER_CHOICE) == null:
+		return
+	OracleLink.send_offer_choice(offer_id, skill_id)
+	_awaiting_oracle_grant[actor_id] = {
+		"skill_id": skill_id,
+		"entry": {},
+		"requested_at_ms": Time.get_ticks_msec(),  # wall-clock: round-trip (D-AUTH)
+	}
+
+
+## An entry pick (RFC 0015 B6): the evolve or fuse the second pick named. It is
+## checked against the entries this body was shown, `presented_entries`, and not
+## against the candidates. A pick that fails the shape or the listing is dropped
+## with no frame and no state change, and logged by `refusal_line`.
+@rpc("any_peer", "call_local", "reliable")
+func _request_oracle_entry_choice(
+	actor_id: String, offer_id: String, kind: String, ids: Array
+) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	if _vetted_pick_player(arena, actor_id, offer_id, SITE_ENTRY_CHOICE) == null:
+		return
+	var listed: Dictionary = (_offer_state.get(actor_id, {}) as Dictionary).get(
+		"presented_entries", {}
+	)
+	if not LevelUpEntries.well_formed(kind, ids) or not LevelUpEntries.is_listed(listed, kind, ids):
+		print(LevelUpEntries.refusal_line(kind, ids, sender_id))
+		return
+	OracleLink.send_offer_choice(offer_id, "", LevelUpEntries.choice_frame(kind, ids))
+	_awaiting_oracle_grant[actor_id] = {
+		"skill_id": "",
+		"entry": {"kind": kind, "ids": ids.duplicate()},
+		"requested_at_ms": Time.get_ticks_msec(),  # wall-clock: round-trip (D-AUTH)
+	}
+
+
+## The guard both pick RPCs share (D-AUTH): the sender's own body, the id it
+## named, a live body, no grant already awaited, and the offer on screen. Returns
+## the body or `null` on any refusal. Each handler keeps its own authority check
+## as its first statement; `site` names the refusing RPC in the log line.
+func _vetted_pick_player(
+	arena: Arena, actor_id: String, offer_id: String, site: String
+) -> PlayerActor:
 	var sender_id := multiplayer.get_remote_sender_id()
 	var player: PlayerActor = (
 		arena.actor_for_peer(sender_id) if sender_id > 0 else arena.actor_for_id(actor_id)
 		as PlayerActor
 	)
-	if (
-		SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_oracle_offer_choice")
-		or player.is_dead
-		or player.is_game_over
-	):
-		return
+	if SenderGuard.refuses_claim(player, actor_id, sender_id, site):
+		return null
+	if player.is_dead or player.is_game_over:
+		return null
 	# A leg's bound is stamped once (#610): this handler is `any_peer`, so it may
 	# not refresh a grant wait already running, and an empty id names no presented
 	# offer however empty this actor's own bookkeeping happens to be.
 	if offer_id.is_empty() or _awaiting_oracle_grant.has(actor_id):
-		return
+		return null
 	# Defends a stale click: the menu the player clicked must be the one whose
 	# candidates are currently on screen for that actor.
 	if (
 		String((_offer_state.get(actor_id, {}) as Dictionary).get("presented_offer_id", ""))
 		!= offer_id
 	):
-		return
-	OracleLink.send_offer_choice(offer_id, skill_id)
-	_awaiting_oracle_grant[actor_id] = {
-		"skill_id": skill_id,
-		"requested_at_ms": Time.get_ticks_msec(),  # wall-clock: round-trip (D-AUTH)
-	}
+		return null
+	return player
 
 
 ## `skill_granted` fires only on the peer that called `apply_grant`, which is
@@ -696,17 +757,25 @@ func _request_oracle_offer_choice(actor_id: String, offer_id: String, skill_id: 
 func _on_skill_granted(actor_id: String, skill: Dictionary) -> void:
 	var skill_id := String(skill.get("id", ""))
 	var pending: Dictionary = _awaiting_oracle_grant.get(actor_id, {})
-	var is_current_grant := String(pending.get("skill_id", "")) == skill_id
+	# An entry pick's child id is unknown at pick time, so it is matched by lineage.
+	var is_current_grant := (
+		String(pending.get("skill_id", "")) == skill_id
+		or LevelUpEntries.grant_completes(pending.get("entry", {}), skill)
+	)
 	var state: Dictionary = _offer_state.get(actor_id, {})
+	var late_entry: Dictionary = state.get("late_grant_entry", {})
 	var is_late_grant := (
 		not is_current_grant
-		and not skill_id.is_empty()
-		and String(state.get("late_grant_skill_id", "")) == skill_id
+		and (
+			(not skill_id.is_empty() and String(state.get("late_grant_skill_id", "")) == skill_id)
+			or LevelUpEntries.grant_completes(late_entry, skill)
+		)
 	)
 	if not is_current_grant and not is_late_grant:
 		return
 	if is_late_grant:
 		state["late_grant_skill_id"] = ""
+		state["late_grant_entry"] = {}
 	var arena := _arena()
 	if arena == null:
 		return
