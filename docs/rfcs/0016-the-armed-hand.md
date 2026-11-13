@@ -1,6 +1,6 @@
 # RFC 0016 — The armed hand
 
-**Status:** approved — design approved by the operator in an ideate session on 2026-11-12, from that day's floor-9 playtest
+**Status:** filed — milestone [v0.13.0](https://github.com/mattwwarren/isekai/milestone/14) filed, issues #1022–#1031, with #992 pulled in
 
 ## Summary
 
@@ -299,4 +299,16 @@ merged. Both edit `effect_interpreter.gd` and the verb's payment.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Milestone: [v0.13.0 — The armed hand](https://github.com/mattwwarren/isekai/milestone/14)
+
+- Epic I — The armed hand: #1022
+- Epic II — Pricing and pace: #1023
+- S1: #1024
+- T1: #1025
+- A1: #1026
+- B1: #1027
+- B2: #1028
+- B3: #1029
+- E1: #1030
+- C1: #1031
+- Pulled in at the buildout gate: #992 (lands with B2; shares `game/ui/touch_controls.gd`)
