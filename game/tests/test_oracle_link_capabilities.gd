@@ -60,9 +60,9 @@ func test_the_game_hello_says_it_reads_shapes_and_mined_motifs() -> void:
 
 	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	assert_array(hello["payload"]["capabilities"]).is_equal(
-		["shape_effect", "mined_motif", "skill_proficiency", "grant_report"]
+		["shape_effect", "mined_motif", "skill_proficiency", "grant_report", "offer_entries"]
 	)
-	assert_array(hello["payload"]["capabilities"]).not_contains(["offer_entries"])
+	assert_array(hello["payload"]["capabilities"]).contains(["offer_entries"])
 	assert_array(ContractLoader.validate("link_message", hello)).is_empty()
 
 
@@ -76,7 +76,7 @@ func test_every_game_hello_carries_the_capabilities_with_actors_and_run() -> voi
 	assert_array(hellos).has_size(2)
 	for hello: Dictionary in hellos:
 		assert_array(hello["payload"]["capabilities"]).is_equal(
-			["shape_effect", "mined_motif", "skill_proficiency", "grant_report"]
+			["shape_effect", "mined_motif", "skill_proficiency", "grant_report", "offer_entries"]
 		)
 		assert_array(ContractLoader.validate("link_message", hello)).is_empty()
 	assert_array(hellos[0]["payload"]["actors"]).is_equal(["player:1"])
