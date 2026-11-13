@@ -35,6 +35,21 @@ static func grant_skill(
 	suite.assert_bool(SkillLedger.apply_grant(actor_id, skill)).is_true()
 
 
+## A fused child of `elder_id` then `younger_id` (RFC 0015 B6): its lineage is
+## the shared ancestor followed by both parents, elder second-to-last, so the
+## fuse reading holds. Defaults to `skill:undertow` / `Undertow`; `overrides`
+## replaces any field.
+static func fused_child(elder_id: String, younger_id: String, overrides := {}) -> Dictionary:
+	var fields := {
+		"id": "skill:undertow",
+		"name": "Undertow",
+		"lineage": ["skill:wave-sense", elder_id, younger_id],
+	}
+	for key in overrides:
+		fields[key] = overrides[key]
+	return TestSupport.make_skill(fields)
+
+
 ## Puts `player` downed under a roomy ceiling and opens its downed panel at the
 ## 1152x648 floor size, laid out once (#988). The shared form of the private
 ## `_downed_panel` the let-go and keep-touch suites keep their own copies of.
