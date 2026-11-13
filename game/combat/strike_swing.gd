@@ -73,6 +73,7 @@ static func resolve(
 	deal(
 		target, damage, attacker.actor_id, attack.verb, attack.damage_type, multiplier * gap * typed
 	)
+	LiveForms.convert(attacker, spec, target, LiveForms.POOL_HP, damage)
 	_stamp_strike(attacker, target, true)
 	return "success"
 

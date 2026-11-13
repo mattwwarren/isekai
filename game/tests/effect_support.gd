@@ -23,3 +23,37 @@ static func effect(
 	for key in extra:
 		row[key] = extra[key]
 	return row
+
+
+## A `{"turns": turns}` simple effect on `target` (RFC 0012 B6, shared since RFC 0015 B5).
+static func timed(target: String, op: String, value: float, turns: int) -> Dictionary:
+	return {"target": target, "op": op, "value": value, "when": null, "duration": {"turns": turns}}
+
+
+## A timed per-turn regeneration of `pool` (`hp` or `will`), `value` per own turn.
+static func regen(pool: String, value: float, turns: int) -> Dictionary:
+	return timed("resource.%s.regen" % pool, "add", value, turns)
+
+
+## A `chain` form (RFC 0015 B5): `to` is discounted while an own `from` is recent.
+static func chain(from: String, to: String, window_turns: int) -> Dictionary:
+	return {"form": "chain", "from": from, "to": to, "window_turns": window_turns}
+
+
+## A `convert` form (RFC 0015 B5): `ratio` of the `from` pool's loss moves to `to`.
+static func convert(from: String, to: String, ratio: float) -> Dictionary:
+	return {"form": "convert", "from": from, "to": to, "ratio": ratio}
+
+
+## An `aura` form (RFC 0015 B5): bodies within `radius` px shift by `delta` disposition.
+static func aura(radius: float, delta: float, when: Variant = null) -> Dictionary:
+	return {"form": "aura", "radius": radius, "disposition_delta": delta, "when": when}
+
+
+## Primes `dodge_burst` on `actor`, then grants `effects` as a skill, so no priming
+## dodge fires it. Returns whether the grant was accepted.
+static func prime_and_grant(actor: Actor, effects: Array, overrides := {}) -> bool:
+	TestSupport.prime_dodge_burst(actor)
+	return SkillLedger.apply_grant(
+		actor.actor_id, TestSupport.make_effect_skill(effects, overrides)
+	)

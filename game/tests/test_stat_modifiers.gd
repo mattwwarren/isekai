@@ -224,20 +224,41 @@ func test_resource_mul_records_a_whole_delta_and_reverses_it_exactly() -> void:
 	assert_float(_player.hp_max).is_equal(POOL)
 
 
-## The game has no regen field, and D-MANA retired mana regen.
-func test_resource_regen_targets_stay_unapplied() -> void:
-	var effects := [
-		_timed("resource.hp.regen", "add", 5.0, 3), _timed("resource.will.regen", "add", 5.0, 3)
-	]
-	for effect: Dictionary in effects:
-		assert_dict(StatModifiers.prepare("skill:regen", 0, effect, 1.0, {}, {})).is_empty()
-	_prime_and_grant(effects)
-
-	_fire()
-
-	assert_array(_player.stat_modifiers).is_empty()
-	assert_float(_player.hp_max).is_equal(POOL)
-	assert_float(_player.will_max).is_equal(POOL)
+## RFC 0015 B5 (#984): the regen targets are applied now, as per-turn entries with
+## the add op only; `mul`, `set` and the instant duration stay unprepared.
+func test_regen_targets_prepare_to_a_per_turn_entry_for_add_only() -> void:
+	var add := StatModifiers.prepare(
+		"skill:regen", 0, _timed("resource.hp.regen", "add", 5.0, 3), 1.0, {}, {}
+	)
+	assert_float(float(add["value"])).is_equal(5.0)
+	assert_str(str(add["target"])).is_equal("resource.hp.regen")
+	(
+		assert_dict(
+			StatModifiers.prepare(
+				"skill:regen", 0, _timed("resource.will.regen", "mul", 2.0, 3), 1.0, {}, {}
+			)
+		)
+		. is_empty()
+	)
+	(
+		assert_dict(
+			StatModifiers.prepare(
+				"skill:regen",
+				0,
+				{
+					"target": "resource.will.regen",
+					"op": "add",
+					"value": 5.0,
+					"when": null,
+					"duration": "instant"
+				},
+				1.0,
+				{},
+				{}
+			)
+		)
+		. is_empty()
+	)
 
 
 ## The mirror of the oracle's `_ATTR_CLAMP` (-5.0, 10.0).
@@ -342,7 +363,7 @@ func test_prepare_returns_value_turns_and_op_only_and_drops_empty_results() -> v
 		[
 			_timed("attr.str", "add", -3.0, 2),
 			_verb_effect(),
-			_timed("resource.hp.regen", "add", 1.0, 2),
+			_timed("resource.hp.regen", "mul", 1.0, 2),
 			_timed("resource.will.max", "add", 5.0, 2),
 		]
 	)

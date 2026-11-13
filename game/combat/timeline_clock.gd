@@ -61,6 +61,7 @@ func advance(body: Actor, not_before: int = 0) -> int:
 	body.next_at = acted_at + interval(body)
 	body.turns_taken += 1
 	if not body.stat_modifiers.is_empty():
+		RegenTick.apply(body)
 		StatModifiers.expire_due(body)
 	return acted_at
 

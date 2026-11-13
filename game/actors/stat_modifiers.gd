@@ -47,8 +47,16 @@ const ENTRY_TARGET_KEY := "target"
 const ENTRY_DELTA_KEY := "delta"
 const ENTRY_UNTIL_TURN_KEY := "until_turn"
 ## The resource targets the game has a field for. The two `regen` targets stay
-## unapplied: the game has no regen field, and D-MANA retired mana regen.
+## regen targets are not maxima: they are per-turn restores (`REGEN_TARGETS`),
+## and their `delta` is per turn, so a reversal is a no-op.
 const RESOURCE_TARGETS := [HP_MAX_TARGET, WILL_MAX_TARGET, MANA_MAX_TARGET, BODY_MAX_TARGET]
+## RFC 0015 B5 (#984): per-own-turn restores, applied by `RegenTick` on each advance.
+const HP_REGEN_TARGET := "resource.hp.regen"
+const WILL_REGEN_TARGET := "resource.will.regen"
+const REGEN_TARGETS := [HP_REGEN_TARGET, WILL_REGEN_TARGET]
+## The most live entries one body keeps: the sync budget's worst case
+## (`test_player_sync_budget.gd`). `_cap` drops the oldest past it.
+const MAX_ENTRIES := 8
 ## Mirror of `oracle/isekai_oracle/skills/clamps.py`'s `_ATTR_CLAMP`: an attribute
 ## is nudged by an `add` inside (-5.0, 10.0), never multiplied (the game half of
 ## D-NET in ARCHITECTURE.md). D-SPLIT keeps the
@@ -87,6 +95,8 @@ static func prepare(
 	var value := EffectInterpreter.scale_toward_neutral(float(simple.get("value", 0.0)), op, scale)
 	if target.begins_with(ATTR_PREFIX):
 		value = clampf(value, ATTR_ADD_MIN, ATTR_ADD_MAX)
+	if target in REGEN_TARGETS and value <= 0.0:
+		return {}
 	return {
 		PREPARED_SKILL_KEY: skill_id,
 		PREPARED_EFFECT_KEY: index,
@@ -136,7 +146,7 @@ static func apply(actor: Actor, prepared: Array) -> void:
 				}
 			)
 		)
-	actor.stat_modifiers = entries
+	actor.stat_modifiers = _cap(actor, entries)
 
 
 ## The writer a blow's rider uses (RFC 0014 B1, `BlowRider`): one `attr.*` entry
@@ -171,7 +181,7 @@ static func set_timed(
 				}
 			)
 		)
-	actor.stat_modifiers = entries
+	actor.stat_modifiers = _cap(actor, entries)
 
 
 ## Drops every entry whose deadline the body's own turn count has reached, in
@@ -225,7 +235,18 @@ static func modifies(actor: Actor, key: String) -> bool:
 static func _applies(target: String, op: String) -> bool:
 	if target.begins_with(ATTR_PREFIX):
 		return op == "add" and target.substr(ATTR_PREFIX.length()) in ActorAttributes.ATTRIBUTE_KEYS
+	if target in REGEN_TARGETS:
+		return op == "add"
 	return target in RESOURCE_TARGETS and op in RESOURCE_OPS
+
+
+## Keeps the newest `MAX_ENTRIES` of `entries`, dropping the oldest in list order
+## and reversing each dropped entry, so a dropped maximum gives its delta back.
+static func _cap(actor: Actor, entries: Array) -> Array:
+	while entries.size() > MAX_ENTRIES:
+		var dropped: Dictionary = entries.pop_front()
+		_reverse(actor, dropped)
+	return entries
 
 
 ## A `{"turns": n}` duration's n inside the contract's range, or 0 for `instant`,
