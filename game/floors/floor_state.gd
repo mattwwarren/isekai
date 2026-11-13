@@ -19,7 +19,7 @@ const ENTRY_ROOM_KIND := "entry"
 ## Shared-floor arrivals get separate, two-tile-spaced positions so bodies do
 ## not start stacked and collision resolution cannot push one into the entry's
 ## stairs-up trigger. The north-west corner is that trigger's
-## (`FloorTransitions.STAIRS_UP_OFFSET_PX`), so the west-centre slot stands in its
+## (`STAIRS_UP_OFFSET_PX`), so the west-centre slot stands in its
 ## place: eight slots either way, and the ninth player wraps as before.
 const ENTRY_PLAYER_OFFSETS := [
 	Vector2.ZERO,
@@ -31,6 +31,16 @@ const ENTRY_PLAYER_OFFSETS := [
 	Vector2(-Arena.TILE_PX * 2.0, Arena.TILE_PX * 2.0),
 	Vector2(-Arena.TILE_PX * 2.0, 0.0),
 ]
+## Where the stairs up stand in the entry room, from its centre: the north-west
+## corner. Every door the oracle's layout can cut into the room is centred on a
+## wall, so a door's path is a cross three tiles wide (half-width 48 px) through
+## the centre, and the 32 px trigger (half 16 px) must clear it: the offset has
+## to exceed 64 px on both axes, and stay under 80 px (the room's 96 px inner
+## half-extent less the trigger's half) to remain inside the room. 72 px leaves 8
+## px either side. A fixed corner covers every door combination without having to
+## know which sides carry one (#772: the old spot, two tiles west of centre,
+## blocked the west door).
+const STAIRS_UP_OFFSET_PX := Vector2(-Arena.TILE_PX * 2.25, -Arena.TILE_PX * 2.25)
 
 ## What `FloorSpawner.spawn_actor_id` puts in front of every hostile id and
 ## nothing else — the boss (`FloorSpawner.BOSS_ACTOR_ID`) and any miniboss
@@ -132,6 +142,35 @@ func entry_room_center() -> Vector2:
 		if String(room["kind"]) == ENTRY_ROOM_KIND:
 			return room_centers.get(room["id"], Vector2.ZERO)
 	return Vector2.ZERO
+
+
+## Where the floor's triggers stand, the one definition. `Arena._place_triggers`
+## and `FloorTransitions.place_stairs_up` put the nodes here, and `FloorSpawner`
+## keeps every spawn a tile clear of them, which it must do from the document
+## because the spawns are dispatched before the trigger nodes are built. A room
+## the document does not have reads as `Vector2.ZERO`, as it always did for the
+## nodes.
+func stairs_down_point() -> Vector2:
+	return room_centers.get(String(floor_doc.get("stairs_room", "")), Vector2.ZERO)
+
+
+func checkpoint_point() -> Vector2:
+	return room_centers.get(String(floor_doc.get("checkpoint", "")), Vector2.ZERO)
+
+
+func stairs_up_point() -> Vector2:
+	return stairs_up_position(entry_room_center())
+
+
+## All three, the stairs up included on floor zero, where no node is built: a
+## spawn kept clear of a spot nothing stands on costs nothing.
+func trigger_points() -> Array[Vector2]:
+	return [stairs_down_point(), checkpoint_point(), stairs_up_point()]
+
+
+## Where the stairs up stand in an entry room centred on `entry_center`.
+static func stairs_up_position(entry_center: Vector2) -> Vector2:
+	return entry_center + STAIRS_UP_OFFSET_PX
 
 
 func place_at_entry(player: PlayerActor) -> bool:

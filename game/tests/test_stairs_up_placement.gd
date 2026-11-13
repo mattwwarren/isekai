@@ -65,7 +65,7 @@ func test_the_stairs_up_trigger_blocks_no_door_path_in_any_entry_room_shape() ->
 	for shape in _shapes():
 		var built := FloorFixtures.build_floor(self, shape["doc"])
 		var entry_rect: Rect2 = (built["room_rects"] as Dictionary)[ENTRY_ID]
-		var trigger := _trigger_rect(FloorTransitions.stairs_up_position(entry_rect.get_center()))
+		var trigger := _trigger_rect(FloorState.stairs_up_position(entry_rect.get_center()))
 		for side in _door_sides(built):
 			var path := _path_rect(entry_rect, side)
 			(
@@ -83,7 +83,7 @@ func test_the_stairs_up_trigger_blocks_no_door_path_in_any_entry_room_shape() ->
 func test_the_stairs_up_trigger_blocks_no_door_even_when_all_four_are_open() -> void:
 	var built := FloorFixtures.build_floor(self, _entry_doc(4))
 	var entry_rect: Rect2 = (built["room_rects"] as Dictionary)[ENTRY_ID]
-	var trigger := _trigger_rect(FloorTransitions.stairs_up_position(entry_rect.get_center()))
+	var trigger := _trigger_rect(FloorState.stairs_up_position(entry_rect.get_center()))
 	for side in FloorBuilder.SIDE_ORDER:
 		(
 			assert_bool(trigger.intersects(_path_rect(entry_rect, side)))
@@ -96,7 +96,7 @@ func test_the_stairs_up_trigger_stays_inside_the_entry_room() -> void:
 	for shape in _shapes():
 		var built := FloorFixtures.build_floor(self, shape["doc"])
 		var entry_rect: Rect2 = (built["room_rects"] as Dictionary)[ENTRY_ID]
-		var trigger := _trigger_rect(FloorTransitions.stairs_up_position(entry_rect.get_center()))
+		var trigger := _trigger_rect(FloorState.stairs_up_position(entry_rect.get_center()))
 		(
 			assert_bool(entry_rect.encloses(trigger))
 			. override_failure_message(
@@ -110,7 +110,7 @@ func test_the_stairs_up_trigger_stays_inside_the_entry_room() -> void:
 
 
 func test_every_arrival_slot_is_clear_of_the_stairs_up() -> void:
-	var stair_at := FloorTransitions.stairs_up_position(Vector2.ZERO)
+	var stair_at := FloorState.stairs_up_position(Vector2.ZERO)
 	assert_int(FloorState.ENTRY_PLAYER_OFFSETS.size()).is_equal(8)
 	for offset: Vector2 in FloorState.ENTRY_PLAYER_OFFSETS:
 		(
@@ -123,7 +123,7 @@ func test_every_arrival_slot_is_clear_of_the_stairs_up() -> void:
 
 
 func test_the_stairs_up_take_over_a_corner_not_an_axis() -> void:
-	var stair_at := FloorTransitions.stairs_up_position(Vector2(100.0, 50.0)) - Vector2(100.0, 50.0)
+	var stair_at := FloorState.stairs_up_position(Vector2(100.0, 50.0)) - Vector2(100.0, 50.0)
 	assert_float(absf(stair_at.x)).is_greater(0.0)
 	assert_float(absf(stair_at.y)).is_greater(0.0)
 

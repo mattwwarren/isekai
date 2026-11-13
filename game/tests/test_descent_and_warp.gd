@@ -339,7 +339,7 @@ func test_standing_one_tile_inside_the_west_door_does_not_take_the_stairs_up() -
 	)
 
 
-## The node sits where `FloorTransitions.stairs_up_position` says, so the helper
+## The node sits where `FloorState.stairs_up_position` says, so the helper
 ## the geometry suite measures is the one that placed it.
 func test_the_built_stairs_up_stand_where_the_placement_helper_puts_them() -> void:
 	_build_floor_two_with_a_west_door()
@@ -348,7 +348,7 @@ func test_the_built_stairs_up_stand_where_the_placement_helper_puts_them() -> vo
 	if stairs_up == null:
 		return
 	assert_vector(stairs_up.global_position).is_equal_approx(
-		FloorTransitions.stairs_up_position(_arena.floor_state.entry_room_center()), Vector2.ONE
+		FloorState.stairs_up_position(_arena.floor_state.entry_room_center()), Vector2.ONE
 	)
 	# The floor left behind is retired with `queue_free`; give the frame that runs it.
 	await get_tree().process_frame

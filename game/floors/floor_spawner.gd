@@ -52,7 +52,8 @@ const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## kind cannot drift.
 const HOSTILE_ID_PREFIX := ENEMY_SPAWN_KIND + ":"
 ## The step candidates `FloorSpawner._first_clear_position` tries, in order, from any
-## spawn origin when a body already stands there. The entry room keeps its
+## spawn or landing origin when a body already stands there (`landing_position`
+## uses the same table for warps, respawns and ascents). The entry room keeps its
 ## neutral social spawns one tile off the arrival point so the player's first
 ## physics tick does not resolve an overlap and look like unsolicited movement.
 ## Beside-the-player candidates are tried first so a spawn stands where it is
@@ -466,28 +467,14 @@ func _is_free_of_bodies(spot: Vector2, ignore: Actor = null) -> bool:
 	return true
 
 
+## No floor trigger stands within a tile of `spot`, read off
+## `FloorState.trigger_points`, the same definition the trigger nodes are placed
+## from.
 func _is_free_of_triggers(spot: Vector2) -> bool:
-	for point: Vector2 in _trigger_points():
+	for point: Vector2 in _arena().floor_state.trigger_points():
 		if point.distance_to(spot) < Arena.TILE_PX:
 			return false
 	return true
-
-
-## Where the floor's triggers stand: the stairs down at the stairs room's centre
-## and the checkpoint at its room's centre (`Arena._place_triggers`), and the
-## stairs up beside the entry (`FloorTransitions.stairs_up_position`). Read from
-## the document, not the tree, because the spawns are dispatched before the
-## triggers are built. The stairs up only exist past the first floor; keeping
-## their spot clear on floor zero as well costs nothing.
-func _trigger_points() -> Array[Vector2]:
-	var state := _arena().floor_state
-	var points: Array[Vector2] = []
-	for key: String in ["stairs_room", "checkpoint"]:
-		var room_id := String(state.floor_doc.get(key, ""))
-		if state.room_centers.has(room_id):
-			points.append(state.room_centers[room_id])
-	points.append(FloorTransitions.stairs_up_position(state.entry_room_center()))
-	return points
 
 
 ## Where `body` is put down when it lands at `origin` (a warp or respawn on the
