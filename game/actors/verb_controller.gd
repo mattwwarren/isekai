@@ -364,6 +364,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 		# fire line is stamped, on the same "`_apply` reached" gate. The Event's
 		# `skills_fired` below stays pre-gate: the oracle credits a match.
 		EffectInterpreter.stamp_applied(_actor, fired_skill_ids)
+		AuraForm.pulse(_actor, fired_skill_ids, verb, ctx, world)
 	elif verb in SOCIAL_VERBS:
 		_stamp_mana_gate_fail(verb, effective, target)
 	if target != null and target.will_break_until_ms > break_deadline_before:

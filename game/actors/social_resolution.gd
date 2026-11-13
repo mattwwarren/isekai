@@ -21,9 +21,11 @@ static func resolve(
 	if verb == VerbParams.SOOTHE:
 		_soothe(actor, params, target)
 		return "success"
-	target.will = maxf(0.0, target.will - _social_will_damage(actor, params, verb, spec, target))
+	var damage := _social_will_damage(actor, params, verb, spec, target)
+	target.will = maxf(0.0, target.will - damage)
 	if target.will <= 0.0:
 		_break_will(actor, params, verb, target)
+	LiveForms.convert(actor, spec, target, LiveForms.POOL_WILL, damage)
 	return "success"
 
 

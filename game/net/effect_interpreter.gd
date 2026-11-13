@@ -25,8 +25,8 @@ extends RefCounted
 ## `resource.mana.max` or `resource.body.max` one, with a `{"turns": n}` duration
 ## is a timed modifier
 ## instead (`timed_modifiers`, applied by `StatModifiers`). The same targets with
-## an `instant` or `while` duration, the two `regen` targets, and the
-## chain/convert/aura forms stay schema-valid and unapplied. A simple effect's
+## an `instant` or `while` duration stays schema-valid and unapplied. Regen is a timed entry
+## (`RegenTick`); chain and convert fold via `LiveForms`, aura via `AuraForm`. A simple effect's
 ## `damage_type` is never folded; B4 (#700) reads
 ## it as the strike's type (`strike_damage_type`), which only a typed effect on
 ## `verb.strike.power` sets, and a type on any other target is inert, will
@@ -167,6 +167,7 @@ static func effective_spec(
 		skill_mana_cost += cost
 		fired_skill_ids.append(str(skill["id"]))
 	actor.verb_momentum_component.discount(folded, verb)
+	LiveForms.fold(actor, folded, verb, fired_skill_ids)
 	return {
 		"spec": folded,
 		"skill_mana_cost": skill_mana_cost,
