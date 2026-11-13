@@ -61,10 +61,10 @@ func test_the_game_hello_says_it_reads_shapes_and_mined_motifs() -> void:
 	var hello: Dictionary = LinkSupport.first_of_type(_peer.sent, ContractLinkChecks.TYPE_HELLO)
 	assert_array(hello["payload"]["capabilities"]).is_equal(
 		[
-			"shape_effect",
-			"mined_motif",
-			"skill_proficiency",
-			"grant_report",
+			ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
+			ContractLinkChecks.CAPABILITY_MINED_MOTIF,
+			ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
+			ContractLinkChecks.CAPABILITY_GRANT_REPORT,
 			ContractLinkChecks.CAPABILITY_OFFER_ENTRIES
 		]
 	)
@@ -85,10 +85,10 @@ func test_every_game_hello_carries_the_capabilities_with_actors_and_run() -> voi
 	for hello: Dictionary in hellos:
 		assert_array(hello["payload"]["capabilities"]).is_equal(
 			[
-				"shape_effect",
-				"mined_motif",
-				"skill_proficiency",
-				"grant_report",
+				ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
+				ContractLinkChecks.CAPABILITY_MINED_MOTIF,
+				ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
+				ContractLinkChecks.CAPABILITY_GRANT_REPORT,
 				ContractLinkChecks.CAPABILITY_OFFER_ENTRIES
 			]
 		)
