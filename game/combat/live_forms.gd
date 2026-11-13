@@ -139,8 +139,10 @@ static func _chain_open(actor: Actor, chain: Dictionary) -> bool:
 			break
 		if (
 			str(event.get(ContractVocabulary.EVENT_VERB_FIELD, "")) == from
-			and str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, ""))
+			and (
+				str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, ""))
 				!= VerbMomentumComponent.OUTCOME_FAIL
+			)
 		):
 			return true
 	return false
