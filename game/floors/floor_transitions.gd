@@ -27,18 +27,8 @@ const ASCENT_STAGE_REFUSED := "refused"
 ## rather than one, because a driver walking back to the trigger stops within
 ## `FullRunBot.TRIGGER_EPSILON_PX` of it — from one tile out it is already inside
 ## that window and never moves at all. Used for the stairs down only: the stairs
-## up sit at `STAIRS_UP_OFFSET_PX` (#772).
+## up sit at `FloorState.STAIRS_UP_OFFSET_PX` (#772).
 const TRIGGER_STANDOFF_PX := Vector2(-Arena.TILE_PX * 2.0, 0.0)
-## Where the stairs up stand in the entry room, from its centre: the north-west
-## corner. Every door the oracle's layout can cut into the room is centred on a
-## wall, so a door's path is a cross three tiles wide (half-width 48 px) through
-## the centre, and the 32 px trigger (half 16 px) must clear it: the offset has
-## to exceed 64 px on both axes, and stay under 80 px (the room's 96 px inner
-## half-extent less the trigger's half) to remain inside the room. 72 px leaves 8
-## px either side. A fixed corner covers every door combination without having to
-## know which sides carry one (#772: the old spot, two tiles west of centre,
-## blocked the west door).
-const STAIRS_UP_OFFSET_PX := Vector2(-Arena.TILE_PX * 2.25, -Arena.TILE_PX * 2.25)
 
 var _pending_respawn: Array[Dictionary] = []
 var _pending_ascent: Array[Dictionary] = []
@@ -62,20 +52,14 @@ func is_in_the_hub(player: PlayerActor) -> bool:
 
 ## "Every floor past the first" gets stairs up in its entry room (D-ASCENT).
 ## Floor zero is the first, and there is nowhere above it to land.
-func place_stairs_up(doc: Dictionary, centers: Dictionary) -> void:
+func place_stairs_up(doc: Dictionary) -> void:
 	var arena := _arena()
 	if arena == null or int(doc["floor"]) <= HUB_FLOOR:
 		return
 	var stairs_up := StairsUp.new()
 	stairs_up.name = "StairsUp"
-	var entry_center: Vector2 = centers.get(arena.floor_spawner._entry_room_id(doc), Vector2.ZERO)
-	stairs_up.position = stairs_up_position(entry_center)
+	stairs_up.position = arena.floor_state.stairs_up_point()
 	arena.floor_state.floor_root.add_child(stairs_up)
-
-
-## Where the stairs up stand in an entry room centred on `entry_center`.
-static func stairs_up_position(entry_center: Vector2) -> Vector2:
-	return entry_center + STAIRS_UP_OFFSET_PX
 
 
 ## The floor an ascent from `from_floor` lands on. One definition of the rule for
@@ -156,7 +140,9 @@ func place_at_checkpoint(player: PlayerActor, key: String) -> bool:
 		return false
 	if FloorState.checkpoint_key(arena.floor_index, checkpoint.room_id) != key:
 		return false
-	player.global_position = checkpoint.global_position
+	player.global_position = arena.floor_spawner.landing_position(
+		checkpoint.global_position, checkpoint.room_id, player
+	)
 	return true
 
 
@@ -167,7 +153,11 @@ func _place_at_stairs_down(player: PlayerActor) -> bool:
 	var stairs := arena.floor_state.floor_root.get_node_or_null("Stairs") as Stairs
 	if stairs == null:
 		return false
-	player.global_position = stairs.global_position + TRIGGER_STANDOFF_PX
+	player.global_position = arena.floor_spawner.landing_position(
+		stairs.global_position + TRIGGER_STANDOFF_PX,
+		String(arena.floor_state.floor_doc.get("stairs_room", "")),
+		player
+	)
 	return true
 
 

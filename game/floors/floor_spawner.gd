@@ -52,7 +52,8 @@ const MINIBOSS_ACTOR_PREFIX := "enemy:miniboss:"
 ## kind cannot drift.
 const HOSTILE_ID_PREFIX := ENEMY_SPAWN_KIND + ":"
 ## The step candidates `FloorSpawner._first_clear_position` tries, in order, from any
-## spawn origin when a body already stands there. The entry room keeps its
+## spawn or landing origin when a body already stands there (`landing_position`
+## uses the same table for warps, respawns and ascents). The entry room keeps its
 ## neutral social spawns one tile off the arrival point so the player's first
 ## physics tick does not resolve an overlap and look like unsolicited movement.
 ## Beside-the-player candidates are tried first so a spawn stands where it is
@@ -446,13 +447,47 @@ func _spawn_position_for_room(
 	return center
 
 
-## The #153 rule, as a predicate: no body stands within a tile of `spot`.
+## The #153 rule, as a predicate: no body stands within a tile of `spot`, and
+## neither does a floor trigger. A body generated onto the stairs down stands on
+## the way out of the floor, and one generated onto the checkpoint is where a
+## warp or a respawn puts a player, which leaves the two merged.
 func _is_spot_clear(spot: Vector2) -> bool:
+	return _is_free_of_bodies(spot) and _is_free_of_triggers(spot)
+
+
+## No body but `ignore` stands within a tile of `spot`. `ignore` is the body
+## being put down, which a landing must not count as standing in its own way.
+func _is_free_of_bodies(spot: Vector2, ignore: Actor = null) -> bool:
 	var arena := _arena()
 	for child in arena.actors.get_children():
-		if child is Actor and (child as Actor).global_position.distance_to(spot) < Arena.TILE_PX:
+		if child == ignore or not child is Actor:
+			continue
+		if (child as Actor).global_position.distance_to(spot) < Arena.TILE_PX:
 			return false
 	return true
+
+
+## No floor trigger stands within a tile of `spot`, read off
+## `FloorState.trigger_points`, the same definition the trigger nodes are placed
+## from.
+func _is_free_of_triggers(spot: Vector2) -> bool:
+	for point: Vector2 in _arena().floor_state.trigger_points():
+		if point.distance_to(spot) < Arena.TILE_PX:
+			return false
+	return true
+
+
+## Where `body` is put down when it lands at `origin` (a warp or respawn on the
+## checkpoint, an ascent beside the stairs down). It is `origin` itself unless
+## another body stands within a tile of it, and then the first clear candidate
+## around it. Triggers are not avoided here: a warp is meant to land on its
+## checkpoint. Only other bodies are, because two bodies put down on one point
+## cannot step apart: `MovementComponent.turn_step` is a single
+## `move_and_collide`, and from a coincident overlap every step moves nothing.
+func landing_position(origin: Vector2, room_id: String, body: Actor) -> Vector2:
+	return _first_clear_position(
+		origin, room_id, true, body.actor_id, _is_free_of_bodies.bind(body)
+	)
 
 
 ## The first candidate from `origin` that no body stands within a tile of, tried
@@ -460,12 +495,19 @@ func _is_spot_clear(spot: Vector2) -> bool:
 ## tries `origin` itself first and keeps every candidate inside its room (any
 ## room); false is the entry room's rule, where `origin` is the arrival point and
 ## is never a candidate. The warning names a spot that ran out of candidates; the
-## body is still placed, never dropped.
+## body is still placed, never dropped. `clear` is the spot test, `_is_spot_clear`
+## unless a caller names another (`landing_position`).
 func _first_clear_position(
-	origin: Vector2, room_id: String, include_origin: bool, actor_id: String
+	origin: Vector2,
+	room_id: String,
+	include_origin: bool,
+	actor_id: String,
+	clear: Callable = Callable()
 ) -> Vector2:
 	var arena := _arena()
-	if include_origin and _is_spot_clear(origin):
+	if not clear.is_valid():
+		clear = _is_spot_clear
+	if include_origin and clear.call(origin):
 		return origin
 	var rect: Rect2 = arena.floor_state.room_rects.get(room_id, Rect2())
 	var bounded := include_origin and rect.has_area()
@@ -474,7 +516,7 @@ func _first_clear_position(
 		var candidate := origin + offset
 		if bounded and not bounds.has_point(candidate):
 			continue
-		if _is_spot_clear(candidate):
+		if clear.call(candidate):
 			return candidate
 	push_warning("arena: no clear spot in %s for %s" % [room_id, actor_id])
 	if include_origin:

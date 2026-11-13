@@ -290,7 +290,7 @@ func build_floor(doc: Dictionary) -> void:
 			floor_spawner._spawn_position_for_room(boss_room, centers.get(boss_room, Vector2.ZERO)),
 			boss
 		)
-	_place_triggers(doc, centers)
+	_place_triggers(doc)
 	_place_events(doc, centers)
 	corpse_ledger.mount_all(floor_root, floor_index)
 	# A pending warp or ascent overrides the one player it names, once the
@@ -378,22 +378,21 @@ func _apply_spawn_toughness(enemy: Actor, spawn: Dictionary) -> void:
 ## names a room on every floor, boss or not, so both triggers always have a room
 ## to stand in. Added under the floor's root rather than the arena, so they are
 ## torn down with the geometry they belong to.
-func _place_triggers(doc: Dictionary, centers: Dictionary) -> void:
+func _place_triggers(doc: Dictionary) -> void:
 	var stairs := Stairs.new()
 	stairs.name = "Stairs"
-	stairs.position = centers.get(String(doc["stairs_room"]), Vector2.ZERO)
+	stairs.position = floor_state.stairs_down_point()
 	floor_state.floor_root.add_child(stairs)
 
-	var checkpoint_room := String(doc["checkpoint"])
 	var checkpoint := Checkpoint.new()
 	checkpoint.name = "Checkpoint"
-	checkpoint.room_id = checkpoint_room
-	checkpoint.position = centers.get(checkpoint_room, Vector2.ZERO)
+	checkpoint.room_id = String(doc["checkpoint"])
+	checkpoint.position = floor_state.checkpoint_point()
 	floor_state.floor_root.add_child(checkpoint)
 
 	# The third trigger only exists past the first floor (D-ASCENT), and where it
 	# stands is a question about arrival rather than about the document.
-	floor_transitions.place_stairs_up(doc, centers)
+	floor_transitions.place_stairs_up(doc)
 
 
 func _place_events(doc: Dictionary, centers: Dictionary) -> void:

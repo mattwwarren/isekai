@@ -117,6 +117,12 @@ static func find_stairs_up(arena: Arena) -> StairsUp:
 	return arena.find_child("StairsUp", true, false) as StairsUp
 
 
+## The stairs down on the floor currently built into `arena`, or null. Sibling
+## of `find_stairs_up`. The type keeps it exact: a `StairsUp` is not a `Stairs`.
+static func find_stairs(arena: Arena) -> Stairs:
+	return arena.find_child("Stairs", true, false) as Stairs
+
+
 ## `floor`'s hostiles and any boss, fallen under `_dispatch_spawns`' ids, as `_load_local` reads it.
 static func record_roster_dead(arena: Arena, floor: int) -> void:
 	var loader := arena.floor_loader

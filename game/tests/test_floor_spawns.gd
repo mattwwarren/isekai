@@ -663,6 +663,159 @@ func test_the_local_generators_floor_five_carries_a_named_bravest_that_validates
 	assert_array(ContractLoader.validate("floor", doc)).is_empty()
 
 
+## Floor 9 of the 2026-11-12 playtest stood its one persona on the stairs down: a
+## lone body in a room other than the entry spawns at the room's centre, and the
+## stairs stand there too. The checkpoint has the same shape. A spawn keeps every
+## trigger's tile clear.
+func test_a_lone_neutral_spawn_never_stands_on_the_stairs_or_the_checkpoint() -> void:
+	for trigger_key: String in ["stairs_room", "checkpoint"]:
+		var doc := _fixture("01_basic.json")
+		var spawn := _entry_neutral_spawn()
+		spawn["room"] = doc[trigger_key]
+		doc["spawns"].append(spawn)
+		_arena.build_floor(doc)
+		await get_tree().process_frame
+		assert_object(_first_npc()).is_not_null()
+		_assert_no_body_on_a_trigger()
+
+
+## Guard over the offline generator, which can put a persona in the stairs or
+## checkpoint room the same way the oracle's roster can.
+func test_local_floors_never_stand_a_body_on_a_trigger() -> void:
+	for floor: int in [0, 1, 3, 4, 6, 7, 9, 15]:
+		_arena.build_floor(LocalFloorGenerator.build("world-1", floor, 4242))
+		await get_tree().process_frame
+		_assert_no_body_on_a_trigger()
+
+
+## A warp lands on its checkpoint, but never on a body standing there. Two bodies
+## put down on one point cannot step apart: a turn step is one
+## `move_and_collide`, and from a coincident overlap it moves nothing.
+func test_a_warp_onto_an_occupied_checkpoint_lands_a_tile_clear_of_the_body() -> void:
+	_arena.build_floor(_fixture("01_basic.json"))
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
+	var hostiles := _enemies_in_room({}, HOSTILE_ROOM_ID)
+	assert_object(checkpoint).is_not_null()
+	assert_int(hostiles.size()).is_equal(1)
+	if checkpoint == null or hostiles.is_empty():
+		return
+	var standing: EnemySquare = hostiles[0]
+	standing.global_position = checkpoint.global_position
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:warp")
+	var key := FloorState.checkpoint_key(_arena.floor_index, checkpoint.room_id)
+
+	assert_bool(_arena.floor_transitions.place_at_checkpoint(player, key)).is_true()
+
+	assert_float(player.global_position.distance_to(standing.global_position)).is_greater_equal(
+		Arena.TILE_PX
+	)
+
+
+func test_a_warp_onto_a_clear_checkpoint_lands_on_it() -> void:
+	_arena.build_floor(_fixture("01_basic.json"))
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
+	assert_object(checkpoint).is_not_null()
+	if checkpoint == null:
+		return
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:warp")
+	var key := FloorState.checkpoint_key(_arena.floor_index, checkpoint.room_id)
+
+	assert_bool(_arena.floor_transitions.place_at_checkpoint(player, key)).is_true()
+
+	assert_vector(player.global_position).is_equal_approx(
+		checkpoint.global_position, Vector2.ONE * 0.001
+	)
+
+
+## An ascent lands beside the stairs down of the floor above, and the same rule
+## holds there: a body standing on that spot moves the landing, not the body.
+func test_an_ascent_onto_an_occupied_landing_lands_a_tile_clear_of_the_body() -> void:
+	_arena.build_floor(_fixture("01_basic.json"))
+	var stairs := FloorFixtures.find_stairs(_arena)
+	var hostiles := _enemies_in_room({}, HOSTILE_ROOM_ID)
+	assert_object(stairs).is_not_null()
+	assert_int(hostiles.size()).is_equal(1)
+	if stairs == null or hostiles.is_empty():
+		return
+	var standing: EnemySquare = hostiles[0]
+	standing.global_position = stairs.global_position + FloorTransitions.TRIGGER_STANDOFF_PX
+	var player := TestSupport.add_player_to_arena(self, _arena, "player:ascend")
+
+	assert_bool(_arena.floor_transitions._place_at_stairs_down(player)).is_true()
+
+	assert_float(player.global_position.distance_to(standing.global_position)).is_greater_equal(
+		Arena.TILE_PX
+	)
+
+
+## No current spawn path reaches the stairs up (the entry candidates all sit at
+## or below the arrival row, the stairs up in the north-west corner), so the
+## reservation is held at the predicate: every trigger point, the stairs up's
+## included, is never a clear spot.
+func test_no_trigger_point_is_ever_a_clear_spawn_spot() -> void:
+	_arena.build_floor(LocalFloorGenerator.build("world-1", 1, 4242))
+	await get_tree().process_frame
+	var points := _arena.floor_state.trigger_points()
+	assert_int(points.size()).is_equal(3)
+	for point: Vector2 in points:
+		(
+			assert_bool(_arena.floor_spawner._is_spot_clear(point))
+			. override_failure_message("trigger point %s reads as a clear spawn spot" % point)
+			. is_false()
+		)
+
+
+## The spawner keeps clear of `FloorState.trigger_points`, and the trigger nodes
+## are placed from it too. If the two ever disagree, spawns would keep clear of
+## a spot nothing stands on.
+func test_the_trigger_nodes_stand_on_the_trigger_points() -> void:
+	_arena.build_floor(LocalFloorGenerator.build("world-1", 1, 4242))
+	await get_tree().process_frame
+	var stairs := FloorFixtures.find_stairs(_arena)
+	var checkpoint := FloorFixtures.find_checkpoint(_arena)
+	var stairs_up := FloorFixtures.find_stairs_up(_arena)
+	assert_object(stairs).is_not_null()
+	assert_object(checkpoint).is_not_null()
+	assert_object(stairs_up).is_not_null()
+	if stairs == null or checkpoint == null or stairs_up == null:
+		return
+	var state := _arena.floor_state
+	var tolerance := Vector2.ONE * 0.001
+	assert_vector(stairs.global_position).is_equal_approx(state.stairs_down_point(), tolerance)
+	assert_vector(checkpoint.global_position).is_equal_approx(state.checkpoint_point(), tolerance)
+	assert_vector(stairs_up.global_position).is_equal_approx(state.stairs_up_point(), tolerance)
+
+
+## Every non-player body stands at least a tile from every trigger on the floor.
+## The boss is the one body placed on a trigger by design (its room's centre is
+## the stairs room's on a boss floor), so it is left out.
+func _assert_no_body_on_a_trigger() -> void:
+	var triggers: Array[Node2D] = []
+	for trigger: Node2D in [
+		FloorFixtures.find_stairs(_arena),
+		FloorFixtures.find_checkpoint(_arena),
+		FloorFixtures.find_stairs_up(_arena),
+	]:
+		if trigger != null:
+			triggers.append(trigger)
+	assert_int(triggers.size()).is_greater_equal(2)
+	for child in _arena.actors.get_children():
+		if child is PlayerActor or not child is Actor:
+			continue
+		var body := child as Actor
+		if body.actor_id == FloorSpawner.BOSS_ACTOR_ID:
+			continue
+		for trigger in triggers:
+			var apart := body.global_position.distance_to(trigger.global_position)
+			(
+				assert_float(apart)
+				. override_failure_message(
+					"%s stands %s px from %s" % [body.actor_id, apart, trigger.name]
+				)
+				. is_greater_equal(Arena.TILE_PX)
+			)
+
+
 func _fixture(file_name: String) -> Dictionary:
 	var path := "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
 	var doc := TestSupport.make_floor_doc(path)
