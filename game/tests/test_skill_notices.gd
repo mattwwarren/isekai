@@ -208,15 +208,19 @@ func _grant_child() -> void:
 
 
 func test_a_fuse_floats_the_fused_notice_once_both_parents_settle() -> void:
-	LedgerSupport.grant_skill(self, ACTOR, "skill:tide-step", 40.0, "Tide Step")
-	LedgerSupport.grant_skill(self, ACTOR, "skill:answering-cut", 40.0, "Answering Cut")
+	LedgerSupport.grant_skill(self, ACTOR, LedgerSupport.FUSE_ELDER_ID, 40.0, "Tide Step")
+	LedgerSupport.grant_skill(self, ACTOR, LedgerSupport.FUSE_YOUNGER_ID, 40.0, "Answering Cut")
 	var notices := _notices()
 	notices.scan(0)
 
-	var child := LedgerSupport.fused_child("skill:tide-step", "skill:answering-cut")
+	var child := LedgerSupport.fused_child(
+		LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID
+	)
 	(
 		assert_bool(
-			SkillLedger.apply_grant(ACTOR, child, ["skill:tide-step", "skill:answering-cut"])
+			SkillLedger.apply_grant(
+				ACTOR, child, [LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID]
+			)
 		)
 		. is_true()
 	)

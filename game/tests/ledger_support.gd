@@ -17,6 +17,8 @@ extends RefCounted
 ## percent that rounding could get wrong (0.4 to 0%, 24.6 to 25%, 74.5 to 75%,
 ## 90.5 to 91%) or a step boundary (50, 100).
 const MANY_PROFICIENCIES := [0.4, 24.6, 50.0, 74.5, 90.5, 100.0]
+const FUSE_ELDER_ID := "skill:tide-step"
+const FUSE_YOUNGER_ID := "skill:answering-cut"
 
 
 ## Grants `skill_id` to `actor_id` at `proficiency` and asserts the grant landed.
