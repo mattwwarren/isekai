@@ -860,9 +860,9 @@ than read as a second spelling of absent.
   reaches an oracle that cannot read it.
 - `offer_entries` (RFC 0015 S4): the game validates it, so it can read an
   `offer` carrying `evolve` or `fuse`, and a `grant` carrying `retires`, and it
-  may send an `offer_choice` naming `evolve_id` or `fuse_ids`. The game does not
-  list it on its hello until B6 (#985) renders the entries (#1004), so it is
-  advertised only once B6 lands. Like the other readers it is not listed back,
+  may send an `offer_choice` naming `evolve_id` or `fuse_ids`. The game lists it
+  on its hello: B6 (#985) renders the entries and #1015 advertises it. Like the
+  other readers it is not listed back,
   and `LinkCapabilities.REQUIRES` has no line for it; see "Evolve and fuse on
   the level-up offer" below.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
@@ -908,9 +908,8 @@ Enforcement, per socket and per link session:
   each withheld skill is logged by `link_capability_withheld`, surface
   `skill_proficiency`, once per skill per socket.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
-  always lists `shape_effect`, `mined_motif`, `skill_proficiency` and
-  `grant_report` (`LinkCapabilities.ADVERTISED`). It validates `offer_entries`
-  but does not list it until B6 (#985) lands (#1004).
+  always lists `shape_effect`, `mined_motif`, `skill_proficiency`,
+  `grant_report` and `offer_entries` (`LinkCapabilities.ADVERTISED`).
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -968,10 +967,10 @@ Rolling deploy (a reader-first boundary, taken once):
 - `offer_entries` (RFC 0015 S4) is a fifth reader-first member, and the same
   order and rollback rule apply: a game build that lists it, against an oracle
   that predates it, is refused with `capability_unknown` (1008) and close-loops.
-  No build lists it yet (#1004 withholds it until B6, #985, re-adds it), so the
-  rollback constraint is inert until B6 ships. Once any installed game build
-  lists it, rolling the oracle back below this build, or running a mixed-version
-  replica set, is forbidden; rollback to oracle build X is allowed only if no
+  A game build lists it from #1015, so the rollback constraint is live once such
+  a build is installed. Once any installed game build lists it, rolling the
+  oracle back below this build, or running a mixed-version replica set, is
+  forbidden; rollback to oracle build X is allowed only if no
   installed game build that lists `offer_entries` is newer than X. There is no
   migration.
 
@@ -1116,16 +1115,17 @@ answer.
 The level-up menu may offer a held skill to evolve and a held pair to fuse
 beside the candidates. S4 is the contract and the readers. A4 is the oracle
 emitting `evolve` and acting on an `evolve_id` pick; A5 is the oracle emitting
-`fuse` and `retires` and acting on a `fuse_ids` pick. The game cannot yet
-render an evolve-only or fuse-only offer (B6), and emission has no setting to hold it back:
-what keeps it dark until B6 ships is the capability filter. A game that has not
-declared `offer_entries` is sent no entry (and an `exhausted` recomputed from
-what is left), and the game advertises that capability only once B6 lands.
+`fuse` and `retires` and acting on a `fuse_ids` pick. B6 (#985) renders an
+evolve-only or fuse-only offer, and emission has no setting to hold it back:
+what limits it is the capability filter. A game that has not declared
+`offer_entries` is sent no entry (and an `exhausted` recomputed from what is
+left), and this game declares it (#1015).
 
-The game does not list `offer_entries` on its hello until B6 (#985) lands. B6
-adds it in the same change that renders the entries. Until then the oracle's
-filter (`GameCapabilities.filter_candidates`) strips `evolve` and `fuse` and
-recomputes `exhausted` for this game.
+The game lists `offer_entries` on its hello: B6 renders the entries and #1015
+advertises the capability, so evolve and fuse entries reach it. For any game
+that does not list it, the oracle's filter
+(`GameCapabilities.filter_candidates`) still strips `evolve` and `fuse` and
+recomputes `exhausted`.
 
 **The offer.** `offer` gains two optional keys, absent and never null, omitted
 when empty (an empty list is refused). `evolve` is a list of qualifying held
@@ -1244,8 +1244,14 @@ parents and is never sent the fused child. The oracle has already deleted the
 parents and still owes the child, which stays withheld (never stripped) until a
 build that declares `offer_entries` connects. The same capability is read at pick
 time, so a fuse pick from a game that did not declare it is refused before anything
-is deleted. The game's withholding of `offer_entries` (#1004) keeps all of it dark
-until B6.
+is deleted. The game now declares `offer_entries` (#1015), so a fuse's `retires`
+grant reaches it; the oracle still withholds that grant from any build that does
+not declare it. Reverting the game build after any fuse pick therefore leaves the
+fused child withheld: the oracle has already deleted both parents and still owes
+the child, which is delivered only once a build that declares `offer_entries`
+connects. A game revert is not a safe way to disable the feature, and no switch,
+setting or flag exists for it, so the live evolve and fuse round trip is the gate
+before a build that lists the member ships.
 
 **Deploy.** The member is gated and reader-first like the earlier ones: the
 oracle on every instance first, then game builds. A game that lists

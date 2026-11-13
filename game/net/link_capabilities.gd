@@ -10,7 +10,10 @@ extends RefCounted
 ## the oracle lists `world_shaped`. This game also lists `grant_report` (#786),
 ## the one member that says what it will send rather than what it reads: a
 ## `grant_report` for every grant it is sent. No `REQUIRES` line gates it, since
-## an oracle that predates the member refuses the whole hello.
+## an oracle that predates the member refuses the whole hello. It lists
+## `offer_entries` (#1015) too, a reader like the first three: it gates what the
+## oracle emits (evolve and fuse entries), not a frame the game writes, so it has
+## no `REQUIRES` line either.
 ##
 ## A frame named in `REQUIRES` is written only once the oracle has listed the
 ## capability it maps to on this socket; `OracleLink._flush`, the one transmit
@@ -25,15 +28,16 @@ extends RefCounted
 ## failed write included.
 
 ## What this game can read, and that it reports its grants, sent on every hello.
-## `CAPABILITY_OFFER_ENTRIES` is deliberately absent: the game validates those
-## entries (RFC 0015 S4) but cannot render an evolve-only or fuse-only offer
-## until B6 (#985). B6 re-adds it in the same change that renders them, so the
-## oracle's capability filter withholds the entries from this game until then.
+## `CAPABILITY_OFFER_ENTRIES` is listed because the game validates the evolve
+## and fuse entries (RFC 0015 S4) and B6 (#985) renders them, even an
+## evolve-only or fuse-only offer (#1015). Without it the oracle's capability
+## filter would withhold those entries from this game.
 const ADVERTISED := [
 	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
 	ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 	ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 	ContractLinkChecks.CAPABILITY_GRANT_REPORT,
+	ContractLinkChecks.CAPABILITY_OFFER_ENTRIES,
 ]
 ## Frame type to the capability the oracle must have advertised for it to be written.
 const REQUIRES := {
