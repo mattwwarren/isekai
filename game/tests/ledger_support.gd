@@ -35,15 +35,20 @@ static func grant_skill(
 	suite.assert_bool(SkillLedger.apply_grant(actor_id, skill)).is_true()
 
 
-## A fused child of `elder_id` then `younger_id` (RFC 0015 B6): its lineage is
-## the shared ancestor followed by both parents, elder second-to-last, so the
-## fuse reading holds. Defaults to `skill:undertow` / `Undertow`; `overrides`
-## replaces any field.
-static func fused_child(elder_id: String, younger_id: String, overrides := {}) -> Dictionary:
+## A fused child of `elder_id` then `younger_id` (RFC 0015 B6). Its lineage is
+## the elder's own lineage (`elder_lineage`, empty for a root elder) followed by
+## both parents, elder second-to-last, which is the contract rule
+## `[...elder.lineage, elder.id, younger.id]`, so the fuse reading holds.
+## Defaults to `skill:undertow` / `Undertow`; `overrides` replaces any field.
+static func fused_child(
+	elder_id: String, younger_id: String, elder_lineage: Array = [], overrides := {}
+) -> Dictionary:
+	var lineage := elder_lineage.duplicate()
+	lineage.append_array([elder_id, younger_id])
 	var fields := {
 		"id": "skill:undertow",
 		"name": "Undertow",
-		"lineage": ["skill:wave-sense", elder_id, younger_id],
+		"lineage": lineage,
 	}
 	for key in overrides:
 		fields[key] = overrides[key]
