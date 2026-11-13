@@ -162,13 +162,14 @@ merged. Both edit `effect_interpreter.gd` and the verb's payment.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `balance/check.py:210` `check_balance` simulates one skill against the baseline; for an offer candidate (`offer_service._select_candidates`, `services/offer_service.py:851`, whose request carries `level`, `contract/schema/link_message.json:322`) also simulate the strongest `armed_cap(level)`-sized subset of the actor's held skills plus the candidate through `fight.simulate` (`balance/fight.py:415`), and record the stack verdict on the job row beside `balance_code` without changing the candidate's own verdict or refusing.
+- **Context:** `balance/check.py:210` `check_balance` simulates one skill against the baseline; for an offer candidate (`offer_service._select_candidates`, `services/offer_service.py:851`, whose request carries `level`, `contract/schema/link_message.json:322`) also simulate the strongest `armed_cap(level)`-sized subset of the actor's held skills plus the candidate through `fight.simulate` (`balance/fight.py:415`), and record the stack verdict on the job row beside `balance_code` without changing the candidate's own verdict or refusing; offers already miss their 55 s deadline (#918), so the stack sim runs after the candidate's own verdict is recorded and never delays the offer, and it inherits the sim's unmodeled-condition blind spot (#768), flagged the same way.
 - **Scope:** D-STACK, D-ARMCAP
 - **Acceptance:**
   - An offer candidate's job row records a stack verdict and the stack's size, and the candidate's `balance_code` is the same as without this ticket on every recorded fixture.
   - A crossing grant records no stack verdict.
   - The stack verdict never refuses a candidate, in `enforce` or `record` mode.
   - A migration adds the stack columns, with one alembic head and a formatted migration file.
+  - The time from an offer request to its candidates being marked ready is unchanged by the stack sim on the recorded offer fixtures.
 
 ### B1 — Game: only armed skills fire
 
@@ -176,7 +177,7 @@ merged. Both edit `effect_interpreter.gd` and the verb's payment.
 - **Wave:** 1
 - **Sprint:** 2
 - **Depends on:** S1
-- **Context:** Start only after RFC 0015 B4 (#983, PR #1020) and B5 (#984) have merged, since both edit `game/net/effect_interpreter.gd` and the verb payment; filter `effective_spec`'s held list (`effect_interpreter.gd:139`) to the body's armed list, in armed order, so `fired_skill_ids`, the mana charge and `skills_fired` cover armed skills only; the armed list is per body on the authority, replicated in the run-state snapshot, capped by `ArmedCap.for_level(RunState.level)`, and a grant is armed when there is room (`effect_interpreter.gd` is at the gdlint caps, so the filter and the armed list live in a new file).
+- **Context:** Start only after RFC 0015 B4 (#983, PR #1020) and B5 (#984) have merged, since both edit `game/net/effect_interpreter.gd` and the verb payment; filter `effective_spec`'s held list (`effect_interpreter.gd:139`) to the body's armed list, in armed order, so `fired_skill_ids`, the mana charge and `skills_fired` cover armed skills only; the armed list is per body on the authority, replicated in the run-state snapshot, capped by `ArmedCap.for_level(RunState.level)`, and a grant is armed when there is room; the armed list and its replication live in a new file that `effect_interpreter.gd` only reads, so firing stays the interpreter's and arming state does not.
 - **Scope:** D-ARMED, D-ARMCAP
 - **Acceptance:**
   - An unarmed skill whose trigger matches never fires, never charges mana and never appears in `skills_fired`.
@@ -191,7 +192,7 @@ merged. Both edit `effect_interpreter.gd` and the verb's payment.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** B1
-- **Context:** A screen reached from the HUD outside a fight lists every held skill with its trigger, effects and mana cost through `game/ui/skill_readout.gd`, marks the armed ones in order, and lets the player arm, disarm and reorder up to the cap, desktop and touch (`game/ui/touch_controls.gd`), each change sent to the authority, which re-checks the cap and the out-of-fight rule; the screen opens through the same modal frame the conversation and level-up screens use, so movement freezes while it is open, and a grant held unarmed raises a notice through `game/ui/skill_notices.gd`.
+- **Context:** A screen reached from the HUD outside a fight lists every held skill with its trigger, effects and mana cost through `game/ui/skill_readout.gd`, marks the armed ones in order, and lets the player arm, disarm and reorder up to the cap, desktop and touch (`game/ui/touch_controls.gd` is 988 of gdlint's 1000 `max-file-lines`, so the touch entry goes in a new file, and #992's touch downed-result line is pulled in to share that split), each change sent to the authority, which re-checks the cap and the out-of-fight rule; the screen opens through the same modal frame the conversation and level-up screens use, so movement freezes while it is open, and a grant held unarmed raises a notice through `game/ui/skill_notices.gd`.
 - **Scope:** D-ARMED, D-ARMCAP
 - **Acceptance:**
   - The screen cannot be opened, and an arm request is refused, while the body is in a fight (`TurnBasedCombat.is_combat_for`).
@@ -204,7 +205,7 @@ merged. Both edit `effect_interpreter.gd` and the verb's payment.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** B1
-- **Context:** Add a hold toggle to the battle panel (`game/ui/battle_action_menu.gd`) and the touch controls beside the infusion buttons (`battle_infusion_buttons.gd`, `touch_infusion.gd`), carried in the verb's `aim` the way `Infusion.AIM_KEY` is, validated by the authority, which then resolves the verb with no skill fired and no skill mana charged; the panel previews, per offered verb, the armed skills whose trigger matches now and their summed mana cost, computed client-side from the replicated ledger as a prediction (D-PREDICT, D-AUTH).
+- **Context:** Add a hold toggle to the battle panel (`game/ui/battle_action_menu.gd`) and the touch controls beside the infusion buttons (`battle_infusion_buttons.gd`, `touch_infusion.gd`), carried in the verb's `aim` the way `Infusion.AIM_KEY` is, validated by the authority, which then resolves the verb with no skill fired and no skill mana charged; the panel previews, per offered verb, the armed skills whose trigger matches now and their summed mana cost, computed client-side from the replicated ledger as a prediction (D-PREDICT, D-AUTH); `game/ui/touch_controls.gd` is near gdlint's line cap, so any touch-side addition goes in a new file.
 - **Scope:** D-HOLD, D-ARMED
 - **Acceptance:**
   - A held press fires no skill, charges no skill mana, and reports an empty `skills_fired`.
@@ -292,7 +293,7 @@ merged. Both edit `effect_interpreter.gd` and the verb's payment.
 
 ### Orchestrator brief
 
-- **Drives:** `/sprint-buildout` on this RFC, then dispatch by wave. S1, T1 and A1 are independent of RFC 0015's open tickets and can run beside them. B1, B2 and B3 wait for RFC 0015 B4 (#983, PR #1020) and B5 (#984) to merge, because they share `effect_interpreter.gd` and the verb payment; `effect_interpreter.gd`, `verb_controller.gd` and `full_run_bot.gd` sit near the gdlint caps, so new behaviour goes in new files.
+- **Drives:** `/sprint-buildout` on this RFC, then dispatch by wave. S1, T1 and A1 are independent of RFC 0015's open tickets and can run beside them. B1, B2 and B3 wait for RFC 0015 B4 (#983, PR #1020) and B5 (#984) to merge, because they share `effect_interpreter.gd` and the verb payment. `touch_controls.gd` (988), `full_run_bot.gd` (938) and `verb_controller.gd` (893) sit near gdlint's 1000-line cap, so new behaviour in those areas goes in new files. A1 adds a migration on `invention_job`, and so do #930 and #931, so keep one alembic head when they run near each other.
 - **Gates:** sprint-buildout's Approve/Abort; the operator merges every PR, including this RFC; E1 needs the operator at the machine; C1 is the operator's `ARCHITECTURE.md` pull request.
 - **Terminal state:** the tickets merged, E1's report filed, C1 merged by the operator.
 
