@@ -28,7 +28,10 @@ export const DORMANCY_FLOOR = 15
 export interface TreeState {
   /** Every known skill by id. */
   skills: Record<string, Skill>
-  /** Immediate parent to its children, as the oracle sends it. */
+  /**
+   * Immediate parent to its children, as the oracle sends it. A fused child is
+   * listed under both parents, and a parent key may name a retired skill.
+   */
   lineage: Record<string, string[]>
   /** Ids drawn greyed. */
   dormant: string[]
@@ -83,14 +86,26 @@ function addSkill(state: TreeState, skill: Skill, kind: FeedEntry['kind']): Tree
   // A resend is the ordinary case, not an error: the oracle re-dispatches a
   // grant no ack has covered, so the same skill can arrive twice. Replacing
   // the entry rather than appending keeps that idempotent by id.
-  const parent = skill.lineage.at(-1)
-  const lineage = parent ? withChild(state.lineage, parent, skill.id) : state.lineage
+  const parents = parentIdsOf(skill, state.skills)
+  // A fuse retires both parents in the ledger (RFC 0015 B6), so the view drops
+  // them too: the result must match what a reseed of the same ledger gives.
+  const retired = parents.length === 2 ? parents : []
   const known = state.skills[skill.id] !== undefined
 
+  let lineage = withoutIds(state.lineage, retired)
+  for (const parent of parents) {
+    lineage = withChild(lineage, parent, skill.id)
+  }
+
+  const skills = { ...state.skills, [skill.id]: skill }
+  for (const id of retired) {
+    delete skills[id]
+  }
+
   return {
-    skills: { ...state.skills, [skill.id]: skill },
+    skills,
     lineage,
-    dormant: state.dormant.filter((id) => id !== skill.id),
+    dormant: state.dormant.filter((id) => id !== skill.id && !retired.includes(id)),
     feed: known
       ? state.feed
       : [
@@ -98,6 +113,63 @@ function addSkill(state: TreeState, skill: Skill, kind: FeedEntry['kind']): Tree
           ...state.feed,
         ].slice(0, FEED_LIMIT),
   }
+}
+
+/**
+ * The immediate parents a skill was granted under, elder first.
+ *
+ * The stream carries no parent ids (the `evolution` payload is `{actor, skill}`),
+ * so this reads the `lineage` tail against the skills already held:
+ *
+ * - An evolve: the last id is held and its own lineage is the child's minus that
+ *   last id. One parent.
+ * - A fuse: the last two ids are held and the elder's lineage plus the elder's id
+ *   is the child's minus its last id. Two parents, elder first.
+ * - Otherwise the last id alone, as before.
+ *
+ * The evolve reading is checked first, so a legitimate evolve can never be read
+ * as a fuse and retire nodes it should keep.
+ */
+export function parentIdsOf(skill: Skill, skills: Record<string, Skill>): string[] {
+  const { lineage } = skill
+  const last = lineage.at(-1)
+  if (last === undefined) {
+    return []
+  }
+  const head = lineage.slice(0, -1)
+  const younger = skills[last]
+  if (younger && sameIds(younger.lineage, head)) {
+    return [last]
+  }
+  const elderId = lineage.at(-2)
+  const elder = elderId === undefined ? undefined : skills[elderId]
+  if (elderId !== undefined && elder && younger && sameIds([...elder.lineage, elderId], head)) {
+    return [elderId, last]
+  }
+  return [last]
+}
+
+function sameIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index])
+}
+
+/**
+ * Drops `ids` from every children list, and a parent key whose list empties.
+ * The keys of retired parents are dropped only when empty; a surviving child
+ * under a retired parent keeps that list, exactly as `lineage_tree` reports it.
+ */
+function withoutIds(lineage: Record<string, string[]>, ids: string[]): Record<string, string[]> {
+  if (ids.length === 0) {
+    return lineage
+  }
+  const pruned: Record<string, string[]> = {}
+  for (const [parent, children] of Object.entries(lineage)) {
+    const kept = children.filter((child) => !ids.includes(child))
+    if (kept.length > 0) {
+      pruned[parent] = kept
+    }
+  }
+  return pruned
 }
 
 function withChild(

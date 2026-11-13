@@ -8,8 +8,15 @@
 
 import { describe, expect, it } from 'vitest'
 import type { ActorSkills, Skill } from '@/api/types'
-import { createActorSkills } from '@/mocks/factories/actor'
-import { DORMANCY_FLOOR, emptyTree, rootIds, type TreeState, treeReducer } from '../store'
+import { createActorSkills, createChildOf } from '@/mocks/factories/actor'
+import {
+  DORMANCY_FLOOR,
+  emptyTree,
+  parentIdsOf,
+  rootIds,
+  type TreeState,
+  treeReducer,
+} from '../store'
 
 function seeded(document: ActorSkills = createActorSkills()): TreeState {
   return treeReducer(emptyTree, { type: 'seed', document })
@@ -290,5 +297,151 @@ describe('rootIds', () => {
     }
 
     expect(rootIds(seeded(document))).toContain(orphan.id)
+  })
+})
+
+describe('a fused evolution event', () => {
+  // Fixture parents: elder `warden-s-ear` (lineage [tide-step]) and younger
+  // `undertow` (lineage [tide-step, riptide]). Neither is in the other's lineage.
+  const elder = createActorSkills().skills.find((s) => s.id === 'skill:warden-s-ear')
+  const younger = createActorSkills().skills.find((s) => s.id === 'skill:undertow')
+  if (!elder || !younger) {
+    throw new Error('fixture lacks the fuse pair')
+  }
+  const fused = createChildOf([elder, younger], { id: 'skill:fused', proficiency: 40 })
+  const fuseEvent = {
+    type: 'evolution',
+    payload: { actor: 'player:fixture', skill: fused },
+  } as const
+
+  it('places the child under both parents and retires both', () => {
+    const tree = treeReducer(seeded(), fuseEvent)
+
+    expect(tree.skills['skill:fused']).toBeDefined()
+    expect(tree.skills['skill:warden-s-ear']).toBeUndefined()
+    expect(tree.skills['skill:undertow']).toBeUndefined()
+    expect(tree.skills['skill:tide-step']).toBeDefined()
+    expect(tree.dormant).not.toContain('skill:warden-s-ear')
+    expect(tree.lineage['skill:warden-s-ear']).toContain('skill:fused')
+    expect(tree.lineage['skill:undertow']).toContain('skill:fused')
+    expect(tree.lineage['skill:tide-step']).toBeUndefined()
+    expect(tree.lineage['skill:riptide']).toBeUndefined()
+    expect(rootIds(tree)).toEqual(['skill:fused', 'skill:tide-step'])
+  })
+
+  it('matches the state a reseed of the same ledger gives', () => {
+    const live = treeReducer(seeded(), fuseEvent)
+    const reseeded = seeded({
+      skills: [createActorSkills().skills[0] as Skill, fused],
+      lineage: { 'skill:warden-s-ear': ['skill:fused'], 'skill:undertow': ['skill:fused'] },
+      dormant: [],
+    })
+
+    expect(live.skills).toEqual(reseeded.skills)
+    expect(live.lineage).toEqual(reseeded.lineage)
+    expect(rootIds(live)).toEqual(rootIds(reseeded))
+  })
+
+  it('keeps a surviving sibling of a retired parent as a root under that parent key', () => {
+    const sibling = createChildOf([younger], { id: 'skill:sibling', name: 'Sibling' })
+    const afterSibling = treeReducer(seeded(), {
+      type: 'grant',
+      payload: { actor: 'player:fixture', skill: sibling },
+    })
+
+    const tree = treeReducer(afterSibling, fuseEvent)
+
+    expect(tree.skills['skill:sibling']).toBeDefined()
+    expect(tree.lineage['skill:undertow']).toEqual(['skill:sibling', 'skill:fused'])
+    expect(rootIds(tree)).toContain('skill:sibling')
+  })
+
+  it('is idempotent when the fuse event is resent', () => {
+    const once = treeReducer(seeded(), fuseEvent)
+
+    const twice = treeReducer(once, fuseEvent)
+
+    expect(twice.skills).toEqual(once.skills)
+    expect(twice.lineage).toEqual(once.lineage)
+    expect(twice.feed).toEqual(once.feed)
+  })
+
+  it('places an ordinary evolve under its one parent and removes nothing', () => {
+    const parent = createActorSkills().skills.find((s) => s.id === 'skill:undertow')
+    if (!parent) throw new Error('fixture lacks undertow')
+    const evolved = createChildOf([parent], { id: 'skill:evolved' })
+
+    const tree = treeReducer(seeded(), {
+      type: 'evolution',
+      payload: { actor: 'player:fixture', skill: evolved },
+    })
+
+    expect(tree.skills['skill:undertow']).toBeDefined()
+    expect(tree.lineage['skill:undertow']).toEqual(['skill:evolved'])
+  })
+
+  it('does not treat a grandchild as a fuse of its grandparent and parent', () => {
+    const parent = createActorSkills().skills.find((s) => s.id === 'skill:warden-s-ear')
+    if (!parent) throw new Error('fixture lacks warden-s-ear')
+    const grandchild = createChildOf([parent], { id: 'skill:grandchild' })
+    // parent.lineage = [tide-step], so the grandchild's lineage is [tide-step, warden-s-ear]
+    const tree = treeReducer(seeded(), {
+      type: 'grant',
+      payload: { actor: 'player:fixture', skill: grandchild },
+    })
+
+    expect(tree.skills['skill:warden-s-ear']).toBeDefined()
+    expect(tree.skills['skill:tide-step']).toBeDefined()
+    expect(tree.lineage['skill:warden-s-ear']).toEqual(['skill:grandchild'])
+  })
+
+  it('falls back to the last parent and removes nothing when one parent is absent', () => {
+    const withoutElder = { ...seeded(), skills: { ...seeded().skills } }
+    delete withoutElder.skills['skill:warden-s-ear']
+
+    const tree = treeReducer(withoutElder, fuseEvent)
+
+    expect(tree.skills['skill:undertow']).toBeDefined()
+    expect(tree.lineage['skill:undertow']).toEqual(['skill:fused'])
+  })
+
+  it('keeps the A5-shaped seed map as sent and treats the orphan child as a root', () => {
+    const document = {
+      skills: [createActorSkills().skills[0] as Skill, fused],
+      lineage: { 'skill:warden-s-ear': ['skill:fused'], 'skill:undertow': ['skill:fused'] },
+      dormant: [],
+    }
+
+    const tree = seeded(document)
+
+    expect(tree.lineage).toEqual(document.lineage)
+    expect(rootIds(tree)).toContain('skill:fused')
+  })
+})
+
+describe('parentIdsOf', () => {
+  const [basic, , lineaged] = createActorSkills().skills as [Skill, Skill, Skill]
+  const skills = { [basic.id]: basic, [lineaged.id]: lineaged }
+
+  it('gives no parent for a first-generation skill', () => {
+    expect(parentIdsOf(basic, skills)).toEqual([])
+  })
+
+  it('gives the one held parent for an evolve', () => {
+    const child = createChildOf([lineaged], { id: 'skill:x' })
+    expect(parentIdsOf(child, { ...skills, [lineaged.id]: lineaged })).toEqual([lineaged.id])
+  })
+
+  it('gives the elder then the younger for a fuse', () => {
+    const elder = { ...basic, id: 'skill:e', lineage: [] as string[] }
+    const younger = { ...basic, id: 'skill:y', lineage: ['skill:r'] }
+    const child = createChildOf([elder, younger], { id: 'skill:c' })
+    const held = { [elder.id]: elder, [younger.id]: younger }
+    expect(parentIdsOf(child, held)).toEqual(['skill:e', 'skill:y'])
+  })
+
+  it('falls back to the last id when no reading matches', () => {
+    const orphan = { ...basic, id: 'skill:o', lineage: ['skill:a', 'skill:b'] }
+    expect(parentIdsOf(orphan, {})).toEqual(['skill:b'])
   })
 })
