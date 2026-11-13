@@ -40,7 +40,9 @@ export interface Skill {
  * One actor's whole tree, as `GET /worlds/{world}/actors/{actor}/skills` returns it.
  *
  * `lineage` is keyed by immediate parent; a skill absent from every value list
- * is a root. `dormant` names the faded skills, which the oracle carries beside
+ * is a root. A fused skill (RFC 0015 B6) is listed under both parents, and after
+ * a fuse both parents are gone from `skills` but may remain as keys, so a key
+ * can dangle; such a child is a root. The shape does not change. `dormant` names the faded skills, which the oracle carries beside
  * the documents rather than inside them because dormancy is a property of the
  * granted row, not of the contract's Skill.
  */

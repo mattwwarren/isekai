@@ -46,6 +46,7 @@ func test_the_constants_and_templates_are_pinned() -> void:
 	assert_str(SkillReadout.STEP_NOTICE).is_equal("%s reached %d%%")
 	assert_str(SkillReadout.EVOLVE_READY_NOTICE).is_equal("%s reached %d%% and can now evolve")
 	assert_str(SkillReadout.EVOLVED_NOTICE).is_equal("%s evolved into %s")
+	assert_str(SkillReadout.FUSED_NOTICE).is_equal("%s and %s fused into %s")
 	assert_str(SkillReadout.FIRE_LINE).is_equal("%s: %s")
 	assert_str(SkillReadout.NO_EFFECTS).is_equal("no readable effects")
 
@@ -209,20 +210,25 @@ func _step(from: float, to: float) -> Array[String]:
 ## RFC 0015 B6: a fused child's lineage ends in both parents, and both are gone
 ## from `after`. It reads as the pair fused, never as the younger parent evolving.
 func test_a_fused_child_reads_as_a_fusion_of_both_parents() -> void:
-	var tide := TestSupport.make_skill({"id": "skill:tide-step", "name": "Tide Step"})
-	var answer := TestSupport.make_skill({"id": "skill:answering-cut", "name": "Answering Cut"})
+	var tide := TestSupport.make_skill({"id": LedgerSupport.FUSE_ELDER_ID, "name": "Tide Step"})
+	var answer := TestSupport.make_skill(
+		{"id": LedgerSupport.FUSE_YOUNGER_ID, "name": "Answering Cut"}
+	)
 	var undertow := (
 		TestSupport
 		. make_skill(
 			{
 				"id": "skill:undertow",
 				"name": "Undertow",
-				"lineage": ["skill:wave-sense", "skill:tide-step", "skill:answering-cut"],
+				"lineage":
+				["skill:wave-sense", LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID],
 			}
 		)
 	)
 	var lines := SkillReadout.notices_between(
-		[tide, answer], [undertow], {"skill:tide-step": true, "skill:answering-cut": true}
+		[tide, answer],
+		[undertow],
+		{LedgerSupport.FUSE_ELDER_ID: true, LedgerSupport.FUSE_YOUNGER_ID: true}
 	)
 	assert_array(lines).is_equal(["Tide Step and Answering Cut fused into Undertow"])
 
@@ -243,3 +249,87 @@ func test_an_evolution_still_reads_as_evolved_into() -> void:
 	)
 	var lines := SkillReadout.notices_between([tide], [tide, riptide], {"skill:tide-step": true})
 	assert_array(lines).is_equal(["Tide Step evolved into Riptide"])
+
+
+## RFC 0015 B6 leftover: a fuse with only one parent settled, or only the younger
+## held, must not read "Younger evolved into ..." -- the younger was retired.
+func test_a_fuse_with_the_elder_unsettled_is_silent_not_evolved() -> void:
+	var elder := TestSupport.make_skill({"id": LedgerSupport.FUSE_ELDER_ID, "name": "Tide Step"})
+	var younger := TestSupport.make_skill(
+		{"id": LedgerSupport.FUSE_YOUNGER_ID, "name": "Answering Cut"}
+	)
+	var child := LedgerSupport.fused_child(
+		LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID
+	)
+	var settled := {LedgerSupport.FUSE_YOUNGER_ID: true}
+	var lines := SkillReadout.notices_between([elder, younger], [child], settled)
+	assert_array(lines).is_empty()
+
+
+func test_a_fuse_with_only_the_younger_held_is_silent() -> void:
+	var younger := TestSupport.make_skill(
+		{"id": LedgerSupport.FUSE_YOUNGER_ID, "name": "Answering Cut"}
+	)
+	var child := LedgerSupport.fused_child(
+		LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID
+	)
+	var lines := SkillReadout.notices_between(
+		[younger], [child], {LedgerSupport.FUSE_YOUNGER_ID: true}
+	)
+	assert_array(lines).is_empty()
+
+
+func test_a_fuse_whose_parents_are_absent_from_before_is_silent() -> void:
+	var child := LedgerSupport.fused_child(
+		LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID
+	)
+	assert_array(SkillReadout.notices_between([], [child], {})).is_empty()
+
+
+func test_a_fuse_with_both_parents_unsettled_is_silent() -> void:
+	var elder := TestSupport.make_skill({"id": LedgerSupport.FUSE_ELDER_ID, "name": "Tide Step"})
+	var younger := TestSupport.make_skill(
+		{"id": LedgerSupport.FUSE_YOUNGER_ID, "name": "Answering Cut"}
+	)
+	var child := LedgerSupport.fused_child(
+		LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID
+	)
+	assert_array(SkillReadout.notices_between([elder, younger], [child], {})).is_empty()
+
+
+func test_a_step_line_from_another_skill_precedes_the_fuse_line() -> void:
+	var elder := TestSupport.make_skill({"id": LedgerSupport.FUSE_ELDER_ID, "name": "Tide Step"})
+	var younger := TestSupport.make_skill(
+		{"id": LedgerSupport.FUSE_YOUNGER_ID, "name": "Answering Cut"}
+	)
+	var third := TestSupport.make_skill(
+		{"id": "skill:riptide", "name": "Riptide", "proficiency": 30.0}
+	)
+	var rising := TestSupport.make_skill(
+		{"id": "skill:riptide", "name": "Riptide", "proficiency": 60.0}
+	)
+	var child := LedgerSupport.fused_child(
+		LedgerSupport.FUSE_ELDER_ID, LedgerSupport.FUSE_YOUNGER_ID
+	)
+	var settled := {
+		LedgerSupport.FUSE_ELDER_ID: true,
+		LedgerSupport.FUSE_YOUNGER_ID: true,
+		"skill:riptide": true,
+	}
+	var lines := SkillReadout.notices_between([elder, younger, third], [rising, child], settled)
+	assert_array(lines).is_equal(
+		["Riptide reached 50%", "Tide Step and Answering Cut fused into Undertow"]
+	)
+
+
+## The evolve notice needs the parent still held in `after`: a parent that left
+## in the same scan is a retire, not an evolution, so nothing reads.
+func test_a_single_parent_that_left_the_ledger_is_not_an_evolution() -> void:
+	var tide := TestSupport.make_skill({"id": "skill:tide-step", "name": "Tide Step"})
+	var child := TestSupport.make_skill(
+		{"id": "skill:riptide", "name": "Riptide", "lineage": ["skill:tide-step"]}
+	)
+	(
+		assert_array(SkillReadout.notices_between([tide], [child], {"skill:tide-step": true}))
+		. is_empty()
+	)

@@ -1,6 +1,6 @@
 import { Background, Controls, type Edge, type Node, ReactFlow } from '@xyflow/react'
 import { useMemo } from 'react'
-import { layoutTree } from './layout'
+import { layoutTree, treeEdges } from './layout'
 import { SkillNode, type SkillNodeData } from './SkillNode'
 import type { TreeState } from './store'
 
@@ -37,18 +37,7 @@ export function DagCanvas({ tree, selectedId, onSelect }: DagCanvasProps): React
     })
   }, [tree, selectedId])
 
-  const edges = useMemo<Edge[]>(
-    () =>
-      Object.entries(tree.lineage).flatMap(([parent, children]) =>
-        children
-          // A lineage entry can name a parent this actor no longer holds; an
-          // edge to a node that is not on the canvas would render as a stray
-          // line from nowhere.
-          .filter((child) => tree.skills[parent] && tree.skills[child])
-          .map((child) => ({ id: `${parent}->${child}`, source: parent, target: child }))
-      ),
-    [tree]
-  )
+  const edges = useMemo<Edge[]>(() => treeEdges(tree), [tree])
 
   return (
     <div className="h-full w-full" data-testid="dag-canvas">

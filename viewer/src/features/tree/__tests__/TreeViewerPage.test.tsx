@@ -2,7 +2,12 @@ import { screen, waitFor } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import type { Skill } from '@/api/types'
-import { createActorSkills, FIXTURE_ACTOR, FIXTURE_WORLD } from '@/mocks/factories/actor'
+import {
+  createActorSkills,
+  createChildOf,
+  FIXTURE_ACTOR,
+  FIXTURE_WORLD,
+} from '@/mocks/factories/actor'
 import { renderWithProviders } from '@/test/utils'
 import { TreeViewerPage } from '../TreeViewerPage'
 import type { EventSourceFactory } from '../useActorStream'
@@ -125,6 +130,31 @@ describe('TreeViewerPage', () => {
     })
 
     expect(await screen.findByTestId('skill-node-skill:evolved')).toBeInTheDocument()
+  })
+
+  it('replaces the two parent nodes with one fused node when a fuse evolution arrives', async () => {
+    renderPage()
+    await screen.findByTestId('dag-canvas')
+    await waitFor(() => expect(StubEventSource.last).not.toBeNull())
+
+    const parents = createActorSkills().skills
+    const elder = parents.find((skill) => skill.id === 'skill:warden-s-ear')
+    const younger = parents.find((skill) => skill.id === 'skill:undertow')
+    if (!elder || !younger) {
+      throw new Error('the fixture actor lacks the fuse pair')
+    }
+    StubEventSource.last?.emit('evolution', {
+      actor: FIXTURE_ACTOR,
+      skill: createChildOf([elder, younger], { id: 'skill:fused', name: 'Fused' }),
+    })
+
+    expect(await screen.findByTestId('skill-node-skill:fused')).toBeInTheDocument()
+    expect(screen.getAllByTestId('skill-node-skill:fused')).toHaveLength(1)
+    await waitFor(() => {
+      expect(screen.queryByTestId('skill-node-skill:warden-s-ear')).toBeNull()
+      expect(screen.queryByTestId('skill-node-skill:undertow')).toBeNull()
+    })
+    expect(screen.getByTestId('skill-node-skill:tide-step')).toBeInTheDocument()
   })
 
   it('greys a node when a decay event drops it below the dormancy floor', async () => {

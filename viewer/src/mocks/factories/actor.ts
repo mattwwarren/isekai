@@ -50,6 +50,25 @@ export function createActorSkills(): ActorSkills {
   }
 }
 
+/**
+ * A child granted under `parents`, with the lineage the oracle gives it
+ * (`_Ancestry.lineage`): one parent gives `[...p.lineage, p.id]`; a fusion
+ * gives `[...elder.lineage, elder.id, younger.id]`, so the elder comes first.
+ *
+ * Built on the first fixture skill, so the provenance and shape are real; the
+ * id and name default to `skill:child` and `Child` and `overrides` replaces
+ * any field.
+ */
+export function createChildOf(parents: Skill[], overrides: Partial<Skill> = {}): Skill {
+  const base = FIXTURE_SKILLS[0]
+  const [first, second] = parents
+  if (!base || !first) {
+    throw new Error('createChildOf needs at least one parent')
+  }
+  const lineage = second ? [...first.lineage, first.id, second.id] : [...first.lineage, first.id]
+  return { ...base, id: 'skill:child', name: 'Child', lineage, ...overrides }
+}
+
 export function createSkillProvenance(skillId: string): SkillProvenance | null {
   const skill = FIXTURE_SKILLS.find((candidate) => candidate.id === skillId)
   if (!skill) {

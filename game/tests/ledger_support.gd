@@ -17,6 +17,8 @@ extends RefCounted
 ## percent that rounding could get wrong (0.4 to 0%, 24.6 to 25%, 74.5 to 75%,
 ## 90.5 to 91%) or a step boundary (50, 100).
 const MANY_PROFICIENCIES := [0.4, 24.6, 50.0, 74.5, 90.5, 100.0]
+const FUSE_ELDER_ID := "skill:tide-step"
+const FUSE_YOUNGER_ID := "skill:answering-cut"
 
 
 ## Grants `skill_id` to `actor_id` at `proficiency` and asserts the grant landed.
@@ -33,6 +35,26 @@ static func grant_skill(
 		overrides["name"] = skill_name
 	var skill := TestSupport.make_skill(overrides)
 	suite.assert_bool(SkillLedger.apply_grant(actor_id, skill)).is_true()
+
+
+## A fused child of `elder_id` then `younger_id` (RFC 0015 B6). Its lineage is
+## the elder's own lineage (`elder_lineage`, empty for a root elder) followed by
+## both parents, elder second-to-last, which is the contract rule
+## `[...elder.lineage, elder.id, younger.id]`, so the fuse reading holds.
+## Defaults to `skill:undertow` / `Undertow`; `overrides` replaces any field.
+static func fused_child(
+	elder_id: String, younger_id: String, elder_lineage: Array = [], overrides := {}
+) -> Dictionary:
+	var lineage := elder_lineage.duplicate()
+	lineage.append_array([elder_id, younger_id])
+	var fields := {
+		"id": "skill:undertow",
+		"name": "Undertow",
+		"lineage": lineage,
+	}
+	for key in overrides:
+		fields[key] = overrides[key]
+	return TestSupport.make_skill(fields)
 
 
 ## Puts `player` downed under a roomy ceiling and opens its downed panel at the

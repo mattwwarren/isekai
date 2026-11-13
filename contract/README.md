@@ -1199,7 +1199,11 @@ viewer's `store.ts:86` and the game's `skill_readout.gd:136-142`. A5 adapted
 the oracle's: the lineage tree places a fused child under both parents (from the
 granted job row), the job and the export carry an explicit budget depth, and
 `link_connection.py:214` needed no change (a fused child's lineage is non-empty).
-The viewer's and the game's remain.
+The viewer's and the game's readers are adapted by #1008: the viewer's
+`store.ts` reads a live fuse structurally from the lineage tail, places the
+fused child under both parents and drops both retired parents, as the reseeded
+tree does; the game's `skill_readout.gd` reads a fuse as the pair fused and
+names both parents in its notice.
 
 **The owed grant rides the poll `ack` (#1014).** An evolve or fuse pick queues
 a model job and its reply is only the `ack`; the child is granted when the job

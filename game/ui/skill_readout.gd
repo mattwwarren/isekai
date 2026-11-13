@@ -10,10 +10,12 @@ extends RefCounted
 ## filled into a fixed template below: nothing here is generated (D-GEN), and it
 ## is the game speaking on its own screen (D-CARD).
 ##
-## Evolution is the oracle's (D-PREDICT). The game only reads it back: an
+## Evolution is the oracle's (D-PREDICT). The game only reads it back. An
 ## evolution reaches the ledger as an ordinary grant of a child whose last
-## `lineage` id is the parent, and the parent is kept. So the names here say
-## "reached" and "evolved into", and decide nothing.
+## `lineage` id is the parent, and the parent is kept. A fuse (RFC 0015 B6) is a
+## grant whose last two `lineage` ids are both parents, elder then younger, and
+## it retires both. So the names here say "reached", "evolved into" and "fused
+## into", and decide nothing.
 
 ## The width of one proficiency step: a notice fires at 25, 50, 75 and 100.
 const STEP_PERCENT := 25
@@ -105,11 +107,13 @@ static func step_of(displayed_percent: int) -> int:
 ## - A skill held in both whose step rose gets one line, for the highest step it
 ##   reached, however many it jumped. A fall gets nothing. The 75 step says
 ##   "can now evolve" unless a skill in `before` already evolved from it.
-## - A new skill whose `lineage` ends in an id held in `before` and settled is
-##   that parent's evolution. Any other new skill gets nothing.
-## - A new skill whose last two `lineage` ids were both held and settled in
-##   `before`, and neither is held in `after`, is a fusion of that pair (the
-##   grant retired them). It reads as `FUSED_NOTICE`, not as an evolution.
+## - A new skill whose `lineage` ends in an id held in `before`, that is settled
+##   and still held in `after`, is that parent's evolution. Any other new skill
+##   gets nothing.
+## - A new skill whose last two `lineage` ids were both held in `before` and
+##   neither is held in `after`, is a fusion of that pair (the grant retired
+##   them). It reads as `FUSED_NOTICE` when both parents are settled, and is
+##   silent otherwise: it never falls through to the evolved reading.
 ##
 ## Step lines first, then evolutions, each in ledger order.
 static func notices_between(before: Array, after: Array, settled: Dictionary) -> Array[String]:
@@ -119,15 +123,9 @@ static func notices_between(before: Array, after: Array, settled: Dictionary) ->
 		var skill_id := str(skill["id"])
 		var previous := find_skill(before, skill_id)
 		if previous.is_empty():
-			var fused := _fused_parents(skill, before, after, settled)
-			if not fused.is_empty():
-				evolutions.append(
-					FUSED_NOTICE % [fused[0]["name"], fused[1]["name"], skill["name"]]
-				)
-				continue
-			var parent := _held_parent(skill, before)
-			if not parent.is_empty() and settled.has(str(parent["id"])):
-				evolutions.append(EVOLVED_NOTICE % [parent["name"], skill["name"]])
+			var arrival := _arrival_line(skill, before, after, settled)
+			if not arrival.is_empty():
+				evolutions.append(arrival)
 			continue
 		if not settled.has(skill_id):
 			continue
@@ -154,11 +152,36 @@ static func _parent_id(skill: Dictionary) -> String:
 	return str((lineage as Array).back())
 
 
-## The two parents `skill` fused from, elder then younger, when both were held
-## and settled in `before` and both are gone from `after`; `[]` otherwise.
-static func _fused_parents(
+## The line a new skill earns on arrival, or `""` for none. A structural fuse
+## (`_fused_pair`) reads as `FUSED_NOTICE` only when both parents are settled,
+## and is silent otherwise. It never falls through to the evolved reading, which
+## would say "evolved into" about a parent the grant retired. Anything else reads
+## as an evolution when its parent is settled and still held in `after`: an
+## evolution keeps its parent, so a parent that left in the same scan is a
+## retire, not an evolution.
+static func _arrival_line(
 	skill: Dictionary, before: Array, after: Array, settled: Dictionary
-) -> Array:
+) -> String:
+	var pair := _fused_pair(skill, before, after)
+	if not pair.is_empty():
+		for parent: Dictionary in pair:
+			if not settled.has(str(parent["id"])):
+				return ""
+		return FUSED_NOTICE % [pair[0]["name"], pair[1]["name"], skill["name"]]
+	var parent := _held_parent(skill, before)
+	if (
+		parent.is_empty()
+		or not settled.has(str(parent["id"]))
+		or find_skill(after, str(parent["id"])).is_empty()
+	):
+		return ""
+	return EVOLVED_NOTICE % [parent["name"], skill["name"]]
+
+
+## The two parents `skill` fused from, elder then younger: `[]` unless both
+## were held in `before` and neither is held in `after`. Structural only; whether
+## the parents were settled is the caller's question.
+static func _fused_pair(skill: Dictionary, before: Array, after: Array) -> Array:
 	var lineage: Variant = skill.get("lineage", [])
 	if not lineage is Array or (lineage as Array).size() < 2:
 		return []
@@ -166,11 +189,7 @@ static func _fused_parents(
 	var pair: Array = []
 	for parent_id: String in [str(ids[ids.size() - 2]), str(ids.back())]:
 		var held := find_skill(before, parent_id)
-		if (
-			held.is_empty()
-			or not settled.has(parent_id)
-			or not find_skill(after, parent_id).is_empty()
-		):
+		if held.is_empty() or not find_skill(after, parent_id).is_empty():
 			return []
 		pair.append(held)
 	return pair
