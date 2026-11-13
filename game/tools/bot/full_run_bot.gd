@@ -644,16 +644,25 @@ func _fight(enemy: EnemySquare) -> void:
 	_drive_to(enemy.global_position)
 
 
+## RFC 0015 B6: an entry-only menu has no candidate to take, and the bot never
+## opens an entry, so it takes the canned fallback for its body instead.
+func _escaped_entries_only(choices: Array) -> bool:
+	if not LevelUpEntries.only_entries(choices):
+		return false
+	_arena.run_level_up._fallback_to_canned(actor.actor_id, RunLevelUp.REASON_ENTRIES_ONLY)
+	return true
+
+
 func _handle_level_up() -> bool:
 	if not _arena.run_level_up.has_pending(actor):
 		return false
 	var screen := actor._level_up_screen()
 	if screen != null and screen.is_open():
 		var choices := screen.selectable_choices()
-		if choices.is_empty():
-			# LISTENING has nothing to click yet; RunLevelUp's own deadlines
-			# (LISTENING_DEADLINE_MS, GRANT_TIMEOUT_MS) own re-rendering this
-			# screen (D-AUTH bounded waits) -- the bot just waits its turn.
+		# LISTENING has nothing to click yet; RunLevelUp's own deadlines
+		# (LISTENING_DEADLINE_MS, GRANT_TIMEOUT_MS) own re-rendering this
+		# screen (D-AUTH bounded waits) -- the bot just waits its turn.
+		if choices.is_empty() or _escaped_entries_only(choices):
 			return true
 		var choice_id := FullRunPolicy.preferred_choice(
 			choices, _arena.run_state.upgrade_points, _arena.run_state.embers

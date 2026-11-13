@@ -173,6 +173,11 @@ static func deliver_offer_status(
 
 ## Every Label in the open panel, joined — the listening state is text rather
 ## than a button, so there is nothing in `_buttons` to assert against.
+## The Back button of a second pick: not in `_buttons`, so found by its name.
+static func back_button(screen: LevelUpScreen) -> Button:
+	return screen.find_child("BackButton", true, false) as Button
+
+
 static func screen_text(screen: LevelUpScreen) -> String:
 	return "\n".join(labels_under(screen))
 

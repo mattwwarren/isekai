@@ -84,8 +84,12 @@ static func run_room_ids(floor_doc: Dictionary) -> Array[String]:
 ## so a strong-arm bot must be able to leave a shop rather than deadlock on a
 ## choice it cannot pay for.
 static func preferred_choice(choices: Array, points: int, embers: int) -> String:
+	# RFC 0015 B6: the bot never opens an entry (evolve or fuse). Its own escape for
+	# an entry-only menu is the canned fallback, in `FullRunBot`.
 	var fallback := ""
 	for choice: Dictionary in choices:
+		if LevelUpEntries.is_entry(choice):
+			continue
 		var id := String(choice.get("id", ""))
 		if fallback.is_empty():
 			fallback = id
@@ -96,6 +100,8 @@ static func preferred_choice(choices: Array, points: int, embers: int) -> String
 		if affordable and String(choice.get("category", "")) == RunUpgrades.STRENGTH_CATEGORY:
 			return id
 	for choice: Dictionary in choices:
+		if LevelUpEntries.is_entry(choice):
+			continue
 		var affordable := (
 			points >= int(choice.get("cost_points", 0))
 			and embers >= int(choice.get("cost_embers", 0))

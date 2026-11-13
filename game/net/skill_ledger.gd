@@ -29,13 +29,32 @@ func _ready() -> void:
 ## Returns whether this call is the one that added the skill. False covers both
 ## refusals — off-contract and already-known — because neither leaves the caller
 ## anything to do.
-func apply_grant(actor: String, skill: Dictionary) -> bool:
+## `retires` (RFC 0015 B6, fuse): ids the actor's ledger drops in the same
+## reassignment that adds the child. Only ids this actor holds are removed, the
+## grant never retires itself, and a resend of an already-held child still
+## retires its parents (it heals a lost retire). Returns whether this call added
+## the child.
+func apply_grant(actor: String, skill: Dictionary, retires: Array = []) -> bool:
 	var errors: Array = ContractLoader.validate("skill", skill)
 	if not errors.is_empty():
 		push_error("grant: %s rejected: %s" % [str(skill.get("id", "?")), str(errors)])
 		return false
 	var skill_id := str(skill["id"])
-	if has_skill_for(actor, skill_id):
+	var removed := PackedStringArray()
+	for retired: Variant in retires:
+		var retired_id := str(retired)
+		if retired_id != skill_id and has_skill_for(actor, retired_id):
+			removed.append(retired_id)
+	# Named in `retires` order, which is the elder parent first (contract README
+	# "Two parents in `lineage`"), not in ledger order.
+	var removed_names: Array = []
+	for removed_id: String in removed:
+		for held: Dictionary in skills:
+			if String(held.get("actor", "")) == actor and String(held.get("id", "")) == removed_id:
+				removed_names.append(str(held.get("name", removed_id)))
+				break
+	var added := not has_skill_for(actor, skill_id)
+	if not added and removed.is_empty():
 		return false
 	# The whole validated document, not just {actor, id, name}: `EffectInterpreter`
 	# folds `effects` at resolution time and reads `trigger`, `costs` and
@@ -43,14 +62,36 @@ func apply_grant(actor: String, skill: Dictionary) -> bool:
 	# nothing to work from — and a second store beside this one would be a second
 	# answer to "what is a skill". Duplicated so a caller that mutates the dict it
 	# handed in cannot reach back into what replicates.
-	var entry: Dictionary = skill.duplicate(true)
-	entry["actor"] = actor
+	var kept: Array = []
+	for held: Dictionary in skills:
+		if not (String(held.get("actor", "")) == actor and removed.has(String(held.get("id", "")))):
+			kept.append(held)
+	if added:
+		var entry: Dictionary = skill.duplicate(true)
+		entry["actor"] = actor
+		kept.append(entry)
 	# Reassigned rather than appended: a MultiplayerSynchronizer watching a
-	# property only notices a new value, never a mutation of the old one.
-	skills = skills + [entry]
+	# property only notices a new value, never a mutation of the old one. The
+	# parents leave in this same reassignment as the child arrives.
+	skills = kept
+	if not removed.is_empty():
+		print(retire_log_line(removed_names, str(skill["name"])))
+	if not added:
+		return false
 	print("grant: %s learned %s (%s)" % [actor, str(skill["name"]), skill_id])
 	skill_granted.emit(actor, skill)
 	return true
+
+
+## The print line a fuse emits when a grant retires its parents, factored out
+## for `trim_log_line`'s reason. Display names, as the `grant:` line uses.
+static func retire_log_line(removed_names: Array, child_name: String) -> String:
+	if removed_names.size() == 1:
+		return "retire: %s retired by fuse into %s" % [str(removed_names[0]), child_name]
+	return (
+		"retire: %s and %s retired by fuse into %s"
+		% [str(removed_names[0]), str(removed_names[1]), child_name]
+	)
 
 
 func has_skill(skill_id: String) -> bool:
