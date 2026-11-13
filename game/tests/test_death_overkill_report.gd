@@ -239,6 +239,8 @@ func test_a_hit_on_a_corpse_adds_nothing() -> void:
 	assert_int(_deaths.size()).is_equal(1)
 
 	var bare: EnemySquare = auto_free(TestSupport.make_enemy("enemy:bare"))
+	# In the tree (so its components are ready) but in no arena.
+	add_child(bare)
 	bare.hp = 10.0
 	bare.take_damage(25.0, KILLER)
 	var blow: KillingBlow = bare.killing_blow

@@ -77,10 +77,16 @@ static func make_arena() -> Arena:
 	return load(ARENA_SCENE).instantiate()
 
 
-## Spawns an enemy into `arena` at `at`. `auto_free()` lives on
-## `GdUnitTestSuite`, which this class deliberately does not extend (see
-## `NetLoopback`), so the caller is the one that wraps the return value
-## in `auto_free()`.
+static func strike_events() -> Array:
+	return EventSink.events().filter(
+		func(event: Dictionary) -> bool:
+			return event.get(ContractVocabulary.EVENT_VERB_FIELD) == VerbParams.STRIKE
+	)
+
+
+## Spawns an enemy into `arena` at `at`. `auto_free()` lives on `GdUnitTestSuite`,
+## which this class deliberately does not extend (see `NetLoopback`), so the
+## caller wraps the return value in `auto_free()`.
 static func add_enemy_to_arena(arena: Arena, actor_id: String, at: Vector2) -> EnemySquare:
 	var enemy: EnemySquare = make_enemy(actor_id)
 	arena.actors.add_child(enemy, true)
@@ -666,6 +672,7 @@ static func resolve_dodge(body: Actor) -> Dictionary:
 	body.cooldowns.clear()
 	body.mana_component.reset()
 	body.body_component.reset()
+	body.verb_momentum_component.reset()
 	return body.verb_controller.resolve(VerbParams.DODGE, {})
 
 

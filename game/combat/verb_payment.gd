@@ -19,7 +19,9 @@ enum Route { NORMAL, RED_MANA, FALLBACK, RED_BODY }
 
 ## The infusion's mana is this share of the AUTHORED spec cost, so no skill fold,
 ## verb modifier or momentum discount ever shrinks it (D-MOMENTUM: mana is never
-## discounted). E1-tunable.
+## discounted). The fallback is priced on the undiscounted unit too (`Plan.full_cost`):
+## only the body-pool gate, the roll and the body charge read the discounted cost.
+## E1-tunable.
 const INFUSION_MANA_SHARE := 0.5
 ## The fallback markup runs from `FALLBACK_MARKUP_MAX` at a mana pool no bigger than
 ## the body pool down to `FALLBACK_MARKUP_MIN` at a mana pool twice the body pool.
@@ -38,6 +40,9 @@ class Plan:
 	var type := ""
 	var infusion_mana := 0.0
 	var fallback_paid := false
+	## The pre-discount body unit (RFC 0015 B4), the basis of the fallback price. Equal
+	## to the effective cost for a press no momentum discount touched.
+	var full_cost := 0.0
 
 
 ## Attaches the plan for this resolution and returns the strike type it carries. A
@@ -57,6 +62,9 @@ static func begin(
 	if not damage_type.is_empty():
 		plan.type = damage_type
 		plan.infusion_mana = infusion_mana(spec)
+	plan.full_cost = float(
+		effective.get_meta(VerbMomentumComponent.UNDISCOUNTED_COST_META, effective.cost)
+	)
 	effective.set_meta(META_KEY, plan)
 	if verb == VerbParams.STRIKE and not damage_type.is_empty():
 		return damage_type
@@ -99,7 +107,8 @@ static func route(actor: Actor, effective: VerbSpec) -> int:
 	var markup := _markup(actor)
 	var can_body := body.can_spend(cost)
 	var can_infusion := infusion == 0.0 or mana.can_spend(infusion)
-	var can_fallback := cost > 0.0 and mana.can_spend(markup * (cost + infusion))
+	var full := _full_cost(effective)
+	var can_fallback := full > 0.0 and mana.can_spend(markup * (full + infusion))
 	if can_body and can_infusion:
 		return Route.NORMAL
 	if can_body:
@@ -125,7 +134,7 @@ static func charge(actor: Actor, effective: VerbSpec) -> void:
 	var cost := effective.cost
 	match route(actor, effective):
 		Route.FALLBACK:
-			actor.mana_component.spend(_markup(actor) * (cost + infusion))
+			actor.mana_component.spend(_markup(actor) * (_full_cost(effective) + infusion))
 			if plan != null:
 				plan.fallback_paid = true
 		_:
@@ -170,6 +179,13 @@ static func plan_of(effective: VerbSpec) -> Plan:
 static func _infusion_mana(effective: VerbSpec) -> float:
 	var plan := plan_of(effective)
 	return 0.0 if plan == null else plan.infusion_mana
+
+
+## The undiscounted body unit the fallback is priced on: the plan's `full_cost`, or
+## the spec's own cost when no plan is attached (a bare spec in a test).
+static func _full_cost(effective: VerbSpec) -> float:
+	var plan := plan_of(effective)
+	return effective.cost if plan == null else plan.full_cost
 
 
 static func _markup(actor: Actor) -> float:

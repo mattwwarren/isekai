@@ -370,6 +370,7 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 		ctx["social_break"] = target.will_break_state
 	VerbPayment.stamp(ctx, effective)
 	var event := _event(verb, outcome, target, ctx, fired_skill_ids)
+	_actor.verb_momentum_component.settle(verb, event)
 	StrikeSwing.stamp(
 		event, strike_type, target, verb == VerbParams.STRIKE and outcome == "success"
 	)

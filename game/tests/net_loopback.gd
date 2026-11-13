@@ -45,13 +45,20 @@ func _init(tree: SceneTree) -> void:
 ## `GdUnitTestSuite`, which this class deliberately does not extend, so the
 ## caller is the one that asserts.
 func spawn_client_owned_player() -> Actor:
+	return (await join_player_pair())[1]
+
+
+## The same connect-spawn-poll sequence, returning both copies of the peer's body:
+## [server_actor, client_actor]. Both are null if `connect_peers()` never bound.
+## Shared with `spawn_client_owned_player()`, so there is one copy of the sequence.
+func join_player_pair() -> Array:
 	var port := await connect_peers()
 	if port <= 0:
-		return null
+		return [null, null]
 	var peer_id := client_api.get_unique_id()
 	server_arena.floor_spawner.spawn_player(peer_id)
 	await pump_until(func() -> bool: return client_arena.actor_for_peer(peer_id) != null)
-	return client_arena.actor_for_peer(peer_id)
+	return [server_arena.actor_for_peer(peer_id), client_arena.actor_for_peer(peer_id)]
 
 
 ## Waits for `actor_id` to reach the client, then for `done` to hold of the

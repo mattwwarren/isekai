@@ -87,7 +87,7 @@ func test_the_telegraph_resolves_into_a_strike() -> void:
 	_enemy.begin_telegraph(0, _player)
 	_enemy.tick(_enemy.telegraph_params.ms_for_tier(0) / 1000.0)
 	_enemy.tick(STEP)
-	var strikes := _strike_events()
+	var strikes := TestSupport.strike_events()
 	(
 		assert_array(strikes)
 		. override_failure_message("a finished telegraph should resolve one strike")
@@ -186,11 +186,3 @@ func test_the_enemy_returns_to_idle_when_the_target_leaves_aggro_range() -> void
 	assert_int(_enemy.state).is_equal(EnemySquare.State.IDLE)
 	assert_vector(_enemy.movement_component.input_direction).is_equal(Vector2.ZERO)
 	assert_float(_enemy.movement_component.speed_scale).is_equal_approx(1.0, 0.001)
-
-
-func _strike_events() -> Array:
-	var strikes: Array = []
-	for event in EventSink.events():
-		if event["verb"] == "strike":
-			strikes.append(event)
-	return strikes
