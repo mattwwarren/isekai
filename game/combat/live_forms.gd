@@ -109,6 +109,8 @@ static func convert(
 	if not target.is_targetable():
 		return
 	for entry: Dictionary in spec.get_meta(META_KEY):
+		if not target.is_targetable():
+			return
 		var to := str(entry[TO_KEY])
 		if str(entry[FROM_KEY]) != from_pool or to == from_pool:
 			continue
@@ -137,7 +139,8 @@ static func _chain_open(actor: Actor, chain: Dictionary) -> bool:
 			break
 		if (
 			str(event.get(ContractVocabulary.EVENT_VERB_FIELD, "")) == from
-			and str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, "")) != "fail"
+			and str(event.get(ContractVocabulary.EVENT_OUTCOME_FIELD, ""))
+				!= VerbMomentumComponent.OUTCOME_FAIL
 		):
 			return true
 	return false

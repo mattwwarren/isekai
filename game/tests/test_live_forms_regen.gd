@@ -81,6 +81,16 @@ func test_regen_never_raises_a_downed_body_from_zero_hp() -> void:
 	assert_float(_body.hp).is_equal_approx(0.0, EPSILON)
 
 
+func test_will_regen_never_raises_a_downed_body() -> void:
+	_body.hp = 0.0
+	_body.will = 40.0
+	_apply_effects([EffectSupport.regen("will", 5.0, 3)])
+
+	_clock.advance(_body)
+
+	assert_float(_body.will).is_equal_approx(40.0, EPSILON)
+
+
 func test_regen_refire_refreshes_and_does_not_stack() -> void:
 	_apply_effects([EffectSupport.regen("hp", 5.0, 2)])
 	_apply_effects([EffectSupport.regen("hp", 5.0, 2)])

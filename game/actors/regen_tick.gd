@@ -19,5 +19,5 @@ static func apply(body: Actor) -> void:
 		var delta := float(entry[StatModifiers.ENTRY_DELTA_KEY])
 		if target == StatModifiers.HP_REGEN_TARGET and body.hp > 0.0:
 			body.hp = minf(body.hp_max, body.hp + delta)
-		elif target == StatModifiers.WILL_REGEN_TARGET:
+		elif target == StatModifiers.WILL_REGEN_TARGET and body.hp > 0.0:
 			body.will = minf(body.will_max, body.will + delta)
