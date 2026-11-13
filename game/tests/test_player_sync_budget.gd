@@ -128,7 +128,7 @@ func _wear_in(body: Actor) -> void:
 	body.recent_skill_fires = ids
 	body.attributes = {"str": 99, "dex": 99, "con": 99, "wis": 99, "cha": 99, "lck": 99}
 	var modifiers := []
-	for index in 8:
+	for index in StatModifiers.MAX_ENTRIES:
 		(
 			modifiers
 			. append(
