@@ -117,8 +117,8 @@ func test_no_when_adds_no_parenthetical() -> void:
 ## RFC 0012 A6: a chain's window and a timed duration read in whole turns, "1
 ## turn" for one and "N turns" otherwise. Stated literally, as above.
 func test_a_chain_window_reads_in_turns() -> void:
-	assert_str(_chain(1)).is_equal("dodge chains into strike within 1 turn (not applied yet)")
-	assert_str(_chain(3)).is_equal("dodge chains into strike within 3 turns (not applied yet)")
+	assert_str(_chain(1)).is_equal("dodge chains into strike within 1 turn")
+	assert_str(_chain(3)).is_equal("dodge chains into strike within 3 turns")
 	_assert_clean(_chain(1))
 
 
@@ -279,10 +279,7 @@ func test_a_shape_joins_with_other_clauses() -> void:
 	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
 
 	assert_str(EffectsSummary.summarize([shape, chain])).is_equal(
-		(
-			"persuade marks the tiles around it with shock, "
-			+ "dodge chains into strike within 1 turn (not applied yet)"
-		)
+		"persuade marks the tiles around it with shock, " + "dodge chains into strike within 1 turn"
 	)
 
 	var alone := EffectsSummary.summarize([shape])
@@ -291,38 +288,44 @@ func test_a_shape_joins_with_other_clauses() -> void:
 	assert_str(alone).is_equal(alone.strip_edges())
 
 
-## #771: the chain, convert and aura forms are schema-valid but the game does not
-## apply them yet (`effect_interpreter.gd`, A4), so a card must not promise them.
-## The marker is parenthetical and carries none of `[ ] { } "`.
-func test_chain_convert_and_aura_are_marked_not_applied() -> void:
+## RFC 0015 B5 (#984): the chain, convert and aura forms are applied now, so the
+## card reads them plainly and promises nothing the game does not deliver. The
+## clauses carry none of `[ ] { } "`.
+func test_chain_convert_and_aura_read_plainly() -> void:
 	var convert := {"form": "convert", "from": "will", "to": "hp", "ratio": 0.35}
 	var aura := {"form": "aura", "radius": 120, "disposition_delta": -0.3}
 
 	var convert_text := EffectsSummary.summarize([convert])
 	var aura_text := EffectsSummary.summarize([aura])
 
-	assert_str(convert_text).is_equal("turns will into hp at 0.35 (not applied yet)")
-	assert_str(aura_text).is_equal("aura within 120 shifts disposition by -0.30 (not applied yet)")
+	assert_str(convert_text).is_equal("turns will into hp at 0.35")
+	assert_str(aura_text).is_equal("aura within 120 shifts disposition by -0.30")
 	_assert_clean(convert_text)
 	_assert_clean(aura_text)
 
 
-func test_applied_forms_carry_no_not_applied_marker() -> void:
+## No form's clause carries the old "not applied" marker, so the assertion can fail
+## for a chain, a convert or an aura as well as for the simple and shape clauses.
+func test_no_form_carries_a_not_applied_marker() -> void:
 	var simple := {"target": "verb.dodge.power", "op": "add", "value": 1, "duration": "instant"}
 	var with_when := simple.duplicate()
 	with_when["when"] = {"field": "hp_pct", "op": "lt", "value": 30}
 	var shape := TestSupport.make_shape_effect()
+	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
+	var convert := {"form": "convert", "from": "will", "to": "hp", "ratio": 0.35}
+	var aura := {"form": "aura", "radius": 120, "disposition_delta": -0.3}
 
-	for effect: Dictionary in [simple, with_when, shape]:
+	for effect: Dictionary in [simple, with_when, shape, chain, convert, aura]:
 		assert_str(EffectsSummary.summarize([effect])).not_contains("not applied")
 
 
-func test_a_mixed_summary_marks_only_the_unapplied_clause() -> void:
+## A chain clause joins a simple clause plainly, with no marker.
+func test_a_mixed_summary_joins_a_simple_and_a_chain_clause_plainly() -> void:
 	var simple := {"target": "verb.dodge.power", "op": "add", "value": 1, "duration": "instant"}
 	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
 
 	assert_str(EffectsSummary.summarize([simple, chain])).is_equal(
-		"verb.dodge.power +1, dodge chains into strike within 1 turn (not applied yet)"
+		"verb.dodge.power +1, dodge chains into strike within 1 turn"
 	)
 
 

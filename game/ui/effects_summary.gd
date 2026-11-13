@@ -9,13 +9,9 @@ extends RefCounted
 ## whether an effect applies, so a phrasing that drifts cannot weaken D-GEN's
 ## validation gate.
 ##
-## One exception to "nothing here decides whether an effect applies" (#771): the
-## `chain`, `convert` and `aura` forms are schema-valid but unapplied, per the
-## `effect_interpreter.gd` header (A4), so a card must not promise them. Their
-## clauses end in `NOT_APPLIED_SUFFIX`. That is a second reading of the same
-## header, not a share of its code, and it is dropped when the game starts
-## applying a form. It is parenthetical, with no brackets, because the card text
-## is checked free of `[ ] { } "` (#660).
+## The `chain`, `convert` and `aura` forms are applied since RFC 0015 B5 (#984),
+## so their clauses read plainly and promise only what the game delivers. Card
+## text stays free of `[ ] { } "` (#660).
 ##
 ## The five forms are `contract/schema/effect.json`'s `oneOf`. A
 ## `simple_effect` is the one with no `form` key at all, which is what tells it
@@ -34,8 +30,6 @@ const ALTERNATIVE_JOIN := " or "
 ## the two cannot drift. `test_effects_summary.gd` guards the alias and pins
 ## the width to `event.json`.
 const VERB_TRIPLE_LEN := ContractLoader.LAST_VERBS_LEN
-## Ends the clause of a form the game does not apply yet (#771).
-const NOT_APPLIED_SUFFIX := " (not applied yet)"
 ## Between a skill's effects and its mana cost on one card line.
 const MANA_SEPARATOR := "  •  "
 
@@ -68,45 +62,34 @@ static func summarize_skill(skill: Dictionary) -> String:
 static func _clause(effect: Dictionary) -> String:
 	match String(effect.get("form", "")):
 		"chain":
-			return _unapplied(
-				(
-					"%s chains into %s within %s"
-					% [
-						String(effect.get("from", "?")),
-						String(effect.get("to", "?")),
-						_turns(int(effect.get("window_turns", 0))),
-					]
-				)
+			return (
+				"%s chains into %s within %s"
+				% [
+					String(effect.get("from", "?")),
+					String(effect.get("to", "?")),
+					_turns(int(effect.get("window_turns", 0))),
+				]
 			)
 		"convert":
-			return _unapplied(
-				(
-					"turns %s into %s at %s"
-					% [
-						String(effect.get("from", "?")),
-						String(effect.get("to", "?")),
-						_number(float(effect.get("ratio", 0.0))),
-					]
-				)
+			return (
+				"turns %s into %s at %s"
+				% [
+					String(effect.get("from", "?")),
+					String(effect.get("to", "?")),
+					_number(float(effect.get("ratio", 0.0))),
+				]
 			)
 		"aura":
-			return _unapplied(
-				(
-					"aura within %s shifts disposition by %s"
-					% [
-						_number(float(effect.get("radius", 0.0))),
-						_number(float(effect.get("disposition_delta", 0.0))),
-					]
-				)
+			return (
+				"aura within %s shifts disposition by %s"
+				% [
+					_number(float(effect.get("radius", 0.0))),
+					_number(float(effect.get("disposition_delta", 0.0))),
+				]
 			)
 		"shape":
 			return _shape_clause(effect)
 	return _simple_clause(effect)
-
-
-## A clause for a form the game does not apply yet, marked as such (#771).
-static func _unapplied(clause: String) -> String:
-	return clause + NOT_APPLIED_SUFFIX
 
 
 ## Names the verb a shape rides and the damage type it marks, and no figures:
