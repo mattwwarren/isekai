@@ -52,6 +52,18 @@ the commit, and its before/after payload is appended to ``activity_log`` in the
 same transaction. ``apply_moves`` carries it beside the model's moves when the
 rotation job lands. A command turn neither derives nor carries.
 
+**The lost** (RFC 0019 A2, D-LOST as proposed, not yet in ARCHITECTURE.md).
+A turn with a run also mints the lost persona, after the answer:
+``_settle_lost`` reads the turning run's row (``_read_turning_run``), mints
+the descriptor only when ``personas.admits`` the run (``floors.lost.mint``)
+and stores it in ``world_record.lost`` with the moves' compare-and-set, inside
+a savepoint of its own with the catch outside it, so a failed mint logs one
+``world_lost_failed`` line and the turn still commits. No floor of the new
+rotation exists yet, so she is placed when her floor is generated
+(``stored_lost``); a stored floor is never edited. ``world_lost_minted`` is
+logged by ``log_turned`` after the commit. ``reset`` clears her with the
+moves.
+
 **Who may wait.** Three readers, and only one of them waits:
 
 * ``peek_rotation`` -- one SELECT; no row is ``(0, False)``.
@@ -131,6 +143,7 @@ from isekai_oracle.core.logging import configure_logging, get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import answer, rotation_moves
+from isekai_oracle.floors import lost as lost_module
 from isekai_oracle.models.activity_log import (
     DETAILS_OPERATION,
     DETAILS_ROTATION,
@@ -205,7 +218,9 @@ class TurnOutcome:
     for the caller to start once that transaction has committed. ``answer``
     is the answer the turn stored for the new rotation (RFC 0013 A4), and
     ``answer_carried`` whether it was the previous one decayed rather than
-    freshly derived; ``log_turned`` reports both after the commit.
+    freshly derived; ``log_turned`` reports both after the commit. ``lost``
+    is the lost persona's descriptor the turn stored (RFC 0019 A2), reported
+    by ``log_turned`` too.
     """
 
     world: str
@@ -215,6 +230,7 @@ class TurnOutcome:
     jobs: tuple[UUID, ...] = ()
     answer: Answer | None = None
     answer_carried: bool = False
+    lost: lost_module.StoredLost | None = None
 
 
 class WriteOutcome(enum.StrEnum):
@@ -228,7 +244,7 @@ class WriteOutcome(enum.StrEnum):
 
 
 class UnreadableRunRecordError(RuntimeError):
-    """The run record could not safely participate in answer settlement."""
+    """The run record could not safely participate in answer settlement or the lost's mint."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -666,6 +682,117 @@ async def _settle_answer(session: AsyncSession, outcome: TurnOutcome) -> answer.
         return settled
 
 
+async def _read_turning_run(session: AsyncSession, outcome: TurnOutcome) -> run_record.PreviousRun | None:
+    """The turning run as the next rotation will read it, or ``None`` with no run or no row. No lock, logs nothing.
+
+    The same two columns ``previous_run`` reads, so the turn's admission and
+    generation's agree. A broken record raises ``UnreadableRunRecordError``
+    ``from None`` and logs nothing here, so the lost's one failure line is
+    ``_settle_lost``'s and its traceback never carries the validation error:
+    ``str(exc)`` would echo the stored record. It is read before any depth
+    decision because ``PreviousRun.deepest`` may need the record to prove the
+    depth, so an unreadable record is a logged failure at any depth.
+    """
+    if outcome.run is None:
+        return None
+    row = (
+        await session.execute(
+            select(col(Run.record), col(Run.deepest_floor)).where(
+                col(Run.world) == outcome.world, col(Run.run_id) == outcome.run
+            )
+        )
+    ).first()
+    if row is None:
+        return None
+    try:
+        record = run_record.load(row.record)
+    except ValidationError:
+        raise UnreadableRunRecordError from None
+    return run_record.PreviousRun(run_id=outcome.run, deepest_floor=int(row.deepest_floor), record=record)
+
+
+async def _store_lost(session: AsyncSession, world: str, rotation: int, lost: lost_module.StoredLost) -> bool:
+    """Write ``lost`` while the world is still at ``rotation``; whether a row came back. No commit.
+
+    ``_store_moves``' compare-and-set on its own column, so it never touches
+    ``moves`` and no moves writer touches it.
+    """
+    landed = await session.execute(
+        update(WorldRecord)
+        .where(col(WorldRecord.world) == world, col(WorldRecord.rotation) == rotation)
+        .values(lost=lost_module.dump_lost(lost))
+        .returning(col(WorldRecord.world))
+        .execution_options(synchronize_session=False)
+    )
+    return landed.first() is not None
+
+
+async def _settle_lost(session: AsyncSession, outcome: TurnOutcome) -> lost_module.StoredLost | None:
+    """Mint the lost persona's descriptor for the new rotation and store it (RFC 0019 A2). No commit.
+
+    ``_settle_answer``'s shape: the run's read and the write run inside one
+    savepoint with the ``try`` outside it, so a failure (an unreadable record
+    included) rolls back to the savepoint, logs ``world_lost_failed`` once and
+    costs only her. A run ``personas.admits`` does not admit mints nothing. The
+    world row is already locked by ``turn_world``'s UPDATE, so the
+    compare-and-set always lands.
+    """
+    try:
+        async with session.begin_nested():
+            minted = lost_module.mint(await _read_turning_run(session, outcome), outcome.rotation)
+            if minted is not None and not await _store_lost(session, outcome.world, outcome.rotation, minted):
+                minted = None
+    except Exception as exc:
+        LOGGER.exception(
+            "world_lost_failed",
+            extra={
+                **get_logging_context(),
+                "world": outcome.world,
+                "rotation": outcome.rotation,
+                "run": outcome.run,
+                "error_type": type(exc).__name__,
+            },
+        )
+        return None
+    else:
+        return minted
+
+
+async def stored_lost(session: AsyncSession, world: str, rotation: int, floor: int) -> lost_module.StoredLost | None:
+    """The lost persona stored for ``rotation``'s ``floor`` (RFC 0019 A2), or ``None``. No lock, never commits.
+
+    ``None`` at rotation 0 (without a query), with no row or no descriptor,
+    and for a descriptor tagged with another rotation or floor. A value that
+    will not read back logs ``world_lost_unreadable`` (counts only, never the
+    stored text) and is ``None``, so a floor serve never fails over it.
+    """
+    if rotation <= 0:
+        return None
+    stored: str | None = (
+        await session.execute(select(col(WorldRecord.lost)).where(col(WorldRecord.world) == world))
+    ).scalar_one_or_none()
+    if stored is None:
+        return None
+    try:
+        loaded = lost_module.load_lost(stored)
+    except ValidationError as exc:
+        # Counts only: ``str(exc)`` and ``exc.errors()`` echo the stored text back.
+        LOGGER.warning(
+            "world_lost_unreadable",
+            extra={
+                **get_logging_context(),
+                "world": world,
+                "rotation": rotation,
+                "floor": floor,
+                "error_count": exc.error_count(),
+            },
+        )
+        return None
+    if loaded.rotation != rotation or loaded.floor != floor:
+        return None
+    return loaded
+
+
 def model_jobs_on() -> bool:
     """The live-mode gate every generation job's producer shares (RFC 0010 S3, A3, A4, A5).
 
@@ -830,6 +957,11 @@ async def turn_world(
     what was stored (``answer``, ``answer_carried``). The run's death close is
     the only production caller with a run; a command turn (``run=None``)
     neither derives nor carries.
+
+    The same turn then mints the lost persona (RFC 0019 A2, ``_settle_lost``),
+    behind a savepoint of its own, only when ``personas.admits`` the run; a
+    failed mint costs her alone. The outcome carries what was stored
+    (``lost``).
     """
     await _ensure_row(session, world)
     raised = await session.execute(
@@ -858,6 +990,7 @@ async def turn_world(
         settled = await _settle_answer(session, outcome)
         if settled is not None:
             outcome = dataclasses.replace(outcome, answer=settled.answer, answer_carried=settled.carried)
+        outcome = dataclasses.replace(outcome, lost=await _settle_lost(session, outcome))
     _add_rotation_audit(
         session,
         operation=OPERATION_TURN,
@@ -874,7 +1007,7 @@ async def reset_world(
     *,
     source: str = SOURCE_COMMAND,
 ) -> int:
-    """Return ``world`` to rotation 0, clearing the flag, the account and the moves. Keeps every floor row. No commit.
+    """Return ``world`` to rotation 0, clearing the flag, account, moves and lost. Keeps every floor row. No commit.
 
     Returns the rotation it left. Takes the same rank-8 row lock a turn does,
     so a reset racing a turn serializes with it.
@@ -887,7 +1020,7 @@ async def reset_world(
     await session.execute(
         update(WorldRecord)
         .where(col(WorldRecord.world) == world)
-        .values(rotation=0, turning=False, account=None, moves=None)
+        .values(rotation=0, turning=False, account=None, moves=None, lost=None)
         .execution_options(synchronize_session=False)
     )
     _add_rotation_audit(
@@ -959,9 +1092,10 @@ def _add_answer_settlement_audit(
 
 
 def log_turned(outcome: TurnOutcome, *, source: str, run: str | None = None) -> None:
-    """``world_turned``, after the turn's transaction has committed, then ``world_answer_stored`` if it stored one.
+    """``world_turned``, after the turn's transaction has committed, then the lost and the answer if it stored them.
 
-    The answer is logged here, not where it is written, so the event never
+    ``world_lost_minted`` (RFC 0019 A2; ints and text, never her name) comes
+    before the answer's early return. The answer is logged here, not where it is written, so the event never
     claims an answer the close's commit did not make durable (RFC 0013 A4).
     Enums, ints and a bool only.
     """
@@ -976,6 +1110,18 @@ def log_turned(outcome: TurnOutcome, *, source: str, run: str | None = None) -> 
             "rotation": outcome.rotation,
         },
     )
+    if outcome.lost is not None:
+        LOGGER.info(
+            "world_lost_minted",
+            extra={
+                **get_logging_context(),
+                "world": outcome.world,
+                "run": outcome.run,
+                "rotation": outcome.rotation,
+                "floor": outcome.lost.floor,
+                "facts": outcome.lost.facts,
+            },
+        )
     stored = outcome.answer
     if stored is None:
         return

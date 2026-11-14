@@ -26,7 +26,9 @@ the floor is byte-identical to one with no answer. Floor 0 of a rotation is
 built by the close after the answer is stored, so it takes the answer too. A
 stored floor is never edited by a move, so a lean
 (D-LEAN in ARCHITECTURE.md) aimed at a floor already stored
-is inert there, as any move is.
+is inert there, as any move is. The same miss reads the lost persona stored
+for this floor of its rotation (``floors.turn.stored_lost``, RFC 0019 A2) and
+places her on it; she reaches no floor already stored.
 
 A stored document is immutable except where a writer in ``floors.writers``
 says otherwise. Generation itself stays sync and pure and stores the recorded
@@ -203,8 +205,9 @@ async def generate_floor(
     persona_source = chosen.persona_source or default_persona_source()
     previous = await turn.previous_run(session, world, served) if served >= 1 else None
     stored_moves = await turn.stored_moves(session, world, served) if served >= 1 else None
+    lost = await turn.stored_lost(session, world, served, floor)
     document, moves_note = _build_with_moves(
-        personas_module.MintContext(floor, rotation_seed, served, stat_block.derivation_enabled()),
+        personas_module.MintContext(floor, rotation_seed, served, stat_block.derivation_enabled(), lost),
         world,
         persona_source,
         previous,

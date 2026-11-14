@@ -31,6 +31,14 @@ moves for an earlier turn are never read for a later one; ``NULL`` means none.
 Storage only, not wire contract: the moves inside it are the contract's
 ``RotationMove``, and the envelope is this row's.
 
+``lost`` is the lost persona's descriptor for the world's newest turn (RFC
+0019 A2), stored as JSON ``{"rotation": N, "floor": F, "name": ..., "facts":
+K}`` (``floors.lost.dump_lost``), written only by a ``death`` close's turn
+(``floors.turn._settle_lost``) with the same compare-and-set on the rotation,
+and cleared to ``NULL`` by ``reset_world``. Generation reads it back for the
+one floor it names (``floors.turn.stored_lost``). Storage only, not wire
+contract; ``NULL`` means none.
+
 ``world_record`` is rank 8 in ``db/LOCK_ORDER.md``, taken after ``run``.
 """
 
@@ -48,3 +56,4 @@ class WorldRecord(SQLModel, table=True):
     turning: bool = Field(default=False, nullable=False, sa_column_kwargs={"server_default": sa.false()})
     account: str | None = Field(default=None, sa_type=sa.Text, nullable=True)
     moves: str | None = Field(default=None, sa_type=sa.Text, nullable=True)
+    lost: str | None = Field(default=None, sa_type=sa.Text, nullable=True)
