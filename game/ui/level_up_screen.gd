@@ -23,6 +23,9 @@ const PANEL_COLOR := Color(0.11, 0.12, 0.17, 0.99)
 const ACCENT := Color(0.84, 0.67, 0.3, 1.0)
 ## The line a LISTENING panel shows for where its offer stands (RFC 0012 A10,
 ## D-WALL). Plain register (D-CARD): how the wait is going, never what is behind it.
+## The status a candidate pick shows while its grant is awaited. An evolve or fuse
+## pick shows `LevelUpEntries.STATUS_FORGING` instead.
+const STATUS_PICK_SENT := "The oracle is writing it down…"
 const OFFER_STATUS_QUEUED := ContractLinkChecks.OFFER_STATUS_STATES[0]
 const OFFER_STATUS_THINKING := ContractLinkChecks.OFFER_STATUS_STATES[1]
 const OFFER_STATUS_VALIDATING := ContractLinkChecks.OFFER_STATUS_STATES[2]
@@ -199,7 +202,7 @@ func _choose_oracle_entry(option_id: String) -> bool:
 	for option: Dictionary in choices():
 		if String(option.get("id", "")) == option_id:
 			ids = option["ids"]
-	if ids.is_empty() or not _begin_oracle_pick():
+	if ids.is_empty() or not _begin_oracle_pick(LevelUpEntries.STATUS_FORGING):
 		return false
 	if arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
 		arena.run_level_up._request_oracle_entry_choice(player.actor_id, _offer_id, kind, ids)
@@ -212,13 +215,13 @@ func _choose_oracle_entry(option_id: String) -> bool:
 
 ## The shared start of an oracle pick: the connection check, then the buttons
 ## (Back included) go inert until the grant or a refusal re-enables them.
-func _begin_oracle_pick() -> bool:
+func _begin_oracle_pick(status := STATUS_PICK_SENT) -> bool:
 	if not arena.is_multiplayer_authority() and not player._has_active_multiplayer_peer():
 		_set_status("The multiplayer connection is not active.")
 		return false
 	_awaiting_result = true
 	_set_buttons_disabled(true)
-	_set_status("The oracle is writing it down…")
+	_set_status(status)
 	return true
 
 

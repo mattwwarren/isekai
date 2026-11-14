@@ -363,7 +363,11 @@ func test_a_late_fuse_grant_after_a_canned_pick_never_spends_below_zero() -> voi
 
 	monitor_signals(_arena.run_state, false)
 	var fused := TestSupport.make_skill(
-		{"id": "skill:undertow-late", "name": "Undertow", "lineage": ["skill:wave-sense", TIDE, ANSWER]}
+		{
+			"id": "skill:undertow-late",
+			"name": "Undertow",
+			"lineage": ["skill:wave-sense", TIDE, ANSWER]
+		}
 	)
 	_grant(fused, [TIDE, ANSWER])
 	assert_bool(SkillLedger.has_skill_for(_player.actor_id, "skill:undertow-late")).is_true()
@@ -378,19 +382,27 @@ func test_a_late_fuse_grant_after_a_canned_pick_never_spends_below_zero() -> voi
 
 ## Two owed picks, the first timed out: the late grant spends one and presents the next.
 func test_a_late_grant_with_a_second_owed_pick_presents_the_next_menu() -> void:
-	TestSupport.owe_level_up(_arena, _player, 2)
 	var screen := _open_with({"evolve": [RIPTIDE]})
+	TestSupport.owe_level_up(_arena, _player, 2)
 	screen.choose(LevelUpEntries.ENTRY_EVOLVE_ID)
 	screen.choose("evolve|%s" % RIPTIDE)
 	OracleLink.poll(TICK)
 	TestSupport.back_date_grant(_arena, _player.actor_id)
 	await TestSupport.advance_one_physics_frame(self)
-	assert_bool(screen.is_open()).is_true()
+	(
+		assert_int(_arena.run_level_up.pending_for(_player.actor_id))
+		. override_failure_message("before the late grant: two owed")
+		. is_equal(2)
+	)
 	var child := TestSupport.make_skill(
 		{"id": "skill:riptide-two", "name": "Riptide Two", "lineage": [TIDE, RIPTIDE]}
 	)
 	_grant(child)
-	assert_int(_arena.run_level_up.pending_for(_player.actor_id)).is_equal(1)
+	(
+		assert_int(_arena.run_level_up.pending_for(_player.actor_id))
+		. override_failure_message("after the late grant: one owed")
+		. is_equal(1)
+	)
 	assert_bool(screen.is_open()).is_true()
 
 

@@ -337,7 +337,12 @@ ORACLE_MODEL_TIMEOUT_S=600 scripts/demo.sh http://<lm-studio-host>:1234/v1
 
 The level-up panel still falls back to its recorded choices after 60 seconds so
 the game remains playable; a valid slow model offer is retained for the next
-level-up for up to six minutes. Prefetching normally starts the request before
+level-up for up to six minutes. By default an evolve or fuse pick waits up to
+six minutes for its new skill, and the menu says the oracle is forging it; a
+skill that lands after that is still delivered. This six-minute bound is fixed
+and does not follow `--level-up-wait-s`. An entry pick that never grants (a
+failed, rejected or shed evolve or fuse job sends the game no frame) waits out
+the full six minutes before the menu falls back to the recorded choices. Prefetching normally starts the request before
 the level-up screen opens, so the generated offer appears without a visible
 wait when the model is healthy. That 60 seconds is the wait for the model
 only: once candidates are on screen they stay until you pick one, and a
