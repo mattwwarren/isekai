@@ -37,7 +37,7 @@ from isekai_oracle.services.placed_service import PlacementStatus
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, logged_named, logged_text
 from isekai_oracle.tests.integration.support.bodies import ENDED, body_row_is_locked, body_rows, seed_body
 from isekai_oracle.tests.integration.support.credit import committed_claim
-from isekai_oracle.tests.integration.support.placed import placed_rows, points_of, seed_layer
+from isekai_oracle.tests.integration.support.placed import LayerSeed, placed_rows, points_of, seed_layer
 from isekai_oracle.tests.integration.support.statements import ForUpdateCounter, _capture_statements
 
 WORLD = settings.world_id
@@ -238,7 +238,7 @@ class TestRefusals:
     ) -> None:
         actor = actor_factory()
         if case.seeded:
-            await seed_layer(session, actor, case.seeded)
+            await seed_layer(session, actor, LayerSeed(points=case.seeded))
         before = points_of(await placed_rows(session_maker, actor))
         payload = _placement(actor, *case.frame)
 
@@ -335,7 +335,7 @@ class TestHeadroomAfterDecay:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING}))
         assert (await _place(session, _placement(actor, "dex", 1, 1), seq=1)).refusal is PlacementRefusal.OVER_CEILING
 
         await placed_service.decay_layer(
@@ -374,7 +374,7 @@ class TestLockShape:
         self, session: AsyncSession, actor_factory: ActorFactory, count_placed_attribute_locks: ForUpdateCounter
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=1)
+        await seed_layer(session, actor, LayerSeed(points={"dex": 1}))
         assert await credit_service.get_placed(session, actor) is not None
         assert count_placed_attribute_locks.count == 0
 

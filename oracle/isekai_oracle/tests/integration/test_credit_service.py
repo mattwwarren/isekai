@@ -68,7 +68,7 @@ from isekai_oracle.tests.integration.support.credit import (
     _stamps,
 )
 from isekai_oracle.tests.integration.support.floors import _floor_records
-from isekai_oracle.tests.integration.support.placed import seed_layer
+from isekai_oracle.tests.integration.support.placed import LayerSeed, seed_layer
 from isekai_oracle.tests.integration.support.statements import ForUpdateCounter, _capture_statements
 
 GATE_TIMEOUT_SECONDS = 10.0
@@ -2035,7 +2035,7 @@ class TestPlacedLayerInTheAttributes:
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=4)
+        await seed_layer(session, actor, LayerSeed(points={"dex": 4}))
         placed = await credit_service.get_placed(session, actor)
 
         attributes = await credit_service.get_attributes(session, actor, placed)
@@ -2051,7 +2051,7 @@ class TestPlacedLayerInTheAttributes:
     ) -> None:
         actor = actor_factory()
         await _seed_vitals(session, actor, 30.0, kinds=[VitalKind.VITALITY])
-        await seed_layer(session, actor, con=5)
+        await seed_layer(session, actor, LayerSeed(points={"con": 5}))
 
         profile = await credit_service.get_attribute_profile(session, actor)
 
@@ -2067,7 +2067,7 @@ class TestPlacedLayerInTheAttributes:
     @pytest.mark.asyncio
     async def test_a_non_player_reads_no_layer(self, session: AsyncSession) -> None:
         npc = "npc:persona:x:0"
-        await seed_layer(session, npc, dex=1)
+        await seed_layer(session, npc, LayerSeed(points={"dex": 1}))
         assert await credit_service.get_placed(session, npc) is None
 
     @pytest.mark.asyncio
@@ -2076,7 +2076,7 @@ class TestPlacedLayerInTheAttributes:
     ) -> None:
         """A retune that lowers ``PLACED_CEILING`` must not make a stored layer unsendable."""
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING + 5)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING + 5}))
 
         placed = await credit_service.get_placed(session, actor)
 

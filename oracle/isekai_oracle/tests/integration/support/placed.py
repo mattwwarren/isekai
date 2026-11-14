@@ -1,4 +1,4 @@
-"""Readers and a seeder for the placed attribute layer and its decay audit (RFC 0017 A3).
+"""Readers and a seeder for the placed attribute layer and its two audits (RFC 0017 A3).
 
 Three suites read or seed these rows -- the placement service suite, the link
 suite and the death suite -- so they live here rather than as a private copy
@@ -8,6 +8,7 @@ committed.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -37,41 +38,61 @@ def points_of(rows: list[PlacedAttribute], body_ordinal: int = 0) -> dict[str, i
     return {row.attribute: row.points for row in rows if row.body_ordinal == body_ordinal}
 
 
-async def seed_layer(
-    session: AsyncSession,
-    actor: str,
-    layer: Mapping[str, int] | None = None,
-    *,
-    life_spent: Mapping[str, int] | None = None,
-    life_ordinal: int = 0,
-    **points: int,
-) -> None:
-    """All six committed rows of body 0's layer, at ``points`` (0 for any attribute not named).
+@dataclass(frozen=True, slots=True)
+class LayerSeed:
+    """What ``seed_layer`` writes: one body's six rows.
 
-    ``layer`` is the same points as a mapping, for a caller whose attribute is
-    a variable; both may be given and ``points`` wins. ``life_spent`` sets
-    that counter per attribute (0 when not named) and ``life_ordinal`` sets the
-    high-water on every row. The body row ``(actor, 0)`` is inserted open when
-    no row conflicts with it, so the layer has a body to be joined on. Every
-    suite seeds the first body; a later body's layer is written by a placement.
+    ``points`` and ``life_spent`` are per attribute, 0 for any attribute not
+    named; ``life_ordinal`` is the high-water on every row; ``body_ordinal``
+    names the body, used for both the ``Body`` insert and the six rows.
     """
-    spent = life_spent or {}
-    points = {**(layer or {}), **points}
-    await session.execute(
-        pg_insert(Body).values(actor=actor, ordinal=body_service.FIRST_ORDINAL).on_conflict_do_nothing()
-    )
+
+    points: Mapping[str, int] = field(default_factory=dict)
+    life_spent: Mapping[str, int] = field(default_factory=dict)
+    life_ordinal: int = 0
+    body_ordinal: int = body_service.FIRST_ORDINAL
+
+
+async def seed_layer(session: AsyncSession, actor: str, seed: LayerSeed | None = None) -> None:
+    """All six committed rows of one body's layer, as ``seed`` says (an empty body-0 layer by default).
+
+    The body row ``(actor, seed.body_ordinal)`` is inserted open when no row
+    conflicts with it, so the layer has a body to be joined on. An earlier body
+    row is left as the caller made it: a caller that wants body 0 closed and
+    body 1 open ends body 0 itself (``end_current_body``) before seeding 1.
+    """
+    seed = seed or LayerSeed()
+    await session.execute(pg_insert(Body).values(actor=actor, ordinal=seed.body_ordinal).on_conflict_do_nothing())
     for attribute in ATTRIBUTES:
         session.add(
             PlacedAttribute(
                 actor=actor,
-                body_ordinal=body_service.FIRST_ORDINAL,
+                body_ordinal=seed.body_ordinal,
                 attribute=attribute,
-                points=points.get(attribute, 0),
-                life_spent=spent.get(attribute, 0),
-                life_ordinal=life_ordinal,
+                points=seed.points.get(attribute, 0),
+                life_spent=seed.life_spent.get(attribute, 0),
+                life_ordinal=seed.life_ordinal,
             )
         )
     await session.commit()
+
+
+async def _audit_rows(
+    session_maker: async_sessionmaker[AsyncSession], actor: str, resource_type: str
+) -> list[ActivityLog]:
+    async with session_maker() as observer:
+        result = await observer.execute(
+            select(ActivityLog)
+            .where(col(ActivityLog.resource_type) == resource_type)
+            .order_by(col(ActivityLog.created_at))
+        )
+        rows = list(result.scalars().all())
+    return [row for row in rows if row.details.get("actor_ref") == body_service.actor_ref(actor)]
+
+
+async def placement_audit_rows(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[ActivityLog]:
+    """Every committed ``placement`` audit row of ``actor``, oldest first, matched on ``actor_ref``."""
+    return await _audit_rows(session_maker, actor, placed_service.PLACEMENT_RESOURCE_TYPE)
 
 
 async def decay_audit_rows(session_maker: async_sessionmaker[AsyncSession], actor: str) -> list[ActivityLog]:
@@ -80,11 +101,4 @@ async def decay_audit_rows(session_maker: async_sessionmaker[AsyncSession], acto
     The raw ``player:<peer_id>`` is never written to the audit, the rule
     ``support/bodies.py``'s ``slot_purchase_rows`` follows.
     """
-    async with session_maker() as observer:
-        result = await observer.execute(
-            select(ActivityLog)
-            .where(col(ActivityLog.resource_type) == placed_service.PLACED_DECAY_RESOURCE_TYPE)
-            .order_by(col(ActivityLog.created_at))
-        )
-        rows = list(result.scalars().all())
-    return [row for row in rows if row.details.get("actor_ref") == body_service.actor_ref(actor)]
+    return await _audit_rows(session_maker, actor, placed_service.PLACED_DECAY_RESOURCE_TYPE)

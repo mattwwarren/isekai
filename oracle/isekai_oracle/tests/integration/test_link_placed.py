@@ -35,7 +35,7 @@ from isekai_oracle.tests.integration.support.link_frames import (
     refresh_payloads,
 )
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
-from isekai_oracle.tests.integration.support.placed import placed_rows, points_of, seed_layer
+from isekai_oracle.tests.integration.support.placed import LayerSeed, placed_rows, points_of, seed_layer
 
 PLACEMENT = "170_placement.json"
 
@@ -130,7 +130,7 @@ class TestARefusedPlacement:
         actor_factory: ActorFactory,
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING - 1)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING - 1}))
 
         with capture_logs(placed_service.LOGGER) as records:
             async with open_link() as socket:
@@ -151,7 +151,9 @@ class TestARefusedPlacement:
     ) -> None:
         actor = actor_factory()
         await seed_layer(
-            session, actor, life_spent={"dex": POINTS_PER_LEVEL_UP}, life_ordinal=1, dex=POINTS_PER_LEVEL_UP
+            session,
+            actor,
+            LayerSeed(points={"dex": POINTS_PER_LEVEL_UP}, life_spent={"dex": POINTS_PER_LEVEL_UP}, life_ordinal=1),
         )
 
         with capture_logs(placed_service.LOGGER) as records:
@@ -215,7 +217,7 @@ class TestTheDurableResend:
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, cha=4)
+        await seed_layer(session, actor, LayerSeed(points={"cha": 4}))
 
         async with open_link() as socket:
             assert await socket.accepted()

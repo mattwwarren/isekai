@@ -31,7 +31,13 @@ from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, 
 from isekai_oracle.tests.integration.support.credit import _seed_verb, _seed_vitals, _vital
 from isekai_oracle.tests.integration.support.link_frames import ack_then_refresh, golden_frame
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
-from isekai_oracle.tests.integration.support.placed import decay_audit_rows, placed_rows, points_of, seed_layer
+from isekai_oracle.tests.integration.support.placed import (
+    LayerSeed,
+    decay_audit_rows,
+    placed_rows,
+    points_of,
+    seed_layer,
+)
 from isekai_oracle.tests.integration.support.runs import FLOOR, death
 from isekai_oracle.tests.integration.support.statements import ForUpdateCounter
 
@@ -84,7 +90,7 @@ class TestSameRateAsUseDerived:
         kind, attribute = pair
         actor = actor_factory()
         await _seed_vitals(session, actor, 40.0, kinds=[kind])
-        await seed_layer(session, actor, {attribute: PLACED_CEILING})
+        await seed_layer(session, actor, LayerSeed(points={attribute: PLACED_CEILING}))
         amount = vitals_decay_amount(decay_debt(FLOOR))
 
         await _die(session, actor)
@@ -111,7 +117,7 @@ class TestAllSixDecay:
         for verb in (Verb.STRIKE, Verb.DODGE, Verb.PERSUADE, Verb.OBSERVE):
             await _seed_verb(session, actor, verb, use_count=10.0)
         await _seed_vitals(session, actor, 60.0, kinds=[VitalKind.VITALITY, VitalKind.LUCK])
-        await seed_layer(session, actor, dict.fromkeys(ATTRIBUTES, PLACED_CEILING))
+        await seed_layer(session, actor, LayerSeed(points=dict.fromkeys(ATTRIBUTES, PLACED_CEILING)))
         before = await credit_service.get_attribute_profile(session, actor)
         vitality_before = attribute_on_neutral_scale(60.0)
 
@@ -135,7 +141,7 @@ class TestClampAndNoRefund:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=2)
+        await seed_layer(session, actor, LayerSeed(points={"dex": 2}))
 
         await _die(session, actor, 5)
 
@@ -148,7 +154,11 @@ class TestClampAndNoRefund:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, life_spent={"dex": PLACED_CEILING}, life_ordinal=7, dex=PLACED_CEILING)
+        await seed_layer(
+            session,
+            actor,
+            LayerSeed(points={"dex": PLACED_CEILING}, life_spent={"dex": PLACED_CEILING}, life_ordinal=7),
+        )
 
         await _die(session, actor, 8)
 
@@ -162,7 +172,7 @@ class TestReplay:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING}))
 
         await _die(session, actor, 0, key="same")
         await _die(session, actor, 0, key="same")
@@ -174,7 +184,7 @@ class TestReplay:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING}))
 
         await _die(session, actor, 0, key="first")
         await _die(session, actor, 0, key="second")
@@ -187,7 +197,7 @@ class TestRowsAndCounters:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=1)
+        await seed_layer(session, actor, LayerSeed(points={"dex": 1}))
 
         await _die(session, actor, 0)
 
@@ -213,7 +223,7 @@ class TestRowsAndCounters:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING}))
 
         await _die(session, actor, 0, kept=False)
 
@@ -228,7 +238,7 @@ class TestRowsAndCounters:
         self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING}))
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -240,7 +250,7 @@ class TestRowsAndCounters:
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
     ) -> None:
         npc = "npc:persona:x:0"
-        await seed_layer(session, npc, dex=5)
+        await seed_layer(session, npc, LayerSeed(points={"dex": 5}))
 
         await _die(session, npc, 8)
 
@@ -257,7 +267,7 @@ class TestAudit:
         count_placed_attribute_locks: ForUpdateCounter,
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING, wis=1)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING, "wis": 1}))
         amount = vitals_decay_amount(decay_debt(0))
 
         await _die(session, actor, 0, key="audited")
@@ -295,7 +305,7 @@ class TestDeathLog:
         self, session: AsyncSession, actor_factory: ActorFactory
     ) -> None:
         actor = actor_factory()
-        await seed_layer(session, actor, dex=PLACED_CEILING, con=2)
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING, "con": 2}))
 
         with capture_logs(skill_service.LOGGER, level=logging.INFO) as records:
             await _die(session, actor, 0)
