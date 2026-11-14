@@ -27,7 +27,7 @@ from isekai_oracle.balance.check import DOMINANT
 from isekai_oracle.contract.event import Event
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import skill_xp_track
-from isekai_oracle.domain.skill_xp import skill_xp_earned
+from isekai_oracle.domain.skill_xp import MAX_INPUT, skill_xp_earned, skill_xp_required
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.run import Run
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -104,15 +104,21 @@ class TestWhatEarns:
         await _assert_never_exceeds_the_bank(session, session_maker, RUN, actor)
 
     async def test_a_repeat_at_an_equal_or_lower_score_in_a_later_batch_earns_nothing(
-        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor: str
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        engine: AsyncEngine,
+        actor: str,
     ) -> None:
         await seed_run(session, RUN, [actor])
         await _bank(session, (actor, [(1, STREAK, 2.0)]))
         link_service.take_actor_growth()
 
-        await _bank(session, (actor, [(2, STREAK, 2.0)]))
-        await _bank(session, (actor, [(3, STREAK, 0.5)]))
+        with _capture_statements(engine) as log:
+            await _bank(session, (actor, [(2, STREAK, 2.0)]))
+            await _bank(session, (actor, [(3, STREAK, 0.5)]))
 
+        assert log.matching("UPDATE run ") == [], "a batch that gained nothing writes nothing"
         assert await _earned(session_maker, RUN, actor) == 1
         assert len(await bank_rows(session, actor)) == 3
         assert link_service.actor_growth_due() == []
@@ -416,6 +422,7 @@ class TestFailureIsolation:
             msg = "commit refused"
             raise RuntimeError(msg)
 
+        original = skill_xp_service._commit_accrual
         monkeypatch.setattr(skill_xp_service, "_commit_accrual", refuse)
         with capture_logs(SERVICE_LOGGER, logging.INFO) as records:
             outcome = await _bank(session, (actor, [(1, STREAK, 1.0)]))
@@ -426,6 +433,12 @@ class TestFailureIsolation:
         [failed] = logged_named(records, skill_xp_service.SKILL_XP_ACCRUAL_FAILED)
         assert logged_text(failed, "reason") == skill_xp_service.REASON_COMMIT_FAILED
         assert link_service.actor_growth_due() == []
+
+        # The rollback discards the staged XP: the next batch's commits must not carry it.
+        monkeypatch.setattr(skill_xp_service, "_commit_accrual", original)
+        await _bank(session, (actor, [(1, BURST, 1.0)]))
+
+        assert (await _state(session_maker, RUN, actor))["banked"] == {BURST: 1.0}
 
     async def test_a_poisoned_state_is_frozen_and_another_body_still_accrues(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: Callable[[], str]
@@ -507,14 +520,23 @@ class TestFailureIsolation:
 
 
 class TestAccrueBanked:
-    async def test_no_players_crossing_reads_nothing(self, session: AsyncSession, engine: AsyncEngine) -> None:
+    async def test_no_players_crossing_reads_nothing(
+        self, session: AsyncSession, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         entries = [FlooredCrossing(make_crossing(actor=BOSS, motif_id=STREAK), 1)]
+        staged: list[object] = []
 
+        async def spy(*args: object) -> list[skill_xp_service.Accrued]:
+            staged.append(args)
+            return []
+
+        monkeypatch.setattr(skill_xp_service, "_stage", spy)
         with _capture_statements(engine) as log:
             accrued = await skill_xp_service.accrue_banked(session, entries)
 
         assert accrued == []
         assert log.statements == []
+        assert staged == [], "with no player's crossing there is no savepoint and no staging"
 
     async def test_it_returns_each_body_that_gained_with_where_it_stands(
         self, session: AsyncSession, actor_factory: Callable[[], str]
@@ -534,3 +556,8 @@ class TestAccrueBanked:
             (gainer, RUN, 2, 2, 1)
         ]
         assert accrued[0].required >= 1
+
+
+def test_the_deepest_floor_is_clamped_to_the_curves_ceiling() -> None:
+    """``Run.deepest_floor`` is a Postgres integer, but the clamp keeps the curve from raising regardless."""
+    assert skill_xp_service._required(1, MAX_INPUT + 1, 0) == skill_xp_required(1, MAX_INPUT, 0)
