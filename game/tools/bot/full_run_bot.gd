@@ -136,8 +136,7 @@ var meditate_on_floor := -1
 ## seam; this is the one a suite inside the same process can read.
 var last_result: Dictionary = {}
 ## `--bot-ledger=<path>` (#1025): a recorded oracle export to seed the body's
-## skill ledger from before the run. Empty, the default, is off, and the bot never
-## reads `OracleLink` for it.
+## skill ledger from before the run. Empty, the default, is off.
 var ledger_path := ""
 
 var _rng := RandomNumberGenerator.new()
