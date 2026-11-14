@@ -1,0 +1,10 @@
+{
+  "_reason": "Oracle to game (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): skill_xp is never null; absent means the body has no open run",
+  "type": "refresh",
+  "seq": 195,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skill_xp": null
+  }
+}

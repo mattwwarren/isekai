@@ -1,0 +1,13 @@
+{
+  "_reason": "Oracle to game (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): skill_xp.required 0 is below the floor of 1; an offer always costs something",
+  "type": "refresh",
+  "seq": 192,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skill_xp": {
+      "earned": 0,
+      "required": 0
+    }
+  }
+}
