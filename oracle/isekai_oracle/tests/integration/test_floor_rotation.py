@@ -44,7 +44,7 @@ GOLDEN_WORLD = "golden-world"
 
 GOLDEN_STORED_DIGESTS = {
     0: "cdb527d2a9be744308336f88e61a81eb30dd5dc40cb886a104d28ecfbe8bbf44",
-    1: "1027fbb4ceb18fdfc1a7af44ff4ef7bf4d9d65f2733f473fdf054fcb65c2b09b",
+    1: "74cc6d18bbdadf0b8e4052ba541697e764b169b836c058dde1621cf2d18afd64",
     4: "8fe8ed6e5b3754aea95cbd05e2665b16aee14be6c7b29bd24f56e88442b1c6cf",
     5: "ab55b17d41cad35667a213ef262ecb93fdfca2826d3915d34a6fbd2cd5649390",
     7: "4aa2dba02894ce65c643b5193f322ba2e5d05b67fbc3e4d62e20222dc87f4964",
@@ -70,7 +70,12 @@ put back (``with_pre_1043_hostiles``) reproduces them, so nothing but the packs 
 ``PRE_1043_STORED_DIGESTS`` (against main ``f17f926a``): the headcount step moved from floors 5, 10,
 15, ... to 6, 11, 16, ..., so each lost one hostile per chamber (the put-back roster of 10 and 30 draws
 its count from ``curves.hostiles_per_room``). Restoring ``1 + floor // 5`` reproduces the pre-#1039
-digests, so only the head-count moved."""
+digests, so only the head-count moved.
+
+Recaptured by #1094 (RFC 0019 A1, D-UNLOCK): rotation zero holds no wanderers. Floor 1 was the one
+stored floor here holding a persona (``persona:1:0``), so only its digest moved: the persona and her
+neutral spawn are gone, and every other byte is the #1045 document. ``PRE_1043_STORED_DIGESTS``' floors
+10 and 30 held none, so they did not move."""
 
 PRE_1043_STORED_DIGESTS = {
     10: "ad96cd13a7d73c06b1146041471dc1ccd727c0e460ddade60b4f9d5c847aa225",
