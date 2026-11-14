@@ -75,6 +75,60 @@ isekai_require_ci_skip_db_up() {
   fi
 }
 
+# Only the loop's own databases may be dropped: `isekai_loop` or
+# `isekai_loop_<suffix>`. A drop has no undo except the rebuild this script does
+# itself, so the allowlist is the script-owned namespace, not a general project
+# prefix. The name is also a bare SQL identifier (`dropdb`/`createdb` take it
+# unquoted), so the same pattern is the injection guard.
+isekai_require_resettable_database() {
+  local name="${1:-}"
+
+  if [ -z "${name}" ]; then
+    isekai_error "refusing to reset an empty database name"
+    return 1
+  fi
+  case "${name}" in
+    "${DB_NAME}")
+      isekai_error "refusing to reset '${name}': it is DB_NAME, the container's own database"
+      return 1
+      ;;
+    postgres | template0 | template1)
+      isekai_error "refusing to reset '${name}': a Postgres system database"
+      return 1
+      ;;
+  esac
+  if ! [[ "${name}" =~ ^isekai_loop(_[a-z0-9_]+)?$ ]]; then
+    isekai_error "refusing to reset '${name}': must be isekai_loop or isekai_loop_<suffix> (lowercase letters, digits, underscores); set LOOP_DB_NAME to such a name"
+    return 1
+  fi
+}
+
+# Drop and recreate the loop's database empty, so each loop run starts from
+# nothing (#1122): a migration history left by another worktree's newer head, or
+# a previous run's rows, cannot reach this one. Local-dev only; the CI path never
+# calls this. The container's label is checked before the drop, because
+# `db-up.sh` reuses a same-named running container without checking its label.
+isekai_reset_database() {
+  local name="${1:-}" label
+
+  isekai_require_resettable_database "${name}" || return 1
+  if [ "${SKIP_DB_UP:-0}" = "1" ]; then
+    isekai_error "refusing to reset '${name}' under SKIP_DB_UP=1: that database belongs to the CI service container"
+    return 1
+  fi
+  label="$(docker inspect --format "{{index .Config.Labels \"${DB_LABEL_KEY}\"}}" "${DB_CONTAINER_NAME}" 2>/dev/null)" || label=""
+  if [ "${label}" != "${DB_LABEL_VALUE}" ]; then
+    isekai_error "refusing to reset '${name}': container '${DB_CONTAINER_NAME}' is missing the '${DB_LABEL_KEY}=${DB_LABEL_VALUE}' label"
+    return 1
+  fi
+  echo "loop: resetting database ${name} (dropped if present, then created empty)"
+  if ! docker exec "${DB_CONTAINER_NAME}" dropdb -U "${DB_USER}" --if-exists "${name}"; then
+    isekai_error "could not drop database '${name}': it is probably in use (another loop run or a psql session is attached); give a concurrent run its own LOOP_DB_NAME and ORACLE_PORT"
+    return 1
+  fi
+  docker exec "${DB_CONTAINER_NAME}" createdb -U "${DB_USER}" "${name}"
+}
+
 # Parse the only URL shape this repository's scripts produce. Keeping the
 # parser here makes the host/port checks below operate on the URL itself rather
 # than on a substring that could accidentally include credentials or a query.
