@@ -78,17 +78,16 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   by `budget.power_total` at the crossing's tier, the candidate counting toward the cap, so
   `stack_size` is at most `armed_cap(level)`) and records the verdict on `invention_job`
   (`stack_code`, `stack_delta`, `stack_size`, `stack_unmodeled`; never read to gate, and never
-  `balance_code`). It is awaited inside the offer's collection task (`offer_service._price_stacks`),
-  as the last act of `offer_service._collect`, after `mark_offer_ready`, so the offer's ready-time is
-  unchanged. There is no detached task and no pricing registry: the collection stays in `_COLLECTING`
-  until pricing returns, so a repeat request sees it and the shutdown drain covers it. One stack sim
-  at a time per process (`stack._stack_gate`, width 1) and no session open across it.
+  `balance_code`). After `mark_offer_ready`, `_collect` registers detached pricing through
+  `offer_service._start_stack_pricing` in the per-offer `_STACK_PRICING` registry, so the offer's
+  ready-time is unchanged. One stack sim at a time per process (`stack._stack_gate`, width 1) and
+  no session open across it.
   Only an `offered` candidate with a crossing is priced; a candidate demoted at the offer deadline
   keeps NULL columns, as does a crossing grant, a failed pricing (`offer_stack_failed`) and one lost
-  to shutdown (`offer_stack_lost`). There is no rollout switch, no detached task and no pricing
-  registry: the collection stays in `_COLLECTING` until pricing returns, so a repeat request sees it
-  and the existing shutdown drain (`offer_service.drain_offers`) covers it. A repeat `request_offer`
-  re-prices an unpriced row. Tests pin it off (`stack_pricing_off`, autouse in `tests/conftest.py`);
+  to shutdown (`offer_stack_lost`). `offer_service.begin_shutdown` closes the collection producer;
+  the dedicated production drain (`offer_service.drain_stack_pricing`, which drains collections and
+  then `_STACK_PRICING`) runs before the engine is disposed. A repeat `request_offer` re-prices an
+  unpriced row. Tests pin it off (`stack_pricing_off`, autouse in `tests/conftest.py`);
   `stack_pricing_on` opts in.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
   D-GAP. Its golden vectors are `contract/fixtures/gap_curve/`; a `GAP_SCALE`
@@ -152,7 +151,7 @@ change.
 ## Module map
 
 - `api/` — FastAPI routers (admin, documents, floors, health, link, memberships, organizations, ping, users)
-- `balance/` — stat-level Monte Carlo: modeled, stats, policies, fight, check — D-SIM; `gap.py`, the one gap curve — RFC 0012 D-GAP; `check.check_stack`, the armed stack's verdict — RFC 0016 A1, with `invention/stack.py` (which held skills, the width-1 sim gate, the row write)
+- `balance/` — stat-level Monte Carlo: modeled, stats, policies, fight, check — D-SIM; `gap.py`, the one gap curve — RFC 0012 D-GAP; `check.check_stack`, the armed stack's verdict — RFC 0016 A1, with `invention/stack.py` (which held skills, the width-1 sim gate, the row write); `offer_service._start_stack_pricing` and `_STACK_PRICING` own the post-ready detached lifecycle and its dedicated production drain
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry

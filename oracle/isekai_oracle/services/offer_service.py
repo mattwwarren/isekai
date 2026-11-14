@@ -77,6 +77,7 @@ row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
 _STACK_PRICING: dict[str, asyncio.Task[None]] = {}
+_SHUTTING_DOWN: dict[asyncio.AbstractEventLoop, bool] = {}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -134,8 +135,16 @@ class OfferStatusReport:
     latency_ms: int | None
 
 
-async def drain_offers() -> None:
-    """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
+async def drain_offers(*, shutdown: bool = False) -> None:
+    """Wait for every collection and its post-ready stack pricing to finish."""
+    if shutdown:
+        begin_shutdown()
+    await _drain_collections()
+    await drain_stack_pricing()
+
+
+async def _drain_collections() -> None:
+    """Wait for every registered offer collection to finish."""
     while _COLLECTING:
         finished = [(offer_id, task) for offer_id, task in _COLLECTING.items() if task.done()]
         if finished:
@@ -144,7 +153,11 @@ async def drain_offers() -> None:
                 _collection_done(offer_id, task)
         if _COLLECTING:
             await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
-    await drain_stack_pricing()
+
+
+def begin_shutdown() -> None:
+    """Stop new offer collections from registering while existing work drains."""
+    _SHUTTING_DOWN[asyncio.get_running_loop()] = True
 
 
 def _refuses_non_player(actor: str, offer_id: str) -> bool:
@@ -559,8 +572,11 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
     """Watch this offer's candidates, unless a collection for it is already running.
 
     The guard is what keeps a prefetch and the real request from racing two
-    deliveries of the same offer into the link.
+    deliveries of the same offer into the link. During shutdown, the lifespan
+    has closed this producer before draining the collections it already owns.
     """
+    if _SHUTTING_DOWN.get(asyncio.get_running_loop(), False):
+        return
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
         return
@@ -610,8 +626,11 @@ def _stack_pricing_done(offer_id: str, task: asyncio.Task[None]) -> None:
         del _STACK_PRICING[offer_id]
 
 
-async def drain_stack_pricing() -> None:
+async def drain_stack_pricing(*, shutdown: bool = False) -> None:
     """Wait for every detached post-ready stack-pricing task to finish."""
+    if shutdown:
+        begin_shutdown()
+        await _drain_collections()
     while _STACK_PRICING:
         finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
         if finished:
