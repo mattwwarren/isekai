@@ -267,7 +267,11 @@ func is_respawn_due(floor: int) -> bool:
 func _mark_floor_left(floor: int) -> void:
 	if not is_multiplayer_authority():
 		return
-	var wait_ticks := maxi(0, int(floor_doc[ContractLoader.FLOOR_RESPAWN_AFTER_TICKS]))
+	var raw: Variant = floor_doc.get(ContractLoader.FLOOR_RESPAWN_AFTER_TICKS)
+	if raw == null:
+		# Absent: no left-floor timer (RFC 0019 S1). A present field still arms it until B1.
+		return
+	var wait_ticks := maxi(0, int(raw))
 	_floor_left_deadline_tick[floor] = Arena.now_tick_of(self) + wait_ticks
 
 

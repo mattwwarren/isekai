@@ -67,7 +67,7 @@
       "minLength": 1
     },
     "respawn_after_ticks": {
-      "description": "Ticks a cleared floor waits before its hostiles stand again (D-ASCENT). A floor field rather than a constant, so the pressure to keep descending can change with depth.",
+      "description": "Ticks a cleared floor waits before its hostiles stand again (D-ASCENT). Optional, and never null: absent means the floor arms no left-floor timer, and no consumer may require it. A reader that finds it still honours it until RFC 0019 B1 removes the refill, and writers keep emitting it until the writer-stop follow-up recorded in contract/README.md.",
       "type": "integer",
       "minimum": 0
     },
@@ -97,8 +97,7 @@
     "rumors",
     "checkpoint",
     "heal_on_kill",
-    "stairs_room",
-    "respawn_after_ticks"
+    "stairs_room"
   ],
   "additionalProperties": false,
   "$defs": {
@@ -223,6 +222,11 @@
           "description": "Where this persona's text came from: `recorded` for a recorded capture, `model` for a live model call (RFC 0010). Optional, and never null: absent means written before the field, treated as `recorded`.",
           "type": "string",
           "enum": ["recorded", "model"]
+        },
+        "kind": {
+          "description": "Who this persona is, RFC 0019 S1: `adventurer` or `lost`. Optional, and never null: absent means written before the field. A `lost` persona's record facts ride its existing `rumors`. Nothing generates `kind` yet.",
+          "type": "string",
+          "enum": ["adventurer", "lost"]
         },
         "attributes": {
           "description": "The six attributes this body carries so a gap has another side (RFC 0012 S2, D-GAP): all six together, each a whole number from 0 to 100. Optional, and never null: absent means the body carries none and behaves exactly as before.",
