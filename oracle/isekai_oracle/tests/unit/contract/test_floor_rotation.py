@@ -179,6 +179,8 @@ def test_an_explicit_null_persona_field_is_refused(field: str) -> None:
         "11_floor_rotation_null.json",
         "13_persona_lineage_null.json",
         "17_persona_source_null.json",
+        "53_persona_kind_null.json",
+        "54_floor_respawn_after_ticks_null.json",
     ],
 )
 def test_a_null_fixture_is_refused_on_both_sides_naming_the_rule(name: str) -> None:

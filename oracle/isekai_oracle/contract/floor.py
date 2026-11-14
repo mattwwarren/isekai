@@ -240,6 +240,9 @@ Named apart from ``floors.persona_source.PersonaSource``, the protocol that
 produces that text, which this only labels.
 """
 
+PersonaKind = Literal["adventurer", "lost"]
+"""Who a persona is (RFC 0019 S1); absent means written before the field and is acted on by nothing yet."""
+
 
 class Persona(ContractModel):
     id: NonEmptyStr
@@ -264,6 +267,10 @@ class Persona(ContractModel):
     source: PersonaTextSource | None = None
     """Where this persona's text came from; absent means written before the field,
     treated as ``recorded``."""
+    kind: PersonaKind | None = None
+    """Who this persona is (RFC 0019 S1): ``adventurer`` or ``lost``. Absent means written before
+    the field. A ``lost`` persona's record facts ride its existing ``rumors``; nothing reads or
+    generates ``kind`` yet."""
     attributes: AttributeBlock | None = None
     """The six attributes this persona carries (RFC 0012 S2). Her neutral spawn may
     carry its own; which governs is A2/B3's call, not the contract's."""
@@ -275,12 +282,15 @@ class Persona(ContractModel):
     def _stat_block_is_absent_not_null(cls, value: object) -> object:
         return _reject_null_stat_block(value)
 
-    @field_validator("lineage", "source", mode="before")
+    @field_validator("lineage", "source", "kind", mode="before")
     @classmethod
     def _rotation_field_is_absent_not_null(cls, value: object) -> object:
-        """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
+        """The schema has no null branch for any of them; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
-            msg = "lineage and source must be omitted, not null: absent means no lineage, and a recorded text"
+            msg = (
+                "lineage, source and kind must be omitted, not null: absent means no lineage, "
+                "a recorded text, and no kind"
+            )
             raise ValueError(msg)
         return value
 
@@ -395,8 +405,12 @@ class Floor(ContractModel):
     checkpoint: NonEmptyStr
     heal_on_kill: Annotated[float, Field(ge=0, le=1)]
     stairs_room: NonEmptyStr
-    respawn_after_ticks: Annotated[int, Field(ge=0)]
-    """Ticks a cleared floor waits before its hostiles stand again (D-ASCENT)."""
+    respawn_after_ticks: Annotated[int, Field(ge=0)] | None = None
+    """Ticks a cleared floor waits before its hostiles stand again (D-ASCENT).
+
+    Optional and never null (RFC 0019 S1): absent means the floor arms no left-floor timer, and no
+    consumer may require it. A reader that finds it still honours it until RFC 0019 B1 removes the
+    refill, and the oracle's writers keep emitting it until the writer stop (``contract/README.md``)."""
     events: list[FloorEvent] = Field(default_factory=list)
     ambient: Ambient | None = None
     """A standing type and intensity (RFC 0012 proposal); absent means none, exactly as before."""
@@ -423,6 +437,18 @@ class Floor(ContractModel):
         """The schema has no null branch for either; ``Vitals.calm_bonus``'s reason, and its fix."""
         if value is None:
             msg = "rotation and name must be omitted, not null: absent means rotation zero, and an unnamed floor"
+            raise ValueError(msg)
+        return value
+
+    @field_validator(RESPAWN_AFTER_TICKS_FIELD, mode="before")
+    @classmethod
+    def _respawn_after_ticks_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = (
+                f"{RESPAWN_AFTER_TICKS_FIELD} must be omitted, not null: "
+                "absent means the floor arms no left-floor timer"
+            )
             raise ValueError(msg)
         return value
 

@@ -147,7 +147,9 @@ rotation-zero floor is byte-identical to one written before the field. A
 persona may carry `lineage`, the name of a persona who died on this floor in
 the previous rotation, and `source`, `recorded` or `model`; absent `source`
 means written before the field and is treated as `recorded`. All four are
-optional and never null. Persona ids are `persona:{floor}:{index}` at rotation
+optional and never null. A persona may also carry `kind`, `adventurer` or `lost`
+(RFC 0019 S1), optional and never null; see "Retiring `respawn_after_ticks`, and a
+persona's `kind`" below. Persona ids are `persona:{floor}:{index}` at rotation
 zero and `persona:r{rotation}:{floor}:{index}` from rotation one on; the floor's
 own id and every event id are unchanged by rotation. A spawn, a persona and a
 boss may each carry an attribute block and a resist map; a spawn alone may also
@@ -790,6 +792,18 @@ this oracle build must be on every instance before any game build that reads
 the field (B2), and once a generated floor is stored carrying `pool_on_defeat`,
 rolling the oracle back below this build is unsafe, because a stored floor is
 never edited and an older oracle's floor documents are `extra="forbid"`.
+
+## Retiring `respawn_after_ticks`, and a persona's `kind` (RFC 0019 S1)
+
+A floor's `respawn_after_ticks` is optional and never null: absent means the floor arms no left-floor timer. A reader that finds it still honours it until RFC 0019 B1 (#1097) removes the refill, and no consumer may require it. A persona may carry `kind`, `adventurer` or `lost`, optional and never null; absent means written before the field, and nothing reads it yet. A `lost` persona's record facts are its existing `rumors`.
+
+Rolling deploy, reader-first. S1 stops no writer: the oracle (`floors/document.py`, the `floors/fill.py` stamp) and the game's offline mirror (`LocalFloorGenerator`, `game/floors/local/floor_*.json`) keep emitting `respawn_after_ticks`. The order is:
+
+1. The oracle carrying these readers, on every instance. An older oracle refuses a stored floor carrying persona `kind` (`extra_forbidden`) or lacking `respawn_after_ticks` (`missing`).
+2. Then every installed game build carrying S1 AND RFC 0019 B1 (#1097). An older game refuses a floor without `respawn_after_ticks` (`missing required key`) or with a persona `kind` (`unexpected key`). isekai is single-tenant (CLAUDE.md "Deployment model"), so in practice this means the operator's next client rebuild.
+3. Only then the writer stop, #1125: the oracle writers and the offline mirror stop emitting `respawn_after_ticks`. #1125 must change `floors/fill.py` and `floors/document.py` together, because `fill.py` re-stamps the field on any stored read that lacks it. Fixture `valid/18_floor_without_respawn_after_ticks.json` passes both validators, but until #1125 the oracle would still add the field back to it on a stored read.
+
+Refusals: oracle, a `kind` outside the set is a `literal_error` at `personas.<i>.kind`, and a null `kind` or null `respawn_after_ticks` is the "omitted, not null" validator message; game, `floor.personas[<i>].kind: <value> is not a legal value`, and `floor.respawn_after_ticks: expected an integer` (null) or `below 0.0` (negative). The capability gate is waived (a floor is fetched over HTTP, no `hello` field), and there is no migration. After a floor carrying `kind` is stored, rolling the oracle below this build is unsafe (stored floors are never edited).
 
 ## Time in effects (RFC 0012 A6, D-TICKS)
 

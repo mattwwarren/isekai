@@ -271,6 +271,8 @@ installed older game build (`unexpected key`); ship this build everywhere
 before anything writes a block. `contract/README.md` "Attributes and resistance
 on hostiles" records the hazard.
 
+RFC 0019 S1 is a boundary of the same kind: an oracle that predates persona `kind` refuses a stored floor carrying one, and an older game build refuses it too. `contract/README.md` "Retiring `respawn_after_ticks`, and a persona's `kind`" records the deploy order and the writer stop (#1125).
+
 RFC 0012 proposal S4 adds the same kind of boundary three times: a floor's
 optional `ambient` and `resilience`, the `shape` effect form, and the
 game-to-oracle `world_shaped` link frame. The game now emits the frame from a
