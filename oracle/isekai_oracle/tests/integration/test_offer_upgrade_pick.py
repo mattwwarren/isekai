@@ -14,7 +14,7 @@ import logging
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -22,7 +22,6 @@ from isekai_oracle.contract.link_offer import OfferCandidate
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service, offer_service, offer_upgrade_service, skill_service
@@ -30,7 +29,7 @@ from isekai_oracle.tests.helpers.invention import StubClient, _serve, valid_resp
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_list, logged_named, logged_text
 from isekai_oracle.tests.integration.support.captures import pin_world_flavor
 from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
-from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
+from isekai_oracle.tests.integration.support.invention import audit_rows, patch_accepting_balance
 from isekai_oracle.tests.integration.support.offers import _offer_rows, _request, _unfinished_job
 from isekai_oracle.tests.integration.support.skills import (
     PAIR_EPOCH,
@@ -81,12 +80,6 @@ async def _pick(
     )
 
 
-async def _audits(session: AsyncSession, resource_type: str) -> list[ActivityLog]:
-    session.expire_all()
-    result = await session.execute(select(ActivityLog).where(col(ActivityLog.resource_type) == resource_type))
-    return list(result.scalars().all())
-
-
 async def _evolve_offer(
     session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, offer_id: str
 ) -> link_service.OfferReady:
@@ -125,7 +118,7 @@ class TestTheEvolvePick:
         assert candidate.id in held
         assert "skill:parent" not in held
         assert await pair_counts(session, actor) == {}
-        (audit,) = await _audits(session, invention_service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)
+        (audit,) = await audit_rows(session, invention_service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)
         assert audit.details["reason"] == "evolution_pick"
         assert [snapshot["id"] for snapshot in audit.details["skills"]] == ["skill:parent"]
         statuses = {job.skill_id: job.status for job in await _offer_rows(session, "offer:pick:evolve")}
@@ -159,7 +152,7 @@ class TestTheFusePick:
         held = await _held_ids(session, actor)
         assert "skill:a-elder" not in held
         assert "skill:b-younger" not in held
-        assert len(await _audits(session, invention_service.FUSION_RETIREMENT_RESOURCE_TYPE)) == 1
+        assert len(await audit_rows(session, invention_service.FUSION_RETIREMENT_RESOURCE_TYPE)) == 1
         owed = {grant.skill.id: grant for grant in await link_service.undispatched_grants(session, [actor])}
         assert owed[candidate.id].retires == ("skill:a-elder", "skill:b-younger")
 
@@ -179,7 +172,7 @@ class TestAStalePick:
         assert logged_text(lost, "reason") == "parent_gone"
         assert logged_named(records, "offer_resolved") == []
         assert logged_named(records, "offer_choice_already_resolved") == []
-        transitions = await _audits(session, invention_service.INVENTION_JOB_TRANSITION_RESOURCE)
+        transitions = await audit_rows(session, invention_service.INVENTION_JOB_TRANSITION_RESOURCE)
         assert [audit for audit in transitions if audit.details.get("job_id") == str(chosen.id)] == []
 
     async def _assert_a_sibling_still_grants(

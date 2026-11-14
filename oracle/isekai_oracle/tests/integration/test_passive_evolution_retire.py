@@ -21,7 +21,6 @@ from isekai_oracle.balance import check
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain.skill_progress import EVOLUTION_THRESHOLD, use_count_from_proficiency
 from isekai_oracle.invention import service
-from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import link_service, skill_pair_service, skill_service
@@ -30,7 +29,7 @@ from isekai_oracle.tests.helpers.invention import StubClient, _serve, verdict
 from isekai_oracle.tests.helpers.invention_actors import ADMITTED_ACTORS
 from isekai_oracle.tests.integration.support.captures import pin_world_flavor
 from isekai_oracle.tests.integration.support.credit import _fire
-from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
+from isekai_oracle.tests.integration.support.invention import audit_rows, patch_accepting_balance
 from isekai_oracle.tests.integration.support.skills import (
     GrantSkillFactory,
     SeededJob,
@@ -56,14 +55,6 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
 def accepted(monkeypatch: pytest.MonkeyPatch) -> StubClient:
     patch_accepting_balance(monkeypatch)
     return _serve(monkeypatch, StubClient(json.dumps(make_skill_doc())))
-
-
-async def _retirements(session: AsyncSession) -> list[ActivityLog]:
-    session.expire_all()
-    result = await session.execute(
-        select(ActivityLog).where(col(ActivityLog.resource_type) == service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)
-    )
-    return list(result.scalars().all())
 
 
 async def _job(session: AsyncSession, actor: str) -> InventionJob:
@@ -95,7 +86,7 @@ class TestThePassiveRouteRetiresItsParent:
         assert child_id in ids
         assert await pair_counts(session, actor) == {}
         assert await skill_service.held_skill_count(session, actor) == held
-        (audit,) = await _retirements(session)
+        (audit,) = await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)
         assert audit.details["reason"] == "evolution"
         assert audit.details["job_id"] == str(job_id)
         assert [snapshot["id"] for snapshot in audit.details["skills"]] == ["skill:parent"]
@@ -113,7 +104,7 @@ class TestThePassiveRouteRetiresItsParent:
         child = await session.get(GrantedSkill, job.skill_id, populate_existing=True)
         assert child is not None
         assert child.proficiency == 0.0
-        (audit,) = await _retirements(session)
+        (audit,) = await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)
         assert audit.details["skills"][0]["proficiency"] == pytest.approx(80.0)
 
     @pytest.mark.parametrize("holder", ADMITTED_ACTORS)
@@ -127,7 +118,7 @@ class TestThePassiveRouteRetiresItsParent:
         await service.drain_jobs()
 
         assert "skill:parent" not in await _held_ids(session, holder)
-        assert len(await _retirements(session)) == 1
+        assert len(await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)) == 1
 
     @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_parent_already_gone_at_the_start_grants_with_no_retire(
@@ -142,7 +133,7 @@ class TestThePassiveRouteRetiresItsParent:
         await service.run_job(job_id)
 
         assert (await _job(session, actor)).status is JobStatus.GRANTED
-        assert await _retirements(session) == []
+        assert await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE) == []
 
 
 class TestFailures:
@@ -159,7 +150,7 @@ class TestFailures:
         assert (await _job(session, actor)).status is JobStatus.REJECTED
         assert await _held_ids(session, actor) == ["skill:parent"]
         assert await _evolved_at(session, "skill:parent") is not None
-        assert await _retirements(session) == []
+        assert await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE) == []
 
     async def test_a_parent_deleted_mid_call_fails_the_job(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, monkeypatch: pytest.MonkeyPatch
@@ -248,5 +239,5 @@ class TestTheLegacyPickKeepsItsParent:
         assert child_id is not None
         assert "skill:parent" in await _held_ids(session, actor)
         assert await _evolved_at(session, "skill:parent") is not None
-        assert await _retirements(session) == []
+        assert await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE) == []
         assert await skill_pair_service.retired_parents(session, [child_id]) == {}

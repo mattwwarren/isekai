@@ -23,7 +23,6 @@ from sqlmodel import col
 from isekai_oracle.balance import check
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service
-from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.model_call import ModelCallKind
 from isekai_oracle.models.skill import GrantedSkill
@@ -37,7 +36,7 @@ from isekai_oracle.tests.helpers.invention import (
     verdict,
 )
 from isekai_oracle.tests.integration.support.credit import _fire
-from isekai_oracle.tests.integration.support.invention import _job_count
+from isekai_oracle.tests.integration.support.invention import _job_count, audit_rows
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, _evolved_at
 
 
@@ -201,17 +200,7 @@ class TestEnqueueEvolution:
         assert await session.get(GrantedSkill, parent_id) is None
         (child,) = await _granted_for(session, "player:keep")
         assert child.skill_json["lineage"] == [parent_id]
-        audits = (
-            (
-                await session.execute(
-                    select(ActivityLog).where(
-                        col(ActivityLog.resource_type) == service.EVOLUTION_RETIREMENT_RESOURCE_TYPE
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
+        audits = await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)
         assert [audit.details["skills"][0]["id"] for audit in audits] == [parent_id]
 
     @pytest.mark.asyncio

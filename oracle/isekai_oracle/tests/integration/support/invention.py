@@ -128,6 +128,16 @@ async def shed_rows(session_maker: async_sessionmaker[AsyncSession]) -> list[Act
         return list(result.scalars().all())
 
 
+async def audit_rows(session: AsyncSession, resource_type: str) -> list[ActivityLog]:
+    """Return audit rows of ``resource_type``, oldest first."""
+    result = await session.execute(
+        select(ActivityLog)
+        .where(col(ActivityLog.resource_type) == resource_type)
+        .order_by(col(ActivityLog.created_at))
+    )
+    return list(result.scalars().all())
+
+
 def persona_response(text: str) -> str:
     """The one-key ``{"text": ...}`` reply a spoken-line prompt asks for, wrapped in a model's prose."""
     return f"Certainly:\n```json\n{json.dumps({'text': text})}\n```"

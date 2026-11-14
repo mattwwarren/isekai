@@ -17,7 +17,7 @@ from http import HTTPStatus
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -25,7 +25,6 @@ from isekai_oracle.contract.common import EffectOp
 from isekai_oracle.core.config import INVENTION_JOB_BOUND_ERROR_KEY, settings
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.services import body_service, offer_service, skill_pair_service, skill_service
@@ -42,7 +41,7 @@ from isekai_oracle.tests.helpers.invention import (
     valid_response,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
-from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
+from isekai_oracle.tests.integration.support.invention import audit_rows, patch_accepting_balance
 from isekai_oracle.tests.integration.support.offers import _jobs, _request, _resolve
 from isekai_oracle.tests.integration.support.runs import death
 from isekai_oracle.tests.integration.support.skills import (
@@ -76,13 +75,6 @@ async def _pick_the_pair(session: AsyncSession, actor: str, offer_id: str) -> No
     ready = await _request(session, actor, offer_id)
     assert ready.fuse == (PAIR,)
     await _resolve(session, ready.offer_id, _pick(actor))
-
-
-async def _fusion_audits(session: AsyncSession) -> list[ActivityLog]:
-    result = await session.execute(
-        select(ActivityLog).where(col(ActivityLog.resource_type) == invention_service.FUSION_RETIREMENT_RESOURCE_TYPE)
-    )
-    return list(result.scalars().all())
 
 
 async def _only_job(session: AsyncSession, actor: str) -> InventionJob:
@@ -130,7 +122,7 @@ class _DyingClient(StubClient):
 class TestAFusionThatDoesNotLand:
     async def _assert_both_parents_held(self, session: AsyncSession, actor: str) -> None:
         assert await _held_ids(session, actor) == [ELDER, YOUNGER]
-        assert await _fusion_audits(session) == []
+        assert await audit_rows(session, invention_service.FUSION_RETIREMENT_RESOURCE_TYPE) == []
         assert await pair_counts(session, actor) == {PAIR: FUSE_PAIR_COUNT}
 
     async def test_a_rejected_fusion_leaves_both_parents_held_and_grants_nothing(
@@ -199,14 +191,9 @@ class TestAFusionThatDoesNotLand:
         (failed,) = logged_named(records, "invention_job_failed")
         assert logged_text(failed, "actor") == actor
         assert await _held_ids(session, actor) == []
-        assert await _fusion_audits(session) == []
-        transitions = await session.execute(
-            select(ActivityLog).where(
-                col(ActivityLog.resource_type) == invention_service.INVENTION_JOB_TRANSITION_RESOURCE,
-                col(ActivityLog.resource_id) == job.id,
-            )
-        )
-        assert len(transitions.scalars().all()) == 1
+        assert await audit_rows(session, invention_service.FUSION_RETIREMENT_RESOURCE_TYPE) == []
+        transitions = await audit_rows(session, invention_service.INVENTION_JOB_TRANSITION_RESOURCE)
+        assert len([audit for audit in transitions if audit.resource_id == job.id]) == 1
 
     @pytest.mark.usefixtures("parked_invention_jobs")
     async def test_a_parent_missing_at_work_start_fails_the_job(
@@ -255,7 +242,7 @@ class TestAFusionThatLands:
         await invention_service.drain_jobs()
 
         job = await _only_job(session, actor)
-        (audit,) = await _fusion_audits(session)
+        (audit,) = await audit_rows(session, invention_service.FUSION_RETIREMENT_RESOURCE_TYPE)
         details = audit.details
         assert job.status is JobStatus.GRANTED
         assert audit.resource_id == job.id
@@ -279,7 +266,7 @@ class TestAFusionThatLands:
         await _pick_the_pair(session, actor, "offer:fuse:land:2")
         await invention_service.drain_jobs()
 
-        (audit,) = await _fusion_audits(session)
+        (audit,) = await audit_rows(session, invention_service.FUSION_RETIREMENT_RESOURCE_TYPE)
         snapshots = audit.details["skills"]
         assert [(snapshot["proficiency"], snapshot["use_count"]) for snapshot in snapshots] == [(77.0, 123.0)] * 2
 

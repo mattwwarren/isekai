@@ -14,22 +14,19 @@ import logging
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import col
 
 from isekai_oracle.contract.link_offer import OfferCandidate
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.services import link_service, offer_service, offer_upgrade_service
 from isekai_oracle.tests.helpers.invention import StubClient, _serve, valid_response
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_list, logged_named, logged_text
 from isekai_oracle.tests.integration.support.captures import pin_world_flavor
 from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
-from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
+from isekai_oracle.tests.integration.support.invention import audit_rows, patch_accepting_balance
 from isekai_oracle.tests.integration.support.offers import (
     _delivered,
     _offer_rows,
@@ -309,12 +306,7 @@ class TestAnUnpickedFusionLeavesBothParents:
         assert await _evolved_at(session, "skill:a-elder") is None
         assert await _evolved_at(session, "skill:b-younger") is None
         assert await pair_counts(session, actor) == {("skill:a-elder", "skill:b-younger"): FUSE_PAIR_COUNT}
-        audits = await session.execute(
-            select(ActivityLog).where(
-                col(ActivityLog.resource_type) == invention_service.FUSION_RETIREMENT_RESOURCE_TYPE
-            )
-        )
-        assert audits.scalars().all() == []
+        assert await audit_rows(session, invention_service.FUSION_RETIREMENT_RESOURCE_TYPE) == []
 
     @pytest.mark.usefixtures("model")
     async def test_picking_another_candidate(
