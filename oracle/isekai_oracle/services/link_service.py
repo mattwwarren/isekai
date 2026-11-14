@@ -66,7 +66,6 @@ from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_und
 from isekai_oracle.domain import social
 from isekai_oracle.domain.rounding import round_half_away_from_zero
 from isekai_oracle.floors import curves, turn
-from isekai_oracle.invention import dominance
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
@@ -999,7 +998,7 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
 async def _partition_held_crossings(
     session: AsyncSession, crossings: Sequence[MotifCrossing]
 ) -> tuple[list[MotifCrossing], list[MotifCrossing]]:
-    """Split ``crossings`` into those to bank and those skipped: refused actor, held motif, or dominant motif.
+    """Split ``crossings`` into those to bank and those skipped: refused actor or held motif.
 
     Why these checks: #869, only a player body and the boss may call the model for a skill
     (``social.invention_withheld_kind``), so no other actor's crossing is a candidate; RFC 0013
@@ -1015,18 +1014,13 @@ async def _partition_held_crossings(
     admitted crossing actor (none when there are no crossings), so a held set is up front and a
     crossing enqueued earlier in the batch does not count for a later one.
 
-    Third (#862), after the held read: a motif whose latest verdicts were all ``balance_dominant``
-    refusals is suppressed for a cooldown (``invention.dominance``), and a crossing on it is skipped
-    and logged as ``invention_motif_skipped_dominant``. A held motif is logged as held, never as
-    suppressed, and is left out of the suppression read. Unlike a held crossing, a suppressed one
-    loses something: the tracker has latched it, so it cannot fire again until its score decays,
-    the same loss as a shed crossing (see ``oracle/CLAUDE.md``). So a suppressed crossing also
-    writes one committed ``crossing_suppressed_dominant`` audit row (``dominance.record_suppressed``,
-    #931).
+    No dominance check (RFC 0017 A4, #931): a crossing on a dominant-suppressed motif is banked
+    like any other, so nothing the tracker latched is lost; the tier-keyed policy is applied where
+    candidates are chosen, at offer time (``offer_service._select_candidates``).
 
-    Order of ``to_bank`` is preserved; ``skipped`` lists refused crossings, then held and
-    suppressed ones in arrival order, and only its length is read. A skipped crossing is already
-    latched and persisted by the engine, so it does not fire again until its score decays and re-arms.
+    Order of ``to_bank`` is preserved; ``skipped`` lists refused crossings, then held ones in
+    arrival order, and only its length is read. A skipped crossing is already latched and
+    persisted by the engine, so it does not fire again until its score decays and re-arms.
     """
     if not crossings:
         return list(crossings), []
@@ -1044,11 +1038,6 @@ async def _partition_held_crossings(
     held = {
         actor: await skill_service.held_motif_ids(session, actor) for actor in sorted({c.actor for c in candidates})
     }
-    # #862: one read for the distinct motifs the actor does not already hold, none when the policy is off or
-    # nothing is left to ask about: a held crossing never uses the answer.
-    dominant = await dominance.suppressed_motifs(
-        session, {c.motif_id for c in candidates if c.motif_id not in held[c.actor]}
-    )
     to_bank: list[MotifCrossing] = []
     for crossing in candidates:
         if crossing.motif_id in held[crossing.actor]:
@@ -1062,18 +1051,6 @@ async def _partition_held_crossings(
                     "score": crossing.score,
                     "reason": LINK_CROSSING_SKIP_REASON_HELD_MOTIF,
                 },
-            )
-        elif crossing.motif_id in dominant:
-            skipped.append(crossing)
-            dominance.log_skipped(
-                source=invention_gate.SOURCE_CROSSING, actor=crossing.actor, motif_id=crossing.motif_id
-            )
-            await dominance.record_suppressed(
-                session,
-                actor=crossing.actor,
-                motif_id=crossing.motif_id,
-                score=crossing.score,
-                difficulty_tier=crossing.difficulty_tier,
             )
         else:
             to_bank.append(crossing)
@@ -1124,7 +1101,7 @@ async def _bank_crossings(
 
     The test-floor filter runs first (D-TESTFLOOR, RFC 0017, proposal, not yet in
     ARCHITECTURE.md), so a crossing on a boss or miniboss floor costs no held
-    read, no dominance read, no gate log and no audit row; a refused actor's
+    read and no gate log; a refused actor's
     crossing there counts as ``test_floor``, not ``skipped``. Then the
     partition, then one rotation read and the bank, only when something is
     left to bank. No crossings makes no read: the partition returns at once.
@@ -1218,7 +1195,9 @@ async def _grants(session: AsyncSession, actors: Iterable[str], *, include_dispa
     # shape the game cannot read) is resolved, and may warn, again on each send.
     mined = {skill.trigger for _, skill in owed if skill.trigger.startswith(mining_service.MINED_ID_PREFIX)}
     documents = await resolve_mined_motifs(session, mined)
-    retires = await skill_pair_service.fusion_parents(session, [skill.id for _, skill in owed])
+    # Every parent the grant replaced (RFC 0017 A4): a fusion's two, an upgrade evolve's or a passive
+    # evolution's one; a legacy bare evolve pick kept its parent and has none.
+    retires = await skill_pair_service.retired_parents(session, [skill.id for _, skill in owed])
     grants = [_owed_grant(actor, skill, documents, retires.get(skill.id, ())) for actor, skill in owed]
     # The link's websocket route injects one session for the connection's
     # whole lifetime and then sits idle in `receive_text()` between frames, so

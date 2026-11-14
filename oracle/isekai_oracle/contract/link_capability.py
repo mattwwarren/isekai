@@ -12,8 +12,9 @@ a game that listed ``skill_proficiency``. An ``offer`` may carry ``evolve`` and
 ``fuse``, an ``offer_choice`` may name ``evolve_id`` or ``fuse_ids`` and a
 ``grant`` may carry ``retires`` for a game that listed ``offer_entries``
 (RFC 0015 S4). An ``offer`` candidate may carry ``upgrade`` for a game that
-listed ``offer_upgrade`` (RFC 0017 S1); nothing in the oracle emits one yet,
-and the game lists it from the build that renders one.
+listed ``offer_upgrade`` (RFC 0017 S1); the oracle emits one from RFC 0017 A4,
+only to a game that listed both ``offer_upgrade`` and ``offer_entries``, and the
+game lists it from the build that renders one.
 """
 
 from __future__ import annotations
