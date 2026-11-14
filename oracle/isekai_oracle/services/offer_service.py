@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-import os
 import time
 from collections.abc import Iterable, Sequence
 from functools import cache, partial
@@ -77,12 +76,6 @@ terminal status from tasks of their own, so there is nothing to await -- only a
 row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
-
-_STACK_PRICING: dict[str, asyncio.Task[None]] = {}
-"""The post-ready stack pricing of each offer, keyed like ``_COLLECTING``."""
-
-_STACK_PRICING_DRAINING: set[str] = set()
-"""Set for the shutdown drain. While it is set no collection starts (``_start_collection``)."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -141,7 +134,7 @@ class OfferStatusReport:
 
 
 async def drain_offers() -> None:
-    """Wait for every collection, then every stack pricing it started, to finish."""
+    """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
     while _COLLECTING:
         finished = [(offer_id, task) for offer_id, task in _COLLECTING.items() if task.done()]
         if finished:
@@ -150,21 +143,6 @@ async def drain_offers() -> None:
                 _collection_done(offer_id, task)
         if _COLLECTING:
             await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
-    await drain_stack_pricing()
-
-
-async def drain_stack_pricing() -> None:
-    """Wait for the post-ready stack-pricing tasks currently registered."""
-    _STACK_PRICING_DRAINING.add("shutdown")
-    try:
-        while _STACK_PRICING:
-            finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
-            for offer_id, task in finished:
-                _stack_pricing_done(offer_id, task)
-            if _STACK_PRICING:
-                await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
-    finally:
-        _STACK_PRICING_DRAINING.discard("shutdown")
 
 
 def _refuses_non_player(actor: str, offer_id: str) -> bool:
@@ -207,12 +185,6 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     resolved (``GRANTED``/``DECLINED``) is a true no-op -- the menu is closed,
     so there is nothing left to collect or deliver.
     """
-    if _STACK_PRICING_DRAINING:
-        LOGGER.warning(
-            "offer_request_during_shutdown",
-            extra={**get_logging_context(), "actor": actor, "offer_id": offer_id, "level": level},
-        )
-        return
     if _refuses_non_player(actor, offer_id):
         return
     existing = await _candidate_jobs(session, offer_id)
@@ -587,8 +559,6 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
     The guard is what keeps a prefetch and the real request from racing two
     deliveries of the same offer into the link.
     """
-    if _STACK_PRICING_DRAINING:
-        return
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
         return
@@ -596,51 +566,6 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
     _COLLECTING[offer_id] = task
     _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids))
     task.add_done_callback(partial(_collection_done, offer_id))
-
-
-def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[InventionJob]) -> None:
-    """Start post-ready stack pricing without extending the collection task."""
-    mode = _stack_pricing_mode(actor)
-    targets = [job for job in rows if job.status is JobStatus.OFFERED and job.stack_code is None and job.crossing_json]
-    if mode == "off":
-        if targets:
-            LOGGER.info(
-                "offer_stack_disabled",
-                extra={
-                    **get_logging_context(),
-                    "actor": actor,
-                    "offer_id": offer_id,
-                    "level": level,
-                    "job_ids": [str(job.id) for job in targets],
-                },
-            )
-        return
-    running = _STACK_PRICING.get(offer_id)
-    if running is not None and not running.done():
-        return
-    if not targets:
-        return
-    sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
-    task = asyncio.create_task(
-        stack.price_offer_stacks(actor, level, targets, sibling_skill_ids, record=mode == "write")
-    )
-    _STACK_PRICING[offer_id] = task
-    task.add_done_callback(partial(_stack_pricing_done, offer_id))
-
-
-def _stack_pricing_done(offer_id: str, task: asyncio.Task[None]) -> None:
-    """Forget a finished pricing task unless a newer one owns the offer entry."""
-    if _STACK_PRICING.get(offer_id) is task:
-        del _STACK_PRICING[offer_id]
-
-
-def _stack_pricing_mode(_actor: str) -> str:
-    """Return the operator rollout mode; writes stay disabled until explicitly enabled."""
-    mode = os.getenv("ISEKAI_STACK_PRICING_MODE", "off").strip().lower()
-    if mode not in {"off", "shadow", "write"}:
-        LOGGER.warning("offer_stack_invalid_mode", extra={**get_logging_context(), "mode": mode})
-        return "off"
-    return mode
 
 
 def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
@@ -817,7 +742,21 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
         exhausted=exhausted,
         entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
     )
-    _start_stack_pricing(offer_id, actor, level, rows)
+    await _price_stacks(actor, level, rows)
+
+
+async def _price_stacks(actor: str, level: int, rows: Sequence[InventionJob]) -> None:
+    """Price the armed stack of each delivered candidate, inline, after the offer is ready (RFC 0016 A1).
+
+    Awaited as the last act of ``_collect``, so the offer's ready-time is unchanged and the collection
+    stays in ``_COLLECTING`` until pricing returns: a repeat request sees it and the shutdown drain
+    covers it. Only an ``offered`` candidate with a crossing is priced; a demoted one keeps NULL columns.
+    """
+    targets = [job for job in rows if job.status is JobStatus.OFFERED and job.stack_code is None and job.crossing_json]
+    if not targets:
+        return
+    sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
+    await stack.price_offer_stacks(actor, level, targets, sibling_skill_ids)
 
 
 async def _evolve_entries(offer_id: str, actor: str) -> list[str]:

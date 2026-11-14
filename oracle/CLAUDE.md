@@ -85,10 +85,11 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   at a time per process (`stack._stack_gate`, width 1) and no session open across it.
   Only an `offered` candidate with a crossing is priced; a candidate demoted at the offer deadline
   keeps NULL columns, as does a crossing grant, a failed pricing (`offer_stack_failed`) and one lost
-  to shutdown (`offer_stack_lost`). Shutdown runs `offer_service.drain_stack_pricing`, which sets the
-  collection-start barrier, then cancels and awaits every live collection, so no write follows the
-  engine's disposal. A repeat `request_offer` re-prices an unpriced row. Tests
-  pin it off (`stack_pricing_off`, autouse in `tests/conftest.py`); `stack_pricing_on` opts in.
+  to shutdown (`offer_stack_lost`). There is no rollout switch, no detached task and no pricing
+  registry: the collection stays in `_COLLECTING` until pricing returns, so a repeat request sees it
+  and the existing shutdown drain (`offer_service.drain_offers`) covers it. A repeat `request_offer`
+  re-prices an unpriced row. Tests pin it off (`stack_pricing_off`, autouse in `tests/conftest.py`);
+  `stack_pricing_on` opts in.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
   D-GAP. Its golden vectors are `contract/fixtures/gap_curve/`; a `GAP_SCALE`
   retune edits them in the same change.

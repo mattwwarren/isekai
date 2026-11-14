@@ -30,7 +30,6 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 from sqlalchemy import update
 from sqlmodel import col
@@ -49,16 +48,9 @@ LOGGER = logging.getLogger(__name__)
 
 OFFER_STACK_FAILED = "offer_stack_failed"
 OFFER_STACK_PRICED = "offer_stack_priced"
-OFFER_STACK_SHADOW = "offer_stack_shadow"
 OFFER_STACK_LOST = "offer_stack_lost"
 
 _STACK_GATES: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
-
-
-@dataclass(frozen=True)
-class _PricingOptions:
-    siblings: frozenset[str]
-    record: bool
 
 
 def _stack_gate() -> asyncio.Semaphore:
@@ -98,7 +90,7 @@ def select_stack(
 
 
 async def price_offer_stacks(
-    actor: str, level: int, jobs: Sequence[InventionJob], sibling_skill_ids: frozenset[str], *, record: bool = True
+    actor: str, level: int, jobs: Sequence[InventionJob], sibling_skill_ids: frozenset[str]
 ) -> None:
     """Price each of ``jobs``, an offer's delivered candidates, one after another.
 
@@ -113,7 +105,7 @@ async def price_offer_stacks(
         if held is None:
             return
         for job in jobs:
-            await _price_one(actor, level, job, held, _PricingOptions(sibling_skill_ids, record))
+            await _price_one(actor, level, job, held, sibling_skill_ids)
             unpriced.remove(job.id)
     except asyncio.CancelledError:
         LOGGER.warning(
@@ -152,7 +144,7 @@ async def _held_skills(actor: str, level: int, jobs: Sequence[InventionJob]) -> 
 
 
 async def _price_one(
-    actor: str, level: int, job: InventionJob, held: Sequence[Skill], options: _PricingOptions
+    actor: str, level: int, job: InventionJob, held: Sequence[Skill], siblings: frozenset[str]
 ) -> None:
     """Fight one candidate with its stack and record the verdict; log and give up on any failure."""
     try:
@@ -160,7 +152,7 @@ async def _price_one(
         candidate = Skill.model_validate((job.response_json or {})["skill"])
         parents = frozenset(skill_id for skill_id in (job.parent_skill_id, job.second_parent_skill_id) if skill_id)
         chosen = select_stack(
-            candidate, held, level=level, tier=crossing.difficulty_tier, exclude_ids=options.siblings | parents
+            candidate, held, level=level, tier=crossing.difficulty_tier, exclude_ids=siblings | parents
         )
         async with _stack_gate():
             worker = asyncio.create_task(asyncio.to_thread(check.check_stack, candidate, chosen, crossing))
@@ -172,7 +164,7 @@ async def _price_one(
                 with contextlib.suppress(Exception):
                     await asyncio.shield(worker)
                 raise
-        recorded = await _record(job, priced) if options.record else True
+        recorded = await _record(job, priced)
     except Exception:
         LOGGER.exception(
             OFFER_STACK_FAILED,
@@ -187,7 +179,7 @@ async def _price_one(
         return
     if recorded:
         LOGGER.info(
-            OFFER_STACK_PRICED if options.record else OFFER_STACK_SHADOW,
+            OFFER_STACK_PRICED,
             extra={
                 **get_logging_context(),
                 "actor": actor,
