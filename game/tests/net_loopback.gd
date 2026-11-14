@@ -124,8 +124,9 @@ func late_join(build_floor: Callable) -> int:
 ## The host at the origin and one client-owned remote body 2000 px off, on a
 ## built server floor with the turn clock on, each beside its own hostile (the
 ## remote's only when `remote_hostile`) and both joined, so the host holds turn
-## 1. The floor comes first so the remote step audit is live. `{}` when the
-## peers never connected; the caller asserts and tears down.
+## 1. The floor comes first so the remote step audit is live. The host's
+## collision mask is zero, so it is never pushed off its client copy. `{}` when
+## the peers never connected; the caller asserts and tears down.
 func spawn_two_body_fight(remote_hostile := true) -> Dictionary:
 	var doc := TestSupport.make_floor_doc(FloorLoader.LOCAL_FLOOR_PATH % 0)
 	doc["spawns"] = []
@@ -141,6 +142,10 @@ func spawn_two_body_fight(remote_hostile := true) -> Dictionary:
 	turns.enabled = true
 	server_arena.run_state.embers = 0
 	server_host.global_position = Vector2.ZERO
+	# One shared physics space: the host must not be pushed off the client's
+	# copy of it and walk, out of its hostile's strike range and charging the
+	# run clock the cases here assert on.
+	server_host.collision_mask = 0
 	client_remote.position = REMOTE_AT
 	await pump_until(
 		func() -> bool:
@@ -172,10 +177,6 @@ func fight(suite: GdUnitTestSuite, remote_hostile := true) -> Dictionary:
 		. override_failure_message("loopback never connected")
 		. is_false()
 	)
-	if not spawned.is_empty():
-		# One shared physics space: the host must not be pushed off the client's
-		# copy of it and walk, charging the run clock the cases here assert on.
-		(spawned["server_host"] as PlayerActor).collision_mask = 0
 	return spawned
 
 
