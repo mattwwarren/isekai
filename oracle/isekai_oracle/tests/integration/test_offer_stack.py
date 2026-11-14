@@ -151,6 +151,7 @@ async def _drain_during_pricing(spy: StackSpy, *, times_out: bool) -> None:
     part of what it waits for.
     """
     if times_out:
+        asyncio.get_running_loop().call_later(0.6, spy.release.set)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(offer_service.drain_offers(), 0.3)
         await asyncio.sleep(0)
