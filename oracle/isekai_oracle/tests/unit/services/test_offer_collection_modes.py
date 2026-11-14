@@ -58,11 +58,11 @@ class TestTheRegistryRules:
     async def test_an_upgrade_ask_replaces_a_running_legacy_collection(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
-        offer_service._start_collection("offer:a", "player:p", [], bare_entries=True)
+        offer_service._start_collection("offer:a", "player:p", [], 2, bare_entries=True)
         legacy = offer_service._COLLECTING["offer:a"]
         await _settle()
 
-        offer_service._start_collection("offer:a", "player:p", [], bare_entries=False)
+        offer_service._start_collection("offer:a", "player:p", [], 2, bare_entries=False)
         await _settle()
 
         assert legacy.cancelled()
@@ -72,20 +72,20 @@ class TestTheRegistryRules:
     async def test_a_legacy_ask_is_absorbed_by_a_running_upgrade_collection(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
-        offer_service._start_collection("offer:b", "player:p", [], bare_entries=False)
+        offer_service._start_collection("offer:b", "player:p", [], 2, bare_entries=False)
         running = offer_service._COLLECTING["offer:b"]
 
-        offer_service._start_collection("offer:b", "player:p", [], bare_entries=True)
+        offer_service._start_collection("offer:b", "player:p", [], 2, bare_entries=True)
 
         assert offer_service._COLLECTING["offer:b"] is running
         assert registry["offer:b"].bare_entries is False
         running.cancel()
 
     async def test_a_same_mode_ask_is_absorbed(self, registry: dict[str, offer_service._Flight]) -> None:
-        offer_service._start_collection("offer:c", "player:p", [], bare_entries=True)
+        offer_service._start_collection("offer:c", "player:p", [], 2, bare_entries=True)
         running = offer_service._COLLECTING["offer:c"]
 
-        offer_service._start_collection("offer:c", "player:p", [], bare_entries=True)
+        offer_service._start_collection("offer:c", "player:p", [], 2, bare_entries=True)
 
         assert offer_service._COLLECTING["offer:c"] is running
         running.cancel()
@@ -93,11 +93,11 @@ class TestTheRegistryRules:
     async def test_a_running_task_without_a_flight_record_is_absorbed(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
-        offer_service._start_collection("offer:d", "player:p", [], bare_entries=True)
+        offer_service._start_collection("offer:d", "player:p", [], 2, bare_entries=True)
         running = offer_service._COLLECTING["offer:d"]
         registry.pop("offer:d")
 
-        offer_service._start_collection("offer:d", "player:p", [], bare_entries=False)
+        offer_service._start_collection("offer:d", "player:p", [], 2, bare_entries=False)
 
         assert offer_service._COLLECTING["offer:d"] is running
         running.cancel()
@@ -105,14 +105,14 @@ class TestTheRegistryRules:
     async def test_a_foreign_upgrade_ask_does_not_replace_a_legacy_collection(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
-        offer_service._start_collection("offer:foreign", "player:owner", [], bare_entries=True)
+        offer_service._start_collection("offer:foreign", "player:owner", [], 2, bare_entries=True)
         running = offer_service._COLLECTING["offer:foreign"]
         await _settle()
 
         assert not offer_service._supersede_legacy_collection(
             "player:other", "offer:foreign", [_row(JobStatus.RUNNING, actor="player:owner")]
         )
-        offer_service._start_collection("offer:foreign", "player:other", [], bare_entries=False)
+        offer_service._start_collection("offer:foreign", "player:other", [], 2, bare_entries=False)
         await _settle()
 
         assert offer_service._COLLECTING["offer:foreign"] is running
@@ -122,7 +122,7 @@ class TestTheRegistryRules:
     async def test_a_legacy_flight_of_another_actor_blocks_supersede_on_its_own(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
-        offer_service._start_collection("offer:own", "player:owner", [], bare_entries=True)
+        offer_service._start_collection("offer:own", "player:owner", [], 2, bare_entries=True)
         running = offer_service._COLLECTING["offer:own"]
         await _settle()
 
@@ -135,7 +135,7 @@ class TestTheRegistryRules:
     async def test_a_row_of_another_actor_blocks_supersede_on_its_own(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
-        offer_service._start_collection("offer:mixed", "player:p", [], bare_entries=True)
+        offer_service._start_collection("offer:mixed", "player:p", [], 2, bare_entries=True)
         running = offer_service._COLLECTING["offer:mixed"]
         await _settle()
 

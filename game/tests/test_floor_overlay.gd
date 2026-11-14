@@ -94,7 +94,7 @@ func test_expiry_is_read_lazily_against_the_run_clock() -> void:
 	assert_int(_arena.turn_controller.current_tick).is_equal(9)
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL))).is_equal("shock")
 
-	# `now >= expires_at_tick` is expired, as `FloorState.is_respawn_due` reads it.
+	# `now >= expires_at_tick` is expired, as `Arena.now_tick_of` reads it.
 	TestSupport.set_tick(_arena, 10)
 	assert_that(_overlay.terrain_at(TestSupport.cell_center(CELL))).is_null()
 	assert_int(_overlay.intensity_at(TestSupport.cell_center(CELL))).is_equal(0)

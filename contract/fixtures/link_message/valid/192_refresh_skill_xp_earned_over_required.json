@@ -1,0 +1,13 @@
+{
+  "_reason": "Oracle to game (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): earned 7 exceeds required 5. earned is not capped at required: the oracle never resets it, and only the offer (A4) consumes it",
+  "type": "refresh",
+  "seq": 192,
+  "payload": {
+    "floor": 6,
+    "actor": "player:1",
+    "skill_xp": {
+      "earned": 7,
+      "required": 5
+    }
+  }
+}

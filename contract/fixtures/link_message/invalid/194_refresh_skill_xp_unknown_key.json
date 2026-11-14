@@ -1,0 +1,14 @@
+{
+  "_reason": "Oracle to game (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): skill_xp carries ordinal, which is not a key of the object (R1); no other key than earned and required is legal",
+  "type": "refresh",
+  "seq": 194,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skill_xp": {
+      "earned": 3,
+      "required": 5,
+      "ordinal": 1
+    }
+  }
+}

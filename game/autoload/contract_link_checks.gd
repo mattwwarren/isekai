@@ -128,9 +128,11 @@ const MAX_ACCOUNT_TEXT_LEN := 600
 ## naming `evolve_id` or `fuse_ids` and a grant carrying `retires` (RFC 0015 S4;
 ## the game validates it and lists it: B6, #985, renders the entries, #1015),
 ## `offer_upgrade` an offer candidate carrying `upgrade` (RFC 0017 S1; the game
-## validates it, and lists it from B1, the build that renders one).
-## Closed, so a new member is itself a reader-first change; a
-## test pins it to the schema, in the schema's order.
+## validates it, and lists it from B1, the build that renders one), `skill_xp`
+## a refresh carrying `skill_xp` (RFC 0017 A2; the game validates it, and lists
+## it from B1, #1066, the build that reads one). Closed, so a new member is
+## itself a reader-first change; a test pins it to the schema, in the schema's
+## order.
 const CAPABILITY_SHAPE_EFFECT := "shape_effect"
 const CAPABILITY_WORLD_SHAPED := "world_shaped"
 const CAPABILITY_MINED_MOTIF := "mined_motif"
@@ -138,6 +140,7 @@ const CAPABILITY_SKILL_PROFICIENCY := "skill_proficiency"
 const CAPABILITY_GRANT_REPORT := "grant_report"
 const CAPABILITY_OFFER_ENTRIES := "offer_entries"
 const CAPABILITY_OFFER_UPGRADE := "offer_upgrade"
+const CAPABILITY_SKILL_XP := "skill_xp"
 const LINK_CAPABILITIES := [
 	CAPABILITY_SHAPE_EFFECT,
 	CAPABILITY_WORLD_SHAPED,
@@ -146,6 +149,7 @@ const LINK_CAPABILITIES := [
 	CAPABILITY_GRANT_REPORT,
 	CAPABILITY_OFFER_ENTRIES,
 	CAPABILITY_OFFER_UPGRADE,
+	CAPABILITY_SKILL_XP,
 ]
 ## What the game did with one `grant` (#786): `applied` when it holds the skill
 ## after the call, `refused` otherwise, with a closed `reason` exactly then.
@@ -618,11 +622,12 @@ static func _validate_link_panel_resolved(
 
 
 ## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
-## `attributes`, `placed`, `backlashes`, `slots` and `skills` ride along when the
-## credit engine has grown on one body, a backlash has befallen it, it holds
-## slots (RFC 0011), the oracle has its skills' proficiency (#784), or the placed
-## layer is set (RFC 0017 S3) — not floor state, and not recoverable by a re-fetch.
-## Any of the seven obliges the frame to name its `actor`: a floor is a place and
+## `attributes`, `placed`, `backlashes`, `slots`, `skills` and `skill_xp` ride
+## along when the credit engine has grown on one body, a backlash has befallen it,
+## it holds slots (RFC 0011), the oracle has its skills' proficiency (#784), the
+## placed layer is set (RFC 0017 S3), or it has skill XP toward its next offer
+## (RFC 0017 A2) — not floor state, and not recoverable by a re-fetch.
+## Any of the eight obliges the frame to name its `actor`: a floor is a place and
 ## needs no owner, but growth belongs to a body, and this listen server may hold several.
 ## Written out by hand because GDScript has no `dependentRequired`. `taunts`
 ## (D-TAUNT, RFC 0008) is the one taunt just stored, pushed once; it names its
@@ -632,6 +637,7 @@ static func _validate_link_refresh(
 ) -> void:
 	var growth := ["vitals", "verbs", ATTRIBUTES_FIELD, "backlashes", SLOTS_FIELD, SKILLS_FIELD]
 	growth.append(ContractAttributeChecks.PLACED_FIELD)
+	growth.append(ContractSkillXpChecks.SKILL_XP_FIELD)
 	var optional := growth + ["actor", "taunts"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
@@ -663,6 +669,12 @@ static func _validate_link_refresh(
 	if payload.has(SKILLS_FIELD):
 		_validate_skill_proficiencies(
 			payload[SKILLS_FIELD], "%s.%s" % [where, SKILLS_FIELD], errors
+		)
+	if payload.has(ContractSkillXpChecks.SKILL_XP_FIELD):
+		ContractSkillXpChecks.validate_skill_xp(
+			payload[ContractSkillXpChecks.SKILL_XP_FIELD],
+			"%s.%s" % [where, ContractSkillXpChecks.SKILL_XP_FIELD],
+			errors
 		)
 	_validate_taunts(payload, where, errors)
 

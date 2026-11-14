@@ -24,6 +24,7 @@ from isekai_oracle.models.model_call import ModelCall
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.motif_turns_migration_audit import MotifTurnsMigrationAudit
 from isekai_oracle.models.organization import Organization
+from isekai_oracle.models.placed_attribute import PlacedAttribute
 from isekai_oracle.models.run import Run, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_migration_quarantine import SkillMigrationQuarantine
@@ -57,6 +58,7 @@ __all__ = [
     "MotifTrackerState",
     "MotifTurnsMigrationAudit",
     "Organization",
+    "PlacedAttribute",
     "Run",
     "RunTransition",
     "SkillMigrationQuarantine",

@@ -20,7 +20,7 @@ const ENEMY_START_OFFSET := Vector2(256.0, 0.0)
 ## `FloorFixtures.make_hostile_spawn("room:1", 0, 1, ...)` puts in `room:1`'s first
 ## entry and first index -- the fixture `FloorFixtures.make_two_room_floor_doc`
 ## (`test_meditation.gd`, `test_neutral_ground.gd`,
-## `test_downed_ratchet.gd`) and `test_floor_respawn.gd` build with that exact call.
+## `test_downed_ratchet.gd`) and `test_floor_cleansed.gd` build with that exact call.
 ## Hoisted here once the three had each redefined it identically, so a mint-side
 ## format change is one constant to fix rather than three fixtures to notice
 ## have gone stale.

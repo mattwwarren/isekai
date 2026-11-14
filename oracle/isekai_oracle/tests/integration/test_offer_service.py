@@ -22,7 +22,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -63,7 +63,12 @@ from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged
 from isekai_oracle.tests.helpers.mining import mining_events
 from isekai_oracle.tests.helpers.motifs import frequency_document
 from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
-from isekai_oracle.tests.integration.support.offers import _delivered, _offer_rows, _offered_fields, _seed_candidate
+from isekai_oracle.tests.integration.support.offers import (
+    _delivered,
+    _land_after,
+    _offer_rows,
+    _seed_candidate,
+)
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, MinedMotifRowFactory
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
@@ -93,26 +98,6 @@ def patient(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(settings, "oracle_offer_deadline_s", 30.0)
     monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
-
-
-async def _land_after(offer_id: str, motif_id: str, *, after_s: float) -> None:
-    """Flip one seeded ``running`` candidate to ``offered`` after ``after_s``, as a finishing job would.
-
-    A compare-and-swap on ``running``, in a session of its own, so it lands
-    only on a row nothing else has moved on.
-    """
-    await asyncio.sleep(after_s)
-    async with db_session.async_session_maker() as session:
-        await session.execute(
-            update(InventionJob)
-            .where(
-                col(InventionJob.offer_id) == offer_id,
-                col(InventionJob.motif_id) == motif_id,
-                col(InventionJob.status) == JobStatus.RUNNING,
-            )
-            .values(status=JobStatus.OFFERED, **_offered_fields(f"skill:{offer_id}:{motif_id}"))
-        )
-        await session.commit()
 
 
 async def _credit(session: AsyncSession, actor: str, verb: Verb, use_count: float) -> None:

@@ -1,14 +1,16 @@
 """Level-up offer seams the offer suites share: the collapsed deadline, seeded candidate rows, the delivery read."""
 
+import asyncio
 import logging
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.core.config import settings
+from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -45,6 +47,26 @@ def _offered_fields(skill_id: str | None = None) -> dict[str, Any]:
         "skill_id": skill.id,
         "prompt_hash": "sha256:0000000000000000",
     }
+
+
+async def _land_after(offer_id: str, motif_id: str, *, after_s: float) -> None:
+    """Flip one seeded ``running`` candidate to ``offered`` after ``after_s``, as a finishing job would.
+
+    A compare-and-swap on ``running``, in a session of its own, so it lands
+    only on a row nothing else has moved on.
+    """
+    await asyncio.sleep(after_s)
+    async with db_session.async_session_maker() as session:
+        await session.execute(
+            update(InventionJob)
+            .where(
+                col(InventionJob.offer_id) == offer_id,
+                col(InventionJob.motif_id) == motif_id,
+                col(InventionJob.status) == JobStatus.RUNNING,
+            )
+            .values(status=JobStatus.OFFERED, **_offered_fields(f"skill:{offer_id}:{motif_id}"))
+        )
+        await session.commit()
 
 
 async def _seed_candidate(

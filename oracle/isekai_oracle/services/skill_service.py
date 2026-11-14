@@ -68,7 +68,15 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import SkillFire
-from isekai_oracle.services import body_service, credit_service, invention_gate, skill_pair_service, stream_service
+from isekai_oracle.services import (
+    body_service,
+    credit_service,
+    ingested_event_service,
+    invention_gate,
+    placed_service,
+    skill_pair_service,
+    stream_service,
+)
 from isekai_oracle.services.body_service import BodyEnded, BodyState, SlotPurchase
 
 LOGGER = logging.getLogger(__name__)
@@ -438,19 +446,23 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     logged (``body_kept_skill_not_held``). If the end cannot find an open body
     within its bounded retry it raises, and this whole death rolls back with it.
 
-    D-VITALS is unchanged by this ticket: a death still costs each vital pool
-    half what it costs the skill tree (``vitals_decay_amount``), computed
-    straight off the floor (``decay_debt(death.floor)``) rather than off the
-    ``pending_decay`` column A2 retired and #340 dropped. Locked before ``skills`` because
-    ``vital_credit`` is rank 2 and ``skills`` is rank 6 in
-    ``db/LOCK_ORDER.md``, and taking them the other way round is the
+    A death costs each vital pool half what it costs the skill tree
+    (``vitals_decay_amount``), computed straight off the floor
+    (``decay_debt(death.floor)``) rather than off the ``pending_decay`` column
+    A2 retired and #340 dropped. The same proficiency amount decays the open
+    body's placed layer on all six attributes (RFC 0017 A3, operator
+    resolution R3, ``placed_service.decay_layer``), which also zeroes that
+    life's unspent accounting (R2); its counts ride the final log line as
+    ``placed_decay_points``. Both are locked before ``skills`` because
+    ``vital_credit`` is rank 2, ``placed_attribute`` 2a and ``skills`` rank 6
+    in ``db/LOCK_ORDER.md``, and taking them the other way round is the
     disagreement a deadlock needs.
 
     A death frame is buffered and resent exactly like an event on reconnect
     (``game/net/oracle_link.gd``'s ``_on_death_submitted``, through the same
     ``LinkBuffer`` an unacked event uses), so this whole function is guarded
     by ``replay_key`` the way ``apply_panel_sacrifice`` guards
-    ``panel_resolved``: claimed via ``credit_service._claim_events`` before
+    ``panel_resolved``: claimed via ``ingested_event_service.claim_events`` before
     any mutation, including the vitals decay. Not because the skill-dropping
     half needs it on its own -- dropping an already-dropped row, or
     re-selecting the same kept row, changes nothing on a second pass -- but
@@ -476,7 +488,7 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
     # ordinal-0 insert commits, and here nothing of this death is pending yet.
     body = await body_service.current_body(session, death.actor) if death.kept_skills else None
 
-    claimed = await credit_service._claim_events(session, {replay_key})
+    claimed = await ingested_event_service.claim_events(session, {replay_key})
     if not claimed[replay_key]:
         await session.rollback()
         LOGGER.info(
@@ -485,12 +497,10 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
         )
         return
 
-    vitals_taken = await credit_service.decay_vitals_by(
-        session,
-        death.actor,
-        vitals_decay_amount(decay_debt(death.floor)),
-        death_replay_key=replay_key,
-    )
+    amount = vitals_decay_amount(decay_debt(death.floor))
+    vitals_taken = await credit_service.decay_vitals_by(session, death.actor, amount, death_replay_key=replay_key)
+    # The placed layer (rank 2a) decays by the same proficiency amount (R3), before ``skills`` (6).
+    placed_taken = await placed_service.decay_layer(session, death.actor, amount, death_replay_key=replay_key)
 
     rows = await _lock_skills(session, {death.actor})
     decision = None if body is None else await _settle_keep(session, death, body, rows)
@@ -536,7 +546,8 @@ async def apply_player_death(session: AsyncSession, death: DeathPayload, *, repl
             "dropped_skills": dropped_rows,
             # Every VitalKind decay_vitals_by reports on, not a fixed subset,
             # so a future VitalKind member needs no edit here.
-            **{f"{kind.value}_decay_amount": amount for kind, amount in vitals_taken.items()},
+            **{f"{kind.value}_decay_amount": taken for kind, taken in vitals_taken.items()},
+            "placed_decay_points": placed_taken,
         },
     )
 
@@ -765,7 +776,7 @@ async def apply_panel_sacrifice(
     because a game process restart resets its in-memory ``seq`` counter to 1
     (``game/net/link_buffer.gd``), so ``seq`` by itself can collide with an
     earlier, unrelated payment (#335) -- is
-    claimed via ``credit_service._claim_events``, the same
+    claimed via ``ingested_event_service.claim_events``, the same
     ``INSERT ... ON CONFLICT DO NOTHING RETURNING`` ledger claim
     ``credit_fires``'s own ingest path uses, before any row is touched; a
     second claim of the same key is dropped as a replay rather than applied
@@ -785,7 +796,7 @@ async def apply_panel_sacrifice(
     ``_apply_proficiency_loss``'s clamp, which is only less than ``amount``
     when the skill did not have enough left to pay the full cost.
     """
-    claimed = await credit_service._claim_events(session, {replay_key})
+    claimed = await ingested_event_service.claim_events(session, {replay_key})
     if not claimed[replay_key]:
         await session.rollback()
         LOGGER.info(

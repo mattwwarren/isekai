@@ -13,8 +13,16 @@ from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, RumorAbout
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.helpers.persona_allotment import admitting_previous
 from isekai_oracle.tests.helpers.stat_blocks import hostiles_of
-from isekai_oracle.tests.unit.floors.conftest import SEED, SEED_CORPUS, WORLD, _build, _first_seed_with_a_miniboss
+from isekai_oracle.tests.unit.floors.conftest import (
+    SEED,
+    SEED_CORPUS,
+    WORLD,
+    _build,
+    _build_remembered,
+    _first_seed_with_a_miniboss,
+)
 
 FLOORS = [0, 1, 4, 5, 7, 10, 15, 22, 30]
 
@@ -90,11 +98,21 @@ def test_depth_drives_the_telegraph_tiers(floor: int, source: RecordedPersonaSou
 
 
 @pytest.mark.parametrize("floor", FLOORS)
-def test_every_persona_has_a_neutral_spawn_that_names_it(floor: int, source: RecordedPersonaSource) -> None:
+def test_rotation_zero_holds_no_persona_and_no_persona_spawn(floor: int, source: RecordedPersonaSource) -> None:
+    """RFC 0019 A1 (#1094): rotation zero is never inhabited."""
     document = _build(floor, source)
+
+    assert document.personas == []
+    assert all(spawn.persona_id is None for spawn in document.spawns)
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_every_persona_has_a_neutral_spawn_that_names_it(floor: int, source: RecordedPersonaSource) -> None:
+    """Under an admitting previous run, rotation one holds its draw, each persona placed by a neutral spawn."""
+    document = _build_remembered(floor, source, admitting_previous(), rotation=1)
     persona_spawns = {spawn.persona_id: spawn for spawn in document.spawns if spawn.persona_id is not None}
 
-    assert len(document.personas) == curves.persona_count(SEED, 0, floor)
+    assert len(document.personas) == curves.persona_count(SEED, 1, floor, admitted=True)
     assert set(persona_spawns) == {persona.id for persona in document.personas}
     for persona in document.personas:
         spawn = persona_spawns[persona.id]
@@ -310,12 +328,16 @@ def test_a_boss_floor_document_carries_no_hostile_spawn_and_keeps_its_neutral_bo
 ) -> None:
     """D-CADENCE as amended by #1043: the boss is a boss floor's only hostile body."""
     document = _build(floor, source, seed=seed)
-    persona_spawns = [spawn for spawn in document.spawns if spawn.persona_id is not None]
+    admitted = _build_remembered(floor, source, admitting_previous(), rotation=1, seed=seed)
+    persona_spawns = [spawn for spawn in admitted.spawns if spawn.persona_id is not None]
 
     assert hostiles_of(document) == []
     assert document.boss is not None
-    assert len(persona_spawns) == len(document.personas) == curves.persona_count(seed, 0, floor)
+    assert document.personas == []
     assert all(spawn.actor_kind is ActorKind.NEUTRAL for spawn in document.spawns)
+    assert hostiles_of(admitted) == []
+    assert len(persona_spawns) == len(admitted.personas) == curves.persona_count(seed, 1, floor, admitted=True)
+    assert all(spawn.actor_kind is ActorKind.NEUTRAL for spawn in admitted.spawns)
 
 
 MINIBOSS_SWEEP_SEEDS = tuple(range(40))

@@ -22,6 +22,7 @@ from sqlmodel import col
 from isekai_oracle.balance.stats import NEUTRAL_ATTRIBUTE_VALUE
 from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Outcome, Verb
 from isekai_oracle.contract.event import RedRoll
+from isekai_oracle.contract.link_placed import PLACED_CEILING
 from isekai_oracle.contract.link_report import MeditatePayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.metrics import verb_proficiency_updates_total, vital_credit_updates_total
@@ -55,7 +56,7 @@ from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import credit_service, ingested_event_service
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
@@ -67,6 +68,7 @@ from isekai_oracle.tests.integration.support.credit import (
     _stamps,
 )
 from isekai_oracle.tests.integration.support.floors import _floor_records
+from isekai_oracle.tests.integration.support.placed import LayerSeed, seed_layer
 from isekai_oracle.tests.integration.support.statements import ForUpdateCounter, _capture_statements
 
 GATE_TIMEOUT_SECONDS = 10.0
@@ -595,10 +597,10 @@ class TestIngestLedgerClaimOrdering:
         gate = StatementGate(engine)
         async with session_maker() as session_1, session_maker() as session_2:
             fired = gate.event_for(await session_2.connection(), statement_contains=LEDGER_STATEMENT_MARKER)
-            claim_events = credit_service._claim_events
+            claim_events = ingested_event_service.claim_events
             monkeypatch.setattr(
-                credit_service,
-                "_claim_events",
+                ingested_event_service,
+                "claim_events",
                 gate.wrap(claim_events, pause_session=session_1, until=fired),
             )
             try:
@@ -1133,7 +1135,7 @@ class TestIngestVitalIdempotency:
     async def test_a_replayed_event_credits_vitals_exactly_once(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """Vitals ride the same ``_claim_events`` ledger verb proficiency does."""
+        """Vitals ride the same ``ingested_event_service.claim_events`` ledger verb proficiency does."""
         actor = actor_factory()
         first = make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0))
         second = make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0))
@@ -1739,7 +1741,7 @@ class TestDecayAuditIsExplicit:
         await session.commit()
         key = f"replay:{actor}:death"
 
-        await credit_service._claim_events(session, {key})
+        await ingested_event_service.claim_events(session, {key})
         await credit_service.decay_vitals_by(session, actor, 15.0, death_replay_key=key)
         await session.commit()
 
@@ -1964,7 +1966,7 @@ class TestGetAttributes:
     async def test_an_actor_with_no_credit_at_all_has_no_attributes(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        assert await credit_service.get_attributes(session, actor_factory()) is None
+        assert await credit_service.get_attributes(session, actor_factory(), None) is None
 
     @pytest.mark.asyncio
     async def test_verb_credit_alone_is_enough_to_report_all_six(
@@ -1974,7 +1976,7 @@ class TestGetAttributes:
         actor = actor_factory()
         await ingest(session, [make_event(actor=actor, verb=Verb.DODGE, t_ticks=1000, ctx=make_ctx(floor=0))])
 
-        attributes = await credit_service.get_attributes(session, actor)
+        attributes = await credit_service.get_attributes(session, actor, None)
 
         assert attributes is not None
         assert attributes.con == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
@@ -1996,7 +1998,7 @@ class TestGetAttributes:
             ],
         )
 
-        attributes = await credit_service.get_attributes(session, actor)
+        attributes = await credit_service.get_attributes(session, actor, None)
         profile = await credit_service.get_attribute_profile(session, actor)
 
         assert attributes is not None
@@ -2010,7 +2012,7 @@ class TestGetAttributes:
         actor = actor_factory()
         await credit_service.credit_meditation(session, _meditation(actor, floor=1))
 
-        assert await credit_service.get_attributes(session, actor) is None
+        assert await credit_service.get_attributes(session, actor, None) is None
 
     @pytest.mark.asyncio
     async def test_calm_moves_no_attribute_in_the_always_full_profile(
@@ -2023,6 +2025,63 @@ class TestGetAttributes:
 
         assert sorted(profile) == sorted(ATTRIBUTES)
         assert all(value == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE) for value in profile.values())
+
+
+class TestPlacedLayerInTheAttributes:
+    """RFC 0017 A3: the placed layer is a third reason a body has attributes to report, and both views sum it."""
+
+    @pytest.mark.asyncio
+    async def test_no_credit_but_a_placed_layer_reports_neutral_plus_placed(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await seed_layer(session, actor, LayerSeed(points={"dex": 4}))
+        placed = await credit_service.get_placed(session, actor)
+
+        attributes = await credit_service.get_attributes(session, actor, placed)
+
+        assert placed is not None
+        assert attributes is not None
+        assert attributes.dex == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE + 4)
+        assert attributes.str == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
+
+    @pytest.mark.asyncio
+    async def test_the_invention_profile_sums_the_layer_too(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        actor = actor_factory()
+        await _seed_vitals(session, actor, 30.0, kinds=[VitalKind.VITALITY])
+        await seed_layer(session, actor, LayerSeed(points={"con": 5}))
+
+        profile = await credit_service.get_attribute_profile(session, actor)
+
+        assert profile["con"] == pytest.approx(attribute_on_neutral_scale(30.0) + 5)
+        assert profile["lck"] == pytest.approx(NEUTRAL_ATTRIBUTE_VALUE)
+
+    @pytest.mark.asyncio
+    async def test_a_body_with_no_layer_reads_none(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        assert await credit_service.get_placed(session, actor_factory()) is None
+
+    @pytest.mark.asyncio
+    async def test_a_non_player_reads_no_layer(self, session: AsyncSession) -> None:
+        npc = "npc:persona:x:0"
+        await seed_layer(session, npc, LayerSeed(points={"dex": 1}))
+        assert await credit_service.get_placed(session, npc) is None
+
+    @pytest.mark.asyncio
+    async def test_a_layer_over_the_ceiling_is_clamped_on_read(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """A retune that lowers ``PLACED_CEILING`` must not make a stored layer unsendable."""
+        actor = actor_factory()
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING + 5}))
+
+        placed = await credit_service.get_placed(session, actor)
+
+        assert placed is not None
+        assert placed.dex == PLACED_CEILING
 
 
 class TestGrownPools:

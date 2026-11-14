@@ -50,6 +50,36 @@ static func aura(radius: float, delta: float, when: Variant = null) -> Dictionar
 	return {"form": "aura", "radius": radius, "disposition_delta": delta, "when": when}
 
 
+## A `verb.dodge.range` add effect of `value` (RFC 0016 B3 hold tests).
+static func range_effect(value: float) -> Dictionary:
+	return effect("verb.dodge.range", "add", value)
+
+
+## Grants a full-proficiency skill with `costs.mana` when `mana > 0`. Returns the
+## `apply_grant` result; the caller asserts it.
+static func grant_costed(actor: Actor, skill_id: String, effects: Array, mana := 0.0) -> bool:
+	var overrides := {"id": skill_id, "proficiency": 100.0}
+	if mana > 0.0:
+		overrides["costs"] = {"mana": mana}
+	return SkillLedger.apply_grant(
+		actor.actor_id, TestSupport.make_effect_skill(effects, overrides)
+	)
+
+
+## Primes `dodge_burst` on `player`, then sets the run level and seeds the armed hand.
+static func prime_and_seed(arena: Arena, player: PlayerActor, level: int) -> bool:
+	TestSupport.prime_dodge_burst(player)
+	arena.run_state.level = level
+	return arena.run_state._seed_armed_for(player)
+
+
+## `effective_spec` for a plain, unheld resolution of `verb` on `actor`.
+static func read_effective(actor: Actor, verb: String) -> Dictionary:
+	return EffectInterpreter.effective_spec(
+		actor, verb, actor.verb_controller.verb_params.get_spec(verb), TestSupport.make_ctx()
+	)
+
+
 ## Primes `dodge_burst` on `actor`, then grants `effects` as a skill, so no priming
 ## dodge fires it. Returns whether the grant was accepted.
 static func prime_and_grant(actor: Actor, effects: Array, overrides := {}) -> bool:

@@ -24,6 +24,7 @@ VALID_FIXTURES = (
     "172_refresh_with_placed.json",
     "173_refresh_with_attributes_and_placed.json",
     "174_refresh_placed_at_bounds.json",
+    "195_placement_with_epoch.json",
 )
 INVALID_FIXTURES = (
     "175_placement_over_ceiling.json",
@@ -41,6 +42,8 @@ INVALID_FIXTURES = (
     "187_refresh_placed_without_actor.json",
     "188_refresh_placed_negative.json",
     "189_refresh_placed_fractional.json",
+    "199_placement_epoch_null.json",
+    "200_placement_epoch_empty_string.json",
 )
 
 # (error type, last loc segment) for each invalid fixture, pinned by name.
@@ -60,7 +63,10 @@ EXPECTED_REFUSALS = {
     "187_refresh_placed_without_actor.json": [("value_error", "payload")],
     "188_refresh_placed_negative.json": [("greater_than_equal", "str")],
     "189_refresh_placed_fractional.json": [("int_from_float", "con")],
+    "199_placement_epoch_null.json": [("value_error", "epoch")],
+    "200_placement_epoch_empty_string.json": [("string_too_short", "epoch")],
 }
+PLACEMENT_REQUIRED = {"actor", "attribute", "points", "level_up_ordinal"}
 
 
 def _obj(value: JsonValue) -> dict[str, JsonValue]:
@@ -83,8 +89,32 @@ def test_placement_payload_matches_its_schema_definition() -> None:
     definition = link_message_def("placement")
 
     assert set(_obj(definition["properties"])) == set(PlacementPayload.model_fields)
-    assert _names(definition["required"]) == {"actor", "attribute", "points", "level_up_ordinal"}
+    assert _names(definition["required"]) == PLACEMENT_REQUIRED
+    assert "epoch" in _obj(definition["properties"])
+    assert "epoch" not in _names(definition["required"])
     assert definition["additionalProperties"] is False
+
+
+def test_a_placement_without_an_epoch_round_trips_with_no_epoch_key() -> None:
+    document = link_message_fixture("valid", "170_placement.json")
+    message = LINK_MESSAGE_ADAPTER.validate_python(document)
+
+    assert isinstance(message, PlacementMessage)
+    assert message.payload.epoch is None
+    assert "epoch" not in _obj(_obj(validate.round_trip("link_message", document))["payload"])
+
+
+def test_a_null_epoch_is_refused_as_must_be_omitted() -> None:
+    fields = {"actor": "player:1", "attribute": "dex", "points": 1, "level_up_ordinal": 1, "epoch": None}
+    with pytest.raises(ValidationError, match="must be omitted, not null"):
+        PlacementPayload.model_validate(fields)
+
+
+def test_a_placement_with_an_epoch_carries_the_four_fields_and_the_epoch() -> None:
+    document = link_message_fixture("valid", "195_placement_with_epoch.json")
+
+    assert validate.round_trip("link_message", document) == document
+    assert set(_obj(document["payload"])) == PLACEMENT_REQUIRED | {"epoch"}
 
 
 def test_placed_matches_its_schema_definition_and_the_six_attributes() -> None:

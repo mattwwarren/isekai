@@ -117,7 +117,9 @@ static func may_apply_skills(actor_id: String) -> bool:
 ## then effect order, as `StatModifiers.prepare` dictionaries with every empty
 ## result dropped (`[]` for a verb-only skill); `VerbController` hands them to
 ## `StatModifiers.apply` once the verb reaches its apply (RFC 0012 B6).
-## Called on the authority only, from inside `resolve`. It stamps nothing on the
+## `hold` (RFC 0016 B3, D-HOLD) is the held press: it selects no skill, so
+## `fired_skill_ids` is `[]`, every skill total is zero and no gate-fail stamp is
+## written. Called on the authority only, from inside `resolve`. It stamps nothing on the
 ## actor for a fire: `fired_skill_ids` is every armed skill (every held one for a
 ## body with no hand) whose trigger matched and whose mana the pool could still
 ## carry after the skills fired before it, and no skill after the first it could
@@ -131,7 +133,12 @@ static func may_apply_skills(actor_id: String) -> bool:
 ## `WorldReader.read` (RFC 0012 B10, an RFC 0012 proposal); a world field with no
 ## datum is absent, so such a `when` is false and its effect is skipped.
 static func effective_spec(
-	actor: Actor, verb: String, base_spec: VerbSpec, ctx: Dictionary, world: Dictionary = {}
+	actor: Actor,
+	verb: String,
+	base_spec: VerbSpec,
+	ctx: Dictionary,
+	world: Dictionary = {},
+	hold := false
 ) -> Dictionary:
 	var folded := apply_verb_modifier(base_spec, verb, actor.verb_controller.verb_modifiers)
 	var fired_skill_ids: Array = []
@@ -139,29 +146,14 @@ static func effective_spec(
 	var strike_type := ""
 	var shapes: Array = []
 	var timed_modifiers: Array = []
-	# Gated here, at the point of application, and not at `SkillLedger.apply_grant`:
-	# a refused grant would be reported `apply_failed` and the oracle would keep it
-	# owed and resend it (`ContractLinkChecks.grant_refusal_reason`).
-	# RFC 0016 B1 (proposal D-ARMED): only armed skills, in armed order; a body
-	# with no hand (the boss, a bare fixture) tries every held skill.
-	var held: Array = (
-		ArmedHand.fireable(actor, SkillLedger.skills_for(actor.actor_id))
-		if may_apply_skills(actor.actor_id)
-		else []
-	)
-	for skill: Dictionary in held:
-		if not _trigger_matches(actor, skill):
-			continue
-		var cost := _mana_cost(skill)
-		# Mana gates the skill's own `costs.mana` only: the verb's cost is body's
-		# (RFC 0015 B1, proposal D-BODYCOST), so this never double-charges it. A
-		# running tally: each costed skill must fit beside every skill already
-		# paid, and the first that does not stops it and every later one (R1). A
-		# free skill (cost 0) is never gated off by an empty or negative pool.
-		if cost > 0.0 and not actor.mana_component.can_spend(skill_mana_cost + cost):
-			actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
-			actor.last_skill_mana_gate_fail_id = str(skill["id"])
-			break
+	# A held press (RFC 0016 B3, D-HOLD) selects no skill: everything below is empty
+	# by construction, and no gate-fail stamp is written (a held press never reaches
+	# the mana gate).
+	var selection := _empty_selection() if hold else select_fired(actor)
+	if not hold and not str(selection["gate_failed_id"]).is_empty():
+		actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
+		actor.last_skill_mana_gate_fail_id = str(selection["gate_failed_id"])
+	for skill: Dictionary in selection["skills"]:
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
 		var effects: Array = skill.get("effects", [])
 		for index: int in effects.size():
@@ -176,8 +168,8 @@ static func effective_spec(
 		var typed := strike_damage_type(verb, skill.get("effects", []))
 		if not typed.is_empty():
 			strike_type = typed
-		skill_mana_cost += cost
-		fired_skill_ids.append(str(skill["id"]))
+	skill_mana_cost = float(selection["mana_cost"])
+	fired_skill_ids = (selection["ids"] as Array).duplicate()
 	actor.verb_momentum_component.discount(folded, verb)
 	LiveForms.fold(actor, folded, verb, fired_skill_ids)
 	return {
@@ -299,6 +291,53 @@ static func effect_scale_for_proficiency(proficiency: float) -> float:
 static func scale_toward_neutral(value: float, op: String, scale: float) -> float:
 	var neutral := NEUTRAL_MULTIPLIER if op == "mul" else NEUTRAL_ADDEND
 	return neutral + scale * (value - neutral)
+
+
+## Which armed skills fire for `actor`'s next resolution, and their summed mana:
+## `{"skills": Array, "ids": Array, "mana_cost": float, "gate_failed_id": String}`.
+## The selection half of `effective_spec`, extracted so the authority and the
+## battle panel's fire preview (`FirePreview`, RFC 0016 B3) share one matcher, one
+## order and one mana gate. Pure: it writes nothing on the actor. Trigger matching
+## reads only the actor's own past events, so the set does not depend on the verb.
+## `gate_failed_id` names the first skill the running mana tally could not carry
+## (every later one is dropped with it), or "" when none failed.
+static func select_fired(actor: Actor) -> Dictionary:
+	var skills: Array = []
+	var ids: Array = []
+	var mana_cost := 0.0
+	var gate_failed_id := ""
+	# RFC 0016 B1 (proposal D-ARMED): only armed skills, in armed order; a body
+	# with no hand (the boss, a bare fixture) tries every held skill.
+	var held: Array = (
+		ArmedHand.fireable(actor, SkillLedger.skills_for(actor.actor_id))
+		if may_apply_skills(actor.actor_id)
+		else []
+	)
+	for skill: Dictionary in held:
+		if not _trigger_matches(actor, skill):
+			continue
+		var cost := _mana_cost(skill)
+		# Mana gates the skill's own `costs.mana` only: the verb's cost is body's
+		# (RFC 0015 B1, proposal D-BODYCOST), so this never double-charges it. A
+		# running tally: each costed skill must fit beside every skill already
+		# paid, and the first that does not stops it and every later one (R1). A
+		# free skill (cost 0) is never gated off by an empty or negative pool.
+		if cost > 0.0 and not actor.mana_component.can_spend(mana_cost + cost):
+			gate_failed_id = str(skill["id"])
+			break
+		skills.append(skill)
+		mana_cost += cost
+		ids.append(str(skill["id"]))
+	return {
+		"skills": skills,
+		"ids": ids,
+		"mana_cost": mana_cost,
+		"gate_failed_id": gate_failed_id,
+	}
+
+
+static func _empty_selection() -> Dictionary:
+	return {"skills": [], "ids": [], "mana_cost": 0.0, "gate_failed_id": ""}
 
 
 static func _trigger_matches(actor: Actor, skill: Dictionary) -> bool:

@@ -147,7 +147,9 @@ rotation-zero floor is byte-identical to one written before the field. A
 persona may carry `lineage`, the name of a persona who died on this floor in
 the previous rotation, and `source`, `recorded` or `model`; absent `source`
 means written before the field and is treated as `recorded`. All four are
-optional and never null. Persona ids are `persona:{floor}:{index}` at rotation
+optional and never null. A persona may also carry `kind`, `adventurer` or `lost`
+(RFC 0019 S1), optional and never null; see "Retiring `respawn_after_ticks`, and a
+persona's `kind`" below. Persona ids are `persona:{floor}:{index}` at rotation
 zero and `persona:r{rotation}:{floor}:{index}` from rotation one on; the floor's
 own id and every event id are unchanged by rotation. A spawn, a persona and a
 boss may each carry an attribute block and a resist map; a spawn alone may also
@@ -791,6 +793,18 @@ the field (B2), and once a generated floor is stored carrying `pool_on_defeat`,
 rolling the oracle back below this build is unsafe, because a stored floor is
 never edited and an older oracle's floor documents are `extra="forbid"`.
 
+## Retiring `respawn_after_ticks`, and a persona's `kind` (RFC 0019 S1)
+
+A floor's `respawn_after_ticks` is optional and never null: absent means the floor arms no left-floor timer. B1 (#1097) has removed the refill, so a reader reads and ignores a present value; no consumer may require it. A persona may carry `kind`, `adventurer` or `lost`, optional and never null; absent means written before the field, and nothing reads it yet. A `lost` persona's record facts are its existing `rumors`.
+
+Rolling deploy, reader-first. S1 stops no writer: the oracle (`floors/document.py`, the `floors/fill.py` stamp) and the game's offline mirror (`LocalFloorGenerator`, `game/floors/local/floor_*.json`) keep emitting `respawn_after_ticks`. The order is:
+
+1. The oracle carrying these readers, on every instance. An older oracle refuses a stored floor carrying persona `kind` (`extra_forbidden`) or lacking `respawn_after_ticks` (`missing`).
+2. Then every installed game build carrying S1 AND RFC 0019 B1 (#1097). An older game refuses a floor without `respawn_after_ticks` (`missing required key`) or with a persona `kind` (`unexpected key`). isekai is single-tenant (CLAUDE.md "Deployment model"), so in practice this means the operator's next client rebuild.
+3. Only then the writer stop, #1125: the oracle writers and the offline mirror stop emitting `respawn_after_ticks`. #1125 must change `floors/fill.py` and `floors/document.py` together, because `fill.py` re-stamps the field on any stored read that lacks it. Fixture `valid/18_floor_without_respawn_after_ticks.json` passes both validators, but until #1125 the oracle would still add the field back to it on a stored read.
+
+Refusals: oracle, a `kind` outside the set is a `literal_error` at `personas.<i>.kind`, and a null `kind` or null `respawn_after_ticks` is the "omitted, not null" validator message; game, `floor.personas[<i>].kind: <value> is not a legal value`, and `floor.respawn_after_ticks: expected an integer` (null) or `below 0.0` (negative). The capability gate is waived (a floor is fetched over HTTP, no `hello` field), and there is no migration. After a floor carrying `kind` is stored, rolling the oracle below this build is unsafe (stored floors are never edited).
+
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
 D-TICKS (ARCHITECTURE.md): an effect's time is
@@ -839,7 +853,8 @@ member; `grant_report` (#786) is a separate, later one.
 `hello.capabilities` is what the sender can read. It is optional and never
 null: an array of the closed enum `$defs/capability`, exactly `shape_effect`,
 `world_shaped`, `mined_motif`, `skill_proficiency`, `grant_report`,
-`offer_entries` and `offer_upgrade`, with `minItems: 1` and `uniqueItems: true`.
+`offer_entries`, `offer_upgrade` and `skill_xp`, with `minItems: 1` and
+`uniqueItems: true`.
 Absent is the only way to advertise nothing; an empty list is refused rather
 than read as a second spelling of absent.
 
@@ -876,6 +891,14 @@ than read as a second spelling of absent.
   whole `offer` frame that carries one, so the oracle could not tell it from a
   build that can. Not listed back, no `REQUIRES` line; see "An offer candidate
   can be an upgrade" below.
+- `skill_xp` (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): a
+  `refresh` carrying `skill_xp`, the skill XP its `actor`'s body has earned
+  toward its next offer and what that offer costs. Both validators accept the
+  field from A2, but the game lists the member only from B1 (#1066), the build
+  that reads it. It is a member of its own because a build that predates it
+  refuses the whole `refresh` frame that carries the key, its vitals and slots
+  included. Not listed back, no `REQUIRES` line; see "Skill XP on refresh"
+  below.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -918,11 +941,19 @@ Enforcement, per socket and per link session:
   frame at all when nothing else rides it. The skill rows are still read, so
   each withheld skill is logged by `link_capability_withheld`, surface
   `skill_proficiency`, once per skill per socket.
+- Oracle, a refresh's `skill_xp` (`GameCapabilities.filter_skill_xp`, RFC 0017
+  A2). It goes only to a game that declared `skill_xp`; any other game, before
+  its first `hello` included, gets the same refresh without the field, or no
+  frame at all when nothing else rides it. The report is still read, so the
+  withhold is logged by `link_capability_withheld`, surface `skill_xp`, once
+  per socket, with an empty `skill_id` and the first actor withheld.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
   always lists `shape_effect`, `mined_motif`, `skill_proficiency`,
   `grant_report` and `offer_entries` (`LinkCapabilities.ADVERTISED`).
   `offer_upgrade` is not in `LinkCapabilities.ADVERTISED` until B1 (RFC 0017):
-  the S1 build validates an upgrade candidate but renders none.
+  the S1 build validates an upgrade candidate but renders none. Nor is
+  `skill_xp` until B1 (#1066): the A2 build validates a refresh's `skill_xp`
+  but reads none.
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -993,6 +1024,19 @@ Rolling deploy (a reader-first boundary, taken once):
   B1 build is installed. Once any installed game build lists it, rolling the
   oracle back below S1, or running a mixed-version replica set, is forbidden.
   There is no migration.
+- `skill_xp` (RFC 0017 A2) is a seventh reader-first member, and the order is a
+  procedure for the member itself, as for `offer_upgrade`: (1) migration
+  `e4a9c2f81b36`, then the A2 oracle on every instance (migrate, then route
+  traffic); (2) installed game builds, in any order, since the oracle sends
+  `skill_xp` only to a build that lists it; (3) a game build lists `skill_xp`
+  from B1 (#1066), which carries the reader. A2 itself does not make the game
+  list it, and B1 does not depend on A2, so a B1 build against an oracle that
+  predates A2 is refused with `capability_unknown` (1008) and close-loops. The
+  oracle never sends the field to a build that did not list the member, so an
+  older installed build never sees a key it would reject. Rollback rule: once
+  any installed game build lists `skill_xp`, rolling the oracle back below A2,
+  or running a mixed-version replica set, is forbidden. Rolling back the
+  migration drops stored skill XP, and an older oracle ignores the column.
 
 Every later gated frame or form is then mechanical:
 
@@ -1009,7 +1053,7 @@ Every later gated frame or form is then mechanical:
    through one line in `LinkCapabilities.REQUIRES`. A grant-level document
    rather than a skill-level need, as `mined_motif`'s `grant.motif` is, is
    gated in `GameCapabilities.filter_grants`; a refresh field is gated in
-   `GameCapabilities.filter_proficiencies`.
+   `GameCapabilities.filter_proficiencies` or `filter_skill_xp`.
 
 A reporting member such as `grant_report` is the exception to steps 2 and 3:
 the game lists it to say what it will send, the oracle does not list it back,
@@ -1064,6 +1108,32 @@ last payable skill was drained dies through the nothing-left door.
 the displayed percent is half away from zero, Godot's `roundi` and the oracle's
 `round_half_away_from_zero`, and both sides assert every case, as D-GAP holds
 the gap curve.
+
+### Skill XP on refresh (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md)
+
+`refresh.skill_xp` is one optional, never-null object `{earned, required}`,
+oracle to game, growth on one body, so it requires `actor`. Both keys are
+required and no other key is legal; it carries no `ordinal` and no
+`deepest_floor`.
+
+- `earned` is the skill XP the body has accrued in its open run, a whole number
+  of at least 0. It is not capped at `required` and can exceed it while no offer
+  has consumed it (`192_refresh_skill_xp_earned_over_required.json`). The oracle
+  never resets it (the offer, A4, consumes it), and the contract states no
+  maximum. A crossing earns only when it banks (RFC 0017 A1) and its motif is
+  new to the body in this run or its score is strictly greater than the body's
+  best for that motif in this run; a repeat earns nothing.
+- `required` is the skill XP the body's next offer costs, a whole number of at
+  least 1: `skill_xp_required` (`fixtures/skill_xp/`) at the body's stored offer
+  ordinal (held at 1 until A4 advances it), the run's deepest floor and the
+  world seed. It moves with the run's deepest floor, so it can differ between
+  two frames of one run, and the game reads the latest one.
+- Absolute and never a delta. Absent means the body has no open run, not zero.
+  A growth refresh for a player with an open run always carries it; with
+  nothing else to send it goes alone only when `earned` is above zero.
+- A game opens an offer when `earned` is at least `required` (B1, #1066).
+- Sent only to a game that listed `skill_xp`; see "Capabilities on hello" above
+  for the gate, the deploy order and the rollback rule.
 
 ### What an ack covers (#786)
 
@@ -1404,8 +1474,8 @@ a standing id: D-PLACED is not in ARCHITECTURE.md yet. S3 is the contract seam
 only. The layer is derived from use, plus the points the player places, on a
 separate layer beside the use-derived one. A later oracle-proposed placement
 writes the same layer. The summing on the neutral scale, the per-attribute cap,
-and decay at the use-derived rate are A3's, and the oracle applies none of them
-in S3.
+and decay at the use-derived rate are A3's (#1063), and the oracle now applies
+them.
 
 Fields and direction:
 
@@ -1419,7 +1489,9 @@ Fields and direction:
   every link frame does (the ticket's "body" is not a second spelling).
   `attribute` is one of the six. `points` is a whole number from 1 to the
   ceiling. `level_up_ordinal` is which of the body's level-ups awarded the
-  points, counting from 1, as `downing_ordinal` does.
+  points, counting from 1, as `downing_ordinal` does. `epoch` is optional
+  and never null: the sending game process's own link epoch (#335), as on
+  `death`. Absent means a game from before the field.
 
 The ceiling is 20, an E1 placeholder (E1, #989, sets the real value). It is not
 a product ruling. It has three mirrors, one value: the schema's `placed_points`
@@ -1437,7 +1509,17 @@ What S3 refuses, and what A3 owns:
   attribute or carrying an extra one, a `placed` that is null, and a `placed`
   without an `actor`.
 - A3 refuses what needs oracle state: the cumulative per-attribute total over
-  the ceiling, points past the unspent balance, and ordinal ordering.
+  the ceiling (`over_ceiling`) and points past the body's unspent balance
+  (`past_unspent`, body-wide: one level-up's award per ordinal up to the
+  highest claimed this life, minus everything spent this life on any of the
+  six). It also refuses a non-player sender (`not_a_player`) and a placement
+  whose body ended between its read and its write (`body_moved`). Refusal
+  reasons are logged by the oracle (`placement_refused`) and never sent on
+  the wire: the game learns of a refusal only from the absolute `refresh` the
+  oracle pushes after every placement's ack, applied, refused or replayed.
+  Ordinals are per life and not strictly increasing: a late or out-of-order
+  ordinal is accepted while the balance allows it. A resent frame (same
+  content, `seq` and `epoch`) is a duplicate and applies nothing.
 
 Deploy order, per field. The order is S3 (both halves), then the A3 oracle,
 then the B2 game. B2 (#1067) lists A3 (#1063) under Dependencies, and A3 depends
@@ -1451,10 +1533,32 @@ precondition for any game build that sends `placement`.
   discriminated union, so an older oracle closes the socket with 1008 on an
   unknown `type`, and a game's fresh `hello` then close-loops. S3's oracle must
   be on every instance before any game build that sends `placement`.
-- Until A3 lands, a `placement` that reaches an S3-only oracle is logged and
-  dropped as `link_unexpected_frame`. The oracle's warn-and-drop is unchanged in
-  S3, and its comment naming only oracle-to-game frames is stale for this frame
-  until A3 corrects it.
+- From A3 the oracle applies `placement`. A `placement` that reaches an
+  S3-only oracle is still logged and dropped as `link_unexpected_frame`, which
+  is why A3 must be on every instance before B2 sends one. A death zeroes the
+  body's unspent balance and decays its placed points on all six attributes
+  at the use-derived rate (the proficiency a vital pool loses, through the
+  neutral scale's slope); placed points carry over a death, decayed, and a
+  keep-nothing death's next body starts with no layer (absent `placed`).
+- `placement.epoch` flows game to oracle, reader-first, as `death.epoch` did
+  (#335). The A3 oracle must be on every instance before any game build that
+  stamps `epoch` on a `placement`: an older oracle refuses the unknown key
+  (`extra="forbid"`) and closes 1008, and the game's `LinkBuffer` replays an
+  unacked frame ahead of the next `hello`, so a game that stamps it against an
+  older oracle close-loops. An absent `epoch` keeps the old replay key, so a
+  game from before the field works against this oracle. There is no
+  `hello.capabilities` member and no gate, for the reason given below for the
+  frame itself. Rollback: do not roll the oracle below this build once a game
+  build that stamps `epoch` is installed.
+- Note for B2 (#1067): B2 stamps `epoch` on every `placement`, the game
+  process's own link epoch and the same value on every resend, as `death`
+  does, so a restarted game whose `seq` restarts at 1 does not alias an
+  earlier placement. The game's `level` resets at every death, so
+  `level_up_ordinal` restarts per life. B2 must still drop any buffered
+  `placement` frames when the body dies: a buffered frame resent after the
+  death or a rebirth in the same game process carries the same epoch, so the
+  oracle applies it to the new life (the epoch names a process, not a life).
+  B2 must also treat a reborn body as a fresh layer.
 - Rollback: do not roll the oracle below S3 once a game build that sends
   `placement` is installed. Do not roll a game build below S3 once an oracle
   that sets `placed` is live.
@@ -1730,7 +1834,8 @@ Its readers: `oracle/isekai_oracle/tests/unit/domain/test_skill_xp.py`, and
 `ContractFixtures.skill_xp_vectors`. No matrix judges the directory and
 `scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
 tree. A retune edits `domain/skill_xp.py`, `game/run/skill_xp.gd` and this file in
-the same change. No consumer calls it yet.
+the same change. On the oracle, A2 consumes `skill_xp_required` (accrual and the
+refresh report); the game twin has no caller until B1.
 
 ## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md)
 

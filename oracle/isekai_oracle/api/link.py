@@ -8,11 +8,11 @@ use). None of the HTTP middleware runs here at all -- a ``BaseHTTPMiddleware``
 passes a non-http scope straight through -- which is why the world check below
 is written out rather than inherited from anywhere.
 
-Seventeen frame types and no more (``contract/schema/link_message.json``):
+Eighteen frame types and no more (``contract/schema/link_message.json``):
 ``hello``, ``event``, ``ack``, ``grant``, ``death``, ``meditate``,
 ``refresh``, ``offer_request``, ``offer``, ``offer_choice``, ``offer_status``,
 ``downed``, ``panel_resolved``, ``returned``, ``run_ended``,
-``world_shaped`` and ``grant_report``. A frame
+``world_shaped``, ``grant_report`` and ``placement``. A frame
 outside that grammar closes the socket rather than being skipped: the game's own
 ``EventSink`` refuses an off-contract event at the moment it is submitted, and
 the link answers drift just as loudly. Closing is cheap here because the game
@@ -44,6 +44,7 @@ from isekai_oracle.contract.link_message import (
     OfferChoiceMessage,
     OfferRequestMessage,
     PanelResolvedMessage,
+    PlacementMessage,
     ReturnedMessage,
     RunEndedMessage,
     WorldShapedMessage,
@@ -61,6 +62,7 @@ from isekai_oracle.services import (
     credit_service,
     link_service,
     offer_service,
+    placed_service,
     run_service,
     skill_service,
     taunt_service,
@@ -160,7 +162,8 @@ async def _dispatch(
         | ReturnedMessage
         | RunEndedMessage
         | WorldShapedMessage
-        | GrantReportMessage,
+        | GrantReportMessage
+        | PlacementMessage,
     ):
         await _dispatch_report(connection, session, world, message)
         return
@@ -345,7 +348,8 @@ async def _dispatch_report(
     | ReturnedMessage
     | RunEndedMessage
     | WorldShapedMessage
-    | GrantReportMessage,
+    | GrantReportMessage
+    | PlacementMessage,
 ) -> None:
     """The frames the game reports, not asks about: meditation, downing, panel resolution, return, run's end.
 
@@ -381,6 +385,10 @@ async def _dispatch_report(
     mistaken for that earlier payment. Every other payer (the ceiling,
     a scar, letting go) still persists and broadcasts nothing.
 
+    A placement (RFC 0017 A3) is handed straight on to
+    :func:`_dispatch_placement`, for the same return-count reason a
+    meditation is.
+
     A meditation is no longer one of them (RFC 0006 A1) and is handed straight
     on to :func:`_dispatch_meditate`. It is routed from here rather than from
     ``_dispatch`` because that function already sits at the return-count gate.
@@ -402,6 +410,10 @@ async def _dispatch_report(
 
     if isinstance(message, MeditateMessage):
         await _dispatch_meditate(connection, session, world, message)
+        return
+
+    if isinstance(message, PlacementMessage):
+        await _dispatch_placement(connection, session, world, message)
         return
 
     event_name: str
@@ -592,6 +604,23 @@ async def _dispatch_run_ended(
     """
     await run_service.close_run(session, world, message.payload)
     await connection.send("ack", {"seq": connection.inbound_watermark})
+
+
+async def _dispatch_placement(
+    connection: LinkConnection, session: SessionDep, world: str, message: PlacementMessage
+) -> None:
+    """Apply a placement, ack it, and push the body's absolute growth refresh (RFC 0017 A3, D-PLACED).
+
+    ``placed_service.apply_placement`` logs its own outcome. The push follows
+    the ack whether the placement was applied, refused (``body_moved``
+    included) or replayed: it is read-only, and a refused placement needs the
+    game's stat screen to snap back to the oracle's layer. Sent directly, as
+    ``_dispatch_meditate`` sends its refresh, with ``floor=None`` (the
+    deepest-ever floor the growth getters name).
+    """
+    await placed_service.apply_placement(session, world, message.payload, seq=message.seq)
+    await connection.send("ack", {"seq": connection.inbound_watermark})
+    await connection.send_actor_growth(session, message.payload.actor, None)
 
 
 async def _dispatch_meditate(

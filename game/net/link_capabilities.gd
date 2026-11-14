@@ -35,6 +35,9 @@ extends RefCounted
 ## `CAPABILITY_OFFER_UPGRADE` is deliberately absent: this build validates an
 ## offer candidate's `upgrade` (RFC 0017 S1) but renders none, and a side lists
 ## only what it can read. B1 adds it with the renderer.
+## `CAPABILITY_SKILL_XP` is deliberately absent too: this build validates a
+## refresh's `skill_xp` (RFC 0017 A2) but reads none, and a side lists only what
+## it can read. B1 (#1066) adds it with the reader.
 const ADVERTISED := [
 	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
 	ContractLinkChecks.CAPABILITY_MINED_MOTIF,

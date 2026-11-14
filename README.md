@@ -413,7 +413,16 @@ The loop's game server takes an OS-chosen port, so it can run beside a listen
 server on `7777`.
 
 It runs in a database of its own, `isekai_loop`, so a loop run and a demo
-session never share state. Both scripts take the Postgres they start as the
+session never share state. Every local run drops and recreates that database
+empty, then migrates it to this tree's head and reseeds it (#1122). A database
+left at a newer migration head by another worktree (for example
+`e4a9c2f81b36`) therefore no longer makes an older tree refuse to migrate. The
+drop is `dropdb` without `FORCE`, so it usually fails loudly when a session is
+still attached; it does not kill a run in progress. Concurrent worktrees must
+each set a distinct `LOOP_DB_NAME` (`isekai_loop` or `isekai_loop_<suffix>`)
+and `ORACLE_PORT`. The script refuses any other name, and it refuses `app`.
+
+Both scripts take the Postgres they start as the
 one they connect to, and refuse to run against a database whose migration
 history is not this repo's — if 5432 is already busy on your machine, set
 `HOST_PORT` and the whole chain follows it:

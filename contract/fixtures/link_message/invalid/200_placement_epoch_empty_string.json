@@ -1,0 +1,12 @@
+{
+  "_reason": "a placement's epoch names the sending game process and is held to the same non-empty-string grammar actor already uses",
+  "type": "placement",
+  "seq": 195,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 3,
+    "level_up_ordinal": 2,
+    "epoch": ""
+  }
+}

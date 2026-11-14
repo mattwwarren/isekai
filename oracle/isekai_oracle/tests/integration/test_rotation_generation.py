@@ -26,8 +26,8 @@ from isekai_oracle.contract.common import ATTRIBUTES, ActorKind, DamageType
 from isekai_oracle.contract.floor import Ambient, Floor
 from isekai_oracle.contract.rotation import Answer, StoredRotation
 from isekai_oracle.core.config import settings
-from isekai_oracle.domain.run_record import Fact
-from isekai_oracle.floors import personas, roster, turn
+from isekai_oracle.domain.run_record import Fact, PersonaKilled
+from isekai_oracle.floors import curves, personas, roster, turn
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves, StoredMoves, floor_moves
@@ -47,6 +47,7 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
+from isekai_oracle.tests.helpers.persona_allotment import LEGACY_KIN_HEADROOM
 from isekai_oracle.tests.helpers.run_records import shaped
 from isekai_oracle.tests.integration.support.floors import floor_row
 from isekai_oracle.tests.integration.support.runs import touched_record
@@ -91,6 +92,7 @@ APPLIED_FIELDS = {
     "rotation",
     "shift",
     "extra_personas",
+    "kin_dropped",
     "ambient_type",
     "ambient_intensity",
     "resilience",
@@ -608,7 +610,9 @@ class TestStoredAnswerApplies:
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             grown = await _generate(session, world)
 
-        assert grown == await _built(session, world, floor_moves(stored.moves, FLOOR), stat_blocks=True)
+        assert grown == await _built(
+            session, world, floor_moves(stored.moves, FLOOR, kin_headroom=LEGACY_KIN_HEADROOM), stat_blocks=True
+        )
         assert grown.personas[-1].lineage == MARA
         answered = await _answered(session, world, ANSWER_MOVE)
         assert _hostile_total(grown) == _round_half_up(_hostile_total(answered) * 1.2)
@@ -745,7 +749,9 @@ class TestAnAnswerNeedsTheGate:
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
 
-        expected = await _built(session, world, floor_moves(_stored(1, ROSTER).moves, FLOOR))
+        expected = await _built(
+            session, world, floor_moves(_stored(1, ROSTER).moves, FLOOR, kin_headroom=LEGACY_KIN_HEADROOM)
+        )
         assert document.model_dump(mode="json") == expected.model_dump(mode="json")
         [applied] = logged_named(records, "rotation_moves_applied")
         assert logged_extra_fields(applied) == APPLIED_FIELDS
@@ -754,3 +760,127 @@ class TestAnAnswerNeedsTheGate:
         row = await floor_row(session, world, FLOOR, 1)
         assert row is not None
         assert all("attributes" not in body and "resist" not in body for body in _bodies(row.document))
+
+
+KIN_FLOOR = 7
+WREN = "Wren"
+WREN_KILLED: tuple[Fact, ...] = (
+    PersonaKilled(floor=KIN_FLOOR, persona_id=f"persona:{KIN_FLOOR}:0", name=WREN, killer="Old Tam"),
+)
+"""A second death in the admitting run's record: Wren killed on floor 7, so an ``add_standing`` there is valid."""
+WREN_STANDING: dict[str, JsonValue] = {"op": "add_standing", "floor": KIN_FLOOR, "lineage": WREN}
+DECADE_ZERO = range(curves.DECADE_FLOORS)
+
+
+def _world_with_base(count: int) -> str:
+    """A world whose rotation one draws exactly ``count`` base personas in decade 0 (pure arithmetic over names).
+
+    Tables are truncated per test, so a fixed name is safe to reuse.
+    """
+    for index in range(1_000):
+        name = f"kin-{count}-{index}"
+        if len(curves.persona_floors(seed_for_world(name, 1), 1, 0)) == count:
+            return name
+    pytest.fail(f"no world name drew {count} base personas in rotation one's decade 0")
+
+
+async def _admitted(session: AsyncSession, count: int, extra_facts: Sequence[Fact] = ()) -> str:
+    """A ``count``-base world turned by a run that reached floor 11 and shows Mara killed on floor 3."""
+    world = _world_with_base(count)
+    assert await touched_record(session, FLOOR, 11, world=world, killed=MARA, extra_facts=extra_facts) == 1
+    return world
+
+
+async def _generate_floor(session: AsyncSession, world: str, floor: int) -> Floor:
+    return await generate_floor(session, world, floor, seed_for_world(world))
+
+
+def _kin(document: Floor) -> list[str]:
+    return [persona.lineage for persona in document.personas if persona.lineage is not None]
+
+
+def _kin_dropped(records: list[logging.LogRecord]) -> int:
+    return sum(int(logged_number(record, "kin_dropped")) for record in logged_named(records, "rotation_moves_applied"))
+
+
+@pytest.mark.usefixtures("real_persona_allotment")
+class TestKinSpendFromTheDecadeBudget:
+    """RFC 0019 A1 at the service: ``_build_with_moves`` spends kin from the decade's headroom under the unlock.
+
+    The autouse legacy patches bypass the gate, so only these cases, on the real
+    allotment, catch a regression in how generation wires the headroom.
+    """
+
+    async def test_a_full_decade_drops_the_kin_move_and_logs_kin_dropped(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _admitted(session, 2)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+        plain = await _plain(session, world)
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert _kin(document) == []
+        assert document == plain
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_extra_fields(applied) == APPLIED_FIELDS
+        assert logged_number(applied, "extra_personas") == 0
+        assert logged_number(applied, "kin_dropped") == 1
+
+    async def test_an_admitting_rotation_with_room_keeps_the_kin(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _admitted(session, 0)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert _kin(document) == [MARA]
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_number(applied, "extra_personas") == 1
+        assert logged_number(applied, "kin_dropped") == 0
+
+    async def test_a_rotation_that_admits_no_one_drops_every_kin_move(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        world = await _turned(session, "kin-shut")
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            decade = [await _generate_floor(session, world, floor) for floor in DECADE_ZERO]
+
+        assert sum(len(document.personas) for document in decade) == 0
+        assert _kin_dropped(records) == 1
+
+    @pytest.mark.parametrize("base", [0, 1, 2])
+    async def test_an_admitting_decade_never_exceeds_two_whatever_the_base_draw(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], base: int
+    ) -> None:
+        world = await _admitted(session, base, WREN_KILLED)
+        await commit_world_record(session_maker, world, rotation=1, moves=_stored(1, STANDING, WREN_STANDING))
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            decade = [await _generate_floor(session, world, floor) for floor in reversed(DECADE_ZERO)]
+
+        assert sum(len(document.personas) for document in decade) == curves.PERSONAS_PER_DECADE_MAX
+        kept = [lineage for document in reversed(decade) for lineage in _kin(document)]
+        assert kept == [MARA, WREN][: curves.PERSONAS_PER_DECADE_MAX - base]
+        assert _kin_dropped(records) == base
+
+    async def test_two_kin_on_one_floor_with_one_left_keep_the_first(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        wren_here = (PersonaKilled(floor=FLOOR, persona_id=f"persona:{FLOOR}:1", name=WREN, killer="Old Tam"),)
+        world = await _admitted(session, 1, wren_here)
+        await commit_world_record(
+            session_maker, world, rotation=1, moves=_stored(1, STANDING, {**STANDING, "lineage": WREN})
+        )
+
+        with capture_logs(floor_service.LOGGER, logging.INFO) as records:
+            document = await _generate(session, world)
+
+        assert _kin(document) == [MARA]
+        [applied] = logged_named(records, "rotation_moves_applied")
+        assert logged_number(applied, "kin_dropped") == 1

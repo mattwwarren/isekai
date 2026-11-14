@@ -52,6 +52,9 @@ const PERSONA_TEXT_MAX_LEN := 400
 ## Where a persona's text came from (RFC 0010). Floor-only, like
 ## `CONVERT_POOLS`, so it is not in common.json and there is nothing to load.
 const PERSONA_SOURCES := ["recorded", "model"]
+## Who a persona is (RFC 0019 S1). Floor-only, like PERSONA_SOURCES, so it is
+## not in common.json.
+const PERSONA_KINDS := ["adventurer", "lost"]
 ## The pool a red roll was rolled against (RFC 0015 S1, proposal D-POOLS). Named
 ## in three places that must agree: common.json's red_roll.pool, the oracle's
 ## RedPool (contract/common.py), and here. Absent on the wire means mana.

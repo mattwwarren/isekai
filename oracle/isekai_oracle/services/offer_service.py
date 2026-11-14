@@ -46,7 +46,7 @@ from isekai_oracle.domain.held_cap import held_cap
 from isekai_oracle.domain.offer_evidence import offer_event_ids
 from isekai_oracle.domain.offer_mix import plan_mix
 from isekai_oracle.domain.upgrade_share import upgrade_share
-from isekai_oracle.invention import dominance, offer_progress
+from isekai_oracle.invention import dominance, offer_progress, stack
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, ModelClient
@@ -273,7 +273,7 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
             **mix,
         },
     )
-    _start_collection(ask.offer_id, ask.actor, job_ids, bare_entries=not ask.reads_upgrades)
+    _start_collection(ask.offer_id, ask.actor, job_ids, ask.level, bare_entries=not ask.reads_upgrades)
 
 
 _MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share")
@@ -729,7 +729,7 @@ async def _lock_offer(session: AsyncSession, offer_id: str) -> None:
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(offer_id))))
 
 
-def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bare_entries: bool) -> None:
+def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int, *, bare_entries: bool) -> None:
     """Watch this offer's candidates, unless a collection for it is already running.
 
     The guard is what keeps a prefetch and the real request from racing two
@@ -744,7 +744,7 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bar
         if flight is None or flight.actor != actor or not flight.bare_entries or bare_entries:
             return
         running.cancel()
-    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), bare_entries=bare_entries))
+    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), level, bare_entries=bare_entries))
     _COLLECTING[offer_id] = task
     _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids), bare_entries=bare_entries)
     task.add_done_callback(partial(_collection_done, offer_id))
@@ -834,7 +834,7 @@ async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
     return reports
 
 
-async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bare_entries: bool) -> None:
+async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int, *, bare_entries: bool) -> None:
     """Wait for the candidates to settle, then hand the link whatever validated.
 
     The wait is bounded by the offer deadline (``settings.oracle_offer_deadline_s``,
@@ -982,6 +982,21 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bare_e
         exhausted=exhausted,
         entries=link_service.OfferEntries(evolve=tuple(all_evolve), fuse=tuple(all_fuse)),
     )
+    await _price_stacks(actor, level, offered)
+
+
+async def _price_stacks(actor: str, level: int, rows: Sequence[InventionJob]) -> None:
+    """Price the armed stack of each delivered candidate, inline, after the offer is ready (RFC 0016 A1).
+
+    Awaited as the last act of ``_collect``, so the offer's ready-time is unchanged and the collection
+    stays in ``_COLLECTING`` until pricing returns: a repeat request sees it and the shutdown drain
+    covers it. Only an ``offered`` candidate with a crossing is priced; a demoted one keeps NULL columns.
+    """
+    targets = [job for job in rows if job.status is JobStatus.OFFERED and job.stack_code is None and job.crossing_json]
+    if not targets:
+        return
+    sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
+    await stack.price_offer_stacks(actor, level, targets, sibling_skill_ids)
 
 
 async def _bare_entries(offer_id: str, actor: str) -> tuple[list[str], list[tuple[str, str]]]:

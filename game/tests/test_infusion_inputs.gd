@@ -253,6 +253,7 @@ func test_the_infuse_circle_follows_the_combat_buttons_while_a_type_is_held() ->
 	controls.size = Vector2(1152.0, 648.0)
 	var expected: Array = TouchControls.COMBAT_BUTTON_ACTIONS.duplicate()
 	expected.append(TouchInfusion.ACTION)
+	expected.append(TouchHold.ACTION)
 	assert_array(controls.visible_button_actions()).is_equal(expected)
 
 

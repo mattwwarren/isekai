@@ -179,8 +179,22 @@ func evaluate_floor_clear() -> bool:
 		if child is Actor and _is_standing_hostile(child as Actor):
 			return false
 	_floor_cleared = true
+	# The sticky record (RFC 0019 D-CLEANSE): every hostile still present is
+	# yielded or talked round, not standing, so it stays down on this floor.
+	floor_state.mark_floor_cleansed(floor_index, _standing_hostile_ids())
 	floor_clear.emit()
 	return true
+
+
+## The ids of hostiles still on the floor that are not dead but not standing
+## either (yielded or talked round). `FloorState` records them as dead spawns so
+## a cleansed floor's rebuild does not stand them up hostile again.
+func _standing_hostile_ids() -> Array:
+	var ids: Array = []
+	for child in actors.get_children():
+		if child is Actor and (child as Actor).actor_id.begins_with(FloorState.HOSTILE_ID_PREFIX):
+			ids.append((child as Actor).actor_id)
+	return ids
 
 
 func _run_has_game_over_player() -> bool:
@@ -220,9 +234,10 @@ func last_floor_error() -> String:
 ## descent tears the old floor down in one move rather than leaving a stale
 ## stairwell behind.
 func build_floor(doc: Dictionary) -> void:
-	# Arms the floor being left and refills the one being entered (D-ASCENT).
-	# First, because every field it reads is about to be overwritten: `floor_index`
-	# and `floor_state.floor_doc` still describe the outgoing floor here, and
+	# Floor overlay bookkeeping for the floor being left and the one being entered
+	# (RFC 0012 B11). A left floor stays as it was left (RFC 0019 D-CLEANSE). First,
+	# because every field it reads is about to be overwritten: `floor_index` and
+	# `floor_state.floor_doc` still describe the outgoing floor here, and
 	# `_floor_loaded` is still the answer to "was there one at all".
 	var arriving_floor := int(doc["floor"])
 	floor_state.enter_floor(arriving_floor, floor_index, _floor_loaded, doc)
@@ -663,8 +678,8 @@ func _on_floor_clear() -> void:
 	_set_stairs_clear_marker(true)
 	for peer_id in multiplayer.get_peers():
 		_receive_floor_clear.rpc_id(int(peer_id), int(peer_id), floor_index)
-	# Before the once-per-floor reward's early return: a refilled floor ten clears
-	# again through here, and the ask's own once-per-body rule keeps it quiet.
+	# Before the once-per-floor reward's early return: a re-entered cleansed floor
+	# ten clears again through here, and the ask's own once-per-body rule keeps it quiet.
 	run_bottom.on_floor_clear(floor_index, floor_state.floor_doc)
 	if not run_state.on_floor_clear(floor_index, floor_state.floor_doc):
 		return

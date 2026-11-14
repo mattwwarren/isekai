@@ -188,9 +188,12 @@ func test_the_battle_menu_is_docked_at_the_pinned_position_of_the_infused_frame(
 	assert_int(menu.presentation).is_equal(ModalFrame.Presentation.DOCKED)
 	assert_int(menu.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
 	assert_object(menu._backdrop).is_null()
-	## The infused frame is 260 tall (`BattleActionMenu.PANEL_SIZE`), so the dock is
-	## 648 - 260 - 20 = 368 on the reference viewport.
-	assert_vector(menu._panel.position).is_equal_approx(Vector2(136.0, 368.0), Vector2.ONE * 0.001)
+	## The panel is `BattleActionMenu.PANEL_SIZE` tall (infused region plus hold row), so the
+	## dock is 648 - PANEL_SIZE.y - PANEL_MARGIN_PX on the reference viewport.
+	var docked_y := 648.0 - BattleActionMenu.PANEL_SIZE.y - BattleActionMenu.PANEL_MARGIN_PX
+	assert_vector(menu._panel.position).is_equal_approx(
+		Vector2(136.0, docked_y), Vector2.ONE * 0.001
+	)
 
 
 ## The height clamp (#920): a frame that opts in caps its panel scale so the

@@ -399,11 +399,11 @@ class TestTheHoldFractionCaches:
         assert check._history.cache_info().currsize == 0
         assert check._hold_fraction_of.cache_info().currsize == 0
 
-    def test_the_cache_bearing_names_are_exactly_the_known_three(self) -> None:
+    def test_the_cache_bearing_names_are_exactly_the_known_four(self) -> None:
         """A new cache in ``check`` is a deliberate decision: add it here and to the clear."""
         cached = {name for name, value in vars(check).items() if callable(getattr(value, "cache_clear", None))}
 
-        assert cached == {"_shipped_verbs", "_history", "_hold_fraction_of"}
+        assert cached == {"_shipped_verbs", "_history", "_hold_fraction_of", "_baseline"}
 
     @pytest.mark.parametrize(("asked", "clamped"), [(9, 3), (4, 3), (-1, 0)])
     def test_an_out_of_range_tier_is_clamped_before_the_cache(

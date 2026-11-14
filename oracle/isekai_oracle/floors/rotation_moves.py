@@ -57,6 +57,7 @@ from isekai_oracle.contract.rotation import (
 )
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import RunRecord, shaped_counts
+from isekai_oracle.floors import curves
 from isekai_oracle.invention.parse import strip_wrapper
 
 LOGGER = logging.getLogger(__name__)
@@ -373,6 +374,11 @@ class FloorMoves:
     (RFC 0013 A5), the same on every floor of the rotation because it names
     none, and ``None`` with no answer stored; generation applies it only under
     the producer gate (``roster.generate_roster``).
+
+    ``kin_dropped`` counts this floor's ``add_standing`` moves that found no
+    headroom left in the decade (RFC 0019 A1): stored, not applied, and never
+    rerouted to another floor. It is 0 wherever nothing was dropped, so such a
+    floor still equals ``NO_MOVES``.
     """
 
     shift: float = 0.0
@@ -380,23 +386,33 @@ class FloorMoves:
     ambient: Ambient | None = None
     resilience: int | None = None
     answer: Answer | None = None
+    kin_dropped: int = 0
 
 
 NO_MOVES = FloorMoves()
 """A floor no move names: generation builds exactly what it built before the grammar."""
 
 
-def floor_moves(moves: Sequence[RotationMove], floor: int) -> FloorMoves:
-    """``floor``'s view of ``moves``: shifts summed and clamped, lineages in move order, its lean and the answer.
+def floor_moves(moves: Sequence[RotationMove], floor: int, *, kin_headroom: int) -> FloorMoves:
+    """``floor``'s view of ``moves``: shifts summed and clamped, kept lineages in move order, its lean and the answer.
 
     One lean per floor: ``check_moves`` refuses a second before this is read.
     The answer names no floor, so every floor's view carries the first one
     stored (``stored_answer``).
+
+    Kin spend from the decade's budget (RFC 0019 A1): of the decade's
+    ``add_standing`` moves, in stored order, only the first ``kin_headroom``
+    apply (``curves.kin_headroom``). This floor's lineages are the kept ones
+    that name it, and its others are counted in ``kin_dropped``. The kept set
+    depends only on the stored list and the headroom, never on which floor of
+    the decade is built first.
     """
     shift = sum(move.shift for move in moves if isinstance(move, RosterMix) and move.floor == floor)
-    lineages = tuple(
-        normalise_lineage(move.lineage) for move in moves if isinstance(move, AddStanding) and move.floor == floor
-    )
+    decade = curves.decade_of(floor)
+    kin = [move for move in moves if isinstance(move, AddStanding) and curves.decade_of(move.floor) == decade]
+    budget = max(0, kin_headroom)
+    lineages = tuple(normalise_lineage(move.lineage) for move in kin[:budget] if move.floor == floor)
+    dropped = sum(1 for move in kin[budget:] if move.floor == floor)
     lean = next((move for move in moves if isinstance(move, Lean) and move.floor == floor), None)
     return FloorMoves(
         shift=max(-ROSTER_SHIFT_LIMIT, min(ROSTER_SHIFT_LIMIT, shift)),
@@ -404,6 +420,7 @@ def floor_moves(moves: Sequence[RotationMove], floor: int) -> FloorMoves:
         ambient=_lean_ambient(lean),
         resilience=None if lean is None else lean.resilience,
         answer=stored_answer(moves),
+        kin_dropped=dropped,
     )
 
 

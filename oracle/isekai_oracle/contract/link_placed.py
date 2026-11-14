@@ -5,8 +5,7 @@ The placed layer is the points the player spends on attributes from a
 level-up's allotment. ``Placed`` is that layer alone, reported beside
 ``attributes`` and never summed with it on the wire (the sum is A3's, on the
 oracle side). ``PlacementPayload`` is the game-to-oracle frame that spends the
-points; the oracle does not apply it yet (A3), so until then it takes the
-existing ``link_unexpected_frame`` warn-and-drop path.
+points; the oracle applies it from A3 (``services/placed_service.py``).
 
 ``PLACED_CEILING`` is an E1 placeholder (E1, #989, sets the real value), not a
 product ruling. It mirrors the schema's ``placed_points`` and placement
@@ -14,15 +13,15 @@ product ruling. It mirrors the schema's ``placed_points`` and placement
 side; a retune edits all of them together.
 
 Each frame here refuses only what its own payload can show. The cumulative
-per-attribute total, the unspent balance and ordinal ordering need oracle
-state and are A3's.
+per-attribute total and the unspent balance need oracle state and are judged
+by A3 (``domain/placed.py``); ordinals are not checked for ordering.
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from isekai_oracle.contract.common import ContractModel, NonEmptyStr
 
@@ -54,10 +53,27 @@ class PlacementPayload(ContractModel):
 
     ``actor`` names the body, as every link frame does. ``level_up_ordinal``
     counts the body's level-ups from 1, as ``downing_ordinal`` counts downings;
-    it is not checked for ordering here (A3).
+    it restarts with every life and is not checked for ordering (A3).
+
+    ``epoch`` is optional: the sending game process's own link epoch (#335),
+    as ``death`` and ``panel_resolved`` carry it, because the game's ``seq``
+    restarts at 1 with its process. It rides the frame, not the ``hello``, so
+    a resend carries the same value on whichever connection it lands, and
+    ``placed_service`` folds it into the placement's replay key. Absent means a
+    game from before the field; it is never null.
     """
 
     actor: NonEmptyStr
     attribute: PlacedAttribute
     points: Annotated[int, Field(ge=1, le=PLACED_CEILING)]
     level_up_ordinal: Annotated[int, Field(ge=1)]
+    epoch: NonEmptyStr | None = None
+
+    @field_validator("epoch", mode="before")
+    @classmethod
+    def _epoch_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``DeathPayload.epoch``'s reason, and its fix."""
+        if value is None:
+            msg = "epoch must be omitted, not null: absent means a game from before the field"
+            raise ValueError(msg)
+        return value

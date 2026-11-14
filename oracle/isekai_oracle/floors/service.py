@@ -55,8 +55,8 @@ from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.contract.rotation import RotationMove
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
+from isekai_oracle.floors import curves, rotation_moves, stat_block, turn
 from isekai_oracle.floors import personas as personas_module
-from isekai_oracle.floors import rotation_moves, stat_block, turn
 from isekai_oracle.floors.document import build_remembered_floor_document
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaSource, RecordedPersonaSource
@@ -285,6 +285,8 @@ class _MovesNote:
                     **key.log_fields(),
                     "shift": self.moves.shift,
                     "extra_personas": len(self.moves.lineages),
+                    # Kin moves this floor stored but could not apply: the decade had no headroom (RFC 0019 A1).
+                    "kin_dropped": self.moves.kin_dropped,
                     # A lean's enum and ints (RFC 0012 proposal D-LEAN), never model text; None where none applied.
                     "ambient_type": None if self.moves.ambient is None else self.moves.ambient.damage_type.value,
                     "ambient_intensity": None if self.moves.ambient is None else self.moves.ambient.intensity,
@@ -340,11 +342,24 @@ def _build_with_moves(
     answer-only list builds and logs exactly what no moves would (R1); the
     roster ignores it too, so the floor is byte-identical either way. The
     application-error rebuild drops it with everything else.
+
+    Kin spend from the decade's budget (RFC 0019 A1): the headroom is
+    ``curves.kin_headroom`` under the same unlock that draws the floor's own
+    personas (``personas_module.admits(previous)``), so a rotation that admits
+    no one applies no kin, and an admitted decade never holds more than two. A
+    floor whose only effect is a dropped kin move differs from ``NO_MOVES``
+    through ``kin_dropped``, so it builds here and logs it.
     """
     note: _MovesNote | None = None
     if stored:
         try:
-            moves, reason = _floor_moves(stored, previous, context.floor)
+            headroom = curves.kin_headroom(
+                context.seed,
+                context.rotation,
+                curves.decade_of(context.floor),
+                admitted=personas_module.admits(previous),
+            )
+            moves, reason = _floor_moves(stored, previous, context.floor, headroom)
             if not context.stat_blocks:
                 moves = replace(moves, answer=None)
             if moves != rotation_moves.NO_MOVES:
@@ -358,7 +373,7 @@ def _build_with_moves(
 
 
 def _floor_moves(
-    stored: Sequence[RotationMove], previous: PreviousRun | None, floor: int
+    stored: Sequence[RotationMove], previous: PreviousRun | None, floor: int, headroom: int
 ) -> tuple[rotation_moves.FloorMoves, str | None]:
     """``floor``'s view of the stored moves after the recheck, or no moves and why (fail closed, R6).
 
@@ -385,7 +400,7 @@ def _floor_moves(
     )
     if refusals:
         return held, refusals[0].code.value
-    return rotation_moves.floor_moves(stored, floor), None
+    return rotation_moves.floor_moves(stored, floor, kin_headroom=headroom), None
 
 
 def _persona_jobs_on(options: GenerationOptions) -> bool:

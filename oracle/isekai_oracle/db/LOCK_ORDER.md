@@ -4,14 +4,16 @@ A Postgres deadlock needs a circular wait. Two transactions can only form one
 if they disagree about the order in which they take locks, so the whole
 defence is a single global order that every transaction follows.
 
-`credit_service` already applies this *within* a table: `_lock_rows` sorts by
-`(actor, verb)` and `_claim_events` sorts by `event.id`, both internally, so a
-caller cannot opt out by passing its input in a different order.
+`credit_service._lock_rows` already applies this *within* a table: it sorts by
+`(actor, verb)`, and `ingested_event_service.claim_events` sorts by `event.id`,
+both internally, so a caller cannot opt out by passing its input in a
+different order.
 
 Each takes its whole batch in one statement, so the sort is expressed in SQL
 rather than by a Python loop: `_lock_rows` relies on `ORDER BY` beneath
-`FOR UPDATE`, which is the order Postgres locks the rows in, and `_claim_events`
-relies on `INSERT` applying its `VALUES` in the order given. Batching is what
+`FOR UPDATE`, which is the order Postgres locks the rows in, and
+`ingested_event_service.claim_events` (like `placed_service._lock_layer`'s
+insert) relies on `INSERT` applying its `VALUES` in the order given. Batching is what
 keeps the cost off the round-trip count; the ordering guarantee is unchanged.
 
 Ingesting an event now also advances `actor_progress`, so two tables are
@@ -24,6 +26,7 @@ has to be total across all four rather than a pair of local conventions.
 
 1. **`actor_progress`** — rows sorted by `actor`, locked first.
 2. **`vital_credit`** — rows sorted by `(actor, kind)`, locked second.
+   2a. **`placed_attribute`** — rows sorted by `(actor, body_ordinal, attribute)`, locked immediately after `vital_credit`.
 3. **`verb_proficiency`** — rows sorted by `(actor, verb)`, locked third.
 4. **`motif_tracker_state`** — rows sorted by `(actor, motif_id)`, locked fourth.
 5. **`actor_event_window`** — rows sorted by `actor`, locked fifth.
@@ -95,6 +98,48 @@ before it deletes exactly those keys, so it takes rank-6a rows in the same key o
 does (a bare `DELETE ... WHERE` would lock in scan order and could disagree with it). Taking 6a before 6
 anywhere is forbidden.
 
+`placed_attribute` (RFC 0017 A3, #1063) is ranked 2a, immediately after `vital_credit`, so the existing
+numbers do not move. Two transactions hold it with another rank, both in the documented direction:
+
+- `skill_service.apply_player_death` takes `vital_credit` (2), then `placed_attribute` (2a, one bulk
+  `SELECT ... ORDER BY attribute FOR UPDATE OF placed_attribute` joined to the open `body` row in
+  `placed_service.decay_layer`), then `skills` (6), then `body` (9). It takes 2a before `skills` and never
+  after.
+- `placed_service.apply_placement` takes an unranked `ingested_event` claim, then its six rows (2a,
+  through `placed_service._lock_layer`: one bulk `INSERT ... ON CONFLICT DO NOTHING` of the six keys in
+  `sorted(ATTRIBUTES)` order, then one `SELECT ... ORDER BY attribute FOR UPDATE`, the same
+  single-statement shape `decay_layer` takes), then a `FOR SHARE` re-read of the open
+  `body` row (9, `body_service.lock_open_body`), and then waits on nothing more: it only validates and
+  commits.
+
+No cycle: one would need a transaction that holds rank 9 and then waits on 2a, and none exists. The death
+takes 2a before 9, and so does the placement. The strength is chosen on its own merits (no other
+non-test oracle code takes `FOR SHARE` on `body`): `end_current_body` closes the body with a non-key
+`UPDATE` (a `FOR NO KEY UPDATE` row lock), which conflicts with `FOR SHARE` but not with `FOR KEY SHARE`,
+so the re-read waits for a death already in flight and then finds no open row at the ordinal it read, or
+the next one. That mismatch is refused `body_moved` and rolls back the claim and the rows together.
+
+That adds one wait edge, recorded honestly: a death holding 2 and 6 can now wait at the `body` row for an
+in-flight placement that holds 2a and a `FOR SHARE` on that row. It is safe only because the placement
+never waits on anything after it takes the share lock. **Forbidden edit:** a change that makes a
+placement wait on rank 2, 3 or 6, or on any lock a death holds, after its body share lock closes a cycle
+with the death and is not allowed.
+
+The rule for anything keyed per body: it re-reads the open body under the rank-9 lock before it writes,
+so a write never lands on a closed body or slips past a death in flight.
+
+Two interleavings remain, neither a deadlock. A death not yet started when a placement wins the share
+lock waits for the placement's commit; for a first placement there are no rows yet for `decay_layer`
+(which runs before the close) to lock, so that commit lands undecayed on a body that then ends. Those
+rows are stranded as history and never read again, because `credit_service.get_placed` and `decay_layer`
+join open bodies only; no test asserts this. And a first placement racing a kept-skills death (the body
+is not ended) is an **accepted residual**: `decay_layer`'s `FOR UPDATE` has no rows to lock, READ
+COMMITTED does not show it the placement's uncommitted insert, and the placement commits full points into
+the life after the death. It is indistinguishable from a placement arriving just after the death, which
+the oracle must accept anyway. The only closes would put `body` (9) before `skills` (6) inside the death
+(a body lock taken in `decay_layer`) or add a new lock to the death path, so it is left open and pinned by
+`test_placed_death.py`'s `TestInterleavingTwoResidual`.
+
 `invention_job` is exempt from the list for one reason that has narrowed with A5: it is ranked by no
 number, but no transaction waits on one of its rows while holding `skills` or `skill_pair_count` in a way
 that could close a cycle. Most touches are a single `SELECT ... FOR UPDATE` by primary key, never a sorted
@@ -150,21 +195,31 @@ it).
 
 `run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN) are ranked after every
 per-actor table except `body` (rank 9, below), so that only `world_record` (rank 8, below) is ever taken
-after them; `body` ranks higher still, but no transaction holds it with `run`. Two writers hold them on the host
-session the link hands them, and both commit before returning, so
+after them; `body` ranks higher still, but no transaction holds it with `run`. Three writers hold them on the host
+session the link hands them, and all three commit before returning, so
 the host never carries a `run` lock into anything else: `run_service.bind_run`
 locks the run a hello names and, when that hello creates a run naming bodies,
 every other open run in the world in `run_id` order (`ORDER BY run_id` beneath
 `FOR UPDATE`), recording each abandonment in the same transaction;
 `run_service.close_run` is a single upsert on one row and records each trusted
 close in that transaction (and, for a `death` close, turns the wheel in it
-too -- see `world_record` below). The third
+too -- see `world_record` below); the skill XP accrual is the third, described
+after the fold. The other
 writer is the fold of the run's record (D-MEMORY), and it runs in a
 short-lived transaction of its own (`run_service._fold`, R9): it reads floor
 documents and the world's open runs without locking, then takes exactly one
 `run` row lock and commits. Holding nothing else, it cannot wait while holding
 ranks 1-6, so it cannot be half of a cycle with the transaction it rides on —
 which is also why it is never folded into that transaction as a SAVEPOINT.
+The third host-session writer is the skill XP accrual (RFC 0017 A2,
+`skill_xp_service.accrue_banked`). It takes `run` (rank 7) alone on the host
+session, after the crossing bank's commit and so with every lower rank already
+released, inside a SAVEPOINT of its own, takes the runs it touches in `run_id`
+order through `run_service.lock_open_run`, takes no other lock after `run`, and
+commits before returning, even when nothing changed, so the host never carries
+the lock on. Its SAVEPOINT is safe where the fold's would not be, because
+nothing is held beneath it: the bank's commit has already released everything
+the ingest held.
 The `world_shaped` fold (`run_service.fold_shaped`) also inserts one unranked
 `ingested_event` row after the `run` lock, in the same transaction; a lost
 claim rolls the transaction back and releases the lock, and no other
@@ -210,9 +265,11 @@ takes no lock of its own. Floor generation reads `moves` with a plain
 `body` (RFC 0011 A1, #545) is ranked ninth, after `world_record`.
 The rank is a statement about order, not about any transaction that holds it
 with those two: none does. `run_service.close_run`, `floors.turn.turn_world`,
-`run_service.bind_run` and the fold (`run_service._fold`) never touch it, and
-`skill_service.apply_player_death`, its one multi-rank holder, takes
-`vital_credit` (2), `skills` (6) and then `body` (9) under one commit and never
+`run_service.bind_run` and the fold (`run_service._fold`) never touch it. It
+has two multi-rank holders: `placed_service.apply_placement` takes
+`placed_attribute` (2a) and then a `FOR SHARE` on the open row (9), and
+`skill_service.apply_player_death` takes
+`vital_credit` (2), `placed_attribute` (2a), `skills` (6) and then `body` (9) under one commit and never
 `run` or `world_record` (the run's fold of a death is `run_service.fold_death`,
 a session of its own after that commit). Its writers are
 `body_service.end_current_body`, which closes the open row with a
@@ -221,7 +278,10 @@ in the caller's transaction, and `body_service.mark_bested_bravest`, the same
 compare-and-set shape for one column (it never commits itself), and
 `body_service.buy_slot`, a compare-and-set `UPDATE ... SET slots = slots + 1`
 pinned on the slots the caller read, taken after `skills` (it never commits
-itself). A reader takes no row lock; `body_service.peek_body` additionally
+itself). A reader takes no row lock, with one exception:
+`body_service.lock_open_body` re-reads the open ordinal under `FOR SHARE` for a
+write keyed per body (see the `placed_attribute` paragraph above), and never
+commits. `body_service.peek_body` additionally
 never inserts or commits. The lazy ordinal-0 insert in
 `body_service.current_body` commits at once.
 `skill_service.apply_player_death` calls `current_body` once, before its replay

@@ -36,6 +36,7 @@ from isekai_oracle.tests.integration.support.statements import (
     count_actor_event_window_locks,
     count_floor_record_updates,
     count_for_update_statements,
+    count_placed_attribute_locks,
 )
 from isekai_oracle.tests.integration.support.tenancy import org_a_with_user_a, org_b_with_membership
 
@@ -45,6 +46,7 @@ __all__ = [
     "count_actor_event_window_locks",
     "count_floor_record_updates",
     "count_for_update_statements",
+    "count_placed_attribute_locks",
     "generation_jobs_scheduled",
     "grant_skill",
     "impatient",

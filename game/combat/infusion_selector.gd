@@ -1,14 +1,16 @@
 class_name InfusionSelector
 extends RefCounted
 
-## The armed damage type for the next infusable press on one battle surface (RFC 0015
-## B3, #1012). "" means plain. Client-side only: the type is a request hint, and the
-## authority re-validates whatever is sent (`Infusion.chosen_type`).
+## The request riders for the next press on one battle surface: the armed damage type
+## (RFC 0015 B3, #1012; "" means plain) and the hold flag (RFC 0016 B3, one-shot per R2).
+## Client-side only: both are request hints, and the authority re-validates whatever is
+## sent (`Infusion.chosen_type`, `Hold.requested`).
 ##
 ## Cycle order is plain, then each held type in `Infusion.held_types` order, then plain,
 ## so every peer steps through the same sequence.
 
 var _type := ""
+var _hold := false
 
 
 ## Advances to the next state. Returns false, and stays plain, when no type is held.
@@ -30,10 +32,26 @@ func armed(held: Array) -> String:
 	return _type
 
 
-## Resets to plain after an infusable press was dispatched with the armed type.
+## Resets the armed type after an infusable press was dispatched with it. The hold flag
+## is untouched: a plain press with hold on must not drop the flag before it is sent.
 func consume() -> void:
 	_type = ""
 
 
+## Flips the hold flag for the next press (the Hold button and its H key).
+func toggle_hold() -> void:
+	_hold = not _hold
+
+
+func is_holding() -> bool:
+	return _hold
+
+
+## Resets the hold flag after a press was dispatched with it (R2: one-shot).
+func consume_hold() -> void:
+	_hold = false
+
+
 func clear() -> void:
 	_type = ""
+	_hold = false

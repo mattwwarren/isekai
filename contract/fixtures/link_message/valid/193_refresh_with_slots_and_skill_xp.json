@@ -1,0 +1,18 @@
+{
+  "_reason": "Oracle to game (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): a growth refresh carries skill_xp beside the body's slots; both are growth on the one named actor",
+  "type": "refresh",
+  "seq": 193,
+  "payload": {
+    "floor": 4,
+    "actor": "player:1",
+    "slots": {
+      "held": 1,
+      "unlocked": false,
+      "next_price": 20.0
+    },
+    "skill_xp": {
+      "earned": 0,
+      "required": 5
+    }
+  }
+}
