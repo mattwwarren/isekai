@@ -1127,10 +1127,8 @@ async def _bank_crossings(
     read, no dominance read, no gate log and no audit row; a refused actor's
     crossing there counts as ``test_floor``, not ``skipped``. Then the
     partition, then one rotation read and the bank, only when something is
-    left to bank.
+    left to bank. No crossings makes no read: the partition returns at once.
     """
-    if not crossings:
-        return _BankOutcome(skipped=0, test_floor=0, banked=0)
     by_id, newest = _floor_maps(credited_events)
     floored = [
         crossing_bank_service.FlooredCrossing(crossing, _crossing_floor(crossing, by_id, newest))

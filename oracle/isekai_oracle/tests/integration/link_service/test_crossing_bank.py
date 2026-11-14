@@ -25,6 +25,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.skill_progress import EVOLUTION_THRESHOLD, use_count_from_proficiency
+from isekai_oracle.floors import turn
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.world_record import WorldRecord
@@ -120,6 +121,28 @@ class TestWhichCrossingsBank:
 
         assert await bank_rows(session, actor) == []
 
+    @pytest.mark.parametrize("floor", [1, 5])
+    async def test_nothing_to_bank_reads_no_rotation(
+        self,
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+        floor: int,
+    ) -> None:
+        """A held crossing (floor 1) or a test-floor one (floor 5) leaves nothing to bank, so no wheel read."""
+        await grant_skill(actor, motif_id=CROWD)
+
+        async def no_read(_session: AsyncSession, _world: str) -> int:
+            msg = "the rotation was read with nothing to bank"
+            raise AssertionError(msg)
+
+        monkeypatch.setattr(turn, "current_rotation", no_read)
+
+        await link_service.ingest_events(session, _crossing_run(actor, floor=floor))
+
+        assert await bank_rows(session, actor) == []
+
     async def test_the_row_carries_the_worlds_rotation(self, session: AsyncSession, actor: str) -> None:
         session.add(WorldRecord(world=settings.world_id, rotation=2))
         await session.commit()
@@ -149,6 +172,11 @@ class TestCrossingFloor:
         crossing = make_crossing(actor="player:1", event_ids=("e-old",))
 
         assert link_service._crossing_floor(crossing, {"e-new": 4}, {"player:1": 4}) == 4
+
+    def test_a_crossing_naming_no_events_falls_back_too(self) -> None:
+        crossing = make_crossing(actor="player:1", event_ids=())
+
+        assert link_service._crossing_floor(crossing, {"e-1": 2}, {"player:1": 2}) == 2
 
     def test_an_observer_subject_resolves_through_the_same_fallback(self) -> None:
         crossing = make_crossing(actor="npc:watcher", event_ids=("e-elsewhere",))
