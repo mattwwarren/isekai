@@ -617,10 +617,9 @@ static func _validate_link_panel_resolved(
 ## `attributes`, `placed`, `backlashes`, `slots` and `skills` ride along when the
 ## credit engine has grown on one body, a backlash has befallen it, it holds
 ## slots (RFC 0011), the oracle has its skills' proficiency (#784), or the placed
-## layer is set (RFC 0017 S3) — not floor state, and not recoverable by a
-## re-fetch. Any of the seven obliges the frame to name its
-## `actor`: a floor is a place and needs no owner, but growth belongs to a body,
-## and this listen server may hold several.
+## layer is set (RFC 0017 S3) — not floor state, and not recoverable by a re-fetch.
+## Any of the seven obliges the frame to name its `actor`: a floor is a place and
+## needs no owner, but growth belongs to a body, and this listen server may hold several.
 ## Written out by hand because GDScript has no `dependentRequired`. `taunts`
 ## (D-TAUNT, RFC 0008) is the one taunt just stored, pushed once; it names its
 ## own body and so obliges no `actor`.

@@ -14,7 +14,9 @@ extends RefCounted
 ##
 ## The two `*_OUTSIDE_RANGE` tokens are local message text inside this game's
 ## `errors` array. They are not wire error codes: they appear in no schema or
-## fixture, and the oracle raises pydantic's own errors, not these.
+## fixture, and the oracle raises pydantic's own errors, not these. Below-minimum
+## and over-ceiling share one token on purpose: the schema states the range, and
+## `bounded_integer` takes one code per call.
 
 const PLACED_FIELD := "placed"
 const PLACED_CEILING := 20
