@@ -323,6 +323,25 @@ static func room_ids_of(doc: Dictionary) -> Array:
 	return ids
 
 
+## Every generated floor at `floor` over `seeds` that rolls a miniboss event, as
+## `{"seed": int, "doc": Dictionary, "rooms": Array}`, where `rooms` lists the
+## miniboss events' room ids (#1043). Callers assert the result is non-empty, so
+## a sweep that lands no miniboss fails instead of passing on nothing.
+static func find_miniboss_builds(
+	floor: int, seeds: Array = SWEEP_SEEDS, world: String = "world-1"
+) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for seed: int in seeds:
+		var doc := LocalFloorGenerator.build(world, floor, seed)
+		var rooms: Array = []
+		for event: Dictionary in doc["events"]:
+			if String(event["kind"]) == ContractVocabulary.MINIBOSS_EVENT_KIND:
+				rooms.append(String(event["room"]))
+		if not rooms.is_empty():
+			found.append({"seed": seed, "doc": doc, "rooms": rooms})
+	return found
+
+
 ## Every way a built floor's doors and corridors fail a body, one line per
 ## offence, `edge=(a,b) rooms=(...) code=C` (the caller prefixes the floor). The
 ## first `rooms - 1` edges are the tree: one with no corridor is an offence. A
