@@ -121,9 +121,39 @@ class TestOneDrawPerChamber:
         assert rng.getstate() == advanced.getstate()
         replay = _shared_stream(floor, seed)
         weights = roster.archetype_weights(answer)
-        assert [spawn.archetype for spawn in spawns] == [
-            replay.choices(roster.HOSTILE_ARCHETYPES, weights=weights)[0] for _ in range(chambers)
-        ]
+        drawn = [replay.choices(roster.HOSTILE_ARCHETYPES, weights=weights)[0] for _ in range(chambers)]
+        assert [spawn.archetype for spawn in spawns] == ([] if curves.is_boss_floor(floor) else drawn)
+
+    @pytest.mark.parametrize("answered", [False, True], ids=["no-answer", "answer"])
+    @pytest.mark.parametrize("seed", SEEDS)
+    @pytest.mark.parametrize("floor", BOSS_FLOORS)
+    def test_a_boss_floor_has_no_ordinary_hostile_but_still_draws_once_per_chamber(
+        self, monkeypatch: pytest.MonkeyPatch, floor: int, seed: int, answered: bool
+    ) -> None:
+        """D-CADENCE as amended by #1043: no pack is placed, and every chamber's draw is still made."""
+        made: list[random.Random] = []
+
+        def factory(value: int) -> random.Random:
+            rng = random.Random(value)
+            made.append(rng)
+            return rng
+
+        monkeypatch.setattr(roster, "random", SimpleNamespace(Random=factory))
+        graph = layout.generate_layout(floor, seed)
+        answer = _answer("con", 3) if answered else None
+
+        spawns, boss = roster.generate_roster(floor, seed, graph, stat_blocks=True, answer=answer)
+
+        assert spawns == []
+        assert boss is not None
+        [rng] = made
+        advanced = _shared_stream(floor, seed)
+        for _ in range(_chambers(graph)):
+            if answer is None:
+                advanced.choice(roster.HOSTILE_ARCHETYPES)
+            else:
+                advanced.random()
+        assert rng.getstate() == advanced.getstate()
 
     def test_the_tilt_draws_the_raised_archetype_more_often(self) -> None:
         def pikemen(answer: Answer | None) -> int:
@@ -150,9 +180,8 @@ class TestNoAnswerIsByteIdentical:
 
         assert (spawns, boss) == roster.generate_roster(floor, seed, graph, stat_blocks=stat_blocks)
         replay = _shared_stream(floor, seed)
-        assert [spawn.archetype for spawn in spawns] == [
-            replay.choice(roster.HOSTILE_ARCHETYPES) for _ in range(_chambers(graph))
-        ]
+        drawn = [replay.choice(roster.HOSTILE_ARCHETYPES) for _ in range(_chambers(graph))]
+        assert [spawn.archetype for spawn in spawns] == ([] if curves.is_boss_floor(floor) else drawn)
 
     @pytest.mark.parametrize("floor", [3, 10, 27])
     def test_the_field_functions_are_unchanged(self, floor: int) -> None:
@@ -342,9 +371,10 @@ class TestPersonasNeverSeeIt:
             plain.rooms,
             plain.edges,
         )
-        assert [spawn for spawn in answered.spawns if spawn.actor_kind is ActorKind.HOSTILE] != [
-            spawn for spawn in plain.spawns if spawn.actor_kind is ActorKind.HOSTILE
-        ]
+        if not curves.is_boss_floor(floor):
+            assert [spawn for spawn in answered.spawns if spawn.actor_kind is ActorKind.HOSTILE] != [
+                spawn for spawn in plain.spawns if spawn.actor_kind is ActorKind.HOSTILE
+            ]
         if curves.is_boss_floor(floor):
             assert answered.boss is not None
             assert plain.boss is not None

@@ -13,7 +13,8 @@ from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, RumorAbout
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
-from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build
+from isekai_oracle.tests.helpers.stat_blocks import hostiles_of
+from isekai_oracle.tests.unit.floors.conftest import SEED, SEED_CORPUS, WORLD, _build
 
 FLOORS = [0, 1, 4, 5, 7, 10, 15, 22, 30]
 
@@ -79,9 +80,9 @@ def test_the_checkpoint_and_boss_rooms_carry_their_kinds(floor: int, source: Rec
 @pytest.mark.parametrize("floor", FLOORS)
 def test_depth_drives_the_telegraph_tiers(floor: int, source: RecordedPersonaSource) -> None:
     document = _build(floor, source)
-    hostiles = [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+    hostiles = hostiles_of(document)
 
-    assert hostiles
+    assert bool(hostiles) is not curves.is_boss_floor(floor)
     assert all(spawn.telegraph_tier == curves.hostile_telegraph_tier(floor) for spawn in hostiles)
     assert all(spawn.count == curves.hostiles_per_room(floor) for spawn in hostiles)
     if document.boss is not None:
@@ -196,9 +197,9 @@ def test_every_hostile_spawn_carries_the_fodder_curve_toughness_and_telegraph(
 ) -> None:
     """D-FODDER reaches the assembled document, not just ``curves``."""
     document = _build(floor, source)
-    hostiles = [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+    hostiles = hostiles_of(document)
 
-    assert hostiles
+    assert bool(hostiles) is not curves.is_boss_floor(floor)
     for spawn in hostiles:
         assert spawn.hp_max == curves.hostile_hp_max(floor)
         assert spawn.strike_power == curves.hostile_strike_power(floor)
@@ -306,3 +307,40 @@ def test_a_floor_with_the_bravest_is_deterministic_end_to_end(source: RecordedPe
     seed = _first_seed_with_a_miniboss(5, source)
 
     assert _build(5, source, seed=seed) == _build(5, source, seed=seed)
+
+
+@pytest.mark.parametrize("seed", SEED_CORPUS)
+@pytest.mark.parametrize("floor", [10, 20, 30])
+def test_a_boss_floor_document_carries_no_hostile_spawn_and_keeps_its_neutral_bodies(
+    floor: int, seed: int, source: RecordedPersonaSource
+) -> None:
+    """D-CADENCE as amended by #1043: the boss is a boss floor's only hostile body."""
+    document = _build(floor, source, seed=seed)
+    persona_spawns = [spawn for spawn in document.spawns if spawn.persona_id is not None]
+
+    assert hostiles_of(document) == []
+    assert document.boss is not None
+    assert len(persona_spawns) == len(document.personas) == curves.persona_count(floor)
+    assert all(spawn.actor_kind is ActorKind.NEUTRAL for spawn in document.spawns)
+
+
+MINIBOSS_SWEEP_SEEDS = tuple(range(40))
+
+
+@pytest.mark.parametrize("floor", [5, 15, 25])
+def test_a_miniboss_events_room_carries_no_hostile(floor: int, source: RecordedPersonaSource) -> None:
+    """D-CADENCE as amended by #1043: the miniboss's room is vacated, and every other chamber keeps its pack.
+
+    A room holding a shop, firepit or social event is an ordinary chamber here and keeps its pack.
+    """
+    landed = 0
+    for seed in MINIBOSS_SWEEP_SEEDS:
+        document = _build(floor, source, seed=seed)
+        vacated = {event.room for event in document.events if event.kind is FloorEventKind.MINIBOSS}
+        landed += bool(vacated)
+        chambers = {room.id for room in document.rooms if room.kind is RoomKind.CHAMBER}
+        hostile_rooms = [spawn.room for spawn in hostiles_of(document)]
+
+        assert not vacated & set(hostile_rooms), seed
+        assert sorted(hostile_rooms) == sorted(chambers - vacated), seed
+    assert landed > 0

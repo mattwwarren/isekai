@@ -13,6 +13,7 @@ import pytest
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import BLOW_TYPE_FIELD
+from isekai_oracle.contract.rotation import Answer
 from isekai_oracle.floors import curves, layout, roster, stat_block
 
 FLOORS = list(range(31))
@@ -36,7 +37,7 @@ def test_every_hostile_spawn_carries_the_floors_curve_toughness_and_telegraph(fl
 
     spawns, _ = roster.generate_roster(floor, seed, graph)
 
-    assert spawns
+    assert bool(spawns) is not curves.is_boss_floor(floor)
     for spawn in spawns:
         assert spawn.actor_kind is ActorKind.HOSTILE
         assert spawn.hp_max == curves.hostile_hp_max(floor)
@@ -96,14 +97,101 @@ def test_hostiles_fill_every_chamber_and_nothing_else(floor: int) -> None:
 
     D-HUB keeps the entry clear and the checkpoint stays a warp destination; a
     bossless stairs room is an ordinary chamber, so it holds an ordinary pack.
+    A boss floor holds no pack at all: the boss is its only hostile body
+    (D-CADENCE as amended by #1043).
     """
     graph = layout.generate_layout(floor, SEEDS[0])
     chambers = {room.id for room in graph.rooms if room.kind is RoomKind.CHAMBER}
 
     spawns, _ = roster.generate_roster(floor, SEEDS[0], graph)
 
-    assert {spawn.room for spawn in spawns} == chambers
+    if curves.is_boss_floor(floor):
+        assert spawns == []
+    else:
+        assert {spawn.room for spawn in spawns} == chambers
     assert (graph.boss_room in chambers) is not curves.is_boss_floor(floor)
+
+
+PRE_1043_ARCHETYPES = {
+    5: [
+        ("room:1", "kennel-hound"),
+        ("room:2", "stitched-choir"),
+        ("room:4", "husk"),
+        ("room:5", "husk"),
+        ("room:6", "stitched-choir"),
+        ("room:7", "lamp-thief"),
+        ("room:8", "lamp-thief"),
+    ],
+    10: [
+        ("room:1", "pikeman"),
+        ("room:2", "husk"),
+        ("room:3", "kennel-hound"),
+        ("room:4", "pikeman"),
+        ("room:6", "censer-bearer"),
+        ("room:7", "lamp-thief"),
+        ("room:8", "husk"),
+        ("room:9", "pikeman"),
+        ("room:10", "pikeman"),
+    ],
+    15: [
+        ("room:1", "censer-bearer"),
+        ("room:2", "husk"),
+        ("room:3", "censer-bearer"),
+        ("room:5", "censer-bearer"),
+        ("room:6", "stitched-choir"),
+        ("room:7", "kennel-hound"),
+        ("room:8", "kennel-hound"),
+        ("room:9", "censer-bearer"),
+        ("room:10", "lamp-thief"),
+        ("room:11", "husk"),
+        ("room:12", "stitched-choir"),
+        ("room:13", "lamp-thief"),
+    ],
+}
+"""``(room, archetype)`` per chamber at ``SEEDS[0]``, captured from the roster before #1043 changed it.
+
+Captured on the unmodified tree, never hand-typed. Floor ten is a boss floor, so
+its row is what the shared stream still draws there, not what it places."""
+
+
+@pytest.mark.parametrize("floor", sorted(PRE_1043_ARCHETYPES))
+def test_every_chamber_draws_the_archetype_it_drew_before_1043(floor: int) -> None:
+    """The draws are untouched: a kept pack is the one drawn before, and a boss floor still makes every draw."""
+    seed = SEEDS[0]
+    graph = layout.generate_layout(floor, seed)
+    rng = random.Random(seed ^ floor ^ roster.ROSTER_SALT)
+    chambers = [room.id for room in graph.rooms if room.kind is RoomKind.CHAMBER]
+
+    spawns, _ = roster.generate_roster(floor, seed, graph)
+
+    assert [(room, rng.choice(roster.HOSTILE_ARCHETYPES)) for room in chambers] == PRE_1043_ARCHETYPES[floor]
+    expected = [] if curves.is_boss_floor(floor) else PRE_1043_ARCHETYPES[floor]
+    assert [(spawn.room, spawn.archetype) for spawn in spawns] == expected
+
+
+@pytest.mark.parametrize("answered", [False, True], ids=["no-answer", "answer"])
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("floor", [1, 5, 15, 25])
+def test_vacant_rooms_drop_only_their_own_pack(floor: int, seed: int, answered: bool) -> None:
+    """A vacated room loses its pack after its draw, so every other pack is the one built without it."""
+    graph = layout.generate_layout(floor, seed)
+    answer = (
+        Answer.model_validate({"op": "answer", "verb": "strike", "attribute": "con", "strength": 2})
+        if answered
+        else None
+    )
+    full, full_boss = roster.generate_roster(floor, seed, graph, stat_blocks=True, answer=answer)
+    vacated = {full[0].room, full[-1].room}
+
+    kept = roster.vacate_rooms(full, frozenset(vacated))
+
+    assert kept == [spawn for spawn in full if spawn.room not in vacated]
+    assert len(kept) == len(full) - len(vacated)
+    assert [(spawn.attributes, spawn.resist, spawn.blow_type) for spawn in kept] == [
+        (spawn.attributes, spawn.resist, spawn.blow_type) for spawn in full if spawn.room not in vacated
+    ]
+    assert roster.vacate_rooms(full, frozenset()) == full
+    assert roster.generate_roster(floor, seed, graph, stat_blocks=True, answer=answer) == (full, full_boss)
 
 
 class TestStatBlocks:
@@ -116,7 +204,7 @@ class TestStatBlocks:
 
         spawns, _ = roster.generate_roster(floor, seed, graph, stat_blocks=True)
 
-        assert spawns
+        assert bool(spawns) is not curves.is_boss_floor(floor)
         for spawn in spawns:
             expected = stat_block.hostile_fields(seed, floor, spawn.room, spawn.archetype)
             assert spawn.attributes == expected["attributes"]
@@ -126,7 +214,10 @@ class TestStatBlocks:
     @pytest.mark.parametrize("seed", SEEDS)
     @pytest.mark.parametrize("floor", FLOORS)
     def test_the_shared_stream_is_untouched(self, floor: int, seed: int) -> None:
-        """Inserting the block shifts no existing draw: strip it and the gate-off roster is what is left."""
+        """Inserting the block shifts no existing draw: strip it and the gate-off roster is what is left.
+
+        The stream still makes one draw per chamber on a boss floor; it just places none of them.
+        """
         graph = layout.generate_layout(floor, seed)
         rng = random.Random(seed ^ floor ^ roster.ROSTER_SALT)
         drawn = [rng.choice(roster.HOSTILE_ARCHETYPES) for room in graph.rooms if room.kind is RoomKind.CHAMBER]
@@ -137,7 +228,7 @@ class TestStatBlocks:
         assert [
             spawn.model_copy(update={"attributes": None, "resist": None, BLOW_TYPE_FIELD: None}) for spawn in blocked
         ] == plain
-        assert [spawn.archetype for spawn in blocked] == drawn
+        assert [spawn.archetype for spawn in blocked] == ([] if curves.is_boss_floor(floor) else drawn)
         if blocked_boss is not None:
             assert blocked_boss.model_copy(update={"attributes": None, "resist": None}) == plain_boss
 
