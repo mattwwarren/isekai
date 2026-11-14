@@ -30,7 +30,7 @@ from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers.logs import capture_logs
-from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks
+from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks, with_pre_1043_hostiles
 from isekai_oracle.tests.integration.support.floors import (
     _legacy_floor_document,
     _record_count,
@@ -48,10 +48,10 @@ GOLDEN_STORED_DIGESTS = {
     4: "6528aa1ebb642f14c36544ea06386100b21955652f8a7aa5584b0a35f192a4cb",
     5: "288612ea5e65706dd201cfb7a12595d9424682335642828405c40c407d3a56bf",
     7: "a89751dc88ec7ac73a67f68740ef9d96b916cb6b5a37c556e02e1cded99a705b",
-    10: "5de0bb564670459ac1f9a31654b0b334e864f68bd26fe208e5219fc31be834e5",
+    10: "71cd8660ecfb3dff70c63d5aedd28d942a748c4b717ab02fe4b1226a7b6f285d",
     15: "cb9dad5de3537ae14f86c487598eab6cf2a9e02175a59013d5f6eebce4373727",
     22: "e1059b68cdb2192e969b400f3687033a63b1589b75fd52d8dbb55cd2208a3f28",
-    30: "c55a817a2e6e1250a72c4f9e68c82eff574cef2b1899b14a2717acf0c7f0eba3",
+    30: "4c0ca727e5ad5a2bf5f6cfc77b8d2369306e6ba0fd0099a97a27e0b3198c124c",
 }
 """Captured at ``b82814f``, before this ticket touched floor code (the golden predates RFC 0015 A3's
 ``pool_on_defeat``, so it is compared with that key stripped): the sha256 of each stored
@@ -60,7 +60,17 @@ GOLDEN_STORED_DIGESTS = {
 
 Floor 30 was recaptured by #864: its loop sample drew ``(room:7, room:11)`` over the tree edge of
 the same pair, and the fix drops that duplicate with nothing in its place. Its edge list is one
-shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before the fix)."""
+shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before the fix).
+
+Floors 10 and 30 were recaptured by #1043: a boss floor holds no hostile pack (D-CADENCE as
+amended). ``PRE_1043_STORED_DIGESTS`` keeps their digests from before, and the pre-#1043 roster
+put back (``with_pre_1043_hostiles``) reproduces them, so nothing but the packs moved."""
+
+PRE_1043_STORED_DIGESTS = {
+    10: "5de0bb564670459ac1f9a31654b0b334e864f68bd26fe208e5219fc31be834e5",
+    30: "c55a817a2e6e1250a72c4f9e68c82eff574cef2b1899b14a2717acf0c7f0eba3",
+}
+"""``GOLDEN_STORED_DIGESTS``' floors 10 and 30 as they stood before #1043, a literal copy."""
 
 TURNED_FLOOR = 7
 
@@ -98,6 +108,9 @@ class TestRotationZeroIsUntouched:
         assert row.rotation == 0
         assert "rotation" not in row.document
         assert _digest(strip_pool_on_defeat(row.document)) == golden
+        if floor in PRE_1043_STORED_DIGESTS:
+            restored = with_pre_1043_hostiles(row.document, floor, seed_for_world(GOLDEN_WORLD))
+            assert _digest(strip_pool_on_defeat(restored)) == PRE_1043_STORED_DIGESTS[floor]
 
     @pytest.mark.usefixtures("spawn_attributes_on")
     @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))

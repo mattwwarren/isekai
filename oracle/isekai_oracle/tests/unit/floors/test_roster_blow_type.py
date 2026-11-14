@@ -25,15 +25,19 @@ from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build
 FLOORS = list(range(31))
 SEEDS = (SEED, 7, 424242)
 DOCUMENT_FLOORS = (3, 10, 20)
+TYPED_DOCUMENT_FLOORS = (3, 9, 19)
+"""Floors whose documents place hostile packs: a boss floor places none (D-CADENCE as amended by #1043)."""
+BOSS_DOCUMENT_FLOORS = (10, 20)
 ROTATIONS = (0, 1, 2)
-MEASURED_SHARE = {0: (412, 1161), 1: (330, 1161), 2: (274, 1161), 3: (224, 1161)}
+MEASURED_SHARE = {0: (369, 1035), 1: (297, 1035), 2: (247, 1035), 3: (198, 1035)}
 """Typed and total hostile spawns over ``SEEDS`` x ``FLOORS``, by answer strength (0 is no answer).
 
 Measured, and deterministic under the fixed seeds. Expected from the draw: two
 of the six archetypes are tabled, so 1/3 with no answer; a ``con`` answer
 tilts pikeman alone (weight ``1 + strength``), so 2/7 at strength 1 and 2/9 at
 strength 3. A layout or roster retune moves the counts: re-measure them, and
-the bound below is the invariant that must hold."""
+the bound below is the invariant that must hold. Re-measured under #1043, when
+the boss floors stopped placing hostile packs."""
 
 
 def _roster(floor: int, seed: int, *, answer: Answer | None = None) -> list[Spawn]:
@@ -104,7 +108,16 @@ class TestTheGeneratorSweep:
 
 class TestWholeDocuments:
     @pytest.mark.parametrize("rotation", ROTATIONS)
-    @pytest.mark.parametrize("floor", DOCUMENT_FLOORS)
+    @pytest.mark.parametrize("floor", BOSS_DOCUMENT_FLOORS)
+    def test_a_boss_floor_types_no_spawn(self, floor: int, rotation: int, source: RecordedPersonaSource) -> None:
+        dump = _build(floor, source, SEED, rotation, stat_blocks=True).model_dump(mode="json")
+
+        assert all(spawn["actor_kind"] != ActorKind.HOSTILE.value for spawn in dump["spawns"])
+        assert all(BLOW_TYPE_FIELD not in body for body in dump["spawns"])
+        assert BLOW_TYPE_FIELD not in dump["boss"]
+
+    @pytest.mark.parametrize("rotation", ROTATIONS)
+    @pytest.mark.parametrize("floor", TYPED_DOCUMENT_FLOORS)
     def test_only_a_hostile_spawn_is_typed(self, floor: int, rotation: int, source: RecordedPersonaSource) -> None:
         built = _build(floor, source, SEED, rotation, stat_blocks=True)
 
