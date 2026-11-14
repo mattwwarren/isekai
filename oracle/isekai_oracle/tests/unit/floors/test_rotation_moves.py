@@ -36,7 +36,7 @@ from isekai_oracle.contract.rotation import (
 )
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.run_record import PersonaKilled, VerbUsed
-from isekai_oracle.floors import rotation_moves
+from isekai_oracle.floors import curves, rotation_moves
 from isekai_oracle.floors.rotation_moves import (
     MOVE_BUDGET,
     NO_MOVES,
@@ -66,6 +66,9 @@ from isekai_oracle.tests.helpers.run_records import fold_facts, shaped
 
 LINEAGES = {4: frozenset({"Oreni"})}
 """What the valid fixtures' ``add_standing`` needs: Oreni killed on floor 4."""
+
+FULL = curves.PERSONAS_PER_DECADE_MAX
+"""A decade's whole kin budget: the headroom of an admitted decade that drew no base persona (RFC 0019 A1)."""
 
 SHAPED_FLOORS = frozenset({1, 2, 3})
 """What the valid fixtures' ``lean`` needs: the previous run shaped floors 1 to 3."""
@@ -407,54 +410,110 @@ class TestAFloorsView:
     def test_shifts_on_one_floor_sum_and_clamp(self) -> None:
         moves = _moves({**ROSTER, "shift": 0.2}, {**ROSTER, "shift": 0.2})
 
-        assert floor_moves(moves, 3) == FloorMoves(shift=ROSTER_SHIFT_LIMIT)
+        assert floor_moves(moves, 3, kin_headroom=FULL) == FloorMoves(shift=ROSTER_SHIFT_LIMIT)
 
     def test_a_negative_sum_clamps_at_the_lower_edge(self) -> None:
         moves = _moves({**ROSTER, "shift": -0.2}, {**ROSTER, "shift": -0.2})
 
-        assert floor_moves(moves, 3) == FloorMoves(shift=-ROSTER_SHIFT_LIMIT)
+        assert floor_moves(moves, 3, kin_headroom=FULL) == FloorMoves(shift=-ROSTER_SHIFT_LIMIT)
 
     def test_moves_for_another_floor_are_not_this_floors(self) -> None:
-        assert floor_moves(_moves(ROSTER, STANDING), 2) == NO_MOVES
+        assert floor_moves(_moves(ROSTER, STANDING), 2, kin_headroom=FULL) == NO_MOVES
 
     def test_lineages_are_normalised_and_kept_in_move_order(self) -> None:
         moves = _moves({**STANDING, "lineage": "  Oreni "}, {**STANDING, "lineage": "Old  Tam"})
 
-        assert floor_moves(moves, 4) == FloorMoves(lineages=("Oreni", "Old Tam"))
+        assert floor_moves(moves, 4, kin_headroom=FULL) == FloorMoves(lineages=("Oreni", "Old Tam"))
 
     def test_each_move_keeps_its_own_floor(self) -> None:
         moves = _moves(ROSTER, STANDING)
 
-        assert floor_moves(moves, 3) == FloorMoves(shift=0.1)
-        assert floor_moves(moves, 4) == FloorMoves(lineages=("Oreni",))
+        assert floor_moves(moves, 3, kin_headroom=FULL) == FloorMoves(shift=0.1)
+        assert floor_moves(moves, 4, kin_headroom=FULL) == FloorMoves(lineages=("Oreni",))
         assert isinstance(moves[0], RosterMix)
         assert isinstance(moves[1], AddStanding)
 
     def test_a_lean_gives_its_floor_an_ambient_and_a_resilience(self) -> None:
         moves = _moves(LEAN)
 
-        assert floor_moves(moves, 2) == FloorMoves(
+        assert floor_moves(moves, 2, kin_headroom=FULL) == FloorMoves(
             ambient=Ambient(damage_type=DamageType.HEAT, intensity=20), resilience=30
         )
 
     def test_a_resilience_only_lean_leaves_the_ambient_unset(self) -> None:
         moves = _moves({"op": "lean", "floor": 2, "resilience": 0})
 
-        assert floor_moves(moves, 2) == FloorMoves(resilience=0)
-        assert floor_moves(moves, 2) != NO_MOVES
+        assert floor_moves(moves, 2, kin_headroom=FULL) == FloorMoves(resilience=0)
+        assert floor_moves(moves, 2, kin_headroom=FULL) != NO_MOVES
 
     def test_a_floor_no_lean_names_is_no_moves(self) -> None:
-        assert floor_moves(_moves(LEAN), 3) == NO_MOVES
+        assert floor_moves(_moves(LEAN), 3, kin_headroom=FULL) == NO_MOVES
         assert FloorMoves() == NO_MOVES
 
     def test_a_lean_only_floor_is_not_no_moves(self) -> None:
-        assert floor_moves(_moves(_lean()), 2) != NO_MOVES
+        assert floor_moves(_moves(_lean()), 2, kin_headroom=FULL) != NO_MOVES
 
     def test_a_lean_and_a_roster_mix_on_one_floor_act_independently(self) -> None:
         moves = _moves(_lean(floor=3), ROSTER)
 
-        assert floor_moves(moves, 3) == FloorMoves(
+        assert floor_moves(moves, 3, kin_headroom=FULL) == FloorMoves(
             shift=0.1, ambient=Ambient(damage_type=DamageType.HEAT, intensity=20)
+        )
+
+
+def _kin(floor: int, lineage: str = "Oreni") -> dict[str, JsonValue]:
+    return {"op": "add_standing", "floor": floor, "lineage": lineage}
+
+
+class TestKinSpendsFromTheDecadeBudget:
+    """RFC 0019 A1: a decade's kin take only its remaining headroom, in stored order; the rest are dropped and counted."""
+
+    def test_with_one_left_the_first_stored_kin_keeps_its_lineage_and_the_second_is_dropped(self) -> None:
+        moves = _moves(_kin(3), _kin(7, "Old Tam"))
+
+        assert floor_moves(moves, 3, kin_headroom=1) == FloorMoves(lineages=("Oreni",))
+        assert floor_moves(moves, 7, kin_headroom=1) == FloorMoves(kin_dropped=1)
+
+    def test_with_none_left_every_kin_is_dropped(self) -> None:
+        moves = _moves(_kin(3), _kin(7, "Old Tam"))
+
+        assert floor_moves(moves, 3, kin_headroom=0) == FloorMoves(kin_dropped=1)
+        assert floor_moves(moves, 7, kin_headroom=0) == FloorMoves(kin_dropped=1)
+        assert floor_moves(moves, 3, kin_headroom=0) != NO_MOVES
+
+    def test_with_two_left_both_kin_are_kept(self) -> None:
+        moves = _moves(_kin(3), _kin(7, "Old Tam"))
+
+        assert floor_moves(moves, 3, kin_headroom=2) == FloorMoves(lineages=("Oreni",))
+        assert floor_moves(moves, 7, kin_headroom=2) == FloorMoves(lineages=("Old Tam",))
+
+    def test_another_decades_kin_do_not_spend_this_decades_headroom(self) -> None:
+        moves = _moves(_kin(13), _kin(3, "Old Tam"))
+
+        assert floor_moves(moves, 3, kin_headroom=1) == FloorMoves(lineages=("Old Tam",))
+        assert floor_moves(moves, 13, kin_headroom=1) == FloorMoves(lineages=("Oreni",))
+
+    def test_the_kept_kin_do_not_depend_on_which_floor_is_asked_first(self) -> None:
+        moves = _moves(_kin(3), _kin(7, "Old Tam"))
+
+        later_first = [floor_moves(moves, floor, kin_headroom=1) for floor in (7, 3)]
+        earlier_first = [floor_moves(moves, floor, kin_headroom=1) for floor in (3, 7)]
+
+        assert later_first == earlier_first[::-1]
+
+    def test_two_kin_on_one_floor_with_one_left_keep_the_first(self) -> None:
+        moves = _moves(_kin(3), _kin(3, "Old Tam"))
+
+        assert floor_moves(moves, 3, kin_headroom=1) == FloorMoves(lineages=("Oreni",), kin_dropped=1)
+
+    def test_a_shift_a_lean_and_the_answer_are_not_spent(self) -> None:
+        moves = _moves(ROSTER, _lean(floor=3), _kin(3), ANSWER)
+
+        assert floor_moves(moves, 3, kin_headroom=0) == FloorMoves(
+            shift=0.1,
+            ambient=Ambient(damage_type=DamageType.HEAT, intensity=20),
+            answer=Answer.model_validate(ANSWER),
+            kin_dropped=1,
         )
 
 
@@ -819,25 +878,25 @@ class TestAnswerIsNeverOffered:
 
         with_answer = _moves(ROSTER, STANDING, _lean(), ANSWER)
 
-        assert floor_moves(with_answer, floor) == dataclasses.replace(
-            floor_moves(without, floor), answer=Answer.model_validate(ANSWER)
+        assert floor_moves(with_answer, floor, kin_headroom=FULL) == dataclasses.replace(
+            floor_moves(without, floor, kin_headroom=FULL), answer=Answer.model_validate(ANSWER)
         )
 
     @pytest.mark.parametrize("floor", range(3))
     def test_an_answer_only_list_is_a_view_of_the_answer_alone(self, floor: int) -> None:
-        view = floor_moves(_moves(ANSWER), floor)
+        view = floor_moves(_moves(ANSWER), floor, kin_headroom=FULL)
 
         assert view == FloorMoves(answer=Answer.model_validate(ANSWER))
         assert view != NO_MOVES
 
     def test_a_list_with_no_answer_carries_none(self) -> None:
-        assert floor_moves(_moves(ROSTER), 0) == NO_MOVES
-        assert floor_moves(_moves(ROSTER), 3).answer is None
+        assert floor_moves(_moves(ROSTER), 0, kin_headroom=FULL) == NO_MOVES
+        assert floor_moves(_moves(ROSTER), 3, kin_headroom=FULL).answer is None
 
     def test_of_two_answers_the_first_wins(self) -> None:
         second = {**ANSWER, "verb": "block", "strength": 3}
 
-        view = floor_moves(_moves(ANSWER, second), 0)
+        view = floor_moves(_moves(ANSWER, second), 0, kin_headroom=FULL)
 
         assert view.answer == Answer.model_validate(ANSWER)
 
