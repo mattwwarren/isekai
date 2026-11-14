@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import os
 import time
 from collections.abc import Iterable, Sequence
 from functools import cache, partial
@@ -36,7 +37,7 @@ from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, OfferStatusS
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
-from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.core.logging import get_logging_context, get_org_id
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
 from isekai_oracle.invention import dominance, offer_progress, stack
@@ -76,6 +77,18 @@ terminal status from tasks of their own, so there is nothing to await -- only a
 row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
+
+_STACK_PRICING: dict[str, asyncio.Task[None]] = {}
+"""The post-ready stack pricing of each offer, keyed like ``_COLLECTING``."""
+
+_STACK_PRICING_ROLLOUT_ORGS = frozenset(
+    org_id.strip() for org_id in os.getenv("ISEKAI_STACK_PRICING_ROLLOUT_ORGS", "").split(",") if org_id.strip()
+)
+"""Explicit organization rollout allowlist; empty until operators enable shadow pricing deliberately.
+
+Adding an organization enables recording only; removing it is the rollback, and nullable rows can be
+recomputed by a normal repeat offer request before any broader rollout.
+"""
 
 _STACK_PRICING_DRAINING: set[str] = set()
 """Set for the shutdown drain. While it is set no collection starts (``_start_collection``)."""
@@ -137,7 +150,7 @@ class OfferStatusReport:
 
 
 async def drain_offers() -> None:
-    """Wait for every collection to finish, its stack pricing included. For tests that assert on one."""
+    """Wait for every collection, then every stack pricing it started, to finish."""
     while _COLLECTING:
         finished = [(offer_id, task) for offer_id, task in _COLLECTING.items() if task.done()]
         if finished:
@@ -146,27 +159,19 @@ async def drain_offers() -> None:
                 _collection_done(offer_id, task)
         if _COLLECTING:
             await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
+    await drain_stack_pricing()
 
 
 async def drain_stack_pricing() -> None:
-    """Shutdown drain for the offers, stack pricing included (RFC 0016 A1). The lifespan's bounded drain calls this.
-
-    Pricing runs inside each collection task, so draining collections drains pricing. The barrier is set
-    first, so no collection starts after the snapshot below. Every live collection is then cancelled and
-    awaited: cancellation is safe because unfinished jobs are redriven on the next boot, and a cancelled
-    pricing writes nothing after the cancel (its thread does no DB work, and its writes happen only in
-    coroutine code). So every write has finished before the engine is disposed. A cancelled pricing logs
-    ``offer_stack_lost`` from ``price_offer_stacks``.
-    """
+    """Wait for stack pricing only; collection tasks are deliberately left alone."""
     _STACK_PRICING_DRAINING.add("shutdown")
     try:
-        collections = tuple(_COLLECTING.items())
-        for _, task in collections:
-            task.cancel()
-        if collections:
-            await asyncio.gather(*(task for _, task in collections), return_exceptions=True)
-            for offer_id, task in collections:
-                _collection_done(offer_id, task)
+        while _STACK_PRICING:
+            finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
+            for offer_id, task in finished:
+                _stack_pricing_done(offer_id, task)
+            if _STACK_PRICING:
+                await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
     finally:
         _STACK_PRICING_DRAINING.discard("shutdown")
 
@@ -596,24 +601,26 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
     task.add_done_callback(partial(_collection_done, offer_id))
 
 
-async def _price_stacks(actor: str, level: int, rows: Sequence[InventionJob]) -> None:
-    """Price the offer's delivered candidates as an armed stack, inside the collection task (RFC 0016 A1).
-
-    Awaited as the last act of ``_collect``, after ``mark_offer_ready``, so the offer's ready-time is
-    unchanged by construction. The offer's collection stays in ``_COLLECTING`` until this returns, so a
-    repeat request or a shutdown drain sees it, and only one pricing per offer can run. ``rows`` is every
-    row ``_collect`` read. A target is an ``offered`` row not yet priced (``stack_code`` NULL), with a
-    real crossing (a seeded or redriven ``running`` row flipped to ``offered`` carries the column's ``{}``
-    default, which is skipped here so it logs nothing). A candidate demoted at the deadline is not a
-    target: it was not ``offered`` when read, and its columns stay NULL. The crossing itself is built
-    inside ``price_offer_stacks``'s per-candidate ``try``, so a malformed one is a logged failure. A
-    cancellation (shutdown) propagates after ``price_offer_stacks`` logs ``offer_stack_lost``.
-    """
+def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[InventionJob]) -> None:
+    """Start post-ready stack pricing without extending the collection task."""
+    if _STACK_PRICING_DRAINING or get_org_id() not in _STACK_PRICING_ROLLOUT_ORGS:
+        return
+    running = _STACK_PRICING.get(offer_id)
+    if running is not None and not running.done():
+        return
     targets = [job for job in rows if job.status is JobStatus.OFFERED and job.stack_code is None and job.crossing_json]
     if not targets:
         return
     sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
-    await stack.price_offer_stacks(actor, level, targets, sibling_skill_ids)
+    task = asyncio.create_task(stack.price_offer_stacks(actor, level, targets, sibling_skill_ids))
+    _STACK_PRICING[offer_id] = task
+    task.add_done_callback(partial(_stack_pricing_done, offer_id))
+
+
+def _stack_pricing_done(offer_id: str, task: asyncio.Task[None]) -> None:
+    """Forget a finished pricing task unless a newer one owns the offer entry."""
+    if _STACK_PRICING.get(offer_id) is task:
+        del _STACK_PRICING[offer_id]
 
 
 def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
@@ -790,7 +797,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
         exhausted=exhausted,
         entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
     )
-    await _price_stacks(actor, level, rows)
+    _start_stack_pricing(offer_id, actor, level, rows)
 
 
 async def _evolve_entries(offer_id: str, actor: str) -> list[str]:

@@ -208,7 +208,11 @@ class TestOrderingAndLatency:
         try:
             await _ask(session, actor, "offer:slow")
             await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-            task = offer_service._COLLECTING["offer:slow"]
+            await _wait_until(
+                lambda: "offer:slow" not in offer_service._COLLECTING and "offer:slow" in offer_service._STACK_PRICING,
+                THREAD_WAIT_S,
+            )
+            task = offer_service._STACK_PRICING["offer:slow"]
 
             (ready,) = _delivered(actor)
             assert ready.offer_id == "offer:slow"
@@ -223,6 +227,7 @@ class TestOrderingAndLatency:
 
         assert (await _only_job(session, actor)).stack_size == 1
         assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
 
     @pytest.mark.asyncio
     async def test_the_offer_is_marked_ready_before_the_stack_starts(
@@ -322,7 +327,7 @@ class TestOnlyOfferCandidatesArePriced:
 
         assert [ready.exhausted for ready in _delivered(actor)] == [True]
         assert started == []
-        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
 
     @pytest.mark.asyncio
     async def test_a_candidate_demoted_at_the_deadline_is_not_priced(
@@ -366,7 +371,7 @@ class TestOnlyOfferCandidatesArePriced:
         assert job.status is JobStatus.OFFERED
         assert _unpriced(job)
         assert spy.calls == []
-        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
         assert logged_events(records).isdisjoint({"offer_stack_failed", "offer_stack_priced", "offer_stack_lost"})
 
 
@@ -415,7 +420,7 @@ class TestIdempotence:
         assert "offer_stack_priced" not in logged_events(records)
 
     @pytest.mark.asyncio
-    async def test_a_repeat_request_while_pricing_starts_no_second_collection(
+    async def test_two_collections_of_one_offer_start_one_stack_task(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
@@ -425,18 +430,20 @@ class TestIdempotence:
         try:
             await _ask(session, actor, "offer:dup")
             await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-            first = offer_service._COLLECTING["offer:dup"]
+            first = offer_service._STACK_PRICING["offer:dup"]
+            await _wait_until(lambda: "offer:dup" not in offer_service._COLLECTING, THREAD_WAIT_S)
 
             await _ask(session, actor, "offer:dup")
 
-            assert offer_service._COLLECTING["offer:dup"] is first
+            await _wait_until(lambda: "offer:dup" not in offer_service._COLLECTING, THREAD_WAIT_S)
+            assert offer_service._STACK_PRICING["offer:dup"] is first
             assert len(spy.calls) == 1
         finally:
             spy.release.set()
         await offer_service.drain_offers()
 
         assert len(spy.calls) == 1
-        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
 
 
 class TestFailureIsolation:
@@ -628,7 +635,7 @@ class TestLostToShutdown:
             with capture_logs(stack.LOGGER, logging.INFO) as records:
                 await _ask(session, actor, "offer:lost")
                 await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-                task = offer_service._COLLECTING["offer:lost"]
+                task = offer_service._STACK_PRICING["offer:lost"]
 
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
@@ -643,27 +650,26 @@ class TestLostToShutdown:
         assert lost.__dict__["actor"] == actor
         assert lost.__dict__["job_ids"] == [str(job_id)]
         assert _unpriced(await _only_job(session, actor))
-        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
 
     @pytest.mark.asyncio
-    async def test_shutdown_drain_leaves_no_collection_running_and_writes_no_stack_after_it_returns(
+    async def test_shutdown_drain_leaves_collection_running_until_it_reaches_pricing(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Pricing runs inside its collection, so the shutdown drain must cancel and await the collection."""
+        """The pricing drain must not cancel a collection that has not reached its post-ready hook."""
         actor = actor_factory()
-        spy = _spy(monkeypatch, block=True)
-        await _seed_offered(session, actor, "offer:drain", DODGE_THEN_STRIKE, "skill:cand")
+        await _seed_candidate(session, actor, "offer:drain", DODGE_THEN_STRIKE, JobStatus.RUNNING)
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 3.0)
+        monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
 
-        try:
-            with capture_logs(stack.LOGGER, logging.WARNING) as records:
-                await _ask(session, actor, "offer:drain")
-                await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
+        await _ask(session, actor, "offer:drain")
+        await _wait_until(lambda: "offer:drain" in offer_service._COLLECTING, THREAD_WAIT_S)
+        collection = offer_service._COLLECTING["offer:drain"]
 
-                await offer_service.drain_stack_pricing()
+        await offer_service.drain_stack_pricing()
 
-                assert offer_service._COLLECTING == {}
-                assert _unpriced(await _only_job(session, actor))
-                assert len(logged_named(records, "offer_stack_lost")) == 1
-        finally:
-            spy.release.set()
-        assert _unpriced(await _only_job(session, actor))
+        assert not collection.cancelled()
+        assert not collection.done()
+        collection.cancel()
+        await asyncio.gather(collection, return_exceptions=True)
+        offer_service._COLLECTING.pop("offer:drain", None)
