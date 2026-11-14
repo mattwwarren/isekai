@@ -145,21 +145,15 @@ func test_a_wanderer_stands_at_arrival_on_a_floor_already_cleansed() -> void:
 func test_never_present_on_an_uncleansed_floor_over_many_seeds_and_transitions() -> void:
 	for run_seed in [1, 2, 3, 4, 5]:
 		var arena := _fresh_arena(run_seed)
-		for floor in [0, 1, HOME]:
-			_enter(arena, floor, true)
+		# Its own home stays uncleansed, so it has to step out of it (R1) to be
+		# seen at all, and every floor it walks into must be a cleansed one.
+		_enter(arena, 0, true)
+		_enter(arena, 1, true)
+		_enter(arena, HOME)
+		_assert_only_on_cleansed_floors(arena, run_seed)
 		for floor in [3, 4, 3, 2, 1, 0, 1, 2, 3, 2, 1, 2, 3, 4]:
 			arena.build_floor(_doc(floor))
-			if arena.actor_for_id(WANDERER_BODY) != null:
-				(
-					assert_bool(arena.floor_state.is_floor_cleansed(arena.floor_index))
-					. override_failure_message(
-						(
-							"a wanderer stood on uncleansed floor %d (seed %d)"
-							% [arena.floor_index, run_seed]
-						)
-					)
-					. is_true()
-				)
+			_assert_only_on_cleansed_floors(arena, run_seed)
 		_discard(arena)
 
 
@@ -518,6 +512,18 @@ func _arrives_by(arrival: String, room_id: String, path: Array) -> bool:
 			return true
 		_discard(arena)
 	return false
+
+
+func _assert_only_on_cleansed_floors(arena: Arena, run_seed: int) -> void:
+	if arena.actor_for_id(WANDERER_BODY) == null:
+		return
+	(
+		assert_bool(arena.floor_state.is_floor_cleansed(arena.floor_index))
+		. override_failure_message(
+			"a wanderer stood on uncleansed floor %d (seed %d)" % [arena.floor_index, run_seed]
+		)
+		. is_true()
+	)
 
 
 func _kill_wanderer(arena: Arena) -> void:
