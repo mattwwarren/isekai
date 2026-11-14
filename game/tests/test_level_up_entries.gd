@@ -193,8 +193,10 @@ func test_copy_is_verbatim_and_free_of_mechanics_words() -> void:
 	assert_str(LevelUpEntries.HEADING_FUSE).is_equal("Choose two skills to fuse")
 	assert_str(LevelUpEntries.LABEL_BACK).is_equal("Back")
 	assert_str(LevelUpEntries.PAIR_FORMAT).is_equal("%s + %s")
+	assert_str(LevelUpEntries.STATUS_FORGING).is_equal("The oracle is forging your new skill…")
 	var mechanics := RegEx.create_from_string(preload(MECHANICS_SOURCE).MECHANICS_WORDS)
 	for text: String in [
+		LevelUpEntries.STATUS_FORGING,
 		LevelUpEntries.LABEL_EVOLVE,
 		LevelUpEntries.LABEL_FUSE,
 		LevelUpEntries.HEADING_EVOLVE,

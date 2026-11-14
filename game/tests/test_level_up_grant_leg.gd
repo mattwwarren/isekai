@@ -271,3 +271,22 @@ func test_an_empty_offer_id_choice_is_refused() -> void:
 
 func _screen(player: PlayerActor) -> LevelUpScreen:
 	return player._level_up_screen()
+
+
+## An entry pick is bounded like an offer (the model call starts after the pick),
+## while a candidate pick keeps the 20 s bound.
+func test_entry_grant_deadline_outlives_the_model_timeout() -> void:
+	assert_int(RunLevelUp.ENTRY_GRANT_TIMEOUT_MS).is_greater(300_000)
+	assert_int(RunLevelUp.ENTRY_GRANT_TIMEOUT_MS).is_equal(RunLevelUp.OFFER_TTL_MS)
+	assert_int(RunLevelUp.ENTRY_GRANT_TIMEOUT_MS).is_greater(RunLevelUp.GRANT_TIMEOUT_MS)
+
+
+func test_grant_deadline_follows_the_pick_kind() -> void:
+	assert_int(RunLevelUp.grant_timeout_ms({})).is_equal(RunLevelUp.GRANT_TIMEOUT_MS)
+	assert_int(RunLevelUp.grant_timeout_ms({"entry": {}})).is_equal(RunLevelUp.GRANT_TIMEOUT_MS)
+	(
+		assert_int(
+			RunLevelUp.grant_timeout_ms({"entry": {"kind": "evolve", "ids": ["skill:tide-step"]}})
+		)
+		. is_equal(RunLevelUp.ENTRY_GRANT_TIMEOUT_MS)
+	)
