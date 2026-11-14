@@ -200,3 +200,42 @@ func test_a_seeded_strike_skill_fires_on_presses_and_the_unseeded_run_does_not()
 	for key: String in seeded_pace:
 		if int(seeded_pace[key]["presses"]) > 0:
 			assert_float(float(seeded_pace[key]["fires_per_press"])).is_greater(0.0)
+
+
+## The bot counts a press only for a `TURN_ACTIONS` verb (the engine's own test
+## for "this verb spends a turn"). The live run never emits a non-turn verb in a
+## fight, so the filter is pinned here on a bare bot: a fight is opened by hand,
+## a non-turn event and a turn event are emitted, and only the turn one counts.
+func test_the_bot_counts_only_turn_action_verbs_as_presses() -> void:
+	var player := TestSupport.make_player("player:press-filter")
+	add_child(auto_free(player))
+	var bot: FullRunBot = auto_free(FullRunBot.new())
+	bot.quit_on_finish = false
+	bot.actor = player
+	add_child(bot)
+	bot._pace.begin_fight(0)
+
+	EventSink.event_submitted.emit(
+		{
+			"actor": player.actor_id,
+			"verb": "examine",
+			"outcome": "success",
+			"target": null,
+			"skills_fired": [{}]
+		}
+	)
+	EventSink.event_submitted.emit(
+		{
+			"actor": player.actor_id,
+			"verb": "strike",
+			"outcome": "success",
+			"target": "e:1",
+			"skills_fired": [{}, {}]
+		}
+	)
+	bot._pace.end_fight(0.0, 0.0)
+
+	var floor_report: Dictionary = bot._pace.report()["0"]
+	assert_int(floor_report["presses"]).is_equal(1)
+	assert_int(floor_report["skills_fired"]).is_equal(2)
+	EventSink.clear()
