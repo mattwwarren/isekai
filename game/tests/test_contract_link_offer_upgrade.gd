@@ -144,9 +144,7 @@ func test_the_offer_candidate_restates_skill_and_the_kinds_match_the_schema() ->
 		{"$ref": "#/$defs/offer_candidate"}
 	)
 	var upgrade: Dictionary = schema["$defs"]["upgrade"]
-	assert_array(upgrade["properties"]["kind"]["enum"]).is_equal(
-		ContractOfferChecks.UPGRADE_KINDS
-	)
+	assert_array(upgrade["properties"]["kind"]["enum"]).is_equal(ContractOfferChecks.UPGRADE_KINDS)
 	assert_array(upgrade["required"]).is_equal(
 		[ContractOfferChecks.UPGRADE_KIND_FIELD, ContractOfferChecks.UPGRADE_PARENTS_FIELD]
 	)
