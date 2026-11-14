@@ -273,13 +273,16 @@ async def decay_layer(
     taken: dict[str, int] = {}
     for row, body_ordinal in result.all():
         before = row.points
+        before_life_spent = row.life_spent
+        before_life_ordinal = row.life_ordinal
         amount = decay_placed(before, proficiency_decay)
         row.points = before - amount
         row.life_spent = 0
         row.life_ordinal = 0
-        if amount == 0:
+        if amount == 0 and before_life_spent == 0 and before_life_ordinal == 0:
             continue
-        taken[row.attribute] = amount
+        if amount:
+            taken[row.attribute] = amount
         session.add(
             ActivityLog(
                 action=ActivityAction.UPDATE,
@@ -288,8 +291,16 @@ async def decay_layer(
                     "actor_ref": body_service.actor_ref(actor),
                     "attribute": row.attribute,
                     "body_ordinal": int(body_ordinal),
-                    "before": {"points": before},
-                    "after": {"points": row.points},
+                    "before": {
+                        "points": before,
+                        "life_spent": before_life_spent,
+                        "life_ordinal": before_life_ordinal,
+                    },
+                    "after": {
+                        "points": row.points,
+                        "life_spent": row.life_spent,
+                        "life_ordinal": row.life_ordinal,
+                    },
                     "amount_taken": amount,
                     "proficiency_decay": proficiency_decay,
                     "replay_key": death_replay_key,

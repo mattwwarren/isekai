@@ -153,7 +153,7 @@ class TestClampAndNoRefund:
         assert points_of(await placed_rows(session_maker, actor))["dex"] == 0
         [audit] = await decay_audit_rows(session_maker, actor)
         assert audit.details["amount_taken"] == 2
-        assert audit.details["after"] == {"points": 0}
+        assert audit.details["after"] == {"points": 0, "life_spent": 0, "life_ordinal": 0}
 
     async def test_decayed_points_are_never_refunded_to_the_unspent_balance(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
@@ -222,6 +222,13 @@ class TestRowsAndCounters:
 
         rows = await placed_rows(session_maker, actor)
         assert {(row.life_spent, row.life_ordinal) for row in rows} == {(0, 0)}
+        [audit] = await decay_audit_rows(session_maker, actor)
+        assert audit.details["before"] == {
+            "points": POINTS_PER_LEVEL_UP,
+            "life_spent": POINTS_PER_LEVEL_UP,
+            "life_ordinal": 1,
+        }
+        assert audit.details["after"] == {"points": 0, "life_spent": 0, "life_ordinal": 0}
         assert (await _place(session, actor, "dex", 1, 3)).status is PlacementStatus.APPLIED
 
     async def test_a_keep_nothing_death_decays_the_dying_body_and_leaves_the_next_bare(
@@ -284,8 +291,8 @@ class TestAudit:
         assert set(dex) == AUDIT_FIELDS
         assert dex["actor_ref"] == body_service.actor_ref(actor)
         assert dex["body_ordinal"] == 0
-        assert dex["before"] == {"points": PLACED_CEILING}
-        assert dex["after"] == {"points": PLACED_CEILING - 3}
+        assert dex["before"] == {"points": PLACED_CEILING, "life_spent": 0, "life_ordinal": 0}
+        assert dex["after"] == {"points": PLACED_CEILING - 3, "life_spent": 0, "life_ordinal": 0}
         assert dex["amount_taken"] == 3
         assert dex["proficiency_decay"] == amount
         assert dex["replay_key"] == "audited"
