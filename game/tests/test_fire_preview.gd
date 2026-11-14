@@ -9,6 +9,9 @@ extends GdUnitTestSuite
 const ACTOR := "player:preview"
 const A := "skill:pa"
 const B := "skill:pb"
+const RECORDED_LEDGER := "res://tests/fixtures/ledger_2026-11-12_run.json"
+const RECORDED_FIRST := "skill:e2983767-103c-4c7f-8110-bec82a55f28c"
+const RECORDED_SECOND := "skill:5019c1a1-a93f-4cb0-922b-725ad25f5038"
 
 var _arena: Arena
 var _player: PlayerActor
@@ -95,6 +98,34 @@ func test_preview_ids_equal_the_event_skills_fired_per_press_in_combat() -> void
 		var preview := FirePreview.read(_player)
 		var event := _player.verb_controller.resolve(verb, {})
 		assert_array(event[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD]).is_equal(preview["ids"])
+
+
+## The recorded ledger reaches the real authority path, independent of the
+## preview's shared selection helper: the first strike has no matching history,
+## the next one fires the first skill and stops at the second on a short pool.
+func test_recorded_ledger_preview_matches_authority_event_and_skill_spend() -> void:
+	assert_str(FullRunLedger.seed_from_file(_player.actor_id, RECORDED_LEDGER)).is_empty()
+	assert_bool(EffectSupport.prime_and_seed(_arena, _player, 21)).is_true()
+	assert_array(_arena.run_state.armed_hands[_player.actor_id]).has_size(6)
+	var enemy := _arena.actor_for_id("enemy:near") as EnemySquare
+
+	TestSupport.set_pools(_player, 100.0, 100.0)
+	var empty_preview := FirePreview.read(_player)
+	assert_array(empty_preview["ids"]).is_empty()
+	var empty_event := _player.verb_controller.resolve(VerbParams.STRIKE, {"target": enemy})
+	assert_array(empty_event[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD]).is_empty()
+
+	TestSupport.set_pools(_player, 100.0, 5.0)
+	var gated_preview := FirePreview.read(_player)
+	assert_array(gated_preview["ids"]).is_equal([RECORDED_FIRST])
+	assert_float(float(gated_preview["mana"])).is_equal_approx(4.0, 0.0001)
+	var mana_before := _player.mana_component.current
+	var gated_event := _player.verb_controller.resolve(VerbParams.STRIKE, {"target": enemy})
+	assert_array(gated_event[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD]).is_equal([RECORDED_FIRST])
+	assert_str(_player.last_skill_mana_gate_fail_id).is_equal(RECORDED_SECOND)
+	assert_float(mana_before - _player.mana_component.current).is_equal_approx(
+		float(gated_preview["mana"]), 0.0001
+	)
 
 
 ## The preview still reads its total outside a fight. Skill mana is charged only in combat
