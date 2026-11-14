@@ -286,10 +286,12 @@ class TestPassiveEvolutionUnchanged:
             actor, motif_id=ELDER_MOTIF, proficiency=JUST_BELOW, use_count=use_count_from_proficiency(JUST_BELOW)
         )
 
-        await link_service.ingest_events(session, _firing_last(_crossing_run(actor), skill.id))
+        skill_id = skill.id
+
+        await link_service.ingest_events(session, _firing_last(_crossing_run(actor), skill_id))
 
         jobs = await _jobs(session, actor)
-        assert [job.parent_skill_id for job in jobs] == [skill.id]
+        assert [job.parent_skill_id for job in jobs] == [skill_id]
         await session.refresh(skill)
         assert skill.evolved_at is not None
         assert [row.motif_id for row in await bank_rows(session, actor)] == [CROWD]

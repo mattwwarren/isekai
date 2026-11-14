@@ -2,13 +2,15 @@
 
 Two responsibilities, both of which exist because nothing else owns them.
 
-``ingest_events`` is the one place credit, motifs and invention run in
+``ingest_events`` is the one place credit, motifs and the crossing bank run in
 sequence. Each of the three already existed; none of them had a caller that ran
 all three, so the ordering was nowhere written down. It is written here: credit
 commits first because a crossing attributed to proficiency the database does
-not have yet is a crossing the invention prompt cannot rebuild, and the motif
-engine runs before invention because a crossing is what invention is enqueued
-*for*.
+not have yet is a crossing the offer cannot rebuild, the motif engine runs
+before the bank because a crossing is what the bank holds, and the bank runs
+last of all (RFC 0017 A1, D-ONEDOOR, proposal, not yet in ARCHITECTURE.md): a
+crossing banks a candidate and grants nothing, and nothing the bank adds can
+abort a step that ran before it.
 
 The delivery state below is in-memory and lives as long as the process, which
 matches the operator's scoping of ``seq`` to a sender's process lifetime. On a
@@ -63,9 +65,8 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.core.metrics import link_grant_reports_total, link_grants_undeliverable_total
 from isekai_oracle.domain import social
 from isekai_oracle.domain.rounding import round_half_away_from_zero
-from isekai_oracle.invention import admission, dominance
-from isekai_oracle.invention import service as invention_service
-from isekai_oracle.invention.admission import JobShedError
+from isekai_oracle.floors import curves, turn
+from isekai_oracle.invention import dominance
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.compiler import AnyMotif, CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
@@ -80,6 +81,7 @@ from isekai_oracle.motifs.tracker import MotifCrossing
 # mining_service.maybe_schedule and have this module see the replacement.
 from isekai_oracle.services import (
     credit_service,
+    crossing_bank_service,
     invention_gate,
     mining_service,
     run_service,
@@ -899,7 +901,7 @@ def _refuse(delivery: ActorDelivery, report: GrantReportPayload) -> str:
 
 
 async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[OwedGrant]:
-    """Credit, detect, enqueue, count skill pairs -- then report the grants this link has yet to dispatch.
+    """Credit, detect, count skill pairs, bank last -- then report the grants this link has yet to dispatch.
 
     The returned grants are the ones no frame has carried yet, so a caller can
     write each one straight out. Grants a frame already carried but no ack has
@@ -941,27 +943,12 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     # the teaching and skill-fire loops below reuse credited_events and are order-sensitive
     # themselves (credit_fires' dormancy multiplier and evolution-attribution rely on this
     # batch's original arrival order, not t_ticks order).
+    # The crossings are computed here, from the same fold, but banked last (below): the engine has
+    # already persisted and latched them, and nothing the bank does may abort the steps between.
     crossings = await _require_engine().ingest_batch(session, sorted(credited_events, key=lambda event: event.t_ticks))
-    # Two checks, in order. #869: only a player body and the boss call the model for a skill
-    # (``social.invention_withheld_kind``), so any other actor's crossing invents nothing. RFC 0013
-    # D-GRANT: a crossing on a motif its actor already holds a skill from grants nothing new. The
-    # filter sits here and not inside ``invention_service.enqueue`` because the level-up offer path
-    # shares that function and applies its own exclusion (``offer_service``).
-    to_invent, skipped = await _partition_held_crossings(session, crossings)
-    # #860: one call's crossings are one fan-out group, so the per-crossing cap
-    # bounds how many jobs one non-player actor queues from this batch. A shed
-    # crossing is already logged and audited by the producer, and is lost until
-    # its score decays; the rest of the batch still enqueues.
-    with admission.fan_out_group():
-        for crossing in to_invent:
-            try:
-                await invention_service.enqueue(session, crossing)
-            except JobShedError:
-                continue
-    # A fourth step on the same events, after the crossings rather than among
-    # them: a social break is not a motif crossing, it is a body giving in, and
-    # only the credited events are considered so a replayed frame cannot teach
-    # the same skill twice.
+    # A fourth step on the same events: a social break is not a motif crossing,
+    # it is a body giving in, and only the credited events are considered so a
+    # replayed frame cannot teach the same skill twice.
     for event in credited_events:
         await teaching_service.maybe_enqueue_teaching(session, event)
     # A fifth step, on the same credited events and for the same replay reason:
@@ -982,20 +969,28 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
     for actor in actors:
         _delivery_for(actor)
 
-    # A fifth step, on the windows rather than the events: mining asks what an
+    # A seventh step, on the windows rather than the events: mining asks what an
     # actor keeps doing, which is a question about the accumulated window the
     # engine already holds, not about this batch. Read from the engine rather
     # than re-queried, because the engine's copy is the one every crossing was
     # just judged against.
     await _offer_windows_to_the_miner(session, actors)
 
+    # Last, the crossing bank (RFC 0017 A1): every read and write that is new here runs after
+    # every step above has landed, and a failure propagates loudly with no try/except.
+    banking = await _bank_crossings(session, crossings, credited_events)
+
+    # Every crossing is exactly one of skipped, test floor or banked:
+    # crossings == crossings_skipped + crossings_test_floor + crossings_banked.
     LOGGER.info(
         "link_events_ingested",
         extra={
             **get_logging_context(),
             "events": len(events),
             "crossings": len(crossings),
-            "crossings_skipped": len(skipped),
+            "crossings_skipped": banking.skipped,
+            "crossings_test_floor": banking.test_floor,
+            "crossings_banked": banking.banked,
         },
     )
     return await undispatched_grants(session, actors)
@@ -1004,7 +999,13 @@ async def ingest_events(session: AsyncSession, events: Sequence[Event]) -> list[
 async def _partition_held_crossings(
     session: AsyncSession, crossings: Sequence[MotifCrossing]
 ) -> tuple[list[MotifCrossing], list[MotifCrossing]]:
-    """Split ``crossings`` into those to invent from and those skipped: refused actor, held motif, or dominant motif.
+    """Split ``crossings`` into those to bank and those skipped: refused actor, held motif, or dominant motif.
+
+    Why these checks: #869, only a player body and the boss may call the model for a skill
+    (``social.invention_withheld_kind``), so no other actor's crossing is a candidate; RFC 0013
+    D-GRANT, a crossing on a motif its actor already holds a skill from grants nothing new. The
+    filter lives here and not in the bank because the level-up offer applies its own exclusion
+    (``offer_service``). Since RFC 0017 A1 it runs at bank time, after every other ingest step.
 
     Two checks, gate first. The actor allowlist (#869, ``social.invention_withheld_kind``): only a
     player body and exactly the boss may call the model, so every other actor's crossing is
@@ -1019,9 +1020,11 @@ async def _partition_held_crossings(
     and logged as ``invention_motif_skipped_dominant``. A held motif is logged as held, never as
     suppressed, and is left out of the suppression read. Unlike a held crossing, a suppressed one
     loses something: the tracker has latched it, so it cannot fire again until its score decays,
-    the same loss as a shed crossing (see ``oracle/CLAUDE.md``).
+    the same loss as a shed crossing (see ``oracle/CLAUDE.md``). So a suppressed crossing also
+    writes one committed ``crossing_suppressed_dominant`` audit row (``dominance.record_suppressed``,
+    #931).
 
-    Order of ``to_invent`` is preserved; ``skipped`` lists refused crossings, then held and
+    Order of ``to_bank`` is preserved; ``skipped`` lists refused crossings, then held and
     suppressed ones in arrival order, and only its length is read. A skipped crossing is already
     latched and persisted by the engine, so it does not fire again until its score decays and re-arms.
     """
@@ -1046,7 +1049,7 @@ async def _partition_held_crossings(
     dominant = await dominance.suppressed_motifs(
         session, {c.motif_id for c in candidates if c.motif_id not in held[c.actor]}
     )
-    to_invent: list[MotifCrossing] = []
+    to_bank: list[MotifCrossing] = []
     for crossing in candidates:
         if crossing.motif_id in held[crossing.actor]:
             skipped.append(crossing)
@@ -1065,9 +1068,86 @@ async def _partition_held_crossings(
             dominance.log_skipped(
                 source=invention_gate.SOURCE_CROSSING, actor=crossing.actor, motif_id=crossing.motif_id
             )
+            await dominance.record_suppressed(
+                session,
+                actor=crossing.actor,
+                motif_id=crossing.motif_id,
+                score=crossing.score,
+                difficulty_tier=crossing.difficulty_tier,
+            )
         else:
-            to_invent.append(crossing)
-    return to_invent, skipped
+            to_bank.append(crossing)
+    return to_bank, skipped
+
+
+class _BankOutcome(NamedTuple):
+    """How one batch's crossings split: ``skipped + test_floor + banked`` is every crossing."""
+
+    skipped: int
+    test_floor: int
+    banked: int
+
+
+def _floor_maps(credited_events: Sequence[Event]) -> tuple[dict[str, int], dict[str, int]]:
+    """Each credited event's floor by id, and each subject's newest floor, filled in ``t_ticks`` order.
+
+    A subject is the event's actor and every observer (last write wins), so a
+    crossing an NPC made by watching resolves the same way an actor's does.
+    """
+    by_id: dict[str, int] = {}
+    newest: dict[str, int] = {}
+    for event in sorted(credited_events, key=lambda event: event.t_ticks):
+        by_id[event.id] = event.ctx.floor
+        for subject in (event.actor, *event.observers):
+            newest[subject] = event.ctx.floor
+    return by_id, newest
+
+
+def _crossing_floor(
+    crossing: MotifCrossing, events_by_id: Mapping[str, int], newest_floor_by_actor: Mapping[str, int]
+) -> int:
+    """The floor a crossing completed on: its last matched event's, else its subject's newest credited event's.
+
+    The last matched event can come from an earlier batch (the window spans
+    calls). The fallback always exists: a crossing arises only while the engine
+    folds one of this batch's credited events for that subject
+    (``motifs/engine.py``, ``_subjects``).
+    """
+    floor = events_by_id.get(crossing.event_ids[-1]) if crossing.event_ids else None
+    return floor if floor is not None else newest_floor_by_actor[crossing.actor]
+
+
+async def _bank_crossings(
+    session: AsyncSession, crossings: Sequence[MotifCrossing], credited_events: Sequence[Event]
+) -> _BankOutcome:
+    """Bank the batch's crossings (RFC 0017 A1); the last step of ``ingest_events``.
+
+    The test-floor filter runs first (D-TESTFLOOR, RFC 0017, proposal, not yet in
+    ARCHITECTURE.md), so a crossing on a boss or miniboss floor costs no held
+    read, no dominance read, no gate log and no audit row; a refused actor's
+    crossing there counts as ``test_floor``, not ``skipped``. Then the
+    partition, then one rotation read and the bank, only when something is
+    left to bank.
+    """
+    if not crossings:
+        return _BankOutcome(skipped=0, test_floor=0, banked=0)
+    by_id, newest = _floor_maps(credited_events)
+    floored = [
+        crossing_bank_service.FlooredCrossing(crossing, _crossing_floor(crossing, by_id, newest))
+        for crossing in crossings
+    ]
+    on_test_floors = [entry for entry in floored if curves.is_test_floor(entry.floor)]
+    crossing_bank_service.log_skipped_test_floor(on_test_floors)
+    ordinary = [entry for entry in floored if not curves.is_test_floor(entry.floor)]
+    to_bank, skipped = await _partition_held_crossings(session, [entry.crossing for entry in ordinary])
+    banked = 0
+    if to_bank:
+        # Keyed by value (``MotifCrossing`` is frozen): two equal crossings name the same events, so one floor.
+        floor_of = {entry.crossing: entry.floor for entry in ordinary}
+        entries = [crossing_bank_service.FlooredCrossing(crossing, floor_of[crossing]) for crossing in to_bank]
+        rotation = await turn.current_rotation(session, settings.world_id)
+        banked = await crossing_bank_service.bank_crossings(session, entries, rotation=rotation)
+    return _BankOutcome(skipped=len(skipped), test_floor=len(on_test_floors), banked=banked)
 
 
 async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> list[SkillFire]:

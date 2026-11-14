@@ -1,0 +1,98 @@
+"""Bank a motif crossing as a candidate instead of inventing from it (RFC 0017 A1).
+
+D-ONEDOOR and D-TESTFLOOR are RFC 0017 proposals, not yet in ARCHITECTURE.md.
+``link_service.ingest_events`` decides which crossings bank (the actor
+allowlist, the held and dominant skips, and the test-floor filter) and calls
+this module last, after every other ingest step. This module only writes the
+rows and owns the two log events, so the logging contract lives in one place.
+
+A bank failure is not caught here: a failed insert or commit propagates, and no
+``crossing_banked`` line is written for a row that did not land.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.models.crossing_bank import CrossingBank
+from isekai_oracle.motifs.tracker import MotifCrossing
+
+LOGGER = logging.getLogger(__name__)
+
+CROSSING_BANKED = "crossing_banked"
+"""INFO, once per banked row, after its commit."""
+CROSSING_BANK_SKIPPED_TEST_FLOOR = "crossing_bank_skipped_test_floor"
+"""INFO, once per batch that dropped at least one crossing on a boss or miniboss floor."""
+
+
+@dataclass(frozen=True, slots=True)
+class FlooredCrossing:
+    """A crossing and the floor it completed on, which ``MotifCrossing`` does not carry."""
+
+    crossing: MotifCrossing
+    floor: int
+
+
+async def bank_crossings(session: AsyncSession, entries: Sequence[FlooredCrossing], *, rotation: int) -> int:
+    """Write one ``crossing_bank`` row per entry in one commit, log each, and return how many.
+
+    Nothing is read, written or committed for no entries.
+    """
+    if not entries:
+        return 0
+    rows = [
+        CrossingBank(
+            actor=entry.crossing.actor,
+            motif_id=entry.crossing.motif_id,
+            score=entry.crossing.score,
+            difficulty_tier=entry.crossing.difficulty_tier,
+            floor=entry.floor,
+            rotation=rotation,
+            event_ids=list(entry.crossing.event_ids),
+        )
+        for entry in entries
+    ]
+    for row in rows:
+        session.add(row)
+    await session.commit()
+    for entry in entries:
+        LOGGER.info(
+            CROSSING_BANKED,
+            extra={
+                **get_logging_context(),
+                "actor": entry.crossing.actor,
+                "motif_id": entry.crossing.motif_id,
+                "score": entry.crossing.score,
+                "difficulty_tier": entry.crossing.difficulty_tier,
+                "floor": entry.floor,
+                "rotation": rotation,
+            },
+        )
+    return len(rows)
+
+
+def log_skipped_test_floor(entries: Sequence[FlooredCrossing]) -> None:
+    """One INFO line for every crossing a batch dropped on a test floor; nothing for none.
+
+    Per batch rather than per crossing, like ``invention_gate.log_withheld_once``
+    and ``dominance.log_skipped``'s callers: a test-floor drop includes refused
+    actors' crossings (the floor filter runs before the allowlist), and a crowded
+    miniboss floor could otherwise flood the log.
+    """
+    if not entries:
+        return
+    LOGGER.info(
+        CROSSING_BANK_SKIPPED_TEST_FLOOR,
+        extra={
+            **get_logging_context(),
+            "count": len(entries),
+            "floors": sorted({entry.floor for entry in entries}),
+            "actors": sorted({entry.crossing.actor for entry in entries}),
+            "motif_ids": sorted({entry.crossing.motif_id for entry in entries}),
+        },
+    )
