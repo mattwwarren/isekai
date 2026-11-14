@@ -90,6 +90,7 @@ const BUTTON_LABELS := {
 	"let_go": "let go",
 	ANSWER_ACTION: "answer",
 	TouchInfusion.ACTION: "infuse",
+	TouchHold.ACTION: "hold",
 	TouchArmedEntry.ACTION: TouchArmedEntry.LABEL,
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
@@ -282,6 +283,8 @@ func visible_button_actions() -> Array[String]:
 			actions.append(ANSWER_ACTION)
 		if player != null and not Infusion.held_types(player.actor_id).is_empty():
 			actions.append(TouchInfusion.ACTION)
+		if TouchHold.visible_for(player, actions.size()):
+			actions.append(TouchHold.ACTION)
 		return actions
 	return button_actions()
 
@@ -668,8 +671,8 @@ func _press_button(index: int, action: String) -> void:
 	if DOWNED_BUTTON_ACTIONS.has(action):
 		_submit_downed_action(action)
 		return
-	if action == ANSWER_ACTION or action == TouchInfusion.ACTION:
-		_press_answer_or_infuse(action)
+	if action == ANSWER_ACTION or action == TouchInfusion.ACTION or action == TouchHold.ACTION:
+		_press_answer_or_side(action)
 		return
 	if action == "social_menu" and _is_turn_based_combat():
 		_social_menu_open = not _social_menu_open
@@ -699,12 +702,15 @@ func _press_button(index: int, action: String) -> void:
 
 
 ## The answer button stands up the called-out ally; the infuse circle cycles the armed type
-## under the same turn guard as a turn action (so a press that cannot act cycles nothing).
-func _press_answer_or_infuse(action: String) -> void:
+## and the hold circle toggles the hold flag, both under the same turn guard as a turn
+## action (so a press that cannot act changes nothing).
+func _press_answer_or_side(action: String) -> void:
 	if action == ANSWER_ACTION:
 		_submit_answer_call_out()
 		return
-	if _can_choose_turn_action():
+	if action == TouchHold.ACTION:
+		_set_turn_feedback(TouchHold.press(_infusion, player, _can_choose_turn_action()))
+	elif _can_choose_turn_action():
 		_set_turn_feedback(TouchInfusion.cycle(_infusion, player))
 	queue_redraw()
 
@@ -958,6 +964,7 @@ func _draw_turn_status(font: Font) -> void:
 		status = "YOUR TURN  •  ANSWER THE TELL" if pending > 0 else "YOUR TURN  •  MOVE OR ACT"
 	if Time.get_ticks_msec() < _turn_feedback_until_ms:  # wall-clock: presentation
 		status += "  •  " + _turn_feedback
+	status += TouchHold.status_suffix(player, _infusion, _can_choose_turn_action())
 	var text_size := font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
 	var rect := Rect2(
 		Vector2(size.x * 0.5 - text_size.x * 0.5 - 16.0, _safe_insets.y + 18.0),
@@ -973,7 +980,7 @@ func _button_is_active(action: String) -> bool:
 		return true
 	if action in TOGGLE_ACTIONS:
 		return bool(_toggle_states[action])
-	return _button_touches.values().has(action)
+	return _button_touches.values().has(action) or TouchHold.lit(action, _infusion)
 
 
 func _draw_label(font: Font, center: Vector2, label: String) -> void:
