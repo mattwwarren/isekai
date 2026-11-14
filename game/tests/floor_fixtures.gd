@@ -330,6 +330,53 @@ static func wall_rects_by_group(floor_root: Node2D) -> Dictionary:
 	return by_group
 
 
+## Every `StaticBody2D` `RectangleShape2D` under `floor_root` as a world rect, on
+## whatever collision layer, each centred on the sum of the `Node2D` positions
+## from its body up to the root. Only the ones under `floor_root/<layer_name>`
+## when `layer_name` is given. Sibling of `wall_rects_by_group`, which reads the
+## room walls alone; this reads the shapes, never the builder's arithmetic.
+static func solid_rects(floor_root: Node2D, layer_name: String = "") -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	var start: Node = floor_root
+	if not layer_name.is_empty():
+		start = floor_root.get_node_or_null(layer_name)
+	if start != null:
+		_collect_solid(start, _offset_above(start, floor_root), rects)
+	return rects
+
+
+## What a body may stand on in a built floor: the room rects, the painted
+## corridor segment rects, and the elbow corner squares the builder leaves
+## unpainted. The truth comes from the painted fills and the room rects.
+static func walkable_rects(built: Dictionary) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for room_id: String in built["room_rects"]:
+		rects.append(built["room_rects"][room_id])
+	rects.append_array(_segment_rects((built["root"] as Node2D).get_node("Corridors")))
+	rects.append_array(
+		FloorBuilder.corner_pockets(built[FloorBuilder.PATHS_KEY], built["room_rects"])
+	)
+	return rects
+
+
+## Whether `box`, sampled at its corners, edge midpoints and centre, lies inside
+## the union of `rects`.
+static func box_in_area(box: Rect2, rects: Array[Rect2]) -> bool:
+	var half := box.size * 0.5
+	var center := box.get_center()
+	for dx: float in [-half.x, 0.0, half.x]:
+		for dy: float in [-half.y, 0.0, half.y]:
+			var point := center + Vector2(dx, dy)
+			var inside := false
+			for rect: Rect2 in rects:
+				if _holds(rect, point):
+					inside = true
+					break
+			if not inside:
+				return false
+	return true
+
+
 ## The node name `FloorBuilder._draw_walls` gives `room_id`'s `side` wall group,
 ## as the engine stores it (`:` is not a legal node-name character).
 static func wall_group_name(room_id: String, side: String) -> String:
@@ -662,6 +709,33 @@ static func _outside_strip(rect: Rect2, side: String) -> Rect2:
 			return Rect2(center.x - door * 0.5, rect.end.y + thickness, door, thickness)
 		_:
 			return Rect2(center.x - door * 0.5, rect.position.y - thickness * 2.0, door, thickness)
+
+
+static func _collect_solid(node: Node, offset: Vector2, into: Array[Rect2]) -> void:
+	var here := offset
+	if node is Node2D:
+		here += (node as Node2D).position
+	var body := node as StaticBody2D
+	if body != null:
+		for child: Node in body.get_children():
+			var shape := child as CollisionShape2D
+			if shape != null and shape.shape is RectangleShape2D:
+				var size := (shape.shape as RectangleShape2D).size
+				into.append(Rect2(here + shape.position - size * 0.5, size))
+		return
+	for child: Node in node.get_children():
+		_collect_solid(child, here, into)
+
+
+## The summed `Node2D` positions from `floor_root` down to, not including, `node`.
+static func _offset_above(node: Node, floor_root: Node) -> Vector2:
+	var offset := Vector2.ZERO
+	var current := node.get_parent()
+	while current != null and current != floor_root.get_parent():
+		if current is Node2D:
+			offset += (current as Node2D).position
+		current = current.get_parent()
+	return offset
 
 
 static func _segment_rects(corridors: Node) -> Array[Rect2]:

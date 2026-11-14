@@ -45,6 +45,13 @@ const ROOM_FILL_COLOR := Color(0.19, 0.2, 0.23, 1)
 const CORRIDOR_FILL_COLOR := Color(0.16, 0.17, 0.2, 1)
 const WALL_COLOR := Color(0.11, 0.11, 0.13, 1)
 
+## The layer node `build` adds under the floor root for the collision along the
+## sides of every corridor, a sibling of `Walls` so the room walls and the suites
+## that read them by name are untouched (#1038).
+const CORRIDOR_WALL_LAYER := "CorridorWalls"
+## How thick the flank beside a corridor is: one tile, as a room's wall is.
+const CORRIDOR_WALL_THICKNESS_PX := Arena.TILE_PX
+
 
 ## `{"root": Node2D, "room_centers": {id: Vector2}, "room_rects": {id: Rect2},
 ## "door_gaps": {corridor group name: [room id]},
@@ -108,6 +115,18 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 		DOOR_SIDES_KEY: door_sides,
 		PATHS_KEY: paths,
 	}
+
+
+## Phase 1 stub (#1038): the collision pieces flanking `segment`.
+static func corridor_flank_pieces(
+	_segment: Rect2, _walkable: Array[Rect2], _rooms: Array[Rect2], _thickness: float
+) -> Array[Rect2]:
+	return []
+
+
+## Phase 1 stub (#1038): the corner squares of the loop elbows in `paths`.
+static func corner_pockets(_paths: Dictionary, _rects: Dictionary) -> Array[Rect2]:
+	return []
 
 
 ## Node names cannot carry `:`, and every room id does. The plan's
