@@ -189,7 +189,9 @@ HP_PCT_REVISION = "d8a2f4c6b150"
 SKILL_PAIR_REVISION = "a3f7d1c8e502"
 """``skill_pair_count`` and ``invention_job.second_parent_skill_id`` (RFC 0015 A5), the crossing bank's parent."""
 CROSSING_BANK_REVISION = "c1b4a7e92d30"
-"""The head: the ``crossing_bank`` table (RFC 0017 A1)."""
+"""The ``crossing_bank`` table (RFC 0017 A1), the skill XP column's parent."""
+SKILL_XP_REVISION = "e4a9c2f81b36"
+"""The head: ``run.skill_xp``, each body's skill XP in its open run (RFC 0017 A2)."""
 CROSSING_BANK_TABLE = "crossing_bank"
 ACTOR_PROGRESS_REVISION = "aeae010093b6"
 """The actor-progress mana snapshot migration (``actor_progress.last_mana_pct``), the skill-pair head's parent."""
@@ -1180,7 +1182,43 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [CROSSING_BANK_REVISION]
+    assert alembic_runner.heads == [SKILL_XP_REVISION]
+
+
+def test_the_skill_xp_migration_adds_the_column_and_downgrade_drops_it(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """RFC 0017 A2: additive and metadata-only; an existing run reads as having earned nothing."""
+    try:
+        alembic_runner.migrate_up_to(CROSSING_BANK_REVISION)
+        with alembic_engine.begin() as connection:
+            connection.execute(
+                sa.text("INSERT INTO run (run_id, world) VALUES ('run-before-skill-xp', 'world-1')"),
+            )
+
+        alembic_runner.migrate_up_to(SKILL_XP_REVISION)
+
+        columns = {column["name"]: column for column in sa.inspect(alembic_engine).get_columns(RUN_TABLE)}
+        assert isinstance(columns["skill_xp"]["type"], JSONB)
+        assert columns["skill_xp"]["nullable"] is False
+        assert "{}" in str(columns["skill_xp"]["default"])
+        with alembic_engine.connect() as connection:
+            stored = connection.execute(
+                sa.text("SELECT skill_xp FROM run WHERE run_id = 'run-before-skill-xp'")
+            ).scalar_one()
+        assert stored == {}
+
+        alembic_runner.migrate_down_to(CROSSING_BANK_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        assert "skill_xp" not in {column["name"] for column in inspector.get_columns(RUN_TABLE)}
+        assert "record" in {column["name"] for column in inspector.get_columns(RUN_TABLE)}
+        assert CROSSING_BANK_TABLE in inspector.get_table_names()
+    finally:
+        with alembic_engine.begin() as connection:
+            connection.execute(sa.text("DELETE FROM run WHERE run_id = 'run-before-skill-xp'"))
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
 
 
 def test_the_crossing_bank_migration_adds_the_table_and_downgrade_drops_it(
