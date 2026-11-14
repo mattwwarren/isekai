@@ -63,7 +63,12 @@ from isekai_oracle.tests.integration.support.runs import (
     seed_run,
     touched_record,
 )
-from isekai_oracle.tests.integration.support.wheel import turn_and_commit, unique_world, world_record_row
+from isekai_oracle.tests.integration.support.wheel import (
+    commit_world_record,
+    turn_and_commit,
+    unique_world,
+    world_record_row,
+)
 
 WORLD = settings.world_id
 RUN = "run:wiped"
@@ -358,6 +363,34 @@ class TestNonAdmittingTurns:
 
         assert not [persona for persona in document.personas if persona.kind == "lost"]
         assert await turn.stored_lost(session, WORLD, 0, 0) is None
+
+    async def test_rotation_zero_never_reads_the_column(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """Even a descriptor tagged rotation 0 (no turn writes one) places no one on a rotation-zero floor."""
+        ghost = StoredLost(rotation=0, floor=0, name="Vess, who reached floor 0", facts=1)
+        await commit_world_record(session_maker, WORLD, rotation=0)
+        await session.execute(
+            update(WorldRecord).where(col(WorldRecord.world) == WORLD).values(lost=lost_module.dump_lost(ghost))
+        )
+        await session.commit()
+
+        assert await turn.stored_lost(session, WORLD, 0, 0) is None
+        document = await _generate(session, 0)
+        assert not [persona for persona in document.personas if persona.kind == "lost"]
+
+    async def test_a_descriptor_for_an_earlier_rotation_is_inert(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
+    ) -> None:
+        """A command turn after an admitting death leaves her tagged rotation 1; rotation 2 never places her."""
+        await die(session, RUN, record=fold_facts(rich_facts(FLOOR)), deepest_floor=FLOOR)
+        assert await turn_and_commit(session_maker, WORLD) == 2
+
+        stored = await _stored_lost(session_maker)
+        assert stored is not None
+        assert stored.rotation == 1
+        assert await turn.stored_lost(session, WORLD, 2, FLOOR) is None
+        assert await _lost_on(session) == []
 
 
 async def _assert_close_committed(session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]) -> None:
