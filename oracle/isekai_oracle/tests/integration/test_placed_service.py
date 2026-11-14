@@ -581,7 +581,8 @@ class TestPlacementAudit:
         async def fail_once() -> None:
             calls.append(1)
             if len(calls) == 1:
-                await session.flush()
+                # An execute autoflushes anything the service staged, so the fault lands with its writes pending.
+                await session.execute(text("SELECT 1"))
                 raise _InjectedCommitFaultError
             await real_commit()
 
