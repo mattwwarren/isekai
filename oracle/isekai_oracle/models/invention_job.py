@@ -89,6 +89,20 @@ class InventionJobBase(SQLModel):
     error: str | None = Field(default=None, nullable=True)
     balance_delta: float | None = Field(default=None, nullable=True)
     balance_code: str | None = Field(default=None, nullable=True)
+    stack_code: str | None = Field(default=None, nullable=True)
+    """The armed stack's verdict (RFC 0016 A1, proposal D-STACK, not yet in ARCHITECTURE.md): the
+    ``balance_code`` vocabulary (``balance_accepted``, ``balance_dominant``, ``balance_harmful``),
+    classified with the candidate's decay-class band. Recorded only, never gating. ``None`` on every
+    row that was never priced: a crossing grant, a straggler demoted at the offer deadline, a pricing
+    lost to shutdown or failed."""
+    stack_delta: float | None = Field(default=None, nullable=True)
+    """The stack's win rate minus the bare baseline's at the crossing's tier. It is not the
+    candidate's marginal contribution over the held-only stack."""
+    stack_size: int | None = Field(default=None, nullable=True)
+    """How many skills the simulated stack held, the candidate included: at most ``armed_cap(level)``."""
+    stack_unmodeled: bool | None = Field(default=None, nullable=True)
+    """True when any member of the stack carried an unmodeled condition, a shape or a rider, the
+    union over every member (the field names are in the ``offer_stack_priced`` event)."""
     skill_id: str | None = Field(default=None, nullable=True)
     teacher_persona_id: str | None = Field(default=None, nullable=True)
     """The persona whose broken will taught this skill (C4), or ``None`` for a job
