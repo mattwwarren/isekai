@@ -30,6 +30,8 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
+from uuid import UUID
 
 from sqlalchemy import update
 from sqlmodel import col
@@ -51,6 +53,13 @@ OFFER_STACK_PRICED = "offer_stack_priced"
 OFFER_STACK_LOST = "offer_stack_lost"
 
 _STACK_GATES: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
+
+
+@dataclass(slots=True)
+class _PriceContext:
+    held: Sequence[Skill]
+    siblings: frozenset[str]
+    unpriced: list[UUID]
 
 
 def _stack_gate() -> asyncio.Semaphore:
@@ -104,9 +113,9 @@ async def price_offer_stacks(
         held = await _held_skills(actor, level, jobs)
         if held is None:
             return
+        context = _PriceContext(held, sibling_skill_ids, unpriced)
         for job in jobs:
-            await _price_one(actor, level, job, held, sibling_skill_ids)
-            unpriced.remove(job.id)
+            await _price_one(actor, level, job, context)
     except asyncio.CancelledError:
         LOGGER.warning(
             OFFER_STACK_LOST,
@@ -144,7 +153,10 @@ async def _held_skills(actor: str, level: int, jobs: Sequence[InventionJob]) -> 
 
 
 async def _price_one(
-    actor: str, level: int, job: InventionJob, held: Sequence[Skill], siblings: frozenset[str]
+    actor: str,
+    level: int,
+    job: InventionJob,
+    context: _PriceContext,
 ) -> None:
     """Fight one candidate with its stack and record the verdict; log and give up on any failure."""
     try:
@@ -152,7 +164,7 @@ async def _price_one(
         candidate = Skill.model_validate((job.response_json or {})["skill"])
         parents = frozenset(skill_id for skill_id in (job.parent_skill_id, job.second_parent_skill_id) if skill_id)
         chosen = select_stack(
-            candidate, held, level=level, tier=crossing.difficulty_tier, exclude_ids=siblings | parents
+            candidate, context.held, level=level, tier=crossing.difficulty_tier, exclude_ids=context.siblings | parents
         )
         async with _stack_gate():
             worker = asyncio.create_task(asyncio.to_thread(check.check_stack, candidate, chosen, crossing))
@@ -164,7 +176,9 @@ async def _price_one(
                 with contextlib.suppress(Exception):
                     await asyncio.shield(worker)
                 raise
-        recorded = await _record(job, priced)
+        recorded, cancelled = await _record_cancel_safe(job, priced)
+        if recorded is not None:
+            context.unpriced.remove(job.id)
     except Exception:
         LOGGER.exception(
             OFFER_STACK_FAILED,
@@ -195,6 +209,23 @@ async def _price_one(
                 "balance_code": job.balance_code,
             },
         )
+    if cancelled:
+        raise asyncio.CancelledError
+
+
+async def _record_cancel_safe(job: InventionJob, priced: check.StackVerdict) -> tuple[bool | None, bool]:
+    """Finish the row write before reporting cancellation; return ``(recorded, cancelled)``."""
+    writer = asyncio.create_task(_record(job, priced))
+    try:
+        return await asyncio.shield(writer), False
+    except asyncio.CancelledError:
+        # The shield protects the transaction from the collection's cancellation.  Wait for
+        # the writer to settle so a later disposal cannot race a still-running database write.
+        try:
+            recorded = await asyncio.shield(writer)
+        except BaseException:
+            return None, True
+        return recorded, True
 
 
 async def _record(job: InventionJob, priced: check.StackVerdict) -> bool:
