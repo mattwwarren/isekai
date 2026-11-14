@@ -75,6 +75,21 @@ isekai_require_ci_skip_db_up() {
   fi
 }
 
+isekai_require_db_container_label() {
+  local label
+
+  if docker inspect "${DB_CONTAINER_NAME}" >/dev/null 2>&1; then
+    label="$(docker inspect --format "{{index .Config.Labels \"${DB_LABEL_KEY}\"}}" "${DB_CONTAINER_NAME}" 2>/dev/null)"
+    if [ "${label}" != "${DB_LABEL_VALUE}" ]; then
+      isekai_error "${DATABASE_URL:-<unset>} has no migration history, and container '${DB_CONTAINER_NAME}' is missing the '${DB_LABEL_KEY}=${DB_LABEL_VALUE}' label; refusing an unstamped database"
+      return 1
+    fi
+  elif [ "${SKIP_DB_UP:-0}" != "1" ]; then
+    isekai_error "${DATABASE_URL:-<unset>} has no migration history, and no container named '${DB_CONTAINER_NAME}' exists to prove db-up.sh created it; run db-up.sh or use the declared CI service-container path"
+    return 1
+  fi
+}
+
 # Only the loop's own databases may be dropped: `isekai_loop` or
 # `isekai_loop_<suffix>`. A drop has no undo except the rebuild this script does
 # itself, so the allowlist is the script-owned namespace, not a general project
@@ -109,18 +124,14 @@ isekai_require_resettable_database() {
 # calls this. The container's label is checked before the drop, because
 # `db-up.sh` reuses a same-named running container without checking its label.
 isekai_reset_database() {
-  local name="${1:-}" label
+  local name="${1:-}"
 
   isekai_require_resettable_database "${name}" || return 1
   if [ "${SKIP_DB_UP:-0}" = "1" ]; then
     isekai_error "refusing to reset '${name}' under SKIP_DB_UP=1: that database belongs to the CI service container"
     return 1
   fi
-  label="$(docker inspect --format "{{index .Config.Labels \"${DB_LABEL_KEY}\"}}" "${DB_CONTAINER_NAME}" 2>/dev/null)" || label=""
-  if [ "${label}" != "${DB_LABEL_VALUE}" ]; then
-    isekai_error "refusing to reset '${name}': container '${DB_CONTAINER_NAME}' is missing the '${DB_LABEL_KEY}=${DB_LABEL_VALUE}' label"
-    return 1
-  fi
+  isekai_require_db_container_label || return 1
   echo "loop: resetting database ${name} (dropped if present, then created empty)"
   if ! docker exec "${DB_CONTAINER_NAME}" dropdb -U "${DB_USER}" --if-exists "${name}"; then
     isekai_error "could not drop database '${name}': it is probably in use (another loop run or a psql session is attached); give a concurrent run its own LOOP_DB_NAME and ORACLE_PORT"
@@ -272,30 +283,10 @@ isekai_require_fresh_target() {
   fi
 
   # Name, host and port all matched -- but a container is only required to be
-  # *listening* there, not to be ours. If a container by this name actually
-  # exists, demand the label db-up.sh stamps on creation; anything else
-  # (including a same-named container someone else started) fails closed.
-  #
-  # No container by that name at all is *not* automatically CI's shape --
-  # that used to be assumed here, and it is exactly the coincidence-based
-  # bypass this label check exists to close (see the ticket's repro: point
-  # `DB_CONTAINER_NAME` at a name nothing answers to, and host+port+db-name
-  # alone waved a stranger's container through). CI's actual shape already has
-  # a name for itself: `loop-test.sh` sets `SKIP_DB_UP=1` precisely when the
-  # database is someone else's Postgres that `db-up.sh` never touched. So that
-  # is the one declared, documented opt-out permitted to skip the label --
-  # anything else with no container under this name is refused, not waved
-  # through.
-  if docker inspect "${DB_CONTAINER_NAME}" >/dev/null 2>&1; then
-    label="$(docker inspect --format "{{index .Config.Labels \"${DB_LABEL_KEY}\"}}" "${DB_CONTAINER_NAME}" 2>/dev/null)"
-    if [ "${label}" != "${DB_LABEL_VALUE}" ]; then
-      isekai_error "${url:-<unset>} has no migration history, and container '${DB_CONTAINER_NAME}' is missing the '${DB_LABEL_KEY}=${DB_LABEL_VALUE}' label; refusing an unstamped database"
-      return 1
-    fi
-  elif [ "${SKIP_DB_UP:-0}" != "1" ]; then
-    isekai_error "${url:-<unset>} has no migration history, and no container named '${DB_CONTAINER_NAME}' exists to prove db-up.sh created it; run db-up.sh or use the declared CI service-container path"
-    return 1
-  fi
+  # *listening* there, not to be ours. The shared helper demands the label
+  # db-up.sh stamps on creation, while preserving CI's declared no-container
+  # exception.
+  isekai_require_db_container_label || return 1
 }
 
 # Run, not sourced? Print the URL. (`BASH_SOURCE[0]` equals `$0` only when this

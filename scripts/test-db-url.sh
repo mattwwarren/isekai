@@ -25,7 +25,7 @@ docker() {
     inspect)
       case "$*" in
         *--format*) printf '%s' "${fake_label}" ;;
-        *) return 1 ;;
+        *) [ -n "${fake_label}" ] ;;
       esac
       ;;
     exec)
