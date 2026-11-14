@@ -799,6 +799,7 @@ func despawn_player(peer_id: int) -> void:
 		# emptied queue ends its own battle, same as any other queue exit (#305).
 		turn_controller._remove_from_queue(player)
 		run_state._forget_origin_for(player)
+		run_state._forget_armed_for(player)
 		run_level_up._forget_body(player.actor_id)
 		game_over._dying_players.erase(player)
 		OracleLink.remove_hosted_actor(player.actor_id)

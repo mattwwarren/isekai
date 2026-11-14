@@ -115,6 +115,9 @@ func spawn_player(peer_id: int) -> Actor:
 	# the deferred run snapshot is sent. That makes a joining client render the
 	# prompt from authoritative state rather than guessing from its launch mode.
 	arena.run_state._arm_origin_for(player)
+	# Its hand is formed here and only here (RFC 0016 B1): from what it carries
+	# into the run, so a body without one is never a spawned player.
+	arena.run_state._seed_armed_for(player)
 	# A peer can ask the server to spawn its body in the same frame the ENet
 	# connection reports ready. Defer the optional build snapshot until the peer
 	# has entered SceneMultiplayer's peer table; an RPC to that not-yet-known id
