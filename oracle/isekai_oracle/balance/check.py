@@ -252,16 +252,12 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
     baseline = fight.simulate(None, policy, tier=tier, seed=CHECK_SEED, n=n)
     with_skill = fight.simulate(sim_skill, policy, tier=tier, seed=CHECK_SEED, n=n)
 
-    delta = with_skill.win_rate - baseline.win_rate
-    verdict = BalanceVerdict(
-        code=classify(delta, skill.decay_class),
-        baseline_win_rate=baseline.win_rate,
-        skill_win_rate=with_skill.win_rate,
-        delta=delta,
-        band=BANDS[skill.decay_class],
-        policy=policy,
-        unmodeled=unmodeled,
-        unmodeled_fields=unmodeled_fields,
+    verdict = _build_verdict(
+        baseline,
+        with_skill,
+        skill.decay_class,
+        policy,
+        (unmodeled, unmodeled_fields),
     )
 
     if not verdict.accepted:
@@ -298,18 +294,35 @@ def check_stack(
         candidate.model_copy(update={"effects": effects}), policy, tier=tier, seed=CHECK_SEED, n=n
     )
 
-    delta = with_stack.win_rate - baseline.win_rate
-    verdict = BalanceVerdict(
-        code=classify(delta, candidate.decay_class),
-        baseline_win_rate=baseline.win_rate,
-        skill_win_rate=with_stack.win_rate,
-        delta=delta,
-        band=BANDS[candidate.decay_class],
-        policy=policy,
-        unmodeled=unmodeled,
-        unmodeled_fields=tuple(sorted(names)),
+    verdict = _build_verdict(
+        baseline,
+        with_stack,
+        candidate.decay_class,
+        policy,
+        (unmodeled, tuple(sorted(names))),
     )
     return StackVerdict(verdict=verdict, size=len(members))
+
+
+def _build_verdict(
+    baseline: fight.SimResult,
+    simulated: fight.SimResult,
+    decay_class: DecayClass,
+    policy: str,
+    unmodeled_metadata: tuple[bool, tuple[str, ...]],
+) -> BalanceVerdict:
+    unmodeled, unmodeled_fields = unmodeled_metadata
+    delta = simulated.win_rate - baseline.win_rate
+    return BalanceVerdict(
+        code=classify(delta, decay_class),
+        baseline_win_rate=baseline.win_rate,
+        skill_win_rate=simulated.win_rate,
+        delta=delta,
+        band=BANDS[decay_class],
+        policy=policy,
+        unmodeled=unmodeled,
+        unmodeled_fields=unmodeled_fields,
+    )
 
 
 def _measure(skill: Skill, tier: int) -> tuple[Skill, bool, tuple[str, ...]]:
