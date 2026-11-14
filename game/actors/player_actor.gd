@@ -801,24 +801,19 @@ func _poll_social() -> void:
 ## The old helper always used strike.range, which made the social verbs appear
 ## unusable anywhere beyond melee even though their table ranges are larger.
 func _aimed_target_path(verb := VerbParams.STRIKE) -> NodePath:
-	var spec := verb_controller.modified_spec(verb)
-	var reach := (
-		verb_controller.modified_spec(VerbParams.STRIKE).range if spec == null else spec.range
-	)
-	var nearest := nearest_peer_in_range(
-		reach, func(other: Actor) -> bool: return verb == VerbParams.STRIKE and other is PlayerActor
-	)
-	return NodePath() if nearest == null else nearest.get_path()
+	var target := aimed_target_for_verb(verb)
+	return NodePath() if target == null else target.get_path()
 
 
+## Strike aims hostile-first (StrikeAim, #1044); every other verb keeps the
+## nearest body inside its own range.
 func aimed_target_for_verb(verb: String) -> Actor:
+	if verb == VerbParams.STRIKE:
+		return StrikeAim.aimed(self)
 	var spec := verb_controller.modified_spec(verb)
 	if spec == null:
 		return null
-	return nearest_peer_in_range(
-		spec.range,
-		func(other: Actor) -> bool: return verb == VerbParams.STRIKE and other is PlayerActor
-	)
+	return nearest_peer_in_range(spec.range)
 
 
 func nearest_conversation_target() -> NPCSquare:
