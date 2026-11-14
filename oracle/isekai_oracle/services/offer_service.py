@@ -39,7 +39,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
-from isekai_oracle.invention import dominance, offer_progress, stack
+from isekai_oracle.invention import dominance, offer_progress
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
@@ -76,8 +76,6 @@ terminal status from tasks of their own, so there is nothing to await -- only a
 row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
-_STACK_PRICING: dict[str, asyncio.Task[None]] = {}
-_SHUTTING_DOWN: dict[asyncio.AbstractEventLoop, bool] = {}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,17 +133,8 @@ class OfferStatusReport:
     latency_ms: int | None
 
 
-async def drain_offers(*, shutdown: bool = False) -> None:
-    """Wait for every collection and its post-ready stack pricing to finish."""
-    if shutdown:
-        await drain_stack_pricing(shutdown=True)
-        return
-    await _drain_collections()
-    await drain_stack_pricing()
-
-
-async def _drain_collections() -> None:
-    """Wait for every registered offer collection to finish."""
+async def drain_offers() -> None:
+    """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
     while _COLLECTING:
         finished = [(offer_id, task) for offer_id, task in _COLLECTING.items() if task.done()]
         if finished:
@@ -154,11 +143,6 @@ async def _drain_collections() -> None:
                 _collection_done(offer_id, task)
         if _COLLECTING:
             await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
-
-
-def begin_shutdown() -> None:
-    """Stop new offer collections from registering while existing work drains."""
-    _SHUTTING_DOWN[asyncio.get_running_loop()] = True
 
 
 def _refuses_non_player(actor: str, offer_id: str) -> bool:
@@ -230,7 +214,7 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
             "candidates": len(job_ids),
         },
     )
-    _start_collection(offer_id, actor, job_ids, level)
+    _start_collection(offer_id, actor, job_ids)
 
 
 async def resolve_offer_choice(
@@ -569,19 +553,16 @@ async def _lock_offer(session: AsyncSession, offer_id: str) -> None:
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(offer_id))))
 
 
-def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int) -> None:
+def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     """Watch this offer's candidates, unless a collection for it is already running.
 
     The guard is what keeps a prefetch and the real request from racing two
-    deliveries of the same offer into the link. During shutdown, the lifespan
-    has closed this producer before draining the collections it already owns.
+    deliveries of the same offer into the link.
     """
-    if _SHUTTING_DOWN.get(asyncio.get_running_loop(), False):
-        return
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
         return
-    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), level))
+    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids)))
     _COLLECTING[offer_id] = task
     _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids))
     task.add_done_callback(partial(_collection_done, offer_id))
@@ -597,67 +578,6 @@ def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
     if _COLLECTING.get(offer_id) is task:
         del _COLLECTING[offer_id]
         _FLIGHTS.pop(offer_id, None)
-
-
-def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[InventionJob]) -> None:
-    """Price an offer's delivered candidates in a detached, per-offer task."""
-    running = _STACK_PRICING.get(offer_id)
-    if running is not None and not running.done():
-        return
-    sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
-    targets = [
-        job
-        for job in rows
-        if job.status is JobStatus.OFFERED
-        and job.stack_code is None
-        and bool(job.crossing_json)
-        and isinstance(job.response_json, dict)
-        and "skill" in job.response_json
-    ]
-    if not targets:
-        return
-    task = asyncio.create_task(stack.price_offer_stacks(actor, level, targets, sibling_skill_ids))
-    _STACK_PRICING[offer_id] = task
-    task.add_done_callback(partial(_stack_pricing_done, offer_id))
-
-
-def _stack_pricing_done(offer_id: str, task: asyncio.Task[None]) -> None:
-    """Forget a finished stack task unless a newer task owns the offer entry."""
-    if _STACK_PRICING.get(offer_id) is task:
-        del _STACK_PRICING[offer_id]
-
-
-async def drain_stack_pricing(*, shutdown: bool = False) -> None:
-    """Wait for every detached post-ready stack-pricing task to finish."""
-    loop = asyncio.get_running_loop()
-    if shutdown:
-        begin_shutdown()
-    try:
-        if shutdown:
-            await _cancel_collections()
-        while _STACK_PRICING:
-            finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
-            if finished:
-                await asyncio.gather(*(task for _, task in finished), return_exceptions=True)
-                for offer_id, task in finished:
-                    _stack_pricing_done(offer_id, task)
-            if _STACK_PRICING:
-                await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
-    finally:
-        if shutdown:
-            _SHUTTING_DOWN.pop(loop, None)
-
-
-async def _cancel_collections() -> None:
-    """Settle collections without making shutdown wait on their offer deadlines."""
-    collections = tuple(_COLLECTING.items())
-    for _, task in collections:
-        if not task.done():
-            task.cancel()
-    if collections:
-        await asyncio.gather(*(task for _, task in collections), return_exceptions=True)
-        for offer_id, task in collections:
-            _collection_done(offer_id, task)
 
 
 async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
@@ -690,7 +610,7 @@ async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
     return reports
 
 
-async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int) -> None:
+async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
     """Wait for the candidates to settle, then hand the link whatever validated.
 
     The wait is bounded by the offer deadline (``settings.oracle_offer_deadline_s``,
@@ -822,7 +742,6 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
         exhausted=exhausted,
         entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
     )
-    _start_stack_pricing(offer_id, actor, level, rows)
 
 
 async def _evolve_entries(offer_id: str, actor: str) -> list[str]:
