@@ -11,8 +11,13 @@ it the base grows by ``INFLATE_PERCENT`` of ``BASE_REQUIRED`` a floor and the
 jitter's half-width by one for every ``JITTER_FLOORS_PER_STEP`` floors. The jitter
 is a pure function of ``(seed, ordinal)`` through ``skill_xp_jitter_hash``; the
 floor only sets the band's width. The ordinal does not scale the cost, it varies
-the jitter. The "earned inflates too" half of D-SKILLXP is the earn side, which
-this module does not build.
+the jitter.
+
+``skill_xp_earned(floor)`` is the "earned inflates too" half of D-SKILLXP, the
+earn side (RFC 0017 A2): what one newly banked or stronger crossing on ``floor``
+earns, ``max(1, skill_xp_base(floor) // BASE_REQUIRED)``, so 1 through floor 14,
+2 from 15, 3 from 20. It is oracle-only, with no game twin and no golden
+vectors, because the game never earns.
 
 Unit assumption: a newly banked pattern is one skill XP and a typical run banks
 about one a floor, so a five XP offer opens near floor 5 and near floor 10.
@@ -21,9 +26,11 @@ Everything is integer arithmetic, so the golden vectors in
 ``contract/fixtures/skill_xp/`` are asserted for equality, with no tolerance, and
 no float RNG, ``random`` or ``hash()`` is used: the hash is portable to GDScript.
 
-This is a deliberate twin of ``game/run/skill_xp.gd`` (D-SPLIT). Both sides assert
-the vectors, and a retune edits the vectors and both twins in one change.
-Nothing consumes this function yet: RFC 0017 wires it in later (A2, B1, A4).
+``skill_xp_required`` is a deliberate twin of ``game/run/skill_xp.gd`` (D-SPLIT).
+Both sides assert the vectors, and a retune edits the vectors and both twins in
+one change. The oracle consumes it from A2 (``services/skill_xp_service.py``,
+the accrual's log and the refresh report); the game twin has no caller until B1,
+and A4 advances the ordinal.
 The word "slot" stays D-KEEP's.
 
 Pure, no I/O. Imported directly from this module, not re-exported.
@@ -110,3 +117,17 @@ def skill_xp_required(ordinal: int, deepest_floor: int, seed: int) -> int:
         message = f"skill_xp_required needs a seed in 0..{MAX_INPUT}, got {seed!r}"
         raise ValueError(message)
     return skill_xp_base(deepest_floor) + skill_xp_jitter(seed, ordinal, deepest_floor)
+
+
+def skill_xp_earned(floor: int) -> int:
+    """Return the skill XP one newly banked or stronger crossing on ``floor`` earns (RFC 0017 A2).
+
+    ``max(1, skill_xp_base(floor) // BASE_REQUIRED)``: one through floor 14, then
+    inflating with the curve's base. Raises ``ValueError`` for a floor outside
+    ``0..MAX_INPUT`` and for a ``bool``, exactly as ``skill_xp_required`` checks
+    its deepest floor; ``skill_xp_base`` alone would clamp a negative floor.
+    """
+    if isinstance(floor, bool) or not isinstance(floor, int) or not 0 <= floor <= MAX_INPUT:
+        message = f"skill_xp_earned needs a floor of at least 0 and at most {MAX_INPUT}, got {floor!r}"
+        raise ValueError(message)
+    return max(1, skill_xp_base(floor) // BASE_REQUIRED)

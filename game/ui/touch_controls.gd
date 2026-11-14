@@ -46,6 +46,7 @@ const BUTTON_ACTIONS := [
 	"warp_menu",
 	"crouch",
 	"sneak",
+	TouchArmedEntry.ACTION,
 ]
 const COMBAT_BUTTON_ACTIONS := [
 	"strike",
@@ -90,6 +91,7 @@ const BUTTON_LABELS := {
 	ANSWER_ACTION: "answer",
 	TouchInfusion.ACTION: "infuse",
 	TouchHold.ACTION: "hold",
+	TouchArmedEntry.ACTION: TouchArmedEntry.LABEL,
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
 ## The downed payer row's fixed labels; a skill entry is labelled by its name,
@@ -101,7 +103,7 @@ const DOWNED_SOURCE_LABELS := {
 const DOWNED_SOURCE_LABEL_CHARS := 10
 const STICK_ACTIONS := ["move_up", "move_down", "move_left", "move_right", "sprint"]
 const TOGGLE_ACTIONS := ["crouch", "sneak"]
-const LOCAL_MENU_ACTIONS := ["build_menu", "warp_menu"]
+const LOCAL_MENU_ACTIONS := ["build_menu", "warp_menu", TouchArmedEntry.ACTION]
 
 const STICK_BASE_COLOR := Color(0.12, 0.15, 0.2, 0.72)
 const STICK_RING_COLOR := Color(0.72, 0.78, 0.9, 0.9)
@@ -853,6 +855,8 @@ func _toggle_local_menu(action: String) -> void:
 		var warp := player.screens.warp_menu()
 		if warp != null:
 			warp.toggle()
+	elif action == TouchArmedEntry.ACTION:
+		TouchArmedEntry.toggle(player)
 
 
 func reset_inputs() -> void:
@@ -930,6 +934,7 @@ func _draw() -> void:
 		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 		_draw_label(font, button, _downed_source_label(entry))
 	TouchKeepLayout.draw(self, font, downed_keep_actions(), _keep, _safe_insets, _draw_label)
+	TouchDownedResult.draw(self, font, player, _safe_insets, _keep)
 
 
 func _draw_turn_move_pad(font: Font) -> void:
@@ -973,11 +978,9 @@ func _draw_turn_status(font: Font) -> void:
 func _button_is_active(action: String) -> bool:
 	if action == "social_menu" and _social_menu_open:
 		return true
-	if action == TouchHold.ACTION:
-		return _infusion.is_holding()
 	if action in TOGGLE_ACTIONS:
 		return bool(_toggle_states[action])
-	return _button_touches.values().has(action)
+	return _button_touches.values().has(action) or (action == TouchHold.ACTION and _infusion.is_holding())
 
 
 func _draw_label(font: Font, center: Vector2, label: String) -> void:

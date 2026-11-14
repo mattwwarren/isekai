@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.api import link_replay
 from isekai_oracle.api.link_capabilities import GameCapabilities
-from isekai_oracle.contract.link_growth import Slots
+from isekai_oracle.contract.common import Verb
+from isekai_oracle.contract.link_growth import Attributes, SkillXp, Slots, VerbModifier, Vitals
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.motifs.export import motif_document
@@ -28,6 +29,7 @@ from isekai_oracle.services import (
     offer_service,
     run_service,
     skill_service,
+    skill_xp_service,
     stream_service,
     taunt_service,
 )
@@ -62,7 +64,8 @@ class LinkConnection:
     latest hello (RFC 0012 proposal): every grant and offer it is sent passes
     through it, so a skill carrying a ``shape`` reaches only a game that
     declared ``shape_effect`` (``api/link_capabilities.py``), and a refresh's
-    ``skills`` (#784) only a game that declared ``skill_proficiency``.
+    ``skills`` (#784) only a game that declared ``skill_proficiency``, and a
+    refresh's ``skill_xp`` only a game that declared ``skill_xp``.
 
     The actors it hosts also scope grants (#849): a grant is dispatched only for
     a hosted actor, the ``hello`` resend covers only them, and an ack or a
@@ -408,29 +411,30 @@ class LinkConnection:
         from the hello snapshot and a drain that owes the actor a skills push;
         no other caller reads the skill rows. It is sent even with nothing
         else grown, unless this game did not declare ``skill_proficiency``.
+
+        A player's refresh also carries ``skill_xp`` (RFC 0017 A2), the body's
+        ``{earned, required}`` in its open run, read by
+        ``skill_xp_service.report`` and passed through ``filter_skill_xp``, so
+        only a game that declared ``skill_xp`` gets it. A growth refresh always
+        carries it when the body has an open run; with nothing else to send it
+        goes alone only when ``earned`` is above zero. Absent means no open run.
         """
-        vitals = await credit_service.get_vitals(session, actor)
-        verbs = await credit_service.get_verb_modifiers(session, actor)
-        attributes = await credit_service.get_attributes(session, actor)
-        slots = await _body_slots(session, actor)
-        rows = await self._skills_payload(session, actor) if skills and actor in self.hello_actors else []
-        grown = vitals is not None or verbs is not None or attributes is not None
-        if not grown and not _slots_worth_sending(slots, after_death=after_death) and not rows:
+        growth = _Growth(
+            vitals=await credit_service.get_vitals(session, actor),
+            verbs=await credit_service.get_verb_modifiers(session, actor),
+            attributes=await credit_service.get_attributes(session, actor),
+            slots=await _body_slots(session, actor),
+            skills=await self._skills_payload(session, actor) if skills and actor in self.hello_actors else [],
+            skill_xp=self.capabilities.filter_skill_xp(actor, await skill_xp_service.report(session, actor)),
+        )
+        grown = growth.vitals is not None or growth.verbs is not None or growth.attributes is not None
+        earned_xp = growth.skill_xp is not None and growth.skill_xp.earned > 0
+        alone = _slots_worth_sending(growth.slots, after_death=after_death) or bool(growth.skills) or earned_xp
+        if not grown and not alone:
             return
         if floor is None:
             floor = await credit_service.get_last_seen_floor(session, actor)
-        payload: dict[str, Any] = {"floor": floor, "actor": actor}
-        if vitals is not None:
-            payload["vitals"] = vitals.model_dump(mode="json")
-        if verbs is not None:
-            payload["verbs"] = {verb.value: modifier.model_dump(mode="json") for verb, modifier in verbs.items()}
-        if attributes is not None:
-            payload["attributes"] = attributes.model_dump(mode="json")
-        if slots is not None:
-            payload["slots"] = slots.model_dump(mode="json")
-        if rows:
-            payload["skills"] = rows
-        await self.send("refresh", payload)
+        await self.send("refresh", _growth_payload(floor, actor, growth))
 
     async def send_offers(self) -> None:
         """Hand over the finished level-up offers of the actors this socket hosts (#141).
@@ -503,6 +507,35 @@ class LinkConnection:
             LOGGER.warning(
                 "link_offer_status_skipped", exc_info=True, extra={**get_logging_context(), "world": self._world}
             )
+
+
+class _Growth(NamedTuple):
+    """What one body's growth refresh can carry, each ``None`` (or empty) when it carries none of it."""
+
+    vitals: Vitals | None
+    verbs: dict[Verb, VerbModifier] | None
+    attributes: Attributes | None
+    slots: Slots | None
+    skills: list[dict[str, Any]]
+    skill_xp: SkillXp | None
+
+
+def _growth_payload(floor: int, actor: str, growth: _Growth) -> dict[str, Any]:
+    """The refresh payload for ``growth``: every present part, and nothing absent sent as null."""
+    payload: dict[str, Any] = {"floor": floor, "actor": actor}
+    if growth.vitals is not None:
+        payload["vitals"] = growth.vitals.model_dump(mode="json")
+    if growth.verbs is not None:
+        payload["verbs"] = {verb.value: modifier.model_dump(mode="json") for verb, modifier in growth.verbs.items()}
+    if growth.attributes is not None:
+        payload["attributes"] = growth.attributes.model_dump(mode="json")
+    if growth.slots is not None:
+        payload["slots"] = growth.slots.model_dump(mode="json")
+    if growth.skills:
+        payload["skills"] = growth.skills
+    if growth.skill_xp is not None:
+        payload["skill_xp"] = growth.skill_xp.model_dump(mode="json")
+    return payload
 
 
 async def _body_slots(session: AsyncSession, actor: str) -> Slots | None:

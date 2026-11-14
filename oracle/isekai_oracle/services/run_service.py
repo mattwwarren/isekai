@@ -85,6 +85,12 @@ newest open run in the world, else nothing (``run_fold_skipped``). "Newest" is
 ``started_at`` descending with ``run_id`` as the tie-break (R10), so the run a
 fold lands in -- and so the rendered record -- never depends on row order.
 
+**Skill XP** (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md) is
+stored on the run row (``Run.skill_xp``) but not folded here: ``skill_xp_service``
+writes it, after the crossing bank's commit, through ``lock_open_run`` (the same
+lock ``_apply`` takes), and reads it through ``skill_xp_view``, a plain-column
+select that does not widen ``get_run``'s entity-reader rule.
+
 A frame that names no run -- ``meditate`` -- is placed by ``open_run_for_actor``,
 which is ``_route`` plus one refusal: a newer open run naming no bodies makes
 the actor's run ambiguous, and the caller keys on something else.
@@ -112,6 +118,7 @@ import logging
 from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import sqlalchemy as sa
 from sqlalchemy import select
@@ -403,8 +410,18 @@ async def fold_shaped(world: str, shaped: WorldShapedPayload, replay_key: str) -
         )
 
 
+class SkillXpView(NamedTuple):
+    """The two plain columns the skill XP report reads off one open run (RFC 0017 A2)."""
+
+    deepest_floor: int
+    skill_xp: object
+
+
 async def get_run(session: AsyncSession, world: str, run_id: str) -> Run | None:
-    """One run's row, or ``None``. The only reader of the table outside this module's own writes."""
+    """One run's row, or ``None``. The only entity reader of the table outside this module's own writes.
+
+    ``skill_xp_view`` is a second reader, of plain columns only, and does not widen this rule.
+    """
     result = await session.execute(select(Run).where(col(Run.world) == world, col(Run.run_id) == run_id))
     row: Run | None = result.scalar_one_or_none()
     return row
@@ -598,6 +615,44 @@ async def _route(session: AsyncSession, world: str, bodies: AbstractSet[str]) ->
     return rows[0][0] if rows else None
 
 
+async def lock_open_run(session: AsyncSession, world: str, run_id: str) -> Run | None:
+    """Lock ``run_id``'s row if it is still open, refreshed from the database, or ``None`` if it closed.
+
+    ``FOR UPDATE`` on ``run`` (``db/LOCK_ORDER.md``, rank 7), with
+    ``populate_existing`` because the link's session keeps instances across
+    commits (``expire_on_commit=False``), so a row it already holds would
+    otherwise be served stale. Does not commit: the caller holds the lock until
+    its own commit or rollback. ``_apply`` and ``skill_xp_service`` share it.
+    """
+    result = await session.execute(
+        select(Run)
+        .where(col(Run.world) == world, col(Run.run_id) == run_id, col(Run.ended_at).is_(None))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    row: Run | None = result.scalar_one_or_none()
+    return row
+
+
+async def skill_xp_view(session: AsyncSession, world: str, run_id: str) -> SkillXpView | None:
+    """``run_id``'s deepest floor and stored skill XP if it is open, else ``None`` (RFC 0017 A2).
+
+    A plain-column select with no lock and no entity, as ``body_service`` reads a
+    body, so a connection-long session never reads a stale row from its identity
+    map. It does not widen ``get_run``'s rule: it returns no ``Run``.
+    """
+    result = await session.execute(
+        select(col(Run.deepest_floor), col(Run.skill_xp)).where(
+            col(Run.world) == world, col(Run.run_id) == run_id, col(Run.ended_at).is_(None)
+        )
+    )
+    found = result.one_or_none()
+    if found is None:
+        return None
+    deepest_floor, skill_xp = found
+    return SkillXpView(deepest_floor=deepest_floor, skill_xp=skill_xp)
+
+
 async def _open_run_rows(session: AsyncSession, world: str) -> list[tuple[str, list[str]]]:
     """Open runs in routing order, with their body lists."""
     result = await session.execute(
@@ -618,13 +673,7 @@ async def _apply(
     released and nothing is folded. Otherwise the record and the claim commit
     together in one transaction.
     """
-    result = await session.execute(
-        select(Run)
-        .where(col(Run.world) == world, col(Run.run_id) == run_id, col(Run.ended_at).is_(None))
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    row: Run | None = result.scalar_one_or_none()
+    row = await lock_open_run(session, world, run_id)
     if row is None:
         return _Outcome.CLOSED
     if claim is not None:

@@ -40,6 +40,17 @@ const FUSED_NOTICE := "%s and %s fused into %s"
 const FIRE_LINE := "%s: %s"
 ## A row's effects text when the summary reads nothing.
 const NO_EFFECTS := "no readable effects"
+## The Armed screen's trigger line: the prefix, then one of the forms below.
+const TRIGGER_PREFIX := "Trigger: "
+const TRIGGER_THEN := " then "
+const TRIGGER_UNRESOLVED := "none it can match"
+const FREQUENCY_TRIGGER := "%s x%d"
+const CONTEXT_TRIGGER := "%s, under a condition"
+## The cost line on an Armed row, with the mana formatted as the effects line does.
+const COST_TEXT := "Costs %s mana"
+const NO_COST_TEXT := "No mana cost"
+## Floated when a newly arrived skill is not in a body's armed list (RFC 0016 B2).
+const UNARMED_NOTICE := "%s is held unarmed. Arm it on the Armed screen."
 
 
 ## The displayed percent: `roundi`, half away from zero, the #784 rule on both
@@ -75,6 +86,77 @@ static func rows_for(actor_id: String) -> Array[Dictionary]:
 			)
 		)
 	return rows
+
+
+## The skill's trigger in plain words, read off its motif document: sequence and
+## social join their steps with " then ", frequency reads "<verb> x<count>",
+## context reads "<verb>, under a condition". A motif id with no document is a
+## skill that never fires, and reads `TRIGGER_UNRESOLVED`.
+static func trigger_text(skill: Dictionary) -> String:
+	var doc := MotifCatalog.document_for(str(skill.get("trigger", "")))
+	if doc.is_empty():
+		return TRIGGER_PREFIX + TRIGGER_UNRESOLVED
+	var pattern: Dictionary = doc.get("pattern", {})
+	match str(doc.get("kind", "")):
+		"sequence", "social":
+			var verbs := PackedStringArray()
+			for step: Variant in pattern.get("steps", []) as Array:
+				verbs.append(str((step as Dictionary).get("verb", "")))
+			return TRIGGER_PREFIX + TRIGGER_THEN.join(verbs)
+		"frequency":
+			var count := int(pattern.get("count", 1))
+			return TRIGGER_PREFIX + FREQUENCY_TRIGGER % [str(pattern.get("verb", "")), count]
+		"context":
+			return TRIGGER_PREFIX + CONTEXT_TRIGGER % str(pattern.get("verb", ""))
+	return TRIGGER_PREFIX + TRIGGER_UNRESOLVED
+
+
+## The cost line: `COST_TEXT` with the mana as `EffectsSummary._number` formats
+## it, or `NO_COST_TEXT` when the skill costs nothing. Shares the formatter with
+## the effects line, so a fractional cost reads the same on both.
+static func cost_text(skill: Dictionary) -> String:
+	var mana := EffectInterpreter._mana_cost(skill)
+	return COST_TEXT % EffectsSummary._number(mana) if mana > 0.0 else NO_COST_TEXT
+
+
+## Every skill `actor_id` holds, as the Armed screen lists them: the armed ones
+## first, in `armed_ids` order and numbered from 1, then the unarmed in ledger
+## order with `order` 0. An armed id the body no longer holds is skipped. Each
+## row is `{id, name, percent_text, trigger_text, effects_text, cost_text, armed,
+## order}`; `effects_text` is the summary without the mana, which `cost_text` gives.
+static func armed_rows(actor_id: String, armed_ids: Array) -> Array[Dictionary]:
+	var held := SkillLedger.skills_for(actor_id)
+	var rows: Array[Dictionary] = []
+	for skill_id: Variant in armed_ids:
+		var skill := find_skill(held, str(skill_id))
+		if not skill.is_empty():
+			rows.append(_armed_row(skill, rows.size() + 1, true))
+	for skill: Dictionary in held:
+		if not armed_ids.has(str(skill["id"])):
+			rows.append(_armed_row(skill, 0, false))
+	return rows
+
+
+static func _armed_row(skill: Dictionary, order: int, armed: bool) -> Dictionary:
+	var effects: Variant = skill.get("effects", [])
+	var summary := EffectsSummary.summarize(effects as Array) if effects is Array else ""
+	return {
+		"id": str(skill["id"]),
+		"name": str(skill["name"]),
+		"percent_text": percent_text(skill),
+		"trigger_text": trigger_text(skill),
+		"effects_text": NO_EFFECTS if summary.is_empty() else summary,
+		"cost_text": cost_text(skill),
+		"armed": armed,
+		"order": order,
+	}
+
+
+## Whether `skill_id` is held unarmed: `armed_ids` is a body's armed list (never
+## null for a body with a hand) and it does not name the skill. A null list is a
+## body with no hand, which is never unarmed.
+static func held_unarmed(armed_ids: Variant, skill_id: String) -> bool:
+	return armed_ids is Array and not (armed_ids as Array).has(skill_id)
 
 
 ## What floats over a body when `skill` fires: `FIRE_LINE`, or the bare name when

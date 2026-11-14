@@ -245,6 +245,50 @@ func test_a_remote_origin_and_level_up_choice_naming_another_body_is_refused() -
 	assert_int(level_up.pending_for(server_remote.actor_id)).is_equal(1)
 
 
+func test_a_remote_armed_request_naming_the_hosts_body_is_refused() -> void:
+	var bodies := await _bodies(true)
+	if bodies.is_empty():
+		return
+	var server_host: PlayerActor = bodies["server_host"]
+	var server_remote: PlayerActor = bodies["server_remote"]
+	var client_remote: PlayerActor = bodies["client_remote"]
+	LedgerSupport.grant_skill(self, server_host.actor_id, "skill:armed", 0.0)
+	LedgerSupport.grant_skill(self, server_remote.actor_id, "skill:armed", 0.0)
+	await _net.pump_until(
+		func() -> bool:
+			return ArmedHand.is_armed(
+				_net.server_arena.run_state.armed_hands, server_host.actor_id, "skill:armed"
+			)
+	)
+	var host_before := ArmedHand.ids_for(
+		_net.server_arena.run_state.armed_hands, server_host.actor_id
+	)
+	var recorder := _record_armed_results(client_remote)
+	if recorder == null:
+		return
+	var client_run := _net.client_arena.run_armed
+	client_run._request_armed_hand.rpc_id(1, server_host.actor_id, [])
+	client_run._request_armed_hand.rpc_id(1, server_remote.actor_id, [])
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				(
+					ArmedHand
+					. ids_for(_net.server_arena.run_state.armed_hands, server_remote.actor_id)
+					. is_empty()
+				)
+				and recorder.replies >= 1
+			)
+	)
+	(
+		assert_array(
+			ArmedHand.ids_for(_net.server_arena.run_state.armed_hands, server_host.actor_id)
+		)
+		. is_equal(host_before)
+	)
+	assert_int(recorder.replies).is_equal(1)
+
+
 ## The authority answers any request that reaches `begin_conversation` with a
 ## result for the sender, so the forged request and the sentinel carry distinct
 ## request ids and the client's screen records every result it is handed.
@@ -365,6 +409,20 @@ func _record_conversation_results(client_remote: PlayerActor) -> RecordingScreen
 	return recorder
 
 
+func _record_armed_results(client_remote: PlayerActor) -> RecordingArmedScreen:
+	var original := client_remote.screens.armed_screen()
+	assert_object(original).is_not_null()
+	if original == null:
+		return null
+	var layer := original.get_parent()
+	original.name = "ArmedScreenOriginal"
+	var recorder := RecordingArmedScreen.new()
+	recorder.name = "ArmedScreen"
+	layer.add_child(recorder)
+	assert_object(client_remote.screens.armed_screen()).is_same(recorder)
+	return recorder
+
+
 class RecordingScreen:
 	extends ConversationScreen
 
@@ -380,3 +438,12 @@ class RecordingScreen:
 	) -> void:
 		received.append(request_id)
 		super.receive_result(request_id, persona_id, persona_name, response, history, reason)
+
+
+class RecordingArmedScreen:
+	extends ArmedScreen
+
+	var replies := 0
+
+	func resolve(_reason: String) -> void:
+		replies += 1
