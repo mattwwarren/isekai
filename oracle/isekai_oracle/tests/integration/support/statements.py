@@ -109,6 +109,18 @@ def count_actor_event_window_locks(engine: AsyncEngine) -> Generator[ForUpdateCo
     yield from _for_update_counter(engine, table="actor_event_window")
 
 
+@pytest.fixture
+def count_placed_attribute_locks(engine: AsyncEngine) -> Generator[ForUpdateCounter]:
+    """Table-scoped, for ``count_actor_event_window_locks``'s reason (RFC 0017 A3).
+
+    A placement also claims the unranked ledger and re-reads the open body
+    under ``FOR SHARE``, and a death also locks ``vital_credit`` and
+    ``skills``. "Six keys per placement" and "one bulk lock per death" are
+    claims about ``placed_attribute`` alone.
+    """
+    yield from _for_update_counter(engine, table="placed_attribute")
+
+
 def _update_statement_counter(engine: AsyncEngine, table: str) -> Generator[ForUpdateCounter]:
     """Same listener shape as ``_for_update_counter``, but for plain ``UPDATE`` statements.
 

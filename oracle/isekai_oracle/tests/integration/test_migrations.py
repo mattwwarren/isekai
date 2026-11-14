@@ -189,8 +189,17 @@ HP_PCT_REVISION = "d8a2f4c6b150"
 SKILL_PAIR_REVISION = "a3f7d1c8e502"
 """``skill_pair_count`` and ``invention_job.second_parent_skill_id`` (RFC 0015 A5), the crossing bank's parent."""
 CROSSING_BANK_REVISION = "c1b4a7e92d30"
-"""The head: the ``crossing_bank`` table (RFC 0017 A1)."""
+"""The ``crossing_bank`` table (RFC 0017 A1), the placed layer's parent."""
 CROSSING_BANK_TABLE = "crossing_bank"
+PLACED_ATTRIBUTE_REVISION = "d7a2f5c1e946"
+"""The head: the ``placed_attribute`` table (RFC 0017 A3)."""
+PLACED_ATTRIBUTE_TABLE = "placed_attribute"
+PLACED_ATTRIBUTE_CHECKS = {
+    "ck_placed_attribute_body_ordinal_non_negative",
+    "ck_placed_attribute_points_non_negative",
+    "ck_placed_attribute_life_spent_non_negative",
+    "ck_placed_attribute_life_ordinal_non_negative",
+}
 ACTOR_PROGRESS_REVISION = "aeae010093b6"
 """The actor-progress mana snapshot migration (``actor_progress.last_mana_pct``), the skill-pair head's parent."""
 
@@ -1180,7 +1189,41 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [CROSSING_BANK_REVISION]
+    assert alembic_runner.heads == [PLACED_ATTRIBUTE_REVISION]
+
+
+def test_the_placed_attribute_migration_adds_the_table_and_downgrade_drops_it(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """RFC 0017 A3: additive, no backfill; a composite natural key and four non-negative checks."""
+    try:
+        alembic_runner.migrate_up_to(PLACED_ATTRIBUTE_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        columns = {column["name"]: column for column in inspector.get_columns(PLACED_ATTRIBUTE_TABLE)}
+        assert set(columns) == {"actor", "body_ordinal", "attribute", "points", "life_spent", "life_ordinal"}
+        assert inspector.get_pk_constraint(PLACED_ATTRIBUTE_TABLE)["constrained_columns"] == [
+            "actor",
+            "body_ordinal",
+            "attribute",
+        ]
+        for name in columns:
+            assert columns[name]["nullable"] is False, name
+        for name in ("points", "life_spent", "life_ordinal"):
+            assert isinstance(columns[name]["type"], sa.Integer), name
+            assert str(columns[name]["default"]) == "0", name
+        checks = {str(check["name"]) for check in inspector.get_check_constraints(PLACED_ATTRIBUTE_TABLE)}
+        assert checks == PLACED_ATTRIBUTE_CHECKS
+        assert inspector.get_foreign_keys(PLACED_ATTRIBUTE_TABLE) == []
+
+        alembic_runner.migrate_down_to(CROSSING_BANK_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        assert PLACED_ATTRIBUTE_TABLE not in inspector.get_table_names()
+        assert CROSSING_BANK_TABLE in inspector.get_table_names()
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
 
 
 def test_the_crossing_bank_migration_adds_the_table_and_downgrade_drops_it(
