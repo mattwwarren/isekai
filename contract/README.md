@@ -795,7 +795,7 @@ never edited and an older oracle's floor documents are `extra="forbid"`.
 
 ## Retiring `respawn_after_ticks`, and a persona's `kind` (RFC 0019 S1)
 
-A floor's `respawn_after_ticks` is optional and never null: absent means the floor arms no left-floor timer. A reader that finds it still honours it until RFC 0019 B1 (#1097) removes the refill, and no consumer may require it. A persona may carry `kind`, `adventurer` or `lost`, optional and never null; absent means written before the field, and nothing reads it yet. A `lost` persona's record facts are its existing `rumors`.
+A floor's `respawn_after_ticks` is optional and never null: absent means the floor arms no left-floor timer. B1 (#1097) has removed the refill, so a reader reads and ignores a present value; no consumer may require it. A persona may carry `kind`, `adventurer` or `lost`, optional and never null; absent means written before the field, and nothing reads it yet. A `lost` persona's record facts are its existing `rumors`.
 
 Rolling deploy, reader-first. S1 stops no writer: the oracle (`floors/document.py`, the `floors/fill.py` stamp) and the game's offline mirror (`LocalFloorGenerator`, `game/floors/local/floor_*.json`) keep emitting `respawn_after_ticks`. The order is:
 

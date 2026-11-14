@@ -82,8 +82,8 @@ static func _validate_floor(
 	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
 	# and `name` are optional and never null (RFC 0010), and so are `ambient`,
 	# `resilience` (RFC 0012 proposal) and `pool_on_defeat` (RFC 0015 S2).
-	# `respawn_after_ticks` is optional and never null (RFC 0019 S1): absent means
-	# the floor arms no left-floor timer.
+	# `respawn_after_ticks` is optional and never null (RFC 0019 S1). A present value
+	# is read, validated and ignored: B1 (#1097) removed the refill (RFC 0019 D-CLEANSE).
 	var optional := [
 		"boss",
 		"events",

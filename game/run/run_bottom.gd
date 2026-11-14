@@ -45,7 +45,7 @@ var auto_answer := false
 
 ## Floor ten's clear asks every live body that has no answer yet, at most once
 ## each. Called by `Arena._on_floor_clear` before its once-per-floor reward
-## returns early, so a refilled floor ten re-clears through here too — and asks
+## returns early, so a re-entered cleansed floor ten re-clears through here too — and asks
 ## nobody, since every body standing on it already has an entry.
 func on_floor_clear(floor: int, floor_doc: Dictionary) -> void:
 	var arena := _arena()
