@@ -56,7 +56,7 @@ from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalKind
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import credit_service, ingested_event_service
 from isekai_oracle.services.credit_service import get_verb_proficiencies, ingest
 from isekai_oracle.skills import clamps
 from isekai_oracle.tests.helpers import StatementGate, capture_logs, logged_events, make_ctx, make_event
@@ -597,10 +597,10 @@ class TestIngestLedgerClaimOrdering:
         gate = StatementGate(engine)
         async with session_maker() as session_1, session_maker() as session_2:
             fired = gate.event_for(await session_2.connection(), statement_contains=LEDGER_STATEMENT_MARKER)
-            claim_events = credit_service._claim_events
+            claim_events = ingested_event_service.claim_events
             monkeypatch.setattr(
-                credit_service,
-                "_claim_events",
+                ingested_event_service,
+                "claim_events",
                 gate.wrap(claim_events, pause_session=session_1, until=fired),
             )
             try:
@@ -1135,7 +1135,7 @@ class TestIngestVitalIdempotency:
     async def test_a_replayed_event_credits_vitals_exactly_once(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
-        """Vitals ride the same ``_claim_events`` ledger verb proficiency does."""
+        """Vitals ride the same ``ingested_event_service.claim_events`` ledger verb proficiency does."""
         actor = actor_factory()
         first = make_event(actor=actor, t_ticks=1000, ctx=make_ctx(hp_pct=100.0, floor=0))
         second = make_event(actor=actor, t_ticks=2000, ctx=make_ctx(hp_pct=60.0, floor=0))
@@ -1741,7 +1741,7 @@ class TestDecayAuditIsExplicit:
         await session.commit()
         key = f"replay:{actor}:death"
 
-        await credit_service._claim_events(session, {key})
+        await ingested_event_service.claim_events(session, {key})
         await credit_service.decay_vitals_by(session, actor, 15.0, death_replay_key=key)
         await session.commit()
 

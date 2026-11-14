@@ -1,0 +1,12 @@
+{
+  "_reason": "the placement frame's epoch is an explicit null; omission is the only way to say the game sent none, the way every other optional on this link is absent rather than null (#104)",
+  "type": "placement",
+  "seq": 195,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 3,
+    "level_up_ordinal": 2,
+    "epoch": null
+  }
+}

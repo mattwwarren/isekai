@@ -43,7 +43,13 @@ from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.body import Body
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.vital_credit import VitalKind
-from isekai_oracle.services import body_service, credit_service, run_service, skill_service, teaching_service
+from isekai_oracle.services import (
+    body_service,
+    ingested_event_service,
+    run_service,
+    skill_service,
+    teaching_service,
+)
 from isekai_oracle.services.body_service import BodyEnded, BodyState
 from isekai_oracle.tests.helpers.db_barriers import StatementGate
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
@@ -623,7 +629,7 @@ class TestACommitPersistsWhatTheCallerLeftPending:
     ) -> None:
         """R9, generic: why ``current_body`` warns that it may commit, and why A2 calls it first."""
         pending = f"pending:{actor_factory()}"
-        await credit_service._claim_events(session, {pending})
+        await ingested_event_service.claim_events(session, {pending})
 
         await body_service.current_body(session, actor_factory())
 
@@ -911,7 +917,7 @@ class TestPeek:
     ) -> None:
         """The R9 pin, contrasted: the same pending row survives a peek and is committed by a lazy insert."""
         pending = f"pending:{actor_factory()}"
-        await credit_service._claim_events(session, {pending})
+        await ingested_event_service.claim_events(session, {pending})
 
         await body_service.peek_body(session, actor_factory())
         assert await committed_claim(session_maker, pending) is False
@@ -958,7 +964,7 @@ class TestTheStaleOrdinalRace:
         killer = actor_factory()
         await floor_with_bravest(session, WORLD)
         await body_service.current_body(session, killer)
-        real_claim = credit_service._claim_events
+        real_claim = ingested_event_service.claim_events
         ended: list[BodyEnded] = []
 
         async def end_the_body_then_claim(own: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
@@ -966,7 +972,7 @@ class TestTheStaleOrdinalRace:
                 ended.append(await _end_and_commit(session_maker, killer))
             return await real_claim(own, event_ids)
 
-        monkeypatch.setattr(credit_service, "_claim_events", end_the_body_then_claim)
+        monkeypatch.setattr(ingested_event_service, "claim_events", end_the_body_then_claim)
 
         assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer)) is not None
 

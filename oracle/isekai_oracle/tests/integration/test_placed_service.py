@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -37,7 +38,13 @@ from isekai_oracle.services.placed_service import PlacementStatus
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, logged_named, logged_text
 from isekai_oracle.tests.integration.support.bodies import ENDED, body_row_is_locked, body_rows, seed_body
 from isekai_oracle.tests.integration.support.credit import committed_claim
-from isekai_oracle.tests.integration.support.placed import LayerSeed, placed_rows, points_of, seed_layer
+from isekai_oracle.tests.integration.support.placed import (
+    LayerSeed,
+    placed_rows,
+    placement_audit_rows,
+    points_of,
+    seed_layer,
+)
 from isekai_oracle.tests.integration.support.statements import ForUpdateCounter, _capture_statements
 
 WORLD = settings.world_id
@@ -54,17 +61,32 @@ APPLIED_FIELDS = {
     "placed_now",
     "unspent_after",
 }
+PLACEMENT_AUDIT_FIELDS = {
+    "actor_ref",
+    "attribute",
+    "points",
+    "level_up_ordinal",
+    "body_ordinal",
+    "before",
+    "after",
+    "replay_key",
+    "timestamp",
+    "reason",
+}
+PLACED_TABLE = "placed_attribute"
+SORTED_ATTRIBUTE_ORDER = ["cha", "con", "dex", "lck", "str", "wis"]
 REPLAYED_FIELDS = {"actor_ref", "attribute", "points", "level_up_ordinal", "body_ordinal", "replay_key"}
 
 ActorFactory = Callable[[], str]
 
 
 def _placement(
-    actor: str, attribute: str = "dex", points: int = POINTS_PER_LEVEL_UP, ordinal: int = 1
+    actor: str, attribute: str = "dex", points: int = POINTS_PER_LEVEL_UP, ordinal: int = 1, epoch: str | None = None
 ) -> PlacementPayload:
-    return PlacementPayload.model_validate(
-        {"actor": actor, "attribute": attribute, "points": points, "level_up_ordinal": ordinal}
-    )
+    fields: dict[str, object] = {"actor": actor, "attribute": attribute, "points": points, "level_up_ordinal": ordinal}
+    if epoch is not None:
+        fields["epoch"] = epoch
+    return PlacementPayload.model_validate(fields)
 
 
 async def _place(session: AsyncSession, payload: PlacementPayload, seq: int = 1) -> placed_service.PlacementOutcome:
@@ -253,6 +275,7 @@ class TestRefusals:
         assert refused.__dict__["points"] == case.frame[1]
         assert points_of(await placed_rows(session_maker, actor)) == before
         assert await committed_claim(session_maker, placed_service.placement_replay_key(WORLD, payload, 5)) is False
+        assert await placement_audit_rows(session_maker, actor) == []
 
         corrected = payload.model_copy(update={"points": case.corrected_points})
         assert (await _place(session, corrected, seq=5)).status is PlacementStatus.APPLIED
@@ -295,6 +318,7 @@ class TestRefusals:
         assert refused.__dict__["body_ordinal"] is None
         assert await placed_rows(session_maker, npc) == []
         assert await committed_claim(session_maker, placed_service.placement_replay_key(WORLD, payload, 1)) is False
+        assert await placement_audit_rows(session_maker, npc) == []
 
 
 class TestReplay:
@@ -317,6 +341,7 @@ class TestReplay:
         assert logged_text(replayed, "actor_ref") == body_service.actor_ref(actor)
         assert "actor" not in replayed.__dict__
         assert logged_named(records, placed_service.PLACEMENT_APPLIED) == []
+        assert len(await placement_audit_rows(session_maker, actor)) == 1
 
     async def test_two_frames_with_different_seq_both_apply(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
@@ -346,29 +371,106 @@ class TestHeadroomAfterDecay:
         assert (await _place(session, _placement(actor, "dex", 1, 1), seq=2)).status is PlacementStatus.APPLIED
 
 
+def _placed_statements(statements: list[str]) -> list[str]:
+    return [statement for statement in statements if PLACED_TABLE in statement]
+
+
+def _assert_refused_after_the_lock(statements: list[str]) -> None:
+    """Refused after rank 2a: the insert and the one lock, and no ``UPDATE`` (the row was never dirtied)."""
+    placed = _placed_statements(statements)
+    assert len(placed) == 2
+    assert placed[0].startswith("INSERT INTO placed_attribute")
+    assert "FOR UPDATE" in placed[1]
+    assert sum(1 for statement in placed if "FOR UPDATE" in statement) == 1
+
+
 class TestLockShape:
-    async def test_an_accepted_placement_locks_six_rows(
-        self, session: AsyncSession, actor_factory: ActorFactory, count_placed_attribute_locks: ForUpdateCounter
-    ) -> None:
-        await _place(session, _placement(actor_factory()))
-        assert count_placed_attribute_locks.count == 6
+    """One bulk insert and one locking select, where ``lock_or_create_rows`` issued twelve (comment R7)."""
 
-    async def test_a_refused_placement_locks_six_rows(
-        self, session: AsyncSession, actor_factory: ActorFactory, count_placed_attribute_locks: ForUpdateCounter
+    async def test_an_accepted_placement_locks_once_and_issues_three_placed_statements(
+        self,
+        session: AsyncSession,
+        engine: AsyncEngine,
+        actor_factory: ActorFactory,
+        count_placed_attribute_locks: ForUpdateCounter,
     ) -> None:
-        await _place(session, _placement(actor_factory(), "dex", PLACED_CEILING, 1))
-        assert count_placed_attribute_locks.count == 6
+        with _capture_statements(engine) as statements:
+            assert (await _place(session, _placement(actor_factory()))).status is PlacementStatus.APPLIED
 
-    async def test_a_replayed_placement_locks_nothing(
-        self, session: AsyncSession, actor_factory: ActorFactory, count_placed_attribute_locks: ForUpdateCounter
+        assert count_placed_attribute_locks.count == 1
+        placed = _placed_statements(statements.statements)
+        assert len(placed) == 3
+        assert placed[0].startswith("INSERT INTO placed_attribute")
+        assert "FOR UPDATE" in placed[1]
+        assert placed[2].startswith("UPDATE placed_attribute")
+
+    async def test_an_over_ceiling_refusal_locks_once_and_writes_no_update(
+        self, session: AsyncSession, engine: AsyncEngine, actor_factory: ActorFactory
+    ) -> None:
+        actor = actor_factory()
+        await seed_layer(session, actor, LayerSeed(points={"dex": 1}))
+
+        with _capture_statements(engine) as statements:
+            outcome = await _place(session, _placement(actor, "dex", PLACED_CEILING, PLACED_CEILING))
+
+        assert outcome.refusal is PlacementRefusal.OVER_CEILING
+        _assert_refused_after_the_lock(statements.statements)
+
+    async def test_a_past_unspent_refusal_locks_once_and_writes_no_update(
+        self, session: AsyncSession, engine: AsyncEngine, actor_factory: ActorFactory
+    ) -> None:
+        with _capture_statements(engine) as statements:
+            outcome = await _place(session, _placement(actor_factory(), "dex", POINTS_PER_LEVEL_UP + 1, 1))
+
+        assert outcome.refusal is PlacementRefusal.PAST_UNSPENT
+        _assert_refused_after_the_lock(statements.statements)
+
+    async def test_a_body_moved_refusal_locks_once_and_writes_no_update(
+        self,
+        session: AsyncSession,
+        engine: AsyncEngine,
+        actor_factory: ActorFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        real_current_body = body_service.current_body
+
+        async def read_then_die(own: AsyncSession, who: str) -> BodyState:
+            state = await real_current_body(own, who)
+            async with AsyncSession(engine) as death:
+                await body_service.end_current_body(death, who)
+                await death.commit()
+            return state
+
+        monkeypatch.setattr(body_service, "current_body", read_then_die)
+
+        with _capture_statements(engine) as statements:
+            outcome = await _place(session, _placement(actor_factory()))
+
+        assert outcome.refusal is PlacementRefusal.BODY_MOVED
+        _assert_refused_after_the_lock(statements.statements)
+
+    async def test_a_replayed_placement_issues_no_placed_statement(
+        self,
+        session: AsyncSession,
+        engine: AsyncEngine,
+        actor_factory: ActorFactory,
+        count_placed_attribute_locks: ForUpdateCounter,
     ) -> None:
         payload = _placement(actor_factory())
         await _place(session, payload)
         after_first = count_placed_attribute_locks.count
 
-        assert (await _place(session, payload)).status is PlacementStatus.REPLAYED
+        with _capture_statements(engine) as statements:
+            assert (await _place(session, payload)).status is PlacementStatus.REPLAYED
 
         assert count_placed_attribute_locks.count == after_first
+        assert _placed_statements(statements.statements) == []
+
+    async def test_a_non_player_issues_no_placed_statement(
+        self, session: AsyncSession, count_placed_attribute_locks: ForUpdateCounter
+    ) -> None:
+        assert (await _place(session, _placement("npc:persona:x:0"))).refusal is PlacementRefusal.NOT_A_PLAYER
+        assert count_placed_attribute_locks.count == 0
 
     async def test_get_placed_takes_no_lock(
         self, session: AsyncSession, actor_factory: ActorFactory, count_placed_attribute_locks: ForUpdateCounter
@@ -377,6 +479,196 @@ class TestLockShape:
         await seed_layer(session, actor, LayerSeed(points={"dex": 1}))
         assert await credit_service.get_placed(session, actor) is not None
         assert count_placed_attribute_locks.count == 0
+
+
+class TestStatementOrder:
+    """The claim, then rank 2a, then rank 9; the insert writes its keys in the lock's own order (finding 3)."""
+
+    async def test_the_claim_precedes_the_layer_which_precedes_the_body(
+        self, session: AsyncSession, engine: AsyncEngine, actor_factory: ActorFactory
+    ) -> None:
+        actor = actor_factory()
+        await seed_body(session, actor)
+
+        with _capture_statements(engine) as statements:
+            assert (await _place(session, _placement(actor))).status is PlacementStatus.APPLIED
+
+        sql = statements.statements
+        claim = next(i for i, text_ in enumerate(sql) if text_.startswith("INSERT INTO ingested_event"))
+        insert = next(i for i, text_ in enumerate(sql) if text_.startswith("INSERT INTO placed_attribute"))
+        lock = next(i for i, text_ in enumerate(sql) if PLACED_TABLE in text_ and "FOR UPDATE" in text_)
+        body = next(i for i, text_ in enumerate(sql) if "FROM body" in text_ and "FOR SHARE" in text_)
+        assert claim < insert < lock < body
+        assert "ORDER BY placed_attribute.attribute" in sql[lock]
+
+    async def test_the_insert_writes_the_six_keys_in_sorted_attribute_order(
+        self, session: AsyncSession, engine: AsyncEngine, actor_factory: ActorFactory
+    ) -> None:
+        with _capture_statements(engine) as statements:
+            await _place(session, _placement(actor_factory()))
+
+        [index] = [
+            i for i, text_ in enumerate(statements.statements) if text_.startswith("INSERT INTO placed_attribute")
+        ]
+        parameters = statements.parameters[index]
+        assert isinstance(parameters, tuple | list)
+        assert [value for value in parameters if value in ATTRIBUTES] == SORTED_ATTRIBUTE_ORDER
+
+    async def test_no_per_key_insert_and_select_pair(
+        self, session: AsyncSession, engine: AsyncEngine, actor_factory: ActorFactory
+    ) -> None:
+        with _capture_statements(engine) as statements:
+            await _place(session, _placement(actor_factory()))
+
+        placed = _placed_statements(statements.statements)
+        assert sum(1 for text_ in placed if text_.startswith("INSERT")) == 1
+        assert sum(1 for text_ in placed if text_.startswith("SELECT")) == 1
+
+
+class _InjectedCommitFaultError(Exception):
+    """The fault ``fail_once`` raises in place of the placement's one commit."""
+
+
+class TestPlacementAudit:
+    """Comment R6: one ``placement`` audit row per accepted placement, atomic with the layer change."""
+
+    async def test_an_accepted_placement_writes_one_audit_row(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    ) -> None:
+        actor = actor_factory()
+        payload = _placement(actor, "wis", 2, 1)
+
+        await _place(session, payload, seq=4)
+
+        [row] = await placement_audit_rows(session_maker, actor)
+        assert row.action == "update"
+        assert set(row.details) == PLACEMENT_AUDIT_FIELDS
+        assert row.details["actor_ref"] == body_service.actor_ref(actor)
+        assert "actor" not in row.details
+        assert row.details["attribute"] == "wis"
+        assert row.details["points"] == 2
+        assert row.details["level_up_ordinal"] == 1
+        assert row.details["body_ordinal"] == 0
+        assert row.details["before"] == {"points": 0}
+        assert row.details["after"] == {"points": 2}
+        assert row.details["after"]["points"] - row.details["before"]["points"] == payload.points
+        assert row.details["replay_key"] == placed_service.placement_replay_key(WORLD, payload, 4)
+        assert row.details["reason"] == placed_service.PLACEMENT_REASON
+
+    async def test_a_split_writes_two_rows(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    ) -> None:
+        actor = actor_factory()
+        await _place(session, _placement(actor, "dex", 1, 1), seq=1)
+        await _place(session, _placement(actor, "str", 1, 1), seq=2)
+
+        rows = await placement_audit_rows(session_maker, actor)
+        assert sorted(row.details["attribute"] for row in rows) == ["dex", "str"]
+
+    async def test_a_failed_commit_leaves_neither_the_layer_nor_the_audit_and_the_resend_applies(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: ActorFactory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        actor = actor_factory()
+        await seed_body(session, actor)
+        payload = _placement(actor, "dex", 1, 1)
+        real_commit = session.commit
+        calls: list[int] = []
+
+        async def fail_once() -> None:
+            calls.append(1)
+            if len(calls) == 1:
+                raise _InjectedCommitFaultError
+            await real_commit()
+
+        monkeypatch.setattr(session, "commit", fail_once)
+
+        with pytest.raises(_InjectedCommitFaultError):
+            await _place(session, payload, seq=7)
+
+        assert await placed_rows(session_maker, actor) == []
+        assert await placement_audit_rows(session_maker, actor) == []
+        await session.rollback()
+
+        assert (await _place(session, payload, seq=7)).status is PlacementStatus.APPLIED
+        assert points_of(await placed_rows(session_maker, actor))["dex"] == 1
+        assert len(await placement_audit_rows(session_maker, actor)) == 1
+
+
+class TestReplayKeyEpoch:
+    """R5: the game-process epoch keeps a restarted ``seq`` apart; absent keeps the pre-R5 key."""
+
+    async def test_a_stale_resend_in_the_same_process_is_a_duplicate(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    ) -> None:
+        actor = actor_factory()
+        first = _placement(actor, "dex", 1, 1, epoch="epoch:a")
+        second = _placement(actor, "str", 1, 1, epoch="epoch:a")
+        await _place(session, first, seq=3)
+        await _place(session, second, seq=4)
+
+        with capture_logs(placed_service.LOGGER, level=logging.INFO) as records:
+            outcome = await _place(session, first, seq=3)
+
+        assert outcome.status is PlacementStatus.REPLAYED
+        assert len(logged_named(records, placed_service.PLACEMENT_REPLAYED)) == 1
+        layer = points_of(await placed_rows(session_maker, actor))
+        assert (layer["dex"], layer["str"]) == (1, 1)
+        assert len(await placement_audit_rows(session_maker, actor)) == 2
+
+    async def test_a_restart_with_a_new_epoch_does_not_alias(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    ) -> None:
+        actor = actor_factory()
+        before = _placement(actor, "dex", 1, 1, epoch="epoch:a")
+        after = _placement(actor, "dex", 1, 1, epoch="epoch:b")
+
+        await _place(session, before, seq=3)
+        outcome = await _place(session, after, seq=3)
+
+        assert outcome.status is PlacementStatus.APPLIED
+        assert points_of(await placed_rows(session_maker, actor))["dex"] == 2
+        first_key = placed_service.placement_replay_key(WORLD, before, 3)
+        second_key = placed_service.placement_replay_key(WORLD, after, 3)
+        assert first_key != second_key
+        assert await committed_claim(session_maker, first_key) is True
+        assert await committed_claim(session_maker, second_key) is True
+
+    def test_an_absent_epoch_keeps_the_pre_r5_key(self) -> None:
+        actor = "player:epoch-key"
+        absent = _placement(actor, "dex", 1, 1)
+        stamped = _placement(actor, "dex", 1, 1, epoch="epoch:abc")
+
+        old_key = json.dumps(["placement", WORLD, actor, "dex", 1, 1, 9])
+        assert placed_service.placement_replay_key(WORLD, absent, 9) == old_key
+        assert placed_service.placement_replay_key(WORLD, stamped, 9) == json.dumps(
+            ["placement", WORLD, actor, "dex", 1, 1, 9, "epoch:abc"]
+        )
+        assert old_key != placed_service.placement_replay_key(WORLD, stamped, 9)
+
+    async def test_an_absent_epoch_resend_is_still_replayed(
+        self, session: AsyncSession, actor_factory: ActorFactory
+    ) -> None:
+        payload = _placement(actor_factory(), "dex", 1, 1)
+        await _place(session, payload, seq=2)
+        assert (await _place(session, payload, seq=2)).status is PlacementStatus.REPLAYED
+
+    async def test_a_resend_after_the_body_ended_is_a_duplicate(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    ) -> None:
+        """``body_ordinal`` stays out of the key, so the resend is not applied to the next body."""
+        actor = actor_factory()
+        payload = _placement(actor, "dex", 1, 1, epoch="epoch:a")
+        await _place(session, payload, seq=5)
+        async with session_maker() as death:
+            await body_service.end_current_body(death, actor)
+            await death.commit()
+
+        assert (await _place(session, payload, seq=5)).status is PlacementStatus.REPLAYED
+        assert points_of(await placed_rows(session_maker, actor), body_ordinal=1) == {}
 
 
 class TestEndedBodyRace:
@@ -413,6 +705,7 @@ class TestEndedBodyRace:
         assert logged_extra_fields(refused) == REFUSED_FIELDS | {"open_ordinal"}
         assert refused.__dict__["body_ordinal"] == 0
         assert refused.__dict__["open_ordinal"] == 1
+        assert await placement_audit_rows(session_maker, actor) == []
 
     async def test_the_body_row_is_share_locked_until_the_placement_commits(
         self,
@@ -488,3 +781,22 @@ class TestLockOpenBody:
         with _capture_statements(engine) as statements:
             assert await body_service.lock_open_body(session, "npc:persona:x:0") == body_service.FIRST_ORDINAL
         assert statements.statements == []
+
+
+class TestOneOpenBodyPredicate:
+    """Comment R7: ``lock_open_body`` and ``_select_open_body`` read the same open row."""
+
+    @pytest.mark.parametrize("state", ["open", "ended", "absent"])
+    async def test_both_readers_agree(self, session: AsyncSession, actor_factory: ActorFactory, state: str) -> None:
+        actor = actor_factory()
+        if state == "open":
+            await seed_body(session, actor, ordinal=0, stamps=ENDED)
+            await seed_body(session, actor, ordinal=1)
+        if state == "ended":
+            await seed_body(session, actor, stamps=ENDED)
+
+        selected = await body_service._select_open_body(session, actor)
+        locked = await body_service.lock_open_body(session, actor)
+        await session.rollback()
+
+        assert locked == (None if selected is None else selected.ordinal)

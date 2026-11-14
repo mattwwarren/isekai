@@ -11,6 +11,8 @@ decayed. The decay runs under the death's replay claim.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import Callable
 
@@ -24,10 +26,12 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.domain.placed import POINTS_PER_LEVEL_UP, PlacementRefusal, decay_placed
 from isekai_oracle.domain.skill_progress import decay_debt
 from isekai_oracle.domain.vitals import attribute_on_neutral_scale, vitals_decay_amount
+from isekai_oracle.models.placed_attribute import PlacedAttribute
 from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.services import body_service, credit_service, placed_service, skill_service
 from isekai_oracle.services.placed_service import PlacementStatus
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_extra_fields, logged_mapping, logged_named
+from isekai_oracle.tests.integration.support.bodies import body_rows
 from isekai_oracle.tests.integration.support.credit import _seed_verb, _seed_vitals, _vital
 from isekai_oracle.tests.integration.support.link_frames import ack_then_refresh, golden_frame
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
@@ -42,6 +46,7 @@ from isekai_oracle.tests.integration.support.runs import FLOOR, death
 from isekai_oracle.tests.integration.support.statements import ForUpdateCounter
 
 WORLD = settings.world_id
+BARRIER_TIMEOUT_SECONDS = 10.0
 KEPT = ["skill:not-held"]
 """A kept-skills death: the frame names a skill, so the body does not end (``body_kept_skill_not_held``)."""
 
@@ -327,23 +332,78 @@ class TestDeathLog:
 
 
 class TestInterleavingTwoResidual:
-    async def test_a_first_placement_after_a_kept_skills_death_lands_whole_in_the_new_life(
-        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    async def test_a_first_placement_racing_a_kept_skills_death_lands_whole_in_the_new_life(
+        self,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: ActorFactory,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The accepted, documented residual (``db/LOCK_ORDER.md``, ``oracle/CLAUDE.md``).
+        """The accepted, documented residual (``db/LOCK_ORDER.md``, ``oracle/CLAUDE.md``), run concurrently.
 
-        A first placement racing a kept-skills death has no rows for
-        ``decay_layer`` to lock, so it commits at full value into the life after
-        the death, with fresh counters. That is indistinguishable from a
-        placement arriving just after the death, which is what this pins: a
-        change that starts decaying or dropping it must change this test on
-        purpose.
+        The placement is held at ``_lock_layer``'s entry, after it read its body
+        and took its replay claim but before it inserted or locked a row. A
+        kept-skills death then runs and commits on its own session: the layer
+        has no rows yet, so ``decay_layer`` locks and decays nothing. Released,
+        the placement commits at full value into the life after the death,
+        with fresh counters. A change that starts decaying or dropping it must
+        change this test on purpose.
         """
         actor = actor_factory()
-        await _die(session, actor)
+        reached = asyncio.Event()
+        release = asyncio.Event()
+        real_lock_layer = placed_service._lock_layer
 
-        assert (await _place(session, actor, "dex", POINTS_PER_LEVEL_UP, 1)).status is PlacementStatus.APPLIED
+        async def held_lock_layer(
+            own: AsyncSession, who: str, body_ordinal: int
+        ) -> dict[tuple[object, ...], PlacedAttribute]:
+            reached.set()
+            await asyncio.wait_for(release.wait(), timeout=BARRIER_TIMEOUT_SECONDS)
+            return await real_lock_layer(own, who, body_ordinal)
 
+        monkeypatch.setattr(placed_service, "_lock_layer", held_lock_layer)
+
+        async with session_maker() as placing, session_maker() as dying:
+            task = asyncio.create_task(_place(placing, actor, "dex", POINTS_PER_LEVEL_UP, 1))
+            try:
+                await asyncio.wait_for(reached.wait(), timeout=BARRIER_TIMEOUT_SECONDS)
+                await _die(dying, actor)
+                await dying.commit()
+                release.set()
+                outcome = await asyncio.wait_for(task, timeout=BARRIER_TIMEOUT_SECONDS)
+            finally:
+                if not task.done():
+                    task.cancel()
+                    with contextlib.suppress(BaseException):
+                        await task
+
+        assert outcome.status is PlacementStatus.APPLIED
         rows = {row.attribute: row for row in await placed_rows(session_maker, actor)}
+        assert {row.body_ordinal for row in rows.values()} == {0}
         assert rows["dex"].points == POINTS_PER_LEVEL_UP
         assert (rows["dex"].life_spent, rows["dex"].life_ordinal) == (POINTS_PER_LEVEL_UP, 1)
+        assert [(row.ordinal, row.ended_at) for row in await body_rows(session_maker, actor)] == [(0, None)]
+        assert await decay_audit_rows(session_maker, actor) == []
+
+
+class TestSuccessorBody:
+    async def test_a_death_decays_only_the_open_bodys_layer(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor_factory: ActorFactory
+    ) -> None:
+        """Body 0 ended with a layer of its own, body 1 open with another: only body 1 decays."""
+        actor = actor_factory()
+        await seed_layer(session, actor, LayerSeed(points={"dex": PLACED_CEILING}))
+        await body_service.end_current_body(session, actor)
+        await session.commit()
+        await seed_layer(session, actor, LayerSeed(points={"wis": PLACED_CEILING}, body_ordinal=1))
+
+        await _die(session, actor, 0)
+
+        rows = await placed_rows(session_maker, actor)
+        assert points_of(rows, body_ordinal=0) == {**dict.fromkeys(ATTRIBUTES, 0), "dex": PLACED_CEILING}
+        assert points_of(rows, body_ordinal=1)["wis"] == PLACED_CEILING - 3
+        audits = await decay_audit_rows(session_maker, actor)
+        assert [row.details["body_ordinal"] for row in audits] == [1]
+        placed = await credit_service.get_placed(session, actor)
+        assert placed is not None
+        assert placed.wis == PLACED_CEILING - 3
+        assert placed.dex == 0

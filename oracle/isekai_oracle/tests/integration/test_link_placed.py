@@ -38,6 +38,7 @@ from isekai_oracle.tests.integration.support.link_socket import LinkSocket
 from isekai_oracle.tests.integration.support.placed import LayerSeed, placed_rows, points_of, seed_layer
 
 PLACEMENT = "170_placement.json"
+PLACEMENT_WITH_EPOCH = "195_placement_with_epoch.json"
 
 ActorFactory = Callable[[], str]
 
@@ -119,6 +120,32 @@ class TestAnAppliedPlacement:
                 await ack_then_refresh(socket, _placement_frame(1, actor_factory(), "dex", 1))
 
         assert "link_unexpected_frame" not in logged_events(records)
+
+
+class TestAPlacementWithAnEpoch:
+    """R5: the optional game-process epoch rides the frame; the socket accepts it and keys the replay on it."""
+
+    async def test_a_stamped_placement_applies_and_its_identical_resend_is_a_duplicate(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: ActorFactory,
+    ) -> None:
+        actor = actor_factory()
+        frame = golden_frame(PLACEMENT_WITH_EPOCH, 1, actor=actor, attribute="dex", points=1, level_up_ordinal=1)
+        assert frame["payload"]["epoch"] == "epoch:abc123"
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            payload = await ack_then_refresh(socket, frame)
+        assert payload["placed"] == _layer(dex=1)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            resent = await ack_then_refresh(socket, frame)
+
+        assert resent["placed"] == _layer(dex=1)
+        assert points_of(await placed_rows(session_maker, actor)) == _layer(dex=1)
 
 
 class TestARefusedPlacement:

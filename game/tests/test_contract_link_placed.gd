@@ -13,6 +13,7 @@ const VALID_FRAMES := [
 	"172_refresh_with_placed.json",
 	"173_refresh_with_attributes_and_placed.json",
 	"174_refresh_placed_at_bounds.json",
+	"195_placement_with_epoch.json",
 ]
 const INVALID_FRAMES := [
 	"175_placement_over_ceiling.json",
@@ -30,6 +31,8 @@ const INVALID_FRAMES := [
 	"187_refresh_placed_without_actor.json",
 	"188_refresh_placed_negative.json",
 	"189_refresh_placed_fractional.json",
+	"199_placement_epoch_null.json",
+	"200_placement_epoch_empty_string.json",
 ]
 
 var _peer: LinkSupport.StubPeer
@@ -76,7 +79,7 @@ func test_the_placement_keys_match_the_schema() -> void:
 	var definition := _def("placement")
 	assert_array(definition["required"]).is_equal(ContractAttributeChecks.PLACEMENT_KEYS)
 	assert_array((definition["properties"] as Dictionary).keys()).contains_exactly_in_any_order(
-		ContractAttributeChecks.PLACEMENT_KEYS
+		ContractAttributeChecks.PLACEMENT_KEYS + ContractAttributeChecks.PLACEMENT_OPTIONAL_KEYS
 	)
 
 
@@ -115,6 +118,10 @@ func test_the_placement_messages_are_exact() -> void:
 		["link_message.payload.level_up_ordinal: below 1.0"],
 		"180_placement_actor_missing.json": ["link_message.payload: missing required key actor"],
 		"182_placement_unknown_key.json": ["link_message.payload: unexpected key body"],
+		"199_placement_epoch_null.json":
+		["link_message.payload.epoch: expected a non-empty string"],
+		"200_placement_epoch_empty_string.json":
+		["link_message.payload.epoch: expected a non-empty string"],
 	}
 	for name: String in cases:
 		var frame := ContractFixtures.link_message_fixture(self, "invalid", name)

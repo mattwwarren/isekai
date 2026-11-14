@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle (RFC 0017 A3, proposal D-PLACED, not yet in ARCHITECTURE.md): a placement stamped with the sending game process's own link epoch (#335), the same field a death carries and for the same reason: the game's seq restarts at 1 with its process, and the epoch keeps the replay keys of two processes apart",
+  "type": "placement",
+  "seq": 195,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 3,
+    "level_up_ordinal": 2,
+    "epoch": "epoch:abc123"
+  }
+}
