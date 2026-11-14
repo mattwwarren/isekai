@@ -4,9 +4,9 @@ extends RefCounted
 ## The floor-document fixtures the floor suites share: one anonymous hostile
 ## spawn entry, the two-room floor built around it, the checkpoint and stairs up
 ## a built floor stands, the roster recorded dead, the bare room-graph documents
-## the layout suites embed, a record of every floor a loader loads, and every
-## valid contract floor fixture's path. Not a test suite itself;
-## `scripts/game-tests.sh` excludes it.
+## the layout suites embed, a record of every floor a loader loads, every valid
+## contract floor fixture's path, the sweep floors and the hub document. Not a
+## test suite itself; `scripts/game-tests.sh` excludes it.
 ## Lives apart from `TestSupport` so that file stays under gdlint's
 ## `max-file-lines` (#813); `TestSupport.make_floor_doc` stays there.
 
@@ -14,6 +14,10 @@ extends RefCounted
 ## then the seeds other suites pin (`test_floor_spawns`, `test_solo_run`,
 ## `test_full_run_bot`).
 const SWEEP_SEEDS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4242, 12345, 991]
+## The walkability sweep builds floors one to this, for each of `SWEEP_SEEDS`.
+const SWEEP_FLOORS := 10
+## How many bundled `floors/local/floor_<n>.json` the sweep also walks.
+const BUNDLED_FLOORS := 3
 ## The world, and how many of its floors from zero up, the thousand-floor mirror
 ## sweeps build at `LocalFloorGenerator.seed_for_world(MIRROR_SWEEP_WORLD)`.
 const MIRROR_SWEEP_WORLD := "sweep"
@@ -24,6 +28,21 @@ const MIRROR_SWEEP_FLOORS := 1000
 const OPENINGS_DIR := "%s/fixtures/floor_openings"
 const EDGE_AUDIT_FILE := "01_edge_audit.json"
 const EMBEDDING_REGRESSIONS_FILE := "02_embedding_regressions.json"
+
+## The hub room of world-1 floor 3 at seed 2 has six tree children, two more
+## than it has sides (#459). The doc built from it is that hub and those six
+## leaves, each `[id, w, h]` copied from `LocalFloorGenerator.build("world-1", 3,
+## 2)`, so two of the six runs have to go through a room placed before them.
+const HUB_ROOM := "room:0"
+const HUB_SIZE := [6, 6]
+const HUB_LEAVES := [
+	["room:1", 9, 8],
+	["room:2", 6, 5],
+	["room:4", 7, 7],
+	["room:5", 11, 6],
+	["room:7", 5, 5],
+	["room:9", 7, 7],
+]
 
 ## The graph offender codes, the oracle's `tests/helpers/floor_edges.py` ones.
 const EDGE_SELF_LOOP := "edge_self_loop"
@@ -182,6 +201,40 @@ static func make_chain_of_rooms_doc(loop_edge: Array) -> Dictionary:
 	}
 
 
+## One hub room and `leaves` (each `[id, w, h]`), a tree edge from the hub to
+## every leaf. The default is the hub of six (#459); a suite that wants fewer
+## leaves, so every run lands on its own side, passes its own.
+static func make_hub_doc(leaves: Array = HUB_LEAVES) -> Dictionary:
+	var rooms: Array = [{"id": HUB_ROOM, "w": HUB_SIZE[0], "h": HUB_SIZE[1]}]
+	var edges: Array = []
+	for leaf: Array in leaves:
+		rooms.append({"id": leaf[0], "w": leaf[1], "h": leaf[2]})
+		edges.append([HUB_ROOM, leaf[0]])
+	return {"rooms": rooms, "edges": edges}
+
+
+## Every floor the walkability sweeps build, labelled for a failure message:
+## `SWEEP_FLOORS` generated floors for each of `SWEEP_SEEDS`, then the
+## `BUNDLED_FLOORS` bundled ones.
+static func walkable_cases() -> Array[Dictionary]:
+	var cases: Array[Dictionary] = []
+	for run_seed: int in SWEEP_SEEDS:
+		for floor: int in range(1, SWEEP_FLOORS + 1):
+			(
+				cases
+				. append(
+					{
+						"label": "seed %d floor %d" % [run_seed, floor],
+						"doc": LocalFloorGenerator.build("world-1", floor, run_seed),
+					}
+				)
+			)
+	for floor: int in BUNDLED_FLOORS:
+		var path := FloorLoader.LOCAL_FLOOR_PATH % floor
+		cases.append({"label": path, "doc": read_doc(path)})
+	return cases
+
+
 ## The path of the one `contract/fixtures/floor/valid/` fixture `file_name`.
 static func floor_fixture_path(file_name: String) -> String:
 	return "%s/fixtures/floor/valid/%s" % [ContractLoader.contract_dir(), file_name]
@@ -262,19 +315,56 @@ static func wall_rects_by_group(floor_root: Node2D) -> Dictionary:
 		return by_group
 	for group: Node in walls.get_children():
 		var rects: Array[Rect2] = []
-		for piece: Node in group.get_children():
-			var body := piece as StaticBody2D
-			if body == null:
-				continue
-			for child: Node in body.get_children():
-				var shape := child as CollisionShape2D
-				if shape == null or not shape.shape is RectangleShape2D:
-					continue
-				var size := (shape.shape as RectangleShape2D).size
-				var center := (group as Node2D).position + body.position
-				rects.append(Rect2(center - size * 0.5, size))
+		_collect_solid(group, _offset_above(group, floor_root), rects)
 		by_group[String(group.name)] = rects
 	return by_group
+
+
+## Every `StaticBody2D` `RectangleShape2D` under `floor_root` as a world rect, on
+## whatever collision layer, each centred on the sum of the `Node2D` positions
+## from its body up to the root. Only the ones under `floor_root/<layer_name>`
+## when `layer_name` is given. Sibling of `wall_rects_by_group`, which reads the
+## room walls alone; this reads the shapes, never the builder's arithmetic.
+static func solid_rects(floor_root: Node2D, layer_name: String = "") -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	var start: Node = floor_root
+	if not layer_name.is_empty():
+		start = floor_root.get_node_or_null(layer_name)
+	if start != null:
+		_collect_solid(start, _offset_above(start, floor_root), rects)
+	return rects
+
+
+## What a body may stand on in a built floor: the room rects, the painted
+## corridor segment rects, and the elbow corner squares the builder leaves
+## unpainted. The truth comes from the painted fills and the room rects.
+static func walkable_rects(built: Dictionary) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	for room_id: String in built["room_rects"]:
+		rects.append(built["room_rects"][room_id])
+	rects.append_array(_segment_rects((built["root"] as Node2D).get_node("Corridors")))
+	rects.append_array(
+		FloorBuilder.corner_pockets(built[FloorBuilder.PATHS_KEY], built["room_rects"])
+	)
+	return rects
+
+
+## Whether `box`, sampled at its corners, edge midpoints and centre, lies inside
+## the union of `rects`.
+static func box_in_area(box: Rect2, rects: Array[Rect2]) -> bool:
+	var half := box.size * 0.5
+	var center := box.get_center()
+	for dx: float in [-half.x, 0.0, half.x]:
+		for dy: float in [-half.y, 0.0, half.y]:
+			var point := center + Vector2(dx, dy)
+			var inside := false
+			for rect: Rect2 in rects:
+				if _holds(rect, point):
+					inside = true
+					break
+			if not inside:
+				return false
+	return true
 
 
 ## The node name `FloorBuilder._draw_walls` gives `room_id`'s `side` wall group,
@@ -628,6 +718,35 @@ static func _outside_strip(rect: Rect2, side: String) -> Rect2:
 			return Rect2(center.x - door * 0.5, rect.end.y + thickness, door, thickness)
 		_:
 			return Rect2(center.x - door * 0.5, rect.position.y - thickness * 2.0, door, thickness)
+
+
+## Recursively collect rectangle collision shapes as world rects. Both the
+## broad solid-shape audit and the grouped wall audit use this traversal.
+static func _collect_solid(node: Node, offset: Vector2, into: Array[Rect2]) -> void:
+	var here := offset
+	if node is Node2D:
+		here += (node as Node2D).position
+	var body := node as StaticBody2D
+	if body != null:
+		for child: Node in body.get_children():
+			var shape := child as CollisionShape2D
+			if shape != null and shape.shape is RectangleShape2D:
+				var size := (shape.shape as RectangleShape2D).size
+				into.append(Rect2(here + shape.position - size * 0.5, size))
+		return
+	for child: Node in node.get_children():
+		_collect_solid(child, here, into)
+
+
+## The summed `Node2D` positions from `floor_root` down to, not including, `node`.
+static func _offset_above(node: Node, floor_root: Node) -> Vector2:
+	var offset := Vector2.ZERO
+	var current := node.get_parent()
+	while current != null and current != floor_root.get_parent():
+		if current is Node2D:
+			offset += (current as Node2D).position
+		current = current.get_parent()
+	return offset
 
 
 static func _segment_rects(corridors: Node) -> Array[Rect2]:
