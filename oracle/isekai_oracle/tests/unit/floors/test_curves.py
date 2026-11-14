@@ -7,10 +7,13 @@ how the descent feels, so it should never be an incidental diff.
 
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from isekai_oracle.balance.stats import NEUTRAL_ATTRIBUTE_VALUE
 from isekai_oracle.floors import curves
+from isekai_oracle.tests.unit.floors.conftest import SEED_CORPUS
 
 FLOORS = list(range(31))
 
@@ -47,14 +50,6 @@ def test_the_boss_always_telegraphs_one_tier_above_the_roster(floor: int) -> Non
 )
 def test_hostiles_per_room_grows_every_fifth_floor(floor: int, expected: int) -> None:
     assert curves.hostiles_per_room(floor) == expected
-
-
-@pytest.mark.parametrize(
-    ("floor", "expected"),
-    [(0, 2), (3, 2), (4, 3), (11, 4), (12, 5), (30, 5)],
-)
-def test_persona_count_grows_every_fourth_floor_then_caps(floor: int, expected: int) -> None:
-    assert curves.persona_count(floor) == expected
 
 
 @pytest.mark.parametrize(
@@ -214,7 +209,6 @@ def test_every_curve_is_monotonic_and_positive(floor: int) -> None:
     assert curves.hostile_strike_power(floor) >= 1
     assert curves.telegraph_tier(floor + 1) >= curves.telegraph_tier(floor)
     assert curves.hostiles_per_room(floor + 1) >= curves.hostiles_per_room(floor)
-    assert curves.persona_count(floor + 1) >= curves.persona_count(floor)
     assert curves.extra_edges(floor + 1) >= curves.extra_edges(floor)
     assert curves.rumor_count(floor + 1) >= curves.rumor_count(floor)
     assert curves.persona_will_max(floor + 1) >= curves.persona_will_max(floor)
@@ -222,7 +216,6 @@ def test_every_curve_is_monotonic_and_positive(floor: int) -> None:
     assert curves.boss_hp_max(floor + 1) >= curves.boss_hp_max(floor)
     assert curves.boss_will_max(floor + 1) >= curves.boss_will_max(floor)
     assert curves.hostiles_per_room(floor) >= 1
-    assert curves.persona_count(floor) >= 1
     assert curves.persona_will_max(floor) >= 1
     assert curves.persona_hp_max(floor) >= 1
     assert curves.boss_hp_max(floor) >= 1
@@ -253,3 +246,109 @@ def test_a_boss_stands_its_lift_above_its_floors_attribute_base(floor: int) -> N
 def test_the_attribute_base_is_the_simulations_neutral_body() -> None:
     """Parity: the oracle's floor curve and the balance sim agree on what a neutral body is."""
     assert curves.ATTRIBUTE_BASE == NEUTRAL_ATTRIBUTE_VALUE
+
+
+# --- The decade persona allotment (#1045) -------------------------------------
+#
+# Personas are rare: each ten-floor decade draws 0 to PERSONAS_PER_DECADE_MAX
+# persona floors from one keyed stream. A floor is persona-bearing only if the
+# draw picked it, so the per-floor function is neither monotonic nor positive.
+
+ALLOTMENT_SEEDS = tuple(SEED_CORPUS) + tuple(range(200))
+ALLOTMENT_ROTATIONS = tuple(range(6))
+ALLOTMENT_DECADES = tuple(range(12))
+
+
+def test_the_allotment_constants_are_the_shipped_shape() -> None:
+    assert curves.DECADE_FLOORS == 10
+    assert curves.PERSONAS_PER_DECADE_MAX == 2
+
+
+@pytest.mark.parametrize("seed", ALLOTMENT_SEEDS)
+def test_each_decade_holds_at_most_two_persona_floors_inside_its_own_range(seed: int) -> None:
+    for rotation in ALLOTMENT_ROTATIONS:
+        for decade in ALLOTMENT_DECADES:
+            held = curves.persona_floors(seed, rotation, decade)
+            first = decade * curves.DECADE_FLOORS
+            assert len(held) <= 2
+            assert all(first <= floor < first + curves.DECADE_FLOORS for floor in held)
+
+
+def test_every_count_zero_one_and_two_is_reachable_and_zero_is_legal_on_decade_zero() -> None:
+    counts = set()
+    zero_on_decade_zero = False
+    for seed in ALLOTMENT_SEEDS:
+        for rotation in ALLOTMENT_ROTATIONS:
+            for decade in ALLOTMENT_DECADES:
+                size = len(curves.persona_floors(seed, rotation, decade))
+                counts.add(size)
+                if decade == 0 and size == 0:
+                    zero_on_decade_zero = True
+    assert counts == {0, 1, 2}
+    assert zero_on_decade_zero
+
+
+def test_the_per_floor_sum_over_a_decade_equals_its_persona_floor_count() -> None:
+    for seed in ALLOTMENT_SEEDS[:40]:
+        for rotation in ALLOTMENT_ROTATIONS:
+            for decade in ALLOTMENT_DECADES:
+                first = decade * curves.DECADE_FLOORS
+                total = sum(curves.persona_count(seed, rotation, f) for f in range(first, first + 10))
+                assert total == len(curves.persona_floors(seed, rotation, decade))
+
+
+@pytest.mark.parametrize(
+    ("seed", "rotation", "decade", "expected"),
+    [
+        (20260905, 0, 0, [7, 9]),
+        (20260905, 0, 1, []),
+        (1, 0, 0, [3, 4]),
+        (1, 0, 2, [27]),
+        (424242, 0, 0, []),
+        (424242, 0, 1, [16]),
+        (99991, 0, 0, [0, 1]),
+        (99991, 0, 2, [24, 27]),
+        (7, 0, 1, [10, 13]),
+        (7, 0, 2, [21, 26]),
+        (20260905, 1, 0, [7]),
+        (20260905, 1, 2, [20, 22]),
+    ],
+)
+def test_the_allotment_is_pinned_by_its_keyed_draw(seed: int, rotation: int, decade: int, expected: list[int]) -> None:
+    assert sorted(curves.persona_floors(seed, rotation, decade)) == expected
+
+
+def test_the_allotment_is_deterministic_across_calls() -> None:
+    assert curves.persona_floors(20260905, 0, 0) == curves.persona_floors(20260905, 0, 0)
+
+
+def test_a_floor_agrees_with_its_decades_persona_floor_set_in_any_query_order() -> None:
+    seed, rotation, decade = 20260905, 0, 0
+    floors = list(range(10))
+    random.Random(0).shuffle(floors)
+    held = curves.persona_floors(seed, rotation, decade)
+    for floor in floors:
+        assert curves.persona_count(seed, rotation, floor) == int(floor in held)
+
+
+def test_changing_the_rotation_or_the_seed_moves_some_decade() -> None:
+    base = [curves.persona_floors(SEED_CORPUS[0], 0, d) for d in ALLOTMENT_DECADES]
+    assert base != [curves.persona_floors(SEED_CORPUS[0], 1, d) for d in ALLOTMENT_DECADES]
+    assert base != [curves.persona_floors(SEED_CORPUS[0] + 1, 0, d) for d in ALLOTMENT_DECADES]
+
+
+def test_querying_a_later_decade_does_not_change_an_earlier_one() -> None:
+    before = curves.persona_floors(SEED_CORPUS[0], 0, 0)
+    curves.persona_floors(SEED_CORPUS[0], 0, 1)
+    curves.persona_floors(SEED_CORPUS[0], 0, 2)
+    assert curves.persona_floors(SEED_CORPUS[0], 0, 0) == before
+
+
+def test_floor_nine_is_in_decade_zero_and_floor_ten_is_in_decade_one() -> None:
+    assert curves.decade_of(9) == 0
+    assert curves.decade_of(10) == 1
+
+
+def test_a_floor_holds_at_most_one_persona_because_floors_are_distinct() -> None:
+    for floor in range(120):
+        assert curves.persona_count(SEED_CORPUS[0], 0, floor) in (0, 1)

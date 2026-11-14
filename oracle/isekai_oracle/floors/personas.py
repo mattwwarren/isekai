@@ -49,6 +49,11 @@ DISPOSITION_VARIANCE = 0.2
 _ROTATED_PERSONA_ID = re.compile(r"persona:r([1-9][0-9]*):[0-9]+:[0-9]+")
 
 
+def _persona_count(context: MintContext) -> int:
+    """The floor's persona count from the decade allotment (#1045), 0 or 1."""
+    return curves.persona_count(context.seed, context.rotation, context.floor)
+
+
 @dataclass(frozen=True, slots=True)
 class MintContext:
     """Where a persona id is minted: the floor, its seed and the rotation of the document being built.
@@ -224,6 +229,13 @@ def generate_personas(
     a stream of its own by construction. So is her attribute block under
     ``context.stat_blocks`` (RFC 0012 A2), which her neutral spawn copies.
 
+    The count is rotation-dependent (#1045): ``curves.persona_count`` reads the
+    decade allotment for ``context.rotation``, so a rotation-N floor can hold
+    personas its rotation-zero twin does not, and the reverse. A floor is built
+    once and never regenerated (D-FLOOR), so a stored floor keeps the personas
+    it was built with; only floors built from here on follow the rotation's
+    allotment.
+
     ``lineages`` adds one persona per entry after the floor's own, kin to the
     one named (an ``add_standing`` move, RFC 0010 A5). They are drawn after
     every base draw on the same stream, at ids past the base count, and their
@@ -238,7 +250,7 @@ def generate_personas(
     # A persona standing in the boss room would be in the arena when the fight
     # starts, so they are placed anywhere else on the floor.
     habitable = [room for room in rooms if room.kind is not RoomKind.BOSS]
-    count = curves.persona_count(floor)
+    count = _persona_count(context)
     names = rng.sample(rumors.NAMES, count)
     persona_ids = [persona_id(context.rotation, floor, index) for index in range(count + len(lineages))]
     held = rumors.assign_persona_rumors(seed, persona_ids, rumor_pool)

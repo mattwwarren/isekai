@@ -29,6 +29,8 @@ from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build_remembe
 
 HEAT_20 = Ambient(damage_type=DamageType.HEAT, intensity=20)
 
+pytestmark = pytest.mark.usefixtures("two_personas_per_floor")
+
 FLOOR = 3
 ROTATION = 1
 
@@ -112,7 +114,7 @@ def _generate(lineages: tuple[str, ...] = ()) -> tuple[list[Persona], list[Spawn
 
 class TestGeneratePersonasWithLineages:
     def test_one_extra_persona_per_lineage_after_the_base_ones(self) -> None:
-        count = curves.persona_count(FLOOR)
+        count = curves.persona_count(SEED, ROTATION, FLOOR)
 
         people, spawns = _generate(("Oreni",))
 
@@ -140,7 +142,7 @@ class TestGeneratePersonasWithLineages:
         assert all("lineage" not in persona.model_dump(mode="json") for persona in base)
 
     def test_two_lineages_get_two_distinct_names_and_ids(self) -> None:
-        count = curves.persona_count(FLOOR)
+        count = curves.persona_count(SEED, ROTATION, FLOOR)
 
         people, _ = _generate(("Oreni", "Oreni"))
 

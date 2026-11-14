@@ -14,7 +14,7 @@ from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind, R
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.tests.helpers.stat_blocks import hostiles_of
-from isekai_oracle.tests.unit.floors.conftest import SEED, SEED_CORPUS, WORLD, _build
+from isekai_oracle.tests.unit.floors.conftest import SEED, SEED_CORPUS, WORLD, _build, _first_seed_with_a_miniboss
 
 FLOORS = [0, 1, 4, 5, 7, 10, 15, 22, 30]
 
@@ -94,7 +94,7 @@ def test_every_persona_has_a_neutral_spawn_that_names_it(floor: int, source: Rec
     document = _build(floor, source)
     persona_spawns = {spawn.persona_id: spawn for spawn in document.spawns if spawn.persona_id is not None}
 
-    assert len(document.personas) == curves.persona_count(floor)
+    assert len(document.personas) == curves.persona_count(SEED, 0, floor)
     assert set(persona_spawns) == {persona.id for persona in document.personas}
     for persona in document.personas:
         spawn = persona_spawns[persona.id]
@@ -164,6 +164,7 @@ def test_every_room_carries_the_size_its_own_key_derives(floor: int, source: Rec
 
 
 @pytest.mark.parametrize("floor", FLOORS)
+@pytest.mark.usefixtures("two_personas_per_floor")
 def test_every_persona_carries_its_keyed_disposition_and_the_floors_stat_curves(
     floor: int, source: RecordedPersonaSource
 ) -> None:
@@ -272,19 +273,12 @@ def test_a_miniboss_floors_rumor_names_the_boss_below_by_name(floor: int, source
         assert rumor.subject == str(below_floor)
 
 
+@pytest.mark.usefixtures("two_personas_per_floor")
 def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSource) -> None:
     """Otherwise the shared-world seam would be structurally present but always empty."""
     document = _build(7, source)
 
     assert any(persona.rumors for persona in document.personas)
-
-
-def _first_seed_with_a_miniboss(floor: int, source: RecordedPersonaSource) -> int:
-    """The roll is probabilistic, so sweep seeds the way the events-module reachability test does."""
-    for seed in range(40):
-        if any(event.kind is FloorEventKind.MINIBOSS for event in _build(floor, source, seed=seed).events):
-            return seed
-    pytest.fail(f"no seed in range(40) rolled a miniboss on floor {floor}")
 
 
 def test_a_rolled_miniboss_is_the_named_bravest_end_to_end(source: RecordedPersonaSource) -> None:
@@ -320,7 +314,7 @@ def test_a_boss_floor_document_carries_no_hostile_spawn_and_keeps_its_neutral_bo
 
     assert hostiles_of(document) == []
     assert document.boss is not None
-    assert len(persona_spawns) == len(document.personas) == curves.persona_count(floor)
+    assert len(persona_spawns) == len(document.personas) == curves.persona_count(seed, 0, floor)
     assert all(spawn.actor_kind is ActorKind.NEUTRAL for spawn in document.spawns)
 
 

@@ -934,13 +934,31 @@ with reason `death` raises the world's rotation in `world_record` by one
 (`floors/turn.py`, inside `run_service.close_run`'s transaction) and builds the
 new rotation's floor 0 after the commit; every later floor is generated one
 ahead under the current rotation, from the world seed turned by
-`seed_for_rotation`. No stored row is edited by a turn, and rotation 0 (every
-world with no `world_record` row) generates exactly as before. From rotation one
+`seed_for_rotation`. No stored row is edited by a turn. Rotation 0 (every world
+with no `world_record` row) is byte-stable from the #1045 recapture onward: its
+documents are pinned by `GOLDEN_BUILD_DIGESTS` and `GOLDEN_STORED_DIGESTS`.
+#1045 moved rotation zero's personas onto the decade allotment, so a floor
+stored before it keeps its old personas (D-FLOOR) and is never re-derived. From rotation one
 a persona id carries its rotation (`persona:r{rotation}:{floor}:{index}`), so a
 persona-keyed reader passes the rotation its id names; an event-id reader serves
 the current rotation. Only the GET floor route may wait on a turn
 (`turn.serving_rotation`, bounded by `TURN_WAIT_BOUND_S`); everything on the
 ingest or death path uses `turn.current_rotation`, which never waits.
+
+The persona allotment (#1045) is the one seeded, non-monotonic curve. Each
+ten-floor decade draws 0 to `PERSONAS_PER_DECADE_MAX` (2) persona floors from one
+keyed stream on `(seed, rotation, decade)`: `curves.persona_floors` returns the set,
+and `curves.persona_count(seed, rotation, floor)` is 1 when the floor is in its
+decade's set, else 0. A floor may hold none. Generation and any future
+fill-on-read must call these same functions. Rumors, the bravest and conversation
+already tolerate a persona-free floor (a conversation with a persona on one is a
+404). There is no rollout flag: the allotment is the only producer. Rollback is
+a revert plus a fresh world, because a stored floor is immutable (D-FLOOR) and
+keeps the personas it was built with. A pre-existing world's open decade can
+therefore hold more than 2 personas. Rotation zero is byte-stable from this
+recapture onward (`GOLDEN_BUILD_DIGESTS`), not "as before" the allotment. The
+allotment is an internal tuning shape, not a D-* id; the amendment that would
+name it is proposed in the PR, not written here.
 
 That is only safe because a per-entity field is derived from that entity's own
 key, never from its module's shared per-floor `rng` stream. `floors/keyed_rng.py`'s

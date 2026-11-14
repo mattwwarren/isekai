@@ -349,6 +349,7 @@ class TestTheClamps:
         assert Boss.model_validate(boss.model_dump(mode="json")) == boss
 
 
+@pytest.mark.usefixtures("two_personas_per_floor")
 class TestPersonasNeverSeeIt:
     def test_persona_fields_takes_no_answer(self) -> None:
         assert "answer" not in inspect.signature(stat_block.persona_fields).parameters

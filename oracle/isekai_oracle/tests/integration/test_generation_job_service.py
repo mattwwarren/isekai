@@ -27,7 +27,7 @@ from sqlmodel import col
 from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, PERSONA_TEXT_MAX_LEN, Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.floors import curves, personas, turn
+from isekai_oracle.floors import personas, turn
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.floors.writers import (
     FloorNameOutcome,
@@ -74,6 +74,7 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
+from isekai_oracle.tests.helpers.persona_allotment import legacy_persona_count
 from isekai_oracle.tests.integration.support.floors import _stored_document
 from isekai_oracle.tests.integration.support.invention import persona_response
 from isekai_oracle.tests.integration.support.runs import FLOOR, touched_record
@@ -185,7 +186,7 @@ class TestEveryPersonaGetsALine:
             assert entry["source"] == "model"
             assert entry["text"] == LINE
         jobs = await generation_jobs_for(session, world)
-        assert len(jobs) == curves.persona_count(FLOOR)
+        assert len(jobs) == legacy_persona_count(FLOOR)
         for job in jobs:
             assert job.status == JobStatus.GRANTED
             assert job.text == LINE

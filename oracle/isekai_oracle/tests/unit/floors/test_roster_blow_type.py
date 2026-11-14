@@ -22,6 +22,8 @@ from isekai_oracle.floors import document, layout, personas, roster, stat_block
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build
 
+pytestmark = pytest.mark.usefixtures("two_personas_per_floor")
+
 FLOORS = list(range(31))
 SEEDS = (SEED, 7, 424242)
 DOCUMENT_FLOORS = (3, 10, 20)
