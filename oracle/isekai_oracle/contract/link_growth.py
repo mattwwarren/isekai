@@ -9,6 +9,7 @@ from pydantic_core import PydanticCustomError
 
 from isekai_oracle.contract.backlash import Backlash
 from isekai_oracle.contract.common import ContractModel, NonEmptyStr, Percent, Verb
+from isekai_oracle.contract.link_placed import Placed
 from isekai_oracle.contract.link_session import Taunt
 from isekai_oracle.contract.motif import Motif
 from isekai_oracle.contract.skill import Skill
@@ -221,16 +222,17 @@ class RefreshPayload(ContractModel):
     personas it has spawned, so a re-read is both simpler than a patch and
     idempotent under the link's at-least-once delivery.
 
-    ``vitals``, ``verbs``, ``attributes``, ``backlashes``, ``slots`` and
-    ``skills`` are not floor state and so are not re-fetchable: they are what
-    the credit engine has grown on the player, a backlash that has befallen
-    them, the slots they hold (RFC 0011), or the proficiency of the skills they
-    hold (#784), which no document the game could ask for would carry. All six
-    are absent on a refresh that carries no growth, which is every refresh the
-    floor path sends.
+    ``vitals``, ``verbs``, ``attributes``, ``backlashes``, ``slots``,
+    ``skills`` and ``placed`` are not floor state and so are not re-fetchable:
+    they are what the credit engine has grown on the player, a backlash that has
+    befallen them, the slots they hold (RFC 0011), the proficiency of the skills
+    they hold (#784), or the placed attribute layer (RFC 0017 S3), which no
+    document the game could ask for would carry. All seven are absent on a
+    refresh that carries no growth, which is every refresh the floor path sends.
+    ``placed`` reports the placed layer alone, beside ``attributes``.
 
     ``actor`` says whose growth it is, and is required whenever any of those
-    six is present -- the same reason ``grant`` carries one. A floor is a
+    seven is present -- the same reason ``grant`` carries one. A floor is a
     place and needs no owner, but a listen server can hold several player
     bodies, so growth that named none would be applied to a guess.
 
@@ -256,6 +258,7 @@ class RefreshPayload(ContractModel):
     vitals: Vitals | None = None
     verbs: dict[Verb, VerbModifier] | None = None
     attributes: Attributes | None = None
+    placed: Placed | None = None
     backlashes: list[Backlash] | None = None
     taunts: list[Taunt] | None = None
     slots: Slots | None = None
@@ -270,17 +273,19 @@ class RefreshPayload(ContractModel):
             raise ValueError(msg)
         return value
 
-    @field_validator("vitals", "verbs", "attributes", "backlashes", SLOTS_FIELD, SKILLS_FIELD, "taunts", mode="before")
+    @field_validator(
+        "vitals", "verbs", "attributes", "placed", "backlashes", SLOTS_FIELD, SKILLS_FIELD, "taunts", mode="before"
+    )
     @classmethod
     def _growth_is_absent_not_null(cls, value: object) -> object:
-        """The schema has no null branch for any of the seven; ``Vitals.calm_bonus``'s reason, and its fix.
+        """The schema has no null branch for any of the eight; ``Vitals.calm_bonus``'s reason, and its fix.
 
         ``taunts`` shares the refusal but not ``_growth_requires_actor`` below:
         a taunt names its own body.
         """
         if value is None:
             msg = (
-                "vitals, verbs, attributes, backlashes, slots, skills and taunts must be omitted, not null: "
+                "vitals, verbs, attributes, placed, backlashes, slots, skills and taunts must be omitted, not null: "
                 "absent means this refresh carries none of them"
             )
             raise ValueError(msg)
@@ -296,10 +301,10 @@ class RefreshPayload(ContractModel):
 
     @model_validator(mode="after")
     def _growth_requires_actor(self) -> RefreshPayload:
-        growth = (self.vitals, self.verbs, self.attributes, self.backlashes, self.slots, self.skills)
+        growth = (self.vitals, self.verbs, self.attributes, self.placed, self.backlashes, self.slots, self.skills)
         if any(field is not None for field in growth) and self.actor is None:
             msg = (
-                "a refresh carrying vitals, verbs, attributes, backlashes, slots or skills "
+                "a refresh carrying vitals, verbs, attributes, placed, backlashes, slots or skills "
                 "names the actor they grew on"
             )
             raise ValueError(msg)

@@ -1,0 +1,17 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed.str -1 is below the floor of 0; the layer never runs negative",
+  "type": "refresh",
+  "seq": 188,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": {
+      "dex": 3,
+      "str": -1,
+      "wis": 1,
+      "cha": 20,
+      "con": 0,
+      "lck": 2
+    }
+  }
+}

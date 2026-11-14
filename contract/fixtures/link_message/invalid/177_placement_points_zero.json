@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): points 0 is a meaningless placement; points must be at least 1",
+  "type": "placement",
+  "seq": 177,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 0,
+    "level_up_ordinal": 2
+  }
+}

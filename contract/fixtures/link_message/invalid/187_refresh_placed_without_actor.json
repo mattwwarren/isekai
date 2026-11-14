@@ -1,0 +1,16 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed is a growth key, so it needs the actor it grew on (dependentRequired)",
+  "type": "refresh",
+  "seq": 187,
+  "payload": {
+    "floor": 3,
+    "placed": {
+      "dex": 3,
+      "str": 0,
+      "wis": 1,
+      "cha": 20,
+      "con": 0,
+      "lck": 2
+    }
+  }
+}

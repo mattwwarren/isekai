@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): points 21 is past the placeholder ceiling of 20 and is refused by one frame's own check",
+  "type": "placement",
+  "seq": 175,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 21,
+    "level_up_ordinal": 2
+  }
+}

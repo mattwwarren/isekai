@@ -1,0 +1,17 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed values are whole numbers; placed.con 2.5 is refused",
+  "type": "refresh",
+  "seq": 189,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": {
+      "dex": 3,
+      "str": 0,
+      "wis": 1,
+      "cha": 20,
+      "con": 2.5,
+      "lck": 2
+    }
+  }
+}

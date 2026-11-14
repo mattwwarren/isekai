@@ -1,0 +1,12 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): a body key beside actor is refused. The ticket says body, but actor is the one spelling; body must not become a second name",
+  "type": "placement",
+  "seq": 182,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 3,
+    "level_up_ordinal": 2,
+    "body": "player:1"
+  }
+}

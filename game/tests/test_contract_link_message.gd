@@ -351,7 +351,7 @@ func test_a_run_or_account_breaking_its_grammar_is_refused_naming_the_key() -> v
 		)
 
 
-## The consolidated definition (#278) must still produce the same 17 values in
+## The consolidated definition (#278) must still produce the same 18 values in
 ## the same order — a pin against a future typo in a TYPE_* constant, or a
 ## future reviewer re-introducing a raw literal at a dispatch site.
 func test_link_message_types_are_defined_once() -> void:
@@ -376,6 +376,7 @@ func test_link_message_types_are_defined_once() -> void:
 				ContractLinkChecks.TYPE_RUN_ENDED,
 				ContractLinkChecks.TYPE_WORLD_SHAPED,
 				ContractLinkChecks.TYPE_GRANT_REPORT,
+				ContractLinkChecks.TYPE_PLACEMENT,
 			]
 		)
 	)

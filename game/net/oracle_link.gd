@@ -496,6 +496,8 @@ func receive_frame(frame: Variant) -> void:
 			_report_grant(frame, ContractLinkChecks.grant_refusal_reason(held, registered))
 		ContractLinkChecks.TYPE_GRANT_REPORT:
 			push_error("link: the oracle does not send grant reports")
+		ContractLinkChecks.TYPE_PLACEMENT:
+			push_error("link: the oracle does not send placements")
 		ContractLinkChecks.TYPE_EVENT:
 			push_error("link: the oracle does not send events")
 		ContractLinkChecks.TYPE_DEATH:

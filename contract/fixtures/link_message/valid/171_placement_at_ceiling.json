@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): points 20 is the placeholder ceiling itself, which is legal; the ceiling is an E1 placeholder, not a product ruling",
+  "type": "placement",
+  "seq": 171,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "str",
+    "points": 20,
+    "level_up_ordinal": 1
+  }
+}

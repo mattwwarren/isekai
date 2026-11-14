@@ -1,0 +1,25 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): attributes and placed together at refresh level, proving placed is a sibling of attributes, not nested in vitals",
+  "type": "refresh",
+  "seq": 173,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "attributes": {
+      "dex": 4.0,
+      "str": 2.5,
+      "wis": 1.0,
+      "cha": 3.0,
+      "con": 2.0,
+      "lck": 1.5
+    },
+    "placed": {
+      "dex": 3,
+      "str": 0,
+      "wis": 1,
+      "cha": 20,
+      "con": 0,
+      "lck": 2
+    }
+  }
+}

@@ -106,11 +106,11 @@ def test_grant_report_is_the_last_link_message_type_and_a_union_member() -> None
     schema = validate.load_schema("link_message")
     branches = [branch["if"]["properties"]["type"]["const"] for branch in schema["allOf"]]
 
-    assert schema["properties"]["type"]["enum"][-1] == "grant_report"
+    assert schema["properties"]["type"]["enum"][-1] == "placement"
     assert "grant_report" in branches
     union = get_args(get_args(LinkMessage)[0])
     assert GrantReportMessage in union
-    assert len(union) == len(schema["properties"]["type"]["enum"]) == 17
+    assert len(union) == len(schema["properties"]["type"]["enum"]) == 18
 
 
 def test_the_schema_states_the_reason_rule_with_if_then_else() -> None:

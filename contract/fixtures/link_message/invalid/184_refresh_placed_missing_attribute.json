@@ -1,0 +1,16 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed names all six attributes together; five keys is refused, as attributes is",
+  "type": "refresh",
+  "seq": 184,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": {
+      "dex": 3,
+      "str": 0,
+      "wis": 1,
+      "cha": 20,
+      "lck": 2
+    }
+  }
+}
