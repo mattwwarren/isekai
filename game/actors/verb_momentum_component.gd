@@ -15,9 +15,10 @@ extends Node
 ## is a pure function of the decision sequence (D-WALL): no clock, no rng, no ticks.
 ##
 ## Composition order of the effective spec, with the step this component adds:
-## base spec -> verb modifier (D-VERBMOD) -> skill effects in `SkillLedger.skills_for`
-## order -> momentum discount (here, the last step of `EffectInterpreter.effective_spec`)
-## -> the per-resolution backlash and exhaustion adjustments `VerbController` makes.
+## base spec -> verb modifier (D-VERBMOD) -> skill effects in armed order, or
+## `SkillLedger.skills_for` order for a body with no hand -> momentum discount
+## (here, the last step of `EffectInterpreter.effective_spec`) -> the per-resolution
+## backlash and exhaustion adjustments `VerbController` makes.
 ## The `EffectInterpreter` class docstring lists the order without the momentum
 ## step; this comment is the record of where it sits. The discount touches
 ## `spec.cost` (body) only. Mana is never discounted: the infusion share is taken
