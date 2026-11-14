@@ -1472,6 +1472,22 @@ which prints the expected JSON on a mismatch, and
 tree. A retune edits `curves.POOL_ON_DEFEAT_*`, `LocalFloorGenerator.POOL_ON_DEFEAT_*`
 and regenerates this file in the same change.
 
+## The armed cap vectors (RFC 0016 S1, proposal D-ARMCAP, not yet in ARCHITECTURE.md)
+
+`contract/fixtures/armed_cap/01_vectors.json` carries `_reason`, `base` (2),
+`step` (5) and `vectors` (rows `{"level", "cap"}`, integers only, no tolerance).
+The curve is `cap = base + floor((level - 1) / step)`, so level 5 is still 2 and
+the cap steps up at levels 6, 11 and 16. Both twins assert exact equality. A
+level below one is refused: the oracle raises `ValueError`, the game
+`push_error`s and answers the level-one cap.
+
+Its readers: `oracle/isekai_oracle/tests/unit/domain/test_armed_cap.py`, and
+`game/tests/test_armed_cap.gd`, which reads it through
+`ContractFixtures.armed_cap_vectors`. No matrix judges the directory and
+`scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
+tree. A retune edits `domain/armed_cap.py`, `game/run/armed_cap.gd` and this file
+in the same change.
+
 ## Floor opening vectors (#864)
 
 `fixtures/floor_openings/` holds the cases both sides hold a floor's openings

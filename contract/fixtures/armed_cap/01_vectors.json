@@ -1,0 +1,31 @@
+{
+  "_reason": "The armed cap curve (RFC 0016 S1, proposal D-ARMCAP, not yet in ARCHITECTURE.md): armed_cap(level) = base + floor((level - 1) / step), the integer-exact count of skills a body may have armed at a run level. Integers only, so both runtimes assert exact equality with no tolerance. The game's twin (game/run/armed_cap.gd) and the oracle's (isekai_oracle/domain/armed_cap.py) each assert every row here. A retune edits this file and both twins in the same change.",
+  "base": 2,
+  "step": 5,
+  "vectors": [
+    { "level": 1, "cap": 2 },
+    { "level": 2, "cap": 2 },
+    { "level": 3, "cap": 2 },
+    { "level": 4, "cap": 2 },
+    { "level": 5, "cap": 2 },
+    { "level": 6, "cap": 3 },
+    { "level": 7, "cap": 3 },
+    { "level": 9, "cap": 3 },
+    { "level": 10, "cap": 3 },
+    { "level": 11, "cap": 4 },
+    { "level": 14, "cap": 4 },
+    { "level": 15, "cap": 4 },
+    { "level": 16, "cap": 5 },
+    { "level": 19, "cap": 5 },
+    { "level": 20, "cap": 5 },
+    { "level": 21, "cap": 6 },
+    { "level": 24, "cap": 6 },
+    { "level": 25, "cap": 6 },
+    { "level": 26, "cap": 7 },
+    { "level": 50, "cap": 11 },
+    { "level": 51, "cap": 12 },
+    { "level": 100, "cap": 21 },
+    { "level": 101, "cap": 22 },
+    { "level": 1000, "cap": 201 }
+  ]
+}
