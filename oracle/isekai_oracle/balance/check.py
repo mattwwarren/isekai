@@ -28,13 +28,21 @@ asks it at the crossing's tier, which ``invention.service`` and
 ``invention.evaluation`` set to each tier ``balance_tiers`` names, so the flag
 describes the gate tier and a consumer that wants "any tier" merges both
 verdicts with ``merge_unmodeled``.
+
+``check_stack`` (RFC 0016 A1, proposal D-STACK, not yet in ARCHITECTURE.md) is
+the sibling that records and never gates: the candidate and the held skills it
+would share an armed hand with, their effects concatenated in order and fought
+as one skill at the crossing's tier, so the verdict is the stack's, not the
+candidate's marginal one. Which held skills make the hand is not decided here:
+ranking needs ``skills.budget`` and nothing in ``balance`` imports ``skills``
+(``invention.stack.select_stack``).
 """
 
 from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from functools import cache, lru_cache
 from typing import Literal
@@ -125,6 +133,19 @@ class BalanceVerdict:
         return self.code == ACCEPTED
 
 
+@dataclass(frozen=True)
+class StackVerdict:
+    """A stack's verdict and how many skills it fought, the candidate included (RFC 0016 A1).
+
+    ``verdict.delta`` is the stack's win rate less the bare baseline's, not the
+    candidate's marginal contribution over the held skills alone. ``verdict.unmodeled``
+    and ``unmodeled_fields`` are the union over every member.
+    """
+
+    verdict: BalanceVerdict
+    size: int
+
+
 def classify(delta: float, decay_class: DecayClass) -> str:
     low, high = BANDS[decay_class]
     if delta > high:
@@ -202,9 +223,10 @@ def merge_unmodeled(verdicts: Iterable[BalanceVerdict]) -> tuple[bool, tuple[str
 
 
 def clear_hold_fraction_caches() -> None:
-    """Drop every cached baseline history and hold fraction (the test suite's reset between tests)."""
+    """Drop every cached baseline history, hold fraction and stack baseline (the test suite's reset between tests)."""
     _history.cache_clear()
     _hold_fraction_of.cache_clear()
+    _baseline.cache_clear()
 
 
 def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAULT_TRIALS) -> BalanceVerdict:
@@ -247,6 +269,49 @@ def check_balance(skill: Skill, crossing: MotifCrossing, *, n: int = fight.DEFAU
     return verdict
 
 
+def check_stack(
+    candidate: Skill, held: Sequence[Skill], crossing: MotifCrossing, *, n: int = fight.DEFAULT_TRIALS
+) -> StackVerdict:
+    """Simulate ``candidate`` fought together with ``held`` against the baseline at the crossing's tier (RFC 0016 A1).
+
+    Every member goes through ``_measure`` at the crossing's tier, so an unmeasured ``when`` is cleared
+    and a shape or rider named exactly as ``check_balance`` does; the sim then plays one skill whose
+    effects are the members' concatenated, ``held`` in the order given and the candidate last
+    (``stats.apply_effects`` resolves in submission order). The verdict is classified with the
+    candidate's decay class and carries the sorted union of the members' unmodeled names. It records
+    and never gates: no ``_rejected`` call, so a dominant stack logs no ``balance_rejected``. No
+    input is mutated, and the bare baseline is shared across candidates (``_baseline``).
+    """
+    tier = crossing.difficulty_tier
+    policy = policy_for(crossing.motif_id)
+    members = [*held, candidate]
+    effects: list[Effect] = []
+    unmodeled = False
+    names: set[str] = set()
+    for member in members:
+        sim_member, member_unmodeled, member_names = _measure(member, tier)
+        effects.extend(sim_member.effects)
+        unmodeled = unmodeled or member_unmodeled
+        names.update(member_names)
+    baseline = _baseline(policy, tier, n)
+    with_stack = fight.simulate(
+        candidate.model_copy(update={"effects": effects}), policy, tier=tier, seed=CHECK_SEED, n=n
+    )
+
+    delta = with_stack.win_rate - baseline.win_rate
+    verdict = BalanceVerdict(
+        code=classify(delta, candidate.decay_class),
+        baseline_win_rate=baseline.win_rate,
+        skill_win_rate=with_stack.win_rate,
+        delta=delta,
+        band=BANDS[candidate.decay_class],
+        policy=policy,
+        unmodeled=unmodeled,
+        unmodeled_fields=tuple(sorted(names)),
+    )
+    return StackVerdict(verdict=verdict, size=len(members))
+
+
 def _measure(skill: Skill, tier: int) -> tuple[Skill, bool, tuple[str, ...]]:
     """The skill the sim plays, whether anything was unmodeled, and the names it read.
 
@@ -276,6 +341,12 @@ def _measure(skill: Skill, tier: int) -> tuple[Skill, bool, tuple[str, ...]]:
     unmodeled = unmeasured_when or bool(names)
     sim_skill = skill.model_copy(update={"effects": effects}) if unmeasured_when else skill
     return sim_skill, unmodeled, tuple(sorted(names))
+
+
+@cache
+def _baseline(policy: str, tier: int, n: int) -> fight.SimResult:
+    """The bare-stat-block run every stack at one ``(policy, tier, n)`` shares; ``SimResult`` is frozen."""
+    return fight.simulate(None, policy, tier=tier, seed=CHECK_SEED, n=n)
 
 
 @cache
