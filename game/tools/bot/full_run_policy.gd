@@ -193,5 +193,8 @@ static func verb_log_line(frame: int, event: Dictionary, vitals: Dictionary) -> 
 				float(vitals.get("body_pct", 0.0)),
 			]
 		)
-		+ " skills_fired=%d" % (event.get("skills_fired", []) as Array).size()
+		+ (
+			" skills_fired=%d"
+			% (event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, []) as Array).size()
+		)
 	)

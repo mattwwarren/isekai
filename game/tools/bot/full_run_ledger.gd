@@ -17,7 +17,6 @@ extends RefCounted
 ## success. They validate everything before they mutate anything, so a bad file
 ## seeds nothing.
 
-const MINED_PREFIX := "mined:"
 const ACTIVE := "active"
 
 
@@ -83,7 +82,10 @@ static func _validate(skills: Array, motifs: Array) -> String:
 		if str(motif["status"]) != ACTIVE:
 			continue
 		var document: Dictionary = motif["document"]
-		if str(document.get("id", "")) != motif_id or not motif_id.begins_with(MINED_PREFIX):
+		if (
+			str(document.get("id", "")) != motif_id
+			or not motif_id.begins_with(MotifCatalog.MINED_ID_PREFIX)
+		):
 			return "invalid-motif:%s:id-mismatch-or-not-mined" % motif_id
 		var motif_errors: Array = ContractLoader.validate("motif", document)
 		if not motif_errors.is_empty():
@@ -112,7 +114,7 @@ static func _validate(skills: Array, motifs: Array) -> String:
 		if not skill_errors.is_empty():
 			return "invalid-skill:%s:%s" % [entry_id, str(skill_errors[0])]
 		var trigger := str(skill["trigger"])
-		if trigger.begins_with(MINED_PREFIX):
+		if trigger.begins_with(MotifCatalog.MINED_ID_PREFIX):
 			if not active_motifs.has(trigger):
 				return "unresolved-trigger:%s:%s" % [entry_id, trigger]
 		elif MotifCatalog.document_for(trigger).is_empty():
