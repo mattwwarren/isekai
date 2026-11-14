@@ -20,7 +20,8 @@ extends RefCounted
 ## place: the gap-curve, strike-typing, condition-vectors and stat-block suites
 ## all call it. `strike_typing_vectors` reads the typed-strike vectors
 ## (RFC 0012 B4), `rider_vectors` the rider vectors (RFC 0014 S1, B1), and
-## `pool_on_defeat_vectors` the defeat-share vectors (RFC 0015 A3).
+## `pool_on_defeat_vectors` the defeat-share vectors (RFC 0015 A3), and
+## `armed_cap_vectors` the armed cap vectors (RFC 0016 S1).
 ##
 ## `link_message_fixture` reads one link frame by name, `grant_motif_fixture`
 ## the one frame of the flat `grant_motif` directory (#781), and
@@ -42,6 +43,8 @@ const GAP_CURVE_VECTORS_DIR := "%s/fixtures/gap_curve"
 const GAP_CURVE_VECTORS_FILE := "01_vectors.json"
 const POOL_ON_DEFEAT_VECTORS_DIR := "%s/fixtures/pool_on_defeat"
 const POOL_ON_DEFEAT_VECTORS_FILE := "01_vectors.json"
+const ARMED_CAP_VECTORS_DIR := "%s/fixtures/armed_cap"
+const ARMED_CAP_VECTORS_FILE := "01_vectors.json"
 ## The grant whose `motif.id` is not its `skill.trigger` (#781): a flat directory
 ## because JSON Schema cannot compare two fields, so no matrix judges it. Read
 ## from the dev tree; the bundled mirror has no such directory.
@@ -277,6 +280,22 @@ static func gap_curve_vectors(suite: GdUnitTestSuite) -> Dictionary:
 			(
 				"%s/%s"
 				% [GAP_CURVE_VECTORS_DIR % ContractLoader.contract_dir(), GAP_CURVE_VECTORS_FILE]
+			)
+		)
+	)
+	return doc if doc is Dictionary else {}
+
+
+## The armed cap vectors (RFC 0016 S1, proposal D-ARMCAP), read the way
+## `gap_curve_vectors` reads its file; a caller reads `["vectors"]`, `["base"]` and
+## `["step"]`.
+static func armed_cap_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite,
+			(
+				"%s/%s"
+				% [ARMED_CAP_VECTORS_DIR % ContractLoader.contract_dir(), ARMED_CAP_VECTORS_FILE]
 			)
 		)
 	)
