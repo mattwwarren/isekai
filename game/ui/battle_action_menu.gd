@@ -112,7 +112,7 @@ func refresh() -> void:
 	var target := player.aimed_target_for_verb("strike")
 	var target_name := "none"
 	if target != null:
-		target_name = target.actor_id
+		target_name = StrikeAim.status_name(player, target)
 	var pending := arena.turn_controller.pending_attack_count(player)
 	var enabled := arena.turn_controller.is_player_turn(player)
 	var intent := "ENEMY RESPONSE — wait"

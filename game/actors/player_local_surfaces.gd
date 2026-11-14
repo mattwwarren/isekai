@@ -41,6 +41,7 @@ func attach_all() -> void:
 	_attach_weakness_readout()
 	_attach_skill_notices()
 	_attach_social_radial()
+	_attach_strike_target_marker()
 	_attach_warp_menu()
 	_attach_death_overlay()
 	_attach_run_event_screen()
@@ -99,6 +100,15 @@ func _attach_social_radial() -> void:
 	menu.name = "SocialRadialMenu"
 	menu.owner_player = _player
 	_player.add_child(menu)
+
+
+## The ring on the body a strike would hit. Local-only, like the menu above, and
+## named explicitly so the by-name lookup in the suite can find it.
+func _attach_strike_target_marker() -> void:
+	var marker := StrikeTargetMarker.new()
+	marker.name = StrikeTargetMarker.NODE_NAME
+	marker.owner_player = _player
+	_player.add_child(marker)
 
 
 ## Where the local player has been is the local player's screen's business, so

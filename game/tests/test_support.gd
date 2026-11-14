@@ -805,12 +805,13 @@ static func set_tick(arena: Arena, tick: int) -> void:
 	arena.turn_controller.current_tick = tick
 
 
-## The observe window `observer` would have left on `target`, stamped the way the
-## verb does: a deadline `observed_by_ttl_ms` ticks past the run clock's reading.
-static func stamp_observed(observer: PlayerActor, target: Actor) -> void:
-	target.mark_observed_by(
-		observer.actor_id, observer.verb_controller.social_params.observed_by_ttl_ms
-	)
+## A battle menu wired to `arena` and `player`, as the inline copies in the
+## battle suites do. The caller wraps it in `auto_free()` and calls `add_child`.
+static func make_battle_menu(arena: Arena, player: PlayerActor) -> BattleActionMenu:
+	var menu := BattleActionMenu.new()
+	menu.arena = arena
+	menu.player = player
+	return menu
 
 
 ## The shipped `dodge_burst` motif, transcribed from
