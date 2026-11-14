@@ -6,21 +6,20 @@ Integration rather than unit because every step is a write:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
-from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.event import Event
-from isekai_oracle.invention import service as invention_service
 from isekai_oracle.motifs.compiler import CompiledMotif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import link_service
+from isekai_oracle.services import crossing_bank_service, link_service
+from isekai_oracle.services.crossing_bank_service import FlooredCrossing
 from isekai_oracle.tests.helpers.events import make_ctx, make_event, make_turn_event
 from isekai_oracle.tests.integration.link_service.conftest import FREQUENCY_MOTIF
 
@@ -171,12 +170,13 @@ class TestReorderedReplayCrossesIdentically:
         motif_id: str,
     ) -> None:
         assert reorder_engine is not None
-        enqueued: dict[str, list[MotifCrossing]] = {"baseline": [], "replayed": []}
+        banked: dict[str, list[MotifCrossing]] = {"baseline": [], "replayed": []}
 
-        def spy(label: str) -> Callable[[AsyncSession, MotifCrossing], Any]:
-            async def record(_db: AsyncSession, crossing: MotifCrossing) -> UUID:
-                enqueued[label].append(crossing)
-                return uuid4()
+        def spy(label: str) -> Callable[..., Any]:
+            async def record(_db: AsyncSession, entries: Sequence[FlooredCrossing], *, rotation: int) -> int:
+                assert rotation >= 0
+                banked[label].extend(entry.crossing for entry in entries)
+                return len(entries)
 
             return record
 
@@ -187,15 +187,15 @@ class TestReorderedReplayCrossesIdentically:
         split = _REPLAY_SPLIT[motif_id]
         newer, older = replay_events[split:], replay_events[:split]
 
-        monkeypatch.setattr(invention_service, "enqueue", spy("baseline"))
+        monkeypatch.setattr(crossing_bank_service, "bank_crossings", spy("baseline"))
         await link_service.ingest_events(session, baseline_events)
 
-        monkeypatch.setattr(invention_service, "enqueue", spy("replayed"))
+        monkeypatch.setattr(crossing_bank_service, "bank_crossings", spy("replayed"))
         # newer half arrives first (live play), older half second (reconnect replay) -- out of
         # t_ticks order across the two calls, though each call's own batch is internally sorted
         await link_service.ingest_events(session, newer)
         await link_service.ingest_events(session, older)
 
-        assert len(enqueued["replayed"]) == len(enqueued["baseline"]) > 0
-        assert [c.motif_id for c in enqueued["replayed"]] == [c.motif_id for c in enqueued["baseline"]]
-        assert [c.difficulty_tier for c in enqueued["replayed"]] == [c.difficulty_tier for c in enqueued["baseline"]]
+        assert len(banked["replayed"]) == len(banked["baseline"]) > 0
+        assert [c.motif_id for c in banked["replayed"]] == [c.motif_id for c in banked["baseline"]]
+        assert [c.difficulty_tier for c in banked["replayed"]] == [c.difficulty_tier for c in banked["baseline"]]

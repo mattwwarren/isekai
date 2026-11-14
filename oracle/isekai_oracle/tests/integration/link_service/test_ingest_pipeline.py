@@ -1,9 +1,10 @@
 """The link's ingest pipeline and its grant-delivery bookkeeping (RFC 0001 C1).
 
-``ingest_events`` is the one place credit, motifs and invention run in
+``ingest_events`` is the one place credit, motifs and the crossing bank run in
 sequence, so the ordering assertion below is the contract: a crossing the motif
-engine has not seen yet cannot enqueue an invention job, and a job enqueued
-before the credit commit would run against proficiencies that do not exist.
+engine has not seen yet cannot bank, and the bank is the last write (RFC 0017
+A1), so nothing it adds can abort credit, evolution, teaching or pair counting
+on events already claimed.
 
 Integration rather than unit because every step of that sequence is a write:
 ``tests/unit/conftest`` refuses a database session.
@@ -12,7 +13,7 @@ Integration rather than unit because every step of that sequence is a write:
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select
@@ -28,7 +29,16 @@ from isekai_oracle.motifs.compiler import compile_motif
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.export import motif_document
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, mining_service
+from isekai_oracle.services import (
+    credit_service,
+    crossing_bank_service,
+    link_service,
+    mining_service,
+    skill_pair_service,
+    skill_service,
+    teaching_service,
+)
+from isekai_oracle.services.crossing_bank_service import FlooredCrossing
 from isekai_oracle.tests.helpers.mining import MINED_MOTIF_ID, mined_motif_document
 from isekai_oracle.tests.integration.link_service.conftest import CROWD, _crossing_run, _in_transaction, _no_enqueue
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, MinedMotifRowFactory
@@ -36,41 +46,71 @@ from isekai_oracle.tests.unit.motifs.test_model_mined import MINED_DOC
 
 
 class TestPipelineOrder:
-    async def test_it_calls_credit_then_motifs_then_invention(
+    async def test_it_runs_credit_then_motifs_and_banks_last(
         self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The bank and its partition reads come after every pre-existing step (RFC 0017 A1)."""
         calls: list[str] = []
         real_credit = credit_service.ingest
         real_batch = crowd_engine.ingest_batch
+        real_teaching = teaching_service.maybe_enqueue_teaching
+        real_pairs = skill_pair_service.record_pairs
+        real_miner = mining_service.maybe_schedule
+        real_held = skill_service.held_motif_ids
+        real_bank = crossing_bank_service.bank_crossings
+
+        def record(name: str) -> None:
+            if not calls or calls[-1] != name:
+                calls.append(name)
 
         async def record_credit(db: AsyncSession, events: list[Event]) -> tuple[list[ProficiencyDelta], set[str]]:
-            calls.append("credit")
+            record("credit")
             return await real_credit(db, events)
 
         async def record_batch(db: AsyncSession, events: Sequence[Event]) -> list[MotifCrossing]:
-            calls.append("motifs")
+            record("motifs")
             return await real_batch(db, events)
 
-        async def record_enqueue(_db: AsyncSession, _crossing: MotifCrossing) -> UUID:
-            calls.append("invention")
-            return uuid4()
+        async def record_teaching(db: AsyncSession, event: Event) -> UUID | None:
+            record("teaching")
+            return await real_teaching(db, event)
+
+        async def record_pairs(db: AsyncSession, events: Sequence[Event]) -> None:
+            record("pairs")
+            await real_pairs(db, events)
+
+        async def record_miner(db: AsyncSession, owner: str, events: Sequence[Event]) -> UUID | None:
+            record("miner")
+            return await real_miner(db, owner, events)
+
+        async def record_held(db: AsyncSession, who: str) -> set[str]:
+            record("held")
+            return await real_held(db, who)
+
+        async def record_bank(db: AsyncSession, entries: Sequence[FlooredCrossing], *, rotation: int) -> int:
+            record("bank")
+            return await real_bank(db, entries, rotation=rotation)
 
         monkeypatch.setattr(credit_service, "ingest", record_credit)
         monkeypatch.setattr(crowd_engine, "ingest_batch", record_batch)
-        monkeypatch.setattr(invention_service, "enqueue", record_enqueue)
+        monkeypatch.setattr(teaching_service, "maybe_enqueue_teaching", record_teaching)
+        monkeypatch.setattr(skill_pair_service, "record_pairs", record_pairs)
+        monkeypatch.setattr(mining_service, "maybe_schedule", record_miner)
+        monkeypatch.setattr(skill_service, "held_motif_ids", record_held)
+        monkeypatch.setattr(crossing_bank_service, "bank_crossings", record_bank)
 
         await link_service.ingest_events(session, _crossing_run(actor))
 
-        assert calls == ["credit", "motifs", "invention"]
+        assert calls == ["credit", "motifs", "teaching", "pairs", "miner", "held", "bank"]
 
-    async def test_a_batch_that_crosses_nothing_enqueues_nothing(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, enqueued: list[MotifCrossing]
+    async def test_a_batch_that_crosses_nothing_banks_nothing(
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, banked: list[MotifCrossing]
     ) -> None:
         assert crowd_engine is not None
 
         await link_service.ingest_events(session, _crossing_run(actor)[:2])
 
-        assert enqueued == []
+        assert banked == []
 
     async def test_an_empty_batch_is_a_no_op(self, session: AsyncSession, crowd_engine: MotifEngine) -> None:
         assert crowd_engine is not None
@@ -274,7 +314,7 @@ class TestAckCoverageGatesDelivery:
 
 class TestReplayIdempotency:
     async def test_a_replayed_batch_does_not_double_apply_motif_state(
-        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, enqueued: list[MotifCrossing]
+        self, session: AsyncSession, crowd_engine: MotifEngine, actor: str, banked: list[MotifCrossing]
     ) -> None:
         """The link buffer guarantees at-least-once delivery: a lost ack + reconnect
         replays the identical batch (same event ids). The motif tracker and window
@@ -282,12 +322,12 @@ class TestReplayIdempotency:
         """
         events = _crossing_run(actor)
         await link_service.ingest_events(session, events)
-        assert len(enqueued) == 1
+        assert len(banked) == 1
         state_after_first = crowd_engine._tracker.get(actor, CROWD)
 
         await link_service.ingest_events(session, events)
 
-        assert len(enqueued) == 1
+        assert len(banked) == 1
         assert crowd_engine._tracker.get(actor, CROWD) == state_after_first
 
     async def test_a_within_batch_duplicate_event_id_does_not_double_apply_motif_state(
@@ -295,7 +335,7 @@ class TestReplayIdempotency:
         session: AsyncSession,
         crowd_engine: MotifEngine,
         actor_factory: Callable[[], str],
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
     ) -> None:
         """``credit_service.ingest`` already collapses two ``Event`` objects that
         share an id within one call to a single ``ProficiencyDelta``. The dedup
@@ -311,7 +351,7 @@ class TestReplayIdempotency:
         await link_service.ingest_events(session, clean_events)
         await link_service.ingest_events(session, [*duped_events, duped_events[0]])
 
-        assert len(enqueued) == 2
+        assert len(banked) == 2
         assert crowd_engine._tracker.get(duped_actor, CROWD) == crowd_engine._tracker.get(clean_actor, CROWD)
 
 
