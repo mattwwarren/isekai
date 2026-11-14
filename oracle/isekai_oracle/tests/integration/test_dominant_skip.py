@@ -1,8 +1,10 @@
 """A motif whose latest verdicts were all ``balance_dominant`` refusals is not asked about again (#862).
 
 The history is the ``invention_job`` table, so these tests seed verdict rows and read what the
-policy suppresses; the two producers (a link crossing and a level-up offer) are then checked
-against the same seeded history. No test here calls a model (D-LLM).
+policy suppresses; the two producers (a link crossing at bank time, RFC 0017 A1, and a level-up
+offer) are then checked against the same seeded history. A suppressed crossing banks nothing and
+writes one ``crossing_suppressed_dominant`` audit row (#931's trace). No test here calls a model
+(D-LLM).
 """
 
 from __future__ import annotations
@@ -21,8 +23,10 @@ from isekai_oracle.invention import dominance
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.services import invention_gate, link_service, offer_service
+from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import make_crossing
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
+from isekai_oracle.tests.integration.support.crossing_bank import bank_rows, suppression_rows
 from isekai_oracle.tests.integration.support.invention import track_motif
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
@@ -193,15 +197,15 @@ class TestWhichMotifsAreSuppressed:
 
 
 class TestTheCrossingProducer:
-    async def test_a_crossing_on_a_suppressed_motif_invents_nothing_and_says_so(self, session: AsyncSession) -> None:
+    async def test_a_crossing_on_a_suppressed_motif_banks_nothing_and_says_so(self, session: AsyncSession) -> None:
         await _refusals(session, STREAK, 3, first_age_s=1)
         suppressed = make_crossing(actor="player:fourth", motif_id=STREAK)
         passing = make_crossing(actor="player:fourth", motif_id=RHYTHM)
 
         with capture_logs(dominance.LOGGER, logging.INFO) as records:
-            to_invent, skipped = await link_service._partition_held_crossings(session, [suppressed, passing])
+            to_bank, skipped = await link_service._partition_held_crossings(session, [suppressed, passing])
 
-        assert [c.motif_id for c in to_invent] == [RHYTHM]
+        assert [c.motif_id for c in to_bank] == [RHYTHM]
         assert [c.motif_id for c in skipped] == [STREAK]
         skip = next(r for r in records if r.getMessage() == dominance.MOTIF_SKIPPED_DOMINANT)
         assert (logged_text(skip, "source"), logged_text(skip, "motif_id")) == (
@@ -220,9 +224,9 @@ class TestTheCrossingProducer:
             capture_logs(dominance.LOGGER, logging.INFO) as dominance_records,
             capture_logs(link_service.LOGGER, logging.INFO) as link_records,
         ):
-            to_invent, skipped = await link_service._partition_held_crossings(session, [crossing])
+            to_bank, skipped = await link_service._partition_held_crossings(session, [crossing])
 
-        assert to_invent == []
+        assert to_bank == []
         assert len(skipped) == 1
         assert len(logged_named(link_records, link_service.LINK_CROSSING_SKIPPED_HELD)) == 1
         assert logged_named(dominance_records, dominance.MOTIF_SKIPPED_DOMINANT) == []
@@ -243,6 +247,69 @@ class TestTheCrossingProducer:
         await link_service._partition_held_crossings(session, [make_crossing(actor="player:holder", motif_id=STREAK)])
 
         assert asked == [set()]
+
+    async def test_a_suppressed_crossing_writes_one_audit_row(self, session: AsyncSession) -> None:
+        await _refusals(session, STREAK, 3, first_age_s=1)
+        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK, score=9.5, difficulty_tier=2)
+
+        await link_service._partition_held_crossings(session, [suppressed])
+
+        [row] = await suppression_rows(session, "player:fourth")
+        assert row.resource_type == dominance.CROSSING_SUPPRESSED_RESOURCE_TYPE
+        assert row.details == {
+            "actor": "player:fourth",
+            "motif_id": STREAK,
+            "score": 9.5,
+            "difficulty_tier": 2,
+            "reason": "dominant_motif",
+            "run_length": 3,
+            "cooldown_s": 21600.0,
+        }
+
+    async def test_a_held_or_a_passing_crossing_writes_no_audit_row(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        await grant_skill("player:holder", motif_id=STREAK)
+        await _refusals(session, STREAK, 3, first_age_s=1)
+
+        await link_service._partition_held_crossings(
+            session,
+            [
+                make_crossing(actor="player:holder", motif_id=STREAK),
+                make_crossing(actor="player:passer", motif_id=RHYTHM),
+            ],
+        )
+
+        assert await suppression_rows(session, "player:holder") == []
+        assert await suppression_rows(session, "player:passer") == []
+
+    async def test_at_bank_time_the_suppressed_crossing_banks_nothing_and_the_passing_one_banks(
+        self, session: AsyncSession
+    ) -> None:
+        await _refusals(session, STREAK, 3, first_age_s=1)
+        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK, event_ids=("e-suppressed",))
+        passing = make_crossing(actor="player:fourth", motif_id=RHYTHM, event_ids=("e-passing",))
+        events = [
+            make_event(id=crossing.event_ids[-1], actor="player:fourth", ctx=make_ctx(floor=1))
+            for crossing in (suppressed, passing)
+        ]
+
+        outcome = await link_service._bank_crossings(session, [suppressed, passing], events)
+
+        assert (outcome.skipped, outcome.test_floor, outcome.banked) == (1, 0, 1)
+        assert [row.motif_id for row in await bank_rows(session, "player:fourth")] == [RHYTHM]
+        assert len(await suppression_rows(session, "player:fourth")) == 1
+
+    async def test_a_suppressed_crossing_on_a_test_floor_writes_no_audit_row(self, session: AsyncSession) -> None:
+        await _refusals(session, STREAK, 3, first_age_s=1)
+        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK, event_ids=("e-floor-five",))
+        events = [make_event(id="e-floor-five", actor="player:fourth", ctx=make_ctx(floor=5))]
+
+        outcome = await link_service._bank_crossings(session, [suppressed], events)
+
+        assert (outcome.skipped, outcome.test_floor, outcome.banked) == (0, 1, 0)
+        assert await suppression_rows(session, "player:fourth") == []
+        assert await bank_rows(session, "player:fourth") == []
 
 
 class TestTheOfferProducer:

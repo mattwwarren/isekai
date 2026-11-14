@@ -11,6 +11,7 @@ from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.body import Body
 from isekai_oracle.models.conversation_turn import ConversationTurn
+from isekai_oracle.models.crossing_bank import CrossingBank
 from isekai_oracle.models.document import Document
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.generation_job import GenerationJob
@@ -42,6 +43,7 @@ __all__ = [
     "BackfillJob",
     "Body",
     "ConversationTurn",
+    "CrossingBank",
     "Document",
     "FloorRecord",
     "GenerationJob",

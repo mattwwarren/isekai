@@ -1,0 +1,10 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed is absent, never null; an explicit null is refused, as the other growth keys are",
+  "type": "refresh",
+  "seq": 186,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": null
+  }
+}

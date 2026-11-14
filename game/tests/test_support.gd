@@ -805,12 +805,13 @@ static func set_tick(arena: Arena, tick: int) -> void:
 	arena.turn_controller.current_tick = tick
 
 
-## The observe window `observer` would have left on `target`, stamped the way the
-## verb does: a deadline `observed_by_ttl_ms` ticks past the run clock's reading.
-static func stamp_observed(observer: PlayerActor, target: Actor) -> void:
-	target.mark_observed_by(
-		observer.actor_id, observer.verb_controller.social_params.observed_by_ttl_ms
-	)
+## A battle menu wired to `arena` and `player`, as the inline copies in the
+## battle suites do. The caller wraps it in `auto_free()` and calls `add_child`.
+static func make_battle_menu(arena: Arena, player: PlayerActor) -> BattleActionMenu:
+	var menu := BattleActionMenu.new()
+	menu.arena = arena
+	menu.player = player
+	return menu
 
 
 ## The shipped `dodge_burst` motif, transcribed from
@@ -885,7 +886,7 @@ static func back_date_listening(arena: Arena, actor_id: String) -> void:
 ## `RunLevelUp._physics_process` falls its menu back to canned.
 static func back_date_grant(arena: Arena, actor_id: String) -> void:
 	var pending: Dictionary = arena.run_level_up._awaiting_oracle_grant[actor_id]
-	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.grant_timeout_ms(pending)
 
 
 ## The ids of the canned upgrades a menu would show right now.

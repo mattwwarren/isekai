@@ -1,4 +1,4 @@
-"""The seventeen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
+"""The eighteen frames the game and the oracle exchange over the link (RFC 0001 C1, C4).
 
 One envelope shape, discriminated on ``type``, so a frame that does not name a
 known type is refused before anything reads its payload. ``seq`` is monotonic
@@ -28,6 +28,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.link_death import DeathPayload
 from isekai_oracle.contract.link_growth import GrantPayload, RefreshPayload
 from isekai_oracle.contract.link_offer import OfferChoicePayload, OfferPayload, OfferRequestPayload, OfferStatusPayload
+from isekai_oracle.contract.link_placed import PlacementPayload
 from isekai_oracle.contract.link_report import (
     DownedPayload,
     GrantReportPayload,
@@ -142,6 +143,12 @@ class GrantReportMessage(ContractModel):
     payload: GrantReportPayload
 
 
+class PlacementMessage(ContractModel):
+    type: Literal["placement"]
+    seq: Seq
+    payload: PlacementPayload
+
+
 LinkMessage = Annotated[
     HelloMessage
     | EventMessage
@@ -159,7 +166,8 @@ LinkMessage = Annotated[
     | ReturnedMessage
     | RunEndedMessage
     | WorldShapedMessage
-    | GrantReportMessage,
+    | GrantReportMessage
+    | PlacementMessage,
     Field(discriminator="type"),
 ]
 

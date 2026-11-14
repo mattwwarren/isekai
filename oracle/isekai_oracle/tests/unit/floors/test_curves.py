@@ -172,6 +172,22 @@ def test_miniboss_floors_are_five_modulo_ten(floor: int) -> None:
     assert curves.is_miniboss_floor(floor) == (floor % 10 == 5)
 
 
+@pytest.mark.parametrize("floor", range(31))
+def test_a_test_floor_is_a_boss_or_a_miniboss_floor(floor: int) -> None:
+    """RFC 0017 D-TESTFLOOR (proposal, not yet in ARCHITECTURE.md): a crossing there banks nothing."""
+    assert curves.is_test_floor(floor) == (curves.is_boss_floor(floor) or curves.is_miniboss_floor(floor))
+
+
+@pytest.mark.parametrize("floor", [5, 10, 15, 20])
+def test_the_cadence_floors_are_test_floors(floor: int) -> None:
+    assert curves.is_test_floor(floor) is True
+
+
+@pytest.mark.parametrize("floor", [0, 1, 4, 6, 9, 11])
+def test_floor_zero_and_the_ordinary_floors_are_not_test_floors(floor: int) -> None:
+    assert curves.is_test_floor(floor) is False
+
+
 @pytest.mark.parametrize(("floor", "expected"), [(5, 10), (15, 20), (25, 30)])
 def test_boss_floor_below_names_the_next_boss_floor(floor: int, expected: int) -> None:
     assert curves.boss_floor_below(floor) == expected

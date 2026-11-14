@@ -72,10 +72,17 @@ const OFFER_POLL_INTERVAL_MS := 2_000
 ## from request time, which for a prefetch precedes the menu opening. Default
 ## 60 s + 300 s = 360 s; the ceiling is `MAX_LISTENING_WAIT_S` + margin = 900 s.
 const OFFER_TTL_MS := LISTENING_DEADLINE_MS + OFFER_TTL_MARGIN_MS
-## How long a sent `offer_choice` waits for its grant before the menu falls back
-## to canned. Without it a dropped socket or a skill that fails validation would
-## leave the only path to levelling up disabled forever.
+## How long a sent candidate `offer_choice` waits for its grant before the menu
+## falls back to canned. The candidate's skill already exists, so the grant is a
+## round trip. Without a bound a dropped socket or a skill that fails validation
+## would leave the only path to levelling up disabled forever.
 const GRANT_TIMEOUT_MS := 20_000
+## How long an evolve or fuse pick waits for its grant. The oracle starts the
+## model call after the pick, so the bound is the 300 s default
+## `ORACLE_MODEL_TIMEOUT_S` the game cannot read, plus 60 s: the same figure as
+## the default `OFFER_TTL_MS`. A late grant past it is still reconciled through
+## `late_grant_entry`. Hard-coded; it does not follow `--level-up-wait-s`.
+const ENTRY_GRANT_TIMEOUT_MS := 360_000
 ## Why a menu fell back to canned (#671): the `reason=` of its log line. One per
 ## caller of `_fallback_to_canned`; a caller that shows no canned menu has none.
 const REASON_LISTENING_DEADLINE := "listening_deadline"
@@ -143,6 +150,16 @@ static func canned_fallback_log_line(actor_id: String, reason: String, elapsed_m
 	)
 
 
+## The grant wait's bound for one pending pick: an entry pick (evolve or fuse) is
+## bounded like an offer, a candidate pick keeps `GRANT_TIMEOUT_MS`.
+static func grant_timeout_ms(pending: Dictionary) -> int:
+	return (
+		ENTRY_GRANT_TIMEOUT_MS
+		if not Dictionary(pending.get("entry", {})).is_empty()
+		else GRANT_TIMEOUT_MS
+	)
+
+
 func _ready() -> void:
 	OracleLink.offer_received.connect(_on_offer_received)
 	OracleLink.offer_status_received.connect(_on_offer_status)
@@ -182,9 +199,11 @@ func _physics_process(_delta: float) -> void:
 ## an offer that finished while the game was paused is delivered (#609). Runs
 ## after the deadline loop, so a menu that just gave up listening is not polled
 ## for. One nudge covers every listening actor: the oracle hands over whatever
-## is ready, and `_on_offer_received` routes each by its `offer_id`.
+## is ready, and `_on_offer_received` routes each by its `offer_id`. An entry
+## pick's grant wait polls the same way: an `ack` makes the oracle send the owed
+## grant (#1014), and the game otherwise sends no frame while it waits.
 func _poll_oracle_for_offers(now: int) -> void:
-	if now < _next_offer_poll_ms or not _any_listening():
+	if now < _next_offer_poll_ms or not (_any_listening() or _any_awaiting_entry_grant()):
 		return
 	OracleLink.request_ready_offers()
 	_next_offer_poll_ms = now + OFFER_POLL_INTERVAL_MS
@@ -196,6 +215,13 @@ func _any_listening() -> bool:
 			int(state.get("listening_until_ms", 0)) > 0
 			and not String(state.get("offer_id", "")).is_empty()
 		):
+			return true
+	return false
+
+
+func _any_awaiting_entry_grant() -> bool:
+	for pending: Dictionary in _awaiting_oracle_grant.values():
+		if not Dictionary(pending.get("entry", {})).is_empty():
 			return true
 	return false
 
@@ -219,7 +245,8 @@ func _poll_offer_deadlines(actor_id: String, now: int) -> void:
 
 func _poll_grant_deadline(actor_id: String, now: int) -> void:
 	var pending: Dictionary = _awaiting_oracle_grant[actor_id]
-	if now - int(pending.get("requested_at_ms", now)) < GRANT_TIMEOUT_MS:
+	# wall-clock: round-trip (D-AUTH)
+	if now - int(pending.get("requested_at_ms", now)) < grant_timeout_ms(pending):
 		return
 	_mark_grant_abandoned(actor_id, String(pending.get("skill_id", "")), pending.get("entry", {}))
 	_awaiting_oracle_grant.erase(actor_id)
@@ -745,7 +772,7 @@ func _vetted_pick_player(
 ## `skill_granted` fires only on the peer that called `apply_grant`, which is
 ## the authority (D-AUTH) — exactly where this bookkeeping has to live.
 ##
-## A grant can also arrive after its own `GRANT_TIMEOUT_MS` gave up on it (the
+## A grant can also arrive after its own grant bound (`grant_timeout_ms`) gave up on it (the
 ## oracle round trip is not bounded the way the wait for it is). That grant
 ## still lands in `SkillLedger` unconditionally, so it is reconciled here
 ## through the same completion path a timely grant takes rather than left to

@@ -1,0 +1,17 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): a refresh carrying the placed layer, all six keys, beside the required actor. The placed layer reports the points the player placed, alone; the use-derived attributes object is absent here",
+  "type": "refresh",
+  "seq": 172,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": {
+      "dex": 3,
+      "str": 0,
+      "wis": 1,
+      "cha": 20,
+      "con": 0,
+      "lck": 2
+    }
+  }
+}

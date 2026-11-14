@@ -15,13 +15,18 @@ let through too.
 
 It is stateless on purpose. The history is the ``invention_job`` table, so a
 restart forgets nothing, a second replica agrees with the first, and there is
-no counter to reset or leak. A skipped call writes no row, so a suppressed
-motif's window does not move until the cooldown lets a probe through.
+no counter to reset or leak. A skipped call writes no ``invention_job`` row,
+so a suppressed motif's window does not move until the cooldown lets a probe
+through. A suppressed *crossing* writes one ``activity_log`` row instead
+(``record_suppressed``, #931), because the tracker has latched it and it is
+lost until its score decays; an offer candidate loses nothing and writes none.
 
 The key is the motif alone: not the actor, which is deliberate (the verdict
 judges the skill, not the player), and not the difficulty tier, which is a known
 gap (``InventionJob`` stores no tier, so verdicts at tier 0 suppress the motif
-for a tier-3 crossing too).
+for a tier-3 crossing too). Keying on the tier and un-latching a suppressed
+crossing remain #931's remainder; the audit row records the tier for it, and
+so does the crossing bank (RFC 0017 A1, proposal, not yet in ARCHITECTURE.md).
 
 Which rows count as the run:
 
@@ -54,12 +59,18 @@ from sqlmodel import col
 from isekai_oracle.balance.check import DOMINANT
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 
 LOGGER = logging.getLogger(__name__)
 
 MOTIF_SKIPPED_DOMINANT = "invention_motif_skipped_dominant"
 """The INFO event a producer logs for each crossing or offer candidate this policy drops."""
+
+CROSSING_SUPPRESSED_RESOURCE_TYPE = "crossing_suppressed_dominant"
+"""The ``activity_log.resource_type`` of a crossing this policy dropped (#931)."""
+
+SUPPRESSED_REASON = "dominant_motif"
 
 
 def enabled() -> bool:
@@ -131,3 +142,31 @@ def log_skipped(*, source: str, actor: str, motif_id: str) -> None:
             "cooldown_s": settings.oracle_dominant_skip_cooldown_s,
         },
     )
+
+
+async def record_suppressed(
+    session: AsyncSession, *, actor: str, motif_id: str, score: float, difficulty_tier: int
+) -> None:
+    """Write one suppressed crossing's ``activity_log`` row and commit it on the producer's session (#931).
+
+    The shape of ``invention.service._record_shed``: committed here, so a
+    caller's rollback cannot drop the trace, and a failed commit propagates.
+    Only the crossing producer calls it; ``log_skipped`` has already logged
+    the skip, so this adds no log line of its own.
+    """
+    session.add(
+        ActivityLog(
+            action=ActivityAction.UPDATE,
+            resource_type=CROSSING_SUPPRESSED_RESOURCE_TYPE,
+            details={
+                "actor": actor,
+                "motif_id": motif_id,
+                "score": score,
+                "difficulty_tier": difficulty_tier,
+                "reason": SUPPRESSED_REASON,
+                "run_length": settings.oracle_dominant_skip_after,
+                "cooldown_s": settings.oracle_dominant_skip_cooldown_s,
+            },
+        )
+    )
+    await session.commit()

@@ -1,0 +1,63 @@
+"""The placed attribute layer and the ``placement`` frame (RFC 0017 S3, proposal D-PLACED).
+
+A body's attributes grow from use (``attributes`` on a ``refresh``, D-ATTR).
+The placed layer is the points the player spends on attributes from a
+level-up's allotment. ``Placed`` is that layer alone, reported beside
+``attributes`` and never summed with it on the wire (the sum is A3's, on the
+oracle side). ``PlacementPayload`` is the game-to-oracle frame that spends the
+points; the oracle does not apply it yet (A3), so until then it takes the
+existing ``link_unexpected_frame`` warn-and-drop path.
+
+``PLACED_CEILING`` is an E1 placeholder (E1, #989, sets the real value), not a
+product ruling. It mirrors the schema's ``placed_points`` and placement
+``points`` maxima, and ``ContractAttributeChecks.PLACED_CEILING`` on the game
+side; a retune edits all of them together.
+
+Each frame here refuses only what its own payload can show. The cumulative
+per-attribute total, the unspent balance and ordinal ordering need oracle
+state and are A3's.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from isekai_oracle.contract.common import ContractModel, NonEmptyStr
+
+PLACED_CEILING = 20
+"""The per-attribute placed ceiling, an E1 placeholder (#989), not a product ruling."""
+
+PlacedAttribute = Literal["dex", "str", "wis", "cha", "con", "lck"]
+"""Any of the six attributes, ``common.ATTRIBUTES`` as a type; a test holds the two equal."""
+
+
+class Placed(ContractModel):
+    """The placed points on each of the six attributes, all six named together.
+
+    Absent on a ``refresh`` means the refresh carries no placed layer, not that
+    every attribute is zero, so the six keys are all required (the rule
+    ``Attributes`` follows). Each is a whole number from 0 to ``PLACED_CEILING``.
+    """
+
+    dex: Annotated[int, Field(ge=0, le=PLACED_CEILING)]
+    str: Annotated[int, Field(ge=0, le=PLACED_CEILING)]
+    wis: Annotated[int, Field(ge=0, le=PLACED_CEILING)]
+    cha: Annotated[int, Field(ge=0, le=PLACED_CEILING)]
+    con: Annotated[int, Field(ge=0, le=PLACED_CEILING)]
+    lck: Annotated[int, Field(ge=0, le=PLACED_CEILING)]
+
+
+class PlacementPayload(ContractModel):
+    """The game spending points from one level-up on one attribute (game-to-oracle).
+
+    ``actor`` names the body, as every link frame does. ``level_up_ordinal``
+    counts the body's level-ups from 1, as ``downing_ordinal`` counts downings;
+    it is not checked for ordering here (A3).
+    """
+
+    actor: NonEmptyStr
+    attribute: PlacedAttribute
+    points: Annotated[int, Field(ge=1, le=PLACED_CEILING)]
+    level_up_ordinal: Annotated[int, Field(ge=1)]

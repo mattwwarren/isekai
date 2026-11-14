@@ -1,0 +1,17 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed.dex 21 is past the placeholder ceiling of 20",
+  "type": "refresh",
+  "seq": 183,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": {
+      "dex": 21,
+      "str": 0,
+      "wis": 1,
+      "cha": 20,
+      "con": 0,
+      "lck": 2
+    }
+  }
+}

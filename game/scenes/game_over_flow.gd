@@ -530,6 +530,8 @@ func _settle_one_death(player: PlayerActor) -> void:
 	var arena := _arena()
 	var kept_ids := player._pending_death_kept_skill_ids
 	SkillLedger.keep_only(player.actor_id, kept_ids)
+	# `keep_only` emits no signal, so the hand drops what the death took here.
+	arena.run_state._prune_armed_for(player.actor_id)
 	if not arena.run_state._holds_a_skill(player):
 		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)

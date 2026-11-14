@@ -1,4 +1,4 @@
-"""A crossing on a motif its actor already holds a skill from enqueues nothing (#783, RFC 0013 D-GRANT).
+"""A crossing on a motif its actor already holds a skill from banks nothing (#783, RFC 0013 D-GRANT).
 
 Integration rather than unit because every step is a write:
 ``tests/unit/conftest`` refuses a database session.
@@ -17,7 +17,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.domain import social
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import credit_service, link_service, skill_service
+from isekai_oracle.services import link_service, skill_service
 from isekai_oracle.services.link_service import LINK_CROSSING_SKIP_REASON_HELD_MOTIF, LINK_CROSSING_SKIPPED_HELD
 from isekai_oracle.tests.helpers.events import LONG_GAP_MS, make_ctx, make_event
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
@@ -60,31 +60,27 @@ def _invented_pairs() -> list[tuple[str, str]]:
 
 
 class TestCrossingSkipsHeldMotif:
-    """A crossing on a motif its actor already holds a skill from enqueues nothing (#783, RFC 0013 D-GRANT)."""
+    """A crossing on a motif its actor already holds a skill from banks nothing (#783, RFC 0013 D-GRANT)."""
 
     @pytest.fixture(autouse=True)
-    def no_floor_generation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _floor_generation_off(self, no_floor_generation: None) -> None:
         """The replay events carry floor 2; ``credit_service.ingest`` would generate floors below it."""
+        assert no_floor_generation is None
 
-        async def no_floor_entered(*_args: object, **_kwargs: object) -> None:
-            return None
-
-        monkeypatch.setattr(credit_service, "on_floor_entered", no_floor_entered)
-
-    async def test_a_recorded_sequence_enqueues_every_crossing_when_nothing_is_held(
-        self, session: AsyncSession, configured_engine: MotifEngine, enqueued: list[MotifCrossing]
+    async def test_a_recorded_sequence_banks_every_crossing_when_nothing_is_held(
+        self, session: AsyncSession, configured_engine: MotifEngine, banked: list[MotifCrossing]
     ) -> None:
         assert configured_engine is not None
 
         await link_service.ingest_events(session, _replay_events())
 
-        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == _invented_pairs()
+        assert [(crossing.actor, crossing.motif_id) for crossing in banked] == _invented_pairs()
 
     async def test_a_recorded_sequence_skips_the_crossing_on_a_held_motif(
         self,
         session: AsyncSession,
         configured_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         grant_skill: GrantSkillFactory,
     ) -> None:
         assert configured_engine is not None
@@ -92,15 +88,15 @@ class TestCrossingSkipsHeldMotif:
 
         await link_service.ingest_events(session, _replay_events())
 
-        # npc:boss-1's crossing on the same motif enqueues nothing either, but not because it is
+        # npc:boss-1's crossing on the same motif banks nothing either, but not because it is
         # held: npc:boss-1 holds nothing, and the invention gate refuses it first (#869).
-        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == [(PLAYER, "parry_then_strike")]
+        assert [(crossing.actor, crossing.motif_id) for crossing in banked] == [(PLAYER, "parry_then_strike")]
 
     async def test_holding_a_different_motif_skips_nothing(
         self,
         session: AsyncSession,
         configured_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         grant_skill: GrantSkillFactory,
     ) -> None:
         assert configured_engine is not None
@@ -108,13 +104,13 @@ class TestCrossingSkipsHeldMotif:
 
         await link_service.ingest_events(session, _replay_events())
 
-        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == _invented_pairs()
+        assert [(crossing.actor, crossing.motif_id) for crossing in banked] == _invented_pairs()
 
     async def test_a_skipped_crossing_is_logged_with_actor_and_motif(
         self,
         session: AsyncSession,
         configured_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         grant_skill: GrantSkillFactory,
     ) -> None:
         assert configured_engine is not None
@@ -133,13 +129,15 @@ class TestCrossingSkipsHeldMotif:
         assert logged_number(ingested, "crossings") == len(_expected_crossing_pairs())
         # Two skipped: the held crossing, and npc:boss-1's, which the invention gate refused (#869).
         assert logged_number(ingested, "crossings_skipped") == 2
-        assert len(enqueued) == len(_invented_pairs()) - 1
+        assert logged_number(ingested, "crossings_test_floor") == 0
+        assert logged_number(ingested, "crossings_banked") == len(_invented_pairs()) - 1
+        assert len(banked) == len(_invented_pairs()) - 1
 
     async def test_a_skipped_crossing_does_not_re_fire_on_the_next_hits(
         self,
         session: AsyncSession,
         crowd_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         actor: str,
         grant_skill: GrantSkillFactory,
     ) -> None:
@@ -159,21 +157,21 @@ class TestCrossingSkipsHeldMotif:
             await link_service.ingest_events(session, _crossing_run(actor))
             await link_service.ingest_events(session, later)
 
-        assert enqueued == []
+        assert banked == []
         assert len(logged_named(records, LINK_CROSSING_SKIPPED_HELD)) == 1
 
     async def test_a_skipped_crossing_enqueues_again_after_the_skill_is_gone(
         self,
         session: AsyncSession,
         crowd_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         actor: str,
         grant_skill: GrantSkillFactory,
     ) -> None:
         assert crowd_engine is not None
         row = await grant_skill(actor, motif_id=CROWD)
         await link_service.ingest_events(session, _crossing_run(actor))
-        assert enqueued == []
+        assert banked == []
         await session.delete(row)
         await session.commit()
         again = [
@@ -183,13 +181,13 @@ class TestCrossingSkipsHeldMotif:
 
         await link_service.ingest_events(session, again)
 
-        assert [(crossing.actor, crossing.motif_id) for crossing in enqueued] == [(actor, CROWD)]
+        assert [(crossing.actor, crossing.motif_id) for crossing in banked] == [(actor, CROWD)]
 
     async def test_an_all_skipped_batch_leaves_no_open_transaction(
         self,
         session: AsyncSession,
         crowd_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         actor: str,
         grant_skill: GrantSkillFactory,
     ) -> None:
@@ -198,14 +196,14 @@ class TestCrossingSkipsHeldMotif:
 
         await link_service.ingest_events(session, _crossing_run(actor))
 
-        assert enqueued == []
+        assert banked == []
         assert _in_transaction(session) is False
 
     async def test_no_held_lookup_without_crossings(
         self,
         session: AsyncSession,
         crowd_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         actor: str,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -219,13 +217,13 @@ class TestCrossingSkipsHeldMotif:
 
         await link_service.ingest_events(session, _crossing_run(actor)[:2])
 
-        assert enqueued == []
+        assert banked == []
 
     async def test_it_reads_held_motifs_once_per_distinct_crossing_actor(
         self,
         session: AsyncSession,
         configured_engine: MotifEngine,
-        enqueued: list[MotifCrossing],
+        banked: list[MotifCrossing],
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         assert configured_engine is not None
@@ -242,4 +240,4 @@ class TestCrossingSkipsHeldMotif:
 
         # npc:boss-1 crossed too, but the invention gate refuses it before any held read (#869).
         assert sorted(read_for) == [PLAYER]
-        assert len(enqueued) == len(_invented_pairs())
+        assert len(banked) == len(_invented_pairs())

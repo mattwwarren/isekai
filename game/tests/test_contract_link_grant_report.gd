@@ -102,7 +102,9 @@ func test_the_vocabularies_and_fields_match_the_schema() -> void:
 		["frame_invalid", "apply_failed", "motif_refused"]
 	)
 	var types: Array = schema["properties"]["type"]["enum"]
-	assert_str(str(types.back())).is_equal(ContractLinkChecks.TYPE_GRANT_REPORT)
+	assert_str(str(types[types.find(ContractLinkChecks.TYPE_GRANT_REPORT) + 1])).is_equal(
+		ContractLinkChecks.TYPE_PLACEMENT
+	)
 	assert_array(ContractLinkChecks.LINK_MESSAGE_TYPES).is_equal(types)
 
 

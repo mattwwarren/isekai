@@ -21,6 +21,7 @@ const REMOTE_AT := Vector2(2000.0, 0.0)
 const NEAR := Vector2(TestSupport.POSITION_EPSILON, TestSupport.POSITION_EPSILON)
 const SERVER_REMOTE_KEY := "server_remote"
 const SERVER_HOST_KEY := "server_host"
+const CLIENT_REMOTE_KEY := "client_remote"
 
 var server_arena: Arena
 var client_arena: Arena
@@ -166,7 +167,7 @@ func spawn_two_body_fight(remote_hostile := true) -> Dictionary:
 	turns._begin_or_join_battle(server_host)
 	turns._begin_or_join_battle(server_remote)
 	return {
-		"client_remote": client_remote,
+		CLIENT_REMOTE_KEY: client_remote,
 		SERVER_REMOTE_KEY: server_remote,
 		SERVER_HOST_KEY: server_host
 	}
@@ -200,7 +201,7 @@ func request_move(server_remote: PlayerActor) -> void:
 ## Moves the remote client's body by `delta` and pumps until the server's copy
 ## shows it, before any audit tick has had to run.
 func displace(spawned: Dictionary, delta: Vector2) -> void:
-	var client_remote: PlayerActor = spawned["client_remote"]
+	var client_remote: PlayerActor = spawned[CLIENT_REMOTE_KEY]
 	var server_remote: PlayerActor = spawned[SERVER_REMOTE_KEY]
 	var to := client_remote.position + delta
 	client_remote.position = to
@@ -247,7 +248,7 @@ func add_hostile_beside_reach(suite: GdUnitTestSuite, spawned: Dictionary) -> En
 func sentinel(suite: GdUnitTestSuite, spawned: Dictionary) -> void:
 	var server_remote: PlayerActor = spawned[SERVER_REMOTE_KEY]
 	server_remote.blocking = true
-	(spawned["client_remote"] as PlayerActor).verb_controller.release_block.rpc_id(1)
+	(spawned[CLIENT_REMOTE_KEY] as PlayerActor).verb_controller.release_block.rpc_id(1)
 	await pump_until(func() -> bool: return not server_remote.blocking)
 	(
 		suite
@@ -269,7 +270,7 @@ func assert_refused_at_the_anchor(
 
 ## Pumps until both copies of the remote are at `at`.
 func settled_at(spawned: Dictionary, at: Vector2) -> void:
-	var client_remote: PlayerActor = spawned["client_remote"]
+	var client_remote: PlayerActor = spawned[CLIENT_REMOTE_KEY]
 	var server_remote: PlayerActor = spawned[SERVER_REMOTE_KEY]
 	await pump_until(
 		func() -> bool:
@@ -282,7 +283,7 @@ func settled_at(spawned: Dictionary, at: Vector2) -> void:
 
 ## Both copies of the remote at `at`, within `NEAR`.
 func assert_at(suite: GdUnitTestSuite, spawned: Dictionary, at: Vector2) -> void:
-	var client_remote: PlayerActor = spawned["client_remote"]
+	var client_remote: PlayerActor = spawned[CLIENT_REMOTE_KEY]
 	var server_remote: PlayerActor = spawned[SERVER_REMOTE_KEY]
 	suite.assert_vector(client_remote.position).is_equal_approx(at, NEAR)
 	suite.assert_vector(server_remote.global_position).is_equal_approx(at, NEAR)

@@ -13,6 +13,7 @@ from alembic.runtime.migration import MigrationContext as AlembicMigrationContex
 from pydantic import ValidationError
 from pytest_alembic.runner import MigrationContext
 from sqlalchemy import Connection, Engine
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine.interfaces import ReflectedColumn
 
 from isekai_oracle.contract.common import LeafCondition
@@ -186,7 +187,9 @@ HP_PCT_REVISION = "d8a2f4c6b150"
 """The revision that converts stored fractional and negative ``hp_pct`` thresholds (D-PCT, RFC 0013 S3, #795)."""
 
 SKILL_PAIR_REVISION = "a3f7d1c8e502"
-"""``skill_pair_count`` and ``invention_job.second_parent_skill_id`` (RFC 0015 A5), the stack head's parent."""
+CROSSING_BANK_REVISION = "c1b4a7e92d30"
+"""The ``crossing_bank`` table (RFC 0017 A1), the stack head's parent."""
+CROSSING_BANK_TABLE = "crossing_bank"
 STACK_REVISION = "028b834324f9"
 """The head: ``invention_job.stack_code``, ``stack_delta``, ``stack_size`` and ``stack_unmodeled`` (RFC 0016 A1)."""
 ACTOR_PROGRESS_REVISION = "aeae010093b6"
@@ -1179,6 +1182,55 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
     assert alembic_runner.heads == [STACK_REVISION]
+
+
+def test_the_crossing_bank_migration_adds_the_table_and_downgrade_drops_it(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """RFC 0017 A1: additive, no backfill, no env var; every column and default the model implies."""
+    try:
+        alembic_runner.migrate_up_to(CROSSING_BANK_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        columns = {column["name"]: column for column in inspector.get_columns(CROSSING_BANK_TABLE)}
+        assert set(columns) == {
+            "id",
+            "created_at",
+            "updated_at",
+            "actor",
+            "motif_id",
+            "score",
+            "difficulty_tier",
+            "floor",
+            "rotation",
+            "event_ids",
+        }
+        assert inspector.get_pk_constraint(CROSSING_BANK_TABLE)["constrained_columns"] == ["id"]
+        assert isinstance(columns["id"]["type"], sa.UUID)
+        assert "gen_random_uuid" in str(columns["id"]["default"])
+        for stamp in ("created_at", "updated_at"):
+            stamp_type = columns[stamp]["type"]
+            assert isinstance(stamp_type, sa.DateTime)
+            assert stamp_type.timezone is True
+            assert columns[stamp]["nullable"] is False
+            assert "now()" in str(columns[stamp]["default"])
+        for name in ("actor", "motif_id", "score", "difficulty_tier", "floor", "rotation", "event_ids"):
+            assert columns[name]["nullable"] is False, name
+        assert str(columns["rotation"]["default"]) == "0"
+        assert isinstance(columns["event_ids"]["type"], JSONB)
+        assert "[]" in str(columns["event_ids"]["default"])
+        indexes = {str(index["name"]): index["column_names"] for index in inspector.get_indexes(CROSSING_BANK_TABLE)}
+        assert indexes["ix_crossing_bank_actor_motif"] == ["actor", "motif_id"]
+        assert indexes["ix_crossing_bank_created_at"] == ["created_at"]
+
+        alembic_runner.migrate_down_to(SKILL_PAIR_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        assert CROSSING_BANK_TABLE not in inspector.get_table_names()
+        assert "skill_pair_count" in inspector.get_table_names()
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
 
 
 def test_the_skill_pair_migration_adds_the_table_and_the_nullable_column_and_downgrade_drops_both(

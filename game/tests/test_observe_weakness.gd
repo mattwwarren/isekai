@@ -103,7 +103,7 @@ func test_an_unobserved_or_other_observers_body_shows_nothing() -> void:
 	)
 
 	var other := TestSupport.add_player_to_arena(self, _arena, "player:other")
-	TestSupport.stamp_observed(other, _enemy)
+	_enemy.mark_observed_by(other.actor_id, other.verb_controller.social_params.observed_by_ttl_ms)
 
 	(
 		assert_array(_readout.visible_words())

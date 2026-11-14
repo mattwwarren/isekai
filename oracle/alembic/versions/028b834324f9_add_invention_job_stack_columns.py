@@ -22,7 +22,7 @@ import sqlmodel.sql.sqltypes
 from alembic import op
 
 revision = "028b834324f9"
-down_revision = "a3f7d1c8e502"
+down_revision = "c1b4a7e92d30"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

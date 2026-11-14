@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): attribute luck is not one of the six attributes (dex, str, wis, cha, con, lck), and the placement is refused",
+  "type": "placement",
+  "seq": 176,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "luck",
+    "points": 3,
+    "level_up_ordinal": 2
+  }
+}

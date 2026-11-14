@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, proposal D-PLACED, not yet in ARCHITECTURE.md): the placement frame, the player spending one level-up's attribute points on dex. level_up_ordinal 2 is the second level-up. Contract seam only: the oracle does not yet apply it (A3)",
+  "type": "placement",
+  "seq": 170,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 3,
+    "level_up_ordinal": 2
+  }
+}

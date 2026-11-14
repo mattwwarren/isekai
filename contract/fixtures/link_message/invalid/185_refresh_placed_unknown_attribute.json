@@ -1,0 +1,18 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed carries seven keys including luck; the object is closed to the six attributes",
+  "type": "refresh",
+  "seq": 185,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": {
+      "dex": 3,
+      "str": 0,
+      "wis": 1,
+      "cha": 20,
+      "con": 0,
+      "lck": 2,
+      "luck": 1
+    }
+  }
+}

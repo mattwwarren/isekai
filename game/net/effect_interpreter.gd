@@ -33,8 +33,11 @@ extends RefCounted
 ## included (D-TYPE in ARCHITECTURE.md).
 ##
 ## Composition order (B3, D-VERBMOD): base spec -> verb modifier -> skill effects
-## in `SkillLedger.skills_for` order -> the per-resolution backlash and
-## exhaustion adjustments `VerbController` already makes. The verb modifier is
+## in armed order when the body has a hand (RFC 0016 B1), else in
+## `SkillLedger.skills_for` order -> the per-resolution backlash and
+## exhaustion adjustments `VerbController` already makes. `LiveForms.fired_effects`
+## rows (chain, convert, aura) stay in ledger order among the fired skills. The
+## verb modifier is
 ## the proficiency layer, and it goes underneath the skills because D-CREDIT puts
 ## proficiency there ("even before any generated skill exists"). The order is a
 ## real choice rather than a convention: `add` commutes with `add` but not with
@@ -103,19 +106,22 @@ static func may_apply_skills(actor_id: String) -> bool:
 ## `{"spec": VerbSpec, "skill_mana_cost": float, "fired_skill_ids": Array,
 ## "strike_damage_type": String, "shapes": Array, "timed_modifiers": Array}`,
 ## in that key order. `strike_damage_type` is the
-## raw type of the last fired skill, in `SkillLedger.skills_for` order, whose
+## raw type of the last fired skill, in fire order (armed order when the body has
+## a hand, else ledger order), whose
 ## effects type the strike ("" when none does); neutralising a disabled type is
 ## the caller's (`Attack.engine_type`). `shapes` is every fired skill's `shape`
-## effect riding this verb, in ledger order, already proficiency-scaled
+## effect riding this verb, in fire order, already proficiency-scaled
 ## (`scaled_shape`); `ShapeCast` writes them (RFC 0012 B9, an RFC 0012 proposal).
 ## A shape never moves the spec and never types the strike. `timed_modifiers` is
-## every fired skill's applicable `attr.*` and `resource.*` effect, in ledger
+## every fired skill's applicable `attr.*` and `resource.*` effect, in fire
 ## then effect order, as `StatModifiers.prepare` dictionaries with every empty
 ## result dropped (`[]` for a verb-only skill); `VerbController` hands them to
 ## `StatModifiers.apply` once the verb reaches its apply (RFC 0012 B6).
 ## Called on the authority only, from inside `resolve`. It stamps nothing on the
-## actor for a fire: `fired_skill_ids` is every skill whose trigger matched and
-## whose mana the pool could carry, before the verb's gate, which is what the
+## actor for a fire: `fired_skill_ids` is every armed skill (every held one for a
+## body with no hand) whose trigger matched and whose mana the pool could still
+## carry after the skills fired before it, and no skill after the first it could
+## not carry, before the verb's gate, which is what the
 ## Event's `skills_fired` reports to the oracle. The applied-skill breadcrumb is
 ## `stamp_applied`'s, called by `VerbController` once the resolution reaches
 ## `_apply` (#782). The returned spec is the
@@ -136,8 +142,12 @@ static func effective_spec(
 	# Gated here, at the point of application, and not at `SkillLedger.apply_grant`:
 	# a refused grant would be reported `apply_failed` and the oracle would keep it
 	# owed and resend it (`ContractLinkChecks.grant_refusal_reason`).
+	# RFC 0016 B1 (proposal D-ARMED): only armed skills, in armed order; a body
+	# with no hand (the boss, a bare fixture) tries every held skill.
 	var held: Array = (
-		SkillLedger.skills_for(actor.actor_id) if may_apply_skills(actor.actor_id) else []
+		ArmedHand.fireable(actor, SkillLedger.skills_for(actor.actor_id))
+		if may_apply_skills(actor.actor_id)
+		else []
 	)
 	for skill: Dictionary in held:
 		if not _trigger_matches(actor, skill):
@@ -145,11 +155,13 @@ static func effective_spec(
 		var cost := _mana_cost(skill)
 		# Mana gates the skill's own `costs.mana` only: the verb's cost is body's
 		# (RFC 0015 B1, proposal D-BODYCOST), so this never double-charges it. A
+		# running tally: each costed skill must fit beside every skill already
+		# paid, and the first that does not stops it and every later one (R1). A
 		# free skill (cost 0) is never gated off by an empty or negative pool.
-		if cost > 0.0 and not actor.mana_component.can_spend(cost):
+		if cost > 0.0 and not actor.mana_component.can_spend(skill_mana_cost + cost):
 			actor.last_skill_mana_gate_fail_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
 			actor.last_skill_mana_gate_fail_id = str(skill["id"])
-			continue
+			break
 		var scale := effect_scale_for_proficiency(float(skill.get("proficiency", 0.0)))
 		var effects: Array = skill.get("effects", [])
 		for index: int in effects.size():
