@@ -298,10 +298,9 @@ func _spawn_boss(at: Vector2, boss: Dictionary) -> Actor:
 ## dead-spawn record and the bodies already placed, and travel in the spawn
 ## payload, which is how peers agree.
 ##
-## Placement itself is `spawn_position_for`'s. A floor refilled by its leave
-## timer (D-ASCENT) re-enters through this same path rather than standing bodies
-## up beside it: a roster stood back up somewhere the build would not have put
-## it is a different floor wearing the same document.
+## Placement itself is `spawn_position_for`'s. A re-entered floor rebuilds
+## through this same path; a dead spawn stays down (D-CLEANSE), so nothing is
+## stood back up beside it.
 func _dispatch_spawns(doc: Dictionary) -> void:
 	var arena := _arena()
 	var personas := _by_id(doc["personas"])

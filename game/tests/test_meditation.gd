@@ -6,7 +6,7 @@ extends GdUnitTestSuite
 # of combat. What it gives back is hp, mana, exhaustion and the ceiling the
 # downed panel spent (RFC 0007 B1) -- and, unlike the rest it replaces, nothing
 # at all to the floor's roster. Standing that back up is the leave-timer's job
-# now (D-ASCENT, `test_floor_respawn.gd`).
+# now (D-CLEANSE: nothing stands a roster back up; `test_floor_cleansed.gd`).
 #
 # Driven through `Checkpoint.touch()` rather than real physics frames, the same
 # split `test_descent_and_warp.gd` uses.
@@ -173,8 +173,8 @@ func test_meditation_at_maximum_calm_clears_fully() -> void:
 
 
 ## The B5 split, stated directly: #143 paired the refill with a roster rebuild,
-## and D-ASCENT moves the rebuild onto the leave timer. A hostile put down before
-## a meditation is still down after it.
+## and D-CLEANSE removes the rebuild altogether. A kill stays dead, before or
+## after a meditation.
 func test_meditation_does_not_stand_the_floors_roster_back_up() -> void:
 	var hostile := _arena.actor_for_id(HOSTILE_ID)
 	assert_object(hostile).is_not_null()

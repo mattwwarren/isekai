@@ -34,7 +34,7 @@ extends Node
 ##
 ## Expiry is read lazily against the run clock (D-CLOCK), at the moment a cell is
 ## asked about, with `now >= expires_at_tick` expired — the convention
-## `FloorState.is_respawn_due` reads. There is no per-frame sweep; expired cells
+## `Arena.now_tick_of` reads. There is no per-frame sweep; expired cells
 ## are pruned on a write and whenever the floor changes. Nothing here emits an Event, draws from a
 ## seeded stream or reads the wall clock (D-WALL), so a floor replays the same
 ## with or without this node.
