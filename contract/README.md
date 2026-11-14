@@ -1488,6 +1488,91 @@ Its readers: `oracle/isekai_oracle/tests/unit/domain/test_armed_cap.py`, and
 tree. A retune edits `domain/armed_cap.py`, `game/run/armed_cap.gd` and this file
 in the same change.
 
+## The skill XP vectors (RFC 0017 S2, proposal D-SKILLXP, not yet in ARCHITECTURE.md)
+
+`contract/fixtures/skill_xp/01_vectors.json` carries `_reason`, the constants
+`flat_floors` (10), `base_required` (5), `inflate_percent` (20),
+`jitter_floors_per_step` (2) and `max_input` (2147483647), `hash_vectors` (rows
+`{"seed", "ordinal", "hash"}`) and `vectors` (rows `{"seed", "ordinal",
+"deepest_floor", "base", "jitter", "required"}`), integers only, no tolerance.
+Every number is a starting value, tuning, for the operator's E1 report and A2
+(#1062); none is a product ruling.
+
+`skill_xp_required(ordinal, deepest_floor, seed) = base + jitter` is the skill XP
+one offer costs, a per-offer cost and not a cumulative total (the consumer accrues
+and resets). Unit assumption: a newly banked pattern is one skill XP and a typical
+run banks about one a floor, so a five XP offer opens near floor 5 (after the
+miniboss) and near floor 10 (after the boss). The ordinal does not scale the cost;
+it varies the jitter. D-SKILLXP's "earned inflates too" half is the earn side, which
+A2 builds and this curve does not.
+
+- `base = 5 + (5 * over * 20) // 100` with `over = max(0, deepest_floor - 10)`: flat
+  at 5 through floor 10, then one more a floor (floor 11 is 6, floor 20 is 15).
+- `width = over // 2`, the half-width of the jitter band; zero through floor 10.
+- `jitter = jitter_hash(seed, ordinal) % (2 * width + 1) - width`. The floor only
+  sets the band's width; the jitter is a pure function of seed and ordinal, and two
+  seeds give two different jitters at the same floor and ordinal (the vectors carry
+  seeds 1 and 2025).
+- `required >= 1` always, since `width` is under half of `base`.
+
+`jitter_hash` is integer-only so both runtimes agree bit for bit; Python's `random`
+is not portable to Godot. It is FNV-1a over eight bytes, the four little-endian
+bytes of `seed` then of `ordinal`: `v = 2166136261`, and for each byte
+`v = ((v ^ ((x >> (8 * i)) & 0xFF)) * 16777619) & 0x7FFFFFFF` (the mask applies to
+the product), then `v ^= v >> 15`. The product stays under 2^57, so GDScript's int64
+never overflows. `seed`, `ordinal` and `deepest_floor` above 2147483647 are
+refused, so unbounded Python and int64 GDScript agree on every accepted input.
+Ordinal below 1, a deepest floor below 0 and a seed below 0 are refused as well:
+the oracle raises `ValueError` (a `bool` too), the game `push_error`s and answers
+`base_required`.
+
+Its readers: `oracle/isekai_oracle/tests/unit/domain/test_skill_xp.py`, and
+`game/tests/test_skill_xp.gd`, which reads it through
+`ContractFixtures.skill_xp_vectors`. No matrix judges the directory and
+`scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
+tree. A retune edits `domain/skill_xp.py`, `game/run/skill_xp.gd` and this file in
+the same change. No consumer calls it yet.
+
+## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md)
+
+`contract/fixtures/held_cap/01_vectors.json` carries `_reason`, `base` (3),
+`flat_floors` (10), `step_floors` (10) and `vectors` (rows `{"floor", "cap"}`,
+integers only, no tolerance). The curve is
+`cap = base + ceil(max(0, floor - flat_floors) / step_floors)`, so the cap is 3 for
+floors 0 to 10, 4 for floors 11 to 20, and one more every ten floors after. Every
+number is a starting value, tuning. What a body that fused holds at the floor-10
+edge is the consumer's business, not this curve's. A floor below zero is refused:
+the oracle raises `ValueError` (a `bool` too), the game `push_error`s and answers
+the base cap. The word "slot" stays D-KEEP's and never names the held cap.
+
+Its readers: `oracle/isekai_oracle/tests/unit/domain/test_held_cap.py`, and
+`game/tests/test_held_cap.gd`, through `ContractFixtures.held_cap_vectors`. Read
+from the dev tree like `skill_xp`. A retune edits `domain/held_cap.py`,
+`game/run/held_cap.gd` and this file in the same change. No consumer calls it yet.
+
+## The upgrade share vectors (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md)
+
+`contract/fixtures/upgrade_share/01_vectors.json` carries `_reason`, `tolerance`
+(1e-9), `decimals` (12) and `vectors` (rows `{"held", "cap", "share"}`), the key
+names `gap_curve` uses. `upgrade_share(held, cap) = held / cap`: linear in
+`held / held_cap`, 0.0 with nothing held, exactly 1.0 at the cap (IEEE `x / x`),
+and a body over its cap saturates at exactly 1.0. Each row's `share` is rounded to
+12 decimals. The oracle asserts every row to within the tolerance, and the rows at
+`held == cap` and `held == 0` for exact equality; the game's twin asserts within
+the tolerance (`is_equal_approx`) and the same two kinds of row exactly. The share is
+never rounded to an integer, so `round_half_away_from_zero` is not used. The linear
+shape is a starting value, tuning. "At least one upgrade when one is available" is a
+consumer rule, not part of this curve. A negative `held` or a `cap` below one is
+refused: the oracle raises `ValueError` (a `bool` too), the game `push_error`s and
+answers 1.0, a body of unknown size treated as full, which leans the offer to
+upgrades only.
+
+Its readers: `oracle/isekai_oracle/tests/unit/domain/test_upgrade_share.py`, and
+`game/tests/test_upgrade_share.gd`, through `ContractFixtures.upgrade_share_vectors`.
+Read from the dev tree like `skill_xp`. A retune edits `domain/upgrade_share.py`,
+`game/run/upgrade_share.gd` and this file in the same change. No consumer calls it
+yet.
+
 ## Floor opening vectors (#864)
 
 `fixtures/floor_openings/` holds the cases both sides hold a floor's openings
