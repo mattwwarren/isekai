@@ -23,6 +23,9 @@ from isekai_oracle.tests.unit.floors.conftest import _persona
 
 pytestmark = pytest.mark.usefixtures("two_personas_per_floor")
 
+ADMITTED = personas_module.PersonaDraw(admitted=True)
+"""An admitted draw with no kin: the forced count applies (#1094)."""
+
 _REAL_PERSONA_COUNT = curves.persona_count
 """The shipped curve, captured at import before ``two_personas_per_floor`` replaces it (#1094)."""
 
@@ -88,7 +91,7 @@ def test_disposition_does_not_depend_on_how_many_other_personas_the_floor_has(
         graph.rooms,
         source,
         pool,
-        personas_module.PersonaDraw(admitted=True),
+        ADMITTED,
     )
 
     assert len(people) == count
@@ -107,7 +110,7 @@ def test_generated_personas_carry_the_floors_stat_curves() -> None:
         graph.rooms,
         source,
         pool,
-        personas_module.PersonaDraw(admitted=True),
+        ADMITTED,
     )
 
     assert people
@@ -125,7 +128,7 @@ def test_a_floor_with_no_allotted_persona_mints_no_base_personas(monkeypatch: py
         graph.rooms,
         RecordedPersonaSource(),
         pool,
-        personas_module.PersonaDraw(admitted=True),
+        ADMITTED,
     )
 
     assert people == []
@@ -168,7 +171,7 @@ def test_the_allotment_is_asked_for_the_contexts_seed_and_rotation(monkeypatch: 
         graph.rooms,
         RecordedPersonaSource(),
         pool,
-        personas_module.PersonaDraw(admitted=True),
+        ADMITTED,
     )
 
     assert asked == [(SEED, 1, FLOOR, True)]
@@ -294,7 +297,7 @@ class TestStatBlocks:
             graph.rooms,
             RecordedPersonaSource(),
             pool,
-            personas_module.PersonaDraw(admitted=True),
+            ADMITTED,
         )
 
         for body in [*people, *spawns]:
