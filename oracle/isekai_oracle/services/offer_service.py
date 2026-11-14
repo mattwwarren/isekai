@@ -160,23 +160,15 @@ async def drain_offers() -> None:
 
 
 async def drain_stack_pricing() -> None:
-    """Stop collections, then wait for every stack pricing to finish (RFC 0016 A1).
+    """Wait for every stack pricing to finish (RFC 0016 A1).
 
-    Shutdown sets a barrier before cancelling and awaiting active collections, so no collection can
-    spawn a stack task after this drain observes the pricing registry. The collection cancellation is
-    safe because each job commits incrementally and unfinished jobs are redriven on the next boot.
-    ``drain_offers`` still waits for collections normally; this path is only the bounded shutdown drain.
+    Shutdown sets a barrier before awaiting active stack tasks, so a collection that finishes during
+    this drain cannot register a new stack task after the pricing registry was observed. Collections
+    are deliberately not drained here; that would widen the bounded shutdown wait to the offer
+    deadline. ``drain_offers`` still waits for collections normally.
     """
     _STACK_PRICING_DRAINING.add("shutdown")
     try:
-        collections = tuple(_COLLECTING.items())
-        for _, task in collections:
-            task.cancel()
-        if collections:
-            await asyncio.gather(*(task for _, task in collections), return_exceptions=True)
-            for offer_id, task in collections:
-                _collection_done(offer_id, task)
-
         while _STACK_PRICING:
             finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
             for offer_id, task in finished:
@@ -601,8 +593,6 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
     The guard is what keeps a prefetch and the real request from racing two
     deliveries of the same offer into the link.
     """
-    if _STACK_PRICING_DRAINING:
-        return
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
         return
