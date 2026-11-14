@@ -96,6 +96,15 @@ func overlay_synced() -> bool:
 	)
 
 
+## Whether the client's wanderer roster (RFC 0019 B2) holds what the server's
+## does, on the same floor. A predicate for `pump_until`; the caller asserts.
+func wanderers_synced() -> bool:
+	return (
+		client_arena.floor_index == server_arena.floor_index
+		and client_arena.wanderer_roster.snapshot() == server_arena.wanderer_roster.snapshot()
+	)
+
+
 ## The late-join sequence (D-JOIN): bind the server, let `build_floor` build
 ## the floor before any client exists, then connect one client, spawn its body
 ## and sync the floor to it. Returns the client's peer id, or -1 if the server

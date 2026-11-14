@@ -412,6 +412,12 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 		if overlay != null:
 			overlay.end_run()
 		arena.floor_state.end_run()
+		# After `floor_state.end_run`, so the closing snapshot reads an empty
+		# cleansed set. By path, as the overlay is, so an arena without the
+		# node still ends (RFC 0019 B2).
+		var roster := arena.get_node_or_null("WandererRoster") as WandererRoster
+		if roster != null:
+			roster.end_run()
 		_report_run_ended(player, reason)
 		_record_run_close(reason)
 	arena._sync_run_state_to_all_players()
