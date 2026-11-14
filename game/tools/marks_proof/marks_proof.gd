@@ -126,6 +126,7 @@ func _ready() -> void:
 	_marks["soothe"] = [{"l": _soothe_points()}]
 	get_viewport().size_changed.connect(queue_redraw)
 
+
 func _draw() -> void:
 	var view := get_viewport_rect().size
 	draw_rect(Rect2(Vector2.ZERO, view), SLATE)

@@ -179,6 +179,9 @@ raised by the operator.
   with no verb sequence are untested.
 - Only three sigils were composed. A trigger of three or more verbs at 16 px
   is untested.
-- `gdformat` and `gdlint` were not run on the script: neither is installed on
-  the capture machine. No test suite was run; the scene has no tests and is
-  referenced by nothing.
+- No test suite was run; the scene has no tests and is referenced by nothing.
+  The `game` job's lint steps pass locally with `gdtoolkit==4.5.0`, the
+  version `ci.yml` pins: both `gdlint` passes report no problems and
+  `gdformat --check game/` leaves all 450 files unchanged. The captures were
+  taken before `gdformat` removed one blank line from the script; no drawing
+  code changed.
