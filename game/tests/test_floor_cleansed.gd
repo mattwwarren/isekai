@@ -279,6 +279,31 @@ func test_a_deaths_fresh_stair_starts_uncleansed() -> void:
 	assert_bool(_arena.floor_state.is_floor_cleansed(0)).is_false()
 
 
+## The dead-spawn record is the run's too (RFC 0019 B2, D-WHEEL): a new run's
+## stair stands its dead up again, or a wanderer killed once would stay dead for
+## every run the arena outlives.
+func test_end_run_clears_the_dead_spawn_ids() -> void:
+	_kill(HOSTILE_ID)
+	assert_bool(_arena.floor_state.is_spawn_dead(0, HOSTILE_ID)).is_true()
+
+	_arena.floor_state.end_run()
+
+	assert_bool(_arena.floor_state.is_spawn_dead(0, HOSTILE_ID)).is_false()
+	_leave()
+	_return()
+	assert_object(_arena.actor_for_id(HOSTILE_ID)).is_not_null()
+
+
+## The same, through the path `end_game` actually takes.
+func test_a_deaths_fresh_stair_stands_the_dead_up_again() -> void:
+	_kill(HOSTILE_ID)
+	_arena.run_state.start_run(1)
+
+	_arena.game_over.end_game(_player)
+
+	assert_bool(_arena.floor_state.is_spawn_dead(0, HOSTILE_ID)).is_false()
+
+
 func test_a_fresh_arena_starts_with_no_floor_cleansed() -> void:
 	var fresh := auto_free(TestSupport.make_arena()) as Arena
 	add_child(fresh)
@@ -328,7 +353,7 @@ func _two_hostile_doc() -> Dictionary:
 	var doc := _floor_doc(0)
 	doc["spawns"] = [
 		FloorFixtures.make_hostile_spawn("room:1", 0, 2, HOSTILE_HP_MAX, HOSTILE_STRIKE_POWER),
-		_persona_spawn("persona:0:0"),
+		FloorFixtures.make_persona_spawn("room:1", "persona:0:0"),
 	]
 	return doc
 
@@ -360,7 +385,7 @@ func _floor_doc(floor: int, respawn_after_ticks := 300_000) -> Dictionary:
 	# would be visible rather than coincidentally right (D-FODDER).
 	doc["spawns"] = [
 		FloorFixtures.make_hostile_spawn("room:1", 0, 1, HOSTILE_HP_MAX, HOSTILE_STRIKE_POWER),
-		_persona_spawn("persona:0:0"),
+		FloorFixtures.make_persona_spawn("room:1", "persona:0:0"),
 	]
 	doc["personas"] = [TestSupport.make_persona("persona:0:0", "Oreni")]
 	doc["boss"] = {
@@ -371,16 +396,3 @@ func _floor_doc(floor: int, respawn_after_ticks := 300_000) -> Dictionary:
 		"will_max": 60,
 	}
 	return doc
-
-
-func _persona_spawn(persona_id: String) -> Dictionary:
-	return {
-		"room": "room:1",
-		"actor_kind": "neutral",
-		"archetype": "npc",
-		"telegraph_tier": 0,
-		"count": 1,
-		"persona_id": persona_id,
-		"hp_max": 100,
-		"strike_power": 12,
-	}

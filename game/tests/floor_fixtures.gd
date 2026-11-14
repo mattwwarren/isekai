@@ -121,6 +121,58 @@ static func make_two_room_floor_doc(floor: int) -> Dictionary:
 	}
 
 
+## One floor-document `spawns` entry for a non-hostile body standing as persona
+## `persona_id` in `room_id`, the shape `FloorSpawner._dispatch_spawns` reads.
+static func make_persona_spawn(room_id: String, persona_id: String) -> Dictionary:
+	return {
+		"room": room_id,
+		"actor_kind": "neutral",
+		"archetype": "npc",
+		"telegraph_tier": 0,
+		"count": 1,
+		"persona_id": persona_id,
+		"hp_max": 100,
+		"strike_power": 12,
+	}
+
+
+## A persona document whose `kind` makes it a wanderer (RFC 0019 S1): the shape
+## `TestSupport.make_persona` builds, plus the one field a fixed NPC lacks.
+static func wanderer_persona(persona_id: String, kind: String = "adventurer") -> Dictionary:
+	var persona := TestSupport.make_persona(persona_id, persona_id)
+	persona["kind"] = kind
+	return persona
+
+
+## Floor `floor`'s two-room document with each persona in `wanderers` (the
+## documents `wanderer_persona` builds) named in `personas` and stood by a spawn
+## in `room:1`, the room a roster places its home-floor wanderers in.
+static func make_wanderer_floor_doc(floor: int, wanderers: Array = []) -> Dictionary:
+	var doc := make_two_room_floor_doc(floor)
+	for persona: Dictionary in wanderers:
+		(doc["personas"] as Array).append(persona.duplicate(true))
+		(doc["spawns"] as Array).append(make_persona_spawn("room:1", String(persona["id"])))
+	return doc
+
+
+## Kills every hostile body still standing in `arena` through `take_damage` (the
+## real death path, so each killing blow records its dead spawn) and then asks
+## the arena whether the floor is clear: what flips it cleansed. Returns that
+## answer; asserts nothing, like every helper here. A persona `NPCSquare` is never
+## an `EnemySquare`, so a wanderer or a fixed NPC is left alone.
+static func cleanse(arena: Arena) -> bool:
+	var killer := ""
+	for child in arena.actors.get_children():
+		if child is PlayerActor:
+			killer = (child as PlayerActor).actor_id
+			break
+	for child in arena.actors.get_children():
+		if child is EnemySquare and (child as EnemySquare).hp > 0.0:
+			var enemy := child as EnemySquare
+			enemy.take_damage(enemy.hp_max * 2.0, killer)
+	return arena.evaluate_floor_clear()
+
+
 ## The checkpoint on the floor currently built into `arena`, or null. Three
 ## suites had each grown their own identical private copy of this lookup; a
 ## fourth belongs here rather than beside them.
