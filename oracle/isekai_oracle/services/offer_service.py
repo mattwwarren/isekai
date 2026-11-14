@@ -76,6 +76,7 @@ terminal status from tasks of their own, so there is nothing to await -- only a
 row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
+_STACK_PRICING: dict[str, asyncio.Task[None]] = {}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -143,6 +144,7 @@ async def drain_offers() -> None:
                 _collection_done(offer_id, task)
         if _COLLECTING:
             await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
+    await drain_stack_pricing()
 
 
 def _refuses_non_player(actor: str, offer_id: str) -> bool:
@@ -580,6 +582,46 @@ def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
         _FLIGHTS.pop(offer_id, None)
 
 
+def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[InventionJob]) -> None:
+    """Price an offer's delivered candidates in a detached, per-offer task."""
+    running = _STACK_PRICING.get(offer_id)
+    if running is not None and not running.done():
+        return
+    sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
+    targets = [
+        job
+        for job in rows
+        if job.status is JobStatus.OFFERED
+        and job.stack_code is None
+        and bool(job.crossing_json)
+        and isinstance(job.response_json, dict)
+        and "skill" in job.response_json
+    ]
+    if not targets:
+        return
+    task = asyncio.create_task(stack.price_offer_stacks(actor, level, targets, sibling_skill_ids))
+    _STACK_PRICING[offer_id] = task
+    task.add_done_callback(partial(_stack_pricing_done, offer_id))
+
+
+def _stack_pricing_done(offer_id: str, task: asyncio.Task[None]) -> None:
+    """Forget a finished stack task unless a newer task owns the offer entry."""
+    if _STACK_PRICING.get(offer_id) is task:
+        del _STACK_PRICING[offer_id]
+
+
+async def drain_stack_pricing() -> None:
+    """Wait for every detached post-ready stack-pricing task to finish."""
+    while _STACK_PRICING:
+        finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
+        if finished:
+            await asyncio.gather(*(task for _, task in finished), return_exceptions=True)
+            for offer_id, task in finished:
+                _stack_pricing_done(offer_id, task)
+        if _STACK_PRICING:
+            await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
+
+
 async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
     """Where each offer ``actors`` are still waiting on stands, for the link's ``offer_status`` reply (#687).
 
@@ -742,21 +784,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
         exhausted=exhausted,
         entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
     )
-    await _price_stacks(actor, level, rows)
-
-
-async def _price_stacks(actor: str, level: int, rows: Sequence[InventionJob]) -> None:
-    """Price the armed stack of each delivered candidate, inline, after the offer is ready (RFC 0016 A1).
-
-    Awaited as the last act of ``_collect``, so the offer's ready-time is unchanged and the collection
-    stays in ``_COLLECTING`` until pricing returns: a repeat request sees it and the shutdown drain
-    covers it. Only an ``offered`` candidate with a crossing is priced; a demoted one keeps NULL columns.
-    """
-    targets = [job for job in rows if job.status is JobStatus.OFFERED and job.stack_code is None and job.crossing_json]
-    if not targets:
-        return
-    sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
-    await stack.price_offer_stacks(actor, level, targets, sibling_skill_ids)
+    _start_stack_pricing(offer_id, actor, level, rows)
 
 
 async def _evolve_entries(offer_id: str, actor: str) -> list[str]:

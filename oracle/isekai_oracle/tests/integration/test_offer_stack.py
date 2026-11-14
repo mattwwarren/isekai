@@ -211,7 +211,8 @@ class TestOrderingAndLatency:
             (ready,) = _delivered(actor)
             assert ready.offer_id == "offer:slow"
             assert [skill.id for skill in ready.candidates] == ["skill:cand"]
-            assert not offer_service._COLLECTING["offer:slow"].done()
+            assert offer_service._COLLECTING == {}
+            assert not offer_service._STACK_PRICING["offer:slow"].done()
             job = await _only_job(session, actor)
             assert job.status is JobStatus.OFFERED
             assert _unpriced(job)
@@ -221,7 +222,7 @@ class TestOrderingAndLatency:
 
         assert (await _only_job(session, actor)).stack_size == 1
         assert offer_service._COLLECTING == {}
-        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
 
     @pytest.mark.asyncio
     async def test_the_offer_is_marked_ready_before_the_stack_starts(
@@ -366,6 +367,7 @@ class TestOnlyOfferCandidatesArePriced:
         assert _unpriced(job)
         assert spy.calls == []
         assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
         assert logged_events(records).isdisjoint({"offer_stack_failed", "offer_stack_priced", "offer_stack_lost"})
 
 
@@ -414,7 +416,7 @@ class TestIdempotence:
         assert "offer_stack_priced" not in logged_events(records)
 
     @pytest.mark.asyncio
-    async def test_a_repeat_request_during_the_collection_joins_it_and_prices_once(
+    async def test_a_repeat_request_while_stack_pricing_is_running_prices_once(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
@@ -424,11 +426,11 @@ class TestIdempotence:
         try:
             await _ask(session, actor, "offer:dup")
             await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-            first = offer_service._COLLECTING["offer:dup"]
+            first = offer_service._STACK_PRICING["offer:dup"]
 
             await _ask(session, actor, "offer:dup")
 
-            assert offer_service._COLLECTING["offer:dup"] is first
+            assert offer_service._STACK_PRICING["offer:dup"] is first
             assert len(spy.calls) == 1
         finally:
             spy.release.set()
@@ -436,6 +438,7 @@ class TestIdempotence:
 
         assert len(spy.calls) == 1
         assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
 
 
 class TestLostToShutdown:
@@ -451,7 +454,7 @@ class TestLostToShutdown:
             with capture_logs(stack.LOGGER, logging.INFO) as records:
                 await _ask(session, actor, "offer:lost")
                 await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-                task = offer_service._COLLECTING["offer:lost"]
+                task = offer_service._STACK_PRICING["offer:lost"]
 
                 task.cancel()
                 spy.release.set()
@@ -468,3 +471,4 @@ class TestLostToShutdown:
         assert lost.__dict__["job_ids"] == [str(job_id)]
         assert _unpriced(await _only_job(session, actor))
         assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
