@@ -14,6 +14,9 @@ const FAR := Vector2(9000.0, 0.0)
 var _arena: Arena
 var _player: PlayerActor
 var _screen: ArmedScreen
+var _net: NetLoopback = null
+var _client_body: PlayerActor = null
+var _guest: PlayerActor = null
 
 
 func before_test() -> void:
@@ -31,6 +34,9 @@ func before_test() -> void:
 
 ## The screen queue-frees its children on each rebuild, so the frame must drain.
 func after_test() -> void:
+	if _net != null:
+		_net.teardown()
+		_net = null
 	await get_tree().process_frame
 	await get_tree().process_frame
 	SkillLedger.clear()
@@ -136,10 +142,32 @@ func test_a_move_of_an_unarmed_or_edge_skill_changes_nothing() -> void:
 
 
 func test_a_refusal_shows_the_plain_line_and_the_authoritys_list() -> void:
-	_grant_many(3)
-	_screen.open()
-	_screen.resolve(ArmedHand.REFUSE_OVER_CAP)
-	assert_str(_screen.status_text()).is_equal("You can arm at most 2.")
+	if not await _open_net():
+		return
+	_net.server_arena.run_state._seed_armed_for(_guest)
+	for index: int in 3:
+		LedgerSupport.grant_skill(self, _client_body.actor_id, "skill:s%d" % index, 0.0)
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				(
+					ArmedHand
+					. ids_for(_net.client_arena.run_state.armed_hands, _client_body.actor_id)
+					. size()
+				)
+				== 2
+			)
+	)
+	var screen := _client_body.screens.armed_screen()
+	assert_bool(screen.open()).is_true()
+	assert_bool(screen._submit(["skill:s0", "skill:s1", "skill:s2"])).is_true()
+	await _net.pump_until(func() -> bool: return screen.status_text() == "You can arm at most 2.")
+	assert_str(screen.status_text()).is_equal("You can arm at most 2.")
+	assert_array(screen.row_ids()).is_equal(["skill:s0", "skill:s1", "skill:s2"])
+	(
+		assert_array(ArmedHand.ids_for(_net.server_arena.run_state.armed_hands, _guest.actor_id))
+		. is_equal(["skill:s0", "skill:s1"])
+	)
 
 
 func test_paging_shows_nine_skills_across_three_pages() -> void:
@@ -170,3 +198,16 @@ func test_every_user_visible_string_is_plain_register() -> void:
 		for banned: String in ["[", "]", "{", "}", '"']:
 			assert_bool(text.contains(banned)).is_false()
 		assert_bool(text.to_lower().contains("slot")).is_false()
+
+
+func _open_net() -> bool:
+	_net = NetLoopback.new(get_tree())
+	_client_body = await _net.spawn_client_owned_player() as PlayerActor
+	assert_object(_client_body).override_failure_message("the client never spawned").is_not_null()
+	if _client_body == null:
+		return false
+	_guest = _net.server_arena.actor_for_peer(_net.client_api.get_unique_id())
+	assert_object(_guest).is_not_null()
+	_net.client_arena._floor_loaded = true
+	_net.server_arena.run_state.start_run(SEED)
+	return _guest != null

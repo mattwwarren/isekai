@@ -163,6 +163,34 @@ func test_the_change_log_line_names_the_order_and_the_cap() -> void:
 	assert_str(RunArmed.change_log_line("p1", [], 2)).is_equal("armed: p1 set none (cap 2)")
 
 
+func test_a_local_rpc_call_on_the_authority_with_no_sender_is_ignored() -> void:
+	_seeded_hand()
+	var before := _hand()
+	_arena.run_armed._request_armed_hand(ACTOR, [])
+	assert_array(_hand()).is_equal(before)
+
+
+func test_a_non_authority_rpc_node_does_not_apply_or_send() -> void:
+	if not await _open_net():
+		return
+	_net.server_arena.run_state._seed_armed_for(_guest)
+	LedgerSupport.grant_skill(self, _client_body.actor_id, SKILL_A, 0.0)
+	await _net.pump_until(
+		func() -> bool:
+			return (
+				ArmedHand
+				. ids_for(_net.client_arena.run_state.armed_hands, _client_body.actor_id)
+				. has(SKILL_A)
+			)
+	)
+	_net.client_arena.run_armed._request_armed_hand(_client_body.actor_id, [])
+	await _net.sentinel(self, {"server_remote": _guest, "client_remote": _client_body})
+	(
+		assert_array(ArmedHand.ids_for(_net.server_arena.run_state.armed_hands, _guest.actor_id))
+		. is_equal([SKILL_A])
+	)
+
+
 func test_each_refusal_reason_reads_as_its_plain_line() -> void:
 	assert_str(RunArmed.refusal_text(RunArmed.REASON_IN_FIGHT, 2)).is_equal(
 		RunArmed.REFUSAL_IN_FIGHT_TEXT

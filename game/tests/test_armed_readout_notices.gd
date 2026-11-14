@@ -15,6 +15,7 @@ var _player: PlayerActor
 
 func before_test() -> void:
 	SkillLedger.clear()
+	DamageNumbers.clear()
 	_arena = auto_free(TestSupport.make_arena())
 	add_child(_arena)
 	_arena.run_state.start_run(SEED)
@@ -24,6 +25,7 @@ func before_test() -> void:
 func after_test() -> void:
 	await get_tree().process_frame
 	SkillLedger.clear()
+	DamageNumbers.clear()
 	TestSupport.assert_input_flag_clear(self)
 
 
@@ -112,10 +114,16 @@ func test_a_new_unarmed_skill_floats_held_unarmed_after_it_settles() -> void:
 	notices.scan(0)
 	LedgerSupport.grant_skill(self, ACTOR, "skill:c", 0.0, "Reed Step")
 	notices.scan(1000)
-	assert_array(notices._check_unarmed(1000 + SkillNotices.SETTLE_MS - 1)).is_empty()
-	var lines := notices._check_unarmed(1000 + SkillNotices.SETTLE_MS)
-	assert_array(lines).is_equal([SkillReadout.UNARMED_NOTICE % "Reed Step"])
-	assert_array(notices._check_unarmed(1000 + SkillNotices.SETTLE_MS * 2)).is_empty()
+	notices.scan(1000 + SkillNotices.SETTLE_MS - 1)
+	assert_array(LedgerSupport.floating_texts()).is_empty()
+	notices.scan(1000 + SkillNotices.SETTLE_MS)
+	assert_array(LedgerSupport.floating_texts()).is_equal(
+		[SkillReadout.UNARMED_NOTICE % "Reed Step"]
+	)
+	notices.scan(1000 + SkillNotices.SETTLE_MS * 2)
+	assert_array(LedgerSupport.floating_texts()).is_equal(
+		[SkillReadout.UNARMED_NOTICE % "Reed Step"]
+	)
 
 
 func test_a_body_with_no_hand_floats_nothing_unarmed() -> void:
@@ -125,4 +133,5 @@ func test_a_body_with_no_hand_floats_nothing_unarmed() -> void:
 	notices.scan(0)
 	LedgerSupport.grant_skill(self, ACTOR, "skill:b", 0.0, "Ember Step")
 	notices.scan(1000)
-	assert_array(notices._check_unarmed(1000 + SkillNotices.SETTLE_MS)).is_empty()
+	notices.scan(1000 + SkillNotices.SETTLE_MS)
+	assert_array(LedgerSupport.floating_texts()).is_empty()
