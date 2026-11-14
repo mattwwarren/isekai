@@ -1,0 +1,30 @@
+{
+  "_reason": "A scripted stand-in for an operator-recorded run (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): no multi-floor recorded crossing stream exists in the tree (motif_replay holds three crossings on one floor, and the loop bot plays floor 0), and E1 (#989) owns real recordings. One world, one body, floors 1 to 14 in order, skipping the test floors 5 and 10, about one new pattern a floor plus repeats (which earn nothing) and stronger re-crossings (which earn again). Each row is pushed through the real bank path; a real recording can replace this file without changing the test.",
+  "crossings": [
+    {"floor": 1, "motif_id": "dodge_then_strike", "score": 7.0},
+    {"floor": 1, "motif_id": "dodge_then_strike", "score": 7.0},
+    {"floor": 2, "motif_id": "dodge_burst", "score": 6.5},
+    {"floor": 2, "motif_id": "dodge_then_strike", "score": 6.0},
+    {"floor": 3, "motif_id": "parry_then_strike", "score": 8.0},
+    {"floor": 3, "motif_id": "dodge_burst", "score": 7.25},
+    {"floor": 4, "motif_id": "crowd_intimidate", "score": 9.0},
+    {"floor": 4, "motif_id": "parry_then_strike", "score": 8.0},
+    {"floor": 6, "motif_id": "sneak_observe", "score": 7.5},
+    {"floor": 6, "motif_id": "crowd_intimidate", "score": 8.5},
+    {"floor": 7, "motif_id": "mined:strike_streak", "score": 10.0},
+    {"floor": 7, "motif_id": "dodge_then_strike", "score": 9.5},
+    {"floor": 8, "motif_id": "mined:high_hp_rhythm", "score": 7.0},
+    {"floor": 8, "motif_id": "sneak_observe", "score": 7.5},
+    {"floor": 9, "motif_id": "calm_meditate", "score": 6.0},
+    {"floor": 9, "motif_id": "mined:strike_streak", "score": 11.0},
+    {"floor": 11, "motif_id": "persuade_after_block", "score": 8.0},
+    {"floor": 11, "motif_id": "calm_meditate", "score": 5.0},
+    {"floor": 12, "motif_id": "block_then_shove", "score": 9.0},
+    {"floor": 12, "motif_id": "parry_then_strike", "score": 9.25},
+    {"floor": 13, "motif_id": "taunt_then_dodge", "score": 7.0},
+    {"floor": 13, "motif_id": "persuade_after_block", "score": 8.0},
+    {"floor": 14, "motif_id": "sprint_then_strike", "score": 8.5},
+    {"floor": 14, "motif_id": "block_then_shove", "score": 10.0},
+    {"floor": 14, "motif_id": "dodge_burst", "score": 8.0}
+  ]
+}
