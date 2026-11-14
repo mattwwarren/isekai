@@ -1,7 +1,7 @@
 """Persona-allotment fixtures for integration tests (#1045).
 
 ``personas_on_every_floor`` is autouse: every integration test sees the
-per-floor counts it was written against, so only the tests that exercise the
+per-floor counts it was written against, and a kin headroom no test reaches, so only the tests that exercise the
 real allotment opt out through ``real_persona_allotment``. The real function is
 captured at import, before any patch can replace it.
 """
@@ -14,6 +14,7 @@ from isekai_oracle.floors import curves
 from isekai_oracle.tests.helpers.persona_allotment import use_legacy_persona_curve
 
 _REAL_PERSONA_COUNT = curves.persona_count
+_REAL_KIN_HEADROOM = curves.kin_headroom
 
 
 @pytest.fixture(autouse=True)
@@ -24,5 +25,6 @@ def personas_on_every_floor(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def real_persona_allotment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Restore the shipped decade allotment for a test that asserts on it (#1045)."""
+    """Restore the shipped decade allotment, its unlock and kin headroom, for a test that asserts on them (#1045, #1094)."""
     monkeypatch.setattr(curves, "persona_count", _REAL_PERSONA_COUNT)
+    monkeypatch.setattr(curves, "kin_headroom", _REAL_KIN_HEADROOM)
