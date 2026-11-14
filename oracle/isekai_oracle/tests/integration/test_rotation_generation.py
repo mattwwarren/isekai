@@ -39,7 +39,6 @@ from isekai_oracle.floors.service import (
 )
 from isekai_oracle.models.generation_job import GenerationJobKind
 from isekai_oracle.tests.helpers.invention import generation_jobs_of_kind
-from isekai_oracle.tests.helpers.persona_allotment import LEGACY_KIN_HEADROOM
 from isekai_oracle.tests.helpers.logs import (
     capture_logs,
     logged_events,
@@ -48,6 +47,7 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
+from isekai_oracle.tests.helpers.persona_allotment import LEGACY_KIN_HEADROOM
 from isekai_oracle.tests.helpers.run_records import shaped
 from isekai_oracle.tests.integration.support.floors import floor_row
 from isekai_oracle.tests.integration.support.runs import touched_record
@@ -610,7 +610,9 @@ class TestStoredAnswerApplies:
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             grown = await _generate(session, world)
 
-        assert grown == await _built(session, world, floor_moves(stored.moves, FLOOR, kin_headroom=LEGACY_KIN_HEADROOM), stat_blocks=True)
+        assert grown == await _built(
+            session, world, floor_moves(stored.moves, FLOOR, kin_headroom=LEGACY_KIN_HEADROOM), stat_blocks=True
+        )
         assert grown.personas[-1].lineage == MARA
         answered = await _answered(session, world, ANSWER_MOVE)
         assert _hostile_total(grown) == _round_half_up(_hostile_total(answered) * 1.2)
@@ -747,7 +749,9 @@ class TestAnAnswerNeedsTheGate:
         with capture_logs(floor_service.LOGGER, logging.INFO) as records:
             document = await _generate(session, world)
 
-        expected = await _built(session, world, floor_moves(_stored(1, ROSTER).moves, FLOOR, kin_headroom=LEGACY_KIN_HEADROOM))
+        expected = await _built(
+            session, world, floor_moves(_stored(1, ROSTER).moves, FLOOR, kin_headroom=LEGACY_KIN_HEADROOM)
+        )
         assert document.model_dump(mode="json") == expected.model_dump(mode="json")
         [applied] = logged_named(records, "rotation_moves_applied")
         assert logged_extra_fields(applied) == APPLIED_FIELDS
@@ -796,7 +800,7 @@ def _kin(document: Floor) -> list[str]:
 
 
 def _kin_dropped(records: list[logging.LogRecord]) -> int:
-    return sum(logged_number(record, "kin_dropped") for record in logged_named(records, "rotation_moves_applied"))
+    return sum(int(logged_number(record, "kin_dropped")) for record in logged_named(records, "rotation_moves_applied"))
 
 
 @pytest.mark.usefixtures("real_persona_allotment")

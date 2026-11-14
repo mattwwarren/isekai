@@ -181,7 +181,11 @@ def build_remembered_floor_document(
     )
     pool = rumors.mint_record_rumors(pool, floor, seed, previous)
     people, persona_spawns = personas.generate_personas(
-        context, graph.rooms, persona_source, pool, admitted=personas.admits(previous), lineages=moves.lineages
+        context,
+        graph.rooms,
+        persona_source,
+        pool,
+        personas.PersonaDraw(admitted=personas.admits(previous), lineages=moves.lineages),
     )
     floor_events = events.name_the_bravest(seed, floor, floor_events, people)
     bravest_names = [event.name for event in floor_events if event.name is not None]

@@ -129,7 +129,7 @@ def test_the_gate_moves_only_personas_at_rotation_zero(
 ) -> None:
     """Rooms, edges, events, hostiles, boss and rumor ids are what a persona-bearing build holds."""
     gated = _build(floor, source)
-    monkeypatch.setattr(curves, "persona_count", lambda _seed, _rotation, _floor, *, admitted: 1)
+    monkeypatch.setattr(curves, "persona_count", lambda _seed, _rotation, _floor, **_gate: 1)
     peopled = _build(floor, source)
 
     assert len(peopled.personas) == 1

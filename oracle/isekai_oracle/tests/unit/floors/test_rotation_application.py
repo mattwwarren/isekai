@@ -108,8 +108,7 @@ def _generate(lineages: tuple[str, ...] = ()) -> tuple[list[Persona], list[Spawn
         graph.rooms,
         RecordedPersonaSource(),
         pool,
-        admitted=True,
-        lineages=lineages,
+        personas_module.PersonaDraw(admitted=True, lineages=lineages),
     )
 
 

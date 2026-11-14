@@ -466,7 +466,7 @@ def _kin(floor: int, lineage: str = "Oreni") -> dict[str, JsonValue]:
 
 
 class TestKinSpendsFromTheDecadeBudget:
-    """RFC 0019 A1: a decade's kin take only its remaining headroom, in stored order; the rest are dropped and counted."""
+    """RFC 0019 A1: a decade's kin take only its remaining headroom, in stored order; the rest are dropped, counted."""
 
     def test_with_one_left_the_first_stored_kin_keeps_its_lineage_and_the_second_is_dropped(self) -> None:
         moves = _moves(_kin(3), _kin(7, "Old Tam"))

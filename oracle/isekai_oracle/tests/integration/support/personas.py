@@ -25,6 +25,9 @@ def personas_on_every_floor(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def real_persona_allotment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Restore the shipped decade allotment, its unlock and kin headroom, for a test that asserts on them (#1045, #1094)."""
+    """Restore the shipped decade allotment, its unlock and kin headroom, for a test that asserts on them.
+
+    #1045 and #1094.
+    """
     monkeypatch.setattr(curves, "persona_count", _REAL_PERSONA_COUNT)
     monkeypatch.setattr(curves, "kin_headroom", _REAL_KIN_HEADROOM)

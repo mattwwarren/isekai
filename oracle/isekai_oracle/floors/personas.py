@@ -229,14 +229,26 @@ def spawn_for(persona: Persona) -> Spawn:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class PersonaDraw:
+    """Who a floor's personas are drawn for: whether its rotation is admitted, and the kin it adds.
+
+    ``admitted`` has no default on purpose, like ``MintContext.rotation``: a
+    forgotten unlock (RFC 0019 A1, ``admits``) must fail at type-check time
+    rather than inhabit a floor. ``lineages`` are the kin (``add_standing``)
+    already spent from the decade's headroom by the caller.
+    """
+
+    admitted: bool
+    lineages: Sequence[str] = ()
+
+
 def generate_personas(
     context: MintContext,
     rooms: Sequence[Room],
     persona_source: PersonaSource,
     rumor_pool: Sequence[Rumor],
-    *,
-    admitted: bool,
-    lineages: Sequence[str] = (),
+    draw: PersonaDraw,
 ) -> tuple[list[Persona], list[Spawn]]:
     """Build the floor's personas, with ids in the document's rotation, and the neutral spawns that place them.
 
@@ -248,19 +260,19 @@ def generate_personas(
 
     The count is rotation-dependent (#1045) and gated (#1094, RFC 0019 A1):
     ``curves.persona_count`` reads the decade allotment for
-    ``context.rotation`` only when ``admitted`` (``admits``: the run that
+    ``context.rotation`` only when ``draw.admitted`` (``admits``: the run that
     turned the wheel cleared ``curves.UNLOCK_FLOOR``), and rotation zero holds
     none either way. A floor is built once and never regenerated (D-FLOOR), so
     a stored floor keeps the personas it was built with; only floors built from
     here on follow the gate.
 
-    ``lineages`` adds one persona per entry after the floor's own, kin to the
+    ``draw.lineages`` adds one persona per entry after the floor's own, kin to the
     one named (an ``add_standing`` move, RFC 0010 A5). They are drawn after
     every base draw on the same stream, at ids past the base count, and their
     rumor draws come after the base ones, so the base personas are byte for
     byte what a call with no lineage builds. A kin persona's name is the
     keyed unused name (``unused_persona_name``), never the lineage itself; it
-    carries ``lineage``, which a base persona omits. ``lineages`` is not capped
+    carries ``lineage``, which a base persona omits. ``draw.lineages`` is not capped
     here: the caller has already spent them from the decade's headroom
     (``curves.kin_headroom``, ``rotation_moves.floor_moves``).
     """
@@ -270,7 +282,8 @@ def generate_personas(
     # A persona standing in the boss room would be in the arena when the fight
     # starts, so they are placed anywhere else on the floor.
     habitable = [room for room in rooms if room.kind is not RoomKind.BOSS]
-    count = _persona_count(context, admitted=admitted)
+    lineages = draw.lineages
+    count = _persona_count(context, admitted=draw.admitted)
     names = rng.sample(rumors.NAMES, count)
     persona_ids = [persona_id(context.rotation, floor, index) for index in range(count + len(lineages))]
     held = rumors.assign_persona_rumors(seed, persona_ids, rumor_pool)

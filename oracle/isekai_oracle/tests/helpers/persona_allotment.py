@@ -30,7 +30,7 @@ def legacy_persona_count(floor: int) -> int:
 
 def fixed_persona_count(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
     """Force every floor to hold ``count`` personas (0 or 1 under the real shape), admitted or not."""
-    monkeypatch.setattr(curves, "persona_count", lambda _seed, _rotation, _floor, *, admitted: count)
+    monkeypatch.setattr(curves, "persona_count", lambda _seed, _rotation, _floor, **_gate: count)
 
 
 def use_legacy_persona_curve(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,12 +38,12 @@ def use_legacy_persona_curve(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         curves,
         "persona_count",
-        lambda _seed, _rotation, floor, *, admitted: legacy_persona_count(floor),
+        lambda _seed, _rotation, floor, **_gate: legacy_persona_count(floor),
     )
     monkeypatch.setattr(
         curves,
         "kin_headroom",
-        lambda _seed, _rotation, _decade, *, admitted: LEGACY_KIN_HEADROOM,
+        lambda _seed, _rotation, _decade, **_gate: LEGACY_KIN_HEADROOM,
     )
 
 

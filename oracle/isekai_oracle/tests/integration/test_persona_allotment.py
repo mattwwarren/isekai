@@ -54,7 +54,9 @@ async def _stored_counts(session: AsyncSession, world: str) -> dict[int, int]:
     """Generate floors 0 to 19 of ``world``'s current rotation and count each one's active personas."""
     stored: dict[int, int] = {}
     for floor in FLOORS:
-        generated = await generate_floor(session, world, floor, seed_for_world(world), GenerationOptions(persona_jobs=True))
+        generated = await generate_floor(
+            session, world, floor, seed_for_world(world), GenerationOptions(persona_jobs=True)
+        )
         stored[floor] = len(_active(generated.personas))
     return stored
 
