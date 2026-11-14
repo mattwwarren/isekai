@@ -1,4 +1,4 @@
-# RFC 0018 — The lost
+# RFC 0019 — The lost
 
 **Status:** draft — designed with the operator in the 2026-11-13 live playtest session; not yet filed
 
