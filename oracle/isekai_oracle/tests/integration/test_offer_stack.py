@@ -19,7 +19,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.balance import check
@@ -659,19 +659,25 @@ class TestLostToShutdown:
 
     @pytest.mark.asyncio
     async def test_a_cancel_during_the_write_leaves_the_row_unpriced_and_no_task_running(
-        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         actor = actor_factory()
         job_id = await _seed_offered(session, actor, "offer:write", DODGE_THEN_STRIKE, "skill:cand")
         writing = asyncio.Event()
         never = asyncio.Event()
 
-        async def parked_record(_job: InventionJob, _priced: check.StackVerdict) -> bool:
+        real_commit = AsyncSession.commit
+
+        async def parked_commit(self: AsyncSession) -> None:
             writing.set()
             await never.wait()
-            return True
+            await real_commit(self)
 
-        monkeypatch.setattr(stack, "_record", parked_record)
+        monkeypatch.setattr(AsyncSession, "commit", parked_commit)
         before = asyncio.all_tasks()
 
         with capture_logs(stack.LOGGER, logging.INFO) as records:
@@ -685,9 +691,39 @@ class TestLostToShutdown:
 
         (lost,) = logged_named(records, "offer_stack_lost")
         assert lost.__dict__["job_ids"] == [str(job_id)]
-        assert _unpriced(await _only_job(session, actor))
+        async with session_maker() as verification:
+            assert _unpriced(await _only_job(verification, actor))
         assert offer_service._COLLECTING == {}
         assert asyncio.all_tasks() - before == set()
+
+    @pytest.mark.asyncio
+    async def test_cancellation_joins_the_sim_worker_before_a_second_offer_uses_the_gate(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor, other = actor_factory(), actor_factory()
+        spy = _spy(monkeypatch, block=True)
+        await _seed_offered(session, actor, "offer:first", DODGE_THEN_STRIKE, "skill:first")
+        await _seed_offered(session, other, "offer:second", DODGE_THEN_STRIKE, "skill:second")
+
+        await _ask(session, actor, "offer:first")
+        await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
+        first = offer_service._COLLECTING["offer:first"]
+        first.cancel()
+
+        await _ask(session, other, "offer:second")
+        await asyncio.sleep(0.1)
+        assert len(spy.calls) == 1
+        assert spy.active == 1
+
+        spy.release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        await offer_service.drain_offers()
+
+        assert len(spy.calls) == 2
+        assert spy.peak == 1
+        assert spy.active == 0
+        assert (await _only_job(session, other)).stack_size == 1
 
     @pytest.mark.parametrize("drain_times_out", [False, True], ids=["drain-waits", "drain-times-out"])
     @pytest.mark.asyncio

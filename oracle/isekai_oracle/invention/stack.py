@@ -169,7 +169,19 @@ async def _price_one(
             candidate, context.held, level=level, tier=crossing.difficulty_tier, exclude_ids=context.siblings | parents
         )
         async with _stack_gate():
-            priced = await asyncio.to_thread(check.check_stack, candidate, chosen, crossing)
+            worker = asyncio.create_task(asyncio.to_thread(check.check_stack, candidate, chosen, crossing))
+            finished = asyncio.Event()
+            worker.add_done_callback(lambda _worker: finished.set())
+            try:
+                await finished.wait()
+            except asyncio.CancelledError:
+                while not finished.is_set():
+                    try:
+                        await finished.wait()
+                    except asyncio.CancelledError:
+                        continue
+                raise
+            priced = worker.result()
         recorded = await _record(job, priced)
         context.unpriced.remove(job.id)
     except Exception:
