@@ -55,6 +55,17 @@ func _run(ledger_path: String = "", seed_doc: Dictionary = {}) -> Dictionary:
 				enemy_turns[0] += 1
 	)
 
+	# The player's own turn-action events, counted here independently of the bot's
+	# press filter, so the report's `presses` can be checked against them.
+	var presses_seen := [0]
+	var count_press := func(event: Dictionary) -> void:
+		if (
+			str(event.get("actor", "")) == player.actor_id
+			and TurnBasedCombat.TURN_ACTIONS.has(str(event.get("verb", "")))
+		):
+			presses_seen[0] += 1
+	EventSink.event_submitted.connect(count_press)
+
 	if not seed_doc.is_empty():
 		assert_str(FullRunLedger.seed_from_doc(player.actor_id, seed_doc)).is_empty()
 
@@ -71,9 +82,11 @@ func _run(ledger_path: String = "", seed_doc: Dictionary = {}) -> Dictionary:
 		if bot._finished:
 			break
 
+	EventSink.event_submitted.disconnect(count_press)
 	var out := {
 		"result": bot.last_result.duplicate(true),
 		"enemy_turns": enemy_turns[0],
+		"presses_seen": presses_seen[0],
 		"player_id": player.actor_id,
 		"turn_index": arena.turn_controller.turn_index,
 	}
@@ -156,6 +169,8 @@ func test_every_fight_boundary_matches_the_battles_own_turn_count() -> void:
 		for end: Dictionary in pace[key]["ends"]:
 			assert_int(int(end["turns"])).is_greater_equal(1)
 	assert_int(_sum(pace, "turns")).is_equal(int(run["enemy_turns"]))
+	assert_int(_sum(pace, "presses")).is_equal(int(run["presses_seen"]))
+	assert_int(_sum(pace, "presses")).is_greater(0)
 	assert_int(int(run["turn_index"])).is_equal(0)
 
 
