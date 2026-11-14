@@ -6,6 +6,13 @@ RFC 0010 D-WHEEL. The digests below are the sha256 of the document's JSON dump
 byte: no ``rotation`` key, the same persona and event ids, the same draws. The
 stored-row counterpart, through ``generate_floor``, is in
 ``tests/integration/test_floor_rotation.py``.
+
+#1043 (D-CADENCE as amended) took the hostile packs off a boss floor and out of
+a miniboss event's room, so the boss floors' digests were re-captured then; the
+rest are still the ``b82814f`` ones. ``PRE_1043_BUILD_DIGESTS`` keeps every
+digest as it stood before, and the pre-#1043 roster put back
+(``with_pre_1043_hostiles``) must reproduce it: the floor is the old floor minus
+its removed spawns, and nothing else moved.
 """
 
 from __future__ import annotations
@@ -13,38 +20,57 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from typing import Any
 
 import pytest
 
 from isekai_oracle.contract import validate
-from isekai_oracle.contract.common import DamageType, Verb
+from isekai_oracle.contract.common import DamageType, FloorEventKind, RoomKind, Verb
 from isekai_oracle.contract.rotation import Answer
+from isekai_oracle.floors import curves, layout
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.personas import MintContext
 from isekai_oracle.floors.rotation_moves import FloorMoves
-from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks
+from isekai_oracle.tests.helpers.stat_blocks import (
+    hostile_dumps,
+    strip_pool_on_defeat,
+    strip_stat_blocks,
+    with_pre_1043_hostiles,
+)
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
 GOLDEN_BUILD_DIGESTS = {
-    0: "e75cf59932131864fd906e542e3203fbbd0476e50f462941649ad6616be675d3",
-    1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
-    4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
-    5: "7b57a95f8fc1fc90b5961b2dda9f52ba1784029b9aef9c623dd1e9986b172842",
-    7: "43bf87200398f1edcb8a449dc22e839b40b63b72611e68ceaa7cfde349e7c9d6",
-    10: "f23cd27607b2b7906c05a170b5f684318b6a52730d61cdfa473a8a15ebeec682",
-    15: "c05bf0a5431f5881f87604f7f2b047ed2a82d733a2bf9e8890d5fd2a14fc929b",
-    22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
-    30: "36c37ed8c43280fbb4d8405c9a68462a9e8e0d2833e3c116facb9c3aea278e7b",
+    0: "d841d03a4a124b89209d1de851d36aa2bd1086d96bf2332941be4adfd1bd875e",
+    1: "946e251c0f25551c85778a15cd56287729eabc37a56463efc0d7e45e00e131b0",
+    4: "52591f6ee64203efd1f1767c9f8603130f514c68b098af54aa5265aa17c6e57c",
+    5: "e12247551a48110602762a0fba80933aa162d96b84c0791f4dc58bd2eea5bbb1",
+    7: "90a8d292dc9e71fec86880c0d55ebd8282b212ff7fdd70b32fbcdadef66bee5b",
+    10: "51506d4ce20f428e51c6bdb42cf7cc1aaf99116e3eeac9fa0dbc44bbb1f1917e",
+    15: "36e23ab5a0abfb35503e3cd7a102d49aef2982aba7c20875d9edf26c3f833c74",
+    22: "a71fd03f117b0984a6bdd78e77252a168bf6871d4d27d47d0af3621ce595a8b6",
+    30: "63628c81c6687200888afa2bed17b3a01be1b70f6d04b09fa0c96c3b10f46ad5",
 }
-"""Recaptured by #1045 for the decade persona allotment (``curves.persona_floors``).
+"""Captured at ``b82814f`` (world ``world-1``, seed ``20260905``), before this ticket touched floor code.
 
-The allotment moved every rotation-zero document: the retired per-floor curve
-placed 2 to 5 personas on each of these floors, and the decade draw places 0 or
-1. The b82814f digests (the pre-wheel build) are in #1045's commit message only.
-From this recapture on, rotation zero is byte-stable: a later change that moves
-these bytes fails here.
+The golden predates RFC 0015 A3's ``pool_on_defeat``: each digest is compared
+with that key stripped, and the key is asserted separately. Floors 10 and 30 were
+re-captured under #1043: a boss floor holds no hostile pack. Seed ``20260905``
+rolls no miniboss on floors 5 and 15, so those two did not move.
 """
+
+PRE_1043_BUILD_DIGESTS = {
+    0: "d841d03a4a124b89209d1de851d36aa2bd1086d96bf2332941be4adfd1bd875e",
+    1: "946e251c0f25551c85778a15cd56287729eabc37a56463efc0d7e45e00e131b0",
+    4: "52591f6ee64203efd1f1767c9f8603130f514c68b098af54aa5265aa17c6e57c",
+    5: "e12247551a48110602762a0fba80933aa162d96b84c0791f4dc58bd2eea5bbb1",
+    7: "90a8d292dc9e71fec86880c0d55ebd8282b212ff7fdd70b32fbcdadef66bee5b",
+    10: "b87c2fbd0d84f1537ff4f5d09de039e691d16e99d5009a1e22617981eb1159ca",
+    15: "36e23ab5a0abfb35503e3cd7a102d49aef2982aba7c20875d9edf26c3f833c74",
+    22: "a71fd03f117b0984a6bdd78e77252a168bf6871d4d27d47d0af3621ce595a8b6",
+    30: "70a926d1f17d1e3ef96c604ab774c99f25fa50c3ea303b9551c796992e9599d4",
+}
+"""Every ``GOLDEN_BUILD_DIGESTS`` value as it stood before #1043, a literal copy, never re-captured."""
 
 
 def _digest(dump: object) -> str:
@@ -100,9 +126,9 @@ def test_a_gate_on_build_is_the_golden_document_plus_its_blocks(floor: int, gold
     )
     dump = document.model_dump(mode="json")
 
-    hostiles = [spawn for spawn in dump["spawns"] if spawn["persona_id"] is None]
-    neutral = [spawn for spawn in dump["spawns"] if spawn["persona_id"] is not None]
-    assert hostiles
+    hostiles = hostile_dumps(dump)
+    neutral = [spawn for spawn in dump["spawns"] if spawn not in hostiles]
+    assert bool(hostiles) is not curves.is_boss_floor(floor)
     assert all("attributes" in body for body in [*hostiles, *neutral, *dump["personas"]])
     if "boss" in dump:
         assert "attributes" in dump["boss"]
@@ -110,3 +136,35 @@ def test_a_gate_on_build_is_the_golden_document_plus_its_blocks(floor: int, gold
     check = validate.check_document("floor", dump)
     assert check.schema_valid, check.detail
     assert check.pydantic_valid, check.detail
+
+
+def _gate_off_dump(floor: int) -> dict[str, Any]:
+    return build_floor_document(WORLD, floor, SEED, RecordedPersonaSource(), 0).model_dump(mode="json")
+
+
+@pytest.mark.parametrize("floor", sorted(PRE_1043_BUILD_DIGESTS))
+def test_the_build_is_the_pre_1043_document_minus_the_removed_hostiles(floor: int) -> None:
+    """Put the pre-#1043 roster back and the pre-#1043 bytes return: only hostile spawns were removed."""
+    dump = _gate_off_dump(floor)
+
+    assert _digest(strip_pool_on_defeat(with_pre_1043_hostiles(dump, floor, SEED))) == PRE_1043_BUILD_DIGESTS[floor]
+
+
+@pytest.mark.parametrize("floor", sorted(PRE_1043_BUILD_DIGESTS))
+def test_only_boss_floors_and_miniboss_rooms_lose_hostiles(floor: int) -> None:
+    dump = _gate_off_dump(floor)
+    old = hostile_dumps(with_pre_1043_hostiles(dump, floor, SEED))
+    new = hostile_dumps(dump)
+
+    lost = {spawn["room"] for spawn in old} - {spawn["room"] for spawn in new}
+
+    assert [spawn for spawn in old if spawn["room"] not in lost] == new
+    if curves.is_boss_floor(floor):
+        assert new == []
+        chambers = {room.id for room in layout.generate_layout(floor, SEED).rooms if room.kind is RoomKind.CHAMBER}
+        assert lost == chambers
+    else:
+        miniboss_rooms = {event["room"] for event in dump["events"] if event["kind"] == FloorEventKind.MINIBOSS.value}
+        assert lost == miniboss_rooms & {spawn["room"] for spawn in old}
+    if floor in (0, 1, 4, 7, 22):
+        assert lost == set()

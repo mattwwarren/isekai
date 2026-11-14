@@ -30,7 +30,7 @@ from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers.logs import capture_logs
-from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks
+from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks, with_pre_1043_hostiles
 from isekai_oracle.tests.integration.support.floors import (
     _legacy_floor_document,
     _record_count,
@@ -57,7 +57,14 @@ GOLDEN_STORED_DIGESTS = {
 
 Every stored rotation-zero floor changed with the allotment. The b82814f digests
 are in #1045's commit message only. From this recapture on, the bytes are pinned.
-"""
+
+Floor 30 was recaptured by #864: its loop sample drew ``(room:7, room:11)`` over the tree edge of
+the same pair, and the fix drops that duplicate with nothing in its place. Its edge list is one
+shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before the fix).
+
+Floors 10 and 30 were recaptured by #1043: a boss floor holds no hostile pack (D-CADENCE as
+amended). ``PRE_1043_STORED_DIGESTS`` keeps their digests from before, and the pre-#1043 roster
+put back (``with_pre_1043_hostiles``) reproduces them, so nothing but the packs moved."""
 
 TURNED_FLOOR = 7
 
@@ -96,6 +103,9 @@ class TestRotationZeroIsUntouched:
         assert row.rotation == 0
         assert "rotation" not in row.document
         assert _digest(strip_pool_on_defeat(row.document)) == golden
+        if floor in PRE_1043_STORED_DIGESTS:
+            restored = with_pre_1043_hostiles(row.document, floor, seed_for_world(GOLDEN_WORLD))
+            assert _digest(strip_pool_on_defeat(restored)) == PRE_1043_STORED_DIGESTS[floor]
 
     @pytest.mark.usefixtures("spawn_attributes_on")
     @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))

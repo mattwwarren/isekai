@@ -345,12 +345,17 @@ func test_the_local_generator_emits_the_toughness_and_heal_fields_the_contract_r
 
 		assert_array(ContractLoader.validate("floor", doc)).is_empty()
 		var spawns: Array = doc["spawns"]
-		assert_bool(spawns.is_empty()).is_false()
-		for spawn in spawns:
-			assert_int(int(spawn["hp_max"])).is_equal(LocalFloorGenerator.hostile_hp_max(floor))
-			assert_int(int(spawn["strike_power"])).is_equal(
-				LocalFloorGenerator.hostile_strike_power(floor)
-			)
+		# A boss floor holds no hostile pack (D-CADENCE as amended by #1043).
+		if LocalFloorGenerator.is_boss_floor(floor):
+			for spawn in spawns:
+				assert_str(String(spawn["actor_kind"])).is_not_equal("hostile")
+		else:
+			assert_bool(spawns.is_empty()).is_false()
+			for spawn in spawns:
+				assert_int(int(spawn["hp_max"])).is_equal(LocalFloorGenerator.hostile_hp_max(floor))
+				assert_int(int(spawn["strike_power"])).is_equal(
+					LocalFloorGenerator.hostile_strike_power(floor)
+				)
 		assert_float(float(doc["heal_on_kill"])).is_equal_approx(
 			LocalFloorGenerator.heal_on_kill(floor), 0.001
 		)
@@ -573,11 +578,12 @@ func test_a_bossless_floor_builds_and_puts_the_stairs_in_its_stairs_room() -> vo
 ## Every floor's entry room holds no hostile spawn, so an arriving party is
 ## never ambushed on landing. General to every floor rather than hub-specific:
 ## the hub (D-HUB) is floor zero's entry room alone, and this rule covers floor
-## ten's entry room just the same. Mirrors the oracle's chamber-only roster
-## (D-FLOOR parity). The floor sample covers a boss floor (10) and non-boss
-## floors (0, 4) per D-CADENCE.
+## nine's entry room just the same. Mirrors the oracle's chamber-only roster
+## (D-FLOOR parity). Floor 10 is a boss floor and holds no hostile at all
+## (D-CADENCE as amended by #1043), so it passes vacuously; the entry-room rule
+## is exercised by the non-boss floors 0, 4 and 9.
 func test_no_floors_entry_room_ever_gets_a_hostile_spawn() -> void:
-	for floor: int in [0, 4, 10]:
+	for floor: int in [0, 4, 9, 10]:
 		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
 		var entry_room := ""
 		for room in doc["rooms"]:

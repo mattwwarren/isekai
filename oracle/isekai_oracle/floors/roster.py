@@ -4,7 +4,10 @@ Depth reaches the roster through ``curves`` alone: every hostile on a floor
 telegraphs at that floor's tier, hits and takes damage on that floor's D-FODDER
 curve, and arrives in that floor's pack size. The checkpoint room is
 deliberately left empty -- a warp destination the player cannot stand in is not
-a checkpoint (D-DEATH).
+a checkpoint (D-DEATH). A boss floor places no pack at all, and a miniboss
+event's room is vacated (D-CADENCE as amended by #1043), but every chamber's
+draw is still made, so no other chamber's archetype or block moves
+(``vacate_rooms`` is the miniboss room's post-step).
 """
 
 from __future__ import annotations
@@ -62,7 +65,11 @@ def generate_roster(
     """Populate ``graph``'s chambers, and name a boss if the cadence puts one here.
 
     Most floors return ``None`` for the boss: D-CADENCE stands one on every
-    tenth floor, and the descent ends at the stairs everywhere else.
+    tenth floor, and the descent ends at the stairs everywhere else. A boss
+    floor returns no hostile spawn, so the boss is its only hostile body
+    (D-CADENCE as amended by #1043); every chamber's archetype is still drawn
+    there and dropped, so the stream is the one it always was. A miniboss
+    event's room is vacated after this, by ``vacate_rooms``.
 
     With ``stat_blocks`` every hostile and the boss carry an attribute block
     and their archetype's resistance (RFC 0012 A2, ``stat_block``), each keyed
@@ -88,16 +95,21 @@ def generate_roster(
     rng = random.Random(seed ^ floor ^ ROSTER_SALT)
     weights = None if answer is None else archetype_weights(answer)
 
+    boss_floor = curves.is_boss_floor(floor)
+
     spawns: list[Spawn] = []
     for room in graph.rooms:
         if room.kind is not RoomKind.CHAMBER:
             continue
         archetype = _draw(rng, weights)
+        # The draw above is made either way: dropping a pack must not shift the stream.
+        if boss_floor:
+            continue
         blocks: stat_block.StatBlockFields = (
             stat_block.hostile_fields(seed, floor, room.id, archetype, answer=answer) if stat_blocks else {}
         )
         spawns.append(_hostile_spawn(floor, room.id, archetype, blocks, stat_blocks=stat_blocks))
-    if not curves.is_boss_floor(floor):
+    if not boss_floor:
         return spawns, None
     name, archetype = _boss_identity(seed, floor, graph.boss_room)
     blocks = stat_block.boss_fields(seed, floor, graph.boss_room, archetype, answer=answer) if stat_blocks else {}
@@ -145,6 +157,19 @@ def _hostile_spawn(
         **blocks,
         **typed,
     )
+
+
+def vacate_rooms(spawns: Sequence[Spawn], rooms: frozenset[str]) -> list[Spawn]:
+    """``spawns`` without the packs standing in ``rooms``: a miniboss event's room holds no hostile (#1043).
+
+    D-CADENCE as amended: on a floor where a miniboss event rolls, no hostile
+    spawn is placed in that event's room, and every other chamber keeps its
+    own. A post-step like ``apply_roster_shift``, so ``generate_roster`` has
+    already made every chamber's one draw and keyed every block on its own
+    room: dropping a pack here shifts nothing any other pack carries. Run it
+    before a shift, so the shift scales only the packs that exist.
+    """
+    return [spawn for spawn in spawns if spawn.room not in rooms]
 
 
 def apply_roster_shift(spawns: Sequence[Spawn], shift: float) -> list[Spawn]:
