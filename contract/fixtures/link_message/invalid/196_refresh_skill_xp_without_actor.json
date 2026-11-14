@@ -1,0 +1,12 @@
+{
+  "_reason": "Oracle to game (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): skill_xp is growth on one body, so a refresh carrying it must name the actor",
+  "type": "refresh",
+  "seq": 196,
+  "payload": {
+    "floor": 3,
+    "skill_xp": {
+      "earned": 3,
+      "required": 5
+    }
+  }
+}

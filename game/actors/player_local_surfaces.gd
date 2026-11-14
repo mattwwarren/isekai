@@ -53,6 +53,7 @@ func attach_all() -> void:
 	_attach_downed_panel()
 	_attach_bottom_screen()
 	_attach_account_screen()
+	_attach_armed_screen()
 	_attach_conversation_screen()
 	_attach_teach_prompt()
 	_attach_touch_controls()
@@ -381,6 +382,17 @@ func _attach_account_screen() -> void:
 	layer.name = "AccountLayer"
 	var screen := AccountScreen.new()
 	screen.name = "AccountScreen"
+	screen.arena = Arena.containing(_player)
+	screen.player = _player
+	layer.add_child(screen)
+	_player.add_child(layer)
+
+
+func _attach_armed_screen() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "ArmedLayer"
+	var screen := ArmedScreen.new()
+	screen.name = "ArmedScreen"
 	screen.arena = Arena.containing(_player)
 	screen.player = _player
 	layer.add_child(screen)

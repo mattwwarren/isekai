@@ -1,0 +1,12 @@
+{
+  "_reason": "Oracle to game (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): skill_xp names earned without required; both keys travel together",
+  "type": "refresh",
+  "seq": 193,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "skill_xp": {
+      "earned": 3
+    }
+  }
+}

@@ -173,6 +173,11 @@ def proficiency_withheld(actor: str, *skill_ids: str) -> list[tuple[str, str, st
     return [(link_capabilities.SKILL_PROFICIENCY_SURFACE, actor, skill_id) for skill_id in skill_ids]
 
 
+def skill_xp_withheld(actor: str) -> list[tuple[str, str, str]]:
+    """The one ``withheld`` line a socket logs for ``skill_xp`` (RFC 0017 A2): no skill id, the first actor."""
+    return [(link_capabilities.SKILL_XP_SURFACE, actor, "")]
+
+
 def dispatched_ids(records: list[logging.LogRecord]) -> list[str]:
     return [logged_text(record, "skill_id") for record in logged_named(records, DISPATCHED)]
 

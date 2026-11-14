@@ -10,7 +10,7 @@ Additive and nullable with no backfill: no existing job was ever priced, and
 NULL is exactly that.
 
 Revision ID: 028b834324f9
-Revises: a3f7d1c8e502
+Revises: e4a9c2f81b36
 Create Date: 2026-11-13
 
 """
@@ -22,7 +22,7 @@ import sqlmodel.sql.sqltypes
 from alembic import op
 
 revision = "028b834324f9"
-down_revision = "c1b4a7e92d30"
+down_revision = "e4a9c2f81b36"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -839,7 +839,8 @@ member; `grant_report` (#786) is a separate, later one.
 `hello.capabilities` is what the sender can read. It is optional and never
 null: an array of the closed enum `$defs/capability`, exactly `shape_effect`,
 `world_shaped`, `mined_motif`, `skill_proficiency`, `grant_report`,
-`offer_entries` and `offer_upgrade`, with `minItems: 1` and `uniqueItems: true`.
+`offer_entries`, `offer_upgrade` and `skill_xp`, with `minItems: 1` and
+`uniqueItems: true`.
 Absent is the only way to advertise nothing; an empty list is refused rather
 than read as a second spelling of absent.
 
@@ -876,6 +877,14 @@ than read as a second spelling of absent.
   whole `offer` frame that carries one, so the oracle could not tell it from a
   build that can. Not listed back, no `REQUIRES` line; see "An offer candidate
   can be an upgrade" below.
+- `skill_xp` (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): a
+  `refresh` carrying `skill_xp`, the skill XP its `actor`'s body has earned
+  toward its next offer and what that offer costs. Both validators accept the
+  field from A2, but the game lists the member only from B1 (#1066), the build
+  that reads it. It is a member of its own because a build that predates it
+  refuses the whole `refresh` frame that carries the key, its vitals and slots
+  included. Not listed back, no `REQUIRES` line; see "Skill XP on refresh"
+  below.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -918,11 +927,19 @@ Enforcement, per socket and per link session:
   frame at all when nothing else rides it. The skill rows are still read, so
   each withheld skill is logged by `link_capability_withheld`, surface
   `skill_proficiency`, once per skill per socket.
+- Oracle, a refresh's `skill_xp` (`GameCapabilities.filter_skill_xp`, RFC 0017
+  A2). It goes only to a game that declared `skill_xp`; any other game, before
+  its first `hello` included, gets the same refresh without the field, or no
+  frame at all when nothing else rides it. The report is still read, so the
+  withhold is logged by `link_capability_withheld`, surface `skill_xp`, once
+  per socket, with an empty `skill_id` and the first actor withheld.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
   always lists `shape_effect`, `mined_motif`, `skill_proficiency`,
   `grant_report` and `offer_entries` (`LinkCapabilities.ADVERTISED`).
   `offer_upgrade` is not in `LinkCapabilities.ADVERTISED` until B1 (RFC 0017):
-  the S1 build validates an upgrade candidate but renders none.
+  the S1 build validates an upgrade candidate but renders none. Nor is
+  `skill_xp` until B1 (#1066): the A2 build validates a refresh's `skill_xp`
+  but reads none.
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -993,6 +1010,19 @@ Rolling deploy (a reader-first boundary, taken once):
   B1 build is installed. Once any installed game build lists it, rolling the
   oracle back below S1, or running a mixed-version replica set, is forbidden.
   There is no migration.
+- `skill_xp` (RFC 0017 A2) is a seventh reader-first member, and the order is a
+  procedure for the member itself, as for `offer_upgrade`: (1) migration
+  `e4a9c2f81b36`, then the A2 oracle on every instance (migrate, then route
+  traffic); (2) installed game builds, in any order, since the oracle sends
+  `skill_xp` only to a build that lists it; (3) a game build lists `skill_xp`
+  from B1 (#1066), which carries the reader. A2 itself does not make the game
+  list it, and B1 does not depend on A2, so a B1 build against an oracle that
+  predates A2 is refused with `capability_unknown` (1008) and close-loops. The
+  oracle never sends the field to a build that did not list the member, so an
+  older installed build never sees a key it would reject. Rollback rule: once
+  any installed game build lists `skill_xp`, rolling the oracle back below A2,
+  or running a mixed-version replica set, is forbidden. Rolling back the
+  migration drops stored skill XP, and an older oracle ignores the column.
 
 Every later gated frame or form is then mechanical:
 
@@ -1009,7 +1039,7 @@ Every later gated frame or form is then mechanical:
    through one line in `LinkCapabilities.REQUIRES`. A grant-level document
    rather than a skill-level need, as `mined_motif`'s `grant.motif` is, is
    gated in `GameCapabilities.filter_grants`; a refresh field is gated in
-   `GameCapabilities.filter_proficiencies`.
+   `GameCapabilities.filter_proficiencies` or `filter_skill_xp`.
 
 A reporting member such as `grant_report` is the exception to steps 2 and 3:
 the game lists it to say what it will send, the oracle does not list it back,
@@ -1064,6 +1094,32 @@ last payable skill was drained dies through the nothing-left door.
 the displayed percent is half away from zero, Godot's `roundi` and the oracle's
 `round_half_away_from_zero`, and both sides assert every case, as D-GAP holds
 the gap curve.
+
+### Skill XP on refresh (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md)
+
+`refresh.skill_xp` is one optional, never-null object `{earned, required}`,
+oracle to game, growth on one body, so it requires `actor`. Both keys are
+required and no other key is legal; it carries no `ordinal` and no
+`deepest_floor`.
+
+- `earned` is the skill XP the body has accrued in its open run, a whole number
+  of at least 0. It is not capped at `required` and can exceed it while no offer
+  has consumed it (`192_refresh_skill_xp_earned_over_required.json`). The oracle
+  never resets it (the offer, A4, consumes it), and the contract states no
+  maximum. A crossing earns only when it banks (RFC 0017 A1) and its motif is
+  new to the body in this run or its score is strictly greater than the body's
+  best for that motif in this run; a repeat earns nothing.
+- `required` is the skill XP the body's next offer costs, a whole number of at
+  least 1: `skill_xp_required` (`fixtures/skill_xp/`) at the body's stored offer
+  ordinal (held at 1 until A4 advances it), the run's deepest floor and the
+  world seed. It moves with the run's deepest floor, so it can differ between
+  two frames of one run, and the game reads the latest one.
+- Absolute and never a delta. Absent means the body has no open run, not zero.
+  A growth refresh for a player with an open run always carries it; with
+  nothing else to send it goes alone only when `earned` is above zero.
+- A game opens an offer when `earned` is at least `required` (B1, #1066).
+- Sent only to a game that listed `skill_xp`; see "Capabilities on hello" above
+  for the gate, the deploy order and the rollback rule.
 
 ### What an ack covers (#786)
 
@@ -1726,7 +1782,8 @@ Its readers: `oracle/isekai_oracle/tests/unit/domain/test_skill_xp.py`, and
 `ContractFixtures.skill_xp_vectors`. No matrix judges the directory and
 `scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
 tree. A retune edits `domain/skill_xp.py`, `game/run/skill_xp.gd` and this file in
-the same change. No consumer calls it yet.
+the same change. On the oracle, A2 consumes `skill_xp_required` (accrual and the
+refresh report); the game twin has no caller until B1.
 
 ## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md)
 

@@ -14,8 +14,9 @@ tier and cite the events.
 
 Four things the row deliberately does not have:
 
-- No consumed marker and no run or body scope. A2 and A4 add those as
-  nullable columns by their own migrations.
+- No consumed marker and no run or body scope. A4 adds the marker as a
+  nullable column by its own migration; skill XP (A2) is run-owned in
+  ``run.skill_xp`` and adds nothing here.
 - No row lock. It is insert-only, like ``invention_job``'s producer side, so
   it is not in ``db/LOCK_ORDER.md``.
 - No pruning. ``retention_cli`` never deletes these rows; only ``player:`` and

@@ -17,6 +17,13 @@ extends RefCounted
 ## before B1. Only `FloorSpawner.spawn_player` forms a hand (R2), so the boss and
 ## bare test fixtures keep firing everything. A hand is an Array, possibly empty.
 
+## Refusal codes for a whole-list request (RFC 0016 B2). Machine codes; the
+## player-facing text is `RunArmed.refusal_text`.
+const REFUSE_NO_HAND := "no_hand"
+const REFUSE_OVER_CAP := "over_cap"
+const REFUSE_NOT_HELD := "not_held"
+const REFUSE_DUPLICATE := "duplicate"
+
 
 static func has_hand(by_actor: Dictionary, actor_id: String) -> bool:
 	return by_actor.get(actor_id) is Array
@@ -43,6 +50,39 @@ static func seed_carried(by_actor: Dictionary, actor_id: String, held: Array, le
 		return false
 	by_actor[actor_id] = _held_ids(held).slice(0, ArmedCap.for_level(level))
 	return true
+
+
+## Why `requested` cannot be `actor_id`'s whole armed list, or "" when it can. In
+## order: a body with no hand; more ids than `ArmedCap.for_level(level)`; a
+## non-String or an id the body does not hold; a repeated id. Changes nothing.
+static func refusal(
+	by_actor: Dictionary, actor_id: String, held: Array, level: int, requested: Array
+) -> String:
+	if not has_hand(by_actor, actor_id):
+		return REFUSE_NO_HAND
+	if requested.size() > ArmedCap.for_level(level):
+		return REFUSE_OVER_CAP
+	var held_ids := _held_ids(held)
+	var seen: Array = []
+	for skill_id: Variant in requested:
+		if not skill_id is String or not held_ids.has(skill_id):
+			return REFUSE_NOT_HELD
+		if seen.has(skill_id):
+			return REFUSE_DUPLICATE
+		seen.append(skill_id)
+	return ""
+
+
+## Stores `requested` as `actor_id`'s armed list, in the order given, when
+## `refusal` passes. Returns the refusal code otherwise, changing nothing. The
+## stored list is a copy, so the caller's array is never aliased.
+static func replace(
+	by_actor: Dictionary, actor_id: String, held: Array, level: int, requested: Array
+) -> String:
+	var reason := refusal(by_actor, actor_id, held, level, requested)
+	if reason.is_empty():
+		by_actor[actor_id] = requested.duplicate()
+	return reason
 
 
 ## A new grant of `skill_id`, with `held` the body's ledger after it. In order:

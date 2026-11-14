@@ -188,7 +188,9 @@ HP_PCT_REVISION = "d8a2f4c6b150"
 
 SKILL_PAIR_REVISION = "a3f7d1c8e502"
 CROSSING_BANK_REVISION = "c1b4a7e92d30"
-"""The ``crossing_bank`` table (RFC 0017 A1), the stack head's parent."""
+"""The ``crossing_bank`` table (RFC 0017 A1), the skill XP column's parent."""
+SKILL_XP_REVISION = "e4a9c2f81b36"
+"""``run.skill_xp``, each body's skill XP in its open run (RFC 0017 A2), the stack head's parent."""
 CROSSING_BANK_TABLE = "crossing_bank"
 STACK_REVISION = "028b834324f9"
 """The head: ``invention_job.stack_code``, ``stack_delta``, ``stack_size`` and ``stack_unmodeled`` (RFC 0016 A1)."""
@@ -1184,6 +1186,42 @@ def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert alembic_runner.heads == [STACK_REVISION]
 
 
+def test_the_skill_xp_migration_adds_the_column_and_downgrade_drops_it(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """RFC 0017 A2: additive and metadata-only; an existing run reads as having earned nothing."""
+    try:
+        alembic_runner.migrate_up_to(CROSSING_BANK_REVISION)
+        with alembic_engine.begin() as connection:
+            connection.execute(
+                sa.text("INSERT INTO run (run_id, world) VALUES ('run-before-skill-xp', 'world-1')"),
+            )
+
+        alembic_runner.migrate_up_to(SKILL_XP_REVISION)
+
+        columns = {column["name"]: column for column in sa.inspect(alembic_engine).get_columns(RUN_TABLE)}
+        assert isinstance(columns["skill_xp"]["type"], JSONB)
+        assert columns["skill_xp"]["nullable"] is False
+        assert "{}" in str(columns["skill_xp"]["default"])
+        with alembic_engine.connect() as connection:
+            stored = connection.execute(
+                sa.text("SELECT skill_xp FROM run WHERE run_id = 'run-before-skill-xp'")
+            ).scalar_one()
+        assert stored == {}
+
+        alembic_runner.migrate_down_to(CROSSING_BANK_REVISION)
+
+        inspector = sa.inspect(alembic_engine)
+        assert "skill_xp" not in {column["name"] for column in inspector.get_columns(RUN_TABLE)}
+        assert "record" in {column["name"] for column in inspector.get_columns(RUN_TABLE)}
+        assert CROSSING_BANK_TABLE in inspector.get_table_names()
+    finally:
+        with alembic_engine.begin() as connection:
+            connection.execute(sa.text("DELETE FROM run WHERE run_id = 'run-before-skill-xp'"))
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
 def test_the_crossing_bank_migration_adds_the_table_and_downgrade_drops_it(
     alembic_runner: MigrationContext, alembic_engine: Engine
 ) -> None:
@@ -1278,12 +1316,13 @@ def test_the_stack_migration_adds_four_nullable_columns_and_downgrade_drops_them
         assert isinstance(columns["stack_size"]["type"], sa.Integer)
         assert isinstance(columns["stack_unmodeled"]["type"], sa.Boolean)
 
-        alembic_runner.migrate_down_to(SKILL_PAIR_REVISION)
+        alembic_runner.migrate_down_to(SKILL_XP_REVISION)
 
         remaining = {column["name"] for column in sa.inspect(alembic_engine).get_columns("invention_job")}
         assert remaining.isdisjoint(stack_columns)
-        # The predecessor (RFC 0015 A5) stays intact below the stack head: its column survives.
+        # The predecessors (RFC 0015 A5, RFC 0017 A2) stay intact below the stack head: their columns survive.
         assert "second_parent_skill_id" in remaining
+        assert "skill_xp" in {column["name"] for column in sa.inspect(alembic_engine).get_columns(RUN_TABLE)}
     finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)

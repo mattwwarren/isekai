@@ -157,11 +157,11 @@ change.
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
-- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs, the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`
+- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs (and, in `skill_xp.py`, what a crossing earns, `skill_xp_earned`), the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`; `skill_xp_track.py`, one body's skill XP state in its run folded from banked crossings — RFC 0017 A2
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
-- `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1
+- `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -415,6 +415,14 @@ and lost on restart (the pick then takes the game's canned fallback), with
 eligibility still recomputed at pick time. Any refusal is the existing
 `offer_choice_unknown_skill` no-op, its log naming `evolve_id` or `fuse_ids` and a
 `reason`. Same reader-first order and rollback rule.
+RFC 0017 A2 adds `skill_xp`, the eighth member of the closed enum, declared by
+the game from B1 (#1066) and never advertised back: a `refresh` may carry
+`skill_xp {earned, required}` (see "Skill XP" below), and
+`GameCapabilities.filter_skill_xp` withholds it from a game that did not list
+the member, before its first hello included (surface `skill_xp`, once per
+socket, empty `skill_id`). Same reader-first order and rollback rule, plus
+migration `e4a9c2f81b36` first; `contract/README.md` "Capabilities on hello"
+records the deploy order.
 
 RFC 0015 A5 (proposal D-FUSE) fills the other half. `fuse` is emitted: `_collect`
 lists up to three pairs of held skills whose pair count has reached
@@ -1202,14 +1210,72 @@ after the commit (INFO; `actor`, `motif_id`, `score`, `difficulty_tier`,
   credit, evolution, teaching and pair counts are never lost to it.
 - `rotation` is the rotation at bank time, not the run's: an abandoned run
   keeps folding until its own `run_ended` (D-RUN).
-- Rows have no consumed marker and no run or body scope; A2 and A4 add those
-  by their own migrations. Migration `c1b4a7e92d30` is migrate, then route
-  traffic: a new-code replica on the old schema fails its first insert.
+- Rows have no consumed marker and no run or body scope; A4 adds the marker by
+  its own migration. Skill XP (A2) is run-owned in `run.skill_xp`, not a column
+  on the bank. Migration `c1b4a7e92d30` is migrate, then route traffic: a
+  new-code replica on the old schema fails its first insert.
 - Passive evolution (`EVOLUTION_THRESHOLD`), teaching and the offer path are
   untouched; the offer still reads the motif tracker, not the bank (A4 will).
 - The loop (`scripts/loop-test.sh`) asserts a banked crossing with
   `demo.assert_grant --banked`, which reads the database; the dodge bot plays
   floor 0, which is not a test floor.
+
+Skill XP (RFC 0017 A2, #1062; proposal D-SKILLXP, not yet in ARCHITECTURE.md).
+Skill XP fills from new patterns: a banked crossing earns
+`domain/skill_xp.skill_xp_earned(floor)` (1 through floor 14, then
+`skill_xp_base(floor) // BASE_REQUIRED`; oracle-only, no game twin, no vectors)
+for a player's body in its open run, only when its motif is new to the body in
+that run or its score is strictly greater than the body's best for it in that
+run (tier-blind; equal or lower earns nothing). A crossing that does not bank
+(test floor, held, dominant, refused actor) earns nothing, and neither does the
+boss. Every number is a starting value, tuning.
+
+- State: `run.skill_xp` (JSONB, server default `{}`, migration
+  `e4a9c2f81b36`), keyed by actor, `{earned, ordinal, banked{motif: best}}`,
+  shaped by `domain/skill_xp_track.py` (pure; `load` returns `None` for an
+  unreadable value and never raises). Run-owned, so a new run starts empty and
+  the state resets with the run. Never in `run.record` (its size cap and the
+  game mirror). `ordinal` is only read (default 1); A4 advances it and consumes
+  `earned`. `banked` is capped at `MAX_BANKED_MOTIFS` (256) per body.
+- Accrual: `services/skill_xp_service.accrue_banked`, called by
+  `link_service._bank_crossings` (via `_accrue_skill_xp`) only after
+  `crossing_bank_service.bank_crossings` has committed, so a bank failure
+  propagates as in A1 and the accrual never runs. Best-effort in
+  `record_pairs`' shape: stage in `begin_nested`, commit through
+  `_commit_accrual`; a staging exception is logged and unwound by the
+  savepoint (no `session.rollback()`), a failed commit is logged and rolled
+  back. It never aborts the bank write or `ingest_events`, whose body is
+  unchanged (still complexity 10). Locks: `run` (rank 7) alone, runs in
+  `run_id` order through `run_service.lock_open_run`, always committed.
+- Failure semantics: a skipped, bounded, poisoned or failed accrual loses that
+  crossing's XP, accepted; nothing re-derives it from the bank rows. Skill XP
+  never exceeds the bank: it is staged only for committed entries, at most one
+  gain per banked row. An unreadable stored state is never overwritten (that
+  body's crossings are skipped; the state is frozen until the run ends). A
+  replay cannot double-count: credit dedupe produces no new crossing.
+- No open run (or an ambiguous one, `open_run_for_actor` is `None`): the bank
+  row is written, no XP accrues, logged `skill_xp_skipped_no_open_run`.
+- Delivery: `refresh.skill_xp {earned, required}`, `required` =
+  `skill_xp_required(ordinal, min(deepest_floor, MAX_INPUT),
+  floors.service.seed_for_world(world))`, read by `skill_xp_service.report`
+  (plain columns through `run_service.skill_xp_view`, no lock) and passed
+  through `filter_skill_xp`. A growth refresh always carries it; alone only
+  when `earned > 0`. A body whose XP moved is marked growth-due. For a game
+  that did not declare `skill_xp` the report is still read, so up to three
+  small plain-column reads per player growth frame.
+- Logs (pseudonymous `actor_ref`, never the raw actor): `skill_xp_accrued`
+  (INFO, after the commit; `actor_ref`, `run`, `gained`, `earned`, `required`,
+  `ordinal`), `skill_xp_skipped_no_open_run` (INFO; `actor_ref`, `crossings`),
+  `skill_xp_accrual_failed` (WARNING for `malformed_state`, `banked_bound`,
+  `bad_input`; ERROR with the traceback for `exception`, `commit_failed`;
+  `reason`, `actor_refs`, `run`, `crossings`, `error_type`),
+  `skill_xp_state_unreadable` (WARNING, from `report`; `actor_ref`, `run`). No
+  metric.
+- Deploy: migration `e4a9c2f81b36` is migrate, then route traffic (every
+  `select(Run)` names the column, so a new-code replica on the old schema fails
+  its first run read). The downgrade drops stored XP; an older oracle ignores
+  the column. `tests/integration/link_service/test_skill_xp_recorded_run.py`
+  reports where the thresholds land on a scripted run and asserts no tuning.
 
 `ISEKAI_AUX_JOB_BOUND_S` is optional (#873): the same bound for backfill,
 mining and taunt jobs, which share the two slots. Each holds its slot around
@@ -1504,7 +1570,10 @@ and `--reset` clears the world's stored moves with its paragraph.
 
 RFC 0010's `run` table (RFC 0010 D-RUN)
 is outside this command entirely: `run` rows are never pruned.
-A row names its bodies' ids in `actors` but holds no per-actor credit, and its
+A row names its bodies' ids in `actors` but holds no per-actor credit (its
+`skill_xp`, RFC 0017 A2, is keyed by player actor id, holds only XP counts and
+best scores, at most `MAX_BANKED_MOTIFS` motifs per body, and goes with the
+row), and its
 `record` (D-MEMORY) holds no player actor id and no build, bounded
 by the caps in `domain/run_record.py` (`MAX_RECORD_CHARS`), shaped counts, bounded by `MAX_SHAPED_FLOORS` and `MAX_SHAPED_COUNT`, and kill weights, bounded by `MAX_KILL_FLOORS` and `MAX_KILL_WEIGHT`.
 
