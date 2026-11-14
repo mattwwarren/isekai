@@ -453,6 +453,28 @@ class TestAFailedMintNeverCostsTheClose:
         assert await _lost_on(session) == []
 
 
+class TestAWriteThatDoesNotLand:
+    async def test_a_compare_and_set_that_finds_no_row_stores_and_logs_nothing(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Unreachable under the row lock ``turn_world``'s raise holds, and read as nothing stored if it ever were."""
+
+        async def not_landed(*_args: object) -> bool:
+            return False
+
+        monkeypatch.setattr(turn, "_store_lost", not_landed)
+
+        with capture_logs(turn.LOGGER, logging.INFO) as records:
+            await die(session, RUN, record=fold_facts(rich_facts(FLOOR)), deepest_floor=FLOOR)
+
+        assert await _stored_lost(session_maker) is None
+        assert logged_named(records, "world_lost_minted") == []
+        assert logged_named(records, "world_lost_failed") == []
+
+    async def test_a_turn_with_no_run_reads_no_turning_run(self, session: AsyncSession) -> None:
+        assert await turn._read_turning_run(session, turn.TurnOutcome(world=WORLD, previous=0, rotation=1)) is None
+
+
 def _formatted(record: logging.LogRecord) -> str:
     text = logging.Formatter().format(record) + record.getMessage() + str(record.__dict__)
     if record.exc_info is not None and record.exc_info[0] is not None:
