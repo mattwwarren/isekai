@@ -138,6 +138,55 @@ func test_a_rotation_one_floor_is_accepted_and_its_fields_are_held_to_grammar() 
 		)
 
 
+## `respawn_after_ticks` is optional and never null (RFC 0019 S1): a floor
+## without it is accepted, and a null or a negative one is refused by name.
+func test_a_floor_without_respawn_after_ticks_is_accepted() -> void:
+	var doc: Dictionary = ContractFixtures.load_doc(
+		self, _floor_fixture_path("18_floor_without_respawn_after_ticks.json")
+	)
+
+	assert_array(ContractLoader.validate("floor", doc)).is_empty()
+	assert_bool(doc.has("respawn_after_ticks")).is_false()
+
+
+## A persona's `kind` is optional and never null (RFC 0019 S1): fixture 19 holds
+## an adventurer, a lost persona and one with no kind, and each bad value is
+## refused by name.
+func test_a_persona_kind_is_accepted_and_held_to_grammar() -> void:
+	var path := _floor_fixture_path("19_persona_kind_adventurer_and_lost.json")
+	var doc: Dictionary = ContractFixtures.load_doc(self, path)
+	assert_array(ContractLoader.validate("floor", doc)).is_empty()
+	assert_str(str(doc["personas"][0]["kind"])).is_equal("adventurer")
+	assert_str(str(doc["personas"][1]["kind"])).is_equal("lost")
+	assert_bool(doc["personas"][2].has("kind")).is_false()
+	var cases := [
+		["kind", null, "floor.personas[0].kind: <null> is not a legal value"],
+		["kind", "wanderer", "floor.personas[0].kind: wanderer is not a legal value"],
+		["respawn_after_ticks", null, "floor.respawn_after_ticks: expected an integer"],
+		["respawn_after_ticks", -1, "floor.respawn_after_ticks: below 0.0"],
+	]
+	for case: Array in cases:
+		var edited: Dictionary = ContractFixtures.load_doc(self, path)
+		var target: Dictionary = (
+			edited if case[0] == "respawn_after_ticks" else edited["personas"][0]
+		)
+		target[case[0]] = case[1]
+		var errors: Array = ContractLoader.validate("floor", edited)
+		assert_array(errors).override_failure_message("%s: got %s" % [case, errors]).contains(
+			[case[2]]
+		)
+
+
+## The game's persona kinds are the schema's enum, read from floor.json the way
+## the world-shape test reads the defeat bounds, so the two cannot drift apart.
+func test_the_game_persona_kinds_are_the_schema_enum() -> void:
+	var schema: Dictionary = ContractLoader.read_json(
+		"%s/schema/floor.json" % ContractLoader.contract_dir()
+	)
+	var kind: Dictionary = schema["$defs"]["persona"]["properties"]["kind"]
+	assert_array(kind["enum"]).is_equal(ContractLoader.PERSONA_KINDS)
+
+
 ## A spawn, a persona and a boss may carry the six attributes and a resist map
 ## (RFC 0012 S2); both are optional, so the persona and spawn without them sit
 ## beside the ones with them in the same document.

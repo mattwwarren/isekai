@@ -78,13 +78,21 @@ static func _validate_floor(
 		"checkpoint",
 		"heal_on_kill",
 		"stairs_room",
-		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS,
 	]
 	# `boss` is optional: only a boss floor carries one (D-CADENCE). `rotation`
 	# and `name` are optional and never null (RFC 0010), and so are `ambient`,
 	# `resilience` (RFC 0012 proposal) and `pool_on_defeat` (RFC 0015 S2).
+	# `respawn_after_ticks` is optional and never null (RFC 0019 S1): absent means
+	# the floor arms no left-floor timer.
 	var optional := [
-		"boss", "events", "rotation", "name", AMBIENT_FIELD, RESILIENCE_FIELD, POOL_ON_DEFEAT_FIELD
+		"boss",
+		"events",
+		"rotation",
+		"name",
+		AMBIENT_FIELD,
+		RESILIENCE_FIELD,
+		POOL_ON_DEFEAT_FIELD,
+		ContractLoader.FLOOR_RESPAWN_AFTER_TICKS,
 	]
 	if not ContractChecks.shape(doc, required, optional, where, errors):
 		return
@@ -100,6 +108,7 @@ static func _validate_floor(
 	# Checked as a bare room id, exactly like `checkpoint`: neither is verified
 	# against `rooms`, here or in the oracle's own model.
 	ContractChecks.non_empty_string(doc, "stairs_room", where, errors)
+	# Optional and never null (RFC 0019 S1): integer() returns early when absent.
 	ContractChecks.integer(doc, ContractLoader.FLOOR_RESPAWN_AFTER_TICKS, 0.0, where, errors)
 	_validate_rooms(doc, where, errors, room_kinds)
 	_validate_edges(doc, where, errors)
@@ -229,8 +238,9 @@ static func _validate_personas(
 		var persona: Variant = personas[index]
 		# `retired` is optional and nullable: a persona still standing carries
 		# either no key at all or an explicit null (C4). `lineage` and `source`
-		# are optional and never null (RFC 0010), as is the stat block (RFC 0012).
-		var optional := ["retired", "lineage", "source"] + STAT_BLOCK_KEYS
+		# are optional and never null (RFC 0010), as is the stat block (RFC 0012),
+		# and so is `kind` (RFC 0019 S1).
+		var optional := ["retired", "lineage", "source", "kind"] + STAT_BLOCK_KEYS
 		if not ContractChecks.shape(persona, required, optional, persona_where, errors):
 			continue
 		ContractChecks.non_empty_string(persona, "lineage", persona_where, errors)
@@ -239,6 +249,9 @@ static func _validate_personas(
 		)
 		ContractChecks.enum_value(
 			persona, "source", ContractLoader.PERSONA_SOURCES, persona_where, errors
+		)
+		ContractChecks.enum_value(
+			persona, "kind", ContractLoader.PERSONA_KINDS, persona_where, errors
 		)
 		if persona.has("retired") and persona["retired"] != null:
 			ContractChecks.bool_value(persona, "retired", persona_where, errors)

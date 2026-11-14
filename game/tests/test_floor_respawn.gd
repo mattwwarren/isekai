@@ -327,6 +327,24 @@ func test_a_refill_restores_the_roster_and_leaves_the_terrain() -> void:
 	assert_int(overlay.stored_count()).is_equal(1)
 
 
+## A floor document without `respawn_after_ticks` is legal (RFC 0019 S1), so the
+## left-floor read must tolerate its absence: the leave arms no timer, and the
+## floor's hostiles stay down on return because nothing ever refills them.
+func test_a_floor_without_the_field_arms_no_left_floor_timer() -> void:
+	_kill(HOSTILE_ID)
+	_arena.build_floor(_floor_doc_without_respawn(0))
+	if _arena.actor_for_id(HOSTILE_ID) != null:
+		_kill(HOSTILE_ID)
+
+	_leave()
+
+	assert_bool(_arena.floor_state._floor_left_deadline_tick.has(0)).is_false()
+	_arena.turn_controller.current_tick = 300_000 * 10
+	assert_bool(_arena.floor_state.is_respawn_due(0)).is_false()
+	_return()
+	assert_object(_arena.actor_for_id(HOSTILE_ID)).is_null()
+
+
 func _kill(actor_id: String) -> void:
 	var actor := _arena.actor_for_id(actor_id)
 	assert_object(actor).override_failure_message("no body with id %s" % actor_id).is_not_null()
@@ -370,6 +388,14 @@ func _walk_steps(steps: int) -> void:
 		for _stride: int in 4:
 			_player.global_position += Vector2(stride, 0.0)
 			_player.post_move_step()
+
+
+## The floor document with `respawn_after_ticks` removed, the shape an absent
+## field takes on the wire (RFC 0019 S1).
+func _floor_doc_without_respawn(floor: int) -> Dictionary:
+	var doc := _floor_doc(floor)
+	doc.erase(ContractLoader.FLOOR_RESPAWN_AFTER_TICKS)
+	return doc
 
 
 func _floor_doc(floor: int, respawn_after_ticks := 300_000) -> Dictionary:
