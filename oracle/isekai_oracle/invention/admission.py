@@ -226,9 +226,10 @@ def job_admission() -> JobAdmission:
 # ``TypeError`` in every one of them. (``core/logging.py``'s request-id
 # contextvars show the mechanism is already used here; they are not the reason.)
 # The group fails open: a producer that forgets ``fan_out_group()`` enqueues
-# with ``group=None`` and the per-crossing cap does not apply to it --
-# ``tests/integration/link_service/test_ingest_fanout_group.py`` guards that
-# ``ingest_events`` really enters one.
+# with ``group=None`` and the per-crossing cap does not apply to it. The
+# remaining grouped producer is the offer, grouped by ``offer_id``
+# (``invention/service.py``); the crossing path stopped enqueuing in RFC 0017
+# A1 (proposal, not yet in ARCHITECTURE.md) and no longer enters a group.
 _FAN_OUT_GROUP: ContextVar[str | None] = ContextVar("invention_fan_out_group", default=None)
 
 

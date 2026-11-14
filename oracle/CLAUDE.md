@@ -77,7 +77,12 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
 - Invention — RFC-scoped (A5/A6): recorded and live model clients, provenance
   logging, and job persistence in `invention/`; `floors/persona_source.py`
   ships only `RecordedPersonaSource`, and a persona's live line is a job
-  (`services/generation_job_service.py`, RFC 0010 S3), not a second source
+  (`services/generation_job_service.py`, RFC 0010 S3), not a second source.
+  A motif crossing no longer enqueues an invention job: a player's or the
+  boss's crossing on an ordinary floor banks one `crossing_bank` row and grants
+  nothing, and on a boss or miniboss floor (`curves.is_test_floor`) it banks
+  nothing (RFC 0017 A1, D-ONEDOOR and D-TESTFLOOR, proposals, not yet in
+  ARCHITECTURE.md; see "The crossing bank" below)
 - Floors (`floors/` — layout, roster, rumors, service, store, fill, writers,
   document_migration, document) — D-FLOOR
 - Personas (`floors/personas.py`, `floors/persona_source.py`) — D-NPC
@@ -134,9 +139,9 @@ change.
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs, the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
-- `models/` — SQLModel tables
+- `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -678,9 +683,11 @@ row exists, with three settings read at call time and counted **per process**
 (each replica keeps its own counters): `ORACLE_MAX_BACKGROUND_JOBS` (default
 6) unfinished jobs in all, `ORACLE_MAX_JOBS_PER_ACTOR` (default 2) per actor,
 and `ORACLE_MAX_JOBS_PER_CROSSING` (default 2) per actor within one fan-out
-group: one `link_service.ingest_events` call's crossings, or, for a producer
-that sets `offer_id` on a non-player's crossings directly, one offer's
-candidates (grouped by `offer_id`). The caps cover non-player invention jobs
+group: for a producer that sets `offer_id` on a non-player's crossings
+directly, one offer's candidates (grouped by `offer_id`). Since RFC 0017 A1
+(proposal, not yet in ARCHITECTURE.md) `link_service.ingest_events` enqueues
+nothing and enters no group, so the offer is the only grouped producer and
+`admission.fan_out_group` has no production caller left (only tests drive it). The caps cover non-player invention jobs
 only; `player:` jobs are never counted and never shed, because the game already
 bounds a player to one live offer of three candidates and shedding a player's
 offer is worse than making it wait. A player's non-offer work is not shed
@@ -701,6 +708,9 @@ outstanding-only: a job counts from admission until its task ends. A rebooting
 replica adopts every redriven non-player row into its own depth (`adopt` never
 sheds), so it may start above its caps until they drain.
 
+Since RFC 0017 A1 a crossing on the ingest path is banked, never enqueued, so
+no shed crossing can occur there any more; the paragraph below describes the
+latch, which still applies to a crossing the dominant skip drops.
 A shed crossing is lost until its score decays. The motif tracker has already
 latched the (actor, motif) pair (`motifs/tracker.py` `record_hit` returns
 nothing while `crossed` is set, which clears only below `threshold *
@@ -1110,34 +1120,76 @@ evolution or taught job has another prompt). `0`, or `ISEKAI_BALANCE_GATE=record
 
 - Two producers consult it. `link_service._partition_held_crossings` drops a
   crossing on a suppressed motif after the held check (a held motif is logged
-  as held and left out of the read). `offer_service._select_candidates` leaves
+  as held and left out of the read); since RFC 0017 A1 it runs at bank time,
+  in the last block of `ingest_events`, so a suppressed crossing is not banked. `offer_service._select_candidates` leaves
   a suppressed motif out like a held one, so its slot goes to the next-ranked
   motif; the verb fallback does the same, with its own read made only when the
   tracker gave nothing. An offer with no candidate, `evolve` or `fuse` left answers `exhausted` at once
   instead of at the deadline. Both log `invention_motif_skipped_dominant` at
   INFO (`source` `crossing` or `offer`), the offer path only for a suppressed
   motif the menu would otherwise have taken. A skipped call writes no
-  `invention_job` row and no `activity_log` row, and is not a shed
-  (`invention_job_shed`).
-- **A suppressed crossing is lost until its score decays**, the same loss as a
-  shed crossing (see "A shed crossing is lost" above): the motif tracker has
+  `invention_job` row and is not a shed (`invention_job_shed`). A skipped
+  offer candidate writes no `activity_log` row; a skipped crossing writes one
+  (`dominance.record_suppressed`, `resource_type`
+  `crossing_suppressed_dominant`; `details` carry `actor`, `motif_id`,
+  `score`, `difficulty_tier`, `reason` `dominant_motif`, `run_length`,
+  `cooldown_s`), committed on the producer's session like a shed's (#931).
+  A crossing on a test floor never reaches the check, so it writes none.
+- **A suppressed crossing is lost until its score decays**, the same latch as
+  a shed crossing (see "A shed crossing is lost" above): the motif tracker has
   already latched the (actor, motif) pair, and this policy does not un-latch it.
   Every actor latched during the suppression window therefore misses a
-  probe that passes, and there is no `activity_log` row to trace it (a shed
-  writes one). Accepted for a motif the gate has refused N times running;
-  un-latching, or an audit row, is #931.
+  probe that passes; the audit row above is now its trace. Accepted for a
+  motif the gate has refused N times running; un-latching and the tier-blind
+  key remain #931's remainder.
 - It applies to a player's jobs, which admission never sheds (#860). That is
   deliberate: a shed is load shedding, and this is a refusal to repeat a
   question the gate has already answered N times (`ORACLE_DOMINANT_SKIP_AFTER`)
   for the motif.
 - The key is the motif alone, so it is tier-blind: `InventionJob` stores no
   difficulty tier, and verdicts at a low tier suppress the motif for a deeper
-  crossing too. #931 stores the tier and keys on it.
+  crossing too. The audit row and the bank row record the tier; keying on it
+  is #931's remainder.
 - The history query is a `row_number()` window over `invention_job` with no
   `motif_id` index, so its cost grows with the table. #930: a
   per-motif `LIMIT N` and a partial index.
 - Evolution and taught jobs are never skipped. Startup logs the setting once at
   INFO (`Dominant-motif skip:`).
+
+The crossing bank (RFC 0017 A1, #1061; D-ONEDOOR and D-TESTFLOOR, proposals,
+not yet in ARCHITECTURE.md). A crossing banks a candidate and grants nothing:
+`link_service.ingest_events` no longer calls `invention_service.enqueue`. Its
+last block, `_bank_crossings`, runs after credit, the run fold, the engine,
+teaching, `credit_fires`, `record_pairs`, delivery bookkeeping and the miner,
+in this order: resolve each crossing's floor (the floor of its last matched
+event, else of its subject's newest credited event in the batch); drop the
+crossings on a boss or miniboss floor (`curves.is_test_floor`, every floor
+five modulo ten whether or not its miniboss rolled) and log them once per batch
+as `crossing_bank_skipped_test_floor` (INFO; `count`, `floors`, `actors`,
+`motif_ids`); run `_partition_held_crossings` on the rest; then, only if
+something is left, read `turn.current_rotation` once and append one
+`crossing_bank` row per crossing in one commit
+(`crossing_bank_service.bank_crossings`), logging `crossing_banked` per row
+after the commit (INFO; `actor`, `motif_id`, `score`, `difficulty_tier`,
+`floor`, `rotation`). `link_events_ingested` carries `crossings`,
+`crossings_skipped`, `crossings_test_floor` and `crossings_banked`, and
+`crossings == crossings_skipped + crossings_test_floor + crossings_banked`.
+
+- A failure in that block (a read, the suppression audit commit, the insert or
+  its commit) propagates with no try/except, so the frame's ack and grants are
+  not sent and the crossing is lost (the tracker has latched it), the same
+  loss an `enqueue` failure caused. Every earlier step has already landed, so
+  credit, evolution, teaching and pair counts are never lost to it.
+- `rotation` is the rotation at bank time, not the run's: an abandoned run
+  keeps folding until its own `run_ended` (D-RUN).
+- Rows have no consumed marker and no run or body scope; A2 and A4 add those
+  by their own migrations. Migration `c1b4a7e92d30` is migrate, then route
+  traffic: a new-code replica on the old schema fails its first insert.
+- Passive evolution (`EVOLUTION_THRESHOLD`), teaching and the offer path are
+  untouched; the offer still reads the motif tracker, not the bank (A4 will).
+- The loop (`scripts/loop-test.sh`) asserts a banked crossing with
+  `demo.assert_grant --banked`, which reads the database; the dodge bot plays
+  floor 0, which is not a test floor.
 
 `ISEKAI_AUX_JOB_BOUND_S` is optional (#873): the same bound for backfill,
 mining and taunt jobs, which share the two slots. Each holds its slot around
@@ -1442,6 +1494,12 @@ lazily by `services/body_service.py`, one per keep-nothing death after that),
 so no `enemy:` or `npc:` row exists for `retention_cli` to consider, and a
 player's closed bodies are the history its ordinals and once-per-body bravest
 claims are keyed on.
+
+RFC 0017 A1's `crossing_bank` table (#1061) is outside this command too:
+`crossing_bank` rows are never pruned and have no cap. Only `player:` actors
+and exactly `enemy:boss` write them (the invention allowlist,
+`social.invention_withheld_kind`). A delete, if one is ever added, is by
+positive id-prefix membership plus idleness, like the rule above.
 
 ## Local dev note
 

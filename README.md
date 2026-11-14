@@ -399,7 +399,8 @@ so their generated text remains readable.
 ## Run the loop test
 
 The same loop with no model in it — a scripted bot plays, recorded fixtures
-stand in for the model, and the run fails unless the play earned a skill:
+stand in for the model, and the run fails unless the play banked a crossing
+(RFC 0017 A1: a crossing banks a candidate and grants nothing):
 
 ```
 scripts/loop-test.sh

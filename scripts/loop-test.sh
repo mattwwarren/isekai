@@ -3,8 +3,10 @@
 #
 # Postgres, a recorded-mode oracle, a headless Godot server driving its own
 # dodge bot, and then the one question the whole loop exists to answer: did that
-# play earn a skill? Recorded mode throughout, so no model is reached (D-LLM)
-# and the run is CI's as much as it is yours -- `.github/workflows/ci.yml`'s
+# play bank a crossing? (RFC 0017 A1: a crossing banks a candidate and grants
+# nothing, so `assert_grant --banked` reads the bank, not the skills route; the
+# bot plays floor 0, which is not a test floor.) Recorded mode throughout, so no
+# model is reached (D-LLM) and the run is CI's as much as it is yours -- `.github/workflows/ci.yml`'s
 # `loop` job runs this same sequence.
 #
 # For the live version, against a real model, see `scripts/demo.sh`.
@@ -97,11 +99,12 @@ isekai_run_foreground env XDG_DATA_HOME="$(isekai_godot_data_home "${REPO_ROOT}"
   "--oracle-token=${ORACLE_TOKEN}" \
   "--world=${WORLD}"
 
-echo "loop: asking the oracle what that earned"
+echo "loop: asking the oracle what that banked"
 cd "${REPO_ROOT}/oracle"
 uv run python -m isekai_oracle.demo.assert_grant \
   --base-url "${ORACLE_URL}" \
   --world "${WORLD}" \
   --actor player:1 \
   --trigger-kind dodge \
+  --banked \
   --token "${ORACLE_TOKEN}"

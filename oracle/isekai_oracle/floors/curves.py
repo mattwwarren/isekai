@@ -153,6 +153,17 @@ def is_miniboss_floor(floor: int) -> bool:
     return floor % BOSS_FLOOR_INTERVAL == MINIBOSS_FLOOR_OFFSET
 
 
+def is_test_floor(floor: int) -> bool:
+    """Whether ``floor`` is a boss or a miniboss floor, where a crossing banks nothing.
+
+    D-CADENCE places the boss and miniboss floors; RFC 0017 D-TESTFLOOR
+    (proposal, not yet in ARCHITECTURE.md) makes them tests of what a player
+    already holds. Every floor five modulo ten counts, whether or not its
+    miniboss event rolled.
+    """
+    return is_boss_floor(floor) or is_miniboss_floor(floor)
+
+
 def boss_floor_below(floor: int) -> int | None:
     """The next boss floor after a miniboss floor, or ``None`` off the cadence (D-CADENCE).
 
