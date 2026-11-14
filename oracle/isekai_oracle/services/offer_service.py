@@ -601,21 +601,14 @@ def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[I
     unchanged by construction; nothing awaits the task. ``rows`` is every row ``_collect`` read. A
     target is an ``offered`` row not yet priced (``stack_code`` NULL), with a real crossing (a seeded
     or redriven ``running`` row flipped to ``offered`` carries the column's ``{}`` default, which is
-    skipped here so it logs nothing) and a skill. A candidate demoted at the deadline is not a
-    target: it was not ``offered`` when read, and its columns stay NULL. The crossing itself is built
-    inside ``price_offer_stacks``'s per-candidate ``try``, so a malformed one is a logged failure.
+    skipped here so it logs nothing). A candidate demoted at the deadline is not a target: it was not
+    ``offered`` when read, and its columns stay NULL. The crossing itself is built inside
+    ``price_offer_stacks``'s per-candidate ``try``, so a malformed one is a logged failure.
     """
     running = _STACK_PRICING.get(offer_id)
     if running is not None and not running.done():
         return
-    targets = [
-        job
-        for job in rows
-        if job.status is JobStatus.OFFERED
-        and job.stack_code is None
-        and job.crossing_json
-        and "skill" in (job.response_json or {})
-    ]
+    targets = [job for job in rows if job.status is JobStatus.OFFERED and job.stack_code is None and job.crossing_json]
     if not targets:
         return
     sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)

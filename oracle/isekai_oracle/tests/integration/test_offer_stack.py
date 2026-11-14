@@ -305,6 +305,47 @@ class TestOnlyOfferCandidatesArePriced:
         assert spy.calls == []
 
     @pytest.mark.asyncio
+    async def test_an_offer_with_no_candidate_rows_starts_no_pricing_task(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        started: list[str] = []
+
+        async def price(actor: str, *_rest: object) -> None:
+            started.append(actor)
+
+        monkeypatch.setattr(stack, "price_offer_stacks", price)
+        _serve(monkeypatch, StubClient(valid_response()))
+
+        await _ask(session, actor, "offer:empty")
+        await offer_service.drain_offers()
+
+        assert [ready.exhausted for ready in _delivered(actor)] == [True]
+        assert started == []
+        assert offer_service._STACK_PRICING == {}
+
+    @pytest.mark.asyncio
+    async def test_a_candidate_demoted_at_the_deadline_is_not_priced(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Only an ``offered`` row is a target, even one that already carries a crossing and a skill."""
+        monkeypatch.setattr(settings, "oracle_offer_deadline_s", 0.3)
+        monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
+        actor = actor_factory()
+        spy = _spy(monkeypatch)
+        await _seed_offered(session, actor, "offer:late", DODGE_THEN_STRIKE, "skill:ready")
+        await _seed_offered(session, actor, "offer:late", PARRY_THEN_STRIKE, "skill:late", status=JobStatus.RUNNING)
+
+        await _ask(session, actor, "offer:late")
+        await offer_service.drain_offers()
+
+        by_skill = {job.skill_id: job for job in await _jobs(session, actor)}
+        assert by_skill["skill:late"].status is JobStatus.RUNNING
+        assert _unpriced(by_skill["skill:late"])
+        assert by_skill["skill:ready"].stack_size == 1
+        assert [candidate.id for candidate, _ in spy.calls] == ["skill:ready"]
+
+    @pytest.mark.asyncio
     async def test_a_row_with_no_crossing_is_filtered_before_a_task_starts(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -563,6 +604,23 @@ class TestSerialization:
 
         assert len(spy.calls) == 2
         assert spy.peak == 1
+
+
+class TestTheRegistry:
+    @pytest.mark.asyncio
+    async def test_a_finished_task_does_not_drop_a_later_one_registered_for_the_same_offer(self) -> None:
+        async def nothing() -> None:
+            return None
+
+        finished, later = asyncio.create_task(nothing()), asyncio.create_task(nothing())
+        offer_service._STACK_PRICING["offer:reregistered"] = later
+        try:
+            offer_service._stack_pricing_done("offer:reregistered", finished)
+
+            assert offer_service._STACK_PRICING["offer:reregistered"] is later
+        finally:
+            offer_service._STACK_PRICING.pop("offer:reregistered", None)
+            await asyncio.gather(finished, later)
 
 
 class TestLostToShutdown:
