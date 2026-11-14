@@ -30,6 +30,11 @@ static func press(selector: InfusionSelector, player: PlayerActor, can_choose: b
 	return "HOLD: ON" if selector.is_holding() else "HOLD: OFF"
 
 
+## Whether the hold circle reads lit: its own action, while the hold flag is on.
+static func lit(action: String, selector: InfusionSelector) -> bool:
+	return action == ACTION and selector.is_holding()
+
+
 ## The fire-preview suffix for the turn status line: the one-line prediction while it
 ## can be shown on the player's turn, "" otherwise.
 static func status_suffix(

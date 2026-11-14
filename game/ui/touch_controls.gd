@@ -980,7 +980,7 @@ func _button_is_active(action: String) -> bool:
 		return true
 	if action in TOGGLE_ACTIONS:
 		return bool(_toggle_states[action])
-	return _button_touches.values().has(action) or (action == TouchHold.ACTION and _infusion.is_holding())
+	return _button_touches.values().has(action) or TouchHold.lit(action, _infusion)
 
 
 func _draw_label(font: Font, center: Vector2, label: String) -> void:
