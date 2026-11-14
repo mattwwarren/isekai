@@ -630,6 +630,7 @@ func _on_event_submitted(event: Dictionary) -> void:
 			(event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, []) as Array).size()
 		)
 
+
 func _on_meditate_submitted(payload: Dictionary) -> void:
 	if actor == null or String(payload.get("actor", "")) != actor.actor_id:
 		return
