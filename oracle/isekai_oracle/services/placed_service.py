@@ -55,9 +55,6 @@ PLACEMENT_REFUSED = "placement_refused"
 """WARNING, once per refused placement; nothing was written."""
 PLACEMENT_REPLAYED = "placement_replayed"
 """INFO, once per resent placement whose replay claim was already taken."""
-PLACEMENT_REPLAY_KIND = "placement"
-"""Replay-key kind for placement frames."""
-
 PLACEMENT_RESOURCE_TYPE = "placement"
 """The activity-log resource type for one accepted placement."""
 PLACEMENT_REASON = "attribute_placement"
@@ -97,7 +94,7 @@ def placement_replay_key(world: str, payload: PlacementPayload, seq: int) -> str
     from before the field always had.
     """
     return replay_key(
-        PLACEMENT_REPLAY_KIND,
+        PLACEMENT_RESOURCE_TYPE,
         world,
         payload.actor,
         payload.attribute,
