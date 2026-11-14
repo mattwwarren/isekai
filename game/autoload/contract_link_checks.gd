@@ -3,14 +3,14 @@ extends RefCounted
 
 ## The link envelope and every payload shape it carries: hello, event, ack,
 ## grant, death, meditate, refresh, the four offer messages, downed,
-## panel_resolved, returned, run_ended, world_shaped and grant_report. Split out of
+## panel_resolved, returned, run_ended, world_shaped, grant_report and placement. Split out of
 ## `ContractLoader` the way `ContractChecks` was (#158) — the loader owns what a
 ## document type is and dispatches to here; this owns what a link payload looks
 ## like. Stateless: the verb list and the event/skill validators that some of
 ## these payloads need are loader state, so they arrive as arguments rather than
 ## being reached back for.
 
-## The link envelope's seventeen types live in link_message.json, not in the shared
+## The link envelope's eighteen types live in link_message.json, not in the shared
 ## vocabulary, because nothing but the link speaks them. Each spelling is
 ## defined exactly once here (#278) and every dispatch site elsewhere in the
 ## game references the constant identifier, the way `ContractBacklashChecks`'s
@@ -32,6 +32,7 @@ const TYPE_RETURNED := "returned"
 const TYPE_RUN_ENDED := "run_ended"
 const TYPE_WORLD_SHAPED := "world_shaped"
 const TYPE_GRANT_REPORT := "grant_report"
+const TYPE_PLACEMENT := "placement"
 const LINK_MESSAGE_TYPES := [
 	TYPE_HELLO,
 	TYPE_EVENT,
@@ -50,6 +51,7 @@ const LINK_MESSAGE_TYPES := [
 	TYPE_RUN_ENDED,
 	TYPE_WORLD_SHAPED,
 	TYPE_GRANT_REPORT,
+	TYPE_PLACEMENT,
 ]
 ## The keys of the one `panel_vocabulary` Dictionary `_validate_link_message`
 ## takes in place of three panel-only arrays, which kept it under gdlint's
@@ -244,6 +246,8 @@ static func _validate_link_message(
 			_validate_link_world_shaped(payload, payload_where, errors, known_damage_types)
 		TYPE_GRANT_REPORT:
 			_validate_link_grant_report(payload, payload_where, errors)
+		TYPE_PLACEMENT:
+			ContractAttributeChecks.validate_placement(payload, payload_where, errors)
 
 
 ## What the game did with one `grant` frame (#786): game to oracle only, and not
@@ -610,11 +614,11 @@ static func _validate_link_panel_resolved(
 
 
 ## The named floor's document has moved; re-read it (C4). `vitals`, `verbs`,
-## `attributes`, `backlashes`, `slots` and `skills` ride along when the credit
-## engine has grown something on one body, a backlash has befallen it, it holds
-## slots (RFC 0011), or the oracle has its skills' proficiency (#784) — not
-## floor state, and the one thing on this frame a
-## re-fetch could not recover. Any of the six obliges the frame to name its
+## `attributes`, `placed`, `backlashes`, `slots` and `skills` ride along when the
+## credit engine has grown on one body, a backlash has befallen it, it holds
+## slots (RFC 0011), the oracle has its skills' proficiency (#784), or the placed
+## layer is set (RFC 0017 S3) — not floor state, and not recoverable by a
+## re-fetch. Any of the seven obliges the frame to name its
 ## `actor`: a floor is a place and needs no owner, but growth belongs to a body,
 ## and this listen server may hold several.
 ## Written out by hand because GDScript has no `dependentRequired`. `taunts`
@@ -624,6 +628,7 @@ static func _validate_link_refresh(
 	payload: Variant, where: String, errors: Array, known_verbs: Array, known_backlash_ops: Array
 ) -> void:
 	var growth := ["vitals", "verbs", ATTRIBUTES_FIELD, "backlashes", SLOTS_FIELD, SKILLS_FIELD]
+	growth.append(ContractAttributeChecks.PLACED_FIELD)
 	var optional := growth + ["actor", "taunts"]
 	if not ContractChecks.shape(payload, ["floor"], optional, where, errors):
 		return
@@ -637,7 +642,11 @@ static func _validate_link_refresh(
 	if payload.has("verbs"):
 		_validate_verb_modifiers(payload["verbs"], "%s.verbs" % where, errors, known_verbs)
 	if payload.has(ATTRIBUTES_FIELD):
-		_validate_attributes(payload[ATTRIBUTES_FIELD], "%s.%s" % [where, ATTRIBUTES_FIELD], errors)
+		ContractAttributeChecks.validate_attributes(
+			payload[ATTRIBUTES_FIELD], "%s.%s" % [where, ATTRIBUTES_FIELD], errors
+		)
+	if payload.has("placed"):
+		ContractAttributeChecks.validate_placed(payload["placed"], "%s.placed" % where, errors)
 	if payload.has("backlashes"):
 		_validate_backlashes(
 			payload["backlashes"], "%s.backlashes" % where, errors, known_backlash_ops, known_verbs
@@ -713,17 +722,6 @@ static func _validate_vitals(vitals: Variant, where: String, errors: Array) -> v
 		return
 	for key in required + optional:
 		ContractChecks.number(vitals, key, 0.0, INF, where, errors)
-
-
-## The credit engine's six attributes as absolute values (D-ATTR). All six are
-## required together for `_validate_vitals`'s reason: an object naming only what
-## moved could not be told apart from one reporting a zero.
-static func _validate_attributes(attributes: Variant, where: String, errors: Array) -> void:
-	var required := ActorAttributes.ATTRIBUTE_KEYS
-	if not ContractChecks.shape(attributes, required, [], where, errors):
-		return
-	for key in required:
-		ContractChecks.number(attributes, key, 0.0, INF, where, errors)
 
 
 ## Backlashes that have befallen the player, each held to the same grammar a

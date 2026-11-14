@@ -367,7 +367,7 @@ func test_fixture_16_emits_attributes_and_refresh_once_each() -> void:
 	assert_array(seen).has_size(1)
 
 
-## `ContractLinkChecks._validate_attributes` requires all six together, so an
+## `ContractAttributeChecks.validate_attributes` requires all six together, so an
 ## object missing one never reaches a subscriber: the frame is dropped whole.
 func test_a_refresh_with_a_partial_attributes_object_is_rejected_and_emits_nothing() -> void:
 	LinkSupport.connect_oracle_link()
@@ -388,7 +388,7 @@ func test_a_refresh_with_a_partial_attributes_object_is_rejected_and_emits_nothi
 
 
 ## The schema's `required` list is the contract source for the six keys, and
-## `ContractLinkChecks._validate_attributes` reads `ActorAttributes.ATTRIBUTE_KEYS`,
+## `ContractAttributeChecks.validate_attributes` reads `ActorAttributes.ATTRIBUTE_KEYS`,
 ## so a key added on the contract side fails here instead of drifting. The game
 ## never ships link_message.json, so this reads it from the contract root the way
 ## `test_the_states_and_the_latency_bounds_match_the_schema` does.
