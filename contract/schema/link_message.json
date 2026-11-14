@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved`, `returned`, `run_ended`, `world_shaped` and `grant_report` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle, and `offer` and `offer_status` are oracle-to-game: the game asks at a level-up, the oracle reports the stage the offer has reached and, once it has candidates, answers with the ones it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the skills the body keeps into its next run (`kept_skills`, RFC 0011). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT), the run the game is in (`run`) and the world's account (`account`) (RFC 0010). `run_ended` closes a run (RFC 0010), whatever the reason, and carries the same required `epoch` `death` can. `world_shaped` reports the cells one `shape` effect wrote (RFC 0012 proposal): game-to-oracle only, not an `event`, and it never reaches credit or motif detection; the oracle folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN). A `hello` may also carry `capabilities`, what its sender can read (RFC 0012 proposal) and, for `grant_report`, what it will send (#786): the game sends `world_shaped` only to an oracle that listed it on the current connection, and the oracle sends a `grant` or `offer` whose skill carries a `shape` only to a game that listed `shape_effect`. A `grant` carries `motif`, the document of a `mined:` trigger, only to a game that listed `mined_motif`; a game that has sent a `hello` without it still gets the grant, without the document. An `offer` carries `evolve` and `fuse`, a `grant` carries `retires`, and an `offer_choice` may name an `evolve_id` or `fuse_ids`, only for a game that listed `offer_entries` (RFC 0015 S4); a game whose `hello` omitted it gets an offer without the entries, with `exhausted` recomputed on what remains. A `refresh` carries `skills`, the proficiency of the skills its `actor` holds (#784), only to a game that listed `skill_proficiency`; a game whose `hello` omitted it gets the same refresh without the field, and no refresh carries it before the socket's first `hello`. A `grant_report` (#786) says, for one `grant`, whether the game applied it: `outcome` is `applied` or `refused`, and a refusal carries a `reason`. A game that listed `grant_report` sends one for every `grant` it is sent, and for such a game an `ack` never makes a grant delivered; only an `applied` report does. A game that did not list it sends none, and its `ack` keeps the meaning it had.",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved`, `returned`, `run_ended`, `world_shaped` and `grant_report` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle, and `offer` and `offer_status` are oracle-to-game: the game asks at a level-up, the oracle reports the stage the offer has reached and, once it has candidates, answers with the ones it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the skills the body keeps into its next run (`kept_skills`, RFC 0011). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT), the run the game is in (`run`) and the world's account (`account`) (RFC 0010). `run_ended` closes a run (RFC 0010), whatever the reason, and carries the same required `epoch` `death` can. `world_shaped` reports the cells one `shape` effect wrote (RFC 0012 proposal): game-to-oracle only, not an `event`, and it never reaches credit or motif detection; the oracle folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN). A `hello` may also carry `capabilities`, what its sender can read (RFC 0012 proposal) and, for `grant_report`, what it will send (#786): the game sends `world_shaped` only to an oracle that listed it on the current connection, and the oracle sends a `grant` or `offer` whose skill carries a `shape` only to a game that listed `shape_effect`. A `grant` carries `motif`, the document of a `mined:` trigger, only to a game that listed `mined_motif`; a game that has sent a `hello` without it still gets the grant, without the document. An `offer` carries `evolve` and `fuse`, a `grant` carries `retires`, and an `offer_choice` may name an `evolve_id` or `fuse_ids`, only for a game that listed `offer_entries` (RFC 0015 S4); a game whose `hello` omitted it gets an offer without the entries, with `exhausted` recomputed on what remains. An `offer` candidate carries `upgrade`, an evolution or a fusion of held skills, only for a game that listed `offer_upgrade` (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md); a game whose `hello` omitted it is never sent one, because a build that cannot read `upgrade` refuses the whole `offer` frame that carries it. The pick of an upgrade candidate is an `offer_choice` `skill_id`, and the `grant` that answers it carries the parents it retires in `retires`. The bare `evolve` and `fuse` entries and the `evolve_id` and `fuse_ids` picks are deprecated in its favour and still accepted. A `refresh` carries `skills`, the proficiency of the skills its `actor` holds (#784), only to a game that listed `skill_proficiency`; a game whose `hello` omitted it gets the same refresh without the field, and no refresh carries it before the socket's first `hello`. A `grant_report` (#786) says, for one `grant`, whether the game applied it: `outcome` is `applied` or `refused`, and a refusal carries a `reason`. A game that listed `grant_report` sends one for every `grant` it is sent, and for such a game an `ack` never makes a grant delivered; only an `applied` report does. A game that did not list it sends none, and its `ack` keeps the meaning it had.",
   "type": "object",
   "properties": {
     "type": {
@@ -120,7 +120,7 @@
         "run": { "type": "string", "minLength": 1 },
         "account": { "$ref": "#/$defs/account" },
         "capabilities": {
-          "description": "What the sender can read (RFC 0012 proposal): each member names a frame or form the sender understands, so the peer may send it (`offer_entries`: an offer's `evolve` and `fuse`, a pick's `evolve_id` and `fuse_ids`, a grant's `retires`), except `grant_report`, which names a frame the sender will send. Optional, and never null; absent is the only way to advertise nothing, so an empty list is refused rather than read as a second spelling of absent. Each member at most once.",
+          "description": "What the sender can read (RFC 0012 proposal): each member names a frame or form the sender understands, so the peer may send it (`offer_entries`: an offer's `evolve` and `fuse`, a pick's `evolve_id` and `fuse_ids`, a grant's `retires`; `offer_upgrade`: an offer candidate's `upgrade`), except `grant_report`, which names a frame the sender will send. Optional, and never null; absent is the only way to advertise nothing, so an empty list is refused rather than read as a second spelling of absent. Each member at most once.",
           "type": "array",
           "items": { "$ref": "#/$defs/capability" },
           "minItems": 1,
@@ -131,8 +131,8 @@
       "additionalProperties": false
     },
     "capability": {
-      "description": "One thing a side of the link can read, advertised on its `hello` (RFC 0012 proposal). `shape_effect`: a `grant` or `offer` whose skill carries a `shape` effect; the game lists it. `world_shaped`: the `world_shaped` frame; the oracle lists it. `mined_motif`: a `grant` carrying `motif`, the document of a mined trigger; the game lists it. `skill_proficiency`: a `refresh` carrying `skills`, the absolute proficiency of the skills its `actor` holds (#784); the game lists it. `grant_report`: the game will send a `grant_report` for every `grant` it is sent, and the oracle must then not treat an `ack` as proof that the grant applied (#786); the game lists it, and it is the one member that names what a side sends rather than what it reads. `offer_entries`: an `offer` carrying `evolve` or `fuse`, an `offer_choice` carrying `evolve_id` or `fuse_ids`, and a `grant` carrying `retires` (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md); the game lists it. Read-what-you-understand: a side lists what it can read, never what it sends, with one exception, `grant_report`; a peer sends a gated frame or form only once the other side has listed it on the current connection, again except `grant_report`, which needs no listing from the oracle because an oracle that predates it refuses the whole `hello` with `capability_unknown`. Direction-agnostic, as `hello` is: a member listed by a side that cannot use it is legal and meaningless. The enum is closed, so adding a member is itself a reader-first change.",
-      "enum": ["shape_effect", "world_shaped", "mined_motif", "skill_proficiency", "grant_report", "offer_entries"]
+      "description": "One thing a side of the link can read, advertised on its `hello` (RFC 0012 proposal). `shape_effect`: a `grant` or `offer` whose skill carries a `shape` effect; the game lists it. `world_shaped`: the `world_shaped` frame; the oracle lists it. `mined_motif`: a `grant` carrying `motif`, the document of a mined trigger; the game lists it. `skill_proficiency`: a `refresh` carrying `skills`, the absolute proficiency of the skills its `actor` holds (#784); the game lists it. `grant_report`: the game will send a `grant_report` for every `grant` it is sent, and the oracle must then not treat an `ack` as proof that the grant applied (#786); the game lists it, and it is the one member that names what a side sends rather than what it reads. `offer_entries`: an `offer` carrying `evolve` or `fuse`, an `offer_choice` carrying `evolve_id` or `fuse_ids`, and a `grant` carrying `retires` (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md); the game lists it. The `evolve`, `fuse`, `evolve_id` and `fuse_ids` forms are deprecated by RFC 0017 D-OFFERGEN (proposal, not yet in ARCHITECTURE.md) and still accepted until the oracle stops sending them and the game stops reading them; a grant's `retires` is not deprecated, because the pick of an upgrade uses it. `offer_upgrade`: an `offer` whose candidates carry `upgrade`, an evolution or a fusion of held skills (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md); the game lists it, from the build that renders one. It is a member of its own and not a widening of `offer_entries`, because a build that listed `offer_entries` before RFC 0017 cannot read `upgrade` and refuses the whole `offer` frame that carries it, so it could not be told apart from a build that can. An oracle sends an `upgrade` candidate only to a game that listed `offer_upgrade` and `offer_entries`, the second because the grant that answers the pick carries `retires`. Read-what-you-understand: a side lists what it can read, never what it sends, with one exception, `grant_report`; a peer sends a gated frame or form only once the other side has listed it on the current connection, again except `grant_report`, which needs no listing from the oracle because an oracle that predates it refuses the whole `hello` with `capability_unknown`. Direction-agnostic, as `hello` is: a member listed by a side that cannot use it is legal and meaningless. The enum is closed, so adding a member is itself a reader-first change.",
+      "enum": ["shape_effect", "world_shaped", "mined_motif", "skill_proficiency", "grant_report", "offer_entries", "offer_upgrade"]
     },
     "account": {
       "description": "The account of the stair above, one paragraph (RFC 0010). `rotation` is the turn of the wheel it was written at; 0 is the shipped paragraph, written before any turn. `text` is the paragraph itself, at most 600 characters. It is never a card and it gates nothing.",
@@ -164,7 +164,7 @@
           "$ref": "motif.json"
         },
         "retires": {
-          "description": "The skill ids the game removes from `actor`'s ledger when it applies this grant, atomically with the child (RFC 0015 S4, proposal D-FUSE, not yet in ARCHITECTURE.md): the two parents of a fused skill. Absent means none, and it is never null; an empty list is refused. An id the actor does not hold is ignored, so a resent grant is idempotent. Sent only to a game that listed `offer_entries`. The grant's own `skill.id` is refused (`grant_retires_self`); JSON Schema cannot compare two fields, so each side's validator checks it.",
+          "description": "The skill ids the game removes from `actor`'s ledger when it applies this grant, atomically with the child (RFC 0015 S4, proposal D-FUSE, and RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md): the two parents of a fused skill, or the one parent of an evolved skill when the grant answers the pick of an `upgrade` candidate of `kind` `evolve`. The passive mid-fight evolution route carries none, as before. Absent means none, and it is never null; an empty list is refused. An id the actor does not hold is ignored, so a resent grant is idempotent. Sent only to a game that listed `offer_entries`. The grant's own `skill.id` is refused (`grant_retires_self`); JSON Schema cannot compare two fields, so each side's validator checks it.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "minItems": 1,
@@ -327,17 +327,18 @@
       "additionalProperties": false
     },
     "offer": {
-      "description": "The candidates one `offer_request` produced, at most three, and, for a game that listed `offer_entries` (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md), the held skills the level-up menu may evolve and the held pairs it may fuse. `evolve` is a list of qualifying held skill ids and `fuse` a list of `[elder_id, younger_id]` pairs, elder first; each is optional, never null, and absent when empty (an empty list is refused), at most three entries each, no repeated id and no repeated pair, and a pair never names one skill twice. `exhausted` is true exactly when `candidates`, `evolve` and `fuse` are all empty or absent: the oracle looked and had nothing to offer, which is a real answer rather than a missing one, and the game's own canned fallback owns that case. An offer with no candidates but an entry carries `candidates: []` and `exhausted: false`.",
+      "description": "The candidates one `offer_request` produced, at most three, and, for a game that listed `offer_entries` (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md), the held skills the level-up menu may evolve and the held pairs it may fuse. A candidate that carries `upgrade` is an evolution or a fusion of held skills (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md), generated like any other candidate and sent only to a game that listed `offer_upgrade`; it counts as a candidate, shares the cap of three, and is picked by `skill_id` like one. `evolve` and `fuse` are deprecated in its favour and still accepted. `evolve` is a list of qualifying held skill ids and `fuse` a list of `[elder_id, younger_id]` pairs, elder first; each is optional, never null, and absent when empty (an empty list is refused), at most three entries each, no repeated id and no repeated pair, and a pair never names one skill twice. `exhausted` is true exactly when `candidates`, `evolve` and `fuse` are all empty or absent, so an upgrade candidate, being a candidate, makes it false: the oracle looked and had nothing to offer, which is a real answer rather than a missing one, and the game's own canned fallback owns that case. An offer with no candidates but an entry carries `candidates: []` and `exhausted: false`.",
       "type": "object",
       "properties": {
         "offer_id": { "type": "string", "minLength": 1 },
         "candidates": {
+          "description": "At most three. A candidate is a skill that may also carry `upgrade` (`offer_candidate`).",
           "type": "array",
-          "items": { "$ref": "skill.json" },
+          "items": { "$ref": "#/$defs/offer_candidate" },
           "maxItems": 3
         },
         "evolve": {
-          "description": "Held skill ids the player may evolve, one pick of which runs the ordinary evolution request. Qualification is the oracle's, recomputed at pick time (a pick it does not list is refused). Optional, never null, at least one and at most three, unique.",
+          "description": "Deprecated by RFC 0017 D-OFFERGEN (proposal, not yet in ARCHITECTURE.md): an `upgrade` candidate of `kind` `evolve` replaces it. Still accepted, and still sent only to a game that listed `offer_entries`, until A4 stops sending it and B1 stops reading it; removing it is a later change. Held skill ids the player may evolve, one pick of which runs the ordinary evolution request. Qualification is the oracle's, recomputed at pick time (a pick it does not list is refused). Optional, never null, at least one and at most three, unique.",
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "minItems": 1,
@@ -345,7 +346,7 @@
           "uniqueItems": true
         },
         "fuse": {
-          "description": "Held pairs the player may fuse, each `[elder_id, younger_id]`, elder first. Optional, never null, at least one and at most three, no repeated pair; a pair is exactly two distinct ids. A pair repeated in reverse order is not a repeat.",
+          "description": "Deprecated by RFC 0017 D-OFFERGEN (proposal, not yet in ARCHITECTURE.md): an `upgrade` candidate of `kind` `fuse` replaces it. Still accepted, and still sent only to a game that listed `offer_entries`, until A4 stops sending it and B1 stops reading it; removing it is a later change. Held pairs the player may fuse, each `[elder_id, younger_id]`, elder first. Optional, never null, at least one and at most three, no repeated pair; a pair is exactly two distinct ids. A pair repeated in reverse order is not a repeat.",
           "type": "array",
           "items": { "$ref": "#/$defs/fuse_pair" },
           "minItems": 1,
@@ -384,14 +385,81 @@
       "maxItems": 2,
       "uniqueItems": true
     },
+    "upgrade": {
+      "description": "What picking an offer candidate does to the ledger (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md). `kind` is `evolve` or `fuse`. `parents` are the held skill ids the pick retires, and the pick replaces them: one id for an `evolve`, the skill the candidate evolves from (the last id of the candidate's `lineage`), and an `[elder_id, younger_id]` pair for a `fuse`, elder first (the last two ids of its `lineage`). Nothing is removed when the offer is sent or shown, only when the candidate is picked, and then through the `retires` of the `grant` that answers the pick. Both keys are required and neither is ever null. JSON Schema cannot compare `parents` with the candidate's own `id` or `lineage`, nor say that the parents are held, so neither is checked here: qualification is the oracle's, recomputed at pick time.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "Either `evolve` or `fuse`.",
+          "enum": ["evolve", "fuse"]
+        },
+        "parents": {
+          "description": "One id for an `evolve`; two distinct ids, elder first, for a `fuse` (`fuse_pair`).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true
+        }
+      },
+      "required": ["kind", "parents"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "evolve" } }, "required": ["kind"] },
+          "then": { "properties": { "parents": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "fuse" } }, "required": ["kind"] },
+          "then": { "properties": { "parents": { "$ref": "#/$defs/fuse_pair" } } }
+        }
+      ]
+    },
+    "offer_candidate": {
+      "description": "One candidate of an `offer`: a Skill (`skill.json`: the same ten properties and the same required list) with one optional addition, `upgrade` (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md). Without `upgrade` it is a new skill, exactly as before. With it the candidate is an evolution or a fusion of held skills, generated, validated and balance-checked like any other candidate, and picking it retires the parents `upgrade` names. `upgrade` is optional and never null. It lives here and not on `skill.json` because a `grant`'s skill, a stored skill and the model's own reply are all Skill and none of them may carry it; a closed object cannot be extended, so the ten properties are restated by reference and a test pins them to `skill.json`. Sent only to a game that listed `offer_upgrade`.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "skill.json#/properties/id" },
+        "name": { "$ref": "skill.json#/properties/name" },
+        "flavor": { "$ref": "skill.json#/properties/flavor" },
+        "lineage": { "$ref": "skill.json#/properties/lineage" },
+        "trigger": { "$ref": "skill.json#/properties/trigger" },
+        "effects": { "$ref": "skill.json#/properties/effects" },
+        "costs": { "$ref": "skill.json#/properties/costs" },
+        "decay_class": { "$ref": "skill.json#/properties/decay_class" },
+        "provenance": { "$ref": "skill.json#/properties/provenance" },
+        "proficiency": { "$ref": "skill.json#/properties/proficiency" },
+        "upgrade": { "$ref": "#/$defs/upgrade" }
+      },
+      "required": [
+        "id",
+        "name",
+        "flavor",
+        "lineage",
+        "trigger",
+        "effects",
+        "costs",
+        "decay_class",
+        "provenance",
+        "proficiency"
+      ],
+      "additionalProperties": false
+    },
     "offer_choice": {
-      "description": "Exactly one outcome for an offer: `skill_id` names the candidate the player took, `evolve_id` names one listed `evolve` skill, `fuse_ids` names one listed `fuse` pair as `[elder_id, younger_id]`, or `declined` is true and nothing was taken (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md; the last two only for a game that listed `offer_entries`). Naming two outcomes, or none, leaves no way to say whether the ledger should change. `declined: false` may sit beside a pick key and is then redundant; it never stands alone.",
+      "description": "Exactly one outcome for an offer: `skill_id` names the candidate the player took, an upgrade candidate included (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md: the pick of an upgrade is `skill_id`, and the `grant` that answers it carries the parents its `upgrade` names in `retires`), `evolve_id` names one listed `evolve` skill, `fuse_ids` names one listed `fuse` pair as `[elder_id, younger_id]`, or `declined` is true and nothing was taken (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md; the middle two only for a game that listed `offer_entries`, and deprecated by D-OFFERGEN: still accepted until A4 and B1 stop using them). Naming two outcomes, or none, leaves no way to say whether the ledger should change. `declined: false` may sit beside a pick key and is then redundant; it never stands alone.",
       "type": "object",
       "properties": {
         "offer_id": { "type": "string", "minLength": 1 },
         "skill_id": { "type": "string", "minLength": 1 },
-        "evolve_id": { "type": "string", "minLength": 1 },
-        "fuse_ids": { "$ref": "#/$defs/fuse_pair" },
+        "evolve_id": {
+          "description": "Deprecated by RFC 0017 D-OFFERGEN (proposal, not yet in ARCHITECTURE.md): the pick of an `upgrade` candidate, by `skill_id`, replaces it. Names one listed `evolve` skill. Still accepted, only from a game that listed `offer_entries`, until A4 stops listing `evolve` and B1 stops sending this.",
+          "type": "string",
+          "minLength": 1
+        },
+        "fuse_ids": {
+          "description": "Deprecated by RFC 0017 D-OFFERGEN (proposal, not yet in ARCHITECTURE.md): the pick of an `upgrade` candidate, by `skill_id`, replaces it. Names one listed `fuse` pair as `[elder_id, younger_id]`. Still accepted, only from a game that listed `offer_entries`, until A4 stops listing `fuse` and B1 stops sending this.",
+          "$ref": "#/$defs/fuse_pair"
+        },
         "declined": { "type": "boolean" }
       },
       "required": ["offer_id"],
