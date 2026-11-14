@@ -725,6 +725,64 @@ class TestLifespanEvents:
             mock_engine.dispose.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_lifespan_shutdown_drains_offer_stack_pricing(self) -> None:
+        """RFC 0016 A1: the post-ready stack tasks finish, or are cancelled and logged, before the engine goes."""
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+        drain = AsyncMock()
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            patch("isekai_oracle.main.invention_service.redrive_unfinished", AsyncMock(return_value=0)),
+            patch("isekai_oracle.main.offer_service.drain_stack_pricing", drain),
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 5.0
+
+            async with lifespan(mock_app):
+                drain.assert_not_awaited()
+
+            drain.assert_awaited_once()
+            mock_engine.dispose.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_lifespan_shutdown_swallows_a_stack_drain_timeout_and_still_disposes_the_engine(self) -> None:
+        mock_app, mock_engine, mock_session_maker = _boot_doubles()
+
+        async def hang_past_the_timeout() -> None:
+            await asyncio.sleep(10)
+
+        with (
+            patch("isekai_oracle.main.settings") as mock_settings,
+            patch("isekai_oracle.main.create_db_engine", return_value=mock_engine),
+            patch("isekai_oracle.main.create_session_maker", return_value=mock_session_maker),
+            patch("isekai_oracle.main.invention_service.redrive_unfinished", AsyncMock(return_value=0)),
+            patch("isekai_oracle.main.offer_service.drain_stack_pricing", hang_past_the_timeout),
+        ):
+            mock_settings.validate_config.return_value = []
+            mock_settings.db_pool_size = 5
+            mock_settings.db_max_overflow = 10
+            mock_settings.db_pool_timeout = 30
+            mock_settings.db_pool_recycle = 1800
+            mock_settings.db_pool_pre_ping = True
+            mock_settings.database_url = "postgresql://user:pass@host/db"
+            mock_settings.sqlalchemy_echo = False
+            mock_settings.shutdown_drain_timeout_s = 0.05
+
+            async with lifespan(mock_app):
+                pass
+
+            mock_engine.dispose.assert_called_once()
+
+    @pytest.mark.asyncio
     async def test_lifespan_continues_when_the_kind_check_outlasts_its_bound(self) -> None:
         """A row-kind count that never returns is a logged failure, never a boot that waits on it (#597)."""
         mock_app, mock_engine, mock_session_maker = _boot_doubles()

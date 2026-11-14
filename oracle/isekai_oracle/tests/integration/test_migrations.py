@@ -186,7 +186,9 @@ HP_PCT_REVISION = "d8a2f4c6b150"
 """The revision that converts stored fractional and negative ``hp_pct`` thresholds (D-PCT, RFC 0013 S3, #795)."""
 
 SKILL_PAIR_REVISION = "a3f7d1c8e502"
-"""The head: ``skill_pair_count`` and ``invention_job.second_parent_skill_id`` (RFC 0015 A5)."""
+"""``skill_pair_count`` and ``invention_job.second_parent_skill_id`` (RFC 0015 A5), the stack head's parent."""
+STACK_REVISION = "028b834324f9"
+"""The head: ``invention_job.stack_code``, ``stack_delta``, ``stack_size`` and ``stack_unmodeled`` (RFC 0016 A1)."""
 ACTOR_PROGRESS_REVISION = "aeae010093b6"
 """The actor-progress mana snapshot migration (``actor_progress.last_mana_pct``), the skill-pair head's parent."""
 
@@ -1176,7 +1178,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [SKILL_PAIR_REVISION]
+    assert alembic_runner.heads == [STACK_REVISION]
 
 
 def test_the_skill_pair_migration_adds_the_table_and_the_nullable_column_and_downgrade_drops_both(
@@ -1203,6 +1205,33 @@ def test_the_skill_pair_migration_adds_the_table_and_the_nullable_column_and_dow
         assert "second_parent_skill_id" not in {column["name"] for column in inspector.get_columns("invention_job")}
         # A2's revision (RFC 0015 A2, #976) stays intact below the skill-pair head: its column survives.
         assert "last_mana_pct" in {column["name"] for column in inspector.get_columns("actor_progress")}
+    finally:
+        for head in alembic_runner.heads:
+            alembic_runner.migrate_up_to(head)
+
+
+def test_the_stack_migration_adds_four_nullable_columns_and_downgrade_drops_them(
+    alembic_runner: MigrationContext, alembic_engine: Engine
+) -> None:
+    """RFC 0016 A1: additive, no backfill; every column is nullable so every existing job stays valid and unpriced."""
+    stack_columns = {"stack_code", "stack_delta", "stack_size", "stack_unmodeled"}
+    try:
+        alembic_runner.migrate_up_to(STACK_REVISION)
+
+        columns = {column["name"]: column for column in sa.inspect(alembic_engine).get_columns("invention_job")}
+        assert stack_columns <= set(columns)
+        assert all(columns[name]["nullable"] is True for name in stack_columns)
+        assert isinstance(columns["stack_code"]["type"], sa.String)
+        assert isinstance(columns["stack_delta"]["type"], sa.Float)
+        assert isinstance(columns["stack_size"]["type"], sa.Integer)
+        assert isinstance(columns["stack_unmodeled"]["type"], sa.Boolean)
+
+        alembic_runner.migrate_down_to(SKILL_PAIR_REVISION)
+
+        remaining = {column["name"] for column in sa.inspect(alembic_engine).get_columns("invention_job")}
+        assert remaining.isdisjoint(stack_columns)
+        # The predecessor (RFC 0015 A5) stays intact below the stack head: its column survives.
+        assert "second_parent_skill_id" in remaining
     finally:
         for head in alembic_runner.heads:
             alembic_runner.migrate_up_to(head)
