@@ -135,11 +135,16 @@ def actor_ref(actor: str) -> str:
     return hashlib.sha256(actor.encode()).hexdigest()[:ACTOR_REF_LENGTH]
 
 
+def _open_row_clause(actor: str) -> sa.ColumnElement[bool]:
+    """``actor``'s open ``body`` row: the one predicate both readers of it share."""
+    return sa.and_(col(Body.actor) == actor, col(Body.ended_at).is_(None))
+
+
 async def _select_open_body(session: AsyncSession, actor: str) -> BodyState | None:
     """The open row of ``actor``, read by plain columns with no lock, or ``None`` when it has none."""
     result = await session.execute(
         select(col(Body.ordinal), col(Body.slots), col(Body.bested_bravest_at).is_not(None)).where(
-            col(Body.actor) == actor, col(Body.ended_at).is_(None)
+            _open_row_clause(actor)
         )
     )
     row = result.one_or_none()
@@ -154,7 +159,8 @@ async def lock_open_body(session: AsyncSession, actor: str) -> int | None:
 
     The one locking reader of ``body`` (RFC 0017 A3): a write keyed per body
     re-reads the open body under the rank-9 lock before it writes, after any
-    rank-2a lock the caller holds. The predicate is ``_select_open_body``'s.
+    rank-2a lock the caller holds. The predicate is ``_open_row_clause``, shared
+    with ``_select_open_body``.
     ``FOR SHARE``, not ``FOR KEY SHARE``: ``end_current_body``'s close is a
     non-key ``UPDATE``, which conflicts with the first and not the second, so
     this blocks behind a death already in flight and then sees no open row at
@@ -164,11 +170,7 @@ async def lock_open_body(session: AsyncSession, actor: str) -> int | None:
     """
     if not has_body(actor):
         return FIRST_ORDINAL
-    result = await session.execute(
-        select(col(Body.ordinal))
-        .where(col(Body.actor) == actor, col(Body.ended_at).is_(None))
-        .with_for_update(read=True)
-    )
+    result = await session.execute(select(col(Body.ordinal)).where(_open_row_clause(actor)).with_for_update(read=True))
     ordinal = result.scalar_one_or_none()
     return None if ordinal is None else int(ordinal)
 
