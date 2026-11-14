@@ -94,7 +94,8 @@ class InventionJobBase(SQLModel):
     ``balance_code`` vocabulary (``balance_accepted``, ``balance_dominant``, ``balance_harmful``),
     classified with the candidate's decay-class band. Recorded only, never gating. ``None`` on every
     row that was never priced: a crossing grant, a straggler demoted at the offer deadline, a pricing
-    lost to shutdown or failed."""
+    that failed, or one cancelled before its COMMIT was sent. A pricing cancelled inside or just after
+    COMMIT may leave the columns written (accepted: nothing gates on them)."""
     stack_delta: float | None = Field(default=None, nullable=True)
     """The stack's win rate minus the bare baseline's at the crossing's tier. It is not the
     candidate's marginal contribution over the held-only stack."""

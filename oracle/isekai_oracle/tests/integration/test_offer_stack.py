@@ -147,11 +147,11 @@ async def _drain_during_pricing(spy: StackSpy, *, times_out: bool) -> None:
     """Run main's ``drain_offers`` while a stack is blocked in the sim, from either end.
 
     ``times_out`` is the lifespan's ``wait_for`` path: the drain is cancelled while the sim is still
-    blocked, and the caller releases the worker afterwards. Otherwise the drain waits, and pricing is
+    blocked, the cancel reaches the collection at its ``to_thread`` await at once, and the worker thread
+    is not interrupted. The caller releases it afterwards. Otherwise the drain waits, and pricing is
     part of what it waits for.
     """
     if times_out:
-        asyncio.get_running_loop().call_later(0.6, spy.release.set)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(offer_service.drain_offers(), 0.3)
         await asyncio.sleep(0)
@@ -161,6 +161,19 @@ async def _drain_during_pricing(spy: StackSpy, *, times_out: bool) -> None:
     assert not drain.done()
     spy.release.set()
     await asyncio.wait_for(drain, THREAD_WAIT_S)
+
+
+def _recording_record(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
+    """Wrap ``stack._record`` so every write attempt is listed by job id, then runs the real write."""
+    writes: list[UUID] = []
+    real_record = stack._record
+
+    async def record(job: InventionJob, priced: check.StackVerdict) -> bool:
+        writes.append(job.id)
+        return await real_record(job, priced)
+
+    monkeypatch.setattr(stack, "_record", record)
+    return writes
 
 
 class TestThePricedRow:
@@ -628,11 +641,12 @@ class TestSerialization:
 
 class TestLostToShutdown:
     @pytest.mark.asyncio
-    async def test_a_cancelled_pricing_logs_what_it_lost_and_is_not_swallowed(
+    async def test_cancelling_during_the_simulation_writes_no_row_and_leaves_no_task_running(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
         spy = _spy(monkeypatch, block=True)
+        writes = _recording_record(monkeypatch)
         job_id = await _seed_offered(session, actor, "offer:lost", DODGE_THEN_STRIKE, "skill:cand")
         before = asyncio.all_tasks()
 
@@ -643,18 +657,26 @@ class TestLostToShutdown:
                 task = offer_service._COLLECTING["offer:lost"]
 
                 task.cancel()
-                spy.release.set()
                 with pytest.raises(asyncio.CancelledError):
                     await task
+                # Pin the R8 consequence before releasing: the cancel did not wait for the worker
+                # thread, which is still inside the sim, and it freed the gate anyway.
+                assert spy.active == 1
+                assert not stack._stack_gate().locked()
         finally:
             spy.release.set()
+        await _wait_until(lambda: spy.active == 0, THREAD_WAIT_S)
         await offer_service.drain_offers()
+        await asyncio.sleep(0.1)
 
         assert task.cancelled()
+        assert writes == []
         (lost,) = logged_named(records, "offer_stack_lost")
         assert lost.__dict__["offer_id"] == "offer:lost"
         assert lost.__dict__["actor"] == actor
         assert lost.__dict__["job_ids"] == [str(job_id)]
+        assert not logged_named(records, "offer_stack_priced")
+        assert not logged_named(records, "offer_stack_failed")
         assert _unpriced(await _only_job(session, actor))
         assert offer_service._COLLECTING == {}
         assert asyncio.all_tasks() - before == set()
@@ -706,7 +728,7 @@ class TestLostToShutdown:
             release.set()
 
     @pytest.mark.asyncio
-    async def test_a_cancel_during_the_write_leaves_the_row_unpriced_and_no_task_running(
+    async def test_cancelling_during_the_write_leaves_the_stack_columns_null_and_leaves_no_task_running(
         self,
         session: AsyncSession,
         session_maker: async_sessionmaker[AsyncSession],
@@ -735,6 +757,7 @@ class TestLostToShutdown:
 
         monkeypatch.setattr(AsyncSession, "execute", tracked_execute)
         monkeypatch.setattr(AsyncSession, "commit", parked_commit)
+        writes = _recording_record(monkeypatch)
         before = asyncio.all_tasks()
 
         with capture_logs(stack.LOGGER, logging.INFO) as records:
@@ -747,41 +770,17 @@ class TestLostToShutdown:
                 await task
         await offer_service.drain_offers()
 
+        assert task.cancelled()
+        assert writes == [job_id]
         (lost,) = logged_named(records, "offer_stack_lost")
         assert lost.__dict__["job_ids"] == [str(job_id)]
+        assert not logged_named(records, "offer_stack_priced")
+        assert not logged_named(records, "offer_stack_failed")
         async with session_maker() as verification:
-            assert _unpriced(await _only_job(verification, actor))
+            job = await _only_job(verification, actor)
+            assert (job.status, _unpriced(job)) == (JobStatus.OFFERED, True)
         assert offer_service._COLLECTING == {}
         assert asyncio.all_tasks() - before == set()
-
-    @pytest.mark.asyncio
-    async def test_cancellation_joins_the_sim_worker_before_a_second_offer_uses_the_gate(
-        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        actor, other = actor_factory(), actor_factory()
-        spy = _spy(monkeypatch, block=True)
-        await _seed_offered(session, actor, "offer:first", DODGE_THEN_STRIKE, "skill:first")
-        await _seed_offered(session, other, "offer:second", DODGE_THEN_STRIKE, "skill:second")
-
-        await _ask(session, actor, "offer:first")
-        await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-        first = offer_service._COLLECTING["offer:first"]
-        first.cancel()
-
-        await _ask(session, other, "offer:second")
-        await asyncio.sleep(0.1)
-        assert len(spy.calls) == 1
-        assert spy.active == 1
-
-        spy.release.set()
-        with pytest.raises(asyncio.CancelledError):
-            await first
-        await offer_service.drain_offers()
-
-        assert len(spy.calls) == 2
-        assert spy.peak == 1
-        assert spy.active == 0
-        assert (await _only_job(session, other)).stack_size == 1
 
     @pytest.mark.parametrize("drain_times_out", [False, True], ids=["drain-waits", "drain-times-out"])
     @pytest.mark.asyncio
@@ -826,16 +825,16 @@ class TestLostToShutdown:
                 assert _unpriced(job)
 
                 await _drain_during_pricing(spy, times_out=drain_times_out)
+                events.append("disposed")
+                disposed = True
             finally:
                 spy.release.set()
-            events.append("disposed")
-            disposed = True
+            await _wait_until(lambda: spy.active == 0, THREAD_WAIT_S)
             await asyncio.sleep(0.3)
 
         row = await _only_job(session, actor)
         assert offer_service._COLLECTING == {}
         assert asyncio.all_tasks() - before == set()
-        await _wait_until(lambda: spy.active == 0, THREAD_WAIT_S)
         if drain_times_out:
             assert "write" not in events
             assert (row.status, _unpriced(row)) == (JobStatus.OFFERED, True)

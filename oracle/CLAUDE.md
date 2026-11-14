@@ -83,12 +83,14 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   There is no detached task, registry, switch or dedicated drain: the collection stays in
   `_COLLECTING` until pricing returns, so a repeat request joins it and `drain_offers` covers it.
   One stack sim at a time per process (`stack._stack_gate`, width 1) and no session open across it.
-  Only an `offered` candidate with a crossing is priced; a candidate demoted at the offer deadline
-  keeps NULL columns, as does a crossing grant, a failed pricing (`offer_stack_failed`) and a
-  collection cancelled mid-pricing (`offer_stack_lost`, re-raised; a cancel before COMMIT is sent
-  writes nothing, a cancel inside or just after COMMIT may leave the row written, and
-  `offer_stack_lost` can then name a job that was priced; accepted, nothing gates on the columns). A repeat `request_offer` after
-  the collection finished re-prices an unpriced row. `ARCHITECTURE.md` is untouched (C1 owns it).
+  Cancellation is not shielded: no writer task, no `asyncio.shield`. A cancelled collection frees the
+  gate while the sim's worker thread, which a cancel cannot interrupt, may still be finishing; nothing
+  it returns is written. Only an `offered` candidate with a crossing is priced; a candidate demoted at
+  the offer deadline keeps NULL columns, as does a crossing grant, a failed pricing (`offer_stack_failed`)
+  and a collection cancelled mid-simulation or mid-write (`offer_stack_lost`, re-raised unchanged). A
+  cancel before COMMIT is sent writes nothing; a cancel inside or just after COMMIT may leave the row
+  written, and `offer_stack_lost` can then name a job that was priced (accepted, nothing gates on the
+  columns). A repeat `request_offer` after the collection finished re-prices an unpriced row. `ARCHITECTURE.md` is untouched (C1 owns it).
   Tests pin it off (`stack_pricing_off`, autouse in `tests/conftest.py`);
   `stack_pricing_on` opts in.
 - The gap curve (`balance/gap.py`, imported directly, not re-exported) — RFC 0012
