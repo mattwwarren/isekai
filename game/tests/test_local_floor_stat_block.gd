@@ -263,7 +263,7 @@ func test_the_step_lands_on_six_outside_the_miniboss_room() -> void:
 func _hostile_spawns(doc: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for spawn: Dictionary in doc["spawns"]:
-		if String(spawn.get("actor_kind", "")) == "hostile":
+		if String(spawn.get("actor_kind", "")) == FloorSpawner.HOSTILE_ACTOR_KIND:
 			out.append(spawn)
 	return out
 
