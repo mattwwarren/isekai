@@ -16,6 +16,8 @@ const BOTTOM_SCREEN_PATH := "BottomLayer/BottomScreen"
 ## The account from above (RFC 0010 B2), named once for the lookup and the
 ## touch-surface list below.
 const ACCOUNT_SCREEN_PATH := "AccountLayer/AccountScreen"
+## The armed list (RFC 0016 B2), named once for the lookup and the touch-surface list.
+const ARMED_SCREEN_PATH := "ArmedLayer/ArmedScreen"
 
 @onready var _player := get_parent() as PlayerActor
 
@@ -78,6 +80,15 @@ func is_account_screen_open() -> bool:
 	return screen != null and screen.is_open()
 
 
+func armed_screen() -> ArmedScreen:
+	return _player.get_node_or_null(ARMED_SCREEN_PATH) as ArmedScreen
+
+
+func is_armed_screen_open() -> bool:
+	var screen := armed_screen()
+	return screen != null and screen.is_open()
+
+
 func is_run_event_screen_open() -> bool:
 	var screen := run_event_screen()
 	return screen != null and screen.is_open()
@@ -110,6 +121,7 @@ func active_touch_surface() -> Control:
 		"ConversationLayer/ConversationScreen",
 		BOTTOM_SCREEN_PATH,
 		ACCOUNT_SCREEN_PATH,
+		ARMED_SCREEN_PATH,
 		"LevelUpLayer/LevelUpScreen",
 		"BuildLayer/BuildScreen",
 		"RunEventLayer/RunEventScreen",
