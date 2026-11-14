@@ -22,18 +22,23 @@ from isekai_oracle.contract.common import RumorAbout, Verb
 from isekai_oracle.contract.floor import Floor
 from isekai_oracle.contract.rumor import Rumor
 from isekai_oracle.domain import run_record
-from isekai_oracle.domain.run_record import BravestBested, Fact, PersonaKilled, RiteGranted, RunRecord, VerbUsed
+from isekai_oracle.domain.run_record import Fact, RunRecord, VerbUsed
 from isekai_oracle.floors import curves, layout, rumors
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
-from isekai_oracle.tests.helpers.run_records import make_previous_run
+from isekai_oracle.tests.helpers.run_records import (
+    BRAVEST_FLOOR,
+    DEATH_FLOOR,
+    RITE_MOTIF,
+    RITE_SKILL,
+    bravest,
+    death,
+    make_previous_run,
+    reached,
+    rite,
+)
 from isekai_oracle.tests.unit.floors.conftest import SEED, _build, _build_remembered
 
 FLOORS = list(range(31))
-RITE = "Answering Step"
-RITE_SKILL = "skill:answering-step"
-RITE_MOTIF = "dodge_then_strike"
-DEATH_FLOOR = 4
-BRAVEST_FLOOR = 5
 BESTED_FLOOR = 25
 """A floor whose built document names a bravest, so ``name_the_bravest_rumor`` fires there."""
 BESTED_SEED = 2
@@ -58,32 +63,16 @@ def _texts(pool: Sequence[Rumor]) -> list[str]:
     return [rumor.text for rumor in _player(pool)]
 
 
-def _reached(depth: int) -> list[Fact]:
-    return [VerbUsed(floor=floor, verb=Verb.PERSUADE, break_state=None) for floor in range(depth + 1)]
-
-
-def _rite(name: str = RITE, skill_id: str = RITE_SKILL) -> RiteGranted:
-    return RiteGranted(skill_id=skill_id, name=name, motif=RITE_MOTIF)
-
-
-def _death(victim: str | None, *killers: str, floor: int = DEATH_FLOOR, persona_id: str = "persona:4:0") -> list[Fact]:
-    return [PersonaKilled(floor=floor, persona_id=persona_id, name=victim, killer=killer) for killer in killers]
-
-
-def _bravest(path: str, *, floor: int = BRAVEST_FLOOR, name: str | None = "Bram") -> BravestBested:
-    return BravestBested(floor=floor, event_id=f"event:{floor}:0", name=name, path=path)
-
-
 def _reached_four_with_a_rite() -> run_record.PreviousRun:
-    return make_previous_run([*_reached(4), _rite()], deepest_floor=4)
+    return make_previous_run([*reached(4), rite()], deepest_floor=4)
 
 
 def _full(floor: int) -> run_record.PreviousRun:
     """Every candidate kind on ``floor``: three deaths, a Rite, the depth and a bested bravest."""
-    facts: list[Fact] = [*_reached(4), _rite()]
+    facts: list[Fact] = [*reached(4), rite()]
     for index, victim in enumerate(("Ash", "Bryn", "Cole")):
-        facts += _death(victim, "Old Tam", floor=floor, persona_id=f"persona:{floor}:{index}")
-    facts.append(_bravest(run_record.PATH_KILL, floor=floor))
+        facts += death(victim, "Old Tam", floor=floor, persona_id=f"persona:{floor}:{index}")
+    facts.append(bravest(run_record.PATH_KILL, floor=floor))
     return make_previous_run(facts, deepest_floor=4)
 
 
@@ -120,7 +109,7 @@ class TestRotationZeroIsUnchanged:
 
     @pytest.mark.parametrize(
         "fact",
-        [VerbUsed(floor=2, verb=Verb.DODGE, break_state=None), _rite(), _bravest(run_record.PATH_KILL)],
+        [VerbUsed(floor=2, verb=Verb.DODGE, break_state=None), rite(), bravest(run_record.PATH_KILL)],
         ids=["floors", "rites", "bravest"],
     )
     def test_has_facts_is_true_for_floors_rites_or_bravest_alone(self, fact: Fact) -> None:
@@ -140,19 +129,19 @@ class TestTheRiteAndTheDepth:
 
     def test_the_depth_takes_the_deeper_of_the_column_and_the_record(self) -> None:
         assert "The last descender got as far as floor 7" in _texts(
-            _mint(0, make_previous_run(_reached(2), deepest_floor=7))
+            _mint(0, make_previous_run(reached(2), deepest_floor=7))
         )
         assert "The last descender got as far as floor 6" in _texts(
-            _mint(0, make_previous_run(_reached(6), deepest_floor=1))
+            _mint(0, make_previous_run(reached(6), deepest_floor=1))
         )
 
     def test_no_record_rumor_contains_an_actor_id(self) -> None:
         previous = make_previous_run(
             [
-                *_reached(4),
-                _rite(),
-                *_death("Mara", "Old Tam", "player", persona_id="persona:r1:4:0"),
-                _bravest("yield", floor=DEATH_FLOOR),
+                *reached(4),
+                rite(),
+                *death("Mara", "Old Tam", "player", persona_id="persona:r1:4:0"),
+                bravest("yield", floor=DEATH_FLOOR),
             ],
             deepest_floor=4,
         )
@@ -191,7 +180,7 @@ class TestTheRiteAndTheDepth:
 
 class TestADeathOnThisFloor:
     def _death_texts(self, *killers: str, victim: str | None = "Mara") -> list[str]:
-        previous = make_previous_run([*_reached(4), *_death(victim, *killers)], deepest_floor=4)
+        previous = make_previous_run([*reached(4), *death(victim, *killers)], deepest_floor=4)
         return [text for text in _texts(_mint(DEATH_FLOOR, previous)) if "died" in text]
 
     def test_a_persona_death_on_this_floor_names_the_victim_and_the_persona_killer(self) -> None:
@@ -222,7 +211,7 @@ class TestADeathOnThisFloor:
         assert self._death_texts("Old Tam", victim=None) == []
 
     def test_a_death_on_another_floor_mints_nothing_here(self) -> None:
-        previous = make_previous_run([*_reached(4), *_death("Mara", "Old Tam", floor=3)], deepest_floor=4)
+        previous = make_previous_run([*reached(4), *death("Mara", "Old Tam", floor=3)], deepest_floor=4)
 
         assert not [text for text in _texts(_mint(DEATH_FLOOR, previous)) if "died" in text]
 
@@ -230,7 +219,7 @@ class TestADeathOnThisFloor:
 class TestTheBravest:
     @pytest.mark.parametrize("path", ["death", "yield", "follow"])
     def test_a_bravest_bested_by_death_yield_or_follow_is_named_on_its_floor(self, path: str) -> None:
-        previous = make_previous_run([_bravest(path)])
+        previous = make_previous_run([bravest(path)])
 
         assert "Bram, the bravest on floor 5, was bested" in _texts(_mint(BRAVEST_FLOOR, previous))
 
@@ -238,13 +227,13 @@ class TestTheBravest:
         assert {"death", "yield", "follow"} == rumors.BESTED_PATHS
 
     def test_a_bravest_entry_with_no_bested_path_mints_nothing(self) -> None:
-        previous = make_previous_run([_bravest("flee")])
+        previous = make_previous_run([bravest("flee")])
 
         assert not [text for text in _texts(_mint(BRAVEST_FLOOR, previous)) if "bravest" in text]
 
     @pytest.mark.parametrize(
         "fact",
-        [_bravest(run_record.PATH_KILL, floor=BRAVEST_FLOOR + 1), _bravest(run_record.PATH_KILL, name=None)],
+        [bravest(run_record.PATH_KILL, floor=BRAVEST_FLOOR + 1), bravest(run_record.PATH_KILL, name=None)],
         ids=["another-floor", "no-name"],
     )
     def test_a_bravest_on_another_floor_or_with_no_name_mints_nothing_here(self, fact: Fact) -> None:
@@ -290,9 +279,9 @@ class TestPoolSize:
         assert [rumor.id for rumor in pool] == [f"rumor:{floor}:{index}" for index in range(len(pool))]
 
     def test_a_third_death_is_dropped_before_the_rite_and_the_depth(self) -> None:
-        facts: list[Fact] = [*_reached(4), _rite()]
+        facts: list[Fact] = [*reached(4), rite()]
         for index, victim in enumerate(("Ash", "Bryn", "Cole")):
-            facts += _death(victim, "enemy", floor=0, persona_id=f"persona:0:{index}")
+            facts += death(victim, "enemy", floor=0, persona_id=f"persona:0:{index}")
 
         texts = _texts(_mint(0, make_previous_run(facts, deepest_floor=4)))
 
@@ -316,7 +305,7 @@ class TestDeterminism:
         )
 
     def test_the_rite_choice_does_not_depend_on_record_dict_order(self) -> None:
-        previous = make_previous_run([_rite(f"Rite {index}", f"skill:{index}") for index in range(8)])
+        previous = make_previous_run([rite(f"Rite {index}", f"skill:{index}") for index in range(8)])
         record = previous.record
         reordered = run_record.PreviousRun(
             run_id=previous.run_id,
@@ -334,7 +323,7 @@ class TestDeterminism:
             assert _mint(floor, reordered) == _mint(floor, previous)
 
     def test_a_different_seed_may_choose_a_different_rite(self) -> None:
-        previous = make_previous_run([_rite(f"Rite {index}", f"skill:{index}") for index in range(8)])
+        previous = make_previous_run([rite(f"Rite {index}", f"skill:{index}") for index in range(8)])
 
         chosen = {
             text for seed in range(SEED, SEED + 20) for text in _texts(_mint(0, previous, seed)) if "named" in text
@@ -366,7 +355,7 @@ class TestTheDocument:
 
     def test_name_the_bravest_rewrites_the_first_floor_rumor_and_leaves_player_rumors(self) -> None:
         pool = rumors.mint_record_rumors(
-            _base(BRAVEST_FLOOR), BRAVEST_FLOOR, SEED, make_previous_run([_bravest("yield")])
+            _base(BRAVEST_FLOOR), BRAVEST_FLOOR, SEED, make_previous_run([bravest("yield")])
         )
 
         rewritten = rumors.name_the_bravest_rumor(pool, BRAVEST_FLOOR, "Hesk")
@@ -378,7 +367,7 @@ class TestTheDocument:
     def test_name_the_bravest_still_rewrites_the_first_floor_rumor_and_leaves_player_rumors(
         self, source: RecordedPersonaSource
     ) -> None:
-        previous = make_previous_run([*_reached(4), _rite(), _bravest("follow", floor=BESTED_FLOOR)], deepest_floor=4)
+        previous = make_previous_run([*reached(4), rite(), bravest("follow", floor=BESTED_FLOOR)], deepest_floor=4)
 
         document = _build_remembered(BESTED_FLOOR, source, previous, seed=BESTED_SEED)
 
@@ -420,3 +409,23 @@ def _without_rumors(document: Floor) -> dict[str, object]:
     for persona in dump["personas"]:
         persona.pop("rumors")
     return dump
+
+
+class TestRecordFactIds:
+    """The ids the lost persona carries (RFC 0019 A2): the pool's first ``about: player`` rumors, in pool order."""
+
+    def test_only_player_rumors_in_pool_order(self) -> None:
+        pool = _mint(12, _full(12))
+        player = [rumor.id for rumor in _player(pool)]
+
+        assert rumors.record_fact_ids(pool, 2) == player[:2]
+        assert set(rumors.record_fact_ids(pool, len(pool))) == set(player)
+
+    def test_a_count_larger_than_available_returns_all(self) -> None:
+        pool = _mint(12, _full(12))
+
+        assert rumors.record_fact_ids(pool, 99) == [rumor.id for rumor in _player(pool)]
+
+    def test_count_zero_and_a_pool_without_player_rumors_return_none(self) -> None:
+        assert rumors.record_fact_ids(_mint(12, _full(12)), 0) == []
+        assert rumors.record_fact_ids(_base(12), 4) == []
