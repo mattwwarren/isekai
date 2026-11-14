@@ -13,6 +13,11 @@ digest here was recaptured by #1045 on the merged tree. ``PRE_1043_BUILD_DIGESTS
 every digest as it stood before #1043 on that same allotment, and the pre-#1043 roster
 put back (``with_pre_1043_hostiles``) must reproduce it: the floor is the old floor minus
 its removed spawns, and nothing else moved.
+
+Recaptured by #1094 (RFC 0019 A1, D-UNLOCK): rotation zero holds no wanderers. Of these
+floors only floor 7 held a persona, so only its two digests moved; the recapture diff
+removed its one persona and her neutral spawn, and its rooms, edges, events, hostiles and
+rumors are byte-equal to the #1045 build.
 """
 
 from __future__ import annotations
@@ -45,7 +50,7 @@ GOLDEN_BUILD_DIGESTS = {
     1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
     4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
     5: "7df64bcbf4d01c210144ffa396308a0fd89df0282add7412b54e0d22a9c0af07",
-    7: "43bf87200398f1edcb8a449dc22e839b40b63b72611e68ceaa7cfde349e7c9d6",
+    7: "150ab5c33224beefaee9a36807b37f485efd77284318506a0da28e350256e75b",
     10: "b8aa72b8730306dba1d23cd7db64b6d9e4659d46bbdd4bee2197f14af4682f70",
     15: "a60db8125d752df6386f1c32e1dafac59aac0d300f3fd230bf6739eb575b43d4",
     22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
@@ -56,8 +61,12 @@ GOLDEN_BUILD_DIGESTS = {
 The allotment moved every rotation-zero document that bears personas: the retired
 per-floor curve placed 2 to 5 personas on each of these floors, and the decade draw
 places 0 or 1. Floors 10 and 30 are boss floors, so #1043's hostile-pack removal moved them too.
-From this recapture on, rotation zero is byte-stable: a later change that moves these
-bytes fails here. The pre-allotment ``b82814f`` digests are in #1045's commit message only.
+The pre-allotment ``b82814f`` digests are in #1045's commit message only.
+
+Recaptured by #1094 (RFC 0019 A1, D-UNLOCK): rotation zero holds no wanderers. Floor 7 was
+the one floor here holding a persona (``persona:7:0``), so it is the one digest that moved:
+the persona and her spawn are gone, and every other byte is the #1045 document. From this
+recapture on, rotation zero is byte-stable: a later change that moves these bytes fails here.
 
 #1039 recaptured floors 5 and 15 (against main ``f17f926a``): the headcount step moved from
 floors 5, 10, 15, ... to 6, 11, 16, ..., so each lost one hostile per chamber. Restoring
@@ -71,7 +80,7 @@ PRE_1043_BUILD_DIGESTS = {
     1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
     4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
     5: "7df64bcbf4d01c210144ffa396308a0fd89df0282add7412b54e0d22a9c0af07",
-    7: "43bf87200398f1edcb8a449dc22e839b40b63b72611e68ceaa7cfde349e7c9d6",
+    7: "150ab5c33224beefaee9a36807b37f485efd77284318506a0da28e350256e75b",
     10: "28203df660e6c23240eea0b9dcac450e0f003ca5b4fcfde2c7d98ba74c72cf1b",
     15: "a60db8125d752df6386f1c32e1dafac59aac0d300f3fd230bf6739eb575b43d4",
     22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
@@ -83,6 +92,9 @@ The pre-#1043 digests from ``b82814f`` are no longer reproducible once #1045 mov
 these are the pre-#1043 roster put back (``with_pre_1043_hostiles``) on the post-#1045 tree.
 #1039 recaptured floors 5, 10, 15 and 30 here: the put-back roster draws its count from
 ``curves.hostiles_per_room``, so it follows the headcount step.
+
+Recaptured by #1094 (RFC 0019 A1, D-UNLOCK): rotation zero holds no wanderers, so floor 7
+lost its one persona and her spawn here too, and nothing else moved.
 """
 
 
