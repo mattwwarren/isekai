@@ -245,7 +245,10 @@ func is_floor_cleansed(floor: int) -> bool:
 	return _cleansed_floors.has(floor)
 
 
-## A new run starts with no floor cleansed (D-CLEANSE). Called where the run
-## ends, alongside `FloorOverlay.end_run`.
+## A new run starts with no floor cleansed (D-CLEANSE) and no spawn dead: the dead
+## are the run's too, or a wanderer killed once would stay dead for every run the
+## arena outlives (RFC 0019 B2). Called where the run ends, alongside
+## `FloorOverlay.end_run`.
 func end_run() -> void:
 	_cleansed_floors.clear()
+	_dead_spawn_ids.clear()
