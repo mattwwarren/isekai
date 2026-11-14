@@ -1,8 +1,9 @@
 """Apply a placement and decay the placed layer (RFC 0017 A3, proposal D-PLACED, not yet in ARCHITECTURE.md).
 
 The math is ``domain/placed.py``'s; this module owns the order, the replay
-claim, the locks, the writes, the three ``placement_*`` log events and the
-``placed_decay`` audit row, so the logging contract lives in one place.
+claim (``ingested_event_service.claim_events``), the locks, the writes, the
+three ``placement_*`` log events and the ``placement`` and ``placed_decay``
+audit rows, so the logging contract lives in one place.
 
 **Identity.** Every log line and audit row here names the body by
 ``body_service.actor_ref(actor)`` under the key ``actor_ref``, never the raw
@@ -26,14 +27,14 @@ from datetime import UTC, datetime
 from enum import StrEnum
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.api.link_replay import replay_key
+from isekai_oracle.api.link_replay import epoch_parts, replay_key
 from isekai_oracle.contract.common import ATTRIBUTES
 from isekai_oracle.contract.link_placed import PlacementPayload
 from isekai_oracle.core.logging import get_logging_context
-from isekai_oracle.db.locking import lock_or_create_rows
 from isekai_oracle.domain.placed import (
     LayerState,
     PlacementRefusal,
@@ -54,6 +55,11 @@ PLACEMENT_REFUSED = "placement_refused"
 """WARNING, once per refused placement; nothing was written."""
 PLACEMENT_REPLAYED = "placement_replayed"
 """INFO, once per resent placement whose replay claim was already taken."""
+
+PLACEMENT_RESOURCE_TYPE = "placement"
+"""The activity-log resource type for one accepted placement."""
+PLACEMENT_REASON = "attribute_placement"
+"""Audit reason for a placement the player spent on an attribute."""
 
 PLACED_DECAY_RESOURCE_TYPE = "placed_decay"
 """The activity-log resource type for one placed attribute a death decayed."""
@@ -81,9 +87,22 @@ class PlacementOutcome:
 
 
 def placement_replay_key(world: str, payload: PlacementPayload, seq: int) -> str:
-    """The frame's own replay key. ``body_ordinal`` is left out, so a resend after a death is still a duplicate."""
+    """The frame's own replay key, with its game-process ``epoch`` when it carries one (R5).
+
+    ``body_ordinal`` is left out, so a resend after a death is still a
+    duplicate. The epoch keeps a restarted game, whose ``seq`` restarts at 1,
+    from aliasing an earlier placement; absent, the key is the one a frame
+    from before the field always had.
+    """
     return replay_key(
-        "placement", world, payload.actor, payload.attribute, payload.points, payload.level_up_ordinal, seq
+        "placement",
+        world,
+        payload.actor,
+        payload.attribute,
+        payload.points,
+        payload.level_up_ordinal,
+        seq,
+        *epoch_parts(payload.epoch),
     )
 
 
@@ -106,6 +125,38 @@ def _refuse(
     return PlacementOutcome(PlacementStatus.REFUSED, reason)
 
 
+async def _lock_layer(
+    session: AsyncSession, actor: str, body_ordinal: int
+) -> dict[tuple[object, ...], PlacedAttribute]:
+    """Create-if-absent and lock one body's six rows (rank 2a) in two statements, keyed ``(actor, ordinal, attr)``.
+
+    The rank-2a order is ``attribute`` ascending within one ``(actor,
+    body_ordinal)``. The insert writes ``sorted(ATTRIBUTES)`` because
+    ``ATTRIBUTES`` is not alphabetical and Postgres applies ``VALUES`` in the
+    order given, so the insert and the lock take the rows in the same order.
+    One bulk insert and one locking select replace the insert-and-select pair
+    per key that ``db.locking.lock_or_create_rows`` issues (twelve statements).
+    """
+    await session.execute(
+        pg_insert(PlacedAttribute)
+        .values(
+            [
+                {"actor": actor, "body_ordinal": body_ordinal, "attribute": attribute}
+                for attribute in sorted(ATTRIBUTES)
+            ]
+        )
+        .on_conflict_do_nothing(index_elements=list(KEY_FIELDS))
+    )
+    result = await session.execute(
+        select(PlacedAttribute)
+        .where(col(PlacedAttribute.actor) == actor, col(PlacedAttribute.body_ordinal) == body_ordinal)
+        .order_by(col(PlacedAttribute.attribute))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {(row.actor, row.body_ordinal, row.attribute): row for row in result.scalars().all()}
+
+
 def _layer(rows: dict[tuple[object, ...], PlacedAttribute]) -> dict[str, LayerState]:
     return {
         row.attribute: LayerState(points=row.points, life_spent=row.life_spent, life_ordinal=row.life_ordinal)
@@ -122,14 +173,15 @@ async def apply_placement(
     2. The body is read with ``current_body`` before anything is pending (its
        lazy insert may commit), then the frame's replay key is claimed; a lost
        claim rolls back and is ``placement_replayed``.
-    3. The six rows are locked or created (rank 2a), then the open body is
+    3. The six rows are created if absent and locked by ``_lock_layer`` (rank 2a), then the open body is
        re-read under ``FOR SHARE`` (rank 9). A different ordinal (a death
        ended the body in between) rolls back the claim and the rows together
        and is refused ``body_moved``: a refusal, not a re-run, because a moved
        body means a death and unspent points die with the life (R2).
     4. ``refusal_for`` judges the six rows; a refusal rolls back the same way.
-    5. Accepted: the target row gains the points, the commit releases both
-       locks, and ``placement_applied`` is logged.
+    5. Accepted: the target row gains the points and one ``placement`` audit
+       row is added; the one commit writes both and releases both locks, and
+       ``placement_applied`` is logged.
     """
     if not body_service.has_body(payload.actor):
         return _refuse(payload, None, PlacementRefusal.NOT_A_PLAYER)
@@ -141,12 +193,7 @@ async def apply_placement(
         LOGGER.info(PLACEMENT_REPLAYED, extra={**_frame_fields(payload, state.ordinal), "replay_key": key})
         return PlacementOutcome(PlacementStatus.REPLAYED)
 
-    rows = await lock_or_create_rows(
-        session,
-        PlacedAttribute,
-        KEY_FIELDS,
-        [{"actor": payload.actor, "body_ordinal": state.ordinal, "attribute": attribute} for attribute in ATTRIBUTES],
-    )
+    rows = await _lock_layer(session, payload.actor, state.ordinal)
     open_ordinal = await body_service.lock_open_body(session, payload.actor)
     if open_ordinal != state.ordinal:
         await session.rollback()
@@ -159,17 +206,39 @@ async def apply_placement(
         return _refuse(payload, state.ordinal, refusal)
 
     row = rows[(payload.actor, state.ordinal, payload.attribute)]
+    before = row.points
     row.points += payload.points
     row.life_spent += payload.points
     row.life_ordinal = max(row.life_ordinal, payload.level_up_ordinal)
     placed_now = row.points
     unspent_after = unspent_points(_layer(rows), payload.level_up_ordinal)
+    session.add(_placement_audit(payload, state.ordinal, before, placed_now, key))
     await session.commit()
     LOGGER.info(
         PLACEMENT_APPLIED,
         extra={**_frame_fields(payload, state.ordinal), "placed_now": placed_now, "unspent_after": unspent_after},
     )
     return PlacementOutcome(PlacementStatus.APPLIED)
+
+
+def _placement_audit(payload: PlacementPayload, body_ordinal: int, before: int, after: int, key: str) -> ActivityLog:
+    """The append-only audit row of one accepted placement, written in its own transaction (comment R6)."""
+    return ActivityLog(
+        action=ActivityAction.UPDATE,
+        resource_type=PLACEMENT_RESOURCE_TYPE,
+        details={
+            "actor_ref": body_service.actor_ref(payload.actor),
+            "attribute": payload.attribute,
+            "points": payload.points,
+            "level_up_ordinal": payload.level_up_ordinal,
+            "body_ordinal": body_ordinal,
+            "before": {"points": before},
+            "after": {"points": after},
+            "replay_key": key,
+            "timestamp": datetime.now(UTC).isoformat(),
+            "reason": PLACEMENT_REASON,
+        },
+    )
 
 
 async def decay_layer(
