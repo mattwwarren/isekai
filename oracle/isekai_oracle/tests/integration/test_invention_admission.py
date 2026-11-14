@@ -56,12 +56,12 @@ from isekai_oracle.tests.helpers.invention import (
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.support.credit import _fire
+from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
 from isekai_oracle.tests.integration.support.invention import (
     npc,
     park_invention,
     patch_accepting_balance,
     shed_rows,
-    track_motif,
 )
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
@@ -147,7 +147,7 @@ class TestOfferAheadOfBackground:
             await _wait_until(lambda: semaphore.waiting == 4)
             clock.advance(11.0)
 
-            await track_motif(session, player, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, player, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(session, actor=player, level=4, offer_id="offer:ahead", prefetch=False)
             await _wait_until(lambda: semaphore.waiting == 5)
             assert gate.depth == 6

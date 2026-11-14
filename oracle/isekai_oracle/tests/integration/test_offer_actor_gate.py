@@ -36,7 +36,8 @@ from isekai_oracle.tests.helpers.invention_actors import (
     OTHER_ENEMY_ACTOR,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
-from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, track_motif
+from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
+from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 
 pytestmark = pytest.mark.usefixtures("configured_engine")
 
@@ -87,7 +88,7 @@ class TestAPlayerAsksForAnOffer:
     async def test_a_player_gets_candidates_invented_and_nothing_is_gated(
         self, session: AsyncSession, model: StubClient, enqueued: list[MotifCrossing], actor: str
     ) -> None:
-        await track_motif(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
 
         with capture_logs(invention_gate.LOGGER, logging.INFO) as records:
             await _request(session, actor)
@@ -107,7 +108,7 @@ class TestAnyOtherBodyIsRefused:
     async def test_it_is_answered_exhausted_with_nothing_enqueued_collected_or_called(
         self, session: AsyncSession, model: StubClient, enqueued: list[MotifCrossing], kind: str, actor: str
     ) -> None:
-        await track_motif(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
 
         with (
             capture_logs(invention_gate.LOGGER, logging.INFO) as gate_records,
@@ -177,7 +178,7 @@ class TestARefusedBodyCannotReuseALivePlayersOffer:
     async def test_the_players_offer_survives_and_the_refusal_is_skipped_and_logged(
         self, session: AsyncSession, model: StubClient, enqueued: list[MotifCrossing], kind: str, actor: str
     ) -> None:
-        await track_motif(session, self.PLAYER, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, self.PLAYER, DODGE_THEN_STRIKE, score=9.0)
         await _request(session, self.PLAYER)
         await _settle()
         await offer_service.drain_offers()
@@ -210,7 +211,7 @@ class TestARefusedBodyCannotReuseALivePlayersOffer:
     async def test_a_refused_senders_own_different_id_is_still_stored_exhausted(
         self, session: AsyncSession, model: StubClient
     ) -> None:
-        await track_motif(session, self.PLAYER, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, self.PLAYER, DODGE_THEN_STRIKE, score=9.0)
         await _request(session, self.PLAYER)
         await _settle()
         await offer_service.drain_offers()

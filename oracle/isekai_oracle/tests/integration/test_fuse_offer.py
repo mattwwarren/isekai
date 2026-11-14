@@ -16,14 +16,13 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.api.link_capabilities import GameCapabilities
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
-from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.mined_motif import MinedMotifStatus
 from isekai_oracle.services import link_service, offer_service, skill_pair_service
@@ -31,12 +30,16 @@ from isekai_oracle.tests.helpers.invention import (
     DODGE_THEN_STRIKE,
     WORLD_FLAVOR,
     StubClient,
-    make_crossing,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 from isekai_oracle.tests.integration.support.link_frames import LinkLogs, withheld
-from isekai_oracle.tests.integration.support.offers import _request, _seed_candidate
+from isekai_oracle.tests.integration.support.offers import (
+    _offer_statuses,
+    _request,
+    _seed_candidate,
+    _unfinished_job,
+)
 from isekai_oracle.tests.integration.support.skills import (
     PAIR_EPOCH,
     GrantSkillFactory,
@@ -80,27 +83,6 @@ async def _pair(
     )
     await seed_pair_count(session, actor, elder_id, younger_id, FUSE_PAIR_COUNT)
     return elder_id, younger_id
-
-
-async def _unfinished_job(session: AsyncSession, actor: str, parent: str, second: str | None) -> None:
-    crossing = make_crossing(actor=actor)
-    session.add(
-        InventionJob(
-            actor=actor,
-            motif_id=crossing.motif_id,
-            crossing_json=invention_service.crossing_to_json(crossing),
-            status=JobStatus.RUNNING,
-            parent_skill_id=parent,
-            second_parent_skill_id=second,
-        )
-    )
-    await session.commit()
-
-
-async def _offer_statuses(session: AsyncSession, offer_id: str) -> list[JobStatus]:
-    session.expire_all()
-    result = await session.execute(select(col(InventionJob.status)).where(col(InventionJob.offer_id) == offer_id))
-    return list(result.scalars().all())
 
 
 @pytest.mark.usefixtures("no_model")

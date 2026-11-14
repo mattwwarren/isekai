@@ -51,7 +51,6 @@ from isekai_oracle.invention.offer_progress import QUEUED, THINKING, VALIDATING,
 from isekai_oracle.models.backfill_job import BackfillJob
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
-from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.models.run import Run, RunReason, RunTransition
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.taunt_job import TauntJob
@@ -86,6 +85,7 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_list, logged_number, logged_text
 from isekai_oracle.tests.integration.support.bodies import BESTED, body_rows, seed_body
 from isekai_oracle.tests.integration.support.credit import _fire, _seed_vitals, _vital
+from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
 from isekai_oracle.tests.integration.support.floors import (
     BRAVEST_ACTOR,
     BRAVEST_EVENT_ID,
@@ -1903,20 +1903,17 @@ class TestOfferFrames:
     ) -> dict[str, Any]:
         """Request an offer on an accepted ``socket``, its candidate served by ``client``, and leave it in flight.
 
-        The real collection path, one candidate (``actor`` is tracked on one
+        The real collection path, one candidate (``actor`` is banked on one
         motif, so ``actor`` must be fresh). Sends ``offer_request`` (seq 1) and a
         barrier ``event`` (seq 2) and returns the barrier's ``ack``: the handler
         is serial, so it proves ``request_offer`` returned and the collection
-        exists. Nothing is drained. The tracker row is committed in a session of
+        exists. Nothing is drained. The bank row is committed in a session of
         its own, so the caller's session is not a parameter.
         """
         patch_accepting_balance(monkeypatch)
         monkeypatch.setattr(service, "default_model_client", lambda *_a, **_kw: client)
         async with db_session.async_session_maker() as session:
-            session.add(
-                MotifTrackerState(actor=actor, motif_id=DODGE_THEN_STRIKE, score=9.0, last_hit_t=1, crossed=False)
-            )
-            await session.commit()
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
 
         await socket.send(TestOfferFrames._request_frame(1, actor, offer_id))
         assert (await socket.receive_json())["type"] == "ack"

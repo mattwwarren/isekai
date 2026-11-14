@@ -62,8 +62,8 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named, logged_text
 from isekai_oracle.tests.helpers.mining import mining_events
 from isekai_oracle.tests.helpers.motifs import frequency_document
-from isekai_oracle.tests.integration.support.invention import track_motif as _track
-from isekai_oracle.tests.integration.support.offers import _delivered, _offered_fields, _seed_candidate
+from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
+from isekai_oracle.tests.integration.support.offers import _delivered, _offer_rows, _offered_fields, _seed_candidate
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, MinedMotifRowFactory
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
@@ -120,14 +120,6 @@ async def _credit(session: AsyncSession, actor: str, verb: Verb, use_count: floa
     await session.commit()
 
 
-async def _jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
-    session.expire_all()
-    result = await session.execute(
-        select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
-    )
-    return list(result.scalars().all())
-
-
 async def _offer_two(
     session: AsyncSession, actor: str, offer_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> list[InventionJob]:
@@ -144,11 +136,11 @@ async def _offer_two(
             valid_response(id=f"skill:{offer_id}:b"),
         ),
     )
-    await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
-    await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+    await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+    await seed_bank_row(session, actor, PARRY_THEN_STRIKE, score=7.0)
     await offer_service.request_offer(session, actor=actor, level=4, offer_id=offer_id, prefetch=False)
     await _settle()
-    jobs = await _jobs(session, offer_id)
+    jobs = await _offer_rows(session, offer_id)
     assert all(job.status == JobStatus.OFFERED for job in jobs)
     return jobs
 
@@ -160,7 +152,7 @@ async def _await_statuses(session: AsyncSession, offer_id: str, expected: list[J
     only rows to watch, the same shape ``offer_service._collect`` uses.
     """
     for _ in range(1000):
-        seen = [job.status for job in await _jobs(session, offer_id)]
+        seen = [job.status for job in await _offer_rows(session, offer_id)]
         if seen == expected:
             return
         await asyncio.sleep(0.01)
@@ -170,22 +162,75 @@ async def _await_statuses(session: AsyncSession, offer_id: str, expected: list[J
 
 class TestCandidateSelection:
     @pytest.mark.asyncio
-    async def test_it_takes_the_top_scored_motifs_crossed_or_not(
+    async def test_it_takes_the_top_scored_banked_motifs(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0, crossed=True)
-        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
-        await _track(session, actor, CROWD_INTIMIDATE, 5.0)
-        await _track(session, actor, SNEAK_OBSERVE, 1.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+        await seed_bank_row(session, actor, PARRY_THEN_STRIKE, score=7.0)
+        await seed_bank_row(session, actor, CROWD_INTIMIDATE, score=5.0)
+        await seed_bank_row(session, actor, SNEAK_OBSERVE, score=1.0)
 
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:top", prefetch=False)
         await _settle()
 
-        jobs = await _jobs(session, "offer:top")
+        jobs = await _offer_rows(session, "offer:top")
         assert sorted(job.motif_id for job in jobs) == sorted([CROWD_INTIMIDATE, DODGE_THEN_STRIKE, PARRY_THEN_STRIKE])
         assert all(job.actor == actor for job in jobs)
+
+    @pytest.mark.asyncio
+    async def test_the_highest_scored_bank_row_per_motif_wins(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Three rows on one motif rank it once, at its best score, so it cannot crowd out the rest."""
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=2.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=3.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=4.0)
+        await seed_bank_row(session, actor, PARRY_THEN_STRIKE, score=3.5)
+        await seed_bank_row(session, actor, CROWD_INTIMIDATE, score=1.0)
+        await seed_bank_row(session, actor, SNEAK_OBSERVE, score=0.5)
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:best", prefetch=False)
+        await _settle()
+
+        jobs = await _offer_rows(session, "offer:best")
+        assert sorted(job.motif_id for job in jobs) == sorted([CROWD_INTIMIDATE, DODGE_THEN_STRIKE, PARRY_THEN_STRIKE])
+        by_motif = {job.motif_id: job for job in jobs}
+        assert by_motif[DODGE_THEN_STRIKE].crossing_json is not None
+        assert by_motif[DODGE_THEN_STRIKE].crossing_json["score"] == 4.0
+
+    @pytest.mark.asyncio
+    async def test_the_bank_tier_score_and_events_flow_into_the_candidate_crossing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=8.5, difficulty_tier=3, event_ids=["e-7", "e-8"])
+
+        await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:flow", prefetch=False)
+        await _settle()
+
+        (row,) = await _offer_rows(session, "offer:flow")
+        assert row.crossing_json is not None
+        assert row.crossing_json["difficulty_tier"] == 3
+        assert row.crossing_json["score"] == 8.5
+        assert row.crossing_json["event_ids"] == ["e-7", "e-8"]
+
+    @pytest.mark.asyncio
+    async def test_an_empty_bank_falls_back_to_the_most_credited_verb(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        _serve(monkeypatch, StubClient(valid_response()))
+        await _credit(session, actor, Verb.DODGE, 12.0)
+
+        await offer_service.request_offer(session, actor=actor, level=2, offer_id="offer:emptybank", prefetch=False)
+        await _settle()
+
+        assert [job.motif_id for job in await _offer_rows(session, "offer:emptybank")] == [DODGE_BURST]
 
     @pytest.mark.asyncio
     async def test_it_never_exceeds_the_candidate_cap(
@@ -194,12 +239,12 @@ class TestCandidateSelection:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
         for index, motif_id in enumerate([DODGE_THEN_STRIKE, PARRY_THEN_STRIKE, CROWD_INTIMIDATE, SNEAK_OBSERVE]):
-            await _track(session, actor, motif_id, float(index + 1))
+            await seed_bank_row(session, actor, motif_id, score=float(index + 1))
 
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:cap", prefetch=False)
         await _settle()
 
-        assert len(await _jobs(session, "offer:cap")) == offer_service.TOP_K_MOTIFS
+        assert len(await _offer_rows(session, "offer:cap")) == offer_service.TOP_K_MOTIFS
 
     @pytest.mark.asyncio
     async def test_with_no_motif_hits_it_falls_back_to_the_most_credited_verb(
@@ -213,7 +258,7 @@ class TestCandidateSelection:
         await offer_service.request_offer(session, actor=actor, level=2, offer_id="offer:verb", prefetch=False)
         await _settle()
 
-        assert [job.motif_id for job in await _jobs(session, "offer:verb")] == [DODGE_BURST]
+        assert [job.motif_id for job in await _offer_rows(session, "offer:verb")] == [DODGE_BURST]
 
     @pytest.mark.asyncio
     async def test_a_motif_hit_beats_the_verb_fallback_outright(
@@ -222,13 +267,13 @@ class TestCandidateSelection:
         """The fallback runs only when nothing eligible remains, never as a per-slot top-up."""
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
-        await _track(session, actor, SNEAK_OBSERVE, 0.5)
+        await seed_bank_row(session, actor, SNEAK_OBSERVE, score=0.5)
         await _credit(session, actor, Verb.DODGE, 99.0)
 
         await offer_service.request_offer(session, actor=actor, level=2, offer_id="offer:mix", prefetch=False)
         await _settle()
 
-        assert [job.motif_id for job in await _jobs(session, "offer:mix")] == [SNEAK_OBSERVE]
+        assert [job.motif_id for job in await _offer_rows(session, "offer:mix")] == [SNEAK_OBSERVE]
 
     @pytest.mark.asyncio
     async def test_an_actor_with_no_history_at_all_is_offered_nothing(
@@ -241,7 +286,7 @@ class TestCandidateSelection:
             await offer_service.request_offer(session, actor=actor, level=1, offer_id="offer:none", prefetch=False)
             await _settle()
 
-        assert await _jobs(session, "offer:none") == []
+        assert await _offer_rows(session, "offer:none") == []
         delivered = _delivered(actor)
         assert [(ready.offer_id, ready.candidates, ready.exhausted) for ready in delivered] == [
             ("offer:none", (), True)
@@ -259,15 +304,15 @@ class TestCandidateSelection:
     ) -> None:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
-        await _track(session, actor, DODGE_BURST, 8.0)
-        await _track(session, actor, DODGE_LOW_HP, 7.0)
-        await _track(session, actor, CROWD_INTIMIDATE, 1.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+        await seed_bank_row(session, actor, DODGE_BURST, score=8.0)
+        await seed_bank_row(session, actor, DODGE_LOW_HP, score=7.0)
+        await seed_bank_row(session, actor, CROWD_INTIMIDATE, score=1.0)
 
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:span", prefetch=False)
         await _settle()
 
-        jobs = await _jobs(session, "offer:span")
+        jobs = await _offer_rows(session, "offer:span")
         assert {job.motif_id for job in jobs} == {DODGE_THEN_STRIKE, CROWD_INTIMIDATE, DODGE_BURST}
 
     @pytest.mark.asyncio
@@ -281,13 +326,13 @@ class TestCandidateSelection:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
         await grant_skill(actor, motif_id=DODGE_THEN_STRIKE)
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
-        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+        await seed_bank_row(session, actor, PARRY_THEN_STRIKE, score=7.0)
 
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:held", prefetch=False)
         await _settle()
 
-        assert [job.motif_id for job in await _jobs(session, "offer:held")] == [PARRY_THEN_STRIKE]
+        assert [job.motif_id for job in await _offer_rows(session, "offer:held")] == [PARRY_THEN_STRIKE]
 
     @pytest.mark.asyncio
     async def test_it_takes_the_held_motifs_from_the_shared_skill_service_read(
@@ -302,13 +347,13 @@ class TestCandidateSelection:
             return {DODGE_THEN_STRIKE}
 
         monkeypatch.setattr(skill_service, "held_motif_ids", held_motif_ids)
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
-        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+        await seed_bank_row(session, actor, PARRY_THEN_STRIKE, score=7.0)
 
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:shared", prefetch=False)
         await _settle()
 
-        assert [job.motif_id for job in await _jobs(session, "offer:shared")] == [PARRY_THEN_STRIKE]
+        assert [job.motif_id for job in await _offer_rows(session, "offer:shared")] == [PARRY_THEN_STRIKE]
         assert asked == [actor]
 
     @pytest.mark.asyncio
@@ -322,13 +367,13 @@ class TestCandidateSelection:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
         await grant_skill(actor, motif_id=DODGE_THEN_STRIKE)
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
         await _credit(session, actor, Verb.DODGE, 12.0)
 
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:allheld", prefetch=False)
         await _settle()
 
-        assert [job.motif_id for job in await _jobs(session, "offer:allheld")] == [DODGE_BURST]
+        assert [job.motif_id for job in await _offer_rows(session, "offer:allheld")] == [DODGE_BURST]
 
     @pytest.mark.asyncio
     async def test_the_fallback_skips_a_granted_verb_motif(
@@ -346,7 +391,7 @@ class TestCandidateSelection:
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:fbheld", prefetch=False)
         await _settle()
 
-        assert await _jobs(session, "offer:fbheld") == []
+        assert await _offer_rows(session, "offer:fbheld") == []
 
     @pytest.mark.asyncio
     async def test_an_active_mined_motif_is_selected_by_its_own_verb(
@@ -360,13 +405,13 @@ class TestCandidateSelection:
         _serve(monkeypatch, StubClient(valid_response()))
         document = frequency_document(motif_id=MINED_STRIKE_STREAK, threshold=5, verb="strike", count=2)
         await mined_motif_row(actor, document)
-        await _track(session, actor, MINED_STRIKE_STREAK, 9.0)
-        await _track(session, actor, DODGE_THEN_STRIKE, 5.0)
+        await seed_bank_row(session, actor, MINED_STRIKE_STREAK, score=9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=5.0)
 
         await offer_service.request_offer(session, actor=actor, level=3, offer_id="offer:mined", prefetch=False)
         await _settle()
 
-        assert {job.motif_id for job in await _jobs(session, "offer:mined")} == {
+        assert {job.motif_id for job in await _offer_rows(session, "offer:mined")} == {
             DODGE_THEN_STRIKE,
             MINED_STRIKE_STREAK,
         }
@@ -379,8 +424,8 @@ class TestDelivery:
     ) -> None:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
-        await _track(session, actor, PARRY_THEN_STRIKE, 7.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+        await seed_bank_row(session, actor, PARRY_THEN_STRIKE, score=7.0)
 
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:two", prefetch=False)
         await _settle()
@@ -409,7 +454,7 @@ class TestDelivery:
         (ready,) = _delivered(actor)
         assert len(ready.candidates) == 1
         assert ready.exhausted is False
-        assert (await _jobs(session, "offer:slow"))[1].status == JobStatus.RUNNING
+        assert (await _offer_rows(session, "offer:slow"))[1].status == JobStatus.RUNNING
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("impatient")
@@ -438,17 +483,17 @@ class TestDelivery:
         """Re-requesting is safe to repeat: it re-collects the same rows, it does not re-invent."""
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
 
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:again", prefetch=True)
         await _settle()
-        first = await _jobs(session, "offer:again")
+        first = await _offer_rows(session, "offer:again")
         _delivered(actor)
 
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:again", prefetch=False)
         await _settle()
 
-        assert [job.id for job in await _jobs(session, "offer:again")] == [job.id for job in first]
+        assert [job.id for job in await _offer_rows(session, "offer:again")] == [job.id for job in first]
         assert len(_delivered(actor)) == 1
 
 
@@ -464,7 +509,7 @@ class TestChoice:
             session, offer_id="offer:pick", skill_id=chosen.skill_id, declined=False
         )
 
-        by_id = {job.id: job for job in await _jobs(session, "offer:pick")}
+        by_id = {job.id: job for job in await _offer_rows(session, "offer:pick")}
         assert by_id[chosen.id].status == JobStatus.GRANTED
         assert by_id[other.id].status == JobStatus.DECLINED
         assert await _skill_count(session, actor) == 1
@@ -478,7 +523,7 @@ class TestChoice:
 
         await offer_service.resolve_offer_choice(session, offer_id="offer:pass", skill_id=None, declined=True)
 
-        assert all(job.status == JobStatus.DECLINED for job in await _jobs(session, "offer:pass"))
+        assert all(job.status == JobStatus.DECLINED for job in await _offer_rows(session, "offer:pass"))
         assert await _skill_count(session, actor) == 0
 
     @pytest.mark.asyncio
@@ -498,7 +543,7 @@ class TestChoice:
         assert logged_text(unknown, "offer_id") == "offer:ghost"
         assert logged_text(unknown, "skill_id") == "skill:never-offered"
         assert logged_text(unknown, "actor") == actor
-        assert all(job.status == JobStatus.OFFERED for job in await _jobs(session, "offer:ghost"))
+        assert all(job.status == JobStatus.OFFERED for job in await _offer_rows(session, "offer:ghost"))
         assert await _skill_count(session, actor) == 0
 
     @pytest.mark.asyncio
@@ -534,7 +579,7 @@ class TestChoice:
         await _settle()
 
         assert _delivered(actor) == []
-        by_id = {job.id: job for job in await _jobs(session, "offer:closed")}
+        by_id = {job.id: job for job in await _offer_rows(session, "offer:closed")}
         assert by_id[chosen.id].status == JobStatus.GRANTED
         assert by_id[other.id].status == JobStatus.DECLINED
 
@@ -563,7 +608,7 @@ class TestChoice:
 
         await asyncio.gather(choose(chosen.skill_id), choose(other.skill_id))
 
-        by_id = {job.id: job for job in await _jobs(session, "offer:race")}
+        by_id = {job.id: job for job in await _offer_rows(session, "offer:race")}
         assert {by_id[chosen.id].status, by_id[other.id].status} == {JobStatus.GRANTED, JobStatus.DECLINED}
         assert await _skill_count(session, actor) == 1
 
@@ -600,7 +645,7 @@ class TestChoice:
         assert resolved.__dict__["skill_id"] is None
         assert await _skill_count(session, actor) == 0
 
-        by_id = {job.id: job for job in await _jobs(session, "offer:lost")}
+        by_id = {job.id: job for job in await _offer_rows(session, "offer:lost")}
         assert by_id[chosen.id].status == JobStatus.DECLINED
         assert by_id[other.id].status == JobStatus.DECLINED
 
@@ -759,20 +804,20 @@ class TestStragglerAfterTheDecline:
     ) -> None:
         actor = actor_factory()
         client = _serve(monkeypatch, GatedClient(valid_response()))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:straggle", prefetch=False)
         # Inside its model call, not merely ``running``: a candidate declined
         # before it reaches the model skips the call (``_work``'s re-check).
         await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
 
         await offer_service.resolve_offer_choice(session, offer_id="offer:straggle", skill_id=None, declined=True)
-        assert [job.status for job in await _jobs(session, "offer:straggle")] == [JobStatus.DECLINED]
+        assert [job.status for job in await _offer_rows(session, "offer:straggle")] == [JobStatus.DECLINED]
 
         client.release()
         await _settle()
         _delivered(actor)
 
-        (straggler,) = await _jobs(session, "offer:straggle")
+        (straggler,) = await _offer_rows(session, "offer:straggle")
         assert straggler.status == JobStatus.DECLINED
         assert await _skill_count(session, actor) == 0
 
@@ -790,7 +835,7 @@ class TestStragglerAfterTheDecline:
         """The straggler must not re-open a menu the player already dismissed."""
         actor = actor_factory()
         client = _serve(monkeypatch, GatedClient(valid_response()))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:reopen", prefetch=False)
         await asyncio.wait_for(client.entered.wait(), timeout=GATE_TIMEOUT_S)
         await offer_service.resolve_offer_choice(session, offer_id="offer:reopen", skill_id=None, declined=True)
@@ -802,7 +847,7 @@ class TestStragglerAfterTheDecline:
         await _settle()
 
         assert _delivered(actor) == []
-        assert [job.status for job in await _jobs(session, "offer:reopen")] == [JobStatus.DECLINED]
+        assert [job.status for job in await _offer_rows(session, "offer:reopen")] == [JobStatus.DECLINED]
 
 
 def _field(record: logging.LogRecord, name: str) -> object:
@@ -878,7 +923,10 @@ class TestCollectionCap:
         assert ready.exhausted is False
         assert len(ready.candidates) == 2
         assert elapsed < 1.5
-        assert [job.status for job in await _jobs(session, "offer:early")] == [JobStatus.OFFERED, JobStatus.OFFERED]
+        assert [job.status for job in await _offer_rows(session, "offer:early")] == [
+            JobStatus.OFFERED,
+            JobStatus.OFFERED,
+        ]
 
     @pytest.mark.asyncio
     async def test_a_300s_window_waits_past_the_old_55s_cap(
@@ -923,7 +971,7 @@ class TestCollectionCap:
 
         (ready,) = _delivered(actor)
         assert ready.exhausted is True
-        assert [job.status for job in await _jobs(session, "offer:wide-lapse")] == [
+        assert [job.status for job in await _offer_rows(session, "offer:wide-lapse")] == [
             JobStatus.DECLINED,
             JobStatus.DECLINED,
         ]
@@ -948,7 +996,7 @@ class TestCollectionCap:
 
         (ready,) = _delivered(actor)
         assert ready.exhausted is True
-        assert [job.status for job in await _jobs(session, "offer:default-window")] == [
+        assert [job.status for job in await _offer_rows(session, "offer:default-window")] == [
             JobStatus.DECLINED,
             JobStatus.DECLINED,
         ]
@@ -972,7 +1020,10 @@ class TestLateCandidate:
         (ready,) = _delivered(actor)
         assert ready.exhausted is True
         assert ready.candidates == ()
-        assert [job.status for job in await _jobs(session, "offer:late")] == [JobStatus.DECLINED, JobStatus.DECLINED]
+        assert [job.status for job in await _offer_rows(session, "offer:late")] == [
+            JobStatus.DECLINED,
+            JobStatus.DECLINED,
+        ]
 
         # The game released the id on ``exhausted``; a replay has nothing to deliver.
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:late", prefetch=False)
@@ -995,7 +1046,7 @@ class TestLateCandidate:
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 30.0)
         monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
         monkeypatch.setattr(offer_service, "time", SimpleNamespace(monotonic=clock))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
 
         with capture_logs(invention_service.LOGGER, logging.INFO) as records:
             try:
@@ -1011,7 +1062,7 @@ class TestLateCandidate:
             finally:
                 await _release_all([client])
 
-        (straggler,) = await _jobs(session, "offer:straggler")
+        (straggler,) = await _offer_rows(session, "offer:straggler")
         assert straggler.status == JobStatus.DECLINED
         assert straggler.response_json is not None
         assert straggler.skill_id is not None
@@ -1034,7 +1085,7 @@ class TestLateCandidate:
         with capture_logs(invention_service.LOGGER, logging.INFO) as records:
             try:
                 await park_two_slots(session, mining, actor_factory)
-                await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+                await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
                 await offer_service.request_offer(
                     session, actor=actor, level=4, offer_id="offer:parked", prefetch=False
                 )
@@ -1048,7 +1099,7 @@ class TestLateCandidate:
             finally:
                 await _release_all([*mining, offer_client])
 
-        (row,) = await _jobs(session, "offer:parked")
+        (row,) = await _offer_rows(session, "offer:parked")
         assert offer_client.calls == 0
         assert row.status == JobStatus.DECLINED
         assert row.response_json is None
@@ -1077,7 +1128,7 @@ class TestLateCandidate:
         await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:partial", prefetch=False)
         await offer_service.drain_offers()
 
-        offered, running = await _jobs(session, "offer:partial")
+        offered, running = await _offer_rows(session, "offer:partial")
         assert running.status == JobStatus.RUNNING
         # Before the choice: the choice's own loser-decline demotes through the same spy.
         assert demoted == [[running.id]]
@@ -1094,7 +1145,7 @@ class TestLateCandidate:
             )
 
         assert await _skill_count(session, actor) == 1
-        by_id = {job.id: job.status for job in await _jobs(session, "offer:partial")}
+        by_id = {job.id: job.status for job in await _offer_rows(session, "offer:partial")}
         assert by_id == {offered.id: JobStatus.GRANTED, running.id: JobStatus.DECLINED}
         assert "offer_grant_lost" not in logged_events(offer_records)
         assert "offer_candidate_unusable" not in logged_events(invention_records)
@@ -1107,7 +1158,7 @@ class TestLateCandidate:
         actor = actor_factory()
         await _seed_candidate(session, actor, "offer:broken", DODGE_THEN_STRIKE, JobStatus.RUNNING)
         await _seed_candidate(session, actor, "offer:broken", PARRY_THEN_STRIKE, JobStatus.RUNNING)
-        seeded = [str(job.id) for job in await _jobs(session, "offer:broken")]
+        seeded = [str(job.id) for job in await _offer_rows(session, "offer:broken")]
 
         async def broken_retire(_session: AsyncSession, _job_ids: Sequence[UUID]) -> int:
             message = "retire failed"
@@ -1274,7 +1325,7 @@ class TestOfferPriority:
             await park_two_slots(session, mining, actor_factory)
             await mining_service.enqueue(session, actor_factory(), MINING_WORLD, mining_events())
             await _wait_until(lambda: semaphore.waiting == 1)
-            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:first", prefetch=False)
             await _wait_until(lambda: semaphore.waiting == 2)
 
@@ -1310,7 +1361,7 @@ class TestOfferPriority:
             await mining_service.enqueue(session, actor_factory(), MINING_WORLD, mining_events())
             await _wait_until(lambda: semaphore.waiting == 1)
             _serve(monkeypatch, offer_a)
-            await _track(session, first, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, first, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(session, actor=first, level=4, offer_id="offer:a", prefetch=False)
             await _wait_until(lambda: semaphore.waiting == 2)
 
@@ -1321,7 +1372,7 @@ class TestOfferPriority:
 
             # A fresh offer B, stamped at 11, against a mining job that has waited 11.
             _serve(monkeypatch, offer_b)
-            await _track(session, second, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, second, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(session, actor=second, level=4, offer_id="offer:b", prefetch=False)
             await _wait_until(lambda: semaphore.waiting == 2)
 
@@ -1346,7 +1397,7 @@ class TestOfferPriority:
 
         try:
             await park_two_slots(session, mining, actor_factory)
-            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(session, actor=actor, level=4, offer_id="offer:retired", prefetch=False)
             await _await_statuses(session, "offer:retired", [JobStatus.RUNNING])
             await _wait_until(lambda: semaphore.waiting == 1)
@@ -1365,7 +1416,7 @@ class TestOfferPriority:
         finally:
             await _release_all([*mining, offer_client])
 
-        (row,) = await _jobs(session, "offer:retired")
+        (row,) = await _offer_rows(session, "offer:retired")
         assert offer_client.calls == 0
         assert row.status == JobStatus.DECLINED
         assert row.response_json is None
@@ -1377,7 +1428,7 @@ TrackedProgress = tuple[GenerationProgress, FakeClock]
 
 
 async def _job_ids(session: AsyncSession, offer_id: str) -> list[UUID]:
-    return [job.id for job in await _jobs(session, offer_id)]
+    return [job.id for job in await _offer_rows(session, offer_id)]
 
 
 def _report(offer_id: str, state: OfferStatusState, latency_ms: int | None = None) -> offer_service.OfferStatusReport:
@@ -1406,7 +1457,7 @@ class TestOfferStatus:
 
         try:
             await park_two_slots(session, mining, actor_factory)
-            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=actor, level=4, offer_id="offer:status-queued", prefetch=False
             )
@@ -1429,7 +1480,7 @@ class TestOfferStatus:
         client = _serve(monkeypatch, GatedClient(valid_response()))
 
         try:
-            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=actor, level=4, offer_id="offer:status-thinking", prefetch=False
             )
@@ -1454,7 +1505,7 @@ class TestOfferStatus:
         judging = hold_judge(monkeypatch)
 
         try:
-            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=actor, level=4, offer_id="offer:status-validating", prefetch=False
             )
@@ -1476,7 +1527,7 @@ class TestOfferStatus:
         client = _serve(monkeypatch, GatedClient(valid_response()))
 
         try:
-            await _track(session, theirs, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, theirs, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=theirs, level=4, offer_id="offer:status-theirs", prefetch=False
             )
@@ -1495,7 +1546,7 @@ class TestOfferStatus:
     ) -> None:
         actor = actor_factory()
         _serve(monkeypatch, StubClient(valid_response()))
-        await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
 
         await offer_service.request_offer(
             session, actor=actor, level=4, offer_id="offer:status-answered", prefetch=False
@@ -1569,7 +1620,7 @@ class TestOfferStatus:
         session.expire_all()
         found = await session.execute(select(col(InventionJob.id)).where(col(InventionJob.id).in_(ghosts)))
         assert found.all() == []
-        assert await _jobs(session, "offer:status-ghost") == []
+        assert await _offer_rows(session, "offer:status-ghost") == []
 
     @pytest.mark.asyncio
     async def test_latency_is_absent_until_a_candidate_finishes_then_reads_the_tracked_clock(
@@ -1583,7 +1634,7 @@ class TestOfferStatus:
         first, second = actor_factory(), actor_factory()
         first_client = _serve(monkeypatch, GatedClient(valid_response()))
         try:
-            await _track(session, first, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, first, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=first, level=4, offer_id="offer:status-first", prefetch=False
             )
@@ -1598,7 +1649,7 @@ class TestOfferStatus:
 
         second_client = _serve(monkeypatch, GatedClient(valid_response()))
         try:
-            await _track(session, second, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, second, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=second, level=4, offer_id="offer:status-second", prefetch=False
             )
@@ -1650,7 +1701,7 @@ class TestOfferStatus:
 
         try:
             await park_two_slots(session, mining, actor_factory)
-            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=actor, level=4, offer_id="offer:status-retired", prefetch=False
             )
@@ -1683,7 +1734,7 @@ class TestOfferStatus:
             return rows
 
         try:
-            await _track(session, actor, DODGE_THEN_STRIKE, 9.0)
+            await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
             await offer_service.request_offer(
                 session, actor=actor, level=4, offer_id="offer:status-raced", prefetch=False
             )

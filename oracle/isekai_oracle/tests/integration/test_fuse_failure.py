@@ -47,6 +47,7 @@ from isekai_oracle.tests.integration.support.offers import _jobs, _request, _res
 from isekai_oracle.tests.integration.support.runs import death
 from isekai_oracle.tests.integration.support.skills import (
     GrantSkillFactory,
+    _held_ids,
     pair_counts,
     seed_fused_child,
     seed_runnable_pair,
@@ -75,13 +76,6 @@ async def _pick_the_pair(session: AsyncSession, actor: str, offer_id: str) -> No
     ready = await _request(session, actor, offer_id)
     assert ready.fuse == (PAIR,)
     await _resolve(session, ready.offer_id, _pick(actor))
-
-
-async def _held_ids(session: AsyncSession, actor: str) -> list[str]:
-    result = await session.execute(
-        select(col(GrantedSkill.id)).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
-    )
-    return list(result.scalars().all())
 
 
 async def _fusion_audits(session: AsyncSession) -> list[ActivityLog]:
