@@ -38,7 +38,7 @@ from isekai_oracle.tests.integration.support.link_frames import (
     withheld,
 )
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
-from isekai_oracle.tests.integration.support.offers import _seed_candidate
+from isekai_oracle.tests.integration.support.offers import _seed_upgrade_candidate
 from isekai_oracle.tests.integration.support.skills import (
     GrantSkillFactory,
     SeededJob,
@@ -179,11 +179,10 @@ class TestUpgradeOffer:
     ) -> None:
         """The rollback hazard: an offer built for a reader, re-sent to a build that stopped listing it."""
         await grant_skill(actor, id=PARENT, proficiency=30.0)
-        row = await _seed_candidate(
+        row = await _seed_upgrade_candidate(
             session,
             actor,
             OFFER_ID,
-            "dodge_then_strike",
             JobStatus.OFFERED,
             parents=(PARENT,),
         )
@@ -270,11 +269,10 @@ class TestUpgradePick:
         grant_skill: GrantSkillFactory,
     ) -> None:
         await grant_skill(actor, id=PARENT, proficiency=30.0)
-        row = await _seed_candidate(
+        row = await _seed_upgrade_candidate(
             session,
             actor,
             OFFER_ID,
-            "dodge_then_strike",
             JobStatus.OFFERED,
             parents=(PARENT,),
         )
@@ -297,11 +295,10 @@ class TestUpgradePick:
         grant_skill: GrantSkillFactory,
     ) -> None:
         await grant_skill(actor, id=PARENT, proficiency=30.0)
-        row = await _seed_candidate(
+        row = await _seed_upgrade_candidate(
             session,
             actor,
             OFFER_ID,
-            "dodge_then_strike",
             JobStatus.OFFERED,
             parents=(PARENT,),
         )

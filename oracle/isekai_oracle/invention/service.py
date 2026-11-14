@@ -1876,19 +1876,25 @@ def _retirement_audit(judged: _JudgedJob, crossing: MotifCrossing, rows: Sequenc
         reason = "evolution_pick" if judged.picked else "evolution"
     else:
         resource_type, reason = FUSION_RETIREMENT_RESOURCE_TYPE, "fusion"
+    details: dict[str, object] = {
+        "actor_ref": body_service.actor_ref(crossing.actor),
+        "job_id": str(judged.job_id),
+        "timestamp": datetime.now(UTC).isoformat(),
+        "reason": reason,
+        "skills": [row.model_dump(mode="json") for row in rows],
+    }
+    if len(rows) == 1:
+        details.update(
+            {
+                "child_skill_id": judged.skill_id,
+                "route": "pick" if judged.picked else "passive",
+            }
+        )
     return ActivityLog(
         action=ActivityAction.DELETE,
         resource_type=resource_type,
         resource_id=judged.job_id,
-        details={
-            "actor_ref": body_service.actor_ref(crossing.actor),
-            "job_id": str(judged.job_id),
-            "timestamp": datetime.now(UTC).isoformat(),
-            "reason": reason,
-            "child_skill_id": judged.skill_id,
-            "route": "pick" if judged.picked else "passive",
-            "skills": [row.model_dump(mode="json") for row in rows],
-        },
+        details=details,
     )
 
 

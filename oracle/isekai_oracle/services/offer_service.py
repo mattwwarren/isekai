@@ -246,7 +246,7 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
         ask.reads_upgrades
         and live
         and not any(offer_upgrade_service.job_parents(job) for job in live)
-        and _supersede_legacy_collection(ask.offer_id)
+        and _supersede_legacy_collection(ask.actor, ask.offer_id, existing)
     ):
         retired = await invention_service.decline_offer_candidates(session, job_ids, superseded=True)
         LOGGER.info(
@@ -741,7 +741,7 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bar
         # Rule (c), RFC 0017 A4 (R5): an upgrade-capable ask replaces a running legacy-mode collection.
         # Anything else (same mode, or a legacy ask into an upgrade collection, or no flight record) is absorbed.
         flight = _FLIGHTS.get(offer_id)
-        if flight is None or not flight.bare_entries or bare_entries:
+        if flight is None or flight.actor != actor or not flight.bare_entries or bare_entries:
             return
         running.cancel()
     task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), bare_entries=bare_entries))
@@ -750,17 +750,26 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bar
     task.add_done_callback(partial(_collection_done, offer_id))
 
 
-def _supersede_legacy_collection(offer_id: str) -> bool:
+def _supersede_legacy_collection(actor: str, offer_id: str, existing: Sequence[InventionJob]) -> bool:
     """Cancel the running legacy-mode collection for ``offer_id``, if there is one (R7, RFC 0017 A4).
 
     The registry check and the cancel share no await, so they cannot interleave with a
-    replacement. Only the cancel is requested here: the registry entries are replaced by
-    ``_start_collection`` (rule c), and a cancelled ``_collect`` never reaches its own cleanup.
+    replacement. The flight and every existing row must belong to the asking actor; otherwise
+    this is the defended cross-actor reuse case and the request is absorbed. Only the cancel is
+    requested here: the registry entries are replaced by ``_start_collection`` (rule c), and a
+    cancelled ``_collect`` never reaches its own cleanup.
     Returns whether a collection was cancelled.
     """
     running = _COLLECTING.get(offer_id)
     flight = _FLIGHTS.get(offer_id)
-    if running is None or running.done() or flight is None or not flight.bare_entries:
+    if (
+        running is None
+        or running.done()
+        or flight is None
+        or flight.actor != actor
+        or any(job.actor != actor for job in existing)
+        or not flight.bare_entries
+    ):
         return False
     running.cancel()
     return True

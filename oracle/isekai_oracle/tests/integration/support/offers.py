@@ -14,7 +14,7 @@ from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.invention import StubClient, _serve, make_crossing, valid_response
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, _serve, make_crossing, valid_response
 from isekai_oracle.tests.helpers.logs import logged_named
 
 
@@ -47,14 +47,8 @@ def _offered_fields(skill_id: str | None = None) -> dict[str, Any]:
     }
 
 
-async def _seed_candidate(  # noqa: PLR0913 - the shared seeder keeps the existing five call-site fields plus parent ids
-    session: AsyncSession,
-    actor: str,
-    offer_id: str,
-    motif_id: str,
-    status: JobStatus,
-    *,
-    parents: tuple[str, ...] = (),
+async def _seed_candidate(
+    session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus
 ) -> InventionJob:
     """A candidate row in a state the collection loop has to read, without running a job.
 
@@ -71,11 +65,21 @@ async def _seed_candidate(  # noqa: PLR0913 - the shared seeder keeps the existi
         motif_id=motif_id,
         offer_id=offer_id,
         status=status,
-        parent_skill_id=parents[0] if parents else None,
-        second_parent_skill_id=parents[1] if len(parents) > 1 else None,
         **fields,
     )
     session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def _seed_upgrade_candidate(
+    session: AsyncSession, actor: str, offer_id: str, status: JobStatus, *, parents: tuple[str, ...]
+) -> InventionJob:
+    """Seed an upgrade-shaped candidate row without running an invention job."""
+    row = await _seed_candidate(session, actor, offer_id, DODGE_THEN_STRIKE, status)
+    row.parent_skill_id = parents[0]
+    row.second_parent_skill_id = parents[1] if len(parents) > 1 else None
     await session.commit()
     await session.refresh(row)
     return row

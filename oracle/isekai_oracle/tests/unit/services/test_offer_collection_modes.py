@@ -14,8 +14,8 @@ from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.services import offer_service
 
 
-def _row(status: JobStatus, error: str | None = None) -> InventionJob:
-    return cast(InventionJob, SimpleNamespace(id=uuid4(), status=status, error=error))
+def _row(status: JobStatus, error: str | None = None, actor: str = "player:p") -> InventionJob:
+    return cast(InventionJob, SimpleNamespace(id=uuid4(), status=status, error=error, actor=actor))
 
 
 class TestTheClosedTestIgnoresSupersededRows:
@@ -102,7 +102,24 @@ class TestTheRegistryRules:
         assert offer_service._COLLECTING["offer:d"] is running
         running.cancel()
 
+    async def test_a_foreign_upgrade_ask_does_not_replace_a_legacy_collection(
+        self, registry: dict[str, offer_service._Flight]
+    ) -> None:
+        offer_service._start_collection("offer:foreign", "player:owner", [], bare_entries=True)
+        running = offer_service._COLLECTING["offer:foreign"]
+        await _settle()
+
+        assert not offer_service._supersede_legacy_collection(
+            "player:other", "offer:foreign", [_row(JobStatus.RUNNING, actor="player:owner")]
+        )
+        offer_service._start_collection("offer:foreign", "player:other", [], bare_entries=False)
+        await _settle()
+
+        assert offer_service._COLLECTING["offer:foreign"] is running
+        assert registry["offer:foreign"].actor == "player:owner"
+        running.cancel()
+
     def test_supersede_cancels_only_a_running_legacy_collection(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
-        assert not offer_service._supersede_legacy_collection("offer:none")
+        assert not offer_service._supersede_legacy_collection("player:p", "offer:none", ())

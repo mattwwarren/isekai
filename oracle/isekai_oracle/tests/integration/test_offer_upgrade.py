@@ -35,6 +35,7 @@ from isekai_oracle.tests.integration.support.offers import (
     _offer_rows,
     _request,
     _seed_candidate,
+    _seed_upgrade_candidate,
 )
 from isekai_oracle.tests.integration.support.runs import seed_run
 from isekai_oracle.tests.integration.support.skills import (
@@ -403,9 +404,7 @@ class TestWithdrawnDelivery:
     async def test_an_upgrade_whose_parent_is_gone_is_not_delivered(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, model: StubClient
     ) -> None:
-        row = await _seed_candidate(
-            session, actor, "offer:gone", "dodge_then_strike", JobStatus.OFFERED, parents=("skill:gone",)
-        )
+        row = await _seed_upgrade_candidate(session, actor, "offer:gone", JobStatus.OFFERED, parents=("skill:gone",))
 
         with capture_logs(offer_upgrade_service.LOGGER, logging.INFO) as records:
             ready = await _request(session, actor, "offer:gone", reads_upgrades=True)
@@ -423,9 +422,7 @@ class TestWithdrawnDelivery:
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, model: StubClient
     ) -> None:
         await grant_skill(actor, id="skill:stamped", proficiency=TRAINED, evolved_at=datetime.now(UTC))
-        await _seed_candidate(
-            session, actor, "offer:stamped", "dodge_then_strike", JobStatus.OFFERED, parents=("skill:stamped",)
-        )
+        await _seed_upgrade_candidate(session, actor, "offer:stamped", JobStatus.OFFERED, parents=("skill:stamped",))
         await _seed_candidate(session, actor, "offer:stamped", SNEAK_OBSERVE, JobStatus.OFFERED)
 
         with capture_logs(offer_upgrade_service.LOGGER, logging.INFO) as records:
@@ -439,9 +436,7 @@ class TestWithdrawnDelivery:
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, model: StubClient
     ) -> None:
         await grant_skill(actor, id="skill:intact", proficiency=TRAINED)
-        await _seed_candidate(
-            session, actor, "offer:intact", "dodge_then_strike", JobStatus.OFFERED, parents=("skill:intact",)
-        )
+        await _seed_upgrade_candidate(session, actor, "offer:intact", JobStatus.OFFERED, parents=("skill:intact",))
 
         with capture_logs(offer_upgrade_service.LOGGER, logging.INFO) as records:
             ready = await _request(session, actor, "offer:intact", reads_upgrades=True)
