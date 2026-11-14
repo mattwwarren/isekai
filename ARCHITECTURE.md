@@ -918,7 +918,15 @@ extra rooms. This amends D-FLOOR: a floor document carries a boss only on a
 boss floor. Floor numbers are the stored and displayed floor index, and floor
 zero is the first combat floor; RFC 0004 records this as a clarification made
 at B1 and A1 hardening (#181, #180, 2026-09-15) and confirmed by the operator.
+On a boss floor the boss is the only hostile: no chamber carries an ordinary
+pack. On a miniboss floor the room that holds the miniboss event carries no
+ordinary pack, and every other chamber keeps its own. Neutral event bodies are
+unaffected.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+Recorded directly, 2026-11-13: operator direction during the v0.12.0 economy
+playtest (#989), "boss-only on boss floors. I'm ok with fodder in miniboss
+floors, but miniboss room should be unoccupied". Until then every chamber on
+both floors carried a pack. Implemented in #1043.
 
 ### D-BRAVEST — The miniboss on the fives is a named body with one figure, and besting it yields the figure
 The floor document's miniboss, which D-CADENCE places on floors that are five
