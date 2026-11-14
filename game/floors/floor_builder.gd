@@ -71,6 +71,11 @@ const MIN_FLANK_PIECE_PX := 0.01
 ## `[centre_a, centre_b]` and a loop edge's `[centre_a, corner, centre_b]`, in
 ## the edge's own order, keyed by the group's final node name like `door_sides`.
 ## An edge has an entry exactly when its corridor group was drawn.
+##
+## `root` carries four layers under it: `Corridors` (fills only, no
+## collision), `Rooms`, `Walls` (one tile of body around each room), and
+## `CorridorWalls` (one tile of body along the sides of every corridor and
+## elbow corner square, #1038). Together they bound every walkable rect.
 static func build(floor_doc: Dictionary) -> Dictionary:
 	var rooms: Array = floor_doc.get("rooms", [])
 	var edges: Array = floor_doc.get("edges", [])
