@@ -3,8 +3,9 @@
 ``hello.capabilities`` is optional and never null: an array of the closed enum
 ``$defs/capability``, exactly ``shape_effect``, ``world_shaped``,
 ``mined_motif`` (#781), ``skill_proficiency`` (#784), ``grant_report``
-(#786), ``offer_entries`` (RFC 0015 S4) and ``offer_upgrade`` (RFC 0017 S1), with at least one member and no repeat. Absent is the only way to
-advertise nothing. Each side lists what it can read: the game
+(#786), ``offer_entries`` (RFC 0015 S4) and ``offer_upgrade`` (RFC 0017 S1),
+with at least one member and no repeat. Absent is the only way to advertise
+nothing. Each side lists what it can read: the game
 ``shape_effect``, ``mined_motif`` and ``skill_proficiency``, the oracle
 ``world_shaped``; the game also lists ``grant_report``, the one member that
 names what it will send, and ``offer_entries``; ``offer_upgrade`` is listed

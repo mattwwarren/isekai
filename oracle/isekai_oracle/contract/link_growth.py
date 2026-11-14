@@ -33,7 +33,10 @@ GRANT_RETIRES_SELF = "grant_retires_self"
 GRANT_RETIRES_DUPLICATE = "grant_retires_duplicate"
 """The pydantic error type a ``grant`` raises when ``retires`` names one id twice (RFC 0015 S4)."""
 MAX_GRANT_RETIRES = 2
-"""The most skills one grant retires: the two parents of a fusion, or the one parent of an evolved skill (RFC 0017 S1)."""
+"""The most skills one grant retires: the two parents of a fusion, or the one parent of an evolved skill.
+
+The one-parent case answers the pick of an evolve upgrade candidate (RFC 0017 S1).
+"""
 
 
 class GrantPayload(ContractModel):
