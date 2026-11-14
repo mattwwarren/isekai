@@ -98,7 +98,8 @@ worktree run `godot --headless --path game --import` first, unless
 `ci-local.sh` already ran there. `SKIP_DB_UP=1` is CI-only and refused
 locally; if port 5432 is busy, use `HOST_PORT=5433` (README "Run the loop
 test"). The Postgres container name is fixed, so concurrent worktrees share
-one container.
+one container. Every local loop run recreates `LOOP_DB_NAME` empty (#1122), so
+concurrent worktrees need distinct `LOOP_DB_NAME` and `ORACLE_PORT` values.
 
 Actions is back in force when `gh pr checks <n>` shows the `CI` jobs pending
 or passing, not all failing in seconds with "The job was not started because
