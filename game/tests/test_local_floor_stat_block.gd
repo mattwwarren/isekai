@@ -209,6 +209,73 @@ func test_a_gate_on_floor_stripped_of_its_blocks_digests_to_main() -> void:
 		)
 
 
+## #1039: the headcount is `1 + max(0, floor - 1) / 5`, the step on 6, 11, 16, ...
+## Floors chosen to be neither boss floors (10, 20, 30) nor multiples of five, so
+## the assertion holds whether or not #1043 has emptied the miniboss room.
+func test_the_hostile_headcount_steps_after_every_fifth_floor() -> void:
+	var expected := {0: 1, 4: 1, 6: 2, 9: 2, 11: 3, 16: 4}
+	for floor: int in expected:
+		var hostiles := _hostile_spawns(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED))
+		(
+			assert_int(hostiles.size())
+			. override_failure_message("floor %d has no hostile spawn" % floor)
+			. is_greater(0)
+		)
+		for spawn: Dictionary in hostiles:
+			(
+				assert_int(int(spawn["count"]))
+				. override_failure_message("floor %d hostile count" % floor)
+				. is_equal(expected[floor])
+			)
+
+
+## #1039: the 5-to-6 step, on chambers that are not the miniboss event's room. The
+## room set may be empty, and the test never assumes the miniboss room holds a hostile.
+func test_the_step_lands_on_six_outside_the_miniboss_room() -> void:
+	var seen_floor_five := 0
+	for seed_value: int in [DIGEST_SEED, 6]:
+		var floor_five := LocalFloorGenerator.build(DIGEST_WORLD, 5, seed_value)
+		var miniboss_rooms := _miniboss_rooms(floor_five)
+		for spawn: Dictionary in _hostile_spawns(floor_five):
+			if miniboss_rooms.has(String(spawn["room"])):
+				continue
+			seen_floor_five += 1
+			(
+				assert_int(int(spawn["count"]))
+				. override_failure_message("floor 5 seed %d room %s" % [seed_value, spawn["room"]])
+				. is_equal(1)
+			)
+		for spawn: Dictionary in _hostile_spawns(
+			LocalFloorGenerator.build(DIGEST_WORLD, 6, seed_value)
+		):
+			(
+				assert_int(int(spawn["count"]))
+				. override_failure_message("floor 6 seed %d" % seed_value)
+				. is_equal(2)
+			)
+	(
+		assert_int(seen_floor_five)
+		. override_failure_message("no non-miniboss hostile on floor 5")
+		. is_greater(0)
+	)
+
+
+func _hostile_spawns(doc: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for spawn: Dictionary in doc["spawns"]:
+		if String(spawn.get("actor_kind", "")) == FloorSpawner.HOSTILE_ACTOR_KIND:
+			out.append(spawn)
+	return out
+
+
+func _miniboss_rooms(doc: Dictionary) -> Array[String]:
+	var rooms: Array[String] = []
+	for event: Dictionary in doc["events"]:
+		if String(event["kind"]) == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			rooms.append(String(event["room"]))
+	return rooms
+
+
 # --- Derivation, flag on ---------------------------------------------------
 
 

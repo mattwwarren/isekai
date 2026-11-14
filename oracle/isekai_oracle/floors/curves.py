@@ -221,7 +221,11 @@ def boss_telegraph_tier(floor: int) -> int:
 
 
 def hostiles_per_room(floor: int) -> int:
-    return 1 + floor // 5
+    """The headcount steps on the floor after each fifth (6, 11, 16, ...).
+
+    A multiple of five keeps the count of the floor before it, so it never doubles on a boss or miniboss floor.
+    """
+    return 1 + max(0, floor - 1) // 5
 
 
 def decade_of(floor: int) -> int:

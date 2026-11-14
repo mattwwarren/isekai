@@ -46,10 +46,22 @@ def test_the_boss_always_telegraphs_one_tier_above_the_roster(floor: int) -> Non
 
 @pytest.mark.parametrize(
     ("floor", "expected"),
-    [(0, 1), (4, 1), (5, 2), (12, 3), (30, 7)],
+    [(0, 1), (4, 1), (5, 1), (6, 2), (10, 2), (11, 3), (15, 3), (16, 4), (30, 6)],
 )
-def test_hostiles_per_room_grows_every_fifth_floor(floor: int, expected: int) -> None:
+def test_hostiles_per_room_steps_the_floor_after_every_fifth(floor: int, expected: int) -> None:
     assert curves.hostiles_per_room(floor) == expected
+
+
+@pytest.mark.parametrize("floor", [5, 10, 15, 20, 25, 30])
+def test_hostiles_per_room_never_steps_on_a_multiple_of_five(floor: int) -> None:
+    """The step lands on 6, 11, 16, ...; a multiple of five keeps the count of the floor before."""
+    assert curves.hostiles_per_room(floor) == curves.hostiles_per_room(floor - 1)
+
+
+@pytest.mark.parametrize("floor", [-1, -7])
+def test_hostiles_per_room_is_one_below_zero(floor: int) -> None:
+    """The max(0, ...) guard keeps a negative floor at the floor-zero count, not 0 (Python and GDScript agree)."""
+    assert curves.hostiles_per_room(floor) == 1
 
 
 @pytest.mark.parametrize(

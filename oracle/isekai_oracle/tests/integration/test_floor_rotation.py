@@ -46,10 +46,10 @@ GOLDEN_STORED_DIGESTS = {
     0: "cdb527d2a9be744308336f88e61a81eb30dd5dc40cb886a104d28ecfbe8bbf44",
     1: "1027fbb4ceb18fdfc1a7af44ff4ef7bf4d9d65f2733f473fdf054fcb65c2b09b",
     4: "8fe8ed6e5b3754aea95cbd05e2665b16aee14be6c7b29bd24f56e88442b1c6cf",
-    5: "2e6778932c17245651a87f659a4766f2d1a5cac50036e71d3bcb9b1bd752b46e",
+    5: "ab55b17d41cad35667a213ef262ecb93fdfca2826d3915d34a6fbd2cd5649390",
     7: "4aa2dba02894ce65c643b5193f322ba2e5d05b67fbc3e4d62e20222dc87f4964",
     10: "c507eb70c15bfbbc51ee2a78f750df0218ed4f5f21bba34cea6e41fd8391318c",
-    15: "c9518520cda73e766c7850f820c4d0029155a6add945ceb68349f05d1eb144d6",
+    15: "0061f1d7577f0c89d93e605f3b45f4c9abdf0587e20a4d5e7e308d7200a44253",
     22: "50e7293616749bb69506e6f646f3df51dbee993ce66feb7b90699184a4dd4ff4",
     30: "06479ba07707c6dfbdfb955c71cb68cafa96661f108a1e1a83db24151f835682",
 }
@@ -64,11 +64,17 @@ shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before 
 
 Floors 10 and 30 were recaptured by #1043: a boss floor holds no hostile pack (D-CADENCE as
 amended). ``PRE_1043_STORED_DIGESTS`` keeps their digests from before, and the pre-#1043 roster
-put back (``with_pre_1043_hostiles``) reproduces them, so nothing but the packs moved."""
+put back (``with_pre_1043_hostiles``) reproduces them, so nothing but the packs moved.
+
+#1039 recaptured floors 5 and 15 of ``GOLDEN_STORED_DIGESTS`` and floors 10 and 30 of
+``PRE_1043_STORED_DIGESTS`` (against main ``f17f926a``): the headcount step moved from floors 5, 10,
+15, ... to 6, 11, 16, ..., so each lost one hostile per chamber (the put-back roster of 10 and 30 draws
+its count from ``curves.hostiles_per_room``). Restoring ``1 + floor // 5`` reproduces the pre-#1039
+digests, so only the head-count moved."""
 
 PRE_1043_STORED_DIGESTS = {
-    10: "f6adbd0221095ead7abfd30bab12a50a17ddb62af09b9c0b237d2582166beeca",
-    30: "3c78930b38965068186e24154a9f5e10cf7c4eebe09a97e5d6c87fcc249411cc",
+    10: "ad96cd13a7d73c06b1146041471dc1ccd727c0e460ddade60b4f9d5c847aa225",
+    30: "9c21a4bd7a930e6679a8b81204bc3f22f78edfb034a391867cdd11ddafd7a340",
 }
 """``GOLDEN_STORED_DIGESTS``' floors 10 and 30 as they stood before #1043, recaptured by #1045."""
 

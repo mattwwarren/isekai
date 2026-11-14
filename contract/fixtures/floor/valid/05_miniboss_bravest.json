@@ -1,5 +1,5 @@
 {
-  "_note": "Floor five's bravest (D-BRAVEST, RFC 0008): the generator's own floor-5 document for seed 6, whose one event is the miniboss, with the three optional miniboss fields filled in -- a name from the shared pool, a will pool, and a motif_id from the shipped catalogue. The fields are legal only on kind miniboss.",
+  "_note": "Floor five's bravest (D-BRAVEST, RFC 0008): a hand-authored document on seed 6's floor-5 layout, whose one event is the miniboss, with the three optional miniboss fields filled in -- a name from the shared pool, a will pool, and a motif_id from the shipped catalogue. The fields are legal only on kind miniboss. Its hostile spawn count values are hand-set and do not track hostiles_per_room (#1039).",
   "id": "floor:world-1:5",
   "world": "world-1",
   "floor": 5,
