@@ -604,8 +604,6 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
 
 def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[InventionJob]) -> None:
     """Start post-ready stack pricing without extending the collection task."""
-    if _STACK_PRICING_DRAINING:
-        return
     running = _STACK_PRICING.get(offer_id)
     if running is not None and not running.done():
         return

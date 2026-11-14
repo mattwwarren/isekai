@@ -658,7 +658,8 @@ class TestLostToShutdown:
     ) -> None:
         """The pricing drain waits for an in-flight collection to register or finish its post-ready handoff."""
         actor = actor_factory()
-        await _seed_candidate(session, actor, "offer:drain", DODGE_THEN_STRIKE, JobStatus.RUNNING)
+        spy = _spy(monkeypatch)
+        await _seed_candidate(session, actor, "offer:drain", DODGE_THEN_STRIKE, JobStatus.OFFERED)
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 3.0)
         monkeypatch.setattr(offer_service, "OFFER_POLL_INTERVAL_S", 0.01)
 
@@ -672,3 +673,5 @@ class TestLostToShutdown:
         assert collection.done()
         assert offer_service._COLLECTING == {}
         assert offer_service._STACK_PRICING == {}
+        assert len(spy.calls) == 1
+        assert (await _only_job(session, actor)).stack_size == 1
