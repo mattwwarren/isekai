@@ -22,19 +22,25 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+from unittest.mock import create_autospec
 
 import pytest
+from fastapi import WebSocket
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from isekai_oracle.api import link_capabilities
 from isekai_oracle.api.link import MALFORMED_FRAME_CLOSE_CODE
+from isekai_oracle.api.link_connection import LinkConnection
+from isekai_oracle.contract.link_capability import Capability
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, HelloMessage, OfferMessage
+from isekai_oracle.contract.link_offer import OfferCandidate
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.contract_fixtures import link_message_fixture, world_shaped_frame
 from isekai_oracle.tests.helpers.effects import make_shape, make_simple, make_skill
+from isekai_oracle.tests.helpers.logs import logged_text
 from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
     dispatched_ids,
@@ -52,6 +58,7 @@ from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 SHAPE_EFFECT = "shape_effect"
 WORLD_SHAPED = "world_shaped"
 OFFER_ENTRIES = "offer_entries"
+OFFER_UPGRADE = "offer_upgrade"
 # Grant rows are resent in id order, so the plain one sorts ahead of the shape one.
 PLAIN_ID = "skill:a-plain"
 SHAPE_ID = "skill:b-shape"
@@ -515,3 +522,97 @@ class TestOfferEntries:
         offer = await self._offer(open_link, actor, [OFFER_ENTRIES])
 
         assert set(offer["payload"]) == {"offer_id", "candidates", "exhausted"}
+
+
+class TestOfferUpgradeCandidates:
+    """An upgrade candidate reaches only a game that listed ``offer_upgrade`` and ``offer_entries`` (RFC 0017 A4)."""
+
+    PLAIN = "skill:up-plain"
+    UPGRADE = "skill:up-evolved"
+    PARENT = "skill:up-parent"
+
+    def _mark(self, actor: str) -> None:
+        upgrade = make_skill([make_simple()], id=self.UPGRADE, lineage=[self.PARENT]).model_dump(
+            mode="json", by_alias=True
+        )
+        link_service.mark_offer_ready(
+            OFFER_ID,
+            [
+                make_skill([make_simple()], id=self.PLAIN),
+                OfferCandidate.model_validate({**upgrade, "upgrade": {"kind": "evolve", "parents": [self.PARENT]}}),
+            ],
+            actor=actor,
+            exhausted=False,
+        )
+
+    @staticmethod
+    async def _offer(
+        open_link: Callable[..., LinkSocket], actor: str, capabilities: list[str] | None
+    ) -> dict[str, Any]:
+        async with open_link() as socket:
+            assert await socket.accepted()
+            frames = await reply_to(socket, hello_frame(1, actors=[actor], capabilities=capabilities), 2)
+        (offer,) = of_type(frames, "offer")
+        assert isinstance(LINK_MESSAGE_ADAPTER.validate_python(offer), OfferMessage)
+        return offer
+
+    async def test_a_game_listing_both_members_gets_the_upgrade_candidate(
+        self, open_link: Callable[..., LinkSocket], actor: str, link_logs: LinkLogs
+    ) -> None:
+        self._mark(actor)
+
+        offer = await self._offer(open_link, actor, [OFFER_ENTRIES, OFFER_UPGRADE])
+
+        candidates = offer["payload"]["candidates"]
+        assert [candidate["id"] for candidate in candidates] == [self.PLAIN, self.UPGRADE]
+        assert candidates[1]["upgrade"] == {"kind": "evolve", "parents": [self.PARENT]}
+        assert "upgrade" not in candidates[0]
+        assert [line for line in withheld(link_logs.gate) if line[0] == OFFER_UPGRADE] == []
+
+    @pytest.mark.parametrize(
+        ("capabilities", "needs"),
+        [
+            ([OFFER_ENTRIES], OFFER_UPGRADE),
+            ([OFFER_UPGRADE], OFFER_ENTRIES),
+            (None, OFFER_UPGRADE),
+            ([SHAPE_EFFECT], OFFER_UPGRADE),
+        ],
+        ids=["entries-only", "upgrade-only", "nothing-declared", "other-members"],
+    )
+    async def test_any_other_game_loses_the_upgrade_candidate_and_the_log_names_the_first_missing_member(
+        self,
+        open_link: Callable[..., LinkSocket],
+        actor: str,
+        link_logs: LinkLogs,
+        capabilities: list[str] | None,
+        needs: str,
+    ) -> None:
+        self._mark(actor)
+
+        offer = await self._offer(open_link, actor, capabilities)
+
+        assert [candidate["id"] for candidate in offer["payload"]["candidates"]] == [self.PLAIN]
+        assert offer["payload"]["exhausted"] is False
+        records = [record for record in link_logs.gate if logged_text(record, "surface") == OFFER_UPGRADE]
+        assert [(logged_text(r, "actor"), logged_text(r, "skill_id"), logged_text(r, "needs")) for r in records] == [
+            (actor, self.UPGRADE, needs)
+        ]
+
+
+class TestOneIdRetiresGate:
+    """``LinkConnection._declares_offer_entries`` takes one id: an upgrade evolve or the passive evolution."""
+
+    PARENT = "skill:gate-parent"
+
+    @pytest.mark.parametrize(
+        ("declared", "answer"),
+        [([OFFER_ENTRIES], True), ([OFFER_UPGRADE], False), ([SHAPE_EFFECT], False), (None, False)],
+        ids=["offer-entries", "upgrade-only", "other-members", "nothing-declared"],
+    )
+    def test_one_id_does_not_raise_and_answers_by_offer_entries(
+        self, actor: str, declared: list[Capability] | None, answer: bool
+    ) -> None:
+        connection = LinkConnection(create_autospec(WebSocket, instance=True), settings.world_id)
+        connection.capabilities.declare(declared)
+
+        assert connection._declares_offer_entries(actor, (self.PARENT,)) is answer

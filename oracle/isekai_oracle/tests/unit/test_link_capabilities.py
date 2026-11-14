@@ -28,6 +28,7 @@ import pytest
 from isekai_oracle.api import link_capabilities
 from isekai_oracle.api.link_capabilities import (
     OFFER_ENTRIES_SURFACE,
+    OFFER_UPGRADE_SURFACE,
     ORACLE_ADVERTISES,
     SKILL_PROFICIENCY_SURFACE,
     FilteredOffer,
@@ -44,6 +45,7 @@ from isekai_oracle.contract.link_capability import (
     CAPABILITY_WORLD_SHAPED,
     Capability,
 )
+from isekai_oracle.contract.link_offer import EvolveUpgrade, FuseUpgrade, OfferCandidate
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.motifs.compiler import AnyMotif, compile_motif
@@ -516,3 +518,158 @@ def test_grant_report_is_never_advertised_back() -> None:
 
     assert ORACLE_ADVERTISES == (CAPABILITY_WORLD_SHAPED,)
     assert capabilities.reply() == [CAPABILITY_WORLD_SHAPED]
+
+
+def _upgrade_candidate(skill_id: str = "skill:upgrade", *, fuse: bool = False) -> OfferCandidate:
+    """An offer candidate carrying ``upgrade``: an evolution of one held skill, or a fusion of two."""
+    document = make_skill([make_simple()], id=skill_id).model_dump(mode="json", by_alias=True)
+    upgrade = (
+        FuseUpgrade(kind="fuse", parents=list(PAIR))
+        if fuse
+        else EvolveUpgrade(kind="evolve", parents=["skill:parent"])
+    )
+    return OfferCandidate.model_validate({**document, "upgrade": upgrade.model_dump(mode="json")})
+
+
+def _plain_candidate(skill_id: str = "skill:new") -> OfferCandidate:
+    """An ``OfferCandidate`` with no ``upgrade``: a new skill, as every candidate was before RFC 0017."""
+    document = make_skill([make_simple()], id=skill_id).model_dump(mode="json", by_alias=True)
+    return OfferCandidate.model_validate(document)
+
+
+BOTH_UPGRADE_MEMBERS: list[Capability] = [CAPABILITY_OFFER_UPGRADE, CAPABILITY_OFFER_ENTRIES]
+
+
+@pytest.mark.parametrize(
+    ("declared", "reads"),
+    [
+        (None, False),
+        ([], False),
+        ([CAPABILITY_OFFER_ENTRIES], False),
+        ([CAPABILITY_OFFER_UPGRADE], False),
+        ([CAPABILITY_SHAPE_EFFECT], False),
+        (BOTH_UPGRADE_MEMBERS, True),
+        ([CAPABILITY_OFFER_ENTRIES, CAPABILITY_OFFER_UPGRADE, CAPABILITY_SHAPE_EFFECT], True),
+    ],
+)
+def test_a_game_reads_upgrades_only_when_it_listed_both_offer_upgrade_and_offer_entries(
+    declared: list[Capability] | None, reads: bool
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(declared)
+
+    assert capabilities.reads_upgrades() is reads
+
+
+def test_reading_upgrades_follows_the_latest_hello() -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(BOTH_UPGRADE_MEMBERS)
+    assert capabilities.reads_upgrades()
+
+    capabilities.declare([CAPABILITY_OFFER_ENTRIES])
+
+    assert not capabilities.reads_upgrades()
+
+
+def test_a_reader_gets_upgrade_candidates_whole(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(BOTH_UPGRADE_MEMBERS)
+    offered: list[Skill] = [_plain_candidate(), _upgrade_candidate(), _upgrade_candidate("skill:fused", fuse=True)]
+
+    assert capabilities.filter_candidates(ACTOR, offered) == FilteredOffer(offered, [], [], False)
+    assert logged_named(records, WITHHELD) == []
+
+
+def test_a_non_reader_loses_the_upgrade_candidates_and_keeps_the_plain_ones(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_OFFER_ENTRIES])
+    first, upgrade, last = _plain_candidate("skill:a"), _upgrade_candidate(), _plain_skill("skill:b")
+
+    offer = capabilities.filter_candidates(ACTOR, [first, upgrade, last])
+
+    assert offer == FilteredOffer([first, last], [], [], False)
+    withheld = logged_named(records, WITHHELD)
+    assert len(withheld) == 1
+    assert logged_extra_fields(withheld[0]) == WITHHELD_FIELDS
+    assert logged_text(withheld[0], "surface") == OFFER_UPGRADE_SURFACE == "offer_upgrade"
+    assert logged_text(withheld[0], "skill_id") == upgrade.id
+    assert logged_text(withheld[0], "actor") == ACTOR
+
+
+def test_an_offer_whose_every_candidate_is_an_upgrade_is_exhausted_for_a_non_reader() -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_OFFER_ENTRIES])
+
+    offer = capabilities.filter_candidates(ACTOR, [_upgrade_candidate(), _upgrade_candidate("skill:fused", fuse=True)])
+
+    assert offer == FilteredOffer([], [], [], True)
+
+
+def test_an_offer_left_with_only_entries_after_its_upgrades_drop_is_not_exhausted() -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare([CAPABILITY_OFFER_ENTRIES])
+
+    offer = capabilities.filter_candidates(ACTOR, [_upgrade_candidate()], evolve=["skill:a"])
+
+    assert offer == FilteredOffer([], ["skill:a"], [], False)
+
+
+@pytest.mark.parametrize("fuse", [False, True], ids=["evolve", "fuse"])
+def test_both_upgrade_kinds_are_dropped_for_a_non_reader(fuse: bool) -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    assert capabilities.filter_candidates(ACTOR, [_upgrade_candidate(fuse=fuse)]).candidates == []
+
+
+def test_a_plain_offer_candidate_is_never_taken_for_an_upgrade(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    offered: list[Skill] = [_plain_candidate()]
+
+    assert capabilities.filter_candidates(ACTOR, offered) == FilteredOffer(offered, [], [], False)
+    assert logged_named(records, WITHHELD) == []
+
+
+def test_two_dropped_upgrade_candidates_log_twice(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    capabilities.filter_candidates("player:7", [_upgrade_candidate("skill:u1"), _upgrade_candidate("skill:u2")])
+
+    withheld = logged_named(records, WITHHELD)
+    assert [(logged_text(r, "surface"), logged_text(r, "skill_id")) for r in withheld] == [
+        (OFFER_UPGRADE_SURFACE, "skill:u1"),
+        (OFFER_UPGRADE_SURFACE, "skill:u2"),
+    ]
+    assert {logged_text(r, "actor") for r in withheld} == {"player:7"}
+
+
+def test_the_same_dropped_upgrade_candidate_logs_once_across_filters(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+    upgrade = _upgrade_candidate()
+
+    for _ in range(3):
+        capabilities.filter_candidates(ACTOR, [upgrade])
+
+    assert len(logged_named(records, WITHHELD)) == 1
+
+
+@pytest.mark.parametrize(
+    ("declared", "needs"),
+    [
+        ([CAPABILITY_OFFER_ENTRIES], CAPABILITY_OFFER_UPGRADE),
+        ([CAPABILITY_OFFER_UPGRADE], CAPABILITY_OFFER_ENTRIES),
+        ([], CAPABILITY_OFFER_UPGRADE),
+        (None, CAPABILITY_OFFER_UPGRADE),
+        ([CAPABILITY_SHAPE_EFFECT], CAPABILITY_OFFER_UPGRADE),
+    ],
+    ids=["entries-only", "upgrade-only", "empty-list", "nothing-declared", "other-members"],
+)
+def test_the_logged_need_is_the_first_missing_member_checking_offer_upgrade_first(
+    declared: list[Capability] | None, needs: Capability, records: list[logging.LogRecord]
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(declared)
+
+    capabilities.filter_candidates(ACTOR, [_upgrade_candidate()])
+
+    (withheld,) = logged_named(records, WITHHELD)
+    assert logged_text(withheld, "needs") == needs
