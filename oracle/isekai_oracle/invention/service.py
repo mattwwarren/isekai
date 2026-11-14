@@ -625,6 +625,11 @@ async def _enqueue_evolution_job(
     (``_resolve_ancestry``): the passive route's child replaces its parent
     (RFC 0017 A4, R1), a legacy bare ``evolve_id`` pick's child keeps it (R4).
 
+    A refusal commits before it returns (it wrote nothing), so the parent's row
+    lock never outlives the call: since RFC 0017 A4 the passive grant locks that
+    row to retire it, and a caller that kept the lock while waiting on the job
+    would never see it finish (``db/LOCK_ORDER.md``).
+
     A non-player's evolution is admitted (#860) *before* the stamp, so a shed
     returns ``None`` with ``evolved_at`` still null and the evolution is
     queued again on later credit. From the admit to the hand-off, every exit
@@ -648,6 +653,7 @@ async def _enqueue_evolution_job(
         await session.execute(select(col(GrantedSkill.id)).where(col(GrantedSkill.id) == parent.id).with_for_update())
         if await _unfinished_job_names(session, [parent.id], fusion_only=True):
             reservation.release()
+            await session.commit()
             return None
         claimed = await session.execute(
             update(GrantedSkill)
@@ -656,6 +662,7 @@ async def _enqueue_evolution_job(
         )
         if claimed.rowcount != 1:
             reservation.release()
+            await session.commit()
             return None
 
         parent_crossing = crossing_from_json(parent.crossing_json)
