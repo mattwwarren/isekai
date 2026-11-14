@@ -1,0 +1,187 @@
+extends GdUnitTestSuite
+
+## Live full-run bot with the turn clock ON (RFC 0016 T1, #1025): the pace report
+## is read off a real battle on `04_no_boss.json`, whose husks stand in the rooms
+## the bot visits. The bossless-descent template never switches the clock on, so
+## this is the first live-bot suite that fights under it.
+##
+## `FullRunBot._finish()` calls `get_tree().quit()` unless `quit_on_finish` is
+## false, so every bot here sets it false and the suite observes `last_result`.
+
+const _MAX_PHYSICS_TICKS := 6000
+const _FIXTURE := "%s/fixtures/floor/valid/04_no_boss.json"
+const _LEDGER := "res://tests/fixtures/ledger_2026-11-12_run.json"
+
+var _fixture_path := _FIXTURE % ContractLoader.contract_dir()
+
+
+func before_test() -> void:
+	TestSupport.reset_oracle_link()
+	EventSink.clear()
+	SkillLedger.clear()
+
+
+func after_test() -> void:
+	for action in FullRunBot.MOVE_ACTIONS:
+		Input.action_release(action)
+	SkillLedger.clear()
+	EventSink.clear()
+	TestSupport.reset_oracle_link()
+	TestSupport.assert_input_flag_clear(self)
+
+
+## One complete bot run on a fresh arena. `seed_doc`, when not empty, is seeded
+## into the body's ledger before the bot starts (a synthetic doc, never a file).
+## Returns `{result, enemy_turns, player_id}`; the arena and bot are freed before
+## returning, so two runs in one case cannot share a listener.
+func _run(ledger_path: String = "", seed_doc: Dictionary = {}) -> Dictionary:
+	EventSink.clear()
+	SkillLedger.clear()
+	var arena: Arena = TestSupport.make_arena()
+	add_child(arena)
+	arena.turn_controller.enabled = true
+	arena.run_state.start_run(1)
+	arena.floor_loader.configure("", "world-1", "", 1)
+	arena.build_floor(TestSupport.make_floor_doc(_fixture_path))
+
+	var player: PlayerActor = TestSupport.make_player("player:pace-run")
+	arena.actors.add_child(player, true)
+	player.global_position = arena.floor_state.entry_room_center()
+
+	var enemy_turns := [0]
+	arena.turn_controller.phase_changed.connect(
+		func(phase: TurnBasedCombat.Phase, _turn: int) -> void:
+			if phase == TurnBasedCombat.Phase.ENEMY:
+				enemy_turns[0] += 1
+	)
+
+	if not seed_doc.is_empty():
+		assert_str(FullRunLedger.seed_from_doc(player.actor_id, seed_doc)).is_empty()
+
+	var bot := FullRunBot.new()
+	bot.actor = player
+	bot.seed_value = 1
+	bot.floors_to_clear = 1
+	bot.quit_on_finish = false
+	bot.ledger_path = ledger_path
+	add_child(bot)
+
+	for _tick in _MAX_PHYSICS_TICKS:
+		await TestSupport.advance_one_physics_frame(self)
+		if bot._finished:
+			break
+
+	var out := {
+		"result": bot.last_result.duplicate(true),
+		"enemy_turns": enemy_turns[0],
+		"player_id": player.actor_id,
+		"turn_index": arena.turn_controller.turn_index,
+	}
+	remove_child(bot)
+	bot.free()
+	remove_child(arena)
+	arena.free()
+	return out
+
+
+func _sum(report: Dictionary, field: String) -> int:
+	var total := 0
+	for key: String in report:
+		total += int(report[key][field])
+	return total
+
+
+func test_without_the_switch_the_result_ends_in_pace_and_seeds_nothing() -> void:
+	var run: Dictionary = await _run()
+	var result: Dictionary = run["result"]
+
+	assert_str(str(result["status"])).is_not_empty()
+	(
+		assert_array(result.keys())
+		. is_equal(
+			[
+				"status",
+				"reason",
+				"seed",
+				"start_floor",
+				"floors",
+				"target_floors",
+				"deaths",
+				"ascents",
+				"events",
+				"event_choices",
+				"level_ups",
+				"upgrades",
+				"path",
+				"hp_max",
+				"will_max",
+				"mana_max",
+				"body_max",
+				"frames",
+				"bottom_answer",
+				"pace",
+			]
+		)
+	)
+	assert_array(SkillLedger.skills_for(str(run["player_id"]))).is_empty()
+	assert_int(_sum(result["pace"], "fights")).is_greater_equal(1)
+
+
+func test_the_pace_report_is_byte_stable_across_two_runs_with_the_ledger() -> void:
+	var first: Dictionary = await _run(_LEDGER)
+	var second: Dictionary = await _run(_LEDGER)
+
+	assert_str(str(first["result"]["status"])).is_equal("passed")
+	assert_int(_sum(first["result"]["pace"], "fights")).is_greater_equal(1)
+	assert_str(JSON.stringify(first["result"]["pace"])).is_equal(
+		JSON.stringify(second["result"]["pace"])
+	)
+	var without_pace_first: Dictionary = first["result"].duplicate(true)
+	var without_pace_second: Dictionary = second["result"].duplicate(true)
+	for run_result: Dictionary in [without_pace_first, without_pace_second]:
+		run_result.erase("pace")
+		run_result.erase("frames")
+	assert_str(JSON.stringify(without_pace_first)).is_equal(JSON.stringify(without_pace_second))
+
+
+## Boundary reliability: each completed fight has at least one turn, the turns
+## summed over every floor equal the battle's own ENEMY emissions, and the battle
+## is closed when the run ends.
+func test_every_fight_boundary_matches_the_battles_own_turn_count() -> void:
+	var run: Dictionary = await _run()
+	var pace: Dictionary = run["result"]["pace"]
+
+	assert_int(_sum(pace, "fights")).is_greater_equal(1)
+	for key: String in pace:
+		for end: Dictionary in pace[key]["ends"]:
+			assert_int(int(end["turns"])).is_greater_equal(1)
+	assert_int(_sum(pace, "turns")).is_equal(int(run["enemy_turns"]))
+	assert_int(int(run["turn_index"])).is_equal(0)
+
+
+func test_a_seeded_strike_skill_fires_on_presses_and_the_unseeded_run_does_not() -> void:
+	var striker := (
+		TestSupport
+		. make_motif(
+			{
+				"id": "mined:pace_striker",
+				"kind": "frequency",
+				"pattern": {"verb": "strike", "count": 1, "span_turns": 1},
+			}
+		)
+	)
+	var skill := TestSupport.make_effect_skill(
+		[EffectSupport.strike_effect("heat", 1.25)],
+		{"id": "skill:pace", "trigger": "mined:pace_striker", "costs": {}, "proficiency": 100.0}
+	)
+	var doc := LedgerSupport.ledger_doc([skill], [striker], {"skill:pace": 100.0})
+
+	var baseline: Dictionary = await _run()
+	var seeded: Dictionary = await _run("", doc)
+
+	assert_int(_sum(baseline["result"]["pace"], "skills_fired")).is_equal(0)
+	assert_int(_sum(seeded["result"]["pace"], "skills_fired")).is_greater(0)
+	var seeded_pace: Dictionary = seeded["result"]["pace"]
+	for key: String in seeded_pace:
+		if int(seeded_pace[key]["presses"]) > 0:
+			assert_float(float(seeded_pace[key]["fires_per_press"])).is_greater(0.0)
