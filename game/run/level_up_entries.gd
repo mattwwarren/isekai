@@ -19,6 +19,7 @@ const HEADING_EVOLVE := "Choose a skill to evolve"
 const HEADING_FUSE := "Choose two skills to fuse"
 const LABEL_BACK := "Back"
 const PAIR_FORMAT := "%s + %s"
+const STATUS_FORGING := "The oracle is forging your new skill…"
 
 
 ## Candidates first, then the evolve entry, then the fuse entry, each present

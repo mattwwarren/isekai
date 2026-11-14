@@ -885,7 +885,7 @@ static func back_date_listening(arena: Arena, actor_id: String) -> void:
 ## `RunLevelUp._physics_process` falls its menu back to canned.
 static func back_date_grant(arena: Arena, actor_id: String) -> void:
 	var pending: Dictionary = arena.run_level_up._awaiting_oracle_grant[actor_id]
-	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.GRANT_TIMEOUT_MS
+	pending["requested_at_ms"] = Time.get_ticks_msec() - RunLevelUp.grant_timeout_ms(pending)
 
 
 ## The ids of the canned upgrades a menu would show right now.
