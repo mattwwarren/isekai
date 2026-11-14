@@ -34,12 +34,15 @@ var _snapshot: Array = []
 ## Skill id to the msec it was first seen held.
 var _first_seen_ms: Dictionary = {}
 var _baselined := false
+## Skill id to the msec it arrived held, for arrivals since the baseline that
+## have not yet been judged against the armed list (RFC 0016 B2).
+var _watch: Dictionary = {}
 
 
 func _process(_delta: float) -> void:
 	if owner_actor == null:
 		return
-	if _baselined and is_same(SkillLedger.skills, _seen):
+	if _baselined and _watch.is_empty() and is_same(SkillLedger.skills, _seen):
 		return
 	scan(Time.get_ticks_msec())  # wall-clock: presentation
 
@@ -60,9 +63,35 @@ func scan(now_ms: int) -> void:
 	for skill_id: String in _first_seen_ms:
 		if now_ms - int(_first_seen_ms[skill_id]) >= SETTLE_MS:
 			settled[skill_id] = true
+	for skill: Dictionary in current:
+		var skill_id := str(skill["id"])
+		if not _first_seen_ms.has(skill_id):
+			_watch[skill_id] = now_ms
 	var lines := SkillReadout.notices_between(_snapshot, current, settled)
 	_advance(current, now_ms)
+	lines.append_array(_check_unarmed(now_ms))
 	_float(lines)
+
+
+## Judges each watched arrival once it has held `SETTLE_MS`: floats "held
+## unarmed" when the body has a hand and the skill is not in it. One that left
+## the ledger, or is armed by then, is dropped silently. A body with no hand is
+## never unarmed (`ArmedHand.armed_ids_for` is null).
+func _check_unarmed(now_ms: int) -> Array[String]:
+	var lines: Array[String] = []
+	for skill_id: String in _watch.keys():
+		if not _first_seen_ms.has(skill_id):
+			_watch.erase(skill_id)
+			continue
+		if now_ms - int(_watch[skill_id]) < SETTLE_MS:
+			continue
+		_watch.erase(skill_id)
+		if SkillReadout.held_unarmed(ArmedHand.armed_ids_for(owner_actor), skill_id):
+			var skill := SkillReadout.find_skill(
+				SkillLedger.skills_for(owner_actor.actor_id), skill_id
+			)
+			lines.append(SkillReadout.UNARMED_NOTICE % str(skill["name"]))
+	return lines
 
 
 ## Moves the snapshot to `current`: an id held for the first time is stamped
