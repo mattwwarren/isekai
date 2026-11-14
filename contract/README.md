@@ -1163,9 +1163,11 @@ like any other candidate.
 - **`exhausted`** still means no candidate (and, while they are accepted, no
   bare entry). An upgrade is a candidate, so it shares the cap of three and an
   upgrade-only offer has `exhausted: false`.
-- **The passive mid-fight evolution route is unchanged**: the child is granted,
-  the parent kept, no `retires`. Whether it should also replace its parent is
-  an open operator question on RFC 0017 A4 (#1064).
+- **The passive mid-fight evolution route replaces its parent** since RFC 0017
+  A4 (#1064, the operator's resolution R1): the grant carries a one-id
+  `retires`, the shape of fixture 171, and is withheld, never stripped, from a
+  game that did not list `offer_entries`. Fixtures 04 and 171's `_reason` text
+  still says otherwise; B1 (#1066) updates it with its fixture work.
 - **Capability.** `upgrade` is gated by its own member, `offer_upgrade`, not by
   widening `offer_entries`: a build that already lists `offer_entries` and
   predates S1 refuses the whole `offer` frame carrying an `upgrade`, so the
@@ -1195,8 +1197,9 @@ Deploy order:
    oracle instance: a game that lists `offer_upgrade` against an oracle that
    predates S1 is refused with `capability_unknown` (1008) and close-loops.
 3. A4 oracle emits `upgrade`, gated per candidate by `filter_candidates` on the
-   socket's declared capabilities. No operator ordering between B1 and A4 is
-   needed: a build that cannot read `upgrade` never lists the member.
+   socket's declared capabilities (shipped, RFC 0017 A4). No operator ordering
+   between B1 and A4 is needed: a build that cannot read `upgrade` never lists
+   the member.
 
 Rollback rule: once any installed game build lists `offer_upgrade`, rolling the
 oracle back below S1, or running a mixed-version replica set, is forbidden (the
@@ -1209,30 +1212,30 @@ has retired the parents and still owes the child, which is withheld until a
 build that lists `offer_entries` connects. An older oracle never reads an
 `offer`, so no oracle-side answer is needed.
 
-A4 hand-off notes (found while planning S1, not S1 work):
+A4 hand-off notes, resolved by RFC 0017 A4:
 
-- A one-id `grant.retires`, as golden fixture 171 shows, is legal on the wire,
-  but the oracle's send path `link_connection._declares_offer_entries` builds
-  `fuse=[(pair[0], pair[1])]` from `retires` and would raise `IndexError` on a
-  one-element list. A4 must make that path handle one id before it emits an
-  evolve upgrade.
-- The "both `offer_upgrade` and `offer_entries`" emission rule is text here
-  only. The pick-time guard `declared_offer_entries(offer_id, fuse_ids)`
-  returns true when `fuse_ids is None`, so a `skill_id` pick of an upgrade
-  candidate has no guard today; A4's gate and its pick-time path must check
-  both members together.
+- A one-id `grant.retires` is legal on the wire, and the oracle's send path
+  `link_connection._declares_offer_entries` now asks the capability filter
+  with one id as an evolve entry and two as a fuse pair.
+- The "both `offer_upgrade` and `offer_entries`" emission rule is
+  `GameCapabilities.reads_upgrades`. It gates the offer at request time (a
+  socket that does not read upgrades gets the pre-A4 shape), at send time
+  (`filter_candidates` drops an upgrade candidate, surface `offer_upgrade`,
+  `needs` the first member missing), and at pick time (a `skill_id` pick of an
+  upgrade from such a socket is refused as `not_declared`).
 
 The bare `evolve`/`fuse` entries and the `evolve_id`/`fuse_ids` fields are
-deprecated, not removed. Removal is a follow-up ticket, filed once A4 and B1
-land.
+deprecated, not removed. A4 sends them only to a socket that does not read
+upgrades, and a legacy bare `evolve_id` pick still keeps its parent (R4).
+Removal is a follow-up ticket, filed once A4 and B1 land.
 
 ### Evolve and fuse on the level-up offer (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md)
 
 Deprecated, not removed (RFC 0017 D-OFFERGEN): an `upgrade` candidate replaces
 the bare `evolve` and `fuse` entries and the `evolve_id` and `fuse_ids` picks
 below. Both validators still accept them and the oracle still sends them to a
-game that listed `offer_entries`, until A4 stops sending them and B1 stops
-reading them. `grant.retires` is not deprecated.
+game that listed `offer_entries` but not `offer_upgrade`; since A4 a game that
+lists both gets upgrade candidates instead, and B1 stops reading them. `grant.retires` is not deprecated.
 
 The level-up menu may offer a held skill to evolve and a held pair to fuse
 beside the candidates. S4 is the contract and the readers. A4 is the oracle
@@ -1287,8 +1290,9 @@ error frame. The record is not persisted: one oracle process serves one world
 (D-WHEEL), and a restart loses it, so a pick in flight across a restart takes
 the canned fallback. Choosing an entry is the one pick, and the unchosen
 candidates are retired as the existing `losers` loop retires them. The child is
-granted and the parent is kept and stamped `evolved_at`, as on the passive
-route. A4 adds no table and no migration. A5 (RFC 0015, proposal D-FUSE) emits
+granted and the parent is kept and stamped `evolved_at`, as the pre-A4 passive
+route did (since RFC 0017 A4 the passive route replaces its parent; this legacy
+pick does not, R4). A4 adds no table and no migration. A5 (RFC 0015, proposal D-FUSE) emits
 `fuse` and acts on a `fuse_ids` pick the same way: the pick is bound to the same
 issued record, so a pick for an offer that was never issued, was already consumed,
 or whose pair was not listed is refused, and the record is lost on a restart
@@ -1342,9 +1346,9 @@ delivers it on the next `event` or `hello`.
 **Retiring the parents: `grant.retires`.** A refresh's `skills` is update-only
 and never removes (#784), and the only removals today (`death`'s keep list) are
 derived from a `death` frame, so the link had no way to take a skill away. An
-evolve picked through a bare `evolve` entry keeps the passive route's semantics,
-as the passive route itself does: the child is granted, the parent is kept and
-stamped `evolved_at`. The pick of an evolve upgrade candidate (RFC 0017 S1, "An
+evolve picked through a bare `evolve` entry keeps its parent: the child is
+granted, the parent is kept and stamped `evolved_at` (R4). Since RFC 0017 A4 the
+passive mid-fight evolution replaces its parent through a one-id `retires`. The pick of an evolve upgrade candidate (RFC 0017 S1, "An
 offer candidate can be an upgrade" above) replaces its parent instead, through a
 one-id `retires`. A fuse replaces both parents, and `grant` carries
 that: an optional `retires`, absent and never null, of one or two unique skill
@@ -1368,8 +1372,8 @@ carries it every time, and `send_grants` withholds the grant (it is never record
 as dispatched, so it stays owed) from a game that did not declare the member. The
 withhold is logged as the capability filter's own `link_capability_withheld` line,
 once per socket per pair. Procedure, not mechanism: a game that reconnects from a
-build that no longer declares `offer_entries` after a fuse was picked keeps both
-parents and is never sent the fused child. The oracle has already deleted the
+build that no longer declares `offer_entries` after a fuse or evolve was picked keeps the
+parents and is never sent the child. The oracle has already deleted the
 parents and still owes the child, which stays withheld (never stripped) until a
 build that declares `offer_entries` connects. The same capability is read at pick
 time, so a fuse pick from a game that did not declare it is refused before anything

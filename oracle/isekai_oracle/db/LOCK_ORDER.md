@@ -98,23 +98,41 @@ anywhere is forbidden.
 `invention_job` is exempt from the list for one reason that has narrowed with A5: it is ranked by no
 number, but no transaction waits on one of its rows while holding `skills` or `skill_pair_count` in a way
 that could close a cycle. Most touches are a single `SELECT ... FOR UPDATE` by primary key, never a sorted
-multi-key batch. A fusion's `_grant` is the one transaction that holds a job row and then locks `skills`
-(6) and `skill_pair_count` (6a): its compare-and-swap `UPDATE ... WHERE id` takes the job row first. A cycle
-would need a transaction that holds `skills` or `skill_pair_count` and then waits on that same, existing
-fusion job row, and none does:
+multi-key batch. A `_grant` that retires parents is the one transaction that holds a job row and then
+locks `skills` (6) and `skill_pair_count` (6a): a fusion, an upgrade pick of either kind and, since RFC 0017
+A4, the passive single-parent evolution. Its compare-and-swap `UPDATE ... WHERE id` takes the job row first,
+then `_retire_parents` locks `skills` sorted by id (`_lock_parents`), then `delete_pairs_for` locks
+`skill_pair_count` by key. `_work` commits its claim before it resolves ancestry, so it holds no job lock
+when `_grant` retakes the row. A cycle would need a transaction that holds `skills` or `skill_pair_count`
+and then waits on that same, existing job row, and none does:
 
 - `apply_player_death` locks `skills` and never touches `invention_job`.
 - `credit_fires` locks `skills` alone, and its `_enqueue_evolutions` fan-out runs after that commit, in
   sessions of its own.
 - `enqueue_fusion` locks `skills` and then only INSERTs a new job row, which nothing else can hold; its
   in-flight checks are plain, non-locking column selects. `_enqueue_evolution_job` is the same shape (parent
-  row lock, plain select, new INSERT).
+  row lock, plain select, new INSERT), and since RFC 0017 A4 commits on each refusal too, because the
+  passive grant now locks that parent row to retire it.
+- `enqueue_upgrade_candidate` (RFC 0017 A4) locks `skills` sorted by id through `_lock_parents`, runs plain
+  non-locking selects and only INSERTs a new job row nothing else can hold. It ends its transaction on every
+  path before it returns: the success path commits in `_enqueue_and_schedule`, and each refusal commits
+  (nothing is pending) right after logging `offer_upgrade_skipped`. That second half matters:
+  `enqueue_upgrades` calls it once per option, and a refusal that returned with its locks held would let
+  the next call lock a fresh sorted batch whose ids need not sort after the first's.
 - `record_pairs` locks `skill_pair_count` alone, after `credit_fires` has committed.
-- `resolve_offer_choice`'s batch `UPDATE` retires only an offer's candidate rows (a fusion job carries no
-  `offer_id`), and does so before `enqueue_fusion` locks `skills`: job rows, then `skills`, the same
-  direction as `_grant`.
+- `resolve_offer_choice`'s batch `UPDATE` retires only an offer's candidate rows. A legacy fusion job and
+  a passive evolution carry no `offer_id`, but an RFC 0017 A4 upgrade candidate carries both an `offer_id`
+  and one or two parents, so the batch does retire it while it is `offered`. The batch locks job rows only
+  and runs after the grant's commit (or before `enqueue_fusion` locks `skills` on the legacy pick): job
+  rows, then `skills`, the same direction as `_grant`. `fail_stale_offer_candidate` runs after a stale
+  pick's rollback and holds only its own job row.
 - Two grants of one fusion cannot meet: the compare-and-swap lets one through, and `enqueue_fusion`
   refuses a pair that has an unfinished job.
+- Two grants of one upgrade candidate cannot meet either (the compare-and-swap on `offered`). Two
+  candidates from different offers that name one parent can both be `offered` (`UNFINISHED_STATUSES` is
+  `queued` and `running` only); the second pick's `_retire_parents` then finds the parent gone and rolls
+  back, having taken the same locks in the same order. The passive and upgrade-evolve retire take one
+  `skills` row instead of two. No new rank and no cycle.
 
 The one exception is `offer_service.resolve_offer_choice`'s batch retirement of
 a level-up offer's losing candidates (#141): an unordered `UPDATE ... WHERE id
