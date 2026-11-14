@@ -6,8 +6,9 @@
 # play bank a crossing? (RFC 0017 A1: a crossing banks a candidate and grants
 # nothing, so `assert_grant --banked` reads the bank, not the skills route; the
 # bot plays floor 0, which is not a test floor.) Recorded mode throughout, so no
-# model is reached (D-LLM) and the run is CI's as much as it is yours -- `.github/workflows/ci.yml`'s
-# `loop` job runs this same sequence.
+# model is reached (D-LLM). Locally the loop database is recreated empty on every
+# run (#1122); `.github/workflows/ci.yml`'s `loop` job runs this same sequence
+# against the CI service container's own database.
 #
 # For the live version, against a real model, see `scripts/demo.sh`.
 set -euo pipefail
@@ -42,7 +43,9 @@ HOSTILE_HP_MAX="${HOSTILE_HP_MAX:-1000}"
 HEALTH_TRIES="${HEALTH_TRIES:-60}"
 # A database of the loop's own, not the container's `app`: that one is where a
 # dev session's half-finished experiments live, and a test that shares state
-# with them is a test that can be poisoned by one.
+# with them is a test that can be poisoned by one. Each local run drops and
+# recreates it empty (#1122), so no migration head or row from an earlier run
+# reaches this one.
 # shellcheck source=scripts/lib/oracle.sh
 . "${REPO_ROOT}/scripts/lib/oracle.sh"
 # shellcheck source=scripts/lib/godot_user_dir.sh
@@ -52,14 +55,10 @@ isekai_require_ci_skip_db_up
 
 if [ "${SKIP_DB_UP:-0}" != "1" ]; then
   "${REPO_ROOT}/scripts/db-up.sh"
-  # `app` is the only database the image creates for itself, so the loop's own
-  # has to be asked for. `psql` runs inside the container, so the host needs no
-  # client of its own.
-  if [ -z "$(docker exec "${DB_CONTAINER_NAME}" psql -U "${DB_USER}" -d postgres \
-    -tAc "SELECT 1 FROM pg_database WHERE datname = '${LOOP_DB_NAME}'")" ]; then
-    echo "loop: creating database ${LOOP_DB_NAME}"
-    docker exec "${DB_CONTAINER_NAME}" createdb -U "${DB_USER}" "${LOOP_DB_NAME}"
-  fi
+  # Recreated empty every run; `isekai_oracle_bootstrap` then migrates it to head
+  # and seeds it. The guard refuses `app`, so the container's own database is
+  # never reset from here.
+  isekai_reset_database "${LOOP_DB_NAME}"
   DATABASE_URL="$(isekai_db_url "${LOOP_DB_NAME}")"
 elif [ -z "${DATABASE_URL:-}" ]; then
   # SKIP_DB_UP means somebody else's Postgres -- CI's service container -- and
