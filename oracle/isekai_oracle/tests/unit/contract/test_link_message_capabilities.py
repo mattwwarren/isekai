@@ -3,13 +3,15 @@
 ``hello.capabilities`` is optional and never null: an array of the closed enum
 ``$defs/capability``, exactly ``shape_effect``, ``world_shaped``,
 ``mined_motif`` (#781), ``skill_proficiency`` (#784), ``grant_report``
-(#786), ``offer_entries`` (RFC 0015 S4) and ``offer_upgrade`` (RFC 0017 S1),
-with at least one member and no repeat. Absent is the only way to advertise
+(#786), ``offer_entries`` (RFC 0015 S4), ``offer_upgrade`` (RFC 0017 S1) and
+``skill_xp`` (RFC 0017 A2), with at least one member and no repeat. Absent is the only way to advertise
 nothing. Each side lists what it can read: the game
 ``shape_effect``, ``mined_motif`` and ``skill_proficiency``, the oracle
 ``world_shaped``; the game also lists ``grant_report``, the one member that
 names what it will send, and ``offer_entries``; ``offer_upgrade`` is listed
-from the game build that renders an upgrade candidate (RFC 0017 B1). Each refusal
+from the game build that renders an upgrade candidate (RFC 0017 B1), and
+``skill_xp``, a refresh's skill XP, from the game build that reads one (B1,
+#1066). Each refusal
 draws its own pydantic error type, so a caller can tell a null from an empty
 list from an unknown member.
 
@@ -37,6 +39,7 @@ from isekai_oracle.contract.link_capability import (
     CAPABILITY_OFFER_UPGRADE,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
+    CAPABILITY_SKILL_XP,
     CAPABILITY_UNKNOWN,
     CAPABILITY_WORLD_SHAPED,
     Capability,
@@ -73,6 +76,15 @@ VALID_HELLOS: dict[str, list[str]] = {
         "offer_entries",
         "offer_upgrade",
     ],
+    "194_hello_with_game_capabilities_skill_xp.json": [
+        "shape_effect",
+        "mined_motif",
+        "skill_proficiency",
+        "grant_report",
+        "offer_entries",
+        "offer_upgrade",
+        "skill_xp",
+    ],
 }
 INVALID_HELLOS: dict[str, str] = {
     "98_hello_capabilities_null.json": CAPABILITIES_NULL,
@@ -86,6 +98,7 @@ INVALID_HELLOS: dict[str, str] = {
     "117_hello_capabilities_misspelt_grant_report.json": CAPABILITY_UNKNOWN,
     "164_hello_capabilities_misspelt_offer_entries.json": CAPABILITY_UNKNOWN,
     "176_hello_capabilities_misspelt_offer_upgrade.json": CAPABILITY_UNKNOWN,
+    "198_hello_capabilities_misspelt_skill_xp.json": CAPABILITY_UNKNOWN,
 }
 ACK_WITH_CAPABILITIES = "104_ack_capabilities_unknown_key.json"
 
@@ -131,6 +144,7 @@ def test_the_capability_enum_is_closed_and_the_same_on_both_sides() -> None:
             "grant_report",
             "offer_entries",
             "offer_upgrade",
+            "skill_xp",
         }
     )
     assert len(enum) == len(get_args(Capability))
@@ -142,6 +156,7 @@ def test_the_capability_enum_is_closed_and_the_same_on_both_sides() -> None:
         CAPABILITY_GRANT_REPORT,
         CAPABILITY_OFFER_ENTRIES,
         CAPABILITY_OFFER_UPGRADE,
+        CAPABILITY_SKILL_XP,
     } == set(enum)
     assert enum == [
         "shape_effect",
@@ -151,6 +166,7 @@ def test_the_capability_enum_is_closed_and_the_same_on_both_sides() -> None:
         "grant_report",
         "offer_entries",
         "offer_upgrade",
+        "skill_xp",
     ]
 
 
@@ -162,7 +178,7 @@ def test_an_unknown_member_names_the_closed_set_verbatim() -> None:
     assert error["type"] == CAPABILITY_UNKNOWN
     assert error["msg"] == (
         "capabilities may name only shape_effect, world_shaped, mined_motif, skill_proficiency, grant_report, "
-        "offer_entries and offer_upgrade"
+        "offer_entries, offer_upgrade and skill_xp"
     )
 
 

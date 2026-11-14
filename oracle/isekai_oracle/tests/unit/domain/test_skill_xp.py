@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 from itertools import pairwise
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -23,6 +23,7 @@ from isekai_oracle.domain.skill_xp import (
     JITTER_FLOORS_PER_STEP,
     MAX_INPUT,
     skill_xp_base,
+    skill_xp_earned,
     skill_xp_jitter,
     skill_xp_jitter_hash,
     skill_xp_jitter_width,
@@ -187,3 +188,27 @@ def test_bad_input_raises(ordinal: int, floor: int, seed: int, needle: str) -> N
 def test_a_bool_is_refused(ordinal: int, floor: int, seed: int, needle: str) -> None:
     with pytest.raises(ValueError, match=needle):
         skill_xp_required(ordinal, floor, seed)
+
+
+@pytest.mark.parametrize(
+    ("floor", "earned"),
+    [(0, 1), (1, 1), (10, 1), (14, 1), (15, 2), (19, 2), (20, 3)],
+)
+def test_the_earn_side_is_one_through_floor_fourteen_then_inflates(floor: int, earned: int) -> None:
+    assert skill_xp_earned(floor) == earned
+
+
+def test_the_earn_side_is_the_base_over_the_flat_cost_never_below_one() -> None:
+    for floor in (0, 5, 11, 15, 37, 100, 1000):
+        assert skill_xp_earned(floor) == max(1, skill_xp_base(floor) // BASE_REQUIRED)
+
+
+def test_the_earn_side_accepts_the_input_ceiling() -> None:
+    assert skill_xp_earned(MAX_INPUT) >= 1
+
+
+@pytest.mark.parametrize("floor", [-1, MAX_INPUT + 1, True, 1.0, "3"])
+def test_the_earn_side_refuses_a_floor_skill_xp_required_would(floor: object) -> None:
+    with pytest.raises(ValueError, match="skill_xp_earned needs a floor"):
+        # A caller's wrong type, as the stored state could hand one: cast, since the parameter is typed int.
+        skill_xp_earned(cast("int", floor))

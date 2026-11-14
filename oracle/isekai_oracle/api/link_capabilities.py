@@ -2,7 +2,8 @@
 
 Each side of the link lists on its ``hello`` what it can read
 (``hello.capabilities``): the game ``shape_effect``, ``mined_motif`` and
-``skill_proficiency``, and also ``grant_report`` and ``offer_entries``, the oracle ``world_shaped``.
+``skill_proficiency``, and also ``grant_report`` and ``offer_entries`` (and, from B1, ``skill_xp``), the oracle
+``world_shaped``.
 The oracle puts its own list in the reply ``hello`` only when the game's
 ``hello`` carried the field, so a game from before the field gets
 the hello it always got, and the order "oracle on every instance first, then
@@ -35,6 +36,15 @@ included, every entry is withheld and the refresh goes out without the field
 (or not at all, when nothing else rides it). The skill rows are still read for
 such a game so each withheld skill is logged once per socket.
 
+A refresh's ``skill_xp`` (RFC 0017 A2, proposal D-SKILLXP, not yet in
+ARCHITECTURE.md), a body's skill XP toward its next offer, goes only to a game
+that declared ``skill_xp`` (``filter_skill_xp``), logged once per socket, with no
+skill id: the surface alone is the dedupe key. For any other game, before its
+first ``hello`` included, the refresh goes out without the field (or not at all,
+when nothing else rides it), because a build that cannot read it refuses the
+whole ``refresh`` frame. The report is still read for such a game, as the skill
+rows are, so the withhold is logged.
+
 A grant stripped of its document is marked ``motif_stripped``
 (``link_service.DEGRADED_MOTIF_STRIPPED``, #786), so its ack does not make it
 final: it stays owed, tracked and resent at a ``hello`` until it can go whole or
@@ -62,9 +72,11 @@ from isekai_oracle.contract.link_capability import (
     CAPABILITY_OFFER_ENTRIES,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
+    CAPABILITY_SKILL_XP,
     CAPABILITY_WORLD_SHAPED,
     Capability,
 )
+from isekai_oracle.contract.link_growth import SkillXp
 from isekai_oracle.contract.link_offer import offer_exhausted
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
@@ -83,6 +95,8 @@ GRANT_MOTIF_HELD_SURFACE = "grant_motif_held"
 """A grant carrying a mined document, held because this socket has not sent a ``hello`` yet."""
 SKILL_PROFICIENCY_SURFACE = "skill_proficiency"
 """A skill's proficiency left off a refresh, for a game whose latest ``hello`` did not list ``skill_proficiency``."""
+SKILL_XP_SURFACE = "skill_xp"
+"""A refresh's ``skill_xp`` left off, for a game whose latest ``hello`` did not list ``skill_xp`` (RFC 0017 A2)."""
 OFFER_ENTRIES_SURFACE = "offer_entries"
 """An offer's ``evolve`` or ``fuse`` entry left off, for a game that did not list ``offer_entries``."""
 
@@ -209,6 +223,21 @@ class GameCapabilities:
             self._log_once(SKILL_PROFICIENCY_SURFACE, actor, skill_id, CAPABILITY_SKILL_PROFICIENCY)
         return []
 
+    def filter_skill_xp(self, actor: str, report: SkillXp | None) -> SkillXp | None:
+        """``actor``'s skill XP report if this game can read it, else ``None`` (RFC 0017 A2).
+
+        ``None`` in is ``None`` out, logging nothing: there is nothing to withhold.
+        A game that did not declare ``skill_xp`` -- no ``hello`` yet included --
+        gets ``None``, and the withhold is logged once for this socket's lifetime,
+        under the empty skill id, naming the first actor withheld.
+        """
+        if report is None:
+            return None
+        if self._reads_skill_xp():
+            return report
+        self._log_once(SKILL_XP_SURFACE, actor, "", CAPABILITY_SKILL_XP)
+        return None
+
     def reports_grants(self) -> bool:
         """Whether this socket's game declared ``grant_report`` on its latest ``hello`` (#786).
 
@@ -222,6 +251,9 @@ class GameCapabilities:
 
     def _reads_skill_proficiency(self) -> bool:
         return self._declared is not None and CAPABILITY_SKILL_PROFICIENCY in self._declared
+
+    def _reads_skill_xp(self) -> bool:
+        return self._declared is not None and CAPABILITY_SKILL_XP in self._declared
 
     def _reads_mined_motifs(self) -> bool:
         return self._declared is not None and CAPABILITY_MINED_MOTIF in self._declared
