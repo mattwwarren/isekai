@@ -638,6 +638,7 @@ class TestLostToShutdown:
                 task = offer_service._STACK_PRICING["offer:lost"]
 
                 task.cancel()
+                spy.release.set()
                 with pytest.raises(asyncio.CancelledError):
                     await task
         finally:
@@ -653,10 +654,10 @@ class TestLostToShutdown:
         assert offer_service._STACK_PRICING == {}
 
     @pytest.mark.asyncio
-    async def test_shutdown_drain_waits_for_collection_handoff(
+    async def test_stack_drain_does_not_wait_for_collection_handoff(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The pricing drain waits for an in-flight collection to register or finish its post-ready handoff."""
+        """The dedicated pricing drain leaves the pre-existing collection registry alone."""
         actor = actor_factory()
         spy = _spy(monkeypatch)
         await _seed_candidate(session, actor, "offer:drain", DODGE_THEN_STRIKE, JobStatus.OFFERED)
@@ -670,6 +671,11 @@ class TestLostToShutdown:
         await offer_service.drain_stack_pricing()
 
         assert not collection.cancelled()
+        assert not collection.done()
+        assert {"offer:drain": collection} == offer_service._COLLECTING
+
+        await offer_service.drain_offers()
+
         assert collection.done()
         assert offer_service._COLLECTING == {}
         assert offer_service._STACK_PRICING == {}

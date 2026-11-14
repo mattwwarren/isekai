@@ -682,6 +682,7 @@ def stack_pricing_on(monkeypatch: pytest.MonkeyPatch) -> None:
     capture, not a read of the module the autouse fixture has already patched.
     """
     monkeypatch.setattr(offer_service, "_start_stack_pricing", _REAL_START_STACK_PRICING)
+    monkeypatch.setattr(offer_service, "_stack_pricing_mode", lambda _actor: "write")
 
 
 class TestAuthMiddleware(BaseHTTPMiddleware):
