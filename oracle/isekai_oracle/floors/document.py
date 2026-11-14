@@ -121,13 +121,21 @@ def build_remembered_floor_document(
 
     ``previous`` is the run that turned the wheel to this rotation
     (``floors.turn.previous_run``; RFC 0010 D-MEMORY), or ``None``. With none, or with a record that holds
-    no fact, this is exactly ``build_floor_document``.
+    no fact, this is exactly ``build_floor_document``. It is also the unlock
+    (RFC 0019 A1): the floor's own personas are drawn only when
+    ``personas.admits(previous)``, so rotation zero, and a rotation whose run
+    did not clear ``curves.UNLOCK_FLOOR``, holds none.
 
     ``moves`` is this floor's view of the rotation grammar's moves (RFC 0010
     A5, ``rotation_moves.floor_moves``), already checked by the caller: its
     shift scales the hostile roster (``roster.apply_roster_shift``) and each
     lineage adds a kin persona after the floor's own, before the bravest is
-    named; a lean sets ``ambient`` and ``resilience`` and draws nothing
+    named. The kin cap lives in the caller, not here: ``generate_personas``
+    does not cap kin, and ``floors.service._build_with_moves`` spends them from
+    the decade's headroom (``curves.kin_headroom``) before they arrive. A
+    direct caller that passes ``moves=FloorMoves(lineages=...)`` with a
+    non-admitting ``previous`` bypasses that cap, because the caller has
+    already checked its moves; a lean sets ``ambient`` and ``resilience`` and draws nothing
     (D-LEAN in ARCHITECTURE.md), and where none does
     both keys are absent. ``NO_MOVES`` builds exactly what this built before
     the grammar.
@@ -173,7 +181,7 @@ def build_remembered_floor_document(
     )
     pool = rumors.mint_record_rumors(pool, floor, seed, previous)
     people, persona_spawns = personas.generate_personas(
-        context, graph.rooms, persona_source, pool, lineages=moves.lineages
+        context, graph.rooms, persona_source, pool, admitted=personas.admits(previous), lineages=moves.lineages
     )
     floor_events = events.name_the_bravest(seed, floor, floor_events, people)
     bravest_names = [event.name for event in floor_events if event.name is not None]
