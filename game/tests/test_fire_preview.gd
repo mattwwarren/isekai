@@ -121,7 +121,9 @@ func test_recorded_ledger_preview_matches_authority_event_and_skill_spend() -> v
 	assert_float(float(gated_preview["mana"])).is_equal_approx(4.0, 0.0001)
 	var mana_before := _player.mana_component.current
 	var gated_event := _player.verb_controller.resolve(VerbParams.STRIKE, {"target": enemy})
-	assert_array(gated_event[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD]).is_equal([RECORDED_FIRST])
+	assert_array(gated_event[ContractVocabulary.EVENT_SKILLS_FIRED_FIELD]).is_equal(
+		[RECORDED_FIRST]
+	)
 	assert_str(_player.last_skill_mana_gate_fail_id).is_equal(RECORDED_SECOND)
 	assert_float(mana_before - _player.mana_component.current).is_equal_approx(
 		float(gated_preview["mana"]), 0.0001
