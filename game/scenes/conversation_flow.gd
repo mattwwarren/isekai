@@ -75,13 +75,7 @@ func begin_conversation(
 		"persona_id": npc.persona_id,
 		"persona_name": npc.persona_name,
 	}
-	var payload := {
-		"actor": player.actor_id,
-		"floor": arena.floor_index,
-		"persona_id": npc.persona_id,
-		"message": clean_message,
-	}
-	if arena.conversation_client.request(request_id, payload):
+	if arena.conversation_client.request(request_id, request_payload(player, npc, clean_message)):
 		return true
 	if not _pending_conversations.has(request_id):
 		# ConversationClient can emit a synchronous transport failure after its
@@ -98,6 +92,22 @@ func begin_conversation(
 		"could not start the conversation request"
 	)
 	return false
+
+
+## The request the oracle is sent for one conversation turn. The oracle reads the
+## persona out of the document of the `floor` it is sent, so a wanderer, which
+## stands on a floor its document does not name, sends its home floor
+## (`WandererRoster.document_floor`, RFC 0019 B2) and everyone else the floor they
+## are on. Until the oracle resolves a persona by id (#1134) that home floor also
+## reaches the prompt and the stored turn.
+func request_payload(player: PlayerActor, npc: NPCSquare, message: String) -> Dictionary:
+	var arena := _arena()
+	return {
+		"actor": player.actor_id,
+		"floor": arena.wanderer_roster.document_floor(npc.persona_id, arena.floor_index),
+		"persona_id": npc.persona_id,
+		"message": message,
+	}
 
 
 ## A remote player never gets to choose which player body the HTTP request uses.
