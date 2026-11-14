@@ -23,6 +23,9 @@ from isekai_oracle.tests.unit.floors.conftest import _persona
 
 pytestmark = pytest.mark.usefixtures("two_personas_per_floor")
 
+_REAL_PERSONA_COUNT = curves.persona_count
+"""The shipped curve, captured at import before ``two_personas_per_floor`` replaces it (#1094)."""
+
 SEED = 20260906
 FLOOR = 7
 
@@ -81,7 +84,7 @@ def test_disposition_does_not_depend_on_how_many_other_personas_the_floor_has(
     pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
 
     people, _ = personas_module.generate_personas(
-        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, source, pool
+        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, source, pool, admitted=True
     )
 
     assert len(people) == count
@@ -96,7 +99,7 @@ def test_generated_personas_carry_the_floors_stat_curves() -> None:
     pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
 
     people, _ = personas_module.generate_personas(
-        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, source, pool
+        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, source, pool, admitted=True
     )
 
     assert people
@@ -110,7 +113,7 @@ def test_a_floor_with_no_allotted_persona_mints_no_base_personas(monkeypatch: py
     pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
 
     people, spawns = personas_module.generate_personas(
-        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, RecordedPersonaSource(), pool
+        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, RecordedPersonaSource(), pool, admitted=True
     )
 
     assert people == []
@@ -128,6 +131,7 @@ def test_a_zero_count_floor_still_takes_a_lineage_persona_at_index_zero(monkeypa
         graph.rooms,
         RecordedPersonaSource(),
         pool,
+        admitted=True,
         lineages=("Oreni",),
     )
 
@@ -138,10 +142,10 @@ def test_a_zero_count_floor_still_takes_a_lineage_persona_at_index_zero(monkeypa
 
 def test_the_allotment_is_asked_for_the_contexts_seed_and_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
     """The count is the rotation's own draw, never the world's current rotation."""
-    asked: list[tuple[int, int, int]] = []
+    asked: list[tuple[int, int, int, bool]] = []
 
-    def recorder(seed: int, rotation: int, floor: int) -> int:
-        asked.append((seed, rotation, floor))
+    def recorder(seed: int, rotation: int, floor: int, *, admitted: bool) -> int:
+        asked.append((seed, rotation, floor, admitted))
         return 0
 
     monkeypatch.setattr(curves, "persona_count", recorder)
@@ -149,10 +153,28 @@ def test_the_allotment_is_asked_for_the_contexts_seed_and_rotation(monkeypatch: 
     pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
 
     personas_module.generate_personas(
-        personas_module.MintContext(FLOOR, SEED, 1), graph.rooms, RecordedPersonaSource(), pool
+        personas_module.MintContext(FLOOR, SEED, 1), graph.rooms, RecordedPersonaSource(), pool, admitted=True
     )
 
-    assert asked == [(SEED, 1, FLOOR)]
+    assert asked == [(SEED, 1, FLOOR, True)]
+
+
+def test_a_rotation_that_is_not_admitted_mints_no_base_persona(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On the real curve, with no forced count: floor 7 is rotation one's draw, but only an admitted rotation holds it."""
+    monkeypatch.setattr(curves, "persona_count", _REAL_PERSONA_COUNT)
+    graph = layout.generate_layout(FLOOR, SEED)
+    pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+    context = personas_module.MintContext(FLOOR, SEED, 1)
+
+    shut, shut_spawns = personas_module.generate_personas(
+        context, graph.rooms, RecordedPersonaSource(), pool, admitted=False
+    )
+    admitted, _ = personas_module.generate_personas(context, graph.rooms, RecordedPersonaSource(), pool, admitted=True)
+
+    assert FLOOR in curves.persona_floors(SEED, 1, curves.decade_of(FLOOR))
+    assert shut == []
+    assert shut_spawns == []
+    assert len(admitted) == 1
 
 
 def test_next_persona_id_skips_a_taken_index_even_when_the_taken_set_is_not_dense() -> None:
@@ -181,6 +203,7 @@ def _blocked_personas(lineages: tuple[str, ...] = ()) -> tuple[list[Persona], li
         graph.rooms,
         RecordedPersonaSource(),
         pool,
+        admitted=True,
         lineages=lineages,
     )
 
@@ -251,7 +274,7 @@ class TestStatBlocks:
         pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
 
         people, spawns = personas_module.generate_personas(
-            personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, RecordedPersonaSource(), pool
+            personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, RecordedPersonaSource(), pool, admitted=True
         )
 
         for body in [*people, *spawns]:
