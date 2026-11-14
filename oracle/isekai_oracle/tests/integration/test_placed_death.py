@@ -84,7 +84,7 @@ class TestSameRateAsUseDerived:
         kind, attribute = pair
         actor = actor_factory()
         await _seed_vitals(session, actor, 40.0, kinds=[kind])
-        await seed_layer(session, actor, **{attribute: PLACED_CEILING})
+        await seed_layer(session, actor, {attribute: PLACED_CEILING})
         amount = vitals_decay_amount(decay_debt(FLOOR))
 
         await _die(session, actor)
@@ -111,7 +111,7 @@ class TestAllSixDecay:
         for verb in (Verb.STRIKE, Verb.DODGE, Verb.PERSUADE, Verb.OBSERVE):
             await _seed_verb(session, actor, verb, use_count=10.0)
         await _seed_vitals(session, actor, 60.0, kinds=[VitalKind.VITALITY, VitalKind.LUCK])
-        await seed_layer(session, actor, **dict.fromkeys(ATTRIBUTES, PLACED_CEILING))
+        await seed_layer(session, actor, dict.fromkeys(ATTRIBUTES, PLACED_CEILING))
         before = await credit_service.get_attribute_profile(session, actor)
         vitality_before = attribute_on_neutral_scale(60.0)
 

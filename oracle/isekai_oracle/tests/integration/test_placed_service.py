@@ -238,7 +238,7 @@ class TestRefusals:
     ) -> None:
         actor = actor_factory()
         if case.seeded:
-            await seed_layer(session, actor, **case.seeded)
+            await seed_layer(session, actor, case.seeded)
         before = points_of(await placed_rows(session_maker, actor))
         payload = _placement(actor, *case.frame)
 

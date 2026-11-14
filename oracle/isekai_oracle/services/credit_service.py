@@ -30,9 +30,10 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import SQLModel, col
 
-from isekai_oracle.contract.common import EffectOp, Verb
+from isekai_oracle.contract.common import ATTRIBUTES, EffectOp, Verb
 from isekai_oracle.contract.event import Event
 from isekai_oracle.contract.link_growth import Attributes, VerbModifier, Vitals
+from isekai_oracle.contract.link_placed import PLACED_CEILING, Placed
 from isekai_oracle.contract.link_report import MeditatePayload
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
@@ -45,6 +46,7 @@ from isekai_oracle.domain.credit import (
     use_count_from_proficiency,
     verb_modifier_delta,
 )
+from isekai_oracle.domain.placed import add_placed
 from isekai_oracle.domain.vitals import (
     CALM_CREDIT_PER_MEDITATION,
     UNTRAINED_PROFICIENCY,
@@ -63,9 +65,12 @@ from isekai_oracle.domain.vitals import (
 from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.actor_progress import ActorProgress
+from isekai_oracle.models.body import Body
 from isekai_oracle.models.ingested_event import IngestedEvent
+from isekai_oracle.models.placed_attribute import PlacedAttribute
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, VitalKind
+from isekai_oracle.services import body_service
 from isekai_oracle.skills import clamps
 
 LOGGER = logging.getLogger(__name__)
@@ -772,36 +777,77 @@ async def get_vital_proficiencies(session: AsyncSession, actor: str) -> dict[Vit
     return {row.kind: row.proficiency for row in result.scalars().all()}
 
 
+async def get_placed(session: AsyncSession, actor: str) -> Placed | None:
+    """The open body's placed layer (RFC 0017 A3), or ``None`` when that body has none. Takes no lock.
+
+    ``None`` is the contract's "no placed layer", not six zeros: rows exist
+    from the body's first accepted placement on, and a death decays them to
+    zero without deleting them. Joined on the open body, so a closed body's
+    rows are never read. A non-player has no body and issues no statement.
+    Each value is clamped to ``PLACED_CEILING`` on read, so a retune that
+    lowers the ceiling never makes a stored layer unsendable.
+    """
+    if not body_service.has_body(actor):
+        return None
+    result = await session.execute(
+        select(col(PlacedAttribute.attribute), col(PlacedAttribute.points))
+        .join(
+            Body,
+            (col(Body.actor) == col(PlacedAttribute.actor)) & (col(Body.ordinal) == col(PlacedAttribute.body_ordinal)),
+        )
+        .where(col(PlacedAttribute.actor) == actor, col(Body.ended_at).is_(None))
+    )
+    points = {str(attribute): min(int(value), PLACED_CEILING) for attribute, value in result.all()}
+    if not points:
+        return None
+    return Placed(**{attribute: points.get(attribute, 0) for attribute in ATTRIBUTES})
+
+
 async def get_attribute_profile(session: AsyncSession, actor: str) -> dict[str, float]:
-    """All six of D-ATTR's attributes for one actor, always complete.
+    """All six of D-ATTR's attributes for one actor, always complete, the placed layer summed in.
 
     The invention prompt's own view, and ungated on purpose where
     ``get_attributes`` below is gated: a prompt conditions on every attribute
     or its hash changes, so an actor with no credit at all still gets six
-    baseline figures rather than an empty dict.
+    baseline figures rather than an empty dict. The placed layer is added the
+    way ``get_attributes`` adds it (``placed.add_placed``), so the prompt and
+    the refresh agree; a body with no layer is byte-identical to before.
     """
-    return full_attribute_profile(
+    profile = full_attribute_profile(
         await get_verb_proficiencies(session, actor),
         *_con_and_luck(await get_vital_proficiencies(session, actor)),
     )
+    return add_placed(profile, _placed_points(await get_placed(session, actor)))
 
 
-async def get_attributes(session: AsyncSession, actor: str) -> Attributes | None:
+async def get_attributes(session: AsyncSession, actor: str, placed: Placed | None) -> Attributes | None:
     """The six attributes as the refresh frame carries them, or ``None`` for an untouched body.
 
     The same "no row, no object" gate ``get_vitals`` and ``get_verb_modifiers``
-    apply, but over the union of both their sources: an attribute is the mean
-    of governing verbs *or* a read off a vital row, so credit of either kind is
-    enough to have something to say. Sending six baselines to a body that has
-    never acted would be the game applying a figure it could have assumed --
-    which is why calm is excluded from the gate: it feeds no attribute, so a
-    body that has only meditated still has nothing to say here.
+    apply, but over the union of their sources: an attribute is the mean of
+    governing verbs *or* a read off a vital row, plus the body's placed layer
+    (RFC 0017 A3), so credit of either kind or a placed layer is enough to
+    have something to say. Sending six baselines to a body that has never
+    acted would be the game applying a figure it could have assumed -- which
+    is why calm is excluded from the gate: it feeds no attribute, so a body
+    that has only meditated still has nothing to say here.
+
+    ``placed`` is the caller's ``get_placed`` read, passed in so one refresh
+    reads the layer once for both ``attributes`` and ``placed``; it has no
+    default, so no caller can silently leave the layer out.
     """
     proficiencies = await get_verb_proficiencies(session, actor)
     vitals = await get_vital_proficiencies(session, actor)
-    if not proficiencies and not _pool_feeding(vitals):
+    if not proficiencies and not _pool_feeding(vitals) and placed is None:
         return None
-    return Attributes(**full_attribute_profile(proficiencies, *_con_and_luck(vitals)))
+    return Attributes(
+        **add_placed(full_attribute_profile(proficiencies, *_con_and_luck(vitals)), _placed_points(placed))
+    )
+
+
+def _placed_points(placed: Placed | None) -> dict[str, int]:
+    """A layer as ``add_placed`` reads it; no layer adds nothing."""
+    return {} if placed is None else placed.model_dump()
 
 
 def _con_and_luck(vitals: dict[VitalKind, float]) -> tuple[float | None, float | None]:

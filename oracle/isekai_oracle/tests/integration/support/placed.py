@@ -40,27 +40,31 @@ def points_of(rows: list[PlacedAttribute], body_ordinal: int = 0) -> dict[str, i
 async def seed_layer(
     session: AsyncSession,
     actor: str,
+    layer: Mapping[str, int] | None = None,
     *,
-    body_ordinal: int = 0,
     life_spent: Mapping[str, int] | None = None,
     life_ordinal: int = 0,
     **points: int,
 ) -> None:
-    """All six committed rows of one body's layer, at ``points`` (0 for any attribute not named).
+    """All six committed rows of body 0's layer, at ``points`` (0 for any attribute not named).
 
-    ``life_spent`` sets that counter per attribute (0 when not named) and
-    ``life_ordinal`` sets the high-water on every row. The body row
-    ``(actor, body_ordinal)`` is inserted open when no row conflicts with it, so
-    the layer has a body to be joined on; a caller wanting another shape seeds
-    the body first with ``support/bodies.py``'s ``seed_body``.
+    ``layer`` is the same points as a mapping, for a caller whose attribute is
+    a variable; both may be given and ``points`` wins. ``life_spent`` sets
+    that counter per attribute (0 when not named) and ``life_ordinal`` sets the
+    high-water on every row. The body row ``(actor, 0)`` is inserted open when
+    no row conflicts with it, so the layer has a body to be joined on. Every
+    suite seeds the first body; a later body's layer is written by a placement.
     """
     spent = life_spent or {}
-    await session.execute(pg_insert(Body).values(actor=actor, ordinal=body_ordinal).on_conflict_do_nothing())
+    points = {**(layer or {}), **points}
+    await session.execute(
+        pg_insert(Body).values(actor=actor, ordinal=body_service.FIRST_ORDINAL).on_conflict_do_nothing()
+    )
     for attribute in ATTRIBUTES:
         session.add(
             PlacedAttribute(
                 actor=actor,
-                body_ordinal=body_ordinal,
+                body_ordinal=body_service.FIRST_ORDINAL,
                 attribute=attribute,
                 points=points.get(attribute, 0),
                 life_spent=spent.get(attribute, 0),
