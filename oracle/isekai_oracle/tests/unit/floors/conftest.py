@@ -13,11 +13,13 @@ from typing import cast
 
 import pytest
 
+from isekai_oracle.contract.common import FloorEventKind
 from isekai_oracle.contract.floor import Floor, Persona
 from isekai_oracle.domain import run_record
 from isekai_oracle.floors import document, personas
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.rotation_moves import NO_MOVES, FloorMoves
+from isekai_oracle.tests.helpers.persona_allotment import fixed_persona_count
 
 SEED = 20260905
 WORLD = "world-1"
@@ -54,6 +56,20 @@ def _build_remembered(
     return document.build_remembered_floor_document(
         personas.MintContext(floor, seed, rotation, stat_blocks), WORLD, source, previous, moves=moves
     )
+
+
+@pytest.fixture
+def two_personas_per_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Force two personas on every floor, for tests that need a persona to exist (#1045)."""
+    fixed_persona_count(monkeypatch, 2)
+
+
+def _first_seed_with_a_miniboss(floor: int, source: RecordedPersonaSource) -> int:
+    """The roll is probabilistic, so sweep seeds the way the events-module reachability test does."""
+    for seed in range(40):
+        if any(event.kind is FloorEventKind.MINIBOSS for event in _build(floor, source, seed=seed).events):
+            return seed
+    pytest.fail(f"no seed in range(40) rolled a miniboss on floor {floor}")
 
 
 def _persona(persona_id: str, *, name: str = "Filler") -> Persona:

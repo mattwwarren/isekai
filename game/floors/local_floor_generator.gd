@@ -8,7 +8,9 @@ extends RefCounted
 ## someone is tuning the verbs. It follows the oracle's important guarantees:
 ## one connected room graph, seeded geometry, increasing roster pressure, and
 ## the boss cadence of D-CADENCE -- a boss every tenth floor, a miniboss event
-## halfway between, and nothing but the stairs on the floors in between. It is
+## halfway between, and nothing but the stairs on the floors in between. A boss
+## floor places no hostile pack, so the boss is its only hostile body, and a
+## miniboss event's room holds none either (D-CADENCE as amended by #1043). It is
 ## intentionally data-first: Arena still only builds a validated floor document
 ## and never makes layout decisions itself.
 ##
@@ -311,16 +313,31 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 	var count := mini(1 + maxi(0, floor - 1) / 5, HOSTILES_PER_ROOM_MAX)
 	var hp_max := hostile_hp_max(floor)
 	var strike_power := hostile_strike_power(floor)
+	# The events draw from their own stream and need only the rooms and the
+	# stairs, so they come first: a miniboss event's room is vacated below.
+	var event_result := _events(world, floor, seed, rooms, stairs_room)
+	var vacant := {}
+	for event in event_result:
+		if event["kind"] == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			vacant[event["room"]] = true
+	# D-CADENCE as amended by #1043: a boss floor places no pack, so the boss is
+	# its only hostile body, and a miniboss event's room holds none. Every
+	# chamber still makes its one archetype draw, so no other chamber's draw
+	# shifts.
 	var roster_rng := _rng(seed, floor, 0x2C3)
 	var spawns: Array = []
 	for room in rooms:
 		if room["kind"] != "chamber":
 			continue
+		var archetype: String = HOSTILE_ARCHETYPES[roster_rng.randi_range(
+			0, HOSTILE_ARCHETYPES.size() - 1
+		)]
+		if boss_floor or vacant.has(room["id"]):
+			continue
 		var hostile := {
 			"room": room["id"],
 			"actor_kind": "hostile",
-			"archetype":
-			HOSTILE_ARCHETYPES[roster_rng.randi_range(0, HOSTILE_ARCHETYPES.size() - 1)],
+			"archetype": archetype,
 			"telegraph_tier": tier,
 			"count": count,
 			"persona_id": null,
@@ -338,7 +355,6 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 				hostile[ContractFloorChecks.BLOW_TYPE_KEY] = BLOW_TYPE_BY_ARCHETYPE[hostile["archetype"]]
 		spawns.append(hostile)
 
-	var event_result := _events(world, floor, seed, rooms, stairs_room)
 	for event in event_result:
 		if event["kind"] == "social":
 			(

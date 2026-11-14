@@ -17,8 +17,11 @@ from isekai_oracle.floors import curves, layout, rumors, stat_block
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.helpers.persona_allotment import fixed_persona_count
 from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 from isekai_oracle.tests.unit.floors.conftest import _persona
+
+pytestmark = pytest.mark.usefixtures("two_personas_per_floor")
 
 SEED = 20260906
 FLOOR = 7
@@ -72,7 +75,7 @@ def test_disposition_does_not_depend_on_how_many_other_personas_the_floor_has(
     equality ``floors.fill.fill_missing_fields`` relies on to fill a stored
     document without rebuilding it.
     """
-    monkeypatch.setattr(curves, "persona_count", lambda _floor: count)
+    fixed_persona_count(monkeypatch, count)
     source = RecordedPersonaSource()
     graph = layout.generate_layout(FLOOR, SEED)
     pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
@@ -99,6 +102,57 @@ def test_generated_personas_carry_the_floors_stat_curves() -> None:
     assert people
     assert all(persona.will_max == curves.persona_will_max(FLOOR) for persona in people)
     assert all(persona.hp_max == curves.persona_hp_max(FLOOR) for persona in people)
+
+
+def test_a_floor_with_no_allotted_persona_mints_no_base_personas(monkeypatch: pytest.MonkeyPatch) -> None:
+    fixed_persona_count(monkeypatch, 0)
+    graph = layout.generate_layout(FLOOR, SEED)
+    pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+
+    people, spawns = personas_module.generate_personas(
+        personas_module.MintContext(FLOOR, SEED, 0), graph.rooms, RecordedPersonaSource(), pool
+    )
+
+    assert people == []
+    assert spawns == []
+
+
+def test_a_zero_count_floor_still_takes_a_lineage_persona_at_index_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    """add_standing can place kin on a floor whose allotment is empty (RFC 0010 A5)."""
+    fixed_persona_count(monkeypatch, 0)
+    graph = layout.generate_layout(FLOOR, SEED)
+    pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+
+    people, _ = personas_module.generate_personas(
+        personas_module.MintContext(FLOOR, SEED, 0),
+        graph.rooms,
+        RecordedPersonaSource(),
+        pool,
+        lineages=("Oreni",),
+    )
+
+    [kin] = people
+    assert kin.id == "persona:7:0"  # rotation 0 ids carry no rotation segment
+    assert kin.lineage == "Oreni"
+
+
+def test_the_allotment_is_asked_for_the_contexts_seed_and_rotation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The count is the rotation's own draw, never the world's current rotation."""
+    asked: list[tuple[int, int, int]] = []
+
+    def recorder(seed: int, rotation: int, floor: int) -> int:
+        asked.append((seed, rotation, floor))
+        return 0
+
+    monkeypatch.setattr(curves, "persona_count", recorder)
+    graph = layout.generate_layout(FLOOR, SEED)
+    pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+
+    personas_module.generate_personas(
+        personas_module.MintContext(FLOOR, SEED, 1), graph.rooms, RecordedPersonaSource(), pool
+    )
+
+    assert asked == [(SEED, 1, FLOOR)]
 
 
 def test_next_persona_id_skips_a_taken_index_even_when_the_taken_set_is_not_dense() -> None:
@@ -151,7 +205,7 @@ class TestStatBlocks:
     def test_a_block_does_not_depend_on_how_many_other_personas_the_floor_has(
         self, monkeypatch: pytest.MonkeyPatch, count: int
     ) -> None:
-        monkeypatch.setattr(curves, "persona_count", lambda _floor: count)
+        fixed_persona_count(monkeypatch, count)
 
         people, _ = _blocked_personas()
 

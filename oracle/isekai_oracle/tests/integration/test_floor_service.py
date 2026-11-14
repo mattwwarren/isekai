@@ -1025,9 +1025,13 @@ class TestStatBlocks:
         monkeypatch.setattr(settings, "spawn_attributes", Settings.model_fields["spawn_attributes"].default)
         world = f"{WORLD}-blocks-real-default"
 
+        # A boss floor holds no hostile pack (D-CADENCE as amended by #1043): the hostiles are read
+        # off floor eleven, the boss off floor ten.
         await generate_floor(session, world, 10, seed_for_world(world))
+        await generate_floor(session, world, 11, seed_for_world(world))
 
-        stored = await _stored_document(session, world, 10)
+        boss_floor = await _stored_document(session, world, 10)
+        stored = await _stored_document(session, world, 11)
         hostiles = [
             spawn
             for spawn in stored["spawns"]
@@ -1035,13 +1039,15 @@ class TestStatBlocks:
         ]
         assert hostiles
         assert all(ATTRIBUTES_KEY in spawn for spawn in hostiles)
-        assert ATTRIBUTES_KEY in stored["boss"]
-        assert stored["personas"]
-        assert all(ATTRIBUTES_KEY in persona for persona in stored["personas"])
-        assert not blockless(stored)
-        check = validate.check_document("floor", stored)
-        assert check.schema_valid, check.detail
-        assert check.pydantic_valid, check.detail
+        assert [spawn for spawn in boss_floor["spawns"] if spawn["actor_kind"] == ActorKind.HOSTILE] == []
+        assert ATTRIBUTES_KEY in boss_floor["boss"]
+        for document in (stored, boss_floor):
+            assert document["personas"]
+            assert all(ATTRIBUTES_KEY in persona for persona in document["personas"])
+            assert not blockless(document)
+            check = validate.check_document("floor", document)
+            assert check.schema_valid, check.detail
+            assert check.pydantic_valid, check.detail
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures("spawn_attributes_on")
@@ -1074,16 +1080,22 @@ class TestStatBlocks:
         world = f"{WORLD}-blocks-parity-envelope"
         tables = json.loads((validate.FIXTURE_DIR / "stat_block" / "01_tables.json").read_text(encoding="utf-8"))
 
+        # A boss floor holds no hostile pack (D-CADENCE as amended by #1043): the hostiles' envelope
+        # is checked on floor eleven, the boss's on floor ten.
         await generate_floor(session, world, 10, seed_for_world(world))
+        await generate_floor(session, world, 11, seed_for_world(world))
 
-        stored = await _stored_document(session, world, 10)
+        boss_floor = await _stored_document(session, world, 10)
+        stored = await _stored_document(session, world, 11)
         bodies = [
-            (stat_block.HOSTILE_KIND, spawn) for spawn in stored["spawns"] if spawn["actor_kind"] == ActorKind.HOSTILE
+            (11, stat_block.HOSTILE_KIND, spawn)
+            for spawn in stored["spawns"]
+            if spawn["actor_kind"] == ActorKind.HOSTILE
         ]
-        bodies.append((stat_block.BOSS_KIND, stored["boss"]))
-        assert len(bodies) > 1
-        for kind, body in bodies:
-            envelope = attribute_envelope(tables, 10, kind, body["archetype"])
+        assert bodies
+        bodies.append((10, stat_block.BOSS_KIND, boss_floor["boss"]))
+        for floor, kind, body in bodies:
+            envelope = attribute_envelope(tables, floor, kind, body["archetype"])
             # A stored document is jsonb, which keeps keys in its own order, not the draw order.
             assert set(body[ATTRIBUTES_KEY]) == set(tables["attribute_order"])
             for attribute, value in body[ATTRIBUTES_KEY].items():

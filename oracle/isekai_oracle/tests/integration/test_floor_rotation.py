@@ -23,14 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.core.config import settings
-from isekai_oracle.floors import document_migration, fill, personas, turn, writers
+from isekai_oracle.floors import curves, document_migration, fill, personas, turn, writers
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers.logs import capture_logs
-from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks
+from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_stat_blocks, with_pre_1043_hostiles
 from isekai_oracle.tests.integration.support.floors import (
     _legacy_floor_document,
     _record_count,
@@ -43,29 +43,40 @@ from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 GOLDEN_WORLD = "golden-world"
 
 GOLDEN_STORED_DIGESTS = {
-    0: "53ca80b09e3dba32b6d4da0f397c989697bd0df794c85c5a8109921cf8d31e9c",
-    1: "009b5c4fc89acfd7215901e7582cedd12811f72e48c1d34e2669017f47e50f94",
-    4: "6528aa1ebb642f14c36544ea06386100b21955652f8a7aa5584b0a35f192a4cb",
-    5: "8dae9a1bc299568efbf8eccde7abfeaa55e9bedea601d63f642bffd6c48a58ec",
-    7: "a89751dc88ec7ac73a67f68740ef9d96b916cb6b5a37c556e02e1cded99a705b",
-    10: "2410203883ba172408ce38c89890222dd1e6c103f1b684be70172d202b1a98fc",
-    15: "263bb6059245639612484df2ef392e9dc90e37300c738355f97a8164632f5529",
-    22: "e1059b68cdb2192e969b400f3687033a63b1589b75fd52d8dbb55cd2208a3f28",
-    30: "ffa128cc6bed23629166cbec4c5b6a2b0c5d8583f1c9200f54888bfb081a2bb2",
+    0: "cdb527d2a9be744308336f88e61a81eb30dd5dc40cb886a104d28ecfbe8bbf44",
+    1: "1027fbb4ceb18fdfc1a7af44ff4ef7bf4d9d65f2733f473fdf054fcb65c2b09b",
+    4: "8fe8ed6e5b3754aea95cbd05e2665b16aee14be6c7b29bd24f56e88442b1c6cf",
+    5: "ab55b17d41cad35667a213ef262ecb93fdfca2826d3915d34a6fbd2cd5649390",
+    7: "4aa2dba02894ce65c643b5193f322ba2e5d05b67fbc3e4d62e20222dc87f4964",
+    10: "c507eb70c15bfbbc51ee2a78f750df0218ed4f5f21bba34cea6e41fd8391318c",
+    15: "0061f1d7577f0c89d93e605f3b45f4c9abdf0587e20a4d5e7e308d7200a44253",
+    22: "50e7293616749bb69506e6f646f3df51dbee993ce66feb7b90699184a4dd4ff4",
+    30: "06479ba07707c6dfbdfb955c71cb68cafa96661f108a1e1a83db24151f835682",
 }
-"""Captured at ``b82814f``, before this ticket touched floor code (the golden predates RFC 0015 A3's
-``pool_on_defeat``, so it is compared with that key stripped): the sha256 of each stored
-``floor_record.document`` (sorted keys, compact separators) after
-``generate_floor(session, "golden-world", floor, seed_for_world("golden-world"))``.
+"""Recaptured by #1045 for the decade persona allotment (the stored counterpart of the unit golden).
 
-#1039 recaptured floors 5, 10, 15 and 30 (against main 5d4b8fbb): the headcount
-step moved from floors 5, 10, 15, ... to 6, 11, 16, ..., so each of those
-floors lost one hostile per chamber. Restoring each hostile ``count`` to
-``1 + floor // 5`` reproduces the pre-#1039 stored digest.
+Every stored rotation-zero floor changed with the allotment. The b82814f digests
+are in #1045's commit message only. From this recapture on, the bytes are pinned.
 
 Floor 30 was recaptured by #864: its loop sample drew ``(room:7, room:11)`` over the tree edge of
 the same pair, and the fix drops that duplicate with nothing in its place. Its edge list is one
-shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before the fix)."""
+shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before the fix).
+
+Floors 10 and 30 were recaptured by #1043: a boss floor holds no hostile pack (D-CADENCE as
+amended). ``PRE_1043_STORED_DIGESTS`` keeps their digests from before, and the pre-#1043 roster
+put back (``with_pre_1043_hostiles``) reproduces them, so nothing but the packs moved.
+
+#1039 recaptured floors 5 and 15 of ``GOLDEN_STORED_DIGESTS`` and floors 10 and 30 of
+``PRE_1043_STORED_DIGESTS`` (against main ``f17f926a``): the headcount step moved from floors 5, 10,
+15, ... to 6, 11, 16, ..., so each lost one hostile per chamber (the put-back roster of 10 and 30 draws
+its count from ``curves.hostiles_per_room``). Restoring ``1 + floor // 5`` reproduces the pre-#1039
+digests, so only the head-count moved."""
+
+PRE_1043_STORED_DIGESTS = {
+    10: "ad96cd13a7d73c06b1146041471dc1ccd727c0e460ddade60b4f9d5c847aa225",
+    30: "9c21a4bd7a930e6679a8b81204bc3f22f78edfb034a391867cdd11ddafd7a340",
+}
+"""``GOLDEN_STORED_DIGESTS``' floors 10 and 30 as they stood before #1043, recaptured by #1045."""
 
 TURNED_FLOOR = 7
 
@@ -90,6 +101,7 @@ async def _legacy_row(session: AsyncSession, world: str, floor: int, rotation: i
     return record
 
 
+@pytest.mark.usefixtures("real_persona_allotment")
 class TestRotationZeroIsUntouched:
     @pytest.mark.usefixtures("spawn_attributes_off")
     @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))
@@ -103,6 +115,9 @@ class TestRotationZeroIsUntouched:
         assert row.rotation == 0
         assert "rotation" not in row.document
         assert _digest(strip_pool_on_defeat(row.document)) == golden
+        if floor in PRE_1043_STORED_DIGESTS:
+            restored = with_pre_1043_hostiles(row.document, floor, seed_for_world(GOLDEN_WORLD))
+            assert _digest(strip_pool_on_defeat(restored)) == PRE_1043_STORED_DIGESTS[floor]
 
     @pytest.mark.usefixtures("spawn_attributes_on")
     @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))
@@ -114,7 +129,11 @@ class TestRotationZeroIsUntouched:
 
         row = await floor_row(session, GOLDEN_WORLD, floor)
         assert row is not None
-        assert any("attributes" in spawn for spawn in row.document["spawns"])
+        if curves.is_boss_floor(floor):
+            # #1043: a boss floor holds no hostile pack, so it has no spawn to gain blocks
+            assert row.document["spawns"] == []
+        else:
+            assert any("attributes" in spawn for spawn in row.document["spawns"])
         assert all("attributes" in persona for persona in row.document["personas"])
         assert _digest(strip_pool_on_defeat(strip_stat_blocks(row.document))) == golden
 

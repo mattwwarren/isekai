@@ -47,6 +47,53 @@ func test_the_play_order_ends_at_the_stairs_on_boss_and_bossless_floors_alike() 
 		assert_bool(doc.has("boss")).is_equal(floor > 0 and floor % 10 == 0)
 
 
+## D-CADENCE as amended by #1043: a boss floor holds no pack to fight, and a
+## miniboss's room holds none either, yet the walk still visits every room and
+## ends at the stairs, where the boss stands on a boss floor.
+func test_a_boss_floor_with_no_chambers_to_clear_still_walks_every_room_and_ends_at_the_boss_room(
+) -> void:
+	for floor: int in [10, 20]:
+		var doc := LocalFloorGenerator.build("world-1", floor, 4242)
+		var ids := FullRunPolicy.run_room_ids(doc)
+		var stairs_id := String(doc["stairs_room"])
+		assert_str(stairs_id).is_equal(String(doc["boss"]["room"]))
+		assert_str(ids.back()).is_equal(stairs_id)
+		var sorted_ids := ids.duplicate()
+		sorted_ids.sort()
+		var room_ids := FloorFixtures.room_ids_of(doc)
+		room_ids.sort()
+		assert_array(sorted_ids).is_equal(room_ids)
+		for spawn: Dictionary in doc["spawns"]:
+			assert_str(String(spawn["actor_kind"])).is_not_equal(FloorSpawner.HOSTILE_ACTOR_KIND)
+		var built := FloorBuilder.build(doc)
+		auto_free(built["root"])
+		var paths: Dictionary = built[FloorBuilder.PATHS_KEY]
+		for start_id: String in ids:
+			for goal_id: String in ids:
+				var route := FullRunPolicy.room_route(
+					doc, built["room_centers"], start_id, goal_id, paths
+				)
+				assert_str(route[0]).is_equal(start_id)
+				assert_str(route.back()).is_equal(goal_id)
+	for floor: int in [5, 15]:
+		var builds := FloorFixtures.find_miniboss_builds(floor)
+		(
+			assert_array(builds)
+			. override_failure_message("floor %d: no miniboss" % floor)
+			. is_not_empty()
+		)
+		for build: Dictionary in builds:
+			var doc: Dictionary = build["doc"]
+			var ids := FullRunPolicy.run_room_ids(doc)
+			assert_str(ids.back()).is_equal(String(doc["stairs_room"]))
+			for room_id: String in build["rooms"]:
+				(
+					assert_array(ids)
+					. override_failure_message("floor %d seed %d" % [floor, build["seed"]])
+					. contains([room_id])
+				)
+
+
 ## Every hop of every route is a corridor the builder drew, in either
 ## orientation: a route never crosses a loop edge it skipped (#864).
 func test_generated_floor_graph_has_a_route_between_every_play_target() -> void:
@@ -272,11 +319,39 @@ func test_the_verb_log_line_names_the_verb_and_the_bars_after_it() -> void:
 
 	var line := FullRunPolicy.verb_log_line(120, event, vitals)
 
-	assert_str(line).is_equal(
-		(
-			"FULL_RUN_VERB frame=120 actor=player:1 verb=strike outcome=success target=e:1"
-			+ " hp_pct=80.0 mana=-8.0 mana_pct=-8.0 exhaustion=4.4 body=-12.0 body_pct=-8.0"
+	(
+		assert_str(line)
+		. is_equal(
+			(
+				"FULL_RUN_VERB frame=120 actor=player:1 verb=strike outcome=success target=e:1"
+				+ " hp_pct=80.0 mana=-8.0 mana_pct=-8.0 exhaustion=4.4 body=-12.0 body_pct=-8.0 skills_fired=0"
+			)
 		)
+	)
+
+
+func test_the_verb_log_line_counts_the_skills_the_event_fired_and_keeps_the_old_prefix() -> void:
+	var event := {
+		"actor": "player:1",
+		"verb": "strike",
+		"outcome": "success",
+		"target": "e:1",
+		"skills_fired": ["a", "b"],
+	}
+	var vitals := {
+		"hp_pct": 80.0,
+		"mana": 1.0,
+		"mana_pct": 1.0,
+		"exhaustion": 0.0,
+		"body": 2.0,
+		"body_pct": 2.0
+	}
+
+	var line := FullRunPolicy.verb_log_line(5, event, vitals)
+
+	assert_str(line).ends_with(" skills_fired=2")
+	assert_str(line).starts_with(
+		"FULL_RUN_VERB frame=5 actor=player:1 verb=strike outcome=success target=e:1 hp_pct=80.0"
 	)
 
 

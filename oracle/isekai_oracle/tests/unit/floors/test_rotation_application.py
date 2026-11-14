@@ -24,9 +24,12 @@ from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.fill import fill_missing_fields
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.floors.rotation_moves import FloorMoves
+from isekai_oracle.tests.helpers.stat_blocks import hostiles_of
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD, _build_remembered
 
 HEAT_20 = Ambient(damage_type=DamageType.HEAT, intensity=20)
+
+pytestmark = pytest.mark.usefixtures("two_personas_per_floor")
 
 FLOOR = 3
 ROTATION = 1
@@ -111,7 +114,7 @@ def _generate(lineages: tuple[str, ...] = ()) -> tuple[list[Persona], list[Spawn
 
 class TestGeneratePersonasWithLineages:
     def test_one_extra_persona_per_lineage_after_the_base_ones(self) -> None:
-        count = curves.persona_count(FLOOR)
+        count = curves.persona_count(SEED, ROTATION, FLOOR)
 
         people, spawns = _generate(("Oreni",))
 
@@ -139,7 +142,7 @@ class TestGeneratePersonasWithLineages:
         assert all("lineage" not in persona.model_dump(mode="json") for persona in base)
 
     def test_two_lineages_get_two_distinct_names_and_ids(self) -> None:
-        count = curves.persona_count(FLOOR)
+        count = curves.persona_count(SEED, ROTATION, FLOOR)
 
         people, _ = _generate(("Oreni", "Oreni"))
 
@@ -173,10 +176,6 @@ CON_HEAT = Answer(op="answer", verb=Verb.STRIKE, attribute="con", strength=3, da
 ANSWER_BOSS_FLOOR = 10
 
 
-def _hostiles_of(document: Floor) -> list[Spawn]:
-    return [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
-
-
 class TestAnAnswerOnTheBuiltFloor:
     """RFC 0013 A5 (#803): the answer moves the hostiles and the boss only, and only under the gate."""
 
@@ -188,11 +187,14 @@ class TestAnAnswerOnTheBuiltFloor:
 
         answered = _grown(source, FloorMoves(answer=CON_HEAT), stat_blocks=True, floor=floor)
 
-        assert _hostiles_of(answered) != _hostiles_of(plain)
-        assert [spawn.room for spawn in _hostiles_of(answered)] == [spawn.room for spawn in _hostiles_of(plain)]
-        assert [spawn.count for spawn in _hostiles_of(answered)] == [spawn.count for spawn in _hostiles_of(plain)]
-        assert [spawn.telegraph_tier for spawn in _hostiles_of(answered)] == [
-            spawn.telegraph_tier for spawn in _hostiles_of(plain)
+        if curves.is_boss_floor(floor):
+            assert hostiles_of(answered) == hostiles_of(plain) == []
+        else:
+            assert hostiles_of(answered) != hostiles_of(plain)
+        assert [spawn.room for spawn in hostiles_of(answered)] == [spawn.room for spawn in hostiles_of(plain)]
+        assert [spawn.count for spawn in hostiles_of(answered)] == [spawn.count for spawn in hostiles_of(plain)]
+        assert [spawn.telegraph_tier for spawn in hostiles_of(answered)] == [
+            spawn.telegraph_tier for spawn in hostiles_of(plain)
         ]
         assert (answered.rooms, answered.edges, answered.personas, answered.rumors, answered.events) == (
             plain.rooms,
@@ -204,7 +206,7 @@ class TestAnAnswerOnTheBuiltFloor:
         assert [spawn for spawn in answered.spawns if spawn.actor_kind is ActorKind.NEUTRAL] == [
             spawn for spawn in plain.spawns if spawn.actor_kind is ActorKind.NEUTRAL
         ]
-        for spawn in _hostiles_of(answered):
+        for spawn in hostiles_of(answered):
             assert spawn.resist is not None
             assert DamageType.HEAT in spawn.resist
         if curves.is_boss_floor(floor):
@@ -218,7 +220,7 @@ class TestAnAnswerOnTheBuiltFloor:
 
         both = _grown(source, FloorMoves(shift=0.2, answer=CON_HEAT), stat_blocks=True)
 
-        assert _hostiles_of(both) == roster.apply_roster_shift(_hostiles_of(answered), 0.2)
+        assert hostiles_of(both) == roster.apply_roster_shift(hostiles_of(answered), 0.2)
         assert both.personas == answered.personas
 
     def test_with_the_gate_off_it_changes_nothing(self, source: RecordedPersonaSource) -> None:

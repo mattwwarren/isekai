@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.contract.common import ActorKind, FloorEventKind, RoomKind
+from isekai_oracle.contract.common import FloorEventKind, RoomKind
 from isekai_oracle.floors import curves
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.helpers.stat_blocks import hostiles_of
 from isekai_oracle.tests.unit.floors.conftest import FLOOR_CORPUS, SEED_CORPUS, _build
 
 FODDER_FLOORS = tuple(range(5))
@@ -25,7 +26,7 @@ def test_fodder_floors_ship_flat_toughness_tier_zero_and_two_extra_chambers(
     floor: int, seed: int, source: RecordedPersonaSource
 ) -> None:
     document = _build(floor, source, seed=seed)
-    hostiles = [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+    hostiles = hostiles_of(document)
 
     assert hostiles
     for spawn in hostiles:
@@ -34,15 +35,32 @@ def test_fodder_floors_ship_flat_toughness_tier_zero_and_two_extra_chambers(
     assert len(document.rooms) == curves.chamber_count(floor) + curves.FODDER_EXTRA_CHAMBERS + 1
 
 
+def test_floor_ten_meets_or_exceeds_the_players_starting_numbers() -> None:
+    """The acceptance criterion the fodder band exists to lead up to, read off the curve.
+
+    Floor ten is a boss floor and places no ordinary hostile (D-CADENCE as amended
+    by #1043), so the curve is asserted directly and through floor eleven's packs.
+    """
+    assert curves.hostile_hp_max(10) >= 100
+    assert curves.hostile_strike_power(10) >= 12
+
+
 @pytest.mark.parametrize("seed", SEED_CORPUS)
-def test_floor_ten_meets_or_exceeds_the_players_starting_numbers(seed: int, source: RecordedPersonaSource) -> None:
-    """The acceptance criterion the fodder band exists to lead up to."""
-    document = _build(10, source, seed=seed)
-    hostiles = [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+def test_floor_eleven_meets_or_exceeds_the_players_starting_numbers(seed: int, source: RecordedPersonaSource) -> None:
+    document = _build(11, source, seed=seed)
+    hostiles = hostiles_of(document)
 
     assert hostiles
     assert all(spawn.hp_max >= 100 for spawn in hostiles)
     assert all(spawn.strike_power >= 12 for spawn in hostiles)
+
+
+@pytest.mark.parametrize("seed", SEED_CORPUS)
+def test_floor_ten_holds_no_ordinary_hostile(seed: int, source: RecordedPersonaSource) -> None:
+    document = _build(10, source, seed=seed)
+
+    assert hostiles_of(document) == []
+    assert document.boss is not None
 
 
 @pytest.mark.parametrize("seed", SEED_CORPUS)

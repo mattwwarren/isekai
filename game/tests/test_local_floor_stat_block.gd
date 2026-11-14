@@ -17,16 +17,16 @@ const DIGEST_WORLD := "world-1"
 const DIGEST_SEED := 4242
 
 ## `LocalFloorGenerator.build` on main, before B3, digested as
-## `JSON.stringify(doc, "", true).sha256_text()`. Captured by running this
-## suite against the untouched generator at main `c3add11b`; never hand-typed.
-## Floor 10 is recaptured by #1039 for the headcount step (`1 + max(0, floor - 1) / 5`):
-## against main 5d4b8fbb its hostiles drop from 3 to 2 per chamber. Restoring
-## those counts to `1 + floor / 5` reproduces the pre-#1039 digest, so only the
-## head-count moved. Floors 3 and 7 are unchanged.
+## `JSON.stringify(doc, "", true).sha256_text()`. Floors 3 and 7 were captured
+## by running this suite against the untouched generator at main `c3add11b`;
+## never hand-typed. Floor 10 was re-captured under #1043, because a boss floor
+## holds no hostile pack (D-CADENCE as amended): it equals the digest of the
+## pre-#1043 floor-10 document with its hostile spawns erased, so nothing else
+## moved.
 const MAIN_DIGESTS := {
 	3: "0e127df1ee6e34806c3e14dbf4820acd899e4e48b029163b013c52cff1199789",
 	7: "d0ad0789070e5511260fdf0fca742a3c109e100f5bf06a61be9babb2ffbf8283",
-	10: "1a2da3760b1a4be56004c12d7f8a0afd02eb9a6fbe881ee9540939a1afc60aa0",
+	10: "1b8203e5b875d76611b1a530cab6f9d0290f58014ba651bdf3989f968bc47776",
 }
 
 const TABLES_DIR := "%s/fixtures/stat_block"
@@ -290,7 +290,11 @@ func test_every_gate_on_hostile_block_lies_inside_the_files_envelope() -> void:
 					continue
 				hostiles += 1
 				_assert_block(tables, spawn, floor, false, "seed %d floor %d" % [seed, floor])
-			assert_int(hostiles).override_failure_message("floor %d" % floor).is_greater(0)
+			# A boss floor holds no hostile pack (D-CADENCE as amended by #1043).
+			if LocalFloorGenerator.is_boss_floor(floor):
+				assert_int(hostiles).override_failure_message("floor %d" % floor).is_equal(0)
+			else:
+				assert_int(hostiles).override_failure_message("floor %d" % floor).is_greater(0)
 
 
 func test_the_boss_block_rides_the_boss_curve() -> void:

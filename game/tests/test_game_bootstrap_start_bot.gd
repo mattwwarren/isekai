@@ -16,11 +16,14 @@ var _net: NetLoopback
 
 func before_test() -> void:
 	EventSink.clear()
+	SkillLedger.clear()
 	_net = NetLoopback.new(get_tree())
 
 
 func after_test() -> void:
 	_net.teardown()
+	TestSupport.reset_oracle_link()
+	SkillLedger.clear()
 	EventSink.clear()
 	TestSupport.assert_input_flag_clear(self)
 
@@ -120,4 +123,67 @@ func test_start_bot_adds_nothing_for_a_bot_name_this_build_does_not_know() -> vo
 		. override_failure_message("an unrecognised --bot= name must not spawn a DodgeBot")
 		. is_null()
 	)
+	bootstrap.free()
+
+
+## RFC 0016 T1 (#1025): `--bot-ledger=` reaches the bot `_start_bot` builds, and
+## the bot seeds the body's ledger from it when no oracle link is live.
+func test_start_bot_wires_the_ledger_path_and_seeds_the_body() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var bootstrap := TestSupport.boot_game(self, _net.server_root)
+	bootstrap.arena = _net.server_arena
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(
+			["--bot=full-run", "--bot-ledger=res://tests/fixtures/ledger_2026-11-12_run.json"]
+		)
+	)
+
+	bootstrap._start_bot(parsed)
+
+	var bot := bootstrap.get_node_or_null("FullRunBot") as FullRunBot
+	(
+		assert_object(bot)
+		. override_failure_message("--bot=full-run did not add a FullRunBot child")
+		. is_not_null()
+	)
+	if bot == null:
+		bootstrap.free()
+		return
+	assert_str(bot.ledger_path).is_equal("res://tests/fixtures/ledger_2026-11-12_run.json")
+	assert_int(SkillLedger.skills_for(bot.actor.actor_id).size()).is_equal(20)
+	bootstrap.free()
+
+
+## The launch-path oracle guard: `_launch` configures the link before `_start_bot`,
+## so a live link must refuse the switch and seed nothing.
+func test_start_bot_refuses_the_ledger_while_the_oracle_link_is_live() -> void:
+	var port := await _net.connect_peers()
+	assert_int(port).override_failure_message("NetLoopback failed to connect peers").is_greater(0)
+	var bootstrap := TestSupport.boot_game(self, _net.server_root)
+	bootstrap.arena = _net.server_arena
+	# Set after boot: `_launch` configures the link after boot too, and the stub
+	# keeps it from dialling the placeholder host.
+	var peer := LinkSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return peer
+	OracleLink.configure(TestSupport.ORACLE_URL, TestSupport.ORACLE_WORLD, "")
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(
+			["--bot=full-run", "--bot-ledger=res://tests/fixtures/ledger_2026-11-12_run.json"]
+		)
+	)
+
+	bootstrap._start_bot(parsed)
+
+	var bot := bootstrap.get_node_or_null("FullRunBot") as FullRunBot
+	(
+		assert_object(bot)
+		. override_failure_message("--bot=full-run did not add a FullRunBot child")
+		. is_not_null()
+	)
+	if bot == null:
+		bootstrap.free()
+		return
+	assert_str(bot._ledger_error).is_equal("oracle-active")
+	assert_array(SkillLedger.skills_for(bot.actor.actor_id)).is_empty()
 	bootstrap.free()

@@ -24,27 +24,6 @@ const CORNER_ROOM := "room:0"
 const DIAGONAL_A := "room:1"
 const DIAGONAL_B := "room:2"
 
-## The walkability sweep builds floors one to this, for each of
-## `FloorFixtures.SWEEP_SEEDS`.
-const SWEEP_FLOORS := 10
-## How many bundled `floors/local/floor_<n>.json` the sweep also walks.
-const BUNDLED_FLOORS := 3
-
-## The hub room of world-1 floor 3 at seed 2 has six tree children, two more
-## than it has sides (#459). The doc built from it is that hub and those six
-## leaves, each `[id, w, h]` copied from `LocalFloorGenerator.build("world-1", 3,
-## 2)`, so two of the six runs have to go through a room placed before them.
-const HUB_ROOM := "room:0"
-const HUB_SIZE := [6, 6]
-const HUB_LEAVES := [
-	["room:1", 9, 8],
-	["room:2", 6, 5],
-	["room:4", 7, 7],
-	["room:5", 11, 6],
-	["room:7", 5, 5],
-	["room:9", 7, 7],
-]
-
 
 func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
@@ -192,7 +171,7 @@ func test_a_loop_edge_is_trimmed_out_of_a_third_room_it_turns_inside_of() -> voi
 ## wall, on any floor the game builds.
 func test_every_tree_edge_can_be_walked_centre_to_centre() -> void:
 	var blocked: Array[String] = []
-	for case: Dictionary in _walkable_cases():
+	for case: Dictionary in FloorFixtures.walkable_cases():
 		blocked.append_array(_blocked_tree_edges(String(case["label"]), case["doc"]))
 	(
 		assert_array(blocked)
@@ -206,7 +185,7 @@ func test_every_tree_edge_can_be_walked_centre_to_centre() -> void:
 ## faces get a door, listed under the run's group. A run that only grazes a
 ## room's wall ring would leave a corridor a body cannot fit down.
 func test_a_run_through_a_third_room_opens_a_door_on_both_of_its_facing_walls() -> void:
-	var doc := _hub_of_six()
+	var doc := FloorFixtures.make_hub_doc()
 	var built := FloorFixtures.build_floor(self, doc)
 	var rects: Dictionary = built["room_rects"]
 	var doors: Dictionary = built["door_gaps"]
@@ -264,26 +243,6 @@ func test_floors_that_never_needed_a_push_keep_their_embedding() -> void:
 		)
 
 
-## Every floor the walkability case builds, labelled for its failure message.
-func _walkable_cases() -> Array[Dictionary]:
-	var cases: Array[Dictionary] = []
-	for run_seed: int in FloorFixtures.SWEEP_SEEDS:
-		for floor: int in range(1, SWEEP_FLOORS + 1):
-			(
-				cases
-				. append(
-					{
-						"label": "seed %d floor %d" % [run_seed, floor],
-						"doc": LocalFloorGenerator.build("world-1", floor, run_seed),
-					}
-				)
-			)
-	for floor: int in BUNDLED_FLOORS:
-		var path := FloorLoader.LOCAL_FLOOR_PATH % floor
-		cases.append({"label": path, "doc": FloorFixtures.read_doc(path)})
-	return cases
-
-
 ## The tree edges of `doc` (its first `rooms - 1` edges, `_place_tree_edges`'
 ## spanning tree) whose centre-to-centre walk hits a wall, one line each.
 func _blocked_tree_edges(label: String, doc: Dictionary) -> Array[String]:
@@ -300,12 +259,3 @@ func _blocked_tree_edges(label: String, doc: Dictionary) -> Array[String]:
 		if not walls.is_empty():
 			blocked.append("%s: %s -> %s hits %s" % [label, a, b, walls])
 	return blocked
-
-
-func _hub_of_six() -> Dictionary:
-	var rooms: Array = [{"id": HUB_ROOM, "w": HUB_SIZE[0], "h": HUB_SIZE[1]}]
-	var edges: Array = []
-	for leaf: Array in HUB_LEAVES:
-		rooms.append({"id": leaf[0], "w": leaf[1], "h": leaf[2]})
-		edges.append([HUB_ROOM, leaf[0]])
-	return {"rooms": rooms, "edges": edges}

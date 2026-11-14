@@ -9,17 +9,20 @@ no existing draw.
 
 from __future__ import annotations
 
+import random
 from copy import deepcopy
 from typing import Any
 
-from isekai_oracle.contract.common import ATTRIBUTES
+from isekai_oracle.contract.common import ATTRIBUTES, ActorKind, RoomKind
 from isekai_oracle.contract.floor import (
     ATTRIBUTE_SCALE_MAX,
     ATTRIBUTE_SCALE_MIN,
     POOL_ON_DEFEAT_FIELD,
     AttributeBlock,
+    Floor,
+    Spawn,
 )
-from isekai_oracle.floors import curves, stat_block
+from isekai_oracle.floors import curves, layout, roster, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 
 ATTRIBUTES_KEY = "attributes"
@@ -103,3 +106,35 @@ def strip_pool_on_defeat(dump: dict[str, Any]) -> dict[str, Any]:
     stripped = deepcopy(dump)
     stripped.pop(POOL_ON_DEFEAT_FIELD, None)
     return stripped
+
+
+def hostiles_of(document: Floor) -> list[Spawn]:
+    """``document``'s spawns whose ``actor_kind`` is hostile, in document order."""
+    return [spawn for spawn in document.spawns if spawn.actor_kind is ActorKind.HOSTILE]
+
+
+def hostile_dumps(dump: dict[str, Any]) -> list[dict[str, Any]]:
+    """A floor dump's spawns whose ``actor_kind`` is hostile, in document order."""
+    return [spawn for spawn in dump["spawns"] if spawn["actor_kind"] == ActorKind.HOSTILE.value]
+
+
+def with_pre_1043_hostiles(dump: dict[str, Any], floor: int, seed: int) -> dict[str, Any]:
+    """A deep copy of a gate-off, no-answer floor dump with its hostiles replaced by the pre-#1043 roster.
+
+    A frozen, test-only copy of the chamber loop as it stood before #1043 (D-CADENCE as amended): one
+    hostile pack in every ``RoomKind.CHAMBER`` of ``layout.generate_layout(floor, seed)``, boss floor
+    and miniboss room included, each archetype the shared stream's uniform draw in room order. The
+    old roster goes at the front of ``spawns``, where the generator puts hostiles, ahead of the
+    neutral spawns. Kept so the golden test can prove a built floor is the pre-#1043 floor with its
+    removed spawns, and nothing else, taken out.
+    """
+    rebuilt = deepcopy(dump)
+    rng = random.Random(seed ^ floor ^ roster.ROSTER_SALT)
+    old = [
+        roster._hostile_spawn(floor, room.id, roster._draw(rng, None), {}).model_dump(mode="json")
+        for room in layout.generate_layout(floor, seed).rooms
+        if room.kind is RoomKind.CHAMBER
+    ]
+    neutral = [spawn for spawn in rebuilt["spawns"] if spawn["actor_kind"] != ActorKind.HOSTILE.value]
+    rebuilt["spawns"] = old + neutral
+    return rebuilt

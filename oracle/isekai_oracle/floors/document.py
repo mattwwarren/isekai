@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TypedDict, overload
 
+from isekai_oracle.contract.common import FloorEventKind
 from isekai_oracle.contract.floor import Ambient, Boss, Floor, PoolOnDefeat
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
@@ -139,6 +140,12 @@ def build_remembered_floor_document(
     blocks (``roster.generate_roster``), before any shift scales the counts.
     Off, it is ignored whole and the floor is the one built without it.
 
+    The events are generated before the roster: they draw from their own
+    stream and need only the layout and the stairs room, and a miniboss
+    event's room is vacated (``roster.vacate_rooms``), so it holds no hostile
+    pack (D-CADENCE as amended by #1043). Vacating happens before any shift,
+    so the shift scales only the packs that exist.
+
     The rumor pool is built before the personas because a persona holds rumor
     ids drawn from its own floor's pool -- there is nothing else for it to hold.
     The record's rumors join the pool before the personas too, so a persona
@@ -147,12 +154,15 @@ def build_remembered_floor_document(
     """
     floor, seed, rotation = context.floor, context.seed, context.rotation
     graph = layout.generate_layout(floor, seed)
-    hostiles, boss = roster.generate_roster(floor, seed, graph, stat_blocks=context.stat_blocks, answer=moves.answer)
-    if moves.shift:
-        hostiles = roster.apply_roster_shift(hostiles, moves.shift)
     # The descent ends at the farthest chamber either way; a boss floor just
     # has a boss standing in it (D-CADENCE).
-    stairs_room = boss.room if boss is not None else graph.boss_room
+    stairs_room = graph.boss_room
+    floor_events = events.generate_events(floor, seed, graph, stairs_room)
+    miniboss_rooms = frozenset(event.room for event in floor_events if event.kind is FloorEventKind.MINIBOSS)
+    hostiles, boss = roster.generate_roster(floor, seed, graph, stat_blocks=context.stat_blocks, answer=moves.answer)
+    hostiles = roster.vacate_rooms(hostiles, miniboss_rooms)
+    if moves.shift:
+        hostiles = roster.apply_roster_shift(hostiles, moves.shift)
     below_floor = curves.boss_floor_below(floor)
     boss_below = None
     if boss is None and below_floor is not None:
@@ -165,7 +175,6 @@ def build_remembered_floor_document(
     people, persona_spawns = personas.generate_personas(
         context, graph.rooms, persona_source, pool, lineages=moves.lineages
     )
-    floor_events = events.generate_events(floor, seed, graph, stairs_room)
     floor_events = events.name_the_bravest(seed, floor, floor_events, people)
     bravest_names = [event.name for event in floor_events if event.name is not None]
     if bravest_names:
