@@ -124,6 +124,31 @@ func test_a_grant_on_the_server_reaches_the_owners_client() -> void:
 	)
 
 
+## Only the authority writes a hand. A loopback process hands the server's grant
+## signal to the client arena too, and a client's own seed call is refused.
+func test_a_client_arena_never_writes_a_hand() -> void:
+	var peer_id: int = await _connect()
+	_net.server_arena.run_state.start_run(SEED)
+	_net.server_arena.floor_spawner.spawn_player(peer_id)
+	var client_player := (
+		(await _net.client_actor_when(_actor_id(peer_id), func(_a: Actor) -> bool: return true))
+		as PlayerActor
+	)
+	var client_state := _net.client_arena.run_state
+	await _net.pump_until(
+		func() -> bool: return ArmedHand.has_hand(client_state.armed_hands, _actor_id(peer_id))
+	)
+	ArmedHand.forget(client_state.armed_hands, _actor_id(peer_id))
+	client_state.armed_hands["player:ghost"] = []
+
+	assert_bool(client_state._seed_armed_for(client_player)).is_false()
+	LedgerSupport.grant_skill(self, "player:ghost", "skill:ghost", 0.0)
+	await _net.advance_frames(self, 2)
+
+	assert_bool(ArmedHand.has_hand(client_state.armed_hands, _actor_id(peer_id))).is_false()
+	assert_array(ArmedHand.ids_for(client_state.armed_hands, "player:ghost")).is_empty()
+
+
 ## A despawn forgets the hand; the next spawn re-seeds it from the ledger, in
 ## ledger order (Adopted Assumption 9).
 func test_a_despawn_forgets_the_hand_and_a_respawn_reseeds_it() -> void:
