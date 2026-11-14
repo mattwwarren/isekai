@@ -310,7 +310,9 @@ static func armed_cap_vectors(suite: GdUnitTestSuite) -> Dictionary:
 	return doc if doc is Dictionary else {}
 
 
-## The skill XP vectors (RFC 0017 S2, proposal D-SKILLXP); a caller reads `["vectors"]`, `["hash_vectors"]` and the declared constants, read the way `armed_cap_vectors` reads its file.
+## The skill XP vectors (RFC 0017 S2, proposal D-SKILLXP), read the way
+## `armed_cap_vectors` reads its file; a caller reads `["vectors"]`,
+## `["hash_vectors"]` and the declared constants.
 static func skill_xp_vectors(suite: GdUnitTestSuite) -> Dictionary:
 	var doc: Variant = ContractLoader.strip_underscore_keys(
 		load_doc(
@@ -321,7 +323,9 @@ static func skill_xp_vectors(suite: GdUnitTestSuite) -> Dictionary:
 	return doc if doc is Dictionary else {}
 
 
-## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP); a caller reads `["vectors"]`, `["base"]`, `["flat_floors"]` and `["step_floors"]`, read the way `armed_cap_vectors` reads its file.
+## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP), read the way
+## `armed_cap_vectors` reads its file; a caller reads `["vectors"]`, `["base"]`,
+## `["flat_floors"]` and `["step_floors"]`.
 static func held_cap_vectors(suite: GdUnitTestSuite) -> Dictionary:
 	var doc: Variant = ContractLoader.strip_underscore_keys(
 		load_doc(
@@ -332,7 +336,9 @@ static func held_cap_vectors(suite: GdUnitTestSuite) -> Dictionary:
 	return doc if doc is Dictionary else {}
 
 
-## The upgrade share vectors (RFC 0017 S2, proposal D-HELDCAP); a caller reads `["vectors"]`, `["tolerance"]` and `["decimals"]`, read the way `armed_cap_vectors` reads its file.
+## The upgrade share vectors (RFC 0017 S2, proposal D-HELDCAP), read the way
+## `armed_cap_vectors` reads its file; a caller reads `["vectors"]`, `["tolerance"]`
+## and `["decimals"]`.
 static func upgrade_share_vectors(suite: GdUnitTestSuite) -> Dictionary:
 	var doc: Variant = ContractLoader.strip_underscore_keys(
 		load_doc(
