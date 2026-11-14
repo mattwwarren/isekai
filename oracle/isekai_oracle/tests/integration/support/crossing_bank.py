@@ -1,8 +1,9 @@
-"""Readers and a seeder for the crossing bank and the dominant-suppression audit row (RFC 0017 A1).
+"""A reader and a seeder for the crossing bank (RFC 0017 A1, read by the offer since A4).
 
-Three suites in two directories read or seed these rows -- the ``link_service``
-bank suite, ``test_dominant_skip.py`` and ``test_demo_assert_grant.py`` -- so
-they live here rather than as a private copy in each. The readers expire the
+Several suites in two directories read or seed these rows -- the ``link_service``
+bank suite, the offer suites, ``test_dominant_skip.py`` and
+``test_demo_assert_grant.py`` -- so they live here rather than as a private copy
+in each. The readers expire the
 identity map first, as ``support/invention.py``'s ``_taught_jobs`` does, so a
 row the write under test just committed is read from the database.
 """
@@ -11,8 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-from isekai_oracle.invention import dominance
-from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.crossing_bank import CrossingBank
 
 
@@ -40,12 +39,3 @@ async def seed_bank_row(
     await session.commit()
     await session.refresh(row)
     return row
-
-
-async def suppression_rows(session: AsyncSession, actor: str) -> list[ActivityLog]:
-    """Every ``crossing_suppressed_dominant`` audit row naming ``actor``, filtered in Python on ``details``."""
-    session.expire_all()
-    result = await session.execute(
-        select(ActivityLog).where(col(ActivityLog.resource_type) == dominance.CROSSING_SUPPRESSED_RESOURCE_TYPE)
-    )
-    return [row for row in result.scalars().all() if row.details.get("actor") == actor]
