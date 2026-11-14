@@ -28,8 +28,17 @@ Three arms, the same five seeds on each. All SHAs in full:
   `0f43ac42`, so before to B1 is B1 alone.
 - **head**: `9a5432eeb69accc2b21f3902dcaa1ac5592f75df`, "hold and fire preview
   on battle panel (RFC 0016 B3)". Re-confirmed at run time: `git fetch origin
-  main` then `git rev-parse origin/main` printed `9a5432ee...` again, so
-  `origin/main` had not moved since the plan; it equals head.
+  main` then `git rev-parse origin/main` printed `9a5432ee...` again, so the
+  runs were taken while head equalled `origin/main`. **It has moved since.** A
+  fetch before pushing printed `b03943417731ecd2a416edfdd6f3fdf811e70c0f`, two
+  commits later: `d5c4c8d0` "cleansed floors replace the leave-timer refill (RFC
+  0019 B1) (#1097) (#1130)" and `b0394341` "placed attribute layer, storage,
+  placement, decay (#1063) (#1131)". Both touch `game/` (17 files, 467
+  insertions, 548 deletions: `floors/floor_state.gd`, `floors/floor_spawner.gd`,
+  `scenes/arena.gd`, the contract-check autoloads, tests). The head arm stays
+  `9a5432ee` and was not re-run at the new SHA; what landed after is not
+  measured here. Neither commit touches `game/tools`, the ledger fixture or
+  `game/net/game_bootstrap.gd`, so the bot and its flags are unchanged.
 
 The ticket's "after" is `origin/main`; the B1-only arm is an addition the
 operator asked for so that arming can be separated from the rest of the range.
@@ -315,8 +324,9 @@ attributed to any one commit.
 - **A fixed arming and cost mix.** Mana costs per skill in the ledger vary (0 to
   25); only the armed pair fires, so the pools show that pair's costs, not the
   cap's.
-- **`origin/main` drift**: none between the plan and the run (`git rev-parse
-  origin/main` printed `9a5432ee` both times).
+- **`origin/main` drift**: none between the plan and the runs, then two commits
+  (`d5c4c8d0`, `b0394341`) before this report was pushed; the head arm is
+  `9a5432ee`, not the current `origin/main` (see "Regime and commits").
 - **`--max=strength` is not used**: it sets strike cost to 0 and power to 1000
   (`DebugLoadout._max_strength`), which makes pace degenerate. The runbook's
   example command uses it; these runs do not.
