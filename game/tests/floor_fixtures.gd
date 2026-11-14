@@ -4,9 +4,9 @@ extends RefCounted
 ## The floor-document fixtures the floor suites share: one anonymous hostile
 ## spawn entry, the two-room floor built around it, the checkpoint and stairs up
 ## a built floor stands, the roster recorded dead, the bare room-graph documents
-## the layout suites embed, a record of every floor a loader loads, and every
-## valid contract floor fixture's path. Not a test suite itself;
-## `scripts/game-tests.sh` excludes it.
+## the layout suites embed, a record of every floor a loader loads, every valid
+## contract floor fixture's path, the sweep floors and the hub document. Not a
+## test suite itself; `scripts/game-tests.sh` excludes it.
 ## Lives apart from `TestSupport` so that file stays under gdlint's
 ## `max-file-lines` (#813); `TestSupport.make_floor_doc` stays there.
 
@@ -14,6 +14,10 @@ extends RefCounted
 ## then the seeds other suites pin (`test_floor_spawns`, `test_solo_run`,
 ## `test_full_run_bot`).
 const SWEEP_SEEDS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 4242, 12345, 991]
+## The walkability sweep builds floors one to this, for each of `SWEEP_SEEDS`.
+const SWEEP_FLOORS := 10
+## How many bundled `floors/local/floor_<n>.json` the sweep also walks.
+const BUNDLED_FLOORS := 3
 ## The world, and how many of its floors from zero up, the thousand-floor mirror
 ## sweeps build at `LocalFloorGenerator.seed_for_world(MIRROR_SWEEP_WORLD)`.
 const MIRROR_SWEEP_WORLD := "sweep"
@@ -24,6 +28,21 @@ const MIRROR_SWEEP_FLOORS := 1000
 const OPENINGS_DIR := "%s/fixtures/floor_openings"
 const EDGE_AUDIT_FILE := "01_edge_audit.json"
 const EMBEDDING_REGRESSIONS_FILE := "02_embedding_regressions.json"
+
+## The hub room of world-1 floor 3 at seed 2 has six tree children, two more
+## than it has sides (#459). The doc built from it is that hub and those six
+## leaves, each `[id, w, h]` copied from `LocalFloorGenerator.build("world-1", 3,
+## 2)`, so two of the six runs have to go through a room placed before them.
+const HUB_ROOM := "room:0"
+const HUB_SIZE := [6, 6]
+const HUB_LEAVES := [
+	["room:1", 9, 8],
+	["room:2", 6, 5],
+	["room:4", 7, 7],
+	["room:5", 11, 6],
+	["room:7", 5, 5],
+	["room:9", 7, 7],
+]
 
 ## The graph offender codes, the oracle's `tests/helpers/floor_edges.py` ones.
 const EDGE_SELF_LOOP := "edge_self_loop"
@@ -180,6 +199,40 @@ static func make_chain_of_rooms_doc(loop_edge: Array) -> Dictionary:
 		"rooms": _square_rooms(3),
 		"edges": [["room:0", "room:1"], ["room:1", "room:2"], loop_edge],
 	}
+
+
+## One hub room and `leaves` (each `[id, w, h]`), a tree edge from the hub to
+## every leaf. The default is the hub of six (#459); a suite that wants fewer
+## leaves, so every run lands on its own side, passes its own.
+static func make_hub_doc(leaves: Array = HUB_LEAVES) -> Dictionary:
+	var rooms: Array = [{"id": HUB_ROOM, "w": HUB_SIZE[0], "h": HUB_SIZE[1]}]
+	var edges: Array = []
+	for leaf: Array in leaves:
+		rooms.append({"id": leaf[0], "w": leaf[1], "h": leaf[2]})
+		edges.append([HUB_ROOM, leaf[0]])
+	return {"rooms": rooms, "edges": edges}
+
+
+## Every floor the walkability sweeps build, labelled for a failure message:
+## `SWEEP_FLOORS` generated floors for each of `SWEEP_SEEDS`, then the
+## `BUNDLED_FLOORS` bundled ones.
+static func walkable_cases() -> Array[Dictionary]:
+	var cases: Array[Dictionary] = []
+	for run_seed: int in SWEEP_SEEDS:
+		for floor: int in range(1, SWEEP_FLOORS + 1):
+			(
+				cases
+				. append(
+					{
+						"label": "seed %d floor %d" % [run_seed, floor],
+						"doc": LocalFloorGenerator.build("world-1", floor, run_seed),
+					}
+				)
+			)
+	for floor: int in BUNDLED_FLOORS:
+		var path := FloorLoader.LOCAL_FLOOR_PATH % floor
+		cases.append({"label": path, "doc": read_doc(path)})
+	return cases
 
 
 ## The path of the one `contract/fixtures/floor/valid/` fixture `file_name`.
