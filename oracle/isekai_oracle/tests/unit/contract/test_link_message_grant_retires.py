@@ -36,6 +36,7 @@ from isekai_oracle.tests.helpers.contract_fixtures import (
 )
 
 GRANT_WITH_RETIRES = "138_grant_retires_both_parents.json"
+GRANT_RETIRES_EVOLVE_PARENT = "171_grant_retires_evolve_parent.json"
 SHIPPED_GRANT = "04_grant.json"
 RETIRES_LOC = ("payload", "retires")
 INVALID_RETIRES = {
@@ -55,6 +56,23 @@ def test_the_grant_that_retires_both_parents_parses_and_round_trips_byte_for_byt
 
     assert isinstance(message, GrantMessage)
     assert message.payload.retires == ["skill:tide-step", "skill:answering-cut"]
+    assert check.schema_valid, check.detail
+    assert check.pydantic_valid, check.detail
+    assert round_tripped == fixture
+
+
+def test_the_grant_that_retires_one_evolved_parent_parses_and_round_trips_byte_for_byte() -> None:
+    # The grant that answers the pick of an evolve upgrade (RFC 0017 S1): one id, the parent it replaces.
+    fixture = link_message_fixture("valid", GRANT_RETIRES_EVOLVE_PARENT)
+
+    message = LINK_MESSAGE_ADAPTER.validate_python(fixture)
+    round_tripped = validate.round_trip("link_message", fixture)
+    check = validate.check_document("link_message", round_tripped)
+
+    assert isinstance(message, GrantMessage)
+    assert message.payload.retires == ["skill:held-look"]
+    assert message.payload.retires == message.payload.skill.lineage[-1:]
+    assert message.payload.skill.id not in message.payload.retires
     assert check.schema_valid, check.detail
     assert check.pydantic_valid, check.detail
     assert round_tripped == fixture
@@ -83,7 +101,7 @@ def test_a_null_retires_is_refused_as_absent_not_null() -> None:
     assert "retires must be omitted, not null" in caught.value.errors()[0]["msg"]
 
 
-def test_retires_is_bounded_to_the_two_parents_of_a_fusion() -> None:
+def test_retires_is_bounded_to_one_or_two_ids() -> None:
     retires = link_message_def("grant")["properties"]
     assert isinstance(retires, dict)
     schema = retires["retires"]

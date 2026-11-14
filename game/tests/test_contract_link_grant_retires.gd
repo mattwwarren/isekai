@@ -18,6 +18,22 @@ func test_the_grant_that_retires_both_parents_is_accepted() -> void:
 	)
 
 
+## RFC 0017 S1: the grant that answers the pick of an evolve upgrade retires its
+## one parent, the last id of the child's lineage, never the child itself.
+func test_the_grant_that_retires_one_evolved_parent_is_accepted() -> void:
+	var file_name := "171_grant_retires_evolve_parent.json"
+	ContractFixtures.assert_named_fixtures(self, "valid", [file_name], true)
+	var payload: Dictionary = (
+		ContractFixtures.link_message_fixture(self, "valid", file_name)["payload"]
+	)
+	var retires: Array = payload["retires"]
+	var lineage: Array = payload["skill"]["lineage"]
+
+	assert_array(retires).has_size(1)
+	assert_str(retires[0]).is_equal(lineage[-1])
+	assert_str(retires[0]).is_not_equal(payload["skill"]["id"])
+
+
 func test_an_invalid_retires_is_refused_with_one_message_each() -> void:
 	var expected := {
 		"165_grant_retires_empty.json": ["link_message.payload.retires: between 1 and 2 skill ids"],

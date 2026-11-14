@@ -3,10 +3,12 @@ extends GdUnitTestSuite
 ## `hello.capabilities` (RFC 0012 proposal, #739): what each side of the link can
 ## read, an optional, never-null array of the closed enum `$defs/capability` —
 ## exactly `shape_effect`, `world_shaped`, `mined_motif` (#781),
-## `skill_proficiency` (#784), `grant_report` (#786) and `offer_entries` (RFC 0015
-## S4) — with at least one member and no repeat. The game lists `shape_effect`,
-## `mined_motif`, `skill_proficiency`, `grant_report` and `offer_entries` (#1015,
-## B6 #985 renders the entries); the oracle lists `world_shaped`. The
+## `skill_proficiency` (#784), `grant_report` (#786), `offer_entries` (RFC 0015
+## S4) and `offer_upgrade` (RFC 0017 S1) — with at least one member and no
+## repeat. The game lists `shape_effect`, `mined_motif`, `skill_proficiency`,
+## `grant_report` and `offer_entries` (#1015, B6 #985 renders the entries), and
+## not yet `offer_upgrade` (B1 renders an upgrade candidate and lists it); the
+## oracle lists `world_shaped`. The
 ## generic sweep in `test_contract_link_message.gd` already asserts every
 ## fixture's verdict; this suite pins why each invalid fixture is refused, with
 ## one message per case, and that the game's constants are the schema's.
@@ -26,6 +28,7 @@ func test_the_hellos_advertising_capabilities_are_accepted() -> void:
 				"74_hello_with_game_capabilities_proficiency.json",
 				"76_hello_with_game_capabilities_grant_report.json",
 				"137_hello_with_game_capabilities_offer_entries.json",
+				"170_hello_with_game_capabilities_offer_upgrade.json",
 			],
 			true
 		)
@@ -70,6 +73,9 @@ func test_an_unknown_member_is_refused_naming_it() -> void:
 	assert_array(_errors("164_hello_capabilities_misspelt_offer_entries.json")).is_equal(
 		["link_message.payload.capabilities: capability_unknown (offer_entry)"]
 	)
+	assert_array(_errors("176_hello_capabilities_misspelt_offer_upgrade.json")).is_equal(
+		["link_message.payload.capabilities: capability_unknown (offer_upgrades)"]
+	)
 
 
 func test_a_repeated_member_is_refused_naming_it() -> void:
@@ -110,7 +116,8 @@ func test_the_capabilities_match_the_schema() -> void:
 			"mined_motif",
 			"skill_proficiency",
 			"grant_report",
-			"offer_entries"
+			"offer_entries",
+			"offer_upgrade"
 		]
 	)
 	var field: Dictionary = schema["$defs"]["hello"]["properties"]["capabilities"]
@@ -145,6 +152,13 @@ func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_sha
 	)
 	assert_array(LinkCapabilities.new().hello_field()).contains(
 		[ContractLinkChecks.CAPABILITY_OFFER_ENTRIES]
+	)
+	# S1 validates an upgrade candidate but renders none, so B1 lists it (RFC 0017).
+	assert_array(LinkCapabilities.ADVERTISED).not_contains(
+		[ContractLinkChecks.CAPABILITY_OFFER_UPGRADE]
+	)
+	assert_array(LinkCapabilities.new().hello_field()).not_contains(
+		[ContractLinkChecks.CAPABILITY_OFFER_UPGRADE]
 	)
 	assert_bool(LinkCapabilities.new().reports_grants()).is_true()
 	assert_dict(LinkCapabilities.REQUIRES).is_equal(

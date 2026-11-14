@@ -38,6 +38,7 @@ from isekai_oracle.contract.link_capability import (
     CAPABILITY_GRANT_REPORT,
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_OFFER_ENTRIES,
+    CAPABILITY_OFFER_UPGRADE,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_WORLD_SHAPED,
@@ -276,6 +277,11 @@ def test_a_stripped_entry_logs_once_per_socket_and_a_fuse_key_is_stable(records:
 
 def test_the_oracle_never_lists_offer_entries_back() -> None:
     assert CAPABILITY_OFFER_ENTRIES not in ORACLE_ADVERTISES
+
+
+def test_the_oracle_never_lists_offer_upgrade_back() -> None:
+    # The oracle never reads an ``offer``, so it lists neither offer member (RFC 0017 S1).
+    assert CAPABILITY_OFFER_UPGRADE not in ORACLE_ADVERTISES
 
 
 def test_two_sockets_keep_their_own_state() -> None:

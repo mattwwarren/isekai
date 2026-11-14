@@ -1,0 +1,107 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md): the acceptance fixture. Three candidates sharing the cap of three: a new skill with no `upgrade`, an evolution of the held skill:held-look (`upgrade` kind `evolve`, its one parent, the last id of its lineage) and a fusion of the held skill:tide-step and skill:answering-cut (`upgrade` kind `fuse`, elder first, the last two ids of its lineage). Sent only to a game that listed offer_upgrade",
+  "type": "offer",
+  "seq": 71,
+  "payload": {
+    "offer_id": "e41c7b06-3a9d-4f58-b2e7-6d0a9c35f812",
+    "candidates": [
+      {
+        "id": "skill:marked-breath",
+        "name": "Marked Breath",
+        "flavor": "A breath held long enough to be noticed.",
+        "lineage": [],
+        "trigger": "motif:observe-then-intimidate",
+        "effects": [
+          {
+            "target": "verb.intimidate.power",
+            "op": "add",
+            "value": 0.03,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:observe-then-intimidate",
+          "event_ids": [
+            "1a7e3c90-4b2d-4f61-9c08-5d3e7a1b2c40"
+          ],
+          "prompt_hash": "sha256:4b7e1d90c2a35f68"
+        },
+        "proficiency": 0
+      },
+      {
+        "id": "skill:held-gaze",
+        "name": "Held Gaze",
+        "flavor": "The look that stays after the words have gone.",
+        "lineage": [
+          "skill:held-look"
+        ],
+        "trigger": "motif:observe-then-intimidate",
+        "effects": [
+          {
+            "target": "verb.intimidate.power",
+            "op": "add",
+            "value": 0.07,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:observe-then-intimidate",
+          "event_ids": [
+            "8c02e4a1-6b7f-4d95-a30c-7e1b5d84f206"
+          ],
+          "prompt_hash": "sha256:6e3f8a10c5d29b47"
+        },
+        "proficiency": 0,
+        "upgrade": {
+          "kind": "evolve",
+          "parents": [
+            "skill:held-look"
+          ]
+        }
+      },
+      {
+        "id": "skill:undertow",
+        "name": "Undertow",
+        "flavor": "Two skills that kept working together learned to be one.",
+        "lineage": [
+          "skill:tide-step",
+          "skill:answering-cut"
+        ],
+        "trigger": "motif:three-dodges-in-two-seconds",
+        "effects": [
+          {
+            "target": "verb.strike.power",
+            "op": "add",
+            "value": 0.05,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:three-dodges-in-two-seconds",
+          "event_ids": [
+            "5f7b1d24-9c03-4a68-b1de-2c8e40f7a913"
+          ],
+          "prompt_hash": "sha256:2a9d4c71e0b38f56"
+        },
+        "proficiency": 0,
+        "upgrade": {
+          "kind": "fuse",
+          "parents": [
+            "skill:tide-step",
+            "skill:answering-cut"
+          ]
+        }
+      }
+    ],
+    "exhausted": false
+  }
+}
