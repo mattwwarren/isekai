@@ -952,8 +952,14 @@ and `curves.persona_count(seed, rotation, floor)` is 1 when the floor is in its
 decade's set, else 0. A floor may hold none. Generation and any future
 fill-on-read must call these same functions. Rumors, the bravest and conversation
 already tolerate a persona-free floor (a conversation with a persona on one is a
-404). The allotment is an internal tuning shape, not a D-* id; the amendment that
-would name it is proposed in the PR, not written here.
+404). The producer is enrolled per world through `ISEKAI_PERSONA_ALLOTMENT_WORLDS`,
+a comma-separated allowlist; an unenrolled world keeps the legacy per-floor curve
+and logs the decade candidate and legacy count in shadow mode. Removing a world
+from the allowlist is the rollback path. The default allowlist is `world-1`,
+matching this single-world deployment's default `settings.world_id`; tenant
+rollouts do not apply because this oracle serves one world per process. The
+allotment is an internal tuning shape, not a D-* id; the amendment that would
+name it is proposed in the PR, not written here.
 
 That is only safe because a per-entity field is derived from that entity's own
 key, never from its module's shared per-floor `rng` stream. `floors/keyed_rng.py`'s

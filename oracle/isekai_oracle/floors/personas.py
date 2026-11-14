@@ -13,6 +13,8 @@ therefore never crosses a turn. ``persona_id`` mints the format and
 
 from __future__ import annotations
 
+import logging
+import os
 import random
 import re
 from collections.abc import Collection, Sequence
@@ -20,12 +22,17 @@ from dataclasses import dataclass
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
 from isekai_oracle.contract.floor import Persona, Room, Rumor, Spawn
+from isekai_oracle.core.config import settings
 from isekai_oracle.floors import curves, rumors, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource
 
 PERSONA_SALT = 0x4A9
 NPC_ARCHETYPE = "npc"
+PERSONA_ALLOTMENT_WORLDS_ENV = "ISEKAI_PERSONA_ALLOTMENT_WORLDS"
+LEGACY_PERSONA_COUNT_MAX = 5
+
+LOGGER = logging.getLogger(__name__)
 
 PERSONA_ARCHETYPES = (
     "lamplighter",
@@ -47,6 +54,37 @@ DISPOSITION_BY_ARCHETYPE = {
 DISPOSITION_VARIANCE = 0.2
 
 _ROTATED_PERSONA_ID = re.compile(r"persona:r([1-9][0-9]*):[0-9]+:[0-9]+")
+
+
+def _persona_allotment_enabled() -> bool:
+    """Whether this single-world oracle instance is enrolled in the allotment rollout."""
+    configured = os.environ.get(PERSONA_ALLOTMENT_WORLDS_ENV, "world-1")
+    return settings.world_id in {world.strip() for world in configured.split(",") if world.strip()}
+
+
+def _legacy_persona_count(floor: int) -> int:
+    """The reversible pre-#1045 per-floor allocation."""
+    return min(2 + floor // 4, LEGACY_PERSONA_COUNT_MAX)
+
+
+def _persona_count(context: MintContext) -> int:
+    """Select the enrolled allocation, shadowing it against the legacy curve otherwise."""
+    candidate = curves.persona_count(context.seed, context.rotation, context.floor)
+    if _persona_allotment_enabled():
+        return candidate
+
+    legacy = _legacy_persona_count(context.floor)
+    LOGGER.info(
+        "persona_allotment_shadow",
+        extra={
+            "world": settings.world_id,
+            "floor": context.floor,
+            "rotation": context.rotation,
+            "candidate_count": candidate,
+            "legacy_count": legacy,
+        },
+    )
+    return legacy
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,7 +276,7 @@ def generate_personas(
     # A persona standing in the boss room would be in the arena when the fight
     # starts, so they are placed anywhere else on the floor.
     habitable = [room for room in rooms if room.kind is not RoomKind.BOSS]
-    count = curves.persona_count(seed, context.rotation, floor)
+    count = _persona_count(context)
     names = rng.sample(rumors.NAMES, count)
     persona_ids = [persona_id(context.rotation, floor, index) for index in range(count + len(lineages))]
     held = rumors.assign_persona_rumors(seed, persona_ids, rumor_pool)
