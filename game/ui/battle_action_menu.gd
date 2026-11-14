@@ -15,8 +15,11 @@ const INFUSED_ROW_Y := 130.0
 const INFUSED_ROW_HEIGHT_PX := (
 	BattleInfusionButtons.LINES * BattleInfusionButtons.BUTTON_HEIGHT_PX + 2.0 * 4.0
 )
+## The hold row sits under the infused region (RFC 0016 B3): the toggle and its fire preview.
+const HOLD_ROW_Y := INFUSED_ROW_Y + INFUSED_ROW_HEIGHT_PX + 4.0
+const HOLD_ROW_HEIGHT_PX := 38.0
 ## Wide enough for the main row plus the Answer button when a call-out is open.
-const PANEL_SIZE := Vector2(880.0, INFUSED_ROW_Y + INFUSED_ROW_HEIGHT_PX + 8.0)
+const PANEL_SIZE := Vector2(880.0, HOLD_ROW_Y + HOLD_ROW_HEIGHT_PX + 8.0)
 const PANEL_MARGIN_PX := 20.0
 const PANEL_COLOR := Color(0.06, 0.07, 0.1, 0.94)
 const STATUS_COLOR := Color(0.78, 0.82, 0.9, 1.0)
@@ -34,6 +37,8 @@ const ANSWER_ACTION := "answer_call_out"
 ## here does nothing (and does not consume the event) for a downed body, so the downed
 ## handler gets it.
 const CYCLE_INFUSION_KEY := KEY_BRACKETRIGHT
+## Toggles the hold for the next press (RFC 0016 B3). KEY_H is unused in `game/`.
+const HOLD_KEY := KEY_H
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -45,9 +50,10 @@ var _status: Label = null
 var _main_row: HBoxContainer = null
 var _social_row: HBoxContainer = null
 var _infused: BattleInfusionButtons = null
+var _hold_row: BattleHoldRow = null
 var _social_open := false
 var _buttons: Dictionary = {}
-## The armed infused type for the next number-key press. Cleared when the panel hides.
+## The armed infused type and the hold flag for the next press. Cleared when the panel hides.
 var _selector := InfusionSelector.new()
 
 
@@ -126,9 +132,10 @@ func refresh() -> void:
 	var held := Infusion.held_types(player.actor_id)
 	var armed := _selector.armed(held)
 	var infusing := "" if armed.is_empty() else "  •  infusing: %s" % armed
+	var holding := "  •  holding" if _selector.is_holding() else ""
 	_status.text = (
-		"TURN %d  •  %s  •  target: %s%s"
-		% [arena.turn_controller.turn_index, intent, target_name, infusing]
+		"TURN %d  •  %s  •  target: %s%s%s"
+		% [arena.turn_controller.turn_index, intent, target_name, infusing, holding]
 	)
 	_infused.sync(held, _social_open)
 	_infused.refresh_hints(player)
@@ -138,6 +145,7 @@ func refresh() -> void:
 	if answer != null:
 		answer.visible = answer_target() != null
 	_refresh_social_labels()
+	_hold_row.refresh(player, enabled)
 
 
 ## The downed ally the Answer button would stand up, or null when no call-out
@@ -181,6 +189,8 @@ func _unhandled_input(input: InputEvent) -> void:
 			handled = true
 		elif key == CYCLE_INFUSION_KEY:
 			handled = _cycle_infusion(input as InputEventKey)
+		elif key == HOLD_KEY:
+			handled = _toggle_hold(input as InputEventKey)
 		else:
 			var index := key - KEY_1
 			if index >= 0:
@@ -203,6 +213,16 @@ func _cycle_infusion(key: InputEventKey) -> bool:
 	if key.echo or not InfusionRequest.can_cycle(player):
 		return false
 	return _selector.cycle(Infusion.held_types(player.actor_id))
+
+
+## Flips the hold for the next press (H, RFC 0016 B3). Echo is ignored, and the event is
+## consumed only when the toggle took effect: on the player's turn, like the Hold button.
+func _toggle_hold(key: InputEventKey) -> bool:
+	if key.echo or not _can_choose():
+		return false
+	_selector.toggle_hold()
+	refresh()
+	return true
 
 
 ## A number-key press. With a type armed and an infusable verb it goes infused; otherwise
@@ -280,6 +300,14 @@ func _build() -> void:
 	_panel.add_child(infused_flow)
 	_infused = BattleInfusionButtons.new(infused_flow, _buttons, _choose_infused)
 
+	var hold_flow := HBoxContainer.new()
+	hold_flow.name = "HoldRow"
+	hold_flow.position = Vector2(18.0, HOLD_ROW_Y)
+	hold_flow.size = Vector2(PANEL_SIZE.x - 36.0, HOLD_ROW_HEIGHT_PX)
+	hold_flow.add_theme_constant_override("separation", 12)
+	_panel.add_child(hold_flow)
+	_hold_row = BattleHoldRow.new(hold_flow, _selector, refresh)
+
 
 func _add_button(row: HBoxContainer, text: String, verb: String) -> Button:
 	var button := Button.new()
@@ -315,7 +343,7 @@ func _choose_infused(verb: String, damage_type: String) -> void:
 		return
 	_social_open = false
 	_social_row.visible = false
-	InfusionRequest.press(player, verb, damage_type)
+	_press(verb, damage_type)
 
 
 func _choose(verb: String) -> void:
@@ -328,7 +356,14 @@ func _choose(verb: String) -> void:
 		if target != null:
 			player.request_answer_call_out(target)
 		return
-	player.request_battle_action(verb)
+	_press(verb)
+
+
+## The one dispatch path for a panel press. Carries the armed hold, and consumes it (one-shot,
+## R2) only when the press was actually sent.
+func _press(verb: String, damage_type := "") -> void:
+	if InfusionRequest.press(player, verb, damage_type, _selector.is_holding()):
+		_selector.consume_hold()
 
 
 func _label(text: String, font_size: int) -> Label:

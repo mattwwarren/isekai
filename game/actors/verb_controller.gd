@@ -322,7 +322,11 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 	# The world a `when` reads (RFC 0012 B10): the terrain under the body now and
 	# the type of its previous Event, read before this Event updates it.
 	var world := WorldReader.read(_actor, _last_damage_type)
-	var interpreted := EffectInterpreter.effective_spec(_actor, verb, spec, ctx, world)
+	# RFC 0016 B3 (D-HOLD): a held press selects no armed skill. The aim is the
+	# client's request; the authority reads only a literal `true` (`Hold.requested`).
+	var interpreted := EffectInterpreter.effective_spec(
+		_actor, verb, spec, ctx, world, Hold.requested(aim)
+	)
 	var effective: VerbSpec = interpreted["spec"]
 	var skill_mana_cost: float = interpreted["skill_mana_cost"]
 	var fired_skill_ids: Array = interpreted["fired_skill_ids"]

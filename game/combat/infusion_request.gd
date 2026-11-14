@@ -41,29 +41,33 @@ static func can_cycle(player: PlayerActor) -> bool:
 ## Sends one press. An empty `damage_type` is a plain request. A non-empty one is sent
 ## only when the authority would honour it; otherwise nothing is sent and false is
 ## returned. Never demotes a typed request to plain. True only after dispatch.
-static func press(player: PlayerActor, verb: String, damage_type := "") -> bool:
+static func press(player: PlayerActor, verb: String, damage_type := "", hold := false) -> bool:
 	if not can_press(player, verb):
 		return false
 	if damage_type.is_empty():
-		player.request_battle_action(verb)
+		player.request_battle_action(verb, null, 0, "", hold)
 		return true
 	if legal_type(player, verb, damage_type) != damage_type:
 		return false
-	player.request_battle_action(verb, null, 0, damage_type)
+	player.request_battle_action(verb, null, 0, damage_type, hold)
 	return true
 
 
-## A press from a surface that carries the armed type in a selector (the number keys,
-## the strike and social buttons, touch). Only an infusable verb takes the armed type; a
-## non-infusable one goes plain and leaves it armed. The selector is consumed only when
-## the press was dispatched with a non-empty type.
+## A press from a surface that carries the armed type and the hold flag in a selector
+## (the number keys, the strike and social buttons, touch). Only an infusable verb takes
+## the armed type; a non-infusable one goes plain and leaves it armed. The selector's type
+## is consumed only when the press was dispatched with a non-empty type; its hold flag is
+## consumed (one-shot, R2) whenever the press was dispatched at all.
 static func press_armed(player: PlayerActor, verb: String, selector: InfusionSelector) -> bool:
 	var armed := ""
 	if player != null and verb in Infusion.INFUSABLE_VERBS:
 		armed = selector.armed(Infusion.held_types(player.actor_id))
-	var sent := press(player, verb, armed)
+	var holding := selector.is_holding()
+	var sent := press(player, verb, armed, holding)
 	if sent and not armed.is_empty():
 		selector.consume()
+	if sent and holding:
+		selector.consume_hold()
 	return sent
 
 

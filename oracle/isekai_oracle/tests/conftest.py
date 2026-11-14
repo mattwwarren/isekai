@@ -49,7 +49,7 @@ from isekai_oracle.main import app
 from isekai_oracle.models.membership import Membership, MembershipRole
 from isekai_oracle.models.organization import Organization
 from isekai_oracle.models.user import User
-from isekai_oracle.services import stream_service
+from isekai_oracle.services import offer_service, stream_service
 
 # Import settings fixtures for test isolation and pytest-xdist compatibility
 from isekai_oracle.tests.fixtures.settings import (  # noqa: F401
@@ -652,6 +652,40 @@ def offer_slot_reserve_on(monkeypatch: pytest.MonkeyPatch) -> None:
     Requested explicitly, so it instantiates after the autouse ``offer_slot_reserve_off`` pin and wins over it.
     """
     monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
+
+
+_REAL_PRICE_STACKS = offer_service._price_stacks
+"""The production function, captured at import.
+
+``stack_pricing_off`` has replaced the module attribute by the time a test opts back in.
+"""
+
+
+@pytest.fixture(autouse=True)
+def stack_pricing_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No offer prices its armed stack unless a test opts in (RFC 0016 A1).
+
+    A post-ready pricing would run real 1000-fight sims (about 0.5 CPU s each, 1.5 to 3 s under
+    coverage) after every offer these suites collect. The suites that stub only ``check_balance``
+    would pay for a measurement they do not assert on. A test that wants the pricing requests
+    ``stack_pricing_on``. This is a test seam, not a production switch: production always prices.
+    """
+    monkeypatch.setattr(offer_service, "_price_stacks", _noop_price_stacks)
+
+
+async def _noop_price_stacks(*_args: object, **_kwargs: object) -> None:
+    return None
+
+
+@pytest.fixture
+def stack_pricing_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Price every offer's armed stack for one test: the shipped behaviour (RFC 0016 A1).
+
+    Requested explicitly, so it instantiates after the autouse ``stack_pricing_off`` pin and wins
+    over it. It restores the import-time capture, not a read of the module the autouse fixture has
+    already patched.
+    """
+    monkeypatch.setattr(offer_service, "_price_stacks", _REAL_PRICE_STACKS)
 
 
 class TestAuthMiddleware(BaseHTTPMiddleware):

@@ -11,7 +11,7 @@ growth refresh, every hello snapshot and every player death, so it fails all
 three until the migration runs, not only on a placement.
 
 Revision ID: d7a2f5c1e946
-Revises: e4a9c2f81b36
+Revises: 028b834324f9
 Create Date: 2026-11-14
 
 """
@@ -23,7 +23,7 @@ import sqlmodel.sql.sqltypes
 from alembic import op
 
 revision = "d7a2f5c1e946"
-down_revision = "e4a9c2f81b36"
+down_revision = "028b834324f9"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
