@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from isekai_oracle.api import link_replay
 from isekai_oracle.api.link_capabilities import GameCapabilities
 from isekai_oracle.contract.link_growth import Slots
+from isekai_oracle.contract.link_placed import Placed
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.motifs.export import motif_document
@@ -385,7 +386,12 @@ class LinkConnection:
     async def send_actor_growth(
         self, session: AsyncSession, actor: str, floor: int | None, *, after_death: bool = False, skills: bool = False
     ) -> None:
-        """One body's grown pools, verb modifiers, attributes and slots, or nothing if there is nothing to say.
+        """One body's grown pools, verb modifiers, attributes, placed layer and slots, or nothing to say.
+
+        ``attributes`` carry the placed layer summed in, and ``placed`` is that
+        layer alone (RFC 0017 A3), present from the body's first accepted
+        placement on, so a body with only a placed layer still has something to
+        say. Absent ``placed`` is "no placed layer", never six zeros.
 
         ``floor`` is what the frame names, for a caller that already knows which
         floor the growth happened on -- a meditation names its own, because the
@@ -411,10 +417,11 @@ class LinkConnection:
         """
         vitals = await credit_service.get_vitals(session, actor)
         verbs = await credit_service.get_verb_modifiers(session, actor)
-        attributes = await credit_service.get_attributes(session, actor)
+        placed = await credit_service.get_placed(session, actor)
+        attributes = await credit_service.get_attributes(session, actor, placed)
         slots = await _body_slots(session, actor)
         rows = await self._skills_payload(session, actor) if skills and actor in self.hello_actors else []
-        grown = vitals is not None or verbs is not None or attributes is not None
+        grown = vitals is not None or verbs is not None or attributes is not None or placed is not None
         if not grown and not _slots_worth_sending(slots, after_death=after_death) and not rows:
             return
         if floor is None:
@@ -426,6 +433,7 @@ class LinkConnection:
             payload["verbs"] = {verb.value: modifier.model_dump(mode="json") for verb, modifier in verbs.items()}
         if attributes is not None:
             payload["attributes"] = attributes.model_dump(mode="json")
+        payload.update(_placed_payload(placed))
         if slots is not None:
             payload["slots"] = slots.model_dump(mode="json")
         if rows:
@@ -524,3 +532,8 @@ def _slots_worth_sending(slots: Slots | None, *, after_death: bool) -> bool:
     if slots is None:
         return False
     return after_death or slots.held > body_service.DEFAULT_SLOTS or slots.unlocked
+
+
+def _placed_payload(placed: Placed | None) -> dict[str, Any]:
+    """The refresh's ``placed`` key, or nothing: omitted, never null, for a body with no placed layer."""
+    return {} if placed is None else {"placed": placed.model_dump(mode="json")}
