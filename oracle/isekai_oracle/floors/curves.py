@@ -14,9 +14,14 @@ player can read.
 The persona allotment is the one seeded exception. Personas are rare, so the
 floors of each ten-floor decade share a keyed draw of 0 to ``PERSONAS_PER_DECADE_MAX``
 personas, and a floor holds a persona only if the draw picked it. It is not
-monotonic and it is not positive: a floor may hold none. It is a pure function
-of ``(seed, rotation, floor)``, so generation and any later reader agree without
-reading state.
+monotonic and it is not positive: a floor may hold none. The unlock gates it
+(#1094, RFC 0019 A1): rotation zero holds no persona, and a later rotation holds
+its draw only when the run that turned it cleared ``UNLOCK_FLOOR``
+(``clears_unlock``), which the caller passes as ``admitted``. ``persona_count``
+is a pure function of ``(seed, rotation, floor, admitted)``, so generation and
+any later reader agree without reading state; ``persona_floors`` stays the raw,
+ungated draw, and ``kin_headroom`` is what that draw leaves of the decade's
+budget for kin.
 """
 
 from __future__ import annotations
@@ -63,6 +68,12 @@ HEAL_ON_KILL_DEFAULT = 1.0
 # not a tenth one, so it never carries a boss.
 BOSS_FLOOR_INTERVAL = 10
 MINIBOSS_FLOOR_OFFSET = 5
+
+# The unlock (RFC 0019 A1, D-UNLOCK): a rotation holds wanderers only when the
+# run that turned it went past the first boss floor. Arriving on the floor below
+# proves the clear, because floor ten's stairs open only once it is clear and the
+# body answered "go on" (D-BOTTOM).
+UNLOCK_FLOOR = BOSS_FLOOR_INTERVAL
 
 # The toughness curve (D-FODDER). The opening floors are deliberately soft --
 # flat, telegraph-free, and two chambers longer -- so a new descent is a place
@@ -257,13 +268,38 @@ def persona_floors(seed: int, rotation: int, decade: int) -> frozenset[int]:
     return frozenset(rng.sample(range(first, first + DECADE_FLOORS), count))
 
 
-def persona_count(seed: int, rotation: int, floor: int) -> int:
-    """1 if this floor is one of its decade's persona floors, else 0.
+def clears_unlock(deepest: int) -> bool:
+    """Whether a run whose deepest floor is ``deepest`` cleared ``UNLOCK_FLOOR`` (it arrived on the floor below)."""
+    return deepest > UNLOCK_FLOOR
+
+
+def _inhabited(rotation: int, *, admitted: bool) -> bool:
+    """Rotation zero is never inhabited; a later rotation only when its turning run admitted it."""
+    return admitted and rotation >= 1
+
+
+def persona_count(seed: int, rotation: int, floor: int, *, admitted: bool) -> int:
+    """1 if this floor is one of its decade's persona floors and the rotation is admitted, else 0.
 
     Floors are distinct, so a floor never holds two from one allotment. A floor
-    may hold none. Pure in ``(seed, rotation, floor)``: no state is read.
+    may hold none, and every floor of rotation zero or of a rotation that is not
+    ``admitted`` holds none. Pure in ``(seed, rotation, floor, admitted)``: no
+    state is read.
     """
+    if not _inhabited(rotation, admitted=admitted):
+        return 0
     return int(floor in persona_floors(seed, rotation, decade_of(floor)))
+
+
+def kin_headroom(seed: int, rotation: int, decade: int, *, admitted: bool) -> int:
+    """How many kin (``add_standing``) the decade may still take: its budget less its base draw, or 0 if not inhabited.
+
+    So base plus kin never exceeds ``PERSONAS_PER_DECADE_MAX`` on a decade built
+    under this rule.
+    """
+    if not _inhabited(rotation, admitted=admitted):
+        return 0
+    return PERSONAS_PER_DECADE_MAX - len(persona_floors(seed, rotation, decade))
 
 
 def extra_edges(floor: int) -> int:

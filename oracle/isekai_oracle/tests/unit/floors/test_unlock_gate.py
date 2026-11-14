@@ -13,11 +13,13 @@ from typing import Any
 
 import pytest
 
+from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.floor import Floor
+from isekai_oracle.domain.run_record import VerbUsed
 from isekai_oracle.floors import curves, personas
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
 from isekai_oracle.tests.helpers.persona_allotment import admitting_previous, persona_bearing_floor
-from isekai_oracle.tests.helpers.run_records import make_previous_run, weighted_kill
+from isekai_oracle.tests.helpers.run_records import make_previous_run
 from isekai_oracle.tests.unit.floors.conftest import (
     FLOOR_CORPUS,
     SEED,
@@ -52,8 +54,13 @@ def test_a_run_that_reached_floor_eleven_admits() -> None:
 
 
 def test_the_record_floor_admits_over_a_shallower_column() -> None:
-    """``PreviousRun.deepest`` is the max of the column and the record's entered floors."""
-    assert personas.admits(make_previous_run(weighted_kill(11), deepest_floor=3)) is True
+    """``PreviousRun.deepest`` is the max of the column and the record's entered floors.
+
+    A verb makes the record's floor entry; a weighted kill makes none, so it could not prove the floor.
+    """
+    entered = VerbUsed(floor=11, verb=Verb.DODGE, break_state=None)
+
+    assert personas.admits(make_previous_run([entered], deepest_floor=3)) is True
 
 
 @pytest.mark.parametrize("seed", SEED_CORPUS)
