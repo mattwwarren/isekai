@@ -1,6 +1,6 @@
 # RFC 0019 — The lost
 
-**Status:** draft — designed with the operator in the 2026-11-13 live playtest session; not yet filed
+**Status:** filed — milestone [v0.16.0](https://github.com/mattwwarren/isekai/milestone/17) filed, issues #1091–#1100
 
 ## Summary
 
@@ -262,4 +262,10 @@ merges main first.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: milestone [v0.16.0 — The lost](https://github.com/mattwwarren/isekai/milestone/17)
+
+- Epics: I #1091, II #1092
+- Sprint 1: S1 #1093, A1 #1094, A2 #1095, A3 #1096, B1 #1097
+- Sprint 2: B2 #1098
+- Sprint 3: E1 #1099, C1 #1100
+- Answers #1048 and #1051; #1053 stays open as the widening RFC
