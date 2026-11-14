@@ -581,6 +581,7 @@ class TestPlacementAudit:
         async def fail_once() -> None:
             calls.append(1)
             if len(calls) == 1:
+                await session.flush()
                 raise _InjectedCommitFaultError
             await real_commit()
 
