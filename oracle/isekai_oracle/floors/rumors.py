@@ -253,6 +253,17 @@ def name_the_bravest_rumor(pool: Sequence[Rumor], floor: int, name: str) -> list
     return rewritten
 
 
+def record_fact_ids(pool: Sequence[Rumor], count: int) -> list[str]:
+    """The ids of ``pool``'s first ``count`` ``about: player`` rumors, in pool order (RFC 0019 A2).
+
+    What the lost persona carries as her facts: the record's rumors on her
+    floor, in ``mint_record_rumors``' slot order. A Rite rumor is not filtered
+    out (D-MEMORY: the record names Rites), and fewer than ``count`` come back
+    when the floor has fewer.
+    """
+    return [rumor.id for rumor in pool if rumor.about is RumorAbout.PLAYER][:count]
+
+
 def assign_persona_rumors(seed: int, persona_ids: Sequence[str], pool: Sequence[Rumor]) -> dict[str, list[str]]:
     """Hand each persona nought to two of the floor's own rumors."""
     rng = random.Random(seed ^ ASSIGNMENT_SALT)
