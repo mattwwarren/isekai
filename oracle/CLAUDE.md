@@ -143,7 +143,7 @@ change.
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
 - `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placed_decay` audit row — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -1278,9 +1278,16 @@ the open `body` row, so a closed body's rows are history.
   `life_spent`). The oracle trusts the game's `level_up_ordinal` (D-AUTH).
   A refusal rolls back the claim and the rows, so it changes nothing.
 - Replay: the frame claims
-  `replay_key("placement", world, actor, attribute, points, level_up_ordinal, seq)`
-  in `ingested_event`; a lost claim is `placement_replayed`. The dispatcher
+  `replay_key("placement", world, actor, attribute, points, level_up_ordinal, seq, *epoch_parts(epoch))`
+  in `ingested_event` through `ingested_event_service.claim_events`; `epoch`
+  is the frame's optional game-process epoch (#335; B2 stamps it), and an
+  absent one keeps the key a frame from before the field had. `body_ordinal`
+  is not in the key. A lost claim is `placement_replayed`. The dispatcher
   acks and pushes the absolute growth refresh on every outcome.
+- Audit: an accepted placement adds one `placement` audit row (`actor_ref`,
+  `attribute`, `points`, `level_up_ordinal`, `body_ordinal`, the target
+  attribute's points before and after, `replay_key`, `timestamp`, `reason`)
+  in the same commit as the layer change; a refusal or a replay writes none.
 - The sum: `attributes` on a refresh and `get_attribute_profile` (the
   invention prompt) are `min(100, neutral-scale use-derived + placed)`
   (`domain/placed.add_placed`); `placed` on the refresh is the layer alone,
@@ -1293,19 +1300,23 @@ the open `body` row, so a closed body's rows are history.
   `life_spent` and `life_ordinal` on every row (R2), so unspent points die
   with the life. Each moved row writes one `placed_decay` audit row, and the
   death's `player_death_skills_dropped` line gains `placed_decay_points`.
-- Locks: `placed_attribute` is rank 2a; a placement takes 2a then a `FOR
+- Locks: `placed_attribute` is rank 2a; a placement takes 2a (through
+  `placed_service._lock_layer`: one bulk insert of `sorted(ATTRIBUTES)`, then
+  one `SELECT ... ORDER BY attribute FOR UPDATE`) then a `FOR
   SHARE` on the open `body` row (`body_service.lock_open_body`), a death
   takes 2, 2a, 6, 9 (`db/LOCK_ORDER.md`). A first placement racing a
   kept-skills death lands undecayed in the new life: an accepted residual,
   pinned by a test.
-- Identity: every `placement_*` line and the audit row name the body by
+- Identity: every `placement_*` line and both audit rows name the body by
   `body_service.actor_ref`, never the raw `player:<peer_id>`, beside
   `body_ordinal`.
-- Migration `d7a2f5c1e946` is migrate, then route traffic: a new-code replica
+- Migration `d7a2f5c1e946` (chained from `e4a9c2f81b36`) is migrate, then route traffic: a new-code replica
   reads the table on every growth refresh, hello snapshot and player death.
-- B2 (#1067) must drop buffered `placement` frames when the body dies: the
-  game's level resets every death, so a frame resent into the next life is
-  applied to it.
+- B2 (#1067) stamps `epoch` on every `placement`; deploy order: this oracle
+  on every instance first (an older one refuses the key and closes 1008).
+  B2 must still drop buffered `placement` frames when the body dies: the
+  game's level resets every death and the epoch names a process, not a life,
+  so a frame resent into the next life is applied to it.
 
 `ISEKAI_AUX_JOB_BOUND_S` is optional (#873): the same bound for backfill,
 mining and taunt jobs, which share the two slots. Each holds its slot around

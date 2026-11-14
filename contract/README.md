@@ -1485,7 +1485,9 @@ Fields and direction:
   every link frame does (the ticket's "body" is not a second spelling).
   `attribute` is one of the six. `points` is a whole number from 1 to the
   ceiling. `level_up_ordinal` is which of the body's level-ups awarded the
-  points, counting from 1, as `downing_ordinal` does.
+  points, counting from 1, as `downing_ordinal` does. `epoch` is optional
+  and never null: the sending game process's own link epoch (#335), as on
+  `death`. Absent means a game from before the field.
 
 The ceiling is 20, an E1 placeholder (E1, #989, sets the real value). It is not
 a product ruling. It has three mirrors, one value: the schema's `placed_points`
@@ -1513,7 +1515,7 @@ What S3 refuses, and what A3 owns:
   oracle pushes after every placement's ack, applied, refused or replayed.
   Ordinals are per life and not strictly increasing: a late or out-of-order
   ordinal is accepted while the balance allows it. A resent frame (same
-  content and `seq`) is a duplicate and applies nothing.
+  content, `seq` and `epoch`) is a duplicate and applies nothing.
 
 Deploy order, per field. The order is S3 (both halves), then the A3 oracle,
 then the B2 game. B2 (#1067) lists A3 (#1063) under Dependencies, and A3 depends
@@ -1534,12 +1536,25 @@ precondition for any game build that sends `placement`.
   at the use-derived rate (the proficiency a vital pool loses, through the
   neutral scale's slope); placed points carry over a death, decayed, and a
   keep-nothing death's next body starts with no layer (absent `placed`).
-- Note for B2 (#1067): the game's `level` resets at every death, so
-  `level_up_ordinal` restarts per life. B2 must drop any buffered `placement`
-  frames when the body dies: a buffered frame resent after the death or a
-  rebirth is applied by the oracle to the new life, which cannot be told
-  apart from the old one (the frame carries no epoch). B2 must also treat a
-  reborn body as a fresh layer.
+- `placement.epoch` flows game to oracle, reader-first, as `death.epoch` did
+  (#335). The A3 oracle must be on every instance before any game build that
+  stamps `epoch` on a `placement`: an older oracle refuses the unknown key
+  (`extra="forbid"`) and closes 1008, and the game's `LinkBuffer` replays an
+  unacked frame ahead of the next `hello`, so a game that stamps it against an
+  older oracle close-loops. An absent `epoch` keeps the old replay key, so a
+  game from before the field works against this oracle. There is no
+  `hello.capabilities` member and no gate, for the reason given below for the
+  frame itself. Rollback: do not roll the oracle below this build once a game
+  build that stamps `epoch` is installed.
+- Note for B2 (#1067): B2 stamps `epoch` on every `placement`, the game
+  process's own link epoch and the same value on every resend, as `death`
+  does, so a restarted game whose `seq` restarts at 1 does not alias an
+  earlier placement. The game's `level` resets at every death, so
+  `level_up_ordinal` restarts per life. B2 must still drop any buffered
+  `placement` frames when the body dies: a buffered frame resent after the
+  death or a rebirth in the same game process carries the same epoch, so the
+  oracle applies it to the new life (the epoch names a process, not a life).
+  B2 must also treat a reborn body as a fresh layer.
 - Rollback: do not roll the oracle below S3 once a game build that sends
   `placement` is installed. Do not roll a game build below S3 once an oracle
   that sets `placed` is live.

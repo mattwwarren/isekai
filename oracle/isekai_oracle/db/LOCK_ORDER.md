@@ -4,14 +4,16 @@ A Postgres deadlock needs a circular wait. Two transactions can only form one
 if they disagree about the order in which they take locks, so the whole
 defence is a single global order that every transaction follows.
 
-`credit_service` already applies this *within* a table: `_lock_rows` sorts by
-`(actor, verb)` and `_claim_events` sorts by `event.id`, both internally, so a
-caller cannot opt out by passing its input in a different order.
+`credit_service._lock_rows` already applies this *within* a table: it sorts by
+`(actor, verb)`, and `ingested_event_service.claim_events` sorts by `event.id`,
+both internally, so a caller cannot opt out by passing its input in a
+different order.
 
 Each takes its whole batch in one statement, so the sort is expressed in SQL
 rather than by a Python loop: `_lock_rows` relies on `ORDER BY` beneath
-`FOR UPDATE`, which is the order Postgres locks the rows in, and `_claim_events`
-relies on `INSERT` applying its `VALUES` in the order given. Batching is what
+`FOR UPDATE`, which is the order Postgres locks the rows in, and
+`ingested_event_service.claim_events` (like `placed_service._lock_layer`'s
+insert) relies on `INSERT` applying its `VALUES` in the order given. Batching is what
 keeps the cost off the round-trip count; the ordering guarantee is unchanged.
 
 Ingesting an event now also advances `actor_progress`, so two tables are
@@ -104,7 +106,9 @@ numbers do not move. Two transactions hold it with another rank, both in the doc
   `placed_service.decay_layer`), then `skills` (6), then `body` (9). It takes 2a before `skills` and never
   after.
 - `placed_service.apply_placement` takes an unranked `ingested_event` claim, then its six rows (2a,
-  through `db.locking.lock_or_create_rows`, which sorts by key), then a `FOR SHARE` re-read of the open
+  through `placed_service._lock_layer`: one bulk `INSERT ... ON CONFLICT DO NOTHING` of the six keys in
+  `sorted(ATTRIBUTES)` order, then one `SELECT ... ORDER BY attribute FOR UPDATE`, the same
+  single-statement shape `decay_layer` takes), then a `FOR SHARE` re-read of the open
   `body` row (9, `body_service.lock_open_body`), and then waits on nothing more: it only validates and
   commits.
 
