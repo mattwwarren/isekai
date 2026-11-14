@@ -82,11 +82,6 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
 
 
-@pytest.fixture(autouse=True)
-def enabled_passive_retirement(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(service.PASSIVE_EVOLUTION_RETIREMENT_ACTORS_ENV, "*")
-
-
 def response_for(effects: Sequence[Effect] | None = None, **overrides: object) -> str:
     return json.dumps(make_skill_doc(effects, **overrides))
 

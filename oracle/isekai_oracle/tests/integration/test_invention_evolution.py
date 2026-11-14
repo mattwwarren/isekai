@@ -46,11 +46,6 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "world_flavor", WORLD_FLAVOR)
 
 
-@pytest.fixture(autouse=True)
-def enabled_passive_retirement(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(service.PASSIVE_EVOLUTION_RETIREMENT_ACTORS_ENV, "*")
-
-
 @pytest.fixture
 def accept_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(check, "check_balance", lambda *_a, **_k: verdict(check.ACCEPTED, 0.01))
