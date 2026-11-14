@@ -66,11 +66,10 @@ from isekai_oracle.floors.service import on_floor_entered
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.actor_progress import ActorProgress
 from isekai_oracle.models.body import Body
-from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.placed_attribute import PlacedAttribute
 from isekai_oracle.models.verb_proficiency import ProficiencyDelta, VerbProficiency
 from isekai_oracle.models.vital_credit import VitalCredit, VitalCreditDelta, VitalKind
-from isekai_oracle.services import body_service
+from isekai_oracle.services import body_service, ingested_event_service
 from isekai_oracle.skills import clamps
 
 LOGGER = logging.getLogger(__name__)
@@ -118,7 +117,7 @@ async def _claim_and_lock_rows[ModelT: SQLModel, KeyT](
     paths (a live stream and a backfill, say) from losing one another's
     ``use_count`` increment.
 
-    Sorting inside the function (mirroring ``_claim_events``) means any
+    Sorting inside the function (mirroring ``ingested_event_service.claim_events``) means any
     caller, present or future, gets the deadlock-safety guarantee regardless
     of what order it passes ``pairs`` in: two concurrent ``ingest`` batches
     that both lock through this function can never form the circular wait a
@@ -288,34 +287,6 @@ async def _generate_floors_below(floors: list[int]) -> None:
     async with db_session.async_session_maker() as fanout_session:
         for floor in sorted(set(floors)):
             await on_floor_entered(fanout_session, settings.world_id, floor)
-
-
-async def _claim_events(session: AsyncSession, event_ids: set[str]) -> dict[str, bool]:
-    """Claim every event id in ``event_ids`` in one statement, in canonical sorted order.
-
-    ``ON CONFLICT DO NOTHING ... RETURNING`` makes the check and the claim
-    atomic, so two concurrent ingest calls carrying the same event cannot both
-    decide they are the first. Postgres inserts the rows in the order they are
-    given, so sorting the values is what fixes the claim order.
-
-    Callers are responsible for passing the full id set (not pre-sorted): this
-    function sorts internally, so two concurrent ``ingest`` calls sharing
-    overlapping ids always claim in the same global order and can never form
-    the circular wait a Postgres deadlock needs — the same reasoning
-    ``_lock_rows`` applies to ``verb_proficiency``.
-    """
-    if not event_ids:
-        # See _lock_rows: values([]) is an insert, not a no-op.
-        return {}
-    sorted_ids = sorted(event_ids)
-    result = await session.execute(
-        pg_insert(IngestedEvent)
-        .values([{"event_id": event_id} for event_id in sorted_ids])
-        .on_conflict_do_nothing(index_elements=["event_id"])
-        .returning(col(IngestedEvent.event_id))
-    )
-    won = set(result.scalars().all())
-    return {event_id: event_id in won for event_id in sorted_ids}
 
 
 def _credit_event(event: Event, use_count: float) -> ProficiencyDelta:
@@ -607,7 +578,7 @@ async def ingest(session: AsyncSession, events: list[Event]) -> tuple[list[Profi
     skipped_duplicates = 0
     surviving: list[Event] = []
 
-    claimed = await _claim_events(session, {event.id for event in events})
+    claimed = await ingested_event_service.claim_events(session, {event.id for event in events})
 
     seen_ids: set[str] = set()
     for actor_events in _group_by_actor(events).values():

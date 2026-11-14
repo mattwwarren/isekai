@@ -44,7 +44,7 @@ from isekai_oracle.domain.placed import (
 from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.models.body import Body
 from isekai_oracle.models.placed_attribute import PlacedAttribute
-from isekai_oracle.services import body_service, credit_service
+from isekai_oracle.services import body_service, ingested_event_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -135,7 +135,7 @@ async def apply_placement(
         return _refuse(payload, None, PlacementRefusal.NOT_A_PLAYER)
     state = await body_service.current_body(session, payload.actor)
     key = placement_replay_key(world, payload, seq)
-    claimed = await credit_service._claim_events(session, {key})
+    claimed = await ingested_event_service.claim_events(session, {key})
     if not claimed[key]:
         await session.rollback()
         LOGGER.info(PLACEMENT_REPLAYED, extra={**_frame_fields(payload, state.ordinal), "replay_key": key})

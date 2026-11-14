@@ -26,6 +26,7 @@ from isekai_oracle.motifs.export import motif_document
 from isekai_oracle.services import (
     body_service,
     credit_service,
+    ingested_event_service,
     link_service,
     offer_service,
     run_service,
@@ -144,7 +145,7 @@ class LinkConnection:
             self._meditated.add(pair)
         else:
             key = link_replay.replay_key("meditate", self._world, run, actor, floor)
-            claimed = await credit_service._claim_events(session, {key})
+            claimed = await ingested_event_service.claim_events(session, {key})
             first = claimed[key]
         await session.commit()
         return first
@@ -569,5 +570,3 @@ def _slots_worth_sending(slots: Slots | None, *, after_death: bool) -> bool:
     if slots is None:
         return False
     return after_death or slots.held > body_service.DEFAULT_SLOTS or slots.unlocked
-
-
