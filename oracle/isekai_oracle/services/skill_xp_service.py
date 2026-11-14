@@ -158,15 +158,22 @@ async def _stage(session: AsyncSession, by_actor: dict[str, list[FlooredCrossing
             continue
         stored = row.skill_xp
         updated: dict[str, object] = dict(stored) if isinstance(stored, dict) else {}
+        run_changed = False
         for actor in runs[run_id]:
             moved = _fold(stored, actor, by_actor[actor], run_id)
             if moved is None:
                 continue
-            state, gained = moved
-            updated[actor] = {"earned": state["earned"], "ordinal": state["ordinal"], "banked": dict(state["banked"])}
+            state, gained, changed = moved
+            if changed:
+                updated[actor] = {
+                    "earned": state["earned"],
+                    "ordinal": state["ordinal"],
+                    "banked": dict(state["banked"]),
+                }
+                run_changed = True
             required = _required(state["ordinal"], row.deepest_floor, seed)
-            accrued.append(Accrued(actor, run_id, gained, state["earned"], required, state["ordinal"]))
-        if any(each.run == run_id for each in accrued):
+            accrued.extend(_accrued(actor, run_id, state, gained, required))
+        if run_changed:
             # A new dict, assigned: JSONB has no in-place change tracking.
             row.skill_xp = updated
     return accrued
@@ -174,12 +181,13 @@ async def _stage(session: AsyncSession, by_actor: dict[str, list[FlooredCrossing
 
 def _fold(
     stored: object, actor: str, entries: Sequence[FlooredCrossing], run_id: str
-) -> tuple[skill_xp_track.SkillXpState, int] | None:
-    """``actor``'s state after its crossings and their gain; ``None`` when nothing gained or it is unreadable."""
+) -> tuple[skill_xp_track.SkillXpState, int, bool] | None:
+    """``actor``'s state after its crossings and their gain; ``None`` when it is unreadable."""
     state = skill_xp_track.load_for(stored, actor)
     if state is None:
         _log_failed(REASON_MALFORMED_STATE, [actor], run_id, len(entries), None)
         return None
+    before_banked = dict(state["banked"])
     gained = 0
     skips: Counter[skill_xp_track.Skip] = Counter()
     for entry in entries:
@@ -189,7 +197,14 @@ def _fold(
             skips[accrual.skip] += 1
     for skip, count in sorted(skips.items()):
         _log_failed(skip.value, [actor], run_id, count, None)
-    return (state, gained) if gained else None
+    return state, gained, state["banked"] != before_banked
+
+
+def _accrued(actor: str, run_id: str, state: skill_xp_track.SkillXpState, gained: int, required: int) -> list[Accrued]:
+    """Return the post-commit log result only when XP actually moved."""
+    if not gained:
+        return []
+    return [Accrued(actor, run_id, gained, state["earned"], required, state["ordinal"])]
 
 
 async def report(session: AsyncSession, actor: str) -> SkillXp | None:
