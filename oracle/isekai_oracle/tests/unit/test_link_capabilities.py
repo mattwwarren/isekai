@@ -13,6 +13,10 @@ A refresh's ``skills`` (#784) reaches only a game that listed
 ``skill_proficiency``; for any other game, before its first ``hello``
 included, every entry is withheld and logged once per skill per socket.
 
+A refresh's ``skill_xp`` (RFC 0017 A2) reaches only a game that listed
+``skill_xp``; for any other game the report is withheld, and the withhold is
+logged once per socket with no skill id.
+
 A grant stripped of its document is marked ``motif_stripped`` so it stays
 owed (#786), and ``reports_grants`` says whether the game declared
 ``grant_report``, the one member the oracle never lists back.
@@ -30,6 +34,7 @@ from isekai_oracle.api.link_capabilities import (
     OFFER_ENTRIES_SURFACE,
     ORACLE_ADVERTISES,
     SKILL_PROFICIENCY_SURFACE,
+    SKILL_XP_SURFACE,
     FilteredOffer,
     GameCapabilities,
     skill_needs,
@@ -41,9 +46,11 @@ from isekai_oracle.contract.link_capability import (
     CAPABILITY_OFFER_UPGRADE,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
+    CAPABILITY_SKILL_XP,
     CAPABILITY_WORLD_SHAPED,
     Capability,
 )
+from isekai_oracle.contract.link_growth import SkillXp
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.motifs.compiler import AnyMotif, compile_motif
@@ -284,6 +291,11 @@ def test_the_oracle_never_lists_offer_upgrade_back() -> None:
     assert CAPABILITY_OFFER_UPGRADE not in ORACLE_ADVERTISES
 
 
+def test_the_oracle_never_lists_skill_xp_back() -> None:
+    # The oracle never reads a refresh, so it lists no skill_xp member back (RFC 0017 A2).
+    assert CAPABILITY_SKILL_XP not in ORACLE_ADVERTISES
+
+
 def test_two_sockets_keep_their_own_state() -> None:
     declared, silent = GameCapabilities(WORLD), GameCapabilities(WORLD)
 
@@ -516,3 +528,82 @@ def test_grant_report_is_never_advertised_back() -> None:
 
     assert ORACLE_ADVERTISES == (CAPABILITY_WORLD_SHAPED,)
     assert capabilities.reply() == [CAPABILITY_WORLD_SHAPED]
+
+
+REPORT = SkillXp(earned=3, required=5)
+OTHER_ACTOR = "player:2"
+
+
+def test_filter_skill_xp_passes_none_through_and_logs_nothing(records: list[logging.LogRecord]) -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    assert capabilities.filter_skill_xp(ACTOR, None) is None
+    capabilities.declare([CAPABILITY_SKILL_XP])
+    assert capabilities.filter_skill_xp(ACTOR, None) is None
+    assert logged_named(records, WITHHELD) == []
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    [[CAPABILITY_SKILL_XP], [CAPABILITY_SHAPE_EFFECT, CAPABILITY_SKILL_PROFICIENCY, CAPABILITY_SKILL_XP]],
+    ids=["alone", "with-the-others"],
+)
+def test_filter_skill_xp_passes_the_report_whole_once_declared(
+    advertised: list[Capability], records: list[logging.LogRecord]
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    capabilities.declare(advertised)
+
+    assert capabilities.filter_skill_xp(ACTOR, REPORT) == REPORT
+    assert logged_named(records, WITHHELD) == []
+
+
+@pytest.mark.parametrize(
+    "advertised",
+    ["no-hello", None, [CAPABILITY_SHAPE_EFFECT, CAPABILITY_SKILL_PROFICIENCY]],
+    ids=["no-hello", "hello-without-capabilities", "other-capabilities-only"],
+)
+def test_filter_skill_xp_withholds_from_a_game_that_did_not_declare_it_and_logs_once(
+    advertised: list[Capability] | str | None, records: list[logging.LogRecord]
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+    if advertised != "no-hello":
+        assert not isinstance(advertised, str)
+        capabilities.declare(advertised)
+
+    assert capabilities.filter_skill_xp(ACTOR, REPORT) is None
+    assert capabilities.filter_skill_xp(OTHER_ACTOR, REPORT) is None
+
+    [line] = logged_named(records, WITHHELD)
+    assert logged_extra_fields(line) == WITHHELD_FIELDS
+    assert logged_text(line, "surface") == SKILL_XP_SURFACE == "skill_xp"
+    assert logged_text(line, "skill_id") == ""
+    assert logged_text(line, "needs") == CAPABILITY_SKILL_XP
+    assert logged_text(line, "actor") == ACTOR, "the first actor withheld"
+    assert logged_text(line, "world") == WORLD
+
+
+def test_a_later_hello_replaces_the_skill_xp_declaration_and_the_withhold_is_not_relogged(
+    records: list[logging.LogRecord],
+) -> None:
+    capabilities = GameCapabilities(WORLD)
+
+    assert capabilities.filter_skill_xp(ACTOR, REPORT) is None
+    capabilities.declare([CAPABILITY_SKILL_XP])
+    assert capabilities.filter_skill_xp(ACTOR, REPORT) == REPORT
+    capabilities.declare([CAPABILITY_SHAPE_EFFECT])
+    assert capabilities.filter_skill_xp(ACTOR, REPORT) is None
+    capabilities.declare(None)
+    assert capabilities.filter_skill_xp(OTHER_ACTOR, REPORT) is None
+
+    assert len(logged_named(records, WITHHELD)) == 1
+
+
+def test_two_sockets_withhold_and_log_skill_xp_on_their_own(records: list[logging.LogRecord]) -> None:
+    older, newer = GameCapabilities(WORLD), GameCapabilities(WORLD)
+    newer.declare([CAPABILITY_SKILL_PROFICIENCY])
+
+    assert older.filter_skill_xp(ACTOR, REPORT) is None
+    assert newer.filter_skill_xp(ACTOR, REPORT) is None
+
+    assert _surfaces(logged_named(records, WITHHELD)) == [(SKILL_XP_SURFACE, ""), (SKILL_XP_SURFACE, "")]
