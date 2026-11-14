@@ -30,7 +30,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_xp import skill_xp_required
 from isekai_oracle.floors.service import seed_for_world
 from isekai_oracle.models.run import Run
-from isekai_oracle.services import skill_xp_service
+from isekai_oracle.services import run_service, skill_xp_service
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.support.link_frames import (
     LinkLogs,
@@ -144,6 +144,29 @@ class TestADeclaredGame:
         grown = refresh_payloads(frames)
         assert grown
         assert all(SKILL_XP not in payload for payload in grown)
+
+    async def test_no_open_run_reports_nothing_and_reads_no_run_columns(
+        self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def no_read(*_args: object) -> run_service.SkillXpView | None:
+            msg = "with no open run the report must not read the run's columns"
+            raise AssertionError(msg)
+
+        monkeypatch.setattr(run_service, "skill_xp_view", no_read)
+
+        assert await skill_xp_service.report(session, actor) is None
+
+    async def test_a_run_closed_between_the_two_reads_reports_nothing(
+        self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await seed_run(session, RUN, [actor], skill_xp={actor: _state(3)})
+
+        async def closed(*_args: object) -> run_service.SkillXpView | None:
+            return None
+
+        monkeypatch.setattr(run_service, "skill_xp_view", closed)
+
+        assert await skill_xp_service.report(session, actor) is None
 
     async def test_a_non_player_reports_nothing(self, session: AsyncSession) -> None:
         await seed_run(session, RUN, ["enemy:boss"], skill_xp={"enemy:boss": _state(4)})
