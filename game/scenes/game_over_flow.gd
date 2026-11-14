@@ -411,6 +411,7 @@ func end_game(player: PlayerActor, reason := GAME_OVER_NO_SACRIFICE) -> void:
 		var overlay := arena.get_node_or_null("FloorOverlay") as FloorOverlay
 		if overlay != null:
 			overlay.end_run()
+		arena.floor_state.end_run()
 		_report_run_ended(player, reason)
 		_record_run_close(reason)
 	arena._sync_run_state_to_all_players()

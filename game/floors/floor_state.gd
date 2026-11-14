@@ -45,7 +45,7 @@ const STAIRS_UP_OFFSET_PX := Vector2(-Arena.TILE_PX * 2.25, -Arena.TILE_PX * 2.2
 ## What `FloorSpawner.spawn_actor_id` puts in front of every hostile id and
 ## nothing else — the boss (`FloorSpawner.BOSS_ACTOR_ID`) and any miniboss
 ## included, while every non-hostile body is `npc:`-prefixed. That split is the
-## whole of what a floor's refill needs to tell a roster from the personas
+## whole of what a floor's cleansing needs to tell a roster from the personas
 ## standing in it. Defined on `FloorSpawner`, which owns the minting; referenced
 ## here rather than redefined, so the two sides of the split cannot drift apart.
 const HOSTILE_ID_PREFIX := FloorSpawner.HOSTILE_ID_PREFIX
@@ -54,7 +54,7 @@ const HOSTILE_ID_PREFIX := FloorSpawner.HOSTILE_ID_PREFIX
 ## rather than owned — see the class comment.
 var floor_root: Node2D = null
 ## The document and embedding the current floor was built from, kept so entry
-## placement and a pending respawn can read them after `build_floor` returns.
+## placement can read them after `build_floor` returns.
 var floor_doc: Dictionary = {}
 var room_centers: Dictionary = {}
 ## `FloorBuilder.PATHS_KEY` of the same build: the corridors actually drawn, so a
@@ -81,15 +81,11 @@ var last_checkpoint_key := ""
 ## Floor index -> set of `actor_id` already killed there, so a floor rebuilt on
 ## the way back down does not stand its dead up again.
 var _dead_spawn_ids: Dictionary = {}
-## Floor index -> the run-clock tick at which a floor the party has left refills
-## (D-ASCENT, D-WALL). Compared against a deadline rather than awaited on a
-## `Timer`: a comparison against `Arena.now_tick()` is already exact, and a suite
-## tests it by moving the clock.
-##
-## Read lazily, at the moment the floor is built again, rather than polled every
-## physics frame — a floor nobody is standing on has no bodies to stand up, and
-## the whole of its refill is the bookkeeping below.
-var _floor_left_deadline_tick: Dictionary = {}
+## Floor index -> true once the party has cleansed it (RFC 0019 D-CLEANSE): every
+## hostile on it is dead or non-hostile at the moment the clear flips. Party-wide,
+## in memory, authority-owned, and kept for the run (`end_run` drops it). Nothing
+## on a cleansed floor stands back up; #581 must carry this per player.
+var _cleansed_floors: Dictionary = {}
 
 
 ## The turn of the descent the current floor was written at (RFC 0010), read off
@@ -211,30 +207,14 @@ func is_spawn_dead(floor: int, actor_id: String) -> bool:
 	return (_dead_spawn_ids.get(floor, {}) as Dictionary).has(actor_id)
 
 
-## Forgets that `actor_id` fell here, so a body a refilled floor stood back up
-## (D-ASCENT) is not thinned out again by the next rebuild — `apply_refresh`, or
-## the walk back down to a floor already visited.
-func clear_dead_spawn(floor: int, actor_id: String) -> void:
-	var dead: Dictionary = _dead_spawn_ids.get(floor, {})
-	dead.erase(actor_id)
-	_dead_spawn_ids[floor] = dead
-
-
-## The floor bookkeeping one `build_floor` performs, in the order the two halves
-## have to happen. Called while this object still describes the floor being left,
-## because the refill clock is armed from *that* floor's document: a
-## `respawn_after_ticks` read one line later would be the arriving floor's.
-##
-## The refill then runs before the arena dispatches spawns, so a floor left long
-## enough stands its whole roster again — and is therefore a floor that has to be
-## ended a second time, reversing #143's rule that a restood roster is not an
-## un-cleared floor (D-ASCENT).
+## The floor bookkeeping one `build_floor` performs. The overlay is the only
+## floor bookkeeping left: a floor the party leaves stays as it was left (RFC
+## 0019 B1, D-CLEANSE). Nothing here stands a roster back up.
 ##
 ## First, the floor overlay (RFC 0012 B11) sets aside the cells of the floor
 ## being left, restores the arriving floor's and is re-seeded from `doc`, the
 ## arriving document, so the snapshot sent with that document already holds its
-## cells and its baseline. A refill below touches only the roster, so it leaves
-## those cells as they are. The overlay guards itself: on a replica, whose own
+## cells and its baseline. The overlay guards itself: on a replica, whose own
 ## `build_floor` also lands here, the call changes nothing. Reached by path
 ## rather than through `Arena`, so an arena without the node builds exactly as
 ## one with it.
@@ -244,49 +224,28 @@ func enter_floor(
 	var overlay := get_node_or_null("../FloorOverlay") as FloorOverlay
 	if overlay != null:
 		overlay.switch_floor(leaving_floor, arriving_floor, was_loaded, doc)
-	if was_loaded and arriving_floor != leaving_floor:
-		_mark_floor_left(leaving_floor)
-	if not is_respawn_due(arriving_floor):
-		return
-	_restand_hostile_roster(arriving_floor)
-	_floor_left_deadline_tick.erase(arriving_floor)
 
 
-## Whether `floor` has been left for its document's `respawn_after_ticks`. Public
-## so a suite can read the timer it drives rather than inferring it from the
-## roster it is about to assert on.
-func is_respawn_due(floor: int) -> bool:
-	if not _floor_left_deadline_tick.has(floor):
-		return false
-	return Arena.now_tick_of(self) >= int(_floor_left_deadline_tick[floor])
-
-
-## Each departure restarts the clock rather than stacking a second one: only the
-## most recent time the party left is what "left for `respawn_after_ticks`" can
-## mean.
-func _mark_floor_left(floor: int) -> void:
+## Records that `floor` is cleansed: every hostile on it is dead or non-hostile
+## (RFC 0019 D-CLEANSE). `standing_hostile_ids` are the hostiles still present
+## but not dead (yielded or talked round); they are recorded as dead spawns so a
+## rebuild of the cleansed floor does not stand them up as hostile again.
+## Authority-only, like `record_checkpoint`.
+func mark_floor_cleansed(floor: int, standing_hostile_ids: Array = []) -> void:
 	if not is_multiplayer_authority():
 		return
-	var raw: Variant = floor_doc.get(ContractLoader.FLOOR_RESPAWN_AFTER_TICKS)
-	if raw == null:
-		# Absent: no left-floor timer (RFC 0019 S1). A present field still arms it until B1.
-		return
-	var wait_ticks := maxi(0, int(raw))
-	_floor_left_deadline_tick[floor] = Arena.now_tick_of(self) + wait_ticks
+	_cleansed_floors[floor] = true
+	for actor_id: String in standing_hostile_ids:
+		record_dead_spawn(floor, actor_id)
 
 
-## Forgets which of `floor`'s hostiles fell, so the next build stands them up
-## again from the document. No scene-tree work: this runs on a floor nobody is
-## on, and a roster's liveness is entirely the dead-spawn record.
-##
-## The whole hostile roster, boss and miniboss included. #143's rest carved those
-## out because it was repeatable on the spot and would have made a floor's ending
-## unreachable; a floor that refills only after being left for five minutes has
-## the opposite problem, where an ending already beaten would make the refill a
-## lie. Persona-backed NPCs are `npc:`-prefixed and stay dead: a persona that
-## fell is the oracle's to replace (C4).
-func _restand_hostile_roster(floor: int) -> void:
-	var dead: Dictionary = _dead_spawn_ids.get(floor, {})
-	for actor_id: String in dead.keys():
-		if actor_id.begins_with(HOSTILE_ID_PREFIX):
-			dead.erase(actor_id)
+## Whether `floor` has been cleansed for the run. Read-only; the wanderer
+## replay (RFC 0019 B2) consumes it.
+func is_floor_cleansed(floor: int) -> bool:
+	return _cleansed_floors.has(floor)
+
+
+## A new run starts with no floor cleansed (D-CLEANSE). Called where the run
+## ends, alongside `FloorOverlay.end_run`.
+func end_run() -> void:
+	_cleansed_floors.clear()
