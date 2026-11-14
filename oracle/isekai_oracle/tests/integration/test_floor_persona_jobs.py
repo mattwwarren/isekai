@@ -42,7 +42,7 @@ from isekai_oracle.contract.floor import PERSONA_NAME_MAX_LEN, Floor, Persona
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import PreviousRun
-from isekai_oracle.floors import curves, document_migration, personas, turn, writers
+from isekai_oracle.floors import document_migration, personas, turn, writers
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.document import build_floor_document, build_remembered_floor_document
 from isekai_oracle.floors.fill import read_floor
@@ -67,6 +67,7 @@ from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.model_call import ModelCall, ModelCallKind
 from isekai_oracle.tests.helpers.invention import floor_name_jobs, generation_jobs_for, jobs_of_kind
 from isekai_oracle.tests.helpers.logs import capture_logs, extra_log_fields, logged_number, logged_text
+from isekai_oracle.tests.helpers.persona_allotment import legacy_persona_count
 from isekai_oracle.tests.integration.support.floors import (
     LegacyFloorFactory,
     _record_count,
@@ -79,7 +80,7 @@ from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 WORLD = "persona-jobs-world"
 
 DEEP_FLOOR = 8
-"""Four personas (``curves.persona_count``): enough siblings for a lost update to have somewhere to go."""
+"""Four personas (the legacy curve ``personas_on_every_floor`` installs): enough siblings for a lost update."""
 
 APPLIED_FIELDS = {"world", "floor", "rotation", "persona_id"}
 ENQUEUE_FAILED_FIELDS = {"world", "floor", "rotation", "persona_count", "error_type"}
@@ -166,7 +167,7 @@ class TestStaleLockPersonaVersusPersona:
         world = _world()
         generated = await generate_floor(session, world, DEEP_FLOOR, seed_for_world(world))
         ids = [persona.id for persona in generated.personas]
-        assert len(ids) == curves.persona_count(DEEP_FLOOR) > 1
+        assert len(ids) == legacy_persona_count(DEEP_FLOOR) > 1
         before = await _stored_document(session, world, DEEP_FLOOR)
 
         async with contextlib.AsyncExitStack() as stack:
@@ -293,7 +294,7 @@ class TestTheGate:
 
         await generate_floor(session, world, FLOOR, seed_for_world(world))
 
-        assert len(await generation_jobs_for(session, world)) == curves.persona_count(FLOOR)
+        assert len(await generation_jobs_for(session, world)) == legacy_persona_count(FLOOR)
 
     @pytest.mark.asyncio
     async def test_an_explicit_false_overrides_live_mode(
@@ -315,7 +316,7 @@ class TestTheGate:
 
         await generate_floor(session, world, FLOOR, seed_for_world(world), GenerationOptions(persona_jobs=True))
 
-        assert len(await generation_jobs_for(session, world)) == curves.persona_count(FLOOR)
+        assert len(await generation_jobs_for(session, world)) == legacy_persona_count(FLOOR)
 
 
 class TestTheEnqueue:
@@ -359,7 +360,7 @@ class TestTheEnqueue:
         await generate_floor(session, world, FLOOR, seed_for_world(world), options)
         await generate_floor(session, world, FLOOR, seed_for_world(world), options)
 
-        assert len(await generation_jobs_for(session, world)) == curves.persona_count(FLOOR)
+        assert len(await generation_jobs_for(session, world)) == legacy_persona_count(FLOOR)
 
     @pytest.mark.asyncio
     async def test_only_the_winning_insert_of_two_concurrent_generates_enqueues(
@@ -375,7 +376,7 @@ class TestTheEnqueue:
             )
 
         assert await _record_count(session, world, FLOOR) == 1
-        assert len(await generation_jobs_for(session, world)) == curves.persona_count(FLOOR)
+        assert len(await generation_jobs_for(session, world)) == legacy_persona_count(FLOOR)
 
 
 class TestTheScheduler:
@@ -425,7 +426,7 @@ class TestTheScheduler:
         assert failed.levelno == logging.ERROR
         assert extra_log_fields(failed) == set(get_logging_context()) | SCHEDULE_FAILED_FIELDS
         assert logged_text(failed, "world") == world
-        assert logged_number(failed, "job_count") == curves.persona_count(FLOOR)
+        assert logged_number(failed, "job_count") == legacy_persona_count(FLOOR)
         assert logged_text(failed, "error_type") == "RuntimeError"
         assert {job.status for job in await generation_jobs_for(session, world)} == {JobStatus.QUEUED}
 
@@ -454,7 +455,7 @@ class TestAJobInsertFailure:
         [failed] = [record for record in records if record.getMessage() == "persona_jobs_enqueue_failed"]
         assert failed.levelno == logging.ERROR
         assert extra_log_fields(failed) == set(get_logging_context()) | ENQUEUE_FAILED_FIELDS
-        assert logged_number(failed, "persona_count") == curves.persona_count(FLOOR)
+        assert logged_number(failed, "persona_count") == legacy_persona_count(FLOOR)
         assert failed.exc_info is not None
         assert isinstance(failed.exc_info[1], DBAPIError)
         assert logged_text(failed, "error_type") == type(failed.exc_info[1]).__name__

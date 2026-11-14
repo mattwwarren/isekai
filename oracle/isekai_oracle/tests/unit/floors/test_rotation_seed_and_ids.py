@@ -152,6 +152,7 @@ class TestTheRotationIsRequiredWhereverAnIdIsMinted:
 
 class TestARotationOneFloor:
     @pytest.mark.parametrize("floor", [5, 7])
+    @pytest.mark.usefixtures("two_personas_per_floor")
     def test_it_carries_its_rotation_and_r1_personas_and_keeps_the_event_ids(self, floor: int) -> None:
         source = RecordedPersonaSource()
         rotation_zero = _build(floor, source)
@@ -178,6 +179,7 @@ class TestARotationOneFloor:
 
         assert (rotation_one.rooms, rotation_one.edges) != (rotation_zero.rooms, rotation_zero.edges)
 
+    @pytest.mark.usefixtures("two_personas_per_floor")
     def test_its_personas_hold_rumors_of_their_own_pool(self) -> None:
         rotation_one = _build(7, RecordedPersonaSource(), seed=seed_for_rotation(SEED, 1), rotation=1)
 

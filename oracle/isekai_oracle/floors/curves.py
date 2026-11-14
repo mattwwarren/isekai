@@ -10,16 +10,26 @@ which gives the fodder band two extra chambers and takes them back at floor
 five; that dip is pinned by its own test rather than swept with the rest. Every
 cap is deliberate -- an uncapped telegraph tier eventually produces an enemy no
 player can read.
+
+The persona allotment is the one seeded exception. Personas are rare, so the
+floors of each ten-floor decade share a keyed draw of 0 to ``PERSONAS_PER_DECADE_MAX``
+personas, and a floor holds a persona only if the draw picked it. It is not
+monotonic and it is not positive: a floor may hold none. It is a pure function
+of ``(seed, rotation, floor)``, so generation and any later reader agree without
+reading state.
 """
 
 from __future__ import annotations
 
 from isekai_oracle.domain.rounding import round_half_away_from_zero
+from isekai_oracle.floors.keyed_rng import keyed_random
 
 CHAMBER_BASE = 6
 CHAMBER_COUNT_MAX = 25
 TELEGRAPH_TIER_MAX = 5
-PERSONA_COUNT_MAX = 5
+DECADE_FLOORS = 10
+PERSONAS_PER_DECADE_MAX = 2
+PERSONA_ALLOTMENT_KIND = "persona-allotment"
 EXTRA_EDGES_MAX = 4
 RUMOR_COUNT_MAX = 6
 
@@ -214,9 +224,31 @@ def hostiles_per_room(floor: int) -> int:
     return 1 + floor // 5
 
 
-def persona_count(floor: int) -> int:
-    """A handful of NPC personas (A7) -- capped so a floor never becomes a crowd."""
-    return min(2 + floor // 4, PERSONA_COUNT_MAX)
+def decade_of(floor: int) -> int:
+    """The ten-floor decade a floor belongs to: floors 0-9 are decade 0."""
+    return floor // DECADE_FLOORS
+
+
+def persona_floors(seed: int, rotation: int, decade: int) -> frozenset[int]:
+    """The floors of one decade that hold a persona: 0 to PERSONAS_PER_DECADE_MAX of them.
+
+    One keyed stream per ``(seed, rotation, decade)`` draws the count first,
+    then the distinct floors. Draw order is part of the contract: future draws
+    append only.
+    """
+    first = decade * DECADE_FLOORS
+    rng = keyed_random(seed, first, PERSONA_ALLOTMENT_KIND, f"r{rotation}:d{decade}")
+    count = rng.randint(0, PERSONAS_PER_DECADE_MAX)
+    return frozenset(rng.sample(range(first, first + DECADE_FLOORS), count))
+
+
+def persona_count(seed: int, rotation: int, floor: int) -> int:
+    """1 if this floor is one of its decade's persona floors, else 0.
+
+    Floors are distinct, so a floor never holds two from one allotment. A floor
+    may hold none. Pure in ``(seed, rotation, floor)``: no state is read.
+    """
+    return int(floor in persona_floors(seed, rotation, decade_of(floor)))
 
 
 def extra_edges(floor: int) -> int:

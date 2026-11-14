@@ -355,6 +355,7 @@ class TestTheDocument:
         assert _build_remembered(floor, source, make_previous_run(deepest_floor=3), rotation=rotation) == built
 
     @pytest.mark.parametrize("floor", [0, 4, 5, 12])
+    @pytest.mark.usefixtures("two_personas_per_floor")
     def test_personas_hold_only_ids_from_the_extended_pool(self, source: RecordedPersonaSource, floor: int) -> None:
         document = _build_remembered(floor, source, _full(floor))
         pool_ids = {rumor.id for rumor in document.rumors}

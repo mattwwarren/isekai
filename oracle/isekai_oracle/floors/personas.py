@@ -238,7 +238,7 @@ def generate_personas(
     # A persona standing in the boss room would be in the arena when the fight
     # starts, so they are placed anywhere else on the floor.
     habitable = [room for room in rooms if room.kind is not RoomKind.BOSS]
-    count = curves.persona_count(floor)
+    count = curves.persona_count(seed, context.rotation, floor)
     names = rng.sample(rumors.NAMES, count)
     persona_ids = [persona_id(context.rotation, floor, index) for index in range(count + len(lineages))]
     held = rumors.assign_persona_rumors(seed, persona_ids, rumor_pool)

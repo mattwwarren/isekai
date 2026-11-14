@@ -85,6 +85,7 @@ async def _legacy_row(session: AsyncSession, world: str, floor: int, rotation: i
     return record
 
 
+@pytest.mark.usefixtures("real_persona_allotment")
 class TestRotationZeroIsUntouched:
     @pytest.mark.usefixtures("spawn_attributes_off")
     @pytest.mark.parametrize(("floor", "golden"), sorted(GOLDEN_STORED_DIGESTS.items()))
