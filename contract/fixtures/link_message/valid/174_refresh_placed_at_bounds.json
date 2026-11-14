@@ -1,0 +1,17 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S3, D-PLACED): placed values 0 and the placeholder ceiling 20 are both legal",
+  "type": "refresh",
+  "seq": 174,
+  "payload": {
+    "floor": 3,
+    "actor": "player:1",
+    "placed": {
+      "dex": 0,
+      "str": 20,
+      "wis": 0,
+      "cha": 20,
+      "con": 0,
+      "lck": 20
+    }
+  }
+}

@@ -7,8 +7,8 @@ validate against.
 `link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
 seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant`,
 `death`, `meditate`, `refresh`, `offer_request`, `offer`, `offer_choice`,
-`offer_status`, `downed`, `panel_resolved`, `returned`, `run_ended` and
-`world_shaped`, and the payload shape
+`offer_status`, `downed`, `panel_resolved`, `returned`, `run_ended`,
+`world_shaped`, `grant_report` and `placement`, and the payload shape
 follows from it. `seq` is
 monotonic from 1 within its own direction and never restarts on reconnect, so
 an `ack`'s own `seq` names its position in the acknowledging direction while
@@ -1265,6 +1265,76 @@ migration. `GameCapabilities.filter_candidates` strips `evolve` and `fuse` for
 a game that did not list the member, logs `link_capability_withheld` once per
 entry per socket (surface `offer_entries`), and recomputes `exhausted` on what
 remains, so an offer left with only entries goes out exhausted.
+
+### Placed attributes (RFC 0017 S3, proposal D-PLACED, not yet in ARCHITECTURE.md)
+
+RFC 0017 (`docs/rfcs/0017-the-one-door.md`, S3) proposes that a player can
+spend the points a level-up awards on an attribute. The decision text is
+inlined here so a reader without the RFC can follow it. This is a proposal, not
+a standing id: D-PLACED is not in ARCHITECTURE.md yet. S3 is the contract seam
+only. The layer is derived from use, plus the points the player places, on a
+separate layer beside the use-derived one. A later oracle-proposed placement
+writes the same layer. The summing on the neutral scale, the per-attribute cap,
+and decay at the use-derived rate are A3's, and the oracle applies none of them
+in S3.
+
+Fields and direction:
+
+- `refresh.placed`, oracle to game. An optional, never-null object beside
+  `attributes`, not nested in `vitals`. It names all six attributes together
+  (`dex`, `str`, `wis`, `cha`, `con`, `lck`), each a whole number from 0 to the
+  ceiling. It reports the placed layer alone; absent means no placed layer, not
+  all zero. It requires `actor` (`dependentRequired`), as the other growth
+  keys do.
+- `placement`, game to oracle, a new frame type. `actor` names the body, as
+  every link frame does (the ticket's "body" is not a second spelling).
+  `attribute` is one of the six. `points` is a whole number from 1 to the
+  ceiling. `level_up_ordinal` is which of the body's level-ups awarded the
+  points, counting from 1, as `downing_ordinal` does.
+
+The ceiling is 20, an E1 placeholder (E1, #989, sets the real value). It is not
+a product ruling. It has three mirrors, one value: the schema's `placed_points`
+maximum and the placement `points` maximum, `link_placed.PLACED_CEILING` on the
+oracle, and `ContractAttributeChecks.PLACED_CEILING` on the game. A retune
+edits all of them in one change. The two game message tokens
+(`placement_points_outside_range` and `placed_outside_range`) carry no number,
+so a retune does not touch them.
+
+What S3 refuses, and what A3 owns:
+
+- S3 refuses what one frame can show: a `points` past the ceiling, a `points`
+  of 0 or less, an unknown attribute, a `level_up_ordinal` below 1, a fractional
+  value, a `placed` value past the ceiling or below 0, a `placed` missing an
+  attribute or carrying an extra one, a `placed` that is null, and a `placed`
+  without an `actor`.
+- A3 refuses what needs oracle state: the cumulative per-attribute total over
+  the ceiling, points past the unspent balance, and ordinal ordering.
+
+Deploy order, per field. The order is S3 (both halves), then the A3 oracle,
+then the B2 game. B2 (#1067) lists A3 (#1063) under Dependencies, and A3 depends
+on S3, so the ticket graph enforces it. The A3 oracle stays a stated
+precondition for any game build that sends `placement`.
+
+- `refresh.placed` flows oracle to game. `ContractLinkChecks` rejects unknown
+  keys, so a game build carrying S3's validator must ship before any oracle
+  that sets `placed`.
+- `placement` flows game to oracle. `LINK_MESSAGE_ADAPTER` is a closed
+  discriminated union, so an older oracle closes the socket with 1008 on an
+  unknown `type`, and a game's fresh `hello` then close-loops. S3's oracle must
+  be on every instance before any game build that sends `placement`.
+- Until A3 lands, a `placement` that reaches an S3-only oracle is logged and
+  dropped as `link_unexpected_frame`. The oracle's warn-and-drop is unchanged in
+  S3, and its comment naming only oracle-to-game frames is stale for this frame
+  until A3 corrects it.
+- Rollback: do not roll the oracle below S3 once a game build that sends
+  `placement` is installed. Do not roll a game build below S3 once an oracle
+  that sets `placed` is live.
+
+There is no `hello.capabilities` member for this frame type, and no gate. The
+`body_max_bonus` field is the no-flag precedent. The nearest frame-type
+precedent, `world_shaped`, is capability-gated, and `placement` is not, because
+the sequence S3, A3, B2 is held by B2's dependency on A3, so no sender can
+be built out of sequence. A flag would only guard a sender that cannot be sequenced.
 
 ## Shipped data
 

@@ -1,0 +1,10 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): points is required on a placement; the frame states how many points it spends",
+  "type": "placement",
+  "seq": 181,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "level_up_ordinal": 2
+  }
+}

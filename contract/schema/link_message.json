@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://isekai.invalid/contract/link_message.json",
   "title": "LinkMessage",
-  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved`, `returned`, `run_ended`, `world_shaped` and `grant_report` only game-to-oracle, `grant` and `refresh` only oracle-to-game. `offer_request` and `offer_choice` are game-to-oracle, and `offer` and `offer_status` are oracle-to-game: the game asks at a level-up, the oracle reports the stage the offer has reached and, once it has candidates, answers with the ones it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the skills the body keeps into its next run (`kept_skills`, RFC 0011). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT), the run the game is in (`run`) and the world's account (`account`) (RFC 0010). `run_ended` closes a run (RFC 0010), whatever the reason, and carries the same required `epoch` `death` can. `world_shaped` reports the cells one `shape` effect wrote (RFC 0012 proposal): game-to-oracle only, not an `event`, and it never reaches credit or motif detection; the oracle folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN). A `hello` may also carry `capabilities`, what its sender can read (RFC 0012 proposal) and, for `grant_report`, what it will send (#786): the game sends `world_shaped` only to an oracle that listed it on the current connection, and the oracle sends a `grant` or `offer` whose skill carries a `shape` only to a game that listed `shape_effect`. A `grant` carries `motif`, the document of a `mined:` trigger, only to a game that listed `mined_motif`; a game that has sent a `hello` without it still gets the grant, without the document. An `offer` carries `evolve` and `fuse`, a `grant` carries `retires`, and an `offer_choice` may name an `evolve_id` or `fuse_ids`, only for a game that listed `offer_entries` (RFC 0015 S4); a game whose `hello` omitted it gets an offer without the entries, with `exhausted` recomputed on what remains. A `refresh` carries `skills`, the proficiency of the skills its `actor` holds (#784), only to a game that listed `skill_proficiency`; a game whose `hello` omitted it gets the same refresh without the field, and no refresh carries it before the socket's first `hello`. A `grant_report` (#786) says, for one `grant`, whether the game applied it: `outcome` is `applied` or `refused`, and a refusal carries a `reason`. A game that listed `grant_report` sends one for every `grant` it is sent, and for such a game an `ack` never makes a grant delivered; only an `applied` report does. A game that did not list it sends none, and its `ack` keeps the meaning it had.",
+  "description": "One frame on the game<->oracle WebSocket link (RFC 0001 C1). `seq` is monotonic from 1 within its own direction and never restarts on reconnect, so an `ack`'s own `seq` names its position in the acknowledging direction while `payload.seq` is the cumulative watermark it grants over the opposite one. `hello` and `ack` travel both ways; `event`, `death`, `meditate`, `downed`, `panel_resolved`, `returned`, `run_ended`, `world_shaped`, `grant_report` and `placement` only game-to-oracle, `grant` and `refresh` only oracle-to-game. A `refresh` may carry `placed` (RFC 0017 S3, proposal D-PLACED, not yet in ARCHITECTURE.md), the placed attribute layer beside `attributes`; a `placement` frame is the game spending a level-up's points, and the oracle does not yet apply it (A3). `offer_request` and `offer_choice` are game-to-oracle, and `offer` and `offer_status` are oracle-to-game: the game asks at a level-up, the oracle reports the stage the offer has reached and, once it has candidates, answers with the ones it invented, and the game names the one the player took. `downed` records a body entering the downed state (D-DOWNED), optionally with which of the run's downings it is (D-RATCHET), and `panel_resolved` records one panel option it took, with its outcome, what paid for it (D-SACRIFICE) and its cost in that payer's units; a death that ends the downed state is the ordinary `death` frame, which may name the skills the body keeps into its next run (`kept_skills`, RFC 0011). `death` and `panel_resolved` may also carry the sending game process's `epoch` (#335), which is what keeps their replay keys apart across a game restart that sends `seq` back to 1. `returned` reports a body that walked back up and ended its run alive (D-RETURN, RFC 0008) and carries the same optional `epoch`; a `hello` may carry the taunts fired for the bodies it names (D-TAUNT), the run the game is in (`run`) and the world's account (`account`) (RFC 0010). `run_ended` closes a run (RFC 0010), whatever the reason, and carries the same required `epoch` `death` can. `world_shaped` reports the cells one `shape` effect wrote (RFC 0012 proposal): game-to-oracle only, not an `event`, and it never reaches credit or motif detection; the oracle folds it into the run's record as a bounded count (RFC 0012 proposal D-LEAN). A `hello` may also carry `capabilities`, what its sender can read (RFC 0012 proposal) and, for `grant_report`, what it will send (#786): the game sends `world_shaped` only to an oracle that listed it on the current connection, and the oracle sends a `grant` or `offer` whose skill carries a `shape` only to a game that listed `shape_effect`. A `grant` carries `motif`, the document of a `mined:` trigger, only to a game that listed `mined_motif`; a game that has sent a `hello` without it still gets the grant, without the document. An `offer` carries `evolve` and `fuse`, a `grant` carries `retires`, and an `offer_choice` may name an `evolve_id` or `fuse_ids`, only for a game that listed `offer_entries` (RFC 0015 S4); a game whose `hello` omitted it gets an offer without the entries, with `exhausted` recomputed on what remains. A `refresh` carries `skills`, the proficiency of the skills its `actor` holds (#784), only to a game that listed `skill_proficiency`; a game whose `hello` omitted it gets the same refresh without the field, and no refresh carries it before the socket's first `hello`. A `grant_report` (#786) says, for one `grant`, whether the game applied it: `outcome` is `applied` or `refused`, and a refusal carries a `reason`. A game that listed `grant_report` sends one for every `grant` it is sent, and for such a game an `ack` never makes a grant delivered; only an `applied` report does. A game that did not list it sends none, and its `ack` keeps the meaning it had.",
   "type": "object",
   "properties": {
     "type": {
@@ -23,7 +23,8 @@
         "returned",
         "run_ended",
         "world_shaped",
-        "grant_report"
+        "grant_report",
+        "placement"
       ]
     },
     "seq": { "type": "integer", "minimum": 1 },
@@ -99,6 +100,10 @@
     {
       "if": { "properties": { "type": { "const": "grant_report" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "#/$defs/grant_report" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "placement" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "#/$defs/placement" } } }
     }
   ],
   "$defs": {
@@ -274,8 +279,32 @@
       "required": ["id", "proficiency"],
       "additionalProperties": false
     },
+    "placed_points": {
+      "description": "One attribute's placed points (RFC 0017 S3, proposal D-PLACED). The ceiling of 20 is an E1 placeholder, not a product ruling: E1 (#989) sets the real value. A retune edits this maximum, the placement points maximum below, `link_placed.PLACED_CEILING` and `ContractAttributeChecks.PLACED_CEILING` together.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20
+    },
+    "placement_attribute": {
+      "description": "The six attributes a placement can spend points on (D-ATTR), the same six `attributes` names.",
+      "enum": ["dex", "str", "wis", "cha", "con", "lck"]
+    },
+    "placed": {
+      "description": "The placed attribute layer (RFC 0017 S3, proposal D-PLACED): the points a player placed on each attribute, reported alone, beside the use-derived `attributes` and not summed with it here (the sum is the oracle's, A3). Named together the way `attributes` is: all six keys are required, so an absent key never means zero. Each value is a whole number from 0 to the placeholder ceiling. Optional on a `refresh`, never null, and it requires `actor` (dependentRequired on `refresh`). Absent means the refresh carries no placed layer; it does not mean all zero. The S3 validators refuse what one frame can show: a value past the ceiling. The cumulative per-attribute total and the unspent balance need oracle state and are A3's.",
+      "type": "object",
+      "properties": {
+        "dex": { "$ref": "#/$defs/placed_points" },
+        "str": { "$ref": "#/$defs/placed_points" },
+        "wis": { "$ref": "#/$defs/placed_points" },
+        "cha": { "$ref": "#/$defs/placed_points" },
+        "con": { "$ref": "#/$defs/placed_points" },
+        "lck": { "$ref": "#/$defs/placed_points" }
+      },
+      "required": ["dex", "str", "wis", "cha", "con", "lck"],
+      "additionalProperties": false
+    },
     "refresh": {
-      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals`, `verbs`, `attributes`, `backlashes`, `slots` and `skills` are the exception, and are not floor state at all -- they are what the credit engine has grown on one body, a backlash that has befallen it, the slots the body holds (RFC 0011), or the proficiency of the skills it holds (#784), since the last frame, which the game cannot re-derive by fetching anything. All six are absent on a refresh that carries no growth. `actor` says whose growth it is and is required whenever any of the six is present, the same way `grant` carries one: a floor is a place and needs no owner, but a listen server can hold several player bodies, so growth naming none would be applied to a guess. `taunts` is a live push, not floor state and not a resend: it carries the one taunt line that was just stored against the actor it names, sent exactly once at the moment `taunt_service` stores it, and never resent on a later refresh -- `hello`'s own `taunts` is the reconnect resend path, and this field is what a still-connected game sees without one.",
+      "description": "The named floor's document has changed and should be re-fetched (C4). Carries no diff about the floor: the game already knows which personas it has spawned, so re-reading the floor is both simpler and idempotent. `vitals`, `verbs`, `attributes`, `backlashes`, `slots`, `skills` and `placed` are the exception, and are not floor state at all -- they are what the credit engine has grown on one body, a backlash that has befallen it, the slots the body holds (RFC 0011), or the proficiency of the skills it holds (#784), since the last frame, which the game cannot re-derive by fetching anything. All seven are absent on a refresh that carries no growth. `actor` says whose growth it is and is required whenever any of the seven is present, the same way `grant` carries one: a floor is a place and needs no owner, but a listen server can hold several player bodies, so growth naming none would be applied to a guess. `taunts` is a live push, not floor state and not a resend: it carries the one taunt line that was just stored against the actor it names, sent exactly once at the moment `taunt_service` stores it, and never resent on a later refresh -- `hello`'s own `taunts` is the reconnect resend path, and this field is what a still-connected game sees without one.",
       "type": "object",
       "properties": {
         "floor": { "type": "integer", "minimum": 0 },
@@ -287,6 +316,7 @@
           "additionalProperties": { "$ref": "#/$defs/verb_modifier" }
         },
         "attributes": { "$ref": "#/$defs/attributes" },
+        "placed": { "$ref": "#/$defs/placed" },
         "backlashes": {
           "type": "array",
           "items": { "$ref": "backlash.json" }
@@ -310,7 +340,8 @@
         "attributes": ["actor"],
         "backlashes": ["actor"],
         "slots": ["actor"],
-        "skills": ["actor"]
+        "skills": ["actor"],
+        "placed": ["actor"]
       },
       "additionalProperties": false
     },
@@ -574,6 +605,18 @@
           "else": { "not": { "required": ["reason"] } }
         }
       ]
+    },
+    "placement": {
+      "description": "The game spending points from one level-up on one attribute (RFC 0017 S3, proposal D-PLACED, not yet in ARCHITECTURE.md). Game-to-oracle only. `actor` is the body, named as every link frame names its body. `attribute` is one of the six (D-ATTR). `points` is a whole number from 1 to the placeholder ceiling of 20, an E1 placeholder, not a product ruling. `level_up_ordinal` is which of the body's level-ups awarded the points, counting from 1, as `downing_ordinal` does. This frame states the placement and nothing more: the cumulative per-attribute cap, the unspent balance and ordinal ordering are the oracle's, checked when A3 applies it, and are not stated here.",
+      "type": "object",
+      "properties": {
+        "actor": { "type": "string", "minLength": 1 },
+        "attribute": { "$ref": "#/$defs/placement_attribute" },
+        "points": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "level_up_ordinal": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["actor", "attribute", "points", "level_up_ordinal"],
+      "additionalProperties": false
     }
   }
 }

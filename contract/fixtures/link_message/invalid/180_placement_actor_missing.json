@@ -1,0 +1,10 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): a placement without actor is refused; every link frame names its body as actor",
+  "type": "placement",
+  "seq": 180,
+  "payload": {
+    "attribute": "dex",
+    "points": 3,
+    "level_up_ordinal": 2
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S3, D-PLACED): points must be a whole number; 2.5 is refused",
+  "type": "placement",
+  "seq": 178,
+  "payload": {
+    "actor": "player:1",
+    "attribute": "dex",
+    "points": 2.5,
+    "level_up_ordinal": 2
+  }
+}
