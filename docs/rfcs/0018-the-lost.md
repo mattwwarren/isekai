@@ -91,11 +91,11 @@ merges main first.
 
 ## Resolved decisions
 
-- **D-CLEANSE — A cleared floor stays cleansed for the run.** A floor is cleansed when its last hostile falls, and nothing on it refills for the rest of the run. A kill stays dead on any floor, cleansed or not. D-ASCENT's "a left floor refills" is reversed: stairs still go up, and a left floor stays as it was left. The floor document's `respawn_after_ticks` is retired: readers tolerate and ignore it, and writers stop emitting it. D-WHEEL is unchanged: a death turns the world to a fresh stair.
+- **D-CLEANSE — A cleared floor stays cleansed for the run.** A floor is cleansed when its last hostile falls, and nothing on it refills for the rest of the run. Cleansed state is party-wide, as floor state is today; per-player floor state (#581) must carry it per player when it lands. A kill stays dead on any floor, cleansed or not. D-ASCENT's "a left floor refills" is reversed: stairs still go up, and a left floor stays as it was left. The floor document's `respawn_after_ticks` is retired: readers tolerate and ignore it, and writers stop emitting it. D-WHEEL is unchanged: a death turns the world to a fresh stair.
 - **D-WANDER — Wanderers walk the cleansed stair.** A wanderer's floor is run state on the authority, laid over immutable floor documents (D-FLOOR unchanged). Between floors, a wanderer may step only to an adjacent cleansed floor and never enters one that is not cleansed. A killed wanderer stays dead for the rotation, with no backfill. D-NPC's backfill no longer applies to wanderers. NPCs still run the player's engine.
 - **D-UNLOCK — The world is uninhabited until a run clears floor 10.** Rotation 0 holds no wanderers. A turn admits wanderers into its new rotation only when the run that turned it cleared floor 10 (D-BOTTOM). A turn whose run did not admits no one. An admitting turn gives the rotation 0 to 2 adventurers per ten-floor set, and rotation `add_standing` kin spend from that budget, not on top of it (D-GROW reworded).
 - **D-LOST — The run that turned the wheel returns as one of the lost.** An admitting turn mints one lost persona from the dead run's record. It is named from the record, carries no skill, effect or build (D-MEMORY's "never a build" holds), starts near the floor the run fell on, and carries the record's rumors. The count of record facts it can tell grows with the deepest floor the run reached, within a clamp (tuning). D-WHEEL gains one thing that crosses a turn: this persona, made from the record.
-- **D-RUMORCARRY — A rumor needs a carrier.** A floor's generated rumor count follows the wanderers generated for it, so a floor with none generates none. The record's rumors (D-MEMORY) are assigned to the lost. A conversation resolves a persona by its id wherever the persona has walked.
+- **D-RUMORCARRY — A rumor needs a carrier.** A floor's generated rumor count follows the wanderers generated for it, so a floor with none generates none. The record's rumors (D-MEMORY) are assigned to the lost. A conversation resolves a persona by its id wherever the persona has walked. On a turn that admits no one, the record's rumors reach nobody that rotation. That is accepted: the stair remembers only what a deep run lived to tell.
 
 ## Tickets
 
@@ -157,7 +157,7 @@ merges main first.
 - **Wave:** 1
 - **Sprint:** 1
 - **Depends on:** S1
-- **Context:** `FloorState` refills a left floor after `respawn_after_ticks` (`game/floors/floor_state.gd:255-270`); remove the refill so a kill stays dead on every floor, mark a floor cleansed when its last hostile falls, keep that for the run, and remove the left-floor timer that reads the field. #1043 also edits the floor's hostile roster, so whichever lands second merges main first.
+- **Context:** `FloorState` refills a left floor after `respawn_after_ticks` (`enter_floor` calls `_restand_hostile_roster`, `game/floors/floor_state.gd:251` and `:284`, gated at `:255-270`); remove the refill so a kill stays dead on every floor, mark a floor cleansed when its last hostile falls, keep that for the run, and remove the left-floor timer that reads the field. #1043 also edits the floor's hostile roster, so whichever lands second merges main first.
 - **Scope:** D-CLEANSE
 - **Acceptance:**
   - Leaving and re-entering a floor, after any number of ticks, never brings a killed hostile back.
@@ -170,7 +170,7 @@ merges main first.
 - **Wave:** 2
 - **Sprint:** 2
 - **Depends on:** S1, B1
-- **Context:** Keep each wanderer's current floor as authority run state laid over the floor documents, replicated to peers. At each floor transition, let a wanderer step to an adjacent cleansed floor (seeded, never into a floor that is not cleansed). Spawn it on whichever floor it is on, wherever its document named it. The conversation path (`PlayerActor.nearest_conversation_target`, `game/actors/player_actor.gd:824`) still resolves it by persona id. New behaviour goes in new files.
+- **Context:** Keep each wanderer's current floor as authority run state laid over the floor documents, replicated to peers. At each floor transition, let a wanderer step to an adjacent cleansed floor (seeded, never into a floor that is not cleansed). Spawn it on whichever floor it is on, wherever its document named it. The conversation path (`PlayerActor.nearest_conversation_target`, `game/actors/player_actor.gd:824`) still resolves it by persona id. Place an arriving wanderer through `_first_clear_position` (`game/floors/floor_spawner.gd:500`), so it never lands on a standing body (#1034). Replay wanderer floors and cleansed state to a peer that joins or reconnects, and check the roster replay #499 describes. New behaviour goes in new files.
 - **Scope:** D-WANDER
 - **Acceptance:**
   - A wanderer is never present on a floor that is not cleansed.
@@ -217,6 +217,8 @@ merges main first.
 - `oracle/isekai_oracle/floors/turn.py:808` — `turn_world`, where a turn runs.
 - `oracle/isekai_oracle/services/run_service.py:235` — `deepest_floor` on `run_ended`.
 - `game/actors/player_actor.gd:824` — `nearest_conversation_target`.
+- `game/floors/floor_state.gd:251` and `:284` — `enter_floor` calling `_restand_hostile_roster`, the refill B1 removes.
+- `game/floors/floor_spawner.gd:500` — `_first_clear_position`, which B2 reuses to place an arriving wanderer.
 - `ARCHITECTURE.md:77` (D-NPC), `:104` (D-WHEEL), `:298` (D-MEMORY), `:314` (D-GROW), `:1051` (D-ASCENT), `:1061` (D-BOTTOM) — the entries this RFC rewords or relies on.
 
 ## Handoff Brief
