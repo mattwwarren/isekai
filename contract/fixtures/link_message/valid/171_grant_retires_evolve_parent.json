@@ -1,0 +1,39 @@
+{
+  "_reason": "Oracle to game (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md): the grant that answers the pick of an `upgrade` candidate of kind `evolve`, which replaces its parent. `retires` names exactly one id, the last id of the child's lineage (skill:held-look), which the game removes from the actor's ledger with the grant. Sent only to a game that listed offer_entries. 04_grant.json is the same kind of frame with no retires, as the passive mid-fight evolution route still sends",
+  "type": "grant",
+  "seq": 2,
+  "payload": {
+    "actor": "player:1",
+    "skill": {
+      "id": "skill:held-gaze",
+      "name": "Held Gaze",
+      "flavor": "The look that stays after the words have gone.",
+      "lineage": [
+        "skill:held-look"
+      ],
+      "trigger": "motif:observe-then-intimidate",
+      "effects": [
+        {
+          "target": "verb.intimidate.power",
+          "op": "add",
+          "value": 0.07,
+          "when": null,
+          "duration": "instant"
+        }
+      ],
+      "costs": {},
+      "decay_class": "normal",
+      "provenance": {
+        "motif_id": "motif:observe-then-intimidate",
+        "event_ids": [
+          "8c02e4a1-6b7f-4d95-a30c-7e1b5d84f206"
+        ],
+        "prompt_hash": "sha256:6e3f8a10c5d29b47"
+      },
+      "proficiency": 0
+    },
+    "retires": [
+      "skill:held-look"
+    ]
+  }
+}

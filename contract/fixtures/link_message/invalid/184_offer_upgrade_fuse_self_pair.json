@@ -1,0 +1,47 @@
+{
+  "_reason": "a `fuse` upgrade's two parents are two different skills; a pair never names one skill twice (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md)",
+  "type": "offer",
+  "seq": 87,
+  "payload": {
+    "offer_id": "e41c7b06-3a9d-4f58-b2e7-6d0a9c35f812",
+    "candidates": [
+      {
+        "id": "skill:undertow",
+        "name": "Undertow",
+        "flavor": "Two skills that kept working together learned to be one.",
+        "lineage": [
+          "skill:tide-step",
+          "skill:answering-cut"
+        ],
+        "trigger": "motif:three-dodges-in-two-seconds",
+        "effects": [
+          {
+            "target": "verb.strike.power",
+            "op": "add",
+            "value": 0.05,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:three-dodges-in-two-seconds",
+          "event_ids": [
+            "5f7b1d24-9c03-4a68-b1de-2c8e40f7a913"
+          ],
+          "prompt_hash": "sha256:2a9d4c71e0b38f56"
+        },
+        "proficiency": 0,
+        "upgrade": {
+          "kind": "fuse",
+          "parents": [
+            "skill:tide-step",
+            "skill:tide-step"
+          ]
+        }
+      }
+    ],
+    "exhausted": false
+  }
+}

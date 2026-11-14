@@ -1,0 +1,20 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md): the hello a B1 game sends, the build that renders an upgrade candidate, advertising shape_effect, mined_motif, skill_proficiency, grant_report, offer_entries and offer_upgrade. S1's own game still sends 137_hello_with_game_capabilities_offer_entries.json's five-member list, since a side lists only what it can read and S1 validates an upgrade without rendering one",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "actors": [
+      "player:1"
+    ],
+    "capabilities": [
+      "shape_effect",
+      "mined_motif",
+      "skill_proficiency",
+      "grant_report",
+      "offer_entries",
+      "offer_upgrade"
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "_reason": "Game to oracle (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md): the pick of an upgrade candidate is an ordinary `skill_id`, here the fusion of 172_offer_with_evolve_and_fuse_upgrades.json; no new pick field",
+  "type": "offer_choice",
+  "seq": 74,
+  "payload": {
+    "offer_id": "e41c7b06-3a9d-4f58-b2e7-6d0a9c35f812",
+    "skill_id": "skill:undertow"
+  }
+}
