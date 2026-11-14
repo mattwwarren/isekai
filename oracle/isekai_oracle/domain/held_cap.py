@@ -13,7 +13,8 @@ this curve's.
 
 This is a deliberate twin of ``game/run/held_cap.gd`` (D-SPLIT). Both sides assert
 the vectors, and a retune edits the vectors and both twins in one change.
-Nothing consumes this function yet: RFC 0017 wires it in later (A2, B1, A4).
+``services.offer_service`` consumes it through ``domain.offer_mix`` (RFC 0017 A4);
+A2 and B1 are still to come.
 The word "slot" stays D-KEEP's and never names the held cap.
 
 Pure, no I/O. Imported directly from this module, not re-exported.
