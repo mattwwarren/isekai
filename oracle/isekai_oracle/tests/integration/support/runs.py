@@ -71,6 +71,16 @@ async def run_row(session_maker: async_sessionmaker[AsyncSession], run_id: str) 
         return row
 
 
+async def stored_skill_xp(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> object:
+    """``run_id``'s committed ``skill_xp`` column (RFC 0017 A2), untyped as stored. The row must exist.
+
+    ``object``, not the model's ``dict``: the column is JSONB, and a poisoned value need not be an object.
+    """
+    row = await run_row(session_maker, run_id)
+    assert row is not None, run_id
+    return row.skill_xp
+
+
 async def stored_record(session_maker: async_sessionmaker[AsyncSession], run_id: str) -> RunRecord:
     """``run_id``'s committed record, typed: the column is untyped JSONB. The row must exist."""
     row = await run_row(session_maker, run_id)

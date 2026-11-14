@@ -173,21 +173,31 @@ it).
 
 `run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN) are ranked after every
 per-actor table except `body` (rank 9, below), so that only `world_record` (rank 8, below) is ever taken
-after them; `body` ranks higher still, but no transaction holds it with `run`. Two writers hold them on the host
-session the link hands them, and both commit before returning, so
+after them; `body` ranks higher still, but no transaction holds it with `run`. Three writers hold them on the host
+session the link hands them, and all three commit before returning, so
 the host never carries a `run` lock into anything else: `run_service.bind_run`
 locks the run a hello names and, when that hello creates a run naming bodies,
 every other open run in the world in `run_id` order (`ORDER BY run_id` beneath
 `FOR UPDATE`), recording each abandonment in the same transaction;
 `run_service.close_run` is a single upsert on one row and records each trusted
 close in that transaction (and, for a `death` close, turns the wheel in it
-too -- see `world_record` below). The third
+too -- see `world_record` below); the skill XP accrual is the third, described
+after the fold. The other
 writer is the fold of the run's record (D-MEMORY), and it runs in a
 short-lived transaction of its own (`run_service._fold`, R9): it reads floor
 documents and the world's open runs without locking, then takes exactly one
 `run` row lock and commits. Holding nothing else, it cannot wait while holding
 ranks 1-6, so it cannot be half of a cycle with the transaction it rides on —
 which is also why it is never folded into that transaction as a SAVEPOINT.
+The third host-session writer is the skill XP accrual (RFC 0017 A2,
+`skill_xp_service.accrue_banked`). It takes `run` (rank 7) alone on the host
+session, after the crossing bank's commit and so with every lower rank already
+released, inside a SAVEPOINT of its own, takes the runs it touches in `run_id`
+order through `run_service.lock_open_run`, takes no other lock after `run`, and
+commits before returning, even when nothing changed, so the host never carries
+the lock on. Its SAVEPOINT is safe where the fold's would not be, because
+nothing is held beneath it: the bank's commit has already released everything
+the ingest held.
 The `world_shaped` fold (`run_service.fold_shaped`) also inserts one unranked
 `ingested_event` row after the `run` lock, in the same transaction; a lost
 claim rolls the transaction back and releases the lock, and no other

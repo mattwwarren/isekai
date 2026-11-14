@@ -10,7 +10,10 @@ not have yet is a crossing the offer cannot rebuild, the motif engine runs
 before the bank because a crossing is what the bank holds, and the bank runs
 last of all (RFC 0017 A1, D-ONEDOOR, proposal, not yet in ARCHITECTURE.md): a
 crossing banks a candidate and grants nothing, and nothing the bank adds can
-abort a step that ran before it.
+abort a step that ran before it. After the bank's own commit, the banked
+crossings accrue skill XP (RFC 0017 A2, proposal D-SKILLXP, not yet in
+ARCHITECTURE.md, ``skill_xp_service``), best-effort in a SAVEPOINT and a commit
+of its own, so a failed accrual costs only that XP and never the bank row.
 
 The delivery state below is in-memory and lives as long as the process, which
 matches the operator's scoping of ``seq`` to a sender's process lifetime. On a
@@ -87,6 +90,7 @@ from isekai_oracle.services import (
     run_service,
     skill_pair_service,
     skill_service,
+    skill_xp_service,
     teaching_service,
 )
 
@@ -1128,6 +1132,12 @@ async def _bank_crossings(
     crossing there counts as ``test_floor``, not ``skipped``. Then the
     partition, then one rotation read and the bank, only when something is
     left to bank. No crossings makes no read: the partition returns at once.
+
+    The bank commits first and is unchanged: a bank failure propagates as in A1
+    and the skill XP step never runs. Only after that commit, the banked entries
+    accrue skill XP (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md,
+    ``_accrue_skill_xp``), best-effort, in a SAVEPOINT and a commit of its own, so
+    it never aborts the bank write or ``ingest_events``.
     """
     by_id, newest = _floor_maps(credited_events)
     floored = [
@@ -1145,7 +1155,19 @@ async def _bank_crossings(
         entries = [crossing_bank_service.FlooredCrossing(crossing, floor_of[crossing]) for crossing in to_bank]
         rotation = await turn.current_rotation(session, settings.world_id)
         banked = await crossing_bank_service.bank_crossings(session, entries, rotation=rotation)
+        await _accrue_skill_xp(session, entries)
     return _BankOutcome(skipped=len(skipped), test_floor=len(on_test_floors), banked=banked)
+
+
+async def _accrue_skill_xp(session: AsyncSession, entries: Sequence[crossing_bank_service.FlooredCrossing]) -> None:
+    """Accrue the just-banked entries' skill XP and mark each body whose XP moved as owed a growth frame.
+
+    ``skill_xp_service`` cannot mark the growth itself: this module imports it,
+    so it returns the bodies and the mark is made here, after its commit. It
+    never raises (``accrue_banked`` is best-effort).
+    """
+    for accrued in await skill_xp_service.accrue_banked(session, entries):
+        mark_actor_growth_due(accrued.actor)
 
 
 async def _skill_fires_for(session: AsyncSession, events: Sequence[Event]) -> list[SkillFire]:

@@ -13,7 +13,10 @@ a game that listed ``skill_proficiency``. An ``offer`` may carry ``evolve`` and
 ``grant`` may carry ``retires`` for a game that listed ``offer_entries``
 (RFC 0015 S4). An ``offer`` candidate may carry ``upgrade`` for a game that
 listed ``offer_upgrade`` (RFC 0017 S1); nothing in the oracle emits one yet,
-and the game lists it from the build that renders one.
+and the game lists it from the build that renders one. A ``refresh`` may carry
+``skill_xp``, the skill XP its ``actor``'s body has earned toward its next offer
+(RFC 0017 A2), to a game that listed ``skill_xp``; the game lists it from B1
+(#1066), and nothing in A2 makes it.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ Capability = Literal[
     "grant_report",
     "offer_entries",
     "offer_upgrade",
+    "skill_xp",
 ]
 """One thing a side of the link can read, advertised on its ``hello`` (RFC 0012 proposal).
 
@@ -47,8 +51,13 @@ deprecated by RFC 0017 D-OFFERGEN and still accepted; ``retires`` is not.
 ``offer_upgrade``: an ``offer`` whose candidates carry ``upgrade`` (RFC 0017 S1);
 the game lists it from the build that renders one. A member of its own, not a
 widening of ``offer_entries``, because a build that listed ``offer_entries``
-before RFC 0017 refuses the whole offer frame that carries ``upgrade``. Closed,
-so a new member is itself a reader-first change.
+before RFC 0017 refuses the whole offer frame that carries ``upgrade``.
+``skill_xp``: a ``refresh`` carrying ``skill_xp``, the skill XP its ``actor``'s
+body has earned toward its next offer (RFC 0017 A2, proposal D-SKILLXP, not yet
+in ARCHITECTURE.md); the game lists it from the build that reads one (B1,
+#1066). A member of its own because a build that predates it refuses the whole
+``refresh`` frame that carries the key. Closed, so a new member is itself a
+reader-first change.
 """
 CAPABILITIES: tuple[Capability, ...] = get_args(Capability)
 CAPABILITY_SHAPE_EFFECT: Capability = "shape_effect"
@@ -58,6 +67,7 @@ CAPABILITY_SKILL_PROFICIENCY: Capability = "skill_proficiency"
 CAPABILITY_GRANT_REPORT: Capability = "grant_report"
 CAPABILITY_OFFER_ENTRIES: Capability = "offer_entries"
 CAPABILITY_OFFER_UPGRADE: Capability = "offer_upgrade"
+CAPABILITY_SKILL_XP: Capability = "skill_xp"
 
 CAPABILITIES_NULL = "capabilities_null"
 """The pydantic error type an explicit ``capabilities: null`` raises."""
@@ -100,7 +110,7 @@ def check_capabilities(value: object) -> object:
         raise PydanticCustomError(
             CAPABILITY_UNKNOWN,
             "capabilities may name only shape_effect, world_shaped, mined_motif, skill_proficiency, grant_report, "
-            "offer_entries and offer_upgrade",
+            "offer_entries, offer_upgrade and skill_xp",
         )
     if len(set(value)) != len(value):
         raise PydanticCustomError(CAPABILITY_DUPLICATE, "capabilities must not repeat a capability")

@@ -1,0 +1,21 @@
+{
+  "_reason": "Game to oracle (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): the hello a B1 game sends, the build that reads a refresh's skill_xp, advertising shape_effect, mined_motif, skill_proficiency, grant_report, offer_entries, offer_upgrade and skill_xp. A2's own game does not list skill_xp, since a side lists only what it can read",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "actors": [
+      "player:1"
+    ],
+    "capabilities": [
+      "shape_effect",
+      "mined_motif",
+      "skill_proficiency",
+      "grant_report",
+      "offer_entries",
+      "offer_upgrade",
+      "skill_xp"
+    ]
+  }
+}

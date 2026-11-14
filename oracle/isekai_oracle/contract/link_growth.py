@@ -19,6 +19,7 @@ SLOTS_HELD_FIELD = "held"
 SLOTS_UNLOCKED_FIELD = "unlocked"
 SLOTS_NEXT_PRICE_FIELD = "next_price"
 SKILLS_FIELD = "skills"
+SKILL_XP_FIELD = "skill_xp"
 SKILLS_DUPLICATE_ID = "skills_duplicate_id"
 """The pydantic error type a ``refresh`` raises when its ``skills`` names one skill id twice (#784).
 
@@ -215,6 +216,26 @@ class SkillProficiency(ContractModel):
     proficiency: Percent
 
 
+class SkillXp(ContractModel):
+    """A body's skill XP toward its next offer (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md).
+
+    ``earned`` is the skill XP the body has accrued in its open run, whole and at
+    least 0. It is not capped at ``required`` and can exceed it while no offer has
+    consumed it; the oracle never resets it (the offer, A4, does), and the contract
+    states no maximum. ``required`` is what the body's next offer costs, whole and
+    at least 1: ``skill_xp_required`` at the body's stored offer ordinal (the
+    oracle holds it at 1 until A4 advances it), the run's deepest floor and the
+    world seed, so it can differ between two frames of one run. A game opens an
+    offer when ``earned`` is at least ``required`` (B1). Both keys are required and
+    no other key is legal.
+    """
+
+    earned: Annotated[int, Field(ge=0)]
+    """The skill XP accrued in the open run, never capped at ``required`` and never reset by the oracle."""
+    required: Annotated[int, Field(ge=1)]
+    """What the next offer costs, from the stored ordinal, the run's deepest floor and the world seed."""
+
+
 class RefreshPayload(ContractModel):
     """The named floor's document has moved; re-fetch it (C4).
 
@@ -223,18 +244,24 @@ class RefreshPayload(ContractModel):
     idempotent under the link's at-least-once delivery.
 
     ``vitals``, ``verbs``, ``attributes``, ``backlashes``, ``slots``,
-    ``skills`` and ``placed`` are not floor state and so are not re-fetchable:
-    they are what the credit engine has grown on the player, a backlash that has
-    befallen them, the slots they hold (RFC 0011), the proficiency of the skills
-    they hold (#784), or the placed attribute layer (RFC 0017 S3), which no
-    document the game could ask for would carry. All seven are absent on a
-    refresh that carries no growth, which is every refresh the floor path sends.
-    ``placed`` reports the placed layer alone, beside ``attributes``.
+    ``skills``, ``placed`` and ``skill_xp`` are not floor state and so are not
+    re-fetchable: they are what the credit engine has grown on the player, a
+    backlash that has befallen them, the slots they hold (RFC 0011), the
+    proficiency of the skills they hold (#784), the placed attribute layer (RFC
+    0017 S3), or the skill XP it has earned toward its next offer (RFC 0017 A2),
+    which no document the game could ask for would carry. All eight are absent
+    on a refresh that carries no growth, which is every refresh the floor path
+    sends. ``placed`` reports the placed layer alone, beside ``attributes``.
 
     ``actor`` says whose growth it is, and is required whenever any of those
-    seven is present -- the same reason ``grant`` carries one. A floor is a
+    eight is present -- the same reason ``grant`` carries one. A floor is a
     place and needs no owner, but a listen server can hold several player
     bodies, so growth that named none would be applied to a guess.
+
+    ``skill_xp`` is the body's ``{earned, required}`` (RFC 0017 A2), absolute and
+    never a delta, sent only to a game that listed ``skill_xp``
+    (``api/link_capabilities.py``). Absent means the body has no open run, not
+    zero.
 
     ``taunts`` is not floor state either, and it is not ``hello``'s resend: it
     carries the one taunt just written for the actor it names, pushed once, at
@@ -263,6 +290,7 @@ class RefreshPayload(ContractModel):
     taunts: list[Taunt] | None = None
     slots: Slots | None = None
     skills: Annotated[list[SkillProficiency], Field(min_length=1)] | None = None
+    skill_xp: SkillXp | None = None
 
     @field_validator("actor", mode="before")
     @classmethod
@@ -274,19 +302,28 @@ class RefreshPayload(ContractModel):
         return value
 
     @field_validator(
-        "vitals", "verbs", "attributes", "placed", "backlashes", SLOTS_FIELD, SKILLS_FIELD, "taunts", mode="before"
+        "vitals",
+        "verbs",
+        "attributes",
+        "placed",
+        "backlashes",
+        SLOTS_FIELD,
+        SKILLS_FIELD,
+        SKILL_XP_FIELD,
+        "taunts",
+        mode="before",
     )
     @classmethod
     def _growth_is_absent_not_null(cls, value: object) -> object:
-        """The schema has no null branch for any of the eight; ``Vitals.calm_bonus``'s reason, and its fix.
+        """The schema has no null branch for any of the nine; ``Vitals.calm_bonus``'s reason, and its fix.
 
         ``taunts`` shares the refusal but not ``_growth_requires_actor`` below:
         a taunt names its own body.
         """
         if value is None:
             msg = (
-                "vitals, verbs, attributes, placed, backlashes, slots, skills and taunts must be omitted, not null: "
-                "absent means this refresh carries none of them"
+                "vitals, verbs, attributes, placed, backlashes, slots, skills, skill_xp and taunts must be omitted, "
+                "not null: absent means this refresh carries none of them"
             )
             raise ValueError(msg)
         return value
@@ -301,10 +338,19 @@ class RefreshPayload(ContractModel):
 
     @model_validator(mode="after")
     def _growth_requires_actor(self) -> RefreshPayload:
-        growth = (self.vitals, self.verbs, self.attributes, self.placed, self.backlashes, self.slots, self.skills)
+        growth = (
+            self.vitals,
+            self.verbs,
+            self.attributes,
+            self.placed,
+            self.backlashes,
+            self.slots,
+            self.skills,
+            self.skill_xp,
+        )
         if any(field is not None for field in growth) and self.actor is None:
             msg = (
-                "a refresh carrying vitals, verbs, attributes, placed, backlashes, slots or skills "
+                "a refresh carrying vitals, verbs, attributes, placed, backlashes, slots, skills or skill_xp "
                 "names the actor they grew on"
             )
             raise ValueError(msg)
