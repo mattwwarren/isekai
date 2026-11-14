@@ -1,7 +1,6 @@
 """Level-up offer seams the offer suites share: the collapsed deadline, seeded candidate rows, the delivery read."""
 
 import logging
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -120,8 +119,6 @@ async def _request(
     )
     await offer_service.drain_offers()
     (ready,) = _delivered(actor)
-    if reads_upgrades:
-        ready = replace(ready, evolve=(), fuse=())
     return ready
 
 

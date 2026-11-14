@@ -50,7 +50,7 @@ from isekai_oracle.invention import dominance, offer_progress
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, ModelClient
-from isekai_oracle.invention.service import FusionParentGoneError
+from isekai_oracle.invention.service import SUPERSEDED_ERROR, FusionParentGoneError
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     TERMINAL_STATUSES,
@@ -95,6 +95,9 @@ class _Flight:
 
     actor: str
     job_ids: tuple[UUID, ...]
+    bare_entries: bool = True
+    """The mode of the collection this record describes: ``True`` for a legacy socket (the pre-A4
+    ``evolve`` and ``fuse`` entries are listed), ``False`` for an upgrade-capable one (RFC 0017 A4, R5)."""
 
 
 _FLIGHTS: dict[str, _Flight] = {}
@@ -229,11 +232,33 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     if _refuses_non_player(ask.actor, ask.offer_id):
         return
     existing = await _candidate_jobs(session, ask.offer_id)
-    if any(job.status in _RESOLVED_STATUSES for job in existing):
+    if _offer_closed(existing):
         return
-    job_ids: list[UUID] = [job.id for job in existing]
+    live = _live_jobs(existing)
+    job_ids: list[UUID] = [job.id for job in live]
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
+        job_ids, mix = await _enqueue_offer_jobs(session, ask)
+    elif (
+        # R7 (RFC 0017 A4): a legacy-mode build's rows cannot meet D-HELDCAP, so an upgrade-capable
+        # ask that finds a running legacy collection cancels it, retires its rows, and builds the
+        # mix fresh. The order is fixed: cancel, retire, build, then ``_start_collection`` (rule c).
+        ask.reads_upgrades
+        and live
+        and not any(offer_upgrade_service.job_parents(job) for job in live)
+        and _supersede_legacy_collection(ask.offer_id)
+    ):
+        retired = await invention_service.decline_offer_candidates(session, job_ids, superseded=True)
+        LOGGER.info(
+            "offer_collection_superseded",
+            extra={
+                **get_logging_context(),
+                "actor": ask.actor,
+                "offer_id": ask.offer_id,
+                "retired": retired,
+                "bare_entries": True,
+            },
+        )
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
 
     LOGGER.info(
@@ -365,7 +390,7 @@ async def resolve_offer_choice(
         actor = candidates[0].actor if candidates else None
         pick_fields = _pick_fields(entry)
 
-        if any(job.status in _RESOLVED_STATUSES for job in candidates):
+        if _offer_closed(candidates):
             LOGGER.info(
                 "offer_choice_already_resolved",
                 extra={
@@ -713,11 +738,49 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bar
     """
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
-        return
+        # Rule (c), RFC 0017 A4 (R5): an upgrade-capable ask replaces a running legacy-mode collection.
+        # Anything else (same mode, or a legacy ask into an upgrade collection, or no flight record) is absorbed.
+        flight = _FLIGHTS.get(offer_id)
+        if flight is None or not flight.bare_entries or bare_entries:
+            return
+        running.cancel()
     task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), bare_entries=bare_entries))
     _COLLECTING[offer_id] = task
-    _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids))
+    _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids), bare_entries=bare_entries)
     task.add_done_callback(partial(_collection_done, offer_id))
+
+
+def _supersede_legacy_collection(offer_id: str) -> bool:
+    """Cancel the running legacy-mode collection for ``offer_id``, if there is one (R7, RFC 0017 A4).
+
+    The registry check and the cancel share no await, so they cannot interleave with a
+    replacement. Only the cancel is requested here: the registry entries are replaced by
+    ``_start_collection`` (rule c), and a cancelled ``_collect`` never reaches its own cleanup.
+    Returns whether a collection was cancelled.
+    """
+    running = _COLLECTING.get(offer_id)
+    flight = _FLIGHTS.get(offer_id)
+    if running is None or running.done() or flight is None or not flight.bare_entries:
+        return False
+    running.cancel()
+    return True
+
+
+def _superseded(job: InventionJob) -> bool:
+    """Whether a candidate was retired by an R7 supersede rather than by a choice or a deadline."""
+    return job.status is JobStatus.DECLINED and job.error == SUPERSEDED_ERROR
+
+
+def _live_jobs(rows: Sequence[InventionJob]) -> list[InventionJob]:
+    """The rows an offer's collection watches: every row except the superseded ones."""
+    return [job for job in rows if not _superseded(job)]
+
+
+def _offer_closed(rows: Sequence[InventionJob]) -> bool:
+    """Whether a choice is already made for this offer: a grant, or a decline that was not a supersede."""
+    return any(
+        job.status is JobStatus.GRANTED or (job.status is JobStatus.DECLINED and not _superseded(job)) for job in rows
+    )
 
 
 def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
@@ -859,8 +922,12 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bare_e
     candidates = [offer_upgrade_service.candidate_from_job(job) for job in offered]
     unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
     deadline_hit = deadline_hit and bool(unfinished_ids)
-    all_evolve, all_fuse = await _bare_entries(offer_id, actor)
-    evolve, fuse = (all_evolve, all_fuse) if bare_entries else ([], [])
+    # An upgrade-capable collection never runs the legacy bare-entry queries (not "call and discard", R5).
+    if bare_entries:
+        all_evolve, all_fuse = await _bare_entries(offer_id, actor)
+    else:
+        all_evolve, all_fuse = [], []
+    evolve, fuse = all_evolve, all_fuse
     retired = (
         await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates or evolve or fuse))
         if deadline_hit

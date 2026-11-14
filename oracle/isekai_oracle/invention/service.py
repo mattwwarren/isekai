@@ -114,6 +114,12 @@ FUSION_RETIREMENT_RESOURCE_TYPE = "skill_fusion_retirement"
 Its own type rather than ``skill_service.SKILL_DELETION_RESOURCE_TYPE``: ``skill_service`` imports this
 module, so sharing the constant would close an import cycle. A later ticket may unify the two."""
 
+SUPERSEDED_ERROR = "offer_superseded"
+"""``invention_job.error`` of a candidate retired because a later upgrade-capable ask
+replaced its legacy collection (RFC 0017 A4, R7).
+
+The literal is persisted and exported as ``job_error``, so it is fixed here and never renamed."""
+
 EVOLUTION_RETIREMENT_RESOURCE_TYPE = "skill_evolution_retirement"
 """Activity-log resource type of the audit row a one-parent grant writes for the parent it replaces (RFC 0017 A4).
 
@@ -1950,8 +1956,11 @@ async def decline_offer_candidate(session: AsyncSession, job_id: UUID) -> bool:
     return await decline_offer_candidates(session, [job_id]) == 1
 
 
-async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID]) -> int:
+async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID], *, superseded: bool = False) -> int:
     """Retire every one of these candidates in one statement. Returns how many actually retired.
+
+    ``superseded`` marks the retire as an R7 supersede (RFC 0017 A4): the rows are declined with
+    ``error = SUPERSEDED_ERROR`` so the offer they belong to stays open for the fresh mix.
 
     One ``UPDATE ... WHERE id IN (...) AND status IN (...)`` instead of N
     sequential compare-and-swaps, since a level-up offer's losers all retire
@@ -1972,7 +1981,7 @@ async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID
     result = await session.execute(
         update(InventionJob)
         .where(col(InventionJob.id).in_(job_ids), col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)))
-        .values(status=JobStatus.DECLINED, error=None)
+        .values(status=JobStatus.DECLINED, error=SUPERSEDED_ERROR if superseded else None)
     )
     await session.commit()
     demote_offer_candidates(job_ids)
