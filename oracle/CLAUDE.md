@@ -799,7 +799,9 @@ The rotation grammar (RFC 0010 A5, D-GROW)
 is what the stair grows between rotations, in the contract's
 grammar (`contract/schema/rotation.json`): `roster_mix` shifts one floor's
 hostile head-count within +/-0.25, `add_standing` adds one persona on a
-floor, kin to somebody the previous run's record shows killed there, and
+floor from the decade's remaining headroom, kin to somebody the previous run's
+record shows killed there (a kin move with no headroom is stored, not applied,
+and counted in `kin_dropped`; see the persona allotment under Floors), and
 `lean` (A9, #705, D-LEAN in ARCHITECTURE.md) sets
 one floor's `ambient` (a type, intensity 1..40) and `resilience` (0..70), at
 least one of the two and never null. The clamps are tuning
@@ -852,7 +854,9 @@ on the rotation (`floors.turn.apply_moves`), and `reset_world` clears them.
   `rotation_moves_unapplied` (a reason and an error class, never model text);
   a floor built with them logs `rotation_moves_applied`, which carries
   `ambient_type`, `ambient_intensity` and `resilience` (enum and integers,
-  `None` where no lean applied). Both events also carry `answer_strength`,
+  `None` where no lean applied) and `kin_dropped`, the count of this floor's
+  `add_standing` moves the decade had no headroom for (RFC 0019 A1;
+  `extra_personas` counts the kept kin). Both events also carry `answer_strength`,
   `answer_attribute` and `answer_damage_type` (an integer and two enum
   values, `None` where no answer applied; RFC 0013 A5), and the unapplied
   event's `move_count` is the whole stored list, a stored answer included.
@@ -979,10 +983,11 @@ with reason `death` raises the world's rotation in `world_record` by one
 new rotation's floor 0 after the commit; every later floor is generated one
 ahead under the current rotation, from the world seed turned by
 `seed_for_rotation`. No stored row is edited by a turn. Rotation 0 (every world
-with no `world_record` row) is byte-stable from the #1045 recapture onward: its
+with no `world_record` row) is byte-stable as recaptured by #1094: its
 documents are pinned by `GOLDEN_BUILD_DIGESTS` and `GOLDEN_STORED_DIGESTS`.
-#1045 moved rotation zero's personas onto the decade allotment, so a floor
-stored before it keeps its old personas (D-FLOOR) and is never re-derived. From rotation one
+#1045 moved rotation zero's personas onto the decade allotment, and #1094 took
+them off it (rotation zero holds no wanderers), so a floor stored before either
+keeps its old personas (D-FLOOR) and is never re-derived. From rotation one
 a persona id carries its rotation (`persona:r{rotation}:{floor}:{index}`), so a
 persona-keyed reader passes the rotation its id names; an event-id reader serves
 the current rotation. Only the GET floor route may wait on a turn
@@ -991,18 +996,50 @@ ingest or death path uses `turn.current_rotation`, which never waits.
 
 The persona allotment (#1045) is the one seeded, non-monotonic curve. Each
 ten-floor decade draws 0 to `PERSONAS_PER_DECADE_MAX` (2) persona floors from one
-keyed stream on `(seed, rotation, decade)`: `curves.persona_floors` returns the set,
-and `curves.persona_count(seed, rotation, floor)` is 1 when the floor is in its
-decade's set, else 0. A floor may hold none. Generation and any future
+keyed stream on `(seed, rotation, decade)`: `curves.persona_floors` returns that
+raw, ungated set. A floor may hold none. Generation and any future
 fill-on-read must call these same functions. Rumors, the bravest and conversation
 already tolerate a persona-free floor (a conversation with a persona on one is a
 404). There is no rollout flag: the allotment is the only producer. Rollback is
 a revert plus a fresh world, because a stored floor is immutable (D-FLOOR) and
 keeps the personas it was built with. A pre-existing world's open decade can
-therefore hold more than 2 personas. Rotation zero is byte-stable from this
-recapture onward (`GOLDEN_BUILD_DIGESTS`), not "as before" the allotment. The
+therefore hold more than 2 personas. The
 allotment is an internal tuning shape, not a D-* id; the amendment that would
 name it is proposed in the PR, not written here.
+
+The unlock gates the allotment (#1094, RFC 0019 A1, D-UNLOCK as proposed, not
+yet in ARCHITECTURE.md). Rotation zero holds no wanderers. A rotation from one
+on generates personas only when the run that turned it cleared floor 10: a turn
+admits only when `previous.deepest > curves.UNLOCK_FLOOR` (`UNLOCK_FLOOR =
+BOSS_FLOOR_INTERVAL`, `curves.clears_unlock`, `personas.admits`), where
+`PreviousRun.deepest` is the deeper of the `run_ended` column and the record's
+deepest entered floor. No previous run admits no one: a management-command turn,
+a missing run row and an unreadable record (whose usable column proof is then
+discarded, permanently for that rotation, since stored floors are never
+re-derived) all fail closed. `curves.persona_count(seed, rotation, floor,
+admitted=...)` is pure in those four inputs: 1 when the rotation is admitted, at
+least 1, and the floor is in its decade's draw, else 0 (rotation zero is 0 even
+when called with `admitted=True`). Kin (`add_standing`) spend from the same
+budget: `curves.kin_headroom(seed, rotation, decade, admitted=...)` is
+`PERSONAS_PER_DECADE_MAX` less the decade's draw when admitted, else 0, and
+`rotation_moves.floor_moves(..., kin_headroom=...)` keeps the decade's first
+`add_standing` moves in stored order, whichever floor is built first. A kin move
+with no headroom is stored, not applied, never rerouted to another floor, and
+counted in `kin_dropped` on `rotation_moves_applied`; the validator and prompt
+still accept it on a non-admitting rotation, where it is inert. The cap is scoped:
+no ten-floor set built after #1094 exceeds 2, but a world with floors stored
+before #1094 can already hold base plus kin above 2 in a decade (D-FLOOR).
+
+The proof is arrival on floor 11 (D-BOTTOM opens floor 10's stairs only once it
+is clear and the body answered "go on"), and it undercounts: any run whose
+deepest arrival is floor 10 admits no one. A body that clears floor 10, answers
+"go back" and dies on the climb leaves `deepest == 10`, as does a body that
+kills floor 10's boss, goes on, and dies on floor 10; neither admits the next
+rotation. Rotation zero's golden documents were recaptured by #1094
+(`GOLDEN_BUILD_DIGESTS`, `GOLDEN_STORED_DIGESTS`), not "as before" the unlock.
+The integration tier's autouse legacy curve ignores `admitted` and returns a
+kin headroom no test reaches; only `real_persona_allotment` tests exercise the
+gate.
 
 That is only safe because a per-entity field is derived from that entity's own
 key, never from its module's shared per-floor `rng` stream. `floors/keyed_rng.py`'s

@@ -318,10 +318,10 @@ def test_every_count_zero_one_and_two_is_reachable_and_zero_is_legal_on_decade_z
 
 def test_the_per_floor_sum_over_a_decade_equals_its_persona_floor_count() -> None:
     for seed in ALLOTMENT_SEEDS[:40]:
-        for rotation in ALLOTMENT_ROTATIONS:
+        for rotation in ALLOTMENT_ROTATIONS[1:]:
             for decade in ALLOTMENT_DECADES:
                 first = decade * curves.DECADE_FLOORS
-                total = sum(curves.persona_count(seed, rotation, f) for f in range(first, first + 10))
+                total = sum(curves.persona_count(seed, rotation, f, admitted=True) for f in range(first, first + 10))
                 assert total == len(curves.persona_floors(seed, rotation, decade))
 
 
@@ -351,12 +351,12 @@ def test_the_allotment_is_deterministic_across_calls() -> None:
 
 
 def test_a_floor_agrees_with_its_decades_persona_floor_set_in_any_query_order() -> None:
-    seed, rotation, decade = 20260905, 0, 0
+    seed, rotation, decade = 20260905, 1, 0
     floors = list(range(10))
     random.Random(0).shuffle(floors)
     held = curves.persona_floors(seed, rotation, decade)
     for floor in floors:
-        assert curves.persona_count(seed, rotation, floor) == int(floor in held)
+        assert curves.persona_count(seed, rotation, floor, admitted=True) == int(floor in held)
 
 
 def test_changing_the_rotation_or_the_seed_moves_some_decade() -> None:
@@ -379,4 +379,4 @@ def test_floor_nine_is_in_decade_zero_and_floor_ten_is_in_decade_one() -> None:
 
 def test_a_floor_holds_at_most_one_persona_because_floors_are_distinct() -> None:
     for floor in range(120):
-        assert curves.persona_count(SEED_CORPUS[0], 0, floor) in (0, 1)
+        assert curves.persona_count(SEED_CORPUS[0], 1, floor, admitted=True) in (0, 1)

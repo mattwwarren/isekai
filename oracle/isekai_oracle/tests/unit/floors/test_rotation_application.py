@@ -108,13 +108,13 @@ def _generate(lineages: tuple[str, ...] = ()) -> tuple[list[Persona], list[Spawn
         graph.rooms,
         RecordedPersonaSource(),
         pool,
-        lineages=lineages,
+        personas_module.PersonaDraw(admitted=True, lineages=lineages),
     )
 
 
 class TestGeneratePersonasWithLineages:
     def test_one_extra_persona_per_lineage_after_the_base_ones(self) -> None:
-        count = curves.persona_count(SEED, ROTATION, FLOOR)
+        count = curves.persona_count(SEED, ROTATION, FLOOR, admitted=True)
 
         people, spawns = _generate(("Oreni",))
 
@@ -142,7 +142,7 @@ class TestGeneratePersonasWithLineages:
         assert all("lineage" not in persona.model_dump(mode="json") for persona in base)
 
     def test_two_lineages_get_two_distinct_names_and_ids(self) -> None:
-        count = curves.persona_count(SEED, ROTATION, FLOOR)
+        count = curves.persona_count(SEED, ROTATION, FLOOR, admitted=True)
 
         people, _ = _generate(("Oreni", "Oreni"))
 
