@@ -1400,8 +1400,8 @@ a standing id: D-PLACED is not in ARCHITECTURE.md yet. S3 is the contract seam
 only. The layer is derived from use, plus the points the player places, on a
 separate layer beside the use-derived one. A later oracle-proposed placement
 writes the same layer. The summing on the neutral scale, the per-attribute cap,
-and decay at the use-derived rate are A3's, and the oracle applies none of them
-in S3.
+and decay at the use-derived rate are A3's (#1063), and the oracle now applies
+them.
 
 Fields and direction:
 
@@ -1433,7 +1433,17 @@ What S3 refuses, and what A3 owns:
   attribute or carrying an extra one, a `placed` that is null, and a `placed`
   without an `actor`.
 - A3 refuses what needs oracle state: the cumulative per-attribute total over
-  the ceiling, points past the unspent balance, and ordinal ordering.
+  the ceiling (`over_ceiling`) and points past the body's unspent balance
+  (`past_unspent`, body-wide: one level-up's award per ordinal up to the
+  highest claimed this life, minus everything spent this life on any of the
+  six). It also refuses a non-player sender (`not_a_player`) and a placement
+  whose body ended between its read and its write (`body_moved`). Refusal
+  reasons are logged by the oracle (`placement_refused`) and never sent on
+  the wire: the game learns of a refusal only from the absolute `refresh` the
+  oracle pushes after every placement's ack, applied, refused or replayed.
+  Ordinals are per life and not strictly increasing: a late or out-of-order
+  ordinal is accepted while the balance allows it. A resent frame (same
+  content and `seq`) is a duplicate and applies nothing.
 
 Deploy order, per field. The order is S3 (both halves), then the A3 oracle,
 then the B2 game. B2 (#1067) lists A3 (#1063) under Dependencies, and A3 depends
@@ -1447,10 +1457,19 @@ precondition for any game build that sends `placement`.
   discriminated union, so an older oracle closes the socket with 1008 on an
   unknown `type`, and a game's fresh `hello` then close-loops. S3's oracle must
   be on every instance before any game build that sends `placement`.
-- Until A3 lands, a `placement` that reaches an S3-only oracle is logged and
-  dropped as `link_unexpected_frame`. The oracle's warn-and-drop is unchanged in
-  S3, and its comment naming only oracle-to-game frames is stale for this frame
-  until A3 corrects it.
+- From A3 the oracle applies `placement`. A `placement` that reaches an
+  S3-only oracle is still logged and dropped as `link_unexpected_frame`, which
+  is why A3 must be on every instance before B2 sends one. A death zeroes the
+  body's unspent balance and decays its placed points on all six attributes
+  at the use-derived rate (the proficiency a vital pool loses, through the
+  neutral scale's slope); placed points carry over a death, decayed, and a
+  keep-nothing death's next body starts with no layer (absent `placed`).
+- Note for B2 (#1067): the game's `level` resets at every death, so
+  `level_up_ordinal` restarts per life. B2 must drop any buffered `placement`
+  frames when the body dies: a buffered frame resent after the death or a
+  rebirth is applied by the oracle to the new life, which cannot be told
+  apart from the old one (the frame carries no epoch). B2 must also treat a
+  reborn body as a fresh layer.
 - Rollback: do not roll the oracle below S3 once a game build that sends
   `placement` is installed. Do not roll a game build below S3 once an oracle
   that sets `placed` is live.

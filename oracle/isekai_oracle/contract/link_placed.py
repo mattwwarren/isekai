@@ -5,8 +5,7 @@ The placed layer is the points the player spends on attributes from a
 level-up's allotment. ``Placed`` is that layer alone, reported beside
 ``attributes`` and never summed with it on the wire (the sum is A3's, on the
 oracle side). ``PlacementPayload`` is the game-to-oracle frame that spends the
-points; the oracle does not apply it yet (A3), so until then it takes the
-existing ``link_unexpected_frame`` warn-and-drop path.
+points; the oracle applies it from A3 (``services/placed_service.py``).
 
 ``PLACED_CEILING`` is an E1 placeholder (E1, #989, sets the real value), not a
 product ruling. It mirrors the schema's ``placed_points`` and placement
@@ -14,8 +13,8 @@ product ruling. It mirrors the schema's ``placed_points`` and placement
 side; a retune edits all of them together.
 
 Each frame here refuses only what its own payload can show. The cumulative
-per-attribute total, the unspent balance and ordinal ordering need oracle
-state and are A3's.
+per-attribute total and the unspent balance need oracle state and are judged
+by A3 (``domain/placed.py``); ordinals are not checked for ordering.
 """
 
 from __future__ import annotations
@@ -54,7 +53,7 @@ class PlacementPayload(ContractModel):
 
     ``actor`` names the body, as every link frame does. ``level_up_ordinal``
     counts the body's level-ups from 1, as ``downing_ordinal`` counts downings;
-    it is not checked for ordering here (A3).
+    it restarts with every life and is not checked for ordering (A3).
     """
 
     actor: NonEmptyStr

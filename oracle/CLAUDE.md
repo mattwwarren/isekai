@@ -16,7 +16,9 @@ Read the repo root [`CLAUDE.md`](../CLAUDE.md) and
   An attribute reaches the game and the invention prompt on the neutral scale
   (`vitals.attribute_on_neutral_scale`: the untrained baseline, ~1.7
   proficiency, reports as `contract.floor.ATTRIBUTE_NEUTRAL` 50; 0 stays 0, 100
-  stays 100), because hostiles' blocks and the gap curve are centred on 50. Pools that
+  stays 100), because hostiles' blocks and the gap curve are centred on 50,
+  plus the placed layer (RFC 0017 A3, one placed point is one neutral-scale
+  unit, clamped at 100; see "The placed layer" below). Pools that
   read their own `vital_credit` rows (`body_max_bonus`, `mana_max_bonus`, RFC 0015 A2) and
   are earned above the untrained baseline, which a death floors them at.
 - Validation (`contract/validate.py`, `skills/validator.py`) — D-GEN
@@ -137,11 +139,11 @@ change.
 - `contract/` — mirrors the root `contract/` JSON Schema (common, effect, event, floor, motif, skill, validate)
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
-- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs, the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`
+- `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs, the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`; `placed.py`, the placed attribute layer's math (the refusal check, the body-wide unspent balance, the sum onto the neutral scale, the death decay; `POINTS_PER_LEVEL_UP` is an E1 placeholder) — RFC 0017 A3, proposal D-PLACED, not yet in ARCHITECTURE.md
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
-- `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1
+- `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placed_decay` audit row — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -1191,6 +1193,52 @@ after the commit (INFO; `actor`, `motif_id`, `score`, `difficulty_tier`,
   `demo.assert_grant --banked`, which reads the database; the dodge bot plays
   floor 0, which is not a test floor.
 
+The placed layer (RFC 0017 A3, #1063; D-PLACED, a proposal, not yet in
+ARCHITECTURE.md). A `placement` frame spends a level-up's points on one
+attribute of the sender's open body. The layer is the `placed_attribute`
+table, keyed `(actor, body_ordinal, attribute)`: the first accepted placement
+writes all six rows, so a row means "this body has a layer", and readers join
+the open `body` row, so a closed body's rows are history.
+
+- `placed_service.apply_placement` refuses with one of four reasons, logged
+  and never sent on the wire: `not_a_player` (no database work),
+  `body_moved` (the open body changed between `current_body` and the rank-9
+  re-read), `over_ceiling` (the attribute's layer would pass
+  `PLACED_CEILING`, an E1 placeholder) and `past_unspent` (more than the
+  body-wide unspent balance, `POINTS_PER_LEVEL_UP` (3, an E1 placeholder) per
+  level-up up to the highest ordinal claimed this life, minus every row's
+  `life_spent`). The oracle trusts the game's `level_up_ordinal` (D-AUTH).
+  A refusal rolls back the claim and the rows, so it changes nothing.
+- Replay: the frame claims
+  `replay_key("placement", world, actor, attribute, points, level_up_ordinal, seq)`
+  in `ingested_event`; a lost claim is `placement_replayed`. The dispatcher
+  acks and pushes the absolute growth refresh on every outcome.
+- The sum: `attributes` on a refresh and `get_attribute_profile` (the
+  invention prompt) are `min(100, neutral-scale use-derived + placed)`
+  (`domain/placed.add_placed`); `placed` on the refresh is the layer alone,
+  absent for a body with none. A body with only a layer still reports both.
+  The balance sim, the pool bonuses and floor stat blocks never read it.
+- The decay: every player death takes `vitals_decay_amount(decay_debt(floor))`
+  off all six placed attributes evenly (operator resolution R3), through the
+  neutral slope, rounded half away from zero, clamped to the points held and
+  never refunded, under the death's own replay claim; it also zeroes
+  `life_spent` and `life_ordinal` on every row (R2), so unspent points die
+  with the life. Each moved row writes one `placed_decay` audit row, and the
+  death's `player_death_skills_dropped` line gains `placed_decay_points`.
+- Locks: `placed_attribute` is rank 2a; a placement takes 2a then a `FOR
+  SHARE` on the open `body` row (`body_service.lock_open_body`), a death
+  takes 2, 2a, 6, 9 (`db/LOCK_ORDER.md`). A first placement racing a
+  kept-skills death lands undecayed in the new life: an accepted residual,
+  pinned by a test.
+- Identity: every `placement_*` line and the audit row name the body by
+  `body_service.actor_ref`, never the raw `player:<peer_id>`, beside
+  `body_ordinal`.
+- Migration `d7a2f5c1e946` is migrate, then route traffic: a new-code replica
+  reads the table on every growth refresh, hello snapshot and player death.
+- B2 (#1067) must drop buffered `placement` frames when the body dies: the
+  game's level resets every death, so a frame resent into the next life is
+  applied to it.
+
 `ISEKAI_AUX_JOB_BOUND_S` is optional (#873): the same bound for backfill,
 mining and taunt jobs, which share the two slots. Each holds its slot around
 `bounded_call` with `invention.service.aux_job_bound_s()`, so the clock starts
@@ -1500,6 +1548,11 @@ RFC 0017 A1's `crossing_bank` table (#1061) is outside this command too:
 and exactly `enemy:boss` write them (the invention allowlist,
 `social.invention_withheld_kind`). A delete, if one is ever added, is by
 positive id-prefix membership plus idleness, like the rule above.
+
+RFC 0017 A3's `placed_attribute` table (#1063) is outside this command too:
+its rows are never pruned. Only `player:` actors write them (a placement from
+any other id space is refused `not_a_player`), and a closed body's rows stay
+as history that nothing reads again, like the `body` rows they are keyed on.
 
 ## Local dev note
 
