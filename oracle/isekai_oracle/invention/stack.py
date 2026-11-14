@@ -27,7 +27,6 @@ a long wait is one the pool cannot give the jobs.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -107,6 +106,9 @@ async def price_offer_stacks(
     columns NULL, and its siblings are still priced. A cancellation (a
     cancelled collection) is logged as ``offer_stack_lost`` with the ids not yet
     priced, then re-raised, so it is neither swallowed nor mistaken for a failure.
+    A cancel before COMMIT is sent writes nothing; a cancel inside or just after
+    COMMIT may leave the row written, and ``offer_stack_lost`` can then name a job
+    that was priced. That residual is accepted (nothing gates on the columns).
     """
     unpriced = [job.id for job in jobs]
     try:
@@ -167,18 +169,9 @@ async def _price_one(
             candidate, context.held, level=level, tier=crossing.difficulty_tier, exclude_ids=context.siblings | parents
         )
         async with _stack_gate():
-            worker = asyncio.create_task(asyncio.to_thread(check.check_stack, candidate, chosen, crossing))
-            try:
-                priced = await asyncio.shield(worker)
-            except asyncio.CancelledError:
-                # Shield keeps cancellation from abandoning the executor work while the gate is held.
-                # Wait for that work before leaving the gate, so another offer never overlaps it.
-                with contextlib.suppress(Exception):
-                    await asyncio.shield(worker)
-                raise
-        recorded, cancelled = await _record_cancel_safe(job, priced)
-        if recorded is not None:
-            context.unpriced.remove(job.id)
+            priced = await asyncio.to_thread(check.check_stack, candidate, chosen, crossing)
+        recorded = await _record(job, priced)
+        context.unpriced.remove(job.id)
     except Exception:
         LOGGER.exception(
             OFFER_STACK_FAILED,
@@ -209,23 +202,6 @@ async def _price_one(
                 "balance_code": job.balance_code,
             },
         )
-    if cancelled:
-        raise asyncio.CancelledError
-
-
-async def _record_cancel_safe(job: InventionJob, priced: check.StackVerdict) -> tuple[bool | None, bool]:
-    """Finish the row write before reporting cancellation; return ``(recorded, cancelled)``."""
-    writer = asyncio.create_task(_record(job, priced))
-    try:
-        return await asyncio.shield(writer), False
-    except asyncio.CancelledError:
-        # The shield protects the transaction from the collection's cancellation.  Wait for
-        # the writer to settle so a later disposal cannot race a still-running database write.
-        try:
-            recorded = await asyncio.shield(writer)
-        except BaseException:
-            return None, True
-        return recorded, True
 
 
 async def _record(job: InventionJob, priced: check.StackVerdict) -> bool:

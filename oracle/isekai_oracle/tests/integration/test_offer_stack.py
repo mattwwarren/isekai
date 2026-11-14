@@ -145,12 +145,11 @@ def _unpriced(job: InventionJob) -> bool:
 async def _drain_during_pricing(spy: StackSpy, *, times_out: bool) -> None:
     """Run main's ``drain_offers`` while a stack is blocked in the sim, from either end.
 
-    ``times_out`` is the lifespan's ``wait_for`` path: the cancel waits for the in-flight worker before
-    leaving the gate, so the release is scheduled after the timeout. Otherwise the drain waits, and
-    pricing is part of what it waits for.
+    ``times_out`` is the lifespan's ``wait_for`` path: the drain is cancelled while the sim is still
+    blocked, and the caller releases the worker afterwards. Otherwise the drain waits, and pricing is
+    part of what it waits for.
     """
     if times_out:
-        asyncio.get_running_loop().call_later(0.6, spy.release.set)
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(offer_service.drain_offers(), 0.3)
         await asyncio.sleep(0)
@@ -633,6 +632,7 @@ class TestLostToShutdown:
         actor = actor_factory()
         spy = _spy(monkeypatch, block=True)
         job_id = await _seed_offered(session, actor, "offer:lost", DODGE_THEN_STRIKE, "skill:cand")
+        before = asyncio.all_tasks()
 
         try:
             with capture_logs(stack.LOGGER, logging.INFO) as records:
@@ -655,6 +655,39 @@ class TestLostToShutdown:
         assert lost.__dict__["job_ids"] == [str(job_id)]
         assert _unpriced(await _only_job(session, actor))
         assert offer_service._COLLECTING == {}
+        assert asyncio.all_tasks() - before == set()
+
+    @pytest.mark.asyncio
+    async def test_a_cancel_during_the_write_leaves_the_row_unpriced_and_no_task_running(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        job_id = await _seed_offered(session, actor, "offer:write", DODGE_THEN_STRIKE, "skill:cand")
+        writing = asyncio.Event()
+        never = asyncio.Event()
+
+        async def parked_record(_job: InventionJob, _priced: check.StackVerdict) -> bool:
+            writing.set()
+            await never.wait()
+            return True
+
+        monkeypatch.setattr(stack, "_record", parked_record)
+        before = asyncio.all_tasks()
+
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            await _ask(session, actor, "offer:write")
+            await _wait_until(writing.is_set, THREAD_WAIT_S)
+            task = offer_service._COLLECTING["offer:write"]
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        await offer_service.drain_offers()
+
+        (lost,) = logged_named(records, "offer_stack_lost")
+        assert lost.__dict__["job_ids"] == [str(job_id)]
+        assert _unpriced(await _only_job(session, actor))
+        assert offer_service._COLLECTING == {}
+        assert asyncio.all_tasks() - before == set()
 
     @pytest.mark.parametrize("drain_times_out", [False, True], ids=["drain-waits", "drain-times-out"])
     @pytest.mark.asyncio
@@ -708,7 +741,7 @@ class TestLostToShutdown:
         row = await _only_job(session, actor)
         assert offer_service._COLLECTING == {}
         assert asyncio.all_tasks() - before == set()
-        assert spy.active == 0
+        await _wait_until(lambda: spy.active == 0, THREAD_WAIT_S)
         if drain_times_out:
             assert "write" not in events
             assert (row.status, _unpriced(row)) == (JobStatus.OFFERED, True)
