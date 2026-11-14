@@ -44,10 +44,10 @@ GOLDEN_BUILD_DIGESTS = {
     0: "e75cf59932131864fd906e542e3203fbbd0476e50f462941649ad6616be675d3",
     1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
     4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
-    5: "7b57a95f8fc1fc90b5961b2dda9f52ba1784029b9aef9c623dd1e9986b172842",
+    5: "7df64bcbf4d01c210144ffa396308a0fd89df0282add7412b54e0d22a9c0af07",
     7: "43bf87200398f1edcb8a449dc22e839b40b63b72611e68ceaa7cfde349e7c9d6",
     10: "b8aa72b8730306dba1d23cd7db64b6d9e4659d46bbdd4bee2197f14af4682f70",
-    15: "c05bf0a5431f5881f87604f7f2b047ed2a82d733a2bf9e8890d5fd2a14fc929b",
+    15: "a60db8125d752df6386f1c32e1dafac59aac0d300f3fd230bf6739eb575b43d4",
     22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
     30: "f1f21677fa21184bde768fc415a1b09153971fb1474e51b3e785e05b73a1ebc7",
 }
@@ -58,23 +58,31 @@ per-floor curve placed 2 to 5 personas on each of these floors, and the decade d
 places 0 or 1. Floors 10 and 30 are boss floors, so #1043's hostile-pack removal moved them too.
 From this recapture on, rotation zero is byte-stable: a later change that moves these
 bytes fails here. The pre-allotment ``b82814f`` digests are in #1045's commit message only.
+
+#1039 recaptured floors 5 and 15 (against main ``f17f926a``): the headcount step moved from
+floors 5, 10, 15, ... to 6, 11, 16, ..., so each lost one hostile per chamber. Restoring
+``curves.hostiles_per_room`` to ``1 + floor // 5`` reproduces the pre-#1039 digests of every
+floor here, so only the head-count moved. Floors 10 and 30 hold no hostile on this tree, so
+their ``GOLDEN_BUILD_DIGESTS`` did not move.
 """
 
 PRE_1043_BUILD_DIGESTS = {
     0: "e75cf59932131864fd906e542e3203fbbd0476e50f462941649ad6616be675d3",
     1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
     4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
-    5: "7b57a95f8fc1fc90b5961b2dda9f52ba1784029b9aef9c623dd1e9986b172842",
+    5: "7df64bcbf4d01c210144ffa396308a0fd89df0282add7412b54e0d22a9c0af07",
     7: "43bf87200398f1edcb8a449dc22e839b40b63b72611e68ceaa7cfde349e7c9d6",
-    10: "f23cd27607b2b7906c05a170b5f684318b6a52730d61cdfa473a8a15ebeec682",
-    15: "c05bf0a5431f5881f87604f7f2b047ed2a82d733a2bf9e8890d5fd2a14fc929b",
+    10: "28203df660e6c23240eea0b9dcac450e0f003ca5b4fcfde2c7d98ba74c72cf1b",
+    15: "a60db8125d752df6386f1c32e1dafac59aac0d300f3fd230bf6739eb575b43d4",
     22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
-    30: "36c37ed8c43280fbb4d8405c9a68462a9e8e0d2833e3c116facb9c3aea278e7b",
+    30: "6ecadea1c4bf0e0702fc7c7b18a13e1b0aa831cef3c2f2f4b62ba25483912c51",
 }
 """Every ``GOLDEN_BUILD_DIGESTS`` value as it stood before #1043, recaptured by #1045 on the decade allotment.
 
 The pre-#1043 digests from ``b82814f`` are no longer reproducible once #1045 moves the personas, so
 these are the pre-#1043 roster put back (``with_pre_1043_hostiles``) on the post-#1045 tree.
+#1039 recaptured floors 5, 10, 15 and 30 here: the put-back roster draws its count from
+``curves.hostiles_per_room``, so it follows the headcount step.
 """
 
 

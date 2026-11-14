@@ -20,8 +20,10 @@ extends RefCounted
 ## place: the gap-curve, strike-typing, condition-vectors and stat-block suites
 ## all call it. `strike_typing_vectors` reads the typed-strike vectors
 ## (RFC 0012 B4), `rider_vectors` the rider vectors (RFC 0014 S1, B1), and
-## `pool_on_defeat_vectors` the defeat-share vectors (RFC 0015 A3), and
-## `armed_cap_vectors` the armed cap vectors (RFC 0016 S1).
+## `pool_on_defeat_vectors` the defeat-share vectors (RFC 0015 A3),
+## `armed_cap_vectors` the armed cap vectors (RFC 0016 S1), and
+## `skill_xp_vectors`, `held_cap_vectors` and `upgrade_share_vectors` the skill
+## XP, held cap and upgrade share vectors (RFC 0017 S2).
 ##
 ## `link_message_fixture` reads one link frame by name, `grant_motif_fixture`
 ## the one frame of the flat `grant_motif` directory (#781), and
@@ -45,6 +47,12 @@ const POOL_ON_DEFEAT_VECTORS_DIR := "%s/fixtures/pool_on_defeat"
 const POOL_ON_DEFEAT_VECTORS_FILE := "01_vectors.json"
 const ARMED_CAP_VECTORS_DIR := "%s/fixtures/armed_cap"
 const ARMED_CAP_VECTORS_FILE := "01_vectors.json"
+const SKILL_XP_VECTORS_DIR := "%s/fixtures/skill_xp"
+const SKILL_XP_VECTORS_FILE := "01_vectors.json"
+const HELD_CAP_VECTORS_DIR := "%s/fixtures/held_cap"
+const HELD_CAP_VECTORS_FILE := "01_vectors.json"
+const UPGRADE_SHARE_VECTORS_DIR := "%s/fixtures/upgrade_share"
+const UPGRADE_SHARE_VECTORS_FILE := "01_vectors.json"
 ## The grant whose `motif.id` is not its `skill.trigger` (#781): a flat directory
 ## because JSON Schema cannot compare two fields, so no matrix judges it. Read
 ## from the dev tree; the bundled mirror has no such directory.
@@ -296,6 +304,51 @@ static func armed_cap_vectors(suite: GdUnitTestSuite) -> Dictionary:
 			(
 				"%s/%s"
 				% [ARMED_CAP_VECTORS_DIR % ContractLoader.contract_dir(), ARMED_CAP_VECTORS_FILE]
+			)
+		)
+	)
+	return doc if doc is Dictionary else {}
+
+
+## The skill XP vectors (RFC 0017 S2, proposal D-SKILLXP), read the way
+## `armed_cap_vectors` reads its file; a caller reads `["vectors"]`,
+## `["hash_vectors"]` and the declared constants.
+static func skill_xp_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite,
+			"%s/%s" % [SKILL_XP_VECTORS_DIR % ContractLoader.contract_dir(), SKILL_XP_VECTORS_FILE]
+		)
+	)
+	return doc if doc is Dictionary else {}
+
+
+## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP), read the way
+## `armed_cap_vectors` reads its file; a caller reads `["vectors"]`, `["base"]`,
+## `["flat_floors"]` and `["step_floors"]`.
+static func held_cap_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite,
+			"%s/%s" % [HELD_CAP_VECTORS_DIR % ContractLoader.contract_dir(), HELD_CAP_VECTORS_FILE]
+		)
+	)
+	return doc if doc is Dictionary else {}
+
+
+## The upgrade share vectors (RFC 0017 S2, proposal D-HELDCAP), read the way
+## `armed_cap_vectors` reads its file; a caller reads `["vectors"]`, `["tolerance"]`
+## and `["decimals"]`.
+static func upgrade_share_vectors(suite: GdUnitTestSuite) -> Dictionary:
+	var doc: Variant = ContractLoader.strip_underscore_keys(
+		load_doc(
+			suite,
+			(
+				"%s/%s"
+				% [
+					UPGRADE_SHARE_VECTORS_DIR % ContractLoader.contract_dir(),
+					UPGRADE_SHARE_VECTORS_FILE
+				]
 			)
 		)
 	)

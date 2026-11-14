@@ -1,0 +1,12 @@
+{
+  "_reason": "hello.capabilities is a closed enum: a misspelt `offer_upgrades` is not the member `offer_upgrade` (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md)",
+  "type": "hello",
+  "seq": 1,
+  "payload": {
+    "world": "world-1",
+    "last_ack": 0,
+    "capabilities": [
+      "offer_upgrades"
+    ]
+  }
+}

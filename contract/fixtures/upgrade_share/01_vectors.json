@@ -1,0 +1,28 @@
+{
+  "_reason": "The upgrade share (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md): upgrade_share(held, cap) = held / cap, the share of an offer's cards that are upgrades. Linear in held / cap, 0.0 with nothing held, exactly 1.0 at the cap, and a body over its cap saturates at 1.0 (a count above the cap is the consumer's to explain; the curve does not extrapolate). Starting values, tuning: the linear shape is a placeholder for the operator's E1 report, not a product ruling. Each share is the oracle's held / cap rounded to 12 decimals. The oracle asserts every row to within the declared tolerance and the rows at held == cap and held == 0 for exact equality; the game's twin (game/run/upgrade_share.gd) asserts within the same tolerance. A retune edits this file and both twins in the same change.",
+  "tolerance": 1e-9,
+  "decimals": 12,
+  "vectors": [
+    { "held": 0, "cap": 3, "share": 0.0 },
+    { "held": 1, "cap": 3, "share": 0.333333333333 },
+    { "held": 2, "cap": 3, "share": 0.666666666667 },
+    { "held": 3, "cap": 3, "share": 1.0 },
+    { "held": 4, "cap": 3, "share": 1.0 },
+    { "held": 0, "cap": 4, "share": 0.0 },
+    { "held": 1, "cap": 4, "share": 0.25 },
+    { "held": 2, "cap": 4, "share": 0.5 },
+    { "held": 3, "cap": 4, "share": 0.75 },
+    { "held": 4, "cap": 4, "share": 1.0 },
+    { "held": 5, "cap": 4, "share": 1.0 },
+    { "held": 0, "cap": 5, "share": 0.0 },
+    { "held": 1, "cap": 5, "share": 0.2 },
+    { "held": 2, "cap": 5, "share": 0.4 },
+    { "held": 3, "cap": 5, "share": 0.6 },
+    { "held": 4, "cap": 5, "share": 0.8 },
+    { "held": 5, "cap": 5, "share": 1.0 },
+    { "held": 51, "cap": 102, "share": 0.5 },
+    { "held": 102, "cap": 102, "share": 1.0 },
+    { "held": 0, "cap": 1, "share": 0.0 },
+    { "held": 1, "cap": 1, "share": 1.0 }
+  ]
+}

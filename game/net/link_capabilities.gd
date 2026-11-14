@@ -32,6 +32,9 @@ extends RefCounted
 ## and fuse entries (RFC 0015 S4) and B6 (#985) renders them, even an
 ## evolve-only or fuse-only offer (#1015). Without it the oracle's capability
 ## filter would withhold those entries from this game.
+## `CAPABILITY_OFFER_UPGRADE` is deliberately absent: this build validates an
+## offer candidate's `upgrade` (RFC 0017 S1) but renders none, and a side lists
+## only what it can read. B1 adds it with the renderer.
 const ADVERTISED := [
 	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
 	ContractLinkChecks.CAPABILITY_MINED_MOTIF,

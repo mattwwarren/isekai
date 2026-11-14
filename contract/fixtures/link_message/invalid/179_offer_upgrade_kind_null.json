@@ -1,0 +1,45 @@
+{
+  "_reason": "`upgrade.kind` is never null (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md)",
+  "type": "offer",
+  "seq": 82,
+  "payload": {
+    "offer_id": "e41c7b06-3a9d-4f58-b2e7-6d0a9c35f812",
+    "candidates": [
+      {
+        "id": "skill:held-gaze",
+        "name": "Held Gaze",
+        "flavor": "The look that stays after the words have gone.",
+        "lineage": [
+          "skill:held-look"
+        ],
+        "trigger": "motif:observe-then-intimidate",
+        "effects": [
+          {
+            "target": "verb.intimidate.power",
+            "op": "add",
+            "value": 0.07,
+            "when": null,
+            "duration": "instant"
+          }
+        ],
+        "costs": {},
+        "decay_class": "normal",
+        "provenance": {
+          "motif_id": "motif:observe-then-intimidate",
+          "event_ids": [
+            "8c02e4a1-6b7f-4d95-a30c-7e1b5d84f206"
+          ],
+          "prompt_hash": "sha256:6e3f8a10c5d29b47"
+        },
+        "proficiency": 0,
+        "upgrade": {
+          "kind": null,
+          "parents": [
+            "skill:held-look"
+          ]
+        }
+      }
+    ],
+    "exhausted": false
+  }
+}

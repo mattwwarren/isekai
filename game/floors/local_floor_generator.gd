@@ -309,7 +309,8 @@ static func build(world: String, floor: int, seed: int, spawn_attributes := fals
 
 	# Fodder floors read flat and untelegraphed: the tells arrive with the curve.
 	var tier := 0 if fodder_floor else mini(floor / 3, TELEGRAPH_TIER_MAX)
-	var count := mini(1 + floor / 5, HOSTILES_PER_ROOM_MAX)
+	# Mirrors curves.hostiles_per_room (#1039): the step lands on 6, 11, 16, not 5, 10, 15.
+	var count := mini(1 + maxi(0, floor - 1) / 5, HOSTILES_PER_ROOM_MAX)
 	var hp_max := hostile_hp_max(floor)
 	var strike_power := hostile_strike_power(floor)
 	# The events draw from their own stream and need only the rooms and the

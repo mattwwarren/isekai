@@ -126,7 +126,9 @@ const MAX_ACCOUNT_TEXT_LEN := 600
 ## sent (#786, the game lists it, and it names what a side sends rather than
 ## what it reads), `offer_entries` an offer carrying `evolve` or `fuse`, a pick
 ## naming `evolve_id` or `fuse_ids` and a grant carrying `retires` (RFC 0015 S4;
-## the game validates it and lists it: B6, #985, renders the entries, #1015).
+## the game validates it and lists it: B6, #985, renders the entries, #1015),
+## `offer_upgrade` an offer candidate carrying `upgrade` (RFC 0017 S1; the game
+## validates it, and lists it from B1, the build that renders one).
 ## Closed, so a new member is itself a reader-first change; a
 ## test pins it to the schema, in the schema's order.
 const CAPABILITY_SHAPE_EFFECT := "shape_effect"
@@ -135,6 +137,7 @@ const CAPABILITY_MINED_MOTIF := "mined_motif"
 const CAPABILITY_SKILL_PROFICIENCY := "skill_proficiency"
 const CAPABILITY_GRANT_REPORT := "grant_report"
 const CAPABILITY_OFFER_ENTRIES := "offer_entries"
+const CAPABILITY_OFFER_UPGRADE := "offer_upgrade"
 const LINK_CAPABILITIES := [
 	CAPABILITY_SHAPE_EFFECT,
 	CAPABILITY_WORLD_SHAPED,
@@ -142,6 +145,7 @@ const LINK_CAPABILITIES := [
 	CAPABILITY_SKILL_PROFICIENCY,
 	CAPABILITY_GRANT_REPORT,
 	CAPABILITY_OFFER_ENTRIES,
+	CAPABILITY_OFFER_UPGRADE,
 ]
 ## What the game did with one `grant` (#786): `applied` when it holds the skill
 ## after the call, `refused` otherwise, with a closed `reason` exactly then.
@@ -816,7 +820,7 @@ static func _validate_grant_retires(payload: Dictionary, where: String, errors: 
 		return
 	if retires.is_empty() or retires.size() > MAX_GRANT_RETIRES:
 		errors.append("%s: between 1 and %d skill ids" % [retires_where, MAX_GRANT_RETIRES])
-	if not _unique_non_empty_strings(retires, GRANT_RETIRES_DUPLICATE, retires_where, errors):
+	if not unique_non_empty_strings(retires, GRANT_RETIRES_DUPLICATE, retires_where, errors):
 		return
 	var skill: Variant = payload.get("skill")
 	if typeof(skill) != TYPE_DICTIONARY:
@@ -828,8 +832,8 @@ static func _validate_grant_retires(payload: Dictionary, where: String, errors: 
 
 ## Whether `ids` is made of non-empty strings, each once; the first failure is
 ## appended, a repeat as `duplicate_code`, and stops the check, as
-## `_validate_kept_skills` does.
-static func _unique_non_empty_strings(
+## `_validate_kept_skills` does. Public, since `ContractOfferChecks` calls it too.
+static func unique_non_empty_strings(
 	ids: Array, duplicate_code: String, where: String, errors: Array
 ) -> bool:
 	var seen := {}
@@ -873,8 +877,8 @@ static func _validate_link_offer(
 		return
 	ContractChecks.non_empty_string(payload, OFFER_ID_FIELD, where, errors)
 	ContractChecks.bool_value(payload, OFFER_EXHAUSTED_FIELD, where, errors)
-	_validate_offer_evolve(payload, where, errors)
-	_validate_offer_fuse(payload, where, errors)
+	ContractOfferChecks.validate_evolve(payload, where, errors)
+	ContractOfferChecks.validate_fuse(payload, where, errors)
 	if not payload.has(OFFER_CANDIDATES_FIELD):
 		return
 	var candidates: Variant = payload[OFFER_CANDIDATES_FIELD]
@@ -884,7 +888,11 @@ static func _validate_link_offer(
 	if candidates.size() > MAX_OFFER_CANDIDATES:
 		errors.append("%s.candidates: at most %d candidates" % [where, MAX_OFFER_CANDIDATES])
 	for index in candidates.size():
-		validate_skill.call(candidates[index], "%s.candidates[%d]" % [where, index], errors)
+		var candidate_where := "%s.candidates[%d]" % [where, index]
+		# A candidate may carry `upgrade` (RFC 0017 S1); a grant's skill may not.
+		ContractOfferChecks.validate_candidate(
+			candidates[index], candidate_where, errors, validate_skill
+		)
 	if typeof(payload.get(OFFER_EXHAUSTED_FIELD)) != TYPE_BOOL:
 		return
 	var nothing_offered: bool = (
@@ -904,57 +912,6 @@ static func _validate_link_offer(
 		)
 
 
-## An offer's `evolve`: one to `MAX_OFFER_CANDIDATES` held skill ids, none repeated.
-static func _validate_offer_evolve(payload: Dictionary, where: String, errors: Array) -> void:
-	if not payload.has(OFFER_EVOLVE_FIELD):
-		return
-	var evolve_where := "%s.%s" % [where, OFFER_EVOLVE_FIELD]
-	var evolve: Variant = payload[OFFER_EVOLVE_FIELD]
-	if typeof(evolve) != TYPE_ARRAY:
-		errors.append("%s: expected an array" % evolve_where)
-		return
-	if evolve.is_empty() or evolve.size() > MAX_OFFER_CANDIDATES:
-		errors.append("%s: between 1 and %d skills" % [evolve_where, MAX_OFFER_CANDIDATES])
-	_unique_non_empty_strings(evolve, OFFER_ENTRY_DUPLICATE, evolve_where, errors)
-
-
-## An offer's `fuse`: one to `MAX_OFFER_CANDIDATES` pairs, none repeated. The same
-## pair in reverse order is not a repeat, because a pair is ordered elder first.
-static func _validate_offer_fuse(payload: Dictionary, where: String, errors: Array) -> void:
-	if not payload.has(OFFER_FUSE_FIELD):
-		return
-	var fuse_where := "%s.%s" % [where, OFFER_FUSE_FIELD]
-	var fuse: Variant = payload[OFFER_FUSE_FIELD]
-	if typeof(fuse) != TYPE_ARRAY:
-		errors.append("%s: expected an array" % fuse_where)
-		return
-	if fuse.is_empty() or fuse.size() > MAX_OFFER_CANDIDATES:
-		errors.append("%s: between 1 and %d pairs" % [fuse_where, MAX_OFFER_CANDIDATES])
-	var seen: Array = []
-	for index in fuse.size():
-		_validate_fuse_pair(fuse[index], "%s[%d]" % [fuse_where, index], errors)
-		if seen.has(fuse[index]):
-			errors.append("%s: %s" % [fuse_where, OFFER_ENTRY_DUPLICATE])
-			return
-		seen.append(fuse[index])
-
-
-## One fuse pair, an offer's entry or a pick's `fuse_ids`: exactly two distinct
-## non-empty skill ids, elder first (RFC 0015 S4).
-static func _validate_fuse_pair(pair: Variant, where: String, errors: Array) -> void:
-	if typeof(pair) != TYPE_ARRAY:
-		errors.append("%s: expected an array" % where)
-		return
-	if pair.size() != 2:
-		errors.append("%s: expected exactly two skill ids" % where)
-	for entry in pair:
-		if typeof(entry) != TYPE_STRING or entry.is_empty():
-			errors.append("%s: expected non-empty strings" % where)
-			return
-	if pair.size() == 2 and pair[0] == pair[1]:
-		errors.append("%s: %s" % [where, FUSE_PAIR_REPEATS_SKILL])
-
-
 ## Exactly one outcome for an offer: the candidate taken (`skill_id`), one listed
 ## `evolve` skill (`evolve_id`), one listed `fuse` pair (`fuse_ids`), or a decline.
 static func _validate_link_offer_choice(payload: Variant, where: String, errors: Array) -> void:
@@ -970,7 +927,9 @@ static func _validate_link_offer_choice(payload: Variant, where: String, errors:
 	ContractChecks.non_empty_string(payload, OFFER_CHOICE_SKILL_ID_FIELD, where, errors)
 	ContractChecks.non_empty_string(payload, OFFER_CHOICE_EVOLVE_ID_FIELD, where, errors)
 	if payload.has(OFFER_CHOICE_FUSE_IDS_FIELD):
-		_validate_fuse_pair(payload[OFFER_CHOICE_FUSE_IDS_FIELD], "%s.fuse_ids" % where, errors)
+		ContractOfferChecks.validate_fuse_pair(
+			payload[OFFER_CHOICE_FUSE_IDS_FIELD], "%s.fuse_ids" % where, errors
+		)
 	ContractChecks.bool_value(payload, OFFER_CHOICE_DECLINED_FIELD, where, errors)
 	var declined: Variant = payload.get(OFFER_CHOICE_DECLINED_FIELD, false)
 	if typeof(declined) != TYPE_BOOL:

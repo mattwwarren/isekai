@@ -838,8 +838,8 @@ member; `grant_report` (#786) is a separate, later one.
 
 `hello.capabilities` is what the sender can read. It is optional and never
 null: an array of the closed enum `$defs/capability`, exactly `shape_effect`,
-`world_shaped`, `mined_motif`, `skill_proficiency`, `grant_report` and
-`offer_entries`, with `minItems: 1` and `uniqueItems: true`.
+`world_shaped`, `mined_motif`, `skill_proficiency`, `grant_report`,
+`offer_entries` and `offer_upgrade`, with `minItems: 1` and `uniqueItems: true`.
 Absent is the only way to advertise nothing; an empty list is refused rather
 than read as a second spelling of absent.
 
@@ -864,7 +864,18 @@ than read as a second spelling of absent.
   on its hello: B6 (#985) renders the entries and #1015 advertises it. Like the
   other readers it is not listed back,
   and `LinkCapabilities.REQUIRES` has no line for it; see "Evolve and fuse on
-  the level-up offer" below.
+  the level-up offer" below. Its `evolve`, `fuse`, `evolve_id` and `fuse_ids`
+  are deprecated by RFC 0017 D-OFFERGEN and still accepted; its `retires` is
+  not, because the pick of an upgrade candidate uses it.
+- `offer_upgrade` (RFC 0017 S1, proposal D-OFFERGEN, not yet in
+  ARCHITECTURE.md): an `offer` whose candidates carry `upgrade`, an evolution
+  or a fusion of held skills. Both validators accept it from S1, but the game
+  lists it only from B1, the build that renders an upgrade candidate. It is a
+  member of its own, not a widening of `offer_entries`: a build that already
+  lists `offer_entries` and predates S1 cannot read `upgrade` and refuses the
+  whole `offer` frame that carries one, so the oracle could not tell it from a
+  build that can. Not listed back, no `REQUIRES` line; see "An offer candidate
+  can be an upgrade" below.
 - The schema is direction-agnostic, like `run` and `account`: a member listed
   by a side that cannot use it is legal and meaningless.
 - Each refusal names one case. The oracle model draws its own pydantic error
@@ -910,6 +921,8 @@ Enforcement, per socket and per link session:
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
   always lists `shape_effect`, `mined_motif`, `skill_proficiency`,
   `grant_report` and `offer_entries` (`LinkCapabilities.ADVERTISED`).
+  `offer_upgrade` is not in `LinkCapabilities.ADVERTISED` until B1 (RFC 0017):
+  the S1 build validates an upgrade candidate but renders none.
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -973,6 +986,13 @@ Rolling deploy (a reader-first boundary, taken once):
   forbidden; rollback to oracle build X is allowed only if no
   installed game build that lists `offer_entries` is newer than X. There is no
   migration.
+- `offer_upgrade` (RFC 0017 S1) is a sixth reader-first member, and the same
+  order and rollback rule apply: a game build that lists it (B1), against an
+  oracle that predates S1, is refused with `capability_unknown` (1008) and
+  close-loops. S1 lists it nowhere, so the rollback constraint is live once a
+  B1 build is installed. Once any installed game build lists it, rolling the
+  oracle back below S1, or running a mixed-version replica set, is forbidden.
+  There is no migration.
 
 Every later gated frame or form is then mechanical:
 
@@ -1110,7 +1130,109 @@ hosts (#849, merged; see the paragraph on grant resend near the top of this
 file), which is what makes the cap count only dispatches to a socket that can
 answer.
 
+### An offer candidate can be an upgrade (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md)
+
+An `offer` candidate (`$defs/offer_candidate`) is a Skill with one optional
+addition, `upgrade`: `{"kind": "evolve" | "fuse", "parents": [...]}`. Without
+it the candidate is a new skill, exactly as before. With it the candidate is an
+evolution or a fusion of held skills, generated, validated and balance-checked
+like any other candidate.
+
+- **Shape.** Both keys are required and neither is ever null; `upgrade` itself
+  is optional and never null, and an unknown key is refused. An `evolve` names
+  one parent, the skill it evolves from (the last id of the candidate's
+  `lineage`); a `fuse` names an `[elder_id, younger_id]` pair, elder first, two
+  distinct ids (`fuse_pair`, the last two ids of its `lineage`). Neither
+  validator compares `parents` with the candidate's `id` or `lineage`, nor
+  says they are held: qualification is the oracle's, recomputed at pick time.
+- **Why a def of its own.** `skill.json` is closed (`additionalProperties:
+  false`), and a `grant`'s skill, a stored skill and the model's reply are all
+  Skill and none may carry `upgrade`. So `offer_candidate` restates skill's ten
+  properties as `skill.json#/properties/<k>` references plus `upgrade`, with
+  the same `required` list, and parity tests on both sides pin it to
+  `skill.json`. `grant.skill` stays `skill.json`, so a grant refuses `upgrade`
+  (`190_grant_skill_with_upgrade.json`). The oracle model is
+  `link_offer.OfferCandidate`, a `Skill` subclass; the game's check is
+  `ContractOfferChecks.validate_candidate`.
+- **The pick** is an ordinary `offer_choice` `skill_id`; nothing is added on
+  the pick side. Nothing is removed when the offer is sent or shown. An evolve
+  upgrade pick replaces its parent: the `grant` that answers it carries
+  `retires` with exactly that one id (`171_grant_retires_evolve_parent.json`). A
+  fuse upgrade pick replaces both parents, `retires` carrying the pair, as a
+  fuse does today. Retirement is atomic with the grant.
+- **`exhausted`** still means no candidate (and, while they are accepted, no
+  bare entry). An upgrade is a candidate, so it shares the cap of three and an
+  upgrade-only offer has `exhausted: false`.
+- **The passive mid-fight evolution route is unchanged**: the child is granted,
+  the parent kept, no `retires`. Whether it should also replace its parent is
+  an open operator question on RFC 0017 A4 (#1064).
+- **Capability.** `upgrade` is gated by its own member, `offer_upgrade`, not by
+  widening `offer_entries`: a build that already lists `offer_entries` and
+  predates S1 refuses the whole `offer` frame carrying an `upgrade`, so the
+  oracle could not tell the two apart. Because the answering grant carries
+  `retires`, which only a game that listed `offer_entries` is sent, A4 emits an
+  `upgrade` only to a game that listed both `offer_upgrade` and
+  `offer_entries`. The schema does not couple the two members on the hello.
+- **An older game build.** A pre-B1 game, including every build that already
+  lists `offer_entries`, never lists `offer_upgrade`, so it is never sent an
+  `upgrade`. If one reached such a build anyway (an oracle that ignored the
+  gate), the build validates strictly and refuses the whole offer frame
+  (`unexpected key upgrade`): no ack, no `offer_received`, the oracle never
+  learns, the menu falls to the canned upgrades at `LISTENING_DEADLINE_MS` (60
+  s, `game/run/run_level_up.gd`), and the plain candidates of that offer are
+  lost too.
+- **Who does what.** A4 emits and gates in `filter_candidates`; B1 lists and
+  renders; S1 emits and lists nothing. The oracle's `ORACLE_ADVERTISES` never
+  lists `offer_upgrade` (the oracle never reads an `offer`), and the game's
+  `LinkCapabilities.ADVERTISED` does not list it until B1.
+
+Deploy order:
+
+1. S1 on every oracle instance and installed game build: validators and the
+   new enum member on both sides, nothing emitting or listing. Safe in any
+   order; the standing rule is oracle first.
+2. B1 game build, which lists `offer_upgrade`. It must follow step 1 on every
+   oracle instance: a game that lists `offer_upgrade` against an oracle that
+   predates S1 is refused with `capability_unknown` (1008) and close-loops.
+3. A4 oracle emits `upgrade`, gated per candidate by `filter_candidates` on the
+   socket's declared capabilities. No operator ordering between B1 and A4 is
+   needed: a build that cannot read `upgrade` never lists the member.
+
+Rollback rule: once any installed game build lists `offer_upgrade`, rolling the
+oracle back below S1, or running a mixed-version replica set, is forbidden (the
+older oracle refuses the hello). The live hazard is a game rolled back below B1
+after A4 has emitted: that build stops listing `offer_upgrade` on its next
+`hello`, so A4's per-candidate filter must withhold upgrades at send time,
+including a stored offer re-sent after a reconnect. A pick already queued as an
+upgrade is the same procedure as a reverted `offer_entries` build: the oracle
+has retired the parents and still owes the child, which is withheld until a
+build that lists `offer_entries` connects. An older oracle never reads an
+`offer`, so no oracle-side answer is needed.
+
+A4 hand-off notes (found while planning S1, not S1 work):
+
+- A one-id `grant.retires`, as golden fixture 171 shows, is legal on the wire,
+  but the oracle's send path `link_connection._declares_offer_entries` builds
+  `fuse=[(pair[0], pair[1])]` from `retires` and would raise `IndexError` on a
+  one-element list. A4 must make that path handle one id before it emits an
+  evolve upgrade.
+- The "both `offer_upgrade` and `offer_entries`" emission rule is text here
+  only. The pick-time guard `declared_offer_entries(offer_id, fuse_ids)`
+  returns true when `fuse_ids is None`, so a `skill_id` pick of an upgrade
+  candidate has no guard today; A4's gate and its pick-time path must check
+  both members together.
+
+The bare `evolve`/`fuse` entries and the `evolve_id`/`fuse_ids` fields are
+deprecated, not removed. Removal is a follow-up ticket, filed once A4 and B1
+land.
+
 ### Evolve and fuse on the level-up offer (RFC 0015 S4, proposals D-EVOLVEPICK and D-FUSE, not yet in ARCHITECTURE.md)
+
+Deprecated, not removed (RFC 0017 D-OFFERGEN): an `upgrade` candidate replaces
+the bare `evolve` and `fuse` entries and the `evolve_id` and `fuse_ids` picks
+below. Both validators still accept them and the oracle still sends them to a
+game that listed `offer_entries`, until A4 stops sending them and B1 stops
+reading them. `grant.retires` is not deprecated.
 
 The level-up menu may offer a held skill to evolve and a held pair to fuse
 beside the candidates. S4 is the contract and the readers. A4 is the oracle
@@ -1220,8 +1342,11 @@ delivers it on the next `event` or `hello`.
 **Retiring the parents: `grant.retires`.** A refresh's `skills` is update-only
 and never removes (#784), and the only removals today (`death`'s keep list) are
 derived from a `death` frame, so the link had no way to take a skill away. An
-evolve keeps the passive route's semantics: the child is granted, the parent is
-kept and stamped `evolved_at`. A fuse replaces both parents, and `grant` carries
+evolve picked through a bare `evolve` entry keeps the passive route's semantics,
+as the passive route itself does: the child is granted, the parent is kept and
+stamped `evolved_at`. The pick of an evolve upgrade candidate (RFC 0017 S1, "An
+offer candidate can be an upgrade" above) replaces its parent instead, through a
+one-id `retires`. A fuse replaces both parents, and `grant` carries
 that: an optional `retires`, absent and never null, of one or two unique skill
 ids the game removes from `actor`'s ledger with the grant. It rides the grant
 because that is the one frame that already carries the child and is resent until
@@ -1557,6 +1682,91 @@ Its readers: `oracle/isekai_oracle/tests/unit/domain/test_armed_cap.py`, and
 `scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
 tree. A retune edits `domain/armed_cap.py`, `game/run/armed_cap.gd` and this file
 in the same change.
+
+## The skill XP vectors (RFC 0017 S2, proposal D-SKILLXP, not yet in ARCHITECTURE.md)
+
+`contract/fixtures/skill_xp/01_vectors.json` carries `_reason`, the constants
+`flat_floors` (10), `base_required` (5), `inflate_percent` (20),
+`jitter_floors_per_step` (2) and `max_input` (2147483647), `hash_vectors` (rows
+`{"seed", "ordinal", "hash"}`) and `vectors` (rows `{"seed", "ordinal",
+"deepest_floor", "base", "jitter", "required"}`), integers only, no tolerance.
+Every number is a starting value, tuning, for the operator's E1 report and A2
+(#1062); none is a product ruling.
+
+`skill_xp_required(ordinal, deepest_floor, seed) = base + jitter` is the skill XP
+one offer costs, a per-offer cost and not a cumulative total (the consumer accrues
+and resets). Unit assumption: a newly banked pattern is one skill XP and a typical
+run banks about one a floor, so a five XP offer opens near floor 5 (after the
+miniboss) and near floor 10 (after the boss). The ordinal does not scale the cost;
+it varies the jitter. D-SKILLXP's "earned inflates too" half is the earn side, which
+A2 builds and this curve does not.
+
+- `base = 5 + (5 * over * 20) // 100` with `over = max(0, deepest_floor - 10)`: flat
+  at 5 through floor 10, then one more a floor (floor 11 is 6, floor 20 is 15).
+- `width = over // 2`, the half-width of the jitter band; zero through floor 10.
+- `jitter = jitter_hash(seed, ordinal) % (2 * width + 1) - width`. The floor only
+  sets the band's width; the jitter is a pure function of seed and ordinal, and two
+  seeds give two different jitters at the same floor and ordinal (the vectors carry
+  seeds 1 and 2025).
+- `required >= 1` always, since `width` is under half of `base`.
+
+`jitter_hash` is integer-only so both runtimes agree bit for bit; Python's `random`
+is not portable to Godot. It is FNV-1a over eight bytes, the four little-endian
+bytes of `seed` then of `ordinal`: `v = 2166136261`, and for each byte
+`v = ((v ^ ((x >> (8 * i)) & 0xFF)) * 16777619) & 0x7FFFFFFF` (the mask applies to
+the product), then `v ^= v >> 15`. The product stays under 2^57, so GDScript's int64
+never overflows. `seed`, `ordinal` and `deepest_floor` above 2147483647 are
+refused, so unbounded Python and int64 GDScript agree on every accepted input.
+Ordinal below 1, a deepest floor below 0 and a seed below 0 are refused as well:
+the oracle raises `ValueError` (a `bool` too), the game `push_error`s and answers
+`base_required`.
+
+Its readers: `oracle/isekai_oracle/tests/unit/domain/test_skill_xp.py`, and
+`game/tests/test_skill_xp.gd`, which reads it through
+`ContractFixtures.skill_xp_vectors`. No matrix judges the directory and
+`scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
+tree. A retune edits `domain/skill_xp.py`, `game/run/skill_xp.gd` and this file in
+the same change. No consumer calls it yet.
+
+## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md)
+
+`contract/fixtures/held_cap/01_vectors.json` carries `_reason`, `base` (3),
+`flat_floors` (10), `step_floors` (10) and `vectors` (rows `{"floor", "cap"}`,
+integers only, no tolerance). The curve is
+`cap = base + ceil(max(0, floor - flat_floors) / step_floors)`, so the cap is 3 for
+floors 0 to 10, 4 for floors 11 to 20, and one more every ten floors after. Every
+number is a starting value, tuning. What a body that fused holds at the floor-10
+edge is the consumer's business, not this curve's. A floor below zero is refused:
+the oracle raises `ValueError` (a `bool` too), the game `push_error`s and answers
+the base cap. The word "slot" stays D-KEEP's and never names the held cap.
+
+Its readers: `oracle/isekai_oracle/tests/unit/domain/test_held_cap.py`, and
+`game/tests/test_held_cap.gd`, through `ContractFixtures.held_cap_vectors`. Read
+from the dev tree like `skill_xp`. A retune edits `domain/held_cap.py`,
+`game/run/held_cap.gd` and this file in the same change. No consumer calls it yet.
+
+## The upgrade share vectors (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md)
+
+`contract/fixtures/upgrade_share/01_vectors.json` carries `_reason`, `tolerance`
+(1e-9), `decimals` (12) and `vectors` (rows `{"held", "cap", "share"}`), the key
+names `gap_curve` uses. `upgrade_share(held, cap) = held / cap`: linear in
+`held / held_cap`, 0.0 with nothing held, exactly 1.0 at the cap (IEEE `x / x`),
+and a body over its cap saturates at exactly 1.0. Each row's `share` is rounded to
+12 decimals. The oracle asserts every row to within the tolerance, and the rows at
+`held == cap` and `held == 0` for exact equality; the game's twin asserts within
+the tolerance (`is_equal_approx`) and the same two kinds of row exactly. The share is
+never rounded to an integer, so `round_half_away_from_zero` is not used. The linear
+shape is a starting value, tuning. "At least one upgrade when one is available" is a
+consumer rule, not part of this curve. A negative `held` or a `cap` below one is
+refused: the oracle raises `ValueError` (a `bool` too), the game `push_error`s and
+answers 1.0, a body of unknown size treated as full, which leans the offer to
+upgrades only.
+
+Its readers: `oracle/isekai_oracle/tests/unit/domain/test_upgrade_share.py`, and
+`game/tests/test_upgrade_share.gd`, through `ContractFixtures.upgrade_share_vectors`.
+Read from the dev tree like `skill_xp`. A retune edits `domain/upgrade_share.py`,
+`game/run/upgrade_share.gd` and this file in the same change. No consumer calls it
+yet.
 
 ## Floor opening vectors (#864)
 

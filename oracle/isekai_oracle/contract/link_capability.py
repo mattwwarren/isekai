@@ -11,7 +11,9 @@ carry ``skills``, the proficiency of the skills its ``actor`` holds (#784), to
 a game that listed ``skill_proficiency``. An ``offer`` may carry ``evolve`` and
 ``fuse``, an ``offer_choice`` may name ``evolve_id`` or ``fuse_ids`` and a
 ``grant`` may carry ``retires`` for a game that listed ``offer_entries``
-(RFC 0015 S4).
+(RFC 0015 S4). An ``offer`` candidate may carry ``upgrade`` for a game that
+listed ``offer_upgrade`` (RFC 0017 S1); nothing in the oracle emits one yet,
+and the game lists it from the build that renders one.
 """
 
 from __future__ import annotations
@@ -21,7 +23,13 @@ from typing import Literal, get_args
 from pydantic_core import PydanticCustomError
 
 Capability = Literal[
-    "shape_effect", "world_shaped", "mined_motif", "skill_proficiency", "grant_report", "offer_entries"
+    "shape_effect",
+    "world_shaped",
+    "mined_motif",
+    "skill_proficiency",
+    "grant_report",
+    "offer_entries",
+    "offer_upgrade",
 ]
 """One thing a side of the link can read, advertised on its ``hello`` (RFC 0012 proposal).
 
@@ -34,8 +42,13 @@ trigger; the game lists it. ``skill_proficiency``: a ``refresh`` carrying
 it names what a side sends rather than what it reads. ``offer_entries``: an
 ``offer`` carrying ``evolve`` or ``fuse``, an ``offer_choice`` carrying
 ``evolve_id`` or ``fuse_ids`` and a ``grant`` carrying ``retires`` (RFC 0015 S4);
-the game lists it. Closed, so a new member
-is itself a reader-first change.
+the game lists it. Its ``evolve``, ``fuse``, ``evolve_id`` and ``fuse_ids`` are
+deprecated by RFC 0017 D-OFFERGEN and still accepted; ``retires`` is not.
+``offer_upgrade``: an ``offer`` whose candidates carry ``upgrade`` (RFC 0017 S1);
+the game lists it from the build that renders one. A member of its own, not a
+widening of ``offer_entries``, because a build that listed ``offer_entries``
+before RFC 0017 refuses the whole offer frame that carries ``upgrade``. Closed,
+so a new member is itself a reader-first change.
 """
 CAPABILITIES: tuple[Capability, ...] = get_args(Capability)
 CAPABILITY_SHAPE_EFFECT: Capability = "shape_effect"
@@ -44,6 +57,7 @@ CAPABILITY_MINED_MOTIF: Capability = "mined_motif"
 CAPABILITY_SKILL_PROFICIENCY: Capability = "skill_proficiency"
 CAPABILITY_GRANT_REPORT: Capability = "grant_report"
 CAPABILITY_OFFER_ENTRIES: Capability = "offer_entries"
+CAPABILITY_OFFER_UPGRADE: Capability = "offer_upgrade"
 
 CAPABILITIES_NULL = "capabilities_null"
 """The pydantic error type an explicit ``capabilities: null`` raises."""
@@ -85,8 +99,8 @@ def check_capabilities(value: object) -> object:
     if any(not isinstance(member, str) or member not in CAPABILITIES for member in value):
         raise PydanticCustomError(
             CAPABILITY_UNKNOWN,
-            "capabilities may name only shape_effect, world_shaped, mined_motif, skill_proficiency, grant_report "
-            "and offer_entries",
+            "capabilities may name only shape_effect, world_shaped, mined_motif, skill_proficiency, grant_report, "
+            "offer_entries and offer_upgrade",
         )
     if len(set(value)) != len(value):
         raise PydanticCustomError(CAPABILITY_DUPLICATE, "capabilities must not repeat a capability")

@@ -1,0 +1,28 @@
+{
+  "_reason": "The held cap (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md): held_cap(deepest_floor) = base + ceil(max(0, deepest_floor - flat_floors) / step_floors), how many skills a body may hold. Starting values, tuning: placeholders for the operator's E1 report, not product rulings. It is 3 through floor 10, 4 on floors 11 to 20, and one more every ten floors after. Integers only, so both runtimes assert exact equality with no tolerance. The game's twin (game/run/held_cap.gd) and the oracle's (isekai_oracle/domain/held_cap.py) each assert every row here. A retune edits this file and both twins in the same change. The word slot stays D-KEEP's and never names the held cap.",
+  "base": 3,
+  "flat_floors": 10,
+  "step_floors": 10,
+  "vectors": [
+    { "floor": 0, "cap": 3 },
+    { "floor": 1, "cap": 3 },
+    { "floor": 2, "cap": 3 },
+    { "floor": 3, "cap": 3 },
+    { "floor": 4, "cap": 3 },
+    { "floor": 5, "cap": 3 },
+    { "floor": 6, "cap": 3 },
+    { "floor": 7, "cap": 3 },
+    { "floor": 8, "cap": 3 },
+    { "floor": 9, "cap": 3 },
+    { "floor": 10, "cap": 3 },
+    { "floor": 11, "cap": 4 },
+    { "floor": 12, "cap": 4 },
+    { "floor": 19, "cap": 4 },
+    { "floor": 20, "cap": 4 },
+    { "floor": 21, "cap": 5 },
+    { "floor": 30, "cap": 5 },
+    { "floor": 31, "cap": 6 },
+    { "floor": 100, "cap": 12 },
+    { "floor": 1000, "cap": 102 }
+  ]
+}

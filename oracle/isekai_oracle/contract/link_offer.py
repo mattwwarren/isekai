@@ -16,7 +16,7 @@ receives one behaves as it did before.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import AfterValidator, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
@@ -58,6 +58,57 @@ def _pair_names_two_skills(pair: list[str]) -> list[str]:
 FusePair = Annotated[list[NonEmptyStr], Field(min_length=2, max_length=2), AfterValidator(_pair_names_two_skills)]
 """Two distinct skill ids, elder first: the two parents of a fusion (RFC 0015 S4, proposal D-FUSE)."""
 
+UpgradeKind = Literal["evolve", "fuse"]
+"""What an upgrade candidate is (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md)."""
+UPGRADE_KINDS: tuple[UpgradeKind, ...] = get_args(UpgradeKind)
+
+
+class EvolveUpgrade(ContractModel):
+    """An evolution of one held skill; ``parents`` is that one parent, the last id of the candidate's lineage."""
+
+    kind: Literal["evolve"]
+    parents: Annotated[list[NonEmptyStr], Field(min_length=1, max_length=1)]
+
+
+class FuseUpgrade(ContractModel):
+    """A fusion of two held skills; ``parents`` is the pair, elder first, the last two ids of its lineage."""
+
+    kind: Literal["fuse"]
+    parents: FusePair
+
+
+Upgrade = Annotated[EvolveUpgrade | FuseUpgrade, Field(discriminator="kind")]
+"""What picking an offer candidate does to the ledger (RFC 0017 S1): the parents the pick retires.
+
+Nothing is removed when the offer is sent, only when the candidate is picked,
+and then through the ``retires`` of the ``grant`` that answers the pick.
+Whether ``parents`` match the candidate's lineage, or are held, is not this
+model's to say: qualification is the oracle's, recomputed at pick time.
+"""
+
+
+class OfferCandidate(Skill):
+    """One candidate of an ``offer``: a Skill with one optional addition, ``upgrade`` (RFC 0017 S1).
+
+    Without ``upgrade`` the candidate is a new skill, exactly as before. With it
+    the candidate is an evolution or a fusion of held skills (proposal
+    D-OFFERGEN, not yet in ARCHITECTURE.md), picked by ``skill_id`` like any
+    other. It is a subclass rather than a field on ``Skill`` because a grant's
+    skill, a stored skill and the model's own reply are all ``Skill`` and none
+    may carry it. Optional and never null; an absent one dumps no key.
+    """
+
+    upgrade: Upgrade | None = None
+
+    @field_validator("upgrade", mode="before")
+    @classmethod
+    def _upgrade_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``Vitals.calm_bonus``'s reason, and its fix."""
+        if value is None:
+            msg = "upgrade must be omitted, not null: absent means the candidate is a new skill"
+            raise ValueError(msg)
+        return value
+
 
 class OfferRequestPayload(ContractModel):
     """The actor reached ``level`` and wants candidates to pick from.
@@ -83,17 +134,20 @@ class OfferPayload(ContractModel):
     pairs, elder first, it may fuse. Each is optional and never null, absent
     when empty (an empty list is refused), at most ``MAX_OFFER_CANDIDATES``
     entries, with no repeated id and no repeated pair. Only a game that listed
-    ``offer_entries`` is sent them.
+    ``offer_entries`` is sent them. Both are deprecated by RFC 0017 D-OFFERGEN
+    (proposal, not yet in ARCHITECTURE.md) and still accepted: a candidate may
+    carry ``upgrade`` instead (``OfferCandidate``), sent only to a game that
+    listed ``offer_upgrade``, and it shares the cap of three.
 
     ``exhausted`` is true exactly when there are no candidates, no ``evolve``
-    and no ``fuse`` (``offer_exhausted``). An empty offer is a real answer --
+    and no ``fuse`` (``offer_exhausted``); an upgrade candidate is a candidate. An empty offer is a real answer --
     the oracle looked and had nothing to invent from, or the deadline passed
     with nothing validated -- and the game's own canned fallback owns that
     case, so it must be distinguishable from a frame that never arrived.
     """
 
     offer_id: NonEmptyStr
-    candidates: Annotated[list[Skill], Field(max_length=MAX_OFFER_CANDIDATES)]
+    candidates: Annotated[list[OfferCandidate], Field(max_length=MAX_OFFER_CANDIDATES)]
     evolve: Annotated[list[NonEmptyStr], Field(min_length=1, max_length=MAX_OFFER_CANDIDATES)] | None = None
     fuse: Annotated[list[FusePair], Field(min_length=1, max_length=MAX_OFFER_CANDIDATES)] | None = None
     exhausted: bool
@@ -126,9 +180,11 @@ class OfferPayload(ContractModel):
 class OfferChoicePayload(ContractModel):
     """Exactly one outcome for an offer: a candidate, an evolve entry, a fuse entry, or a decline.
 
-    ``skill_id`` names the candidate taken, ``evolve_id`` one listed ``evolve``
-    skill and ``fuse_ids`` one listed ``fuse`` pair, elder first (RFC 0015 S4);
-    the last two only for a game that listed ``offer_entries``. Two outcomes,
+    ``skill_id`` names the candidate taken, an upgrade candidate included (RFC
+    0017 S1: the grant that answers it carries its parents in ``retires``),
+    ``evolve_id`` one listed ``evolve`` skill and ``fuse_ids`` one listed
+    ``fuse`` pair, elder first (RFC 0015 S4); the last two only for a game that
+    listed ``offer_entries``, and deprecated by D-OFFERGEN, still accepted. Two outcomes,
     or none, leave no way to say whether the ledger should change -- the same
     "exactly one" shape ``CallProvenance`` holds over its provenance parents,
     and for the same reason: the ambiguity is unresolvable downstream, so it is
