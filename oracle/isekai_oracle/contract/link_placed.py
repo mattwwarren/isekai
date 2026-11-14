@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from isekai_oracle.contract.common import ContractModel, NonEmptyStr
 
@@ -54,9 +54,26 @@ class PlacementPayload(ContractModel):
     ``actor`` names the body, as every link frame does. ``level_up_ordinal``
     counts the body's level-ups from 1, as ``downing_ordinal`` counts downings;
     it restarts with every life and is not checked for ordering (A3).
+
+    ``epoch`` is optional: the sending game process's own link epoch (#335),
+    as ``death`` and ``panel_resolved`` carry it, because the game's ``seq``
+    restarts at 1 with its process. It rides the frame, not the ``hello``, so
+    a resend carries the same value on whichever connection it lands, and
+    ``placed_service`` folds it into the placement's replay key. Absent means a
+    game from before the field; it is never null.
     """
 
     actor: NonEmptyStr
     attribute: PlacedAttribute
     points: Annotated[int, Field(ge=1, le=PLACED_CEILING)]
     level_up_ordinal: Annotated[int, Field(ge=1)]
+    epoch: NonEmptyStr | None = None
+
+    @field_validator("epoch", mode="before")
+    @classmethod
+    def _epoch_is_absent_not_null(cls, value: object) -> object:
+        """The schema has no null branch; ``DeathPayload.epoch``'s reason, and its fix."""
+        if value is None:
+            msg = "epoch must be omitted, not null: absent means a game from before the field"
+            raise ValueError(msg)
+        return value
