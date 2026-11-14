@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
 from isekai_oracle.core.config import settings
-from isekai_oracle.floors import document_migration, fill, personas, turn, writers
+from isekai_oracle.floors import curves, document_migration, fill, personas, turn, writers
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors.fill import read_floor
 from isekai_oracle.floors.service import GenerationOptions, generate_floor, seed_for_world
@@ -48,10 +48,10 @@ GOLDEN_STORED_DIGESTS = {
     4: "8fe8ed6e5b3754aea95cbd05e2665b16aee14be6c7b29bd24f56e88442b1c6cf",
     5: "2e6778932c17245651a87f659a4766f2d1a5cac50036e71d3bcb9b1bd752b46e",
     7: "4aa2dba02894ce65c643b5193f322ba2e5d05b67fbc3e4d62e20222dc87f4964",
-    10: "f6adbd0221095ead7abfd30bab12a50a17ddb62af09b9c0b237d2582166beeca",
+    10: "c507eb70c15bfbbc51ee2a78f750df0218ed4f5f21bba34cea6e41fd8391318c",
     15: "c9518520cda73e766c7850f820c4d0029155a6add945ceb68349f05d1eb144d6",
     22: "50e7293616749bb69506e6f646f3df51dbee993ce66feb7b90699184a4dd4ff4",
-    30: "3c78930b38965068186e24154a9f5e10cf7c4eebe09a97e5d6c87fcc249411cc",
+    30: "06479ba07707c6dfbdfb955c71cb68cafa96661f108a1e1a83db24151f835682",
 }
 """Recaptured by #1045 for the decade persona allotment (the stored counterpart of the unit golden).
 
@@ -65,6 +65,12 @@ shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before 
 Floors 10 and 30 were recaptured by #1043: a boss floor holds no hostile pack (D-CADENCE as
 amended). ``PRE_1043_STORED_DIGESTS`` keeps their digests from before, and the pre-#1043 roster
 put back (``with_pre_1043_hostiles``) reproduces them, so nothing but the packs moved."""
+
+PRE_1043_STORED_DIGESTS = {
+    10: "f6adbd0221095ead7abfd30bab12a50a17ddb62af09b9c0b237d2582166beeca",
+    30: "3c78930b38965068186e24154a9f5e10cf7c4eebe09a97e5d6c87fcc249411cc",
+}
+"""``GOLDEN_STORED_DIGESTS``' floors 10 and 30 as they stood before #1043, recaptured by #1045."""
 
 TURNED_FLOOR = 7
 
@@ -117,7 +123,11 @@ class TestRotationZeroIsUntouched:
 
         row = await floor_row(session, GOLDEN_WORLD, floor)
         assert row is not None
-        assert any("attributes" in spawn for spawn in row.document["spawns"])
+        if curves.is_boss_floor(floor):
+            # #1043: a boss floor holds no hostile pack, so it has no spawn to gain blocks
+            assert row.document["spawns"] == []
+        else:
+            assert any("attributes" in spawn for spawn in row.document["spawns"])
         assert all("attributes" in persona for persona in row.document["personas"])
         assert _digest(strip_pool_on_defeat(strip_stat_blocks(row.document))) == golden
 

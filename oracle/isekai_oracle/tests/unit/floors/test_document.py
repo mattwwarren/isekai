@@ -314,7 +314,7 @@ def test_a_boss_floor_document_carries_no_hostile_spawn_and_keeps_its_neutral_bo
 
     assert hostiles_of(document) == []
     assert document.boss is not None
-    assert len(persona_spawns) == len(document.personas) == curves.persona_count(floor)
+    assert len(persona_spawns) == len(document.personas) == curves.persona_count(seed, 0, floor)
     assert all(spawn.actor_kind is ActorKind.NEUTRAL for spawn in document.spawns)
 
 
