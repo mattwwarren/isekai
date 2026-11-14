@@ -39,7 +39,8 @@ ADMITTED = 1
 
 
 def _active(floor_personas: Sequence[Persona]) -> list[Persona]:
-    return [persona for persona in floor_personas if not persona.retired]
+    """The allotment's personas: neither retired nor the lost (RFC 0019 A2), who is additional to the budget."""
+    return [persona for persona in floor_personas if not persona.retired and persona.kind != "lost"]
 
 
 def _first_bearing_floor(seed: int, rotation: int) -> int:
@@ -114,7 +115,7 @@ async def test_a_bearing_floor_enqueues_one_persona_job_per_persona(session: Asy
         session, world, bearing, seed_for_world(world), GenerationOptions(persona_jobs=True)
     )
 
-    assert len(generated.personas) == 1
+    assert len(_active(generated.personas)) == 1
     assert len(await _persona_jobs(session, world)) == len(generated.personas)
 
 
@@ -124,6 +125,11 @@ async def test_a_rotation_one_turn_draws_its_own_allotment(session: AsyncSession
 
     stored = await _stored_counts(session, world)
 
+    lost_floors = []
+    for floor in FLOORS:
+        document = await generate_floor(session, world, floor, seed_for_world(world), GenerationOptions())
+        lost_floors += [floor for persona in document.personas if persona.kind == "lost"]
+    assert lost_floors == [11]
     for decade in DECADES:
         first = decade * curves.DECADE_FLOORS
         expected = curves.persona_floors(seed, ADMITTED, decade)

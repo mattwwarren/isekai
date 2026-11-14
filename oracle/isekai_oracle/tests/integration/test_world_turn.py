@@ -34,6 +34,7 @@ from isekai_oracle.domain import run_record
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
+from isekai_oracle.floors.lost import StoredLost, dump_lost
 from isekai_oracle.floors.rotation_moves import StoredMoves, dump_moves
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.floor import FloorRecord
@@ -147,6 +148,7 @@ class TestResetWorld:
             row = await writer.get(WorldRecord, WORLD)
             assert row is not None
             row.account = "the run that ended it"
+            row.lost = dump_lost(StoredLost(rotation=1, floor=12, name="Vess, who reached floor 12", facts=1))
             await writer.commit()
 
         async with session_maker() as resetter:
@@ -157,6 +159,7 @@ class TestResetWorld:
         reset = await world_record_row(session_maker, WORLD)
         assert reset is not None
         assert (reset.rotation, reset.turning, reset.account) == (0, False, None)
+        assert reset.lost is None
         assert await _count(session, FloorRecord) == 1
 
     async def test_reset_creates_the_row_for_a_world_that_never_turned(

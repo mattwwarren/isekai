@@ -196,7 +196,11 @@ STACK_REVISION = "028b834324f9"
 """``invention_job.stack_code``, ``stack_delta``, ``stack_size`` and ``stack_unmodeled`` (RFC 0016 A1).
 The placed layer's parent."""
 PLACED_ATTRIBUTE_REVISION = "d7a2f5c1e946"
-"""The head: the ``placed_attribute`` table (RFC 0017 A3)."""
+"""The ``placed_attribute`` table (RFC 0017 A3), the lost column's parent."""
+WORLD_LOST_REVISION = "e9c4a7b2d815"
+"""The head: ``world_record.lost``, the lost persona's descriptor (RFC 0019 A2)."""
+WORLD_LOST_PREDECESSOR = PLACED_ATTRIBUTE_REVISION
+"""Its ``down_revision``: the last schema with no lost descriptor."""
 PLACED_ATTRIBUTE_TABLE = "placed_attribute"
 PLACED_ATTRIBUTE_CHECKS = {
     "ck_placed_attribute_body_ordinal_non_negative",
@@ -1193,7 +1197,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [PLACED_ATTRIBUTE_REVISION]
+    assert alembic_runner.heads == [WORLD_LOST_REVISION]
 
 
 def test_the_skill_xp_migration_adds_the_column_and_downgrade_drops_it(
@@ -1928,6 +1932,77 @@ class TestWorldMovesMigration:
                 ).one()
             assert (row.rotation, row.moves) == (2, None)
             assert json.loads(row.account) == {"rotation": 2, "text": "We say little."}
+        finally:
+            _delete_world_record(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+
+class TestWorldLostMigration:
+    """``e9c4a7b2d815``: one nullable Text column, ``world_record.lost``, and no data step (RFC 0019 A2)."""
+
+    def test_upgrade_adds_lost_as_nullable_text(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        try:
+            alembic_runner.migrate_down_to(WORLD_LOST_PREDECESSOR)
+            assert set(_world_record_columns(alembic_engine)) == WORLD_RECORD_COLUMNS | {"moves"}
+
+            alembic_runner.migrate_up_to(WORLD_LOST_REVISION)
+
+            columns = _world_record_columns(alembic_engine)
+            assert set(columns) == WORLD_RECORD_COLUMNS | {"moves", "lost"}
+            assert columns["lost"]["nullable"] is True
+            assert isinstance(columns["lost"]["type"], sa.Text)
+        finally:
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_downgrade_drops_the_column_and_keeps_the_row(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        world = f"world-{uuid4().hex[:8]}"
+        try:
+            alembic_runner.migrate_up_to(WORLD_LOST_REVISION)
+            with alembic_engine.begin() as connection:
+                connection.execute(
+                    sa.text("INSERT INTO world_record (world, rotation, lost) VALUES (:w, 1, :l)"),
+                    {"w": world, "l": json.dumps({"rotation": 1, "floor": 12, "name": "Vess", "facts": 1})},
+                )
+
+            alembic_runner.migrate_down_to(WORLD_LOST_PREDECESSOR)
+
+            assert set(_world_record_columns(alembic_engine)) == WORLD_RECORD_COLUMNS | {"moves"}
+            with alembic_engine.connect() as connection:
+                rotation = connection.execute(
+                    sa.text("SELECT rotation FROM world_record WHERE world = :w"), {"w": world}
+                ).scalar_one()
+            assert rotation == 1
+        finally:
+            _delete_world_record(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_a_populated_database_upgrades_with_no_data_step(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        world = f"world-{uuid4().hex[:8]}"
+        moves = json.dumps({"rotation": 2, "moves": []})
+        try:
+            alembic_runner.migrate_down_to(WORLD_LOST_PREDECESSOR)
+            with alembic_engine.begin() as connection:
+                connection.execute(
+                    sa.text("INSERT INTO world_record (world, rotation, moves) VALUES (:w, 2, :m)"),
+                    {"w": world, "m": moves},
+                )
+
+            alembic_runner.migrate_up_to(WORLD_LOST_REVISION)
+
+            with alembic_engine.connect() as connection:
+                row = connection.execute(
+                    sa.text("SELECT rotation, moves, lost FROM world_record WHERE world = :w"), {"w": world}
+                ).one()
+            assert (row.rotation, row.moves, row.lost) == (2, moves, None)
         finally:
             _delete_world_record(alembic_engine, world)
             for head in alembic_runner.heads:
