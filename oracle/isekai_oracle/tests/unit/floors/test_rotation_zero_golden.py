@@ -1,10 +1,8 @@
-"""Rotation zero builds exactly the floors it built before the wheel existed (AC1, build level).
+"""Rotation zero builds the same floors from one commit to the next (AC1, build level).
 
-RFC 0010 D-WHEEL. The digests
-below were captured at commit ``b82814f`` -- before ``rotation`` reached any
-floor code -- from ``build_floor_document("world-1", floor, 20260905,
-RecordedPersonaSource())``, as the sha256 of the document's JSON dump with
-sorted keys and compact separators. Rotation zero must reproduce them byte for
+RFC 0010 D-WHEEL. The digests below are the sha256 of the document's JSON dump
+(sorted keys, compact separators) from ``build_floor_document("world-1", floor,
+20260905, RecordedPersonaSource())``. Rotation zero must reproduce them byte for
 byte: no ``rotation`` key, the same persona and event ids, the same draws. The
 stored-row counterpart, through ``generate_floor``, is in
 ``tests/integration/test_floor_rotation.py``.
@@ -29,20 +27,23 @@ from isekai_oracle.tests.helpers.stat_blocks import strip_pool_on_defeat, strip_
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
 GOLDEN_BUILD_DIGESTS = {
-    0: "d841d03a4a124b89209d1de851d36aa2bd1086d96bf2332941be4adfd1bd875e",
-    1: "946e251c0f25551c85778a15cd56287729eabc37a56463efc0d7e45e00e131b0",
-    4: "52591f6ee64203efd1f1767c9f8603130f514c68b098af54aa5265aa17c6e57c",
-    5: "e12247551a48110602762a0fba80933aa162d96b84c0791f4dc58bd2eea5bbb1",
-    7: "90a8d292dc9e71fec86880c0d55ebd8282b212ff7fdd70b32fbcdadef66bee5b",
-    10: "b87c2fbd0d84f1537ff4f5d09de039e691d16e99d5009a1e22617981eb1159ca",
-    15: "36e23ab5a0abfb35503e3cd7a102d49aef2982aba7c20875d9edf26c3f833c74",
-    22: "a71fd03f117b0984a6bdd78e77252a168bf6871d4d27d47d0af3621ce595a8b6",
-    30: "70a926d1f17d1e3ef96c604ab774c99f25fa50c3ea303b9551c796992e9599d4",
+    0: "e75cf59932131864fd906e542e3203fbbd0476e50f462941649ad6616be675d3",
+    1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
+    4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
+    5: "7b57a95f8fc1fc90b5961b2dda9f52ba1784029b9aef9c623dd1e9986b172842",
+    7: "43bf87200398f1edcb8a449dc22e839b40b63b72611e68ceaa7cfde349e7c9d6",
+    10: "f23cd27607b2b7906c05a170b5f684318b6a52730d61cdfa473a8a15ebeec682",
+    15: "c05bf0a5431f5881f87604f7f2b047ed2a82d733a2bf9e8890d5fd2a14fc929b",
+    22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
+    30: "36c37ed8c43280fbb4d8405c9a68462a9e8e0d2833e3c116facb9c3aea278e7b",
 }
-"""Captured at ``b82814f`` (world ``world-1``, seed ``20260905``), before this ticket touched floor code.
+"""Recaptured by #1045 for the decade persona allotment (``curves.persona_floors``).
 
-The golden predates RFC 0015 A3's ``pool_on_defeat``: each digest is compared
-with that key stripped, and the key is asserted separately.
+The allotment moved every rotation-zero document: the retired per-floor curve
+placed 2 to 5 personas on each of these floors, and the decade draw places 0 or
+1. The b82814f digests (the pre-wheel build) are in #1045's commit message only.
+From this recapture on, rotation zero is byte-stable: a later change that moves
+these bytes fails here.
 """
 
 

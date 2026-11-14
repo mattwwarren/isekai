@@ -43,24 +43,21 @@ from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 GOLDEN_WORLD = "golden-world"
 
 GOLDEN_STORED_DIGESTS = {
-    0: "53ca80b09e3dba32b6d4da0f397c989697bd0df794c85c5a8109921cf8d31e9c",
-    1: "009b5c4fc89acfd7215901e7582cedd12811f72e48c1d34e2669017f47e50f94",
-    4: "6528aa1ebb642f14c36544ea06386100b21955652f8a7aa5584b0a35f192a4cb",
-    5: "288612ea5e65706dd201cfb7a12595d9424682335642828405c40c407d3a56bf",
-    7: "a89751dc88ec7ac73a67f68740ef9d96b916cb6b5a37c556e02e1cded99a705b",
-    10: "5de0bb564670459ac1f9a31654b0b334e864f68bd26fe208e5219fc31be834e5",
-    15: "cb9dad5de3537ae14f86c487598eab6cf2a9e02175a59013d5f6eebce4373727",
-    22: "e1059b68cdb2192e969b400f3687033a63b1589b75fd52d8dbb55cd2208a3f28",
-    30: "c55a817a2e6e1250a72c4f9e68c82eff574cef2b1899b14a2717acf0c7f0eba3",
+    0: "cdb527d2a9be744308336f88e61a81eb30dd5dc40cb886a104d28ecfbe8bbf44",
+    1: "1027fbb4ceb18fdfc1a7af44ff4ef7bf4d9d65f2733f473fdf054fcb65c2b09b",
+    4: "8fe8ed6e5b3754aea95cbd05e2665b16aee14be6c7b29bd24f56e88442b1c6cf",
+    5: "2e6778932c17245651a87f659a4766f2d1a5cac50036e71d3bcb9b1bd752b46e",
+    7: "4aa2dba02894ce65c643b5193f322ba2e5d05b67fbc3e4d62e20222dc87f4964",
+    10: "f6adbd0221095ead7abfd30bab12a50a17ddb62af09b9c0b237d2582166beeca",
+    15: "c9518520cda73e766c7850f820c4d0029155a6add945ceb68349f05d1eb144d6",
+    22: "50e7293616749bb69506e6f646f3df51dbee993ce66feb7b90699184a4dd4ff4",
+    30: "3c78930b38965068186e24154a9f5e10cf7c4eebe09a97e5d6c87fcc249411cc",
 }
-"""Captured at ``b82814f``, before this ticket touched floor code (the golden predates RFC 0015 A3's
-``pool_on_defeat``, so it is compared with that key stripped): the sha256 of each stored
-``floor_record.document`` (sorted keys, compact separators) after
-``generate_floor(session, "golden-world", floor, seed_for_world("golden-world"))``.
+"""Recaptured by #1045 for the decade persona allotment (the stored counterpart of the unit golden).
 
-Floor 30 was recaptured by #864: its loop sample drew ``(room:7, room:11)`` over the tree edge of
-the same pair, and the fix drops that duplicate with nothing in its place. Its edge list is one
-shorter and every other byte is what ``b82814f`` stored (``45bb9f90...`` before the fix)."""
+Every stored rotation-zero floor changed with the allotment. The b82814f digests
+are in #1045's commit message only. From this recapture on, the bytes are pinned.
+"""
 
 TURNED_FLOOR = 7
 
