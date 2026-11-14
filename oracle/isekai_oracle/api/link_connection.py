@@ -421,7 +421,8 @@ class LinkConnection:
         attributes = await credit_service.get_attributes(session, actor, placed)
         slots = await _body_slots(session, actor)
         rows = await self._skills_payload(session, actor) if skills and actor in self.hello_actors else []
-        grown = vitals is not None or verbs is not None or attributes is not None or placed is not None
+        # A placed layer opens ``get_attributes``'s gate, so ``attributes`` already counts it as growth.
+        grown = vitals is not None or verbs is not None or attributes is not None
         if not grown and not _slots_worth_sending(slots, after_death=after_death) and not rows:
             return
         if floor is None:
