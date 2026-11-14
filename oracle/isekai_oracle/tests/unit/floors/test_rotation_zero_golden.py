@@ -32,17 +32,23 @@ GOLDEN_BUILD_DIGESTS = {
     0: "d841d03a4a124b89209d1de851d36aa2bd1086d96bf2332941be4adfd1bd875e",
     1: "946e251c0f25551c85778a15cd56287729eabc37a56463efc0d7e45e00e131b0",
     4: "52591f6ee64203efd1f1767c9f8603130f514c68b098af54aa5265aa17c6e57c",
-    5: "e12247551a48110602762a0fba80933aa162d96b84c0791f4dc58bd2eea5bbb1",
+    5: "9401e0e6b2e0920821c84043815812061399e5bedd402f1cce70538a58901ba7",
     7: "90a8d292dc9e71fec86880c0d55ebd8282b212ff7fdd70b32fbcdadef66bee5b",
-    10: "b87c2fbd0d84f1537ff4f5d09de039e691d16e99d5009a1e22617981eb1159ca",
-    15: "36e23ab5a0abfb35503e3cd7a102d49aef2982aba7c20875d9edf26c3f833c74",
+    10: "415fda0a8b131fc0b1e888e43c7da4f3e919fbc9c1259735103f7627b82b77f5",
+    15: "689984d5ce9f36ae1fa9ce3eebeecca462091efff24929484ab3a6b37cd0e79f",
     22: "a71fd03f117b0984a6bdd78e77252a168bf6871d4d27d47d0af3621ce595a8b6",
-    30: "70a926d1f17d1e3ef96c604ab774c99f25fa50c3ea303b9551c796992e9599d4",
+    30: "ef93327d91498f1f4ce169b8569e877c70cf8ef585410d7c65f389944da6fb4d",
 }
 """Captured at ``b82814f`` (world ``world-1``, seed ``20260905``), before this ticket touched floor code.
 
 The golden predates RFC 0015 A3's ``pool_on_defeat``: each digest is compared
 with that key stripped, and the key is asserted separately.
+
+#1039 recaptured floors 5, 10, 15 and 30 (against main 5d4b8fbb): the
+headcount step moved from floors 5, 10, 15, ... to 6, 11, 16, ..., so each of
+those floors lost one hostile per chamber. Restoring each hostile ``count``
+to ``1 + floor // 5`` reproduces the pre-#1039 digest, so only the head-count
+moved. Floors 0, 1, 4, 7 and 22 are unchanged.
 """
 
 

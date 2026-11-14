@@ -46,17 +46,22 @@ GOLDEN_STORED_DIGESTS = {
     0: "53ca80b09e3dba32b6d4da0f397c989697bd0df794c85c5a8109921cf8d31e9c",
     1: "009b5c4fc89acfd7215901e7582cedd12811f72e48c1d34e2669017f47e50f94",
     4: "6528aa1ebb642f14c36544ea06386100b21955652f8a7aa5584b0a35f192a4cb",
-    5: "288612ea5e65706dd201cfb7a12595d9424682335642828405c40c407d3a56bf",
+    5: "8dae9a1bc299568efbf8eccde7abfeaa55e9bedea601d63f642bffd6c48a58ec",
     7: "a89751dc88ec7ac73a67f68740ef9d96b916cb6b5a37c556e02e1cded99a705b",
-    10: "5de0bb564670459ac1f9a31654b0b334e864f68bd26fe208e5219fc31be834e5",
-    15: "cb9dad5de3537ae14f86c487598eab6cf2a9e02175a59013d5f6eebce4373727",
+    10: "2410203883ba172408ce38c89890222dd1e6c103f1b684be70172d202b1a98fc",
+    15: "263bb6059245639612484df2ef392e9dc90e37300c738355f97a8164632f5529",
     22: "e1059b68cdb2192e969b400f3687033a63b1589b75fd52d8dbb55cd2208a3f28",
-    30: "c55a817a2e6e1250a72c4f9e68c82eff574cef2b1899b14a2717acf0c7f0eba3",
+    30: "ffa128cc6bed23629166cbec4c5b6a2b0c5d8583f1c9200f54888bfb081a2bb2",
 }
 """Captured at ``b82814f``, before this ticket touched floor code (the golden predates RFC 0015 A3's
 ``pool_on_defeat``, so it is compared with that key stripped): the sha256 of each stored
 ``floor_record.document`` (sorted keys, compact separators) after
 ``generate_floor(session, "golden-world", floor, seed_for_world("golden-world"))``.
+
+#1039 recaptured floors 5, 10, 15 and 30 (against main 5d4b8fbb): the headcount
+step moved from floors 5, 10, 15, ... to 6, 11, 16, ..., so each of those
+floors lost one hostile per chamber. Restoring each hostile ``count`` to
+``1 + floor // 5`` reproduces the pre-#1039 stored digest.
 
 Floor 30 was recaptured by #864: its loop sample drew ``(room:7, room:11)`` over the tree edge of
 the same pair, and the fix drops that duplicate with nothing in its place. Its edge list is one
