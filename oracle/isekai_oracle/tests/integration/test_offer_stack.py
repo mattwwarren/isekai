@@ -472,3 +472,59 @@ class TestLostToShutdown:
         assert _unpriced(await _only_job(session, actor))
         assert offer_service._COLLECTING == {}
         assert offer_service._STACK_PRICING == {}
+
+
+class TestShutdownDrainHandoff:
+    @pytest.mark.asyncio
+    async def test_shutdown_settles_a_collection_after_it_hands_off_stack_pricing(self) -> None:
+        """A collection that already spawned pricing cannot hold up its handoff."""
+        collection_started = asyncio.Event()
+        stack_finished = asyncio.Event()
+        never = asyncio.Event()
+
+        async def price() -> None:
+            await asyncio.sleep(0)
+            stack_finished.set()
+
+        async def collection() -> None:
+            offer_service._STACK_PRICING["offer:handoff"] = asyncio.create_task(price())
+            collection_started.set()
+            await never.wait()
+
+        collection_task = asyncio.create_task(collection())
+        offer_service._COLLECTING["offer:handoff"] = collection_task
+        await collection_started.wait()
+
+        await offer_service.drain_stack_pricing(shutdown=True)
+
+        assert collection_task.cancelled()
+        assert stack_finished.is_set()
+        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
+        assert offer_service._SHUTTING_DOWN == {}
+
+    @pytest.mark.asyncio
+    async def test_shutdown_does_not_wait_for_an_unrelated_blocked_collection(self) -> None:
+        """A blocked collection is cancelled so already-registered pricing can drain."""
+        never = asyncio.Event()
+        stack_finished = asyncio.Event()
+
+        async def blocked_collection() -> None:
+            await never.wait()
+
+        async def price() -> None:
+            await asyncio.sleep(0)
+            stack_finished.set()
+
+        collection_task = asyncio.create_task(blocked_collection())
+        stack_task = asyncio.create_task(price())
+        offer_service._COLLECTING["offer:blocked"] = collection_task
+        offer_service._STACK_PRICING["offer:priced"] = stack_task
+
+        await offer_service.drain_stack_pricing(shutdown=True)
+
+        assert collection_task.cancelled()
+        assert stack_finished.is_set()
+        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}
+        assert offer_service._SHUTTING_DOWN == {}

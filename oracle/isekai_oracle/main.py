@@ -342,7 +342,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     register_generation_job_scheduler(None)
 
     # Shutdown: Clean up resources
-    # Drain in-flight invention jobs, offer collections and post-ready stack pricing before the engine goes away: not
+    # Drain in-flight invention jobs and post-ready stack pricing before the engine goes away: not
     # data-corrupting either way (each job commits incrementally, and
     # redrive_unfinished picks an interrupted job back up on the next boot),
     # but an undrained task mid-await on the soon-to-be-disposed engine logs

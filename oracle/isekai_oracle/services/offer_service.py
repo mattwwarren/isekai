@@ -138,7 +138,8 @@ class OfferStatusReport:
 async def drain_offers(*, shutdown: bool = False) -> None:
     """Wait for every collection and its post-ready stack pricing to finish."""
     if shutdown:
-        begin_shutdown()
+        await drain_stack_pricing(shutdown=True)
+        return
     await _drain_collections()
     await drain_stack_pricing()
 
@@ -628,17 +629,35 @@ def _stack_pricing_done(offer_id: str, task: asyncio.Task[None]) -> None:
 
 async def drain_stack_pricing(*, shutdown: bool = False) -> None:
     """Wait for every detached post-ready stack-pricing task to finish."""
+    loop = asyncio.get_running_loop()
     if shutdown:
         begin_shutdown()
-        await _drain_collections()
-    while _STACK_PRICING:
-        finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
-        if finished:
-            await asyncio.gather(*(task for _, task in finished), return_exceptions=True)
-            for offer_id, task in finished:
-                _stack_pricing_done(offer_id, task)
-        if _STACK_PRICING:
-            await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
+    try:
+        if shutdown:
+            await _cancel_collections()
+        while _STACK_PRICING:
+            finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
+            if finished:
+                await asyncio.gather(*(task for _, task in finished), return_exceptions=True)
+                for offer_id, task in finished:
+                    _stack_pricing_done(offer_id, task)
+            if _STACK_PRICING:
+                await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
+    finally:
+        if shutdown:
+            _SHUTTING_DOWN.pop(loop, None)
+
+
+async def _cancel_collections() -> None:
+    """Settle collections without making shutdown wait on their offer deadlines."""
+    collections = tuple(_COLLECTING.items())
+    for _, task in collections:
+        if not task.done():
+            task.cancel()
+    if collections:
+        await asyncio.gather(*(task for _, task in collections), return_exceptions=True)
+        for offer_id, task in collections:
+            _collection_done(offer_id, task)
 
 
 async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
