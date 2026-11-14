@@ -119,6 +119,32 @@ class TestTheRegistryRules:
         assert registry["offer:foreign"].actor == "player:owner"
         running.cancel()
 
+    async def test_a_legacy_flight_of_another_actor_blocks_supersede_on_its_own(
+        self, registry: dict[str, offer_service._Flight]
+    ) -> None:
+        offer_service._start_collection("offer:own", "player:owner", [], bare_entries=True)
+        running = offer_service._COLLECTING["offer:own"]
+        await _settle()
+
+        assert not offer_service._supersede_legacy_collection(
+            "player:other", "offer:own", [_row(JobStatus.RUNNING, actor="player:other")]
+        )
+        assert not running.cancelled()
+        running.cancel()
+
+    async def test_a_row_of_another_actor_blocks_supersede_on_its_own(
+        self, registry: dict[str, offer_service._Flight]
+    ) -> None:
+        offer_service._start_collection("offer:mixed", "player:p", [], bare_entries=True)
+        running = offer_service._COLLECTING["offer:mixed"]
+        await _settle()
+
+        assert not offer_service._supersede_legacy_collection(
+            "player:p", "offer:mixed", [_row(JobStatus.RUNNING, actor="player:foreign")]
+        )
+        assert not running.cancelled()
+        running.cancel()
+
     def test_supersede_cancels_only_a_running_legacy_collection(
         self, registry: dict[str, offer_service._Flight]
     ) -> None:
