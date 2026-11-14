@@ -1,6 +1,6 @@
 # RFC 0017 — The one door
 
-**Status:** draft — designed with the operator in the 2026-11-13 live playtest session; not yet filed
+**Status:** filed — milestone [v0.14.0](https://github.com/mattwwarren/isekai/milestone/15) filed, issues #1055–#1069, with #931, #918 and #722 pulled in
 
 ## Summary
 
@@ -342,4 +342,10 @@ level-up, so they run beside this RFC.
 
 ## Issues
 
-Issues: _(filled by `/sprint-buildout`)_
+Issues: milestone [v0.14.0 — The one door](https://github.com/mattwwarren/isekai/milestone/15)
+
+- Epics: I #1055, II #1056, III #1057
+- Sprint 1: S1 #1058, S2 #1059, S3 #1060, A1 #1061, A2 #1062, A3 #1063
+- Sprint 2: A4 #1064, A5 #1065, B1 #1066, B2 #1067
+- Sprint 3: E1 #1068, C1 #1069
+- Pulled in: #931 (with A1), #918 (gates A4 and B1), #722 (with Epic III)
