@@ -162,7 +162,7 @@ change.
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs (and, in `skill_xp.py`, what a crossing earns, `skill_xp_earned`), the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`; `skill_xp_track.py`, one body's skill XP state in its run folded from banked crossings — RFC 0017 A2; `placed.py`, the placed attribute layer's math (the refusal check, the body-wide unspent balance, the sum onto the neutral scale, the death decay; `POINTS_PER_LEVEL_UP` is an E1 placeholder) — RFC 0017 A3, proposal D-PLACED, not yet in ARCHITECTURE.md
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
 - `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
 - `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
@@ -1040,6 +1040,51 @@ rotation. Rotation zero's golden documents were recaptured by #1094
 The integration tier's autouse legacy curve ignores `admitted` and returns a
 kin headroom no test reaches; only `real_persona_allotment` tests exercise the
 gate.
+
+The lost return (#1095, RFC 0019 A2, D-LOST and D-UNLOCK as proposed, not yet
+in ARCHITECTURE.md). A `death` close whose run `personas.admits` (the one
+admission decision, nothing re-derived) mints one lost descriptor in the turn,
+after the answer: `turn._settle_lost` reads the run row
+(`_read_turning_run`, the same two columns `previous_run` reads), mints
+through `floors/lost.mint` and stores `{rotation, floor, name, facts}` in
+`world_record.lost` (migration `e9c4a7b2d815`, migrate then route traffic)
+with the moves' compare-and-set, inside a savepoint with the catch outside
+it. No floor of the new rotation exists at the turn, so `generate_floor`
+reads `turn.stored_lost` for the floor it builds and `generate_personas`
+appends her last (`MintContext.lost`), from keyed streams of her own id, so
+every other persona is byte-identical; a stored floor is never edited.
+
+- Floor: `PreviousRun.deepest`, the deepest floor any body reached (the record
+  carries no death floor). Facts: `curves.lost_fact_count` (1 from floor 11,
+  +1 per 5 floors, clamped 1..4, tuning for E1 #1099), as the ids of her
+  floor's first record rumors (`rumors.record_fact_ids`); a record with few
+  events there carries fewer. She is additional to the 0 to 2 adventurer
+  budget and the kin headroom.
+- Name: a catalog name (`rumors.NAMES`) the record does not carry
+  (`lost.record_names`: victims, persona killers, bravest, and each one's part
+  before `", "`), keyed `(rotation, deepest, "lost-name", run_id)`, plus an
+  epithet keyed `"lost-epithet"` from three tiers that each claim only what
+  the record states (R3): reached floor N (always), got past or cleared the
+  last boss floor below N (past the unlock; true however it cleared), and a
+  named bravest bested in her run (never by her). Options over 40 characters
+  are dropped (`lost.name_options`); none fitting leaves the bare name.
+- No skill, effect, proficiency, skill id, motif or build. A Rite's name can
+  reach her only as the existing D-MEMORY Rite rumor among her facts; her
+  name never uses one. Under `ISEKAI_SPAWN_ATTRIBUTES` her block is keyed on
+  her id, never on the record.
+- Failure: `world_lost_failed` (ERROR; `world`, `rotation`, `run`,
+  `error_type`), and the close, the turn, the answer and the audit row commit.
+  An unreadable record is one such line at any depth (`UnreadableRunRecordError`,
+  raised `from None` so the traceback never echoes the record). Success is
+  `world_lost_minted` (INFO; `world`, `run`, `rotation`, `floor`, `facts`, never
+  the name) from `log_turned`. An unreadable stored descriptor logs
+  `world_lost_unreadable` (WARNING; `world`, `rotation`, `floor`,
+  `error_count`) and the floor is served without her.
+- Reset reuse: `reset_world` clears `lost` and keeps every floor (D-FLOOR), so a
+  second life's rotation 1 can hold the first life's lost on a floor it stored
+  plus a new one elsewhere; on the same floor the stored one stands and no
+  second is placed. `contract/README.md` "Retiring `respawn_after_ticks`, and a
+  persona's `kind`" records the deploy gate (S1 and B1 first, no setting).
 
 That is only safe because a per-entity field is derived from that entity's own
 key, never from its module's shared per-floor `rng` stream. `floors/keyed_rng.py`'s

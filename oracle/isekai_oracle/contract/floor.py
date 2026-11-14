@@ -241,7 +241,11 @@ produces that text, which this only labels.
 """
 
 PersonaKind = Literal["adventurer", "lost"]
-"""Who a persona is (RFC 0019 S1); absent means written before the field and is acted on by nothing yet."""
+"""Who a persona is (RFC 0019 S1).
+
+Absent means written before the field; the oracle generates ``lost`` (RFC 0019
+A2) and the game's wanderer roster reads ``kind`` (RFC 0019 B2).
+"""
 
 
 class Persona(ContractModel):
@@ -269,8 +273,8 @@ class Persona(ContractModel):
     treated as ``recorded``."""
     kind: PersonaKind | None = None
     """Who this persona is (RFC 0019 S1): ``adventurer`` or ``lost``. Absent means written before
-    the field. A ``lost`` persona's record facts ride its existing ``rumors``; nothing reads or
-    generates ``kind`` yet."""
+    the field. A ``lost`` persona's record facts ride its existing ``rumors``; the oracle generates
+    ``lost`` for the run that turned the wheel (RFC 0019 A2)."""
     attributes: AttributeBlock | None = None
     """The six attributes this persona carries (RFC 0012 S2). Her neutral spawn may
     carry its own; which governs is A2/B3's call, not the contract's."""
