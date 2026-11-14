@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -120,6 +121,12 @@ EVOLUTION_RETIREMENT_RESOURCE_TYPE = "skill_evolution_retirement"
 An upgrade evolve pick (reason ``evolution_pick``) or the passive evolution (reason ``evolution``).
 Its own type rather than ``skill_service.SKILL_DELETION_RESOURCE_TYPE`` for the fusion constant's
 reason: ``skill_service`` imports this module, so sharing the constant would close an import cycle."""
+
+PASSIVE_EVOLUTION_RETIREMENT_ACTORS_ENV = "ISEKAI_PASSIVE_EVOLUTION_RETIREMENT_ACTORS"
+"""Comma-separated actor ids enabled for passive parent retirement; ``*`` enables the instance."""
+
+PASSIVE_EVOLUTION_RETIREMENT_DRY_RUN_ENV = "ISEKAI_PASSIVE_EVOLUTION_RETIREMENT_DRY_RUN"
+"""When true for an enabled actor, record the rollout decision without deleting the parent."""
 
 RETRYABLE_POST_CLAIM_ERRORS = (OSError, OperationalError, InterfaceError, DisconnectionError, PoolTimeoutError)
 """Transient infrastructure failures whose row is intentionally left for redrive.
@@ -2135,6 +2142,17 @@ def _fusion_basis_of(elder: GrantedSkill, younger: GrantedSkill) -> tuple[int, i
     )
 
 
+def _passive_retirement_enabled(actor: str) -> bool:
+    """Whether this instance has deliberately rolled passive parent retirement out to ``actor``."""
+    enabled = {item.strip() for item in os.getenv(PASSIVE_EVOLUTION_RETIREMENT_ACTORS_ENV, "").split(",")}
+    return "*" in enabled or actor in enabled
+
+
+def _passive_retirement_dry_run() -> bool:
+    """Whether the passive retirement rollout should report intent but preserve the parent."""
+    return os.getenv(PASSIVE_EVOLUTION_RETIREMENT_DRY_RUN_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
 async def _resolve_ancestry(
     session: AsyncSession, parent_skill_id: str | None, second_parent_skill_id: str | None, crossing: MotifCrossing
 ) -> _Ancestry:
@@ -2153,7 +2171,15 @@ async def _resolve_ancestry(
         row = None if parent_skill_id is None else await session.get(GrantedSkill, parent_skill_id)
         if row is None:
             return _Ancestry()
-        retires = () if offer_evidence.is_offer_evidence(crossing.event_ids) else (row.id,)
+        retires: tuple[str, ...] = ()
+        if not offer_evidence.is_offer_evidence(crossing.event_ids) and _passive_retirement_enabled(crossing.actor):
+            if _passive_retirement_dry_run():
+                LOGGER.info(
+                    "passive_evolution_retirement_dry_run",
+                    extra={**get_logging_context(), "actor": crossing.actor, "parent_skill_id": row.id},
+                )
+            else:
+                retires = (row.id,)
         return _Ancestry(parent=Skill.model_validate(row.skill_json), retires=retires)
     elder = None if parent_skill_id is None else await session.get(GrantedSkill, parent_skill_id)
     younger = await session.get(GrantedSkill, second_parent_skill_id)

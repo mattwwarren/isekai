@@ -1811,7 +1811,7 @@ class TestOfferFrames:
         async def never_returns(*_args: object, **_kwargs: object) -> None:
             await held.wait()
 
-        monkeypatch.setattr(offer_service, "request_offer", never_returns)
+        monkeypatch.setattr(offer_service, "ask_offer", never_returns)
 
         async with open_link() as socket:
             assert await socket.accepted()
@@ -2059,7 +2059,7 @@ class TestOfferFrames:
         async def collects_later(*_args: object, **_kwargs: object) -> None:
             return None
 
-        monkeypatch.setattr(offer_service, "request_offer", collects_later)
+        monkeypatch.setattr(offer_service, "ask_offer", collects_later)
         drains = _spy_on_offer_drains(monkeypatch)
 
         async with open_link() as socket:
@@ -2836,7 +2836,7 @@ class TestVitalsDelivery:
         async def no_invention(*_args: object, **_kwargs: object) -> None:
             return None
 
-        monkeypatch.setattr(offer_service, "request_offer", no_invention)
+        monkeypatch.setattr(offer_service, "ask_offer", no_invention)
 
         async with open_link() as socket:
             assert await socket.accepted()

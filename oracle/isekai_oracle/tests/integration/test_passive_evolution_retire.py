@@ -52,6 +52,11 @@ def pinned_world_flavor(monkeypatch: pytest.MonkeyPatch) -> None:
     pin_world_flavor(monkeypatch)
 
 
+@pytest.fixture(autouse=True)
+def enabled_passive_retirement(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(service.PASSIVE_EVOLUTION_RETIREMENT_ACTORS_ENV, "*")
+
+
 @pytest.fixture
 def accepted(monkeypatch: pytest.MonkeyPatch) -> StubClient:
     patch_accepting_balance(monkeypatch)
@@ -76,6 +81,28 @@ async def _job(session: AsyncSession, actor: str) -> InventionJob:
 
 @pytest.mark.usefixtures("accepted")
 class TestThePassiveRouteRetiresItsParent:
+    @pytest.mark.parametrize("mode", ["disabled", "dry_run"])
+    async def test_retirement_rollout_gate_preserves_the_parent_until_enabled(
+        self,
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        monkeypatch: pytest.MonkeyPatch,
+        mode: str,
+    ) -> None:
+        if mode == "disabled":
+            monkeypatch.delenv(service.PASSIVE_EVOLUTION_RETIREMENT_ACTORS_ENV)
+        else:
+            monkeypatch.setenv(service.PASSIVE_EVOLUTION_RETIREMENT_DRY_RUN_ENV, "true")
+        parent = await grant_skill(actor, id="skill:rollout-parent", proficiency=80.0)
+
+        await service.enqueue_evolution(session, parent, _fire(actor))
+        await service.drain_jobs()
+
+        assert await _evolved_at(session, parent.id) is not None
+        assert parent.id in await _held_ids(session, actor)
+        assert await _retirements(session) == []
+
     async def test_the_child_replaces_the_parent_in_one_commit(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory
     ) -> None:

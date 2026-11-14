@@ -455,9 +455,12 @@ class LinkConnection:
         never sent as ``[]`` or null.
         """
         for ready in link_service.take_ready_offers(self.actors):
-            offer = self.capabilities.filter_candidates(
-                ready.actor, ready.candidates, evolve=ready.evolve, fuse=ready.fuse
-            )
+            # Collection can finish before the socket that carries the offer is known.
+            # Apply the reader decision at delivery, so a stored legacy offer can be
+            # carried by an upgrade-capable socket (and the reverse) safely.
+            entries = () if self.capabilities.reads_upgrades() else ready.evolve
+            fuses = () if self.capabilities.reads_upgrades() else ready.fuse
+            offer = self.capabilities.filter_candidates(ready.actor, ready.candidates, evolve=entries, fuse=fuses)
             payload: dict[str, object] = {
                 "offer_id": ready.offer_id,
                 "candidates": [skill.model_dump(mode="json", by_alias=True) for skill in offer.candidates],

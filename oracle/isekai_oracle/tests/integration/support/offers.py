@@ -1,6 +1,7 @@
 """Level-up offer seams the offer suites share: the collapsed deadline, seeded candidate rows, the delivery read."""
 
 import logging
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -47,7 +48,15 @@ def _offered_fields(skill_id: str | None = None) -> dict[str, Any]:
     }
 
 
-async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus) -> None:
+async def _seed_candidate(  # noqa: PLR0913 - the shared seeder keeps the existing five call-site fields plus parent ids
+    session: AsyncSession,
+    actor: str,
+    offer_id: str,
+    motif_id: str,
+    status: JobStatus,
+    *,
+    parents: tuple[str, ...] = (),
+) -> InventionJob:
     """A candidate row in a state the collection loop has to read, without running a job.
 
     The deadline cases are seeded rather than raced. A test that has to get a
@@ -58,26 +67,14 @@ async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, moti
     An ``offered`` row also carries a real crossing, so a choice can grant it.
     """
     fields = _offered_row(actor, offer_id, motif_id) if status is JobStatus.OFFERED else {}
-    session.add(InventionJob(actor=actor, motif_id=motif_id, offer_id=offer_id, status=status, **fields))
-    await session.commit()
-
-
-async def _seed_upgrade_candidate(
-    session: AsyncSession, actor: str, offer_id: str, parents: tuple[str, ...], skill_id: str | None = None
-) -> InventionJob:
-    """An ``offered`` upgrade candidate naming ``parents`` (elder first), without running a job (RFC 0017 A4).
-
-    ``_seed_candidate``'s shape with the parent columns set, for the delivery and pick cases that need an
-    upgrade row and no model. Its own helper because ``_seed_candidate`` is at the five-parameter lint cap.
-    """
     row = InventionJob(
         actor=actor,
-        motif_id="dodge_then_strike",
+        motif_id=motif_id,
         offer_id=offer_id,
-        status=JobStatus.OFFERED,
-        parent_skill_id=parents[0],
+        status=status,
+        parent_skill_id=parents[0] if parents else None,
         second_parent_skill_id=parents[1] if len(parents) > 1 else None,
-        **_offered_row(actor, offer_id, "dodge_then_strike", skill_id),
+        **fields,
     )
     session.add(row)
     await session.commit()
@@ -123,6 +120,8 @@ async def _request(
     )
     await offer_service.drain_offers()
     (ready,) = _delivered(actor)
+    if reads_upgrades:
+        ready = replace(ready, evolve=(), fuse=())
     return ready
 
 

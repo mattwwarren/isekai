@@ -859,7 +859,8 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bare_e
     candidates = [offer_upgrade_service.candidate_from_job(job) for job in offered]
     unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
     deadline_hit = deadline_hit and bool(unfinished_ids)
-    evolve, fuse = await _bare_entries(offer_id, actor) if bare_entries else ([], [])
+    all_evolve, all_fuse = await _bare_entries(offer_id, actor)
+    evolve, fuse = (all_evolve, all_fuse) if bare_entries else ([], [])
     retired = (
         await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates or evolve or fuse))
         if deadline_hit
@@ -903,7 +904,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], *, bare_e
         candidates,
         actor=actor,
         exhausted=exhausted,
-        entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
+        entries=link_service.OfferEntries(evolve=tuple(all_evolve), fuse=tuple(all_fuse)),
     )
 
 

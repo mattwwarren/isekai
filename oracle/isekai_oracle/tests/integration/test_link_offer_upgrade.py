@@ -21,6 +21,7 @@ from isekai_oracle.contract.link_capability import CAPABILITY_OFFER_ENTRIES, CAP
 from isekai_oracle.contract.link_message import LINK_MESSAGE_ADAPTER, GrantMessage, OfferMessage
 from isekai_oracle.contract.link_offer import EvolveUpgrade, OfferCandidate
 from isekai_oracle.invention import service as invention_service
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, _serve, valid_response
@@ -37,7 +38,7 @@ from isekai_oracle.tests.integration.support.link_frames import (
     withheld,
 )
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
-from isekai_oracle.tests.integration.support.offers import _seed_upgrade_candidate
+from isekai_oracle.tests.integration.support.offers import _seed_candidate
 from isekai_oracle.tests.integration.support.skills import (
     GrantSkillFactory,
     SeededJob,
@@ -82,11 +83,11 @@ def _candidate_with_upgrade(skill_id: str) -> OfferCandidate:
     return OfferCandidate.model_validate({**document, "upgrade": {"kind": "evolve", "parents": [PARENT]}})
 
 
-def _request_frame(seq: int, actor: str, offer_id: str = OFFER_ID) -> dict[str, Any]:
+def _request_frame(seq: int, actor: str, offer_id: str = OFFER_ID, *, prefetch: bool = False) -> dict[str, Any]:
     return {
         "type": "offer_request",
         "seq": seq,
-        "payload": {"actor": actor, "level": 3, "offer_id": offer_id, "prefetch": False},
+        "payload": {"actor": actor, "level": 3, "offer_id": offer_id, "prefetch": prefetch},
     }
 
 
@@ -178,27 +179,64 @@ class TestUpgradeOffer:
     ) -> None:
         """The rollback hazard: an offer built for a reader, re-sent to a build that stopped listing it."""
         await grant_skill(actor, id=PARENT, proficiency=30.0)
-        await _seed_upgrade_candidate(session, actor, OFFER_ID, (PARENT,), skill_id="skill:upgrade-child")
+        row = await _seed_candidate(
+            session,
+            actor,
+            OFFER_ID,
+            "dodge_then_strike",
+            JobStatus.OFFERED,
+            parents=(PARENT,),
+        )
+        assert row.skill_id is not None
         link_service.mark_offer_ready(
             OFFER_ID,
-            [_candidate_with_upgrade("skill:upgrade-child")],
+            [_candidate_with_upgrade(row.skill_id)],
             actor=actor,
             exhausted=False,
         )
-
         async with open_link() as socket:
             assert await socket.accepted()
             frames = await reply_to(socket, hello_frame(1, actors=[actor], capabilities=ENTRIES_ONLY), 2)
 
         (offer,) = of_type(frames, "offer")
         assert offer["payload"] == {"offer_id": OFFER_ID, "candidates": [], "exhausted": True}
-        assert _gated(link_logs, "offer_upgrade") == [("offer_upgrade", actor, "skill:upgrade-child")]
+        assert _gated(link_logs, "offer_upgrade") == [("offer_upgrade", actor, row.skill_id)]
         (record,) = [
             r
             for r in logged_named(link_logs.gate, "link_capability_withheld")
             if logged_text(r, "surface") == "offer_upgrade"
         ]
         assert logged_text(record, "needs") == CAPABILITY_OFFER_UPGRADE
+
+    @pytest.mark.usefixtures("stub_model")
+    async def test_a_prefetched_legacy_offer_uses_the_capabilities_of_the_delivering_socket(
+        self,
+        open_link: Callable[..., LinkSocket],
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        """A pending offer does not retain the requester socket's legacy-entry mode."""
+        await grant_skill(actor, id=PARENT, proficiency=30.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await reply_to(socket, hello_frame(1, actors=[actor], capabilities=ENTRIES_ONLY), 2)
+            frames = await reply_to(socket, _request_frame(3, actor, prefetch=True), 4)
+            assert of_type(frames, "ack")
+
+        await invention_service.drain_jobs()
+        await offer_service.drain_offers()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            frames = await reply_to(socket, hello_frame(1, actors=[actor], capabilities=READS_UPGRADES), 2)
+
+        (offer,) = of_type(frames, "offer")
+        assert "evolve" not in offer["payload"]
+        assert "fuse" not in offer["payload"]
+        assert all("upgrade" not in candidate for candidate in offer["payload"]["candidates"])
 
 
 class TestUpgradePick:
@@ -232,12 +270,20 @@ class TestUpgradePick:
         grant_skill: GrantSkillFactory,
     ) -> None:
         await grant_skill(actor, id=PARENT, proficiency=30.0)
-        await _seed_upgrade_candidate(session, actor, OFFER_ID, (PARENT,), skill_id="skill:upgrade-child")
+        row = await _seed_candidate(
+            session,
+            actor,
+            OFFER_ID,
+            "dodge_then_strike",
+            JobStatus.OFFERED,
+            parents=(PARENT,),
+        )
+        assert row.skill_id is not None
 
         async with open_link() as socket:
             assert await socket.accepted()
             await reply_to(socket, hello_frame(1, actors=[actor], capabilities=ENTRIES_ONLY), 2)
-            frames = await reply_to(socket, _choice_frame(3, "skill:upgrade-child"), 4)
+            frames = await reply_to(socket, _choice_frame(3, row.skill_id), 4)
 
         assert granted_ids(frames) == []
         # Refused before any write: the parent is still held and the candidate still offered.
@@ -251,15 +297,23 @@ class TestUpgradePick:
         grant_skill: GrantSkillFactory,
     ) -> None:
         await grant_skill(actor, id=PARENT, proficiency=30.0)
-        await _seed_upgrade_candidate(session, actor, OFFER_ID, (PARENT,), skill_id="skill:upgrade-child")
+        row = await _seed_candidate(
+            session,
+            actor,
+            OFFER_ID,
+            "dodge_then_strike",
+            JobStatus.OFFERED,
+            parents=(PARENT,),
+        )
+        assert row.skill_id is not None
 
         async with open_link() as socket:
             assert await socket.accepted()
             await reply_to(socket, hello_frame(1, actors=[actor], capabilities=READS_UPGRADES), 2)
-            grant = await _picked_grant(socket, "skill:upgrade-child")
+            grant = await _picked_grant(socket, row.skill_id)
 
         assert grant["payload"]["retires"] == [PARENT]
-        assert await _held_ids(session, actor) == ["skill:upgrade-child"]
+        assert await _held_ids(session, actor) == [row.skill_id]
 
 
 class TestCallSitesPassTheSocketsCapability:
