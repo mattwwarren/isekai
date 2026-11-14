@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -175,6 +175,18 @@ async def evolvable_skill_ids(session: AsyncSession, actor: str, *, limit: int |
         statement = statement.limit(limit)
     result = await session.execute(statement)
     return list(result.scalars().all())
+
+
+async def held_skill_count(session: AsyncSession, actor: str) -> int:
+    """How many skills ``actor`` holds, for the held cap (RFC 0017 A4, proposal D-HELDCAP).
+
+    Every row counts: dormant, unarmed, evolved children and taught skills alike. Armed
+    state is the game's, and D-ARMED caps only what fires, not what is held.
+    """
+    result = await session.execute(
+        select(func.count()).select_from(GrantedSkill).where(col(GrantedSkill.actor) == actor)
+    )
+    return int(result.scalar_one())
 
 
 async def held_motif_ids(session: AsyncSession, actor: str) -> set[str]:

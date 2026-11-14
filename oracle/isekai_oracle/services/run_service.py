@@ -410,6 +410,19 @@ async def get_run(session: AsyncSession, world: str, run_id: str) -> Run | None:
     return row
 
 
+async def deepest_floor_for_actor(session: AsyncSession, world: str, actor: str) -> int:
+    """The deepest floor of the open run ``actor``'s body is in, for the held cap (RFC 0017 A4).
+
+    ``Run.deepest_floor`` of ``open_run_for_actor``'s run; 0 when no open run can be named
+    (none, or an ambiguous answer), which gives the conservative base cap.
+    """
+    run_id = await open_run_for_actor(session, world, actor)
+    if run_id is None:
+        return 0
+    run = await get_run(session, world, run_id)
+    return 0 if run is None else run.deepest_floor
+
+
 async def open_run_for_actor(session: AsyncSession, world: str, actor: str) -> str | None:
     """The open run ``actor``'s body is in, or ``None`` when that cannot be said (#283).
 

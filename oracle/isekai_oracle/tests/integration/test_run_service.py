@@ -1523,3 +1523,23 @@ async def test_get_run_reads_one_row(session: AsyncSession, actor_factory: Calla
     assert row is not None
     assert row.actors == [player]
     assert await run_service.get_run(session, settings.world_id, RUN_B) is None
+
+
+class TestDeepestFloorForActor:
+    """The held cap's floor (RFC 0017 A4): the open run's ``deepest_floor``, else 0."""
+
+    async def test_the_open_runs_deepest_floor(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0, deepest_floor=17)
+
+        assert await run_service.deepest_floor_for_actor(session, settings.world_id, player) == 17
+
+    async def test_an_ambiguous_run_gives_zero(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        player = actor_factory()
+        await seed_run(session, RUN_A, [player], started_at=T0, deepest_floor=17)
+        await seed_run(session, RUN_B, [], started_at=T0 + timedelta(hours=1), deepest_floor=4)
+
+        assert await run_service.deepest_floor_for_actor(session, settings.world_id, player) == 0
+
+    async def test_no_run_gives_zero(self, session: AsyncSession, actor_factory: Callable[[], str]) -> None:
+        assert await run_service.deepest_floor_for_actor(session, settings.world_id, actor_factory()) == 0

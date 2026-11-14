@@ -1,12 +1,14 @@
 """Persisted granted-skill and mined-motif rows for the integration suites, and their readers."""
 
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlmodel import col
 
@@ -20,6 +22,7 @@ from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_pair import SkillPairCount
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import make_crossing
+from isekai_oracle.tests.integration.support.bodies import LOCK_NOT_AVAILABLE
 
 PROMPT_HASH = "sha256:0000000000000000"
 
@@ -202,20 +205,50 @@ async def seed_runnable_pair(
     return elder, younger
 
 
+@dataclass(frozen=True)
+class SeededJob:
+    """The granted job's own fields for ``seed_fused_child`` and ``seed_evolved_child`` (RFC 0017 A4).
+
+    ``offer_id`` set makes the grant an upgrade candidate's. For one parent the arm follows the fields:
+    no ``offer_id`` with real ``event_ids`` is a passive evolution, ``offer_id`` set an upgrade evolve,
+    and ``event_ids=("offer:x",)`` with no ``offer_id`` a legacy bare ``evolve_id`` pick.
+    """
+
+    child_id: str = "skill:child"
+    offer_id: str | None = None
+    event_ids: tuple[str, ...] = ("e-1",)
+
+
 async def seed_fused_child(
     session: AsyncSession,
     actor: str,
     grant_skill: GrantSkillFactory,
     *,
     parents: tuple[str, str] = ("skill:elder", "skill:younger"),
-    child_id: str = "skill:child",
+    job: SeededJob | None = None,
 ) -> str:
     """A fused skill as the pipeline leaves it: the child row, and the granted job naming both parents.
 
     The parents are gone, as after a real fusion. The child's lineage is the two ids, a root elder.
     """
-    await grant_skill(actor, id=child_id, motif_id="dodge_then_strike", lineage=list(parents))
-    crossing = make_crossing(actor=actor)
+    return await _seed_child(session, actor, grant_skill, parents, job or SeededJob())
+
+
+async def seed_evolved_child(
+    session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, parent: str, job: SeededJob | None = None
+) -> str:
+    """A one-parent evolution as the pipeline leaves it: the child row and the granted job naming its parent.
+
+    ``seed_fused_child``'s one-parent sibling. The parent row is left as the caller seeded it.
+    """
+    return await _seed_child(session, actor, grant_skill, (parent,), job or SeededJob())
+
+
+async def _seed_child(
+    session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, parents: tuple[str, ...], job: SeededJob
+) -> str:
+    await grant_skill(actor, id=job.child_id, motif_id="dodge_then_strike", lineage=list(parents))
+    crossing = make_crossing(actor=actor, event_ids=job.event_ids)
     session.add(
         InventionJob(
             actor=actor,
@@ -223,9 +256,44 @@ async def seed_fused_child(
             crossing_json=crossing_to_json(crossing),
             status=JobStatus.GRANTED,
             parent_skill_id=parents[0],
-            second_parent_skill_id=parents[1],
-            skill_id=child_id,
+            second_parent_skill_id=parents[1] if len(parents) > 1 else None,
+            skill_id=job.child_id,
+            offer_id=job.offer_id,
         )
     )
     await session.commit()
-    return child_id
+    return job.child_id
+
+
+async def _held_ids(session: AsyncSession, actor: str) -> list[str]:
+    """Every skill id ``actor`` holds, sorted, as a column select (never a cached row)."""
+    result = await session.execute(
+        select(col(GrantedSkill.id)).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
+    )
+    return list(result.scalars().all())
+
+
+async def _evolved_at(session: AsyncSession, skill_id: str) -> datetime | None:
+    """One held skill's ``evolved_at`` stamp, as a column select; the row must exist."""
+    result = await session.execute(select(col(GrantedSkill.evolved_at)).where(col(GrantedSkill.id) == skill_id))
+    stamped: datetime | None = result.scalar_one()
+    return stamped
+
+
+async def skill_row_is_locked(session_maker: async_sessionmaker[AsyncSession], skill_id: str) -> bool:
+    """Whether another transaction holds ``skill_id``'s ``skills`` row, asked with ``FOR UPDATE NOWAIT``.
+
+    The ``skills`` sibling of ``support/bodies.py``'s ``body_row_is_locked``: ``True`` only for SQLSTATE
+    55P03, any other error re-raised, ``False`` when the lock was granted or the row is absent. The probe's
+    session is closed on the way out.
+    """
+    async with session_maker() as probe:
+        try:
+            await probe.execute(
+                select(col(GrantedSkill.id)).where(col(GrantedSkill.id) == skill_id).with_for_update(nowait=True)
+            )
+        except DBAPIError as error:
+            if getattr(error.orig, "sqlstate", None) == LOCK_NOT_AVAILABLE:
+                return True
+            raise
+        return False
