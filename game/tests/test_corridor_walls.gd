@@ -261,6 +261,7 @@ func test_a_bare_segment_is_ringed_on_all_four_sides_at_every_length() -> void:
 			var pieces := FloorBuilder.corridor_flank_pieces(segment, [], [], thickness)
 			var label := "%s px, horizontal %s" % [length, horizontal]
 			for piece: Rect2 in pieces:
+				assert_bool(piece.size.x > 0.0 and piece.size.y > 0.0).is_true()
 				(
 					assert_bool(piece.intersects(segment))
 					. override_failure_message("%s: %s stands on the segment" % [label, piece])
@@ -300,6 +301,7 @@ func test_a_room_over_the_end_of_a_segment_removes_only_the_overlap() -> void:
 			. is_equal_approx(ring_area - cut, 0.01)
 		)
 		for piece: Rect2 in pieces:
+			assert_bool(piece.size.x > 0.0 and piece.size.y > 0.0).is_true()
 			assert_bool(piece.intersects(room)).is_false()
 
 

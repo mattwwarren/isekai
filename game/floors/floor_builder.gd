@@ -690,13 +690,13 @@ static func _draw_corridor_walls(
 	var rooms := _placed_rects(rects)
 	var walkable: Array[Rect2] = []
 	var owners: Array[String] = []
+	# A zero-length leg is kept as a cutter: it has no area to cut with, and
+	# `corridor_flank_pieces` gives it no flank.
 	for group: Node in corridors.get_children():
 		for segment: Node in group.get_children():
 			var fill := segment as ColorRect
-			var rect := Rect2((group as Node2D).position + fill.position, fill.size)
-			if rect.size.x > 0.0 and rect.size.y > 0.0:
-				walkable.append(rect)
-				owners.append(String(group.name))
+			walkable.append(Rect2((group as Node2D).position + fill.position, fill.size))
+			owners.append(String(group.name))
 	var pockets := corner_pockets(paths, rects)
 	walkable.append_array(pockets)
 	for _pocket in pockets:
@@ -706,7 +706,7 @@ static func _draw_corridor_walls(
 		var others: Array[Rect2] = []
 		var reach := walkable[index].grow(thickness)
 		for other in walkable.size():
-			if other != index and walkable[other].intersects(reach):
+			if walkable[other].intersects(reach):
 				others.append(walkable[other])
 		var group_pieces: Array = by_owner.get(owners[index], [])
 		group_pieces.append_array(corridor_flank_pieces(walkable[index], others, rooms, thickness))
