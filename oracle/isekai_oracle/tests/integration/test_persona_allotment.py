@@ -65,9 +65,23 @@ async def _persona_jobs(session: AsyncSession, world: str) -> list[object]:
     return list(jobs_of_kind(await generation_jobs_for(session, world), GenerationJobKind.PERSONA))
 
 
+def _bearing_world() -> str:
+    """A fresh world whose admitted rotation allots a persona in decades 0-3.
+
+    The seed is a pure function of the world id, so a random id can land on a
+    rotation that allots none (about one in eighty-one); draw again rather than
+    let a test that needs a bearing floor flake on it.
+    """
+    while True:
+        world = unique_world("admitted")
+        seed = seed_for_rotation(seed_for_world(world), ADMITTED)
+        if any(curves.persona_floors(seed, ADMITTED, decade) for decade in range(4)):
+            return world
+
+
 async def _admitted_world(session: AsyncSession) -> tuple[str, int]:
     """A fresh world turned by a run that reached floor 11, and that rotation's seed."""
-    world = unique_world("admitted")
+    world = _bearing_world()
     rotation = await touched_record(session, 11, world=world)
     assert rotation == ADMITTED
     return world, seed_for_rotation(seed_for_world(world), rotation)
