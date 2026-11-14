@@ -37,6 +37,7 @@ func after_test() -> void:
 		"talk",
 		"build_menu",
 		"warp_menu",
+		"armed_menu",
 		"observe",
 		"strike",
 		"block",
@@ -171,7 +172,7 @@ func test_layout_keeps_stick_and_buttons_at_the_lower_edges_away_from_center_bar
 	)
 	assert_bool(_controls.visible_button_actions().has("build_menu")).is_true()
 	assert_bool(_controls.visible_button_actions().has("warp_menu")).is_true()
-	assert_int(_controls.visible_button_actions().size()).is_equal(11)
+	assert_int(_controls.visible_button_actions().size()).is_equal(12)
 
 
 func test_safe_area_insets_scale_a_gesture_bar_out_of_the_viewport() -> void:

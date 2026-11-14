@@ -28,6 +28,54 @@ func _ids(entries: Array) -> Array:
 	return ids
 
 
+## The whole-list rules (`refusal`, `replace`): a valid request is stored in the order given,
+## and every refusal names its reason and changes nothing.
+func test_replace_stores_a_valid_reordered_subset() -> void:
+	var by_actor := {ACTOR: [A, B]}
+	var reason := ArmedHand.replace(by_actor, ACTOR, _held([A, B, C]), 1, [B, A])
+	assert_str(reason).is_empty()
+	assert_array(by_actor[ACTOR]).is_equal([B, A])
+
+
+func test_replace_with_an_empty_list_disarms_all() -> void:
+	var by_actor := {ACTOR: [A, B]}
+	assert_str(ArmedHand.replace(by_actor, ACTOR, _held([A, B]), 1, [])).is_empty()
+	assert_array(by_actor[ACTOR]).is_empty()
+
+
+func test_refusals_name_their_reason_and_change_nothing() -> void:
+	var held := _held([A, B, C])
+	var by_actor := {ACTOR: [A]}
+	assert_str(ArmedHand.refusal({}, ACTOR, held, 1, [A])).is_equal(ArmedHand.REFUSE_NO_HAND)
+	assert_str(ArmedHand.refusal(by_actor, ACTOR, held, 1, [A, B, C])).is_equal(
+		ArmedHand.REFUSE_OVER_CAP
+	)
+	assert_str(ArmedHand.refusal(by_actor, ACTOR, held, 1, [X])).is_equal(ArmedHand.REFUSE_NOT_HELD)
+	assert_str(ArmedHand.refusal(by_actor, ACTOR, held, 1, [A, A])).is_equal(
+		ArmedHand.REFUSE_DUPLICATE
+	)
+	assert_str(ArmedHand.replace(by_actor, ACTOR, held, 1, [X])).is_equal(ArmedHand.REFUSE_NOT_HELD)
+	assert_array(by_actor[ACTOR]).is_equal([A])
+
+
+func test_the_cap_boundary_follows_armed_cap_at_levels_five_and_six() -> void:
+	var held := _held([A, B, C, D, E, X])
+	var by_actor := {ACTOR: []}
+	assert_str(ArmedHand.refusal(by_actor, ACTOR, held, 5, [A, B])).is_empty()
+	assert_str(ArmedHand.refusal(by_actor, ACTOR, held, 5, [A, B, C])).is_equal(
+		ArmedHand.REFUSE_OVER_CAP
+	)
+	assert_str(ArmedHand.refusal(by_actor, ACTOR, held, 6, [A, B, C])).is_empty()
+
+
+func test_the_stored_list_is_never_aliased_to_the_input() -> void:
+	var by_actor := {ACTOR: []}
+	var requested := [A]
+	ArmedHand.replace(by_actor, ACTOR, _held([A]), 1, requested)
+	requested.append(B)
+	assert_array(by_actor[ACTOR]).is_equal([A])
+
+
 ## A hand formed empty, then granted `ids` one by one at `level`, each held list
 ## growing as the ledger's would. Returns what each grant answered.
 func _grant_each(by_actor: Dictionary, ids: Array, level: int) -> Array:
