@@ -100,7 +100,7 @@ SKILL_XP_SURFACE = "skill_xp"
 """A refresh's ``skill_xp`` left off, for a game whose latest ``hello`` did not list ``skill_xp`` (RFC 0017 A2)."""
 OFFER_ENTRIES_SURFACE = "offer_entries"
 """An offer's ``evolve`` or ``fuse`` entry left off, for a game that did not list ``offer_entries``."""
-OFFER_UPGRADE_SURFACE = "offer_upgrade"
+OFFER_UPGRADE_SURFACE = CAPABILITY_OFFER_UPGRADE
 """An upgrade candidate dropped from an offer, for a game that did not list both ``offer_upgrade`` and
 ``offer_entries`` (RFC 0017 A4)."""
 
