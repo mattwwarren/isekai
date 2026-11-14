@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -180,6 +181,8 @@ async def _price_one(
                         await finished.wait()
                     except asyncio.CancelledError:
                         continue
+                with suppress(BaseException):
+                    worker.result()
                 raise
             priced = worker.result()
         recorded = await _record(job, priced)

@@ -10,11 +10,12 @@ asserted and replaced by a spy everywhere else.
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import threading
 import time
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -658,6 +659,52 @@ class TestLostToShutdown:
         assert asyncio.all_tasks() - before == set()
 
     @pytest.mark.asyncio
+    async def test_cancelled_failed_sim_is_logged_without_an_unhandled_worker_exception(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        entered = threading.Event()
+        release = threading.Event()
+
+        def fail_after_release(*_args: object, **_kwargs: object) -> check.StackVerdict:
+            entered.set()
+            if not release.wait(timeout=THREAD_WAIT_S):
+                message = "the sim worker did not release"
+            else:
+                message = "the sim fell over while cancellation was pending"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(check, "check_stack", fail_after_release)
+        await _seed_offered(session, actor, "offer:cancelled-failure", DODGE_THEN_STRIKE, "skill:cand")
+        unhandled: list[dict[str, Any]] = []
+        loop = asyncio.get_running_loop()
+        previous_handler = loop.get_exception_handler()
+
+        def exception_handler(_loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+            unhandled.append(context)
+
+        loop.set_exception_handler(exception_handler)
+        try:
+            with capture_logs(stack.LOGGER, logging.INFO) as records:
+                await _ask(session, actor, "offer:cancelled-failure")
+                await _wait_until(entered.is_set, THREAD_WAIT_S)
+                task = offer_service._COLLECTING["offer:cancelled-failure"]
+                task.cancel()
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+                await offer_service.drain_offers()
+                await asyncio.sleep(0)
+                gc.collect()
+
+            (lost,) = logged_named(records, "offer_stack_lost")
+            assert lost.__dict__["offer_id"] == "offer:cancelled-failure"
+            assert not any(context.get("message") == "Task exception was never retrieved" for context in unhandled)
+        finally:
+            loop.set_exception_handler(previous_handler)
+            release.set()
+
+    @pytest.mark.asyncio
     async def test_a_cancel_during_the_write_leaves_the_row_unpriced_and_no_task_running(
         self,
         session: AsyncSession,
@@ -667,21 +714,31 @@ class TestLostToShutdown:
     ) -> None:
         actor = actor_factory()
         job_id = await _seed_offered(session, actor, "offer:write", DODGE_THEN_STRIKE, "skill:cand")
+        updated = asyncio.Event()
         writing = asyncio.Event()
         never = asyncio.Event()
 
+        real_execute = AsyncSession.execute
         real_commit = AsyncSession.commit
+
+        async def tracked_execute(self: AsyncSession, statement: object, *args: object, **kwargs: object) -> object:
+            result = await cast(Any, real_execute)(self, statement, *args, **kwargs)
+            if getattr(getattr(statement, "table", None), "name", None) == "invention_job":
+                updated.set()
+            return result
 
         async def parked_commit(self: AsyncSession) -> None:
             writing.set()
             await never.wait()
             await real_commit(self)
 
+        monkeypatch.setattr(AsyncSession, "execute", tracked_execute)
         monkeypatch.setattr(AsyncSession, "commit", parked_commit)
         before = asyncio.all_tasks()
 
         with capture_logs(stack.LOGGER, logging.INFO) as records:
             await _ask(session, actor, "offer:write")
+            await _wait_until(updated.is_set, THREAD_WAIT_S)
             await _wait_until(writing.is_set, THREAD_WAIT_S)
             task = offer_service._COLLECTING["offer:write"]
             task.cancel()
