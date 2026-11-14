@@ -51,6 +51,8 @@ const WALL_COLOR := Color(0.11, 0.11, 0.13, 1)
 const CORRIDOR_WALL_LAYER := "CorridorWalls"
 ## How thick the flank beside a corridor is: one tile, as a room's wall is.
 const CORRIDOR_WALL_THICKNESS_PX := Arena.TILE_PX
+## A flank piece thinner than this on either side is a rounding sliver, dropped.
+const MIN_FLANK_PIECE_PX := 0.01
 
 
 ## `{"root": Node2D, "room_centers": {id: Vector2}, "room_rects": {id: Rect2},
@@ -82,11 +84,14 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 	room_layer.name = "Rooms"
 	var wall_layer := Node2D.new()
 	wall_layer.name = "Walls"
+	var corridor_wall_layer := Node2D.new()
+	corridor_wall_layer.name = CORRIDOR_WALL_LAYER
 	# Corridors first so the room fills draw over them: where a corridor runs
 	# through a third room it has no business in, the room wins.
 	root.add_child(corridors)
 	root.add_child(room_layer)
 	root.add_child(wall_layer)
+	root.add_child(corridor_wall_layer)
 
 	var rects: Dictionary = {}
 	var wall_openings: Dictionary = {}
@@ -102,6 +107,7 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 	_route_loop_edges(loop_edges, rects, corridors, wall_openings, door_gaps, door_sides, paths)
 	_draw_rooms(rooms, rects, room_layer)
 	_draw_walls(rooms, rects, wall_openings, wall_layer)
+	_draw_corridor_walls(corridors, rects, paths, corridor_wall_layer)
 
 	var centers: Dictionary = {}
 	for room_id: String in rects:
@@ -117,16 +123,55 @@ static func build(floor_doc: Dictionary) -> Dictionary:
 	}
 
 
-## Phase 1 stub (#1038): the collision pieces flanking `segment`.
+## The collision along the sides of a corridor `segment`, as world rects: the one
+## tile ring around it, minus the `segment` itself, minus every other `walkable`
+## rect (another corridor or an elbow's corner square, which stay open) and every
+## room rect (rooms win, as in `_trim`; a room's own wall ring stands there). The
+## ring includes the two end caps. Where a cap meets a room's wall it overlaps it,
+## which is harmless, and it is what seals the corridor's mouth against the door
+## jamb. A segment with no length on either axis has no sides, so no flank. Pure
+## geometry over its arguments (D-AUTH): host and client build the same pieces.
 static func corridor_flank_pieces(
-	_segment: Rect2, _walkable: Array[Rect2], _rooms: Array[Rect2], _thickness: float
+	segment: Rect2, walkable: Array[Rect2], rooms: Array[Rect2], thickness: float
 ) -> Array[Rect2]:
-	return []
+	var pieces: Array[Rect2] = []
+	if segment.size.x <= 0.0 or segment.size.y <= 0.0:
+		return pieces
+	var wide := segment.grow(thickness)
+	pieces.append(Rect2(wide.position.x, wide.position.y, wide.size.x, thickness))
+	pieces.append(Rect2(wide.position.x, segment.end.y, wide.size.x, thickness))
+	pieces.append(Rect2(wide.position.x, segment.position.y, thickness, segment.size.y))
+	pieces.append(Rect2(segment.end.x, segment.position.y, thickness, segment.size.y))
+	pieces = _cut_away(pieces, walkable)
+	return _cut_away(pieces, rooms)
 
 
-## Phase 1 stub (#1038): the corner squares of the loop elbows in `paths`.
-static func corner_pockets(_paths: Dictionary, _rects: Dictionary) -> Array[Rect2]:
-	return []
+## The square a loop edge's elbow turns in, one per elbow in `paths` that has one.
+## The two legs of an elbow stop at the corner's centre line, so the far quadrant
+## of the corner square is covered by neither painted fill, yet it is where a body
+## walking `[a, corner, b]` turns. It is not painted (a third segment node would
+## change the per-group segment counts); it is walkable all the same, and its own
+## sides need a flank. An aligned elbow has its corner on an end, a corner inside
+## a room is the room's, and a two-point tree path has no corner: none of them
+## have a pocket.
+static func corner_pockets(paths: Dictionary, rects: Dictionary) -> Array[Rect2]:
+	var pockets: Array[Rect2] = []
+	var size := Vector2.ONE * CORRIDOR_TILES * Arena.TILE_PX
+	for group_name: String in paths:
+		var path: PackedVector2Array = paths[group_name]
+		if path.size() != 3:
+			continue
+		var corner := path[1]
+		if corner.is_equal_approx(path[0]) or corner.is_equal_approx(path[2]):
+			continue
+		var inside_room := false
+		for room_id: String in rects:
+			if (rects[room_id] as Rect2).has_point(corner):
+				inside_room = true
+				break
+		if not inside_room:
+			pockets.append(Rect2(corner - size * 0.5, size))
+	return pockets
 
 
 ## Node names cannot carry `:`, and every room id does. The plan's
@@ -607,7 +652,8 @@ static func _draw_rooms(rooms: Array, rects: Dictionary, room_layer: Node2D) -> 
 		)
 
 
-## One tile of `StaticBody2D` around each room, split around whatever doors the
+## One tile of `StaticBody2D` around each room (the corridors' own sides are
+## `_draw_corridor_walls`'), split around whatever doors the
 ## two corridor passes cut. A corridor arrives at the middle of a wall, so a
 ## door leaves two pieces — which is also how a suite tells a walled side from a
 ## doored one without re-deriving the geometry.
@@ -628,6 +674,80 @@ static func _draw_walls(
 			var has_door: bool = wall_openings.has(_wall_opening_key(room_id, side))
 			for piece: Rect2 in _wall_pieces(rect, side, thickness, door if has_door else 0.0):
 				group.add_child(_wall_body(piece, "Piece%d" % group.get_child_count()))
+
+
+## One tile of `StaticBody2D` along the sides of every drawn corridor (#1038). A
+## corridor is only a painted fill, and a room's wall ring covers just the first
+## and last tile of its length, so without this a body in the lane beside a
+## corridor walks out into the rock. One `Wall-<group>` node per corridor group,
+## and one `Wall-Pockets` for the elbows' corner squares, each piece cut so every
+## other corridor, pocket and room stays open. Separate from `Walls`, whose groups
+## the suites match by name.
+static func _draw_corridor_walls(
+	corridors: Node2D, rects: Dictionary, paths: Dictionary, layer: Node2D
+) -> void:
+	var thickness := CORRIDOR_WALL_THICKNESS_PX
+	var rooms := _placed_rects(rects)
+	var walkable: Array[Rect2] = []
+	var owners: Array[String] = []
+	for group: Node in corridors.get_children():
+		for segment: Node in group.get_children():
+			var fill := segment as ColorRect
+			var rect := Rect2((group as Node2D).position + fill.position, fill.size)
+			if rect.size.x > 0.0 and rect.size.y > 0.0:
+				walkable.append(rect)
+				owners.append(String(group.name))
+	var pockets := corner_pockets(paths, rects)
+	walkable.append_array(pockets)
+	for _pocket in pockets:
+		owners.append("Pockets")
+	var by_owner: Dictionary = {}
+	for index in walkable.size():
+		var others: Array[Rect2] = []
+		var reach := walkable[index].grow(thickness)
+		for other in walkable.size():
+			if other != index and walkable[other].intersects(reach):
+				others.append(walkable[other])
+		var group_pieces: Array = by_owner.get(owners[index], [])
+		group_pieces.append_array(corridor_flank_pieces(walkable[index], others, rooms, thickness))
+		by_owner[owners[index]] = group_pieces
+	for owner: String in by_owner:
+		var group := Node2D.new()
+		group.name = "Wall-%s" % owner
+		layer.add_child(group)
+		for piece: Rect2 in by_owner[owner]:
+			group.add_child(_wall_body(piece, "Piece%d" % group.get_child_count()))
+
+
+## `pieces` with every `cutters` rect carved out of each of them.
+static func _cut_away(pieces: Array[Rect2], cutters: Array[Rect2]) -> Array[Rect2]:
+	var remaining := pieces
+	for cutter: Rect2 in cutters:
+		var next: Array[Rect2] = []
+		for piece: Rect2 in remaining:
+			next.append_array(_subtract(piece, cutter))
+		remaining = next
+	return remaining
+
+
+## `rect` less `cutter`: up to four axis-aligned pieces, none thinner than
+## `MIN_FLANK_PIECE_PX` on a side. `rect` itself when they only touch.
+static func _subtract(rect: Rect2, cutter: Rect2) -> Array[Rect2]:
+	var kept: Array[Rect2] = []
+	if not rect.intersects(cutter):
+		kept.append(rect)
+		return kept
+	var hole := rect.intersection(cutter)
+	var candidates: Array[Rect2] = [
+		Rect2(rect.position.x, rect.position.y, hole.position.x - rect.position.x, rect.size.y),
+		Rect2(hole.end.x, rect.position.y, rect.end.x - hole.end.x, rect.size.y),
+		Rect2(hole.position.x, rect.position.y, hole.size.x, hole.position.y - rect.position.y),
+		Rect2(hole.position.x, hole.end.y, hole.size.x, rect.end.y - hole.end.y),
+	]
+	for candidate: Rect2 in candidates:
+		if candidate.size.x > MIN_FLANK_PIECE_PX and candidate.size.y > MIN_FLANK_PIECE_PX:
+			kept.append(candidate)
+	return kept
 
 
 ## A wall side as up to two rectangles: the full span when there is no door, and

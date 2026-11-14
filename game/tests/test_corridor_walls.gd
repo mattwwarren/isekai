@@ -109,7 +109,7 @@ func _walk_side(
 
 func test_every_corridor_side_is_sealed_on_every_floor_the_sweep_builds() -> void:
 	var offenders: Array[String] = []
-	var census := {"corridors": 0, "shortest": 0, "layers": 0, "pieces": 0}
+	var census := {"corridors": 0, "shortest": 0, "layers": 0, "pieces": 0, "pockets": 0}
 	var cases := FloorFixtures.walkable_cases()
 	cases.append({"label": "hub of six", "doc": FloorFixtures.make_hub_doc()})
 	cases.append({"label": "square of rooms", "doc": FloorFixtures.make_square_of_rooms_doc()})
@@ -133,6 +133,11 @@ func test_every_corridor_side_is_sealed_on_every_floor_the_sweep_builds() -> voi
 	(
 		assert_int(census["pieces"])
 		. override_failure_message("no corridor flank piece was drawn")
+		. is_greater(0)
+	)
+	(
+		assert_int(census["pockets"])
+		. override_failure_message("no elbow with a corner pocket was swept")
 		. is_greater(0)
 	)
 	(
@@ -163,6 +168,7 @@ func _seal_offenders(label: String, built: Dictionary, census: Dictionary) -> Ar
 				census["shortest"] += 1
 			offenders.append_array(_leaks(label, String(group.name), segment, walkable, solid))
 	var pockets := FloorBuilder.corner_pockets(built[FloorBuilder.PATHS_KEY], built["room_rects"])
+	census["pockets"] += pockets.size()
 	for pocket: Rect2 in pockets:
 		offenders.append_array(_leaks(label, "pocket", pocket, walkable, solid))
 	var layer := root.get_node_or_null(FloorBuilder.CORRIDOR_WALL_LAYER)
