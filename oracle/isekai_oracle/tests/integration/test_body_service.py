@@ -425,7 +425,7 @@ class TestEndCurrentBody:
     async def test_a_death_locks_vitals_then_skills_before_it_touches_the_body(
         self, engine: AsyncEngine, session: AsyncSession, actor_factory: ActorFactory, grant_skill: GrantSkillFactory
     ) -> None:
-        """``db/LOCK_ORDER.md``: ``vital_credit`` (2), then ``skills`` (6), then ``body`` (9)."""
+        """``db/LOCK_ORDER.md``: ``vital_credit`` (2), ``placed_attribute`` (2a), ``skills`` (6), then ``body`` (9)."""
         actor = actor_factory()
         await grant_skill(actor, proficiency=40.0)
         await _seed_vitals(session, actor, proficiency=40.0)
@@ -435,9 +435,14 @@ class TestEndCurrentBody:
 
         statements = log.statements
         vitals = next(i for i, sql in enumerate(statements) if "FOR UPDATE" in sql and "vital_credit" in sql)
+        placed = next(i for i, sql in enumerate(statements) if "FOR UPDATE OF placed_attribute" in sql)
         skills = next(i for i, sql in enumerate(statements) if "FOR UPDATE" in sql and "FROM skills" in sql)
-        first_body = next(i for i, sql in enumerate(statements) if BODY_WORD.search(sql))
+        # The placed decay joins ``body`` read-only and locks ``placed_attribute``, so it is not a rank-9 touch.
+        first_body = next(
+            i for i, sql in enumerate(statements) if BODY_WORD.search(sql) and "placed_attribute" not in sql
+        )
         assert vitals < skills < first_body
+        assert vitals < placed < skills
 
 
 class TestTheRunAndTheWheelNeverTouchTheBody:
