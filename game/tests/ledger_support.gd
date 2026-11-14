@@ -21,6 +21,40 @@ const FUSE_ELDER_ID := "skill:tide-step"
 const FUSE_YOUNGER_ID := "skill:answering-cut"
 
 
+## An export-shaped ledger document (the recorded-export shape `FullRunLedger`
+## reads, RFC 0016 T1) built from `skills` and `motifs`. Each entry takes its
+## `id` and `motif_id` from the skill's own `id` and `trigger`, and its entry
+## proficiency from `proficiencies[id]` (default 0.0), so a test can make the
+## entry and the embedded proficiency differ. Every motif is `active`.
+static func ledger_doc(
+	skills: Array, motifs: Array = [], proficiencies: Dictionary = {}
+) -> Dictionary:
+	var entries: Array = []
+	for skill: Dictionary in skills:
+		(
+			entries
+			. append(
+				{
+					"id": str(skill["id"]),
+					"motif_id": str(skill["trigger"]),
+					"granted_at": "test",
+					"proficiency": float(proficiencies.get(str(skill["id"]), 0.0)),
+					"skill": skill,
+				}
+			)
+		)
+	var mined: Array = []
+	for motif: Dictionary in motifs:
+		mined.append({"motif_id": str(motif["id"]), "status": "active", "document": motif})
+	return {
+		"actor": "player:test",
+		"exported_at": "test",
+		"source": "synthetic",
+		"skills": entries,
+		"mined_motifs": mined,
+	}
+
+
 ## Grants `skill_id` to `actor_id` at `proficiency` and asserts the grant landed.
 ## Takes the calling suite for the reason `TestSupport.down_player` does: the
 ## assertion methods are instance methods on `GdUnitTestSuite`.

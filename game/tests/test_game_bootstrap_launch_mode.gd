@@ -179,6 +179,27 @@ func test_bot_meditate_floor_is_parsed_without_changing_the_bot_name() -> void:
 	assert_str(parsed["bot"]).is_equal(GameBootstrap.FULL_RUN_BOT)
 
 
+## RFC 0016 T1 (#1025): the measurement ledger switch is off by default, and it
+## is parsed without changing the bot's name.
+func test_bot_ledger_defaults_to_off() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot=full-run"]))
+	assert_str(parsed["bot_ledger"]).is_empty()
+
+
+func test_bot_ledger_is_parsed_without_changing_the_bot_name() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(
+		PackedStringArray(["--bot=full-run", "--bot-ledger=res://tests/fixtures/x.json"])
+	)
+	assert_str(parsed["bot_ledger"]).is_equal("res://tests/fixtures/x.json")
+	assert_str(parsed["bot"]).is_equal(GameBootstrap.FULL_RUN_BOT)
+
+
+func test_bot_ledger_alone_is_not_swallowed_into_the_bot_name() -> void:
+	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot-ledger=/tmp/l.json"]))
+	assert_str(parsed["bot_ledger"]).is_equal("/tmp/l.json")
+	assert_str(parsed["bot"]).is_empty()
+
+
 func test_a_negative_bot_meditate_floor_is_clamped_to_off() -> void:
 	var parsed := GameBootstrap.parse_launch_mode(PackedStringArray(["--bot-meditate-floor=-5"]))
 	assert_int(parsed["bot_meditate_floor"]).is_equal(-1)

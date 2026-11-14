@@ -149,6 +149,9 @@ var _client_status: Label = null
 ## `--bot-meditate-floor=N` (full-run only, default -1 = off) sends it to that
 ## floor's checkpoint once the floor is clear, so a scripted run meditates and
 ## restores what the downed panel spent (D-MEDITATE).
+## `--bot-ledger=<path>` (full-run only, default off) seeds the body's skill
+## ledger from a recorded export for a fight-pace measurement (RFC 0016 T1). It
+## is refused under `--oracle`, so a measurement fixture never reaches a live oracle.
 ##
 ## `--skip-intro` drops the opening cards and the First Loan, for a launch that
 ## wants the mechanics playground and not the run's first decision. A joining
@@ -202,6 +205,7 @@ static func parse_launch_mode(
 		"bot_seed": DEFAULT_BOT_SEED,
 		"run_floors": DEFAULT_RUN_FLOORS,
 		"bot_meditate_floor": -1,
+		"bot_ledger": "",
 		"run_seed": DEFAULT_RUN_SEED,
 		"max_categories": [],
 		"floor": 0,
@@ -241,6 +245,8 @@ static func parse_launch_mode(
 			parsed["run_floors"] = maxi(1, int(arg.trim_prefix("--run-floors=")))
 		elif arg.begins_with("--bot-meditate-floor="):
 			parsed["bot_meditate_floor"] = maxi(-1, int(arg.trim_prefix("--bot-meditate-floor=")))
+		elif arg.begins_with("--bot-ledger="):
+			parsed["bot_ledger"] = arg.trim_prefix("--bot-ledger=")
 		elif arg.begins_with("--bot="):
 			parsed["bot"] = arg.trim_prefix("--bot=")
 		elif arg.begins_with("--seed="):
@@ -616,6 +622,7 @@ func _start_bot(parsed: Dictionary) -> void:
 	if bot is FullRunBot:
 		(bot as FullRunBot).floors_to_clear = int(parsed["run_floors"])
 		(bot as FullRunBot).meditate_on_floor = int(parsed["bot_meditate_floor"])
+		(bot as FullRunBot).ledger_path = String(parsed["bot_ledger"])
 	add_child(bot)
 
 

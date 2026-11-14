@@ -14,7 +14,14 @@ extends Node
 ##
 ## It also prints one `FULL_RUN_VERB` line per verb event the player is in, with
 ## the mana and exhaustion bars after it (#865), so a playtest can read what a
-## fight cost. It is a read-only stdout line, not part of `FULL_RUN_RESULT`.
+## fight cost, and the count of skills that fired on it (`skills_fired=`, RFC
+## 0016 T1). It is a read-only stdout line, not part of `FULL_RUN_RESULT`.
+##
+## `FULL_RUN_RESULT` ends with a `pace` object (`FullRunPace`): per floor, the
+## fights, turns, presses and skills fired, with the two ratios and the pools at
+## each fight's end. It is measured, never gated. `ledger_path` (`--bot-ledger=`)
+## seeds the body's ledger from a recorded export first (`FullRunLedger`), and is
+## refused with `ledger:oracle-active` while the oracle link is live.
 
 signal finished(success: bool, reason: String)
 
@@ -128,6 +135,9 @@ var meditate_on_floor := -1
 ## The last report `_finish()` built. The JSON line is `scripts/gameplay-test.sh`'s
 ## seam; this is the one a suite inside the same process can read.
 var last_result: Dictionary = {}
+## `--bot-ledger=<path>` (#1025): a recorded oracle export to seed the body's
+## skill ledger from before the run. Empty, the default, is off.
+var ledger_path := ""
 
 var _rng := RandomNumberGenerator.new()
 var _frame := 0
@@ -154,6 +164,11 @@ var _was_dead := false
 ## The authority's recorded answer at the false bottom: "" until it leaves ASKED.
 var _bottom_answer := ""
 var _finished := false
+## The seeding refusal or failure `_ready` found, or "" (#1025). Set, the bot
+## finishes failed on its first tick, before it acts.
+var _ledger_error := ""
+var _pace := FullRunPace.new()
+var _pace_turns: TurnBasedCombat = null
 var _floor_clear_grace := 0
 var _room_arrival_stall := 0
 ## Which room the stall counter above is currently counting against. Reset
@@ -188,6 +203,19 @@ func _ready() -> void:
 		EventSink.meditate_submitted.connect(_on_meditate_submitted)
 	if not EventSink.event_submitted.is_connected(_on_event_submitted):
 		EventSink.event_submitted.connect(_on_event_submitted)
+	if not ledger_path.is_empty() and actor != null:
+		# Read here, not on the first tick: `_launch` configures the oracle link
+		# before it starts the bot, so `is_active()` is final by `_ready`.
+		if OracleLink.is_active():
+			_ledger_error = "oracle-active"
+		else:
+			_ledger_error = FullRunLedger.seed_from_file(actor.actor_id, ledger_path)
+	# Attach the pace tracker now, not on the first tick: the arena's own physics
+	# tick runs before the bot's, and a battle that opens on that tick (a hostile
+	# already in reach at spawn) would otherwise be missed, with its first turn and
+	# every press in it dropped.
+	if actor != null:
+		_attach_pace(Arena.containing(actor))
 
 
 ## `EventSink` is an autoload and outlives this node.
@@ -196,10 +224,15 @@ func _exit_tree() -> void:
 		EventSink.meditate_submitted.disconnect(_on_meditate_submitted)
 	if EventSink.event_submitted.is_connected(_on_event_submitted):
 		EventSink.event_submitted.disconnect(_on_event_submitted)
+	_pace.detach()
+	_pace_turns = null
 
 
 func _physics_process(_delta: float) -> void:
 	if _finished:
+		return
+	if not _ledger_error.is_empty():
+		_finish(false, "ledger:%s" % _ledger_error)
 		return
 	_frame += 1
 	if _frame > frame_count:
@@ -208,6 +241,13 @@ func _physics_process(_delta: float) -> void:
 	if not _prepare_frame():
 		return
 	_observe_floor_clears()
+	# After the arena has settled the battle this tick, and before the game-over
+	# check, so a fight ended by `end_game` is recorded before `_finish` reports.
+	_pace.poll(
+		_arena.turn_controller.turn_index,
+		actor.mana_component.current,
+		actor.body_component.current
+	)
 	_print_progress()
 	if actor.is_game_over:
 		_finish(false, "game-over:%s" % actor.game_over_reason)
@@ -230,7 +270,21 @@ func _prepare_frame() -> bool:
 		return false
 	if _arena.floor_index != _last_floor:
 		_begin_floor()
+	if _arena.turn_controller != _pace_turns:
+		_attach_pace(_arena)
 	return true
+
+
+func _attach_pace(arena: Arena) -> void:
+	if arena == null or arena.turn_controller == _pace_turns:
+		return
+	_arena = arena
+	_pace.attach(arena.turn_controller, Callable(self, "_floor_now"))
+	_pace_turns = arena.turn_controller
+
+
+func _floor_now() -> int:
+	return _arena.floor_index if _arena != null else 0
 
 
 func _print_progress() -> void:
@@ -567,6 +621,13 @@ func _on_event_submitted(event: Dictionary) -> void:
 		"exhaustion": actor.exhaustion_component.percent(),
 	}
 	print(FullRunPolicy.verb_log_line(_frame, event, vitals))
+	if (
+		String(event.get("actor", "")) == me
+		and TurnBasedCombat.TURN_ACTIONS.has(String(event.get("verb", "")))
+	):
+		_pace.note_press(
+			(event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, []) as Array).size()
+		)
 
 
 func _on_meditate_submitted(payload: Dictionary) -> void:
@@ -930,6 +991,7 @@ func _finish(success: bool, reason: String) -> void:
 		"body_max": actor.body_component.body_params.max_body if actor != null else 0.0,
 		"frames": _frame,
 		"bottom_answer": _bottom_answer,
+		"pace": _pace.report(),
 	}
 	last_result = result
 	print("FULL_RUN_RESULT %s" % JSON.stringify(result))

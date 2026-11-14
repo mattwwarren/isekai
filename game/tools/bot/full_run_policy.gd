@@ -166,7 +166,9 @@ static func _bfs(adjacency: Dictionary, start_id: String, goal_id: String) -> Ar
 ## exhaustion and body trajectory the `event:` line leaves out, so a playtest can
 ## read what a fight cost. `vitals` is `hp_pct`, `mana`, `mana_pct`, `exhaustion`,
 ## `body` and `body_pct`, read off the live body by the caller; this stays a pure
-## formatter. The body columns are appended, so the old line is a prefix of it.
+## formatter. The body columns are appended, and so is `skills_fired`, the count
+## of skills the event lists as fired (pre-gate, the count the oracle credits),
+## so the old line is a prefix of it.
 static func verb_log_line(frame: int, event: Dictionary, vitals: Dictionary) -> String:
 	var target: Variant = event.get("target")
 	return (
@@ -190,5 +192,9 @@ static func verb_log_line(frame: int, event: Dictionary, vitals: Dictionary) -> 
 				float(vitals.get("body", 0.0)),
 				float(vitals.get("body_pct", 0.0)),
 			]
+		)
+		+ (
+			" skills_fired=%d"
+			% (event.get(ContractVocabulary.EVENT_SKILLS_FIRED_FIELD, []) as Array).size()
 		)
 	)
