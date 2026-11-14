@@ -29,7 +29,7 @@ from isekai_oracle.invention import dominance, stack
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.services import link_service, offer_service, skill_service
 from isekai_oracle.tests.helpers.effects import make_simple
 from isekai_oracle.tests.helpers.invention import StubClient, _serve, _settle, _wait_until, valid_response, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named
@@ -355,21 +355,23 @@ class TestIdempotence:
         spy = _spy(monkeypatch, block=True, code=check.DOMINANT)
         job_id = await _seed_offered(session, actor, "offer:raced", DODGE_THEN_STRIKE, "skill:cand")
 
-        try:
-            await _ask(session, actor, "offer:raced")
-            await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-            await session.execute(
-                update(InventionJob)
-                .where(col(InventionJob.id) == job_id)
-                .values(stack_code=check.HARMFUL, stack_delta=-0.5, stack_size=9, stack_unmodeled=False)
-            )
-            await session.commit()
-        finally:
-            spy.release.set()
-        await offer_service.drain_offers()
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            try:
+                await _ask(session, actor, "offer:raced")
+                await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
+                await session.execute(
+                    update(InventionJob)
+                    .where(col(InventionJob.id) == job_id)
+                    .values(stack_code=check.HARMFUL, stack_delta=-0.5, stack_size=9, stack_unmodeled=False)
+                )
+                await session.commit()
+            finally:
+                spy.release.set()
+            await offer_service.drain_offers()
 
         row = await _only_job(session, actor)
         assert (row.stack_code, row.stack_delta, row.stack_size) == (check.HARMFUL, -0.5, 9)
+        assert "offer_stack_priced" not in logged_events(records)
 
     @pytest.mark.asyncio
     async def test_two_collections_of_one_offer_start_one_stack_task(
@@ -450,6 +452,31 @@ class TestFailureIsolation:
         assert by_skill["skill:good"].stack_size == 1
         assert len(logged_named(records, "offer_stack_failed")) == 1
         assert len(logged_named(records, "offer_stack_priced")) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failed_held_skills_read_is_one_logged_failure_and_nothing_is_priced(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        spy = _spy(monkeypatch)
+
+        async def unreadable(_session: AsyncSession, _actor: str) -> list[Skill]:
+            message = "the held read fell over"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(skill_service, "skills_for", unreadable)
+        await _seed_offered(session, actor, "offer:noheld", DODGE_THEN_STRIKE, "skill:one")
+        await _seed_offered(session, actor, "offer:noheld", PARRY_THEN_STRIKE, "skill:two")
+
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            await _ask(session, actor, "offer:noheld")
+            await offer_service.drain_offers()
+
+        assert all(_unpriced(job) for job in await _jobs(session, actor))
+        assert spy.calls == []
+        (failed,) = logged_named(records, "offer_stack_failed")
+        assert failed.__dict__["offer_id"] == "offer:noheld"
+        assert len(_delivered(actor)) == 1
 
     @pytest.mark.asyncio
     async def test_a_malformed_crossing_is_a_logged_failure_not_a_crash(
