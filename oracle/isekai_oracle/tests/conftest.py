@@ -654,23 +654,27 @@ def offer_slot_reserve_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
 
 
-_REAL_START_STACK_PRICING = offer_service._start_stack_pricing
-"""The production function, captured at import.
+_REAL_PRICE_STACKS = offer_service._price_stacks
+"""The production coroutine, captured at import.
 
 ``stack_pricing_off`` has replaced the module attribute by the time a test opts back in.
 """
+
+
+async def _no_stack_pricing(*_args: object, **_kwargs: object) -> None:
+    """The pinned-off pricing: awaited inside ``_collect`` and returns at once."""
 
 
 @pytest.fixture(autouse=True)
 def stack_pricing_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """No offer prices its armed stack unless a test opts in (RFC 0016 A1).
 
-    A post-ready task would run real 1000-fight sims (about 0.5 CPU s each, 1.5 to 3 s under
-    coverage) after every offer these suites collect, and ``_settle`` and ``drain_offers`` await it.
-    The suites that stub only ``check_balance`` would pay for a measurement they do not assert on.
-    A test that wants the pricing requests ``stack_pricing_on``.
+    Pricing is awaited inside each offer's collection, so every offer these suites collect would run
+    real 1000-fight sims (about 0.5 CPU s each, 1.5 to 3 s under coverage) before its collection ends,
+    and ``_settle`` and ``drain_offers`` await it. The suites that stub only ``check_balance`` would pay
+    for a measurement they do not assert on. A test that wants the pricing requests ``stack_pricing_on``.
     """
-    monkeypatch.setattr(offer_service, "_start_stack_pricing", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(offer_service, "_price_stacks", _no_stack_pricing)
 
 
 @pytest.fixture
@@ -681,7 +685,7 @@ def stack_pricing_on(monkeypatch: pytest.MonkeyPatch) -> None:
     over it. It restores a function rather than a setting, so the original is the import-time
     capture, not a read of the module the autouse fixture has already patched.
     """
-    monkeypatch.setattr(offer_service, "_start_stack_pricing", _REAL_START_STACK_PRICING)
+    monkeypatch.setattr(offer_service, "_price_stacks", _REAL_PRICE_STACKS)
 
 
 class TestAuthMiddleware(BaseHTTPMiddleware):
