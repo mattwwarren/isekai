@@ -67,6 +67,7 @@ from isekai_oracle.services import (
     kind_boundary,
     link_service,
     mining_service,
+    offer_service,
     taunt_service,
 )
 from isekai_oracle.services.motif_tracker_service import load_all
@@ -345,7 +346,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # data-corrupting either way (each job commits incrementally, and
     # redrive_unfinished picks an interrupted job back up on the next boot),
     # but an undrained task mid-await on the soon-to-be-disposed engine logs
-    # an unawaited-task exception instead of shutting down cleanly.
+    # an unawaited-task exception instead of shutting down cleanly. The offers'
+    # post-ready stack pricing (RFC 0016 A1) is drained here too: one cut off
+    # by the timeout logs ``offer_stack_lost`` and leaves its columns NULL.
     logger.info("Shutting down: draining in-flight invention jobs")
     try:
         await asyncio.wait_for(
@@ -355,6 +358,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                 mining_service.drain_jobs(),
                 taunt_service.drain_jobs(),
                 generation_job_service.drain_jobs(),
+                offer_service.drain_stack_pricing(),
             ),
             timeout=settings.shutdown_drain_timeout_s,
         )

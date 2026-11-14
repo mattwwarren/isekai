@@ -39,7 +39,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
-from isekai_oracle.invention import dominance, offer_progress
+from isekai_oracle.invention import dominance, offer_progress, stack
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
@@ -76,6 +76,13 @@ terminal status from tasks of their own, so there is nothing to await -- only a
 row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
+
+_STACK_PRICING: dict[str, asyncio.Task[None]] = {}
+"""The post-ready stack pricing of each offer (RFC 0016 A1), keyed like ``_COLLECTING``.
+
+One live task per ``offer_id``: a prefetch and the real request can each finish ``_collect`` while a
+slow pricing still runs, and without the entry the second would start a duplicate simulation.
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -134,7 +141,11 @@ class OfferStatusReport:
 
 
 async def drain_offers() -> None:
-    """Wait for every collection to finish. For shutdown, and for tests that assert on one."""
+    """Wait for every collection, then every stack pricing it started, to finish. For tests that assert on one.
+
+    The pricing drain runs last: a collection spawns its stack task as its final act, so a drain that
+    ran first would miss it. Production shutdown drains the pricing alone (``drain_stack_pricing``).
+    """
     while _COLLECTING:
         finished = [(offer_id, task) for offer_id, task in _COLLECTING.items() if task.done()]
         if finished:
@@ -143,6 +154,21 @@ async def drain_offers() -> None:
                 _collection_done(offer_id, task)
         if _COLLECTING:
             await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
+    await drain_stack_pricing()
+
+
+async def drain_stack_pricing() -> None:
+    """Wait for every stack pricing to finish; the lifespan's shutdown drain (RFC 0016 A1).
+
+    Deliberately not ``drain_offers``: draining ``_COLLECTING`` at shutdown would add a wait as long as
+    the offer deadline, which is not this drain's to change.
+    """
+    while _STACK_PRICING:
+        finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
+        for offer_id, task in finished:
+            _stack_pricing_done(offer_id, task)
+        if _STACK_PRICING:
+            await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
 
 
 def _refuses_non_player(actor: str, offer_id: str) -> bool:
@@ -214,7 +240,7 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
             "candidates": len(job_ids),
         },
     )
-    _start_collection(offer_id, actor, job_ids)
+    _start_collection(offer_id, actor, job_ids, level)
 
 
 async def resolve_offer_choice(
@@ -553,7 +579,7 @@ async def _lock_offer(session: AsyncSession, offer_id: str) -> None:
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(offer_id))))
 
 
-def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
+def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int) -> None:
     """Watch this offer's candidates, unless a collection for it is already running.
 
     The guard is what keeps a prefetch and the real request from racing two
@@ -562,10 +588,46 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> Non
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
         return
-    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids)))
+    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), level))
     _COLLECTING[offer_id] = task
     _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids))
     task.add_done_callback(partial(_collection_done, offer_id))
+
+
+def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[InventionJob]) -> None:
+    """Price the offer's delivered candidates as an armed stack, detached, once at a time (RFC 0016 A1).
+
+    Called as the last act of ``_collect``, after ``mark_offer_ready``, so the offer's ready-time is
+    unchanged by construction; nothing awaits the task. ``rows`` is every row ``_collect`` read. A
+    target is an ``offered`` row not yet priced (``stack_code`` NULL), with a real crossing (a seeded
+    or redriven ``running`` row flipped to ``offered`` carries the column's ``{}`` default, which is
+    skipped here so it logs nothing) and a skill. A candidate demoted at the deadline is not a
+    target: it was not ``offered`` when read, and its columns stay NULL. The crossing itself is built
+    inside ``price_offer_stacks``'s per-candidate ``try``, so a malformed one is a logged failure.
+    """
+    running = _STACK_PRICING.get(offer_id)
+    if running is not None and not running.done():
+        return
+    targets = [
+        job
+        for job in rows
+        if job.status is JobStatus.OFFERED
+        and job.stack_code is None
+        and job.crossing_json
+        and "skill" in (job.response_json or {})
+    ]
+    if not targets:
+        return
+    sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
+    task = asyncio.create_task(stack.price_offer_stacks(actor, level, targets, sibling_skill_ids))
+    _STACK_PRICING[offer_id] = task
+    task.add_done_callback(partial(_stack_pricing_done, offer_id))
+
+
+def _stack_pricing_done(offer_id: str, task: asyncio.Task[None]) -> None:
+    """Forget a finished stack pricing, unless a later one for the same offer has registered since."""
+    if _STACK_PRICING.get(offer_id) is task:
+        del _STACK_PRICING[offer_id]
 
 
 def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
@@ -610,7 +672,7 @@ async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
     return reports
 
 
-async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
+async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int) -> None:
     """Wait for the candidates to settle, then hand the link whatever validated.
 
     The wait is bounded by the offer deadline (``settings.oracle_offer_deadline_s``,
@@ -742,6 +804,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID]) -> None:
         exhausted=exhausted,
         entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
     )
+    _start_stack_pricing(offer_id, actor, level, rows)
 
 
 async def _evolve_entries(offer_id: str, actor: str) -> list[str]:
