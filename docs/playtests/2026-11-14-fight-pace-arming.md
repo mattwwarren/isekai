@@ -299,9 +299,12 @@ attributed to any one commit.
   reached across all 30 runs is 3 (`START_LEVEL` 1 plus the 2 accepted
   level-ups). `armed_cap(level) = 2 + floor((level - 1) / 5)` is 2 at levels 1 to
   5, so every fight ran under a cap of 2. **The rise to 3 at level 6 is untested
-  by this report.** On the armed arms no fight exceeded the cap: across the
-  ten runs of each armed arm, 126 player verb rows fired skills and the largest
-  count was 2.
+  by this report.** On the armed arms no press exceeded the cap. Counted from the
+  `FULL_RUN_VERB` lines with `actor=player:` in the ten runs of each armed arm
+  (verb logs not committed; the captures hold only `FULL_RUN_RESULT`): each armed
+  arm has 136 player verb rows, of which 126 fired skills (exactly 2 each) and 10
+  fired none. These are per-arm counts, not a total across both arms; B1-only and
+  head show the same histogram. The largest count on any row was 2.
 
 ## Not captured / stated limits
 
