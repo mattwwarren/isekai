@@ -315,17 +315,7 @@ static func wall_rects_by_group(floor_root: Node2D) -> Dictionary:
 		return by_group
 	for group: Node in walls.get_children():
 		var rects: Array[Rect2] = []
-		for piece: Node in group.get_children():
-			var body := piece as StaticBody2D
-			if body == null:
-				continue
-			for child: Node in body.get_children():
-				var shape := child as CollisionShape2D
-				if shape == null or not shape.shape is RectangleShape2D:
-					continue
-				var size := (shape.shape as RectangleShape2D).size
-				var center := (group as Node2D).position + body.position
-				rects.append(Rect2(center - size * 0.5, size))
+		_collect_solid(group, _offset_above(group, floor_root), rects)
 		by_group[String(group.name)] = rects
 	return by_group
 
@@ -711,6 +701,8 @@ static func _outside_strip(rect: Rect2, side: String) -> Rect2:
 			return Rect2(center.x - door * 0.5, rect.position.y - thickness * 2.0, door, thickness)
 
 
+## Recursively collect rectangle collision shapes as world rects. Both the
+## broad solid-shape audit and the grouped wall audit use this traversal.
 static func _collect_solid(node: Node, offset: Vector2, into: Array[Rect2]) -> void:
 	var here := offset
 	if node is Node2D:
