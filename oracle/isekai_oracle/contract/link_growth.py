@@ -33,7 +33,7 @@ GRANT_RETIRES_SELF = "grant_retires_self"
 GRANT_RETIRES_DUPLICATE = "grant_retires_duplicate"
 """The pydantic error type a ``grant`` raises when ``retires`` names one id twice (RFC 0015 S4)."""
 MAX_GRANT_RETIRES = 2
-"""The most skills one grant retires: the two parents of a fusion."""
+"""The most skills one grant retires: the two parents of a fusion, or the one parent of an evolved skill (RFC 0017 S1)."""
 
 
 class GrantPayload(ContractModel):
@@ -49,7 +49,10 @@ class GrantPayload(ContractModel):
 
     ``retires`` (RFC 0015 S4, proposal D-FUSE, not yet in ARCHITECTURE.md) is the
     skill ids the game removes from ``actor``'s ledger with this grant: the two
-    parents of a fused skill. Optional and never null, one or two unique ids,
+    parents of a fused skill, or the one parent of an evolved skill when the
+    grant answers the pick of an ``upgrade`` candidate of kind ``evolve`` (RFC
+    0017 S1, proposal D-OFFERGEN; the passive mid-fight evolution route carries
+    none). Optional and never null, one or two unique ids,
     and never the granted ``skill.id`` itself (``GRANT_RETIRES_SELF``, a
     cross-field rule the schema cannot say). Sent only to a game that listed
     ``offer_entries``.

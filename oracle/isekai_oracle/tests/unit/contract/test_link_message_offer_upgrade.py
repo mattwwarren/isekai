@@ -256,5 +256,5 @@ def test_the_parent_count_follows_the_kind_on_both_sides(upgrade: dict[str, Json
 
 
 def test_the_deprecated_entry_picks_still_validate() -> None:
-    for name in ("135_offer_choice_evolve.json", "136_offer_choice_fuse.json", "12_offer_choice.json"):
+    for name in ("135_offer_choice_evolve.json", "136_offer_choice_fuse.json", "12_offer_choice_skill.json"):
         assert _verdict(link_message_fixture("valid", name)) == (True, True), name
