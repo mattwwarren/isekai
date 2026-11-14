@@ -45,6 +45,10 @@ from isekai_oracle.skills import budget
 
 LOGGER = logging.getLogger(__name__)
 
+OFFER_STACK_FAILED = "offer_stack_failed"
+OFFER_STACK_PRICED = "offer_stack_priced"
+OFFER_STACK_LOST = "offer_stack_lost"
+
 _STACK_GATES: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 
 
@@ -104,7 +108,7 @@ async def price_offer_stacks(
             unpriced.remove(job.id)
     except asyncio.CancelledError:
         LOGGER.warning(
-            "offer_stack_lost",
+            OFFER_STACK_LOST,
             extra={
                 **get_logging_context(),
                 "actor": actor,
@@ -126,7 +130,7 @@ async def _held_skills(actor: str, level: int, jobs: Sequence[InventionJob]) -> 
             return await skill_service.skills_for(session, actor)
     except Exception:
         LOGGER.exception(
-            "offer_stack_failed",
+            OFFER_STACK_FAILED,
             extra={
                 **get_logging_context(),
                 "actor": actor,
@@ -154,7 +158,7 @@ async def _price_one(
         recorded = await _record(job, priced)
     except Exception:
         LOGGER.exception(
-            "offer_stack_failed",
+            OFFER_STACK_FAILED,
             extra={
                 **get_logging_context(),
                 "actor": actor,
@@ -166,7 +170,7 @@ async def _price_one(
         return
     if recorded:
         LOGGER.info(
-            "offer_stack_priced",
+            OFFER_STACK_PRICED,
             extra={
                 **get_logging_context(),
                 "actor": actor,

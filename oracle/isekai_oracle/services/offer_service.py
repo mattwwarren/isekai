@@ -84,6 +84,8 @@ One live task per ``offer_id``: a prefetch and the real request can each finish 
 slow pricing still runs, and without the entry the second would start a duplicate simulation.
 """
 
+_STACK_PRICING_DRAINING: set[str] = set()
+
 
 @dataclasses.dataclass(frozen=True)
 class _Flight:
@@ -158,17 +160,31 @@ async def drain_offers() -> None:
 
 
 async def drain_stack_pricing() -> None:
-    """Wait for every stack pricing to finish; the lifespan's shutdown drain (RFC 0016 A1).
+    """Stop collections, then wait for every stack pricing to finish (RFC 0016 A1).
 
-    Deliberately not ``drain_offers``: draining ``_COLLECTING`` at shutdown would add a wait as long as
-    the offer deadline, which is not this drain's to change.
+    Shutdown sets a barrier before cancelling and awaiting active collections, so no collection can
+    spawn a stack task after this drain observes the pricing registry. The collection cancellation is
+    safe because each job commits incrementally and unfinished jobs are redriven on the next boot.
+    ``drain_offers`` still waits for collections normally; this path is only the bounded shutdown drain.
     """
-    while _STACK_PRICING:
-        finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
-        for offer_id, task in finished:
-            _stack_pricing_done(offer_id, task)
-        if _STACK_PRICING:
-            await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
+    _STACK_PRICING_DRAINING.add("shutdown")
+    try:
+        collections = tuple(_COLLECTING.items())
+        for _, task in collections:
+            task.cancel()
+        if collections:
+            await asyncio.gather(*(task for _, task in collections), return_exceptions=True)
+            for offer_id, task in collections:
+                _collection_done(offer_id, task)
+
+        while _STACK_PRICING:
+            finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
+            for offer_id, task in finished:
+                _stack_pricing_done(offer_id, task)
+            if _STACK_PRICING:
+                await asyncio.gather(*tuple(_STACK_PRICING.values()), return_exceptions=True)
+    finally:
+        _STACK_PRICING_DRAINING.discard("shutdown")
 
 
 def _refuses_non_player(actor: str, offer_id: str) -> bool:
@@ -585,6 +601,8 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
     The guard is what keeps a prefetch and the real request from racing two
     deliveries of the same offer into the link.
     """
+    if _STACK_PRICING_DRAINING:
+        return
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
         return
@@ -605,6 +623,8 @@ def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[I
     ``offered`` when read, and its columns stay NULL. The crossing itself is built inside
     ``price_offer_stacks``'s per-candidate ``try``, so a malformed one is a logged failure.
     """
+    if _STACK_PRICING_DRAINING:
+        return
     running = _STACK_PRICING.get(offer_id)
     if running is not None and not running.done():
         return
