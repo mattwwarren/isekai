@@ -41,7 +41,7 @@ func test_every_valid_fixture_instantiates_without_error() -> void:
 		)
 
 
-## `spawn.count` is schema-required and grows with depth (`1 + floor // 5`), so
+## `spawn.count` is schema-required and grows with depth (`1 + max(0, floor - 1) // 5`), so
 ## an implementation that spawns one actor per entry silently under-populates
 ## every floor past the fourth — `02_deeper_floor.json` ships three `count: 2`
 ## entries and must produce six hostiles, not three.

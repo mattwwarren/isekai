@@ -19,10 +19,14 @@ const DIGEST_SEED := 4242
 ## `LocalFloorGenerator.build` on main, before B3, digested as
 ## `JSON.stringify(doc, "", true).sha256_text()`. Captured by running this
 ## suite against the untouched generator at main `c3add11b`; never hand-typed.
+## Floor 10 is recaptured by #1039 for the headcount step (`1 + max(0, floor - 1) / 5`):
+## against main 5d4b8fbb its hostiles drop from 3 to 2 per chamber. Restoring
+## those counts to `1 + floor / 5` reproduces the pre-#1039 digest, so only the
+## head-count moved. Floors 3 and 7 are unchanged.
 const MAIN_DIGESTS := {
 	3: "0e127df1ee6e34806c3e14dbf4820acd899e4e48b029163b013c52cff1199789",
 	7: "d0ad0789070e5511260fdf0fca742a3c109e100f5bf06a61be9babb2ffbf8283",
-	10: "8fbbe31834476ea3be7766c8b439f958610c16078bdc4b01ca5de3f7d234e174",
+	10: "1a2da3760b1a4be56004c12d7f8a0afd02eb9a6fbe881ee9540939a1afc60aa0",
 }
 
 const TABLES_DIR := "%s/fixtures/stat_block"
@@ -203,6 +207,73 @@ func test_a_gate_on_floor_stripped_of_its_blocks_digests_to_main() -> void:
 			. override_failure_message("floor %d stripped digested to %s" % [floor, stripped])
 			. is_equal(MAIN_DIGESTS[floor])
 		)
+
+
+## #1039: the headcount is `1 + max(0, floor - 1) / 5`, the step on 6, 11, 16, ...
+## Floors chosen to be neither boss floors (10, 20, 30) nor multiples of five, so
+## the assertion holds whether or not #1043 has emptied the miniboss room.
+func test_the_hostile_headcount_steps_after_every_fifth_floor() -> void:
+	var expected := {0: 1, 4: 1, 6: 2, 9: 2, 11: 3, 16: 4}
+	for floor: int in expected:
+		var hostiles := _hostile_spawns(LocalFloorGenerator.build(DIGEST_WORLD, floor, DIGEST_SEED))
+		(
+			assert_int(hostiles.size())
+			. override_failure_message("floor %d has no hostile spawn" % floor)
+			. is_greater(0)
+		)
+		for spawn: Dictionary in hostiles:
+			(
+				assert_int(int(spawn["count"]))
+				. override_failure_message("floor %d hostile count" % floor)
+				. is_equal(expected[floor])
+			)
+
+
+## #1039: the 5-to-6 step, on chambers that are not the miniboss event's room. The
+## room set may be empty, and the test never assumes the miniboss room holds a hostile.
+func test_the_step_lands_on_six_outside_the_miniboss_room() -> void:
+	var seen_floor_five := 0
+	for seed_value: int in [DIGEST_SEED, 6]:
+		var floor_five := LocalFloorGenerator.build(DIGEST_WORLD, 5, seed_value)
+		var miniboss_rooms := _miniboss_rooms(floor_five)
+		for spawn: Dictionary in _hostile_spawns(floor_five):
+			if miniboss_rooms.has(String(spawn["room"])):
+				continue
+			seen_floor_five += 1
+			(
+				assert_int(int(spawn["count"]))
+				. override_failure_message("floor 5 seed %d room %s" % [seed_value, spawn["room"]])
+				. is_equal(1)
+			)
+		for spawn: Dictionary in _hostile_spawns(
+			LocalFloorGenerator.build(DIGEST_WORLD, 6, seed_value)
+		):
+			(
+				assert_int(int(spawn["count"]))
+				. override_failure_message("floor 6 seed %d" % seed_value)
+				. is_equal(2)
+			)
+	(
+		assert_int(seen_floor_five)
+		. override_failure_message("no non-miniboss hostile on floor 5")
+		. is_greater(0)
+	)
+
+
+func _hostile_spawns(doc: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for spawn: Dictionary in doc["spawns"]:
+		if String(spawn.get("actor_kind", "")) == "hostile":
+			out.append(spawn)
+	return out
+
+
+func _miniboss_rooms(doc: Dictionary) -> Array[String]:
+	var rooms: Array[String] = []
+	for event: Dictionary in doc["events"]:
+		if String(event["kind"]) == ContractVocabulary.MINIBOSS_EVENT_KIND:
+			rooms.append(String(event["room"]))
+	return rooms
 
 
 # --- Derivation, flag on ---------------------------------------------------
