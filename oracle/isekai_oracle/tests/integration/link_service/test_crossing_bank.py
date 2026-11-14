@@ -276,29 +276,24 @@ class TestTheBankedLog:
         assert logged_number(banked, "rotation") == 0
         assert set(get_logging_context()) <= set(banked.__dict__)
 
-    async def test_a_failed_commit_recovers_the_row_and_logs_after_recovery(
+    async def test_a_failed_commit_produces_no_log_or_persisted_row(
         self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         entries = [FlooredCrossing(crossing=make_crossing(actor=actor, motif_id=CROWD), floor=1)]
 
-        real_commit = session.commit
-        failed = False
-
-        async def fail_once() -> None:
-            nonlocal failed
-            if not failed:
-                failed = True
-                msg = "the bank's commit fell over"
-                raise RuntimeError(msg)
-            await real_commit()
+        async def fail_commit() -> None:
+            msg = "the bank's commit fell over"
+            raise RuntimeError(msg)
 
         with capture_logs(crossing_bank_service.LOGGER, logging.INFO) as records:
-            monkeypatch.setattr(session, "commit", fail_once)
-            assert await crossing_bank_service.bank_crossings(session, entries, rotation=0) == 1
+            monkeypatch.setattr(session, "commit", fail_commit)
+            with pytest.raises(RuntimeError, match="commit fell over"):
+                await crossing_bank_service.bank_crossings(session, entries, rotation=0)
+            monkeypatch.undo()
             await session.rollback()
 
-        assert len(logged_named(records, crossing_bank_service.CROSSING_BANKED)) == 1
-        assert len(await bank_rows(session, actor)) == 1
+        assert logged_named(records, crossing_bank_service.CROSSING_BANKED) == []
+        assert await bank_rows(session, actor) == []
 
     async def test_no_entries_commit_nothing(self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch) -> None:
         async def no_commit() -> None:
