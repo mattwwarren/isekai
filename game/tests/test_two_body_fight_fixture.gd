@@ -28,8 +28,8 @@ func test_the_host_stays_where_the_fight_put_it_and_both_tells_land() -> void:
 	if fight.is_empty():
 		net.teardown()
 		return
-	var server_remote: PlayerActor = fight["server_remote"]
-	var server_host: PlayerActor = fight["server_host"]
+	var server_remote: PlayerActor = fight[NetLoopback.SERVER_REMOTE_KEY]
+	var server_host: PlayerActor = fight[NetLoopback.SERVER_HOST_KEY]
 	var turns := net.server_arena.turn_controller
 
 	# Physics keeps stepping while the case waits: more steps is what a loaded
@@ -70,7 +70,7 @@ func test_the_raw_helper_leaves_the_host_as_collision_free_as_fight_does() -> vo
 	if fight.is_empty():
 		net.teardown()
 		return
-	var server_host: PlayerActor = fight["server_host"]
+	var server_host: PlayerActor = fight[NetLoopback.SERVER_HOST_KEY]
 	(
 		assert_int(server_host.collision_mask)
 		. override_failure_message("the host still collides with its own client copy")
