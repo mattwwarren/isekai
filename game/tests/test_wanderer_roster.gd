@@ -153,7 +153,10 @@ func test_never_present_on_an_uncleansed_floor_over_many_seeds_and_transitions()
 				(
 					assert_bool(arena.floor_state.is_floor_cleansed(arena.floor_index))
 					. override_failure_message(
-						"a wanderer stood on uncleansed floor %d (seed %d)" % [arena.floor_index, run_seed]
+						(
+							"a wanderer stood on uncleansed floor %d (seed %d)"
+							% [arena.floor_index, run_seed]
+						)
 					)
 					. is_true()
 				)
@@ -253,7 +256,8 @@ func test_a_killed_wanderer_stays_dead_across_leave_return_and_steps() -> void:
 
 ## No backfill: nothing the roster or the spawner is asked to do stands a dead
 ## wanderer up again, whatever document names it.
-func test_a_killed_wanderer_is_never_respawned_by_apply_refresh_or_a_re_registered_document() -> void:
+func test_a_killed_wanderer_is_never_respawned_by_apply_refresh_or_a_re_registered_document(
+) -> void:
 	for floor in [0, 1, HOME]:
 		_enter(_arena, floor, true)
 	_kill_wanderer(_arena)
@@ -308,8 +312,9 @@ func test_an_arriving_wanderer_never_lands_within_a_tile_of_a_body_or_a_trigger(
 	assert_object(body).is_not_null()
 	for child in _arena.actors.get_children():
 		if child is Actor and child != body:
-			assert_float(body.global_position.distance_to((child as Actor).global_position)).is_greater_equal(
-				Arena.TILE_PX
+			(
+				assert_float(body.global_position.distance_to((child as Actor).global_position))
+				. is_greater_equal(Arena.TILE_PX)
 			)
 	for point: Vector2 in _arena.floor_state.trigger_points():
 		assert_float(body.global_position.distance_to(point)).is_greater_equal(Arena.TILE_PX)
@@ -317,15 +322,26 @@ func test_an_arriving_wanderer_never_lands_within_a_tile_of_a_body_or_a_trigger(
 
 ## A wanderer that stepped down (to a deeper floor) arrives in that floor's entry
 ## room, and one that stepped up in its stairs room: the stair geometry.
-func test_a_wanderer_that_stepped_down_arrives_in_the_entry_room_and_one_that_stepped_up_in_the_stairs_room() -> void:
-	assert_bool(_arrives_by(WandererRoster.ENTRY_ARRIVAL, "room:0", [3, 2, 3, 2, 3, 2, 3, 2, 3])).is_true()
-	assert_bool(_arrives_by(WandererRoster.STAIRS_ARRIVAL, "room:1", [1, 2, 1, 2, 1, 2, 1, 2, 1])).is_true()
+func test_a_wanderer_arrives_in_the_entry_room_after_stepping_down_and_the_stairs_room_up() -> void:
+	(
+		assert_bool(
+			_arrives_by(WandererRoster.ENTRY_ARRIVAL, "room:0", [3, 2, 3, 2, 3, 2, 3, 2, 3])
+		)
+		. is_true()
+	)
+	(
+		assert_bool(
+			_arrives_by(WandererRoster.STAIRS_ARRIVAL, "room:1", [1, 2, 1, 2, 1, 2, 1, 2, 1])
+		)
+		. is_true()
+	)
 
 
 # --- Snapshot ---------------------------------------------------------------
 
 
-func test_the_snapshot_lists_every_cleansed_floor_up_to_the_deepest_arrival_even_after_ascending() -> void:
+func test_the_snapshot_lists_every_cleansed_floor_up_to_the_deepest_arrival_even_after_ascending(
+) -> void:
 	for floor in [0, 1, HOME]:
 		_enter(_arena, floor, true)
 	_arena.build_floor(_doc(1))
@@ -494,7 +510,11 @@ func _arrives_by(arrival: String, room_id: String, path: Array) -> bool:
 			var rect: Rect2 = arena.floor_state.room_rects[room_id]
 			var inside := rect.has_point(body.global_position)
 			_discard(arena)
-			assert_bool(inside).override_failure_message("the arrival was outside %s" % room_id).is_true()
+			(
+				assert_bool(inside)
+				. override_failure_message("the arrival was outside %s" % room_id)
+				. is_true()
+			)
 			return true
 		_discard(arena)
 	return false

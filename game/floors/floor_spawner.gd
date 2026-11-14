@@ -318,6 +318,10 @@ func _dispatch_spawns(doc: Dictionary) -> void:
 			# same fight again.
 			if arena.floor_state.is_spawn_dead(arena.floor_index, full_id):
 				continue
+			# A wanderer is stood by `WandererRoster` alone, and only on a cleansed
+			# floor (RFC 0019 B2).
+			if not hostile and WandererRoster.is_wanderer(personas.get(spawn["persona_id"], {})):
+				continue
 			var at := _spawn_position_for(spawn, index, entry_room_id, full_id)
 			if hostile:
 				var enemy := spawn_enemy(
@@ -393,6 +397,10 @@ func apply_refresh(doc: Dictionary) -> void:
 			continue
 		var full_id := _npc_actor_id(String(persona_id))
 		if standing.has(full_id) or arena.floor_state.is_spawn_dead(arena.floor_index, full_id):
+			continue
+		# The roster registers a refreshed wanderer and stands it when its floor is
+		# cleansed (RFC 0019 B2); a refresh never stands one up here.
+		if WandererRoster.is_wanderer(personas.get(persona_id, {})):
 			continue
 		var center: Vector2 = arena.floor_state.room_centers.get(
 			String(spawn["room"]), Vector2.ZERO

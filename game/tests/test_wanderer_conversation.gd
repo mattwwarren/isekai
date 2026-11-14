@@ -75,7 +75,7 @@ func test_request_payload_carries_the_persona_id_and_its_home_floor_not_the_curr
 
 
 func test_a_non_wanderer_payload_floor_is_unchanged() -> void:
-	var fixed := auto_free(
+	var fixed: NPCSquare = auto_free(
 		TestSupport.add_npc_to_arena(
 			_arena,
 			"npc:persona:0:0",
