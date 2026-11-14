@@ -654,7 +654,7 @@ def offer_slot_reserve_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "oracle_offer_reserved_slots", 1)
 
 
-_REAL_START_STACK_PRICING = offer_service._start_stack_pricing
+_REAL_PRICE_STACKS = offer_service._price_stacks
 """The production function, captured at import.
 
 ``stack_pricing_off`` has replaced the module attribute by the time a test opts back in.
@@ -670,7 +670,11 @@ def stack_pricing_off(monkeypatch: pytest.MonkeyPatch) -> None:
     would pay for a measurement they do not assert on. A test that wants the pricing requests
     ``stack_pricing_on``. This is a test seam, not a production switch: production always prices.
     """
-    monkeypatch.setattr(offer_service, "_start_stack_pricing", lambda *_a, **_k: None)
+    monkeypatch.setattr(offer_service, "_price_stacks", _noop_price_stacks)
+
+
+async def _noop_price_stacks(*_args: object, **_kwargs: object) -> None:
+    return None
 
 
 @pytest.fixture
@@ -681,7 +685,7 @@ def stack_pricing_on(monkeypatch: pytest.MonkeyPatch) -> None:
     over it. It restores the import-time capture, not a read of the module the autouse fixture has
     already patched.
     """
-    monkeypatch.setattr(offer_service, "_start_stack_pricing", _REAL_START_STACK_PRICING)
+    monkeypatch.setattr(offer_service, "_price_stacks", _REAL_PRICE_STACKS)
 
 
 class TestAuthMiddleware(BaseHTTPMiddleware):

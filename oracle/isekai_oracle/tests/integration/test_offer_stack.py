@@ -1,7 +1,7 @@
 """A delivered offer's candidates are priced as an armed stack after the offer is ready (RFC 0016 A1).
 
-The stack sim is a post-ready detached task: the offer's own ready-time is
-unchanged, the verdict is recorded on four nullable ``invention_job`` columns,
+The stack sim is awaited inside the collection after ``mark_offer_ready``: the
+offer's own ready-time is unchanged, the verdict is recorded on four nullable ``invention_job`` columns,
 and nothing about it can refuse, retire or demote a candidate. D-LLM: no test
 reaches a model; ``check.check_stack`` is real where a row's numbers are
 asserted and replaced by a spy everywhere else.
@@ -29,7 +29,7 @@ from isekai_oracle.invention import dominance, stack
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.services import link_service, offer_service, skill_service
 from isekai_oracle.tests.helpers.effects import make_simple
 from isekai_oracle.tests.helpers.invention import StubClient, _serve, _settle, _wait_until, valid_response, verdict
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_events, logged_named
@@ -142,6 +142,26 @@ def _unpriced(job: InventionJob) -> bool:
     return (job.stack_code, job.stack_delta, job.stack_size, job.stack_unmodeled) == (None, None, None, None)
 
 
+async def _drain_during_pricing(spy: StackSpy, *, times_out: bool) -> None:
+    """Run main's ``drain_offers`` while a stack is blocked in the sim, from either end.
+
+    ``times_out`` is the lifespan's ``wait_for`` path: the cancel waits for the in-flight worker before
+    leaving the gate, so the release is scheduled after the timeout. Otherwise the drain waits, and
+    pricing is part of what it waits for.
+    """
+    if times_out:
+        asyncio.get_running_loop().call_later(0.6, spy.release.set)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(offer_service.drain_offers(), 0.3)
+        await asyncio.sleep(0)
+        return
+    drain = asyncio.create_task(offer_service.drain_offers())
+    await asyncio.sleep(0.2)
+    assert not drain.done()
+    spy.release.set()
+    await asyncio.wait_for(drain, THREAD_WAIT_S)
+
+
 class TestThePricedRow:
     @pytest.mark.parametrize(("level", "size"), [(1, 2), (6, 3)], ids=["cap-2", "cap-3"])
     @pytest.mark.asyncio
@@ -211,8 +231,9 @@ class TestOrderingAndLatency:
             (ready,) = _delivered(actor)
             assert ready.offer_id == "offer:slow"
             assert [skill.id for skill in ready.candidates] == ["skill:cand"]
-            assert offer_service._COLLECTING == {}
-            assert not offer_service._STACK_PRICING["offer:slow"].done()
+            assert not offer_service._COLLECTING["offer:slow"].done()
+            assert "offer:slow" not in offer_service._FLIGHTS
+            assert await offer_service.offer_statuses([actor]) == []
             job = await _only_job(session, actor)
             assert job.status is JobStatus.OFFERED
             assert _unpriced(job)
@@ -222,7 +243,6 @@ class TestOrderingAndLatency:
 
         assert (await _only_job(session, actor)).stack_size == 1
         assert offer_service._COLLECTING == {}
-        assert offer_service._STACK_PRICING == {}
 
     @pytest.mark.asyncio
     async def test_the_offer_is_marked_ready_before_the_stack_starts(
@@ -367,7 +387,6 @@ class TestOnlyOfferCandidatesArePriced:
         assert _unpriced(job)
         assert spy.calls == []
         assert offer_service._COLLECTING == {}
-        assert offer_service._STACK_PRICING == {}
         assert logged_events(records).isdisjoint({"offer_stack_failed", "offer_stack_priced", "offer_stack_lost"})
 
 
@@ -416,7 +435,7 @@ class TestIdempotence:
         assert "offer_stack_priced" not in logged_events(records)
 
     @pytest.mark.asyncio
-    async def test_a_repeat_request_while_stack_pricing_is_running_prices_once(
+    async def test_a_repeat_request_during_the_collection_joins_it_and_prices_once(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
@@ -426,19 +445,184 @@ class TestIdempotence:
         try:
             await _ask(session, actor, "offer:dup")
             await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-            first = offer_service._STACK_PRICING["offer:dup"]
+            first = offer_service._COLLECTING["offer:dup"]
 
             await _ask(session, actor, "offer:dup")
 
-            assert offer_service._STACK_PRICING["offer:dup"] is first
+            assert offer_service._COLLECTING["offer:dup"] is first
             assert len(spy.calls) == 1
+            assert len(_delivered(actor)) == 1
         finally:
             spy.release.set()
         await offer_service.drain_offers()
 
         assert len(spy.calls) == 1
         assert offer_service._COLLECTING == {}
-        assert offer_service._STACK_PRICING == {}
+
+
+class TestFailureIsolation:
+    @pytest.mark.asyncio
+    async def test_a_raising_check_leaves_the_row_unpriced_and_the_offer_delivered(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+
+        def boom(*_a: object, **_k: object) -> check.StackVerdict:
+            message = "the sim fell over"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(check, "check_stack", boom)
+        await _seed_offered(session, actor, "offer:boom", DODGE_THEN_STRIKE, "skill:cand")
+
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            await _ask(session, actor, "offer:boom")
+            await offer_service.drain_offers()
+
+        (ready,) = _delivered(actor)
+        assert [skill.id for skill in ready.candidates] == ["skill:cand"]
+        assert _unpriced(await _only_job(session, actor))
+        (failed,) = logged_named(records, "offer_stack_failed")
+        assert failed.__dict__["offer_id"] == "offer:boom"
+        assert failed.__dict__["actor"] == actor
+        assert "offer_stack_priced" not in logged_events(records)
+
+    @pytest.mark.asyncio
+    async def test_one_failing_candidate_does_not_cost_its_sibling_its_pricing(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        real = check.check_stack
+
+        def fails_for_one(candidate: Skill, held: Sequence[Skill], crossing: MotifCrossing) -> check.StackVerdict:
+            if candidate.id == "skill:bad":
+                message = "one candidate's sim fell over"
+                raise RuntimeError(message)
+            return real(candidate, held, crossing, n=40)
+
+        monkeypatch.setattr(check, "check_stack", fails_for_one)
+        await _seed_offered(session, actor, "offer:pair", DODGE_THEN_STRIKE, "skill:bad")
+        await _seed_offered(session, actor, "offer:pair", PARRY_THEN_STRIKE, "skill:good")
+
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            await _ask(session, actor, "offer:pair")
+            await offer_service.drain_offers()
+
+        by_skill = {job.skill_id: job for job in await _jobs(session, actor)}
+        assert _unpriced(by_skill["skill:bad"])
+        assert by_skill["skill:good"].stack_size == 1
+        assert len(logged_named(records, "offer_stack_failed")) == 1
+        assert len(logged_named(records, "offer_stack_priced")) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failed_held_skills_read_is_one_logged_failure_and_nothing_is_priced(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        spy = _spy(monkeypatch)
+
+        async def unreadable(_session: AsyncSession, _actor: str) -> list[Skill]:
+            message = "the held read fell over"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(skill_service, "skills_for", unreadable)
+        await _seed_offered(session, actor, "offer:noheld", DODGE_THEN_STRIKE, "skill:one")
+        await _seed_offered(session, actor, "offer:noheld", PARRY_THEN_STRIKE, "skill:two")
+
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            await _ask(session, actor, "offer:noheld")
+            await offer_service.drain_offers()
+
+        assert all(_unpriced(job) for job in await _jobs(session, actor))
+        assert spy.calls == []
+        (failed,) = logged_named(records, "offer_stack_failed")
+        assert failed.__dict__["offer_id"] == "offer:noheld"
+        assert len(_delivered(actor)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_malformed_crossing_is_a_logged_failure_not_a_crash(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor = actor_factory()
+        spy = _spy(monkeypatch)
+        await _seed_offered(
+            session,
+            actor,
+            "offer:malformed",
+            DODGE_THEN_STRIKE,
+            "skill:cand",
+            crossing_json={"actor": actor, "motif_id": DODGE_THEN_STRIKE},
+        )
+
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            await _ask(session, actor, "offer:malformed")
+            await offer_service.drain_offers()
+
+        assert _unpriced(await _only_job(session, actor))
+        assert spy.calls == []
+        assert len(logged_named(records, "offer_stack_failed")) == 1
+
+
+class TestTheHeldSet:
+    @pytest.mark.asyncio
+    async def test_no_candidates_stack_contains_a_sibling_candidates_skill(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        """A sibling picked in the meantime is granted, and so held, by the time the stack is read."""
+        actor = actor_factory()
+        spy = _spy(monkeypatch)
+        await grant_skill(actor, id="skill:held")
+        await grant_skill(actor, id="skill:sib-a")
+        await _seed_offered(session, actor, "offer:sibs", DODGE_THEN_STRIKE, "skill:sib-a")
+        await _seed_offered(session, actor, "offer:sibs", PARRY_THEN_STRIKE, "skill:sib-b")
+
+        await _ask(session, actor, "offer:sibs", level=11)
+        await offer_service.drain_offers()
+
+        assert len(spy.calls) == 2
+        assert spy.held_ids() == [{"skill:held"}, {"skill:held"}]
+
+    @pytest.mark.asyncio
+    async def test_the_jobs_parent_is_not_in_its_own_stack(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        grant_skill: GrantSkillFactory,
+    ) -> None:
+        actor = actor_factory()
+        spy = _spy(monkeypatch)
+        await grant_skill(actor, id="skill:held")
+        await grant_skill(actor, id="skill:parent")
+        await _seed_offered(
+            session, actor, "offer:parent", DODGE_THEN_STRIKE, "skill:cand", parent_skill_id="skill:parent"
+        )
+
+        await _ask(session, actor, "offer:parent", level=11)
+        await offer_service.drain_offers()
+
+        assert spy.held_ids() == [{"skill:held"}]
+
+
+class TestSerialization:
+    @pytest.mark.asyncio
+    async def test_two_offers_never_run_a_stack_sim_at_the_same_time(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        actor, other = actor_factory(), actor_factory()
+        spy = _spy(monkeypatch, hold_s=0.15)
+        await _seed_offered(session, actor, "offer:one", DODGE_THEN_STRIKE, "skill:one")
+        await _seed_offered(session, other, "offer:two", DODGE_THEN_STRIKE, "skill:two")
+
+        await _ask(session, actor, "offer:one")
+        await _ask(session, other, "offer:two")
+        await offer_service.drain_offers()
+
+        assert len(spy.calls) == 2
+        assert spy.peak == 1
 
 
 class TestLostToShutdown:
@@ -454,7 +638,7 @@ class TestLostToShutdown:
             with capture_logs(stack.LOGGER, logging.INFO) as records:
                 await _ask(session, actor, "offer:lost")
                 await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
-                task = offer_service._STACK_PRICING["offer:lost"]
+                task = offer_service._COLLECTING["offer:lost"]
 
                 task.cancel()
                 spy.release.set()
@@ -471,60 +655,65 @@ class TestLostToShutdown:
         assert lost.__dict__["job_ids"] == [str(job_id)]
         assert _unpriced(await _only_job(session, actor))
         assert offer_service._COLLECTING == {}
-        assert offer_service._STACK_PRICING == {}
 
-
-class TestShutdownDrainHandoff:
+    @pytest.mark.parametrize("drain_times_out", [False, True], ids=["drain-waits", "drain-times-out"])
     @pytest.mark.asyncio
-    async def test_shutdown_settles_a_collection_after_it_hands_off_stack_pricing(self) -> None:
-        """A collection that already spawned pricing cannot hold up its handoff."""
-        collection_started = asyncio.Event()
-        stack_finished = asyncio.Event()
-        never = asyncio.Event()
+    async def test_shutdown_during_inline_stack_pricing_leaves_no_task_running_and_no_write_after_disposal(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        monkeypatch: pytest.MonkeyPatch,
+        drain_times_out: bool,
+    ) -> None:
+        """Pricing is part of the collection, so ``offer_service.drain_offers`` (unchanged) covers it.
 
-        async def price() -> None:
-            await asyncio.sleep(0)
-            stack_finished.set()
+        ``disposed`` and ``events`` stand in for the lifespan's ``engine.dispose()`` right after its
+        drain; the real engine is shared by the session fixtures and is not disposed.
+        """
+        actor = actor_factory()
+        spy = _spy(monkeypatch, block=True)
+        job_id = await _seed_offered(session, actor, "offer:down", DODGE_THEN_STRIKE, "skill:cand")
+        events: list[str] = []
+        disposed = False
+        real_record = stack._record
 
-        async def collection() -> None:
-            offer_service._STACK_PRICING["offer:handoff"] = asyncio.create_task(price())
-            collection_started.set()
-            await never.wait()
+        async def record(job: InventionJob, priced: check.StackVerdict) -> bool:
+            events.append("write")
+            if disposed:
+                message = "a stack write after the engine was disposed"
+                raise AssertionError(message)
+            return await real_record(job, priced)
 
-        collection_task = asyncio.create_task(collection())
-        offer_service._COLLECTING["offer:handoff"] = collection_task
-        await collection_started.wait()
+        monkeypatch.setattr(stack, "_record", record)
+        before = asyncio.all_tasks()
 
-        await offer_service.drain_stack_pricing(shutdown=True)
+        with capture_logs(stack.LOGGER, logging.INFO) as records:
+            try:
+                await _ask(session, actor, "offer:down")
+                await _wait_until(spy.entered.is_set, THREAD_WAIT_S)
+                assert not offer_service._COLLECTING["offer:down"].done()
+                (ready,) = _delivered(actor)
+                assert [skill.id for skill in ready.candidates] == ["skill:cand"]
+                job = await _only_job(session, actor)
+                assert job.status is JobStatus.OFFERED
+                assert _unpriced(job)
 
-        assert collection_task.cancelled()
-        assert stack_finished.is_set()
+                await _drain_during_pricing(spy, times_out=drain_times_out)
+            finally:
+                spy.release.set()
+            events.append("disposed")
+            disposed = True
+            await asyncio.sleep(0.3)
+
+        row = await _only_job(session, actor)
         assert offer_service._COLLECTING == {}
-        assert offer_service._STACK_PRICING == {}
-        assert offer_service._SHUTTING_DOWN == {}
-
-    @pytest.mark.asyncio
-    async def test_shutdown_does_not_wait_for_an_unrelated_blocked_collection(self) -> None:
-        """A blocked collection is cancelled so already-registered pricing can drain."""
-        never = asyncio.Event()
-        stack_finished = asyncio.Event()
-
-        async def blocked_collection() -> None:
-            await never.wait()
-
-        async def price() -> None:
-            await asyncio.sleep(0)
-            stack_finished.set()
-
-        collection_task = asyncio.create_task(blocked_collection())
-        stack_task = asyncio.create_task(price())
-        offer_service._COLLECTING["offer:blocked"] = collection_task
-        offer_service._STACK_PRICING["offer:priced"] = stack_task
-
-        await offer_service.drain_stack_pricing(shutdown=True)
-
-        assert collection_task.cancelled()
-        assert stack_finished.is_set()
-        assert offer_service._COLLECTING == {}
-        assert offer_service._STACK_PRICING == {}
-        assert offer_service._SHUTTING_DOWN == {}
+        assert asyncio.all_tasks() - before == set()
+        assert spy.active == 0
+        if drain_times_out:
+            assert "write" not in events
+            assert (row.status, _unpriced(row)) == (JobStatus.OFFERED, True)
+            (lost,) = logged_named(records, "offer_stack_lost")
+            assert lost.__dict__["job_ids"] == [str(job_id)]
+        else:
+            assert events == ["write", "disposed"]
+            assert row.stack_size == 1

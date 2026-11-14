@@ -95,8 +95,8 @@ async def price_offer_stacks(
     """Price each of ``jobs``, an offer's delivered candidates, one after another.
 
     Each candidate is its own ``try``: a failed one is logged and leaves its
-    columns NULL, and its siblings are still priced. A cancellation (the
-    lifespan's shutdown) is logged as ``offer_stack_lost`` with the ids not yet
+    columns NULL, and its siblings are still priced. A cancellation (a
+    cancelled collection) is logged as ``offer_stack_lost`` with the ids not yet
     priced, then re-raised, so it is neither swallowed nor mistaken for a failure.
     """
     unpriced = [job.id for job in jobs]
@@ -200,8 +200,8 @@ async def _price_one(
 async def _record(job: InventionJob, priced: check.StackVerdict) -> bool:
     """Write the four columns on a fresh short session; ``False`` when the row was already priced.
 
-    The ``stack_code IS NULL`` guard is the correctness backstop under the
-    per-offer task registry: a row priced by a competing task is never overwritten.
+    The ``stack_code IS NULL`` guard is the correctness backstop for a repeat
+    request that finds a row already priced: it is never overwritten.
     """
     async with db_session.async_session_maker() as session:
         result = await session.execute(
