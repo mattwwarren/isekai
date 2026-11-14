@@ -51,7 +51,15 @@ func test_spawn_counts_are_honoured_per_entry() -> void:
 		_arena.build_floor(doc)
 		await get_tree().process_frame
 		var expected := 0
+		var wanderers: Dictionary = {}
+		for persona: Dictionary in doc["personas"]:
+			if WandererRoster.is_wanderer(persona):
+				wanderers[persona["id"]] = true
 		for spawn: Dictionary in doc["spawns"]:
+			# A wanderer is stood by `WandererRoster`, and only on a floor the party
+			# has cleansed (RFC 0019 B2, D-WANDER); this floor is freshly built.
+			if wanderers.has(spawn["persona_id"]):
+				continue
 			expected += int(spawn["count"])
 		# The boss is not a `spawns` entry and carries no `count`: it is
 		# dispatched exactly once, and only a boss floor has one (D-CADENCE).
