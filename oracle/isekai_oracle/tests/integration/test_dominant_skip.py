@@ -1,10 +1,10 @@
 """A motif whose latest verdicts were all ``balance_dominant`` refusals is not asked about again (#862).
 
 The history is the ``invention_job`` table, so these tests seed verdict rows and read what the
-policy suppresses; the two producers (a link crossing at bank time, RFC 0017 A1, and a level-up
-offer) are then checked against the same seeded history. A suppressed crossing banks nothing and
-writes one ``crossing_suppressed_dominant`` audit row (#931's trace). No test here calls a model
-(D-LLM).
+policy suppresses; the level-up offer, the one producer that consults it, is then checked against
+the same seeded history. The key is ``(motif, tier)``, the tier read off each job's
+``crossing_json`` (#931). A crossing on a suppressed motif is banked like any other since RFC 0017
+A4: nothing the tracker latched is lost. No test here calls a model (D-LLM).
 """
 
 from __future__ import annotations
@@ -14,20 +14,24 @@ from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.balance.check import ACCEPTED, DOMINANT, HARMFUL
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.core.config import settings
 from isekai_oracle.invention import dominance
+from isekai_oracle.invention.service import MIN_BALANCE_TIER
+from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.verb_proficiency import VerbProficiency
 from isekai_oracle.services import invention_gate, link_service, offer_service
+from isekai_oracle.services.crossing_bank_service import BankedMotif
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention import make_crossing
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
-from isekai_oracle.tests.integration.support.crossing_bank import bank_rows, suppression_rows
-from isekai_oracle.tests.integration.support.invention import track_motif
+from isekai_oracle.tests.integration.support.crossing_bank import bank_rows, seed_bank_row
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 
 pytestmark = pytest.mark.asyncio
@@ -37,6 +41,8 @@ SNEAK_OBSERVE = "sneak_observe"
 RHYTHM = "mined:high_hp_rhythm"
 DODGE_THEN_STRIKE = "dodge_then_strike"
 DODGE_BURST = "dodge_burst"
+SUPPRESSED = "crossing_suppressed_dominant"
+"""A1's retired audit row type (#931): no new row of it is written since RFC 0017 A4."""
 NOW = datetime.now(UTC)
 """Real time at import: the producers read the clock themselves, so the seeded ages must be relative to it."""
 
@@ -55,10 +61,14 @@ async def _verdict(
     code: str | None,
     *,
     status: JobStatus = JobStatus.REJECTED,
-    age_s: float = 60.0,
-    **fields: str,
+    **fields: object,
 ) -> None:
-    """One committed job row with a verdict; ``fields`` name its actor (default a seed player), parent or teacher."""
+    """One committed job row with a verdict. ``fields`` set ``age_s`` (default 60), ``tier`` (default the lowest;
+    ``None`` writes a crossing with no tier key, as a row from before the key) and the row's actor (default a
+    seed player), parent or teacher."""
+    age_s = fields.pop("age_s", 60.0)
+    assert isinstance(age_s, int | float)
+    tier = fields.pop("tier", MIN_BALANCE_TIER)
     session.add(
         InventionJob(
             **{"actor": "player:seed", **fields},
@@ -66,15 +76,18 @@ async def _verdict(
             status=status,
             balance_code=code,
             created_at=NOW - timedelta(seconds=age_s),
+            crossing_json={} if tier is None else {"difficulty_tier": tier},
         )
     )
     await session.commit()
 
 
-async def _refusals(session: AsyncSession, motif_id: str, count: int, *, first_age_s: float = 60.0) -> None:
-    """``count`` dominant refusals, oldest first, the newest ``first_age_s`` old."""
+async def _refusals(
+    session: AsyncSession, motif_id: str, count: int, *, first_age_s: float = 60.0, tier: int = MIN_BALANCE_TIER
+) -> None:
+    """``count`` dominant refusals at ``tier``, oldest first, the newest ``first_age_s`` old."""
     for index in range(count):
-        await _verdict(session, motif_id, DOMINANT, age_s=first_age_s + (count - 1 - index) * 30)
+        await _verdict(session, motif_id, DOMINANT, age_s=first_age_s + (count - 1 - index) * 30, tier=tier)
 
 
 async def _no_read(*_args: object, **_kwargs: object) -> object:
@@ -82,8 +95,13 @@ async def _no_read(*_args: object, **_kwargs: object) -> object:
     raise AssertionError(msg)
 
 
-async def _suppressed(session: AsyncSession, *motif_ids: str) -> set[str]:
-    return await dominance.suppressed_motifs(session, motif_ids, now=NOW)
+async def _suppressed(
+    session: AsyncSession, *motif_ids: str, tier: int = MIN_BALANCE_TIER, now: datetime = NOW
+) -> set[str]:
+    """The motifs suppressed at ``tier``, through ``suppressed_keys``."""
+    keys = await dominance.suppressed_keys(session, {(motif_id, tier) for motif_id in motif_ids}, now=now)
+    assert all(key_tier == tier for _, key_tier in keys)
+    return {motif_id for motif_id, _ in keys}
 
 
 class TestWhichMotifsAreSuppressed:
@@ -127,8 +145,8 @@ class TestWhichMotifsAreSuppressed:
         await _refusals(session, STREAK, 3, first_age_s=21700)
 
         before_lapse = NOW - timedelta(seconds=200)
-        assert await dominance.suppressed_motifs(session, [STREAK], now=before_lapse) == {STREAK}
-        assert await dominance.suppressed_motifs(session, [STREAK], now=NOW) == set()
+        assert await _suppressed(session, STREAK, now=before_lapse) == {STREAK}
+        assert await _suppressed(session, STREAK) == set()
 
     async def test_a_probe_that_is_dominant_restarts_the_cooldown(self, session: AsyncSession) -> None:
         await _refusals(session, STREAK, 3, first_age_s=21601)
@@ -186,6 +204,32 @@ class TestWhichMotifsAreSuppressed:
 
         assert await _suppressed(session) == set()
 
+    async def test_refusals_at_one_tier_do_not_suppress_another(self, session: AsyncSession) -> None:
+        """#931: three dominant verdicts at tier 1 leave the motif open at tier 3, and the reverse."""
+        await _refusals(session, STREAK, 3, tier=1)
+        await _refusals(session, RHYTHM, 3, tier=3)
+
+        assert await _suppressed(session, STREAK, tier=1) == {STREAK}
+        assert await _suppressed(session, STREAK, tier=3) == set()
+        assert await _suppressed(session, RHYTHM, tier=3) == {RHYTHM}
+        assert await _suppressed(session, RHYTHM, tier=1) == set()
+
+    async def test_a_run_is_counted_per_tier(self, session: AsyncSession) -> None:
+        """A tier-3 refusal between tier-1 ones neither breaks nor joins the tier-1 run."""
+        await _verdict(session, STREAK, DOMINANT, age_s=300, tier=1)
+        await _verdict(session, STREAK, ACCEPTED, age_s=200, tier=3)
+        await _verdict(session, STREAK, DOMINANT, age_s=100, tier=1)
+        await _verdict(session, STREAK, DOMINANT, age_s=60, tier=1)
+
+        assert await _suppressed(session, STREAK, tier=1) == {STREAK}
+
+    async def test_a_row_with_no_tier_reads_as_the_lowest_tier(self, session: AsyncSession) -> None:
+        for index in range(3):
+            await _verdict(session, STREAK, DOMINANT, age_s=60 + index, tier=None)
+
+        assert await _suppressed(session, STREAK, tier=MIN_BALANCE_TIER) == {STREAK}
+        assert await _suppressed(session, STREAK, tier=MIN_BALANCE_TIER + 1) == set()
+
     async def test_a_gate_on_record_does_not_refuse_so_nothing_is_suppressed(
         self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -197,23 +241,27 @@ class TestWhichMotifsAreSuppressed:
 
 
 class TestTheCrossingProducer:
-    async def test_a_crossing_on_a_suppressed_motif_banks_nothing_and_says_so(self, session: AsyncSession) -> None:
+    """#931 (RFC 0017 A4): the crossing producer no longer consults the policy; a suppressed crossing banks."""
+
+    async def test_a_crossing_on_a_suppressed_motif_banks_and_writes_no_audit_row(self, session: AsyncSession) -> None:
         await _refusals(session, STREAK, 3, first_age_s=1)
-        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK)
-        passing = make_crossing(actor="player:fourth", motif_id=RHYTHM)
+        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK, event_ids=("e-suppressed",))
+        passing = make_crossing(actor="player:fourth", motif_id=RHYTHM, event_ids=("e-passing",))
+        events = [
+            make_event(id=crossing.event_ids[-1], actor="player:fourth", ctx=make_ctx(floor=1))
+            for crossing in (suppressed, passing)
+        ]
 
         with capture_logs(dominance.LOGGER, logging.INFO) as records:
-            to_bank, skipped = await link_service._partition_held_crossings(session, [suppressed, passing])
+            outcome = await link_service._bank_crossings(session, [suppressed, passing], events)
 
-        assert [c.motif_id for c in to_bank] == [RHYTHM]
-        assert [c.motif_id for c in skipped] == [STREAK]
-        skip = next(r for r in records if r.getMessage() == dominance.MOTIF_SKIPPED_DOMINANT)
-        assert (logged_text(skip, "source"), logged_text(skip, "motif_id")) == (
-            invention_gate.SOURCE_CROSSING,
-            STREAK,
-        )
+        assert (outcome.skipped, outcome.test_floor, outcome.banked) == (0, 0, 2)
+        assert sorted(row.motif_id for row in await bank_rows(session, "player:fourth")) == sorted([RHYTHM, STREAK])
+        assert logged_named(records, dominance.MOTIF_SKIPPED_DOMINANT) == []
+        rows = (await session.execute(select(ActivityLog).where(col(ActivityLog.resource_type) == SUPPRESSED))).all()
+        assert rows == []
 
-    async def test_a_held_motif_is_logged_as_held_never_as_suppressed(
+    async def test_a_held_motif_is_still_skipped_as_held(
         self, session: AsyncSession, grant_skill: GrantSkillFactory
     ) -> None:
         await grant_skill("player:holder", motif_id=STREAK)
@@ -231,85 +279,18 @@ class TestTheCrossingProducer:
         assert len(logged_named(link_records, link_service.LINK_CROSSING_SKIPPED_HELD)) == 1
         assert logged_named(dominance_records, dominance.MOTIF_SKIPPED_DOMINANT) == []
 
-    async def test_a_held_crossing_costs_no_suppression_read(
-        self, session: AsyncSession, grant_skill: GrantSkillFactory, monkeypatch: pytest.MonkeyPatch
+    async def test_the_partition_makes_no_dominance_read(
+        self, session: AsyncSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        await grant_skill("player:holder", motif_id=STREAK)
-        real = dominance.suppressed_motifs
-        asked: list[set[str]] = []
-
-        async def spy(db: AsyncSession, motif_ids: Collection[str], *, now: datetime | None = None) -> set[str]:
-            asked.append(set(motif_ids))
-            return await real(db, motif_ids, now=now)
-
-        monkeypatch.setattr(dominance, "suppressed_motifs", spy)
-
-        await link_service._partition_held_crossings(session, [make_crossing(actor="player:holder", motif_id=STREAK)])
-
-        assert asked == [set()]
-
-    async def test_a_suppressed_crossing_writes_one_audit_row(self, session: AsyncSession) -> None:
         await _refusals(session, STREAK, 3, first_age_s=1)
-        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK, score=9.5, difficulty_tier=2)
+        monkeypatch.setattr(dominance, "suppressed_keys", _no_read)
 
-        await link_service._partition_held_crossings(session, [suppressed])
-
-        [row] = await suppression_rows(session, "player:fourth")
-        assert row.resource_type == dominance.CROSSING_SUPPRESSED_RESOURCE_TYPE
-        assert row.details == {
-            "actor": "player:fourth",
-            "motif_id": STREAK,
-            "score": 9.5,
-            "difficulty_tier": 2,
-            "reason": "dominant_motif",
-            "run_length": 3,
-            "cooldown_s": 21600.0,
-        }
-
-    async def test_a_held_or_a_passing_crossing_writes_no_audit_row(
-        self, session: AsyncSession, grant_skill: GrantSkillFactory
-    ) -> None:
-        await grant_skill("player:holder", motif_id=STREAK)
-        await _refusals(session, STREAK, 3, first_age_s=1)
-
-        await link_service._partition_held_crossings(
-            session,
-            [
-                make_crossing(actor="player:holder", motif_id=STREAK),
-                make_crossing(actor="player:passer", motif_id=RHYTHM),
-            ],
+        to_bank, skipped = await link_service._partition_held_crossings(
+            session, [make_crossing(actor="player:fourth", motif_id=STREAK)]
         )
 
-        assert await suppression_rows(session, "player:holder") == []
-        assert await suppression_rows(session, "player:passer") == []
-
-    async def test_at_bank_time_the_suppressed_crossing_banks_nothing_and_the_passing_one_banks(
-        self, session: AsyncSession
-    ) -> None:
-        await _refusals(session, STREAK, 3, first_age_s=1)
-        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK, event_ids=("e-suppressed",))
-        passing = make_crossing(actor="player:fourth", motif_id=RHYTHM, event_ids=("e-passing",))
-        events = [
-            make_event(id=crossing.event_ids[-1], actor="player:fourth", ctx=make_ctx(floor=1))
-            for crossing in (suppressed, passing)
-        ]
-
-        outcome = await link_service._bank_crossings(session, [suppressed, passing], events)
-
-        assert (outcome.skipped, outcome.test_floor, outcome.banked) == (1, 0, 1)
-        assert [row.motif_id for row in await bank_rows(session, "player:fourth")] == [RHYTHM]
-        assert len(await suppression_rows(session, "player:fourth")) == 1
-
-    async def test_a_suppressed_crossing_on_a_test_floor_writes_no_audit_row(self, session: AsyncSession) -> None:
-        await _refusals(session, STREAK, 3, first_age_s=1)
-        suppressed = make_crossing(actor="player:fourth", motif_id=STREAK, event_ids=("e-floor-five",))
-        events = [make_event(id="e-floor-five", actor="player:fourth", ctx=make_ctx(floor=5))]
-
-        outcome = await link_service._bank_crossings(session, [suppressed], events)
-
-        assert (outcome.skipped, outcome.test_floor, outcome.banked) == (0, 1, 0)
-        assert await suppression_rows(session, "player:fourth") == []
-        assert await bank_rows(session, "player:fourth") == []
+        assert [c.motif_id for c in to_bank] == [STREAK]
+        assert skipped == []
 
 
 class TestTheOfferProducer:
@@ -317,9 +298,9 @@ class TestTheOfferProducer:
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
-        await track_motif(session, actor, DODGE_THEN_STRIKE, 30.0)
-        await track_motif(session, actor, SNEAK_OBSERVE, 5.0)
-        assert [m for m, _ in await offer_service._select_candidates(session, actor)] == [
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=30.0)
+        await seed_bank_row(session, actor, SNEAK_OBSERVE, score=5.0)
+        assert [row.motif_id for row in await offer_service._select_candidates(session, actor)] == [
             DODGE_THEN_STRIKE,
             SNEAK_OBSERVE,
         ]
@@ -328,46 +309,64 @@ class TestTheOfferProducer:
         with capture_logs(dominance.LOGGER, logging.INFO) as records:
             picked = await offer_service._select_candidates(session, actor)
 
-        assert [motif_id for motif_id, _ in picked] == [SNEAK_OBSERVE]
+        assert [row.motif_id for row in picked] == [SNEAK_OBSERVE]
         skips = logged_named(records, dominance.MOTIF_SKIPPED_DOMINANT)
         assert [(logged_text(r, "source"), logged_text(r, "motif_id")) for r in skips] == [
             (invention_gate.SOURCE_OFFER, DODGE_THEN_STRIKE)
         ]
+
+    async def test_a_motif_is_skipped_by_its_banked_tier(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        """#931: refusals at tier 1 do not cost a motif banked at tier 3 its slot; refusals at tier 3 do."""
+        actor = actor_factory()
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=30.0, difficulty_tier=3)
+        await seed_bank_row(session, actor, SNEAK_OBSERVE, score=5.0)
+        await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=1, tier=1)
+
+        assert [row.motif_id for row in await offer_service._select_candidates(session, actor)] == [
+            DODGE_THEN_STRIKE,
+            SNEAK_OBSERVE,
+        ]
+
+        await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=1, tier=3)
+
+        assert [row.motif_id for row in await offer_service._select_candidates(session, actor)] == [SNEAK_OBSERVE]
 
     async def test_a_held_suppressed_motif_is_not_logged_as_skipped(
         self, session: AsyncSession, actor_factory: Callable[[], str], grant_skill: GrantSkillFactory
     ) -> None:
         actor = actor_factory()
         await grant_skill(actor, motif_id=DODGE_THEN_STRIKE)
-        await track_motif(session, actor, DODGE_THEN_STRIKE, 30.0)
-        await track_motif(session, actor, SNEAK_OBSERVE, 5.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=30.0)
+        await seed_bank_row(session, actor, SNEAK_OBSERVE, score=5.0)
         await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=1)
 
         with capture_logs(dominance.LOGGER, logging.INFO) as records:
             picked = await offer_service._select_candidates(session, actor)
 
-        assert [motif_id for motif_id, _ in picked] == [SNEAK_OBSERVE]
+        assert [row.motif_id for row in picked] == [SNEAK_OBSERVE]
         assert logged_named(records, dominance.MOTIF_SKIPPED_DOMINANT) == []
 
     async def test_a_motif_past_its_cooldown_is_offered_again_as_the_probe(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         actor = actor_factory()
-        await track_motif(session, actor, DODGE_THEN_STRIKE, 30.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=30.0)
         await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=21700)
         before_lapse = NOW - timedelta(seconds=200)
-        assert await dominance.suppressed_motifs(session, [DODGE_THEN_STRIKE], now=before_lapse) == {DODGE_THEN_STRIKE}
+        assert await _suppressed(session, DODGE_THEN_STRIKE, now=before_lapse) == {DODGE_THEN_STRIKE}
 
         picked = await offer_service._select_candidates(session, actor)
 
-        assert [motif_id for motif_id, _ in picked] == [DODGE_THEN_STRIKE]
+        assert [row.motif_id for row in picked] == [DODGE_THEN_STRIKE]
 
     async def test_an_offer_whose_only_motif_is_suppressed_has_no_candidates(
         self, session: AsyncSession, actor_factory: Callable[[], str]
     ) -> None:
         """No candidate means the offer answers exhausted at once, and the game falls back to canned upgrades."""
         actor = actor_factory()
-        await track_motif(session, actor, DODGE_THEN_STRIKE, 30.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=30.0)
         await _refusals(session, DODGE_THEN_STRIKE, 3, first_age_s=1)
 
         assert await offer_service._select_candidates(session, actor) == []
@@ -378,7 +377,9 @@ class TestTheOfferProducer:
         actor = actor_factory()
         session.add(VerbProficiency(actor=actor, verb=Verb.DODGE, use_count=12.0))
         await session.commit()
-        assert await offer_service._select_candidates(session, actor) == [(DODGE_BURST, 0.0)]
+        assert await offer_service._select_candidates(session, actor) == [
+            BankedMotif(motif_id=DODGE_BURST, score=0.0, difficulty_tier=MIN_BALANCE_TIER, event_ids=())
+        ]
         await _refusals(session, DODGE_BURST, 3, first_age_s=1)
 
         with capture_logs(dominance.LOGGER, logging.INFO) as records:
@@ -390,20 +391,22 @@ class TestTheOfferProducer:
             (invention_gate.SOURCE_OFFER, DODGE_BURST)
         ]
 
-    async def test_a_tracker_pick_costs_no_fallback_read(
+    async def test_a_bank_pick_costs_no_fallback_read(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         actor = actor_factory()
-        await track_motif(session, actor, SNEAK_OBSERVE, 5.0)
-        real = dominance.suppressed_motifs
-        asked: list[set[str]] = []
+        await seed_bank_row(session, actor, SNEAK_OBSERVE, score=5.0, difficulty_tier=2)
+        real = dominance.suppressed_keys
+        asked: list[set[tuple[str, int]]] = []
 
-        async def spy(db: AsyncSession, motif_ids: Collection[str], *, now: datetime | None = None) -> set[str]:
-            asked.append(set(motif_ids))
-            return await real(db, motif_ids, now=now)
+        async def spy(
+            db: AsyncSession, keys: Collection[tuple[str, int]], *, now: datetime | None = None
+        ) -> set[tuple[str, int]]:
+            asked.append(set(keys))
+            return await real(db, keys, now=now)
 
-        monkeypatch.setattr(dominance, "suppressed_motifs", spy)
+        monkeypatch.setattr(dominance, "suppressed_keys", spy)
 
         await offer_service._select_candidates(session, actor)
 
-        assert asked == [{SNEAK_OBSERVE}]
+        assert asked == [{(SNEAK_OBSERVE, 2)}]
