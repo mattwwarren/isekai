@@ -43,6 +43,7 @@ const SCAR_FLOOR_HP := 20.0
 const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 const BODY_SLOTS_KEY := "body_slots"
+const ARMED_HANDS_KEY := "armed_hands"
 const LEVEL_UPS_PENDING_KEY := "level_ups_pending"
 
 var run_seed := 0
@@ -105,12 +106,23 @@ var account_screens: Dictionary = {}
 ## replicated here; a peer reads only its own body's key (D-BODY). Absent means
 ## one held, locked. The rules are `RunSlots`'.
 var body_slots: Dictionary = {}
+## Each body's armed skills (RFC 0016 B1, proposal D-ARMED): `actor_id -> Array`
+## of skill ids in armed order. Written only on the authority, replicated here
+## (D-JOIN); a peer's own firing never reads it, since only the authority fires.
+## Absent means the body fires every held skill. The rules are `ArmedHand`'s.
+var armed_hands: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
 ## dropping the only state that arms its starting-skill prompt. Keyed by peer id;
 ## dropped when that peer goes (`_forget_pending_snapshot_for`).
 var _pending_player_snapshots: Dictionary = {}
+
+
+## Connected before `RunLevelUp`'s own handler (this node comes first in
+## `arena.tscn`), so a grant is armed before a level-up's completion sync runs.
+func _ready() -> void:
+	SkillLedger.skill_granted.connect(_on_skill_granted)
 
 
 ## `with_origin` arms the First Loan for the authority's local body. `allow_joiners`
@@ -155,6 +167,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	bottom_answers = {}
 	account_screens = {}
 	body_slots = {}
+	armed_hands = {}
 	_pending_player_snapshots = {}
 	changed.emit()
 
@@ -391,6 +404,50 @@ func _forget_origin_for(player: PlayerActor) -> void:
 	origin_pending_players.erase(player.actor_id)
 
 
+## Arms a new grant while the body's hand is under the cap (RFC 0016 B1). The
+## signal fires only on the peer that called `apply_grant`, but a loopback
+## process also hands it to a client arena, so the authority guard is
+## load-bearing. Not gated on `active`, as `RunLevelUp`'s hook is not.
+func _on_skill_granted(actor_id: String, skill: Dictionary) -> void:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority():
+		return
+	var held := SkillLedger.skills_for(actor_id)
+	if ArmedHand.arm_on_grant(armed_hands, actor_id, held, str(skill["id"]), level):
+		# Deferred: this runs inside `apply_grant`, before its caller (a loan, a
+		# level-up) has finished, and a sync now would carry that half-done state.
+		call_deferred("_sync_armed_hand_to", actor_id)
+
+
+## Resolved by id at call time, so a body freed in between is simply skipped.
+func _sync_armed_hand_to(actor_id: String) -> void:
+	var arena := _arena()
+	if arena == null:
+		return
+	arena._sync_run_state_to(arena.actor_for_id(actor_id) as PlayerActor)
+
+
+## Forms `player`'s hand from what it already holds (R3); only
+## `FloorSpawner.spawn_player` calls it. Returns whether a hand was formed.
+func _seed_armed_for(player: PlayerActor) -> bool:
+	var arena := _arena()
+	if arena == null or not arena.is_multiplayer_authority() or player == null:
+		return false
+	var held := SkillLedger.skills_for(player.actor_id)
+	return ArmedHand.seed_carried(armed_hands, player.actor_id, held, level)
+
+
+## A death keeps only some skills; the hand keeps those, in their old order.
+func _prune_armed_for(actor_id: String) -> void:
+	ArmedHand.prune(armed_hands, actor_id, SkillLedger.skills_for(actor_id))
+
+
+func _forget_armed_for(player: PlayerActor) -> void:
+	if player == null:
+		return
+	ArmedHand.forget(armed_hands, player.actor_id)
+
+
 ## Takes the First Loan for one body: one leaning, applied as the first level of
 ## an ordinary run upgrade, and one borrowed rite granted through
 ## `SkillLedger.apply_grant` so the authored skill passes the same validation as
@@ -565,6 +622,7 @@ func snapshot() -> Dictionary:
 		"bottom_answers": bottom_answers.duplicate(true),
 		"account_screens": account_screens.duplicate(true),
 		BODY_SLOTS_KEY: body_slots.duplicate(true),
+		ARMED_HANDS_KEY: armed_hands.duplicate(true),
 		"active": active,
 	}
 
@@ -598,6 +656,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	bottom_answers = _adopt_dictionary(state, "bottom_answers", bottom_answers)
 	account_screens = _adopt_dictionary(state, "account_screens", account_screens)
 	body_slots = _adopt_dictionary(state, BODY_SLOTS_KEY, body_slots)
+	armed_hands = _adopt_dictionary(state, ARMED_HANDS_KEY, armed_hands)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()

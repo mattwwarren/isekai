@@ -417,6 +417,10 @@ func test_a_remote_let_go_is_reborn_in_place_while_the_host_stands() -> void:
 	host_actor.hp = host_actor.hp_max * 0.5
 	var host_before := _host_run_state(host_actor)
 	var run_before := _net.server_arena.run_state.snapshot()
+	# The let-go prunes the dead body's hand (RFC 0016 B1), so the hands are
+	# asserted per body below rather than in the whole-run comparison.
+	var hands_before: Dictionary = run_before[RunState.ARMED_HANDS_KEY]
+	run_before.erase(RunState.ARMED_HANDS_KEY)
 	var floor_before := _net.server_arena.floor_index
 	var floor_doc_before := _net.server_arena.floor_state.floor_doc.duplicate(true)
 	var checkpoint_before := _net.server_arena.floor_state.last_checkpoint_key
@@ -448,11 +452,16 @@ func test_a_remote_let_go_is_reborn_in_place_while_the_host_stands() -> void:
 	# The surviving peer's run and floor are exactly as the other body's death
 	# found them: the shared run (the dead body's own downing came and went), the
 	# floor document and its checkpoint, and every piece of the host body's own.
+	var run_after := _net.server_arena.run_state.snapshot()
+	var hands_after: Dictionary = run_after[RunState.ARMED_HANDS_KEY]
+	run_after.erase(RunState.ARMED_HANDS_KEY)
 	(
-		assert_dict(_net.server_arena.run_state.snapshot())
+		assert_dict(run_after)
 		. override_failure_message("the other body's rebirth changed the party's run")
 		. is_equal(run_before)
 	)
+	assert_array(hands_after[server_actor.actor_id]).is_equal(["skill:kept"])
+	assert_array(hands_after[host_actor.actor_id]).is_equal(hands_before[host_actor.actor_id])
 	assert_dict(_net.server_arena.floor_state.floor_doc).is_equal(floor_doc_before)
 	assert_str(_net.server_arena.floor_state.last_checkpoint_key).is_equal(checkpoint_before)
 	(

@@ -258,8 +258,9 @@ var last_rest_at_ms := 0
 ## above, which is verb-keyed and scoped to the four social verbs. This pair is
 ## skill-keyed and answers a different question: not "was the pool too empty
 ## for this verb" but "was it too empty for this verb *plus* this specific
-## skill's own cost", which refuses only that skill's fire and lets the verb
-## resolve unchanged.
+## skill's own cost, on top of the skills already paid before it". It refuses
+## that skill's fire and every later skill's (RFC 0016 B1's running tally) and
+## lets the verb resolve unchanged, so the id names the first unpayable skill.
 var skill_fire_seq := 0
 var recent_skill_fires := PackedStringArray()
 var last_skill_mana_gate_fail_at_ms := 0
