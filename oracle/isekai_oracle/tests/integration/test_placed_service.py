@@ -436,7 +436,7 @@ class TestLockShape:
 
         async def read_then_die(own: AsyncSession, who: str) -> BodyState:
             state = await real_current_body(own, who)
-            async with AsyncSession(engine) as death:
+            async with async_sessionmaker(engine)() as death:
                 await body_service.end_current_body(death, who)
                 await death.commit()
             return state
