@@ -81,4 +81,11 @@ export interface DecayDistribution {
 export interface SkillGrant {
   actor: string
   skill: Skill
+  /**
+   * The ids the oracle retired (deleted) with this grant: both parents of a
+   * fuse, the replaced parent of a passive or upgrade evolve, `[]` for a legacy
+   * pick that kept its parent. Absent from an older oracle, whose viewers infer
+   * the retirement from the lineage instead.
+   */
+  retires?: string[]
 }

@@ -419,6 +419,91 @@ describe('a fused evolution event', () => {
   })
 })
 
+describe('an evolution event that carries retires', () => {
+  // The fixture parent `undertow` (lineage [tide-step, riptide]) is made dormant
+  // so the retire has a dormant entry to drop.
+  const parent = createActorSkills().skills.find((s) => s.id === 'skill:undertow')
+  if (!parent) {
+    throw new Error('fixture lacks undertow')
+  }
+  const child = createChildOf([parent], { id: 'skill:evolved', proficiency: 40 })
+
+  function seededWithDormantParent(): TreeState {
+    const document = createActorSkills()
+    return seeded({ ...document, dormant: [...document.dormant, parent.id] })
+  }
+
+  function evolutionOf(retires?: string[]) {
+    const payload = { actor: 'player:fixture', skill: child }
+    return {
+      type: 'evolution',
+      payload: retires === undefined ? payload : { ...payload, retires },
+    } as const
+  }
+
+  it('retires the named parent and keeps the child under it', () => {
+    const tree = treeReducer(seededWithDormantParent(), evolutionOf([parent.id]))
+
+    expect(tree.skills[parent.id]).toBeUndefined()
+    expect(tree.dormant).not.toContain(parent.id)
+    expect(tree.skills['skill:evolved']).toBeDefined()
+    expect(tree.lineage[parent.id]).toEqual(['skill:evolved'])
+  })
+
+  it('matches the state a reseed of the same ledger gives', () => {
+    const before = createActorSkills()
+    const live = treeReducer(seededWithDormantParent(), evolutionOf([parent.id]))
+    const reseeded = seeded({
+      skills: [...before.skills.filter((skill) => skill.id !== parent.id), child],
+      lineage: { 'skill:tide-step': ['skill:warden-s-ear'], [parent.id]: ['skill:evolved'] },
+      dormant: before.dormant.filter((id) => id !== parent.id),
+    })
+
+    expect(live.skills).toEqual(reseeded.skills)
+    expect(live.lineage).toEqual(reseeded.lineage)
+    expect(live.dormant).toEqual(reseeded.dormant)
+    expect(rootIds(live)).toEqual(rootIds(reseeded))
+  })
+
+  it('keeps the parent when retires is empty, the legacy pick', () => {
+    const tree = treeReducer(seededWithDormantParent(), evolutionOf([]))
+
+    expect(tree.skills[parent.id]).toBeDefined()
+    expect(tree.dormant).toContain(parent.id)
+    expect(tree.lineage[parent.id]).toEqual(['skill:evolved'])
+  })
+
+  it('behaves as an older oracle does when retires is absent', () => {
+    const tree = treeReducer(seededWithDormantParent(), evolutionOf())
+
+    expect(tree.skills[parent.id]).toBeDefined()
+    expect(tree.lineage[parent.id]).toEqual(['skill:evolved'])
+  })
+
+  it('ignores a retires id the store does not hold', () => {
+    const base = seededWithDormantParent()
+
+    const tree = treeReducer(base, evolutionOf(['skill:never-held']))
+
+    expect(tree.skills[parent.id]).toBeDefined()
+    expect(tree.dormant).toEqual(base.dormant)
+    expect(Object.keys(tree.skills).sort()).toEqual(
+      [...Object.keys(base.skills), 'skill:evolved'].sort()
+    )
+    expect(tree.lineage[parent.id]).toEqual(['skill:evolved'])
+  })
+
+  it('is idempotent when the event is resent', () => {
+    const once = treeReducer(seededWithDormantParent(), evolutionOf([parent.id]))
+
+    const twice = treeReducer(once, evolutionOf([parent.id]))
+
+    expect(twice.skills).toEqual(once.skills)
+    expect(twice.lineage).toEqual(once.lineage)
+    expect(twice.feed).toEqual(once.feed)
+  })
+})
+
 describe('parentIdsOf', () => {
   const [basic, , lineaged] = createActorSkills().skills as [Skill, Skill, Skill]
   const skills = { [basic.id]: basic, [lineaged.id]: lineaged }

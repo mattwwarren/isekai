@@ -63,7 +63,7 @@ export function treeReducer(state: TreeState, event: TreeEvent): TreeState {
     case 'grant':
       return addSkill(state, event.payload.skill, 'grant')
     case 'evolution':
-      return addSkill(state, event.payload.skill, 'evolution')
+      return addSkill(state, event.payload.skill, 'evolution', event.payload.retires)
     case 'decay':
       return applyDecay(state, event.payload)
   }
@@ -82,14 +82,23 @@ function seed(document: ActorSkills): TreeState {
   }
 }
 
-function addSkill(state: TreeState, skill: Skill, kind: FeedEntry['kind']): TreeState {
+function addSkill(
+  state: TreeState,
+  skill: Skill,
+  kind: FeedEntry['kind'],
+  retires?: string[]
+): TreeState {
   // A resend is the ordinary case, not an error: the oracle re-dispatches a
   // grant no ack has covered, so the same skill can arrive twice. Replacing
   // the entry rather than appending keeps that idempotent by id.
   const parents = parentIdsOf(skill, state.skills)
-  // A fuse retires both parents in the ledger (RFC 0015 B6), so the view drops
-  // them too: the result must match what a reseed of the same ledger gives.
-  const retired = parents.length === 2 ? parents : []
+  // The oracle sends the ids it retired with the grant (`retires`: both parents
+  // of a fuse, the replaced parent of an evolve, `[]` for a legacy pick that
+  // kept its parent), so the view drops exactly those: the result must match
+  // what a reseed of the same ledger gives. An older oracle sends no `retires`;
+  // then a fuse is inferred from the lineage (RFC 0015 B6) and retires both
+  // parents. An id the store does not hold is ignored.
+  const retired = retires ?? (parents.length === 2 ? parents : [])
   const known = state.skills[skill.id] !== undefined
 
   let lineage = withoutIds(state.lineage, retired)
@@ -118,8 +127,11 @@ function addSkill(state: TreeState, skill: Skill, kind: FeedEntry['kind']): Tree
 /**
  * The immediate parents a skill was granted under, elder first.
  *
- * The stream carries no parent ids (the `evolution` payload is `{actor, skill}`),
- * so this reads the `lineage` tail against the skills already held:
+ * This oracle sends `retires` with an `evolution` payload, which names what to
+ * drop; the parents themselves are still not on the stream, and an older oracle
+ * sends no `retires` at all. So this reads the `lineage` tail against the
+ * skills already held, and its fuse reading is the fallback for that older
+ * oracle:
  *
  * - An evolve: the last id is held and its own lineage is the child's minus that
  *   last id. One parent.
@@ -127,8 +139,8 @@ function addSkill(state: TreeState, skill: Skill, kind: FeedEntry['kind']): Tree
  *   is the child's minus its last id. Two parents, elder first.
  * - Otherwise the last id alone, as before.
  *
- * The evolve reading is checked first, so a legitimate evolve can never be read
- * as a fuse and retire nodes it should keep.
+ * The evolve reading is checked first, so in the fallback (no `retires`) a
+ * legitimate evolve can never be read as a fuse and retire nodes it should keep.
  */
 export function parentIdsOf(skill: Skill, skills: Record<string, Skill>): string[] {
   const { lineage } = skill
