@@ -42,7 +42,7 @@ from isekai_oracle.floors import curves, personas
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
-from isekai_oracle.services import body_service, credit_service, invention_gate
+from isekai_oracle.services import body_service, ingested_event_service, invention_gate
 
 LOGGER = logging.getLogger(__name__)
 
@@ -238,7 +238,7 @@ async def _claim_bested(session: AsyncSession, world: str, actor: str, event_id:
     """
     state = await body_service.current_body(session, actor)
     key = _bravest_bested_key(world, actor, event_id, state.ordinal)
-    claimed = await credit_service._claim_events(session, {key})
+    claimed = await ingested_event_service.claim_events(session, {key})
     won = claimed[key]
     if not state.bested_bravest:
         marked = await body_service.mark_bested_bravest(

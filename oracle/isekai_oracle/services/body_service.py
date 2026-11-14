@@ -21,6 +21,8 @@ at once, which is what keeps its rank-9 tenure to one statement on the ingest
 path, where ``skills`` (rank 6) is taken later on the same open transaction.
 The commit also persists anything else the caller left pending, so a caller
 that is mid-transaction uses ``peek_body``, which never inserts or commits.
+The one exception to "a reader takes no row lock" is ``lock_open_body``, the
+``FOR SHARE`` re-read a placement takes after its rank-2a rows (RFC 0017 A3).
 """
 
 from __future__ import annotations
@@ -133,11 +135,16 @@ def actor_ref(actor: str) -> str:
     return hashlib.sha256(actor.encode()).hexdigest()[:ACTOR_REF_LENGTH]
 
 
+def _open_row_clause(actor: str) -> sa.ColumnElement[bool]:
+    """``actor``'s open ``body`` row: the one predicate both readers of it share."""
+    return sa.and_(col(Body.actor) == actor, col(Body.ended_at).is_(None))
+
+
 async def _select_open_body(session: AsyncSession, actor: str) -> BodyState | None:
     """The open row of ``actor``, read by plain columns with no lock, or ``None`` when it has none."""
     result = await session.execute(
         select(col(Body.ordinal), col(Body.slots), col(Body.bested_bravest_at).is_not(None)).where(
-            col(Body.actor) == actor, col(Body.ended_at).is_(None)
+            _open_row_clause(actor)
         )
     )
     row = result.one_or_none()
@@ -145,6 +152,27 @@ async def _select_open_body(session: AsyncSession, actor: str) -> BodyState | No
         return None
     ordinal, slots, bested = row
     return BodyState(ordinal=int(ordinal), slots=int(slots), bested_bravest=bool(bested))
+
+
+async def lock_open_body(session: AsyncSession, actor: str) -> int | None:
+    """``actor``'s open ordinal re-read under a ``FOR SHARE`` row lock, or ``None`` if none is visible. No commit.
+
+    The one locking reader of ``body`` (RFC 0017 A3): a write keyed per body
+    re-reads the open body under the rank-9 lock before it writes, after any
+    rank-2a lock the caller holds. The predicate is ``_open_row_clause``, shared
+    with ``_select_open_body``.
+    ``FOR SHARE``, not ``FOR KEY SHARE``: ``end_current_body``'s close is a
+    non-key ``UPDATE``, which conflicts with the first and not the second, so
+    this blocks behind a death already in flight and then sees no open row at
+    the ordinal it closed; a death not yet started waits for this caller's
+    commit instead. A non-player reads ``FIRST_ORDINAL`` and no statement is
+    issued, the ``peek_body`` shape.
+    """
+    if not has_body(actor):
+        return FIRST_ORDINAL
+    result = await session.execute(select(col(Body.ordinal)).where(_open_row_clause(actor)).with_for_update(read=True))
+    ordinal = result.scalar_one_or_none()
+    return None if ordinal is None else int(ordinal)
 
 
 async def _insert_first_body(session: AsyncSession, actor: str) -> bool:

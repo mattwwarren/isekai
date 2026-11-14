@@ -140,7 +140,7 @@ from isekai_oracle.floors import personas as floor_personas
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.floors import turn
 from isekai_oracle.models.run import Run, RunReason, RunTransition
-from isekai_oracle.services import credit_service
+from isekai_oracle.services import ingested_event_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -677,7 +677,7 @@ async def _apply(
     if row is None:
         return _Outcome.CLOSED
     if claim is not None:
-        claimed = await credit_service._claim_events(session, {claim})
+        claimed = await ingested_event_service.claim_events(session, {claim})
         if not claimed[claim]:
             await session.rollback()
             return _Outcome.REPLAYED

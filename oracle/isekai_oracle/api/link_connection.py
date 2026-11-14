@@ -19,12 +19,14 @@ from isekai_oracle.api import link_replay
 from isekai_oracle.api.link_capabilities import GameCapabilities
 from isekai_oracle.contract.common import Verb
 from isekai_oracle.contract.link_growth import Attributes, SkillXp, Slots, VerbModifier, Vitals
+from isekai_oracle.contract.link_placed import Placed
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.skill_progress import SLOT_MAX, slot_price
 from isekai_oracle.motifs.export import motif_document
 from isekai_oracle.services import (
     body_service,
     credit_service,
+    ingested_event_service,
     link_service,
     offer_service,
     run_service,
@@ -143,7 +145,7 @@ class LinkConnection:
             self._meditated.add(pair)
         else:
             key = link_replay.replay_key("meditate", self._world, run, actor, floor)
-            claimed = await credit_service._claim_events(session, {key})
+            claimed = await ingested_event_service.claim_events(session, {key})
             first = claimed[key]
         await session.commit()
         return first
@@ -388,7 +390,12 @@ class LinkConnection:
     async def send_actor_growth(
         self, session: AsyncSession, actor: str, floor: int | None, *, after_death: bool = False, skills: bool = False
     ) -> None:
-        """One body's grown pools, verb modifiers, attributes and slots, or nothing if there is nothing to say.
+        """One body's grown pools, verb modifiers, attributes, placed layer and slots, or nothing to say.
+
+        ``attributes`` carry the placed layer summed in, and ``placed`` is that
+        layer alone (RFC 0017 A3), present from the body's first accepted
+        placement on, so a body with only a placed layer still has something to
+        say. Absent ``placed`` is "no placed layer", never six zeros.
 
         ``floor`` is what the frame names, for a caller that already knows which
         floor the growth happened on -- a meditation names its own, because the
@@ -419,14 +426,17 @@ class LinkConnection:
         carries it when the body has an open run; with nothing else to send it
         goes alone only when ``earned`` is above zero. Absent means no open run.
         """
+        placed = await credit_service.get_placed(session, actor)
         growth = _Growth(
             vitals=await credit_service.get_vitals(session, actor),
             verbs=await credit_service.get_verb_modifiers(session, actor),
-            attributes=await credit_service.get_attributes(session, actor),
+            attributes=await credit_service.get_attributes(session, actor, placed),
+            placed=placed,
             slots=await _body_slots(session, actor),
             skills=await self._skills_payload(session, actor) if skills and actor in self.hello_actors else [],
             skill_xp=self.capabilities.filter_skill_xp(actor, await skill_xp_service.report(session, actor)),
         )
+        # A placed layer opens ``get_attributes``'s gate, so ``attributes`` already counts it as growth.
         grown = growth.vitals is not None or growth.verbs is not None or growth.attributes is not None
         earned_xp = growth.skill_xp is not None and growth.skill_xp.earned > 0
         alone = _slots_worth_sending(growth.slots, after_death=after_death) or bool(growth.skills) or earned_xp
@@ -515,6 +525,7 @@ class _Growth(NamedTuple):
     vitals: Vitals | None
     verbs: dict[Verb, VerbModifier] | None
     attributes: Attributes | None
+    placed: Placed | None
     slots: Slots | None
     skills: list[dict[str, Any]]
     skill_xp: SkillXp | None
@@ -529,6 +540,8 @@ def _growth_payload(floor: int, actor: str, growth: _Growth) -> dict[str, Any]:
         payload["verbs"] = {verb.value: modifier.model_dump(mode="json") for verb, modifier in growth.verbs.items()}
     if growth.attributes is not None:
         payload["attributes"] = growth.attributes.model_dump(mode="json")
+    if growth.placed is not None:
+        payload["placed"] = growth.placed.model_dump(mode="json")
     if growth.slots is not None:
         payload["slots"] = growth.slots.model_dump(mode="json")
     if growth.skills:

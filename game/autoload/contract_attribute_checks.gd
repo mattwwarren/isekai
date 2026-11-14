@@ -27,6 +27,8 @@ const ATTRIBUTE_FIELD := "attribute"
 const POINTS_FIELD := "points"
 const LEVEL_UP_ORDINAL_FIELD := "level_up_ordinal"
 const PLACEMENT_KEYS := [ACTOR_FIELD, ATTRIBUTE_FIELD, POINTS_FIELD, LEVEL_UP_ORDINAL_FIELD]
+const EPOCH_FIELD := "epoch"
+const PLACEMENT_OPTIONAL_KEYS := [EPOCH_FIELD]
 
 
 ## The credit engine's six attributes as absolute values (D-ATTR). All six are
@@ -55,11 +57,13 @@ static func validate_placed(placed: Variant, where: String, errors: Array) -> vo
 
 ## One `placement` frame (RFC 0017 S3): the body, the attribute, whole points from
 ## 1 to the ceiling, and the level-up ordinal from 1. Ordering and the cumulative
-## cap are the oracle's (A3) and are not checked here.
+## cap are the oracle's (A3) and are not checked here. `epoch`, optional, is the
+## sending game process's own link epoch (#335), a non-empty string, never null.
 static func validate_placement(payload: Variant, where: String, errors: Array) -> void:
-	if not ContractChecks.shape(payload, PLACEMENT_KEYS, [], where, errors):
+	if not ContractChecks.shape(payload, PLACEMENT_KEYS, PLACEMENT_OPTIONAL_KEYS, where, errors):
 		return
 	ContractChecks.non_empty_string(payload, ACTOR_FIELD, where, errors)
+	ContractChecks.non_empty_string(payload, EPOCH_FIELD, where, errors)
 	ContractChecks.enum_value(
 		payload, ATTRIBUTE_FIELD, ActorAttributes.ATTRIBUTE_KEYS, where, errors
 	)
