@@ -653,10 +653,10 @@ class TestLostToShutdown:
         assert offer_service._STACK_PRICING == {}
 
     @pytest.mark.asyncio
-    async def test_shutdown_drain_leaves_collection_running_until_it_reaches_pricing(
+    async def test_shutdown_drain_waits_for_collection_handoff(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The pricing drain must not cancel a collection that has not reached its post-ready hook."""
+        """The pricing drain waits for an in-flight collection to register or finish its post-ready handoff."""
         actor = actor_factory()
         await _seed_candidate(session, actor, "offer:drain", DODGE_THEN_STRIKE, JobStatus.RUNNING)
         monkeypatch.setattr(settings, "oracle_offer_deadline_s", 3.0)
@@ -669,7 +669,6 @@ class TestLostToShutdown:
         await offer_service.drain_stack_pricing()
 
         assert not collection.cancelled()
-        assert not collection.done()
-        collection.cancel()
-        await asyncio.gather(collection, return_exceptions=True)
-        offer_service._COLLECTING.pop("offer:drain", None)
+        assert collection.done()
+        assert offer_service._COLLECTING == {}
+        assert offer_service._STACK_PRICING == {}

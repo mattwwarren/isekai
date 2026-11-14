@@ -22,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-import os
 import time
 from collections.abc import Iterable, Sequence
 from functools import cache, partial
@@ -37,7 +36,7 @@ from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, OfferStatusS
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
-from isekai_oracle.core.logging import get_logging_context, get_org_id
+from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
 from isekai_oracle.invention import dominance, offer_progress, stack
@@ -80,15 +79,6 @@ _COLLECTING: dict[str, asyncio.Task[None]] = {}
 
 _STACK_PRICING: dict[str, asyncio.Task[None]] = {}
 """The post-ready stack pricing of each offer, keyed like ``_COLLECTING``."""
-
-_STACK_PRICING_ROLLOUT_ORGS = frozenset(
-    org_id.strip() for org_id in os.getenv("ISEKAI_STACK_PRICING_ROLLOUT_ORGS", "").split(",") if org_id.strip()
-)
-"""Explicit organization rollout allowlist; empty until operators enable shadow pricing deliberately.
-
-Adding an organization enables recording only; removing it is the rollback, and nullable rows can be
-recomputed by a normal repeat offer request before any broader rollout.
-"""
 
 _STACK_PRICING_DRAINING: set[str] = set()
 """Set for the shutdown drain. While it is set no collection starts (``_start_collection``)."""
@@ -163,10 +153,21 @@ async def drain_offers() -> None:
 
 
 async def drain_stack_pricing() -> None:
-    """Wait for stack pricing only; collection tasks are deliberately left alone."""
+    """Wait for collections to hand off their pricing, then wait for that pricing to finish.
+
+    The collection is the owner of the post-ready handoff. Waiting for collections already in
+    flight keeps the shutdown drain from returning in the small window between ``mark_offer_ready``
+    and registration in ``_STACK_PRICING``. New collections are refused while this marker is set.
+    """
     _STACK_PRICING_DRAINING.add("shutdown")
     try:
-        while _STACK_PRICING:
+        while _COLLECTING or _STACK_PRICING:
+            finished_collections = [(offer_id, task) for offer_id, task in _COLLECTING.items() if task.done()]
+            for offer_id, task in finished_collections:
+                _collection_done(offer_id, task)
+            if _COLLECTING:
+                await asyncio.gather(*tuple(_COLLECTING.values()), return_exceptions=True)
+                continue
             finished = [(offer_id, task) for offer_id, task in _STACK_PRICING.items() if task.done()]
             for offer_id, task in finished:
                 _stack_pricing_done(offer_id, task)
@@ -603,7 +604,7 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
 
 def _start_stack_pricing(offer_id: str, actor: str, level: int, rows: Sequence[InventionJob]) -> None:
     """Start post-ready stack pricing without extending the collection task."""
-    if _STACK_PRICING_DRAINING or get_org_id() not in _STACK_PRICING_ROLLOUT_ORGS:
+    if _STACK_PRICING_DRAINING:
         return
     running = _STACK_PRICING.get(offer_id)
     if running is not None and not running.done():

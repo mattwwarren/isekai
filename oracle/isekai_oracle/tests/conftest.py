@@ -681,8 +681,6 @@ def stack_pricing_on(monkeypatch: pytest.MonkeyPatch) -> None:
     over it. It restores a function rather than a setting, so the original is the import-time
     capture, not a read of the module the autouse fixture has already patched.
     """
-    monkeypatch.setattr(offer_service, "_STACK_PRICING_ROLLOUT_ORGS", frozenset({"test-rollout"}))
-    monkeypatch.setattr(offer_service, "get_org_id", lambda: "test-rollout")
     monkeypatch.setattr(offer_service, "_start_stack_pricing", _REAL_START_STACK_PRICING)
 
 
