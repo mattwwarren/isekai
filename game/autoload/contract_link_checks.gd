@@ -645,8 +645,12 @@ static func _validate_link_refresh(
 		ContractAttributeChecks.validate_attributes(
 			payload[ATTRIBUTES_FIELD], "%s.%s" % [where, ATTRIBUTES_FIELD], errors
 		)
-	if payload.has("placed"):
-		ContractAttributeChecks.validate_placed(payload["placed"], "%s.placed" % where, errors)
+	if payload.has(ContractAttributeChecks.PLACED_FIELD):
+		ContractAttributeChecks.validate_placed(
+			payload[ContractAttributeChecks.PLACED_FIELD],
+			"%s.%s" % [where, ContractAttributeChecks.PLACED_FIELD],
+			errors
+		)
 	if payload.has("backlashes"):
 		_validate_backlashes(
 			payload["backlashes"], "%s.backlashes" % where, errors, known_backlash_ops, known_verbs
