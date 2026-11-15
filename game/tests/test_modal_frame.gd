@@ -191,8 +191,9 @@ func test_the_battle_menu_is_docked_at_the_pinned_position_of_the_infused_frame(
 	## The panel is `BattleActionMenu.PANEL_SIZE` tall (infused region plus hold row), so the
 	## dock is 648 - PANEL_SIZE.y - PANEL_MARGIN_PX on the reference viewport.
 	var docked_y := 648.0 - BattleActionMenu.PANEL_SIZE.y - BattleActionMenu.PANEL_MARGIN_PX
+	var docked_x := (REFERENCE_VIEWPORT.x - BattleActionMenu.PANEL_SIZE.x) * 0.5
 	assert_vector(menu._panel.position).is_equal_approx(
-		Vector2(136.0, docked_y), Vector2.ONE * 0.001
+		Vector2(docked_x, docked_y), Vector2.ONE * 0.001
 	)
 
 

@@ -193,8 +193,8 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 	TestSupport.assert_color(
 		self,
 		_telegraph().active_break_marker().color,
-		_enemy.feedback_params.social_color("persuade"),
-		"a yield marker reads in persuade's own colour"
+		UITokens.POOL_WILL,
+		"a yield marker reads in the will hue"
 	)
 
 	await _rearm()
@@ -208,8 +208,8 @@ func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> 
 	TestSupport.assert_color(
 		self,
 		_telegraph().active_break_marker().color,
-		_enemy.feedback_params.social_color("soothe"),
-		"a follow marker reads in soothe's own colour"
+		UITokens.POOL_WILL,
+		"a follow marker reads in the will hue"
 	)
 
 
@@ -392,8 +392,8 @@ func _assert_banner(state: String, verb: String) -> void:
 	TestSupport.assert_color(
 		self,
 		label.get_theme_color("font_color"),
-		_enemy.feedback_params.social_color(verb),
-		"a %s banner reads in %s's own colour" % [state, verb]
+		UITokens.POOL_WILL,
+		"a %s banner (after %s) reads in the will hue" % [state, verb]
 	)
 
 

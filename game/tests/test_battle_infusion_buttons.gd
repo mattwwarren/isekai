@@ -180,7 +180,7 @@ func test_a_hinted_row_still_presses() -> void:
 	assert_bool(EventSink.events().size() >= 1).is_true()
 
 
-## Width: every engine-accepted type hinted, four still fit one 844 px line.
+## Width: every engine-accepted type hinted, with its cost chips, four still fit one 844 px line.
 func test_four_hinted_buttons_fit_one_line() -> void:
 	var types: Array = []
 	for damage_type: String in ContractLoader.damage_types():
@@ -196,8 +196,8 @@ func test_four_hinted_buttons_fit_one_line() -> void:
 		)
 	var per_line := BattleInfusionButtons.PER_LINE
 	var line_width := per_line * BattleInfusionButtons.BUTTON_WIDTH_PX + (per_line - 1) * 8.0
-	assert_float(line_width).is_less_equal(BattleActionMenu.PANEL_SIZE.x - 36.0)
+	assert_float(line_width).is_less_equal(BattleInfusionButtons.LINE_WIDTH_PX)
 	(
 		assert_float((per_line + 1) * BattleInfusionButtons.BUTTON_WIDTH_PX + per_line * 8.0)
-		. is_greater(BattleActionMenu.PANEL_SIZE.x - 36.0)
+		. is_greater(BattleInfusionButtons.LINE_WIDTH_PX)
 	)
