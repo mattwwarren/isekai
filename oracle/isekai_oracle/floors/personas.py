@@ -14,6 +14,14 @@ A floor may also carry one lost persona (RFC 0019 A2, D-LOST as proposed): the
 run that turned the wheel, come back on the floor it reached
 (``MintContext.lost``, minted by ``floors.lost``). She is appended after every
 other persona and drawn from keyed streams only, so no other persona moves.
+
+A wanderer is a persona that carries a ``kind`` (RFC 0019 A3, D-WANDER as
+proposed, not yet in ARCHITECTURE.md), the same predicate as the game's
+``WandererRoster.is_wanderer`` so the two cannot disagree. Base adventurers and
+kin are stamped ``kind: "adventurer"`` (``adventurer_kind_fields``) and the lost
+carries ``kind: "lost"``; a persona with no ``kind`` (stored before A3, or a
+backfill replacement) is static, and D-NPC still backfills it. The oracle
+backfills a persona iff the game does not wander it (``is_wanderer``).
 """
 
 from __future__ import annotations
@@ -22,10 +30,10 @@ import random
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from isekai_oracle.contract.common import ActorKind, RoomKind
-from isekai_oracle.contract.floor import Persona, Room, Rumor, Spawn
+from isekai_oracle.contract.floor import Persona, PersonaKind, Room, Rumor, Spawn
 from isekai_oracle.floors import curves, rumors, stat_block
 from isekai_oracle.floors.keyed_rng import keyed_random
 from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource
@@ -57,6 +65,32 @@ DISPOSITION_BY_ARCHETYPE = {
 DISPOSITION_VARIANCE = 0.2
 
 _ROTATED_PERSONA_ID = re.compile(r"persona:r([1-9][0-9]*):[0-9]+:[0-9]+")
+_PERSONA_ID_FLOOR = re.compile(r"persona:(?:r[1-9][0-9]*:)?([0-9]+):[0-9]+")
+
+
+class _KindFields(TypedDict, total=False):
+    """A persona's ``kind``, omitted when it has none: the contract rejects an explicit null."""
+
+    kind: PersonaKind
+
+
+def adventurer_kind_fields() -> _KindFields:
+    """The ``kind`` a base adventurer or kin persona carries (RFC 0019 A3): ``adventurer``, so the game wanders her."""
+    return {"kind": "adventurer"}
+
+
+def is_wanderer(persona: Persona) -> bool:
+    """Whether the game wanders ``persona``: it carries a ``kind`` (``game/floors/wanderer_roster.gd``'s predicate)."""
+    return persona.kind is not None
+
+
+def adventurer_count(context: MintContext, draw: PersonaDraw) -> int:
+    """How many adventurers a floor carries: its base count plus its kin (RFC 0019 A3, D-RUMORCARRY as proposed).
+
+    The lost is not one (she carries only the record's rumors). The rumor pool
+    is built before the personas, so the document asks this first.
+    """
+    return _persona_count(context, admitted=draw.admitted) + len(draw.lineages)
 
 
 def _persona_count(context: MintContext, *, admitted: bool) -> int:
@@ -114,6 +148,16 @@ def persona_rotation(persona_id: str) -> int:
     """The rotation a persona id was minted in. No ``r`` segment -- or anything unrecognised -- is rotation 0."""
     match = _ROTATED_PERSONA_ID.fullmatch(persona_id)
     return 0 if match is None else int(match.group(1))
+
+
+def persona_floor(persona_id: str) -> int | None:
+    """The floor a persona id was minted on, the document it stands on. ``None`` when the id is unrecognised.
+
+    A wanderer's death frame names the floor it died on, not its home floor, so
+    the backfill gate reads the home floor off the id, beside ``persona_rotation``.
+    """
+    match = _PERSONA_ID_FLOOR.fullmatch(persona_id)
+    return None if match is None else int(match.group(1))
 
 
 def persona_disposition(seed: int, floor: int, persona_id: str, archetype: str) -> float:
@@ -276,13 +320,14 @@ def _with_the_lost(
         return personas
     floor, seed = context.floor, context.seed
     minted = next_persona_id(floor, personas, context.rotation)
+    held = rumors.record_fact_ids(rumor_pool, lost.facts)
     room = keyed_random(seed, floor, "lost-room", minted).choice(list(habitable))
     archetype = keyed_random(seed, floor, "lost-archetype", minted).choice(PERSONA_ARCHETYPES)
     flavor = PersonaFlavor(
         floor=floor,
         room_kind=room.kind.value,
         archetype=archetype,
-        rumor_hints=tuple(rumor.text for rumor in rumor_pool),
+        rumor_hints=tuple(rumor.text for rumor in rumor_pool if rumor.id in held),
     )
     her = Persona(
         id=minted,
@@ -290,7 +335,7 @@ def _with_the_lost(
         room=room.id,
         archetype=archetype,
         text=persona_source.personas(seed=seed ^ len(personas), count=1, flavor=flavor)[0],
-        rumors=rumors.record_fact_ids(rumor_pool, lost.facts),
+        rumors=held,
         disposition=persona_disposition(seed, floor, minted, archetype),
         will_max=curves.persona_will_max(floor),
         hp_max=curves.persona_hp_max(floor),
@@ -346,10 +391,11 @@ def generate_personas(
     habitable = [room for room in rooms if room.kind is not RoomKind.BOSS]
     lineages = draw.lineages
     count = _persona_count(context, admitted=draw.admitted)
+    tellable = rumors.adventurer_rumors(rumor_pool)
     names = rng.sample(rumors.NAMES, count)
     persona_ids = [persona_id(context.rotation, floor, index) for index in range(count + len(lineages))]
     held = rumors.assign_persona_rumors(seed, persona_ids, rumor_pool)
-    hints = tuple(rumor.text for rumor in rumor_pool)
+    hints = tuple(rumor.text for rumor in tellable)
 
     personas: list[Persona] = []
     for index, minted in enumerate(persona_ids[:count]):
@@ -367,6 +413,7 @@ def generate_personas(
                 disposition=persona_disposition(seed, floor, minted, archetype),
                 will_max=curves.persona_will_max(floor),
                 hp_max=curves.persona_hp_max(floor),
+                **adventurer_kind_fields(),
                 **_block_fields(context, minted, archetype),
             )
         )
@@ -386,6 +433,7 @@ def generate_personas(
                 will_max=curves.persona_will_max(floor),
                 hp_max=curves.persona_hp_max(floor),
                 lineage=lineage,
+                **adventurer_kind_fields(),
                 **_block_fields(context, minted, archetype),
             )
         )

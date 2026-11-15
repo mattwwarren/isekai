@@ -26,6 +26,7 @@ from isekai_oracle.domain.run_record import Fact, RunRecord, VerbUsed
 from isekai_oracle.floors import curves, layout, rumors
 from isekai_oracle.floors.lost import StoredLost
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.helpers.persona_allotment import fixed_persona_count
 from isekai_oracle.tests.helpers.run_records import (
     BRAVEST_FLOOR,
     DEATH_FLOOR,
@@ -396,8 +397,9 @@ class TestTheDocument:
         assert "Bram, the bravest on floor 5, was bested" in _texts(rewritten)
 
     def test_name_the_bravest_still_rewrites_the_first_floor_rumor_and_leaves_player_rumors(
-        self, source: RecordedPersonaSource
+        self, source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        fixed_persona_count(monkeypatch, 1)
         previous = make_previous_run([*reached(4), rite(), bravest("follow", floor=BESTED_FLOOR)], deepest_floor=4)
 
         stored = StoredLost(rotation=1, floor=BESTED_FLOOR, name="Vess, who reached floor 25", facts=4)

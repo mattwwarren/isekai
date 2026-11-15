@@ -13,6 +13,20 @@ Standing D-SCOPE still says nothing travels between players yet, and the
 previous run may have been someone else's, so these rumors carry only the
 constant subject ``player`` and counted facts -- never an actor id, a build or
 an effect.
+
+Rumors follow their carriers (RFC 0019 A3, D-RUMORCARRY as proposed, not yet in
+ARCHITECTURE.md). The floor and persona rumors are told by adventurers and
+kin; the record's rumors are told only by the lost, who holds exactly the ones
+minted for her (``count``, her ``facts``) and no other. An adventurer never
+holds an ``about: player`` rumor (``adventurer_rumors``). Whether a floor
+generates any rumor at all is its caller's decision (``floors.document``: no
+adventurer or kin, no pool).
+
+``game/floors/record_rumors.gd``, the offline twin of ``mint_record_rumors``,
+is knowingly not changed by A3 and now diverges: its ``overlay()`` keeps the
+base pool whole, caps at ``RUMOR_COUNT_MAX := 6`` and attaches record rumors to
+any persona, where the oracle mints exactly ``min(candidates, lost.facts)``,
+uncapped and lost-only. Bringing the twin to D-RUMORCARRY is follow-up debt.
 """
 
 from __future__ import annotations
@@ -59,9 +73,6 @@ BESTED_PATHS = frozenset({run_record.PATH_KILL, *(state.value for state in socia
 """How a bravest is bested (D-BRAVEST): it dies, or a social verb breaks it into ``yield`` or ``follow``."""
 
 KILLER_LABELS = frozenset({run_record.KILLER_PLAYER, run_record.KILLER_ENEMY, run_record.KILLER_NPC})
-
-MIN_BASE_RUMORS = 2
-"""The floor rumor and the persona rumor every pool keeps however many record rumors it carries."""
 
 # Shared with the game-side local generator through the contract-owned catalog,
 # so a rumor and the persona it names can draw from one vocabulary.
@@ -150,17 +161,18 @@ class _Bravest:
 _Slot = _Death | _Rite | _Depth | _Bravest
 
 
-def mint_record_rumors(pool: Sequence[Rumor], floor: int, seed: int, previous: PreviousRun | None) -> list[Rumor]:
-    """``pool`` with the previous run's record rumors appended. Pure in its arguments.
+def mint_record_rumors(
+    pool: Sequence[Rumor], floor: int, seed: int, previous: PreviousRun | None, count: int
+) -> list[Rumor]:
+    """``pool`` with the first ``count`` of the previous run's record rumors appended. Pure in its arguments.
 
-    RFC 0010 D-MEMORY. The pool
-    comes back unchanged when there is no previous run or its record holds no
-    fact, so rotation zero, and a rotation turned by the command, build exactly
-    the two-way pool. Otherwise the pool grows by the record's rumors up to
-    ``curves.RUMOR_COUNT_MAX``; at the cap the base keeps its first
-    ``MIN_BASE_RUMORS`` (a floor rumor and a persona rumor), and the record
-    rumors take the ids that follow. The kept base is a prefix of the
-    unchanged pool, so its draws are rotation zero's.
+    RFC 0010 D-MEMORY, as RFC 0019 A3 (D-RUMORCARRY, proposed) bounds it. The pool
+    comes back unchanged when there is no previous run, its record holds no
+    fact, or ``count`` is 0. Otherwise the base pool is kept whole and the
+    record's rumors, at most ``count`` and no more than the record has for this
+    floor, take the ids that follow it, from ``len(pool)``. Nothing is capped by
+    ``curves.RUMOR_COUNT_MAX``: ``count`` is the lost persona's ``facts``, and a
+    record rumor with no one to carry it is not minted.
 
     The slots are fixed first, in priority order, and truncation drops from the
     end: the first death on this floor, one Rite, the depth, each bravest
@@ -169,11 +181,8 @@ def mint_record_rumors(pool: Sequence[Rumor], floor: int, seed: int, previous: P
     """
     if previous is None or not previous.has_facts:
         return list(pool)
-    candidates = _record_candidates(previous, floor)
-    total = min(len(pool) + len(candidates), curves.RUMOR_COUNT_MAX)
-    minted = min(len(candidates), total - MIN_BASE_RUMORS)
-    kept = list(pool[: total - minted])
-    for index, slot in enumerate(candidates[:minted], start=len(kept)):
+    kept = list(pool)
+    for index, slot in enumerate(_record_candidates(previous, floor)[:count], start=len(kept)):
         rumor_id = f"rumor:{floor}:{index}"
         kept.append(
             Rumor(
@@ -241,9 +250,9 @@ def name_the_bravest_rumor(pool: Sequence[Rumor], floor: int, name: str) -> list
 
     Rewritten in place rather than appended, so the rumor keeps its id and
     subject and a persona already holding it still holds the same rumor. Runs
-    after ``mint_record_rumors``, which, from rotation 1, may have grown the
-    pool beyond ``curves.rumor_count``; rotation zero's size is still
-    ``curves.rumor_count``'s to decide.
+    after ``mint_record_rumors``, which, on the lost persona's floor, grows the
+    pool beyond ``curves.rumor_count``. A floor with no carrier has no floor
+    rumor, and the pool comes back unchanged (RFC 0019 A3).
     """
     rewritten = list(pool)
     for index, rumor in enumerate(rewritten):
@@ -264,11 +273,23 @@ def record_fact_ids(pool: Sequence[Rumor], count: int) -> list[str]:
     return [rumor.id for rumor in pool if rumor.about is RumorAbout.PLAYER][:count]
 
 
+def adventurer_rumors(pool: Sequence[Rumor]) -> list[Rumor]:
+    """The rumors an adventurer or kin can tell: ``pool`` less its ``about: player`` rumors (RFC 0019 A3).
+
+    The complement of ``record_fact_ids``'s filter. Only the lost tells the record.
+    """
+    return [rumor for rumor in pool if rumor.about is not RumorAbout.PLAYER]
+
+
 def assign_persona_rumors(seed: int, persona_ids: Sequence[str], pool: Sequence[Rumor]) -> dict[str, list[str]]:
-    """Hand each persona nought to two of the floor's own rumors."""
+    """Hand each persona nought to two of the floor's own rumors, never one about the player (RFC 0019 A3).
+
+    The sample is over ``adventurer_rumors(pool)``, which is the whole pool, in
+    order, wherever the pool holds no record rumor, so that draw is unchanged.
+    """
     rng = random.Random(seed ^ ASSIGNMENT_SALT)
 
-    rumor_ids = [rumor.id for rumor in pool]
+    rumor_ids = [rumor.id for rumor in adventurer_rumors(pool)]
     return {
         persona_id: rng.sample(rumor_ids, min(rng.randint(0, MAX_RUMORS_PER_PERSONA), len(rumor_ids)))
         for persona_id in persona_ids

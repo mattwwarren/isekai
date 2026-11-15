@@ -36,7 +36,7 @@ def fixed_persona_count(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
 
 
 def use_legacy_persona_curve(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Install the retired per-floor counts, an unreachable kin headroom and kind-less personas (#1094, RFC 0019 A3)."""
+    """Install the retired per-floor counts, an unreachable kin headroom and kind-less personas (#1094, A3)."""
     monkeypatch.setattr(
         curves,
         "persona_count",

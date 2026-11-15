@@ -72,8 +72,8 @@ class TestACarrierKeepsTheCurve:
             floor, SEED, document.boss.archetype if document.boss else None, layout.generate_layout(floor, SEED).rooms
         )
         assert len(document.rumors) == curves.rumor_count(floor)
-        assert [(rumor.id, rumor.about, rumor.subject) for rumor in document.rumors] == [
-            (rumor.id, rumor.about, rumor.subject) for rumor in expected
+        assert [(rumor.id, rumor.about) for rumor in document.rumors] == [
+            (rumor.id, rumor.about) for rumor in expected
         ]
 
     def test_a_kin_only_floor_has_a_pool(self, source: RecordedPersonaSource) -> None:

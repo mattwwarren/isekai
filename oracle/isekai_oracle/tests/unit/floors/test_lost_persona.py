@@ -91,8 +91,11 @@ class TestHerPlace:
         her_id = with_her["personas"][-1]["id"]
         assert with_her["personas"][:-1] == without["personas"]
         assert [spawn for spawn in with_her["spawns"] if spawn.get("persona_id") != her_id] == without["spawns"]
-        for key in set(without) - {"personas", "spawns"}:
+        for key in set(without) - {"personas", "spawns", "rumors"}:
             assert with_her[key] == without[key], key
+        # RFC 0019 A3: her record rumors follow the base pool, which is whole and unmoved.
+        assert with_her["rumors"][: len(without["rumors"])] == without["rumors"]
+        assert len(with_her["rumors"]) > len(without["rumors"])
 
 
 class TestHerFacts:
