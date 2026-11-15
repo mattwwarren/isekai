@@ -1013,10 +1013,12 @@ and taken, and dexterity is already derived from use. Oracle-owned base curves
 map them to `hp_max`, `will_max`, and `mana_max` bonuses that travel in the
 refresh frame's `vitals` object, and they decay at half the skill rate under
 D-DEATH. Calm joins them as a fourth credited vital (D-CALM), travelling in
-the same `vitals` object and decaying at the same half rate. There is no stat
-screen; the bars are the display.
+the same `vitals` object and decaying at the same half rate. The bars are the
+display of the vitals; the build screen shows the attributes and is where a
+player places the points D-PLACED awards.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
+See [RFC 0017](docs/rfcs/0017-the-one-door.md#resolved-decisions).
 
 ### D-VERBMOD — Verb proficiency reaches the verb
 The refresh frame's `verbs` object carries per-verb parameter modifiers the
@@ -1129,12 +1131,22 @@ See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
 See [RFC 0006](docs/rfcs/0006-the-bleed-the-calm-and-the-dead.md#resolved-decisions).
 
 ### D-ATTR — Attributes govern the red
-Attributes are absolute and derived from use: `con` from vitality credit and
-`lck` from red rolls survived join `dex`, `str`, `wis`, and `cha`. A verb's red
-odds fall at a slope set by its governing attribute, luck shifts the whole
-curve, and attributes reach the game in the refresh frame's `attributes`
-object. Until that ships, every verb uses D-RED's single curve.
+Attributes are derived from use, plus points the player places (D-PLACED):
+`con` from vitality credit and `lck` from red rolls survived join `dex`,
+`str`, `wis`, and `cha`. A verb's red odds fall at a slope set by its
+governing attribute, luck shifts the whole curve, and attributes reach the
+game in the refresh frame's `attributes` object. Until that ships, every verb
+uses D-RED's single curve.
 See [RFC 0004](docs/rfcs/0004-the-curve-and-the-war.md#resolved-decisions).
+See [RFC 0017](docs/rfcs/0017-the-one-door.md#resolved-decisions).
+
+### D-PLACED — Level-ups give attribute points the player places
+A player level-up gives attribute points, placed on the build screen outside
+combat. Placed points are a layer beside the use-derived attributes: the
+oracle sums the two on the neutral scale, caps each attribute's placed points
+(tuning), and decays placed points at death at the use-derived rate. A later
+oracle-proposed placement writes the same layer.
+See [RFC 0017](docs/rfcs/0017-the-one-door.md#resolved-decisions).
 
 ### D-GAP — One gap curve serves perception, interaction and shaping
 A single bounded function of an actor's attribute and the opposition's:
