@@ -9,7 +9,8 @@ scaled panel or a zoomed camera.
 The project wires the sans through `gui/theme/custom_font` (which also sets
 `ThemeDB.fallback_font`, so `draw_string` text uses it) and through
 `res://ui/isekai_theme.tres`. The serif is used only by the theme's `CardLabel`
-variation.
+variation, and by `IntroSequence`'s card label, which applies letter spacing
+through a `FontVariation` over that variation's font.
 
 ## Inter Regular
 

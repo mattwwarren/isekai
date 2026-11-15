@@ -119,10 +119,10 @@ _ID = r"[\w-]+"
 _SEGMENTED_ID = rf"{_ID}(?::{_ID})*"
 _IPV4 = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 _IDENTITY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    # An offer id is ``offer:<actor>:<seq>``; it goes first and whole, so no ``offer:<player-id>:7``
-    # remnant carries the player's sequence.
+    # An offer id is ``offer:<actor>:<session>:<seq>`` (#1152); it goes first and whole, so no
+    # ``offer:<player-id>:...`` remnant carries the player's session or sequence.
     (
-        re.compile(rf"\b{re.escape(_OFFER_PREFIX + social.PLAYER_ACTOR_PREFIX)}{_ID}:{_ID}"),
+        re.compile(rf"\b{re.escape(_OFFER_PREFIX + social.PLAYER_ACTOR_PREFIX)}{_ID}(?::{_ID})+"),
         OFFER_PLACEHOLDER,
     ),
     # A persona-backed NPC actor is ``npc:persona:r1:0:2``: replaced whole, before ``persona:``.

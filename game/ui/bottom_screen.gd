@@ -44,11 +44,7 @@ const OFFLINE_NOTE := "The full descent is played online."
 const OFFLINE_HINT := "Press 1, or click."
 
 const PANEL_SIZE := Vector2(780.0, 260.0)
-const BACKDROP := Color(0.02, 0.02, 0.03, 0.88)
-const PANEL_COLOR := Color(0.1, 0.11, 0.14, 0.99)
-const ACCENT := Color(0.84, 0.79, 0.62, 1.0)
-const MUTED := Color(0.7, 0.69, 0.72, 1.0)
-const ROW_HEIGHT := 44.0
+const ROW_HEIGHT := UITokens.BUTTON_HEIGHT_TOUCH
 const ROW_STEP := 52.0
 
 var arena: Arena = null
@@ -143,14 +139,6 @@ func _reset_state() -> void:
 
 func _panel_size() -> Vector2:
 	return PANEL_SIZE
-
-
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
-func _panel_color() -> Color:
-	return PANEL_COLOR
 
 
 func button_for(choice: String) -> Button:
@@ -255,13 +243,12 @@ func _rebuild() -> void:
 	var panel := _rebuild_frame()
 
 	var offline := arena.run_bottom.is_offline_for(player)
-	var title := _label(OFFLINE_TITLE if offline else TITLE, 30, ACCENT)
-	title.name = "Title"
+	var title := _title_label(OFFLINE_TITLE if offline else TITLE)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
 	panel.add_child(title)
 
-	_status_label = _label(_status, 13, MUTED)
+	_status_label = _label(_status, UITokens.FONT_CAPTION, UITokens.INK_MUTED)
 	_status_label.position = Vector2(28.0, 66.0)
 	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	panel.add_child(_status_label)
@@ -285,13 +272,15 @@ func _rebuild() -> void:
 	_set_buttons_disabled(_answer_in_flight)
 
 	if offline:
-		var note := _label(OFFLINE_NOTE, 15, MUTED)
+		var note := _label(OFFLINE_NOTE, UITokens.FONT_LABEL, UITokens.INK_MUTED)
 		note.name = "Note"
 		note.position = Vector2(28.0, y)
 		note.size = Vector2(PANEL_SIZE.x - 56.0, 26.0)
 		panel.add_child(note)
 
-	var footer := _label(OFFLINE_HINT if offline else HINT_TEXT, 13, MUTED)
+	var footer := _label(
+		OFFLINE_HINT if offline else HINT_TEXT, UITokens.FONT_CAPTION, UITokens.INK_MUTED
+	)
 	footer.name = "Hint"
 	footer.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	footer.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)

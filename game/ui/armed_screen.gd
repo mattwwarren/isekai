@@ -34,17 +34,12 @@ const NO_REPLY_TEXT := "The host has not answered. Press again."
 const OFFLINE_TEXT := "The multiplayer connection is not active."
 
 const PANEL_SIZE := Vector2(780.0, 600.0)
-const BACKDROP := RunEventScreen.BACKDROP
-const PANEL_COLOR := RunEventScreen.PANEL_COLOR
-const ACCENT := AccountScreen.ACCENT
-const MUTED := AccountScreen.MUTED
-const TEXT_COLOR := AccountScreen.TEXT_COLOR
 ## The number of skill rows on one page, and the vertical pitch of one row.
 const PAGE_SIZE := 4
 const ROW_TOP_PX := 100.0
 const ROW_HEIGHT_PX := 92.0
 const MARGIN_PX := 28.0
-const BUTTON_HEIGHT_PX := 44.0
+const BUTTON_HEIGHT_PX := UITokens.BUTTON_HEIGHT_TOUCH
 ## The toggle action (`project.godot`), shared with the touch circle's label.
 const TOGGLE_ACTION := "armed_menu"
 ## D-AUTH's stated maximum wait for a remote reply, in this screen's own physics
@@ -151,14 +146,6 @@ func _reset_state() -> void:
 
 func _panel_size() -> Vector2:
 	return PANEL_SIZE
-
-
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
-func _panel_color() -> Color:
-	return PANEL_COLOR
 
 
 func _clamps_to_viewport_height() -> bool:
@@ -306,16 +293,27 @@ func _rebuild() -> void:
 	var armed_count := _armed_ids().size()
 	var width := PANEL_SIZE.x - MARGIN_PX * 2.0
 
-	_add_label(panel, "Title", TITLE_TEXT, 26, ACCENT, Rect2(MARGIN_PX, 14.0, width, 36.0))
+	var title := _title_label(TITLE_TEXT)
+	title.clip_text = true
+	title.position = Vector2(MARGIN_PX, 12.0)
+	title.size = Vector2(width, 40.0)
+	panel.add_child(title)
 	_add_label(
 		panel,
 		"Count",
 		COUNT_TEXT % [armed_count, cap()],
-		14,
-		TEXT_COLOR,
+		UITokens.FONT_BODY,
+		UITokens.INK,
 		Rect2(MARGIN_PX, 54.0, 420.0, 20.0)
 	)
-	_add_label(panel, "Status", _status, 13, MUTED, Rect2(MARGIN_PX, 74.0, width, 20.0))
+	_add_label(
+		panel,
+		"Status",
+		_status,
+		UITokens.FONT_CAPTION,
+		UITokens.INK_MUTED,
+		Rect2(MARGIN_PX, 74.0, width, 20.0)
+	)
 
 	var row_index := 0
 	for row: Dictionary in _page_rows(rows):
@@ -335,8 +333,8 @@ func _rebuild() -> void:
 		panel,
 		"Page",
 		PAGE_TEXT % [_page + 1, pages],
-		14,
-		TEXT_COLOR,
+		UITokens.FONT_BODY,
+		UITokens.INK,
 		Rect2(MARGIN_PX + 120.0, paging_top + 10.0, 200.0, 24.0)
 	)
 	_add_button(
@@ -351,8 +349,8 @@ func _rebuild() -> void:
 		panel,
 		"Hint",
 		HINT_TEXT,
-		13,
-		MUTED,
+		UITokens.FONT_CAPTION,
+		UITokens.INK_MUTED,
 		Rect2(MARGIN_PX, paging_top + 52.0, width - 140.0, 20.0)
 	)
 	_add_button(
@@ -373,22 +371,42 @@ func _add_row(panel: ColorRect, row: Dictionary, armed_count: int, row_index: in
 		panel,
 		"",
 		"%s  %s" % [row["name"], row["percent_text"]],
-		16,
-		TEXT_COLOR,
+		UITokens.FONT_LABEL,
+		UITokens.INK,
 		Rect2(MARGIN_PX, top, 420.0, 22.0)
 	)
 	_add_label(
-		panel, "", str(row["trigger_text"]), 13, MUTED, Rect2(MARGIN_PX, top + 22.0, 420.0, 18.0)
+		panel,
+		"",
+		str(row["trigger_text"]),
+		UITokens.FONT_CAPTION,
+		UITokens.INK_MUTED,
+		Rect2(MARGIN_PX, top + 22.0, 420.0, 18.0)
 	)
 	_add_label(
-		panel, "", str(row["effects_text"]), 13, MUTED, Rect2(MARGIN_PX, top + 40.0, 420.0, 18.0)
+		panel,
+		"",
+		str(row["effects_text"]),
+		UITokens.FONT_CAPTION,
+		UITokens.INK_MUTED,
+		Rect2(MARGIN_PX, top + 40.0, 420.0, 18.0)
 	)
 	_add_label(
-		panel, "", str(row["cost_text"]), 13, MUTED, Rect2(MARGIN_PX, top + 58.0, 200.0, 18.0)
+		panel,
+		"",
+		str(row["cost_text"]),
+		UITokens.FONT_CAPTION,
+		UITokens.INK_MUTED,
+		Rect2(MARGIN_PX, top + 58.0, 200.0, 18.0)
 	)
 	var order_text := ARMED_LABEL % order if armed else NOT_ARMED_LABEL
 	_add_label(
-		panel, "", order_text, 13, TEXT_COLOR, Rect2(MARGIN_PX + 210.0, top + 58.0, 210.0, 18.0)
+		panel,
+		"",
+		order_text,
+		UITokens.FONT_CAPTION,
+		UITokens.INK,
+		Rect2(MARGIN_PX + 210.0, top + 58.0, 210.0, 18.0)
 	)
 
 	var button_top := top + 24.0

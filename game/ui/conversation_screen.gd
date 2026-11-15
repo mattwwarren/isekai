@@ -17,11 +17,6 @@ extends ModalFrame
 const REPLY_WAIT_TICKS := 4500
 const NO_REPLY_TEXT := "No answer came back. Try again."
 const PANEL_SIZE := Vector2(760.0, 500.0)
-const BACKDROP := Color(0.02, 0.02, 0.04, 0.82)
-const PANEL_COLOR := Color(0.1, 0.11, 0.15, 0.98)
-const MUTED_COLOR := Color(0.68, 0.72, 0.8, 1.0)
-const PLAYER_COLOR := Color(0.72, 0.84, 1.0, 1.0)
-const NPC_COLOR := Color(0.8, 0.92, 0.72, 1.0)
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -169,14 +164,6 @@ func _clamps_to_viewport_height() -> bool:
 	return true
 
 
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
-func _panel_color() -> Color:
-	return PANEL_COLOR
-
-
 func _rebuild() -> void:
 	_transcript = null
 	_input = null
@@ -184,14 +171,12 @@ func _rebuild() -> void:
 	_status = null
 	_panel = _rebuild_frame()
 
-	var title := _label(
-		_npc.persona_name if not _npc.persona_name.is_empty() else "NPC", 28, NPC_COLOR
-	)
+	var title := _title_label(_npc.persona_name if not _npc.persona_name.is_empty() else "NPC")
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 38.0)
 	_panel.add_child(title)
 
-	var persona := _label(_npc.persona_text, 14, MUTED_COLOR)
+	var persona := _label(_npc.persona_text, UITokens.FONT_BODY, UITokens.INK_MUTED)
 	persona.position = Vector2(28.0, 58.0)
 	persona.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
 	persona.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -214,7 +199,7 @@ func _rebuild() -> void:
 	_input.name = "Message"
 	_input.placeholder_text = "Say something…"
 	_input.position = Vector2(28.0, 394.0)
-	_input.size = Vector2(PANEL_SIZE.x - 150.0, 38.0)
+	_input.size = Vector2(PANEL_SIZE.x - 150.0, UITokens.BUTTON_HEIGHT)
 	_input.max_length = ConversationFlow.MAX_CONVERSATION_MESSAGE_LENGTH
 	_input.text_submitted.connect(func(_text: String) -> void: submit_text())
 	_panel.add_child(_input)
@@ -223,16 +208,16 @@ func _rebuild() -> void:
 	_send.name = "Send"
 	_send.text = "Send"
 	_send.position = Vector2(PANEL_SIZE.x - 106.0, 394.0)
-	_send.size = Vector2(78.0, 38.0)
+	_send.size = Vector2(78.0, UITokens.BUTTON_HEIGHT)
 	_send.pressed.connect(submit_text)
 	_panel.add_child(_send)
 
-	_status = _label("Your turn.", 13, MUTED_COLOR)
+	_status = _label("Your turn.", UITokens.FONT_CAPTION, UITokens.INK_MUTED)
 	_status.position = Vector2(28.0, 440.0)
 	_status.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
 	_panel.add_child(_status)
 
-	var hint := _label("Enter sends  •  Esc closes", 12, MUTED_COLOR)
+	var hint := _label("Enter sends  •  Esc closes", UITokens.FONT_CAPTION, UITokens.INK_MUTED)
 	hint.position = Vector2(PANEL_SIZE.x - 210.0, 440.0)
 	hint.size = Vector2(182.0, 24.0)
 	_panel.add_child(hint)
@@ -246,15 +231,20 @@ func _rebuild_transcript() -> void:
 		_transcript.remove_child(child)
 		child.queue_free()
 	if _history.is_empty():
-		var empty := _label("The room is quiet. Begin the conversation.", 15, MUTED_COLOR)
+		var empty := _label(
+			"The room is quiet. Begin the conversation.", UITokens.FONT_LABEL, UITokens.INK_MUTED
+		)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_transcript.add_child(empty)
 		return
 	for entry: Dictionary in _history:
 		var role := String(entry.get("role", ""))
 		var speaker := "You" if role == "player" else (_npc.persona_name if _npc != null else "NPC")
-		var color := PLAYER_COLOR if role == "player" else NPC_COLOR
-		var line := _label("%s: %s" % [speaker, entry.get("content", "")], 15, color)
+		# The NPC is what the player reads; the player's own line is the echo.
+		var color := UITokens.INK_MUTED if role == "player" else UITokens.INK
+		var line := _label(
+			"%s: %s" % [speaker, entry.get("content", "")], UITokens.FONT_LABEL, color
+		)
 		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_transcript.add_child(line)

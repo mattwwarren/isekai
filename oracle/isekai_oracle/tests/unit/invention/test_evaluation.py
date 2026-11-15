@@ -208,6 +208,9 @@ class TestScrubber:
         ("raw", "expected"),
         [
             ("offer:player:4242:7", evaluation.OFFER_PLACEHOLDER),
+            # #1152: an id carries the link session's nonce before its sequence.
+            ("offer:player:4242:123-456-789:7", evaluation.OFFER_PLACEHOLDER),
+            ("offer:player:4242:123:456:789:7", evaluation.OFFER_PLACEHOLDER),
             ("offer:offer:player:4242:7", f"offer:{evaluation.OFFER_PLACEHOLDER}"),
             ("npc:persona:r1:0:2", evaluation.NPC_PLACEHOLDER),
             ("persona:r1:0:2", evaluation.PERSONA_PLACEHOLDER),

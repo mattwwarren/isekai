@@ -1,13 +1,14 @@
 extends GdUnitTestSuite
 
 # RFC 0018 S2 (#1075): every colour a screen under `game/ui/` draws comes from
-# `UITokens`, the one script there allowed a `Color(` literal. The fifty lines
-# that predate the token set are a shrink-only baseline, per file and in total:
-# a new file, a new line in a baselined file, or `ModalFrame` gaining one fails;
+# `UITokens`, the one script there allowed a `Color(` literal. The lines that
+# predate the token set are a shrink-only baseline, per file and in total: a
+# new file, a new line in a baselined file, or `ModalFrame` gaining one fails;
 # a file that drops a literal fails until its baseline number is lowered, and
-# lowering one number fails until `LEGACY_TOTAL` drops with it. A1 #1078 and
-# A2 #1079 empty the baseline. A swap inside one file (one literal removed, one
-# added) keeps the count and is not caught.
+# lowering one number fails until `LEGACY_TOTAL` drops with it. A1 #1078 took
+# the `ModalFrame` screens off it (50 lines to 23); A2 #1079 empties the rest.
+# A swap inside one file (one literal removed, one added) keeps the count and
+# is not caught.
 
 const ROOT := "res://ui"
 const TOKEN_SCRIPT := "res://ui/ui_tokens.gd"
@@ -16,19 +17,12 @@ const MODAL_FRAME := "res://ui/modal_frame.gd"
 ## `Color(` is never counted. `Color.WHITE` and `-> Color:` do not match.
 const COLOR_LITERAL_PATTERN := "\\bColor8?\\("
 ## Lines with at least one colour literal, per file, measured on 2026-11-15
-## (`grep -rcP '\bColor8?\(' game/ui --include=*.gd`, minus `modal_frame.gd`).
+## (`grep -rcP '\bColor8?\(' game/ui --include=*.gd`, minus `modal_frame.gd`
+## and the `ModalFrame` screens A1 #1078 cleared).
 const LEGACY_LITERAL_LINES := {
-	"res://ui/account_screen.gd": 3,
-	"res://ui/battle_action_menu.gd": 2,
-	"res://ui/bottom_screen.gd": 4,
-	"res://ui/conversation_screen.gd": 5,
-	"res://ui/game_over_screen.gd": 4,
 	"res://ui/intro_sequence.gd": 3,
-	"res://ui/level_up_screen.gd": 3,
-	"res://ui/origin_screen.gd": 4,
-	"res://ui/run_event_screen.gd": 2,
 }
-const LEGACY_TOTAL := 30
+const LEGACY_TOTAL := 3
 
 var _color_literal := RegEx.create_from_string(COLOR_LITERAL_PATTERN)
 
