@@ -1,0 +1,343 @@
+extends GdUnitTestSuite
+
+# RFC 0018 H1 (#1082): the persistent pool panel, local body only. Its numbers,
+# bars, red line, placement against the other local surfaces, and the over-body
+# bars it replaces. Setup follows test_break_status.gd. No test here hits a model
+# (D-LLM).
+
+var _arena: Arena
+var _player: PlayerActor
+var _net: NetLoopback
+
+
+func before_test() -> void:
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_arena._floor_loaded = true
+	TestSupport.set_tick(_arena, 0)
+	_player = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(_player, true)
+	_player.global_position = Vector2.ZERO
+	_net = NetLoopback.new(get_tree())
+
+
+func after_test() -> void:
+	_net.teardown()
+	Input.action_release("move_left")
+	TestSupport.assert_input_flag_clear(self)
+
+
+func _panel() -> PoolPanel:
+	return _player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+
+
+# --- Presence -----------------------------------------------------------------
+
+
+func test_the_local_body_has_the_panel_visible_out_of_a_fight() -> void:
+	var panel := _panel()
+	assert_object(panel).is_not_null()
+	panel._process(0.0)
+	assert_bool(panel.is_visible_in_tree()).is_true()
+
+
+func test_the_panel_is_visible_in_a_fight() -> void:
+	TestSupport.make_combat_arena(_arena, _player)
+	_arena.turn_controller.enabled = true
+	_arena.turn_controller.begin_battle(_player)
+	var panel := _panel()
+	panel._process(0.0)
+	assert_bool(panel.visible).is_true()
+	assert_str(panel.row_text(&"hp")).is_equal("%d/%d" % [_player.hp, _player.hp_max])
+
+
+func test_no_panel_on_enemy_npc_or_a_remote_mirror() -> void:
+	var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
+	_arena.actors.add_child(enemy, true)
+	var npc: NPCSquare = auto_free(TestSupport.make_npc())
+	_arena.actors.add_child(npc, true)
+	assert_object(enemy.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_LAYER)).is_null()
+	assert_object(npc.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_LAYER)).is_null()
+
+	var pair: Array = await _net.join_player_pair()
+	var server_mirror: Actor = pair[0]
+	var client_own: Actor = pair[1]
+	assert_object(server_mirror.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_LAYER)).is_null()
+	assert_object(client_own.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_LAYER)).is_not_null()
+
+
+# --- Numbers, bars and hues ---------------------------------------------------
+
+
+func test_each_pool_shows_a_label_a_bar_in_its_hue_and_integers() -> void:
+	# A headless viewport is 64x64, so fit at the 1152x648 reference size first.
+	_panel()._fit_to(Vector2(1152.0, 648.0))
+	_player.hp_max = 100.0
+	_player.hp = 64.0
+	_player.will_max = 80.0
+	_player.will = 30.0
+	TestSupport.set_pools(_player, 120.0, 55.0)
+	var panel := _panel()
+	panel._process(0.0)
+
+	assert_float(panel.panel_rect().size.x).is_equal_approx(UITokens.PANEL_POOLS.x, 1.0)
+	assert_str(panel.row_label(&"hp")).is_equal("HP")
+	assert_str(panel.row_label(&"will")).is_equal("Will")
+	assert_str(panel.row_label(&"mana")).is_equal("Mana")
+	assert_str(panel.row_label(&"body")).is_equal("Body")
+	assert_str(panel.row_text(&"hp")).is_equal("64/100")
+	assert_str(panel.row_text(&"will")).is_equal("30/80")
+	assert_str(panel.row_text(&"mana")).is_equal("55/100")
+	assert_str(panel.row_text(&"body")).is_equal("120/150")
+
+	assert_bool(panel.bar_fill_color(&"hp").is_equal_approx(UITokens.POOL_HP)).is_true()
+	assert_bool(panel.bar_track_color(&"hp").is_equal_approx(UITokens.POOL_HP_TRACK)).is_true()
+	assert_bool(panel.bar_fill_color(&"will").is_equal_approx(UITokens.POOL_WILL)).is_true()
+	assert_bool(panel.bar_fill_color(&"mana").is_equal_approx(UITokens.POOL_MANA)).is_true()
+	assert_bool(panel.bar_fill_color(&"body").is_equal_approx(UITokens.POOL_BODY)).is_true()
+
+	assert_float(panel.bar_value(&"hp")).is_equal_approx(0.64, 0.001)
+	assert_float(panel.bar_value(&"will")).is_equal_approx(0.375, 0.001)
+	assert_float(panel.bar_value(&"mana")).is_equal_approx(0.55, 0.001)
+	assert_float(panel.bar_value(&"body")).is_equal_approx(0.8, 0.001)
+
+
+func test_the_panel_updates_on_the_frame_the_pool_changes() -> void:
+	var panel := _panel()
+	panel._process(0.0)
+	await await_idle_frame()
+
+	_player.hp = 10.0
+	await await_idle_frame()
+	assert_str(panel.row_text(&"hp")).is_equal("10/100")
+	assert_float(panel.bar_value(&"hp")).is_equal_approx(0.1, 0.001)
+
+	_player.mana_component.spend(40.0)
+	await await_idle_frame()
+	assert_str(panel.row_text(&"mana")).is_equal("60/100")
+
+	_player.body_component.spend(20.0)
+	await await_idle_frame()
+	assert_str(panel.row_text(&"body")).is_equal("130/150")
+
+	_player.will = 5.0
+	await await_idle_frame()
+	assert_str(panel.row_text(&"will")).is_equal("5/100")
+
+
+# --- Below zero ---------------------------------------------------------------
+
+
+func test_mana_below_zero_shows_deficit_and_a_named_line() -> void:
+	var panel := _panel()
+	panel._process(0.0)
+	await await_idle_frame()
+	var before := panel.panel_rect().size.y
+	_player.mana_component.spend(130.0)
+	panel._process(0.0)
+	# Label minimum heights settle on the next idle frame, as they do in play.
+	await await_idle_frame()
+	assert_str(panel.row_text(&"mana")).is_equal("-30/100")
+	assert_bool(panel.red_line_visible(&"mana")).is_true()
+	assert_str(panel.red_line_text(&"mana")).is_equal(
+		"Mana is in the red: 30 below empty. Verbs can fail."
+	)
+	assert_float(panel.bar_value(&"mana")).is_equal_approx(0.0, 0.001)
+	(
+		assert_float(panel.panel_rect().size.y)
+		. override_failure_message("the red line is clipped: panel did not grow")
+		. is_greater(before)
+	)
+
+
+func test_body_below_zero_shows_deficit_and_a_named_line() -> void:
+	var body_max := _player.body_component.body_params.max_body
+	_player.body_component.spend(body_max + 25.0)
+	var panel := _panel()
+	panel._process(0.0)
+	assert_str(panel.row_text(&"body")).is_equal("-25/%d" % int(body_max))
+	assert_bool(panel.red_line_visible(&"body")).is_true()
+	assert_str(panel.red_line_text(&"body")).contains("Body is in the red: 25 below empty.")
+
+
+func test_the_red_line_clears_when_the_pool_recovers() -> void:
+	_player.mana_component.spend(130.0)
+	var panel := _panel()
+	panel._process(0.0)
+	assert_bool(panel.red_line_visible(&"mana")).is_true()
+
+	_player.mana_component.refund(200.0)
+	panel._process(0.0)
+	assert_bool(panel.red_line_visible(&"mana")).is_false()
+	assert_str(panel.row_text(&"mana")).is_equal("100/100")
+
+
+func test_hp_and_will_at_zero_show_zero_and_no_red_line() -> void:
+	_player.hp = 0.0
+	_player.will = 0.0
+	var panel := _panel()
+	panel._process(0.0)
+	assert_str(panel.row_text(&"hp")).is_equal("0/100")
+	assert_str(panel.row_text(&"will")).is_equal("0/100")
+	assert_bool(panel.red_line_visible(&"hp")).is_false()
+	assert_bool(panel.red_line_visible(&"will")).is_false()
+
+
+# --- Over-body bars ----------------------------------------------------------
+
+
+func test_the_over_body_bars_are_hidden_on_the_local_body_only() -> void:
+	var bars := ["BodyBar", "HpBarGhost", "HpBar", "WillBar", "ManaBar"]
+	_player._update_bars()
+	for bar_name: String in bars:
+		var bar := _player.get_node(bar_name) as Control
+		assert_bool(bar.visible).override_failure_message(bar_name).is_false()
+	# The values keep tracking the pool: the nodes are hidden, not freed.
+	assert_float((_player.get_node("HpBar") as ProgressBar).value).is_equal_approx(
+		_player.hp_percent() / 100.0, 0.01
+	)
+
+	var enemy: EnemySquare = auto_free(TestSupport.make_enemy())
+	_arena.actors.add_child(enemy, true)
+	for bar_name: String in bars:
+		assert_bool((enemy.get_node(bar_name) as Control).visible).is_true()
+
+
+# --- Input and placement ------------------------------------------------------
+
+
+func test_the_panel_ignores_the_mouse_and_touch() -> void:
+	var panel := _panel()
+	assert_int(panel.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	for child: Node in panel.find_children("*", "Control", true, false):
+		assert_int((child as Control).mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+
+
+func test_the_panel_scales_with_the_viewport_through_ui_scale() -> void:
+	var panel := _panel()
+	panel._fit_to(Vector2(1152.0, 648.0))
+	assert_float(panel.scale.x).is_equal_approx(1.0, 0.001)
+	assert_vector(panel.panel_rect().position).is_equal_approx(
+		Vector2(UITokens.SPACE_4, UITokens.SPACE_4), Vector2(0.5, 0.5)
+	)
+	panel._fit_to(Vector2(2640.0, 1080.0))
+	assert_float(panel.scale.x).is_equal_approx(2.0, 0.001)
+	panel._fit_to(Vector2(844.0, 390.0))
+	assert_float(panel.scale.x).is_equal_approx(1.0, 0.001)
+	for viewport: Vector2 in [Vector2(1152, 648), Vector2(2640, 1080), Vector2(844, 390)]:
+		panel._fit_to(viewport)
+		var rect := panel.panel_rect()
+		(
+			assert_bool(Rect2(Vector2.ZERO, viewport).encloses(rect))
+			. override_failure_message("panel leaves viewport at %s" % viewport)
+			. is_true()
+		)
+
+
+func test_the_panel_is_clear_of_the_touch_surface_and_the_battle_bar() -> void:
+	var touch: TouchControls = auto_free(TouchControls.new())
+	touch.name = "TouchControls"
+	var layer := CanvasLayer.new()
+	layer.name = "TouchControlsLayer"
+	_player.add_child(layer)
+	layer.add_child(touch)
+	touch.player = _player
+	var panel := _panel()
+	for viewport: Vector2 in [Vector2(1152, 648), Vector2(2640, 1080)]:
+		touch.size = viewport
+		panel._fit_to(viewport)
+		var rect := panel.panel_rect()
+		var stick: Vector2 = touch.stick_center()
+		var stick_r := (
+			TouchControls.TURN_MOVE_BUTTON_OFFSET_PX
+			+ TouchControls.TURN_MOVE_BUTTON_RADIUS_PX
+			+ 12.0
+		)
+		(
+			assert_bool(_circle_misses_rect(stick, stick_r, rect))
+			. override_failure_message("stick overlaps panel at %s" % viewport)
+			. is_true()
+		)
+		touch.player = _player
+		for action: String in touch.visible_button_actions():
+			(
+				assert_bool(
+					_circle_misses_rect(
+						touch.button_center(action), TouchControls.BUTTON_RADIUS_PX, rect
+					)
+				)
+				. override_failure_message("%s overlaps panel at %s" % [action, viewport])
+				. is_true()
+			)
+		(
+			assert_float(rect.end.x)
+			. override_failure_message("panel reaches the centred turn strip at %s" % viewport)
+			. is_less_equal(0.30 * viewport.x)
+		)
+
+
+func test_the_panel_is_attached_under_the_other_local_surfaces() -> void:
+	var names: Array[String] = []
+	for child: Node in _player.get_children():
+		names.append(child.name)
+	var panel_index := names.find(PlayerLocalSurfaces.POOL_PANEL_LAYER)
+	assert_int(panel_index).is_greater_equal(0)
+	for later: String in [
+		"BattleActionLayer",
+		"TurnStripLayer",
+		"BreakStatusLayer",
+		"DownedPanelLayer",
+		"GameOverLayer"
+	]:
+		var index := names.find(later)
+		if index >= 0:
+			(
+				assert_int(panel_index)
+				. override_failure_message(
+					"%s draws under %s" % [PlayerLocalSurfaces.POOL_PANEL_LAYER, later]
+				)
+				. is_less(index)
+			)
+
+
+func test_the_panel_clears_the_safe_area_when_touch_controls_exist() -> void:
+	var touch: TouchControls = auto_free(TouchControls.new())
+	touch.name = "TouchControls"
+	var layer := CanvasLayer.new()
+	layer.name = "TouchControlsLayer"
+	_player.add_child(layer)
+	layer.add_child(touch)
+	touch.player = _player
+	touch._safe_insets = Vector4(40.0, 24.0, 0.0, 0.0)
+	var panel := _panel()
+	panel._fit_to(Vector2(1152.0, 648.0))
+	panel._process(0.0)
+	assert_float(panel.position.x).is_greater_equal(40.0 + UITokens.SPACE_4)
+	assert_float(panel.position.y).is_greater_equal(24.0 + UITokens.SPACE_4)
+
+
+func test_the_panel_is_clear_of_the_docked_battle_bar() -> void:
+	var menu: BattleActionMenu = auto_free(TestSupport.make_battle_menu(_arena, _player))
+	add_child(menu)
+	var panel := _panel()
+	for viewport: Vector2 in [Vector2(1152, 648), Vector2(2640, 1080)]:
+		menu._fit_to(viewport)
+		panel._fit_to(viewport)
+		var docked := menu.get_node("Panel") as Control
+		var bar_top := docked.get_global_rect().position.y
+		(
+			assert_float(panel.panel_rect().end.y)
+			. override_failure_message("panel reaches the battle bar at %s" % viewport)
+			. is_less_equal(bar_top)
+		)
+
+
+# --- Helpers ------------------------------------------------------------------
+
+
+## True when the circle at `centre` with `radius` does not touch `rect`.
+func _circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> bool:
+	var nearest := Vector2(
+		clampf(centre.x, rect.position.x, rect.end.x), clampf(centre.y, rect.position.y, rect.end.y)
+	)
+	return nearest.distance_to(centre) > radius

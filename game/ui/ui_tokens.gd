@@ -72,6 +72,13 @@ const SPACING: Array[int] = [SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_
 const PANEL_SM := Vector2(560.0, 300.0)
 const PANEL_MD := Vector2(700.0, 360.0)
 const PANEL_LG := Vector2(780.0, 470.0)
+## The persistent pool panel (RFC 0018 H1, #1082): a corner HUD, not a modal,
+## so no existing panel size fits it. Width is pinned so the bars never collapse.
+const PANEL_POOLS := Vector2(224.0, 136.0)
+const POOL_BAR_HEIGHT := 12.0
+## Label and number columns of a pool row. 76 px fits "-150/150" at 14 px.
+const POOL_LABEL_WIDTH := 44.0
+const POOL_NUMBER_WIDTH := 76.0
 
 ## Heights a screen sets on its own buttons; the theme does not enforce them
 ## (a stylebox margin pads text, it is not a minimum size).
