@@ -39,3 +39,9 @@ async def seed_bank_row(
     await session.commit()
     await session.refresh(row)
     return row
+
+
+async def seed_bank_two(session: AsyncSession, actor: str) -> None:
+    """Two banked motifs of distinct primary verbs that no seeded skill holds: two new-skill options."""
+    await seed_bank_row(session, actor, "sneak_observe", score=9.0)
+    await seed_bank_row(session, actor, "dodge_burst", score=8.0)

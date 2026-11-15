@@ -21,7 +21,7 @@ from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_pair import SkillPairCount
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.invention import make_crossing
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, make_crossing
 from isekai_oracle.tests.integration.support.bodies import LOCK_NOT_AVAILABLE
 
 PROMPT_HASH = "sha256:0000000000000000"
@@ -297,3 +297,24 @@ async def skill_row_is_locked(session_maker: async_sessionmaker[AsyncSession], s
                 return True
             raise
         return False
+
+
+async def seed_held_pair(
+    grant_skill: GrantSkillFactory, session: AsyncSession, actor: str, count: int, proficiency: float = 0.0
+) -> tuple[str, str]:
+    """Two runnable held skills (shipped triggers, elder first) and their pair count; untrained unless told.
+
+    Shared by the offer suites (RFC 0017 A4, A5) that need an actor holding a pair the offer may evolve or fuse.
+    """
+    await grant_skill(
+        actor, id="skill:a-elder", motif_id=DODGE_THEN_STRIKE, granted_at=PAIR_EPOCH, proficiency=proficiency
+    )
+    await grant_skill(
+        actor,
+        id="skill:b-younger",
+        motif_id="parry_then_strike",
+        granted_at=PAIR_EPOCH.replace(minute=1),
+        proficiency=proficiency,
+    )
+    await seed_pair_count(session, actor, "skill:a-elder", "skill:b-younger", count)
+    return "skill:a-elder", "skill:b-younger"

@@ -7,7 +7,8 @@ Integration rather than unit because every step is a write:
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
+from contextlib import AbstractAsyncContextManager
 
 import pytest
 from sqlalchemy import func, select
@@ -20,18 +21,28 @@ from isekai_oracle.contract.floor import Floor, FloorEvent
 from isekai_oracle.core.config import settings
 from isekai_oracle.floors import service as floor_service
 from isekai_oracle.invention import service as invention_service
-from isekai_oracle.models.invention_job import InventionJob
+from isekai_oracle.invention.model_slots import PrioritySemaphore, SlotPriority
+from isekai_oracle.invention.offer_progress import GenerationProgress
+from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.models.motif_tracker_state import MotifTrackerState
+from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.motifs.engine import MotifEngine, SkillFire
 from isekai_oracle.motifs.loader import load_shipped_motifs
-from isekai_oracle.services import body_service, link_service, skill_service, teaching_service
+from isekai_oracle.services import body_service, link_service, rite_bank_service, skill_service, teaching_service
 from isekai_oracle.services.body_service import BodyState
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
+from isekai_oracle.tests.helpers.invention import FakeClock, StubClient, _serve, valid_response
 from isekai_oracle.tests.integration.link_service.conftest import CROWD, _bravest_break
 from isekai_oracle.tests.integration.support.bodies import body_row_is_locked, body_rows
 from isekai_oracle.tests.integration.support.credit import committed_claim
-from isekai_oracle.tests.integration.support.floors import BRAVEST_EVENT_ID, floor_with_bravest
-from isekai_oracle.tests.integration.support.invention import _taught_jobs
+from isekai_oracle.tests.integration.support.floors import (
+    BRAVEST_ACTOR,
+    BRAVEST_EVENT_ID,
+    BRAVEST_FLOOR,
+    floor_with_bravest,
+)
+from isekai_oracle.tests.integration.support.invention import _taught_jobs, patch_accepting_balance
+from isekai_oracle.tests.integration.support.runs import death
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 
@@ -111,6 +122,7 @@ class TestTeachingEnqueue:
         job = result.scalars().one()
         assert job.teacher_persona_id == persona.id
         assert job.teacher_text == persona.text
+        assert job.offer_id is None, "a persona's teaching is granted on the spot, never banked (RFC 0017 A5)"
 
     @pytest.mark.asyncio
     async def test_a_rotation_zero_teacher_is_still_found_after_a_turn(
@@ -189,6 +201,8 @@ class TestBravestTeachingEnqueue:
         assert job.motif_id == bravest.motif_id == "dodge_then_strike"
         assert job.teacher_persona_id == BRAVEST_EVENT_ID
         assert job.teacher_text == bravest.text
+        assert job.offer_id is not None
+        assert job.offer_id.startswith(rite_bank_service.BANK_PREFIX)
 
     @pytest.mark.asyncio
     async def test_a_second_yield_break_on_the_same_bravest_enqueues_nothing(
@@ -234,6 +248,144 @@ class TestBravestTeachingEnqueue:
         )
 
         assert await _taught_jobs(session, actor) == []
+
+
+class TestBravestRiteGrantsNothingOnTheSpot:
+    """RFC 0017 A5: a player's bravest rite is generated at once, then banked at ``offered`` for its next offer.
+
+    Unparked: the job runs through the real pipeline against a ``StubClient`` (D-LLM), so what is pinned
+    is where it stops. A persona's teaching and the boss's rite still grant on the spot.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _pipeline(self, monkeypatch: pytest.MonkeyPatch) -> StubClient:
+        link_service.configure(MotifEngine(load_shipped_motifs()))
+        patch_accepting_balance(monkeypatch)
+        return _serve(monkeypatch, StubClient(valid_response()))
+
+    @pytest.mark.asyncio
+    async def test_a_talked_down_bravest_banks_the_rite_and_grants_nothing(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+
+        await link_service.ingest_events(session, [_bravest_break(actor, SocialBreakState.YIELD)])
+        await invention_service.drain_jobs()
+
+        [job] = await _taught_jobs(session, actor)
+        assert job.status is JobStatus.OFFERED
+        assert job.offer_id is not None
+        assert job.offer_id.startswith(rite_bank_service.BANK_PREFIX)
+        assert await skill_service.held_skill_count(session, actor) == 0
+        assert await _granted_rows(session, actor) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_second_break_and_a_kill_by_the_same_body_bank_nothing_more(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        await floor_with_bravest(session, settings.world_id)
+        actor = actor_factory()
+        first = _bravest_break(actor, SocialBreakState.YIELD)
+
+        await link_service.ingest_events(session, [first])
+        await link_service.ingest_events(session, [first.model_copy(update={"id": f"{first.id}-again"})])
+        killed = death(BRAVEST_ACTOR, BRAVEST_FLOOR).model_copy(update={"killer": actor, "t_ms": 77})
+        assert await teaching_service.maybe_enqueue_chorus_reward(session, settings.world_id, killed) is None
+        await invention_service.drain_jobs()
+
+        assert len(await _taught_jobs(session, actor)) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_persona_teacher_still_grants_on_the_spot(
+        self, session: AsyncSession, actor_factory: Callable[[], str], teaching_floor: Floor
+    ) -> None:
+        actor = actor_factory()
+        persona = teaching_floor.personas[0]
+        session.add(MotifTrackerState(actor=actor, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True))
+        await session.commit()
+
+        await link_service.ingest_events(session, [_persona_break(actor, persona.id)])
+        await invention_service.drain_jobs()
+
+        [job] = await _taught_jobs(session, actor)
+        assert (job.status, job.offer_id) == (JobStatus.GRANTED, None)
+
+    @pytest.mark.asyncio
+    async def test_the_boss_bravest_rite_is_still_granted_on_the_spot(self, session: AsyncSession) -> None:
+        await floor_with_bravest(session, settings.world_id)
+
+        await link_service.ingest_events(session, [_bravest_break("enemy:boss", SocialBreakState.YIELD)])
+        await invention_service.drain_jobs()
+
+        jobs = [job for job in await _taught_jobs(session, "enemy:boss") if job.teacher_persona_id == BRAVEST_EVENT_ID]
+        assert [(job.status, job.offer_id) for job in jobs] == [(JobStatus.GRANTED, None)]
+
+    @pytest.mark.asyncio
+    async def test_a_banked_generation_adds_an_offer_latency_sample(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        tracked_progress: tuple[GenerationProgress, FakeClock],
+    ) -> None:
+        """Accepted side effect: ``_mark_offer_claim`` tracks any job carrying an ``offer_id``."""
+        tracked, _clock = tracked_progress
+        await floor_with_bravest(session, settings.world_id)
+        assert tracked.latency_ms() is None
+
+        await link_service.ingest_events(session, [_bravest_break(actor_factory(), SocialBreakState.YIELD)])
+        await invention_service.drain_jobs()
+
+        assert tracked.latency_ms() is not None
+
+    @pytest.mark.asyncio
+    async def test_the_banked_rite_asks_for_a_slot_as_an_offer_and_a_persona_teaching_does_not(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        teaching_floor: Floor,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Accepted side effect: ``_slot_priority`` reads a non-null ``offer_id`` as an offer candidate's."""
+        original = PrioritySemaphore.slot
+        asked: list[SlotPriority] = []
+
+        def spy(
+            self: PrioritySemaphore, priority: SlotPriority = SlotPriority.DEFAULT, key: Hashable | None = None
+        ) -> AbstractAsyncContextManager[None]:
+            asked.append(priority)
+            return original(self, priority, key)
+
+        monkeypatch.setattr(PrioritySemaphore, "slot", spy)
+        await floor_with_bravest(session, settings.world_id)
+        learner, pupil = actor_factory(), actor_factory()
+        session.add(MotifTrackerState(actor=pupil, motif_id=CROWD, score=9.0, last_hit_t=1, crossed=True))
+        await session.commit()
+
+        await link_service.ingest_events(session, [_bravest_break(learner, SocialBreakState.YIELD)])
+        await invention_service.drain_jobs()
+        assert asked == [SlotPriority.OFFER]
+
+        await link_service.ingest_events(session, [_persona_break(pupil, teaching_floor.personas[0].id)])
+        await invention_service.drain_jobs()
+        assert asked == [SlotPriority.OFFER, SlotPriority.DEFAULT]
+
+
+def _persona_break(actor: str, persona_id: str) -> Event:
+    return make_event(
+        actor=actor,
+        verb=Verb.PERSUADE,
+        outcome=Outcome.SUCCESS,
+        target=f"npc:{persona_id}",
+        ctx=make_ctx(floor=FLOOR_WITH_PERSONAS, social_break=SocialBreakState.YIELD),
+    )
+
+
+async def _granted_rows(session: AsyncSession, actor: str) -> int:
+    result = await session.execute(
+        select(func.count()).select_from(GrantedSkill).where(col(GrantedSkill.actor) == actor)
+    )
+    return int(result.scalar_one())
 
 
 def _bested_key(actor: str, ordinal: int) -> str:
@@ -324,6 +476,9 @@ class TestBravestTeachingMarksTheBody:
         assert await _bested(session_maker, actor) == [True, True]
         assert await committed_claim(session_maker, _bested_key(actor, 1)) is True
         assert await _committed_jobs(session_maker, actor) == 2
+        markers = {job.offer_id for job in await _taught_jobs(session, actor)}
+        assert len(markers) == 2
+        assert all(marker is not None and marker.startswith(rite_bank_service.BANK_PREFIX) for marker in markers)
 
     @pytest.mark.asyncio
     async def test_each_breaks_claim_mark_and_job_are_committed_before_the_next_event_is_read(
