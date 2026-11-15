@@ -42,7 +42,9 @@ static func parent_names(parents: Array, held: Array) -> Array:
 ## into <Name>`, the effects line when there is one, then `Replaces <names>`. `names`
 ## is `parent_names`'s answer, in the upgrade's parent order (a fuse's is elder then
 ## younger). Empty for a candidate with no `upgrade`.
-static func card_text(choice: Dictionary, names: Array, effects_line: String) -> String:
+static func card_text(
+	choice: Dictionary, names: Array, effects_line: String, cost_text := ""
+) -> String:
 	if not is_upgrade(choice):
 		return ""
 	var upgrade: Dictionary = choice[ContractOfferChecks.UPGRADE_FIELD]
@@ -53,6 +55,9 @@ static func card_text(choice: Dictionary, names: Array, effects_line: String) ->
 		head = "%s %s into %s" % [LABEL_FUSE, " + ".join(names), child]
 	else:
 		head = "%s %s into %s" % [LABEL_EVOLVE, joined, child]
+	# The cost rides the head line, after the mana separator, so it reads before the effects.
+	if not cost_text.is_empty():
+		head += EffectsSummary.MANA_SEPARATOR + cost_text
 	var lines: Array[String] = [head]
 	if not effects_line.is_empty():
 		lines.append(effects_line)

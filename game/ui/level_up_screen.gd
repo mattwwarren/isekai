@@ -302,6 +302,11 @@ func _layout_panel() -> void:
 
 
 func _rebuild() -> void:
+	# Released from the panel, not from `_buttons`: `_reset_state` clears `_buttons` on close, so a
+	# reopen would otherwise leave the old panel's sigils behind.
+	if _panel != null:
+		for button: Node in _panel.find_children("*", "Button", true, false):
+			SigilButton.release(button as Button)
 	_buttons.clear()
 	_panel_height = PANEL_SIZE.y
 	_rebuild_frame()
@@ -348,6 +353,8 @@ func _rebuild() -> void:
 		button.size = Vector2(PANEL_SIZE.x - 56.0, height)
 		button.pressed.connect(choose.bind(id))
 		_panel.add_child(button)
+		if _shows_sigil(choice):
+			SigilButton.attach(button, choice)
 		_buttons[id] = button
 		y += height + CHOICE_GAP
 
@@ -370,6 +377,17 @@ func _rebuild() -> void:
 	_panel.add_child(hint)
 	_panel_height = maxf(PANEL_SIZE.y, hint_y + 28.0)
 	_layout_panel()
+
+
+## Whether `choice` is a skill offer candidate that carries a sigil: an oracle candidate on the
+## menu, a skill document, and not an entry button or a second-pick option (RFC 0018 B2).
+func _shows_sigil(choice: Dictionary) -> bool:
+	return (
+		_mode == Mode.ORACLE
+		and _second_pick.is_empty()
+		and not LevelUpEntries.is_entry(choice)
+		and SkillSigil.is_skill(choice)
+	)
 
 
 func _explanation_text() -> String:
@@ -407,11 +425,16 @@ func _choice_text(choice: Dictionary, id: String) -> String:
 			ContractOfferChecks.UPGRADE_PARENTS_FIELD
 		]
 		var names := SkillOfferCards.parent_names(parents, SkillLedger.skills_for(player.actor_id))
-		return SkillOfferCards.card_text(choice, names, EffectsSummary.summarize_skill(choice))
+		var listed := SkillReadout.listing(choice)
+		return SkillOfferCards.card_text(choice, names, listed["effects"], listed["cost"])
 	if _mode == Mode.ORACLE:
-		var title := String(choice.get("name", id))
-		var line := EffectsSummary.summarize_skill(choice)
-		return title if line.is_empty() else "%s\n%s" % [title, line]
+		# The name, then the mana cost after the separator, then the mana-free effect line.
+		var listed := SkillReadout.listing(choice)
+		var head := String(choice.get("name", id))
+		if not String(listed["cost"]).is_empty():
+			head += EffectsSummary.MANA_SEPARATOR + String(listed["cost"])
+		var line := String(listed["effects"])
+		return head if line.is_empty() else "%s\n%s" % [head, line]
 	var next_level := int(choice.get("next_level", int(choice.get("level", 0)) + 1))
 	return "%s  Lv.%d  —  %s" % [choice.get("name", id), next_level, choice.get("description", "")]
 

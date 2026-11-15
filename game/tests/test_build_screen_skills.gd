@@ -135,13 +135,8 @@ func test_another_bodys_skills_never_show_and_an_empty_ledger_shows_no_rows() ->
 
 
 func _open() -> BuildScreen:
-	var screen := _player.screens.build_screen()
-	screen.open()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	return screen
+	return await LedgerSupport.open_build_screen(self, _player)
 
 
 func _text(row: Control, path: String) -> String:
-	var label := row.get_node_or_null(path) as Label
-	return "<missing %s>" % path if label == null else label.text
+	return LedgerSupport.row_text(row, path)

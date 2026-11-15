@@ -167,6 +167,31 @@ static func deliver_offer(peer: StubPeer, overrides: Dictionary) -> void:
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 
+## Delivers one oracle candidate to a fresh player's menu and returns the screen (hoisted from
+## `test_level_up_panel.gd` for RFC 0018 B2). `suite` owns the arena and the peer's scope; a test
+## that needs several screens passes a distinct `actor_id` for each.
+static func deliver_one(
+	suite: GdUnitTestSuite,
+	arena: Arena,
+	peer: StubPeer,
+	skill_overrides: Dictionary,
+	actor_id := "player:one"
+) -> LevelUpScreen:
+	connect_oracle_link()
+	var player := TestSupport.add_player_to_arena(suite, arena, actor_id)
+	TestSupport.open_level_up_on_link(suite, arena, player)
+	var offer_id := TestSupport.live_offer_id(arena.run_level_up, player.actor_id)
+	deliver_offer(
+		peer, {"offer_id": offer_id, "candidates": [TestSupport.make_skill(skill_overrides)]}
+	)
+	return player._level_up_screen()
+
+
+## The text of the menu button for `choice_id` (hoisted from `test_level_up_panel.gd`).
+static func button_text(screen: LevelUpScreen, choice_id: String) -> String:
+	return (screen._buttons[choice_id] as Button).text
+
+
 ## An `offer_status` from the oracle (RFC 0012 S5), shaped like fixtures `55..61`:
 ## `latency_ms` rides the payload only when it is not negative, as the oracle
 ## leaves it absent until a generation has finished.

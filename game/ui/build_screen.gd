@@ -6,9 +6,9 @@ extends Control
 ## without pretending there is a traditional skill tree to click through.
 ##
 ## One scroll area holds the header, summary and slot lines (the `_content`
-## label) and then one row per held skill (#782): its name, its displayed
-## proficiency and its effects line, from `SkillReadout.rows_for`. It scrolls,
-## so a body holding dozens of skills can still read every one.
+## label) and then one row per held skill (#782): its sigil, name, mana cost,
+## displayed proficiency and its mana-free effects line, from `SkillReadout.rows_for`
+## (RFC 0018 B2). It scrolls, so a body holding dozens of skills can still read every one.
 
 const PANEL_SIZE := Vector2(560.0, 430.0)
 
@@ -103,11 +103,23 @@ func _row(index: int, row: Dictionary) -> VBoxContainer:
 	var head := HBoxContainer.new()
 	head.name = "Head"
 	box.add_child(head)
+	# The sigil, name, cost, proficiency order is `SkillReadout.LISTING_ORDER`'s, shared with the
+	# level-up card. The effect line below is mana-free; the cost has its own label.
+	var sigil := SigilView.new()
+	sigil.name = "Sigil"
+	sigil.set_sigil(row["sigil"])
+	head.add_child(sigil)
 	var title := _label("Name", str(row["name"]), UITokens.FONT_LABEL)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
+	head.add_child(_label("Cost", str(row["cost"]), UITokens.FONT_LABEL))
 	head.add_child(_label("Proficiency", str(row["percent_text"]), UITokens.FONT_LABEL))
-	var effects := _label("Effects", str(row["effects_text"]), UITokens.FONT_CAPTION)
+	var effect_line := str(row["effects_line"])
+	var effects := _label(
+		"Effects",
+		SkillReadout.NO_EFFECTS if effect_line.is_empty() else effect_line,
+		UITokens.FONT_CAPTION
+	)
 	effects.add_theme_color_override("font_color", UITokens.INK_MUTED)
 	effects.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	effects.size_flags_horizontal = Control.SIZE_EXPAND_FILL

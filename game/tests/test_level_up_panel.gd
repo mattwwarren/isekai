@@ -205,9 +205,10 @@ func test_oracle_card_adds_a_positive_mana_cost_and_omits_zero() -> void:
 	var free := _deliver_one({"id": "skill:free", "costs": {}}, "player:mana-none")
 	var zero := _deliver_one({"id": "skill:zero", "costs": {"mana": 0}}, "player:mana-zero")
 
+	# RFC 0018 B2: the cost moves ahead of the effect line, onto the name line; line 2 is mana-free.
 	var costed_lines := _button_text(costed, "skill:costed").split("\n")
-	assert_str(costed_lines[1]).ends_with("  •  12 mana")
-	assert_str(costed_lines[1]).is_equal("Increases dodge cooldown by 1 turn  •  12 mana")
+	assert_str(costed_lines[0]).is_equal("Tide Step  •  12 mana")
+	assert_str(costed_lines[1]).is_equal("Increases dodge cooldown by 1 turn")
 	assert_str(_button_text(free, "skill:free")).not_contains("mana")
 	assert_str(_button_text(zero, "skill:zero")).not_contains("mana")
 
@@ -418,13 +419,7 @@ func _long_skill(id: String, skill_name: String) -> Dictionary:
 ## Delivers one oracle candidate to a fresh player's menu and returns the screen.
 ## A test that needs several screens passes a distinct `actor_id` for each.
 func _deliver_one(skill_overrides: Dictionary, actor_id := "player:one") -> LevelUpScreen:
-	LinkSupport.connect_oracle_link()
-	var player := TestSupport.add_player_to_arena(self, _arena, actor_id)
-	TestSupport.open_level_up_on_link(self, _arena, player)
-	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
-	var skill := TestSupport.make_skill(skill_overrides)
-	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [skill]})
-	return _screen(player)
+	return LinkSupport.deliver_one(self, _arena, _peer, skill_overrides, actor_id)
 
 
 func _assert_unclamped_panel(screen: LevelUpScreen) -> void:
@@ -438,4 +433,4 @@ func _assert_unclamped_panel(screen: LevelUpScreen) -> void:
 
 
 func _button_text(screen: LevelUpScreen, choice_id: String) -> String:
-	return (screen._buttons[choice_id] as Button).text
+	return LinkSupport.button_text(screen, choice_id)
