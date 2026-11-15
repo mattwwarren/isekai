@@ -813,6 +813,12 @@ The first writer of `kind` is RFC 0019 A2 (#1095), the lost return: a `death` cl
 - Rollback: once a floor carrying her is stored, rolling the oracle below this build is unsafe (stored floors are never edited).
 - A mixed-version replica set is forbidden, as for the moves and the lean: an older replica's `reset_world` would not clear `world_record.lost`, so a stale descriptor could place a ghost lost on a re-turned rotation.
 
+RFC 0019 A3 (#1096, D-RUMORCARRY and D-WANDER as proposed, not yet in ARCHITECTURE.md) is the second writer of `kind`: every base adventurer and kin persona the oracle generates carries `kind: "adventurer"`. A persona that carries a `kind` is a wanderer (the game's `WandererRoster.is_wanderer`), and the oracle backfills a persona iff the game does not wander it, so a wanderer is never replaced. A persona without `kind` (stored before A3, or a backfill replacement) is static, and D-NPC still backfills it.
+
+- The gate. Every installed game build carries S1 (#1093), B1 (#1097) AND B2 (#1098) before this writer deploys, and every oracle instance carries S1. A build with B1 but without B2 accepts `kind` and stands the adventurer as a static NPC, while the oracle now never backfills it, which breaks the invariant above. It is a play-time writer with the same deploy gate as A2: it stamps `kind: "adventurer"` on every floor generated after the deploy that holds an adventurer, so a play event and not a deploy event. There is no instance setting (A2's precedent); S1, B1 and B2 are on main.
+- Rollback: rolling the oracle below S1 is unsafe once a floor carrying `kind` is stored (a refusal, as above). Rolling to the A2 build is readable, since `PersonaKind` already has `adventurer`, but it re-enables the backfill of a stamped adventurer, replacing it with a kind-less static persona: a behavior regression, not a refusal. Stored floors are never edited, so a stamped `kind` stays.
+- Empty `rumors`. Rumors follow their carriers: a floor with no adventurer or kin generates none, so a floor's `rumors` may be `[]` (the schema requires the key, not an item), and every rotation-zero floor holds none. Record rumors (`about: player`) are minted only on the floor that carries the lost, and only she holds them. A stored floor keeps the rumors it was built with.
+
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
 D-TICKS (ARCHITECTURE.md): an effect's time is

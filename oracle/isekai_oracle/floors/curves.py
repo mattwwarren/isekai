@@ -77,9 +77,9 @@ UNLOCK_FLOOR = BOSS_FLOOR_INTERVAL
 
 # The lost return (RFC 0019 A2, D-LOST as proposed): how many of the record's
 # facts the lost persona carries, by how deep her run went. One from the
-# unlock, one more every five floors past it, never more than the record
-# rumors a pool can hold (``RUMOR_COUNT_MAX`` less the two base rumors every
-# pool keeps). Tuning, for E1 (#1099).
+# unlock, one more every five floors past it. Record rumors are minted per
+# ``lost.facts`` (RFC 0019 A3) and are not capped by the pool, so this clamp is
+# tuning only. Tuning, for E1 (#1099).
 LOST_FACTS_MIN = 1
 LOST_FACTS_MAX = 4
 LOST_FLOORS_PER_FACT = 5

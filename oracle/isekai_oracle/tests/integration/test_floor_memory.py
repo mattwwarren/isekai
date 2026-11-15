@@ -2,8 +2,10 @@
 
 RFC 0010 D-MEMORY. From
 rotation one, ``generate_floor`` reads the previous run through
-``turn.previous_run`` on a cache miss and mints the record's rumors into the
-pool; rotation zero never reads it. Every case goes through the real close: a
+``turn.previous_run`` on a cache miss; rotation zero never reads it. Since
+RFC 0019 A3 (D-RUMORCARRY as proposed) the record's rumors are minted only on
+the floor that carries the lost persona, a run that cleared floor 10 turning
+the wheel, and only she holds them. Every case goes through the real close: a
 ``death`` turns the wheel and builds the new rotation's floor 0 after its
 commit (``run_service._open_floor_zero``), and later floors are generated
 under the rotation they belong to.
@@ -43,7 +45,9 @@ from isekai_oracle.tests.integration.support.runs import KILLER, die, run_ended_
 from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 
 RITE = "Answering Step"
-DEPTH_RUMOR = "The last descender got as far as floor 4"
+DEEP = 21
+"""A deep enough run to admit its rotation and give the lost three facts: the death, the Rite, the depth."""
+DEPTH_RUMOR = f"The last descender got as far as floor {DEEP}"
 RITE_RUMOR = f"The ones below named the last descender {RITE}"
 DEATH_FLOOR = 4
 UNTOUCHED_FLOOR = 7
@@ -52,11 +56,11 @@ OTHER_WORLD = "another-world"
 ACTOR_ID = re.compile(r"(player|npc|enemy|persona):")
 
 
-def _wipe(killer: str = "Old Tam", rite: str = RITE) -> RunRecord:
-    """A run that reached floor four, was named a Rite, and saw Mara fall on floor four."""
-    facts: list[Fact] = [VerbUsed(floor=floor, verb=Verb.PERSUADE, break_state=None) for floor in range(5)]
+def _wipe(killer: str = "Old Tam", rite: str = RITE, *, deepest: int = DEATH_FLOOR) -> RunRecord:
+    """A run that reached floor ``deepest``, was named a Rite, and saw Mara fall on its deepest floor."""
+    facts: list[Fact] = [VerbUsed(floor=floor, verb=Verb.PERSUADE, break_state=None) for floor in range(deepest + 1)]
     facts += [
-        PersonaKilled(floor=DEATH_FLOOR, persona_id="persona:4:0", name="Mara", killer=killer),
+        PersonaKilled(floor=deepest, persona_id=f"persona:{deepest}:0", name="Mara", killer=killer),
         RiteGranted(skill_id="skill:answering-step", name=rite, motif="dodge_then_strike"),
     ]
     return fold_facts(facts)
@@ -124,48 +128,61 @@ class TestRotationZeroAndCommandTurns:
 
 
 class TestTheRecordReachesTheFloors:
-    async def test_floor_zero_after_a_wipe_that_reached_four_carries_the_rite_and_depth_rumors(
+    """RFC 0019 A3: the record's rumors stand on the lost persona's floor, held by her alone."""
+
+    async def test_floor_zero_after_a_wipe_carries_no_record_rumor(self, session: AsyncSession) -> None:
+        await die(session, record=_wipe(deepest=DEEP), deepest_floor=DEEP)
+
+        document = await _remembered(session, 0)
+
+        assert not _player_texts(document)
+        assert not [persona for persona in document.personas if persona.kind == "lost"]
+
+    async def test_the_lost_floor_carries_the_rite_depth_and_death_rumors_and_only_she_holds_them(
         self, session: AsyncSession
     ) -> None:
-        await die(session, record=_wipe(), deepest_floor=4)
+        await die(session, record=_wipe(deepest=DEEP), deepest_floor=DEEP)
+        await _remembered(session, DEEP)
 
-        texts = _player_texts(await _remembered(session, 0))
-
-        assert DEPTH_RUMOR in texts
-        assert RITE_RUMOR in texts
-        assert not any(ACTOR_ID.search(text) for text in texts)
-
-    async def test_floor_four_of_that_rotation_carries_them_too(self, session: AsyncSession) -> None:
-        await die(session, record=_wipe(), deepest_floor=4)
-        await _remembered(session, DEATH_FLOOR)
-
-        stored = await _stored(session, DEATH_FLOOR, 1)
+        stored = await _stored(session, DEEP, 1)
         texts = _player_texts(stored)
+        player_ids = {rumor.id for rumor in stored.rumors if rumor.about is RumorAbout.PLAYER}
+        [her] = [persona for persona in stored.personas if persona.kind == "lost"]
 
         assert stored.rotation == 1
         assert DEPTH_RUMOR in texts
         assert RITE_RUMOR in texts
         assert not any(ACTOR_ID.search(text) for text in texts)
         assert all(rumor.subject == "player" for rumor in stored.rumors if rumor.about is RumorAbout.PLAYER)
+        assert set(her.rumors) == player_ids
+        for persona in stored.personas:
+            assert persona is her or not player_ids & set(persona.rumors)
 
     @pytest.mark.parametrize(
         ("killer", "text"),
         [
-            ("Old Tam", "Mara died on floor 4, and Old Tam is blamed"),
-            ("player", "Mara died on floor 4, and nobody has said who"),
-            ("enemy", "Mara died on floor 4"),
+            ("Old Tam", f"Mara died on floor {DEEP}, and Old Tam is blamed"),
+            ("player", f"Mara died on floor {DEEP}, and nobody has said who"),
+            ("enemy", f"Mara died on floor {DEEP}"),
         ],
         ids=["persona", "player", "enemy"],
     )
     async def test_a_floor_where_a_persona_died_names_them_and_the_killer(
         self, session: AsyncSession, killer: str, text: str
     ) -> None:
-        await die(session, record=_wipe(killer=killer), deepest_floor=4)
+        await die(session, record=_wipe(killer=killer, deepest=DEEP), deepest_floor=DEEP)
 
-        document = await _remembered(session, DEATH_FLOOR)
+        document = await _remembered(session, DEEP)
 
         assert text in _player_texts(document)
-        assert text in _player_texts(await _stored(session, DEATH_FLOOR, 1))
+        assert text in _player_texts(await _stored(session, DEEP, 1))
+
+    async def test_a_floor_below_the_lost_carries_no_record_rumor(self, session: AsyncSession) -> None:
+        await die(session, record=_wipe(deepest=DEEP), deepest_floor=DEEP)
+
+        document = await _remembered(session, DEEP - 1)
+
+        assert not _player_texts(document)
 
 
 class TestTheRecordNamesTheFloors:
@@ -208,11 +225,11 @@ class TestEveryWorldReadsItsRecord:
         self, session: AsyncSession
     ) -> None:
         assert settings.world_id != OTHER_WORLD
-        await seed_run(session, "run:elsewhere", [KILLER], world=OTHER_WORLD, record=_wipe())
-        await run_service.close_run(session, OTHER_WORLD, run_ended_payload("run:elsewhere", deepest_floor=4))
+        await seed_run(session, "run:elsewhere", [KILLER], world=OTHER_WORLD, record=_wipe(deepest=DEEP))
+        await run_service.close_run(session, OTHER_WORLD, run_ended_payload("run:elsewhere", deepest_floor=DEEP))
 
         document = await generate_floor(
-            session, OTHER_WORLD, DEATH_FLOOR, seed_for_world(OTHER_WORLD), GenerationOptions(rotation=1)
+            session, OTHER_WORLD, DEEP, seed_for_world(OTHER_WORLD), GenerationOptions(rotation=1)
         )
 
         texts = _player_texts(document)
@@ -225,11 +242,11 @@ class TestDeterminism:
         self, session: AsyncSession
     ) -> None:
         world = settings.world_id
-        await die(session, record=_wipe(), deepest_floor=4)
-        first = await _remembered(session, DEATH_FLOOR)
+        await die(session, record=_wipe(deepest=DEEP), deepest_floor=DEEP)
+        first = await _remembered(session, DEEP)
 
-        await _forget(session, DEATH_FLOOR, 1)
-        again = await generate_floor(session, world, DEATH_FLOOR, seed_for_world(world), GenerationOptions(rotation=1))
+        await _forget(session, DEEP, 1)
+        again = await generate_floor(session, world, DEEP, seed_for_world(world), GenerationOptions(rotation=1))
 
         assert _player_texts(first)
         assert _dump(again) == _dump(first)
@@ -237,29 +254,31 @@ class TestDeterminism:
     async def test_a_replayed_close_does_not_change_the_pool(self, session: AsyncSession) -> None:
         """Deferred Premise 1: a replayed close neither turns again nor reaches the closed run's record."""
         world = settings.world_id
-        await die(session, record=_wipe(), deepest_floor=4)
+        await die(session, record=_wipe(deepest=DEEP), deepest_floor=DEEP)
         floor_zero = _dump(await _stored(session, 0, 1))
-        first = await _remembered(session, DEATH_FLOOR)
+        first = await _remembered(session, DEEP)
 
-        await run_service.close_run(session, world, run_ended_payload("run:wiped", deepest_floor=4))
-        await _forget(session, DEATH_FLOOR, 1)
-        again = await _remembered(session, DEATH_FLOOR)
+        await run_service.close_run(session, world, run_ended_payload("run:wiped", deepest_floor=DEEP))
+        await _forget(session, DEEP, 1)
+        again = await _remembered(session, DEEP)
 
         assert await turn.current_rotation(session, world) == 1
         assert _dump(await _stored(session, 0, 1)) == floor_zero
         assert _dump(again) == _dump(first)
 
-    async def test_generation_uses_the_rotation_of_the_document_not_the_newest_run(
+    async def test_a_later_wipe_supersedes_the_lost_and_the_old_rotation_mints_no_record_rumor(
         self, session: AsyncSession
     ) -> None:
+        """The lost slot is one per world, tagged with its rotation, so a later wipe supersedes it.
+
+        Generation reads the previous run of the document's own rotation, never the newest run's, so
+        the second run's Rite reaches no rotation-1 floor either.
+        """
         world = settings.world_id
-        await die(session, "run:first", record=_wipe(rite="First Step"), deepest_floor=4)
-        await die(session, "run:second", record=_wipe(rite="Second Step"), deepest_floor=4)
+        await die(session, "run:first", record=_wipe(rite="First Step", deepest=DEEP), deepest_floor=DEEP)
+        await die(session, "run:second", record=_wipe(rite="Second Step", deepest=DEEP), deepest_floor=DEEP)
 
-        document = await generate_floor(
-            session, world, DEATH_FLOOR, seed_for_world(world), GenerationOptions(rotation=1)
-        )
+        document = await generate_floor(session, world, DEEP, seed_for_world(world), GenerationOptions(rotation=1))
 
-        texts = _player_texts(document)
-        assert "The ones below named the last descender First Step" in texts
-        assert not any("Second Step" in text for text in texts)
+        assert not _player_texts(document)
+        assert not any("Second Step" in rumor.text for rumor in document.rumors)

@@ -18,6 +18,13 @@ since a death is what this pipeline is asked about; there is no motif.
 
 Work runs in a task with a session of its own, mirroring ``invention.service``:
 a job failing must not roll back the link frame that reported the death.
+
+A wanderer is never backfilled (RFC 0019 A3, D-WANDER as proposed, not yet in
+ARCHITECTURE.md): a persona that carries a ``kind`` is one the game wanders, so
+the oracle replaces only a static, kind-less one (D-NPC). The gate has three
+layers: ``schedule_backfill`` enqueues nothing for a wanderer, ``_work``
+rejects a row enqueued before this build without calling the model, and
+``floors.writers.apply_backfill`` refuses to retire one.
 """
 
 from __future__ import annotations
@@ -70,12 +77,35 @@ def default_model_client() -> ModelClient:
     return invention_service.default_model_client(request_options=BACKFILL_MODEL_OPTIONS)
 
 
+async def _names_a_wanderer(session: AsyncSession, world: str, persona_id: str) -> bool:
+    """Whether ``persona_id``'s own document names a persona the game wanders (RFC 0019 A3).
+
+    The home floor and rotation come off the id, not the death frame: a
+    wanderer dies wherever it wandered to. A persona id with no floor, a floor
+    that is not stored, a persona the floor does not name, and a document the
+    fill cannot read are all "no": the pipeline's existing handling stands.
+    """
+    home = persona_builder.persona_floor(persona_id)
+    if home is None:
+        return False
+    try:
+        document = await floor_fill.read_floor(
+            session, world, home, rotation=persona_builder.persona_rotation(persona_id)
+        )
+    except floor_fill.FloorMigrationRequiredError:
+        return False
+    persona = None if document is None else document.persona(persona_id)
+    return persona is not None and persona_builder.is_wanderer(persona)
+
+
 async def schedule_backfill(session: AsyncSession, world: str, death: DeathPayload) -> UUID | None:
     """Record a death as a queued job and start working it, or ``None`` if nothing is owed.
 
     An anonymous body has no persona for the oracle to replace, so a death
     naming one is dropped here rather than enqueued and rejected later -- there
-    is no failure to record, only nothing to do. Logs nothing on the way in, the
+    is no failure to record, only nothing to do. A wanderer's death owes nothing
+    either (RFC 0019 A3): its home floor's document names it a wanderer, so no
+    row is written. Logs nothing on the way in, the
     same division ``invention.service.enqueue`` keeps: every terminal outcome is
     named below, and a line at the enqueue step would only ever say "a thing was
     asked for".
@@ -85,7 +115,7 @@ async def schedule_backfill(session: AsyncSession, world: str, death: DeathPaylo
     that looked entirely valid.
     """
     dead_persona_id = social.persona_id_from_actor(death.actor)
-    if dead_persona_id is None:
+    if dead_persona_id is None or await _names_a_wanderer(session, world, dead_persona_id):
         return None
 
     job = BackfillJob(
@@ -184,6 +214,12 @@ async def _work(session: AsyncSession, job_id: UUID, model_client: ModelClient |
             _Terminal(job_id, JobStatus.REJECTED, error=reason),
             context | {"reason": reason},
         )
+        return
+    if persona_builder.is_wanderer(dead):
+        # A row queued before this build and redriven after it (RFC 0019 A3): the
+        # game wanders this persona, so no replacement is owed and no model is asked.
+        reason = "a wanderer is not backfilled"
+        await _finish(session, _Terminal(job_id, JobStatus.REJECTED, error=reason), context | {"reason": reason})
         return
     if dead.retired:
         # A redrive of a job whose floor write already landed. Not a failure and

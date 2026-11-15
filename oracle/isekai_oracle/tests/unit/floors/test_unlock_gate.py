@@ -106,12 +106,12 @@ def test_base_plus_headroom_fills_the_decade_to_two(seed: int) -> None:
 
 
 def _without_people(document: Floor) -> dict[str, Any]:
-    """The document less its personas, their spawns, and the bravest names the personas can move."""
+    """The document less its personas, their spawns, their rumors and the bravest names the personas can move."""
     dump = document.model_dump(mode="json")
     dump.pop("personas")
     dump["spawns"] = [spawn for spawn in dump["spawns"] if spawn["persona_id"] is None]
     dump["events"] = [{k: v for k, v in event.items() if k != "name"} for event in dump["events"]]
-    dump["rumors"] = [rumor["id"] for rumor in dump["rumors"]]
+    dump.pop("rumors")
     return dump
 
 
@@ -127,14 +127,15 @@ def test_rotation_zero_builds_no_persona_on_any_floor(floor: int, source: Record
 def test_the_gate_moves_only_personas_at_rotation_zero(
     floor: int, source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rooms, edges, events, hostiles, boss and rumor ids are what a persona-bearing build holds."""
+    """Rooms, edges, events, hostiles and boss are what a persona-bearing build holds; rumors follow the carrier."""
     gated = _build(floor, source)
     monkeypatch.setattr(curves, "persona_count", lambda _seed, _rotation, _floor, **_gate: 1)
     peopled = _build(floor, source)
 
     assert len(peopled.personas) == 1
     assert _without_people(gated) == _without_people(peopled)
-    assert len(gated.rumors) == len(peopled.rumors)
+    assert gated.rumors == []
+    assert len(peopled.rumors) == curves.rumor_count(floor)
 
 
 BEARING = persona_bearing_floor(SEED, 1)

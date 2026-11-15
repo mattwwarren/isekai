@@ -163,6 +163,7 @@ def test_floor_zero_still_places_a_hostile_beyond_its_own_entry_room(source: Rec
 
 
 @pytest.mark.parametrize("floor", FLOORS)
+@pytest.mark.usefixtures("two_personas_per_floor")
 def test_personas_hold_only_rumors_from_this_floors_pool(floor: int, source: RecordedPersonaSource) -> None:
     document = _build(floor, source)
     pool_ids = {rumor.id for rumor in document.rumors}
@@ -170,6 +171,15 @@ def test_personas_hold_only_rumors_from_this_floors_pool(floor: int, source: Rec
     assert len(document.rumors) == curves.rumor_count(floor)
     for persona in document.personas:
         assert set(persona.rumors) <= pool_ids
+
+
+@pytest.mark.parametrize("floor", FLOORS)
+def test_a_persona_free_floor_holds_no_rumor(floor: int, source: RecordedPersonaSource) -> None:
+    """Rumors follow their carriers (RFC 0019 A3): rotation zero holds no adventurer, so no rumor."""
+    document = _build(floor, source)
+
+    assert document.personas == []
+    assert document.rumors == []
 
 
 @pytest.mark.parametrize("floor", FLOORS)
@@ -269,6 +279,7 @@ def test_a_miniboss_never_appears_off_a_miniboss_floor(floor: int, source: Recor
 
 
 @pytest.mark.parametrize("floor", [0, 1, 4, 7, 22])
+@pytest.mark.usefixtures("two_personas_per_floor")
 def test_a_bossless_floor_reaches_the_no_boss_rumor_template(floor: int, source: RecordedPersonaSource) -> None:
     document = _build(floor, source)
 
@@ -279,6 +290,7 @@ def test_a_bossless_floor_reaches_the_no_boss_rumor_template(floor: int, source:
 
 
 @pytest.mark.parametrize("floor", [5, 15])
+@pytest.mark.usefixtures("two_personas_per_floor")
 def test_a_miniboss_floors_rumor_names_the_boss_below_by_name(floor: int, source: RecordedPersonaSource) -> None:
     document = _build(floor, source)
     below_floor = floor + (curves.BOSS_FLOOR_INTERVAL - curves.MINIBOSS_FLOOR_OFFSET)
@@ -299,6 +311,7 @@ def test_at_least_one_persona_ends_up_holding_a_rumor(source: RecordedPersonaSou
     assert any(persona.rumors for persona in document.personas)
 
 
+@pytest.mark.usefixtures("two_personas_per_floor")
 def test_a_rolled_miniboss_is_the_named_bravest_end_to_end(source: RecordedPersonaSource) -> None:
     """D-BRAVEST: a name nobody on the floor holds, a will off the curve, a shipped figure."""
     seed = _first_seed_with_a_miniboss(5, source)

@@ -50,7 +50,10 @@ def test_no_spawn_names_a_persona_and_no_persona_holds_a_rumor_on_a_free_floor(
 def test_the_allotment_moves_only_personas_and_their_spawns(
     floor: int, source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Rooms, edges, events, rumors, boss and hostile spawns are the same with or without personas."""
+    """Rooms, edges, events, boss and hostile spawns are the same with or without personas.
+
+    Rumors are not: they follow the carrier (RFC 0019 A3), so only the forced build holds any.
+    """
     real = _build(floor, source)
     fixed_persona_count(monkeypatch, 2)
     forced = _build(floor, source)
@@ -58,20 +61,21 @@ def test_the_allotment_moves_only_personas_and_their_spawns(
     def without_people(doc: Floor) -> dict[str, Any]:
         dump = doc.model_dump(mode="json")
         dump.pop("personas")
+        dump.pop("rumors")
         dump["spawns"] = [spawn for spawn in dump["spawns"] if spawn["persona_id"] is None]
         return dump
 
     assert len(forced.personas) == 2
     assert without_people(real) == without_people(forced)
-    assert real.rumors == forced.rumors
+    assert real.rumors == []
+    assert len(forced.rumors) == curves.rumor_count(floor)
 
 
-def test_a_free_floor_keeps_its_rumor_count_under_the_allotment(source: RecordedPersonaSource) -> None:
-    floor = FREE_FLOORS[0]
+def test_a_free_floor_holds_no_rumor_under_the_allotment(source: RecordedPersonaSource) -> None:
+    document = _build(FREE_FLOORS[0], source)
 
-    document = _build(floor, source)
-
-    assert len(document.rumors) == curves.rumor_count(floor)
+    assert document.personas == []
+    assert document.rumors == []
 
 
 def test_d_bravest_is_named_on_a_persona_free_miniboss_floor(source: RecordedPersonaSource) -> None:
