@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3]
+[gd_scene load_steps=23 format=3]
 
 [ext_resource type="Script" path="res://scenes/arena.gd" id="1_e05a3"]
 [ext_resource type="Script" path="res://floors/floor_loader.gd" id="2_flr01"]
@@ -20,6 +20,7 @@
 [ext_resource type="Script" path="res://run/run_armed.gd" id="21_rarm1"]
 [ext_resource type="Script" path="res://floors/floor_overlay.gd" id="20_flov1"]
 [ext_resource type="Script" path="res://floors/wanderer_roster.gd" id="22_wndr1"]
+[ext_resource type="Script" path="res://actors/status_feed.gd" id="23_stfd1"]
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_clk01"]
 properties/0/path = NodePath(".:current_tick")
@@ -102,6 +103,12 @@ script = ExtResource("19_racc1")
 ; per-body armed lists it writes stay on RunState, which owns the run snapshot.
 [node name="RunArmed" type="Node" parent="." unique_id=1327581457]
 script = ExtResource("21_rarm1")
+
+; The status strip's owner-only feed (RFC 0018 H2), a flat sibling for RunTaunt's
+; reason: the arena's authority is the server, so its one owner-only RPC resolves
+; by the same path on every peer.
+[node name="StatusFeed" type="Node" parent="." unique_id=1327581459]
+script = ExtResource("23_stfd1")
 
 [node name="CorpseLedger" type="Node" parent="." unique_id=1327581440]
 script = ExtResource("5_crpl1")
