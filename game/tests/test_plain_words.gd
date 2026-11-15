@@ -53,6 +53,10 @@ const KEY_CALLS: Array[String] = [
 ]
 const PATH_SUFFIXES: Array[String] = [".json", ".gd", ".tscn", ".tres", ".cfg"]
 const ALLOW_KINDS: Array[String] = ["card", "persona"]
+const APPROVED_ALLOW_FILES := {
+	"res://ui/intro_sequence.gd": "card",
+	"res://floors/record_rumors.gd": "persona",
+}
 const RETIRED_FIELDS: Array[String] = ["id", "plain", "concept", "example"]
 const PHRASES_WITH_NO_RETIRED_WORD: Array[String] = [
 	"Your turn.",
@@ -404,6 +408,13 @@ func test_data_file_is_well_formed() -> void:
 			. is_false()
 		)
 		seen.append(entry["id"])
+	(
+		assert_bool(_allow_list_is_approved(data["allow_files"]))
+		. override_failure_message(
+			"allow_files must contain exactly the approved card and persona files"
+		)
+		. is_true()
+	)
 	for row: Dictionary in data["allow_files"]:
 		assert_bool(row.has("path") and row.has("kind") and row.has("reason")).is_true()
 		(
@@ -419,6 +430,21 @@ func test_data_file_is_well_formed() -> void:
 		var key := "%s|%s" % [row["file"], row["id"]]
 		assert_bool(rows.has(key)).override_failure_message("duplicate row %s" % key).is_false()
 		rows.append(key)
+
+
+func test_allow_list_rejects_an_extra_file() -> void:
+	var rows: Array = _data()["allow_files"].duplicate(true)
+	(
+		rows
+		. append(
+			{
+				"path": "res://ui/bottom_screen.gd",
+				"kind": "card",
+				"reason": "regression case",
+			}
+		)
+	)
+	assert_bool(_allow_list_is_approved(rows)).is_false()
 
 
 func test_each_retired_entrys_example_is_flagged_by_its_own_pattern() -> void:
@@ -638,6 +664,19 @@ func baseline_counts(data: Dictionary) -> Dictionary:
 	for row: Dictionary in data["known_violations"]:
 		counts["%s|%s" % [row["file"], row["id"]]] = int(row["count"])
 	return counts
+
+
+func _allow_list_is_approved(rows: Array) -> bool:
+	var actual := {}
+	for row: Dictionary in rows:
+		if not row.has("path") or not row.has("kind"):
+			return false
+		if not APPROVED_ALLOW_FILES.has(row["path"]):
+			return false
+		if actual.has(row["path"]) or APPROVED_ALLOW_FILES[row["path"]] != row["kind"]:
+			return false
+		actual[row["path"]] = row["kind"]
+	return actual == APPROVED_ALLOW_FILES
 
 
 ## The text under one `## ` heading, up to the next `## ` heading.
