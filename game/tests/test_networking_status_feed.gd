@@ -320,3 +320,25 @@ func test_a_disconnected_peer_is_pruned() -> void:
 	await _net.pump_until(func() -> bool: return not _net.server_api.get_peers().has(leaving))
 	await _net.advance_frames(self, SETTLE_FRAMES)
 	assert_bool(_server_feed()._sent.has(leaving)).is_false()
+
+
+# --- A replaced body does not inherit its predecessor's view ------------------
+
+
+func test_a_guest_drops_its_view_when_its_body_is_replaced() -> void:
+	var joined := await _settled()
+	var client_actor := joined[1] as PlayerActor
+	var feed := _client_feed()
+	var me := _net.client_api.get_unique_id()
+	await _net.advance_frames(self, 2)
+
+	var stored := StatusFeed.empty_view()
+	stored["streak_verb"] = "block"
+	stored["streak"] = 3
+	feed._receive_status(me, stored)
+	assert_dict(feed.received_view()).is_equal(stored)
+
+	_net.client_arena.actors.remove_child(client_actor)
+	client_actor.free()
+	await _net.advance_frames(self, 2)
+	assert_dict(feed.received_view()).is_equal(StatusFeed.empty_view())

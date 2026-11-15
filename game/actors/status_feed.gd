@@ -33,6 +33,9 @@ var _send: Callable
 var _sent: Dictionary = {}
 ## The last view this peer received for its own body, always well-formed.
 var _received: Dictionary = empty_view()
+## Instance id of the local body the guest last saw, 0 when none. A freed or
+## replaced body takes its view with it (see `_track_local_body`).
+var _received_body_id := 0
 
 
 ## What a body with no status reads as, and what a fresh client holds.
@@ -98,6 +101,7 @@ func _physics_process(_delta: float) -> void:
 	if arena == null or not multiplayer.has_multiplayer_peer():
 		return
 	if not arena.is_multiplayer_authority():
+		_track_local_body(arena)
 		return
 	var me := multiplayer.get_unique_id()
 	var live := {}
@@ -139,6 +143,25 @@ func _receive_status(target_peer_id: int, view: Variant) -> void:
 	if clean.is_empty():
 		return
 	_received = clean
+
+
+## The guest's view belongs to the body it arrived for. When that body is freed or
+## replaced, the cached view goes too, so the new body reads empty until the
+## authority's next packet, never the predecessor's streak or regen.
+func _track_local_body(arena: Arena) -> void:
+	var body_id := _local_body_id(arena)
+	if _received_body_id != 0 and body_id != _received_body_id:
+		_received = empty_view()
+	_received_body_id = body_id
+
+
+func _local_body_id(arena: Arena) -> int:
+	var me := multiplayer.get_unique_id()
+	for child: Node in arena.actors.get_children():
+		var player := child as PlayerActor
+		if player != null and player.owner_peer_id == me:
+			return player.get_instance_id()
+	return 0
 
 
 static func _int_or(value: Variant, fallback: int) -> int:
