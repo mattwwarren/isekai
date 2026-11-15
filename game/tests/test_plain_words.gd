@@ -268,6 +268,15 @@ func test_matcher_flags_a_retired_word_and_ignores_the_rest() -> void:
 			. override_failure_message(flagged)
 			. is_not_empty()
 		)
+	var insensitive := [{"id": "w", "word": "rite"}]
+	for flagged: String in ["A RITE", "two rites", "rite(s)"]:
+		assert_array(retired_hits(flagged, insensitive)).override_failure_message(flagged).is_equal(
+			["w"]
+		)
+	assert_array(retired_hits("write it", insensitive)).is_empty()
+	var sensitive := [{"id": "cs", "pattern": "press T", "case_sensitive": true}]
+	assert_array(retired_hits("press T", sensitive)).is_equal(["cs"])
+	assert_array(retired_hits("press t", sensitive)).is_empty()
 	for plain: String in PHRASES_WITH_NO_RETIRED_WORD:
 		assert_array(retired_hits(plain, entries)).override_failure_message(plain).is_empty()
 
@@ -322,7 +331,11 @@ func test_extractor_skips_comments_log_sinks_paths_and_key_positions() -> void:
 		'var p := "res://oracle/the oracle.gd"',
 		'var p := "user://the oracle save"',
 		'var p := "data/the-oracle.json"',
+		'var p := "oracle/map"',
+		'var p := "oracle.json"',
 		'var v := d["oracle waits"]',
+		'var v := d[idx + "oracle waits"]',
+		'var v := d["oracle waits" + idx]',
 		'var k := {"oracle waits": 1}',
 		'var n := &"oracle"',
 	]:
@@ -343,7 +356,11 @@ func test_extractor_skips_comments_log_sinks_paths_and_key_positions() -> void:
 
 func test_extractor_skips_docstrings_and_multiline_log_calls() -> void:
 	var docstring := (
-		"func f() -> void:\n\t" + TRIPLE + "\n\tthe oracle speaks here\n\t" + TRIPLE + "\n\tpass"
+		"func f() -> void:\n\t"
+		+ TRIPLE
+		+ '\n\tshe said "the oracle speaks here" twice\n\t'
+		+ TRIPLE
+		+ "\n\tpass"
 	)
 	assert_array(_texts(extract_literals("res://ui/x.gd", docstring))).is_empty()
 	var multiline := 'push_warning(\n\t"line one ",\n\t"the oracle is late"\n)\nvar s := "a fine line"'
@@ -629,8 +646,6 @@ func section_text(doc: String, heading: String) -> String:
 	var inside := false
 	for line: String in doc.split("\n"):
 		if line.begins_with("## "):
-			if inside:
-				break
 			inside = line.strip_edges() == heading
 			continue
 		if inside:
