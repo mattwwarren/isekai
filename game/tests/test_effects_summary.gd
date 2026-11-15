@@ -22,7 +22,10 @@ func test_in_on_last_verbs_spells_alternatives_as_sequences() -> void:
 	)
 
 	assert_str(text).is_equal(
-		"verb.dodge.power +1 (last_verbs in dodge > strike > _ or dodge > strike > strike)"
+		(
+			"When your last three verbs were dodge then strike then anything or "
+			+ "dodge then strike then strike, increases dodge power by 1"
+		)
 	)
 	_assert_clean(text)
 
@@ -32,7 +35,9 @@ func test_in_on_last_verbs_single_triple() -> void:
 		{"field": "last_verbs", "op": "in", "value": [["strike", "strike", "strike"]]}
 	)
 
-	assert_str(text).is_equal("verb.dodge.power +1 (last_verbs in strike > strike > strike)")
+	assert_str(text).is_equal(
+		"When your last three verbs were strike then strike then strike, increases dodge power by 1"
+	)
 	_assert_clean(text)
 
 
@@ -41,33 +46,38 @@ func test_eq_on_last_verbs_with_a_nested_list_including_null() -> void:
 		{"field": "last_verbs", "op": "eq", "value": [["strike", null, "strike"]]}
 	)
 
-	assert_str(text).contains("strike > _ > strike")
+	assert_str(text).contains("strike then anything then strike")
 	_assert_clean(text)
 
 
 func test_eq_on_last_verbs_with_a_flat_triple() -> void:
 	var text := _with_when({"field": "last_verbs", "op": "eq", "value": ["dodge", "strike", null]})
 
-	assert_str(text).is_equal("verb.dodge.power +1 (last_verbs eq dodge > strike > _)")
+	(
+		assert_str(text)
+		. is_equal(
+			"When your last three verbs were dodge then strike then anything, increases dodge power by 1"
+		)
+	)
 	_assert_clean(text)
 
 
 func test_scalar_leaf_values_render_unchanged() -> void:
 	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 30})).is_equal(
-		"verb.dodge.power +1 (hp_pct lt 30)"
+		"When your HP is below 30%, increases dodge power by 1"
 	)
 	# The oracle wire delivers JSON numbers as floats, so this is the real shape.
 	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 30.0})).is_equal(
-		"verb.dodge.power +1 (hp_pct lt 30.0)"
+		"When your HP is below 30%, increases dodge power by 1"
 	)
 	assert_str(_with_when({"field": "target_kind", "op": "eq", "value": "hostile"})).is_equal(
-		"verb.dodge.power +1 (target_kind eq hostile)"
+		"When the target is an enemy, increases dodge power by 1"
 	)
 	assert_str(_with_when({"field": "hp_pct", "op": "lt", "value": 12.5})).is_equal(
-		"verb.dodge.power +1 (hp_pct lt %s)" % str(12.5)
+		"When your HP is below 12.50%, increases dodge power by 1"
 	)
 	assert_str(_with_when({"field": "in_combat", "op": "eq", "value": true})).is_equal(
-		"verb.dodge.power +1 (in_combat eq true)"
+		"When certain conditions hold, increases dodge power by 1"
 	)
 
 
@@ -84,13 +94,15 @@ func test_non_scalar_values_fall_back_to_conditional() -> void:
 	]
 	for value: Variant in values:
 		var text := _with_when({"field": "last_verbs", "op": "in", "value": value})
-		assert_str(text).is_equal("verb.dodge.power +1 (conditional)")
+		assert_str(text).is_equal("When certain conditions hold, increases dodge power by 1")
 		_assert_clean(text)
 
 	var other_field := _with_when(
 		{"field": "target_kind", "op": "in", "value": ["hostile", "neutral"]}
 	)
-	assert_str(other_field).is_equal("verb.dodge.power +1 (conditional)")
+	assert_str(other_field).is_equal(
+		"When the target is an enemy or an NPC, increases dodge power by 1"
+	)
 	_assert_clean(other_field)
 
 
@@ -100,37 +112,41 @@ func test_non_scalar_values_fall_back_to_conditional() -> void:
 func test_empty_string_scalar_falls_back_to_conditional() -> void:
 	var text := _with_when({"field": "target_kind", "op": "eq", "value": ""})
 
-	assert_str(text).is_equal("verb.dodge.power +1 (conditional)")
+	assert_str(text).is_equal("When certain conditions hold, increases dodge power by 1")
 	_assert_clean(text)
 
 
 func test_tree_conditions_still_read_conditional() -> void:
 	var leaf := {"field": "hp_pct", "op": "lt", "value": 30}
-	for tree: Dictionary in [{"all": [leaf]}, {"any": [leaf]}, {"not": leaf}]:
-		assert_str(_with_when(tree)).is_equal("verb.dodge.power +1 (conditional)")
+	var plain := "When your HP is below 30%, increases dodge power by 1"
+	assert_str(_with_when({"all": [leaf]})).is_equal(plain)
+	assert_str(_with_when({"any": [leaf]})).is_equal(plain)
+	assert_str(_with_when({"not": leaf})).is_equal(
+		"Unless your HP is below 30%, increases dodge power by 1"
+	)
 
 
 func test_no_when_adds_no_parenthetical() -> void:
-	assert_str(_with_when(null)).is_equal("verb.dodge.power +1")
+	assert_str(_with_when(null)).is_equal("Increases dodge power by 1")
 
 
 ## RFC 0012 A6: a chain's window and a timed duration read in whole turns, "1
 ## turn" for one and "N turns" otherwise. Stated literally, as above.
 func test_a_chain_window_reads_in_turns() -> void:
-	assert_str(_chain(1)).is_equal("dodge chains into strike within 1 turn")
-	assert_str(_chain(3)).is_equal("dodge chains into strike within 3 turns")
+	assert_str(_chain(1)).is_equal("Dodge chains into strike within 1 turn")
+	assert_str(_chain(3)).is_equal("Dodge chains into strike within 3 turns")
 	_assert_clean(_chain(1))
 
 
 func test_a_timed_duration_reads_in_turns() -> void:
-	assert_str(_with_duration({"turns": 1})).is_equal("verb.dodge.power +1 for 1 turn")
-	assert_str(_with_duration({"turns": 3})).is_equal("verb.dodge.power +1 for 3 turns")
+	assert_str(_with_duration({"turns": 1})).is_equal("Increases dodge power by 1 for 1 turn")
+	assert_str(_with_duration({"turns": 3})).is_equal("Increases dodge power by 1 for 3 turns")
 	_assert_clean(_with_duration({"turns": 3}))
 
 
 func test_while_and_instant_read_as_before() -> void:
-	assert_str(_with_duration("while")).is_equal("verb.dodge.power +1 while held")
-	assert_str(_with_duration("instant")).is_equal("verb.dodge.power +1")
+	assert_str(_with_duration("while")).is_equal("Increases dodge power by 1 while held")
+	assert_str(_with_duration("instant")).is_equal("Increases dodge power by 1")
 
 
 ## #751: a `shape` effect has no `target`, so it used to read as nothing and a
@@ -138,9 +154,9 @@ func test_while_and_instant_read_as_before() -> void:
 ## damage type it marks, with no figures. Stated literally, as above.
 func test_a_shape_reads_the_type_and_the_verb_it_rides() -> void:
 	var cases: Array = [
-		["persuade", "shock", "persuade marks the tiles around it with shock"],
-		["strike", "heat", "strike marks the tiles around it with heat"],
-		["dodge", "chill", "dodge marks the tiles around it with chill"],
+		["persuade", "shock", "Persuade marks the tiles around it with shock"],
+		["strike", "heat", "Strike marks the tiles around it with heat"],
+		["dodge", "chill", "Dodge marks the tiles around it with chill"],
 	]
 	for case: Array in cases:
 		var shape := TestSupport.make_shape_effect({"verb": case[0], "damage_type": case[1]})
@@ -159,8 +175,8 @@ func test_reserved_dark_and_light_render_verbatim_without_a_crash() -> void:
 		[TestSupport.make_shape_effect({"verb": "block", "damage_type": "light"})]
 	)
 
-	assert_str(dark).is_equal("parry marks the tiles around it with dark")
-	assert_str(light).is_equal("block marks the tiles around it with light")
+	assert_str(dark).is_equal("Parry marks the tiles around it with dark")
+	assert_str(light).is_equal("Block marks the tiles around it with light")
 	_assert_plain(dark)
 	_assert_plain(light)
 
@@ -175,7 +191,7 @@ func test_every_contract_damage_type_gets_a_clause() -> void:
 
 		assert_str(text).is_not_empty()
 		assert_str(text).contains(damage_type)
-		assert_str(text).contains("dodge")
+		assert_str(text.to_lower()).contains("dodge")
 		_assert_plain(text)
 
 
@@ -190,7 +206,7 @@ func test_a_shape_reads_the_same_from_every_shape_fixture() -> void:
 		var text := EffectsSummary.summarize([doc])
 
 		assert_str(text).override_failure_message("%s reads blank" % path.get_file()).is_not_empty()
-		assert_str(text).contains(String(doc["verb"]))
+		assert_str(text.to_lower()).contains(String(doc["verb"]))
 		assert_str(text).contains(String(doc["damage_type"]))
 		_assert_plain(text)
 	(
@@ -243,7 +259,7 @@ func test_a_shape_line_avoids_magic_element_and_spell() -> void:
 
 	for text: String in texts:
 		assert_str(text).is_not_empty()
-		assert_str(text).contains("marks the tiles around")
+		assert_str(text.to_lower()).contains("marks the tiles around")
 		for banned: String in ["magic", "element", "spell"]:
 			assert_str(text.to_lower()).not_contains(banned)
 
@@ -269,7 +285,7 @@ func test_a_malformed_shape_never_blanks_or_leaks() -> void:
 	for effect: Dictionary in effects:
 		var text := EffectsSummary.summarize([effect])
 
-		assert_str(text).is_equal("marks the tiles around where it lands")
+		assert_str(text).is_equal("Marks the tiles around where it lands")
 		_assert_clean(text)
 		_assert_plain(text)
 
@@ -279,11 +295,11 @@ func test_a_shape_joins_with_other_clauses() -> void:
 	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
 
 	assert_str(EffectsSummary.summarize([shape, chain])).is_equal(
-		"persuade marks the tiles around it with shock, " + "dodge chains into strike within 1 turn"
+		"Persuade marks the tiles around it with shock. " + "Dodge chains into strike within 1 turn"
 	)
 
 	var alone := EffectsSummary.summarize([shape])
-	assert_str(alone).is_equal("persuade marks the tiles around it with shock")
+	assert_str(alone).is_equal("Persuade marks the tiles around it with shock")
 	assert_str(alone).not_contains(",")
 	assert_str(alone).is_equal(alone.strip_edges())
 
@@ -298,8 +314,8 @@ func test_chain_convert_and_aura_read_plainly() -> void:
 	var convert_text := EffectsSummary.summarize([convert])
 	var aura_text := EffectsSummary.summarize([aura])
 
-	assert_str(convert_text).is_equal("turns will into hp at 0.35")
-	assert_str(aura_text).is_equal("aura within 120 shifts disposition by -0.30")
+	assert_str(convert_text).is_equal("Turns will into HP at a rate of 0.35")
+	assert_str(aura_text).is_equal("Makes every enemy and NPC within 120 pixels 0.30 friendlier")
 	_assert_clean(convert_text)
 	_assert_clean(aura_text)
 
@@ -325,7 +341,7 @@ func test_a_mixed_summary_joins_a_simple_and_a_chain_clause_plainly() -> void:
 	var chain := {"form": "chain", "from": "dodge", "to": "strike", "window_turns": 1}
 
 	assert_str(EffectsSummary.summarize([simple, chain])).is_equal(
-		"verb.dodge.power +1, dodge chains into strike within 1 turn"
+		"Increases dodge power by 1. Dodge chains into strike within 1 turn"
 	)
 
 
@@ -336,18 +352,18 @@ func test_summarize_skill_appends_a_positive_mana_cost() -> void:
 
 	(
 		assert_str(EffectsSummary.summarize_skill({"effects": [simple], "costs": {"mana": 12}}))
-		. is_equal("verb.dodge.power +1  •  12 mana")
+		. is_equal("Increases dodge power by 1  •  12 mana")
 	)
 	(
 		assert_str(EffectsSummary.summarize_skill({"effects": [simple], "costs": {"mana": 6.5}}))
-		. is_equal("verb.dodge.power +1  •  6.50 mana")
+		. is_equal("Increases dodge power by 1  •  6.50 mana")
 	)
 	for costs: Variant in [{}, {"mana": 0}, null, "mana", 12]:
 		assert_str(EffectsSummary.summarize_skill({"effects": [simple], "costs": costs})).is_equal(
-			"verb.dodge.power +1"
+			"Increases dodge power by 1"
 		)
 	assert_str(EffectsSummary.summarize_skill({"effects": [simple]})).is_equal(
-		"verb.dodge.power +1"
+		"Increases dodge power by 1"
 	)
 	assert_str(EffectsSummary.summarize_skill({"effects": [], "costs": {"mana": 3}})).is_equal(
 		"3 mana"

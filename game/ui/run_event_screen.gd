@@ -162,7 +162,7 @@ func _status_text() -> String:
 		"Floor %d" % arena.floor_index, arena.floor_state.floor_name()
 	)
 	return (
-		"%s   •   %d build point(s)   •   %d ember(s)"
+		"%s   •   %d upgrade point(s)   •   %d ember(s)"
 		% [
 			floor,
 			arena.run_state.upgrade_points,

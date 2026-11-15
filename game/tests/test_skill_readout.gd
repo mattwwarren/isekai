@@ -168,7 +168,7 @@ func test_rows_for_reads_one_actors_ledger_in_order() -> void:
 		assert_str(str(row["id"])).is_equal(str(granted[index]["id"]))
 		assert_str(str(row["name"])).is_equal("Skill %02d" % index)
 		assert_str(str(row["percent_text"])).is_equal(SkillReadout.percent_text(granted[index]))
-		assert_str(str(row["effects_text"])).is_equal("verb.dodge.range +%d" % (index + 1))
+		assert_str(str(row["effects_text"])).is_equal("Increases dodge reach by %d" % (index + 1))
 
 
 ## No contract-valid skill reads as no effects (`effects` has `minItems: 1`), so
@@ -183,7 +183,7 @@ func test_an_unreadable_skill_gets_the_fallback_text_and_a_bare_fire_line() -> v
 
 func test_the_fire_line_is_the_name_and_the_card_effects_line() -> void:
 	assert_str(SkillReadout.fire_line(_tide(100.0))).is_equal(
-		"Tide Step: verb.dodge.cooldown_turns +1"
+		"Tide Step: Increases dodge cooldown by 1 turn"
 	)
 
 

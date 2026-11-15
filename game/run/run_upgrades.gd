@@ -102,7 +102,7 @@ static func event_choices(run_state: RunState, event: Dictionary) -> Array:
 					"id": REST_CHOICE_ID,
 					"name": "Rest",
 					"category": SURVIVAL_CATEGORY,
-					"description": "Everything is already at its current ceiling.",
+					"description": "Everything is already at its max level.",
 					"level": RunState.MAX_UPGRADE_LEVEL,
 					"cost_points": 0,
 					"cost_embers": 0,
@@ -168,7 +168,7 @@ static func level_up_choices(run_state: RunState) -> Array:
 					"id": REST_CHOICE_ID,
 					"name": "Rest",
 					"category": SURVIVAL_CATEGORY,
-					"description": "Every run upgrade is already at its ceiling.",
+					"description": "Every run upgrade is already at its max level.",
 					"level": RunState.MAX_UPGRADE_LEVEL,
 					"next_level": RunState.MAX_UPGRADE_LEVEL,
 				}

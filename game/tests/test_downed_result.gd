@@ -25,17 +25,17 @@ func _line(
 ## that uses the formatter's own sentence-case labels.
 func test_every_option_outcome_and_payer_reads_its_literal_sentence() -> void:
 	assert_str(_line(1, "struggle", "success", "hp_max", 8.0)).is_equal(
-		"Struggle landed. Paid 8 ceiling."
+		"Struggle landed. Paid 8 max HP."
 	)
 	assert_str(_line(1, "aggress", "fail", "scar", 1.0)).is_equal("Aggress failed. Paid a scar.")
 	assert_str(_line(1, "escape", "success", "skill", 5.0, "Tide Step")).is_equal(
 		"Escape landed. Paid 5 Tide Step proficiency."
 	)
 	assert_str(_line(1, "call_out", "success", "hp_max", 10.0, "", true)).is_equal(
-		"Call out landed. Paid 10 ceiling and an ember."
+		"Call out landed. Paid 10 max HP and an ember."
 	)
 	assert_str(_line(1, "call_out", "fail", "hp_max", 10.0)).is_equal(
-		"Call out failed. Paid 10 ceiling."
+		"Call out failed. Paid 10 max HP."
 	)
 
 

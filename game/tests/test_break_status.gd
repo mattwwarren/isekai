@@ -36,11 +36,11 @@ const _EXPECTED_STATE_PHRASES := {
 	"yield": "standing still",
 	"flee": "fleeing",
 	"extract": "fleeing",
-	"betray": "turning on the nearest body",
+	"betray": "turning on the nearest enemy",
 	"follow": "following",
 }
 const _EXPECTED_OTHER_STATE_PHRASE := "being driven"
-const _EXPECTED_HIJACK_BANNER := "Your body is no longer yours"
+const _EXPECTED_HIJACK_BANNER := "You are no longer in control"
 ## Tick 0, a follow hijack of 60000 ticks, a 700-tick interval: 86 turns. A
 ## literal, not the production expression.
 const _EXPECTED_FIRST_STATUS := (

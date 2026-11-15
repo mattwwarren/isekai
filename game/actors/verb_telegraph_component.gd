@@ -290,7 +290,7 @@ func _who() -> String:
 static func archetype_display_name(archetype: String) -> String:
 	if archetype.is_empty():
 		return ""
-	return archetype.substr(0, 1).to_upper() + archetype.substr(1)
+	return archetype.replace("-", " ").replace("_", " ").capitalize()
 
 
 ## Hands the marker only what it draws with: how long it stands is the body's

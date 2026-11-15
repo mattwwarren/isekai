@@ -58,7 +58,7 @@ func test_a_fire_floats_the_skill_name_and_effects() -> void:
 	assert_array(event["skills_fired"]).is_equal(["skill:test"])
 	assert_int(_player.skill_fire_seq).is_equal(1)
 	assert_array(LedgerSupport.floating_texts()).is_equal(
-		["Tide Step: verb.dodge.cooldown_turns +1"]
+		["Tide Step: Increases dodge cooldown by 1 turn"]
 	)
 
 
@@ -76,7 +76,7 @@ func test_two_skills_on_one_verb_float_one_line_each_in_ledger_order() -> void:
 	assert_int(_player.skill_fire_seq).is_equal(2)
 	assert_bool(_player.recent_skill_fires == PackedStringArray(["skill:a", "skill:b"])).is_true()
 	assert_array(LedgerSupport.floating_texts()).is_equal(
-		["Alpha Step: verb.dodge.range +240", "Beta Step: verb.dodge.range +240"]
+		["Alpha Step: Increases dodge reach by 240", "Beta Step: Increases dodge reach by 240"]
 	)
 	var labels := DamageNumbers.live_labels()
 	assert_float(labels[0].position.y - labels[1].position.y).is_equal_approx(
@@ -146,7 +146,7 @@ func test_two_fires_in_one_frame_are_both_drawn() -> void:
 
 	assert_int(_player.skill_fire_seq).is_equal(2)
 	assert_array(LedgerSupport.floating_texts()).is_equal(
-		["Tide Step: verb.dodge.range +240", "Tide Step: verb.dodge.range +240"]
+		["Tide Step: Increases dodge reach by 240", "Tide Step: Increases dodge reach by 240"]
 	)
 
 

@@ -57,7 +57,7 @@ func begin_conversation(
 	elif _conversation_pending_for_peer(peer_id):
 		failure = "the NPC is still considering your last question"
 	elif not arena.conversation_client.is_configured():
-		failure = "conversation needs a live Oracle"
+		failure = "conversation needs a live connection"
 	if not failure.is_empty():
 		_deliver_conversation_result(
 			peer_id, client_request_id, npc.actor_id, npc.persona_id, {}, failure

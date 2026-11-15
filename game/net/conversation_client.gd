@@ -17,7 +17,7 @@ const CONTENT_TYPE_HEADER := "Content-Type: application/json"
 ## `RESULT_TIMEOUT` and a reason on screen. Tuning, not contract.
 ## wall-clock: round-trip (D-AUTH)
 const ORACLE_CONVERSATION_TIMEOUT_S := 60.0
-const TIMEOUT_REASON_FORMAT := "Oracle did not answer within %d seconds. Try again."
+const TIMEOUT_REASON_FORMAT := "The server did not answer within %d seconds. Try again."
 
 ## Applied to every request this node makes. Public only so a test can shorten it.
 var request_timeout_s := ORACLE_CONVERSATION_TIMEOUT_S
@@ -60,7 +60,7 @@ func request(request_id: String, payload: Dictionary) -> bool:
 	if error != OK:
 		_pending.erase(request_id)
 		http.queue_free()
-		conversation_completed.emit(request_id, {}, "could not reach the Oracle (%d)" % error)
+		conversation_completed.emit(request_id, {}, "could not reach the server (%d)" % error)
 		return false
 	return true
 
@@ -102,7 +102,7 @@ func _on_request_completed(
 	_pending.erase(request_id)
 	http.queue_free()
 	if result != HTTPRequest.RESULT_SUCCESS:
-		var reason := "Oracle unreachable (%d)" % result
+		var reason := "The server could not be reached (%d)" % result
 		if result == HTTPRequest.RESULT_TIMEOUT:
 			# `ceili` so a shortened test timeout never reads "0 seconds".
 			reason = TIMEOUT_REASON_FORMAT % ceili(request_timeout_s)
@@ -110,7 +110,7 @@ func _on_request_completed(
 		return
 	if code != OracleHttp.HTTP_OK:
 		var parsed_error: Variant = JSON.parse_string(body.get_string_from_utf8())
-		var detail := "Oracle answered %d" % code
+		var detail := "The server answered %d" % code
 		if parsed_error is Dictionary and not String(parsed_error.get("detail", "")).is_empty():
 			detail = String(parsed_error["detail"])
 		conversation_completed.emit(request_id, {}, detail)
@@ -118,11 +118,11 @@ func _on_request_completed(
 	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 	if not parsed is Dictionary:
 		conversation_completed.emit(
-			request_id, {}, "Oracle returned an invalid conversation document"
+			request_id, {}, "The server returned an invalid conversation document"
 		)
 		return
 	var document := parsed as Dictionary
 	if String(document.get("response", "")).strip_edges().is_empty():
-		conversation_completed.emit(request_id, {}, "Oracle returned an empty NPC response")
+		conversation_completed.emit(request_id, {}, "The server returned an empty NPC response")
 		return
 	conversation_completed.emit(request_id, document, "")

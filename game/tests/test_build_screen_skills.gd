@@ -53,8 +53,8 @@ func test_thirty_four_skills_each_show_name_proficiency_and_effects() -> void:
 	assert_str(_text(rows[1], "Head/Proficiency")).is_equal("25%")
 	assert_str(_text(rows[3], "Head/Proficiency")).is_equal("75%")
 	assert_str(_text(rows[4], "Head/Proficiency")).is_equal("91%")
-	assert_str(_text(rows[0], "Effects")).is_equal("verb.dodge.range +1")
-	assert_str(_text(rows[MANY - 1], "Effects")).is_equal("verb.dodge.range +%d" % MANY)
+	assert_str(_text(rows[0], "Effects")).is_equal("Increases dodge reach by 1")
+	assert_str(_text(rows[MANY - 1], "Effects")).is_equal("Increases dodge reach by %d" % MANY)
 
 
 func test_every_row_is_reachable_by_scrolling() -> void:

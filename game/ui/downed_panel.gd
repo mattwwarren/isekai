@@ -188,7 +188,7 @@ func refresh() -> void:
 	# Greyed, never hidden, so every number key keeps its option (D-INPUT).
 	var downer_open := GameOverFlow.living_downer(player) != null
 	_status.text = (
-		"DOWNED  •  ceiling %d  •  paying with %s  •  %s"
+		"DOWNED  •  max HP %d  •  paying with %s  •  %s"
 		% [
 			roundi(player.hp_max),
 			_entry_label(_selected_entry()),
@@ -199,13 +199,18 @@ func refresh() -> void:
 		var option: String = DownedResolver.OPTIONS[index]
 		var button := button_for(option)
 		if option == DownedResolver.LET_GO:
-			button.text = "%s [%d]" % [_label_for(option), index + 1]
+			button.text = "%s [%d]" % [DownedResult.option_label(option), index + 1]
 			button.disabled = not _keep.can_let_go()
 			continue
 		var cost := DownedResolver.cost_for_source(option, _selected_source, params)
 		button.text = (
 			"%s [%d] %s %s"
-			% [_label_for(option), index + 1, _price_label(cost), _chance_label(option)]
+			% [
+				DownedResult.option_label(option),
+				index + 1,
+				_price_label(cost),
+				_chance_label(option)
+			]
 		)
 		button.disabled = not DownedResolver.can_afford_source(
 			option,
@@ -327,7 +332,7 @@ func _build() -> void:
 	_panel.add_child(_options_row)
 	for option: String in DownedResolver.OPTIONS:
 		var button := Button.new()
-		button.text = _label_for(option)
+		button.text = DownedResult.option_label(option)
 		button.custom_minimum_size = Vector2(BUTTON_WIDTH_PX, BUTTON_HEIGHT_PX)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		button.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
@@ -496,7 +501,7 @@ func _break_odds_label(params: DownedPanelParams) -> String:
 func _entry_label(entry: Dictionary) -> String:
 	match DownedResolver.source_of_entry(entry):
 		ContractLinkChecks.PAID_WITH_DEFAULT:
-			return "Ceiling"
+			return "Max HP"
 		ContractLinkChecks.PAID_WITH_SCAR:
 			return "Scar"
 	var skill_id := DownedResolver.skill_id_of_entry(entry)
@@ -506,7 +511,3 @@ func _entry_label(entry: Dictionary) -> String:
 		if String(skill.get("id", "")) == skill_id:
 			return "%s %d" % [skill_name, roundi(float(skill["proficiency"]))]
 	return skill_id
-
-
-static func _label_for(option: String) -> String:
-	return option.replace("_", " ").capitalize()

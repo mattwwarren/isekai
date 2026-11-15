@@ -9,7 +9,7 @@ extends RefCounted
 ## `DownedResolver`'s, and this only names what happened (D-DOWNED).
 ##
 ## The label table is this file's own sentence-case copy. The button label
-## (`DownedPanel._label_for`) is a different string ("Call Out"), by design.
+## (`option_label`) is the same sentence case, so the panel and the line agree.
 
 const _LABELS := {
 	"struggle": "Struggle",
@@ -87,6 +87,14 @@ static func _paid_phrase(entry: Dictionary) -> String:
 	return payer + (" and an ember" if ember else "")
 
 
+## The button label for one downed option, in sentence case ("Call out",
+## "Let go"). It is the panel's own copy. `line()` reads `_LABELS` instead, and
+## `let_go` is absent from `_LABELS` on purpose: its result line is "".
+static func option_label(option: String) -> String:
+	var words := option.replace("_", " ")
+	return words.substr(0, 1).to_upper() + words.substr(1)
+
+
 static func _payer_part(entry: Dictionary) -> String:
 	var paid_with := str(entry["paid_with"])
 	match paid_with:
@@ -94,7 +102,7 @@ static func _payer_part(entry: Dictionary) -> String:
 			return "a scar"
 		ContractLinkChecks.PAID_WITH_DEFAULT:
 			var amount := roundi(float(entry["cost"]))
-			return "" if amount <= 0 else "%d ceiling" % amount
+			return "" if amount <= 0 else "%d max HP" % amount
 		ContractLinkChecks.PAID_WITH_SKILL:
 			var amount := roundi(float(entry["cost"]))
 			if amount <= 0:

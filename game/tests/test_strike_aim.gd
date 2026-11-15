@@ -124,7 +124,7 @@ func test_display_name_prefers_persona_name_then_archetype_then_actor_id() -> vo
 	var bare := auto_free(TestSupport.make_enemy("enemy:bare2")) as EnemySquare
 	bare.archetype = ""
 	bare.persona_name = ""
-	assert_str(StrikeAim.display_name(bare)).is_equal("enemy:bare2")
+	assert_str(StrikeAim.display_name(bare)).is_equal("Enemy")
 
 
 func test_status_name_tags_a_neutral() -> void:
@@ -163,3 +163,14 @@ func test_status_line_says_none_when_nothing_is_in_reach() -> void:
 	_hostile_at(200.0)
 	var menu := _menu_for_player()
 	assert_str(menu._status.text).contains("target: none")
+
+
+## #1080 (A3): a hyphenated archetype reads as words on the battle bar, and no
+## slug or actor id reaches it.
+func test_a_hyphenated_archetype_reads_as_words_in_the_status_line() -> void:
+	var hostile := _hostile_at(40.0)
+	hostile.archetype = "kennel-hound"
+	var menu := _menu_for_player()
+	assert_str(menu._status.text).contains("target: Kennel Hound")
+	assert_str(menu._status.text).not_contains("kennel")
+	assert_str(menu._status.text).not_contains("-")

@@ -244,7 +244,7 @@ func trim_keep(actor: String, named: PackedStringArray, held: int) -> PackedStri
 ## `OracleLink.hello_log_line` is: a `print()` line's content is otherwise not
 ## assertable.
 static func trim_log_line(actor: String, removed: PackedStringArray, held: int) -> String:
-	return "ledger: %s forgot %s (oracle holds %d)" % [actor, ",".join(removed), held]
+	return "ledger: %s forgot %s (held %d)" % [actor, ",".join(removed), held]
 
 
 ## Also empties the mined-motif registry (`MotifCatalog.clear_mined`), which the

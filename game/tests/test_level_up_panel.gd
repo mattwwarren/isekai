@@ -66,10 +66,10 @@ func test_offer_present_at_level_up_shows_candidates() -> void:
 	# `EffectsSummary`, so this suite is a second reading of the Effect grammar
 	# instead of an echo of the renderer.
 	assert_str(_button_text(screen, "skill:simple")).contains("Tide Step")
-	assert_str(_button_text(screen, "skill:simple")).contains("verb.dodge.cooldown_turns +1")
+	assert_str(_button_text(screen, "skill:simple")).contains("Increases dodge cooldown by 1 turn")
 	assert_str(_button_text(screen, "skill:chained")).contains("Undertow")
 	assert_str(_button_text(screen, "skill:chained")).contains(
-		"dodge chains into strike within 1 turn"
+		"Dodge chains into strike within 1 turn"
 	)
 
 
@@ -86,7 +86,7 @@ func test_oracle_button_for_a_bare_last_verbs_leaf_shows_a_sequence() -> void:
 	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [skill]})
 
 	var text := _button_text(_screen(player), "skill:sequence")
-	assert_str(text).contains("strike > strike > strike")
+	assert_str(text).contains("strike then strike then strike")
 	assert_str(text).not_contains("[[")
 	assert_str(text).not_contains('"')
 	assert_str(text).not_contains("{")
@@ -118,7 +118,7 @@ func test_oracle_button_for_a_shape_only_offer_shows_an_effect_line() -> void:
 	LinkSupport.deliver_offer(_peer, {"offer_id": offer_id, "candidates": [skill]})
 
 	var text := _button_text(_screen(player), "skill:shape")
-	assert_str(text).contains("persuade marks the tiles around it with shock")
+	assert_str(text).contains("Persuade marks the tiles around it with shock")
 	assert_str(text).not_contains("[]")
 	(
 		assert_int(text.count("["))
@@ -195,7 +195,7 @@ func test_oracle_card_shows_the_name_then_the_effects_and_no_flavor() -> void:
 	var lines := text.split("\n")
 	assert_int(lines.size()).is_equal(2)
 	assert_str(lines[0]).is_equal("Tide Step")
-	assert_str(lines[1]).is_equal("verb.dodge.cooldown_turns +1")
+	assert_str(lines[1]).is_equal("Increases dodge cooldown by 1 turn")
 	assert_str(text).not_contains("zz-flavor-sentinel")
 	assert_str(text).not_contains("—")
 
@@ -207,7 +207,7 @@ func test_oracle_card_adds_a_positive_mana_cost_and_omits_zero() -> void:
 
 	var costed_lines := _button_text(costed, "skill:costed").split("\n")
 	assert_str(costed_lines[1]).ends_with("  •  12 mana")
-	assert_str(costed_lines[1]).is_equal("verb.dodge.cooldown_turns +1  •  12 mana")
+	assert_str(costed_lines[1]).is_equal("Increases dodge cooldown by 1 turn  •  12 mana")
 	assert_str(_button_text(free, "skill:free")).not_contains("mana")
 	assert_str(_button_text(zero, "skill:zero")).not_contains("mana")
 

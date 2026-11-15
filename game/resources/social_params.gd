@@ -95,7 +95,7 @@ static func state_phrase(state: String) -> String:
 		FLEE_STATE, EXTRACT_STATE:
 			return "fleeing"
 		BETRAY_STATE:
-			return "turning on the nearest body"
+			return "turning on the nearest enemy"
 		FOLLOW_STATE:
 			return "following"
 		_:
@@ -117,7 +117,7 @@ static func cause_phrase(cause: String, verb: String) -> String:
 ## hijack has one: a verb break's banner names the body and its state.
 static func banner_text(cause: String) -> String:
 	if cause == CAUSE_HIJACK:
-		return "Your body is no longer yours"
+		return "You are no longer in control"
 	return ""
 
 

@@ -22,14 +22,14 @@ const CHOICE_CHARS_PER_LINE := 72
 ## D-WALL). Plain register (D-CARD): how the wait is going, never what is behind it.
 ## The status a candidate pick shows while its grant is awaited. An evolve or fuse
 ## pick shows `LevelUpEntries.STATUS_FORGING` instead.
-const STATUS_PICK_SENT := "The oracle is writing it down…"
+const STATUS_PICK_SENT := "Saving your pick…"
 const OFFER_STATUS_QUEUED := ContractLinkChecks.OFFER_STATUS_STATES[0]
 const OFFER_STATUS_THINKING := ContractLinkChecks.OFFER_STATUS_STATES[1]
 const OFFER_STATUS_VALIDATING := ContractLinkChecks.OFFER_STATUS_STATES[2]
 const WAIT_STATE_TEXT := {
-	OFFER_STATUS_QUEUED: "Your request is waiting its turn.",
-	OFFER_STATUS_THINKING: "The oracle is working it out.",
-	OFFER_STATUS_VALIDATING: "The oracle is checking what it came up with.",
+	OFFER_STATUS_QUEUED: "Your skill offer is waiting in line.",
+	OFFER_STATUS_THINKING: "Working out your skills…",
+	OFFER_STATUS_VALIDATING: "Checking the offer…",
 }
 
 var arena: Arena = null
@@ -381,10 +381,10 @@ func _explanation_text() -> String:
 		)
 	match _mode:
 		Mode.ORACLE:
-			return "The oracle watched how you fought. Take one of the things it named."
+			return "These skills come from how you fought. Take one."
 		Mode.LISTENING:
-			return "The oracle is naming what you have been doing…"
-	return "Fallback upgrade — the oracle offer was unavailable. Choose one for now."
+			return "Working out your skills from how you have been playing…"
+	return "Skill offers are unavailable. Choose one for now."
 
 
 ## A canned upgrade states the level it is going to; an oracle candidate has no
