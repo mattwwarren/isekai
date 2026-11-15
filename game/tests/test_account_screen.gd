@@ -62,8 +62,8 @@ func test_the_screen_shows_its_title_and_the_paragraph() -> void:
 ## Referenced, not copied: the run-event screen's look cannot drift from this one.
 func test_the_style_is_the_run_event_screens() -> void:
 	assert_vector(AccountScreen.PANEL_SIZE).is_equal(RunEventScreen.PANEL_SIZE)
-	assert_bool(AccountScreen.BACKDROP == RunEventScreen.BACKDROP).is_true()
-	assert_bool(AccountScreen.PANEL_COLOR == RunEventScreen.PANEL_COLOR).is_true()
+	assert_bool(_screen._backdrop_color().is_equal_approx(UITokens.BACKDROP)).is_true()
+	assert_bool(_screen._panel_color().is_equal_approx(UITokens.GROUND_PANEL)).is_true()
 	assert_int(AccountScreen.REPLY_TICKS).is_equal(BottomScreen.ANSWER_REPLY_TICKS)
 
 

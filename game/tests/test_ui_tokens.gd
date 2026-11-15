@@ -36,6 +36,13 @@ const BUTTON_PIN_HEIGHT_PX := 30.0
 const LINE_EDIT_MAX_HEIGHT_PX := 38.0
 const ACTOR_BAR_HEIGHT_PX := 4.0
 const BUTTON_HORIZONTAL_PADDING_PX := 8.0
+## D-POOLHUE: two colours read apart when their hues are this far apart on the
+## colour wheel, or failing that their saturations are this far apart.
+const MIN_HUE_GAP_DEG := 30.0
+const MIN_SATURATION_GAP := 0.25
+## The title colours RFC 0018 A1 (#1078) retired, each too near a pool hue.
+const RETIRED_LEVEL_UP_GOLD := Color(0.84, 0.67, 0.3)
+const RETIRED_GAME_OVER_RED := Color(0.95, 0.43, 0.4)
 
 
 func after_test() -> void:
@@ -65,6 +72,8 @@ func test_the_token_script_defines_every_named_token() -> void:
 		"POOL_BODY",
 		"POOL_BODY_TRACK",
 		"ALARM",
+		"ACCENT",
+		"GROUND_GAME_OVER",
 	]:
 		assert_bool(constants.has(token)).override_failure_message(token).is_true()
 		assert_bool(constants.get(token) is Color).override_failure_message(token).is_true()
@@ -102,6 +111,39 @@ func test_ink_clears_text_contrast_on_every_ground_a_control_renders_it_on() -> 
 	assert_float(contrast(UITokens.INK_DISABLED, UITokens.GROUND_PANEL)).is_greater_equal(
 		DISABLED_INK_FLOOR
 	)
+
+
+## RFC 0018 A1 (#1078): the title accent reads on both panel grounds, and the
+## game-over ground carries the body and muted ink.
+func test_the_accent_and_inks_clear_text_contrast_on_both_panel_grounds() -> void:
+	for ground: Color in [UITokens.GROUND_PANEL, UITokens.GROUND_GAME_OVER]:
+		assert_float(contrast(UITokens.ACCENT, ground)).is_greater_equal(WCAG_TEXT_CONTRAST)
+	assert_float(contrast(UITokens.INK, UITokens.GROUND_GAME_OVER)).is_greater_equal(
+		WCAG_TEXT_CONTRAST
+	)
+	assert_float(contrast(UITokens.INK_MUTED, UITokens.GROUND_GAME_OVER)).is_greater_equal(
+		WCAG_TEXT_CONTRAST
+	)
+
+
+## D-POOLHUE: the accent is never mistaken for a pool hue.
+func test_the_accent_reads_apart_from_every_pool_hue() -> void:
+	for hue: Color in _pool_hues():
+		(
+			assert_bool(reads_apart(UITokens.ACCENT, hue))
+			. override_failure_message(
+				"ACCENT %s is too near %s" % [UITokens.ACCENT.to_html(), hue.to_html()]
+			)
+			. is_true()
+		)
+
+
+## The check can fail: both colours A1 retired sit on a pool hue.
+func test_reads_apart_fails_the_retired_title_colours() -> void:
+	assert_bool(reads_apart(RETIRED_LEVEL_UP_GOLD, UITokens.POOL_BODY)).is_false()
+	assert_bool(reads_apart(RETIRED_GAME_OVER_RED, UITokens.POOL_HP)).is_false()
+	assert_bool(reads_apart(Color.RED, Color.BLUE)).is_true()
+	assert_bool(reads_apart(Color(0.5, 0.5, 0.5), Color.RED)).is_true()
 
 
 func test_the_contrast_helper_reads_the_wcag_extremes() -> void:
@@ -299,6 +341,14 @@ func contrast(a: Color, b: Color) -> float:
 	var la := _luminance(a)
 	var lb := _luminance(b)
 	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
+
+
+## True when two colours read apart: a circular hue gap of at least
+## `MIN_HUE_GAP_DEG`, or a saturation gap of at least `MIN_SATURATION_GAP`.
+func reads_apart(a: Color, b: Color) -> bool:
+	var hue_gap := absf(a.h - b.h)
+	var hue_gap_deg := minf(hue_gap, 1.0 - hue_gap) * 360.0
+	return hue_gap_deg >= MIN_HUE_GAP_DEG or absf(a.s - b.s) >= MIN_SATURATION_GAP
 
 
 func _luminance(color: Color) -> float:

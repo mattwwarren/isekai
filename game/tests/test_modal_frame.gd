@@ -327,6 +327,23 @@ func test_a_rebuilt_frame_paints_the_token_colours() -> void:
 	assert_bool(probe._panel.color.is_equal_approx(UITokens.GROUND_PANEL)).is_true()
 
 
+## RFC 0018 A1 (#1078): the one place a title takes its size and accent. It
+## neither places nor parents the label; the screen does both.
+func test_the_title_helper_builds_a_named_accented_title_label() -> void:
+	var probe := _probe()
+
+	var title: Label = auto_free(probe._title_label("x"))
+
+	assert_str(String(title.name)).is_equal("Title")
+	assert_str(title.text).is_equal("x")
+	assert_bool(title.has_theme_font_size_override("font_size")).is_true()
+	assert_int(title.get_theme_font_size("font_size")).is_equal(UITokens.FONT_TITLE)
+	assert_bool(title.has_theme_color_override("font_color")).is_true()
+	assert_bool(title.get_theme_color("font_color").is_equal_approx(UITokens.ACCENT)).is_true()
+	assert_int(title.vertical_alignment).is_equal(VERTICAL_ALIGNMENT_CENTER)
+	assert_object(title.get_parent()).is_null()
+
+
 ## Only the constant: `Probe` overrides `_panel_size()`, so calling it would
 ## test the probe's own field rather than the default.
 func test_the_default_panel_size_is_the_medium_panel_token() -> void:
