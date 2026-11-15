@@ -80,7 +80,8 @@ func test_a_click_on_a_dim_line_shows_the_reason_and_does_not_open_build() -> vo
 	assert_bool(_row().reason_visible()).is_true()
 
 
-func test_a_click_on_the_armed_entry_does_not_open_build() -> void:
+func test_a_click_on_the_armed_entry_opens_armed_and_does_not_open_build() -> void:
+	_arena.run_state.start_run(20261115)
 	_grant(SKILL_A, 0.0)
 	_panel().refresh()
 	var build := _player.screens.build_screen()
@@ -90,6 +91,7 @@ func test_a_click_on_the_armed_entry_does_not_open_build() -> void:
 	)
 	_click(armed_point)
 	assert_bool(build.visible).is_false()
+	assert_bool(_player.screens.is_armed_screen_open()).is_true()
 
 
 # --- Touch --------------------------------------------------------------------
