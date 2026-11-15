@@ -900,3 +900,56 @@ class TestThePipeline:
         assert _is_marker(job.offer_id)
         assert await _granted(session, actor) == []
         assert model.calls == 1
+
+
+class TestFailureEdges:
+    @pytest.mark.usefixtures("impatient")
+    async def test_a_failed_deadline_release_still_delivers_the_answer(
+        self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await _seed_scored_candidate(session, actor, "offer:release-fails", "alpha", 9.0)
+        rite = _snap(await _seed_rite(session, actor, status=JobStatus.RUNNING, offer_id="offer:release-fails"))
+
+        async def explode(*_args: object, **_kwargs: object) -> int:
+            message = "the release could not be written"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(rite_bank_service, "release", explode)
+        with capture_logs(SERVICES_LOGGER, logging.ERROR) as records:
+            ready = await _request(session, actor, "offer:release-fails", reads_upgrades=True)
+
+        assert len(ready.candidates) == 1
+        assert len(logged_named(records, "offer_rite_release_failed")) == 1
+        assert (await _reload(session, rite.id)).offer_id == "offer:release-fails"
+
+    async def test_a_rite_gone_between_the_probe_and_the_lock_tops_up_nothing(
+        self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await _seed_scored_candidate(session, actor, "offer:probe", "alpha", 9.0)
+
+        async def stale_probe(*_args: object, **_kwargs: object) -> bool:
+            return True
+
+        monkeypatch.setattr(rite_bank_service, "has_adoptable", stale_probe)
+        with _logs() as records:
+            ready = await _request(session, actor, "offer:probe", reads_upgrades=True)
+
+        assert len(ready.candidates) == 1
+        assert logged_named(records, "offer_rite_carried") == []
+        assert not session.in_transaction()
+
+    async def test_a_failing_top_up_ends_the_locks_transaction(
+        self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await _seed_scored_candidate(session, actor, "offer:top-up-fails", "alpha", 9.0)
+        await _seed_rite(session, actor)
+
+        async def explode(*_args: object, **_kwargs: object) -> None:
+            message = "the top-up fell over"
+            raise RuntimeError(message)
+
+        monkeypatch.setattr(rite_bank_service, "top_up", explode)
+        with pytest.raises(RuntimeError, match="the top-up fell over"):
+            await _ask(session, actor, "offer:top-up-fails")
+
+        assert not session.in_transaction()
