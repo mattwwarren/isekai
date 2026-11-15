@@ -24,6 +24,38 @@ static func collect_gd_files(path: String, skipped: Array, found: Array[String])
 		collect_gd_files(path.path_join(dir_name), skipped, found)
 
 
+## Every file under `path` whose name ends with one of `suffixes`, appended to
+## `found`. A directory under a `skipped` prefix is not entered, and a file under
+## one is not appended, so a skipped file is named by its full path. The same walk
+## as `collect_gd_files`, for sweeps over `.tscn`, `.tres` and config files.
+static func collect_files_with_suffix(
+	path: String, skipped: Array, suffixes: Array, found: Array[String]
+) -> void:
+	for skipped_path: String in skipped:
+		if path.begins_with(skipped_path):
+			return
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	for file_name: String in dir.get_files():
+		var file_path := path.path_join(file_name)
+		if _is_skipped(file_path, skipped):
+			continue
+		for suffix: String in suffixes:
+			if file_name.ends_with(suffix):
+				found.append(file_path)
+				break
+	for dir_name: String in dir.get_directories():
+		collect_files_with_suffix(path.path_join(dir_name), skipped, suffixes, found)
+
+
+static func _is_skipped(file_path: String, skipped: Array) -> bool:
+	for skipped_path: String in skipped:
+		if file_path.begins_with(skipped_path):
+			return true
+	return false
+
+
 ## `[code, comment]`: everything before the first `#` outside a string literal,
 ## and everything from it on (empty when the line has none).
 static func split_comment(line: String) -> Array[String]:
