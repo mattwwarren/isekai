@@ -266,7 +266,7 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     if not existing:
         if ask.offer_id in _COLLECTING or link_service.issued_rite(ask.offer_id) is not None:
             return
-        if await _rite_offer_resolved(session, ask.offer_id):
+        if await _rite_offer_resolved(session, ask.actor, ask.offer_id):
             return
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
         if job_ids or mix[RITE_MIX_FIELD]:
@@ -1284,10 +1284,17 @@ async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[Inventio
     return list(result.scalars().all())
 
 
-async def _rite_offer_resolved(session: AsyncSession, offer_id: str) -> bool:
-    """Whether a banked rite was already consumed while resolving this anchor-less offer."""
+async def _rite_offer_resolved(session: AsyncSession, actor: str, offer_id: str) -> bool:
+    """Whether ``actor``'s banked rite was already consumed while resolving this anchor-less offer.
+
+    Scoped to the actor: a taken offer's id is free for any actor (``link_service.mark_offer_ready``),
+    so another actor's consume under the same id says nothing about this one. Served by
+    ``ix_invention_job_actor_consumed_by_offer``.
+    """
     result = await session.execute(
-        select(col(InventionJob.id)).where(col(InventionJob.consumed_by_offer) == offer_id).limit(1)
+        select(col(InventionJob.id))
+        .where(col(InventionJob.actor) == actor, col(InventionJob.consumed_by_offer) == offer_id)
+        .limit(1)
     )
     return result.scalar_one_or_none() is not None
 

@@ -53,6 +53,16 @@ class TestTheRecord:
         link_service.record_issued_rite("offer:1", ACTOR, _rite())
         assert link_service.issued_rite("offer:1") is None
 
+    def test_another_actors_call_on_a_held_offer_leaves_the_owners_record(self) -> None:
+        rite = _rite()
+        _mark("offer:1")
+        link_service.record_issued_rite("offer:1", ACTOR, rite)
+        link_service.record_issued_rite("offer:1", OTHER, _rite("skill:other"))
+        link_service.record_issued_rite("offer:1", OTHER, None)
+        assert link_service.issued_rite("offer:1") == link_service.IssuedRite(
+            actor=ACTOR, job_id=rite.job_id, skill_id=rite.skill_id
+        )
+
     def test_discard_forgets_the_record(self) -> None:
         _mark("offer:1")
         link_service.record_issued_rite("offer:1", ACTOR, _rite())

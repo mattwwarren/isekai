@@ -805,6 +805,30 @@ class TestConsumption:
         row = await _reload(session, rite.id)
         assert row.consumed_by_offer == ("offer:race:a" if results[0] else "offer:race:b")
 
+    async def test_another_actors_consume_under_the_same_offer_id_does_not_close_this_actors_offer(
+        self,
+        session: AsyncSession,
+        actor_factory: Callable[[], str],
+        grant_skill: GrantSkillFactory,
+        model: StubClient,
+    ) -> None:
+        first, second = actor_factory(), actor_factory()
+        offer_id = "offer:shared:id"
+        for owner in (first, second):
+            for index in range(3):
+                await grant_skill(owner, id=f"skill:{owner}:{index}", proficiency=0.0)
+        first_rite = _snap(await _seed_rite(session, first))
+        ready = await _request(session, first, offer_id, reads_upgrades=True)
+        assert _ids(ready) == [first_rite.skill_id]
+        await _pick(session, offer_id, first_rite.skill_id)
+        await _assert_consumed(session, first_rite, offer_id, "picked", JobStatus.GRANTED)
+
+        second_rite = _snap(await _seed_rite(session, second))
+        ready = await _request(session, second, offer_id, reads_upgrades=True)
+
+        assert _ids(ready) == [second_rite.skill_id]
+        assert model.calls == 0
+
 
 class TestSkillXp:
     async def test_a_rite_only_offer_is_idempotent_before_and_after_resolution(

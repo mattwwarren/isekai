@@ -158,4 +158,5 @@ class InventionJob(TimestampedTable, InventionJobBase, table=True):
     __table_args__ = (
         sa.Index("ix_invention_job_status", "status"),
         sa.Index("ix_invention_job_actor", "actor"),
+        sa.Index("ix_invention_job_actor_consumed_by_offer", "actor", "consumed_by_offer"),
     )

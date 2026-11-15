@@ -693,13 +693,16 @@ def record_issued_rite(offer_id: str, actor: str, rite: ShownRite | None) -> Non
     """Record the rite ``offer_id``'s frame showed ``actor`` (RFC 0017 A5), replacing any earlier record.
 
     Called right after ``mark_offer_ready``, with no ``await`` between. ``rite`` ``None`` (a frame
-    without the rite) clears the record. Nothing is recorded when the offer is held by another
-    actor (the mark was skipped, #883). Over ``MAX_ISSUED_OFFERS`` the oldest record is dropped
-    and logged ``link_offer_rite_dropped``; its rite stays unconsumed and rides the next offer.
+    without the rite) clears the record. When the offer is held by another actor (the mark was
+    skipped, #883) the call changes nothing: the owner's record stays. Over ``MAX_ISSUED_OFFERS``
+    the oldest record is dropped and logged ``link_offer_rite_dropped``; its rite stays unconsumed
+    and rides the next offer.
     """
-    _STATE.issued_rites.pop(offer_id, None)
     held = _STATE.pending_offers.get(offer_id)
-    if rite is None or (held is not None and held.actor != actor):
+    if held is not None and held.actor != actor:
+        return
+    _STATE.issued_rites.pop(offer_id, None)
+    if rite is None:
         return
     _STATE.issued_rites[offer_id] = IssuedRite(actor=actor, job_id=rite.job_id, skill_id=rite.skill_id)
     while len(_STATE.issued_rites) > MAX_ISSUED_OFFERS:

@@ -37,9 +37,13 @@ def upgrade() -> None:
     op.add_column("invention_job", sa.Column("consumed_by_offer", sqlmodel.sql.sqltypes.AutoString(), nullable=True))
     op.add_column("invention_job", sa.Column("consumed_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("invention_job", sa.Column("consumed_reason", sqlmodel.sql.sqltypes.AutoString(), nullable=True))
+    op.create_index(
+        "ix_invention_job_actor_consumed_by_offer", "invention_job", ["actor", "consumed_by_offer"], unique=False
+    )
 
 
 def downgrade() -> None:
+    op.drop_index("ix_invention_job_actor_consumed_by_offer", table_name="invention_job")
     op.drop_column("invention_job", "consumed_reason")
     op.drop_column("invention_job", "consumed_at")
     op.drop_column("invention_job", "consumed_by_offer")
