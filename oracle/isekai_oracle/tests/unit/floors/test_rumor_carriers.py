@@ -99,7 +99,7 @@ class TestRecordRumorsAreHerAlone:
         assert candidates > stored.facts
         assert [rumor.about for rumor in document.rumors] == [RumorAbout.PLAYER] * min(candidates, stored.facts)
         assert her.rumors == [rumor.id for rumor in document.rumors]
-        assert [rumor.id for rumor in document.rumors][0] == f"rumor:{FLOOR}:0"
+        assert document.rumors[0].id == f"rumor:{FLOOR}:0"
 
     def test_a_lost_with_more_facts_than_the_record_holds_gets_what_there_is(
         self, source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
@@ -129,7 +129,9 @@ class TestRecordRumorsAreHerAlone:
         for persona in _adventurers(document):
             assert not player & set(persona.rumors)
         assert set(her.rumors) == player
-        assert [rumor.id for rumor in document.rumors] == [f"rumor:{FLOOR}:{index}" for index in range(len(document.rumors))]
+        assert [rumor.id for rumor in document.rumors] == [
+            f"rumor:{FLOOR}:{index}" for index in range(len(document.rumors))
+        ]
         assert len(document.rumors) - len(player) == curves.rumor_count(FLOOR)
 
     def test_a_remembered_floor_with_no_lost_carries_no_player_rumor(

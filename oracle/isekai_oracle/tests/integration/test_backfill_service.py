@@ -945,3 +945,101 @@ async def _restage(session: AsyncSession, world: str, document: Floor, rotation:
     record.document = document.model_dump(mode="json")
     session.add(record)
     await session.commit()
+
+
+async def _stamp_kind(session: AsyncSession, world: str, persona_id: str, kind: str) -> Floor:
+    """Restage ``world``'s floor with one persona carrying ``kind``: an adventurer, or the lost (RFC 0019 A3)."""
+    document = await _floor_with_personas(session, world)
+    stamped = document.model_copy(
+        update={
+            "personas": [
+                persona.model_copy(update={"kind": kind}) if persona.id == persona_id else persona
+                for persona in document.personas
+            ]
+        }
+    )
+    await _restage(session, world, stamped)
+    return stamped
+
+
+class TestWanderersAreNotBackfilled:
+    """A persona that carries a ``kind`` wanders (RFC 0019 A3, D-WANDER as proposed), so nothing replaces it.
+
+    The oracle backfills iff the game does not wander the persona. A kind-less
+    persona is static and still backfills (the tests above).
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("kind", ["adventurer", "lost"])
+    async def test_killing_a_wanderer_enqueues_no_job(self, session: AsyncSession, kind: str) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        dead = (await _floor_with_personas(session, world)).personas[0]
+        await _stamp_kind(session, world, dead.id, kind)
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}"))
+
+        assert job_id is None
+        assert await _job_count(session, world) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_wanderer_that_died_on_another_floor_enqueues_no_job(self, session: AsyncSession) -> None:
+        """The death frame names the floor it died on; the home floor is the persona id's."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        dead = (await _floor_with_personas(session, world)).personas[0]
+        await _stamp_kind(session, world, dead.id, "adventurer")
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{dead.id}", floor=FLOOR + 1))
+
+        assert job_id is None
+        assert await _job_count(session, world) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_kind_less_persona_beside_a_wanderer_still_enqueues(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        document = await _floor_with_personas(session, world)
+        wanderer, static = document.personas[0], document.personas[1]
+        await _stamp_kind(session, world, wanderer.id, "adventurer")
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:{static.id}"))
+
+        assert job_id is not None
+        assert await _job_count(session, world) == 1
+
+    @pytest.mark.asyncio
+    async def test_a_persona_the_floor_does_not_hold_still_enqueues_and_is_rejected_later(
+        self, session: AsyncSession
+    ) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await _floor_with_personas(session, world)
+
+        job_id = await backfill_service.schedule_backfill(session, world, death("npc:persona:12:99"))
+
+        assert job_id is not None
+        await backfill_service.drain_jobs()
+
+    @pytest.mark.asyncio
+    async def test_a_floor_that_is_not_stored_still_enqueues(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+
+        job_id = await backfill_service.schedule_backfill(session, world, death("npc:persona:12:0"))
+
+        assert job_id is not None
+        await backfill_service.drain_jobs()
+
+    @pytest.mark.asyncio
+    async def test_a_queued_row_for_a_wanderer_is_rejected_without_a_model_call(self, session: AsyncSession) -> None:
+        """A row enqueued before this build and redriven after it."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        dead = (await _floor_with_personas(session, world)).personas[0]
+        stamped = await _stamp_kind(session, world, dead.id, "adventurer")
+        job_id = await _queued_job(session, world, dead.id)
+        stub = StubClient(persona_response("never asked"))
+
+        await backfill_service.run_backfill_job(job_id, stub)
+
+        job = await _reload(session, job_id)
+        assert job.status == JobStatus.REJECTED
+        assert job.error == "a wanderer is not backfilled"
+        assert stub.calls == 0
+        assert await model_calls_for(session, job_id) == []
+        assert await _stored_document(session, world, FLOOR) == stamped.model_dump(mode="json")

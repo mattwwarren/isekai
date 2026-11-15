@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.floors import curves
+from isekai_oracle.floors import curves, personas
 from isekai_oracle.tests.helpers.persona_allotment import use_legacy_persona_curve
 
 _REAL_PERSONA_COUNT = curves.persona_count
 _REAL_KIN_HEADROOM = curves.kin_headroom
+_REAL_KIND_FIELDS = personas.adventurer_kind_fields
 
 
 @pytest.fixture(autouse=True)
@@ -25,9 +26,10 @@ def personas_on_every_floor(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def real_persona_allotment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Restore the shipped decade allotment, its unlock and kin headroom, for a test that asserts on them.
+    """Restore the shipped decade allotment, its unlock, kin headroom and adventurer kind, for a test that asserts on them.
 
     #1045 and #1094.
     """
     monkeypatch.setattr(curves, "persona_count", _REAL_PERSONA_COUNT)
     monkeypatch.setattr(curves, "kin_headroom", _REAL_KIN_HEADROOM)
+    monkeypatch.setattr(personas, "adventurer_kind_fields", _REAL_KIND_FIELDS)

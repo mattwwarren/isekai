@@ -373,7 +373,9 @@ class TestWanderers:
         assert personas_module.persona_floor(minted) == floor
         assert personas_module.persona_rotation(minted) == rotation
 
-    @pytest.mark.parametrize("persona_id", ["", "persona:x:0", "persona:r0:7:0", "player:abc", "persona:7", "persona:7:0:1"])
+    @pytest.mark.parametrize(
+        "persona_id", ["", "persona:x:0", "persona:r0:7:0", "player:abc", "persona:7", "persona:7:0:1"]
+    )
     def test_an_unrecognised_id_has_no_home_floor(self, persona_id: str) -> None:
         assert personas_module.persona_floor(persona_id) is None
 
@@ -395,7 +397,10 @@ class TestWanderers:
 
     def test_a_backfill_replacement_is_not_a_wanderer(self) -> None:
         replacement = personas_module.backfill_persona(
-            personas_module.MintContext(FLOOR, SEED, 0), room="room-a", text="a voice", existing=[_persona("persona:7:0")]
+            personas_module.MintContext(FLOOR, SEED, 0),
+            room="room-a",
+            text="a voice",
+            existing=[_persona("persona:7:0")],
         )
 
         assert replacement.kind is None
@@ -404,7 +409,9 @@ class TestWanderers:
     def test_an_adventurers_hints_exclude_player_rumors(self) -> None:
         graph = layout.generate_layout(FLOOR, SEED)
         base = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
-        pool = rumors.mint_record_rumors(base, FLOOR, SEED, make_previous_run(rich_facts(FLOOR), deepest_floor=FLOOR), 2)
+        pool = rumors.mint_record_rumors(
+            base, FLOOR, SEED, make_previous_run(rich_facts(FLOOR), deepest_floor=FLOOR), 2
+        )
         seen: list[tuple[str, ...]] = []
 
         class _Spy(RecordedPersonaSource):

@@ -6,7 +6,9 @@ that need a persona on a known floor force a count through
 curve, and a kin headroom no test reaches, through ``use_legacy_persona_curve``.
 The legacy curve lives only here. ``admitting_previous`` is the previous run
 that admits a rotation's wanderers (D-UNLOCK): one that reached the floor below
-``curves.UNLOCK_FLOOR``.
+``curves.UNLOCK_FLOOR``. The legacy tier also models static, kind-less NPCs
+(RFC 0019 A3): ``personas.adventurer_kind_fields`` returns nothing there, so a
+generated persona is not a wanderer and D-NPC still backfills it.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from __future__ import annotations
 import pytest
 
 from isekai_oracle.domain import run_record
-from isekai_oracle.floors import curves
+from isekai_oracle.floors import curves, personas
 from isekai_oracle.tests.helpers.run_records import make_previous_run
 
 LEGACY_PERSONA_COUNT_MAX = 5
@@ -34,7 +36,7 @@ def fixed_persona_count(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
 
 
 def use_legacy_persona_curve(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Install the retired per-floor counts and an unreachable kin headroom, both ignoring the gate (#1094)."""
+    """Install the retired per-floor counts, an unreachable kin headroom and kind-less personas (#1094, RFC 0019 A3)."""
     monkeypatch.setattr(
         curves,
         "persona_count",
@@ -45,6 +47,7 @@ def use_legacy_persona_curve(monkeypatch: pytest.MonkeyPatch) -> None:
         "kin_headroom",
         lambda _seed, _rotation, _decade, **_gate: LEGACY_KIN_HEADROOM,
     )
+    monkeypatch.setattr(personas, "adventurer_kind_fields", dict)
 
 
 def admitting_previous(deepest: int = curves.UNLOCK_FLOOR + 1) -> run_record.PreviousRun:

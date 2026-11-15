@@ -10,7 +10,9 @@ import json
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.contract import validate
 from isekai_oracle.contract.common import ActorKind, RoomKind
@@ -28,6 +30,7 @@ from isekai_oracle.floors.service import (
     on_floor_entered,
     seed_for_world,
 )
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.tests.helpers import capture_logs, logged_events
 from isekai_oracle.tests.helpers.stat_blocks import (
     ATTRIBUTES_KEY,
@@ -860,6 +863,34 @@ class TestApplyBackfill:
 
         assert twice.personas == once.personas
         assert twice.spawns == once.spawns
+
+    @pytest.mark.asyncio
+    async def test_a_wanderer_is_refused_and_the_document_is_unchanged(self, session: AsyncSession) -> None:
+        """RFC 0019 A3, D-WANDER as proposed: a persona carrying a ``kind`` is never retired for a replacement."""
+        world = f"{WORLD}-backfill-wanderer"
+        before = await generate_floor(session, world, 3, seed_for_world(world))
+        dead = before.personas[0]
+        result = await session.execute(
+            select(FloorRecord).where(
+                col(FloorRecord.world) == world, col(FloorRecord.rotation) == 0, col(FloorRecord.floor) == 3
+            )
+        )
+        record = result.scalars().one()
+        record.document = {
+            **record.document,
+            "personas": [
+                {**persona, "kind": "lost"} if persona["id"] == dead.id else persona
+                for persona in record.document["personas"]
+            ],
+        }
+        session.add(record)
+        await session.commit()
+        stored = dict(record.document)
+
+        with pytest.raises(ValueError, match="wanderer"):
+            await writers.apply_backfill(session, world, 3, dead.id, self._replacement(before, dead.room))
+
+        assert await _stored_document(session, world, 3) == stored
 
     @pytest.mark.asyncio
     async def test_a_missing_floor_is_refused_rather_than_invented(self, session: AsyncSession) -> None:
