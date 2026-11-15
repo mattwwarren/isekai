@@ -2,7 +2,9 @@ extends GdUnitTestSuite
 
 # Acceptance 3 of RFC 0015 B4 (proposal D-MOMENTUM): the streak is authority-side
 # state (D-AUTH), a pure function of the decision sequence (D-WALL). It replays
-# identically, a client-supplied streak is ignored, and nothing replicates it.
+# identically, a client-supplied streak is ignored, and nothing replicates it by
+# synchronizer or RPC from this node (its owner's panel reads it from `StatusFeed`,
+# RFC 0018 H2, #1085).
 
 const STREAK := ContractConditionChecks.EVENT_CTX_STREAK_FIELD
 const COMPONENT_PATH := "res://actors/verb_momentum_component.gd"
@@ -95,9 +97,16 @@ func test_a_client_supplied_streak_in_the_aim_is_ignored() -> void:
 
 
 func test_no_synchronizer_replicates_any_momentum_state() -> void:
-	_assert_not_replicated(_player, "ServerStateSynchronizer", PLAYER_SCENE)
-	_assert_not_replicated(_player, "PredictedStateSynchronizer", PLAYER_SCENE)
-	_assert_not_replicated(_enemy, "MultiplayerSynchronizer", ENEMY_SCENE)
+	var banned := ["VerbMomentumComponent"]
+	MomentumSupport.assert_not_replicated(
+		self, _player, "ServerStateSynchronizer", PLAYER_SCENE, banned
+	)
+	MomentumSupport.assert_not_replicated(
+		self, _player, "PredictedStateSynchronizer", PLAYER_SCENE, banned
+	)
+	MomentumSupport.assert_not_replicated(
+		self, _enemy, "MultiplayerSynchronizer", ENEMY_SCENE, banned
+	)
 
 
 func test_damage_on_a_non_authority_peer_does_not_move_the_run() -> void:
@@ -112,12 +121,15 @@ func test_damage_on_a_non_authority_peer_does_not_move_the_run() -> void:
 	assert_int(momentum.streak_for(VerbParams.STRIKE)).is_equal(0)
 
 
-func _assert_not_replicated(body: Actor, synchronizer: String, scene: String) -> void:
-	var config := (body.get_node(synchronizer) as MultiplayerSynchronizer).replication_config
-	assert_int(config.get_properties().size()).is_greater(0)
-	for path: NodePath in config.get_properties():
-		(
-			assert_bool(str(path).begins_with("VerbMomentumComponent"))
-			. override_failure_message("%s replicates %s" % [scene, path])
-			. is_false()
-		)
+func test_the_run_accessors_read_the_verb_and_the_raw_length() -> void:
+	var momentum := _player.verb_momentum_component
+	assert_str(momentum.run_verb()).is_empty()
+	assert_int(momentum.run_length()).is_equal(0)
+	for _press: int in 6:
+		momentum.discount(_player.verb_controller.modified_spec(VerbParams.STRIKE), "strike")
+		momentum.settle(VerbParams.STRIKE, {"ctx": {}, "outcome": "success"})
+	assert_str(momentum.run_verb()).is_equal(VerbParams.STRIKE)
+	assert_int(momentum.run_length()).is_equal(6)
+	momentum.reset()
+	assert_str(momentum.run_verb()).is_empty()
+	assert_int(momentum.run_length()).is_equal(0)

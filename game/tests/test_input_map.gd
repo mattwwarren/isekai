@@ -16,6 +16,8 @@ const EXPECTED_KEYS := {
 	"social_menu": KEY_Q,
 	"talk": KEY_T,
 	"observe": KEY_E,
+	# RFC 0018 H2 (#1085): cycles the open status strip entry.
+	"status_menu": KEY_V,
 }
 
 const EXPECTED_MOUSE_BUTTONS := {

@@ -206,11 +206,18 @@ func test_the_over_body_bars_are_hidden_on_the_local_body_only() -> void:
 # --- Input and placement ------------------------------------------------------
 
 
+## The status strip's entry rows (RFC 0018 H2) pass the mouse so a hover can open
+## one; every other control under the panel still ignores the mouse and touch.
 func test_the_panel_ignores_the_mouse_and_touch() -> void:
 	var panel := _panel()
 	assert_int(panel.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	var rows: Array = panel.status_strip()._rows
+	assert_int(rows.size()).is_equal(UITokens.STATUS_MAX_ENTRIES)
 	for child: Node in panel.find_children("*", "Control", true, false):
-		assert_int((child as Control).mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+		var expected := (
+			Control.MOUSE_FILTER_PASS if rows.has(child) else Control.MOUSE_FILTER_IGNORE
+		)
+		assert_int((child as Control).mouse_filter).is_equal(expected)
 
 
 func test_the_panel_scales_with_the_viewport_through_ui_scale() -> void:

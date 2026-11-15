@@ -64,6 +64,21 @@ func join_player_pair() -> Array:
 	return [server_arena.actor_for_peer(peer_id), client_arena.actor_for_peer(peer_id)]
 
 
+## `join_player_pair`, failing `suite` when either copy never arrived. Promoted
+## from `test_networking_momentum.gd`, whose private copy every networking suite
+## that needs the pair would otherwise repeat.
+func joined(suite: GdUnitTestSuite) -> Array:
+	var pair: Array = await join_player_pair()
+	(
+		suite
+		. assert_object(pair[0])
+		. override_failure_message("NetLoopback failed to join")
+		. is_not_null()
+	)
+	suite.assert_object(pair[1]).is_not_null()
+	return pair
+
+
 ## Waits for `actor_id` to reach the client, then for `done` to hold of the
 ## client's copy. Returns that copy (null if it never arrived). The caller
 ## asserts, as with `spawn_client_owned_player`.

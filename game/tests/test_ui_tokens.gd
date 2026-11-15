@@ -341,6 +341,30 @@ func scanned_glyphs() -> Dictionary:
 	return found
 
 
+## RFC 0018 H2 (#1085): the status strip fits a phone HUD at scale 1.0. Its rows
+## are compact on purpose (a disclosure, not an action), and the height token is at
+## least the worst state built from the other tokens: four rows, "+N more", a
+## two-line callout and a two-line detail, each behind a `SPACE_1` gap.
+func test_status_strip_tokens_fit_a_phone_hud() -> void:
+	assert_int(UITokens.STATUS_MAX_ENTRIES).is_less_equal(4)
+	assert_float(UITokens.STATUS_ROW_HEIGHT).is_greater_equal(UITokens.BUTTON_HEIGHT_COMPACT)
+	assert_float(UITokens.STATUS_ROW_HEIGHT).is_less(UITokens.BUTTON_HEIGHT_TOUCH)
+	var line := UITokens.STATUS_CAPTION_LINE_PX
+	var rows := UITokens.STATUS_MAX_ENTRIES
+	var budget := (
+		UITokens.SPACE_1
+		+ rows * UITokens.STATUS_ROW_HEIGHT
+		+ (rows - 1) * UITokens.SPACE_1
+		+ (UITokens.SPACE_1 + line)
+		+ 2.0 * (UITokens.SPACE_1 + UITokens.STATUS_DETAIL_LINES * line)
+	)
+	assert_float(UITokens.STATUS_STRIP_MAX_HEIGHT).is_greater_equal(budget)
+	(
+		assert_float(UITokens.PANEL_POOLS.y + UITokens.STATUS_STRIP_MAX_HEIGHT + UITokens.SPACE_4)
+		. is_less_equal(390.0)
+	)
+
+
 ## WCAG 2.x contrast ratio of two opaque colours.
 func contrast(a: Color, b: Color) -> float:
 	var la := _luminance(a)

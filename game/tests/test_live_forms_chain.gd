@@ -251,6 +251,104 @@ func test_chain_is_not_scaled_by_proficiency() -> void:
 	assert_float(spec.cost).is_equal_approx(base * (1.0 - LiveForms.CHAIN_SHARE), EPSILON)
 
 
+# --- open_chains (RFC 0018 H2, #1085) -------------------------------------------
+
+
+func test_open_chains_is_empty_with_no_chain_skill() -> void:
+	_fresh_body()
+	TestSupport.prime_dodge_burst(_player)
+	assert_array(LiveForms.open_chains(_player)).is_empty()
+
+
+## A chain whose trigger has not matched is not in the fired set, so it is not open.
+func test_open_chains_is_empty_when_the_chain_skill_does_not_fire() -> void:
+	_fresh_body()
+	(
+		assert_bool(
+			SkillLedger.apply_grant(
+				_player.actor_id,
+				TestSupport.make_effect_skill(_chain_skill(2), {"id": WINDOW_SKILL})
+			)
+		)
+		. is_true()
+	)
+	EventSink.submit(_dodge_event(_player.actor_id, "success"))
+	assert_array(EffectInterpreter.select_fired(_player)["ids"]).not_contains([WINDOW_SKILL])
+	assert_array(LiveForms.open_chains(_player)).is_empty()
+
+
+## An unarmed chain skill does not fire, so it does not show.
+func test_open_chains_is_empty_for_an_unarmed_chain() -> void:
+	var arena: Arena = auto_free(TestSupport.make_arena())
+	add_child(arena)
+	var body: PlayerActor = auto_free(TestSupport.make_player("player:unarmed"))
+	arena.actors.add_child(body, true)
+	assert_bool(EffectSupport.prime_and_seed(arena, body, 1)).is_true()
+	(
+		assert_bool(
+			SkillLedger.apply_grant(
+				body.actor_id, TestSupport.make_effect_skill(_chain_skill(2), {"id": WINDOW_SKILL})
+			)
+		)
+		. is_true()
+	)
+	assert_array(EffectInterpreter.select_fired(body)["ids"]).not_contains([WINDOW_SKILL])
+	assert_array(LiveForms.open_chains(body)).is_empty()
+
+
+func test_open_chains_counts_the_discounted_decisions_left_then_closes() -> void:
+	_fresh_body()
+	_prime_chain(2)
+	var reads: Array = []
+	for _offset: int in 4:
+		var rows := LiveForms.open_chains(_player)
+		reads.append(-1 if rows.is_empty() else int(rows[0]["turns_left"]))
+		_clock.advance(_player)
+	assert_array(reads).is_equal([3, 2, 1, -1])
+	_fresh_body()
+	_prime_chain(2)
+	assert_array(LiveForms.open_chains(_player)).is_equal(
+		[{"from": VerbParams.DODGE, "to": VerbParams.STRIKE, "turns_left": 3}]
+	)
+
+
+## Offset 0 reads `window + 1`: `fold` already discounts there, so it is not clamped.
+func test_open_chains_at_offset_zero_reads_window_plus_one() -> void:
+	for window: int in [1, 2, 3]:
+		_fresh_body()
+		_prime_chain(window)
+		assert_int(_player.turns_taken).is_equal(0)
+		assert_int(int(LiveForms.open_chains(_player)[0]["turns_left"])).is_equal(window + 1)
+
+
+func test_open_chains_is_empty_past_the_window() -> void:
+	_fresh_body()
+	_prime_chain(1)
+	_clock.advance(_player)
+	_clock.advance(_player)
+	assert_array(LiveForms.open_chains(_player)).is_empty()
+
+
+func test_two_chains_to_one_verb_give_one_row_with_the_larger_turns_left() -> void:
+	_fresh_body()
+	(
+		assert_bool(
+			EffectSupport.prime_and_grant(
+				_player,
+				[
+					EffectSupport.chain("dodge", "strike", 1),
+					EffectSupport.chain("dodge", "strike", 3)
+				],
+				{"id": WINDOW_SKILL}
+			)
+		)
+		. is_true()
+	)
+	assert_array(LiveForms.open_chains(_player)).is_equal(
+		[{"from": VerbParams.DODGE, "to": VerbParams.STRIKE, "turns_left": 4}]
+	)
+
+
 # --- fold helpers -------------------------------------------------------------
 
 
