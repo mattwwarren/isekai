@@ -50,24 +50,27 @@ were taken from the last written frame. Phone viewports used a temporary
 | `after-1152x648-idle.png` | 1152x648 | idle, desktop | Panel top-left, all four pools, integers and hues. Clear of the centre. |
 | `after-1152x648-fight.png` | 1152x648 | fight, `--horde=4` | Player at HP 0 (downed) at this frame: panel reads `0/100`, no red line (HP floors at 0, D-RED). Downed panel and battle surface at bottom do not overlap the panel. |
 | `after-1152x648-touch-fight.png` | 1152x648 | fight, `--touch --horde=4` | Panel clear of the D-pad, the action buttons and the turn status chip. |
-| `after-2640x1080-touch-idle.png` | 2640x1080 | idle, touch | See open item 1. |
-| `after-2640x1080-touch-fight.png` | 2640x1080 | fight, touch | See open item 1. |
+| `after-2640x1080-touch-idle.png` | 2640x1080 | idle, touch | **BLOCKED:** the PNG header is 2640x1080, but the runtime viewport was 1920x1080; not acceptance evidence. |
+| `after-2640x1080-touch-fight.png` | 2640x1080 | fight, touch | **BLOCKED:** the PNG header is 2640x1080, but the runtime viewport was 1920x1080; not acceptance evidence. |
 | `after-844x390-touch-fight.png` | 844x390 | fight, touch (informational) | Panel overlaps the touch D-pad and the action buttons. See open item 2. |
 
 Viewport note: under the 2640x1080 override the engine reported a 1920x1080
 viewport. The panel's own position read back as (26.7, 26.7) at scale 1.67,
 inside the viewport.
 
-## Open items
+## Blocked follow-up
 
-1. **2640x1080 capture shows the panel cut off at the top.** Only the Body row
-   is visible at the top edge in both 2640 frames. The panel's coordinates are
-   in-bounds (see the viewport note), so the cause is probably the capture path
-   under the override (the 1920x1080 viewport against a 2640x1080 frame), not
-   the panel's placement. Not resolved here. The acceptance-4 phone capture
-   therefore does not yet prove the panel clears the touch controls at 2640.
-   The geometry test (`test_the_panel_is_clear_of_the_touch_surface_and_the_battle_bar`)
-   passes, but it is not the visual proof the ticket asks for.
+1. **2640x1080 visual acceptance is blocked.** The existing frames are not valid
+   evidence because the engine rendered with a 1920x1080 runtime viewport and
+   only wrote 2640x1080 PNG headers. A display-backed rerun was attempted with
+   `Xvfb -screen 0 2640x1080x24`, but this environment cannot start Xvfb because
+   `/tmp/.X11-unix` is owned by an inaccessible service user; no display-backed
+   renderer is available here. The geometry test
+   (`test_the_panel_is_clear_of_the_touch_surface_and_the_battle_bar`) passes,
+   but it is not the visual proof the ticket asks for. Follow-up ticket required:
+   rerun both 2640x1080 captures on a host with a display-backed 2640x1080 X
+   server, verify the runtime viewport and PNG headers, then replace these two
+   artifacts and this blocked note.
 2. **844x390 overlaps the touch D-pad and action buttons.** Expected per the
    plan: the existing touch layout already runs off-screen at that size, and
    `game/ui/touch_controls.gd` is at the 1000-line gdlint cap, so this ticket
