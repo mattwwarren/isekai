@@ -311,7 +311,7 @@ func literal_node_heights(path: String, text: String) -> Array[String]:
 	var vectors := SourceSweep.calls(text, "Vector2")
 	for node: String in SIZED_NODES.get(path, []):
 		var assignment := RegEx.create_from_string(
-			"(?<![\\w.])" + node + "\\.(?:size|custom_minimum_size)\\s*=\\s*(Vector2\\()?"
+			"(?<![\\w.])" + node + "\\.(?:size|custom_minimum_size)\\s*="
 		)
 		var sized := false
 		for index: int in lines.size():
@@ -320,8 +320,6 @@ func literal_node_heights(path: String, text: String) -> Array[String]:
 			if hit == null:
 				continue
 			sized = true
-			if hit.get_string(1).is_empty():
-				continue
 			for found_call: Dictionary in vectors:
 				var args: Array[String] = found_call["args"]
 				if found_call["line"] != index + 1 or args.size() < 2:
