@@ -771,6 +771,7 @@ async def _resolve_evolve_pick(
         },
     )
     await session.commit()
+    link_service.discard_issued_rite(offer_id)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
@@ -873,6 +874,7 @@ async def _resolve_fuse_pick(
         },
     )
     await session.commit()
+    link_service.discard_issued_rite(offer_id)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
