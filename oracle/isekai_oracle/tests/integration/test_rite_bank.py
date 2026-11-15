@@ -643,6 +643,48 @@ class TestTheReAskTopUp:
 
 
 class TestTheLifecycle:
+    async def test_a_stale_pick_cannot_consume_a_rite_rehomed_by_a_later_offer(
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        rite = _snap(await _seed_rite(session, actor, offer_id="offer:stale"))
+        first = await _request(session, actor, "offer:stale", reads_upgrades=True)
+        taught = _taught(first.candidates)
+        assert len(taught) == 1
+
+        entered = asyncio.Event()
+        proceed = asyncio.Event()
+        real_grant = invention_service.grant_offer_candidate
+
+        async def pause_before_grant(own: AsyncSession, job: InventionJob) -> bool:
+            entered.set()
+            await proceed.wait()
+            return await real_grant(own, job)
+
+        monkeypatch.setattr(invention_service, "grant_offer_candidate", pause_before_grant)
+
+        async def stale_pick() -> None:
+            async with session_maker() as own:
+                await _pick(own, "offer:stale", taught[0].id)
+
+        pick = asyncio.create_task(stale_pick())
+        await entered.wait()
+
+        later = await _request(session, actor, "offer:later", reads_upgrades=True)
+        assert len(_taught(later.candidates)) == 1
+        assert (await _reload(session, rite.id)).offer_id == "offer:later"
+
+        proceed.set()
+        await pick
+
+        assert await _granted(session, actor) == []
+        assert (await _reload(session, rite.id)).status is JobStatus.OFFERED
+        await _pick(session, "offer:later", _taught(later.candidates)[0].id)
+        assert len(await _granted(session, actor)) == 1
+
     @pytest.mark.usefixtures("impatient")
     async def test_a_rite_still_running_at_the_deadline_is_released_not_retired(
         self, session: AsyncSession, actor: str
@@ -904,7 +946,7 @@ class TestThePipeline:
 
 class TestFailureEdges:
     @pytest.mark.usefixtures("impatient")
-    async def test_a_failed_deadline_release_still_delivers_the_answer(
+    async def test_a_failed_deadline_release_quarantines_the_answer(
         self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         await _seed_scored_candidate(session, actor, "offer:release-fails", "alpha", 9.0)
@@ -916,11 +958,14 @@ class TestFailureEdges:
 
         monkeypatch.setattr(rite_bank_service, "release", explode)
         with capture_logs(SERVICES_LOGGER, logging.ERROR) as records:
-            ready = await _request(session, actor, "offer:release-fails", reads_upgrades=True)
+            await _ask(session, actor, "offer:release-fails", upgrades=True)
+            await offer_service.drain_offers()
 
-        assert len(ready.candidates) == 1
+        assert _delivered(actor) == []
         assert len(logged_named(records, "offer_rite_release_failed")) == 1
-        assert (await _reload(session, rite.id)).offer_id == "offer:release-fails"
+        failed = await _reload(session, rite.id)
+        assert failed.offer_id == "offer:release-fails"
+        assert failed.crossing_json[rite_bank_service.RITE_RELEASE_PENDING] == "offer:release-fails"
 
     async def test_a_rite_gone_between_the_probe_and_the_lock_tops_up_nothing(
         self, session: AsyncSession, actor: str, monkeypatch: pytest.MonkeyPatch

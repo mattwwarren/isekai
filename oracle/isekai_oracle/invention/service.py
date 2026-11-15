@@ -1624,6 +1624,8 @@ class _JudgedJob:
     """The validated skill's id, for a terminal status that has one without a
     grant behind it (``offered``). A rejection and a failure leave it ``None``,
     which is what they persisted before this field existed."""
+    offer_id: str | None = None
+    """The offer the chosen candidate was read from, for the grant CAS."""
     audit: ActivityLog | None = None
     """An optional transition audit to commit atomically with the terminal write."""
     retires: tuple[str, ...] = ()
@@ -1762,6 +1764,8 @@ async def _grant(
     statement = update(InventionJob).where(
         col(InventionJob.id) == judged.job_id, col(InventionJob.status) == from_status
     )
+    if from_status is JobStatus.OFFERED and judged.offer_id is not None:
+        statement = statement.where(col(InventionJob.offer_id) == judged.offer_id)
     if from_status is JobStatus.RUNNING:
         statement = statement.where(InventionJob.response_json == {CLAIM_MARKER_KEY: judged.claim_token})
     result = await session.execute(
@@ -1939,6 +1943,7 @@ async def grant_offer_candidate(session: AsyncSession, job: InventionJob) -> boo
         response_json=job.response_json,
         balance_code=job.balance_code,
         balance_delta=job.balance_delta,
+        offer_id=job.offer_id,
         retires=tuple(parent for parent in (job.parent_skill_id, job.second_parent_skill_id) if parent is not None),
         picked=True,
     )
@@ -1974,7 +1979,13 @@ async def decline_offer_candidate(session: AsyncSession, job_id: UUID) -> bool:
     return await decline_offer_candidates(session, [job_id]) == 1
 
 
-async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID], *, superseded: bool = False) -> int:
+async def decline_offer_candidates(
+    session: AsyncSession,
+    job_ids: Sequence[UUID],
+    *,
+    superseded: bool = False,
+    offer_id: str | None = None,
+) -> int:
     """Retire every one of these candidates in one statement. Returns how many actually retired.
 
     ``superseded`` marks the retire as an R7 supersede (RFC 0017 A4): the rows are declined with
@@ -1996,10 +2007,13 @@ async def decline_offer_candidates(session: AsyncSession, job_ids: Sequence[UUID
     waiting for a model-call slot loses its offer priority (#656), after the
     commit, so ``_work``'s re-check inside the slot already reads ``declined``.
     """
+    statement = update(InventionJob).where(
+        col(InventionJob.id).in_(job_ids), col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES))
+    )
+    if offer_id is not None:
+        statement = statement.where(col(InventionJob.offer_id) == offer_id)
     result = await session.execute(
-        update(InventionJob)
-        .where(col(InventionJob.id).in_(job_ids), col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)))
-        .values(status=JobStatus.DECLINED, error=SUPERSEDED_ERROR if superseded else None)
+        statement.values(status=JobStatus.DECLINED, error=SUPERSEDED_ERROR if superseded else None)
     )
     await session.commit()
     demote_offer_candidates(job_ids)

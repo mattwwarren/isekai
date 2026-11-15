@@ -95,6 +95,9 @@ row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
 
+RITE_MIX_FIELD = "rite"
+"""The ``offer_requested`` mix field for an RFC 0017 A5 rite."""
+
 
 @dataclasses.dataclass(frozen=True)
 class _Flight:
@@ -260,7 +263,7 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
         and _supersede_legacy_collection(ask.actor, ask.offer_id, existing)
     ):
         retired = await invention_service.decline_offer_candidates(
-            session, rite_bank_service.without_rites(live), superseded=True
+            session, rite_bank_service.without_rites(live), superseded=True, offer_id=ask.offer_id
         )
         LOGGER.info(
             "offer_collection_superseded",
@@ -291,7 +294,7 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     _start_collection(ask.offer_id, ask.actor, job_ids, ask.level, bare_entries=not ask.reads_upgrades)
 
 
-_MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share", "rite")
+_MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share", RITE_MIX_FIELD)
 """The ``offer_requested`` fields the held-cap mix fills; ``None`` for a re-ask or a legacy socket's offer.
 
 ``rite`` is how many banked rites a build or a top-up added (RFC 0017 A5): ``None`` on a re-ask that changed nothing.
@@ -338,7 +341,7 @@ async def _carry_rite(
         # must be registered before any pick can read ``_FLIGHTS``, or ``_withhold_undelivered_rites``
         # would miss the rite it lists.
         _stop_collection(ask.offer_id, ask.actor)
-        return topped.job_ids, {**mix, "rite": len(topped.rites)}
+        return topped.job_ids, {**mix, RITE_MIX_FIELD: len(topped.rites)}
     finally:
         if session.in_transaction():
             await session.rollback()
@@ -362,9 +365,9 @@ async def _enqueue_offer_jobs(session: AsyncSession, ask: OfferAsk) -> tuple[lis
         picked = await _select_candidates(session, ask.actor, fallback=not rites)
         room = TOP_K_MOTIFS - len(rites)
         new_ids = await _enqueue_new_skills(session, ask, rite_bank_service.excluding(picked, rites)[:room], client)
-        return [*rite_ids, *new_ids], {**dict.fromkeys(_MIX_FIELDS), "new": len(new_ids), "rite": len(rites)}
+        return [*rite_ids, *new_ids], {**dict.fromkeys(_MIX_FIELDS), "new": len(new_ids), RITE_MIX_FIELD: len(rites)}
     job_ids, mix = await _enqueue_upgrade_offer(session, ask, client, rites)
-    return [*rite_ids, *job_ids], {**mix, "rite": len(rites)}
+    return [*rite_ids, *job_ids], {**mix, RITE_MIX_FIELD: len(rites)}
 
 
 async def _enqueue_upgrade_offer(
@@ -543,7 +546,21 @@ async def _withhold_undelivered_rites(
     held = rite_bank_service.undelivered(candidates, () if flight is None else flight.job_ids)
     if not held:
         return list(candidates)
-    await rite_bank_service.release(session, offer_id, held, commit=False)
+    try:
+        await rite_bank_service.release(session, offer_id, held, commit=False)
+    except Exception:
+        await session.rollback()
+        await rite_bank_service.mark_release_pending(session, offer_id, held)
+        LOGGER.exception(
+            "offer_rite_release_failed",
+            extra={
+                **get_logging_context(),
+                "actor": actor,
+                "offer_id": offer_id,
+                "job_ids": [str(job_id) for job_id in held],
+            },
+        )
+        raise
     LOGGER.info(
         "offer_rite_held_back",
         extra={
@@ -593,7 +610,7 @@ async def _grant_chosen(
     retirable = [job.id for job in candidates if job.status in RETIRABLE_STATUSES]
     if chosen is None:
         if retirable:
-            await invention_service.decline_offer_candidates(session, retirable)
+            await invention_service.decline_offer_candidates(session, retirable, offer_id=offer_id)
         return None, False
     chosen_id, chosen_skill_id, actor = chosen.id, chosen.skill_id, chosen.actor
     losers = [job_id for job_id in retirable if job_id != chosen_id]
@@ -608,7 +625,7 @@ async def _grant_chosen(
         LOGGER.warning("offer_grant_lost", extra={**fields, "reason": "claim_lost"})
         losers = retirable
     if losers:
-        await invention_service.decline_offer_candidates(session, losers)
+        await invention_service.decline_offer_candidates(session, losers, offer_id=offer_id)
     return (chosen_skill_id if granted else None), False
 
 
@@ -697,7 +714,7 @@ async def _resolve_evolve_pick(
 
     losers = [job.id for job in candidates if job.status in RETIRABLE_STATUSES]
     if losers:
-        await invention_service.decline_offer_candidates(session, losers)
+        await invention_service.decline_offer_candidates(session, losers, offer_id=offer_id)
     job_id = await invention_service.enqueue_picked_evolution(session, row, offer_id=offer_id)
     if job_id is None:
         LOGGER.warning(
@@ -799,7 +816,7 @@ async def _resolve_fuse_pick(
     elder, younger = pair
     losers = [job.id for job in candidates if job.status in RETIRABLE_STATUSES]
     if losers:
-        await invention_service.decline_offer_candidates(session, losers)
+        await invention_service.decline_offer_candidates(session, losers, offer_id=offer_id)
     job_id = await invention_service.enqueue_fusion(session, elder, younger, offer_id=offer_id)
     fields = {
         "offer_id": offer_id,
@@ -1068,11 +1085,23 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
     else:
         all_evolve, all_fuse = [], []
     evolve, fuse = all_evolve, all_fuse
+    rite_ids = rite_bank_service.rite_ids(unfinished)
     retired, released = (
         await _settle_late(offer_id, actor, unfinished, delivered=bool(candidates or evolve or fuse))
         if deadline_hit
         else (0, 0)
     )
+    if deadline_hit and rite_ids and released != len(rite_ids):
+        LOGGER.warning(
+            "offer_rite_collection_quarantined",
+            extra={
+                **get_logging_context(),
+                "actor": actor,
+                "offer_id": offer_id,
+                "job_ids": [str(job_id) for job_id in sorted(rite_ids)],
+            },
+        )
+        return
 
     exhausted = offer_exhausted(candidates, evolve, fuse)
     LOGGER.info(
@@ -1208,6 +1237,11 @@ async def _release_rites(offer_id: str, actor: str, rite_ids: Iterable[UUID]) ->
             released = await rite_bank_service.release(session, offer_id, job_ids)
     except Exception:
         LOGGER.exception("offer_rite_release_failed", extra=fields)
+        try:
+            async with db_session.async_session_maker() as session:
+                await rite_bank_service.mark_release_pending(session, offer_id, job_ids)
+        except Exception:
+            LOGGER.exception("offer_rite_release_quarantine_failed", extra=fields)
         return 0
     LOGGER.info("offer_rite_released", extra=fields)
     return released

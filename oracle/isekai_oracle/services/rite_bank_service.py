@@ -63,6 +63,9 @@ LOGGER = logging.getLogger(__name__)
 BANK_PREFIX = "bravest_rite:"
 """The prefix of a banked rite's ``offer_id``. A label for people reading rows; no query matches on it."""
 
+RITE_RELEASE_PENDING = "_rite_release_pending"
+"""The crossing-json key used to durably quarantine a failed release."""
+
 
 class RiteCard(NamedTuple):
     """One rite an offer carries: its job and its motif (the motif is kept off the offer's other cards)."""
@@ -119,7 +122,12 @@ def undelivered(rows: Iterable[InventionJob], in_flight_ids: Iterable[UUID]) -> 
         job.id
         for job in rows
         if is_rite(job)
-        and (job.status in UNFINISHED_STATUSES or (job.status is JobStatus.OFFERED and job.id in flying))
+        and job.status in RETIRABLE_STATUSES
+        and (
+            job.status in UNFINISHED_STATUSES
+            or (job.status is JobStatus.OFFERED and job.id in flying)
+            or (job.crossing_json or {}).get(RITE_RELEASE_PENDING) == job.offer_id
+        )
     ]
 
 
@@ -225,7 +233,7 @@ async def top_up(
     order = await _upgrade_order(session, actor, offer_id) if free > news else []
     victims = [*dupes, *lowest_ranked(rest, order, free)]
     if victims:
-        await invention_service.decline_offer_candidates(session, victims, superseded=True)
+        await invention_service.decline_offer_candidates(session, victims, superseded=True, offer_id=offer_id)
     else:
         await session.commit()
     for rite in rites:
@@ -251,12 +259,37 @@ async def release(session: AsyncSession, offer_id: str, job_ids: Iterable[UUID],
                 col(InventionJob.offer_id) == offer_id,
                 col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)),
             )
-            .values(offer_id=bank_offer_id())
+            .values(
+                offer_id=bank_offer_id(),
+                crossing_json=col(InventionJob.crossing_json).op("-")(RITE_RELEASE_PENDING),
+            )
         )
         moved += int(result.rowcount)
     if commit:
         await session.commit()
     return moved
+
+
+async def mark_release_pending(session: AsyncSession, offer_id: str, job_ids: Iterable[UUID]) -> int:
+    """Durably quarantine rites whose release could not be committed.
+
+    The marker survives a later ``running -> offered`` transition because that transition does not rewrite
+    ``crossing_json``. A later pick therefore still treats the row as undelivered and retries the release.
+    """
+    result = await session.execute(
+        select(InventionJob).where(
+            col(InventionJob.id).in_(list(job_ids)),
+            col(InventionJob.offer_id) == offer_id,
+            col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)),
+        )
+    )
+    rows = list(result.scalars().all())
+    for job in rows:
+        crossing = dict(job.crossing_json)
+        crossing[RITE_RELEASE_PENDING] = offer_id
+        job.crossing_json = crossing
+    await session.commit()
+    return len(rows)
 
 
 async def has_adoptable(session: AsyncSession, actor: str, offer_id: str, *, busy: frozenset[str]) -> bool:
