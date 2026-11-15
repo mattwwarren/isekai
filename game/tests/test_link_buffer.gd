@@ -154,3 +154,37 @@ func test_a_hello_round_trip_prunes_and_replays() -> void:
 	for envelope in _buffer.untransmitted():
 		ids.append(envelope["payload"]["id"])
 	assert_array(ids).is_equal(["event-2"])
+
+
+func test_last_seq_is_zero_when_fresh_and_follows_enqueue_never_an_ack() -> void:
+	assert_int(_buffer.last_seq()).is_equal(0)
+	_buffer.enqueue("event", TestSupport.make_event())
+	_buffer.enqueue("event", TestSupport.make_event())
+	assert_int(_buffer.last_seq()).is_equal(2)
+
+	_buffer.ack(2)
+
+	assert_int(_buffer.last_seq()).is_equal(2)
+
+
+func test_acked_through_follows_the_highest_watermark_and_never_moves_back() -> void:
+	assert_int(_buffer.acked_through()).is_equal(0)
+	for index in 4:
+		_buffer.enqueue("event", TestSupport.make_event({"id": "event-%d" % index}))
+
+	_buffer.ack(3)
+	assert_int(_buffer.acked_through()).is_equal(3)
+	_buffer.ack(1)
+
+	assert_int(_buffer.acked_through()).is_equal(3)
+	_buffer.on_disconnected()
+	assert_int(_buffer.acked_through()).is_equal(3)
+
+
+func test_a_fresh_buffer_starts_unacked_under_a_new_epoch() -> void:
+	_buffer.enqueue("event", TestSupport.make_event())
+	_buffer.ack(1)
+	var fresh := LinkBuffer.new()
+
+	assert_int(fresh.acked_through()).is_equal(0)
+	assert_str(fresh.epoch()).is_not_equal(_buffer.epoch())

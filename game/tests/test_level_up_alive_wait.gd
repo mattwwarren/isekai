@@ -108,7 +108,7 @@ func test_a_repeat_status_re_renders_without_changing_the_text() -> void:
 func test_a_status_that_landed_before_the_menu_opened_shows_at_the_open() -> void:
 	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:early")
-	_arena.run_state.add_experience(75)
+	LinkSupport.deliver_skill_xp_refresh(_peer, player.actor_id, 3, 4)
 	OracleLink.poll(TICK)
 	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	assert_str(offer_id).is_not_empty()
@@ -174,7 +174,8 @@ func test_a_status_is_not_a_trigger_it_sends_no_offer_request() -> void:
 	LinkSupport.connect_oracle_link()
 	var listening := TestSupport.add_player_to_arena(self, _arena, "player:listening")
 	var prefetching := TestSupport.add_player_to_arena(self, _arena, "player:prefetching")
-	_arena.run_state.add_experience(75)
+	LinkSupport.deliver_skill_xp_refresh(_peer, listening.actor_id, 3, 4)
+	LinkSupport.deliver_skill_xp_refresh(_peer, prefetching.actor_id, 3, 4)
 	OracleLink.poll(TICK)
 	TestSupport.open_level_up_on_link(self, _arena, listening)
 	var level_up := _arena.run_level_up

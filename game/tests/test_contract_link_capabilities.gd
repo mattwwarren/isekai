@@ -150,6 +150,8 @@ func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_sha
 				ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 				ContractLinkChecks.CAPABILITY_GRANT_REPORT,
 				ContractLinkChecks.CAPABILITY_OFFER_ENTRIES,
+				ContractLinkChecks.CAPABILITY_OFFER_UPGRADE,
+				ContractLinkChecks.CAPABILITY_SKILL_XP,
 			]
 		)
 	)
@@ -159,18 +161,23 @@ func test_the_game_reads_shapes_mined_motifs_and_proficiency_and_gates_world_sha
 	assert_array(LinkCapabilities.new().hello_field()).contains(
 		[ContractLinkChecks.CAPABILITY_OFFER_ENTRIES]
 	)
-	# S1 validates an upgrade candidate but renders none, so B1 lists it (RFC 0017).
-	assert_array(LinkCapabilities.ADVERTISED).not_contains(
+	# B1 (#1066) renders an upgrade candidate, so it lists the reader (RFC 0017).
+	assert_array(LinkCapabilities.ADVERTISED).contains(
 		[ContractLinkChecks.CAPABILITY_OFFER_UPGRADE]
 	)
-	assert_array(LinkCapabilities.new().hello_field()).not_contains(
+	assert_array(LinkCapabilities.new().hello_field()).contains(
 		[ContractLinkChecks.CAPABILITY_OFFER_UPGRADE]
 	)
-	# A2 validates a refresh's skill_xp but reads none, so B1 (#1066) lists it (RFC 0017).
-	assert_array(LinkCapabilities.ADVERTISED).not_contains([ContractLinkChecks.CAPABILITY_SKILL_XP])
-	assert_array(LinkCapabilities.new().hello_field()).not_contains(
+	# B1 (#1066) reads a refresh's skill_xp, so it lists the reader (RFC 0017).
+	assert_array(LinkCapabilities.ADVERTISED).contains([ContractLinkChecks.CAPABILITY_SKILL_XP])
+	assert_array(LinkCapabilities.new().hello_field()).contains(
 		[ContractLinkChecks.CAPABILITY_SKILL_XP]
 	)
+	# The order is fixture 194's: the build lists exactly what that frame lists.
+	var listed := ContractFixtures.link_message_fixture(
+		self, "valid", "194_hello_with_game_capabilities_skill_xp.json"
+	)
+	assert_array(LinkCapabilities.new().hello_field()).is_equal(listed["payload"]["capabilities"])
 	assert_bool(LinkCapabilities.new().reports_grants()).is_true()
 	assert_dict(LinkCapabilities.REQUIRES).is_equal(
 		{ContractLinkChecks.TYPE_WORLD_SHAPED: ContractLinkChecks.CAPABILITY_WORLD_SHAPED}
