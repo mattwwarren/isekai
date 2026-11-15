@@ -89,11 +89,11 @@ func refresh() -> void:
 func _refresh_flash() -> void:
 	var component := player.hit_feedback_component
 	for id: StringName in PoolReadout.POOLS:
-		var box := (_rows[id]["bar"] as ProgressBar).get_theme_stylebox("background") as StyleBoxFlat
+		var box := (
+			(_rows[id]["bar"] as ProgressBar).get_theme_stylebox("background") as StyleBoxFlat
+		)
 		var wanted := (
-			PoolReadout.hue(id)
-			if component.is_pool_flashing(String(id))
-			else PoolReadout.track(id)
+			PoolReadout.hue(id) if component.is_pool_flashing(String(id)) else PoolReadout.track(id)
 		)
 		if box.bg_color != wanted:
 			box.bg_color = wanted

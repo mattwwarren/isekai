@@ -14,7 +14,10 @@ extends RefCounted
 
 const BUTTON_WIDTH_PX := 200.0
 const BUTTON_HEIGHT_PX := 38.0
-## Four buttons fill one 844 px line (4 * 200 + 3 * 8 = 824), a fifth does not fit.
+## The infused region's line, pinned apart from the panel's width (RFC 0018 H4 widened the panel
+## for the main row's chips). Four buttons fill it (4 * 200 + 3 * 8 = 824), a fifth would need
+## 1032 and does not fit.
+const LINE_WIDTH_PX := 844.0
 const PER_LINE := 4
 ## Three held types at most, so three lines; enough for every social verb of each.
 const LINES := 3
@@ -84,6 +87,16 @@ func _add(verb: String, damage_type: String) -> void:
 	# An infused row is still its verb, so it carries the verb's mark, not a type's: the damage
 	# type is stroke texture, which RFC 0018 places in its second block.
 	VerbMarkButton.attach(button, verb)
+	# The cost chips go on after the mark: body over mana, and no cooldown chip, since the plain
+	# button of the same verb is on screen at the same time and carries it.
+	VerbCostChip.attach(button, verb, true)
+
+
+## Writes each owned row's cost chips: the body cost and the mana the infusion adds.
+func refresh_chips(player: PlayerActor) -> void:
+	for key: String in _rows:
+		var row: Array = _rows[key]
+		VerbCostChip.refresh(_owned[key], VerbCostReadout.read(player, row[0], true))
 
 
 ## Applies the mana hint to every owned row. Runs on every panel refresh, since mana
@@ -113,6 +126,7 @@ func _clear() -> void:
 		_buttons.erase(key)
 		_flow.remove_child(button)
 		VerbMarkButton.release(button)
+		VerbCostChip.release(button)
 		button.queue_free()
 	_owned.clear()
 	_rows.clear()

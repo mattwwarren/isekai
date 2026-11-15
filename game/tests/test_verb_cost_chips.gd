@@ -39,11 +39,9 @@ func before_test() -> void:
 	_enemy = auto_free(fight["enemy"])
 	MomentumSupport.toughen(_enemy)
 	_arena.run_state.run_seed = 1
-	_arena.turn_controller.enabled = true
 	_menu = TestSupport.make_battle_menu(_arena, _player)
 	auto_free(_menu)
 	add_child(_menu)
-	_arena.turn_controller.begin_battle(_player)
 
 
 func after_test() -> void:
@@ -180,8 +178,13 @@ func test_the_mana_chip_agrees_with_the_short_on_mana_hint() -> void:
 
 
 func test_a_cooldown_reads_its_remaining_turns_and_clears_as_they_pass() -> void:
-	MomentumSupport.press(_player, VerbParams.OBSERVE, {"target": _enemy})
-	assert_int(_player.verb_controller.cooldown_remaining_turns(VerbParams.OBSERVE)).is_equal(2)
+	# Observe is a two-turn cooldown, and the turn it fires on is the first of them (D-COOLDOWN),
+	# so one turn is left once the press has resolved.
+	var pressed := MomentumSupport.press(_player, VerbParams.OBSERVE, {"target": _enemy})
+	assert_str(str(pressed["event"]["outcome"])).is_equal("success")
+	assert_int(_player.verb_controller.cooldown_remaining_turns(VerbParams.OBSERVE)).is_equal(1)
+	assert_int(VerbCostReadout.read(_player, VerbParams.OBSERVE)["cooldown"]).is_equal(1)
+	_player.cooldowns[VerbParams.OBSERVE] = _player.turn_count + 2
 	assert_int(VerbCostReadout.read(_player, VerbParams.OBSERVE)["cooldown"]).is_equal(2)
 	_player.turn_count += 1
 	assert_int(VerbCostReadout.read(_player, VerbParams.OBSERVE)["cooldown"]).is_equal(1)
@@ -209,7 +212,7 @@ func test_a_replica_reads_the_base_cost_and_no_cooldown() -> void:
 
 
 func test_chip_colours_are_the_pool_hues_and_three_tokens_on_the_deep_ground() -> void:
-	MomentumSupport.press(_player, VerbParams.OBSERVE, {"target": _enemy})
+	_player.cooldowns[VerbParams.OBSERVE] = _player.turn_count + 2
 	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()])
 	_show()
 	var allowed: Array[Color] = [
@@ -288,9 +291,7 @@ func test_each_verb_button_carries_exactly_one_chip_holder_with_a_body_chip() ->
 
 
 func test_a_cooling_verb_shows_a_turns_chip_and_a_ready_verb_does_not() -> void:
-	MomentumSupport.press(_player, VerbParams.STRIKE, {"target": _enemy})
-	_player.cooldowns.erase(VerbParams.STRIKE)
-	MomentumSupport.press(_player, VerbParams.OBSERVE, {"target": _enemy})
+	_player.cooldowns[VerbParams.OBSERVE] = _player.turn_count + 2
 	_show()
 	var observe := _menu._buttons["observe"] as Button
 	assert_bool(_chip(observe, _COOLDOWN_CHIP).visible).is_true()
@@ -307,19 +308,20 @@ func test_a_cooling_verb_shows_a_turns_chip_and_a_ready_verb_does_not() -> void:
 func test_a_streak_changes_the_strike_chip_on_the_next_refresh() -> void:
 	_show()
 	assert_str(_chip_text(_chip(_menu._buttons["strike"], _BODY_CHIP))).is_equal("15")
-	MomentumSupport.press(_player, VerbParams.STRIKE, {"target": _enemy})
+	_player.verb_momentum_component._last_verb = VerbParams.STRIKE
+	_player.verb_momentum_component._run = 1
 	_show()
 	assert_str(_chip_text(_chip(_menu._buttons["strike"], _BODY_CHIP))).is_equal("14")
 
 
 func test_infused_buttons_show_a_body_chip_and_a_mana_chip_and_no_cooldown_chip() -> void:
 	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()])
-	MomentumSupport.press(_player, VerbParams.OBSERVE, {"target": _enemy})
+	_player.cooldowns[VerbParams.OBSERVE] = _player.turn_count + 2
 	_show()
 	var strike := _menu._buttons["strike+heat"] as Button
 	assert_str(_chip_text(_chip(strike, _BODY_CHIP))).is_equal("15")
 	assert_str(_chip_text(_chip(strike, _MANA_CHIP))).is_equal("8")
-	assert_bool(_chip(strike, _COOLDOWN_CHIP).visible).is_false()
+	assert_bool(strike.has_node("%s/%s" % [VerbCostChip.NODE_NAME, _COOLDOWN_CHIP])).is_false()
 	_menu._toggle_social()
 	_show()
 	for verb: String in BattleActionMenu.SOCIAL_ACTIONS:
@@ -329,7 +331,7 @@ func test_infused_buttons_show_a_body_chip_and_a_mana_chip_and_no_cooldown_chip(
 		assert_str(_chip_text(_chip(button, _MANA_CHIP))).is_equal(
 			str(ceili(VerbPayment.infusion_mana(authored)))
 		)
-		assert_bool(_chip(button, _COOLDOWN_CHIP).visible).is_false()
+		assert_bool(button.has_node("%s/%s" % [VerbCostChip.NODE_NAME, _COOLDOWN_CHIP])).is_false()
 
 
 func test_a_rebuilt_infused_row_releases_its_chips() -> void:
@@ -458,7 +460,12 @@ func test_every_costed_touch_verb_has_an_entry_in_combat() -> void:
 # --- Helpers ------------------------------------------------------------------
 
 
+## The bar only draws in a fight, and a fight lets the enemy's turns reset a streak, so the readout
+## cases above run without one and the bar cases begin it here.
 func _show() -> void:
+	if not _arena.turn_controller.is_combat_for(_player):
+		_arena.turn_controller.enabled = true
+		_arena.turn_controller.begin_battle(_player)
 	_menu._process(0.0)
 
 
