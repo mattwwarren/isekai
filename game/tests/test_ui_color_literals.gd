@@ -20,16 +20,9 @@ const COLOR_LITERAL_PATTERN := "\\bColor8?\\("
 ## (`grep -rcP '\bColor8?\(' game/ui --include=*.gd`, minus `modal_frame.gd`
 ## and the `ModalFrame` screens A1 #1078 cleared).
 const LEGACY_LITERAL_LINES := {
-	"res://ui/break_status.gd": 1,
-	"res://ui/build_screen.gd": 2,
-	"res://ui/death_overlay.gd": 1,
-	"res://ui/downed_panel.gd": 2,
 	"res://ui/intro_sequence.gd": 3,
-	"res://ui/teach_prompt.gd": 1,
-	"res://ui/touch_controls.gd": 10,
-	"res://ui/turn_strip.gd": 3,
 }
-const LEGACY_TOTAL := 23
+const LEGACY_TOTAL := 3
 
 var _color_literal := RegEx.create_from_string(COLOR_LITERAL_PATTERN)
 

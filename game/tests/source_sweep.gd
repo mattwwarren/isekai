@@ -76,6 +76,18 @@ static func split_comment(line: String) -> Array[String]:
 	return [line, ""]
 
 
+## One-based line numbers whose code half (via `split_comment`, so a comment or a
+## `#` after a string never counts) matches `pattern`.
+static func code_lines_matching(text: String, pattern: RegEx) -> Array[int]:
+	var found: Array[int] = []
+	var lines := text.split("\n")
+	for index: int in lines.size():
+		var code := split_comment(lines[index])[0]
+		if pattern.search(code) != null:
+			found.append(index + 1)
+	return found
+
+
 ## `code` with the contents of every `"..."` or `'...'` literal replaced by
 ## spaces. The quotes stay and the length is kept, so a column still points at
 ## the same character; a backslash escape is skipped the way `split_comment`

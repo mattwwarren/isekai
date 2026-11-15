@@ -908,15 +908,15 @@ func _show_client_status(message: String) -> void:
 		panel.name = "Panel"
 		panel.position = Vector2(24.0, 24.0)
 		panel.size = Vector2(820.0, 104.0)
-		panel.color = Color(0.04, 0.05, 0.08, 0.94)
+		panel.color = UITokens.GROUND_PANEL
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_client_status_layer.add_child(panel)
 		_client_status = Label.new()
 		_client_status.name = "Message"
 		_client_status.position = Vector2(18.0, 12.0)
 		_client_status.size = Vector2(784.0, 80.0)
-		_client_status.add_theme_font_size_override("font_size", 18)
-		_client_status.add_theme_color_override("font_color", Color.WHITE)
+		_client_status.add_theme_font_size_override("font_size", UITokens.FONT_LABEL)
+		_client_status.add_theme_color_override("font_color", UITokens.INK)
 		_client_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_client_status_layer.add_child(_client_status)
 		add_child(_client_status_layer)

@@ -71,7 +71,9 @@ func _build_marker_backplate(frame_name: String, accent: Color) -> void:
 	frame.name = frame_name
 	frame.position = Vector2(-STAIR_MARKER_WIDTH * 0.5 - 3.0, -STAIR_MARKER_HEIGHT * 0.5 - 3.0)
 	frame.size = Vector2(STAIR_MARKER_WIDTH + 6.0, STAIR_MARKER_HEIGHT + 6.0)
-	frame.color = Color(accent.r, accent.g, accent.b, 0.9)
+	var frame_color := accent
+	frame_color.a = 0.9
+	frame.color = frame_color
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(frame)
 
@@ -79,7 +81,7 @@ func _build_marker_backplate(frame_name: String, accent: Color) -> void:
 	plate.name = PLATE_NAME
 	plate.position = Vector2(-STAIR_MARKER_WIDTH * 0.5, -STAIR_MARKER_HEIGHT * 0.5)
 	plate.size = Vector2(STAIR_MARKER_WIDTH, STAIR_MARKER_HEIGHT)
-	plate.color = Color(0.035, 0.045, 0.07, 0.97)
+	plate.color = UITokens.GROUND_DEEP
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(plate)
 
@@ -93,8 +95,8 @@ func _build_marker_labels(title: String, subtitle: String, accent: Color) -> voi
 	title_label.size = Vector2(220.0, 20.0)
 	title_label.text = title
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.add_theme_font_size_override("font_size", 14)
-	title_label.add_theme_color_override("font_color", Color.WHITE)
+	title_label.add_theme_font_size_override("font_size", UITokens.FONT_BODY)
+	title_label.add_theme_color_override("font_color", UITokens.INK)
 	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(title_label)
 
@@ -104,7 +106,7 @@ func _build_marker_labels(title: String, subtitle: String, accent: Color) -> voi
 	subtitle_label.size = Vector2(260.0, 18.0)
 	subtitle_label.text = subtitle
 	subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle_label.add_theme_font_size_override("font_size", 10)
+	subtitle_label.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
 	subtitle_label.add_theme_color_override("font_color", accent)
 	subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(subtitle_label)

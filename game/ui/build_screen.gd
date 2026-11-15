@@ -11,8 +11,6 @@ extends Control
 ## so a body holding dozens of skills can still read every one.
 
 const PANEL_SIZE := Vector2(560.0, 430.0)
-const PANEL_COLOR := Color(0.08, 0.09, 0.12, 0.96)
-const MUTED_COLOR := Color(0.72, 0.75, 0.82)
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -105,12 +103,12 @@ func _row(index: int, row: Dictionary) -> VBoxContainer:
 	var head := HBoxContainer.new()
 	head.name = "Head"
 	box.add_child(head)
-	var title := _label("Name", str(row["name"]), 16)
+	var title := _label("Name", str(row["name"]), UITokens.FONT_LABEL)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	head.add_child(_label("Proficiency", str(row["percent_text"]), 16))
-	var effects := _label("Effects", str(row["effects_text"]), 13)
-	effects.add_theme_color_override("font_color", MUTED_COLOR)
+	head.add_child(_label("Proficiency", str(row["percent_text"]), UITokens.FONT_LABEL))
+	var effects := _label("Effects", str(row["effects_text"]), UITokens.FONT_CAPTION)
+	effects.add_theme_color_override("font_color", UITokens.INK_MUTED)
 	effects.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	effects.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(effects)
@@ -149,7 +147,7 @@ func _fit_viewport() -> void:
 func _build() -> void:
 	var panel := ColorRect.new()
 	panel.name = "Panel"
-	panel.color = PANEL_COLOR
+	panel.color = UITokens.GROUND_PANEL
 	panel.size = PANEL_SIZE
 	panel.position = (size - PANEL_SIZE) * 0.5
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -171,7 +169,7 @@ func _build() -> void:
 	_content = Label.new()
 	_content.name = "Content"
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content.add_theme_font_size_override("font_size", 17)
+	_content.add_theme_font_size_override("font_size", UITokens.FONT_LABEL)
 	_content.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(_content)
 	_rows = VBoxContainer.new()
@@ -183,7 +181,7 @@ func _build() -> void:
 	hint.text = "B or Close to return"
 	hint.position = Vector2(28.0, PANEL_SIZE.y - 40.0)
 	hint.size = Vector2(PANEL_SIZE.x - 210.0, 24.0)
-	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
 	panel.add_child(hint)
 	var close := Button.new()
 	close.name = "CloseButton"

@@ -12,10 +12,6 @@ extends Control
 ## tick, and it never touches the network or a model.
 
 const PANEL_MARGIN_PX := 20.0
-const PANEL_COLOR := Color(0.06, 0.07, 0.1, 0.88)
-const ROW_COLOR := Color(0.9, 0.78, 0.62, 1.0)
-const ROW_FONT_SIZE := 14
-const AWAY_COLOR := Color(0.62, 0.65, 0.72, 1.0)
 ## The protected player's own away line; everyone else sees a count.
 const AWAY_SELF_TEXT := "Away — act to rejoin"
 ## The same line for a body protected while it owes a level-up pick (#672).
@@ -164,7 +160,7 @@ func _build() -> void:
 	_panel.name = "Panel"
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = PANEL_COLOR
+	style.bg_color = UITokens.GROUND_OVERLAY
 	style.set_content_margin_all(10.0)
 	_panel.add_theme_stylebox_override("panel", style)
 	_panel.visible = false
@@ -182,7 +178,7 @@ func _build() -> void:
 
 	_away = _row("")
 	_away.name = "Away"
-	_away.add_theme_color_override("font_color", AWAY_COLOR)
+	_away.add_theme_color_override("font_color", UITokens.INK_MUTED)
 	_away.visible = false
 	_stack.add_child(_away)
 
@@ -191,6 +187,6 @@ func _row(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
-	label.add_theme_color_override("font_color", ROW_COLOR)
+	label.add_theme_font_size_override("font_size", UITokens.FONT_BODY)
+	label.add_theme_color_override("font_color", UITokens.INK)
 	return label

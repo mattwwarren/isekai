@@ -47,16 +47,14 @@ extends Control
 ## the actual gate; these are a reasoned starting point, not a measured one.
 const PANEL_SIZE := Vector2(1018.0, 158.0)
 const PANEL_MARGIN_PX := 20.0
-const PANEL_COLOR := Color(0.1, 0.04, 0.05, 0.94)
-const STATUS_COLOR := Color(0.92, 0.72, 0.72, 1.0)
 const BUTTON_WIDTH_PX := 190.0
-const BUTTON_HEIGHT_PX := 38.0
-## Smaller than the panel's other text so the longest label (name, index, cost
-## and chance together) still fits `BUTTON_WIDTH_PX` (#360).
-const OPTION_BUTTON_FONT_SIZE_PX := 13
+const BUTTON_HEIGHT_PX := UITokens.BUTTON_HEIGHT
+## The option text is `FONT_CAPTION` (12), smaller than the panel's other text, so
+## the longest label (name, index, cost and chance together) still fits
+## `BUTTON_WIDTH_PX` (#360).
 const SOURCE_BUTTON_WIDTH_PX := 96.0
-const SOURCE_BUTTON_HEIGHT_PX := 30.0
-const ROW_SEPARATION_PX := 8
+const SOURCE_BUTTON_HEIGHT_PX := UITokens.BUTTON_HEIGHT_COMPACT
+const ROW_SEPARATION_PX := UITokens.SPACE_2
 ## `]` collides with no built-in `ui_*` action, unlike `KEY_TAB`, which
 ## `ui_focus_next` would consume at the Control-focus layer before
 ## `_unhandled_input` ever saw it once a panel Button holds focus.
@@ -266,7 +264,7 @@ func _panel_position() -> Vector2:
 func _build() -> void:
 	_panel = ColorRect.new()
 	_panel.name = "Panel"
-	_panel.color = PANEL_COLOR
+	_panel.color = UITokens.GROUND_DOWNED
 	_panel.size = PANEL_SIZE
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.position = _panel_position()
@@ -274,11 +272,11 @@ func _build() -> void:
 
 	_status = Label.new()
 	_status.text = "DOWNED"
-	_status.add_theme_font_size_override("font_size", 14)
+	_status.add_theme_font_size_override("font_size", UITokens.FONT_BODY)
 	_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_status.position = Vector2(18.0, 10.0)
 	_status.size = Vector2(PANEL_SIZE.x - 36.0, 24.0)
-	_status.add_theme_color_override("font_color", STATUS_COLOR)
+	_status.add_theme_color_override("font_color", UITokens.ALARM)
 	_panel.add_child(_status)
 
 	_source_row = HBoxContainer.new()
@@ -290,11 +288,11 @@ func _build() -> void:
 
 	_result = Label.new()
 	_result.name = "Result"
-	_result.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
+	_result.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
 	_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_result.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_result.clip_text = true
-	_result.add_theme_color_override("font_color", STATUS_COLOR)
+	_result.add_theme_color_override("font_color", UITokens.INK)
 	_panel.add_child(_result)
 	# Sized after the tree, as the keep status is: a default label's minimum
 	# height would hold it above the explicit one.
@@ -304,9 +302,9 @@ func _build() -> void:
 	_keep_status = Label.new()
 	_keep_status.name = "KeepStatus"
 	_keep_status.visible = false
-	_keep_status.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
+	_keep_status.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
 	_keep_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_keep_status.add_theme_color_override("font_color", STATUS_COLOR)
+	_keep_status.add_theme_color_override("font_color", UITokens.INK)
 	_panel.add_child(_keep_status)
 	# Sized once in the tree: out of it, the label's minimum height is the
 	# default font's, which would hold it above the explicit height.
@@ -332,7 +330,7 @@ func _build() -> void:
 		button.text = _label_for(option)
 		button.custom_minimum_size = Vector2(BUTTON_WIDTH_PX, BUTTON_HEIGHT_PX)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		button.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
+		button.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
 		button.pressed.connect(_choose.bind(option))
 		_buttons[option] = button
 		_options_row.add_child(button)
@@ -410,7 +408,7 @@ func _rebuild_keep(entries: Array[Dictionary]) -> void:
 			BUY_BUTTON_WIDTH_PX if entry == buy else width, KEEP_BUTTON_HEIGHT_PX
 		)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		button.add_theme_font_size_override("font_size", OPTION_BUTTON_FONT_SIZE_PX)
+		button.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
 		button.pressed.connect(_toggle_keep.bind(entry))
 		_keep_buttons.append(button)
 		_keep_row.add_child(button)

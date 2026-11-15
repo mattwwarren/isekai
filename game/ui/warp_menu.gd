@@ -7,9 +7,11 @@ extends Control
 ## menu that rode every replicated copy would show every player where every
 ## *other* player had been.
 
-const ROW_HEIGHT_PX := 28.0
 const MENU_WIDTH_PX := 220.0
-const MENU_MARGIN_PX := 16.0
+const MENU_MARGIN_PX := UITokens.SPACE_4
+## The menu's heading. A3 (#1080) owns the wording and changes this if it settles
+## a different word.
+const TITLE_TEXT := "Warp"
 
 var arena: Arena = null
 ## Whose menu this is. Set at attach time rather than walked to through
@@ -18,6 +20,7 @@ var arena: Arena = null
 ## request instead of being inferred at the far end.
 var player: PlayerActor = null
 
+var _panel: PanelContainer = null
 var _rows: VBoxContainer = null
 var _keys: Array[String] = []
 
@@ -26,10 +29,31 @@ func _ready() -> void:
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	position = Vector2(MENU_MARGIN_PX, MENU_MARGIN_PX)
-	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX)
+	var panel := PanelContainer.new()
+	panel.name = "Panel"
+	panel.theme_type_variation = &"MenuPanel"
+	panel.custom_minimum_size.x = MENU_WIDTH_PX
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel = panel
+	add_child(panel)
+	var body := VBoxContainer.new()
+	body.name = "Body"
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(body)
+	var title := Label.new()
+	title.name = "Title"
+	title.theme_type_variation = &"HeadingLabel"
+	title.text = TITLE_TEXT
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(title)
 	_rows = VBoxContainer.new()
 	_rows.name = "Rows"
-	add_child(_rows)
+	body.add_child(_rows)
+	_resize_panel()
+
+
+func _resize_panel() -> void:
+	_panel.size = Vector2(MENU_WIDTH_PX, _panel.get_combined_minimum_size().y)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -54,6 +78,7 @@ func refresh() -> void:
 		_rows.remove_child(child)
 		child.queue_free()
 	if arena == null:
+		_resize_panel()
 		return
 	var keys: Array = arena.floor_state.visited_checkpoints.keys()
 	keys.sort_custom(_before)
@@ -63,7 +88,7 @@ func refresh() -> void:
 		button.text = key
 		button.pressed.connect(select.bind(key))
 		_rows.add_child(button)
-	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX * maxf(1.0, float(_keys.size())))
+	_resize_panel()
 
 
 ## Shallowest floor first, then by room. A plain `sort()` compares

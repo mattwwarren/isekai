@@ -32,7 +32,7 @@ const BUTTON_BOTTOM_MARGIN_PX := 40.0
 ## is available.
 const GESTURE_GUARD_PX := 84.0
 const BUTTON_COLUMNS := 4
-const LABEL_FONT_SIZE := 17
+const LABEL_FONT_SIZE := UITokens.FONT_LABEL
 
 const BUTTON_ACTIONS := [
 	"strike",
@@ -105,14 +105,13 @@ const STICK_ACTIONS := ["move_up", "move_down", "move_left", "move_right", "spri
 const TOGGLE_ACTIONS := ["crouch", "sneak"]
 const LOCAL_MENU_ACTIONS := ["build_menu", "warp_menu", TouchArmedEntry.ACTION]
 
-const STICK_BASE_COLOR := Color(0.12, 0.15, 0.2, 0.72)
-const STICK_RING_COLOR := Color(0.72, 0.78, 0.9, 0.9)
-const STICK_KNOB_COLOR := Color(0.78, 0.84, 0.96, 0.92)
-const BUTTON_COLOR := Color(0.12, 0.15, 0.2, 0.78)
-const BUTTON_ACTIVE_COLOR := Color(0.35, 0.55, 0.82, 0.96)
-const BUTTON_RING_COLOR := Color(0.72, 0.78, 0.9, 0.9)
-const BUTTON_TEXT_COLOR := Color(0.92, 0.94, 1.0, 0.98)
-const BUTTON_TEXT_SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.9)
+const STICK_BASE_COLOR := UITokens.TOUCH_STICK_BASE
+const STICK_RING_COLOR := UITokens.TOUCH_RING
+const BUTTON_COLOR := UITokens.TOUCH_BUTTON
+const BUTTON_ACTIVE_COLOR := UITokens.TOUCH_BUTTON_ACTIVE
+const BUTTON_RING_COLOR := UITokens.TOUCH_RING
+const BUTTON_TEXT_COLOR := UITokens.TOUCH_TEXT
+const BUTTON_TEXT_SHADOW_COLOR := UITokens.TOUCH_TEXT_SHADOW
 
 var player: PlayerActor = null
 
@@ -935,7 +934,7 @@ func _draw_turn_move_pad(font: Font) -> void:
 	var center := turn_move_center()
 	var pad_radius := TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX + 12.0
 	var move_buttons_enabled := not _is_turn_based_combat() or _can_choose_turn_action()
-	draw_circle(center, pad_radius, Color(0.08, 0.1, 0.14, 0.52))
+	draw_circle(center, pad_radius, UITokens.TOUCH_PAD)
 	draw_arc(center, pad_radius, 0.0, TAU, 48, STICK_RING_COLOR, 2.0)
 	draw_circle(center, 24.0, STICK_BASE_COLOR)
 	for action: String in TURN_MOVE_ACTIONS:
@@ -964,7 +963,7 @@ func _draw_turn_status(font: Font) -> void:
 		Vector2(size.x * 0.5 - text_size.x * 0.5 - 16.0, _safe_insets.y + 18.0),
 		Vector2(text_size.x + 32.0, 34.0)
 	)
-	draw_rect(rect, Color(0.06, 0.07, 0.1, 0.88), true)
+	draw_rect(rect, UITokens.GROUND_OVERLAY, true)
 	draw_rect(rect, BUTTON_RING_COLOR, false, 2.0)
 	_draw_label(font, rect.position + rect.size * 0.5, status)
 
