@@ -282,8 +282,11 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     job_ids: list[UUID] = [job.id for job in live]
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
-        stop, _ = await _check_issued_rite_reask(session, ask)
+        stop, stale = await _check_issued_rite_reask(session, ask)
         if stop:
+            return
+        if stale:
+            _start_collection(ask.offer_id, ask.actor, [], ask.level, bare_entries=not ask.reads_upgrades)
             return
         if await _rite_offer_resolved(session, ask.actor, ask.offer_id):
             _start_collection(ask.offer_id, ask.actor, [], ask.level, bare_entries=not ask.reads_upgrades)
