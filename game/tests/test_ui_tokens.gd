@@ -344,3 +344,11 @@ func _assert_theme_color(theme: Theme, name: String, type_name: String, expected
 		. override_failure_message("%s/%s is %s, token %s" % [type_name, name, actual, expected])
 		. is_true()
 	)
+
+
+func test_pool_panel_tokens_fit_a_corner_hud() -> void:
+	# RFC 0018 H1 (#1082): the panel is a corner HUD, pinned narrow so the bars
+	# never collapse, with bars at least as tall as the actor's own bars.
+	assert_float(UITokens.PANEL_POOLS.x).is_less_equal(224.0)
+	assert_float(UITokens.POOL_BAR_HEIGHT).is_greater(0.0)
+	assert_float(UITokens.POOL_BAR_HEIGHT).is_greater_equal(8.0)

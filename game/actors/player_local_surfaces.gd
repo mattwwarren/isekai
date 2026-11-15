@@ -31,12 +31,16 @@ extends Node
 const ORIGIN_LAYER := "OriginLayer"
 const ORIGIN_INTRO_PATH := ORIGIN_LAYER + "/IntroSequence"
 const ORIGIN_SCREEN_PATH := ORIGIN_LAYER + "/OriginScreen"
+## The persistent pool panel (RFC 0018 H1, #1082) and the lookup its tests use.
+const POOL_PANEL_LAYER := "PoolPanelLayer"
+const POOL_PANEL_PATH := POOL_PANEL_LAYER + "/PoolPanel"
 
 @onready var _player := get_parent() as PlayerActor
 
 
 ## The whole local stack, in the order it must be attached in.
 func attach_all() -> void:
+	_attach_pool_panel()
 	_attach_attention_line()
 	_attach_weakness_readout()
 	_attach_skill_notices()
@@ -316,6 +320,21 @@ func _attach_battle_action_menu() -> void:
 	menu.player = _player
 	layer.add_child(menu)
 	_player.add_child(layer)
+
+
+## First of the local stack, so every modal, the battle menu, the strip and the
+## touch controls draw above it and it never covers them. Local only (D-SELF): a
+## replicated copy would put one player's numbers on every screen. It hides the
+## five over-body bars of this body, so the same number is not shown twice.
+func _attach_pool_panel() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = POOL_PANEL_LAYER
+	var panel := PoolPanel.new()
+	panel.name = "PoolPanel"
+	panel.player = _player
+	layer.add_child(panel)
+	_player.add_child(layer)
+	PoolPanel.hide_own_bars(_player)
 
 
 ## Above the battle panel and on its own CanvasLayer for the same reason. It

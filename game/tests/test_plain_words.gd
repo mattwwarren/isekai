@@ -64,6 +64,7 @@ const PHRASES_WITH_NO_RETIRED_WORD: Array[String] = [
 	"Talk [T]",
 	"go back",
 	"go on",
+	"Body is in the red: 30 below empty. Verbs can fail.",
 	"Go back up. The way up is ten refilled floors. You keep what you hold.",
 	"Go on.",
 	"%d upgrade point(s)",
