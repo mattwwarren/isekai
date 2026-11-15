@@ -207,10 +207,31 @@ func test_the_over_body_bars_are_hidden_on_the_local_body_only() -> void:
 
 
 func test_the_panel_ignores_the_mouse_and_touch() -> void:
+	# The skill row (RFC 0018 H3) is the one mouse-taking node: it stops the pointer, and its own
+	# children still ignore it, so the row's hit test is the only one.
 	var panel := _panel()
 	assert_int(panel.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+	var row := panel.skill_row()
+	assert_object(row).is_not_null()
+	assert_int(row.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
 	for child: Node in panel.find_children("*", "Control", true, false):
+		if child == row:
+			continue
 		assert_int((child as Control).mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+
+
+func test_the_panel_fits_against_the_skill_row_design_height() -> void:
+	# The fit reserves the row's fixed height, so the scale holds as skills come and go.
+	var panel := _panel()
+	panel._fit_to(Vector2(1152.0, 648.0))
+	var at_reference := panel.scale.x
+	panel._fit_to(Vector2(2640.0, 1080.0))
+	assert_float(panel.scale.x).is_equal_approx(2.0, 0.001)
+	panel._fit_to(Vector2(1152.0, 648.0))
+	assert_float(panel.scale.x).is_equal_approx(at_reference, 0.001)
+	assert_float(panel.skill_row().custom_minimum_size.y).is_equal_approx(
+		SkillRow.design_height(), 0.001
+	)
 
 
 func test_the_panel_scales_with_the_viewport_through_ui_scale() -> void:
