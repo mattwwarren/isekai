@@ -31,11 +31,23 @@ savepoint, in ``run_id`` order through ``run_service.lock_open_run``, and
 committed before returning even when nothing changed, so the row lock is never
 left held. Nothing else is locked after ``run``.
 
+A resolved offer spends that XP (RFC 0017 A4, #1140), in two best-effort steps
+on the same ``run`` row, both through ``lock_open_run``. ``open_offer`` is called
+by ``offer_service.ask_offer`` when an offer's rows are first made and stamps
+``{offer_id, required}`` on the body's state: the cost in force when the offer
+opened, kept however the deepest floor moves, and the key that makes a resolution
+consume once. ``consume_offer`` is called by the resolution (a pick or a decline)
+and subtracts that ``required`` from ``earned`` (clamped at 0), advances the
+ordinal and clears the record. ``open_offer`` commits itself (and so whatever the
+host session has pending); ``consume_offer`` never commits, so the resolution's
+final commit persists it and releases the row lock. A failure of either is logged
+and costs that offer's consume, never the grant or the decline.
+
 ``report`` is the refresh's ``skill_xp`` (``api/link_connection.py``): plain
 columns, no lock, ``None`` for a non-player, no open run or an unreadable state.
-``required`` is ``skill_xp_required`` at the stored ordinal (held at 1 until A4
-advances it), the run's deepest floor (clamped to ``MAX_INPUT``) and the world
-seed (``floors.service.seed_for_world``).
+``required`` is ``skill_xp_required`` at the stored ordinal (which a resolved
+offer advances by one), the run's deepest floor (clamped to ``MAX_INPUT``) and the
+world seed (``floors.service.seed_for_world``).
 
 This module imports ``run_service`` and ``body_service`` but never
 ``link_service``, which imports it; ``link_service`` marks the growth due for
@@ -73,8 +85,32 @@ SKILL_XP_ACCRUAL_FAILED = "skill_xp_accrual_failed"
 """WARNING for a data-driven skip, ERROR with the traceback for an exception or a failed commit."""
 SKILL_XP_STATE_UNREADABLE = "skill_xp_state_unreadable"
 """WARNING, from ``report``, when a body's stored state cannot be read."""
+SKILL_XP_OFFER_OPENED = "skill_xp_offer_opened"
+"""INFO, once per body whose open offer was stamped or replaced, after the stamp's commit.
+
+Fields: ``world``, ``actor_ref``, ``run``, ``offer_id``, ``required``.
+"""
+SKILL_XP_CONSUMED = "skill_xp_consumed"
+"""INFO, once per resolved offer that consumed, logged when staged and before the caller's commit.
+
+Fields: ``world``, ``actor_ref``, ``run``, ``offer_id``, ``taken``, ``earned``, ``required``, ``ordinal``.
+"""
+SKILL_XP_CONSUME_SKIPPED = "skill_xp_consume_skipped"
+"""INFO, once per resolved offer that consumed nothing for a stored reason.
+
+Fields: ``world``, ``actor_ref``, ``offer_id``, ``reason`` (``no_open_run``, ``no_open_offer`` or ``malformed_state``).
+"""
+SKILL_XP_CONSUME_FAILED = "skill_xp_consume_failed"
+"""ERROR, once per open or consume that raised, without a traceback: a driver message can echo a raw actor id.
+
+Fields: ``world``, ``actor_ref``, ``offer_id``, ``stage`` (``open`` or ``consume``), ``error_type``.
+"""
 
 REASON_MALFORMED_STATE = "malformed_state"
+REASON_NO_OPEN_RUN = "no_open_run"
+REASON_NO_OPEN_OFFER = "no_open_offer"
+STAGE_OPEN = "open"
+STAGE_CONSUME = "consume"
 REASON_EXCEPTION = "exception"
 REASON_COMMIT_FAILED = "commit_failed"
 
@@ -88,6 +124,19 @@ class Accrued:
     gained: int
     earned: int
     required: int
+    ordinal: int
+
+
+@dataclass(frozen=True, slots=True)
+class Consumption:
+    """What a resolved offer took from one body, and where its XP and ordinal now stand (staged, not yet committed)."""
+
+    actor: str
+    run: str
+    offer_id: str
+    taken: int
+    required: int
+    earned: int
     ordinal: int
 
 
@@ -165,11 +214,7 @@ async def _stage(session: AsyncSession, by_actor: dict[str, list[FlooredCrossing
                 continue
             state, gained, changed = moved
             if changed:
-                updated[actor] = {
-                    "earned": state["earned"],
-                    "ordinal": state["ordinal"],
-                    "banked": dict(state["banked"]),
-                }
+                updated[actor] = skill_xp_track.dump(state)
                 run_changed = True
             required = _required(state["ordinal"], row.deepest_floor, seed)
             accrued.extend(_accrued(actor, run_id, state, gained, required))
@@ -238,6 +283,151 @@ async def report(session: AsyncSession, actor: str) -> SkillXp | None:
         return None
     required = _required(state["ordinal"], view.deepest_floor, seed_for_world(world))
     return SkillXp(earned=state["earned"], required=required)
+
+
+async def open_offer(session: AsyncSession, actor: str, offer_id: str) -> None:
+    """Stamp ``offer_id`` as ``actor``'s open offer at the ``required`` in force now; best-effort, never raises.
+
+    Called by ``offer_service.ask_offer`` after the offer's rows are first made, and only
+    then: a repeat for the open ``offer_id`` keeps the stamped ``required``, a different one
+    replaces the record (an offer abandoned without a resolution is overwritten). It does
+    nothing for a non-player, a body with no open run (or an ambiguous one) and an
+    unreadable stored state, which is never overwritten.
+
+    COMMITS whatever the host session has pending, even when nothing changes, so the
+    ``run`` row lock (rank 7, ``db/LOCK_ORDER.md``) is never left held; call it only
+    where every pending write is meant to land. A failure is logged
+    ``skill_xp_consume_failed`` (stage ``open``), unwound by the savepoint, and the
+    offer's later resolution then finds no record and consumes nothing.
+    """
+    if not body_service.has_body(actor):
+        return
+    try:
+        async with session.begin_nested():
+            opened = await _stage_open(session, actor, offer_id)
+    except Exception as error:
+        _log_consume_failed(STAGE_OPEN, actor, offer_id, error)
+        return
+    try:
+        await _commit_open(session)
+    except Exception as error:
+        _log_consume_failed(STAGE_OPEN, actor, offer_id, error)
+        await session.rollback()
+        return
+    if opened is not None:
+        LOGGER.info(
+            SKILL_XP_OFFER_OPENED,
+            extra={**_consume_fields(actor, offer_id), "run": opened[0], "required": opened[1]},
+        )
+
+
+async def _commit_open(session: AsyncSession) -> None:
+    """The commit of the stamped record, one line so a test can fail it alone."""
+    await session.commit()
+
+
+async def _stage_open(session: AsyncSession, actor: str, offer_id: str) -> tuple[str, int] | None:
+    """Stamp the record on ``actor``'s open run; ``(run, required)`` when it changed the state, else ``None``."""
+    world = settings.world_id
+    run_id = await run_service.open_run_for_actor(session, world, actor)
+    if run_id is None:
+        return None
+    row = await run_service.lock_open_run(session, world, run_id)
+    if row is None:
+        return None
+    state = skill_xp_track.load_for(row.skill_xp, actor)
+    if state is None:
+        _log_failed(REASON_MALFORMED_STATE, [actor], run_id, 0, None)
+        return None
+    required = _required(state["ordinal"], row.deepest_floor, seed_for_world(world))
+    if not skill_xp_track.open_offer(state, offer_id, required):
+        return None
+    row.skill_xp = _replaced(row.skill_xp, actor, state)
+    return run_id, state["offer"]["required"]
+
+
+async def consume_offer(session: AsyncSession, actor: str, offer_id: str) -> Consumption | None:
+    """Take the open offer's ``required`` from ``actor``'s ``earned`` and advance its ordinal; ``None`` if nothing.
+
+    Called by ``offer_service`` when ``offer_id`` resolves, a pick or a decline, after the
+    grant's and the decline's own commits. It stages inside a SAVEPOINT and DOES NOT COMMIT:
+    the caller's resolution commit persists it and releases the ``run`` row lock (rank 7,
+    ``db/LOCK_ORDER.md``, nothing is locked after it), and a rollback undoes it. A replay,
+    an offer another one overwrote and an offer never stamped match no open record and
+    consume nothing (``skill_xp_consume_skipped``, ``no_open_offer``), as do a non-player
+    (silent), a body with no open run and an unreadable stored state. Never raises
+    (``CancelledError`` aside): a failure is logged ``skill_xp_consume_failed``, unwound by
+    the savepoint, and costs this one consume, never the resolution.
+    """
+    if not body_service.has_body(actor):
+        return None
+    try:
+        async with session.begin_nested():
+            consumption = await _stage_consume(session, actor, offer_id)
+    except Exception as error:
+        _log_consume_failed(STAGE_CONSUME, actor, offer_id, error)
+        return None
+    if consumption is not None:
+        LOGGER.info(
+            SKILL_XP_CONSUMED,
+            extra={
+                **_consume_fields(actor, offer_id),
+                "run": consumption.run,
+                "taken": consumption.taken,
+                "earned": consumption.earned,
+                "required": consumption.required,
+                "ordinal": consumption.ordinal,
+            },
+        )
+    return consumption
+
+
+async def _stage_consume(session: AsyncSession, actor: str, offer_id: str) -> Consumption | None:
+    """Lock ``actor``'s open run and fold the consume into its state, without committing."""
+    world = settings.world_id
+    run_id = await run_service.open_run_for_actor(session, world, actor)
+    row = None if run_id is None else await run_service.lock_open_run(session, world, run_id)
+    if run_id is None or row is None:
+        _log_consume_skipped(actor, offer_id, REASON_NO_OPEN_RUN)
+        return None
+    state = skill_xp_track.load_for(row.skill_xp, actor)
+    if state is None:
+        _log_consume_skipped(actor, offer_id, REASON_MALFORMED_STATE)
+        return None
+    consumed = skill_xp_track.consume(state, offer_id)
+    if consumed is None:
+        _log_consume_skipped(actor, offer_id, REASON_NO_OPEN_OFFER)
+        return None
+    row.skill_xp = _replaced(row.skill_xp, actor, state)
+    return Consumption(actor, run_id, offer_id, consumed.taken, consumed.required, state["earned"], state["ordinal"])
+
+
+def _replaced(stored: object, actor: str, state: skill_xp_track.SkillXpState) -> dict[str, object]:
+    """The run's whole ``skill_xp`` with ``actor``'s entry replaced: a new dict, as JSONB has no in-place tracking."""
+    updated: dict[str, object] = dict(stored) if isinstance(stored, dict) else {}
+    updated[actor] = skill_xp_track.dump(state)
+    return updated
+
+
+def _consume_fields(actor: str, offer_id: str) -> dict[str, object]:
+    return {
+        **get_logging_context(),
+        "world": settings.world_id,
+        "actor_ref": body_service.actor_ref(actor),
+        "offer_id": offer_id,
+    }
+
+
+def _log_consume_skipped(actor: str, offer_id: str, reason: str) -> None:
+    LOGGER.info(SKILL_XP_CONSUME_SKIPPED, extra={**_consume_fields(actor, offer_id), "reason": reason})
+
+
+def _log_consume_failed(stage: str, actor: str, offer_id: str, error: Exception) -> None:
+    """ERROR with the error's class only: a driver message can carry the raw actor id the log must not."""
+    LOGGER.error(
+        SKILL_XP_CONSUME_FAILED,
+        extra={**_consume_fields(actor, offer_id), "stage": stage, "error_type": type(error).__name__},
+    )
 
 
 def _required(ordinal: int, deepest_floor: int, seed: int) -> int:
