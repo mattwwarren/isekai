@@ -1,8 +1,8 @@
 # Contract
 
 JSON Schema and golden fixtures for Event, Motif, Effect, Skill, Floor,
-LinkMessage and Rotation — the one source of truth both `oracle/` and `game/`
-validate against.
+LinkMessage, Rotation and the verb marks — the one source of truth both
+`oracle/` and `game/` validate against.
 
 `link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
 seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant`,
@@ -1580,16 +1580,71 @@ be built out of sequence. A flag would only guard a sender that cannot be sequen
 ## Shipped data
 
 Two directories beside the schema hold data both processes read rather than
-documents they exchange. `motifs/shipped.json` is exported from the oracle's
+documents they exchange (`marks/` is a third, below). `motifs/shipped.json` is exported from the oracle's
 motif YAML and drift-tested there (D-MOTIF). `origins/shipped.json` is the First
 Loan's offer (RFC 0003 D-LOAN): six leanings, plus six borrowed rites that are
 whole Skill documents and are validated as such by both sides. Neither is a
 fixture, so neither is judged by the matrix below on its own —
 `fixtures/skill/valid/05_lent.json` is one lent rite copied in so the authored
-shape is judged by both validators.
+shape is judged by both validators. `marks/shipped.json` is the verb marks (see
+"Verb marks" below), and `fixtures/marks/valid/01_shipped.json` is a byte copy
+of it for the same reason.
 
 `game/contract/` is the bundled runtime mirror of the payload an exported game
 needs. Keep it synchronized with `scripts/sync-game-contract.sh`; CI diffs it.
+
+## Verb marks (RFC 0018 S1, proposal D-MARKS, not yet in ARCHITECTURE.md)
+
+`marks/shipped.json` holds the mark drawn for each of the thirteen verbs, the
+two modifier marks and a fallback, as data; `schema/marks.json` is its schema.
+**A mark is drawn from this data by every client and is never an image.** The
+document is `{verbs, modifiers, fallback}`:
+
+- `verbs` holds exactly one mark for each key of `common.json#/$defs/verb`, and
+  no other key. JSON Schema cannot key an object by an enum, so the schema lists
+  the thirteen out and a test in each suite pins them to `common.json`.
+- `modifiers` holds exactly `count` and `condition`, the two marks that qualify
+  a verb mark. The set is closed.
+- `fallback` is the mark drawn for a verb a client cannot place. It is not a
+  fourteenth verb mark and none of the other fifteen marks is it. P1 drew no
+  fallback; the question-mark figure here is S1's, one array to redraw (the
+  document, its fixture copy and the bundled mirror).
+
+A mark is an array of at least one stroke, painted in order. A stroke is one of
+three kinds, a closed set, each object closed to its own keys:
+
+- `line`: `{kind, points}`, a polyline of at least two `[x, y]` points.
+- `arc`: `{kind, center, radius, from, to}`, swept linearly from `from` to `to`.
+- `dot`: `{kind, center, radius}`, a filled dot.
+
+Units: the unit box, x right and y down, so a mark scales to any size. Angles
+are degrees measured from +x with y pointing down, as Godot's `draw_arc` reads
+them, in [-360, 360]; an arc from 90 to -90 passes through 0, the right-hand
+half. A stroke carries no width and no ink: those belong to the renderer, so a
+`width` key is refused. The computed marks (jump, soothe) are baked as polylines
+sampled to four decimals, so no client re-derives a curve.
+
+The unit-square rule has two parts and each is enforced in a different place.
+Every defining number is in [0, 1] (a radius is above 0 and at most 0.5), and the
+schema, the oracle's model and the game's validator each refuse a number outside
+it, a boolean or a string. The stricter part, that a circle's whole extent
+(`center ± radius`) stays inside the box, compares two fields, which JSON Schema
+cannot, and enforcing it in only the two hand-written validators would let the
+schema and the model disagree on a fixture. So it is held by a test over
+`marks/shipped.json` on each side (`test_marks.py`, `test_contract_marks.gd`),
+and no fixture violates it.
+
+`fixtures/marks/` is judged by the existing matrix like any document type, so
+the `contract` job needs no new step. `valid/01_shipped.json` is a byte copy of
+`marks/shipped.json` (the precedent is `fixtures/skill/valid/05_lent.json`), a
+test on each side asserts the two are identical, and so the matrix judging the
+fixture judges the document. `_`-prefixed keys are annotations and are stripped
+before validating, as everywhere. `marks/shipped.json` is also in the bundled
+runtime mirror, so an exported client reads it without a checkout. S1 adds no
+reader: the renderer is a later ticket (B1), and the marks are read-only data
+until it lands. Nothing is on the link, so there is no capability member and no
+deploy order beyond the usual one: the document is new, no stored document
+carries it and no older build reads it.
 
 ## The death-to-refresh pair (#587)
 
