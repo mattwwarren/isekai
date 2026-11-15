@@ -89,6 +89,7 @@ func _fit_viewport() -> void:
 ## The fit, with the viewport size as an argument so a test can pin it: a
 ## headless viewport is 64x64.
 func _fit_to(viewport_size: Vector2) -> void:
+	size = viewport_size
 	_ui_scale = UIScale.fit_to_height(
 		viewport_size, UITokens.PANEL_POOLS, UIScale.factor_for_viewport(viewport_size)
 	)
@@ -169,6 +170,7 @@ func _build() -> void:
 
 	for id: StringName in PoolReadout.POOLS:
 		stack.add_child(_build_row(id))
+	_panel.reset_size()
 
 
 func _build_row(id: StringName) -> Control:
