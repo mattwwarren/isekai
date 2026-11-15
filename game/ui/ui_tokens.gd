@@ -1,0 +1,81 @@
+class_name UITokens
+extends RefCounted
+
+## The one token set every screen draws from (RFC 0018 S2, #1075): grounds,
+## ink, pool hues, the type scale, spacing, panel and button sizes. This is the
+## only script under `game/ui/` allowed a colour literal
+## (`test_ui_color_literals.gd`). `isekai_theme.tres` duplicates the values a
+## theme needs, since a `.tres` cannot import a script constant;
+## `test_ui_tokens.gd` pins the two against each other.
+##
+## Hex values are the opaque colour a token renders as. Contrast figures are
+## WCAG 2.x against opaque `GROUND_PANEL`.
+
+## Behind a modal: the world, dimmed.
+const BACKDROP := Color(0.02, 0.02, 0.04, 0.8)
+## A panel's ground (#1c1f2b), the colour `ModalFrame` always drew.
+const GROUND_PANEL := Color(0.11, 0.12, 0.17, 0.98)
+## Under a panel: text fields, pressed buttons, bar tracks.
+const GROUND_DEEP := Color("12141c")
+## A button at rest.
+const GROUND_RAISED := Color("2b3042")
+const GROUND_HOVER := Color("384057")
+const GROUND_DISABLED := Color("242633")
+const BORDER := Color("4d546e")
+
+## Body text, 12.7:1 on the panel; the pale ink of the accepted D-MARKS proof.
+const INK := Color("e8e2d2")
+## Captions and read-only text, 7.2:1 on the panel and 8.0:1 on deep. Used on
+## those two grounds only.
+const INK_MUTED := Color("a8abb8")
+## Disabled text, 4.2:1 on the panel; exempt from the 4.5 text floor.
+const INK_DISABLED := Color("7c8091")
+const INK_SELECTION := Color(0.9098, 0.8863, 0.8235, 0.3)
+
+## A pool hue drawn on the panel must read at least this well (H4 puts the hues
+## on text).
+const MIN_POOL_CONTRAST := 4.5
+## 4.87:1. The HP bar itself still draws `Actor.HP_BAR_FILL_COLOR` until H1.
+const POOL_HP := Color("e8604f")
+const POOL_HP_TRACK := Color("3d1c18")
+## 5.63:1. The will bar itself still draws `Actor.WILL_BAR_FILL_COLOR` until H4.
+const POOL_WILL := Color("4f9be8")
+const POOL_WILL_TRACK := Color("182a3d")
+## 8.99:1. Cyan, clear of the four social verb colours the mana-gate flash uses.
+const POOL_MANA := Color("5fd0d6")
+const POOL_MANA_TRACK := Color("183739")
+## 8.73:1.
+const POOL_BODY := Color("e0b92a")
+const POOL_BODY_TRACK := Color("3b3110")
+## 5.16:1. Not a pool: the colour of something going wrong now.
+const ALARM := Color("ff4d79")
+
+## The six type sizes, in px. Every font size in the theme is one of these.
+const FONT_CAPTION := 12
+const FONT_BODY := 14
+const FONT_LABEL := 16
+const FONT_HEADING := 20
+const FONT_TITLE := 30
+const FONT_DISPLAY := 48
+const TYPE_SCALE: Array[int] = [
+	FONT_CAPTION, FONT_BODY, FONT_LABEL, FONT_HEADING, FONT_TITLE, FONT_DISPLAY
+]
+
+const SPACE_1 := 4
+const SPACE_2 := 8
+const SPACE_3 := 12
+const SPACE_4 := 16
+const SPACE_5 := 24
+const SPACE_6 := 32
+const SPACING: Array[int] = [SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6]
+
+const PANEL_SM := Vector2(560.0, 300.0)
+const PANEL_MD := Vector2(700.0, 360.0)
+const PANEL_LG := Vector2(780.0, 470.0)
+
+## Heights a screen sets on its own buttons; the theme does not enforce them
+## (a stylebox margin pads text, it is not a minimum size).
+const BUTTON_HEIGHT_COMPACT := 30.0
+const BUTTON_HEIGHT := 38.0
+const BUTTON_HEIGHT_TOUCH := 44.0
+const BUTTON_MIN_WIDTH := 110.0
