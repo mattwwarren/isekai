@@ -41,11 +41,22 @@ func _ready() -> void:
 	feedback_params = feedback_params.duplicate(true)
 
 
-## Spawns (or recycles) one number over `actor`. `pool` names which bar the
-## number came off, so a reader can tell an hp number from a will one without
-## having to infer it back out of the colour.
-func request(actor: Actor, amount: float, pool: String, color: Color) -> void:
-	_display(actor, "%d" % roundi(amount), pool, color, feedback_params.number_fade_ms)
+## Spawns (or recycles) one number over `actor`. `pool` names which bar the number came off
+## ("hp" or "will"), and the number is drawn in that pool's hue (RFC 0018 H4): no caller picks a
+## colour, so no other hue is possible. A debug build asserts on any other pool; a release build
+## strips the assert and returns without drawing, so a bad pool string never shows a number in
+## the wrong hue (`PoolReadout.hue` would answer the body hue for it).
+func request(actor: Actor, amount: float, pool: String) -> void:
+	assert(pool == "hp" or pool == "will", "DamageNumbers.request: unknown pool '%s'" % pool)
+	if pool != "hp" and pool != "will":
+		return
+	_display(
+		actor,
+		"%d" % roundi(amount),
+		pool,
+		PoolReadout.hue(StringName(pool)),
+		feedback_params.number_fade_ms
+	)
 
 
 ## A line of text over `actor`. `row` lifts it `row` times

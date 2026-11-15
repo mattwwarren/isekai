@@ -15,6 +15,7 @@ extends ProgressBar
 const FILL_COLOR := Color("d4ac0d")
 const TRACK_COLOR := Color("2a2608")
 
+var _track: StyleBoxFlat
 var _fill: StyleBoxFlat
 
 
@@ -22,11 +23,11 @@ func _ready() -> void:
 	var actor := get_parent() as Actor
 	if actor == null:
 		return
-	var track := StyleBoxFlat.new()
-	track.bg_color = TRACK_COLOR
-	track.set_border_width_all(int(actor.feedback_params.bar_outline_width_px))
-	track.border_color = actor.feedback_params.bar_outline_color
-	add_theme_stylebox_override("background", track)
+	_track = StyleBoxFlat.new()
+	_track.bg_color = TRACK_COLOR
+	_track.set_border_width_all(int(actor.feedback_params.bar_outline_width_px))
+	_track.border_color = actor.feedback_params.bar_outline_color
+	add_theme_stylebox_override("background", _track)
 	_fill = StyleBoxFlat.new()
 	_fill.bg_color = FILL_COLOR
 	add_theme_stylebox_override("fill", _fill)
@@ -37,10 +38,11 @@ func _process(_delta: float) -> void:
 	if actor == null:
 		return
 	value = actor.body_component.percent() / 100.0
-	# Mirrors the mana bar's refusal flash for as long as it runs (Q5). The flash
-	# is presentation: it reads the wall clock only through the hit-feedback
-	# component, which already declares itself presentation.
-	if actor.hit_feedback_component.is_mana_bar_flashing():
-		_fill.bg_color = actor.hit_feedback_component.mana_bar_flash_color()
+	# The refusal flash lights the track in the body hue while body is the pool that was short
+	# (RFC 0018 H4). The fill is already its own colour and never flashes. The flash is
+	# presentation: it reads the wall clock only through the hit-feedback component, which
+	# already declares itself presentation.
+	if actor.hit_feedback_component.is_pool_flashing(BodyComponent.POOL):
+		_track.bg_color = actor.hit_feedback_component.mana_bar_flash_color()
 	else:
-		_fill.bg_color = FILL_COLOR
+		_track.bg_color = TRACK_COLOR

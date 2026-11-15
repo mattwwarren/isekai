@@ -203,9 +203,10 @@ var last_extracted_rumor_text := ""
 ##
 ## Since B4 this marks a *failed red roll*, not an outright refusal: in combat
 ## an unaffordable verb is rolled for rather than gated, so what the bar has to
-## explain is a roll that missed.
+## explain is a roll that missed. `last_mana_gate_fail_pool` names the pool that
+## was short ("body" or "mana", RFC 0018 H4), so each peer flashes that pool's hue.
 var last_mana_gate_fail_at_ms := 0
-var last_mana_gate_fail_verb := ""
+var last_mana_gate_fail_pool := ""
 
 ## The backlash this body is currently labouring under, or empty (D-BACKLASH).
 ## `active_backlash_data` carries the canned document itself plus, for a panel
@@ -255,8 +256,8 @@ var last_rest_at_ms := 0
 ## they arrive together.
 ##
 ## The mana-gate pair is deliberately named apart from `last_mana_gate_fail_*`
-## above, which is verb-keyed and scoped to the four social verbs. This pair is
-## skill-keyed and answers a different question: not "was the pool too empty
+## above, which is pool-keyed (it names the pool that was short) and scoped to the
+## four social verbs. This pair is skill-keyed and answers a different question: not "was the pool too empty
 ## for this verb" but "was it too empty for this verb *plus* this specific
 ## skill's own cost, on top of the skills already paid before it". It refuses
 ## that skill's fire and every later skill's (RFC 0016 B1's running tally) and
@@ -284,11 +285,9 @@ var _downed_ceiling_spent := 0.0
 ## all the run's end needs to say why it ended. Authority-only.
 var _pending_death_was_let_go := false
 var _will_bar_fill: StyleBoxFlat = null
-var _mana_bar_fill: StyleBoxFlat = null
-## The mana pool's own hue (`UITokens.POOL_MANA`, RFC 0018 S2), set once so the
-## flash has something to revert to. It used to be read off the theme's
-## `ProgressBar` fill, which the project theme would have silently recoloured.
-var _mana_bar_base_fill_color := UITokens.POOL_MANA
+## The mana bar's track, kept so the refusal flash has a box to write (RFC 0018 H4). The fill is
+## already the pool hue, so the flash lights the track instead.
+var _mana_bar_track: StyleBoxFlat = null
 ## Where each half of the HP display was when the current hit landed, what it is
 ## heading for, and when it started. Two `from`s rather than one because the
 ## fill and the ghost run the same interpolation over different spans, and a
@@ -767,7 +766,7 @@ func _update_bars() -> void:
 	_hp_bar.value = _hp_fill_display_percent() / 100.0
 	_will_bar.value = will_percent() / 100.0
 	_will_bar_fill.bg_color = _will_bar_fill_color()
-	_mana_bar_fill.bg_color = _mana_bar_fill_color()
+	_mana_bar_track.bg_color = _mana_bar_track_color()
 
 
 ## Nothing announces a hit to the side that draws it — `take_damage()` writes
@@ -829,13 +828,12 @@ func _style_bars() -> void:
 	_will_bar.add_theme_stylebox_override("fill", _will_bar_fill)
 	_will_bar.add_theme_stylebox_override("background", _outlined_box(WILL_BAR_TRACK_COLOR))
 	# Mana draws its pool tokens, with the same outline as its neighbours. The
-	# fill goes through an override this class owns, so the per-frame recompute
-	# has somewhere to write; the base is the token, never read back off the
-	# override, which holds whatever the flash last left there.
-	_mana_bar.add_theme_stylebox_override("background", _outlined_box(UITokens.POOL_MANA_TRACK))
-	_mana_bar_base_fill_color = UITokens.POOL_MANA
-	_mana_bar_fill = _flat_box(_mana_bar_base_fill_color)
-	_mana_bar.add_theme_stylebox_override("fill", _mana_bar_fill)
+	# track goes through an override this class owns, so the per-frame recompute
+	# has somewhere to write the refusal flash; its base is the token, never read
+	# back off the override, which holds whatever the flash last left there.
+	_mana_bar_track = _outlined_box(UITokens.POOL_MANA_TRACK)
+	_mana_bar.add_theme_stylebox_override("background", _mana_bar_track)
+	_mana_bar.add_theme_stylebox_override("fill", _flat_box(UITokens.POOL_MANA))
 
 
 ## The same disposition reading the body already carries, on the will bar: a
@@ -852,15 +850,14 @@ func _will_bar_fill_color() -> Color:
 	return WILL_BAR_FILL_COLOR.lerp(toward, minf(weight, 1.0))
 
 
-## The same flash-outranks-base precedence `_will_bar_fill_color()` uses, on the
-## bar that refuses a verb rather than the bar a verb empties. There is no
-## reading underneath it to preserve the way disposition tints the will bar —
-## the pool's own colour is the `UITokens.POOL_MANA` token — so the base is a
-## constant rather than a second computed reading.
-func _mana_bar_fill_color() -> Color:
-	if hit_feedback_component.is_mana_bar_flashing():
+## The same flash-outranks-base precedence `_will_bar_fill_color()` uses, on the bar that refuses
+## a verb rather than the bar a verb empties. The fill is the pool hue already, so the flash
+## lights the track, and only when mana was the pool that was short: a body-short refusal is the
+## body bar's to show.
+func _mana_bar_track_color() -> Color:
+	if hit_feedback_component.is_pool_flashing(ManaComponent.POOL):
 		return hit_feedback_component.mana_bar_flash_color()
-	return _mana_bar_base_fill_color
+	return UITokens.POOL_MANA_TRACK
 
 
 func _flat_box(color: Color) -> StyleBoxFlat:
