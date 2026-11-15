@@ -20,9 +20,7 @@ enum Presentation { MODAL, DOCKED }
 const DOCK_MARGIN_PX := 20.0
 ## The inset of the scroll region inside the panel, on every side.
 const SCROLL_INSET_PX := 12.0
-const DEFAULT_BACKDROP := Color(0.02, 0.02, 0.04, 0.8)
-const DEFAULT_PANEL_COLOR := Color(0.11, 0.12, 0.17, 0.98)
-const DEFAULT_PANEL_SIZE := Vector2(700.0, 360.0)
+const DEFAULT_PANEL_SIZE := UITokens.PANEL_MD
 
 ## Set in the subclass's `_init`, before the node enters the tree.
 var presentation := Presentation.MODAL
@@ -86,11 +84,11 @@ func _panel_size() -> Vector2:
 
 
 func _backdrop_color() -> Color:
-	return DEFAULT_BACKDROP
+	return UITokens.BACKDROP
 
 
 func _panel_color() -> Color:
-	return DEFAULT_PANEL_COLOR
+	return UITokens.GROUND_PANEL
 
 
 ## Whether the panel scales with the viewport width through `UIScale`.

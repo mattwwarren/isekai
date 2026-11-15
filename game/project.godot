@@ -18,6 +18,11 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 
 window/handheld/orientation=0
 
+[gui]
+
+theme/custom="res://ui/isekai_theme.tres"
+theme/custom_font="res://assets/fonts/Inter-Regular.ttf"
+
 [rendering]
 
 renderer/rendering_method.mobile="mobile"
