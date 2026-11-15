@@ -723,9 +723,16 @@ def issued_rite(offer_id: str) -> IssuedRite | None:
     return _STATE.issued_rites.get(offer_id)
 
 
-def discard_issued_rite(offer_id: str) -> None:
-    """Forget the rite ``offer_id`` showed: the offer was resolved."""
-    _STATE.issued_rites.pop(offer_id, None)
+def discard_issued_rite(offer_id: str, expected: IssuedRite | None = None) -> None:
+    """Forget the rite ``offer_id`` showed, if it is still ``expected``.
+
+    With no expected record this keeps the original unconditional cleanup behavior. Callers
+    resolving an offer pass the record they observed so a later collection that reused the same
+    ``offer_id`` cannot have its newer record erased.
+    """
+    current = _STATE.issued_rites.get(offer_id)
+    if current is not None and (expected is None or current == expected):
+        _STATE.issued_rites.pop(offer_id, None)
 
 
 def take_ready_offers(actors: Iterable[str]) -> list[OfferReady]:

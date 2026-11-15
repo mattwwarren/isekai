@@ -151,6 +151,14 @@ class EntryPick:
 
 
 @dataclasses.dataclass(frozen=True)
+class _EntryResolution:
+    """The entry pick and the exact rite record observed for its offer resolution."""
+
+    entry: EntryPick
+    shown_rite: link_service.IssuedRite | None
+
+
+@dataclasses.dataclass(frozen=True)
 class OfferAsk:
     """One ``offer_request`` as ``ask_offer`` serves it (RFC 0017 A4).
 
@@ -469,7 +477,7 @@ async def resolve_offer_choice(
             await _resolve_rite_pick(session, offer_id, candidates, shown, entry)
             return
         if entry is not None and (entry.evolve_id is not None or entry.fuse_ids is not None):
-            await _resolve_entry_pick(session, offer_id, candidates, entry)
+            await _resolve_entry_pick(session, offer_id, candidates, entry, shown)
             return
 
         offered = [job for job in candidates if job.status is JobStatus.OFFERED]
@@ -494,7 +502,6 @@ async def resolve_offer_choice(
             return
         await _pass_on_rite(session, offer_id, shown, entry)
         link_service.discard_issued_entries(offer_id)
-        link_service.discard_issued_rite(offer_id)
         consumption = None
         if chosen is None or granted_skill_id is not None:
             consumption = await _consume_skill_xp(session, actor, offer_id)
@@ -511,6 +518,8 @@ async def resolve_offer_choice(
             },
         )
         await session.commit()
+        if shown is not None:
+            link_service.discard_issued_rite(offer_id, expected=shown)
         if consumption is not None:
             skill_xp_service.log_consumed(consumption)
     finally:
@@ -549,7 +558,6 @@ async def _resolve_rite_pick(
     await _grant_chosen(session, offer_id, candidates, None)
     granted = await rite_bank_service.pick(session, shown, offer_id) is rite_bank_service.PickResult.GRANTED
     link_service.discard_issued_entries(offer_id)
-    link_service.discard_issued_rite(offer_id)
     consumption = await _consume_skill_xp(session, shown.actor, offer_id) if granted else None
     LOGGER.info(
         "offer_resolved",
@@ -563,6 +571,7 @@ async def _resolve_rite_pick(
         },
     )
     await session.commit()
+    link_service.discard_issued_rite(offer_id, expected=shown)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
@@ -663,7 +672,11 @@ def _pick_fields(entry: EntryPick | None) -> dict[str, object]:
 
 
 async def _resolve_entry_pick(
-    session: AsyncSession, offer_id: str, candidates: Sequence[InventionJob], entry: EntryPick
+    session: AsyncSession,
+    offer_id: str,
+    candidates: Sequence[InventionJob],
+    entry: EntryPick,
+    shown: link_service.IssuedRite | None,
 ) -> None:
     """Dispatch an entry pick: an ``evolve_id`` or a ``fuse_ids``.
 
@@ -671,9 +684,13 @@ async def _resolve_entry_pick(
     (``contract/link_offer.py``), so the two arms never both apply.
     """
     if entry.evolve_id is not None:
-        await _resolve_evolve_pick(session, offer_id, candidates, entry.evolve_id, entry.hosted_actors)
+        await _resolve_evolve_pick(
+            session, offer_id, candidates, entry.evolve_id, _EntryResolution(entry=entry, shown_rite=shown)
+        )
     elif entry.fuse_ids is not None:
-        await _resolve_fuse_pick(session, offer_id, candidates, entry.fuse_ids, entry)
+        await _resolve_fuse_pick(
+            session, offer_id, candidates, entry.fuse_ids, _EntryResolution(entry=entry, shown_rite=shown)
+        )
 
 
 async def _vet_evolve_pick(
@@ -704,7 +721,7 @@ async def _resolve_evolve_pick(
     offer_id: str,
     candidates: Sequence[InventionJob],
     evolve_id: str,
-    hosted_actors: frozenset[str],
+    resolution: _EntryResolution,
 ) -> None:
     """Act on an ``evolve_id`` pick: retire the menu's candidates and queue the picked skill's successor (RFC 0015 A4).
 
@@ -716,7 +733,7 @@ async def _resolve_evolve_pick(
     parent is kept and stamped ``evolved_at``, as the pre-A4 passive route did; this legacy path
     keeps its parent until B1 and the removal ticket (RFC 0017 A4, R4).
     """
-    row, reason = await _vet_evolve_pick(session, evolve_id, hosted_actors)
+    row, reason = await _vet_evolve_pick(session, evolve_id, resolution.entry.hosted_actors)
     if row is not None and reason is None:
         issued = link_service.claim_issued_entry(
             offer_id, actor=row.actor, kind=link_service.EntryKind.EVOLVE, entry=row.id
@@ -770,8 +787,9 @@ async def _resolve_evolve_pick(
             "parent_skill_id": row.id,
         },
     )
-    link_service.discard_issued_rite(offer_id)
     await session.commit()
+    if resolution.shown_rite is not None:
+        link_service.discard_issued_rite(offer_id, expected=resolution.shown_rite)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
@@ -811,7 +829,7 @@ async def _resolve_fuse_pick(
     offer_id: str,
     candidates: Sequence[InventionJob],
     fuse_ids: tuple[str, ...],
-    entry: EntryPick,
+    resolution: _EntryResolution,
 ) -> None:
     """Act on a ``fuse_ids`` pick: retire the menu's candidates and queue the fusion of the pair (RFC 0015 A5).
 
@@ -821,7 +839,7 @@ async def _resolve_fuse_pick(
     and the candidates untouched. The fused skill is granted when its job lands and both parents are
     deleted in that same grant; until then, and if the job fails or is rejected, both stay held.
     """
-    owner, pair, reason = await _vet_fuse_pick(session, fuse_ids, entry)
+    owner, pair, reason = await _vet_fuse_pick(session, fuse_ids, resolution.entry)
     if pair is not None and reason is None:
         issued = link_service.claim_issued_entry(
             offer_id, actor=pair[0].actor, kind=link_service.EntryKind.FUSE, entry=(pair[0].id, pair[1].id)
@@ -873,8 +891,9 @@ async def _resolve_fuse_pick(
             "younger_id": younger.id,
         },
     )
-    link_service.discard_issued_rite(offer_id)
     await session.commit()
+    if resolution.shown_rite is not None:
+        link_service.discard_issued_rite(offer_id, expected=resolution.shown_rite)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
