@@ -569,6 +569,29 @@ class TestChoice:
         assert by_id[other.id].status == JobStatus.DECLINED
 
     @pytest.mark.asyncio
+    async def test_a_new_sessions_first_offer_is_not_closed_by_an_old_resolved_one(
+        self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """#1152: session 2 mints a new nonce, so its first offer is open although session 1's resolved row exists.
+
+        Session 1 declines, so no motif is held and session 2 is offered the same two motifs.
+        """
+        actor = actor_factory()
+        old_id = "offer:player:1:aaaa:1"
+        new_id = "offer:player:1:bbbb:1"
+        await _offer_two(session, actor, old_id, monkeypatch)
+        await offer_service.resolve_offer_choice(session, offer_id=old_id, skill_id=None, declined=True)
+        _delivered(actor)
+
+        await _offer_two(session, actor, new_id, monkeypatch)
+
+        new_rows = await _offer_rows(session, new_id)
+        assert len(new_rows) == 2
+        assert all(job.status == JobStatus.OFFERED for job in new_rows)
+        assert _delivered(actor) != []
+        assert all(job.status == JobStatus.DECLINED for job in await _offer_rows(session, old_id))
+
+    @pytest.mark.asyncio
     async def test_two_concurrent_choices_grant_exactly_one(
         self, session: AsyncSession, actor_factory: Callable[[], str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
