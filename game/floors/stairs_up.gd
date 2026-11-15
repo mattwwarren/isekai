@@ -16,7 +16,7 @@ var _ascending := false
 
 func _ready() -> void:
 	super()
-	_build_stair_marker("STAIRS UP", "RETURN TO PREVIOUS FLOOR", Color(1.0, 0.76, 0.3, 1.0), false)
+	_build_stair_marker("STAIRS UP", "RETURN TO PREVIOUS FLOOR", UITokens.SIGN_STAIRS_UP, false)
 
 
 func touch(body: Node2D) -> bool:

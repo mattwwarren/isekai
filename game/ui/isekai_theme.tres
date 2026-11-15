@@ -137,6 +137,18 @@ content_margin_bottom = 0.0
 bg_color = Color(0.65882355, 0.67058825, 0.72156864, 1)
 border_color = Color(0, 0, 0, 1)
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_menupanel"]
+content_margin_left = 12.0
+content_margin_top = 12.0
+content_margin_right = 12.0
+content_margin_bottom = 12.0
+bg_color = Color(0.11, 0.12, 0.17, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.3019608, 0.32941177, 0.43137255, 1)
+
 [resource]
 default_font = ExtResource("2_riq42")
 default_font_size = 14
@@ -174,6 +186,8 @@ LineEdit/font_sizes/font_size = 14
 LineEdit/styles/focus = SubResource("StyleBoxFlat_tfkcv")
 LineEdit/styles/normal = SubResource("StyleBoxFlat_rb5cg")
 LineEdit/styles/read_only = SubResource("StyleBoxFlat_ls4um")
+MenuPanel/base_type = &"PanelContainer"
+MenuPanel/styles/panel = SubResource("StyleBoxFlat_menupanel")
 ProgressBar/styles/background = SubResource("StyleBoxFlat_axfeh")
 ProgressBar/styles/fill = SubResource("StyleBoxFlat_1dmxr")
 TitleLabel/base_type = &"Label"

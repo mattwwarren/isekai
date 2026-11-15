@@ -16,10 +16,7 @@ extends Control
 ## "the viewport dims to about 60 percent" over "the first 300 ms".
 const DIM_ALPHA := 0.6
 const FADE_MS := 300
-const BACKDROP_COLOR := Color(0.02, 0.02, 0.03, 0.0)
 const TITLE_TEXT := "You died"
-const TITLE_FONT_SIZE_PX := 48
-const FLOOR_FONT_SIZE_PX := 20
 const TITLE_OFFSET_Y_PX := -60.0
 const FLOOR_LABEL_OFFSET_Y_PX := 8.0
 ## A label's band is a multiple of its own font size, so the two stay spaced
@@ -47,13 +44,16 @@ func _ready() -> void:
 
 	_backdrop = ColorRect.new()
 	_backdrop.name = "Backdrop"
-	_backdrop.color = BACKDROP_COLOR
+	# Starts clear: the same backdrop as `UITokens.BACKDROP`, faded to alpha 0.
+	var clear := UITokens.BACKDROP
+	clear.a = 0.0
+	_backdrop.color = clear
 	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_backdrop)
 
-	_title = _build_label("Title", TITLE_TEXT, TITLE_OFFSET_Y_PX, TITLE_FONT_SIZE_PX)
-	_floor_label = _build_label("FloorLabel", "", FLOOR_LABEL_OFFSET_Y_PX, FLOOR_FONT_SIZE_PX)
+	_title = _build_label("Title", TITLE_TEXT, TITLE_OFFSET_Y_PX, UITokens.FONT_DISPLAY)
+	_floor_label = _build_label("FloorLabel", "", FLOOR_LABEL_OFFSET_Y_PX, UITokens.FONT_HEADING)
 
 
 ## Opens the beat on the floor the death happened on, named when it has a name

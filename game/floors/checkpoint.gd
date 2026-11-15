@@ -14,7 +14,7 @@ extends FloorTrigger
 ## base, because it is a place to stop rather than a direction to go.
 
 const MARKER_NAME := "CheckpointMarker"
-const MARKER_ACCENT := Color(0.78, 0.52, 1.0, 1.0)
+const MARKER_ACCENT := UITokens.SIGN_CHECKPOINT
 const TITLE_TEXT := "CHECKPOINT"
 const SUBTITLE_TEXT := "MEDITATE HERE"
 

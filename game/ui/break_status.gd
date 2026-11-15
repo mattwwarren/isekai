@@ -22,8 +22,9 @@ const TOP_PX := 52.0
 const STRIP_GAP_PX := 8.0
 const LABEL_HEIGHT_PX := 24.0
 const STATUS_MARGIN_PX := 20.0
-const STATUS_FONT_SIZE := 16
-const STATUS_COLOR := Color(0.95, 0.62, 0.32, 1.0)
+## Kept as a name: `BattleInfusionButtons` reads it for the infusion hint. The
+## value is `UITokens.CAUTION`, the orange this line has always drawn.
+const STATUS_COLOR := UITokens.CAUTION
 
 var player: PlayerActor = null
 ## The strip this line sits below while it shows. Its panel grows with its rows,
@@ -96,7 +97,7 @@ func _build() -> void:
 	_label = Label.new()
 	_label.name = "Status"
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label.add_theme_font_size_override("font_size", STATUS_FONT_SIZE)
+	_label.add_theme_font_size_override("font_size", UITokens.FONT_LABEL)
 	_label.add_theme_color_override("font_color", STATUS_COLOR)
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_label)

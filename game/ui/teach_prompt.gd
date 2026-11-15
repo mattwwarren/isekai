@@ -17,8 +17,6 @@ extends Control
 ## it reach a yielded NPC while another hostile keeps the fight open.
 
 const PROMPT_MARGIN_PX := 20.0
-const PROMPT_FONT_SIZE := 16
-const PROMPT_COLOR := Color(0.92, 0.88, 0.62, 1.0)
 
 var player: PlayerActor = null
 ## Touch mode supplies its own action surface, so a keyboard prompt on it would
@@ -85,8 +83,8 @@ func _build() -> void:
 	_label = Label.new()
 	_label.name = "Prompt"
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label.add_theme_font_size_override("font_size", PROMPT_FONT_SIZE)
-	_label.add_theme_color_override("font_color", PROMPT_COLOR)
+	_label.add_theme_font_size_override("font_size", UITokens.FONT_LABEL)
+	_label.add_theme_color_override("font_color", UITokens.INK)
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_label)
 	_fit_viewport()

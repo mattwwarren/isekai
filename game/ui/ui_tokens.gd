@@ -50,6 +50,33 @@ const POOL_BODY_TRACK := Color("3b3110")
 ## 5.16:1. Not a pool: the colour of something going wrong now.
 const ALARM := Color("ff4d79")
 
+## Bespoke surfaces (A2, #1079). Values are the literals these surfaces drew
+## before, moved here verbatim.
+## The downed panel's ground: a reddish dark, distinct from `GROUND_PANEL`.
+const GROUND_DOWNED := Color(0.1, 0.04, 0.05, 0.94)
+## A translucent overlay ground: the turn strip and the touch status plate.
+const GROUND_OVERLAY := Color(0.06, 0.07, 0.1, 0.88)
+## Something that may go wrong, not one going wrong now (`ALARM`): the break
+## status line and the infusion affordability hint. 7.68:1 on the panel, 6.11:1
+## on `GROUND_RAISED` and 4.81:1 on `GROUND_HOVER`, the grounds a button renders
+## it on.
+const CAUTION := Color(0.95, 0.62, 0.32, 1.0)
+## Floor sign accents: the stairs down, the stairs up, a cleared stairs, and a
+## checkpoint.
+const SIGN_STAIRS_DOWN := Color(0.25, 0.86, 0.96, 1.0)
+const SIGN_STAIRS_UP := Color(1.0, 0.76, 0.3, 1.0)
+const SIGN_CLEARED := Color(0.35, 1.0, 0.65, 1.0)
+const SIGN_CHECKPOINT := Color(0.78, 0.52, 1.0, 1.0)
+
+## Touch overlay (A2): the pad, the stick, the buttons and their text.
+const TOUCH_PAD := Color(0.08, 0.1, 0.14, 0.52)
+const TOUCH_STICK_BASE := Color(0.12, 0.15, 0.2, 0.72)
+const TOUCH_RING := Color(0.72, 0.78, 0.9, 0.9)
+const TOUCH_BUTTON := Color(0.12, 0.15, 0.2, 0.78)
+const TOUCH_BUTTON_ACTIVE := Color(0.35, 0.55, 0.82, 0.96)
+const TOUCH_TEXT := Color(0.92, 0.94, 1.0, 0.98)
+const TOUCH_TEXT_SHADOW := Color(0.0, 0.0, 0.0, 0.9)
+
 ## The six type sizes, in px. Every font size in the theme is one of these.
 const FONT_CAPTION := 12
 const FONT_BODY := 14

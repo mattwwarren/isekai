@@ -7,9 +7,11 @@ extends Control
 ## menu that rode every replicated copy would show every player where every
 ## *other* player had been.
 
-const ROW_HEIGHT_PX := 28.0
 const MENU_WIDTH_PX := 220.0
-const MENU_MARGIN_PX := 16.0
+const MENU_MARGIN_PX := UITokens.SPACE_4
+## The menu's heading. A3 (#1080) owns the wording and changes this if it settles
+## a different word.
+const TITLE_TEXT := "Warp"
 
 var arena: Arena = null
 ## Whose menu this is. Set at attach time rather than walked to through
@@ -26,10 +28,25 @@ func _ready() -> void:
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	position = Vector2(MENU_MARGIN_PX, MENU_MARGIN_PX)
-	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX)
+	var panel := PanelContainer.new()
+	panel.name = "Panel"
+	panel.theme_type_variation = &"MenuPanel"
+	panel.custom_minimum_size.x = MENU_WIDTH_PX
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	var body := VBoxContainer.new()
+	body.name = "Body"
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(body)
+	var title := Label.new()
+	title.name = "Title"
+	title.theme_type_variation = &"HeadingLabel"
+	title.text = TITLE_TEXT
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(title)
 	_rows = VBoxContainer.new()
 	_rows.name = "Rows"
-	add_child(_rows)
+	body.add_child(_rows)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -63,7 +80,6 @@ func refresh() -> void:
 		button.text = key
 		button.pressed.connect(select.bind(key))
 		_rows.add_child(button)
-	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX * maxf(1.0, float(_keys.size())))
 
 
 ## Shallowest floor first, then by room. A plain `sort()` compares

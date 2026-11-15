@@ -16,7 +16,7 @@ var _descended := false
 
 func _ready() -> void:
 	super()
-	_build_stair_marker("STAIRS DOWN", "CLEAR FLOOR FIRST", Color(0.25, 0.86, 0.96, 1.0), true)
+	_build_stair_marker("STAIRS DOWN", "CLEAR FLOOR FIRST", UITokens.SIGN_STAIRS_DOWN, true)
 
 
 ## The clear decision belongs to the server. The label is updated from that
@@ -28,7 +28,7 @@ func set_floor_clear(cleared: bool) -> void:
 		return
 	subtitle.text = "STEP HERE TO DESCEND" if cleared else "CLEAR FLOOR FIRST"
 	subtitle.add_theme_color_override(
-		"font_color", Color(0.35, 1.0, 0.65, 1.0) if cleared else Color(0.25, 0.86, 0.96, 1.0)
+		"font_color", UITokens.SIGN_CLEARED if cleared else UITokens.SIGN_STAIRS_DOWN
 	)
 
 
