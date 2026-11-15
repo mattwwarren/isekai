@@ -12,6 +12,10 @@ const CELL_W := 58.0
 const LABEL_H := 13.0
 const LABEL_SIZE := 10
 const FRAME_PAD := 3.0
+## P1's sheet drew three sigil frames after the modifiers and started the modifiers on a new
+## row whenever those would not all fit one row. They are not drawn here (B2), so their room is
+## reserved as P1's narrowest three, to keep every cell where P1 put it.
+const SIGIL_RESERVE_PX := 234.0
 
 var _cells: Array[Dictionary] = []
 
@@ -27,22 +31,28 @@ func _lay_out() -> void:
 	_cells.clear()
 	var view := get_viewport_rect().size
 	var keys: Array = ContractLoader.verbs().duplicate()
-	keys.append_array(MarkCatalog.modifier_keys())
+	var modifiers := MarkCatalog.modifier_keys()
 	var y := MARGIN
 	for mark_px: int in SIZES:
 		_cells.append({"text": "%d px" % mark_px, "x": MARGIN, "y": y, "w": -1.0})
 		y += LABEL_H + 2.0
-		y = _place_band(keys, mark_px, y, view.x) + 8.0
+		y = _place_band(keys, modifiers, mark_px, y, view.x) + 8.0
 	queue_redraw()
 
 
 ## Places one size band, wrapping when the row is full. Returns the y below it.
-func _place_band(keys: Array, mark_px: int, top: float, view_w: float) -> float:
+func _place_band(verbs: Array, modifiers: Array, mark_px: int, top: float, view_w: float) -> float:
 	var row_h := mark_px + FRAME_PAD * 2.0 + LABEL_H + 4.0
 	var x := MARGIN
 	var y := top
+	var one_row := (
+		CELL_W * (verbs.size() + modifiers.size()) + SIGIL_RESERVE_PX <= view_w - MARGIN * 2.0
+	)
+	var keys: Array = verbs.duplicate()
+	keys.append_array(modifiers)
 	for key: String in keys:
-		if x + CELL_W > view_w - MARGIN:
+		var starts_modifiers: bool = key == modifiers[0] and not one_row
+		if starts_modifiers or x + CELL_W > view_w - MARGIN:
 			x = MARGIN
 			y += row_h
 		var mark := VerbMark.new()
