@@ -71,6 +71,7 @@ from isekai_oracle.services import (
     run_service,
     skill_pair_service,
     skill_service,
+    skill_xp_service,
 )
 from isekai_oracle.services.crossing_bank_service import BankedMotif
 
@@ -228,6 +229,12 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     instead of two. A request for an ``offer_id`` whose choice is already
     resolved (``GRANTED``/``DECLINED``) is a true no-op -- the menu is closed,
     so there is nothing left to collect or deliver.
+
+    The first ask that makes an offer's rows also opens its skill XP (RFC 0017 A4,
+    ``skill_xp_service.open_offer``): the ``required`` in force now is stamped on the
+    body's state, and ``open_offer`` COMMITS whatever the session has pending. It runs
+    after ``_enqueue_offer_jobs``, whose own commits have settled. A re-ask, the R7
+    supersede path and an exhausted offer stamp nothing.
     """
     if _refuses_non_player(ask.actor, ask.offer_id):
         return
@@ -239,6 +246,10 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
+        if job_ids:
+            # The offer opens when its rows are first made (a prefetch included): the XP it will cost is
+            # fixed here. An exhausted offer has no rows, so no record, and a re-ask finds the rows above.
+            await skill_xp_service.open_offer(session, ask.actor, ask.offer_id)
     elif (
         # R7 (RFC 0017 A4): a legacy-mode build's rows cannot meet D-HELDCAP, so an upgrade-capable
         # ask that finds a running legacy collection cancels it, retires its rows, and builds the
@@ -360,6 +371,14 @@ async def resolve_offer_choice(
     (A5), both after the already-resolved check. A decline or a candidate pick discards whatever
     entries the offer issued, since the offer is closed.
 
+    A resolution spends the body's skill XP (RFC 0017 A4, #1140, ``_consume_skill_xp``): it
+    takes the ``required`` as it stood when the offer opened (``ask_offer``), clamps ``earned``
+    at 0, advances the ordinal, and marks the body's growth due. A decline, a granted pick and
+    an entry pick that queued its child consume; a refusal, a lost claim, an unusable candidate
+    and a lost entry do not. The consume runs after ``_grant``'s and the decline's own commits
+    and is staged, so this function's final commit persists it. A replay returns at the
+    already-resolved check before any write, so nothing consumes twice.
+
     An offer the player answered is closed, so no candidate may still be
     reachable afterwards: one left ``offered`` would be a skill the ledger
     could gain after the menu was dismissed, and one left ``queued`` or
@@ -428,6 +447,8 @@ async def resolve_offer_choice(
         if stale:
             return
         link_service.discard_issued_entries(offer_id)
+        if chosen is None or granted_skill_id is not None:
+            await _consume_skill_xp(session, actor, offer_id)
 
         LOGGER.info(
             "offer_resolved",
@@ -444,6 +465,20 @@ async def resolve_offer_choice(
     finally:
         if session.in_transaction():
             await session.rollback()
+
+
+async def _consume_skill_xp(session: AsyncSession, actor: str | None, offer_id: str) -> None:
+    """Spend the resolved offer's skill XP and mark the body's growth due (RFC 0017 A4, #1140).
+
+    Staged, never committed: every caller commits right after, and that commit persists the
+    consume and releases the ``run`` row lock (rank 7). It runs after the grant's and the
+    decline's own commits, so a crash between the two loses this one consume and never
+    doubles it. ``actor`` is ``None`` for an offer with no rows, which has nothing to consume.
+    """
+    if actor is None:
+        return
+    if await skill_xp_service.consume_offer(session, actor, offer_id) is not None:
+        link_service.mark_actor_growth_due(actor)
 
 
 def _vet_upgrade_pick(chosen: InventionJob | None, entry: EntryPick | None) -> str | None:
@@ -605,6 +640,8 @@ async def _resolve_evolve_pick(
                 "job_id": str(job_id),
             },
         )
+    if job_id is not None:
+        await _consume_skill_xp(session, owner, offer_id)
     LOGGER.info(
         "offer_resolved",
         extra={
@@ -702,6 +739,8 @@ async def _resolve_fuse_pick(
         LOGGER.warning("offer_fuse_lost", extra={**get_logging_context(), **fields})
     else:
         LOGGER.info("offer_fuse_enqueued", extra={**get_logging_context(), **fields, "job_id": str(job_id)})
+    if job_id is not None:
+        await _consume_skill_xp(session, owner, offer_id)
     LOGGER.info(
         "offer_resolved",
         extra={
