@@ -72,32 +72,32 @@ const TURN_MOVE_LABELS := {
 	"move_down": "↓",
 }
 const BUTTON_LABELS := {
-	"strike": "strike",
-	"observe": "observe",
-	"jump": "jump",
-	"dodge": "dodge",
-	"block": "block",
-	"talk": "talk",
-	"social_menu": "social",
-	"build_menu": "build",
-	"warp_menu": "warp",
-	"crouch": "crouch",
-	"sneak": "sneak",
-	"struggle": "struggle",
-	"aggress": "aggress",
-	"escape": "escape",
-	"call_out": "call out",
-	"let_go": "let go",
-	ANSWER_ACTION: "answer",
-	TouchInfusion.ACTION: "infuse",
-	TouchHold.ACTION: "hold",
+	"strike": "Strike",
+	"observe": "Observe",
+	"jump": "Jump",
+	"dodge": "Dodge",
+	"block": "Block",
+	"talk": "Talk",
+	"social_menu": "Social",
+	"build_menu": "Build",
+	"warp_menu": "Warp",
+	"crouch": "Crouch",
+	"sneak": "Sneak",
+	"struggle": "Struggle",
+	"aggress": "Aggress",
+	"escape": "Escape",
+	"call_out": "Call out",
+	"let_go": "Let go",
+	ANSWER_ACTION: "Answer",
+	TouchInfusion.ACTION: "Infuse",
+	TouchHold.ACTION: "Hold",
 	TouchArmedEntry.ACTION: TouchArmedEntry.LABEL,
 }
 const SOCIAL_ACTIONS := ["persuade", "intimidate", "deceive", "soothe"]
 ## The downed payer row's fixed labels; a skill entry is labelled by its name,
 ## cut to fit a button.
 const DOWNED_SOURCE_LABELS := {
-	ContractLinkChecks.PAID_WITH_DEFAULT: "ceiling",
+	ContractLinkChecks.PAID_WITH_DEFAULT: "max HP",
 	ContractLinkChecks.PAID_WITH_SCAR: "scar",
 }
 const DOWNED_SOURCE_LABEL_CHARS := 10
@@ -923,7 +923,7 @@ func _draw() -> void:
 			draw_circle(button, BUTTON_RADIUS_PX, color)
 			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
 			TouchInfusion.draw_label(
-				font, button, action, TouchInfusion.tag(armed, action), _draw_label
+				font, button, action.capitalize(), TouchInfusion.tag(armed, action), _draw_label
 			)
 	var chosen := _downed_source_entry()
 	for entry: Dictionary in _downed_source_actions():
@@ -956,15 +956,15 @@ func _draw_turn_move_pad(font: Font) -> void:
 		_draw_label(font, button, String(TURN_MOVE_LABELS[action]))
 
 
+## The touch status line's words, from `TurnStatus`.
+func turn_status_text() -> String:
+	var fresh := Time.get_ticks_msec() < _turn_feedback_until_ms  # wall-clock: presentation
+	var feedback := _turn_feedback if fresh else ""
+	return TurnStatus.touch_text(player, _can_choose_turn_action(), feedback, _infusion)
+
+
 func _draw_turn_status(font: Font) -> void:
-	var status := "ENEMY RESPONSE"
-	if _can_choose_turn_action():
-		var arena := Arena.containing(player)
-		var pending := 0 if arena == null else arena.turn_controller.pending_attack_count(player)
-		status = "YOUR TURN  •  ANSWER THE TELL" if pending > 0 else "YOUR TURN  •  MOVE OR ACT"
-	if Time.get_ticks_msec() < _turn_feedback_until_ms:  # wall-clock: presentation
-		status += "  •  " + _turn_feedback
-	status += TouchHold.status_suffix(player, _infusion, _can_choose_turn_action())
+	var status := turn_status_text()
 	var text_size := font.get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1.0, LABEL_FONT_SIZE)
 	var rect := Rect2(
 		Vector2(size.x * 0.5 - text_size.x * 0.5 - 16.0, _safe_insets.y + 18.0),

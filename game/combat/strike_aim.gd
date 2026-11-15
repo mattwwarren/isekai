@@ -40,7 +40,7 @@ static func display_name(body: Actor) -> String:
 		var label := VerbTelegraphComponent.archetype_display_name((body as EnemySquare).archetype)
 		if not label.is_empty():
 			return label
-	return body.actor_id
+	return "Enemy" if body is EnemySquare else "NPC"
 
 
 ## The status-line form: a neutral body carries a "(neutral)" tag.

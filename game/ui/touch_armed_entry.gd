@@ -7,7 +7,7 @@ extends RefCounted
 ## never reads `TouchControls`, so no load cycle forms.
 
 const ACTION := "armed_menu"
-const LABEL := "armed"
+const LABEL := "Armed"
 
 
 ## Opens the player's Armed screen, or closes it when it is open.

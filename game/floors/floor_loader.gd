@@ -155,7 +155,7 @@ func _request_floor(floor: int) -> void:
 		floor_url(_oracle_base_url, _world_id, floor), OracleHttp.build_headers(_oracle_token)
 	)
 	if error != OK:
-		_retry_or_fail(floor, "cannot reach the oracle for floor %d (%d)" % [floor, error], true)
+		_retry_or_fail(floor, "cannot reach the server for floor %d (%d)" % [floor, error], true)
 		return
 	_in_flight = true
 
@@ -279,18 +279,18 @@ func _on_request_completed(
 		_retry_or_fail(
 			floor,
 			(
-				"the oracle did not answer for floor %d within %d seconds"
+				"the server did not answer for floor %d within %d seconds"
 				% [floor, int(request_timeout_s)]
 			),
 			true
 		)
 		return
 	if result != HTTPRequest.RESULT_SUCCESS:
-		_retry_or_fail(floor, "oracle unreachable for floor %d (%d)" % [floor, result], true)
+		_retry_or_fail(floor, "the server is unreachable for floor %d (%d)" % [floor, result], true)
 		return
 	if code != OracleHttp.HTTP_OK:
 		_retry_or_fail(
-			floor, "oracle answered %d for floor %d" % [code, floor], code >= 500 or code == 0
+			floor, "the server answered %d for floor %d" % [code, floor], code >= 500 or code == 0
 		)
 		return
 	_pending_floor = -1

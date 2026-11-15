@@ -60,7 +60,7 @@ func register_mined(doc: Dictionary) -> bool:
 	if not motif_id.begins_with(MINED_ID_PREFIX):
 		refusal = "not a mined: id"
 	elif _motifs.has(motif_id):
-		refusal = "collides with a shipped motif"
+		refusal = "collides with a shipped trigger"
 	if not refusal.is_empty():
 		push_error("motif_catalog: refused runtime motif %s: %s" % [motif_id, refusal])
 		return false

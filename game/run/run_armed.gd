@@ -25,7 +25,7 @@ const REFUSAL_IN_FIGHT_TEXT := "You cannot change what is armed during a fight."
 const REFUSAL_OVER_CAP_TEXT := "You can arm at most %d."
 const REFUSAL_NOT_HELD_TEXT := "You do not hold that skill."
 const REFUSAL_DUPLICATE_TEXT := "That skill is listed twice."
-const REFUSAL_NO_HAND_TEXT := "This body has nothing to arm."
+const REFUSAL_NO_HAND_TEXT := "Your character has nothing to arm."
 const REFUSAL_UNAVAILABLE_TEXT := "You cannot change what is armed right now."
 
 ## The armed list's sync, as a seam: a suite swaps in a counter. Unset, `apply`

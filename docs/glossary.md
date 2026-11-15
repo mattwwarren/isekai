@@ -85,7 +85,7 @@ it. The rewriting itself is A3 (#1080), not this change.
 | `ui/build_screen.gd:52` | `%d point(s)` | %d upgrade point(s) |
 | `ui/run_event_screen.gd:173` | `%d build point(s)` | %d upgrade point(s) |
 | `ui/origin_screen.gd:209` | `Backspace goes back to the body.` | Backspace goes back to your leaning. |
-| `ui/origin_screen.gd:242` | `We have nothing of yours to read yet. Take the shape of a body one of us had.` | We have nothing of yours to read yet. Choose a leaning to start with. |
+| `ui/origin_screen.gd:242` | `We have nothing of yours to read yet. Take the shape of a body one of us had.` | There is nothing of yours to read yet. Choose a leaning to start with. |
 | `ui/origin_screen.gd:253` | `Step 1 of 2   •   the body` | Step 1 of 2   •   your leaning |
 | `ui/origin_screen.gd:244` | `And one figure, still carrying the name of whoever made it. It is not yours. Use it until it is.` | And one skill to start with, still carrying the name of whoever made it. It is not yours. Use it until it is. |
 | `ui/origin_screen.gd:255` | `Step 2 of 2   •   the figure   •   %s` | Step 2 of 2   •   your starting skill   •   %s |
@@ -127,11 +127,11 @@ below keeps the current word. All are PROPOSED.
 
 | Answer | Panel | Result line | Touch | Say |
 | --- | --- | --- | --- | --- |
-| `struggle` | Struggle (`ui/downed_panel.gd:513`) | Struggle (`combat/downed_result.gd:15`) | struggle (`ui/touch_controls.gd:86`) | Struggle |
-| `aggress` | Aggress | Aggress (`combat/downed_result.gd:16`) | aggress (`ui/touch_controls.gd:87`) | Aggress |
-| `escape` | Escape | Escape (`combat/downed_result.gd:17`) | escape (`ui/touch_controls.gd:88`) | Escape |
-| `call_out` | Call Out | Call out (`combat/downed_result.gd:18`) | call out (`ui/touch_controls.gd:89`) | Call out |
-| `let_go` | Let Go (`ui/downed_panel.gd:204`, drawn disabled while `_keep.can_let_go()` is false, `:205`) | none: `_LABELS` has no `let_go`, so `DownedResult.line` returns an empty line (`combat/downed_result.gd:49-51`); the run ends with `GAME_OVER_LET_GO` (`scenes/game_over_flow.gd:24`) | let go (`ui/touch_controls.gd:90`) | Let go |
+| `struggle` | Struggle (`ui/downed_panel.gd:513`) | Struggle (`combat/downed_result.gd:15`) | Struggle (`ui/touch_controls.gd:86`) | Struggle |
+| `aggress` | Aggress | Aggress (`combat/downed_result.gd:16`) | Aggress (`ui/touch_controls.gd:87`) | Aggress |
+| `escape` | Escape | Escape (`combat/downed_result.gd:17`) | Escape (`ui/touch_controls.gd:88`) | Escape |
+| `call_out` | Call out | Call out (`combat/downed_result.gd:18`) | Call out (`ui/touch_controls.gd:89`) | Call out |
+| `let_go` | Let go (`ui/downed_panel.gd:204`, drawn disabled while `_keep.can_let_go()` is false, `:205`) | none: `_LABELS` has no `let_go`, so `DownedResult.line` returns an empty line (`combat/downed_result.gd:49-51`); the run ends with `GAME_OVER_LET_GO` (`scenes/game_over_flow.gd:24`) | let go (`ui/touch_controls.gd:90`) | Let go |
 
 - The operator may prefer a different word than "Aggress"; no retired word is
   involved.
@@ -275,3 +275,138 @@ World nouns left off the retired list: the RFC also names "the Descent" and
 has no string in `game/`; "descent" appears at `ui/bottom_screen.gd:41`, `:43`
 and `floors/local_floor_generator.gd:157`, in card or world-voice text. The
 operator can add either at approval.
+
+## Effect lines, stat names and status wording
+
+RFC 0018 A3 (#1080). Every literal an effect line, a stat name or a status state
+prints lives in this section and in one code table each: `ui/condition_text.gd`
+(the condition words), `ui/effects_summary.gd` (`NAMES`) and `ui/turn_status.gd`
+(the states). A wording change edits the row here, its one code entry and the
+pinned test literal, and nothing structural. RFC 0017 B2's stat screen (#1067)
+reads its names from the Names table, so two screens never name one concept
+differently.
+
+### Names
+
+| Contract name | Say |
+| --- | --- |
+| attr.str | Strength |
+| attr.dex | Dexterity |
+| attr.wis | Wisdom |
+| attr.cha | Charisma |
+| attr.con | Constitution |
+| attr.lck | Luck |
+| cost | cost |
+| range | reach |
+| cooldown_turns | cooldown |
+| power | power |
+| resource.mana.max | max mana |
+| resource.body.max | max body |
+| resource.hp.max | max HP |
+| resource.hp.regen | HP regeneration |
+| resource.will.max | max will |
+| resource.will.regen | will regeneration |
+| hp | HP |
+| will | will |
+
+A verb stat composes its verb: `verb.dodge.cooldown_turns` reads "dodge cooldown".
+No abbreviations on any screen.
+
+### Condition fields
+
+| Field | Say | Unit |
+| --- | --- | --- |
+| hp_pct | your HP | % |
+| mana_pct | your mana | % |
+| exhaustion | your exhaustion state | none |
+| distance | the distance to the target | pixels |
+| enemies_in_range | the number of enemies in range | none |
+| ms_since_last_verb | the time since your last verb | ms |
+| telegraph_tier | the tier of the enemy's tell | none |
+| floor | the floor number | none |
+| target_kind | the target | none |
+| last_verbs | your last three verbs | none |
+| target_will_pct | the target's will | % |
+| social_break | the target | none |
+| red | the verb's red roll | none |
+| infused_type | your infusion | none |
+| streak | your streak | none |
+| terrain | the ground under you | none |
+| last_damage_type | the type of the last hit | none |
+| opponents_in_reach | the number of enemies in reach | none |
+
+The `exhaustion` leaf shows no number (D-NUMERIC, RFC 0018): the game names no
+exhaustion stage, so it reads through the Words table below.
+
+### Comparisons
+
+| Op | Say |
+| --- | --- |
+| lt | is below |
+| le | is at most |
+| gt | is above |
+| ge | is at least |
+| eq | is |
+| ne | is not |
+| in | is |
+
+### Words
+
+| Key | Say |
+| --- | --- |
+| lead:when | When |
+| lead:unless | Unless |
+| join:all | and |
+| join:any | or |
+| join:list | or |
+| not:nested | is not true |
+| fallback | certain conditions hold |
+| unknown | unknown |
+| verb:any | anything |
+| verb:then | then |
+| last_verbs:is | were |
+| terrain:is | is marked with |
+| terrain:is_not | is not marked with |
+| exhaustion:high | you are exhausted |
+| exhaustion:low | you are not exhausted |
+| target_kind:hostile | an enemy |
+| target_kind:neutral | an NPC |
+| target_kind:friendly | an ally |
+| target_kind:none | absent |
+| social_break:none | the target has not broken |
+| social_break:any | the target has broken |
+| red:none | the verb did not roll in the red |
+| red:rolled | the verb rolled in the red |
+
+### Clause shapes
+
+Documentation for the walk test in `game/tests/test_effects_summary_plain.gd`.
+A multiplier is a percentage change: whole percents, with one decimal only when
+a whole percent would show 0%. A nested `not` reads "(X) is not true", never
+"it is not the case that X".
+
+| Shape | Say |
+| --- | --- |
+| add | Increases dodge cooldown by 1 turn |
+| conditional | When your HP is below 30% or the target is an enemy or an NPC, increases strike power by 15% for 4 turns |
+| unless | Unless the number of enemies in range is at least 3, sets HP regeneration to 12.50 while held |
+| chain | Dodge chains into strike within 1 turn |
+| convert | Turns will into HP at a rate of 0.35 |
+| aura | When the tier of the enemy's tell is at least 2, makes every enemy and NPC within 120 pixels 0.30 more hostile |
+| attribute | Increases Constitution by 4 while held |
+| multiplier | Increases strike power by 5% |
+| per-turn | Increases strike power by 15% for 100 turns |
+
+### Status states
+
+The battle bar and the touch status line read the same states (R4). The battle
+bar adds `ROUND n` and the target; the touch line does not, for phone width.
+
+| State | Say |
+| --- | --- |
+| wait | ENEMY RESPONSE  •  wait |
+| away | AWAY  •  act to rejoin |
+| incoming | INCOMING STRIKE ×%d  •  answer the tell |
+| your turn | YOUR TURN  •  choose an action |
+| round | ROUND %d |
+| separator | • |

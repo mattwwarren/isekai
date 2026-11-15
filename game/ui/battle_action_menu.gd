@@ -121,21 +121,11 @@ func refresh() -> void:
 		target_name = StrikeAim.status_name(player, target)
 	var pending := arena.turn_controller.pending_attack_count(player)
 	var enabled := arena.turn_controller.is_player_turn(player)
-	var intent := "ENEMY RESPONSE — wait"
-	if player.turn_idle_protected:
-		intent = "AWAY — act to rejoin"
-	elif enabled:
-		if pending > 0:
-			intent = "INCOMING STRIKE ×%d — answer the tell" % pending
-		else:
-			intent = "YOUR TURN — choose an action"
+	var intent := TurnStatus.intent_text(TurnStatus.state_for(player, enabled, pending), pending)
 	var held := Infusion.held_types(player.actor_id)
 	var armed := _selector.armed(held)
-	var infusing := "" if armed.is_empty() else "  •  infusing: %s" % armed
-	var holding := "  •  holding" if _selector.is_holding() else ""
-	_status.text = (
-		"TURN %d  •  %s  •  target: %s%s%s"
-		% [arena.turn_controller.turn_index, intent, target_name, infusing, holding]
+	_status.text = TurnStatus.battle_line(
+		arena.turn_controller.turn_index, intent, target_name, armed, _selector.is_holding()
 	)
 	_infused.sync(held, _social_open)
 	_infused.refresh_hints(player)

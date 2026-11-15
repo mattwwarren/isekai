@@ -524,7 +524,7 @@ func _request_origin_choice(actor_id: String, leaning_id: String, rite_id: Strin
 		return
 	var player := arena.actor_for_peer(sender_id)
 	if SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_origin_choice"):
-		_send_origin_result(sender_id, actor_id, false, "That player does not own this body.")
+		_send_origin_result(sender_id, actor_id, false, "That player does not own this character.")
 		return
 	var accepted := choose_origin(player, leaning_id, rite_id)
 	_send_origin_result(
@@ -737,7 +737,9 @@ func _request_run_event_choice(actor_id: String, event_id: String, choice_id: St
 		_send_run_event_cancel(sender_id, event_id)
 		return
 	if SenderGuard.refuses_claim(player, actor_id, sender_id, "_request_run_event_choice"):
-		_send_run_event_result(sender_id, event_id, false, "That player does not own this body.")
+		_send_run_event_result(
+			sender_id, event_id, false, "That player does not own this character."
+		)
 		return
 	var pending_event: Dictionary = pending as Dictionary
 	if String(pending_event.get("event_id", "")) != event_id:

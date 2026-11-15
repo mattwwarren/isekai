@@ -87,7 +87,7 @@ static func _validate_line(stroke: Dictionary, where: String, errors: Array) -> 
 		errors.append("%s.points: expected an array" % where)
 		return
 	if points.size() < MIN_LINE_POINTS:
-		errors.append("%s.points: expected at least %d points" % [where, MIN_LINE_POINTS])
+		errors.append("%s.points: expected %d or more points" % [where, MIN_LINE_POINTS])
 	for index in points.size():
 		_validate_point(points[index], "%s.points[%d]" % [where, index], errors)
 

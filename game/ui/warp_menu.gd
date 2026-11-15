@@ -60,10 +60,18 @@ func refresh() -> void:
 	for key: String in keys:
 		_keys.append(key)
 		var button := Button.new()
-		button.text = key
+		button.text = label_for(key)
 		button.pressed.connect(select.bind(key))
 		_rows.add_child(button)
 	size = Vector2(MENU_WIDTH_PX, ROW_HEIGHT_PX * maxf(1.0, float(_keys.size())))
+
+
+## What a checkpoint button says: the floor it returns to, named as the rest of
+## the game names floors ("Floor 2"). One checkpoint per floor (A2), so the floor
+## alone is unambiguous. A key with no floor reads "Checkpoint".
+static func label_for(key: String) -> String:
+	var floor_number := Arena.floor_from_checkpoint_key(key)
+	return "Floor %d" % floor_number if floor_number >= 0 else "Checkpoint"
 
 
 ## Shallowest floor first, then by room. A plain `sort()` compares

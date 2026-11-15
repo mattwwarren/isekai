@@ -206,7 +206,7 @@ func _rebuild() -> void:
 
 	var hint := "Press 1–%d or click." % maxi(1, _buttons.size())
 	if _step == Step.RITE:
-		hint += "   Backspace goes back to the body."
+		hint += "   Backspace goes back to your leaning."
 	var footer := _label(hint, 13, MUTED)
 	footer.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	footer.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
@@ -239,9 +239,9 @@ static func _upgrade_description(upgrade_id: String) -> String:
 
 func _prompt_text() -> String:
 	if _step == Step.LEANING:
-		return "We have nothing of yours to read yet. Take the shape of a body one of us had."
+		return "There is nothing of yours to read yet. Choose a leaning to start with."
 	return (
-		"And one figure, still carrying the name of whoever made it. "
+		"And one skill to start with, still carrying the name of whoever made it. "
 		+ "It is not yours. Use it until it is."
 	)
 
@@ -250,9 +250,11 @@ func _status_text() -> String:
 	if not _status_override.is_empty():
 		return _status_override
 	if _step == Step.LEANING:
-		return "Step 1 of 2   •   the body"
+		return "Step 1 of 2   •   your leaning"
 	var leaning := OriginCatalog.leaning_for(_leaning_id)
-	return "Step 2 of 2   •   the figure   •   %s" % String(leaning.get("name", _leaning_id))
+	return (
+		"Step 2 of 2   •   your starting skill   •   %s" % String(leaning.get("name", _leaning_id))
+	)
 
 
 func _set_buttons_disabled(disabled: bool) -> void:

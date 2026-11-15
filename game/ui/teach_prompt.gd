@@ -51,7 +51,7 @@ func _process(_delta: float) -> void:
 	if npc == null or not _is_standing_broken(npc):
 		visible = false
 		return
-	_label.text = "%s can be taught — press T" % _display_name(npc)
+	_label.text = "%s can be taught — Talk [T]" % _display_name(npc)
 	visible = true
 
 
