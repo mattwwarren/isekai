@@ -117,6 +117,12 @@ static func _show(holder: Node, chip_name: String, shown: bool, text: String) ->
 		label.text = text
 
 
+## A cost chip for a surface outside the verb buttons (RFC 0018 H3): the same chip `attach`
+## draws, hidden until its owner shows it. The skill row reuses it rather than redrawing one.
+static func make_chip(chip_name: String, border: Color, text_color: Color) -> PanelContainer:
+	return _chip(chip_name, border, text_color)
+
+
 static func _chip(chip_name: String, border: Color, text_color: Color) -> PanelContainer:
 	var chip := PanelContainer.new()
 	chip.name = chip_name

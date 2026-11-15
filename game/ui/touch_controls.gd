@@ -434,7 +434,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
-			_begin_touch(touch.index, touch.position)
+			# A tap on the skill row (RFC 0018 H3) is the row's, not a stick, aim or button press.
+			if not SkillRowEntry.tap(player, touch.position):
+				_begin_touch(touch.index, touch.position)
 		else:
 			_end_touch(touch.index)
 	elif event is InputEventScreenDrag:

@@ -117,6 +117,16 @@ const POOL_BAR_HEIGHT := 12.0
 ## Label and number columns of a pool row. 76 px fits "-150/150" at 14 px.
 const POOL_LABEL_WIDTH := 44.0
 const POOL_NUMBER_WIDTH := 76.0
+## The skill row under the pool panel (RFC 0018 H3, #1087): one line per fireable skill, a
+## header with the Armed entry, and a caption line for the reason a dim skill cannot fire. The
+## row keeps a fixed height for `SKILL_ROW_MAX_SHOWN` lines, so the panel never rescales as
+## skills come and go; any count past the cap shows as "+N" in the header.
+const SKILL_ROW_WIDTH := 208.0
+const SKILL_ROW_HEADER_HEIGHT := 24.0
+const SKILL_ROW_LINE_HEIGHT := 24.0
+const SKILL_ROW_MAX_SHOWN := 4
+const SKILL_ROW_REASON_HEIGHT := 32.0
+const SKILL_ROW_ARMED_WIDTH := 64.0
 
 ## Heights a screen sets on its own buttons; the theme does not enforce them
 ## (a stylebox margin pads text, it is not a minimum size).

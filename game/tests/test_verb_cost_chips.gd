@@ -77,6 +77,20 @@ func test_block_reads_its_drain_per_second_and_the_rest_of_the_non_verbs_read_no
 	assert_dict(VerbCostReadout.read(null, VerbParams.STRIKE)).is_empty()
 
 
+func test_make_chip_draws_the_shared_chip_in_the_given_colours() -> void:
+	# RFC 0018 H3 (#1087): the skill row reuses the cost chip rather than redrawing one.
+	var chip: PanelContainer = auto_free(
+		VerbCostChip.make_chip("Probe", UITokens.BORDER, UITokens.INK_MUTED)
+	)
+	assert_str(chip.name).is_equal("Probe")
+	assert_bool(chip.visible).is_false()
+	var label := chip.get_child(0) as Label
+	assert_object(label).is_not_null()
+	assert_bool(label.get_theme_color("font_color").is_equal_approx(UITokens.INK_MUTED)).is_true()
+	var ground := chip.get_theme_stylebox("panel") as StyleBoxFlat
+	assert_bool(ground.border_color.is_equal_approx(UITokens.BORDER)).is_true()
+
+
 func test_a_zero_cost_verb_has_no_chip_entries() -> void:
 	var entry := VerbCostReadout.read(_player, VerbParams.CROUCH)
 	assert_int(int(entry.get("amount", 0))).is_equal(0)
