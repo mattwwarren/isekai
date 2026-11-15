@@ -58,6 +58,15 @@ def _refusals(name: str) -> list[tuple[str, str]]:
     return [(error["type"], str(error["loc"][-1])) for error in caught.value.errors()]
 
 
+def _assert_resolution_wording(text: str) -> None:
+    """A resolved offer consumes ``required`` and advances the ordinal; the not-yet-built wording is gone (#1140)."""
+    flat = text.replace("``", "`")
+    assert "a resolved offer, picked or declined, consumes the `required` in force when it opened" in flat
+    assert "a resolved offer advances it by one" in flat
+    assert "A4" not in text
+    assert "held at 1 until" not in text
+
+
 def test_skill_xp_matches_its_schema_definition() -> None:
     definition = link_message_def(SKILL_XP_FIELD)
     properties = _obj(definition["properties"])
@@ -127,6 +136,7 @@ def test_the_schema_description_states_the_semantics() -> None:
     assert "so it can differ between two frames of one run" in description
     assert "Both keys are required and no other key is legal" in description
     assert "proposal D-SKILLXP, not yet in ARCHITECTURE.md" in description
+    _assert_resolution_wording(description)
 
 
 def test_the_model_docstring_states_the_semantics() -> None:
@@ -138,4 +148,5 @@ def test_the_model_docstring_states_the_semantics() -> None:
     assert "stored offer ordinal" in doc
     assert "so it can differ between two frames of one run" in doc
     assert "Both keys are required and no other key is legal" in doc
+    _assert_resolution_wording(doc)
     assert "proposal D-SKILLXP, not yet in ARCHITECTURE.md" in doc

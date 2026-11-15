@@ -1125,15 +1125,15 @@ required and no other key is legal; it carries no `ordinal` and no
 `deepest_floor`.
 
 - `earned` is the skill XP the body has accrued in its open run, a whole number
-  of at least 0. It is not capped at `required` and can exceed it while no offer
-  has consumed it (`192_refresh_skill_xp_earned_over_required.json`). The oracle
-  never resets it (the offer, A4, consumes it), and the contract states no
-  maximum. A crossing earns only when it banks (RFC 0017 A1) and its motif is
+  of at least 0. It is not capped at `required` and can exceed it while no
+  resolved offer has consumed it (`192_refresh_skill_xp_earned_over_required.json`).
+  The oracle never resets it (a resolved offer, picked or declined, consumes the
+  `required` in force when it opened), and the contract states no maximum. A crossing earns only when it banks (RFC 0017 A1) and its motif is
   new to the body in this run or its score is strictly greater than the body's
   best for that motif in this run; a repeat earns nothing.
 - `required` is the skill XP the body's next offer costs, a whole number of at
   least 1: `skill_xp_required` (`fixtures/skill_xp/`) at the body's stored offer
-  ordinal (held at 1 until A4 advances it), the run's deepest floor and the
+  ordinal (a resolved offer advances it by one), the run's deepest floor and the
   world seed. It moves with the run's deepest floor, so it can differ between
   two frames of one run, and the game reads the latest one.
 - Absolute and never a delta. Absent means the body has no open run, not zero.
@@ -1142,6 +1142,17 @@ required and no other key is legal; it carries no `ordinal` and no
 - A game opens an offer when `earned` is at least `required` (B1, #1066).
 - Sent only to a game that listed `skill_xp`; see "Capabilities on hello" above
   for the gate, the deploy order and the rollback rule.
+- A resolved offer, picked or declined, consumes `earned` (RFC 0017 A4, #1140): the
+  oracle stamps `{offer_id, required}` in the body's stored state when an offer's
+  rows are first made, and the resolution subtracts that `required` (clamped at 0),
+  advances the ordinal and clears the record, so the next frame carries the new
+  `earned` and the `required` at the advanced ordinal. A replay, an abandoned or
+  superseded offer, a refusal and an offer with no candidates consume nothing. The
+  wire shape is unchanged. Deploy order: an oracle that predates this build reads a
+  state carrying the stored offer as unreadable and freezes that body's skill XP
+  for the rest of the run, so once an `offer` record has been written, rolling the
+  oracle back below this build, or running a mixed-version replica set, is
+  forbidden.
 
 ### What an ack covers (#786)
 
