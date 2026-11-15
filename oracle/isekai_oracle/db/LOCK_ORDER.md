@@ -193,6 +193,26 @@ check; any other batch touch of `invention_job` still needs a rank in the
 list above (or the same treatment, argued fresh for whatever new caller wants
 it).
 
+The bravest's banked rite (RFC 0017 A5, `services/rite_bank_service.py`) adds four callers that move one
+rite row's `offer_id`, argued fresh here. At most one rite exists per body (the claim is once per body), so
+each statement matches at most one row, and none of them takes a `skills` or `skill_pair_count` lock.
+
+- `adopt_for_offer` (the build path): one `UPDATE ... RETURNING` on the rite row, committed at once. It
+  holds nothing else.
+- `top_up` (the re-ask): under the per-offer advisory lock (`_lock_offer`), it takes the rite row with the
+  same `UPDATE`, then runs plain, non-locking selects (`list_upgrades`, `passed_on`) and the victim retire
+  (`decline_offer_candidates`, that offer's job rows only), then one commit. Two top-ups for different
+  offers contend on the rite row first and serialize there; a top-up and a resolve of the same offer
+  serialize on the advisory lock; a resolve of another offer batch-updates only that offer's rows, and the
+  only row the two could share is the rite, which the top-up takes first and waits on nothing after.
+- `release` at the offer deadline (`offer_service._release_rites`): a compare-and-swap `UPDATE` by id, in
+  its own session, committed at once.
+- `release` on a pick (`offer_service._withhold_undelivered_rites`): the same compare-and-swap, left
+  uncommitted, so the resolution holds the rite row while its grant takes the chosen job row and then
+  `skills`. That puts one job row ahead of the existing job-then-`skills` direction and closes no cycle:
+  the rite row's other writers (the three above) never wait on the chosen job row or on `skills` while
+  holding it, and a second resolve of the same offer waits on the advisory lock until the first commits.
+
 `run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN) are ranked after every
 per-actor table except `body` (rank 9, below), so that only `world_record` (rank 8, below) is ever taken
 after them; `body` ranks higher still, but no transaction holds it with `run`. Three writers hold them on the host

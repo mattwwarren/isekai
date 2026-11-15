@@ -165,7 +165,7 @@ change.
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
 - `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), `rite_bank_service` (the bravest's banked rite: the bank marker, adoption into the next offer, the re-ask top-up, the release of an undelivered rite, owns `offer_rite_carried` — RFC 0017 A5), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -1294,7 +1294,10 @@ after the commit (INFO; `actor`, `motif_id`, `score`, `difficulty_tier`,
   its own migration. Skill XP (A2) is run-owned in `run.skill_xp`, not a column
   on the bank. Migration `c1b4a7e92d30` is migrate, then route traffic: a
   new-code replica on the old schema fails its first insert.
-- Teaching is untouched. Since A4 the offer reads the bank, not the motif
+- A crossing's banking leaves teaching alone: a persona's teaching still
+  grants on the spot, and since A5 a player's bravest rite is banked as an
+  `invention_job` for the next offer, not as a `crossing_bank` row (see "The
+  bravest's rite" below). Since A4 the offer reads the bank, not the motif
   tracker (below), and the passive evolution replaces its parent.
 - The loop (`scripts/loop-test.sh`) asserts a banked crossing with
   `demo.assert_grant --banked`, which reads the database; the dodge bot plays
@@ -1373,6 +1376,77 @@ which C1 #1069 restates).
 - Prefetch: a prefetch ask selects and persists like a real ask, and the real
   ask with the same `offer_id` re-collects the same rows with no second model
   call. The trigger that reads skill XP (A2) belongs to the game (B1).
+
+The bravest's rite rides the next offer (RFC 0017 A5, #1065; proposal
+D-RITECARD, not yet in ARCHITECTURE.md, which C1 #1069 owns). A player who
+bests floor five's bravest, talked down or killed, is no longer granted the
+rite on the spot. `teaching_service` builds the same `Teaching` with
+`offer_id` set to a bank marker (`rite_bank_service.bank_id_for`), so the job
+is generated at once, the same prompt, capture hash and `taught_by`, and
+`_work` holds it at `offered` like any offer candidate. All the rules live in
+`services/rite_bank_service.py`; `offer_service` only wires them in.
+
+- The marker is `bravest_rite:<uuid4 hex>`: `offer_id` is any client string on
+  the wire, so a guessable marker would let another actor's ask or pick name
+  the row. No SQL matches on the prefix; a client id that starts with it is an
+  ordinary offer id. A rite row is a taught job with no parents and an
+  `offer_id` (`is_rite`).
+- Only an actor that may ask for an offer banks (`social.offer_withheld_kind`
+  is `None`, the gate `ask_offer` enforces). The boss and the `player:` id with
+  an empty peer keep the grant on the spot; every persona's teaching does too.
+  `teaching_enqueued` gains `banked`.
+- Body scope: a rite belongs to the open body iff its row was created at or
+  after that body's `started_at`. A keep-nothing death opens a later body, so
+  an unpicked rite is dropped with its body (D-KEEP, D-BRAVEST: paid once per
+  body). The once-per-body claim (`_claim_bested`) is unchanged.
+- Build: a fresh offer adopts the actor's live rite (one `UPDATE` rewrites its
+  `offer_id`, in any retirable status, so a rite still generating is waited
+  on), unless another offer's collection is running over it. The rite takes one
+  of the three slots even at or over the held cap (R1): `plan_mix` runs over
+  the remaining room, the rite's motif is left out of the bank's new skills,
+  and no verb fallback runs beside it. At the cap with no upgrade the offer is
+  the rite alone; a pick can take a body to `held_cap + 1`, after which every
+  card is an upgrade until it is back under. `offer_requested` gains `rite`.
+- Re-ask top-up (R2): a re-ask of an offer persisted before the bestow (a
+  prefetch) that does not carry the rite takes the advisory lock a pick takes,
+  re-reads the offer and, if it is still open, adopts the rite. A deliverable
+  new-skill card of the rite's motif is replaced first; past three deliverable
+  cards the lowest-ranked one goes (`lowest_ranked`, recomputed from stored
+  data: new-skill cards by `(-score, motif_id)` from `crossing_json`, before
+  any upgrade, upgrades by rotation position). Replaced cards are declined as
+  superseded, so the offer stays open, and the running collection is restarted
+  over the new rows, so the game sees a second `offer` frame for the same id
+  (rendering it is B1's). A second re-ask adds nothing. A closed offer is never
+  topped up; the rite rides the next offer. `offer_rite_carried` (`via`
+  `build` or `top_up`, `replaced`) records both.
+- Consumed only when delivered and then picked or declined. A rite still
+  generating at the offer deadline is released, not retired or demoted: its
+  `offer_id` moves to a fresh marker (`offer_rite_released`; `offer_collected`
+  gains `rites_released`). A pick first holds back any rite the player has not
+  been shown (queued or running, or `offered` and still in the offer's
+  registered flight): it is released, uncommitted, and left out of every arm's
+  candidates, so a pick, decline, evolve or fuse never consumes it
+  (`offer_rite_held_back`); a refused pick rolls the release back. A rite
+  delivered but never answered is re-homed by the actor's next offer. The R7
+  supersede never retires it. A rejected or failed rite is lost, as a rejected
+  taught job always was.
+- Accepted residuals: a rite handed to `mark_offer_ready` counts as delivered
+  though the game may not have read the frame; a re-collect of an offer that
+  already carries a delivered rite releases it on a pick instead of consuming
+  it (generous); the flight is process-local, which the one-process-per-world
+  deployment allows; after a hold-back the answered offer's restarted
+  collection waits out its deadline and marks an empty frame.
+- Accepted side effects of a non-null `offer_id` on the bank job: it waits for
+  a model slot at `SlotPriority.OFFER`, its finish adds an offer latency
+  sample, it is retirable while waiting for a slot, and its logs show the
+  marker. `offer_id` is overloaded (an offer, or banked); a column or a status
+  would need a migration. The export and evaluation tooling see an unadopted
+  rite as a one-row offer, offline only.
+- Locks: `db/LOCK_ORDER.md` argues the four new callers. No migration, no wire
+  change. Rolling deploy: an older replica ignores bank rows (its `_work` still
+  holds one at `offered`), still grants on the spot when it bestows, and could
+  retire an undelivered adopted rite on a deadline or a pick, a transient,
+  mixed-version loss equal to today's.
 
 Skill XP (RFC 0017 A2, #1062; proposal D-SKILLXP, not yet in ARCHITECTURE.md).
 Skill XP fills from new patterns: a banked crossing earns
