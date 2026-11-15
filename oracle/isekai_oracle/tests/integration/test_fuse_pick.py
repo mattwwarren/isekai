@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from unittest.mock import create_autospec
 from uuid import UUID
@@ -57,6 +56,8 @@ from isekai_oracle.tests.integration.support.offers import (
 from isekai_oracle.tests.integration.support.skills import (
     GrantSkillFactory,
     MinedMotifRowFactory,
+    _evolved_at,
+    _held_ids,
     pair_counts,
     seed_fused_child,
     seed_runnable_pair,
@@ -98,19 +99,6 @@ async def _set_lineage(session: AsyncSession, skill_id: str, lineage: list[str])
     assert row is not None
     row.skill_json = {**row.skill_json, "lineage": lineage}
     await session.commit()
-
-
-async def _held_ids(session: AsyncSession, actor: str) -> list[str]:
-    result = await session.execute(
-        select(col(GrantedSkill.id)).where(col(GrantedSkill.actor) == actor).order_by(col(GrantedSkill.id))
-    )
-    return list(result.scalars().all())
-
-
-async def _evolved_at(session: AsyncSession, skill_id: str) -> datetime | None:
-    result = await session.execute(select(col(GrantedSkill.evolved_at)).where(col(GrantedSkill.id) == skill_id))
-    stamped: datetime | None = result.scalar_one()
-    return stamped
 
 
 @pytest.mark.usefixtures("no_model", "parked_invention_jobs")

@@ -671,15 +671,18 @@ async def _dispatch_offer(
         connection.observe_actor(message.payload.actor)
         # Acked before the candidates exist, and deliberately: inventing three
         # skills is three model calls, and this socket carries the whole fight.
-        # `request_offer` only enqueues and starts a watcher; the answer rides a
+        # `ask_offer` only enqueues and starts a watcher; the answer rides a
         # later frame through `send_offers`, the way a refresh does.
         await connection.send("ack", {"seq": connection.inbound_watermark})
-        await offer_service.request_offer(
+        await offer_service.ask_offer(
             session,
-            actor=message.payload.actor,
-            level=message.payload.level,
-            offer_id=message.payload.offer_id,
-            prefetch=message.payload.prefetch,
+            offer_service.OfferAsk(
+                actor=message.payload.actor,
+                level=message.payload.level,
+                offer_id=message.payload.offer_id,
+                prefetch=message.payload.prefetch,
+                reads_upgrades=connection.capabilities.reads_upgrades(),
+            ),
         )
     else:
         # The chosen skill is an ordinary `GrantedSkill` row, committed by the
@@ -703,6 +706,7 @@ async def _dispatch_offer(
                 reads_offer_entries=connection.declared_offer_entries(
                     message.payload.offer_id, message.payload.fuse_ids
                 ),
+                reads_upgrades=connection.capabilities.reads_upgrades(),
             ),
         )
         await connection.send_undispatched_grants(session)

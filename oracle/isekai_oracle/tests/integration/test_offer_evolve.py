@@ -40,15 +40,17 @@ from isekai_oracle.tests.helpers.invention import (
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
 from isekai_oracle.tests.integration.support.captures import pin_world_flavor, record_evolution_of
 from isekai_oracle.tests.integration.support.credit import _fire
-from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, track_motif
+from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
+from isekai_oracle.tests.integration.support.invention import patch_accepting_balance
 from isekai_oracle.tests.integration.support.offers import (
     _jobs,
+    _offer_rows,
     _refusals,
     _request,
     _resolve,
     _seed_candidate,
 )
-from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, _evolved_at
 
 PARRY_THEN_STRIKE = "parry_then_strike"
 SNEAK_OBSERVE = "sneak_observe"
@@ -66,20 +68,6 @@ def accept_every_skill(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _pick(actor: str, evolve_id: str, *, hosted: frozenset[str] | None = None) -> offer_service.EntryPick:
     return offer_service.EntryPick(hosted_actors=frozenset({actor}) if hosted is None else hosted, evolve_id=evolve_id)
-
-
-async def _offer_rows(session: AsyncSession, offer_id: str) -> list[InventionJob]:
-    session.expire_all()
-    result = await session.execute(
-        select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
-    )
-    return list(result.scalars().all())
-
-
-async def _evolved_at(session: AsyncSession, skill_id: str) -> datetime | None:
-    result = await session.execute(select(col(GrantedSkill.evolved_at)).where(col(GrantedSkill.id) == skill_id))
-    stamped: datetime | None = result.scalar_one()
-    return stamped
 
 
 class TestListing:
@@ -139,8 +127,8 @@ class TestListing:
     ) -> None:
         _serve(monkeypatch, StubClient(valid_response(id="skill:cand:a"), valid_response(id="skill:cand:b")))
         await grant_skill(actor, id="skill:held", proficiency=30.0, motif_id=SNEAK_OBSERVE)
-        await track_motif(session, actor, DODGE_THEN_STRIKE, 9.0)
-        await track_motif(session, actor, PARRY_THEN_STRIKE, 7.0)
+        await seed_bank_row(session, actor, DODGE_THEN_STRIKE, score=9.0)
+        await seed_bank_row(session, actor, PARRY_THEN_STRIKE, score=7.0)
 
         ready = await _request(session, actor, "offer:list:5")
 

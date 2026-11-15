@@ -70,6 +70,7 @@ from isekai_oracle.contract.link_capability import (
     CAPABILITY_GRANT_REPORT,
     CAPABILITY_MINED_MOTIF,
     CAPABILITY_OFFER_ENTRIES,
+    CAPABILITY_OFFER_UPGRADE,
     CAPABILITY_SHAPE_EFFECT,
     CAPABILITY_SKILL_PROFICIENCY,
     CAPABILITY_SKILL_XP,
@@ -77,7 +78,7 @@ from isekai_oracle.contract.link_capability import (
     Capability,
 )
 from isekai_oracle.contract.link_growth import SkillXp
-from isekai_oracle.contract.link_offer import offer_exhausted
+from isekai_oracle.contract.link_offer import OfferCandidate, offer_exhausted
 from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.services.link_service import DEGRADED_MOTIF_STRIPPED, OwedGrant
@@ -99,6 +100,9 @@ SKILL_XP_SURFACE = "skill_xp"
 """A refresh's ``skill_xp`` left off, for a game whose latest ``hello`` did not list ``skill_xp`` (RFC 0017 A2)."""
 OFFER_ENTRIES_SURFACE = "offer_entries"
 """An offer's ``evolve`` or ``fuse`` entry left off, for a game that did not list ``offer_entries``."""
+OFFER_UPGRADE_SURFACE = CAPABILITY_OFFER_UPGRADE
+"""An upgrade candidate dropped from an offer, for a game that did not list both ``offer_upgrade`` and
+``offer_entries`` (RFC 0017 A4)."""
 
 
 class FilteredOffer(NamedTuple):
@@ -198,8 +202,17 @@ class GameCapabilities:
         for one that did not; a fuse pair is logged under the composite
         ``"elder+younger"`` in the log's ``skill_id`` field. An offer left with
         only entries and no candidates is not exhausted.
+
+        An upgrade candidate (an ``OfferCandidate`` carrying ``upgrade``, RFC 0017 A4) passes only to a
+        game that reads upgrades (``reads_upgrades``) and is otherwise dropped and logged under
+        ``offer_upgrade`` with the first member the game lacks as ``needs``. This covers a stored offer
+        re-sent after a reconnect to a build that no longer lists ``offer_upgrade``.
         """
-        kept = [skill for skill in candidates if self._passes(OFFER_SURFACE, actor, skill)]
+        kept = [
+            skill
+            for skill in candidates
+            if self._passes(OFFER_SURFACE, actor, skill) and self._passes_upgrade(actor, skill)
+        ]
         if self._reads_offer_entries():
             evolve_kept, fuse_kept = list(evolve), list(fuse)
         else:
@@ -245,6 +258,31 @@ class GameCapabilities:
         grants settled by an ack, as before.
         """
         return self._declared is not None and CAPABILITY_GRANT_REPORT in self._declared
+
+    def reads_upgrades(self) -> bool:
+        """Whether this game may be sent upgrade candidates: it listed ``offer_upgrade`` and ``offer_entries``.
+
+        Both, because a pick of an upgrade is answered with a ``grant`` carrying ``retires``, which
+        ``offer_entries`` gates (RFC 0017 A4, contract/README "An offer candidate can be an upgrade").
+        """
+        return self._missing_upgrade_member() is None
+
+    def _missing_upgrade_member(self) -> Capability | None:
+        """The first upgrade member this game did not list, ``offer_upgrade`` checked first; ``None`` for neither."""
+        declared = self._declared or frozenset()
+        for member in (CAPABILITY_OFFER_UPGRADE, CAPABILITY_OFFER_ENTRIES):
+            if member not in declared:
+                return member
+        return None
+
+    def _passes_upgrade(self, actor: str, skill: Skill) -> bool:
+        if not isinstance(skill, OfferCandidate) or skill.upgrade is None:
+            return True
+        needs = self._missing_upgrade_member()
+        if needs is None:
+            return True
+        self._log_once(OFFER_UPGRADE_SURFACE, actor, skill.id, needs)
+        return False
 
     def _reads_offer_entries(self) -> bool:
         return self._declared is not None and CAPABILITY_OFFER_ENTRIES in self._declared

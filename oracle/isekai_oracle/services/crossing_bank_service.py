@@ -1,10 +1,13 @@
-"""Bank a motif crossing as a candidate instead of inventing from it (RFC 0017 A1).
+"""Bank a motif crossing as a candidate instead of inventing from it (RFC 0017 A1), and read the bank (A4).
 
 D-ONEDOOR and D-TESTFLOOR are RFC 0017 proposals, not yet in ARCHITECTURE.md.
 ``link_service.ingest_events`` decides which crossings bank (the actor
 allowlist, the held and dominant skips, and the test-floor filter) and calls
 this module last, after every other ingest step. This module only writes the
 rows and owns the two log events, so the logging contract lives in one place.
+
+``best_banked`` is the one reader the offer selects new-skill candidates from
+(RFC 0017 A4): one row per motif, the best score banked.
 
 A bank failure is not caught here: a failed insert or commit propagates, and no
 ``crossing_banked`` line is written for a row that did not land.
@@ -16,7 +19,9 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.models.crossing_bank import CrossingBank
@@ -97,3 +102,38 @@ def log_skipped_test_floor(entries: Sequence[FlooredCrossing]) -> None:
             "motif_ids": sorted({entry.crossing.motif_id for entry in entries}),
         },
     )
+
+
+@dataclass(frozen=True, slots=True)
+class BankedMotif:
+    """The best crossing ``actor`` has banked on one motif: what an offer invents a new skill from (RFC 0017 A4)."""
+
+    motif_id: str
+    score: float
+    difficulty_tier: int
+    event_ids: tuple[str, ...]
+
+
+async def best_banked(session: AsyncSession, actor: str) -> list[BankedMotif]:
+    """One row per motif ``actor`` has banked: the highest score, the latest on a tie.
+
+    Postgres ``DISTINCT ON (motif_id)``, served by ``ix_crossing_bank_actor_motif``. No
+    ``LIMIT``: the caller excludes held and dominant motifs after the read, and a limit
+    here would starve the menu. Unscoped by body and never consumed, at parity with the
+    motif tracker the offer read before (no consumed marker exists yet).
+    """
+    result = await session.execute(
+        select(
+            col(CrossingBank.motif_id),
+            col(CrossingBank.score),
+            col(CrossingBank.difficulty_tier),
+            col(CrossingBank.event_ids),
+        )
+        .where(col(CrossingBank.actor) == actor)
+        .distinct(col(CrossingBank.motif_id))
+        .order_by(col(CrossingBank.motif_id), col(CrossingBank.score).desc(), col(CrossingBank.created_at).desc())
+    )
+    return [
+        BankedMotif(motif_id=motif_id, score=score, difficulty_tier=tier, event_ids=tuple(event_ids or ()))
+        for motif_id, score, tier, event_ids in result.all()
+    ]

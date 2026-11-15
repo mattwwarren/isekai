@@ -42,6 +42,7 @@ from isekai_oracle.invention.evaluation_stats import (
     rate_block,
     share_block,
 )
+from isekai_oracle.invention.service import SUPERSEDED_ERROR
 from isekai_oracle.models.invention_job import JobStatus
 
 SCHEMA_VERSION = 1
@@ -230,7 +231,7 @@ def _drawback_share(candidates: Sequence[Row]) -> dict[str, Any]:
 
 
 def _final_offer_rows(rows: Sequence[Row]) -> list[Row]:
-    return [row for row in rows if row.get("offer_key") and _final(row)]
+    return [row for row in rows if row.get("offer_key") and _final(row) and row.get("job_error") != SUPERSEDED_ERROR]
 
 
 def offer_candidates(rows: Sequence[Row]) -> dict[str, Any]:

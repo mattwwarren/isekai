@@ -38,6 +38,7 @@ from isekai_oracle.tests.integration.support.link_frames import (
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
 from isekai_oracle.tests.integration.support.skills import (
     GrantSkillFactory,
+    SeededJob,
     seed_fused_child,
     seed_runnable_pair,
 )
@@ -267,7 +268,7 @@ class TestFuseGrantStaysWithheld:
         grant_skill: GrantSkillFactory,
     ) -> None:
         """Withheld, never stripped: the grant names its parents, which only a declared game may see."""
-        child = await seed_fused_child(session, actor, grant_skill, child_id=FUSED)
+        child = await seed_fused_child(session, actor, grant_skill, job=SeededJob(child_id=FUSED))
 
         async with open_link() as socket:
             assert await socket.accepted()

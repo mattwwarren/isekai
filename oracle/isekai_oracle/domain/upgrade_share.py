@@ -8,12 +8,13 @@ a product ruling. It is never rounded to an integer, so
 ``domain.rounding.round_half_away_from_zero`` is not used.
 
 "At least one upgrade when one is available" is a consumer rule, not part of this
-curve. The golden vectors in ``contract/fixtures/upgrade_share/`` carry a
+curve; its home is ``domain.offer_mix.plan_mix``. The golden vectors in ``contract/fixtures/upgrade_share/`` carry a
 tolerance and a decimals count, as ``gap_curve`` does.
 
 This is a deliberate twin of ``game/run/upgrade_share.gd`` (D-SPLIT). Both sides
 assert the vectors, and a retune edits the vectors and both twins in one change.
-Nothing consumes this function yet: RFC 0017 wires it in later (A2, B1, A4).
+``services.offer_service`` consumes it through ``domain.offer_mix`` (RFC 0017 A4);
+A2 and B1 are still to come.
 The word "slot" stays D-KEEP's.
 
 Pure, no I/O. Imported directly from this module, not re-exported.

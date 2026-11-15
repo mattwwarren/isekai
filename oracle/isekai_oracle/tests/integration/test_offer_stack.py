@@ -315,7 +315,7 @@ class TestItNeverRefuses:
         job = await _only_job(session, actor)
         assert (job.status, job.stack_code) == (JobStatus.OFFERED, check.DOMINANT)
         assert (job.balance_code, job.balance_delta) == (check.ACCEPTED, SEEDED_DELTA)
-        assert await dominance.suppressed_motifs(session, [DODGE_THEN_STRIKE]) == set()
+        assert await dominance.suppressed_keys(session, {(DODGE_THEN_STRIKE, 1)}) == set()
 
 
 class TestOnlyOfferCandidatesArePriced:

@@ -41,7 +41,8 @@ from isekai_oracle.tests.helpers.invention import (
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_number, logged_text
 from isekai_oracle.tests.helpers.mining import shipped_motif_ids
-from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, shed_rows, track_motif
+from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
+from isekai_oracle.tests.integration.support.invention import patch_accepting_balance, shed_rows
 
 QUEUED_JOBS = 5
 DEFERRED = invention_service.INVENTION_JOB_DEFERRED_EVENT
@@ -120,7 +121,7 @@ class TestOfferSlotReserve:
                 assert sorted(client.calls for client in clients) == [0, 0, 0, 0, 1]
                 assert len(arrivals) == 1
 
-                await track_motif(session, player_b, motifs[0], 9.0)
+                await seed_bank_row(session, player_b, motifs[0], score=9.0)
                 await offer_service.request_offer(
                     session, actor=player_b, level=4, offer_id="offer:first", prefetch=False
                 )
@@ -175,8 +176,8 @@ class TestOfferSlotReserve:
             clients = list((await _queue_player_jobs(session, player_a, motifs[:QUEUED_JOBS], arrivals)).values())
             holder = await _one_holder(clients, semaphore)
 
-            await track_motif(session, player_b, motifs[0], 9.0)
-            await track_motif(session, player_b, motifs[1], 8.0)
+            await seed_bank_row(session, player_b, motifs[0], score=9.0)
+            await seed_bank_row(session, player_b, motifs[1], score=8.0)
             with capture_logs(invention_service.LOGGER, logging.INFO) as records:
                 await offer_service.request_offer(
                     session, actor=player_b, level=4, offer_id="offer:two", prefetch=False
@@ -213,8 +214,8 @@ class TestOfferSlotReserve:
         try:
             clients = list((await _queue_player_jobs(session, player_a, motifs[:QUEUED_JOBS], arrivals)).values())
             await _one_holder(clients, semaphore)
-            await track_motif(session, player_b, motifs[0], 9.0)
-            await track_motif(session, player_b, motifs[1], 8.0)
+            await seed_bank_row(session, player_b, motifs[0], score=9.0)
+            await seed_bank_row(session, player_b, motifs[1], score=8.0)
             await offer_service.request_offer(
                 session, actor=player_b, level=4, offer_id="offer:retire", prefetch=False
             )

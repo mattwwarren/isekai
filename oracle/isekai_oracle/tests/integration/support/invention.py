@@ -22,7 +22,6 @@ from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.invention.offer_progress import GenerationProgress
 from isekai_oracle.models.activity_log import ActivityLog
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
-from isekai_oracle.models.motif_tracker_state import MotifTrackerState
 from isekai_oracle.motifs.engine import MotifEngine
 from isekai_oracle.motifs.loader import load_shipped_motifs
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -103,14 +102,6 @@ def parked_invention_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(invention_service, "_schedule", _park)
 
 
-async def track_motif(
-    session: AsyncSession, actor: str, motif_id: str, score: float, *, crossed: bool = False
-) -> None:
-    """Seed one committed tracker row: ``actor`` has ``score`` on ``motif_id``, crossed or not."""
-    session.add(MotifTrackerState(actor=actor, motif_id=motif_id, score=score, last_hit_t=1, crossed=crossed))
-    await session.commit()
-
-
 def npc(name: str | None = None) -> str:
     """A non-player actor id, ``npc:<name>``, or ``npc:<8 hex chars>`` when no name is given (#860)."""
     return f"npc:{name if name is not None else uuid4().hex[:8]}"
@@ -135,6 +126,16 @@ async def shed_rows(session_maker: async_sessionmaker[AsyncSession]) -> list[Act
             .order_by(col(ActivityLog.created_at))
         )
         return list(result.scalars().all())
+
+
+async def audit_rows(session: AsyncSession, resource_type: str) -> list[ActivityLog]:
+    """Return audit rows of ``resource_type``, oldest first."""
+    result = await session.execute(
+        select(ActivityLog)
+        .where(col(ActivityLog.resource_type) == resource_type)
+        .order_by(col(ActivityLog.created_at))
+    )
+    return list(result.scalars().all())
 
 
 def persona_response(text: str) -> str:

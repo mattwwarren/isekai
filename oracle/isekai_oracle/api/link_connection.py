@@ -178,9 +178,10 @@ class LinkConnection:
         # it is never recorded as pending and the next send re-evaluates it.
         for grant in self.capabilities.filter_grants(hosted):
             actor, skill = grant.actor, grant.skill
-            # A fusion's grant is withheld, never stripped, from a game that did not declare
-            # ``offer_entries`` (RFC 0015 A5): the oracle has already deleted the parents, and a game
-            # sent the child without ``retires`` would hold all three. It is not recorded as
+            # A grant that retired parents (a fusion, RFC 0015 A5; an upgrade pick or the passive
+            # evolution, RFC 0017 A4) is withheld, never stripped, from a game that did not declare
+            # ``offer_entries``: the oracle has already deleted the parents, and a game sent the
+            # child without ``retires`` would hold them all. It is not recorded as
             # dispatched, so it stays owed until a build that declares the capability connects. The
             # capability filter logs the withhold itself (``link_capability_withheld``).
             if grant.retires and not self._declares_offer_entries(actor, grant.retires):
@@ -228,14 +229,17 @@ class LinkConnection:
             if not skill.lineage:
                 stream_service.broadcast(actor, "grant", {"actor": actor, "skill": document})
 
-    def _declares_offer_entries(self, actor: str, pair: Sequence[str]) -> bool:
+    def _declares_offer_entries(self, actor: str, retires: Sequence[str]) -> bool:
         """Whether this socket's game declared ``offer_entries``, asked through the capability filter.
 
-        The existing public ``filter_candidates`` with the real pair, so no capability code is
-        edited (RFC 0015 A5). Its one side effect is the once-per-socket ``link_capability_withheld``
-        log under ``"elder+younger"`` when the answer is no.
+        The existing public ``filter_candidates`` with the real ids, so no capability code is
+        edited (RFC 0015 A5). Two ids ask as a fuse pair, one id (an upgrade evolve or the passive
+        evolution, RFC 0017 A4) as an evolve entry. Its one side effect is the once-per-socket
+        ``link_capability_withheld`` log (under ``"elder+younger"`` for a pair) when the answer is no.
         """
-        return bool(self.capabilities.filter_candidates(actor, (), fuse=[(pair[0], pair[1])]).fuse)
+        if len(retires) == 1:
+            return bool(self.capabilities.filter_candidates(actor, (), evolve=[retires[0]]).evolve)
+        return bool(self.capabilities.filter_candidates(actor, (), fuse=[(retires[0], retires[1])]).fuse)
 
     def declared_offer_entries(self, offer_id: str, fuse_ids: Sequence[str] | None) -> bool:
         """Whether a pick may proceed on this socket's declared ``offer_entries``: the pick-time form.
@@ -465,9 +469,12 @@ class LinkConnection:
         never sent as ``[]`` or null.
         """
         for ready in link_service.take_ready_offers(self.actors):
-            offer = self.capabilities.filter_candidates(
-                ready.actor, ready.candidates, evolve=ready.evolve, fuse=ready.fuse
-            )
+            # Collection can finish before the socket that carries the offer is known.
+            # Apply the reader decision at delivery, so a stored legacy offer can be
+            # carried by an upgrade-capable socket (and the reverse) safely.
+            entries = () if self.capabilities.reads_upgrades() else ready.evolve
+            fuses = () if self.capabilities.reads_upgrades() else ready.fuse
+            offer = self.capabilities.filter_candidates(ready.actor, ready.candidates, evolve=entries, fuse=fuses)
             payload: dict[str, object] = {
                 "offer_id": ready.offer_id,
                 "candidates": [skill.model_dump(mode="json", by_alias=True) for skill in offer.candidates],

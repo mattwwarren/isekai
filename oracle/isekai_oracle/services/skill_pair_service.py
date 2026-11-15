@@ -40,6 +40,7 @@ from isekai_oracle.contract.event import Event
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db.locking import lock_or_create_rows
 from isekai_oracle.domain import skill_pairs, social
+from isekai_oracle.domain.offer_evidence import is_offer_evidence
 from isekai_oracle.domain.skill_pairs import HeldSkill
 from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.models.actor_event_window import ActorEventWindow
@@ -204,6 +205,55 @@ async def fusion_parents(session: AsyncSession, skill_ids: Sequence[str]) -> dic
         for skill_id, elder, younger in result.all()
         if elder is not None and younger is not None
     }
+
+
+async def retired_parents(session: AsyncSession, skill_ids: Sequence[str]) -> dict[str, tuple[str, ...]]:
+    """The parent ids each granted skill's grant retired, by the skill id: a grant frame's ``retires`` (RFC 0017 A4).
+
+    A superset of ``fusion_parents``, read off the granted job row, with three arms:
+
+    1. A fusion (``second_parent_skill_id`` set): ``(elder, younger)``, an upgrade fuse included.
+    2. An upgrade evolve (``offer_id`` and one parent): ``(parent,)``.
+    3. A passive evolution (no ``offer_id``, one parent, evidence that is not an offer,
+       ``domain.offer_evidence``): ``(parent,)`` only when the parent row is no longer held. A
+       child granted before the passive route retired its parent still has that parent in both
+       ledgers, and this is re-derived on every hello, so without the guard the game would be
+       told to drop a skill the oracle still holds.
+
+    A legacy bare ``evolve_id`` pick (offer evidence, no ``offer_id``) keeps its parent and is
+    always absent, as is a skill no evolution or fusion granted. Column selects only.
+    """
+    if not skill_ids:
+        return {}
+    result = await session.execute(
+        select(
+            col(InventionJob.skill_id),
+            col(InventionJob.parent_skill_id),
+            col(InventionJob.second_parent_skill_id),
+            col(InventionJob.offer_id),
+            col(InventionJob.crossing_json),
+        ).where(
+            col(InventionJob.skill_id).in_(list(skill_ids)),
+            col(InventionJob.parent_skill_id).is_not(None),
+            col(InventionJob.status) == JobStatus.GRANTED,
+        )
+    )
+    retires: dict[str, tuple[str, ...]] = {}
+    passive: dict[str, str] = {}
+    for skill_id, parent, second, offer_id, crossing in result.all():
+        if second is not None:
+            retires[str(skill_id)] = (str(parent), str(second))
+        elif offer_id is not None:
+            retires[str(skill_id)] = (str(parent),)
+        elif not is_offer_evidence((crossing or {}).get("event_ids") or ()):
+            passive[str(skill_id)] = str(parent)
+    if passive:
+        held = await session.execute(
+            select(col(GrantedSkill.id)).where(col(GrantedSkill.id).in_(sorted(set(passive.values()))))
+        )
+        still_held = set(held.scalars().all())
+        retires.update({skill_id: (parent,) for skill_id, parent in passive.items() if parent not in still_held})
+    return retires
 
 
 async def fusable_pairs(session: AsyncSession, actor: str, *, limit: int | None = None) -> list[tuple[str, str]]:

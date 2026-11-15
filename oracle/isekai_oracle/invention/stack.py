@@ -11,7 +11,7 @@ goes on four nullable ``invention_job`` columns (``stack_code``, ``stack_delta``
 
 It records and never gates. Nothing here refuses, retires or demotes a
 candidate, calls ``balance_rejected``, writes ``balance_code``, or reads a
-setting; ``dominance.suppressed_motifs`` reads ``balance_code`` alone, so it is
+setting; ``dominance.suppressed_keys`` reads ``balance_code`` alone, so it is
 unaffected. A crossing grant, a teaching, an evolution and a fusion never reach
 this module. A pricing that did not land leaves its columns NULL, and the log
 says why (``offer_stack_failed``, ``offer_stack_lost``), or says nothing for a

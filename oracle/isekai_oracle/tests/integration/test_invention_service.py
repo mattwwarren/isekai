@@ -748,6 +748,26 @@ class TestGrantsReachTheViewer:
         payload = recorded_broadcasts[0][2]
         assert payload["actor"] == "player:evolve-stream"
         assert payload["skill"]["lineage"] == [parent.id]
+        # RFC 0017 A4 (R1): the passive child replaced its parent, and says so to the viewer.
+        assert payload["retires"] == [parent.id]
+
+    @pytest.mark.asyncio
+    async def test_a_legacy_evolve_pick_says_it_retired_nothing(
+        self,
+        session: AsyncSession,
+        grant_skill: GrantSkillFactory,
+        recorded_broadcasts: list[tuple[str, str, dict[str, Any]]],
+    ) -> None:
+        """R4: a bare ``evolve_id`` pick keeps its parent, so the payload's ``retires`` is empty."""
+        parent = await grant_skill("player:evolve-pick-stream", proficiency=30.0)
+
+        await service.enqueue_picked_evolution(session, parent, offer_id="pick-stream")
+        await service.drain_jobs()
+
+        ((_actor, event, payload),) = recorded_broadcasts
+        assert event == "evolution"
+        assert payload["skill"]["lineage"] == [parent.id]
+        assert payload["retires"] == []
 
     @pytest.mark.asyncio
     async def test_a_first_generation_grant_is_not_broadcast_as_an_evolution(

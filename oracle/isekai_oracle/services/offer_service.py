@@ -32,17 +32,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.contract.common import Verb
-from isekai_oracle.contract.link_offer import MAX_OFFER_CANDIDATES, OfferStatusState, offer_exhausted
+from isekai_oracle.contract.link_offer import (
+    MAX_OFFER_CANDIDATES,
+    OfferStatusState,
+    offer_exhausted,
+)
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, SequenceMotif, SocialMotif
-from isekai_oracle.contract.skill import Skill
 from isekai_oracle.core.config import settings
 from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.db import session as db_session
 from isekai_oracle.domain import social
+from isekai_oracle.domain.held_cap import held_cap
+from isekai_oracle.domain.offer_evidence import offer_event_ids
+from isekai_oracle.domain.offer_mix import plan_mix
+from isekai_oracle.domain.upgrade_share import upgrade_share
 from isekai_oracle.invention import dominance, offer_progress, stack
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
-from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS
+from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, ModelClient
+from isekai_oracle.invention.service import SUPERSEDED_ERROR, FusionParentGoneError
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     TERMINAL_STATUSES,
@@ -56,12 +64,15 @@ from isekai_oracle.motifs.selection import select_candidates
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import (
     credit_service,
+    crossing_bank_service,
     invention_gate,
     link_service,
-    motif_tracker_service,
+    offer_upgrade_service,
+    run_service,
     skill_pair_service,
     skill_service,
 )
+from isekai_oracle.services.crossing_bank_service import BankedMotif
 
 LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +95,9 @@ class _Flight:
 
     actor: str
     job_ids: tuple[UUID, ...]
+    bare_entries: bool = True
+    """The mode of the collection this record describes: ``True`` for a legacy socket (the pre-A4
+    ``evolve`` and ``fuse`` entries are listed), ``False`` for an upgrade-capable one (RFC 0017 A4, R5)."""
 
 
 _FLIGHTS: dict[str, _Flight] = {}
@@ -111,13 +125,34 @@ class EntryPick:
     pick needs: the issued record is made before the capability filter, so a game that never saw the
     entry still has one, and a fusion for it would delete the parents with the grant withheld. It
     defaults to ``True`` so A4's evolve picks build unchanged; the one production constructor
-    (``api/link.py``) passes it explicitly.
+    (``api/link.py``) passes it explicitly. ``reads_upgrades`` (RFC 0017 A4) is whether this socket's
+    game reads upgrade candidates (``GameCapabilities.reads_upgrades``): a ``skill_id`` pick of an
+    upgrade candidate from a socket that does not is refused before any write, as is one for an
+    actor the socket does not host. Defaulted ``True`` like its sibling; ``api/link.py`` passes it.
     """
 
     hosted_actors: frozenset[str]
     evolve_id: str | None = None
     fuse_ids: tuple[str, ...] | None = None
     reads_offer_entries: bool = True
+    reads_upgrades: bool = True
+
+
+@dataclasses.dataclass(frozen=True)
+class OfferAsk:
+    """One ``offer_request`` as ``ask_offer`` serves it (RFC 0017 A4).
+
+    A bundle because ``request_offer`` already has five parameters, the lint cap, and the socket's
+    capability is a sixth. ``reads_upgrades`` is whether the asking socket's game reads upgrade
+    candidates: such a socket gets the A4 shape (the held-cap mix of upgrades and new skills, no bare
+    entries); any other gets the pre-A4 shape, new skills plus bare ``evolve``/``fuse`` entries.
+    """
+
+    actor: str
+    level: int
+    offer_id: str
+    prefetch: bool
+    reads_upgrades: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -167,7 +202,12 @@ def _refuses_non_player(actor: str, offer_id: str) -> bool:
 
 
 async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_id: str, prefetch: bool) -> None:
-    """Invent up to ``TOP_K_MOTIFS`` candidates for ``offer_id``, then collect them in the background.
+    """``ask_offer`` for a socket that does not read upgrade candidates: the pre-A4 offer shape."""
+    await ask_offer(session, OfferAsk(actor=actor, level=level, offer_id=offer_id, prefetch=prefetch))
+
+
+async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
+    """Invent up to ``TOP_K_MOTIFS`` candidates for ``ask.offer_id``, then collect them in the background.
 
     A player is the only actor served (#879). Any other actor is refused before
     the first read and answered exhausted (``_refuses_non_player``), so no
@@ -178,6 +218,10 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     the owner's offer (#883). The refused sender then gets no frame and falls
     back to canned upgrades after the game's listening window.
 
+    What is enqueued is ``_enqueue_offer_jobs``': new skills from the crossing bank
+    for a socket that does not read upgrades, the held-cap mix of upgrades and new
+    skills for one that does (RFC 0017 A4).
+
     Safe to repeat. A second request for an ``offer_id`` that already has rows
     re-collects those rows rather than inventing a second set, which is what
     makes a prefetch followed by the real ask cost one round of model calls
@@ -185,36 +229,125 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     resolved (``GRANTED``/``DECLINED``) is a true no-op -- the menu is closed,
     so there is nothing left to collect or deliver.
     """
-    if _refuses_non_player(actor, offer_id):
+    if _refuses_non_player(ask.actor, ask.offer_id):
         return
-    existing = await _candidate_jobs(session, offer_id)
-    if any(job.status in _RESOLVED_STATUSES for job in existing):
+    existing = await _candidate_jobs(session, ask.offer_id)
+    if _offer_closed(existing):
         return
-    job_ids: list[UUID] = [job.id for job in existing]
+    live = _live_jobs(existing)
+    job_ids: list[UUID] = [job.id for job in live]
+    mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
-        client = invention_service.default_model_client(request_options=SKILL_MODEL_OPTIONS)
-        # Defence in depth: the actor is a player here (#879), whose jobs are never
-        # shed (#860). Were one shed anyway (logged and audited by the producer),
-        # it is left out of the offer; if all are, the offer answers exhausted
-        # through the ordinary empty-collection path.
-        for crossing in await _candidate_crossings(session, actor, offer_id):
-            try:
-                job_ids.append(await invention_service.enqueue(session, crossing, client))
-            except JobShedError:
-                continue
+        job_ids, mix = await _enqueue_offer_jobs(session, ask)
+    elif (
+        # R7 (RFC 0017 A4): a legacy-mode build's rows cannot meet D-HELDCAP, so an upgrade-capable
+        # ask that finds a running legacy collection cancels it, retires its rows, and builds the
+        # mix fresh. The order is fixed: cancel, retire, build, then ``_start_collection`` (rule c).
+        ask.reads_upgrades
+        and live
+        and not any(offer_upgrade_service.job_parents(job) for job in live)
+        and _supersede_legacy_collection(ask.actor, ask.offer_id, existing)
+    ):
+        retired = await invention_service.decline_offer_candidates(session, job_ids, superseded=True)
+        LOGGER.info(
+            "offer_collection_superseded",
+            extra={
+                **get_logging_context(),
+                "actor": ask.actor,
+                "offer_id": ask.offer_id,
+                "retired": retired,
+                "bare_entries": True,
+            },
+        )
+        job_ids, mix = await _enqueue_offer_jobs(session, ask)
 
     LOGGER.info(
         "offer_requested",
         extra={
             **get_logging_context(),
-            "actor": actor,
-            "offer_id": offer_id,
-            "level": level,
-            "prefetch": prefetch,
+            "actor": ask.actor,
+            "offer_id": ask.offer_id,
+            "level": ask.level,
+            "prefetch": ask.prefetch,
             "candidates": len(job_ids),
+            **mix,
         },
     )
-    _start_collection(offer_id, actor, job_ids, level)
+    _start_collection(ask.offer_id, ask.actor, job_ids, ask.level, bare_entries=not ask.reads_upgrades)
+
+
+_MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share")
+"""The ``offer_requested`` fields the held-cap mix fills; ``None`` for a re-ask or a legacy socket's offer."""
+
+
+async def _enqueue_offer_jobs(session: AsyncSession, ask: OfferAsk) -> tuple[list[UUID], dict[str, object]]:
+    """Enqueue a fresh offer's candidate jobs: their ids, and the mix fields ``offer_requested`` logs.
+
+    A socket that does not read upgrades gets the pre-A4 shape: new skills from the bank
+    (``_select_candidates``, its verb fallback included), no held-cap logic and no upgrade job.
+    One that does gets ``_enqueue_upgrade_offer``.
+    """
+    client = invention_service.default_model_client(request_options=SKILL_MODEL_OPTIONS)
+    if not ask.reads_upgrades:
+        picked = await _select_candidates(session, ask.actor)
+        new_ids = await _enqueue_new_skills(session, ask, picked, client)
+        return new_ids, {**dict.fromkeys(_MIX_FIELDS), "new": len(new_ids)}
+    return await _enqueue_upgrade_offer(session, ask, client)
+
+
+async def _enqueue_upgrade_offer(
+    session: AsyncSession, ask: OfferAsk, client: ModelClient
+) -> tuple[list[UUID], dict[str, object]]:
+    """The A4 offer (proposals D-HELDCAP and D-OFFERGEN, not yet in ARCHITECTURE.md).
+
+    ``held`` (every row the actor holds) against the held cap of the open run's deepest floor
+    gives the share of upgrade cards (``domain.offer_mix.plan_mix``). Upgrades are enqueued in
+    rotation order, a refused one skipped; new skills from the bank fill the rest; the verb
+    fallback runs only when the offer would otherwise be empty and the body is below its cap. At or
+    over the cap no new skill is offered, and with no upgrade either the offer answers exhausted at
+    once, with no model call.
+    """
+    actor, offer_id = ask.actor, ask.offer_id
+    held = await skill_service.held_skill_count(session, actor)
+    cap = held_cap(await run_service.deepest_floor_for_actor(session, settings.world_id, actor))
+    options = offer_upgrade_service.rank(
+        await offer_upgrade_service.list_upgrades(session, actor),
+        await offer_upgrade_service.passed_on(session, actor, offer_id),
+    )
+    banked = await _select_candidates(session, actor, fallback=False)
+    mix = plan_mix(held, cap, limit=TOP_K_MOTIFS, upgrades_available=len(options), news_available=len(banked))
+    upgrade_ids = await offer_upgrade_service.enqueue_upgrades(
+        session, offer_upgrade_service.UpgradeSlots(actor, offer_id, options, mix.upgrades), client
+    )
+    news = [] if held >= cap else banked[: TOP_K_MOTIFS - len(upgrade_ids)]
+    if not upgrade_ids and not news and held < cap:
+        news = await _fallback_candidates(session, actor)
+    new_ids = await _enqueue_new_skills(session, ask, news, client)
+    return [*upgrade_ids, *new_ids], {
+        "upgrades": len(upgrade_ids),
+        "new": len(new_ids),
+        "held": held,
+        "held_cap": cap,
+        "upgrade_share": upgrade_share(held, cap),
+    }
+
+
+async def _enqueue_new_skills(
+    session: AsyncSession, ask: OfferAsk, picked: Sequence[BankedMotif], client: ModelClient
+) -> list[UUID]:
+    """Enqueue one new-skill candidate per picked motif, returning the job ids that were admitted.
+
+    Defence in depth: the actor is a player here (#879), whose jobs are never shed (#860). Were one
+    shed anyway (logged and audited by the producer), it is left out of the offer; if all are, the
+    offer answers exhausted through the ordinary empty-collection path.
+    """
+    job_ids: list[UUID] = []
+    for crossing in _candidate_crossings(ask.actor, ask.offer_id, picked):
+        try:
+            job_ids.append(await invention_service.enqueue(session, crossing, client))
+        except JobShedError:
+            continue
+    return job_ids
 
 
 async def resolve_offer_choice(
@@ -257,7 +390,7 @@ async def resolve_offer_choice(
         actor = candidates[0].actor if candidates else None
         pick_fields = _pick_fields(entry)
 
-        if any(job.status in _RESOLVED_STATUSES for job in candidates):
+        if _offer_closed(candidates):
             LOGGER.info(
                 "offer_choice_already_resolved",
                 extra={
@@ -276,7 +409,8 @@ async def resolve_offer_choice(
 
         offered = [job for job in candidates if job.status is JobStatus.OFFERED]
         chosen = None if declined else next((job for job in offered if job.skill_id == skill_id), None)
-        if not declined and chosen is None:
+        refusal = "unknown" if not declined and chosen is None else _vet_upgrade_pick(chosen, entry)
+        if refusal is not None:
             LOGGER.info(
                 "offer_choice_unknown_skill",
                 extra={
@@ -285,30 +419,15 @@ async def resolve_offer_choice(
                     "skill_id": skill_id,
                     "actor": actor,
                     **pick_fields,
+                    **({} if refusal == "unknown" else {"reason": refusal}),
                 },
             )
             return
+
+        granted_skill_id, stale = await _grant_chosen(session, offer_id, candidates, chosen)
+        if stale:
+            return
         link_service.discard_issued_entries(offer_id)
-
-        granted_skill_id: str | None = None
-        grant_lost = False
-        if chosen is not None:
-            if await invention_service.grant_offer_candidate(session, chosen):
-                granted_skill_id = chosen.skill_id
-            else:
-                grant_lost = True
-                LOGGER.warning(
-                    "offer_grant_lost",
-                    extra={**get_logging_context(), "offer_id": offer_id, "skill_id": chosen.skill_id, "actor": actor},
-                )
-
-        losers = [
-            job.id
-            for job in candidates
-            if job.status in RETIRABLE_STATUSES and (chosen is None or job.id != chosen.id or grant_lost)
-        ]
-        if losers:
-            await invention_service.decline_offer_candidates(session, losers)
 
         LOGGER.info(
             "offer_resolved",
@@ -325,6 +444,62 @@ async def resolve_offer_choice(
     finally:
         if session.in_transaction():
             await session.rollback()
+
+
+def _vet_upgrade_pick(chosen: InventionJob | None, entry: EntryPick | None) -> str | None:
+    """Why a ``skill_id`` pick of an upgrade candidate may not proceed on this socket, or ``None`` (RFC 0017 A4).
+
+    Reads only, so a refusal consumes nothing and a legitimate pick afterwards still works. Only an
+    upgrade candidate (a row naming parents) is vetted, and only when the link passed ``entry``:
+    ``not_declared`` when the socket's game does not read upgrades (a game that never saw the
+    upgrade must not have parents retired for it), ``not_hosted`` when it does not host the actor.
+    """
+    if chosen is None or entry is None or not offer_upgrade_service.job_parents(chosen):
+        return None
+    if not entry.reads_upgrades:
+        return "not_declared"
+    if chosen.actor not in entry.hosted_actors:
+        return "not_hosted"
+    return None
+
+
+async def _grant_chosen(
+    session: AsyncSession, offer_id: str, candidates: Sequence[InventionJob], chosen: InventionJob | None
+) -> tuple[str | None, bool]:
+    """Grant the chosen candidate and decline the rest: ``(granted skill id, stale)``.
+
+    Every field read off a row is captured before the grant: a grant that finds a parent gone
+    rolls the session back, which expires every ORM instance, and a read of one afterwards is a
+    ``MissingGreenlet`` on an async session. Three outcomes:
+
+    - Granted: the other retirable candidates are declined.
+    - Claim lost (someone else resolved): every retirable candidate, the chosen one included, is
+      declined as before, logged ``offer_grant_lost`` with ``reason`` ``claim_lost``.
+    - Stale (``FusionParentGoneError``, an upgrade whose parent went since it was listed): only the
+      chosen row is failed (``fail_stale_offer_candidate``) and the siblings stay ``offered``, so the
+      offer is not closed and a sibling pick still grants; logged ``offer_grant_lost`` with
+      ``reason`` ``parent_gone``. ``stale`` is True and nothing else is written.
+    """
+    retirable = [job.id for job in candidates if job.status in RETIRABLE_STATUSES]
+    if chosen is None:
+        if retirable:
+            await invention_service.decline_offer_candidates(session, retirable)
+        return None, False
+    chosen_id, chosen_skill_id, actor = chosen.id, chosen.skill_id, chosen.actor
+    losers = [job_id for job_id in retirable if job_id != chosen_id]
+    fields = {**get_logging_context(), "offer_id": offer_id, "skill_id": chosen_skill_id, "actor": actor}
+    try:
+        granted = await invention_service.grant_offer_candidate(session, chosen)
+    except FusionParentGoneError as gone:
+        await invention_service.fail_stale_offer_candidate(session, chosen_id, gone.missing)
+        LOGGER.warning("offer_grant_lost", extra={**fields, "reason": "parent_gone", "missing": list(gone.missing)})
+        return None, True
+    if not granted:
+        LOGGER.warning("offer_grant_lost", extra={**fields, "reason": "claim_lost"})
+        losers = retirable
+    if losers:
+        await invention_service.decline_offer_candidates(session, losers)
+    return (chosen_skill_id if granted else None), False
 
 
 def _pick_fields(entry: EntryPick | None) -> dict[str, object]:
@@ -386,7 +561,8 @@ async def _resolve_evolve_pick(
     (synchronous, so a concurrent resolver that wins it makes the other see ``not_issued``), then
     the writes. A refusal at either check leaves the record and the candidates untouched, so a
     legitimate pick on the same offer still works. The child is granted when its job lands; the
-    parent is kept and stamped ``evolved_at``, as on the passive route.
+    parent is kept and stamped ``evolved_at``, as the pre-A4 passive route did; this legacy path
+    keeps its parent until B1 and the removal ticket (RFC 0017 A4, R4).
     """
     row, reason = await _vet_evolve_pick(session, evolve_id, hosted_actors)
     if row is not None and reason is None:
@@ -553,19 +729,67 @@ async def _lock_offer(session: AsyncSession, offer_id: str) -> None:
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(offer_id))))
 
 
-def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int) -> None:
+def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int, *, bare_entries: bool) -> None:
     """Watch this offer's candidates, unless a collection for it is already running.
 
     The guard is what keeps a prefetch and the real request from racing two
-    deliveries of the same offer into the link.
+    deliveries of the same offer into the link. ``bare_entries`` is whether the
+    answer lists the pre-A4 ``evolve`` and ``fuse`` entries (``_collect``).
     """
     running = _COLLECTING.get(offer_id)
     if running is not None and not running.done():
-        return
-    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), level))
+        # Rule (c), RFC 0017 A4 (R5): an upgrade-capable ask replaces a running legacy-mode collection.
+        # Anything else (same mode, or a legacy ask into an upgrade collection, or no flight record) is absorbed.
+        flight = _FLIGHTS.get(offer_id)
+        if flight is None or flight.actor != actor or not flight.bare_entries or bare_entries:
+            return
+        running.cancel()
+    task = asyncio.create_task(_collect(offer_id, actor, list(job_ids), level, bare_entries=bare_entries))
     _COLLECTING[offer_id] = task
-    _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids))
+    _FLIGHTS[offer_id] = _Flight(actor=actor, job_ids=tuple(job_ids), bare_entries=bare_entries)
     task.add_done_callback(partial(_collection_done, offer_id))
+
+
+def _supersede_legacy_collection(actor: str, offer_id: str, existing: Sequence[InventionJob]) -> bool:
+    """Cancel the running legacy-mode collection for ``offer_id``, if there is one (R7, RFC 0017 A4).
+
+    The registry check and the cancel share no await, so they cannot interleave with a
+    replacement. The flight and every existing row must belong to the asking actor; otherwise
+    this is the defended cross-actor reuse case and the request is absorbed. Only the cancel is
+    requested here: the registry entries are replaced by ``_start_collection`` (rule c), and a
+    cancelled ``_collect`` never reaches its own cleanup.
+    Returns whether a collection was cancelled.
+    """
+    running = _COLLECTING.get(offer_id)
+    flight = _FLIGHTS.get(offer_id)
+    if (
+        running is None
+        or running.done()
+        or flight is None
+        or flight.actor != actor
+        or any(job.actor != actor for job in existing)
+        or not flight.bare_entries
+    ):
+        return False
+    running.cancel()
+    return True
+
+
+def _superseded(job: InventionJob) -> bool:
+    """Whether a candidate was retired by an R7 supersede rather than by a choice or a deadline."""
+    return job.status is JobStatus.DECLINED and job.error == SUPERSEDED_ERROR
+
+
+def _live_jobs(rows: Sequence[InventionJob]) -> list[InventionJob]:
+    """The rows an offer's collection watches: every row except the superseded ones."""
+    return [job for job in rows if not _superseded(job)]
+
+
+def _offer_closed(rows: Sequence[InventionJob]) -> bool:
+    """Whether a choice is already made for this offer: a grant, or a decline that was not a supersede."""
+    return any(
+        job.status is JobStatus.GRANTED or (job.status is JobStatus.DECLINED and not _superseded(job)) for job in rows
+    )
 
 
 def _collection_done(offer_id: str, task: asyncio.Task[None]) -> None:
@@ -610,7 +834,7 @@ async def offer_statuses(actors: Iterable[str]) -> list[OfferStatusReport]:
     return reports
 
 
-async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int) -> None:
+async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: int, *, bare_entries: bool) -> None:
     """Wait for the candidates to settle, then hand the link whatever validated.
 
     The wait is bounded by the offer deadline (``settings.oracle_offer_deadline_s``,
@@ -675,6 +899,15 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
     and the ``offer_collected`` event's counts. A second read could disagree
     with the first. ``candidates`` is the delivered skills; ``candidate_jobs``
     in the log is the row count, a different quantity.
+
+    RFC 0017 A4: each delivered row becomes an ``OfferCandidate``
+    (``offer_upgrade_service.candidate_from_job``), carrying ``upgrade`` when the
+    row names parents. An upgrade whose parents no longer qualify is dropped and
+    logged ``offer_upgrade_withdrawn`` (``still_deliverable``), so a short or
+    exhausted offer leaves a trace; the row stays ``offered``. ``bare_entries``
+    lists the pre-A4 ``evolve`` and ``fuse`` entries, for a socket that does not
+    read upgrades; an upgrade-capable offer carries none. ``offer_collected``
+    counts the delivered upgrades in ``upgrades``.
     """
     started = time.monotonic()
     # D-WALL: the cap bounds a wait on downstream model calls, so it is measured on the wall clock.
@@ -692,12 +925,18 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
 
     async with db_session.async_session_maker() as session:
         rows = await _candidate_jobs(session, offer_id)
-    offered = [job for job in rows if job.status is JobStatus.OFFERED]
-    candidates = [Skill.model_validate((job.response_json or {})["skill"]) for job in offered]
+        offered = await offer_upgrade_service.still_deliverable(
+            session, [job for job in rows if job.status is JobStatus.OFFERED]
+        )
+    candidates = [offer_upgrade_service.candidate_from_job(job) for job in offered]
     unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
     deadline_hit = deadline_hit and bool(unfinished_ids)
-    evolve = await _evolve_entries(offer_id, actor)
-    fuse = await _fuse_entries(offer_id, actor)
+    # An upgrade-capable collection never runs the legacy bare-entry queries (not "call and discard", R5).
+    if bare_entries:
+        all_evolve, all_fuse = await _bare_entries(offer_id, actor)
+    else:
+        all_evolve, all_fuse = [], []
+    evolve, fuse = all_evolve, all_fuse
     retired = (
         await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates or evolve or fuse))
         if deadline_hit
@@ -717,6 +956,7 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
             "unfinished": len(unfinished_ids),
             "retired": retired,
             "deadline_hit": deadline_hit,
+            "upgrades": sum(1 for candidate in candidates if candidate.upgrade is not None),
             "evolve": len(evolve),
             "fuse": len(fuse),
             "exhausted": exhausted,
@@ -740,9 +980,9 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
         candidates,
         actor=actor,
         exhausted=exhausted,
-        entries=link_service.OfferEntries(evolve=tuple(evolve), fuse=tuple(fuse)),
+        entries=link_service.OfferEntries(evolve=tuple(all_evolve), fuse=tuple(all_fuse)),
     )
-    await _price_stacks(actor, level, rows)
+    await _price_stacks(actor, level, offered)
 
 
 async def _price_stacks(actor: str, level: int, rows: Sequence[InventionJob]) -> None:
@@ -757,6 +997,15 @@ async def _price_stacks(actor: str, level: int, rows: Sequence[InventionJob]) ->
         return
     sibling_skill_ids = frozenset(job.skill_id for job in rows if job.skill_id)
     await stack.price_offer_stacks(actor, level, targets, sibling_skill_ids)
+
+
+async def _bare_entries(offer_id: str, actor: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """The pre-A4 ``evolve`` and ``fuse`` entries, for a socket that does not read upgrade candidates.
+
+    Deprecated, not removed (contract/README): a build that lists ``offer_entries`` but not
+    ``offer_upgrade`` still evolves and fuses through them until B1 and the removal ticket.
+    """
+    return await _evolve_entries(offer_id, actor), await _fuse_entries(offer_id, actor)
 
 
 async def _evolve_entries(offer_id: str, actor: str) -> list[str]:
@@ -841,74 +1090,90 @@ async def _candidate_rows(session: AsyncSession, job_ids: Sequence[UUID]) -> lis
     return [(job_id, status) for job_id, status in result.all()]
 
 
-async def _candidate_crossings(session: AsyncSession, actor: str, offer_id: str) -> list[MotifCrossing]:
-    """One synthetic crossing per candidate motif, tagged with the offer that asked.
+def _candidate_crossings(actor: str, offer_id: str, picked: Sequence[BankedMotif]) -> list[MotifCrossing]:
+    """One synthetic crossing per picked motif, tagged with the offer that asked.
 
-    ``difficulty_tier`` is the lowest legal one for every candidate: the actor
-    has not just done something hard, they have levelled up, and there is no
-    triggering event to read a telegraph tier off. ``event_ids`` names the
-    offer for the same reason -- the provenance has to say honestly that no
-    events caused this.
+    The bank row's ``difficulty_tier`` and ``score`` ride the crossing (RFC 0017 A4), so the
+    dominance key and the balance budget follow the tier the pattern was earned at; a verb
+    fallback row carries ``MIN_BALANCE_TIER``. ``event_ids`` are the bank row's, the events that
+    crossed it, or the offer itself (``offer_evidence.offer_event_ids``) when there are none.
     """
     return [
         MotifCrossing(
             actor=actor,
-            motif_id=motif_id,
-            score=score,
-            difficulty_tier=invention_service.MIN_BALANCE_TIER,
-            event_ids=(f"offer:{offer_id}",),
+            motif_id=row.motif_id,
+            score=row.score,
+            difficulty_tier=row.difficulty_tier,
+            event_ids=row.event_ids or offer_event_ids(offer_id),
             offer_id=offer_id,
         )
-        for motif_id, score in await _select_candidates(session, actor)
+        for row in picked
     ]
 
 
-async def _select_candidates(session: AsyncSession, actor: str) -> list[tuple[str, float]]:
-    """Which motifs to invent from, as ``(motif_id, score)`` pairs.
+async def _select_candidates(
+    session: AsyncSession, actor: str, *, limit: int = TOP_K_MOTIFS, fallback: bool = True
+) -> list[BankedMotif]:
+    """Which motifs to invent new skills from: the best banked crossing per motif (RFC 0017 A4).
 
-    The tracker first, through ``motifs.selection.select_candidates``: never a
-    motif the actor already holds a skill from nor one suppressed as dominant
-    (#862, ``invention.dominance``), one motif per primary verb, then
-    the rest by rank (#773). Only when nothing eligible remains -- no tracker
-    rows, or every one held or unresolvable -- does the verb fallback run, and
-    it skips held motifs too. A binary switch, not a per-slot top-up: a fresh
-    actor is the case the fallback exists for.
+    The crossing bank first (``crossing_bank_service.best_banked``), through
+    ``motifs.selection.select_candidates``: never a motif the actor already holds a skill from
+    nor one suppressed as dominant at its banked tier (#862, #931, ``invention.dominance``),
+    one motif per primary verb, then the rest by rank (#773). Only crossed patterns are
+    candidates. When nothing eligible remains and ``fallback`` is set, the verb fallback runs
+    (``_fallback_candidates``). A binary switch, not a per-slot top-up: a fresh actor is the
+    case the fallback exists for.
     """
     granted = await skill_service.held_motif_ids(session, actor)
-    scores = await motif_tracker_service.scores_for(session, actor)
+    banked = {row.motif_id: row for row in await crossing_bank_service.best_banked(session, actor)}
+    scores = {motif_id: row.score for motif_id, row in banked.items()}
     index = await _motif_index(session)
-    # #862: a motif whose latest verdicts were all dominant refusals is not worth one of the offer's slots, so
-    # it is left out like a held one and the slot goes to the next-ranked motif. Only motifs the actor does not
-    # hold are asked about. An offer whose every candidate is suppressed answers exhausted at once, instead of
-    # after the deadline.
-    dominant = await dominance.suppressed_motifs(session, set(scores) - granted)
-    picked = select_candidates(scores, index, limit=TOP_K_MOTIFS, excluded=granted | dominant)
+    # #862, #931: a motif whose latest verdicts at its banked tier were all dominant refusals is not worth one of
+    # the offer's slots, so it is left out like a held one and the slot goes to the next-ranked motif. Only motifs
+    # the actor does not hold are asked about.
+    suppressed = await dominance.suppressed_keys(
+        session, {(motif_id, row.difficulty_tier) for motif_id, row in banked.items() if motif_id not in granted}
+    )
+    dominant = {motif_id for motif_id, _ in suppressed}
+    picked = select_candidates(scores, index, limit=limit, excluded=granted | dominant)
     if dominant:
-        # Logged for what the policy changed, not for every suppressed tracker row: a motif that would not have
-        # made the menu anyway (held, unresolvable, ranked past the top K) was never going to be asked about.
-        would_have_picked = {m for m, _ in select_candidates(scores, index, limit=TOP_K_MOTIFS, excluded=granted)}
+        # Logged for what the policy changed, not for every suppressed row: a motif that would not have made the
+        # menu anyway (held, unresolvable, ranked past the top K) was never going to be asked about.
+        would_have_picked = {m for m, _ in select_candidates(scores, index, limit=limit, excluded=granted)}
         for suppressed_id in sorted(would_have_picked & dominant):
             dominance.log_skipped(source=invention_gate.SOURCE_OFFER, actor=actor, motif_id=suppressed_id)
-    if picked:
-        return picked
+    if picked or not fallback:
+        return [banked[motif_id] for motif_id, _ in picked]
+    return await _fallback_candidates(session, actor, granted)
 
+
+async def _fallback_candidates(
+    session: AsyncSession, actor: str, granted: set[str] | None = None
+) -> list[BankedMotif]:
+    """The verb fallback: one shipped motif per top verb, at ``MIN_BALANCE_TIER`` and score 0, no evidence.
+
+    It skips held motifs, and motifs suppressed as dominant at that tier, with a read of its own.
+    """
+    if granted is None:
+        granted = await skill_service.held_motif_ids(session, actor)
     by_verb = _motifs_by_verb()
     verb_motifs = [
         by_verb.get(verb) for verb in await credit_service.top_verbs_by_use_count(session, actor, TOP_K_MOTIFS)
     ]
-    # The fallback's own read, made only when the tracker gave nothing: a fresh actor is its case.
-    fallback_dominant = await dominance.suppressed_motifs(
-        session, {m for m in verb_motifs if m is not None and m not in granted}
+    tier = invention_service.MIN_BALANCE_TIER
+    fallback_dominant = await dominance.suppressed_keys(
+        session, {(m, tier) for m in verb_motifs if m is not None and m not in granted}
     )
     seen: set[str] = set()
+    picked: list[BankedMotif] = []
     for motif_id in verb_motifs:
         if motif_id is None or motif_id in seen or motif_id in granted:
             continue
-        if motif_id in fallback_dominant:
+        if (motif_id, tier) in fallback_dominant:
             dominance.log_skipped(source=invention_gate.SOURCE_OFFER, actor=actor, motif_id=motif_id)
             continue
         seen.add(motif_id)
-        picked.append((motif_id, 0.0))
+        picked.append(BankedMotif(motif_id=motif_id, score=0.0, difficulty_tier=tier, event_ids=()))
     return picked
 
 
@@ -918,7 +1183,7 @@ def _shipped_motifs_by_id() -> dict[str, AnyMotif]:
 
 
 async def _motif_index(session: AsyncSession) -> dict[str, AnyMotif]:
-    """Every motif a tracker row can name: shipped, then active mined, by id."""
+    """Every motif a bank row can name: shipped, then active mined, by id."""
     mined = {compiled.motif.id: compiled.motif for compiled in await load_mined_motifs(session)}
     return {**mined, **_shipped_motifs_by_id()}
 

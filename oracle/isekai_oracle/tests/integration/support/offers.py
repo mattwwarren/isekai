@@ -16,7 +16,7 @@ from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.tracker import MotifCrossing
 from isekai_oracle.services import link_service, offer_service
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.invention import StubClient, _serve, valid_response
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, _serve, make_crossing, valid_response
 from isekai_oracle.tests.helpers.logs import logged_named
 
 
@@ -69,7 +69,9 @@ async def _land_after(offer_id: str, motif_id: str, *, after_s: float) -> None:
         await session.commit()
 
 
-async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus) -> None:
+async def _seed_candidate(
+    session: AsyncSession, actor: str, offer_id: str, motif_id: str, status: JobStatus
+) -> InventionJob:
     """A candidate row in a state the collection loop has to read, without running a job.
 
     The deadline cases are seeded rather than raced. A test that has to get a
@@ -79,19 +81,43 @@ async def _seed_candidate(session: AsyncSession, actor: str, offer_id: str, moti
 
     An ``offered`` row also carries a real crossing, so a choice can grant it.
     """
-    fields: dict[str, Any] = {}
-    if status is JobStatus.OFFERED:
-        crossing = MotifCrossing(
-            actor=actor,
-            motif_id=motif_id,
-            score=9.0,
-            difficulty_tier=1,
-            event_ids=("event:seed",),
-            offer_id=offer_id,
-        )
-        fields = _offered_fields() | {"crossing_json": invention_service.crossing_to_json(crossing)}
-    session.add(InventionJob(actor=actor, motif_id=motif_id, offer_id=offer_id, status=status, **fields))
+    fields = _offered_row(actor, offer_id, motif_id) if status is JobStatus.OFFERED else {}
+    row = InventionJob(
+        actor=actor,
+        motif_id=motif_id,
+        offer_id=offer_id,
+        status=status,
+        **fields,
+    )
+    session.add(row)
     await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def _seed_upgrade_candidate(
+    session: AsyncSession, actor: str, offer_id: str, status: JobStatus, *, parents: tuple[str, ...]
+) -> InventionJob:
+    """Seed an upgrade-shaped candidate row without running an invention job."""
+    row = await _seed_candidate(session, actor, offer_id, DODGE_THEN_STRIKE, status)
+    row.parent_skill_id = parents[0]
+    row.second_parent_skill_id = parents[1] if len(parents) > 1 else None
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+def _offered_row(actor: str, offer_id: str, motif_id: str, skill_id: str | None = None) -> dict[str, Any]:
+    """``_offered_fields`` plus a real crossing for the offer, so a choice can grant the row."""
+    crossing = MotifCrossing(
+        actor=actor,
+        motif_id=motif_id,
+        score=9.0,
+        difficulty_tier=1,
+        event_ids=("event:seed",),
+        offer_id=offer_id,
+    )
+    return _offered_fields(skill_id) | {"crossing_json": invention_service.crossing_to_json(crossing)}
 
 
 def _delivered(actor: str) -> list[link_service.OfferReady]:
@@ -105,9 +131,18 @@ def no_model(monkeypatch: pytest.MonkeyPatch) -> StubClient:
     return _serve(monkeypatch, StubClient(valid_response()))
 
 
-async def _request(session: AsyncSession, actor: str, offer_id: str) -> link_service.OfferReady:
-    """Ask for an offer, wait for its collection, and take the one answer the link would carry."""
-    await offer_service.request_offer(session, actor=actor, level=2, offer_id=offer_id, prefetch=False)
+async def _request(
+    session: AsyncSession, actor: str, offer_id: str, *, reads_upgrades: bool = False
+) -> link_service.OfferReady:
+    """Ask for an offer, wait for its collection, and take the one answer the link would carry.
+
+    ``reads_upgrades`` is the asking socket's capability (RFC 0017 A4): ``False``, the default, is
+    the pre-A4 shape a legacy socket gets.
+    """
+    await offer_service.ask_offer(
+        session,
+        offer_service.OfferAsk(actor=actor, level=2, offer_id=offer_id, prefetch=False, reads_upgrades=reads_upgrades),
+    )
     await offer_service.drain_offers()
     (ready,) = _delivered(actor)
     return ready
@@ -125,3 +160,37 @@ async def _jobs(session: AsyncSession, actor: str) -> list[InventionJob]:
 
 def _refusals(records: list[logging.LogRecord]) -> list[logging.LogRecord]:
     return logged_named(records, "offer_choice_unknown_skill")
+
+
+async def _offer_rows(session: AsyncSession, offer_id: str) -> list[InventionJob]:
+    """Every candidate row of ``offer_id``, ordered by motif, read past the identity map."""
+    session.expire_all()
+    result = await session.execute(
+        select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
+    )
+    return list(result.scalars().all())
+
+
+async def _offer_statuses(session: AsyncSession, offer_id: str) -> list[JobStatus]:
+    session.expire_all()
+    result = await session.execute(select(col(InventionJob.status)).where(col(InventionJob.offer_id) == offer_id))
+    return list(result.scalars().all())
+
+
+async def _unfinished_job(
+    session: AsyncSession, actor: str, parent: str, second: str | None, offer_id: str | None = None
+) -> None:
+    """A RUNNING job naming ``parent`` (and ``second``): a busy parent, from ``offer_id`` or from no offer."""
+    crossing = make_crossing(actor=actor)
+    session.add(
+        InventionJob(
+            actor=actor,
+            motif_id=crossing.motif_id,
+            crossing_json=invention_service.crossing_to_json(crossing),
+            status=JobStatus.RUNNING,
+            parent_skill_id=parent,
+            second_parent_skill_id=second,
+            offer_id=offer_id,
+        )
+    )
+    await session.commit()

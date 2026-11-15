@@ -214,7 +214,7 @@ class TestWhatDoesNotEarn:
 
         assert await stored_skill_xp(session_maker, RUN) == {}
 
-    async def test_a_dominant_suppressed_motif_earns_nothing(
+    async def test_a_dominant_suppressed_motif_still_banks_and_earns(
         self,
         session: AsyncSession,
         session_maker: async_sessionmaker[AsyncSession],
@@ -240,8 +240,10 @@ class TestWhatDoesNotEarn:
 
         outcome = await _bank(session, (actor, [(1, STREAK, 1.0), (1, BURST, 1.0)]))
 
-        assert (outcome.skipped, outcome.banked) == (1, 1)
-        assert (await _state(session_maker, RUN, actor))["banked"] == {BURST: 1.0}
+        # RFC 0017 A4 (#931): bank-time dominant suppression is gone. The suppressed crossing
+        # banks like any other, so its XP accrues too; the offer, not the bank, applies the cooldown.
+        assert (outcome.skipped, outcome.banked) == (0, 2)
+        assert (await _state(session_maker, RUN, actor))["banked"] == {BURST: 1.0, STREAK: 1.0}
 
     async def test_a_refused_actor_banks_and_earns_nothing(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]

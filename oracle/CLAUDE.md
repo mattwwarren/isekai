@@ -414,7 +414,9 @@ not declared `offer_entries`; the game declares it from B6 and #1015. An
 `EntryPick`; it is vetted (read-only), claimed against the entries
 issued on that offer, then the candidates are retired and the successor is
 queued through the passive route's own `evolved_at` claim: the child is
-granted, the parent kept. The issued record is a bounded in-process map in
+granted, the parent kept. That keep is the legacy bare pick's only (RFC 0017 A4,
+R4): the passive route's child now replaces its parent, and an upgrade candidate's
+pick retires its parents (see "The offer built from the bank" below). The issued record is a bounded in-process map in
 `link_service` (`MAX_ISSUED_OFFERS`, oldest evicted as
 `link_offer_entries_dropped`), whole offer consumed by the first accepted pick
 and lost on restart (the pick then takes the game's canned fallback), with
@@ -464,7 +466,7 @@ failed or bound-cut fusion changes neither parent. A producer of `retires`: `Owe
 is derived from the granted job row on every `_grants` call, so a `hello` resend carries it every
 time, and `send_grants` withholds, never strips, that grant from a game that did not declare
 `offer_entries`: the oracle has already deleted the parents, so a game that reconnects from a
-build that no longer declares the member after a fuse was picked keeps both parents and is not
+build that no longer declares the member after a fuse or an evolve was picked keeps the parents and is not
 sent the fused child until a build that declares it connects. The export of a *successful*
 fusion reads "lineage not recorded" (both parents are gone, as for an evolve whose parent
 died); only failed and rejected fusions re-judge at the fusion basis. `skill_pair_count` is lock
@@ -743,8 +745,8 @@ replica adopts every redriven non-player row into its own depth (`adopt` never
 sheds), so it may start above its caps until they drain.
 
 Since RFC 0017 A1 a crossing on the ingest path is banked, never enqueued, so
-no shed crossing can occur there any more; the paragraph below describes the
-latch, which still applies to a crossing the dominant skip drops.
+no shed crossing can occur there any more, and since A4 the dominant skip no
+longer drops one either; the paragraph below describes the latch as history.
 A shed crossing is lost until its score decays. The motif tracker has already
 latched the (actor, motif) pair (`motifs/tracker.py` `record_hit` returns
 nothing while `crossed` is set, which clears only below `threshold *
@@ -1189,38 +1191,28 @@ across all actors, and counts only plain crossings and offer candidates (an
 evolution or taught job has another prompt). `0`, or `ISEKAI_BALANCE_GATE=record`
 (which refuses nothing), turns it off. The gate itself is untouched.
 
-- Two producers consult it. `link_service._partition_held_crossings` drops a
-  crossing on a suppressed motif after the held check (a held motif is logged
-  as held and left out of the read); since RFC 0017 A1 it runs at bank time,
-  in the last block of `ingest_events`, so a suppressed crossing is not banked. `offer_service._select_candidates` leaves
-  a suppressed motif out like a held one, so its slot goes to the next-ranked
-  motif; the verb fallback does the same, with its own read made only when the
-  tracker gave nothing. An offer with no candidate, `evolve` or `fuse` left answers `exhausted` at once
-  instead of at the deadline. Both log `invention_motif_skipped_dominant` at
-  INFO (`source` `crossing` or `offer`), the offer path only for a suppressed
-  motif the menu would otherwise have taken. A skipped call writes no
-  `invention_job` row and is not a shed (`invention_job_shed`). A skipped
-  offer candidate writes no `activity_log` row; a skipped crossing writes one
-  (`dominance.record_suppressed`, `resource_type`
-  `crossing_suppressed_dominant`; `details` carry `actor`, `motif_id`,
-  `score`, `difficulty_tier`, `reason` `dominant_motif`, `run_length`,
-  `cooldown_s`), committed on the producer's session like a shed's (#931).
-  A crossing on a test floor never reaches the check, so it writes none.
-- **A suppressed crossing is lost until its score decays**, the same latch as
-  a shed crossing (see "A shed crossing is lost" above): the motif tracker has
-  already latched the (actor, motif) pair, and this policy does not un-latch it.
-  Every actor latched during the suppression window therefore misses a
-  probe that passes; the audit row above is now its trace. Accepted for a
-  motif the gate has refused N times running; un-latching and the tier-blind
-  key remain #931's remainder.
+- One producer consults it: the offer (RFC 0017 A4, #931). `offer_service._select_candidates`
+  leaves a suppressed `(motif, banked tier)` out like a held one, so its slot goes to the
+  next-ranked motif; the verb fallback does the same at `MIN_BALANCE_TIER`, with its own read
+  made only when the bank gave nothing. An offer with nothing left answers `exhausted` at once
+  instead of at the deadline. It logs `invention_motif_skipped_dominant` at INFO (`source`
+  `offer`) only for a suppressed motif the menu would otherwise have taken. A skipped call writes
+  no `invention_job` row and is not a shed (`invention_job_shed`).
+- **A crossing on a suppressed motif is banked** like any other since RFC 0017 A4 (#931):
+  `link_service._partition_held_crossings` keeps only the actor allowlist and the held skip, so
+  nothing the tracker latched is lost and the banked row is its trace. A1's bank-time skip, its
+  `crossing_suppressed_dominant` audit row and `dominance.record_suppressed` are gone; stored
+  rows of that type are left as they are. `crossings_skipped` therefore no longer counts dominant
+  crossings, and the invariant below holds with a smaller left term. A2's skill XP for a banked
+  motif (#1062) accrues for such a crossing too, though the offer will not show it until the
+  cooldown lapses.
 - It applies to a player's jobs, which admission never sheds (#860). That is
   deliberate: a shed is load shedding, and this is a refusal to repeat a
   question the gate has already answered N times (`ORACLE_DOMINANT_SKIP_AFTER`)
   for the motif.
-- The key is the motif alone, so it is tier-blind: `InventionJob` stores no
-  difficulty tier, and verdicts at a low tier suppress the motif for a deeper
-  crossing too. The audit row and the bank row record the tier; keying on it
-  is #931's remainder.
+- The key is `(motif_id, tier)` (`dominance.suppressed_keys`, #931): the tier is
+  `coalesce((crossing_json->>'difficulty_tier')::int, MIN_BALANCE_TIER)`, so verdicts at
+  tier 1 do not suppress a motif banked at tier 3. `InventionJob` has no tier column.
 - The history query is a `row_number()` window over `invention_job` with no
   `motif_id` index, so its cost grows with the table. #930: a
   per-motif `LIMIT N` and a partial index.
@@ -1257,11 +1249,85 @@ after the commit (INFO; `actor`, `motif_id`, `score`, `difficulty_tier`,
   its own migration. Skill XP (A2) is run-owned in `run.skill_xp`, not a column
   on the bank. Migration `c1b4a7e92d30` is migrate, then route traffic: a
   new-code replica on the old schema fails its first insert.
-- Passive evolution (`EVOLUTION_THRESHOLD`), teaching and the offer path are
-  untouched; the offer still reads the motif tracker, not the bank (A4 will).
+- Teaching is untouched. Since A4 the offer reads the bank, not the motif
+  tracker (below), and the passive evolution replaces its parent.
 - The loop (`scripts/loop-test.sh`) asserts a banked crossing with
   `demo.assert_grant --banked`, which reads the database; the dodge bot plays
   floor 0, which is not a test floor.
+
+The offer built from the bank, upgrades included (RFC 0017 A4, #1064;
+proposals D-HELDCAP and D-OFFERGEN, not yet in ARCHITECTURE.md; it reverses
+D-KEEP's "nothing caps what a body holds" and D-ALIVE's "the tracker's top three",
+which C1 #1069 restates).
+
+- New skills come from the bank: `crossing_bank_service.best_banked`, one row
+  per motif (best score, latest on a tie, `DISTINCT ON`), through
+  `motifs.selection.select_candidates`, excluding held motifs and suppressed
+  `(motif, tier)` keys. The offer crossing carries the bank row's tier, score
+  and event ids (else `offer:<id>`), so a pattern banked at tier 3 is budgeted
+  and balance-checked at tier 3. The read has no cap, no body scope and no
+  consumed marker, at parity with the tracker it replaces (follow-up with A2's
+  migration); `motif_tracker_service.scores_for` is unused in production.
+- A socket that lists both `offer_upgrade` and `offer_entries`
+  (`GameCapabilities.reads_upgrades`) gets the held-cap mix
+  (`offer_service.OfferAsk(reads_upgrades=True)`, `ask_offer`): `held` (every
+  row, `skill_service.held_skill_count`) against `held_cap` of the open run's
+  `deepest_floor` (`run_service.deepest_floor_for_actor`, 0 when no run can be
+  named) gives the share, counted by `domain.offer_mix.plan_mix` (half away
+  from zero, at least one upgrade when one exists, no new skill at or over the
+  cap, a shortfall on either side filled from the other). At the cap with no
+  upgrade the offer is exhausted at once, with no model call. The verb
+  fallback runs only when the offer would otherwise be empty and the body is
+  below its cap. Any other socket gets the pre-A4 shape from the bank plus the
+  bare `evolve`/`fuse` entries (`request_offer`, the legacy wrapper).
+- An upgrade candidate is an ordinary offer job
+  (`invention_service.enqueue_upgrade_candidate`) with its parents on the row,
+  generated, validated and balance-checked before the menu is shown, one model
+  call each; listing is `offer_upgrade_service.list_upgrades` (evolve before
+  fuse), rotation is `passed_on` and `rank` (a DECLINED validated upgrade row of
+  another offer is a pass; never passed first, then least recently passed).
+  The enqueue stamps nothing and deletes nothing, so an unpicked fusion leaves
+  both parents. It refuses, logging INFO `offer_upgrade_skipped` (`actor`,
+  `offer_id`, `parent_ids`, `reason` `parent_unavailable` or `parent_busy`),
+  and commits on every refusal so no `skills` row lock outlives it.
+  `_collect` drops an upgrade whose parents no longer qualify and logs INFO
+  `offer_upgrade_withdrawn` (`actor`, `offer_id`, `job_id`, `parent_ids`).
+  `offer_requested` gains `upgrades`, `new`, `held`, `held_cap` and
+  `upgrade_share`; `offer_collected` gains `upgrades`.
+- A pick of an upgrade grants from the row with no model call and retires its
+  parents in the grant's own transaction (`skill_evolution_retirement`, reason
+  `evolution_pick`, or `skill_fusion_retirement`); the grant frame carries
+  `retires`. A pick on a socket that does not read upgrades is refused as
+  `not_declared`, on an actor it does not host as `not_hosted`. A pick whose
+  parent went since the menu was built (deleted, retired by another offer's
+  pick, or passively evolved) fails only that row
+  (`fail_stale_offer_candidate`, `OFFERED -> FAILED`, `error` naming the ids, no
+  transition audit row), logs `offer_grant_lost` with `reason` `parent_gone`,
+  and leaves the siblings `offered`, so a sibling pick still grants; a lost
+  claim still declines everything (`reason` `claim_lost`).
+- The passive mid-fight evolution replaces its parent (R1). The discriminator
+  is the job's persisted evidence (`domain.offer_evidence`): a passive job
+  carries the fire's real event ids and `_resolve_ancestry` sets `retires`; a
+  legacy bare `evolve_id` pick carries `offer:<id>` and keeps its parent (R4).
+  The grant writes one `skill_evolution_retirement` row (reason `evolution`)
+  and deletes the parent and its pair counts, so `held` never grows from an
+  evolution. The child starts at proficiency 0.0; the parent's proficiency
+  survives only in the audit row. A parent deleted mid-call fails the job. A
+  passive enqueue refusal now commits, so its parent lock cannot outlive it.
+  `skill_pair_service.retired_parents` gives the grant frame its one-id
+  `retires` on every send (only while the parent is no longer held, for rows
+  granted before this change), and `send_grants` withholds, never strips, it
+  from a game that did not list `offer_entries`. The swap is silent on
+  installed builds until B1 (#1066) adds a notice; there is no off-switch.
+- The `evolution` stream payload carries `retires` (the ids the grant deleted,
+  `[]` for a legacy pick), which the tree viewer follows.
+- Runbook: any grant path that deletes player-held rows
+  (`skill_fusion_retirement`, `skill_evolution_retirement`) records them in
+  the audit row's `details.skills`, and that row is the only restore path;
+  there is no restore command.
+- Prefetch: a prefetch ask selects and persists like a real ask, and the real
+  ask with the same `offer_id` re-collects the same rows with no second model
+  call. The trigger that reads skill XP (A2) belongs to the game (B1).
 
 Skill XP (RFC 0017 A2, #1062; proposal D-SKILLXP, not yet in ARCHITECTURE.md).
 Skill XP fills from new patterns: a banked crossing earns

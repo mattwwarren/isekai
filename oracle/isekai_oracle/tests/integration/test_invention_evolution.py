@@ -6,8 +6,9 @@ supplies the lineage A5 hardcoded to empty. Depth is not decoration: it feeds
 ``compute_budget``, so a third-generation skill is allowed to be stronger than
 a first-generation one.
 
-The parent is never deactivated. An evolution is a branch, not a replacement --
-a player who earned a skill keeps it.
+Since RFC 0017 A4 (R1) the passive evolution's child replaces its parent in the
+grant's own transaction, with a ``skill_evolution_retirement`` audit row; a legacy
+bare ``evolve_id`` pick still keeps its parent (R4).
 """
 
 from __future__ import annotations
@@ -35,8 +36,8 @@ from isekai_oracle.tests.helpers.invention import (
     verdict,
 )
 from isekai_oracle.tests.integration.support.credit import _fire
-from isekai_oracle.tests.integration.support.invention import _job_count
-from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
+from isekai_oracle.tests.integration.support.invention import _job_count, audit_rows
+from isekai_oracle.tests.integration.support.skills import GrantSkillFactory, _evolved_at
 
 
 @pytest.fixture(autouse=True)
@@ -185,17 +186,22 @@ class TestEnqueueEvolution:
         assert children[0].skill_json["lineage"] == [parent.id]
 
     @pytest.mark.asyncio
-    async def test_the_parent_stays_active(self, session: AsyncSession, grant_skill: GrantSkillFactory) -> None:
-        """An evolution branches; it does not consume the skill it came from."""
+    async def test_the_parent_is_replaced_by_the_child(
+        self, session: AsyncSession, grant_skill: GrantSkillFactory
+    ) -> None:
+        """RFC 0017 A4 (R1): the passive evolution's child replaces its parent, with one audit row."""
         parent = await grant_skill("player:keep", proficiency=80.0)
+        parent_id = parent.id
 
         await service.enqueue_evolution(session, parent, _fire("player:keep"))
         await service.drain_jobs()
 
-        reloaded = await session.get(GrantedSkill, parent.id, populate_existing=True)
-        assert reloaded is not None
-        assert reloaded.dormant is False
-        assert reloaded.proficiency == pytest.approx(80.0)
+        session.expire_all()
+        assert await session.get(GrantedSkill, parent_id) is None
+        (child,) = await _granted_for(session, "player:keep")
+        assert child.skill_json["lineage"] == [parent_id]
+        audits = await audit_rows(session, service.EVOLUTION_RETIREMENT_RESOURCE_TYPE)
+        assert [audit.details["skills"][0]["id"] for audit in audits] == [parent_id]
 
     @pytest.mark.asyncio
     async def test_lineage_chains_across_three_generations(
@@ -273,11 +279,10 @@ class TestEvolutionIsEnqueuedAtMostOnce:
         assert parent.evolved_at is None
 
         await service.enqueue_evolution(session, parent, _fire("player:once"))
-        await service.drain_jobs()
 
-        reloaded = await session.get(GrantedSkill, parent.id, populate_existing=True)
-        assert reloaded is not None
-        assert reloaded.evolved_at is not None
+        # Read before the drain: since RFC 0017 A4 (R1) the grant deletes the parent.
+        assert await _evolved_at(session, parent.id) is not None
+        await service.drain_jobs()
 
     @pytest.mark.asyncio
     async def test_a_second_enqueue_on_an_already_evolved_parent_is_refused(
