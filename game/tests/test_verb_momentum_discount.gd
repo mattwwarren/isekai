@@ -226,5 +226,10 @@ func test_preview_cost_writes_no_meta_and_leaves_the_epoch_alone() -> void:
 
 
 func test_preview_cost_leaves_a_non_decision_verb_unchanged() -> void:
-	_build_run(3)
-	assert_float(_player.verb_momentum_component.preview_cost(VerbParams.SPRINT, 7.0)).is_equal(7.0)
+	# A run recorded against sprint (never reached through `settle`, which skips it) would
+	# discount it if the guard were missing.
+	var momentum := _player.verb_momentum_component
+	momentum._last_verb = VerbParams.SPRINT
+	momentum._run = 3
+	assert_int(momentum.streak_for(VerbParams.SPRINT)).is_equal(3)
+	assert_float(momentum.preview_cost(VerbParams.SPRINT, 7.0)).is_equal(7.0)

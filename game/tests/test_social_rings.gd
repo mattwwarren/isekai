@@ -311,3 +311,13 @@ func _settle() -> void:
 
 func _wait_ms(milliseconds: int) -> void:
 	await get_tree().create_timer(milliseconds / 1000.0).timeout
+
+
+## A ring for a verb with no mark of its own draws the ring alone, never a fallback mark.
+func test_a_ring_with_no_verb_has_no_mark() -> void:
+	var ring: SocialRing = auto_free(SocialRing.new())
+	ring.verb = ""
+	ring.collapsing = false
+	ring.duration_ms = 1000
+	add_child(ring)
+	assert_bool(ring.mark_ops().is_empty()).is_true()

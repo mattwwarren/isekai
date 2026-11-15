@@ -111,6 +111,17 @@ func test_a_strike_streak_discounts_the_amount_and_never_undershoots_the_charge(
 		)
 
 
+## Float noise on a cost that is a whole number (15 times 0.8 can land a hair over 12) must not
+## lift it to the next integer.
+func test_a_cost_a_hair_over_a_whole_number_does_not_round_up() -> void:
+	var spec := _player.verb_controller.verb_params.get_spec(VerbParams.DODGE)
+	var authored := spec.cost
+	spec.cost = 12.0005
+	var shown := VerbCostReadout.read(_player, VerbParams.DODGE)
+	spec.cost = authored
+	assert_int(shown["amount"]).is_equal(12)
+
+
 func test_a_held_stance_reads_its_undiscounted_rate_at_streak_two() -> void:
 	for _press in 2:
 		_player.cooldowns.clear()
@@ -401,6 +412,9 @@ func test_infused_rows_fit_four_to_the_line_with_chips_and_the_hint() -> void:
 		assert_float(button.get_combined_minimum_size().x).is_less_equal(
 			BattleInfusionButtons.BUTTON_WIDTH_PX
 		)
+	# The infused region keeps its own line however wide the panel is.
+	var flow := _menu._panel.find_child("InfusedActions", true, false) as Control
+	assert_float(flow.size.x).is_equal(BattleInfusionButtons.LINE_WIDTH_PX)
 	var per_line := BattleInfusionButtons.PER_LINE
 	var gap := 8.0
 	(
