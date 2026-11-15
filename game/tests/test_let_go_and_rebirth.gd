@@ -246,6 +246,8 @@ func test_a_reborn_body_has_its_attribute_points_erased_and_the_party_keeps_its_
 	_arena.run_state.add_experience(300)
 	var level_before := _arena.run_state.level
 	var points := _arena.run_state.attribute_points
+	LedgerSupport.grant_skill(self, _first.actor_id, "skill:kept", 0.0)
+	_first._pending_death_kept_skill_ids = PackedStringArray(["skill:kept"])
 	assert_dict(points[_first.actor_id]).is_equal({"ordinal": 2, "unspent": 6})
 	assert_dict(points[_second.actor_id]).is_equal({"ordinal": 2, "unspent": 6})
 	_first.hp_max = 1.0

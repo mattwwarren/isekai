@@ -543,9 +543,9 @@ func _settle_one_death(player: PlayerActor) -> void:
 	if not arena.run_state._holds_a_skill(player):
 		arena.run_state._arm_origin_for_rebirth(player)
 	arena.run_state.clear_downing_count(player.actor_id)
-	arena.run_state.clear_attribute_points(player.actor_id, AttributePoints.REASON_DEATH)
 	arena.run_state._clear_taunt_shown(player.actor_id)
 	arena.run_state.bottom_answers.erase(player.actor_id)
+	arena.run_state.clear_attribute_points(player.actor_id, AttributePoints.REASON_DEATH)
 	if kept_ids.is_empty():
 		RunSlots.clear(arena.run_state.body_slots, player.actor_id)
 	player.downing_ordinal = 0
