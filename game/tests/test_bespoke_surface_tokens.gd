@@ -115,6 +115,7 @@ func test_warp_menu_has_a_titled_panel_over_its_rows() -> void:
 	add_child(menu)
 	var panel := menu.get_node("Panel") as PanelContainer
 	assert_str(String(panel.theme_type_variation)).is_equal("MenuPanel")
+	assert_bool(panel.size.x > 0.0 and panel.size.y > 0.0).is_true()
 	var title := menu.get_node("Panel/Body/Title") as Label
 	assert_str(title.text).is_equal(WarpMenu.TITLE_TEXT)
 	assert_str(String(title.theme_type_variation)).is_equal("HeadingLabel")

@@ -20,6 +20,7 @@ var arena: Arena = null
 ## request instead of being inferred at the far end.
 var player: PlayerActor = null
 
+var _panel: PanelContainer = null
 var _rows: VBoxContainer = null
 var _keys: Array[String] = []
 
@@ -33,6 +34,7 @@ func _ready() -> void:
 	panel.theme_type_variation = &"MenuPanel"
 	panel.custom_minimum_size.x = MENU_WIDTH_PX
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel = panel
 	add_child(panel)
 	var body := VBoxContainer.new()
 	body.name = "Body"
@@ -47,6 +49,11 @@ func _ready() -> void:
 	_rows = VBoxContainer.new()
 	_rows.name = "Rows"
 	body.add_child(_rows)
+	_resize_panel()
+
+
+func _resize_panel() -> void:
+	_panel.size = Vector2(MENU_WIDTH_PX, _panel.get_combined_minimum_size().y)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -71,6 +78,7 @@ func refresh() -> void:
 		_rows.remove_child(child)
 		child.queue_free()
 	if arena == null:
+		_resize_panel()
 		return
 	var keys: Array = arena.floor_state.visited_checkpoints.keys()
 	keys.sort_custom(_before)
@@ -80,6 +88,7 @@ func refresh() -> void:
 		button.text = key
 		button.pressed.connect(select.bind(key))
 		_rows.add_child(button)
+	_resize_panel()
 
 
 ## Shallowest floor first, then by room. A plain `sort()` compares
