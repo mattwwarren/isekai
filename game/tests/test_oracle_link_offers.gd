@@ -350,6 +350,49 @@ func test_shutdown_clears_the_state() -> void:
 	assert_array(_statuses).is_empty()
 
 
+## #1152: the offer id is `offer:<actor>:<session nonce>:<seq>`, and the nonce is
+## the link buffer's epoch, fresh per link session. Two sessions for the same
+## actor must never mint the same id, or the oracle's per-id reads close the new
+## offer against the old session's resolved row.
+func test_two_link_sessions_never_mint_the_same_offer_id() -> void:
+	var ids: Dictionary = {}
+	for _session in 3:
+		LinkSupport.connect_oracle_link()
+		ids[OracleLink.request_offer("player:1", 1, false)] = true
+		OracleLink.shutdown()
+
+	assert_int(ids.size()).override_failure_message("three sessions, three distinct ids").is_equal(
+		3
+	)
+
+
+## A socket drop keeps the link buffer, so the live offer's id and its replayed
+## `offer_request` must carry the same session nonce and the same id.
+func test_a_reconnect_replays_the_live_offers_id_unchanged() -> void:
+	var offer_id := _requested_offer()
+
+	_peer = LinkSupport.reconnect_link(_peer)
+
+	var replay: Dictionary = LinkSupport.first_of_type(
+		_peer.sent, ContractLinkChecks.TYPE_OFFER_REQUEST
+	)
+	assert_str(String((replay["payload"] as Dictionary)["offer_id"])).is_equal(offer_id)
+	assert_bool(OracleLink._offer_actors.has(offer_id)).is_true()
+
+
+## The minted frame still round-trips the contract: the id is an opaque non-empty
+## string, so the nonce segment adds no schema constraint.
+func test_the_minted_id_is_a_valid_offer_request_frame() -> void:
+	LinkSupport.connect_oracle_link()
+	OracleLink.request_offer("player:1", 2, true)
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+	var request: Dictionary = LinkSupport.first_of_type(
+		_peer.sent, ContractLinkChecks.TYPE_OFFER_REQUEST
+	)
+	assert_array(ContractLoader.validate("link_message", request)).is_empty()
+
+
 ## A live link with one offer requested for `player:1` and a recorder on the
 ## status signal. Returns the minted `offer_id`.
 func _requested_offer() -> String:

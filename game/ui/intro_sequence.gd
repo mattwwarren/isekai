@@ -11,6 +11,9 @@ extends Control
 ## can play the whole sequence in a few calls instead of waiting out real
 ## seconds — the same arrangement `Arena.death_deadline_ms` has with the death
 ## beat. `_process` is a thin wrapper that feeds it the frame delta.
+##
+## The card is set in the serif (D-CARD), tracked wide: one label carries every
+## card, so it is the only surface that uses the serif.
 
 ## Fires once, when the last card has finished or the player has skipped past
 ## it. The origin screen is opened from here, never on a timer of its own.
@@ -31,9 +34,9 @@ const CARD_S := IRIS_IN_S + HOLD_S + IRIS_OUT_S
 ## never a full rectangle of light.
 const IRIS_OPEN := 0.78
 const IRIS_SHUT := 0.02
+const CARD_VARIATION := &"CardLabel"
 const GROUND := Color(0.02, 0.02, 0.025, 1.0)
 const INK := Color(0.9, 0.88, 0.82, 1.0)
-const CARD_FONT_SIZE := 30
 const LINE_SPACING := 14
 ## How much of the screen's width each side of a card stays black. A line longer
 ## than what is left wraps: the opening's two cards break their own lines, but a
@@ -229,11 +232,18 @@ func _rebuild() -> void:
 
 	_text = Label.new()
 	_text.name = "Card"
+	# The serif and its size come from the theme's card variation, so the size is
+	# not repeated here. Tracking is a `FontVariation` over that variation's font,
+	# the only Godot 4.7 route to letter spacing.
+	_text.theme_type_variation = CARD_VARIATION
+	var tracked := FontVariation.new()
+	tracked.base_font = ThemeDB.get_project_theme().get_font(&"font", CARD_VARIATION)
+	tracked.spacing_glyph = UITokens.CARD_TRACKING_PX
+	_text.add_theme_font_override("font", tracked)
 	_fit_text()
 	_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text.add_theme_font_size_override("font_size", CARD_FONT_SIZE)
 	_text.add_theme_constant_override("line_spacing", LINE_SPACING)
 	_text.add_theme_color_override("font_color", INK)
 	_text.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -125,6 +125,8 @@ var _offer_actors: Dictionary = {}
 # link ends it. Unlike `_offer_actors` it is cleared on `_on_socket_lost`: the
 # oracle dedups statuses per connection, and a new one restates them.
 var _offer_states: Dictionary = {}
+# Per-link-session counter for offer ids. Uniqueness across sessions comes from the
+# buffer's epoch in the id (#1152), not from this counter, which `shutdown` resets.
 var _next_offer_seq := 0
 # Offers that arrived for an id this process never minted (#613). Expected, not a
 # fault: the oracle holds a ready offer for the actor that asked and cannot tell
@@ -295,7 +297,11 @@ func request_offer(actor_id: String, level: int, prefetch: bool) -> String:
 			if held:
 				offer_status_received.emit(live_id, actor_id, "")
 	_next_offer_seq += 1
-	var offer_id := "offer:%s:%d" % [actor_id, _next_offer_seq]
+	# #1152: the session nonce is the link buffer's epoch, colons turned into hyphens
+	# so the id keeps its `offer:<actor>:<nonce>:<seq>` shape. It is fixed per buffer,
+	# so a socket drop replays the same id while a new link session never repeats one.
+	var nonce := _buffer.epoch().replace(":", "-")
+	var offer_id := "offer:%s:%s:%d" % [actor_id, nonce, _next_offer_seq]
 	_offer_actors[offer_id] = actor_id
 	(
 		_buffer

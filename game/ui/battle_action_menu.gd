@@ -17,14 +17,12 @@ const INFUSED_ROW_HEIGHT_PX := (
 )
 ## The hold row sits under the infused region (RFC 0016 B3): the toggle and its fire preview.
 const HOLD_ROW_Y := INFUSED_ROW_Y + INFUSED_ROW_HEIGHT_PX + 4.0
-const HOLD_ROW_HEIGHT_PX := 38.0
+const HOLD_ROW_HEIGHT_PX := UITokens.BUTTON_HEIGHT
 ## Wide enough for the main row plus the Answer button when a call-out is open.
 const PANEL_SIZE := Vector2(880.0, HOLD_ROW_Y + HOLD_ROW_HEIGHT_PX + 8.0)
 const PANEL_MARGIN_PX := 20.0
-const PANEL_COLOR := Color(0.06, 0.07, 0.1, 0.94)
-const STATUS_COLOR := Color(0.78, 0.82, 0.9, 1.0)
-const BUTTON_WIDTH_PX := 110.0
-const BUTTON_HEIGHT_PX := 38.0
+const BUTTON_WIDTH_PX := UITokens.BUTTON_MIN_WIDTH
+const BUTTON_HEIGHT_PX := UITokens.BUTTON_HEIGHT
 
 const MAIN_ACTIONS := ["strike", "observe", "dodge", "block", "jump"]
 const SOCIAL_ACTIONS := Infusion.SOCIAL_VERBS
@@ -235,10 +233,6 @@ func _panel_size() -> Vector2:
 	return PANEL_SIZE
 
 
-func _panel_color() -> Color:
-	return PANEL_COLOR
-
-
 ## The bar does not scale: touch mode hides it on a phone.
 func _scales_with_viewport() -> bool:
 	return false
@@ -247,10 +241,10 @@ func _scales_with_viewport() -> bool:
 func _build() -> void:
 	_rebuild_frame()
 
-	_status = _label("YOUR TURN", 14)
+	_status = _label("YOUR TURN", UITokens.FONT_BODY)
 	_status.position = Vector2(18.0, 10.0)
 	_status.size = Vector2(PANEL_SIZE.x - 36.0, 24.0)
-	_status.add_theme_color_override("font_color", STATUS_COLOR)
+	_status.add_theme_color_override("font_color", UITokens.INK_MUTED)
 	_panel.add_child(_status)
 
 	_main_row = HBoxContainer.new()
@@ -308,6 +302,9 @@ func _add_button(row: HBoxContainer, text: String, verb: String) -> Button:
 		button.pressed.connect(_choose.bind(verb))
 		_buttons[verb] = button
 	row.add_child(button)
+	# A verb row carries its verb's mark beside the word. Answer, Talk and Back have no mark of
+	# their own, so `attach` leaves them bare.
+	VerbMarkButton.attach(button, verb)
 	return button
 
 

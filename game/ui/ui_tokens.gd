@@ -17,6 +17,9 @@ const BACKDROP := Color(0.02, 0.02, 0.04, 0.8)
 const GROUND_PANEL := Color(0.11, 0.12, 0.17, 0.98)
 ## Under a panel: text fields, pressed buttons, bar tracks.
 const GROUND_DEEP := Color("12141c")
+## The game-over panel's ground (#241a21), the one panel ground of its own.
+## The game-over backdrop is the shared `BACKDROP`.
+const GROUND_GAME_OVER := Color(0.14, 0.1, 0.13, 0.98)
 ## A button at rest.
 const GROUND_RAISED := Color("2b3042")
 const GROUND_HOVER := Color("384057")
@@ -31,6 +34,9 @@ const INK_MUTED := Color("a8abb8")
 ## Disabled text, 4.2:1 on the panel; exempt from the 4.5 text floor.
 const INK_DISABLED := Color("7c8091")
 const INK_SELECTION := Color(0.9098, 0.8863, 0.8235, 0.3)
+## Titles only (`ModalFrame._title_label`), 9.95:1 on the panel. Pale gold, told
+## apart from `POOL_BODY` by saturation, not hue (D-POOLHUE).
+const ACCENT := Color("d6c99e")
 
 ## A pool hue drawn on the panel must read at least this well (H4 puts the hues
 ## on text).
@@ -60,6 +66,9 @@ const FONT_DISPLAY := 48
 const TYPE_SCALE: Array[int] = [
 	FONT_CAPTION, FONT_BODY, FONT_LABEL, FONT_HEADING, FONT_TITLE, FONT_DISPLAY
 ]
+## Extra advance per glyph on an intertitle, in px: 0.10 em at `FONT_TITLE`. The
+## card is set wide (D-CARD), and D-TOKENS puts spacing beside the type sizes.
+const CARD_TRACKING_PX := 3
 
 const SPACE_1 := 4
 const SPACE_2 := 8

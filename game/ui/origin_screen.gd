@@ -14,12 +14,8 @@ extends ModalFrame
 
 enum Step { LEANING, RITE }
 
-const PANEL_SIZE := Vector2(780.0, 470.0)
-const BACKDROP := Color(0.02, 0.02, 0.03, 0.88)
-const PANEL_COLOR := Color(0.1, 0.11, 0.14, 0.99)
-const ACCENT := Color(0.84, 0.79, 0.62, 1.0)
-const MUTED := Color(0.7, 0.69, 0.72, 1.0)
-const ROW_HEIGHT := 44.0
+const PANEL_SIZE := UITokens.PANEL_LG
+const ROW_HEIGHT := UITokens.BUTTON_HEIGHT_TOUCH
 const ROW_STEP := 48.0
 
 var arena: Arena = null
@@ -54,14 +50,6 @@ func _reset_state() -> void:
 
 func _panel_size() -> Vector2:
 	return PANEL_SIZE
-
-
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
-func _panel_color() -> Color:
-	return PANEL_COLOR
 
 
 ## The ids offered at the current step, in catalog order. The screen never
@@ -172,18 +160,18 @@ func _rebuild() -> void:
 	_buttons.clear()
 	var panel := _rebuild_frame()
 
-	var title := _label("The First Loan", 30, ACCENT)
+	var title := _title_label("The First Loan")
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
 	panel.add_child(title)
 
-	var explanation := _label(_prompt_text(), 16, MUTED)
+	var explanation := _label(_prompt_text(), UITokens.FONT_LABEL, UITokens.INK_MUTED)
 	explanation.position = Vector2(28.0, 62.0)
 	explanation.size = Vector2(PANEL_SIZE.x - 56.0, 46.0)
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(explanation)
 
-	_status_label = _label(_status_text(), 13, MUTED)
+	_status_label = _label(_status_text(), UITokens.FONT_CAPTION, UITokens.INK_MUTED)
 	_status_label.position = Vector2(28.0, 112.0)
 	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	panel.add_child(_status_label)
@@ -207,7 +195,7 @@ func _rebuild() -> void:
 	var hint := "Press 1–%d or click." % maxi(1, _buttons.size())
 	if _step == Step.RITE:
 		hint += "   Backspace goes back to your leaning."
-	var footer := _label(hint, 13, MUTED)
+	var footer := _label(hint, UITokens.FONT_CAPTION, UITokens.INK_MUTED)
 	footer.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	footer.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	panel.add_child(footer)

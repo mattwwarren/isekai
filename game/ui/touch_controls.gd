@@ -905,12 +905,8 @@ func _draw() -> void:
 			color.a = 0.38
 		draw_circle(button, BUTTON_RADIUS_PX, color)
 		draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
-		TouchInfusion.draw_label(
-			font,
-			button,
-			String(BUTTON_LABELS[action]),
-			TouchInfusion.tag(armed, action),
-			_draw_label
+		TouchVerbMarks.draw_button(
+			self, font, button, action, String(BUTTON_LABELS[action]), armed, _draw_label
 		)
 	if _social_menu_open:
 		for action: String in SOCIAL_ACTIONS:
@@ -922,8 +918,8 @@ func _draw() -> void:
 				color.a = 0.38
 			draw_circle(button, BUTTON_RADIUS_PX, color)
 			draw_arc(button, BUTTON_RADIUS_PX, 0.0, TAU, 32, BUTTON_RING_COLOR, 2.0)
-			TouchInfusion.draw_label(
-				font, button, action.capitalize(), TouchInfusion.tag(armed, action), _draw_label
+			TouchVerbMarks.draw_button(
+				self, font, button, action, action.capitalize(), armed, _draw_label
 			)
 	var chosen := _downed_source_entry()
 	for entry: Dictionary in _downed_source_actions():
