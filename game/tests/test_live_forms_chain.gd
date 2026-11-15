@@ -292,6 +292,7 @@ func test_open_chains_is_empty_for_an_unarmed_chain() -> void:
 		)
 		. is_true()
 	)
+	arena.run_state.armed_hands[body.actor_id] = []
 	assert_array(EffectInterpreter.select_fired(body)["ids"]).not_contains([WINDOW_SKILL])
 	assert_array(LiveForms.open_chains(body)).is_empty()
 

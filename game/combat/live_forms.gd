@@ -29,6 +29,10 @@ extends RefCounted
 ##
 ## Stateless: the chain reads the EventSink ring and `turns_taken`, the convert
 ## rides the spec meta. Authority only (D-AUTH), replays deterministically (D-WALL).
+## Two read accessors serve the status strip (RFC 0018 H2, #1085), the forms that
+## last across turns: `open_chains` (the windows `fold` would discount now) and
+## `running_regens` (the timed regen entries still to restore). Both read
+## authority-only state, so a guest gets them through `StatusFeed`.
 
 ## E1-tunable; starting value from D-LIVEFORMS. The chain's discount on `to`.
 const CHAIN_SHARE := 0.3
@@ -121,8 +125,76 @@ static func convert(
 			target.will = maxf(minf(target.will, WILL_FLOOR), target.will - portion)
 
 
+## Each chain the next decision on its `to` would discount, as `{from, to,
+## turns_left}`: the decisions left that `fold` still discounts, this one included,
+## `window_turns - offset + 1`. Offset 0 is open (a non-decision `from`, or a body no
+## clock advanced), so a row can read `window_turns + 1`. One row per `to`, the
+## larger `turns_left` kept. Gated on the fired set `fold` is given, so an unarmed,
+## unmatched or mana-gated chain does not show. A body holding no chain skill
+## returns before the trigger matcher runs.
+static func open_chains(actor: Actor) -> Array:
+	if not _holds_chain(actor):
+		return []
+	var fired: Array = EffectInterpreter.select_fired(actor)["ids"]
+	var by_to := {}
+	for row: Dictionary in fired_effects(actor, fired, CHAIN_FORM):
+		var chain: Dictionary = row["effect"]
+		var to := str(chain.get(TO_KEY, ""))
+		if not TurnBasedCombat.TURN_ACTIONS.has(to):
+			continue
+		var offset := _chain_offset(actor, chain)
+		if offset < 0:
+			continue
+		var turns_left := int(chain.get(WINDOW_KEY, 0)) - offset + 1
+		if by_to.has(to) and int(by_to[to]["turns_left"]) >= turns_left:
+			continue
+		by_to[to] = {"from": str(chain.get(FROM_KEY, "")), "to": to, "turns_left": turns_left}
+	return by_to.values()
+
+
+## Each timed regen entry with restores left, as `{pool, turns_left}` with `pool`
+## the `PoolReadout` id (`hp`, `will`). `turns_left` is `until_turn - turns_taken`:
+## `TimelineClock.advance` restores, then `expire_due` drops the entry at
+## `until_turn <= turns_taken`, so a three-turn entry reads 3, 2, 1, then is gone.
+## One row per pool, the larger kept, in `StatModifiers.REGEN_TARGETS` order.
+static func running_regens(actor: Actor) -> Array:
+	var left_by_pool := {}
+	for entry: Variant in actor.stat_modifiers:
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var target := str((entry as Dictionary).get(StatModifiers.ENTRY_TARGET_KEY, ""))
+		if not StatModifiers.REGEN_TARGETS.has(target):
+			continue
+		var until := int((entry as Dictionary).get(StatModifiers.ENTRY_UNTIL_TURN_KEY, 0))
+		var left := until - actor.turns_taken
+		if left > int(left_by_pool.get(target, 0)):
+			left_by_pool[target] = left
+	var rows: Array = []
+	for target: String in StatModifiers.REGEN_TARGETS:
+		if left_by_pool.has(target):
+			var pool := POOL_HP if target == StatModifiers.HP_REGEN_TARGET else POOL_WILL
+			rows.append({"pool": pool, "turns_left": int(left_by_pool[target])})
+	return rows
+
+
+static func _holds_chain(actor: Actor) -> bool:
+	for skill: Dictionary in SkillLedger.skills_for(actor.actor_id):
+		for effect: Variant in skill.get("effects", []):
+			if typeof(effect) != TYPE_DICTIONARY:
+				continue
+			if str((effect as Dictionary).get(FORM_KEY, "")) == CHAIN_FORM:
+				return true
+	return false
+
+
 ## The chain-open predicate pinned in this class's doc comment.
 static func _chain_open(actor: Actor, chain: Dictionary) -> bool:
+	return _chain_offset(actor, chain) >= 0
+
+
+## The smallest offset of an Event that opens `chain` for `actor`, or -1 when the
+## chain is closed. The ring is walked newest first, so the first match is it.
+static func _chain_offset(actor: Actor, chain: Dictionary) -> int:
 	var from := str(chain.get(FROM_KEY, ""))
 	var window := int(chain.get(WINDOW_KEY, 0))
 	var events: Array = EventSink.events()
@@ -144,5 +216,5 @@ static func _chain_open(actor: Actor, chain: Dictionary) -> bool:
 				!= VerbMomentumComponent.OUTCOME_FAIL
 			)
 		):
-			return true
-	return false
+			return offset
+	return -1
