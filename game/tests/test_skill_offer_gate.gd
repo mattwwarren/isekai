@@ -216,6 +216,18 @@ func test_a_repeat_or_a_rise_while_over_required_does_not_rearm_and_raises_the_b
 	assert_int(int(_gate()._owed[_host.actor_id]["required"])).is_equal(5)
 
 
+## A consume with carry-over that leaves `required` unchanged is read off `earned`
+## alone: it fell below the highest value seen since the latch.
+func test_a_fall_in_earned_alone_rearms_even_when_still_over_an_unchanged_required() -> void:
+	_xp(_host, 12, 5)
+	_gate()._due.erase(_host.actor_id)
+
+	_xp(_host, 7, 5)
+
+	assert_bool(_gate()._due.has(_host.actor_id)).is_true()
+	assert_int(int(_gate()._latched[_host.actor_id])).is_equal(7)
+
+
 func test_the_baseline_ratchets_so_a_later_consume_reads_as_a_fall() -> void:
 	_xp(_host, 5, 5)
 	_gate()._due.erase(_host.actor_id)
