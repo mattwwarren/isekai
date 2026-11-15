@@ -319,7 +319,7 @@ func test_the_trim_log_line_has_the_pinned_format() -> void:
 		assert_str(
 			SkillLedger.trim_log_line("player:1", PackedStringArray(["skill:a", "skill:b"]), 1)
 		)
-		. is_equal("ledger: player:1 forgot skill:a,skill:b (oracle holds 1)")
+		. is_equal("ledger: player:1 forgot skill:a,skill:b (held 1)")
 	)
 
 

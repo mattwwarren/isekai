@@ -693,7 +693,7 @@ func test_the_panel_is_open_for_a_protected_body_on_a_hostile_floor_and_one_clic
 	var menu := _a.screens.battle_action_menu()
 	menu._process(0.0)
 	assert_bool(menu.is_open()).is_true()
-	assert_str(menu._status.text).contains("AWAY — act to rejoin")
+	assert_str(menu._status.text).contains("AWAY  •  act to rejoin")
 	var strikes := _strikes_by(_a)
 	# The poll runs in the press's own frame, where the press reads as fresh.
 	Input.action_press("strike")

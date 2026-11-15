@@ -169,17 +169,17 @@ func test_a_persona_less_hostile_with_a_known_archetype_names_it_in_the_banner()
 	assert_object(_banner_label("Husk yields")).is_not_null()
 
 
-## `String.capitalize()` would turn "censer-bearer" into "Censer Bearer",
-## dropping the hyphen the floor document actually uses (and the ticket's own
-## acceptance example, "Censer-bearer follows you", names).
-func test_a_hyphenated_archetype_keeps_its_hyphen_in_the_banner() -> void:
+## RFC 0018 A3 (#1080): an archetype slug reads as words, so "censer-bearer"
+## shows as "Censer Bearer". This replaces the earlier hyphen-keeping reading,
+## which an earlier ticket's example ("Censer-bearer follows you") had pinned.
+func test_a_hyphenated_archetype_reads_as_words_in_the_banner() -> void:
 	_enemy.persona_name = ""
 	_enemy.archetype = "censer-bearer"
 	_drive_break("persuade", -0.5)
 
 	await _settle()
 
-	assert_object(_banner_label("Censer-bearer yields")).is_not_null()
+	assert_object(_banner_label("Censer Bearer yields")).is_not_null()
 
 
 func test_persuade_yield_and_soothe_follow_spawn_a_persistent_break_marker() -> void:

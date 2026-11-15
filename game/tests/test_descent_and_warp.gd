@@ -506,3 +506,21 @@ func _stairs() -> Stairs:
 
 func _checkpoint() -> Checkpoint:
 	return _arena.find_child("Checkpoint", true, false) as Checkpoint
+
+
+## #1080 (A3): a warp button reads its floor, never its checkpoint key. The
+## entries stay raw keys, so `select` still takes the key it was given.
+func test_the_warp_buttons_read_floors_not_checkpoint_keys() -> void:
+	_arena.floor_state.visited_checkpoints[FloorState.checkpoint_key(10, "room:0")] = true
+	_arena.floor_state.visited_checkpoints[FloorState.checkpoint_key(2, "room:0")] = true
+	var menu := _menu_for(_player)
+	var labels: Array[String] = []
+	for child: Node in menu._rows.get_children():
+		labels.append((child as Button).text)
+	assert_array(labels).is_equal(["Floor 2", "Floor 10"])
+	for label: String in labels:
+		assert_str(label).not_contains("room")
+		assert_bool(RegEx.create_from_string("\\d+:").search(label) == null).is_true()
+	assert_array(menu.entries()).is_equal(
+		[FloorState.checkpoint_key(2, "room:0"), FloorState.checkpoint_key(10, "room:0")]
+	)

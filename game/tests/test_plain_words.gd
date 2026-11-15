@@ -60,7 +60,7 @@ const APPROVED_ALLOW_FILES := {
 const RETIRED_FIELDS: Array[String] = ["id", "plain", "concept", "example"]
 const PHRASES_WITH_NO_RETIRED_WORD: Array[String] = [
 	"Your turn.",
-	"YOUR TURN — choose an action",
+	"YOUR TURN  •  choose an action",
 	"Talk [T]",
 	"go back",
 	"go on",
@@ -81,10 +81,10 @@ const SAMPLE_TABLES := (
 	+ "| a | Hello there |\n"
 )
 
+static var _compiled: Dictionary = {}
+static var _pipe := RegEx.create_from_string("(?<!\\\\)\\|")
+static var _code_span := RegEx.create_from_string("`([^`]+)`")
 var _loaded: Dictionary = {}
-var _compiled: Dictionary = {}
-var _pipe := RegEx.create_from_string("(?<!\\\\)\\|")
-var _code_span := RegEx.create_from_string("`([^`]+)`")
 
 
 ## One pass over a script's lines: the scan state the extractor rules need.
@@ -399,7 +399,7 @@ func test_data_file_is_well_formed() -> void:
 			. is_true()
 		)
 		(
-			assert_bool(_regex_for(entry).is_valid())
+			assert_bool(regex_for(entry).is_valid())
 			. override_failure_message("%s does not compile" % entry["id"])
 			. is_true()
 		)
@@ -631,10 +631,10 @@ func extract_literals(path: String, source: String) -> Array[Dictionary]:
 
 ## The ids of the retired entries that `text` hits. Case-insensitive unless the
 ## entry says `case_sensitive`.
-func retired_hits(text: String, entries: Array) -> Array[String]:
+static func retired_hits(text: String, entries: Array) -> Array[String]:
 	var ids: Array[String] = []
 	for entry: Dictionary in entries:
-		if _regex_for(entry).search(text) != null:
+		if regex_for(entry).search(text) != null:
 			ids.append(String(entry["id"]))
 	return ids
 
@@ -681,7 +681,7 @@ func _allow_list_is_approved(rows: Array) -> bool:
 
 
 ## The text under one `## ` heading, up to the next `## ` heading.
-func section_text(doc: String, heading: String) -> String:
+static func section_text(doc: String, heading: String) -> String:
 	var kept: Array[String] = []
 	var inside := false
 	for line: String in doc.split("\n"):
@@ -695,7 +695,7 @@ func section_text(doc: String, heading: String) -> String:
 
 ## Every Markdown table in `text` as `{header, rows}`. A table is a run of
 ## lines that start with `|`; the second line is the separator and is skipped.
-func glossary_tables(text: String) -> Array[Dictionary]:
+static func glossary_tables(text: String) -> Array[Dictionary]:
 	var tables: Array[Dictionary] = []
 	var run: Array = []
 	for line: String in text.split("\n"):
@@ -712,7 +712,7 @@ func glossary_tables(text: String) -> Array[Dictionary]:
 ## The cells of one table row, split on a `|` that is not preceded by a
 ## backslash. The empty cells the outer pipes make are dropped; `\|` inside a
 ## cell reads back as `|`.
-func split_cells(row: String) -> Array[String]:
+static func split_cells(row: String) -> Array[String]:
 	var cells: Array[String] = []
 	var start := 0
 	for found: RegExMatch in _pipe.search_all(row):
@@ -728,7 +728,7 @@ func split_cells(row: String) -> Array[String]:
 	return cells
 
 
-func _close_table(run: Array, tables: Array[Dictionary]) -> void:
+static func _close_table(run: Array, tables: Array[Dictionary]) -> void:
 	if run.size() >= 2:
 		tables.append({"header": run[0], "rows": run.slice(2)})
 
@@ -740,7 +740,7 @@ func _texts(literals: Array[Dictionary]) -> Array[String]:
 	return texts
 
 
-func _regex_for(entry: Dictionary) -> RegEx:
+static func regex_for(entry: Dictionary) -> RegEx:
 	var pattern := ""
 	if entry.has("word"):
 		pattern = "\\b%ss?\\b" % entry["word"]
@@ -786,3 +786,15 @@ func _glossary() -> String:
 		. is_true()
 	)
 	return FileAccess.get_file_as_string(path)
+
+
+## The retired entries, read with no asserts: the drift suites share this list.
+static func retired_entries() -> Array:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+	return parsed["retired"] if parsed is Dictionary else []
+
+
+## The text of `docs/glossary.md`, read with no asserts (the drift suites read it).
+static func glossary_source() -> String:
+	var root := ProjectSettings.globalize_path("res://").get_base_dir().get_base_dir()
+	return FileAccess.get_file_as_string("%s/docs/glossary.md" % root)

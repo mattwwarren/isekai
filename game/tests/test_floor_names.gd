@@ -53,12 +53,12 @@ func test_with_name_appends_a_name_and_leaves_an_absent_one_alone() -> void:
 func test_the_run_event_status_names_a_named_floor_and_is_unchanged_on_an_unnamed_one() -> void:
 	_build_unnamed_floor_zero()
 	var screen := _player.screens.run_event_screen()
-	assert_str(screen._status_text()).is_equal("Floor 0   •   1 build point(s)   •   1 ember(s)")
+	assert_str(screen._status_text()).is_equal("Floor 0   •   1 upgrade point(s)   •   1 ember(s)")
 
 	_build_named_floor()
 
 	assert_str(screen._status_text()).is_equal(
-		"Floor 7 — The Lantern Stair   •   1 build point(s)   •   1 ember(s)"
+		"Floor 7 — The Lantern Stair   •   1 upgrade point(s)   •   1 ember(s)"
 	)
 
 
@@ -67,7 +67,7 @@ func test_the_build_screen_names_a_named_floor_and_is_unchanged_on_an_unnamed_on
 	var screen := _player.screens.build_screen()
 	screen.refresh()
 	var status := (
-		"Floor 0   •   Level 1   •   0/%d XP   •   1 point(s)   •   1 ember(s)"
+		"Floor 0   •   Level 1   •   0/%d XP   •   1 upgrade point(s)   •   1 ember(s)"
 		% [_arena.run_level_up.xp_to_next_level()]
 	)
 	assert_str(_build_status_line(screen)).is_equal(status)

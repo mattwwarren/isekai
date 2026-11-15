@@ -574,7 +574,7 @@ func test_rite_buttons_show_name_and_effects_not_the_flavor() -> void:
 	screen.choose("leaning:swift")
 
 	assert_str((screen._buttons["skill:loan:borrowed-step"] as Button).text).is_equal(
-		"Borrowed Step  —  verb.dodge.cooldown_turns -1"
+		"Borrowed Step  —  Reduces dodge cooldown by 1 turn"
 	)
 	for rite: Dictionary in OriginCatalog.rites():
 		var text := (screen._buttons[String(rite["id"])] as Button).text
@@ -607,3 +607,34 @@ func _origin_screen_count(player: PlayerActor) -> int:
 				if grandchild is OriginScreen:
 					count += 1
 	return count
+
+
+## RFC 0018 A3 (#1080, R5): the origin screen speaks plainly on both steps: no
+## "we", "us" or "our", no "figure", no "the body".
+func test_origin_step_one_reads_plainly() -> void:
+	var screen := _open_loan()
+	assert_str(screen._prompt_text()).is_equal(
+		"There is nothing of yours to read yet. Choose a leaning to start with."
+	)
+	assert_str(screen._status_text()).is_equal("Step 1 of 2   •   your leaning")
+	_assert_origin_plain(screen)
+
+
+func test_origin_step_two_reads_plainly_and_names_the_leaning() -> void:
+	var screen := _open_loan()
+	screen.choose("leaning:swift")
+	await get_tree().process_frame
+	assert_str(screen._prompt_text()).starts_with("And one skill to start with")
+	assert_str(screen._status_text()).starts_with("Step 2 of 2   •   your starting skill   •   ")
+	var hint := "\n".join(LinkSupport.labels_under(screen))
+	assert_str(hint).contains("Backspace goes back to your leaning.")
+	_assert_origin_plain(screen)
+
+
+func _assert_origin_plain(screen: OriginScreen) -> void:
+	var words := "\n".join(
+		[screen._prompt_text(), screen._status_text()] + LinkSupport.labels_under(screen)
+	)
+	assert_bool(RegEx.create_from_string("(?i)\\b(we|us|our)\\b").search(words) == null).is_true()
+	assert_str(words.to_lower()).not_contains("figure")
+	assert_str(words.to_lower()).not_contains("the body")

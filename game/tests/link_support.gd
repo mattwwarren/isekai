@@ -19,7 +19,7 @@ extends RefCounted
 ## file stays under gdlint's `max-file-lines`.
 
 ## The words a LISTENING panel always shows while its request is out.
-const LISTENING_PHRASE := "oracle is naming what you have been doing"
+const LISTENING_PHRASE := "Working out your skills from how you have been playing"
 
 
 ## The wire `offer` payload a suite feeds a stub peer, built to

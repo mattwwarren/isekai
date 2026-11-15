@@ -56,7 +56,7 @@ func test_an_id_that_collides_with_a_shipped_one_is_refused() -> void:
 	var doc := _mined_doc({"id": PLANTED_ID})
 
 	await _assert_refused(
-		doc, "motif_catalog: refused runtime motif %s: collides with a shipped motif" % PLANTED_ID
+		doc, "motif_catalog: refused runtime motif %s: collides with a shipped trigger" % PLANTED_ID
 	)
 
 	assert_dict(MotifCatalog.document_for(PLANTED_ID)).is_equal(planted)

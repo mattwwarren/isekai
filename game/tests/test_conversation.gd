@@ -140,7 +140,7 @@ func test_a_stalled_oracle_completes_the_request_once_with_a_timeout_reason() ->
 	var completion := _completions[0]
 	assert_dict(completion["document"] as Dictionary).is_empty()
 	assert_str(completion["reason"] as String).contains("did not answer")
-	assert_str(completion["reason"] as String).not_contains("Oracle unreachable")
+	assert_str(completion["reason"] as String).not_contains("could not be reached")
 	assert_dict(client._pending).is_empty()
 
 

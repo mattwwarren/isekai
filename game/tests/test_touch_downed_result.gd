@@ -24,7 +24,7 @@ func test_no_block_for_empty_text() -> void:
 
 func test_the_block_sits_under_the_band_when_the_keep_row_is_hidden() -> void:
 	var block := TouchDownedResult.block(
-		_font(), "Strike landed. Paid ceiling.", SIZE, NO_INSETS, DownedKeepRow.new()
+		_font(), "Strike landed. Paid max HP.", SIZE, NO_INSETS, DownedKeepRow.new()
 	)
 	assert_float(float(block["top"])).is_equal_approx(
 		TouchKeepLayout.BAND_BOTTOM_PX + TouchKeepLayout.TEXT_GAP_PX, 0.01
