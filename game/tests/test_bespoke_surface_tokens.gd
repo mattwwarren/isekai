@@ -107,6 +107,15 @@ func test_touch_colours_are_the_touch_tokens() -> void:
 		. is_true()
 	)
 	assert_bool(TouchControls.BUTTON_TEXT_COLOR.is_equal_approx(UITokens.TOUCH_TEXT)).is_true()
+	assert_bool(TouchControls.STICK_BASE_COLOR.is_equal_approx(UITokens.TOUCH_STICK_BASE)).is_true()
+	assert_bool(TouchControls.STICK_RING_COLOR.is_equal_approx(UITokens.TOUCH_RING)).is_true()
+	assert_bool(TouchControls.BUTTON_RING_COLOR.is_equal_approx(UITokens.TOUCH_RING)).is_true()
+	(
+		assert_bool(
+			TouchControls.BUTTON_TEXT_SHADOW_COLOR.is_equal_approx(UITokens.TOUCH_TEXT_SHADOW)
+		)
+		. is_true()
+	)
 	assert_int(TouchControls.LABEL_FONT_SIZE).is_equal(UITokens.FONT_LABEL)
 
 
@@ -209,3 +218,28 @@ func test_stairs_up_and_checkpoint_take_their_accents_from_the_tokens() -> void:
 		)
 		. is_true()
 	)
+
+
+func test_turn_strip_panel_is_the_overlay_ground_with_muted_away_line() -> void:
+	var strip := auto_free(TurnStrip.new()) as TurnStrip
+	add_child(strip)
+	var panel := strip.get_node("Panel") as PanelContainer
+	var style := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	assert_bool(style != null and style.bg_color.is_equal_approx(UITokens.GROUND_OVERLAY)).is_true()
+	var away := strip.find_child("Away", true, false) as Label
+	assert_object(away).is_not_null()
+	if away != null:
+		(
+			assert_bool(away.get_theme_color("font_color").is_equal_approx(UITokens.INK_MUTED))
+			. is_true()
+		)
+
+
+func test_client_connection_status_is_the_panel_ground_at_the_label_size() -> void:
+	var bootstrap: GameBootstrap = auto_free(GameBootstrap.new())
+	bootstrap._show_client_status("waiting")
+	var panel := bootstrap.get_node("ClientConnectionStatus/Panel") as ColorRect
+	assert_bool(panel.color.is_equal_approx(UITokens.GROUND_PANEL)).is_true()
+	var message := bootstrap.get_node("ClientConnectionStatus/Message") as Label
+	assert_int(message.get_theme_font_size("font_size")).is_equal(UITokens.FONT_LABEL)
+	assert_bool(message.get_theme_color("font_color").is_equal_approx(UITokens.INK)).is_true()
