@@ -51,7 +51,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple
@@ -634,22 +634,39 @@ def mark_offer_ready(
 
 def _record_issued(offer_id: str, actor: str, entries: OfferEntries) -> None:
     """Hold ``entries`` for ``offer_id`` until a pick claims them, replacing any earlier record."""
-    _STATE.issued_entries.pop(offer_id, None)
-    if entries == NO_OFFER_ENTRIES:
+    record = None if entries == NO_OFFER_ENTRIES else IssuedEntries(actor=actor, entries=entries)
+    _record_bounded(
+        _STATE.issued_entries,
+        offer_id,
+        record,
+        event="link_offer_entries_dropped",
+        fields=lambda dropped_id, dropped: {
+            "actor": dropped.actor,
+            "offer_id": dropped_id,
+            "reason": "capacity",
+        },
+    )
+
+
+def _record_bounded[T](
+    records: dict[str, T],
+    offer_id: str,
+    record: T | None,
+    *,
+    event: str,
+    fields: Callable[[str, T], Mapping[str, object]],
+) -> None:
+    """Replace a bounded issued record and evict the oldest record when necessary."""
+    records.pop(offer_id, None)
+    if record is None:
         return
-    _STATE.issued_entries[offer_id] = IssuedEntries(actor=actor, entries=entries)
-    while len(_STATE.issued_entries) > MAX_ISSUED_OFFERS:
-        dropped_id = next(iter(_STATE.issued_entries))
-        dropped = _STATE.issued_entries.pop(dropped_id)
+    records[offer_id] = record
+    while len(records) > MAX_ISSUED_OFFERS:
+        dropped_id = next(iter(records))
+        dropped = records.pop(dropped_id)
         LOGGER.warning(
-            "link_offer_entries_dropped",
-            extra={
-                **get_logging_context(),
-                "actor": dropped.actor,
-                "offer_id": dropped_id,
-                "reason": "capacity",
-                "held": len(_STATE.issued_entries),
-            },
+            event,
+            extra={**get_logging_context(), **fields(dropped_id, dropped), "held": len(records)},
         )
 
 
@@ -701,24 +718,19 @@ def record_issued_rite(offer_id: str, actor: str, rite: ShownRite | None) -> Non
     held = _STATE.pending_offers.get(offer_id)
     if held is not None and held.actor != actor:
         return
-    _STATE.issued_rites.pop(offer_id, None)
-    if rite is None:
-        return
-    _STATE.issued_rites[offer_id] = IssuedRite(actor=actor, job_id=rite.job_id, skill_id=rite.skill_id)
-    while len(_STATE.issued_rites) > MAX_ISSUED_OFFERS:
-        dropped_id = next(iter(_STATE.issued_rites))
-        dropped = _STATE.issued_rites.pop(dropped_id)
-        LOGGER.warning(
-            "link_offer_rite_dropped",
-            extra={
-                **get_logging_context(),
-                "actor": dropped.actor,
-                "offer_id": dropped_id,
-                "job_id": str(dropped.job_id),
-                "reason": "capacity",
-                "held": len(_STATE.issued_rites),
-            },
-        )
+    record = None if rite is None else IssuedRite(actor=actor, job_id=rite.job_id, skill_id=rite.skill_id)
+    _record_bounded(
+        _STATE.issued_rites,
+        offer_id,
+        record,
+        event="link_offer_rite_dropped",
+        fields=lambda dropped_id, dropped: {
+            "actor": dropped.actor,
+            "offer_id": dropped_id,
+            "job_id": str(dropped.job_id),
+            "reason": "capacity",
+        },
+    )
 
 
 def issued_rite(offer_id: str) -> IssuedRite | None:

@@ -597,6 +597,23 @@ class TestThePrefetchedOfferIsToppedUp:
 
 
 class TestConsumption:
+    async def test_a_rite_only_offer_reasks_as_exhausted_after_another_offer_consumes_the_rite(
+        self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, model: StubClient
+    ) -> None:
+        for index in range(3):
+            await grant_skill(actor, id=f"skill:anchorless:{index}", proficiency=0.0)
+        rite = _snap(await _seed_rite(session, actor))
+
+        first = await _request(session, actor, "offer:anchorless:first", reads_upgrades=True)
+        second = await _request(session, actor, "offer:anchorless:second", reads_upgrades=True)
+        assert _ids(first) == _ids(second) == [rite.skill_id]
+
+        await _pick(session, "offer:anchorless:first", rite.skill_id)
+        exhausted = await _request(session, actor, "offer:anchorless:second", reads_upgrades=True)
+
+        assert exhausted.candidates == ()
+        assert exhausted.exhausted is True
+
     async def test_two_offers_showing_the_same_rite_only_one_consumes_it(
         self, session: AsyncSession, actor: str, model: StubClient
     ) -> None:

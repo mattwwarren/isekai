@@ -332,6 +332,11 @@ async def pick(session: AsyncSession, shown: IssuedRite, offer_id: str) -> PickR
     if not await consume(session, shown.job_id, offer_id, Consumed.PICKED):
         await session.commit()
         return _not_granted(shown, offer_id, PickResult.ALREADY_CONSUMED)
+    if not await in_open_body(session, rite):
+        await session.rollback()
+        moved = await consume(session, shown.job_id, offer_id, Consumed.BODY_ENDED)
+        await session.commit()
+        return _not_granted(shown, offer_id, PickResult.BODY_ENDED if moved else PickResult.ALREADY_CONSUMED)
     if not await invention_service.grant_offer_candidate(session, rite):
         await session.rollback()
         return _not_granted(shown, offer_id, PickResult.UNGRANTABLE)

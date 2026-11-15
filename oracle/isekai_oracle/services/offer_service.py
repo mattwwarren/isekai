@@ -264,9 +264,17 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     job_ids: list[UUID] = [job.id for job in live]
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
-        if ask.offer_id in _COLLECTING or link_service.issued_rite(ask.offer_id) is not None:
+        stale_issued_rite = False
+        issued_rite = link_service.issued_rite(ask.offer_id)
+        if issued_rite is not None:
+            rite = await session.get(InventionJob, issued_rite.job_id, populate_existing=True)
+            if rite is not None and rite.consumed_at is None and await rite_bank_service.in_open_body(session, rite):
+                return
+            link_service.discard_issued_rite(ask.offer_id, expected=issued_rite)
+            stale_issued_rite = True
+        if ask.offer_id in _COLLECTING:
             return
-        if await _rite_offer_resolved(session, ask.actor, ask.offer_id):
+        if not stale_issued_rite and await _rite_offer_resolved(session, ask.actor, ask.offer_id):
             return
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
         if job_ids or mix[RITE_MIX_FIELD]:
