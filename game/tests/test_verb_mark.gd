@@ -108,16 +108,10 @@ func test_no_script_that_draws_marks_spells_a_verb_id() -> void:
 			for found in spelled.search_all(code):
 				var literal := found.get_string()
 				var inner := literal.substr(1, literal.length() - 2)
-				# `arc` and `dot` also name a plan primitive; the plan's own op set is
-				# allowed to spell them, through `VerbMark.OP_*` and nowhere else.
-				if forbidden.has(inner) and not _is_op_definition(path, code):
+				if forbidden.has(inner):
 					offenders.append("%s:%d %s" % [path, line_number, literal])
 	assert_int(read).is_equal(DRAWING_SCRIPTS.size())
 	assert_array(offenders).override_failure_message("\n".join(offenders)).is_empty()
-
-
-func _is_op_definition(path: String, code: String) -> bool:
-	return path == "res://ui/verb_mark.gd" and code.strip_edges().begins_with("const OP_")
 
 
 func test_plan_has_one_primitive_per_stroke_and_the_p1_parameters() -> void:

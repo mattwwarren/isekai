@@ -88,7 +88,7 @@ func _plain_min_x(text: String) -> float:
 	var plain := Button.new()
 	plain.text = text
 	add_child(plain)
-	var width := plain.get_minimum_size().x
+	var width := plain.get_combined_minimum_size().x
 	plain.queue_free()
 	return width
 
@@ -161,14 +161,14 @@ func test_the_main_row_and_the_talk_open_social_row_still_fit_their_line() -> vo
 		var expected := maxf(
 			BattleActionMenu.BUTTON_WIDTH_PX, _plain_min_x(button.text) + VerbMarkButton.RESERVE_PX
 		)
-		assert_float(button.get_minimum_size().x).is_equal_approx(expected, 0.01)
+		assert_float(button.get_combined_minimum_size().x).is_equal_approx(expected, 0.01)
 	(_menu._buttons[BattleActionMenu.ANSWER_ACTION] as Button).visible = true
 	assert_float(_menu._main_row.get_combined_minimum_size().x).is_less_equal(line)
 	_menu._toggle_social()
 	_menu.refresh()
 	var widest := _menu._buttons["intimidate"] as Button
 	assert_str(widest.text).is_equal("Intimidate (100/100)")
-	assert_float(widest.get_minimum_size().x).is_equal_approx(
+	assert_float(widest.get_combined_minimum_size().x).is_equal_approx(
 		_plain_min_x(widest.text) + VerbMarkButton.RESERVE_PX, 0.01
 	)
 	assert_float(_menu._social_row.get_combined_minimum_size().x).is_less_equal(line)
@@ -260,13 +260,14 @@ func test_infused_rows_still_fit_with_the_mark() -> void:
 	TestSupport.set_pools(_player, 150.0, 0.0)
 	for damage_type: String in ["heat", "chill", "shock"]:
 		_grant(damage_type)
+	_show()
 	_menu._toggle_social()
 	_show()
 	assert_int(_infused_keys().size()).is_equal(12)
 	for key: String in _infused_keys():
 		var button := _menu._buttons[key] as Button
 		assert_str(button.text).ends_with(BattleInfusionButtons.HINT_MARK)
-		assert_float(button.get_minimum_size().x).is_less_equal(
+		assert_float(button.get_combined_minimum_size().x).is_less_equal(
 			BattleInfusionButtons.BUTTON_WIDTH_PX
 		)
 	var per_line := BattleInfusionButtons.PER_LINE
