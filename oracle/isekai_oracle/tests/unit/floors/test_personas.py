@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.contract.common import DamageType
+from isekai_oracle.contract.common import DamageType, RumorAbout
 from isekai_oracle.contract.floor import AttributeBlock, Persona, Spawn
 from isekai_oracle.floors import curves, layout, rumors, stat_block
 from isekai_oracle.floors import personas as personas_module
 from isekai_oracle.floors.keyed_rng import keyed_random
-from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.floors.persona_source import PersonaFlavor, RecordedPersonaSource
 from isekai_oracle.tests.helpers.persona_allotment import fixed_persona_count
+from isekai_oracle.tests.helpers.run_records import make_previous_run, rich_facts
 from isekai_oracle.tests.helpers.stat_blocks import expected_attributes
 from isekai_oracle.tests.unit.floors.conftest import _persona
 
@@ -344,3 +345,79 @@ class TestStatBlocks:
 
         assert revalidated.attributes == persona.attributes
         assert revalidated.text == "a new line"
+
+
+class TestWanderers:
+    """RFC 0019 A3, D-WANDER as proposed: a wanderer is a persona that carries a ``kind``."""
+
+    def test_the_stamp_is_the_adventurer_kind(self) -> None:
+        assert personas_module.adventurer_kind_fields() == {"kind": "adventurer"}
+
+    def test_a_persona_is_a_wanderer_exactly_when_it_carries_a_kind(self) -> None:
+        assert not personas_module.is_wanderer(_persona("persona:7:0"))
+        assert personas_module.is_wanderer(_persona("persona:7:0").model_copy(update={"kind": "adventurer"}))
+        assert personas_module.is_wanderer(_persona("persona:7:0").model_copy(update={"kind": "lost"}))
+
+    @pytest.mark.parametrize(
+        ("persona_id", "floor"),
+        [("persona:0:0", 0), ("persona:7:12", 7), ("persona:r1:7:0", 7), ("persona:r23:30:1", 30)],
+    )
+    def test_the_home_floor_is_read_off_the_id(self, persona_id: str, floor: int) -> None:
+        assert personas_module.persona_floor(persona_id) == floor
+
+    @pytest.mark.parametrize("rotation", [0, 1, 9])
+    @pytest.mark.parametrize("floor", [0, 7, 30])
+    def test_persona_floor_round_trips_with_persona_id(self, rotation: int, floor: int) -> None:
+        minted = personas_module.persona_id(rotation, floor, 3)
+
+        assert personas_module.persona_floor(minted) == floor
+        assert personas_module.persona_rotation(minted) == rotation
+
+    @pytest.mark.parametrize("persona_id", ["", "persona:x:0", "persona:r0:7:0", "player:abc", "persona:7", "persona:7:0:1"])
+    def test_an_unrecognised_id_has_no_home_floor(self, persona_id: str) -> None:
+        assert personas_module.persona_floor(persona_id) is None
+
+    def test_generated_base_personas_carry_the_adventurer_kind(self) -> None:
+        graph = layout.generate_layout(FLOOR, SEED)
+        pool = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+
+        people, _ = personas_module.generate_personas(
+            personas_module.MintContext(FLOOR, SEED, 0),
+            graph.rooms,
+            RecordedPersonaSource(),
+            pool,
+            personas_module.PersonaDraw(admitted=True, lineages=("Ashgate",)),
+        )
+
+        assert len(people) == 3
+        assert {persona.kind for persona in people} == {"adventurer"}
+        assert all(personas_module.is_wanderer(persona) for persona in people)
+
+    def test_a_backfill_replacement_is_not_a_wanderer(self) -> None:
+        replacement = personas_module.backfill_persona(
+            personas_module.MintContext(FLOOR, SEED, 0), room="room-a", text="a voice", existing=[_persona("persona:7:0")]
+        )
+
+        assert replacement.kind is None
+        assert not personas_module.is_wanderer(replacement)
+
+    def test_an_adventurers_hints_exclude_player_rumors(self) -> None:
+        graph = layout.generate_layout(FLOOR, SEED)
+        base = rumors.generate_rumor_pool(FLOOR, SEED, "the-warden", graph.rooms)
+        pool = rumors.mint_record_rumors(base, FLOOR, SEED, make_previous_run(rich_facts(FLOOR), deepest_floor=FLOOR), 2)
+        seen: list[tuple[str, ...]] = []
+
+        class _Spy(RecordedPersonaSource):
+            def personas(self, seed: int, count: int, flavor: PersonaFlavor) -> list[str]:
+                seen.append(tuple(flavor.rumor_hints))
+                return super().personas(seed, count, flavor)
+
+        personas_module.generate_personas(
+            personas_module.MintContext(FLOOR, SEED, 1), graph.rooms, _Spy(), pool, ADMITTED
+        )
+
+        player_texts = {rumor.text for rumor in pool if rumor.about is RumorAbout.PLAYER}
+        assert player_texts
+        assert seen
+        assert all(not player_texts & set(hints) for hints in seen)
+        assert all(set(hints) == {rumor.text for rumor in base} for hints in seen)
