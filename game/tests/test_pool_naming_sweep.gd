@@ -33,39 +33,14 @@ func test_no_game_file_still_names_the_old_pool() -> void:
 ## would pass the test above for the wrong reason.
 func test_the_sweep_actually_reads_files() -> void:
 	var visited: Array[String] = []
-	_collect(ROOT, visited)
+	SourceSweep.collect_files_with_suffix(ROOT, SKIPPED, EXTENSIONS, visited)
 	assert_int(visited.size()).is_greater(100)
 
 
 func _sweep(path: String, offenders: Array[String]) -> void:
 	var candidates: Array[String] = []
-	_collect(path, candidates)
+	SourceSweep.collect_files_with_suffix(path, SKIPPED, EXTENSIONS, candidates)
 	for file_path in candidates:
 		var text := FileAccess.get_file_as_string(file_path)
 		if text.to_lower().contains(LEGACY_POOL_NAME):
 			offenders.append(file_path)
-
-
-func _collect(path: String, found: Array[String]) -> void:
-	for skipped: String in SKIPPED:
-		if path.begins_with(skipped):
-			return
-	var dir := DirAccess.open(path)
-	if dir == null:
-		return
-	for file_name in dir.get_files():
-		var file_path := path.path_join(file_name)
-		if _is_swept(file_path):
-			found.append(file_path)
-	for dir_name in dir.get_directories():
-		_collect(path.path_join(dir_name), found)
-
-
-func _is_swept(file_path: String) -> bool:
-	for skipped: String in SKIPPED:
-		if file_path.begins_with(skipped):
-			return false
-	for extension: String in EXTENSIONS:
-		if file_path.ends_with(extension):
-			return true
-	return false

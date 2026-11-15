@@ -66,6 +66,9 @@ const FONT_DISPLAY := 48
 const TYPE_SCALE: Array[int] = [
 	FONT_CAPTION, FONT_BODY, FONT_LABEL, FONT_HEADING, FONT_TITLE, FONT_DISPLAY
 ]
+## Extra advance per glyph on an intertitle, in px: 0.10 em at `FONT_TITLE`. The
+## card is set wide (D-CARD), and D-TOKENS puts spacing beside the type sizes.
+const CARD_TRACKING_PX := 3
 
 const SPACE_1 := 4
 const SPACE_2 := 8
