@@ -65,7 +65,9 @@ func test_the_game_hello_says_it_reads_shapes_and_mined_motifs() -> void:
 			ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 			ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 			ContractLinkChecks.CAPABILITY_GRANT_REPORT,
-			ContractLinkChecks.CAPABILITY_OFFER_ENTRIES
+			ContractLinkChecks.CAPABILITY_OFFER_ENTRIES,
+			ContractLinkChecks.CAPABILITY_OFFER_UPGRADE,
+			ContractLinkChecks.CAPABILITY_SKILL_XP
 		]
 	)
 	assert_array(hello["payload"]["capabilities"]).contains(
@@ -89,7 +91,9 @@ func test_every_game_hello_carries_the_capabilities_with_actors_and_run() -> voi
 				ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 				ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 				ContractLinkChecks.CAPABILITY_GRANT_REPORT,
-				ContractLinkChecks.CAPABILITY_OFFER_ENTRIES
+				ContractLinkChecks.CAPABILITY_OFFER_ENTRIES,
+				ContractLinkChecks.CAPABILITY_OFFER_UPGRADE,
+				ContractLinkChecks.CAPABILITY_SKILL_XP
 			]
 		)
 		assert_array(ContractLoader.validate("link_message", hello)).is_empty()

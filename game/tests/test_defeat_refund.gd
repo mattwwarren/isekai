@@ -190,6 +190,8 @@ func test_a_level_up_pays_no_refund() -> void:
 	await RefundSupport.credited_kill(self, _arena, player)
 	assert_int(_arena.run_state.level).is_equal(2)
 
+	# The level-up awards points; the pick it once raised is owed here by hand.
+	TestSupport.owe_level_up(_arena, player)
 	var choice_id := String(RunUpgrades.level_up_choices(_arena.run_state)[0]["id"])
 	assert_bool(_arena.run_level_up.choose_level_up(choice_id, player)).is_true()
 

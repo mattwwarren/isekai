@@ -1,9 +1,12 @@
 class_name RunLevelUp
 extends Node
 
-## The level curve and the level-up moment: how much XP a level costs, what
-## three upgrades a crossing offers, and the four RPCs that carry the player's
-## pick between the authority and the peer making it.
+## The level curve and the skill-offer moment: how much XP a level costs, what
+## three upgrades a pick offers, and the four RPCs that carry the player's pick
+## between the authority and the peer making it. A level-up itself only awards
+## attribute points (`AttributePoints`, #1066); `level_ups_pending` is the skill
+## offers owed, raised by `skill_offers` (`SkillOfferGate`) once a refresh's skill
+## XP makes one due and its body is out of combat.
 ##
 ## A flat sibling of `RunState` under `arena.tscn`, reached as
 ## `arena.run_level_up`, matching every other extracted component's placement.
@@ -13,7 +16,7 @@ extends Node
 ## raising, spending and holding them live here. `add_experience` also stays
 ## there: it is the accumulator the defeat and floor-clear ledgers pay into, and
 ## it calls back through here only for the curve, announcing each crossing by
-## `level_up_ready`, which raises every live body's pick here.
+## `level_up_ready`, which awards every live body's points here.
 ##
 ## The oracle's offers are tracked here too (#142), on the authority and nowhere
 ## else: one live offer per actor, the deadlines that bound every leg of it, and
@@ -97,6 +100,8 @@ const REASON_ENTRIES_ONLY := "entries_only"
 const SITE_OFFER_CHOICE := "_request_oracle_offer_choice"
 const SITE_ENTRY_CHOICE := "_request_oracle_entry_choice"
 
+# The skill offer's due, latch, retry and stale-refresh state (#1066).
+var skill_offers := SkillOfferGate.new()
 # `actor_id -> {offer_id, requested_at_ms, listening_until_ms, listening_opened_ms,
 # late_offer, presented_offer_id, late_grant_skill_id}`. `offer_id` empty means no
 # live request; `listening_opened_ms` is when LISTENING opened (absent: not
@@ -163,6 +168,7 @@ static func grant_timeout_ms(pending: Dictionary) -> int:
 func _ready() -> void:
 	OracleLink.offer_received.connect(_on_offer_received)
 	OracleLink.offer_status_received.connect(_on_offer_status)
+	OracleLink.skill_xp_received.connect(_on_skill_xp)
 	SkillLedger.skill_granted.connect(_on_skill_granted)
 	# The sibling by path rather than through `_run_state()`: a parent's
 	# `@onready` vars — `Arena.run_state` among them — are assigned only after
@@ -173,7 +179,6 @@ func _ready() -> void:
 		return
 	var run_state := arena.get_node_or_null("RunState") as RunState
 	if run_state != null:
-		run_state.experience_changed.connect(_on_experience_changed)
 		run_state.level_up_ready.connect(_on_level_up_ready)
 
 
@@ -192,6 +197,7 @@ func _physics_process(_delta: float) -> void:
 	for actor_id: String in _awaiting_oracle_grant.keys():
 		_poll_grant_deadline(actor_id, now)
 	_poll_oracle_for_offers(now)
+	skill_offers.promote_ready(self)
 	LevelUpPickHolds._poll_pick_holds(self)
 
 
@@ -520,6 +526,8 @@ func _fallback_to_canned(actor_id: String, reason: String) -> void:
 		elapsed = now - int(state["listening_opened_ms"])
 		state.erase("listening_opened_ms")
 	_clear_presented_offer(actor_id)
+	if skill_offers.on_fallback(self, actor_id, reason):
+		return
 	print(canned_fallback_log_line(actor_id, reason, elapsed))
 	_rerender_open_menu(
 		actor_id, RunUpgrades.level_up_choices(_run_state()), LevelUpScreen.Mode.CANNED, ""
@@ -594,18 +602,12 @@ func _receive_level_up_result(
 		screen.resolve_choice(accepted, message)
 
 
-## A crossing announced by `RunState.experience_changed` rather than acted on
-## inside `add_experience` (see this file's header): the accumulator has no actor
-## list and no arena, while the dead/game-over filter a prefetch needs already
-## lives here, in the same shape `_present_level_up_screens` applies it.
-func _on_experience_changed(level: int, percent: float) -> void:
-	if percent < PREFETCH_PERCENT:
-		return
+## A refresh's skill XP for one body (RFC 0017 A2): the gate decides whether an
+## offer is due. Authority only, like every offer decision (D-AUTH).
+func _on_skill_xp(actor_id: String, skill_xp: Dictionary) -> void:
 	var arena := _arena()
-	if arena == null or not arena.is_multiplayer_authority():
-		return
-	for player in _live_players(arena):
-		_maybe_prefetch_offer(player.actor_id, level)
+	if arena != null and arena.is_multiplayer_authority():
+		skill_offers.note(self, actor_id, skill_xp)
 
 
 ## The players a level-up concerns: connected bodies that are neither dead nor
@@ -872,14 +874,17 @@ func has_pending(player: PlayerActor) -> bool:
 	return player != null and pending_for(player.actor_id) > 0
 
 
-## The run crossed a level: every body in it is raised one pick of its own (R2).
-## A body that joins later is owed nothing for a crossing it missed (R4).
+## The run crossed a level: every live body, a downed one included, is awarded
+## attribute points of its own (R2). A body that joins later is owed nothing for a
+## crossing it missed (R4). No menu, no pick: the skill offer is `skill_offers`'.
 func _on_level_up_ready(_level: int) -> void:
 	var arena := _arena()
 	if arena == null or not arena.is_multiplayer_authority():
 		return
+	var ledger := _run_state().attribute_points
 	for player in _live_players(arena):
-		_grant_pending(player.actor_id)
+		var entry := AttributePoints.award(ledger, player.actor_id)
+		print(AttributePoints.award_log_line(player.actor_id, entry))
 
 
 func _grant_pending(actor_id: String) -> void:
@@ -911,8 +916,9 @@ func _release_offers(state: Dictionary) -> void:
 
 
 ## A departing body takes its own level-up state with it (R3): its owed picks,
-## its marker, its offer slot (releasing both of its ids in `OracleLink`) and its
-## grant wait, so a rejoin under the same id inherits none.
+## its marker, its offer slot (releasing both of its ids in `OracleLink`), its
+## grant wait and its attribute points. A rejoin is a new body: the actor id is the
+## connection's peer id (#499), so the entry could not be matched again.
 func _forget_body(actor_id: String) -> void:
 	var owed := pending_for(actor_id)
 	if owed > 0:
@@ -922,6 +928,8 @@ func _forget_body(actor_id: String) -> void:
 	_awaiting_oracle_grant.erase(actor_id)
 	_release_offers(_offer_state.get(actor_id, {}))
 	_offer_state.erase(actor_id)
+	skill_offers.forget(actor_id)
+	_run_state().clear_attribute_points(actor_id, AttributePoints.REASON_LEFT)
 
 
 ## Sets how long a menu listens for the oracle, from the host's
@@ -952,6 +960,7 @@ func reset_for_new_run() -> void:
 	_awaiting_oracle_grant.clear()
 	_next_offer_poll_ms = 0
 	_presented_menu.clear()
+	skill_offers.reset()
 	if arena == null:
 		return
 	for child in arena.actors.get_children():

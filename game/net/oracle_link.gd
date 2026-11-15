@@ -56,6 +56,12 @@ signal verbs_received(actor_id: String, verbs: Dictionary)
 ## here for `vitals_received`'s reason: this node owns the socket, not the run.
 signal slots_received(actor_id: String, slots: Dictionary)
 
+## A body's skill XP toward its next offer (RFC 0017 A2, #1066): `{earned,
+## required}`, as the oracle last counted them. Emitted rather than stored here
+## for `vitals_received`'s reason: this node owns the socket, not the run. The
+## subscriber is `RunLevelUp`'s skill-offer gate.
+signal skill_xp_received(actor_id: String, skill_xp: Dictionary)
+
 ## The credit engine's six attributes for one body (D-ATTR, RFC 0012 B2): an
 ## absolute, complete set, already held to all six keys by `receive_frame`'s
 ## validation. Emitted rather than stored here for `vitals_received`'s reason:
@@ -533,6 +539,10 @@ func receive_frame(frame: Variant) -> void:
 				# Reconciled first, so every subscriber reads the settled ledger.
 				_reconcile_bought_keep(str(payload["actor"]), slots)
 				slots_received.emit(str(payload["actor"]), slots)
+			if payload.has(ContractSkillXpChecks.SKILL_XP_FIELD):
+				skill_xp_received.emit(
+					str(payload["actor"]), payload[ContractSkillXpChecks.SKILL_XP_FIELD]
+				)
 			# After every sibling application of this frame, so a death the
 			# downed re-check causes lands on the settled ledger and slots.
 			if landed > 0:

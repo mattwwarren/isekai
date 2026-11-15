@@ -1,5 +1,5 @@
 {
-  "_reason": "Oracle to game (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md): the grant that answers the pick of an `upgrade` candidate of kind `evolve`, which replaces its parent. `retires` names exactly one id, the last id of the child's lineage (skill:held-look), which the game removes from the actor's ledger with the grant. Sent only to a game that listed offer_entries. 04_grant.json is the same kind of frame with no retires, as the passive mid-fight evolution route still sends",
+  "_reason": "Oracle to game (RFC 0017 S1, proposal D-OFFERGEN, not yet in ARCHITECTURE.md): the grant that answers the pick of an `upgrade` candidate of kind `evolve`, which replaces its parent. `retires` names exactly one id, the last id of the child's lineage (skill:held-look), which the game removes from the actor's ledger with the grant. Sent only to a game that listed offer_entries. the passive mid-fight evolution route sends this shape too since RFC 0017 A4 (#1064), and 04_grant.json is the plain grant with no retires",
   "type": "grant",
   "seq": 2,
   "payload": {

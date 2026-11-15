@@ -317,7 +317,7 @@ func _rebuild() -> void:
 	_panel_height = PANEL_SIZE.y
 	_rebuild_frame()
 
-	var title := _label("Level up", 30)
+	var title := _label(SkillOfferCards.HEADER, 30)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
 	title.add_theme_color_override("font_color", ACCENT)
@@ -414,6 +414,12 @@ func _choice_text(choice: Dictionary, id: String) -> String:
 			if choice["entry"] == LevelUpEntries.KIND_EVOLVE
 			else LevelUpEntries.LABEL_FUSE
 		)
+	if _mode == Mode.ORACLE and SkillOfferCards.is_upgrade(choice):
+		var parents: Array = choice[ContractOfferChecks.UPGRADE_FIELD][
+			ContractOfferChecks.UPGRADE_PARENTS_FIELD
+		]
+		var names := SkillOfferCards.parent_names(parents, SkillLedger.skills_for(player.actor_id))
+		return SkillOfferCards.card_text(choice, names, EffectsSummary.summarize_skill(choice))
 	if _mode == Mode.ORACLE:
 		var title := String(choice.get("name", id))
 		var line := EffectsSummary.summarize_skill(choice)
@@ -433,15 +439,7 @@ func _status_text() -> String:
 		return _status_override
 	if arena == null or player == null:
 		return ""
-	return (
-		"Level %d   •   %d/%d XP   •   %d reward(s) waiting"
-		% [
-			arena.run_state.level,
-			arena.run_state.experience,
-			arena.run_level_up.xp_to_next_level(),
-			arena.run_level_up.pending_for(player.actor_id),
-		]
-	)
+	return SkillOfferCards.status_line(arena.run_level_up.pending_for(player.actor_id))
 
 
 func _set_buttons_disabled(disabled: bool) -> void:

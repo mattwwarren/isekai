@@ -54,21 +54,19 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-func test_prefetch_fires_at_75_percent_xp() -> void:
+func test_prefetch_fires_at_75_percent_skill_xp() -> void:
 	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:prefetch")
 
-	_arena.run_state.add_experience(50)
-	OracleLink.poll(TICK)
+	LinkSupport.deliver_skill_xp_refresh(_peer, player.actor_id, 2, 4)
 
 	(
 		assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST))
-		. override_failure_message("half a level is not close enough to spend a request on")
+		. override_failure_message("half the skill XP is not close enough to spend a request on")
 		. is_empty()
 	)
 
-	_arena.run_state.add_experience(25)
-	OracleLink.poll(TICK)
+	LinkSupport.deliver_skill_xp_refresh(_peer, player.actor_id, 3, 4)
 
 	var requests := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST)
 	assert_array(requests).has_size(1)
@@ -247,7 +245,7 @@ func test_level_up_heals_hp_and_leaves_both_pools() -> void:
 func test_offer_abandoned_after_ttl_frees_the_slot() -> void:
 	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:ttl")
-	_arena.run_state.add_experience(75)
+	LinkSupport.deliver_skill_xp_refresh(_peer, player.actor_id, 3, 4)
 	OracleLink.poll(TICK)
 	assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)).is_not_empty()
 
@@ -283,8 +281,7 @@ func test_a_prefetch_re_request_clears_a_stale_listening_stamp() -> void:
 		"offer_id": "", "listening_until_ms": 0, "listening_opened_ms": Time.get_ticks_msec()
 	}
 
-	_arena.run_state.add_experience(75)
-	OracleLink.poll(TICK)
+	LinkSupport.deliver_skill_xp_refresh(_peer, player.actor_id, 3, 4)
 
 	assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)).is_not_empty()
 	var state: Dictionary = _arena.run_level_up._offer_state[player.actor_id]
@@ -315,8 +312,8 @@ func test_two_players_level_up_independently_with_own_offers() -> void:
 	net.server_arena.run_state.start_run(4242)
 	var run_level_up: RunLevelUp = net.server_arena.run_level_up
 
-	net.server_arena.run_state.add_experience(75)
-	OracleLink.poll(TICK)
+	LinkSupport.deliver_skill_xp_refresh(_peer, host.actor_id, 3, 4)
+	LinkSupport.deliver_skill_xp_refresh(_peer, guest.actor_id, 3, 4)
 
 	var requested_actors: Array = []
 	for frame: Dictionary in LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST):

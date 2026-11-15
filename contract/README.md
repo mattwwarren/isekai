@@ -898,8 +898,8 @@ than read as a second spelling of absent.
   not, because the pick of an upgrade candidate uses it.
 - `offer_upgrade` (RFC 0017 S1, proposal D-OFFERGEN, not yet in
   ARCHITECTURE.md): an `offer` whose candidates carry `upgrade`, an evolution
-  or a fusion of held skills. Both validators accept it from S1, but the game
-  lists it only from B1, the build that renders an upgrade candidate. It is a
+  or a fusion of held skills. Both validators accept it from S1, and the game
+  lists it from B1 (#1066), the build that renders an upgrade candidate. It is a
   member of its own, not a widening of `offer_entries`: a build that already
   lists `offer_entries` and predates S1 cannot read `upgrade` and refuses the
   whole `offer` frame that carries one, so the oracle could not tell it from a
@@ -908,7 +908,7 @@ than read as a second spelling of absent.
 - `skill_xp` (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md): a
   `refresh` carrying `skill_xp`, the skill XP its `actor`'s body has earned
   toward its next offer and what that offer costs. Both validators accept the
-  field from A2, but the game lists the member only from B1 (#1066), the build
+  field from A2, and the game lists the member from B1 (#1066), the build
   that reads it. It is a member of its own because a build that predates it
   refuses the whole `refresh` frame that carries the key, its vitals and slots
   included. Not listed back, no `REQUIRES` line; see "Skill XP on refresh"
@@ -963,11 +963,11 @@ Enforcement, per socket and per link session:
   per socket, with an empty `skill_id` and the first actor withheld.
 - Game (`game/net/link_capabilities.gd`, `OracleLink._flush`). The game's hello
   always lists `shape_effect`, `mined_motif`, `skill_proficiency`,
-  `grant_report` and `offer_entries` (`LinkCapabilities.ADVERTISED`).
-  `offer_upgrade` is not in `LinkCapabilities.ADVERTISED` until B1 (RFC 0017):
-  the S1 build validates an upgrade candidate but renders none. Nor is
-  `skill_xp` until B1 (#1066): the A2 build validates a refresh's `skill_xp`
-  but reads none.
+  `grant_report`, `offer_entries`, `offer_upgrade` and `skill_xp`, in that order
+  (`LinkCapabilities.ADVERTISED`, fixture 194). `offer_upgrade` and `skill_xp`
+  are listed from B1 (#1066, RFC 0017): that build renders an upgrade candidate
+  and reads a refresh's `skill_xp`. The S1 and A2 builds validated both and
+  listed neither. There is no `placed` member.
   The oracle's list is taken from its `hello` and
   forgotten whenever the socket opens, drops or shuts down. A frame whose
   required capability (`LinkCapabilities.REQUIRES`, today `world_shaped` to
@@ -1044,8 +1044,8 @@ Rolling deploy (a reader-first boundary, taken once):
   traffic); (2) installed game builds, in any order, since the oracle sends
   `skill_xp` only to a build that lists it; (3) a game build lists `skill_xp`
   from B1 (#1066), which carries the reader. A2 itself does not make the game
-  list it, and B1 does not depend on A2, so a B1 build against an oracle that
-  predates A2 is refused with `capability_unknown` (1008) and close-loops. The
+  list it. B1 builds on A2 and A4 (the offer it renders is A4's), so a B1 build
+  against an oracle that predates A2 is refused with `capability_unknown` (1008) and close-loops. The
   oracle never sends the field to a build that did not list the member, so an
   older installed build never sees a key it would reject. Rollback rule: once
   any installed game build lists `skill_xp`, rolling the oracle back below A2,
@@ -1261,8 +1261,9 @@ like any other candidate.
 - **The passive mid-fight evolution route replaces its parent** since RFC 0017
   A4 (#1064, the operator's resolution R1): the grant carries a one-id
   `retires`, the shape of fixture 171, and is withheld, never stripped, from a
-  game that did not list `offer_entries`. Fixtures 04 and 171's `_reason` text
-  still says otherwise; B1 (#1066) updates it with its fixture work.
+  game that did not list `offer_entries`. Fixture 171's `_reason` text said
+  otherwise and B1 (#1066) updated it; fixture 04 carries no `_reason`, so it is
+  the plain no-`retires` grant and needed no edit.
 - **Capability.** `upgrade` is gated by its own member, `offer_upgrade`, not by
   widening `offer_entries`: a build that already lists `offer_entries` and
   predates S1 refuses the whole `offer` frame carrying an `upgrade`, so the
@@ -1281,7 +1282,7 @@ like any other candidate.
 - **Who does what.** A4 emits and gates in `filter_candidates`; B1 lists and
   renders; S1 emits and lists nothing. The oracle's `ORACLE_ADVERTISES` never
   lists `offer_upgrade` (the oracle never reads an `offer`), and the game's
-  `LinkCapabilities.ADVERTISED` does not list it until B1.
+  `LinkCapabilities.ADVERTISED` lists it from B1 (#1066).
 
 Deploy order:
 
@@ -1578,8 +1579,13 @@ precondition for any game build that sends `placement`.
 - Note for B2 (#1067): B2 stamps `epoch` on every `placement`, the game
   process's own link epoch and the same value on every resend, as `death`
   does, so a restarted game whose `seq` restarts at 1 does not alias an
-  earlier placement. The game's `level` resets at every death, so
-  `level_up_ordinal` restarts per life. B2 must still drop any buffered
+  earlier placement. The game's run-wide `level` resets only with the run (a solo
+  death ends it); in co-op it continues when one body dies and is reborn in place.
+  `level_up_ordinal` is each body's own count of level-ups since its own last
+  death, kept per body on the authority (`RunState.attribute_points`,
+  `{ordinal, unspent}`), and the game clears that body's entry in the per-body
+  death settle (`GameOverFlow._settle_one_death`) and when the body leaves. B2
+  must still drop any buffered
   `placement` frames when the body dies: a buffered frame resent after the
   death or a rebirth in the same game process carries the same epoch, so the
   oracle applies it to the new life (the epoch names a process, not a life).
@@ -1915,7 +1921,8 @@ Its readers: `oracle/isekai_oracle/tests/unit/domain/test_skill_xp.py`, and
 `scripts/sync-game-contract.sh` does not copy it; a reader takes it from the dev
 tree. A retune edits `domain/skill_xp.py`, `game/run/skill_xp.gd` and this file in
 the same change. On the oracle, A2 consumes `skill_xp_required` (accrual and the
-refresh report); the game twin has no caller until B1.
+refresh report); the game twin has no caller in B1 either, since the oracle
+supplies `required` on the refresh and the game computes no threshold.
 
 ## The held cap vectors (RFC 0017 S2, proposal D-HELDCAP, not yet in ARCHITECTURE.md)
 

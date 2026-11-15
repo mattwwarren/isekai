@@ -42,38 +42,48 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-func test_a_crossing_raises_one_pick_per_live_body_and_one_run_level() -> void:
+func test_a_crossing_awards_points_to_each_live_body_and_raises_one_run_level() -> void:
 	_arena.run_state.add_experience(100)
 
 	assert_int(_arena.run_state.level).is_equal(2)
-	assert_int(_pending(_host)).is_equal(1)
-	assert_int(_pending(_guest)).is_equal(1)
+	assert_int(_pending(_host)).is_equal(0)
+	assert_int(_pending(_guest)).is_equal(0)
+	assert_dict(_arena.run_state.attribute_points[_host.actor_id]).is_equal(
+		{"ordinal": 1, "unspent": 3}
+	)
+	assert_dict(_arena.run_state.attribute_points[_guest.actor_id]).is_equal(
+		{"ordinal": 1, "unspent": 3}
+	)
 
 
-func test_two_levels_in_one_award_raise_two_picks_each() -> void:
+func test_two_levels_in_one_award_give_each_body_two_ordinals_of_points() -> void:
 	_arena.run_state.add_experience(300)
 
 	assert_int(_arena.run_state.level).is_equal(3)
-	assert_int(_pending(_host)).is_equal(2)
-	assert_int(_pending(_guest)).is_equal(2)
+	assert_dict(_arena.run_state.attribute_points[_host.actor_id]).is_equal(
+		{"ordinal": 2, "unspent": 6}
+	)
+	assert_dict(_arena.run_state.attribute_points[_guest.actor_id]).is_equal(
+		{"ordinal": 2, "unspent": 6}
+	)
 
 
-func test_a_dead_or_game_over_body_is_not_raised_a_pick() -> void:
+func test_a_dead_or_game_over_body_is_not_awarded_points() -> void:
 	var over := TestSupport.add_player_to_arena(self, _arena, "player:over")
 	over.is_game_over = true
 	_guest.is_dead = true
 
 	_arena.run_state.add_experience(100)
 
-	assert_int(_pending(_host)).is_equal(1)
-	assert_int(_pending(_guest)).is_equal(0)
-	assert_int(_pending(over)).is_equal(0)
+	assert_bool(_arena.run_state.attribute_points.has(_host.actor_id)).is_true()
+	assert_bool(_arena.run_state.attribute_points.has(_guest.actor_id)).is_false()
+	assert_bool(_arena.run_state.attribute_points.has(over.actor_id)).is_false()
 
 
 ## R1 and playtest failure 1: one body's pick no longer zeroes a shared count
 ## that every other body's menu was reconciled against.
 func test_one_players_canned_pick_spends_only_its_own_count() -> void:
-	_present_after(100)
+	_present_after(1)
 	var host_screen := _host._level_up_screen()
 	var guest_screen := _guest._level_up_screen()
 
@@ -91,7 +101,7 @@ func test_one_players_canned_pick_spends_only_its_own_count() -> void:
 
 
 func test_an_idle_bodys_open_menu_survives_the_others_pick_and_is_still_pickable() -> void:
-	_present_after(100)
+	_present_after(1)
 	var host_screen := _host._level_up_screen()
 
 	assert_bool(_guest._level_up_screen().choose(TestSupport.canned_ids(_arena)[0])).is_true()
@@ -112,12 +122,11 @@ func test_a_pick_cannot_be_made_for_a_body_that_owes_none() -> void:
 
 
 func test_an_idle_body_keeps_its_pick_while_the_other_levels_through() -> void:
-	_present_after(100)
+	_present_after(1)
 	assert_bool(_guest._level_up_screen().choose(TestSupport.canned_ids(_arena)[0])).is_true()
 
-	_present_after(200)
+	_present_after(1)
 
-	assert_int(_arena.run_state.level).is_equal(3)
 	assert_int(_pending(_host)).is_equal(2)
 	assert_int(_pending(_guest)).is_equal(1)
 	assert_bool(_host._level_up_screen().is_open()).is_true()
@@ -126,7 +135,7 @@ func test_an_idle_body_keeps_its_pick_while_the_other_levels_through() -> void:
 ## R1, R5: an oracle pick is checked, granted and spent for the picker alone.
 func test_an_oracle_pick_leaves_the_other_listening_menu_and_offer_alone() -> void:
 	LinkSupport.connect_oracle_link()
-	_present_after(100)
+	_present_after(1)
 	OracleLink.poll(TICK)
 	var level_up := _arena.run_level_up
 	var host_offer := TestSupport.live_offer_id(level_up, _host.actor_id)
@@ -201,7 +210,7 @@ func test_oracle_requests_and_choices_name_only_the_owing_actor() -> void:
 func test_the_listening_deadline_stays_sixty_seconds_and_is_per_body() -> void:
 	assert_int(RunLevelUp.LISTENING_DEADLINE_MS).is_equal(60_000)
 	LinkSupport.connect_oracle_link()
-	_present_after(100)
+	_present_after(1)
 	OracleLink.poll(TICK)
 
 	TestSupport.back_date_listening(_arena, _host.actor_id)
@@ -217,7 +226,7 @@ func test_the_listening_deadline_stays_sixty_seconds_and_is_per_body() -> void:
 
 func test_a_grant_timeout_falls_back_only_for_the_stalled_body() -> void:
 	LinkSupport.connect_oracle_link()
-	_present_after(100)
+	_present_after(1)
 	OracleLink.poll(TICK)
 	var level_up := _arena.run_level_up
 	var guest_offer := TestSupport.live_offer_id(level_up, _guest.actor_id)
@@ -259,7 +268,8 @@ func test_a_departing_body_drops_its_own_pick_offer_and_grant_wait() -> void:
 	LinkSupport.connect_oracle_link()
 	var guest_id := _guest.actor_id
 	_guest.owner_peer_id = 7
-	_present_after(100)
+	_present_after(1)
+	AttributePoints.award(_arena.run_state.attribute_points, guest_id)
 	OracleLink.poll(TICK)
 	var level_up := _arena.run_level_up
 	var live_id := TestSupport.live_offer_id(level_up, guest_id)
@@ -273,6 +283,7 @@ func test_a_departing_body_drops_its_own_pick_offer_and_grant_wait() -> void:
 	_arena.despawn_player(7)
 
 	assert_bool(_arena.run_state.level_ups_pending.has(guest_id)).is_false()
+	assert_bool(_arena.run_state.attribute_points.has(guest_id)).is_false()
 	assert_bool(level_up._presented_menu.has(guest_id)).is_false()
 	assert_bool(level_up._offer_state.has(guest_id)).is_false()
 	assert_bool(level_up._awaiting_oracle_grant.has(guest_id)).is_false()
@@ -329,6 +340,7 @@ func test_a_rejoining_body_is_not_frozen_by_the_departed_bodys_pick() -> void:
 ## there for, and is frozen by nobody else's pick.
 func test_a_late_joiner_is_neither_frozen_nor_given_a_retroactive_pick() -> void:
 	_arena.run_state.add_experience(300)
+	TestSupport.owe_level_up(_arena, _host)
 	var late := TestSupport.add_player_to_arena(self, _arena, "player:late")
 	var turns := _arena.turn_controller
 
@@ -340,6 +352,11 @@ func test_a_late_joiner_is_neither_frozen_nor_given_a_retroactive_pick() -> void
 	assert_bool(turns.can_player_act(late)).is_true()
 	assert_bool(turns.can_player_act(_host)).is_false()
 	assert_int(_arena.run_state.level).is_equal(3)
+	assert_bool(_arena.run_state.attribute_points.has(late.actor_id)).is_false()
+	for body: PlayerActor in [_host, _guest]:
+		assert_dict(_arena.run_state.attribute_points[body.actor_id]).is_equal(
+			{"ordinal": 2, "unspent": 6}
+		)
 
 
 func test_pending_counts_ride_the_snapshot_per_body() -> void:
@@ -373,7 +390,7 @@ func test_a_snapshot_without_the_key_leaves_the_counts_alone() -> void:
 
 
 func test_start_run_clears_every_bodys_pick() -> void:
-	_present_after(100)
+	_present_after(1)
 	var level_up := _arena.run_level_up
 	LevelUpPickHolds._poll_pick_holds(level_up)
 	level_up._presented_menu[_guest.actor_id] = {"choices": [], "mode": 0, "offer_id": ""}
@@ -392,10 +409,10 @@ func test_build_summary_and_status_line_report_this_bodys_own_count() -> void:
 	_arena.run_level_up._present_level_up_screens()
 
 	var run_state := _arena.run_state
-	assert_str("\n".join(run_state.build_summary(_host))).contains("Choose 2 level-up reward(s)")
-	assert_str("\n".join(run_state.build_summary(_guest))).contains("Choose 1 level-up reward(s)")
-	assert_str("\n".join(run_state.build_summary(idle))).not_contains("level-up reward")
-	assert_str(_host._level_up_screen()._status_text()).contains("2 reward(s) waiting")
+	assert_str("\n".join(run_state.build_summary(_host))).contains("Choose 2 skill offer(s)")
+	assert_str("\n".join(run_state.build_summary(_guest))).contains("Choose 1 skill offer(s)")
+	assert_str("\n".join(run_state.build_summary(idle))).not_contains("skill offer")
+	assert_str(_host._level_up_screen()._status_text()).contains("2 waiting")
 
 
 func test_another_bodys_pick_does_not_close_this_bodys_battle_menu_gate() -> void:
@@ -425,7 +442,7 @@ func test_another_bodys_pick_does_not_close_this_bodys_battle_menu_gate() -> voi
 ## body's count only, floored at zero, never against another body's pick.
 func test_a_late_grant_never_spends_another_bodys_pick() -> void:
 	LinkSupport.connect_oracle_link()
-	_present_after(100)
+	_present_after(1)
 	OracleLink.poll(TICK)
 	var candidate := TestSupport.make_skill({"id": "skill:late"})
 	(
@@ -455,9 +472,13 @@ func test_a_late_grant_never_spends_another_bodys_pick() -> void:
 	)
 
 
-## XP for both bodies, then the menus — the order `_record_hostile_defeat` uses.
-func _present_after(xp: int) -> void:
-	_arena.run_state.add_experience(xp)
+## `picks` more owed to every body, then the menus. A level-up awards points, not
+## picks, so a skill offer is owed through `TestSupport.owe_level_up`.
+func _present_after(picks: int) -> void:
+	for child in _arena.actors.get_children():
+		if child is PlayerActor:
+			var player := child as PlayerActor
+			TestSupport.owe_level_up(_arena, player, _pending(player) + picks)
 	_arena.run_level_up._present_level_up_screens()
 
 

@@ -15,9 +15,11 @@ var _arena: Arena
 var _first: PlayerActor
 var _second: PlayerActor
 var _deaths: Array = []
+var _log: TestSupport.LogCapture
 
 
 func before_test() -> void:
+	_log = TestSupport.start_log_capture()
 	EventSink.clear()
 	SkillLedger.clear()
 	GameBootstrap.suppress_intro = false
@@ -33,6 +35,7 @@ func before_test() -> void:
 
 
 func after_test() -> void:
+	TestSupport.stop_log_capture(_log)
 	EventSink.death_submitted.disconnect(_record_death)
 	EventSink.clear()
 	SkillLedger.clear()
@@ -234,6 +237,44 @@ func test_a_reborn_body_has_its_bottom_answer_erased() -> void:
 	assert_bool(_arena.run_state.is_active()).is_true()
 	assert_bool(_arena.run_state.bottom_answers.has(_first.actor_id)).is_false()
 	assert_str(_arena.run_bottom.state_for(_second)).is_equal(RunBottom.BACK)
+
+
+## R14 (#1066): a co-op death ends only the dying body's life, so its attribute
+## points start over with it while the run-wide level and every other body's
+## points go on. The ordinal is each body's own count since its own last death.
+func test_a_reborn_body_has_its_attribute_points_erased_and_the_party_keeps_its_own() -> void:
+	_arena.run_state.add_experience(300)
+	var level_before := _arena.run_state.level
+	var points := _arena.run_state.attribute_points
+	LedgerSupport.grant_skill(self, _first.actor_id, "skill:kept", 0.0)
+	_first._pending_death_kept_skill_ids = PackedStringArray(["skill:kept"])
+	assert_dict(points[_first.actor_id]).is_equal({"ordinal": 2, "unspent": 6})
+	assert_dict(points[_second.actor_id]).is_equal({"ordinal": 2, "unspent": 6})
+	_first.hp_max = 1.0
+	_first.take_damage(_KILLING_BLOW, _KILLER_ID)
+
+	await TestSupport.finish_death(self, _arena)
+
+	assert_bool(_arena.run_state.is_active()).is_true()
+	assert_bool(_first.is_dead).is_false()
+	assert_bool(points.has(_first.actor_id)).is_false()
+	assert_dict(points[_second.actor_id]).is_equal({"ordinal": 2, "unspent": 6})
+	assert_int(_arena.run_state.level).is_equal(level_before)
+	(
+		assert_array(
+			_log.matching(
+				AttributePoints.forgotten_log_line(
+					_first.actor_id, {"ordinal": 2, "unspent": 6}, AttributePoints.REASON_DEATH
+				)
+			)
+		)
+		. has_size(1)
+	)
+
+	_arena.run_state.add_experience(RunLevelUp.xp_required_for_level(level_before))
+
+	assert_dict(points[_first.actor_id]).is_equal({"ordinal": 1, "unspent": 3})
+	assert_dict(points[_second.actor_id]).is_equal({"ordinal": 3, "unspent": 9})
 
 
 ## `reborn` is `[host, joiner]` on the restarted run: the host kept `skill:kept`,

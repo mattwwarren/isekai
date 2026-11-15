@@ -220,7 +220,7 @@ func test_a_held_hosts_conversation_refusal_reaches_its_screen_with_the_reason()
 
 func test_when_both_bodies_owe_both_are_held_and_the_first_pick_starts_a_fresh_fight() -> void:
 	var turns := _fight()
-	_present_after(100)
+	_present_after(1)
 	_poll()
 
 	assert_bool(_host.turn_idle_protected).is_true()
@@ -809,7 +809,7 @@ func test_a_canned_click_leaving_a_pick_owed_keeps_the_marker_against_a_re_decid
 	_strip_screen(_guest)
 	var level_up := _arena.run_level_up
 	var guest_id := _guest.actor_id
-	_present_after(300)
+	_present_after(2)
 	OracleLink.poll(TICK)
 	TestSupport.back_date_listening(_arena, guest_id)
 	await TestSupport.advance_one_physics_frame(self)
@@ -910,7 +910,8 @@ func _co_op_level_up_run(arena: Arena, host: PlayerActor, guest: PlayerActor) ->
 		body.hp_max = TestSupport.ROOMY_CEILING
 		body.hp = TestSupport.ROOMY_CEILING
 	var turns := TestSupport.two_body_fight(self, arena, host, guest)
-	arena.run_state.add_experience(100)
+	TestSupport.owe_level_up(arena, host)
+	TestSupport.owe_level_up(arena, guest)
 	arena.run_level_up._present_level_up_screens()
 	LevelUpPickHolds._poll_pick_holds(arena.run_level_up)
 	assert_array(turns._turn_queue).is_empty()
@@ -931,9 +932,10 @@ func _co_op_level_up_run(arena: Arena, host: PlayerActor, guest: PlayerActor) ->
 	return seen
 
 
-## XP for both bodies, then the menus — the order `_record_hostile_defeat` uses.
-func _present_after(xp: int) -> void:
-	_arena.run_state.add_experience(xp)
+## `picks` skill offers owed to both bodies (a level-up awards points, not picks), then the menus.
+func _present_after(picks: int) -> void:
+	TestSupport.owe_level_up(_arena, _host, picks)
+	TestSupport.owe_level_up(_arena, _guest, picks)
 	_arena.run_level_up._present_level_up_screens()
 
 

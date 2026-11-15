@@ -10,7 +10,11 @@ extends RefCounted
 ## and `read_fixture` (one golden link-message
 ## fixture, asserted readable), the level-up
 ## panel's label reader `screen_text`, and `submit_strike_then_parry`, the
-## history a mined trigger's suite fires on. Not a test suite itself;
+## history a mined trigger's suite fires on. Also the skill-XP side of the
+## skill offer (#1066): `make_skill_xp_refresh_frame`, `deliver_skill_xp_refresh`
+## (which first calls `cover_run_start`), and the shared fight pair
+## `start_hostile_fight` and `end_hostile_fight` the two skill-offer suites use
+## to put a body in combat and take it out. Not a test suite itself;
 ## `scripts/game-tests.sh` excludes it. Lives apart from `TestSupport` so that
 ## file stays under gdlint's `max-file-lines`.
 
@@ -77,6 +81,19 @@ static func make_skills_refresh_frame(
 	seq: int, floor: int, actor_id: String, skills: Array
 ) -> Dictionary:
 	var payload := {"floor": floor, "skills": skills}
+	if not actor_id.is_empty():
+		payload["actor"] = actor_id
+	return {"type": "refresh", "seq": seq, "payload": payload}
+
+
+## A refresh carrying `skill_xp` (RFC 0017 A2), shaped like
+## `191_refresh_with_skill_xp.json`: `actor_id` and the `{earned, required}`
+## object. An empty `actor_id` leaves the `actor` key out, which builds the
+## off-contract "skill_xp without an actor" frame.
+static func make_skill_xp_refresh_frame(
+	seq: int, floor: int, actor_id: String, skill_xp: Dictionary
+) -> Dictionary:
+	var payload := {"floor": floor, "skill_xp": skill_xp}
 	if not actor_id.is_empty():
 		payload["actor"] = actor_id
 	return {"type": "refresh", "seq": seq, "payload": payload}
@@ -169,6 +186,54 @@ static func deliver_offer_status(
 ) -> void:
 	peer.deliver(make_offer_status_frame(peer.sent.size() + 1, offer_id, state, latency_ms))
 	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## The oracle's `ack` covering every frame the game has written so far, so a
+## refresh read after it is one the oracle generated after reading the run's
+## own hello (the skill-offer gate's stale-refresh guard, R13). A no-op with no
+## link, and with nothing written yet: the schema's ack watermark is at least 1.
+static func cover_run_start(peer: StubPeer) -> void:
+	# Flushed first: the oracle cannot have read, so cannot cover, a frame the game
+	# has buffered but not yet written to the socket.
+	OracleLink.poll(TestSupport.LINK_TICK)
+	var buffer := OracleLink.buffer()
+	if buffer == null or buffer.last_seq() <= 0:
+		return
+	peer.deliver(make_ack_frame(peer.sent.size() + 1, buffer.last_seq()))
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## Feeds `peer` a `skill_xp` refresh for `actor_id` and polls so the link reads it.
+## `cover` first delivers `cover_run_start`; pass false to test the guard itself.
+static func deliver_skill_xp_refresh(
+	peer: StubPeer, actor_id: String, earned: int, required: int, cover := true
+) -> void:
+	if cover:
+		cover_run_start(peer)
+	peer.deliver(
+		make_skill_xp_refresh_frame(
+			peer.sent.size() + 1, 1, actor_id, {"earned": earned, "required": required}
+		)
+	)
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## A hostile in reach of `player` with the turn clock enabled: "in combat" for the
+## skill-offer gate. Wraps `TestSupport.make_combat_arena`; steps no frame, so the
+## caller awaits one physics frame for the gate to sample the fight.
+static func start_hostile_fight(
+	suite: GdUnitTestSuite, arena: Arena, player: PlayerActor
+) -> EnemySquare:
+	var fight := TestSupport.make_combat_arena(arena, player)
+	arena.turn_controller.enabled = true
+	return suite.auto_free(fight["enemy"])
+
+
+## "Hostile gone": removes `enemy` from the arena so nothing is within reach, and a
+## later `start_hostile_fight` can add a hostile under the same id. Steps no frame.
+static func end_hostile_fight(enemy: Actor) -> void:
+	if enemy.get_parent() != null:
+		enemy.get_parent().remove_child(enemy)
 
 
 ## Every Label in the open panel, joined — the listening state is text rather

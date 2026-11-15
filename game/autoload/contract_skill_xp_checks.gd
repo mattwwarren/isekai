@@ -7,11 +7,11 @@ extends RefCounted
 ## the envelope and the other payloads, and this owns the skill XP shape.
 ## Stateless.
 ##
-## This build validates the field and reads nothing from it: B1 (#1066) is the
-## consumer, and only that build lists the `skill_xp` capability, so an oracle
-## never sends this build the field. `earned` is a whole number of at least 0
+## This build validates the field and `SkillOfferGate` (B1, #1066) reads it:
+## `OracleLink` emits `skill_xp_received`, and only a build that lists the
+## `skill_xp` capability is sent the field. `earned` is a whole number of at least 0
 ## with no maximum, and can exceed `required`; `required` is a whole number of at
-## least 1. A game opens an offer when `earned` is at least `required` (B1).
+## least 1. A game opens an offer when `earned` is at least `required`.
 
 const SKILL_XP_FIELD := "skill_xp"
 const EARNED_FIELD := "earned"

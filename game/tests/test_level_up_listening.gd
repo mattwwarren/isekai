@@ -102,7 +102,7 @@ func test_opening_listening_logs_actor_offer_wait_and_requested_source() -> void
 func test_opening_a_prefetched_offer_logs_prefetched_source() -> void:
 	LinkSupport.connect_oracle_link()
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:open-prefetched")
-	_arena.run_state.add_experience(75)
+	LinkSupport.deliver_skill_xp_refresh(_peer, player.actor_id, 3, 4)
 	OracleLink.poll(TICK)
 	var prefetched_id := TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)
 	assert_str(prefetched_id).is_not_empty()
@@ -332,7 +332,7 @@ func test_no_poll_goes_out_without_a_listening_menu() -> void:
 	_peer.deliver(LinkSupport.make_hello_frame(1))
 	OracleLink.poll(TICK)
 	var player := TestSupport.add_player_to_arena(self, _arena, "player:nopoll")
-	_arena.run_state.add_experience(75)
+	LinkSupport.deliver_skill_xp_refresh(_peer, player.actor_id, 3, 4)
 	OracleLink.poll(TICK)
 	assert_str(TestSupport.live_offer_id(_arena.run_level_up, player.actor_id)).is_not_empty()
 	var baseline := _ack_count()

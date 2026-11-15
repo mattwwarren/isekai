@@ -74,7 +74,12 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 
 	_arena.run_state.record_defeat("enemy:two", 0)
 	assert_int(_arena.run_state.level).is_equal(2)
-	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
+	# A level-up awards points, not a pick; the pick it once raised is owed by hand.
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
+	assert_dict(_arena.run_state.attribute_points[player.actor_id]).is_equal(
+		{"ordinal": 1, "unspent": 3}
+	)
+	TestSupport.owe_level_up(_arena, player)
 	assert_int(RunUpgrades.level_up_choices(_arena.run_state).size()).is_equal(3)
 
 	var choice: Dictionary = RunUpgrades.level_up_choices(_arena.run_state)[0]
@@ -113,12 +118,17 @@ func test_level_progression_survives_a_run_snapshot_round_trip() -> void:
 	_arena.run_state.experience = 0
 	_arena.run_state.total_experience = 0
 	_arena.run_state.level_ups_pending = {}
+	_arena.run_state.attribute_points = {}
 	_arena.run_state.apply_snapshot(snapshot)
 
 	assert_int(_arena.run_state.level).is_equal(int(snapshot["level"]))
 	assert_int(_arena.run_state.experience).is_equal(int(snapshot["experience"]))
 	assert_dict(_arena.run_state.level_ups_pending).is_equal(snapshot["level_ups_pending"])
-	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(2)
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
+	assert_dict(_arena.run_state.attribute_points).is_equal(snapshot["attribute_points"])
+	assert_dict(_arena.run_state.attribute_points[player.actor_id]).is_equal(
+		{"ordinal": 2, "unspent": 6}
+	)
 
 
 func test_the_sandbox_cap_still_embeds_every_generated_room() -> void:
