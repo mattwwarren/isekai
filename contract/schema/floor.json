@@ -224,7 +224,7 @@
           "enum": ["recorded", "model"]
         },
         "kind": {
-          "description": "Who this persona is, RFC 0019 S1: `adventurer` or `lost`. Optional, and never null: absent means written before the field. A `lost` persona's record facts ride its existing `rumors`. The oracle generates `lost` for the run that turned the wheel (RFC 0019 A2).",
+          "description": "Who this persona is, RFC 0019 S1: `adventurer` or `lost`. Optional, and never null: absent means written before the field. A `lost` persona's record facts ride its existing `rumors`. The oracle generates `lost` for the run that turned the wheel (RFC 0019 A2) and `adventurer` on every base adventurer and kin persona (RFC 0019 A3). A persona carrying a `kind` is a wanderer and is never backfilled.",
           "type": "string",
           "enum": ["adventurer", "lost"]
         },

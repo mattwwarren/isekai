@@ -162,7 +162,7 @@ change.
 - `core/` — template-derived infra: config, auth, permissions, tenants, logging, metrics, middleware, pagination, storage
 - `db/` — base, session, retry
 - `domain/` — pure-function domain math with no I/O (`credit.py`) — D-CREDIT; `run_record.py`, the run's record as facts and folds, and `PreviousRun`, that record as the next rotation reads it — RFC 0010 D-MEMORY; `rounding.py`, the half-away-from-zero rounding both runtimes agree on (the depth curves and the displayed proficiency percent, #784); `armed_cap.py`, the armed count's fixed curve on run level, imported directly — RFC 0016 D-ARMCAP, proposal, not yet in ARCHITECTURE.md; its golden vectors are `contract/fixtures/armed_cap/`; `skill_xp.py`, `held_cap.py` and `upgrade_share.py`, the skill XP an offer costs (and, in `skill_xp.py`, what a crossing earns, `skill_xp_earned`), the held cap and the upgrade share, each imported directly — RFC 0017 D-SKILLXP / D-HELDCAP, proposals, not yet in ARCHITECTURE.md, starting values, tuning; their golden vectors are `contract/fixtures/skill_xp/`, `held_cap/` and `upgrade_share/`; `skill_xp_track.py`, one body's skill XP state in its run folded from banked crossings — RFC 0017 A2; `placed.py`, the placed attribute layer's math (the refusal check, the body-wide unspent balance, the sum onto the neutral scale, the death decay; `POINTS_PER_LEVEL_UP` is an E1 placeholder) — RFC 0017 A3, proposal D-PLACED, not yet in ARCHITECTURE.md
-- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
+- `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors, minted only for the lost persona's floor and `lost.facts` of them (`count`), told only by her — RFC 0010 D-MEMORY, RFC 0019 A3; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
 - `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
 - `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
@@ -258,7 +258,8 @@ move them.
 
 Three writers (`floors/writers.py`) may change a stored document after it is
 first served, and each moves only what it names. `apply_backfill` retires a
-killed persona and adds the replacement and its spawn. `apply_persona_text`
+killed static persona and adds the replacement and its spawn; it raises
+`ValueError` for a wanderer (a persona carrying a `kind`, RFC 0019 A3, below). `apply_persona_text`
 (RFC 0010 S3) rewrites one persona's `text` and sets its `source` to `model`,
 never the count and never `source: recorded` (absent means recorded).
 `apply_floor_name` (RFC 0010 A3) sets the document's one `name` field and
@@ -1000,9 +1001,11 @@ The persona allotment (#1045) is the one seeded, non-monotonic curve. Each
 ten-floor decade draws 0 to `PERSONAS_PER_DECADE_MAX` (2) persona floors from one
 keyed stream on `(seed, rotation, decade)`: `curves.persona_floors` returns that
 raw, ungated set. A floor may hold none. Generation and any future
-fill-on-read must call these same functions. Rumors, the bravest and conversation
+fill-on-read must call these same functions. The bravest and conversation
 already tolerate a persona-free floor (a conversation with a persona on one is a
-404). There is no rollout flag: the allotment is the only producer. Rollback is
+404), and since RFC 0019 A3 so do rumors: a floor with no adventurer or kin has
+none (`rumors == []`; `name_the_bravest_rumor` no-ops, `conversation_service._rumor_texts`
+reads an empty pool). There is no rollout flag: the allotment is the only producer. Rollback is
 a revert plus a fresh world, because a stored floor is immutable (D-FLOOR) and
 keeps the personas it was built with. A pre-existing world's open decade can
 therefore hold more than 2 personas. The
@@ -1087,6 +1090,55 @@ every other persona is byte-identical; a stored floor is never edited.
   plus a new one elsewhere; on the same floor the stored one stands and no
   second is placed. `contract/README.md` "Retiring `respawn_after_ticks`, and a
   persona's `kind`" records the deploy gate (S1 and B1 first, no setting).
+
+Rumors follow their carriers, and a wanderer is not backfilled (#1096, RFC 0019 A3,
+D-RUMORCARRY and D-WANDER as proposed, not yet in ARCHITECTURE.md; C1 #1100 carries them
+into it). A wanderer is a persona that carries a `kind` (`personas.is_wanderer`, the same
+predicate as the game's `WandererRoster.is_wanderer`, so the two cannot disagree); base
+adventurers and kin are stamped `kind: "adventurer"` (`personas.adventurer_kind_fields`) and
+the lost carries `"lost"`. A kind-less persona (stored before A3, and every backfill
+replacement) is static and D-NPC still backfills it: the oracle backfills iff the game does
+not wander the persona. The stamp is permanent in a stored floor (D-FLOOR) and gated only by
+deploy order, like A2's lost (`contract/README.md`: every installed game build carries S1, B1
+AND B2 first; rolling to the A2 build is readable but re-enables backfill of stamped
+adventurers; no instance setting).
+
+- Carriers and the pool. A floor's carriers are `personas.adventurer_count`: the decade
+  allotment plus kin, never the lost. `floors/document.py` builds the pool only when that
+  is above 0, the existing `curves.rumor_count` curve and byte-identical to before;
+  otherwise it starts `[]`. `generate_rumor_pool` and `rumor_count` keep their signatures
+  (the gate lives in the document, because threading a carrier count through them would
+  pass the lint `max-args` ceiling and touch ~25 test call sites for one production caller).
+- Record rumors. Minted only when `context.lost` stands on the floor, exactly
+  `min(candidates, lost.facts)` of them appended at ids from `len(pool)`
+  (`mint_record_rumors(..., count)`; no `RUMOR_COUNT_MAX` cap, `MIN_BASE_RUMORS` is gone). She
+  holds only those (`record_fact_ids`); `assign_persona_rumors` samples only
+  `adventurer_rumors(pool)`, so an adventurer or kin never holds an `about: player` rumor,
+  and their `PersonaFlavor.rumor_hints` follow suit. A lost-only floor holds nothing else.
+  `curves.LOST_FACTS_MAX` is tuning only now.
+- The backfill gate has three layers and the pipeline stays. `backfill_service.schedule_backfill`
+  returns `None` and writes no row when the persona's home-floor document names a wanderer
+  (`_names_a_wanderer`; the home floor is parsed from the persona id by
+  `personas.persona_floor`, because a wanderer's death frame carries the floor it died on,
+  and a missing floor or persona or `FloorMigrationRequiredError` falls through to the old
+  behavior); `_work` REJECTs a wanderer ("a wanderer is not backfilled") before any model
+  call, for a row queued before this build; `writers.apply_backfill` raises `ValueError`
+  before any mutation. Stored kind-less NPCs still need the pipeline, so it is not deleted.
+- Determinism. For a floor that keeps its carriers the base pool, the rumor assignment draw
+  and the base persona draws are byte-identical. What moved: record rumor ids and count
+  (now lost-floor-only), every rotation-zero document (`rumors` is `[]`, so
+  `GOLDEN_BUILD_DIGESTS`, `PRE_1043_BUILD_DIGESTS`, `GOLDEN_STORED_DIGESTS` and
+  `PRE_1043_STORED_DIGESTS` were recaptured, a structural diff proving `rumors` the only key
+  that moved), and adventurers gain `kind`.
+- The integration seam. `use_legacy_persona_curve` also patches
+  `personas.adventurer_kind_fields` to return nothing (kind-less static NPCs, which the ~44
+  backfill tests model); `real_persona_allotment` restores it. A wanderer test restages a
+  floor with a persona's `kind` set (`test_backfill_service.TestWanderersAreNotBackfilled`).
+- The offline twin is knowingly left alone. `game/floors/record_rumors.gd` (`overlay()` keeps
+  the base pool whole, caps at `RUMOR_COUNT_MAX := 6` and attaches record rumors to any
+  persona) diverges from the oracle's lost-only, uncapped mint, and
+  `test_offline_record_parity.py:123-127` pins only constants, so CI does not catch it.
+  Bringing the twin to D-RUMORCARRY is follow-up debt (a queue ticket named in the PR).
 
 That is only safe because a per-entity field is derived from that entity's own
 key, never from its module's shared per-floor `rng` stream. `floors/keyed_rng.py`'s

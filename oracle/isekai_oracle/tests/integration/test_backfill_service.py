@@ -57,7 +57,7 @@ from isekai_oracle.tests.helpers.invention import (
     release_and_drain,
 )
 from isekai_oracle.tests.helpers.logs import capture_logs, extra_log_fields, logged_events, logged_number, logged_text
-from isekai_oracle.tests.integration.support.floors import _stored_document
+from isekai_oracle.tests.integration.support.floors import LegacyFloorFactory, _stored_document
 from isekai_oracle.tests.integration.support.invention import persona_response
 from isekai_oracle.tests.integration.support.runs import FLOOR, KILLER, T_MS, death, touched_record
 from isekai_oracle.tests.integration.support.wheel import turn_and_commit
@@ -1013,6 +1013,29 @@ class TestWanderersAreNotBackfilled:
         await _floor_with_personas(session, world)
 
         job_id = await backfill_service.schedule_backfill(session, world, death("npc:persona:12:99"))
+
+        assert job_id is not None
+        await backfill_service.drain_jobs()
+
+    @pytest.mark.asyncio
+    async def test_a_persona_id_with_no_home_floor_still_enqueues(self, session: AsyncSession) -> None:
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+
+        job_id = await backfill_service.schedule_backfill(session, world, death("npc:persona:oddity"))
+
+        assert job_id is not None
+        await backfill_service.drain_jobs()
+        assert (await _reload(session, job_id)).status == JobStatus.REJECTED
+
+    @pytest.mark.asyncio
+    async def test_a_home_floor_the_fill_cannot_read_still_enqueues(
+        self, session: AsyncSession, legacy_floor_record: LegacyFloorFactory
+    ) -> None:
+        """A document needing the explicit migration is not a verdict: the pipeline's own handling stands."""
+        world = f"{WORLD}-{uuid4().hex[:8]}"
+        await legacy_floor_record(world, FLOOR, seed_for_world(world), drop=("boss", "stairs_room"))
+
+        job_id = await backfill_service.schedule_backfill(session, world, death(f"npc:persona:{FLOOR}:0"))
 
         assert job_id is not None
         await backfill_service.drain_jobs()
