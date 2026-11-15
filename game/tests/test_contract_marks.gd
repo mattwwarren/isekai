@@ -106,6 +106,8 @@ func test_the_kinds_and_bounds_match_the_schema() -> void:
 	for branch: Dictionary in defs["stroke"]["oneOf"]:
 		kinds.append(branch["properties"]["kind"]["const"])
 	assert_array(ContractMarksChecks.STROKE_KINDS).contains_exactly_in_any_order(kinds)
+	var modifiers: Array = _schema()["properties"]["modifiers"]["required"]
+	assert_array(ContractMarksChecks.MODIFIER_KEYS).contains_exactly_in_any_order(modifiers)
 	var coord: Dictionary = defs["coord"]
 	assert_float(ContractMarksChecks.COORD_MIN).is_equal(float(coord["minimum"]))
 	assert_float(ContractMarksChecks.COORD_MAX).is_equal(float(coord["maximum"]))
