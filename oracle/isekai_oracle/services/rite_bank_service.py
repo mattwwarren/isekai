@@ -44,7 +44,7 @@ from collections.abc import Iterable, Sequence
 from typing import NamedTuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import ColumnElement, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -259,11 +259,32 @@ async def release(session: AsyncSession, offer_id: str, job_ids: Iterable[UUID],
     return moved
 
 
-async def _adopt(session: AsyncSession, actor: str, offer_id: str, busy: frozenset[str]) -> list[RiteCard]:
-    """The adoption ``UPDATE``, uncommitted: every live rite of ``actor``'s open body not held by another live offer.
+async def has_adoptable(session: AsyncSession, actor: str, offer_id: str, *, busy: frozenset[str]) -> bool:
+    """Whether ``actor`` has a rite ``_adopt`` would take for ``offer_id``: one plain, non-locking read.
 
-    The ``offer_id = :offer`` arm makes it idempotent, so a rebuild of the same offer (R7) re-adopts its
-    own rite. With no open body row the body predicate is NULL and nothing matches.
+    The re-ask's probe: a re-ask with nothing to top up must take no lock and write nothing, as a re-ask
+    did before A5. A rite banked between this read and the next ask rides that next ask.
+    """
+    result = await session.execute(select(col(InventionJob.id)).where(*_adoptable(actor, offer_id, busy)).limit(1))
+    return result.first() is not None
+
+
+async def _adopt(session: AsyncSession, actor: str, offer_id: str, busy: frozenset[str]) -> list[RiteCard]:
+    """The adoption ``UPDATE``, uncommitted: every live rite ``_adoptable`` names moves under ``offer_id``."""
+    result = await session.execute(
+        update(InventionJob)
+        .where(*_adoptable(actor, offer_id, busy))
+        .values(offer_id=offer_id)
+        .returning(col(InventionJob.id), col(InventionJob.motif_id))
+    )
+    return [RiteCard(job_id=job_id, motif_id=motif_id) for job_id, motif_id in result.all()]
+
+
+def _adoptable(actor: str, offer_id: str, busy: frozenset[str]) -> list[ColumnElement[bool]]:
+    """Every live rite of ``actor``'s open body that no other live offer holds.
+
+    The ``offer_id = :offer`` arm makes adoption idempotent, so a rebuild of the same offer (R7)
+    re-adopts its own rite. With no open body row the body predicate is NULL and nothing matches.
     """
     body_started = (
         select(col(Body.started_at)).where(col(Body.actor) == actor, col(Body.ended_at).is_(None)).scalar_subquery()
@@ -280,13 +301,7 @@ async def _adopt(session: AsyncSession, actor: str, offer_id: str, busy: frozens
     held_elsewhere = sorted(busy - {offer_id})
     if held_elsewhere:
         clauses.append(or_(col(InventionJob.offer_id) == offer_id, col(InventionJob.offer_id).not_in(held_elsewhere)))
-    result = await session.execute(
-        update(InventionJob)
-        .where(*clauses)
-        .values(offer_id=offer_id)
-        .returning(col(InventionJob.id), col(InventionJob.motif_id))
-    )
-    return [RiteCard(job_id=job_id, motif_id=motif_id) for job_id, motif_id in result.all()]
+    return clauses
 
 
 async def _upgrade_order(session: AsyncSession, actor: str, offer_id: str) -> list[UpgradeKey]:

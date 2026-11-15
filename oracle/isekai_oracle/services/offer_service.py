@@ -304,7 +304,9 @@ async def _carry_rite(
     """Top a banked rite up into an already-persisted offer, or return the offer as it is (RFC 0017 A5, R2).
 
     No database work when the offer already carries a rite or holds another actor's rows (the defended
-    cross-actor reuse), so a repeat re-ask adds nothing. Otherwise the offer is locked the way a pick
+    cross-actor reuse), so a repeat re-ask adds nothing; and only one plain read
+    (``rite_bank_service.has_adoptable``) when no rite is banked, so a re-ask with nothing to add takes
+    no lock and writes nothing, as before A5. Otherwise the offer is locked the way a pick
     locks it (``_lock_offer``) and re-read past the identity map, so a pick that closed it first leaves
     it untouched; the rite then stays banked for the next offer. A top-up stops the running
     collection, so ``ask_offer`` starts a fresh one over the new rows. Every exit ends the lock's
@@ -312,7 +314,12 @@ async def _carry_rite(
     rolls back after an exception, so the advisory lock never outlives the call.
     """
     unchanged = [job.id for job in live]
-    if rite_bank_service.carries_rite(live) or any(job.actor != ask.actor for job in live):
+    busy = frozenset(_COLLECTING)
+    if (
+        rite_bank_service.carries_rite(live)
+        or any(job.actor != ask.actor for job in live)
+        or not await rite_bank_service.has_adoptable(session, ask.actor, ask.offer_id, busy=busy)
+    ):
         return unchanged, mix
     try:
         await _lock_offer(session, ask.offer_id)
@@ -320,9 +327,7 @@ async def _carry_rite(
         topped = (
             None
             if _offer_closed(existing)
-            else await rite_bank_service.top_up(
-                session, ask.actor, ask.offer_id, _live_jobs(existing), frozenset(_COLLECTING)
-            )
+            else await rite_bank_service.top_up(session, ask.actor, ask.offer_id, _live_jobs(existing), busy)
         )
         if topped is None:
             # Nothing was written. Commit, not roll back, to end the lock's transaction: a rollback would

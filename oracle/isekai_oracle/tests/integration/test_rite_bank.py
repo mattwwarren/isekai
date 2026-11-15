@@ -116,7 +116,7 @@ async def _ask(
 
 async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
     session.expire_all()
-    job = await session.get(InventionJob, job_id)
+    job: InventionJob | None = await session.get(InventionJob, job_id)
     assert job is not None
     return job
 
