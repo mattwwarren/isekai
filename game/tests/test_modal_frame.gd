@@ -306,3 +306,28 @@ func test_a_refit_reclamps_the_panel() -> void:
 	probe._fit_to(PHONE_VIEWPORT)
 
 	assert_vector(probe._panel.scale).is_equal_approx(Vector2(2.0, 2.0), Vector2.ONE * 0.001)
+
+
+## RFC 0018 S2: the frame's default colours are the shared tokens, not local
+## literals. `Probe` overrides neither colour hook, so it reads the defaults.
+func test_the_default_colour_hooks_return_the_ui_tokens() -> void:
+	var probe := _probe()
+
+	assert_bool(probe._backdrop_color().is_equal_approx(UITokens.BACKDROP)).is_true()
+	assert_bool(probe._panel_color().is_equal_approx(UITokens.GROUND_PANEL)).is_true()
+
+
+func test_a_rebuilt_frame_paints_the_token_colours() -> void:
+	var probe := _probe()
+	probe._fit_to(REFERENCE_VIEWPORT)
+
+	probe._rebuild_frame()
+
+	assert_bool(probe._backdrop.color.is_equal_approx(UITokens.BACKDROP)).is_true()
+	assert_bool(probe._panel.color.is_equal_approx(UITokens.GROUND_PANEL)).is_true()
+
+
+## Only the constant: `Probe` overrides `_panel_size()`, so calling it would
+## test the probe's own field rather than the default.
+func test_the_default_panel_size_is_the_medium_panel_token() -> void:
+	assert_vector(ModalFrame.DEFAULT_PANEL_SIZE).is_equal(UITokens.PANEL_MD)

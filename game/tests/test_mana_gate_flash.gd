@@ -136,6 +136,21 @@ func test_actor_style_bars_reads_the_mana_flash_the_same_way_it_reads_the_will_f
 	)
 
 
+## RFC 0018 S2: the mana bar's base fill is the `POOL_MANA` token, not whatever
+## the project theme's `ProgressBar` fill happens to be.
+func test_mana_bar_base_fill_is_the_pool_mana_token() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player("player:mana"))
+	add_child(player)
+	player._process(0.0)
+
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(player, "ManaBar"),
+		UITokens.POOL_MANA,
+		"the mana bar draws the pool's own hue"
+	)
+
+
 ## The delivery half, and the reason the flash is armed off a replicated
 ## breadcrumb rather than at the resolution site: `resolve()` runs on the
 ## multiplayer authority and nowhere else, so a flash armed by a direct call
