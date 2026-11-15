@@ -15,6 +15,12 @@ refresh does. What becomes of a candidate the answer did not wait for is the
 offer deadline's (``settings.oracle_offer_deadline_s``) late-candidate rule,
 in ``_collect``: retired after an ``exhausted`` answer, demoted after a partial
 one, never re-marked ready.
+
+A bravest's banked rite (RFC 0017 A5) rides the next offer as a guaranteed card.
+Its rules live in ``rite_bank_service``; this module only wires them in: a fresh
+build adopts it, a re-ask of a persisted offer tops it up (``_carry_rite``), the
+deadline releases a rite still generating instead of retiring it, and a pick
+holds back a rite the player was never shown (``_withhold_undelivered_rites``).
 """
 
 from __future__ import annotations
@@ -68,6 +74,7 @@ from isekai_oracle.services import (
     invention_gate,
     link_service,
     offer_upgrade_service,
+    rite_bank_service,
     run_service,
     skill_pair_service,
     skill_service,
@@ -228,6 +235,10 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     instead of two. A request for an ``offer_id`` whose choice is already
     resolved (``GRANTED``/``DECLINED``) is a true no-op -- the menu is closed,
     so there is nothing left to collect or deliver.
+
+    A bravest's banked rite (RFC 0017 A5) rides the offer: a fresh build adopts it
+    (``_enqueue_offer_jobs``), and a re-ask of an offer persisted before the bestow
+    (a prefetch) tops it up (``_carry_rite``), once. The R7 supersede never retires it.
     """
     if _refuses_non_player(ask.actor, ask.offer_id):
         return
@@ -248,7 +259,9 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
         and not any(offer_upgrade_service.job_parents(job) for job in live)
         and _supersede_legacy_collection(ask.actor, ask.offer_id, existing)
     ):
-        retired = await invention_service.decline_offer_candidates(session, job_ids, superseded=True)
+        retired = await invention_service.decline_offer_candidates(
+            session, rite_bank_service.without_rites(live), superseded=True
+        )
         LOGGER.info(
             "offer_collection_superseded",
             extra={
@@ -260,6 +273,8 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
             },
         )
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
+    else:
+        job_ids, mix = await _carry_rite(session, ask, live, mix)
 
     LOGGER.info(
         "offer_requested",
@@ -276,8 +291,52 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     _start_collection(ask.offer_id, ask.actor, job_ids, ask.level, bare_entries=not ask.reads_upgrades)
 
 
-_MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share")
-"""The ``offer_requested`` fields the held-cap mix fills; ``None`` for a re-ask or a legacy socket's offer."""
+_MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share", "rite")
+"""The ``offer_requested`` fields the held-cap mix fills; ``None`` for a re-ask or a legacy socket's offer.
+
+``rite`` is how many banked rites a build or a top-up added (RFC 0017 A5): ``None`` on a re-ask that changed nothing.
+"""
+
+
+async def _carry_rite(
+    session: AsyncSession, ask: OfferAsk, live: Sequence[InventionJob], mix: dict[str, object]
+) -> tuple[list[UUID], dict[str, object]]:
+    """Top a banked rite up into an already-persisted offer, or return the offer as it is (RFC 0017 A5, R2).
+
+    No database work when the offer already carries a rite or holds another actor's rows (the defended
+    cross-actor reuse), so a repeat re-ask adds nothing. Otherwise the offer is locked the way a pick
+    locks it (``_lock_offer``) and re-read past the identity map, so a pick that closed it first leaves
+    it untouched; the rite then stays banked for the next offer. A top-up stops the running
+    collection, so ``ask_offer`` starts a fresh one over the new rows. Every exit ends the lock's
+    transaction: a top-up commits it, a no-op commits it (nothing was written), and the ``finally``
+    rolls back after an exception, so the advisory lock never outlives the call.
+    """
+    unchanged = [job.id for job in live]
+    if rite_bank_service.carries_rite(live) or any(job.actor != ask.actor for job in live):
+        return unchanged, mix
+    try:
+        await _lock_offer(session, ask.offer_id)
+        existing = await _candidate_jobs(session, ask.offer_id, fresh=True)
+        topped = (
+            None
+            if _offer_closed(existing)
+            else await rite_bank_service.top_up(
+                session, ask.actor, ask.offer_id, _live_jobs(existing), frozenset(_COLLECTING)
+            )
+        )
+        if topped is None:
+            # Nothing was written. Commit, not roll back, to end the lock's transaction: a rollback would
+            # expire every row the caller's connection-lived session holds.
+            await session.commit()
+            return unchanged, mix
+        # No await from the top-up's commit to ``ask_offer``'s ``_start_collection``: the restarted flight
+        # must be registered before any pick can read ``_FLIGHTS``, or ``_withhold_undelivered_rites``
+        # would miss the rite it lists.
+        _stop_collection(ask.offer_id, ask.actor)
+        return topped.job_ids, {**mix, "rite": len(topped.rites)}
+    finally:
+        if session.in_transaction():
+            await session.rollback()
 
 
 async def _enqueue_offer_jobs(session: AsyncSession, ask: OfferAsk) -> tuple[list[UUID], dict[str, object]]:
@@ -286,17 +345,25 @@ async def _enqueue_offer_jobs(session: AsyncSession, ask: OfferAsk) -> tuple[lis
     A socket that does not read upgrades gets the pre-A4 shape: new skills from the bank
     (``_select_candidates``, its verb fallback included), no held-cap logic and no upgrade job.
     One that does gets ``_enqueue_upgrade_offer``.
+
+    Both first adopt the actor's banked rite (RFC 0017 A5, ``rite_bank_service.adopt_for_offer``),
+    which takes one of the offer's slots whatever the held-cap mix; the rest of the offer is built in
+    the remaining room, without the rite's motif and without the verb fallback.
     """
     client = invention_service.default_model_client(request_options=SKILL_MODEL_OPTIONS)
+    rites = await rite_bank_service.adopt_for_offer(session, ask.actor, ask.offer_id, busy=frozenset(_COLLECTING))
+    rite_ids = [rite.job_id for rite in rites]
     if not ask.reads_upgrades:
-        picked = await _select_candidates(session, ask.actor)
-        new_ids = await _enqueue_new_skills(session, ask, picked, client)
-        return new_ids, {**dict.fromkeys(_MIX_FIELDS), "new": len(new_ids)}
-    return await _enqueue_upgrade_offer(session, ask, client)
+        picked = await _select_candidates(session, ask.actor, fallback=not rites)
+        room = TOP_K_MOTIFS - len(rites)
+        new_ids = await _enqueue_new_skills(session, ask, rite_bank_service.excluding(picked, rites)[:room], client)
+        return [*rite_ids, *new_ids], {**dict.fromkeys(_MIX_FIELDS), "new": len(new_ids), "rite": len(rites)}
+    job_ids, mix = await _enqueue_upgrade_offer(session, ask, client, rites)
+    return [*rite_ids, *job_ids], {**mix, "rite": len(rites)}
 
 
 async def _enqueue_upgrade_offer(
-    session: AsyncSession, ask: OfferAsk, client: ModelClient
+    session: AsyncSession, ask: OfferAsk, client: ModelClient, rites: Sequence[rite_bank_service.RiteCard]
 ) -> tuple[list[UUID], dict[str, object]]:
     """The A4 offer (proposals D-HELDCAP and D-OFFERGEN, not yet in ARCHITECTURE.md).
 
@@ -306,21 +373,26 @@ async def _enqueue_upgrade_offer(
     fallback runs only when the offer would otherwise be empty and the body is below its cap. At or
     over the cap no new skill is offered, and with no upgrade either the offer answers exhausted at
     once, with no model call.
+
+    ``rites`` (RFC 0017 A5) already hold one slot each, even at or over the cap (R1): the mix is
+    planned over the remaining room, the rites' motifs are left out of the bank's new skills, and no
+    verb fallback runs beside a rite. At the cap with no upgrade the offer is the rite alone.
     """
     actor, offer_id = ask.actor, ask.offer_id
+    room = TOP_K_MOTIFS - len(rites)
     held = await skill_service.held_skill_count(session, actor)
     cap = held_cap(await run_service.deepest_floor_for_actor(session, settings.world_id, actor))
     options = offer_upgrade_service.rank(
         await offer_upgrade_service.list_upgrades(session, actor),
         await offer_upgrade_service.passed_on(session, actor, offer_id),
     )
-    banked = await _select_candidates(session, actor, fallback=False)
-    mix = plan_mix(held, cap, limit=TOP_K_MOTIFS, upgrades_available=len(options), news_available=len(banked))
+    banked = rite_bank_service.excluding(await _select_candidates(session, actor, fallback=False), rites)
+    mix = plan_mix(held, cap, limit=room, upgrades_available=len(options), news_available=len(banked))
     upgrade_ids = await offer_upgrade_service.enqueue_upgrades(
         session, offer_upgrade_service.UpgradeSlots(actor, offer_id, options, mix.upgrades), client
     )
-    news = [] if held >= cap else banked[: TOP_K_MOTIFS - len(upgrade_ids)]
-    if not upgrade_ids and not news and held < cap:
+    news = [] if held >= cap else banked[: room - len(upgrade_ids)]
+    if not upgrade_ids and not news and held < cap and not rites:
         news = await _fallback_candidates(session, actor)
     new_ids = await _enqueue_new_skills(session, ask, news, client)
     return [*upgrade_ids, *new_ids], {
@@ -383,6 +455,11 @@ async def resolve_offer_choice(
     connection and block every later resolution on that socket. There were four
     such paths and one of them leaked; guarding the structure once is what stops
     the fifth from being written.
+
+    A banked rite the player has not been shown (RFC 0017 A5) is held back before any arm runs
+    (``_withhold_undelivered_rites``): it is released to the bank, uncommitted, and left out of the
+    candidates every arm retires from, so a pick, a decline, an evolve or a fuse never consumes it.
+    A proceeding arm commits the release; a refusal's rollback undoes it.
     """
     await _lock_offer(session, offer_id)
     try:
@@ -403,6 +480,7 @@ async def resolve_offer_choice(
             )
             return
 
+        candidates = await _withhold_undelivered_rites(session, offer_id, actor, candidates)
         if entry is not None and (entry.evolve_id is not None or entry.fuse_ids is not None):
             await _resolve_entry_pick(session, offer_id, candidates, entry)
             return
@@ -444,6 +522,33 @@ async def resolve_offer_choice(
     finally:
         if session.in_transaction():
             await session.rollback()
+
+
+async def _withhold_undelivered_rites(
+    session: AsyncSession, offer_id: str, actor: str | None, candidates: Sequence[InventionJob]
+) -> list[InventionJob]:
+    """``candidates`` less any rite the player has not been shown, which is released to the bank (RFC 0017 A5).
+
+    Undelivered is ``rite_bank_service.undelivered``: queued or running, or ``offered`` but still in
+    this offer's registered flight, read here with no await after the caller's candidate read. The
+    release is uncommitted and rides the resolution's own commit or rollback, so
+    ``offer_rite_held_back`` is logged at detection and the row moves only if the pick proceeds.
+    """
+    flight = _FLIGHTS.get(offer_id)
+    held = rite_bank_service.undelivered(candidates, () if flight is None else flight.job_ids)
+    if not held:
+        return list(candidates)
+    await rite_bank_service.release(session, offer_id, held, commit=False)
+    LOGGER.info(
+        "offer_rite_held_back",
+        extra={
+            **get_logging_context(),
+            "actor": actor,
+            "offer_id": offer_id,
+            "job_ids": [str(job_id) for job_id in held],
+        },
+    )
+    return [job for job in candidates if job.id not in held]
 
 
 def _vet_upgrade_pick(chosen: InventionJob | None, entry: EntryPick | None) -> str | None:
@@ -750,6 +855,24 @@ def _start_collection(offer_id: str, actor: str, job_ids: Sequence[UUID], level:
     task.add_done_callback(partial(_collection_done, offer_id))
 
 
+def _stop_collection(offer_id: str, actor: str) -> None:
+    """Cancel and unregister ``offer_id``'s running collection, so the next start watches new rows (RFC 0017 A5).
+
+    For a re-ask that topped a rite into the offer: ``_start_collection`` would absorb a same-mode ask, and
+    the running ``_collect`` watches the old ids. Synchronous, so nothing interleaves with the registry
+    writes. A collection of another actor's is left alone. The cancelled task's ``_collection_done``
+    finds a different task registered (or none) and drops nothing. A collection already answered and
+    pricing is cancelled too; a later ``_collect`` re-prices a row with no stack columns.
+    """
+    running = _COLLECTING.get(offer_id)
+    flight = _FLIGHTS.get(offer_id)
+    if running is None or (flight is not None and flight.actor != actor):
+        return
+    del _COLLECTING[offer_id]
+    _FLIGHTS.pop(offer_id, None)
+    running.cancel()
+
+
 def _supersede_legacy_collection(actor: str, offer_id: str, existing: Sequence[InventionJob]) -> bool:
     """Cancel the running legacy-mode collection for ``offer_id``, if there is one (R7, RFC 0017 A4).
 
@@ -877,6 +1000,9 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
       retired, and stay reachable only as rows. Retiring one would make the player's pick of a delivered
       candidate read as already resolved. A demoted one that finishes lands
       ``offered``, unread, and the player's choice retires it.
+    - A banked rite (RFC 0017 A5) is neither: one still generating is released back to the bank
+      (``_release_rites``, a fresh marker), so the next offer carries it. ``offer_collected`` counts it
+      in ``unfinished`` and in ``rites_released``.
 
     An ``exhausted`` frame lost before the game reads it -- the socket dropping
     at the send, or ``link_service.mark_offer_ready`` evicting it over
@@ -929,18 +1055,18 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
             session, [job for job in rows if job.status is JobStatus.OFFERED]
         )
     candidates = [offer_upgrade_service.candidate_from_job(job) for job in offered]
-    unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
-    deadline_hit = deadline_hit and bool(unfinished_ids)
+    unfinished = [job for job in rows if job.status not in TERMINAL_STATUSES]
+    deadline_hit = deadline_hit and bool(unfinished)
     # An upgrade-capable collection never runs the legacy bare-entry queries (not "call and discard", R5).
     if bare_entries:
         all_evolve, all_fuse = await _bare_entries(offer_id, actor)
     else:
         all_evolve, all_fuse = [], []
     evolve, fuse = all_evolve, all_fuse
-    retired = (
-        await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates or evolve or fuse))
+    retired, released = (
+        await _settle_late(offer_id, actor, unfinished, delivered=bool(candidates or evolve or fuse))
         if deadline_hit
-        else 0
+        else (0, 0)
     )
 
     exhausted = offer_exhausted(candidates, evolve, fuse)
@@ -953,8 +1079,9 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
             "waited_s": round(time.monotonic() - started, 3),
             "candidate_jobs": len(rows),
             "ready": len(candidates),
-            "unfinished": len(unfinished_ids),
+            "unfinished": len(unfinished),
             "retired": retired,
+            "rites_released": released,
             "deadline_hit": deadline_hit,
             "upgrades": sum(1 for candidate in candidates if candidate.upgrade is not None),
             "evolve": len(evolve),
@@ -1040,6 +1167,47 @@ async def _fuse_entries(offer_id: str, actor: str) -> list[tuple[str, str]]:
         return []
 
 
+async def _settle_late(
+    offer_id: str, actor: str, unfinished: Sequence[InventionJob], *, delivered: bool
+) -> tuple[int, int]:
+    """The late-candidate rule at the deadline: ``(retired, released)``.
+
+    A banked rite still generating is released (``_release_rites``), never retired or demoted (RFC
+    0017 A5); every other unfinished candidate goes to ``_close_unfinished`` as before.
+    """
+    rites = rite_bank_service.rite_ids(unfinished)
+    retired = await _close_unfinished(
+        offer_id, actor, [job.id for job in unfinished if job.id not in rites], delivered=delivered
+    )
+    return retired, await _release_rites(offer_id, actor, rites)
+
+
+async def _release_rites(offer_id: str, actor: str, rite_ids: Iterable[UUID]) -> int:
+    """Move the offer's unfinished rites back to the bank at the deadline. Returns how many moved.
+
+    In a session and a ``try`` of its own, like ``_close_unfinished``: this runs in the collection task,
+    and a raise here would end it before ``mark_offer_ready``. A failure leaves the rite under the
+    offer, where the player's choice may retire it, and is logged ``offer_rite_release_failed``.
+    """
+    job_ids = sorted(rite_ids)
+    if not job_ids:
+        return 0
+    fields = {
+        **get_logging_context(),
+        "actor": actor,
+        "offer_id": offer_id,
+        "job_ids": [str(job_id) for job_id in job_ids],
+    }
+    try:
+        async with db_session.async_session_maker() as session:
+            released = await rite_bank_service.release(session, offer_id, job_ids)
+    except Exception:
+        LOGGER.exception("offer_rite_release_failed", extra=fields)
+        return 0
+    LOGGER.info("offer_rite_released", extra=fields)
+    return released
+
+
 async def _close_unfinished(offer_id: str, actor: str, unfinished_ids: Sequence[UUID], *, delivered: bool) -> int:
     """Retire, or demote, the candidates an answer did not wait for. Returns how many were retired.
 
@@ -1070,10 +1238,12 @@ async def _close_unfinished(offer_id: str, actor: str, unfinished_ids: Sequence[
     return retired
 
 
-async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
-    result = await session.execute(
-        select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
-    )
+async def _candidate_jobs(session: AsyncSession, offer_id: str, *, fresh: bool = False) -> list[InventionJob]:
+    """Every row of ``offer_id`` by motif; ``fresh`` refreshes rows this session already holds (``_carry_rite``)."""
+    statement = select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
+    if fresh:
+        statement = statement.execution_options(populate_existing=True)
+    result = await session.execute(statement)
     return list(result.scalars().all())
 
 

@@ -16,6 +16,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from typing import NamedTuple
 from uuid import UUID
 
 import pytest
@@ -120,6 +121,18 @@ async def _reload(session: AsyncSession, job_id: UUID) -> InventionJob:
     return job
 
 
+class _Snap(NamedTuple):
+    """A seeded row's columns, read while fresh: a later ``expire_all`` or rollback expires the ORM object."""
+
+    id: UUID
+    offer_id: str | None
+    skill_id: str | None
+
+
+def _snap(job: InventionJob) -> _Snap:
+    return _Snap(id=job.id, offer_id=job.offer_id, skill_id=job.skill_id)
+
+
 def _taught(candidates: tuple[Skill, ...]) -> list[Skill]:
     return [c for c in candidates if c.provenance.taught_by is not None]
 
@@ -168,7 +181,7 @@ class TestTheBuildPath:
     ) -> None:
         await grant_skill(actor, id="skill:ready", proficiency=TRAINED)
         await seed_bank_two(session, actor)
-        rite = await _seed_rite(session, actor)
+        rite = _snap(await _seed_rite(session, actor))
 
         with _logs() as records:
             ready = await _request(session, actor, "offer:build:1", reads_upgrades=True)
@@ -206,7 +219,7 @@ class TestTheBuildPath:
         for index in range(3):
             await grant_skill(actor, id=f"skill:{index}", proficiency=TRAINED)
         await seed_bank_row(session, actor, "sneak_observe", score=9.0)
-        rite = await _seed_rite(session, actor)
+        rite = _snap(await _seed_rite(session, actor))
 
         ready = await _request(session, actor, "offer:cap:1", reads_upgrades=True)
 
@@ -229,7 +242,7 @@ class TestTheBuildPath:
         for index in range(3):
             await grant_skill(actor, id=f"skill:{index}", proficiency=0.0)
         await seed_bank_row(session, actor, "sneak_observe", score=9.0)
-        rite = await _seed_rite(session, actor)
+        rite = _snap(await _seed_rite(session, actor))
 
         ready = await _request(session, actor, "offer:cap:alone", reads_upgrades=True)
 
@@ -263,13 +276,13 @@ class TestTheBuildPath:
             return []
 
         monkeypatch.setattr(offer_service, "_fallback_candidates", no_fallback)
-        rite = await _seed_rite(session, actor)
+        rite = _snap(await _seed_rite(session, actor))
 
         upgraded = await _request(session, actor, "offer:alone:up", reads_upgrades=True)
         assert ([c.id for c in upgraded.candidates], upgraded.exhausted) == ([rite.skill_id], False)
         await _pick(session, "offer:alone:up", None, declined=True)
 
-        legacy_rite = await _seed_rite(session, actor)
+        legacy_rite = _snap(await _seed_rite(session, actor))
         legacy = await _request(session, actor, "offer:alone:legacy")
 
         assert [c.id for c in legacy.candidates] == [legacy_rite.skill_id]
@@ -292,7 +305,7 @@ class TestTheBuildPath:
     async def test_a_rite_inside_another_live_collection_is_not_stolen(
         self, session: AsyncSession, actor: str, model: StubClient
     ) -> None:
-        rite = await _seed_rite(session, actor, offer_id="offer:busy:x")
+        rite = _snap(await _seed_rite(session, actor, offer_id="offer:busy:x"))
         await _seed_candidate(session, actor, "offer:busy:x", "sneak_observe", JobStatus.RUNNING)
         await _ask(session, actor, "offer:busy:x")
         await seed_bank_row(session, actor, "dodge_burst", score=8.0)
@@ -311,7 +324,7 @@ class TestTheBuildPath:
     async def test_a_terminal_rite_is_never_adopted(
         self, session: AsyncSession, actor: str, model: StubClient, status: JobStatus
     ) -> None:
-        rite = await _seed_rite(session, actor, status=status)
+        rite = _snap(await _seed_rite(session, actor, status=status))
         marker = rite.offer_id
 
         await _request(session, actor, f"offer:terminal:{status.value}")
@@ -323,10 +336,11 @@ class TestTheBuildPath:
         self, session: AsyncSession, actor: str, actor_factory: Callable[[], str], model: StubClient
     ) -> None:
         other = actor_factory()
-        theirs = await _seed_rite(session, other)
-        persona = await _seed_rite(session, actor, teacher="persona:3:0")
-        persona.offer_id = None
+        theirs = _snap(await _seed_rite(session, other))
+        persona_row = await _seed_rite(session, actor, teacher="persona:3:0")
+        persona_row.offer_id = None
         await session.commit()
+        persona = _snap(persona_row)
 
         ready = await _request(session, actor, "offer:foreign")
 
@@ -338,7 +352,7 @@ class TestTheBuildPath:
     async def test_an_earlier_bodys_rite_is_dropped_and_the_new_bodys_is_adopted(
         self, session: AsyncSession, actor: str, model: StubClient
     ) -> None:
-        old = await _seed_rite(session, actor)
+        old = _snap(await _seed_rite(session, actor))
         await body_service.end_current_body(session, actor)
         await session.commit()
 
@@ -346,7 +360,7 @@ class TestTheBuildPath:
         assert ready.candidates == ()
         assert _is_marker((await _reload(session, old.id)).offer_id)
 
-        new = await _seed_rite(session, actor)
+        new = _snap(await _seed_rite(session, actor))
         later = await _request(session, actor, "offer:new-body")
 
         assert [c.id for c in later.candidates] == [new.skill_id]
@@ -358,7 +372,7 @@ class TestTheBuildPath:
     ) -> None:
         """O4: nothing matches on the prefix, so a lookalike id touches no other actor's banked row."""
         other = actor_factory()
-        theirs = await _seed_rite(session, other)
+        theirs = _snap(await _seed_rite(session, other))
         lookalike = f"{rite_bank_service.BANK_PREFIX}{'0' * 32}"
         await seed_bank_row(session, actor, "sneak_observe", score=9.0)
 
@@ -447,8 +461,8 @@ class TestTheReAskTopUp:
     async def test_a_new_skill_card_is_replaced_before_an_upgrade_of_the_rites_motif(
         self, session: AsyncSession, actor: str
     ) -> None:
-        upgrade = await _seed_upgrade_candidate(
-            session, actor, "offer:rank:mixed", JobStatus.OFFERED, parents=("skill:x",)
+        upgrade = _snap(
+            await _seed_upgrade_candidate(session, actor, "offer:rank:mixed", JobStatus.OFFERED, parents=("skill:x",))
         )
         await _seed_scored_candidate(session, actor, "offer:rank:mixed", "alpha", 9.0)
         await _seed_scored_candidate(session, actor, "offer:rank:mixed", "beta", 7.0)
@@ -465,7 +479,7 @@ class TestTheReAskTopUp:
         elder, younger = await seed_held_pair(grant_skill, session, actor, FUSE_PAIR_COUNT, proficiency=TRAINED)
         offer_id = "offer:rank:upgrades"
         cards = {
-            parents: await _seed_upgrade_candidate(session, actor, offer_id, JobStatus.OFFERED, parents=parents)
+            parents: _snap(await _seed_upgrade_candidate(session, actor, offer_id, JobStatus.OFFERED, parents=parents))
             for parents in ((elder,), (younger,), (elder, younger))
         }
         passed = await _seed_upgrade_candidate(
@@ -500,7 +514,7 @@ class TestTheReAskTopUp:
     async def test_a_rejected_row_is_not_counted_and_never_replaced(self, session: AsyncSession, actor: str) -> None:
         await _seed_scored_candidate(session, actor, "offer:rejected:2", "alpha", 9.0)
         await _seed_scored_candidate(session, actor, "offer:rejected:2", "beta", 7.0)
-        rejected = await _seed_candidate(session, actor, "offer:rejected:2", "zeta", JobStatus.REJECTED)
+        rejected = _snap(await _seed_candidate(session, actor, "offer:rejected:2", "zeta", JobStatus.REJECTED))
         await _seed_rite(session, actor)
 
         await _request(session, actor, "offer:rejected:2", reads_upgrades=True)
@@ -512,7 +526,7 @@ class TestTheReAskTopUp:
         self, session: AsyncSession, actor: str, actor_factory: Callable[[], str]
     ) -> None:
         await _three_news(session, actor, "offer:rejected:3", ("alpha", "beta", "gamma"))
-        rejected = await _seed_candidate(session, actor, "offer:rejected:3", "zeta", JobStatus.REJECTED)
+        rejected = _snap(await _seed_candidate(session, actor, "offer:rejected:3", "zeta", JobStatus.REJECTED))
         await _seed_rite(session, actor)
 
         await _request(session, actor, "offer:rejected:3", reads_upgrades=True)
@@ -539,7 +553,7 @@ class TestTheReAskTopUp:
         for motif in ("alpha", "beta", "gamma"):
             await _seed_candidate(session, actor, offer_id, motif, JobStatus.RUNNING)
         await _ask(session, actor, offer_id)
-        rite = await _seed_rite(session, actor, status=JobStatus.RUNNING)
+        rite = _snap(await _seed_rite(session, actor, status=JobStatus.RUNNING))
 
         await _ask(session, actor, offer_id)
 
@@ -572,10 +586,10 @@ class TestTheReAskTopUp:
     async def test_a_closed_offer_is_not_topped_up_and_the_next_offer_carries_the_rite(
         self, session: AsyncSession, actor: str
     ) -> None:
-        card = await _seed_scored_candidate(session, actor, "offer:closed", "alpha", 9.0)
+        card = _snap(await _seed_scored_candidate(session, actor, "offer:closed", "alpha", 9.0))
         await _request(session, actor, "offer:closed", reads_upgrades=True)
         await _pick(session, "offer:closed", card.skill_id)
-        rite = await _seed_rite(session, actor)
+        rite = _snap(await _seed_rite(session, actor))
         marker = rite.offer_id
 
         await _ask(session, actor, "offer:closed")
@@ -588,8 +602,8 @@ class TestTheReAskTopUp:
         self, session: AsyncSession, actor: str, actor_factory: Callable[[], str]
     ) -> None:
         owner = actor_factory()
-        theirs = await _seed_scored_candidate(session, owner, "offer:reused", "alpha", 9.0)
-        rite = await _seed_rite(session, actor)
+        theirs = _snap(await _seed_scored_candidate(session, owner, "offer:reused", "alpha", 9.0))
+        rite = _snap(await _seed_rite(session, actor))
 
         await _ask(session, actor, "offer:reused")
         await offer_service.drain_offers()
@@ -605,9 +619,9 @@ class TestTheReAskTopUp:
         actor: str,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        card = await _seed_scored_candidate(session, actor, "offer:race", "alpha", 9.0)
+        card = _snap(await _seed_scored_candidate(session, actor, "offer:race", "alpha", 9.0))
         await _request(session, actor, "offer:race", reads_upgrades=True)
-        rite = await _seed_rite(session, actor)
+        rite = _snap(await _seed_rite(session, actor))
         real_lock = offer_service._lock_offer
         raced: list[bool] = []
 
@@ -634,7 +648,7 @@ class TestTheLifecycle:
         self, session: AsyncSession, actor: str
     ) -> None:
         await _seed_scored_candidate(session, actor, "offer:late", "alpha", 9.0)
-        rite = await _seed_rite(session, actor, status=JobStatus.RUNNING, offer_id="offer:late")
+        rite = _snap(await _seed_rite(session, actor, status=JobStatus.RUNNING, offer_id="offer:late"))
 
         ready = await _request(session, actor, "offer:late", reads_upgrades=True)
 
@@ -651,7 +665,7 @@ class TestTheLifecycle:
     async def test_a_rite_alone_unfinished_at_the_deadline_is_released_and_rides_the_next_offer(
         self, session: AsyncSession, actor: str
     ) -> None:
-        rite = await _seed_rite(session, actor, status=JobStatus.RUNNING, offer_id="offer:alone-late")
+        rite = _snap(await _seed_rite(session, actor, status=JobStatus.RUNNING, offer_id="offer:alone-late"))
 
         with _logs() as records:
             ready = await _request(session, actor, "offer:alone-late", reads_upgrades=True)
@@ -672,7 +686,7 @@ class TestTheLifecycle:
         self, session: AsyncSession, actor: str
     ) -> None:
         await _seed_scored_candidate(session, actor, "offer:unanswered", "alpha", 9.0)
-        rite = await _seed_rite(session, actor, offer_id="offer:unanswered")
+        rite = _snap(await _seed_rite(session, actor, offer_id="offer:unanswered"))
         first = await _request(session, actor, "offer:unanswered", reads_upgrades=True)
         assert len(_taught(first.candidates)) == 1
 
@@ -689,8 +703,8 @@ class TestTheLifecycle:
     async def test_a_delivered_rite_passed_on_or_declined_is_consumed(
         self, session: AsyncSession, actor: str, declined: bool
     ) -> None:
-        card = await _seed_scored_candidate(session, actor, "offer:consumed", "alpha", 9.0)
-        rite = await _seed_rite(session, actor, offer_id="offer:consumed")
+        card = _snap(await _seed_scored_candidate(session, actor, "offer:consumed", "alpha", 9.0))
+        rite = _snap(await _seed_rite(session, actor, offer_id="offer:consumed"))
         await _request(session, actor, "offer:consumed", reads_upgrades=True)
 
         await _pick(session, "offer:consumed", None if declined else card.skill_id, declined=declined)
@@ -703,7 +717,7 @@ class TestTheLifecycle:
     async def test_a_picked_rite_is_granted_with_its_teacher_and_no_model_call(
         self, session: AsyncSession, actor: str, model: StubClient, teacher: str
     ) -> None:
-        rite = await _seed_rite(session, actor, teacher=teacher)
+        rite = _snap(await _seed_rite(session, actor, teacher=teacher))
         await _request(session, actor, "offer:picked", reads_upgrades=True)
 
         await _pick(session, "offer:picked", rite.skill_id)
@@ -720,7 +734,7 @@ class TestTheLifecycle:
         offer_id = "offer:r7"
         for motif in ("alpha", "beta"):
             await _seed_candidate(session, actor, offer_id, motif, JobStatus.RUNNING)
-        rite = await _seed_rite(session, actor, status=JobStatus.RUNNING, offer_id=offer_id)
+        rite = _snap(await _seed_rite(session, actor, status=JobStatus.RUNNING, offer_id=offer_id))
         await seed_bank_two(session, actor)
         await _ask(session, actor, offer_id, upgrades=False)
 
@@ -741,14 +755,14 @@ class TestTheLifecycle:
 
 async def _prefetched_with_rite_in_flight(
     session: AsyncSession, actor: str, offer_id: str, park: Callable[[], Awaitable[None]] | None = None
-) -> tuple[link_service.OfferReady, InventionJob]:
+) -> tuple[link_service.OfferReady, _Snap]:
     """Frame 1 delivered without the rite; then the rite banked RUNNING and topped in by the real ask, in flight."""
     await _ask(session, actor, offer_id, prefetch=True)
     await offer_service.drain_offers()
     (first,) = _delivered(actor)
     if park is not None:
         await park()
-    rite = await _seed_rite(session, actor, status=JobStatus.RUNNING)
+    rite = _snap(await _seed_rite(session, actor, status=JobStatus.RUNNING))
     await _ask(session, actor, offer_id)
     assert rite.id in offer_service._FLIGHTS[offer_id].job_ids
     assert (await _reload(session, rite.id)).offer_id == offer_id
@@ -849,7 +863,7 @@ class TestAnUndeliveredRiteIsNeverConsumed:
         assert first.evolve == ("skill:parent",)
 
         monkeypatch.setattr(offer_service, "_collect", _parked)
-        rite = await _seed_rite(session, actor, status=JobStatus.RUNNING)
+        rite = _snap(await _seed_rite(session, actor, status=JobStatus.RUNNING))
         await _ask(session, actor, "offer:evolve", upgrades=False)
         assert rite.id in offer_service._FLIGHTS["offer:evolve"].job_ids
 
