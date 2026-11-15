@@ -13,7 +13,10 @@ extends RefCounted
 ## an oracle that predates the member refuses the whole hello. It lists
 ## `offer_entries` (#1015) too, a reader like the first three: it gates what the
 ## oracle emits (evolve and fuse entries), not a frame the game writes, so it has
-## no `REQUIRES` line either.
+## no `REQUIRES` line either. It lists `offer_upgrade` and `skill_xp` (#1066, B1)
+## last, two more readers: the skill offer renders a candidate's `upgrade`, and
+## the skill-offer gate reads a refresh's `skill_xp`. Neither has a `REQUIRES`
+## line, and their order is fixture `194`'s.
 ##
 ## A frame named in `REQUIRES` is written only once the oracle has listed the
 ## capability it maps to on this socket; `OracleLink._flush`, the one transmit
@@ -32,18 +35,20 @@ extends RefCounted
 ## and fuse entries (RFC 0015 S4) and B6 (#985) renders them, even an
 ## evolve-only or fuse-only offer (#1015). Without it the oracle's capability
 ## filter would withhold those entries from this game.
-## `CAPABILITY_OFFER_UPGRADE` is deliberately absent: this build validates an
-## offer candidate's `upgrade` (RFC 0017 S1) but renders none, and a side lists
-## only what it can read. B1 adds it with the renderer.
-## `CAPABILITY_SKILL_XP` is deliberately absent too: this build validates a
-## refresh's `skill_xp` (RFC 0017 A2) but reads none, and a side lists only what
-## it can read. B1 (#1066) adds it with the reader.
+## `CAPABILITY_OFFER_UPGRADE` is listed because the skill offer renders an offer
+## candidate's `upgrade` (RFC 0017 S1) as an evolve or fuse card (#1066). Without
+## it the oracle would never send one, which a build that cannot read `upgrade`
+## must not be sent. `CAPABILITY_SKILL_XP` is listed because the skill-offer gate
+## reads a refresh's `skill_xp` (RFC 0017 A2). There is no `placed` member: that
+## frame has no gate (`contract/README.md`, "Placed attributes").
 const ADVERTISED := [
 	ContractLinkChecks.CAPABILITY_SHAPE_EFFECT,
 	ContractLinkChecks.CAPABILITY_MINED_MOTIF,
 	ContractLinkChecks.CAPABILITY_SKILL_PROFICIENCY,
 	ContractLinkChecks.CAPABILITY_GRANT_REPORT,
 	ContractLinkChecks.CAPABILITY_OFFER_ENTRIES,
+	ContractLinkChecks.CAPABILITY_OFFER_UPGRADE,
+	ContractLinkChecks.CAPABILITY_SKILL_XP,
 ]
 ## Frame type to the capability the oracle must have advertised for it to be written.
 const REQUIRES := {

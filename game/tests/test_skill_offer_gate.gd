@@ -517,8 +517,9 @@ func _menu_up(player: PlayerActor) -> bool:
 
 
 func _requests(player: PlayerActor) -> int:
+	OracleLink.poll(TestSupport.LINK_TICK)
 	return LinkSupport.offer_requests_for(_peer, player.actor_id)
 
 
 func _pick_canned(player: PlayerActor) -> void:
-	_arena.run_level_up.choose_level_up(TestSupport.canned_ids(_arena)[0], player)
+	_arena.run_level_up._complete_level_up(player, TestSupport.canned_ids(_arena)[0])

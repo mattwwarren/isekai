@@ -11,9 +11,9 @@ signal build_changed
 signal level_up_ready(level: int)
 ## Every XP award, as the share of the current level it has filled. Announced
 ## rather than acted on, exactly as `level_up_ready` is: this node is the
-## accumulator every XP source pays into and has no actor list of its own, so
-## who is close enough to a level-up to prefetch an offer for is a subscriber's
-## question (#142).
+## accumulator every XP source pays into and has no actor list of its own. It no
+## longer drives the offer prefetch: that follows a refresh's skill XP
+## (`SkillOfferGate`, #1066).
 signal experience_changed(level: int, percent: float)
 ## Fired once per ember spent to answer a call-out (D-EMBER), after `embers`
 ## has already been decremented. Carries which figure paid, as provenance:
@@ -44,6 +44,7 @@ const RUN_EPOCH_KEY := "run_epoch"
 const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 const BODY_SLOTS_KEY := "body_slots"
 const ARMED_HANDS_KEY := "armed_hands"
+const ATTRIBUTE_POINTS_KEY := "attribute_points"
 const LEVEL_UPS_PENDING_KEY := "level_ups_pending"
 
 var run_seed := 0
@@ -111,6 +112,12 @@ var body_slots: Dictionary = {}
 ## (D-JOIN); a peer's own firing never reads it, since only the authority fires.
 ## Absent means the body fires every held skill. The rules are `ArmedHand`'s.
 var armed_hands: Dictionary = {}
+## The attribute points each body's level-ups have awarded (RFC 0017 / 0019 B1,
+## #1066): `actor_id -> {ordinal, unspent}`, written only on the authority and
+## replicated here (D-JOIN). Clears on `start_run()`, or for one body alone through
+## `clear_attribute_points` when that body dies or leaves. Not on `end_run()`: the
+## final snapshot serves the game-over screen. The rules are `AttributePoints`'.
+var attribute_points: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
@@ -168,6 +175,9 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	account_screens = {}
 	body_slots = {}
 	armed_hands = {}
+	if not attribute_points.is_empty():
+		print(AttributePoints.dropped_log_line(attribute_points.size()))
+	attribute_points = {}
 	_pending_player_snapshots = {}
 	changed.emit()
 
@@ -266,6 +276,15 @@ func record_downing(actor_id: String) -> int:
 ## and everyone else's count — goes on (D-RATCHET, RFC 0007 B3).
 func clear_downing_count(actor_id: String) -> void:
 	downing_counts.erase(actor_id)
+
+
+## One body's attribute points go with the body: its death (`REASON_DEATH`, solo
+## and co-op alike, D-DEATH) or its leaving (`REASON_LEFT`). The run's other
+## bodies keep theirs. Logs only when an entry was there.
+func clear_attribute_points(actor_id: String, reason: String) -> void:
+	var dropped := AttributePoints.forget(attribute_points, actor_id)
+	if not dropped.is_empty():
+		print(AttributePoints.forgotten_log_line(actor_id, dropped, reason))
 
 
 func _mark_taunt_shown(actor_id: String) -> void:
@@ -623,6 +642,7 @@ func snapshot() -> Dictionary:
 		"account_screens": account_screens.duplicate(true),
 		BODY_SLOTS_KEY: body_slots.duplicate(true),
 		ARMED_HANDS_KEY: armed_hands.duplicate(true),
+		ATTRIBUTE_POINTS_KEY: attribute_points.duplicate(true),
 		"active": active,
 	}
 
@@ -657,6 +677,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	account_screens = _adopt_dictionary(state, "account_screens", account_screens)
 	body_slots = _adopt_dictionary(state, BODY_SLOTS_KEY, body_slots)
 	armed_hands = _adopt_dictionary(state, ARMED_HANDS_KEY, armed_hands)
+	attribute_points = _adopt_dictionary(state, ATTRIBUTE_POINTS_KEY, attribute_points)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()
@@ -869,7 +890,10 @@ func build_summary(player: PlayerActor) -> Array[String]:
 	if not origin_leaning.is_empty():
 		summary.append(OriginCatalog.summary_line(origin_leaning, origin_rite))
 	if player != null and level_ups_pending.has(player.actor_id):
-		summary.append("Choose %d level-up reward(s)" % int(level_ups_pending[player.actor_id]))
+		summary.append("Choose %d skill offer(s)" % int(level_ups_pending[player.actor_id]))
+	if player != null and attribute_points.has(player.actor_id):
+		var unspent := AttributePoints.unspent_for(attribute_points, player.actor_id)
+		summary.append("Attribute points to place: %d" % unspent)
 	for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 		var level := int(upgrade_levels.get(String(definition["id"]), 0))
 		if level > 0:

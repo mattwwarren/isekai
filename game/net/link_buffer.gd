@@ -24,6 +24,7 @@ var _next_seq := 1
 var _outbound: Array = []
 var _transmitted_through := 0
 var _last_ack := 0
+var _acked_through := 0
 var _epoch := _mint_epoch()
 
 
@@ -74,11 +75,26 @@ func mark_transmitted(seq: int) -> void:
 
 ## Drop every buffered frame at or below the peer's cumulative watermark.
 func ack(watermark: int) -> void:
+	_acked_through = maxi(_acked_through, watermark)
 	var kept: Array = []
 	for envelope in _outbound:
 		if envelope["seq"] > watermark:
 			kept.append(envelope)
 	_outbound = kept
+
+
+## The highest seq this side has written, 0 before any. Never moves on an ack.
+func last_seq() -> int:
+	return _next_seq - 1
+
+
+## The highest watermark the peer has granted over this side's frames, from an
+## `ack` or a `hello`'s `last_ack`: every frame at or below it was read by the peer.
+## Kept apart from `pending()` because that cannot answer it: this side's own `ack`
+## frames are never acked by the peer, so they stay buffered whatever the peer read.
+## A fresh buffer starts at 0. Never moves backwards, and survives a dropped socket.
+func acked_through() -> int:
+	return _acked_through
 
 
 ## Record the highest seq read from the peer's direction. Never moves backwards:

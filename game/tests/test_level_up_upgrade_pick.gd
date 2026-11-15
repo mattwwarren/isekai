@@ -83,6 +83,7 @@ func test_picking_the_fuse_sends_a_plain_skill_id_and_deletes_nothing_before_the
 	var presented := String(_arena.run_level_up._offer_state[BODY]["presented_offer_id"])
 
 	assert_bool(screen.choose("skill:undertow")).is_true()
+	OracleLink.poll(TestSupport.LINK_TICK)
 
 	var choices := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)
 	assert_array(choices).has_size(1)

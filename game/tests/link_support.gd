@@ -193,6 +193,9 @@ static func deliver_offer_status(
 ## own hello (the skill-offer gate's stale-refresh guard, R13). A no-op with no
 ## link, and with nothing written yet: the schema's ack watermark is at least 1.
 static func cover_run_start(peer: StubPeer) -> void:
+	# Flushed first: the oracle cannot have read, so cannot cover, a frame the game
+	# has buffered but not yet written to the socket.
+	OracleLink.poll(TestSupport.LINK_TICK)
 	var buffer := OracleLink.buffer()
 	if buffer == null or buffer.last_seq() <= 0:
 		return

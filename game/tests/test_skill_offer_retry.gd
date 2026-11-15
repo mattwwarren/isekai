@@ -54,6 +54,7 @@ func test_a_fallback_then_a_retry_that_succeeds_presents_the_offer_without_a_sec
 
 	await _fight_cycle()
 
+	OracleLink.poll(TestSupport.LINK_TICK)
 	var requests := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_REQUEST)
 	assert_int(_requests()).is_equal(2)
 	assert_bool(requests[1]["payload"]["prefetch"]).is_true()
@@ -75,6 +76,7 @@ func test_a_fallback_then_a_retry_that_succeeds_presents_the_offer_without_a_sec
 	assert_array(_log.matching(SkillOfferGate.promoted_log_line(_host.actor_id, 5, 5))).has_size(2)
 
 	assert_bool(_host._level_up_screen().choose("skill:undertow")).is_true()
+	OracleLink.poll(TestSupport.LINK_TICK)
 	assert_array(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_OFFER_CHOICE)).has_size(1)
 	_deliver_grant()
 
@@ -587,6 +589,7 @@ func _pending() -> int:
 
 
 func _requests() -> int:
+	OracleLink.poll(TestSupport.LINK_TICK)
 	return LinkSupport.offer_requests_for(_peer, _host.actor_id)
 
 
@@ -595,4 +598,4 @@ func _canned_count() -> int:
 
 
 func _pick_canned() -> void:
-	_arena.run_level_up.choose_level_up(TestSupport.canned_ids(_arena)[0], _host)
+	_arena.run_level_up._complete_level_up(_host, TestSupport.canned_ids(_arena)[0])

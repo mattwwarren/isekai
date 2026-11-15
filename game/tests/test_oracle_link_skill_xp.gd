@@ -42,7 +42,9 @@ func test_a_refresh_carrying_skill_xp_emits_it_once_with_its_actor() -> void:
 
 	assert_array(_seen).has_size(1)
 	assert_str(_seen[0]["actor"]).is_equal("player:1")
-	assert_dict(_seen[0]["skill_xp"]).is_equal({"earned": 3, "required": 5})
+	# A JSON number reads back as a float; the gate takes `int()` of it.
+	assert_int(int(_seen[0]["skill_xp"]["earned"])).is_equal(3)
+	assert_int(int(_seen[0]["skill_xp"]["required"])).is_equal(5)
 
 
 func test_earned_over_required_is_delivered_as_it_stands() -> void:
@@ -59,7 +61,8 @@ func test_earned_over_required_is_delivered_as_it_stands() -> void:
 
 
 func test_a_refresh_without_skill_xp_emits_nothing() -> void:
-	var frame := LinkSupport.make_skills_refresh_frame(1, 3, "player:1", [])
+	var frame := {"type": "refresh", "seq": 1, "payload": {"floor": 3, "actor": "player:1"}}
+	assert_array(ContractLoader.validate("link_message", frame)).is_empty()
 
 	OracleLink.receive_frame(frame)
 
@@ -75,7 +78,8 @@ func test_slots_and_skill_xp_on_one_frame_both_emit() -> void:
 
 	assert_array(_slots_seen).is_equal(["player:1"])
 	assert_array(_seen).has_size(1)
-	assert_dict(_seen[0]["skill_xp"]).is_equal({"earned": 0, "required": 5})
+	assert_int(int(_seen[0]["skill_xp"]["earned"])).is_equal(0)
+	assert_int(int(_seen[0]["skill_xp"]["required"])).is_equal(5)
 
 
 func test_the_frame_builder_matches_the_golden_shape() -> void:
@@ -86,7 +90,8 @@ func test_the_frame_builder_matches_the_golden_shape() -> void:
 		191, 3, "player:1", {"earned": 3, "required": 5}
 	)
 
-	assert_dict(built).is_equal(golden)
+	# Through JSON, as on the wire, where a whole number reads back as a float.
+	assert_dict(JSON.parse_string(JSON.stringify(built))).is_equal(golden)
 	assert_array(ContractLoader.validate("link_message", built)).is_empty()
 	var anonymous := LinkSupport.make_skill_xp_refresh_frame(1, 3, "", {"earned": 1, "required": 2})
 	assert_dict(anonymous["payload"]).not_contains_keys("actor")
