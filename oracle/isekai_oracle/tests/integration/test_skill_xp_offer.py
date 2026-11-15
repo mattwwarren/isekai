@@ -119,7 +119,11 @@ class TestOpenOffer:
         }
 
     async def test_a_re_ask_does_not_restamp_the_required(
-        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor: str
+        self,
+        session: AsyncSession,
+        session_maker: async_sessionmaker[AsyncSession],
+        actor: str,
+        service_logs: list[logging.LogRecord],
     ) -> None:
         run = await seed_run(session, RUN, [actor], deepest_floor=2)
         await skill_xp_service.open_offer(session, actor, OFFER)
@@ -130,6 +134,7 @@ class TestOpenOffer:
         await skill_xp_service.open_offer(session, actor, OFFER)
 
         assert (await _stored(session_maker, actor))["offer"] == {"offer_id": OFFER, "required": stamped}
+        assert len(logged_named(service_logs, skill_xp_service.SKILL_XP_OFFER_OPENED)) == 1
 
     async def test_a_different_offer_replaces_the_record(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor: str
@@ -179,6 +184,9 @@ class TestOpenOffer:
 
         assert await stored_skill_xp(session_maker, RUN) == poisoned
         assert not logged_named(service_logs, skill_xp_service.SKILL_XP_OFFER_OPENED)
+        assert not logged_named(service_logs, skill_xp_service.SKILL_XP_CONSUME_FAILED), "refused, not raised"
+        (refused,) = logged_named(service_logs, skill_xp_service.SKILL_XP_ACCRUAL_FAILED)
+        assert refused.__dict__["reason"] == skill_xp_service.REASON_MALFORMED_STATE
 
     async def test_a_failed_open_is_logged_and_never_raises(
         self,
