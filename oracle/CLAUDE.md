@@ -1438,67 +1438,69 @@ is generated at once, the same prompt, capture hash and `taught_by`, and
 `_work` holds it at `offered` like any offer candidate. All the rules live in
 `services/rite_bank_service.py`; `offer_service` only wires them in.
 
-- The marker is `bravest_rite:<uuid4 hex>`: `offer_id` is any client string on
-  the wire, so a guessable marker would let another actor's ask or pick name
-  the row. No SQL matches on the prefix; a client id that starts with it is an
-  ordinary offer id. A rite row is a taught job with no parents and an
-  `offer_id` (`is_rite`).
+- The bank row is the rite's only owner and never moves: its `offer_id` is
+  the marker `bravest_rite:<uuid4 hex>` for life, consumed or not. No offer
+  adopts, re-homes, releases or quarantines it, and `crossing_json` stays a
+  pure crossing payload. No SQL matches on the prefix; a client id that starts
+  with it is an ordinary offer id. A rite row is a taught job with no parents
+  and an `offer_id` (`is_rite`).
 - Only an actor that may ask for an offer banks (`social.offer_withheld_kind`
-  is `None`, the gate `ask_offer` enforces). The boss and the `player:` id with
-  an empty peer keep the grant on the spot; every persona's teaching does too.
-  `teaching_enqueued` gains `banked`.
+  is `None`). The boss and the `player:` id with an empty peer keep the grant
+  on the spot; every persona's teaching does too. `teaching_enqueued` gains
+  `banked`. The once-per-body claim (`_claim_bested`) is unchanged.
 - Body scope: a rite belongs to the open body iff its row was created at or
-  after that body's `started_at`. A keep-nothing death opens a later body, so
-  an unpicked rite is dropped with its body (D-KEEP, D-BRAVEST: paid once per
-  body). The once-per-body claim (`_claim_bested`) is unchanged.
-- Build: a fresh offer adopts the actor's live rite (one `UPDATE` rewrites its
-  `offer_id`, in any retirable status, so a rite still generating is waited
-  on), unless another offer's collection is running over it. The rite takes one
-  of the three slots even at or over the held cap (R1): `plan_mix` runs over
-  the remaining room, the rite's motif is left out of the bank's new skills,
-  and no verb fallback runs beside it. At the cap with no upgrade the offer is
-  the rite alone; a pick can take a body to `held_cap + 1`, after which every
-  card is an upgrade until it is back under. `offer_requested` gains `rite`.
-- Re-ask top-up (R2): a re-ask of an offer persisted before the bestow (a
-  prefetch) that does not carry the rite takes the advisory lock a pick takes,
-  re-reads the offer and, if it is still open, adopts the rite. A deliverable
-  new-skill card of the rite's motif is replaced first; past three deliverable
-  cards the lowest-ranked one goes (`lowest_ranked`, recomputed from stored
-  data: new-skill cards by `(-score, motif_id)` from `crossing_json`, before
-  any upgrade, upgrades by rotation position). Replaced cards are declined as
-  superseded, so the offer stays open, and the running collection is restarted
-  over the new rows, so the game sees a second `offer` frame for the same id
-  (rendering it is B1's). A second re-ask adds nothing. A closed offer is never
-  topped up; the rite rides the next offer. `offer_rite_carried` (`via`
-  `build` or `top_up`, `replaced`) records both.
-- Consumed only when delivered and then picked or declined. A rite still
-  generating at the offer deadline is released, not retired or demoted: its
-  `offer_id` moves to a fresh marker (`offer_rite_released`; `offer_collected`
-  gains `rites_released`). A pick first holds back any rite the player has not
-  been shown (queued or running, or `offered` and still in the offer's
-  registered flight): it is released, uncommitted, and left out of every arm's
-  candidates, so a pick, decline, evolve or fuse never consumes it
-  (`offer_rite_held_back`); a refused pick rolls the release back. A rite
-  delivered but never answered is re-homed by the actor's next offer. The R7
-  supersede never retires it. A rejected or failed rite is lost, as a rejected
-  taught job always was.
-- Accepted residuals: a rite handed to `mark_offer_ready` counts as delivered
-  though the game may not have read the frame; a re-collect of an offer that
-  already carries a delivered rite releases it on a pick instead of consuming
-  it (generous); the flight is process-local, which the one-process-per-world
-  deployment allows; after a hold-back the answered offer's restarted
-  collection waits out its deadline and marks an empty frame.
+  after that body's `started_at` (`banked_rite`, `in_open_body`). A
+  keep-nothing death opens a later body, so the old rite is never shown again,
+  and a pick or decline after the body ended grants nothing and consumes it as
+  `body_ended` (D-KEEP, D-BRAVEST).
+- Build: when a rite is banked the build plans the offer's own cards in two
+  slots (`plan_mix(limit=2)`), leaves the rite's motif out of the bank's new
+  skills and runs no verb fallback, even at or over the held cap (R1). At the
+  cap with no upgrade the offer is the rite alone, with no rows and no model
+  call (it opens its skill XP all the same). A pick can take a body to
+  `held_cap + 1`, after which every card is an upgrade. `offer_requested`
+  gains `rite` (0 or 1 at a build).
+- Delivery and the top-up (R2): every frame is recomposed at delivery from the
+  offer's own `offered` rows plus the body's unconsumed, `offered` rite
+  (`rite_bank_service.frame`, logged `offer_rite_shown` with `dropped`). An own
+  new-skill card of the rite's motif is left out first; past three cards the
+  lowest-ranked one (`lowest_ranked`: new-skill cards by `(-score, motif_id)`
+  from `crossing_json`, before any upgrade; upgrades by rotation position).
+  Nothing is written: a left-out row stays `offered` until the resolution
+  declines it. A prefetched offer therefore shows the rite on the real ask,
+  and a re-ask recomposes the same frame. Two offers may show one rite. The
+  collection waits for a rite still generating (its id is read once at the
+  start); one unfinished at the deadline is not shown and rides the next
+  offer. `offer_collected` gains `rite`.
+- What an offer showed is a process-local record, `link_service.issued_rites`
+  (`record_issued_rite` right after `mark_offer_ready`), a sibling of the
+  issued entries: bounded by `MAX_ISSUED_OFFERS` (`link_offer_rite_dropped`),
+  cleared by `reset()`, lost to a restart. After a restart a pick of the rite
+  is refused as an unknown skill and nothing is consumed.
+- Consumption, at resolution only, is one guarded `UPDATE ... WHERE id = :rite
+  AND consumed_at IS NULL` (`consume`) that sets `invention_job.consumed_by_offer`,
+  `consumed_at` and `consumed_reason` (`picked`, `declined`, `body_ended`).
+  Those columns are the audit; there is no audit table. A pick of the rite
+  declines the offer's own rows first (committed), then consumes and grants in
+  one transaction (`pick`); a consume that moves no row (another offer won)
+  grants nothing and logs `offer_rite_not_granted` (`reason`
+  `already_consumed`, `body_ended` or `ungrantable`; a failed grant rolls the
+  consume back). A decline or a pick of another card consumes it as
+  `declined` (`pass_on`). An abandoned offer, an evolve or fuse entry pick
+  (deprecated until B1), a stale pick and a socket that does not host the
+  actor consume nothing. `offer_rite_consumed` logs each consume.
+- Accepted residuals: a rite handed to `mark_offer_ready` counts as shown
+  though the game may not have read the frame; the body check is a plain read
+  before the consume, so a rite can be granted in the instant a keep-nothing
+  death commits (closing it would take `body` before `skills`).
 - Accepted side effects of a non-null `offer_id` on the bank job: it waits for
   a model slot at `SlotPriority.OFFER`, its finish adds an offer latency
-  sample, it is retirable while waiting for a slot, and its logs show the
-  marker. `offer_id` is overloaded (an offer, or banked); a column or a status
-  would need a migration. The export and evaluation tooling see an unadopted
-  rite as a one-row offer, offline only.
-- Locks: `db/LOCK_ORDER.md` argues the four new callers. No migration, no wire
-  change. Rolling deploy: an older replica ignores bank rows (its `_work` still
-  holds one at `offered`), still grants on the spot when it bestows, and could
-  retire an undelivered adopted rite on a deadline or a pick, a transient,
-  mixed-version loss equal to today's.
+  sample, and its logs show the marker. The export and evaluation tooling see
+  a rite as a permanent one-row offer, offline only.
+- Locks: `db/LOCK_ORDER.md` argues the consume. Migration `c5e7a1d93b40` adds
+  the three nullable columns with no backfill: migrate, then route traffic
+  (the ORM selects every mapped column). Older code ignores them, so a code
+  rollback needs no downgrade; a downgrade drops the audit. No wire change.
 
 Skill XP (RFC 0017 A2, #1062; proposal D-SKILLXP, not yet in ARCHITECTURE.md).
 Skill XP fills from new patterns: a banked crossing earns
