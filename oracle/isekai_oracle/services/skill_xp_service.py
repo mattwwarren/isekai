@@ -397,7 +397,7 @@ async def _stage_consume(session: AsyncSession, actor: str, offer_id: str) -> Co
             action=ActivityAction.UPDATE,
             resource_type=SKILL_XP_CONSUMPTION_RESOURCE_TYPE,
             details={
-                "actor": actor,
+                "actor_ref": body_service.actor_ref(actor),
                 "run": run_id,
                 "offer_id": offer_id,
                 "before": {"earned": before_earned, "ordinal": before_ordinal},
