@@ -165,7 +165,7 @@ change.
 - `floors/` — floor generation, personas, rumors, depth curves — D-FLOOR, D-NPC; `store.py`, the one reader of a stored floor row, with and without its row lock; `fill.py`, fill-on-read (`read_floor`), the in-memory fill of the contract fields a stored document predates; `document_migration.py`, the operator command's audited write of that fill and its rollback; `writers.py`, the three writers that may change a stored document after it is first served; `rotation_moves.py`, the rotation grammar's validator (budget, lineage, refusal codes), its `world_record.moves` codec and one floor's view of the moves — RFC 0010 A5, D-GROW; `answer.py`, the world's answer derived from a dead run's weighted kills and its decay — RFC 0013 A4; `lost.py`, the lost persona's descriptor (`StoredLost`), her name and epithet, minted from the run that turned the wheel — RFC 0019 A2; `turn.py`, the world's rotation and the turn a `death` close runs — RFC 0010 D-WHEEL — and `previous_run`, the run that turned the wheel to a rotation, read from its `world_rotation` audit row, served by the partial expression index `ix_activity_log_world_rotation` (#596); `rumors.py`'s `mint_record_rumors`, that run's record as `about: player` rumors from rotation one — RFC 0010 D-MEMORY; `stat_block.py`, the attribute block and resistance a generated hostile, boss or persona carries under `ISEKAI_SPAWN_ATTRIBUTES` — RFC 0012 A2 — the world's answer raised onto a hostile's and the boss's (`apply_answer`) — RFC 0013 A5 — and the blow type a tabled hostile archetype's spawn carries (`BLOW_TYPE_BY_ARCHETYPE`, `blow_type_for`) — RFC 0014 A2
 - `models/` — SQLModel tables; `crossing_bank.py`, one banked crossing per row — RFC 0017 A1; `run.py`'s `skill_xp`, each body's skill XP in its run — RFC 0017 A2; `placed_attribute.py`, one attribute of a body's placed layer per row — RFC 0017 A3
 - `motifs/` — compiler, conditions, engine, evaluators, loader, tracker — D-MOTIF; `run_summary.py`, the run's record as one bounded prompt section; `selection.py`, which motifs a level-up offer invents from (held motifs excluded, one per primary verb, then by rank, #773); `window.py`, the turn trim and the persisted window's mining floor (`MINING_WINDOW_EVENTS`, a mineable body's newest own events, #773)
-- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit and reports it for the refresh, owns the four `skill_xp_*` log events — RFC 0017 A2), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
+- `services/` — membership, motif tracker, organization, user, credit, link services, `crossing_bank_service` (writes the bank rows and owns `crossing_banked` and `crossing_bank_skipped_test_floor` — RFC 0017 A1), `ingested_event_service` (`claim_events`, the one claim on the `ingested_event` replay ledger every frame and event fold takes — RFC 0017 A3), `skill_xp_service` (accrues skill XP after the bank commit, reports it for the refresh, and opens and consumes a resolved offer's XP, owns the `skill_xp_*` log events — RFC 0017 A2, A4), `placed_service` (applies a `placement` and decays the placed layer at death, owns `placement_applied`, `placement_refused`, `placement_replayed` and the `placement` and `placed_decay` audit rows — RFC 0017 A3), retention (operator prune command, #210), `kind_boundary` (the `generation_job` and `model_call` kinds this build decodes, one source for the redrive filter, the startup guard and the rollback command `kind_boundary_cli`, #597), `run_service` (bind, close and fold the run — RFC 0010 D-RUN; `fold_shaped` counts a `world_shaped` frame under a claim taken after the run lock — RFC 0012 proposal A8; `fold_kill` weighs a player's kill from a `death` frame the same way — RFC 0013 A3), `generation_job_service` (the shared `generation_job` table's runner and one handler per kind: persona lines — RFC 0010 S3, floor names — A3, the account from above — A4, the rotation grammar's moves — A5)
 - `skills/` — budget, clamps, validator — D-BUDGET, D-GEN
 - `tests/` — conftest.py + unit/, integration/, fixtures/, helpers/, mocks/
 
@@ -1389,8 +1389,12 @@ boss. Every number is a starting value, tuning.
   shaped by `domain/skill_xp_track.py` (pure; `load` returns `None` for an
   unreadable value and never raises). Run-owned, so a new run starts empty and
   the state resets with the run. Never in `run.record` (its size cap and the
-  game mirror). `ordinal` is only read (default 1); A4 advances it and consumes
-  `earned`. `banked` is capped at `MAX_BANKED_MOTIFS` (256) per body.
+  game mirror). `ordinal` (default 1) is only read by accrual and advanced by a resolved
+  offer. `banked` is capped at `MAX_BANKED_MOTIFS` (256) per body. While an offer is
+  open the body's entry also carries `offer`, `{offer_id, required}` (RFC 0017 A4,
+  #1140; see "A resolved offer" below), so the state is `{earned, ordinal, banked}`
+  plus that optional key; `domain/skill_xp_track.py`'s `dump` writes it back, and
+  accrual keeps it.
 - Accrual: `services/skill_xp_service.accrue_banked`, called by
   `link_service._bank_crossings` (via `_accrue_skill_xp`) only after
   `crossing_bank_service.bank_crossings` has committed, so a bank failure
@@ -1424,7 +1428,52 @@ boss. Every number is a starting value, tuning.
   `bad_input`; ERROR with the traceback for `exception`, `commit_failed`;
   `reason`, `actor_refs`, `run`, `crossings`, `error_type`),
   `skill_xp_state_unreadable` (WARNING, from `report`; `actor_ref`, `run`). No
-  metric.
+  metric. The offer's four lines are under "A resolved offer" below.
+- A resolved offer (RFC 0017 A4, #1140). It spends XP and advances the ordinal, in
+  two best-effort steps on the `run` row (rank 7 alone, `db/LOCK_ORDER.md`), both in
+  `services/skill_xp_service.py`.
+  - Open: `offer_service.ask_offer` calls `open_offer` after `_enqueue_offer_jobs`,
+    only in the `not existing` branch and only when it made rows (an exhausted
+    offer, a re-ask and the R7 supersede path stamp nothing). It stamps
+    `{offer_id, required}` with `required` at the stored ordinal, the run's
+    deepest floor then and the seed, so the cost in force at open is what the
+    resolution takes however the deepest floor moves. A prefetch opens the offer;
+    the real ask reuses the rows and does not restamp. A different `offer_id`
+    replaces the record, so an abandoned offer is overwritten by the next. It
+    COMMITS what the host session has pending, even when nothing changed.
+  - Consume: `resolve_offer_choice` calls `_consume_skill_xp` after
+    `discard_issued_entries`, for a decline or a granted pick (not a refusal, a lost
+    claim or an unusable candidate), and `_resolve_evolve_pick` and
+    `_resolve_fuse_pick` call it when the pick queued its child job (not on
+    `offer_evolve_lost` or `offer_fuse_lost`). `consume_offer` subtracts the stamped
+    `required` from `earned` (clamped at 0), advances the ordinal (saturating at
+    `MAX_INPUT`), clears the record, and `link_service.mark_actor_growth_due`
+    follows. It stages in a SAVEPOINT and does NOT commit: the resolution's final
+    commit persists it and releases the row lock. It runs after `_grant`'s and
+    `decline_offer_candidates`' own commits (the lock order forbids `run` before
+    `skills`), so the resolution is not one transaction: a crash in that window
+    loses the consume and never doubles it. Nothing re-derives it: a replay returns
+    at the already-resolved check, and a stale record is overwritten by the next
+    open, with a late resolution of the old offer finding a mismatched id.
+  - Not consumed: a replay, an abandoned or superseded offer, a canned fallback
+    (the oracle sees no choice), an exhausted offer, a refusal, a lost claim, no
+    open run, a non-player and an unreadable state (never overwritten). The
+    oracle's pre-B1 level-up offers consume too: it cannot tell them apart.
+  - After a consume that leaves `earned == 0` on a body with no other growth the
+    game gets no immediate refresh (the alone-only-when-`earned > 0` rule is
+    unchanged), only on the next accrual's absolute frame: late, not wrong. B1
+    (#1066) should know.
+  - Logs (`actor_ref` only): `skill_xp_offer_opened` (INFO; `world`, `actor_ref`,
+    `run`, `offer_id`, `required`), `skill_xp_consumed` (INFO, logged when staged,
+    before the caller's commit; `taken`, `earned`, `required`, `ordinal`),
+    `skill_xp_consume_skipped` (INFO; `reason` `no_open_run`, `no_open_offer` or
+    `malformed_state`), `skill_xp_consume_failed` (ERROR, no traceback;
+    `stage` `open` or `consume`, `error_type`). A failure costs that offer's
+    consume, never the grant or the decline.
+  - Deploy: no migration, the record lives in the existing JSONB. Once an `offer`
+    record has been written, an older oracle build reads the state as unreadable
+    (an extra key) and freezes that body's XP for the run, so rolling the oracle
+    back below this build is forbidden while such a run is open.
 - Deploy: migration `e4a9c2f81b36` is migrate, then route traffic (every
   `select(Run)` names the column, so a new-code replica on the old schema fails
   its first run read). The downgrade drops stored XP; an older oracle ignores
