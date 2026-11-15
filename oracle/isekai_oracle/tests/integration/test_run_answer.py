@@ -18,10 +18,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 
 import pytest
-import sqlalchemy as sa
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -31,7 +30,6 @@ from isekai_oracle.contract.floor import ATTRIBUTE_SCALE_MAX, Floor
 from isekai_oracle.contract.link_report import RunEndReason
 from isekai_oracle.contract.rotation import Answer, Rotation
 from isekai_oracle.core.config import settings
-from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain.run_record import Fact, RunRecord, VerbUsed
 from isekai_oracle.floors import answer as answer_module
 from isekai_oracle.floors import service as floor_service
@@ -52,7 +50,16 @@ from isekai_oracle.tests.helpers.logs import (
     logged_number,
     logged_text,
 )
-from isekai_oracle.tests.helpers.run_records import fold_facts, weighted_kill
+from isekai_oracle.tests.helpers.run_records import CORE, CORE_FACTS, fold_facts, weighted_kill
+from isekai_oracle.tests.integration.support.failures import (
+    UNREADABLE_RECORD,
+    AsyncStep,
+    assert_context_spread,
+    assert_failed_once,
+    poisoned,
+    raising,
+    raising_store,
+)
 from isekai_oracle.tests.integration.support.floors import floor_row
 from isekai_oracle.tests.integration.support.runs import (
     KILLER,
@@ -68,7 +75,6 @@ WORLD = settings.world_id
 RUN = "run:wiped"
 
 STORED_FIELDS = {"verb", "attribute", "strength", "damage_type", "carried", "rotation", "world", "run"}
-FAILED_FIELDS = {"world", "rotation", "run", "error_type"}
 UNREADABLE_FIELDS = {"world", "rotation", "run", "error_count"}
 
 
@@ -82,13 +88,6 @@ def _answer(verb: str = "strike", strength: int = 3, damage_type: str | None = N
 def _record(*facts: list[Fact]) -> RunRecord:
     return fold_facts(fact for group in facts for fact in group)
 
-
-CORE_FACTS: list[Fact] = [
-    *weighted_kill(1, Verb.STRIKE, "shock", overkill=2.5),
-    *weighted_kill(1, Verb.BLOCK, overkill=1.5),
-]
-CORE = fold_facts(CORE_FACTS)
-"""Strike 2.5 of 4.0 (share 0.625, strength 2), typed shock 2.5 of 4.0 (0.625, typed): ``strike / con / 2 / shock``."""
 
 CORE_ANSWER = _answer(strength=2, damage_type="shock")
 
@@ -129,10 +128,6 @@ def _forbid_model_clients(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 async def _count(session: AsyncSession, model: type[ModelCall]) -> int:
     return int((await session.execute(select(func.count()).select_from(model))).scalar_one())
-
-
-def _assert_context_spread(record: logging.LogRecord) -> None:
-    assert set(get_logging_context()) <= set(record.__dict__)
 
 
 class TestTheDeathCloseStoresTheAnswer:
@@ -417,49 +412,16 @@ async def _assert_close_committed(session: AsyncSession, session_maker: async_se
 
 
 def _assert_failed_once(records: list[logging.LogRecord]) -> logging.LogRecord:
-    assert logged_named(records, "world_answer_stored") == []
-    [failed] = logged_named(records, "world_answer_failed")
-    assert failed.levelno == logging.ERROR
-    assert failed.exc_info is not None
-    assert logged_extra_fields(failed) == FAILED_FIELDS
-    assert logged_text(failed, "world") == WORLD
-    assert logged_number(failed, "rotation") == 1
-    assert logged_text(failed, "run") == RUN
-    _assert_context_spread(failed)
-    return failed
-
-
-def _raising(*_args: object) -> object:
-    message = "the answer step failed"
-    raise RuntimeError(message)
-
-
-async def _raising_store(*_args: object) -> bool:
-    message = "the answer write failed"
-    raise RuntimeError(message)
-
-
-AsyncStep = Callable[..., Awaitable[object]]
-
-
-def _poisoned(original: AsyncStep) -> AsyncStep:
-    """``original`` after a real Postgres error on its session, which aborts a transaction no savepoint guards.
-
-    Local to this suite: ``test_world_turn.py``'s ``_poisoning_insert`` does the same over the hook's view.
-    """
-
-    async def poisoned(session: AsyncSession, *args: object) -> object:
-        await session.execute(sa.text("SELECT 1/0"))
-        return await original(session, *args)
-
-    return poisoned
+    return assert_failed_once(
+        records, failed="world_answer_failed", stored="world_answer_stored", world=WORLD, run=RUN
+    )
 
 
 class TestAFailedStepNeverCostsTheClose:
     async def test_a_derive_time_error_is_logged_and_the_close_commits(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(answer_module, "next_answer", _raising)
+        monkeypatch.setattr(answer_module, "next_answer", raising)
 
         with capture_logs(turn.LOGGER, logging.INFO) as records:
             await die(session, RUN, record=CORE)
@@ -471,7 +433,7 @@ class TestAFailedStepNeverCostsTheClose:
     async def test_a_write_time_error_is_logged_and_the_close_commits(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(turn, "_store_moves", _raising_store)
+        monkeypatch.setattr(turn, "_store_moves", raising_store)
 
         with capture_logs(turn.LOGGER, logging.INFO) as records:
             await die(session, RUN, record=CORE)
@@ -489,7 +451,7 @@ class TestAFailedStepNeverCostsTheClose:
     ) -> None:
         """Every statement of the step sits in one savepoint: a SQL error in a read aborts nothing but the step."""
         original: AsyncStep = getattr(turn, statement)
-        monkeypatch.setattr(turn, statement, _poisoned(original))
+        monkeypatch.setattr(turn, statement, poisoned(original))
 
         with capture_logs(turn.LOGGER, logging.INFO) as records:
             await die(session, RUN, record=CORE)
@@ -519,10 +481,6 @@ class TestAWriteThatDoesNotLand:
         assert not {"world_answer_stored", "world_answer_failed"} & logged_events(records)
 
 
-UNREADABLE_RECORD = {"v": 1, "floors": "SENTINEL-not-a-mapping", "rites": {}, "bravest": {}}
-"""A stored record ``run_record.load`` refuses; its text must never reach a log line."""
-
-
 class TestAnUnreadableRecord:
     async def test_it_preserves_the_previous_answer_without_writing_a_new_rotation(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession]
@@ -543,7 +501,7 @@ class TestAnUnreadableRecord:
         assert logged_number(unreadable, "rotation") == 2
         assert logged_text(unreadable, "run") == RUN
         assert logged_number(unreadable, "error_count") >= 1
-        _assert_context_spread(unreadable)
+        assert_context_spread(unreadable)
         assert all("SENTINEL-not-a-mapping" not in str(record.__dict__) for record in records)
         [failed] = logged_named(records, "world_answer_failed")
         assert failed.__dict__["error_type"] == "UnreadableRunRecordError"
@@ -572,7 +530,7 @@ class TestTheLogs:
         [stored] = logged_named(records, "world_answer_stored")
         assert stored.levelno == logging.INFO
         assert logged_extra_fields(stored) == STORED_FIELDS
-        _assert_context_spread(stored)
+        assert_context_spread(stored)
         assert (logged_text(stored, "verb"), logged_text(stored, "attribute")) == ("strike", "con")
         assert logged_number(stored, "strength") == 2
         assert logged_text(stored, "damage_type") == "shock"

@@ -9,6 +9,11 @@ and ``persona:r{rotation}:{floor}:{index}`` after. Everything the oracle keys on
 a persona -- conversation history, backfill jobs, an NPC actor's progress --
 therefore never crosses a turn. ``persona_id`` mints the format and
 ``persona_rotation`` reads it back, in one file so the two cannot drift.
+
+A floor may also carry one lost persona (RFC 0019 A2, D-LOST as proposed): the
+run that turned the wheel, come back on the floor it reached
+(``MintContext.lost``, minted by ``floors.lost``). She is appended after every
+other persona and drawn from keyed streams only, so no other persona moves.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from isekai_oracle.floors.persona_source import PersonaFlavor, PersonaSource
 
 if TYPE_CHECKING:
     from isekai_oracle.domain.run_record import PreviousRun
+    from isekai_oracle.floors.lost import StoredLost
 
 PERSONA_SALT = 0x4A9
 NPC_ARCHETYPE = "npc"
@@ -83,12 +89,18 @@ class MintContext:
     defaulted, the opposite of ``rotation`` and for the opposite reason: off is
     the fail-safe value, so a future producer site that forgets it writes no
     block rather than writing one into a floor nothing can later edit.
+
+    ``lost`` is the lost persona this floor carries (RFC 0019 A2): the
+    descriptor the turn stored, read back for this floor by
+    ``floors.turn.stored_lost``. Defaulted to none, so every context built
+    without it builds exactly what it built before.
     """
 
     floor: int
     seed: int
     rotation: int
     stat_blocks: bool = False
+    lost: StoredLost | None = None
 
 
 def persona_id(rotation: int, floor: int, index: int) -> str:
@@ -243,6 +255,51 @@ class PersonaDraw:
     lineages: Sequence[str] = ()
 
 
+def _with_the_lost(
+    context: MintContext,
+    habitable: Sequence[Room],
+    persona_source: PersonaSource,
+    rumor_pool: Sequence[Rumor],
+    personas: list[Persona],
+) -> list[Persona]:
+    """``personas`` with the lost persona ``context.lost`` describes appended, or unchanged when it carries none.
+
+    She takes the next free id and draws her room and archetype from keyed
+    streams of that id, never the shared one. She carries the stored name, the
+    pool's first ``facts`` record rumors (``rumors.record_fact_ids``),
+    ``kind: "lost"`` and, under the producer gate, a block keyed on her id,
+    never on the record. No lineage, source or retired flag, and nothing a
+    skill, effect or build could ride on.
+    """
+    lost = context.lost
+    if lost is None:
+        return personas
+    floor, seed = context.floor, context.seed
+    minted = next_persona_id(floor, personas, context.rotation)
+    room = keyed_random(seed, floor, "lost-room", minted).choice(list(habitable))
+    archetype = keyed_random(seed, floor, "lost-archetype", minted).choice(PERSONA_ARCHETYPES)
+    flavor = PersonaFlavor(
+        floor=floor,
+        room_kind=room.kind.value,
+        archetype=archetype,
+        rumor_hints=tuple(rumor.text for rumor in rumor_pool),
+    )
+    her = Persona(
+        id=minted,
+        name=lost.name,
+        room=room.id,
+        archetype=archetype,
+        text=persona_source.personas(seed=seed ^ len(personas), count=1, flavor=flavor)[0],
+        rumors=rumors.record_fact_ids(rumor_pool, lost.facts),
+        disposition=persona_disposition(seed, floor, minted, archetype),
+        will_max=curves.persona_will_max(floor),
+        hp_max=curves.persona_hp_max(floor),
+        kind="lost",
+        **_block_fields(context, minted, archetype),
+    )
+    return [*personas, her]
+
+
 def generate_personas(
     context: MintContext,
     rooms: Sequence[Room],
@@ -275,6 +332,11 @@ def generate_personas(
     carries ``lineage``, which a base persona omits. ``draw.lineages`` is not capped
     here: the caller has already spent them from the decade's headroom
     (``curves.kin_headroom``, ``rotation_moves.floor_moves``).
+
+    ``context.lost`` appends the lost persona last (RFC 0019 A2,
+    ``_with_the_lost``), outside the allotment and the kin budget. Her draws
+    are keyed on her own id and never touch the shared stream, so every other
+    persona is byte for byte what a context without her builds.
     """
     floor, seed = context.floor, context.seed
     rng = random.Random(seed ^ floor ^ PERSONA_SALT)
@@ -328,4 +390,5 @@ def generate_personas(
             )
         )
 
+    personas = _with_the_lost(context, habitable, persona_source, rumor_pool, personas)
     return personas, [spawn_for(persona) for persona in personas]

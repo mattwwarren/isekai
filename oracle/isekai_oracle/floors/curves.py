@@ -75,6 +75,15 @@ MINIBOSS_FLOOR_OFFSET = 5
 # body answered "go on" (D-BOTTOM).
 UNLOCK_FLOOR = BOSS_FLOOR_INTERVAL
 
+# The lost return (RFC 0019 A2, D-LOST as proposed): how many of the record's
+# facts the lost persona carries, by how deep her run went. One from the
+# unlock, one more every five floors past it, never more than the record
+# rumors a pool can hold (``RUMOR_COUNT_MAX`` less the two base rumors every
+# pool keeps). Tuning, for E1 (#1099).
+LOST_FACTS_MIN = 1
+LOST_FACTS_MAX = 4
+LOST_FLOORS_PER_FACT = 5
+
 # The toughness curve (D-FODDER). The opening floors are deliberately soft --
 # flat, telegraph-free, and two chambers longer -- so a new descent is a place
 # to learn the verbs rather than a wall. From floor five the curve ramps to the
@@ -271,6 +280,17 @@ def persona_floors(seed: int, rotation: int, decade: int) -> frozenset[int]:
 def clears_unlock(deepest: int) -> bool:
     """Whether a run whose deepest floor is ``deepest`` cleared ``UNLOCK_FLOOR`` (it arrived on the floor below)."""
     return deepest > UNLOCK_FLOOR
+
+
+def lost_fact_count(deepest: int) -> int:
+    """How many record facts the lost persona of a run whose deepest floor is ``deepest`` carries.
+
+    Pure and monotone non-decreasing in ``deepest``, clamped to
+    ``LOST_FACTS_MIN..LOST_FACTS_MAX``: 11 to 15 carry one, 16 to 20 two, 21 to
+    25 three, and 26 on four.
+    """
+    grown = LOST_FACTS_MIN + max(0, deepest - UNLOCK_FLOOR - 1) // LOST_FLOORS_PER_FACT
+    return min(grown, LOST_FACTS_MAX)
 
 
 def _inhabited(rotation: int, *, admitted: bool) -> bool:

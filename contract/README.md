@@ -795,7 +795,7 @@ never edited and an older oracle's floor documents are `extra="forbid"`.
 
 ## Retiring `respawn_after_ticks`, and a persona's `kind` (RFC 0019 S1)
 
-A floor's `respawn_after_ticks` is optional and never null: absent means the floor arms no left-floor timer. B1 (#1097) has removed the refill, so a reader reads and ignores a present value; no consumer may require it. A persona may carry `kind`, `adventurer` or `lost`, optional and never null; absent means written before the field, and nothing reads it yet. A `lost` persona's record facts are its existing `rumors`.
+A floor's `respawn_after_ticks` is optional and never null: absent means the floor arms no left-floor timer. B1 (#1097) has removed the refill, so a reader reads and ignores a present value; no consumer may require it. A persona may carry `kind`, `adventurer` or `lost`, optional and never null; absent means written before the field. The game's wanderer roster reads it (RFC 0019 B2), and the oracle generates `lost` (RFC 0019 A2). A `lost` persona's record facts are its existing `rumors`.
 
 Rolling deploy, reader-first. S1 stops no writer: the oracle (`floors/document.py`, the `floors/fill.py` stamp) and the game's offline mirror (`LocalFloorGenerator`, `game/floors/local/floor_*.json`) keep emitting `respawn_after_ticks`. The order is:
 
@@ -804,6 +804,14 @@ Rolling deploy, reader-first. S1 stops no writer: the oracle (`floors/document.p
 3. Only then the writer stop, #1125: the oracle writers and the offline mirror stop emitting `respawn_after_ticks`. #1125 must change `floors/fill.py` and `floors/document.py` together, because `fill.py` re-stamps the field on any stored read that lacks it. Fixture `valid/18_floor_without_respawn_after_ticks.json` passes both validators, but until #1125 the oracle would still add the field back to it on a stored read.
 
 Refusals: oracle, a `kind` outside the set is a `literal_error` at `personas.<i>.kind`, and a null `kind` or null `respawn_after_ticks` is the "omitted, not null" validator message; game, `floor.personas[<i>].kind: <value> is not a legal value`, and `floor.respawn_after_ticks: expected an integer` (null) or `below 0.0` (negative). The capability gate is waived (a floor is fetched over HTTP, no `hello` field), and there is no migration. After a floor carrying `kind` is stored, rolling the oracle below this build is unsafe (stored floors are never edited).
+
+The first writer of `kind` is RFC 0019 A2 (#1095), the lost return: a `death` close whose run cleared floor 10 stores one lost descriptor in `world_record.lost`, and the floor that run reached is generated with one persona carrying `kind: "lost"`.
+
+- The gate. Every oracle and every installed game build carries S1 (#1093) and B1 (#1097) before this writer deploys. It is a play-time writer: it writes `kind: "lost"` the first time any run clears floor 10 after the deploy, a play event and not a deploy event. An older game refuses that floor at once (`unexpected key`, D-JOIN), and an older oracle refuses it too (`extra_forbidden`).
+- There is no instance setting. S1 and B1 are on main, both readers this writer needs already ship, and the lost is default-on behavior. It is independent of the #1125 writer stop (step 3 above).
+- Migration `e9c4a7b2d815` adds the nullable `world_record.lost` column with no data step. It is a hard cutover: migrate, then route traffic.
+- Rollback: once a floor carrying her is stored, rolling the oracle below this build is unsafe (stored floors are never edited).
+- A mixed-version replica set is forbidden, as for the moves and the lean: an older replica's `reset_world` would not clear `world_record.lost`, so a stale descriptor could place a ghost lost on a re-turned rotation.
 
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
