@@ -336,8 +336,9 @@ class _LinkState:
     """
     issued_rites: dict[str, IssuedRite] = field(default_factory=dict)
     """The bravest's rite each offer's frame showed (RFC 0017 A5), by ``offer_id`` and oldest
-    first: ``offer_service._collect`` records it right after ``mark_offer_ready``, and the offer's
-    resolution reads and discards it. A sibling of ``issued_entries`` with the same bound
+    first: ``offer_service._collect`` records it right after ``mark_offer_ready``. A
+    rite-consuming resolution retains it as the terminal marker for a stale re-ask; the deprecated
+    evolve and fuse arms discard it. A sibling of ``issued_entries`` with the same bound
     (``MAX_ISSUED_OFFERS``), the same ``reset()`` and the same restart behaviour: lost to a restart,
     after which a pick of the rite reads as unknown and nothing is consumed, so the rite rides the
     next offer.

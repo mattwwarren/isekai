@@ -597,6 +597,28 @@ class TestThePrefetchedOfferIsToppedUp:
 
 
 class TestConsumption:
+    async def test_a_stale_rite_only_offer_stays_exhausted_across_a_new_body(
+        self, session: AsyncSession, actor: str, model: StubClient
+    ) -> None:
+        old_rite = _snap(await _seed_rite(session, actor))
+        stale_offer = "offer:stale:old-body"
+        consumer_offer = "offer:stale:consumer"
+
+        first = await _request(session, actor, stale_offer, reads_upgrades=True)
+        second = await _request(session, actor, consumer_offer, reads_upgrades=True)
+        assert _ids(first) == _ids(second) == [old_rite.skill_id]
+        await _pick(session, consumer_offer, old_rite.skill_id)
+
+        await body_service.end_current_body(session, actor)
+        new_rite = _snap(await _seed_rite(session, actor))
+
+        stale = await _request(session, actor, stale_offer, reads_upgrades=True)
+        repeated = await _request(session, actor, stale_offer, reads_upgrades=True)
+
+        assert stale.candidates == repeated.candidates == ()
+        assert stale.exhausted is repeated.exhausted is True
+        await _assert_unconsumed(session, new_rite)
+
     async def test_a_rite_only_offer_reasks_as_exhausted_after_another_offer_consumes_the_rite(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, model: StubClient
     ) -> None:

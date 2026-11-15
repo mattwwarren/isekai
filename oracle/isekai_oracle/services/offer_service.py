@@ -240,7 +240,9 @@ async def _check_issued_rite_reask(session: AsyncSession, ask: OfferAsk) -> tupl
     rite = await session.get(InventionJob, issued_rite.job_id, populate_existing=True)
     if rite is not None and rite.consumed_at is None and await rite_bank_service.in_open_body(session, rite):
         return True, False
-    link_service.discard_issued_rite(ask.offer_id, expected=issued_rite)
+    # Keep the stale record as the repeatable closed marker for this offer.  In
+    # particular, do not let a later body turn this old rite-only offer into a
+    # new collection.
     return False, True
 
 
@@ -286,7 +288,7 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
         if stop:
             return
         if stale:
-            _start_collection(ask.offer_id, ask.actor, [], ask.level, bare_entries=not ask.reads_upgrades)
+            link_service.mark_offer_ready(ask.offer_id, [], actor=ask.actor, exhausted=True)
             return
         if await _rite_offer_resolved(session, ask.actor, ask.offer_id):
             _start_collection(ask.offer_id, ask.actor, [], ask.level, bare_entries=not ask.reads_upgrades)
@@ -543,8 +545,6 @@ async def resolve_offer_choice(
             },
         )
         await session.commit()
-        if shown is not None:
-            link_service.discard_issued_rite(offer_id, expected=shown)
         if consumption is not None:
             skill_xp_service.log_consumed(consumption)
     finally:
@@ -596,7 +596,6 @@ async def _resolve_rite_pick(
         },
     )
     await session.commit()
-    link_service.discard_issued_rite(offer_id, expected=shown)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
