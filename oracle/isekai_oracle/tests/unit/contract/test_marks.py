@@ -91,6 +91,22 @@ def _three_number_point(doc: dict[str, Any]) -> None:
     doc["verbs"]["dodge"][0]["points"][0] = [0.5, 0.5, 0.5]
 
 
+def _drop_kind(doc: dict[str, Any]) -> None:
+    del doc["verbs"]["dodge"][0]["kind"]
+
+
+def _stroke_not_an_object(doc: dict[str, Any]) -> None:
+    doc["verbs"]["dodge"][0] = 5
+
+
+def _mark_not_an_array(doc: dict[str, Any]) -> None:
+    doc["verbs"]["dodge"] = "x"
+
+
+def _points_not_an_array(doc: dict[str, Any]) -> None:
+    doc["verbs"]["dodge"][0]["points"] = "x"
+
+
 def _empty_mark(doc: dict[str, Any]) -> None:
     doc["verbs"]["dodge"] = []
 
@@ -125,6 +141,10 @@ REFUSED: dict[str, Mutation] = {
     "string angle": _set_arc_angle("to", "90"),
     "line with one point": _one_point_line,
     "point with three numbers": _three_number_point,
+    "stroke without a kind": _drop_kind,
+    "stroke that is not an object": _stroke_not_an_object,
+    "mark that is not an array": _mark_not_an_array,
+    "points that are not an array": _points_not_an_array,
     "empty mark": _empty_mark,
     "missing modifier": _drop_modifier,
     "extra modifier": _add_modifier,

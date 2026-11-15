@@ -237,6 +237,26 @@ func test_a_violation_is_refused_and_names_its_path() -> void:
 			func(d: Dictionary) -> void: d["verbs"]["dodge"][0]["points"][0] = [0.5, 0.5, 0.5],
 			"marks.verbs.dodge[0].points[0]"
 		],
+		"stroke without a kind":
+		[
+			func(d: Dictionary) -> void: d["verbs"]["dodge"][0].erase("kind"),
+			"marks.verbs.dodge[0]: missing required key kind"
+		],
+		"stroke that is not an object":
+		[
+			func(d: Dictionary) -> void: d["verbs"]["dodge"][0] = 5,
+			"marks.verbs.dodge[0]: expected an object"
+		],
+		"mark that is not an array":
+		[
+			func(d: Dictionary) -> void: d["verbs"]["dodge"] = "x",
+			"marks.verbs.dodge: expected an array"
+		],
+		"points that are not an array":
+		[
+			func(d: Dictionary) -> void: d["verbs"]["dodge"][0]["points"] = "x",
+			"marks.verbs.dodge[0].points: expected an array"
+		],
 		"empty mark": [func(d: Dictionary) -> void: d["verbs"]["dodge"] = [], "marks.verbs.dodge"],
 		"missing modifier":
 		[
