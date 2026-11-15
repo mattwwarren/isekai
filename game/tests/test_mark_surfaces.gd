@@ -85,12 +85,10 @@ func _button_with_text(row: Node, text: String) -> Button:
 
 ## The minimum width a plain button of `text` asks for under the project theme.
 func _plain_min_x(text: String) -> float:
-	var plain := Button.new()
+	var plain: Button = auto_free(Button.new())
 	plain.text = text
 	add_child(plain)
-	var width := plain.get_combined_minimum_size().x
-	plain.queue_free()
-	return width
+	return plain.get_combined_minimum_size().x
 
 
 func test_each_battle_bar_verb_button_shows_its_mark_and_its_word() -> void:
@@ -125,11 +123,11 @@ func test_a_mark_is_never_shown_alone() -> void:
 		assert_object(parent).is_not_null()
 		assert_str((parent as Button).text).is_not_empty()
 	var strike: String = ContractLoader.verbs()[0]
-	var empty := Button.new()
+	var empty: Button = auto_free(Button.new())
 	add_child(empty)
 	assert_object(VerbMarkButton.attach(empty, strike)).is_null()
 	assert_array(_marks_of(empty)).is_empty()
-	var worded := Button.new()
+	var worded: Button = auto_free(Button.new())
 	worded.text = "word"
 	add_child(worded)
 	assert_object(VerbMarkButton.attach(worded, "levitate")).is_null()
@@ -142,8 +140,6 @@ func test_a_mark_is_never_shown_alone() -> void:
 	assert_object(VerbMarkButton.attach(worded, strike)).is_not_null()
 	assert_object(VerbMarkButton.attach(worded, strike)).is_null()
 	assert_int(_marks_of(worded).size()).is_equal(1)
-	empty.queue_free()
-	worded.queue_free()
 
 
 func test_the_label_rewrite_keeps_the_mark_and_the_word() -> void:

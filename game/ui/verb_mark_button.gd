@@ -41,3 +41,13 @@ static func attach(button: Button, verb: String) -> VerbMark:
 		box.content_margin_left = box.get_margin(SIDE_LEFT) + RESERVE_PX
 		button.add_theme_stylebox_override(slot, box)
 	return mark
+
+
+## Takes the mark off `button` and frees it at once, for a button its owner is about to
+## queue-free. Left to the button's cascade, the mark stays a pending node until the frame ends,
+## and a test that rebuilds the row reports it as an orphan.
+static func release(button: Button) -> void:
+	for child: Node in button.get_children():
+		if child is VerbMark:
+			button.remove_child(child)
+			child.queue_free()

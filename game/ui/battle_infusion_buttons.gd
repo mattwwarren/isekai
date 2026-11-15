@@ -112,6 +112,7 @@ func _clear() -> void:
 		var button: Button = _owned[key]
 		_buttons.erase(key)
 		_flow.remove_child(button)
+		VerbMarkButton.release(button)
 		button.queue_free()
 	_owned.clear()
 	_rows.clear()
