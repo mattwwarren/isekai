@@ -63,6 +63,7 @@ import logging
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,6 +73,7 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import skill_xp_track
 from isekai_oracle.domain.skill_xp import MAX_INPUT, skill_xp_required
 from isekai_oracle.floors.service import seed_for_world
+from isekai_oracle.models.activity_log import ActivityAction, ActivityLog
 from isekai_oracle.services import body_service, run_service
 from isekai_oracle.services.crossing_bank_service import FlooredCrossing
 
@@ -91,7 +93,7 @@ SKILL_XP_OFFER_OPENED = "skill_xp_offer_opened"
 Fields: ``world``, ``actor_ref``, ``run``, ``offer_id``, ``required``.
 """
 SKILL_XP_CONSUMED = "skill_xp_consumed"
-"""INFO, once per resolved offer that consumed, logged when staged and before the caller's commit.
+"""INFO, once per resolved offer that consumed, logged after the caller's commit.
 
 Fields: ``world``, ``actor_ref``, ``run``, ``offer_id``, ``taken``, ``earned``, ``required``, ``ordinal``.
 """
@@ -113,6 +115,7 @@ STAGE_OPEN = "open"
 STAGE_CONSUME = "consume"
 REASON_EXCEPTION = "exception"
 REASON_COMMIT_FAILED = "commit_failed"
+SKILL_XP_CONSUMPTION_RESOURCE_TYPE = "skill_xp_consumption"
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,18 +370,6 @@ async def consume_offer(session: AsyncSession, actor: str, offer_id: str) -> Con
     except Exception as error:
         _log_consume_failed(STAGE_CONSUME, actor, offer_id, error)
         return None
-    if consumption is not None:
-        LOGGER.info(
-            SKILL_XP_CONSUMED,
-            extra={
-                **_consume_fields(actor, offer_id),
-                "run": consumption.run,
-                "taken": consumption.taken,
-                "earned": consumption.earned,
-                "required": consumption.required,
-                "ordinal": consumption.ordinal,
-            },
-        )
     return consumption
 
 
@@ -394,11 +385,30 @@ async def _stage_consume(session: AsyncSession, actor: str, offer_id: str) -> Co
     if state is None:
         _log_consume_skipped(actor, offer_id, REASON_MALFORMED_STATE)
         return None
+    before_earned = state["earned"]
+    before_ordinal = state["ordinal"]
     consumed = skill_xp_track.consume(state, offer_id)
     if consumed is None:
         _log_consume_skipped(actor, offer_id, REASON_NO_OPEN_OFFER)
         return None
     row.skill_xp = _replaced(row.skill_xp, actor, state)
+    session.add(
+        ActivityLog(
+            action=ActivityAction.UPDATE,
+            resource_type=SKILL_XP_CONSUMPTION_RESOURCE_TYPE,
+            details={
+                "actor": actor,
+                "run": run_id,
+                "offer_id": offer_id,
+                "before": {"earned": before_earned, "ordinal": before_ordinal},
+                "after": {"earned": state["earned"], "ordinal": state["ordinal"]},
+                "required": consumed.required,
+                "taken": consumed.taken,
+                "timestamp": datetime.now(UTC).isoformat(),
+                "outcome": "consumed",
+            },
+        )
+    )
     return Consumption(actor, run_id, offer_id, consumed.taken, consumed.required, state["earned"], state["ordinal"])
 
 
@@ -416,6 +426,21 @@ def _consume_fields(actor: str, offer_id: str) -> dict[str, object]:
         "actor_ref": body_service.actor_ref(actor),
         "offer_id": offer_id,
     }
+
+
+def log_consumed(consumption: Consumption) -> None:
+    """Emit the success line after the caller has committed the staged mutation and audit row."""
+    LOGGER.info(
+        SKILL_XP_CONSUMED,
+        extra={
+            **_consume_fields(consumption.actor, consumption.offer_id),
+            "run": consumption.run,
+            "taken": consumption.taken,
+            "earned": consumption.earned,
+            "required": consumption.required,
+            "ordinal": consumption.ordinal,
+        },
+    )
 
 
 def _log_consume_skipped(actor: str, offer_id: str, reason: str) -> None:

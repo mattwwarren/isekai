@@ -251,7 +251,6 @@ def test_a_loaded_open_offer_is_a_copy() -> None:
         {"offer_id": OFFER, "required": True},
         {"offer_id": OFFER, "required": 0},
         {"offer_id": OFFER, "required": 5.0},
-        {"offer_id": OFFER, "required": MAX_INPUT + 1},
         {"offer_id": OFFER},
         {"required": 5},
         {"offer_id": OFFER, "required": 5, "extra": 1},

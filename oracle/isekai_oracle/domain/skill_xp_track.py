@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import enum
 import math
-from typing import Final, NamedTuple, NotRequired, TypedDict
+from typing import Final, Literal, NamedTuple, NotRequired, TypedDict
 
 from isekai_oracle.domain.skill_xp import MAX_INPUT, skill_xp_earned
 
@@ -50,6 +50,8 @@ FIRST_ORDINAL: Final[int] = 1
 
 _KEYS: Final[frozenset[str]] = frozenset({"earned", "ordinal", "banked"})
 """The keys a stored state must carry; ``offer`` is the one optional key beside them."""
+OFFER_KEY: Final[Literal["offer"]] = "offer"
+"""The optional persisted key holding the body's currently open offer."""
 _OFFER_KEYS: Final[frozenset[str]] = frozenset({"offer_id", "required"})
 
 
@@ -102,7 +104,7 @@ def load(raw: object) -> SkillXpState | None:
     """``raw`` as a state, a fresh copy; ``None`` or ``{}`` is the empty state, anything unreadable is ``None``."""
     if raw is None or raw == {}:
         return empty()
-    if not isinstance(raw, dict) or set(raw) - {"offer"} != _KEYS:
+    if not isinstance(raw, dict) or set(raw) - {OFFER_KEY} != _KEYS:
         return None
     earned, ordinal, banked = raw["earned"], raw["ordinal"], raw["banked"]
     if not _whole(earned, 0) or not _whole(ordinal, FIRST_ORDINAL):
@@ -111,11 +113,11 @@ def load(raw: object) -> SkillXpState | None:
     if best is None:
         return None
     state: SkillXpState = {"earned": earned, "ordinal": ordinal, "banked": best}
-    if "offer" in raw:
-        offer = _load_offer(raw["offer"])
+    if OFFER_KEY in raw:
+        offer = _load_offer(raw[OFFER_KEY])
         if offer is None:
             return None
-        state["offer"] = offer
+        state[OFFER_KEY] = offer
     return state
 
 
@@ -136,7 +138,7 @@ def _load_offer(raw: object) -> OpenOffer | None:
     if not isinstance(raw, dict) or set(raw) != _OFFER_KEYS:
         return None
     offer_id, required = raw["offer_id"], raw["required"]
-    if not isinstance(offer_id, str) or not offer_id or not _whole(required, 1):
+    if not isinstance(offer_id, str) or not offer_id or not _positive_int(required):
         return None
     return {"offer_id": offer_id, "required": required}
 
@@ -148,8 +150,8 @@ def dump(state: SkillXpState) -> dict[str, object]:
         "ordinal": state["ordinal"],
         "banked": dict(state["banked"]),
     }
-    if "offer" in state:
-        stored["offer"] = dict(state["offer"])
+    if OFFER_KEY in state:
+        stored[OFFER_KEY] = dict(state[OFFER_KEY])
     return stored
 
 
@@ -190,10 +192,10 @@ def open_offer(state: SkillXpState, offer_id: str, required: int) -> bool:
     force when it opened. A different ``offer_id`` replaces the record, so an
     offer abandoned without a resolution is overwritten by the next one.
     """
-    current = state.get("offer")
+    current = state.get(OFFER_KEY)
     if current is not None and current["offer_id"] == offer_id:
         return False
-    state["offer"] = {"offer_id": offer_id, "required": required}
+    state[OFFER_KEY] = {"offer_id": offer_id, "required": required}
     return True
 
 
@@ -205,19 +207,24 @@ def consume(state: SkillXpState, offer_id: str) -> Consumed | None:
     leaves the state untouched. ``earned`` clamps at 0, so a body that resolves
     short still advances. The ordinal saturates at ``MAX_INPUT``.
     """
-    offer = state.get("offer")
+    offer = state.get(OFFER_KEY)
     if offer is None or offer["offer_id"] != offer_id:
         return None
     taken = min(state["earned"], offer["required"])
     state["earned"] -= taken
     state["ordinal"] = min(MAX_INPUT, state["ordinal"] + 1)
-    del state["offer"]
+    del state[OFFER_KEY]
     return Consumed(taken, offer["required"])
 
 
 def _whole(value: object, minimum: int) -> bool:
     """An ``int`` (never a ``bool``) in ``minimum..MAX_INPUT``."""
     return isinstance(value, int) and not isinstance(value, bool) and minimum <= value <= MAX_INPUT
+
+
+def _positive_int(value: object) -> bool:
+    """A positive integer threshold, never a ``bool``; unlike bounded state inputs it may exceed ``MAX_INPUT``."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
 def _finite(value: object) -> bool:

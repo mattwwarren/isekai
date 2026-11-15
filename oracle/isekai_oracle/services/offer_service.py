@@ -447,8 +447,9 @@ async def resolve_offer_choice(
         if stale:
             return
         link_service.discard_issued_entries(offer_id)
+        consumption = None
         if chosen is None or granted_skill_id is not None:
-            await _consume_skill_xp(session, actor, offer_id)
+            consumption = await _consume_skill_xp(session, actor, offer_id)
 
         LOGGER.info(
             "offer_resolved",
@@ -462,12 +463,16 @@ async def resolve_offer_choice(
             },
         )
         await session.commit()
+        if consumption is not None:
+            skill_xp_service.log_consumed(consumption)
     finally:
         if session.in_transaction():
             await session.rollback()
 
 
-async def _consume_skill_xp(session: AsyncSession, actor: str | None, offer_id: str) -> None:
+async def _consume_skill_xp(
+    session: AsyncSession, actor: str | None, offer_id: str
+) -> skill_xp_service.Consumption | None:
     """Spend the resolved offer's skill XP and mark the body's growth due (RFC 0017 A4, #1140).
 
     Staged, never committed: every caller commits right after, and that commit persists the
@@ -476,9 +481,11 @@ async def _consume_skill_xp(session: AsyncSession, actor: str | None, offer_id: 
     doubles it. ``actor`` is ``None`` for an offer with no rows, which has nothing to consume.
     """
     if actor is None:
-        return
-    if await skill_xp_service.consume_offer(session, actor, offer_id) is not None:
+        return None
+    consumption = await skill_xp_service.consume_offer(session, actor, offer_id)
+    if consumption is not None:
         link_service.mark_actor_growth_due(actor)
+    return consumption
 
 
 def _vet_upgrade_pick(chosen: InventionJob | None, entry: EntryPick | None) -> str | None:
@@ -640,8 +647,7 @@ async def _resolve_evolve_pick(
                 "job_id": str(job_id),
             },
         )
-    if job_id is not None:
-        await _consume_skill_xp(session, owner, offer_id)
+    consumption = None if job_id is None else await _consume_skill_xp(session, owner, offer_id)
     LOGGER.info(
         "offer_resolved",
         extra={
@@ -655,6 +661,8 @@ async def _resolve_evolve_pick(
         },
     )
     await session.commit()
+    if consumption is not None:
+        skill_xp_service.log_consumed(consumption)
 
 
 async def _vet_fuse_pick(
@@ -739,8 +747,7 @@ async def _resolve_fuse_pick(
         LOGGER.warning("offer_fuse_lost", extra={**get_logging_context(), **fields})
     else:
         LOGGER.info("offer_fuse_enqueued", extra={**get_logging_context(), **fields, "job_id": str(job_id)})
-    if job_id is not None:
-        await _consume_skill_xp(session, owner, offer_id)
+    consumption = None if job_id is None else await _consume_skill_xp(session, owner, offer_id)
     LOGGER.info(
         "offer_resolved",
         extra={
@@ -756,6 +763,8 @@ async def _resolve_fuse_pick(
         },
     )
     await session.commit()
+    if consumption is not None:
+        skill_xp_service.log_consumed(consumption)
 
 
 async def _lock_offer(session: AsyncSession, offer_id: str) -> None:

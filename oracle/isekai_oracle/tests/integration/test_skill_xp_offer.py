@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from isekai_oracle.contract.event import Event
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain import skill_xp_track
-from isekai_oracle.domain.skill_xp import skill_xp_required
+from isekai_oracle.domain.skill_xp import MAX_INPUT, skill_xp_required
 from isekai_oracle.floors.service import seed_for_world
 from isekai_oracle.models.run import RunReason
 from isekai_oracle.motifs.tracker import MotifCrossing
@@ -151,6 +151,26 @@ class TestOpenOffer:
             "required": _required(1, 12),
         }
 
+    async def test_a_threshold_above_max_input_is_opened_reloaded_and_consumed(
+        self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor: str
+    ) -> None:
+        await seed_run(session, RUN, [actor], deepest_floor=MAX_INPUT, skill_xp={actor: _state(earned=MAX_INPUT)})
+        required = _required(1, MAX_INPUT)
+        assert required > MAX_INPUT
+
+        await skill_xp_service.open_offer(session, actor, OFFER)
+        assert (await _stored(session_maker, actor))["offer"] == {"offer_id": OFFER, "required": required}
+
+        consumed = await skill_xp_service.consume_offer(session, actor, OFFER)
+        assert consumed is not None
+        assert consumed.required == required
+        await session.commit()
+
+        state = await _stored(session_maker, actor)
+        assert state["earned"] == 0
+        assert state["ordinal"] == 2
+        assert "offer" not in state
+
     async def test_a_non_player_changes_nothing(
         self, session: AsyncSession, session_maker: async_sessionmaker[AsyncSession], actor: str
     ) -> None:
@@ -255,8 +275,10 @@ class TestConsumeOffer:
         await seed_run(session, RUN, [actor], deepest_floor=3, skill_xp={actor: _state(earned=9)})
         await skill_xp_service.open_offer(session, actor, OFFER)
 
-        await skill_xp_service.consume_offer(session, actor, OFFER)
+        consumed = await skill_xp_service.consume_offer(session, actor, OFFER)
         await session.commit()
+        assert consumed is not None
+        skill_xp_service.log_consumed(consumed)
 
         state = await _stored(session_maker, actor)
         assert state == {"earned": 9 - _required(1, 3), "ordinal": 2, "banked": {}}
@@ -390,8 +412,10 @@ class TestConsumeOffer:
         await seed_run(session, RUN, [actor], deepest_floor=3, skill_xp={actor: _state(earned=9)})
         await skill_xp_service.open_offer(session, actor, OFFER)
 
-        await skill_xp_service.consume_offer(session, actor, OFFER)
+        consumed = await skill_xp_service.consume_offer(session, actor, OFFER)
         await session.commit()
+        assert consumed is not None
+        skill_xp_service.log_consumed(consumed)
 
         (line,) = logged_named(service_logs, skill_xp_service.SKILL_XP_CONSUMED)
         fields = line.__dict__
