@@ -241,8 +241,8 @@ func _announce_break() -> void:
 		_spawn_break_marker()
 
 
-## A private match rather than a verb/state-to-text map on the feedback params: four templates that no other caller wants are
-## a match, not an abstraction.
+## A private match rather than a verb/state-to-text map on the feedback params: four templates
+## that no other caller wants are a match, not an abstraction.
 ##
 ## Extract reuses flee's wording because extract *is* flee — a square that had
 ## something to give up on the way out — and the rumor it gave up is what

@@ -257,8 +257,8 @@ var last_rest_at_ms := 0
 ##
 ## The mana-gate pair is deliberately named apart from `last_mana_gate_fail_*`
 ## above, which is pool-keyed (it names the pool that was short) and scoped to the
-## four social verbs. This pair is skill-keyed and answers a different question: not "was the pool too empty
-## for this verb" but "was it too empty for this verb *plus* this specific
+## four social verbs. This pair is skill-keyed and answers a different question:
+## not "was the pool too empty for this verb" but "was it too empty for this verb *plus* this specific
 ## skill's own cost, on top of the skills already paid before it". It refuses
 ## that skill's fire and every later skill's (RFC 0016 B1's running tally) and
 ## lets the verb resolve unchanged, so the id names the first unpayable skill.
