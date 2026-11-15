@@ -196,7 +196,8 @@ it).
 `run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN) are ranked after every
 per-actor table except `body` (rank 9, below), so that only `world_record` (rank 8, below) is ever taken
 after them; `body` ranks higher still, but no transaction holds it with `run`. Three writers hold them on the host
-session the link hands them, and all three commit before returning, so
+session the link hands them, and all three commit before returning (the skill XP offer writers added
+after the fold below are the one deviation: `consume_offer` stages and leaves the commit to its caller), so
 the host never carries a `run` lock into anything else: `run_service.bind_run`
 locks the run a hello names and, when that hello creates a run naming bodies,
 every other open run in the world in `run_id` order (`ORDER BY run_id` beneath
@@ -220,6 +221,22 @@ commits before returning, even when nothing changed, so the host never carries
 the lock on. Its SAVEPOINT is safe where the fold's would not be, because
 nothing is held beneath it: the bank's commit has already released everything
 the ingest held.
+Two more host-session writers take `run` (rank 7) the same way (RFC 0017 A4, #1140): the resolved
+offer's skill XP. `skill_xp_service.open_offer`, called by `offer_service.ask_offer` after an offer's
+rows are first made, takes `run` alone through `run_service.lock_open_run` inside a SAVEPOINT and
+commits through its own seam before returning, even when nothing changed, so it never leaves the lock
+held (it therefore also commits whatever the host session has pending; its docstring says so).
+`skill_xp_service.consume_offer`, called by `offer_service.resolve_offer_choice` and its evolve and
+fuse entry picks, takes `run` alone inside a SAVEPOINT and does NOT commit: the resolution's own final
+commit persists the consume and releases the lock. It stages only after the grant's and the decline's
+own commits (`_grant`, `decline_offer_candidates`), so everything lower, `skills` (6) and
+`skill_pair_count` (6a) included, is already released. Staging it earlier would take `run` (7) before
+`skills` (6) on an upgrade pick, which this page forbids. Nothing is taken after `run`: the only
+statement left before the commit is the lock-free in-process `link_service.mark_actor_growth_due`.
+`invention_job` is unranked and exempt, and the batch `UPDATE` of a decline's job rows may still be
+pending in the transaction when `consume_offer` takes `run`, but no holder of `run` ever waits on an
+`invention_job` row, so there is no cycle. A failed consume unwinds its SAVEPOINT, which also releases
+the lock it took.
 The `world_shaped` fold (`run_service.fold_shaped`) also inserts one unranked
 `ingested_event` row after the `run` lock, in the same transaction; a lost
 claim rolls the transaction back and releases the lock, and no other
