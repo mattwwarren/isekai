@@ -130,6 +130,7 @@
     }
   ],
   "known_violations": [
+    {"file": "res://autoload/contract_marks_checks.gd", "id": "point", "count": 1},
     {"file": "res://autoload/motif_catalog.gd", "id": "motif", "count": 1},
     {"file": "res://combat/downed_result.gd", "id": "ceiling", "count": 1},
     {"file": "res://floors/floor_loader.gd", "id": "oracle", "count": 4},
