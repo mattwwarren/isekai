@@ -755,9 +755,12 @@ func _poll_verbs(skip_social := false) -> void:
 			request_battle_action("dodge", null, prediction_id)
 	if Input.is_action_just_pressed("jump"):
 		request_battle_action("jump")
-	if Input.is_action_just_pressed("strike"):
+	# A mouse press on the skill row (RFC 0018 H3) is a row tap, not a swing. Only the mouse-button
+	# press is skipped; a keyboard-bound strike or block still goes through.
+	var hovered := get_viewport().gui_get_hovered_control()
+	if Input.is_action_just_pressed("strike") and not SkillRow.swallows_press(&"strike", hovered):
 		request_battle_action("strike")
-	if Input.is_action_just_pressed("block"):
+	if Input.is_action_just_pressed("block") and not SkillRow.swallows_press(&"block", hovered):
 		request_battle_action("block")
 	elif Input.is_action_just_released("block"):
 		if _has_active_multiplayer_peer():
