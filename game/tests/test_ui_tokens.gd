@@ -144,6 +144,11 @@ func test_reads_apart_fails_the_retired_title_colours() -> void:
 	assert_bool(reads_apart(RETIRED_GAME_OVER_RED, UITokens.POOL_HP)).is_false()
 	assert_bool(reads_apart(Color.RED, Color.BLUE)).is_true()
 	assert_bool(reads_apart(Color(0.5, 0.5, 0.5), Color.RED)).is_true()
+	# The hue gap is circular: 7 and 353 degrees are 14 apart, not 346.
+	(
+		assert_bool(reads_apart(Color.from_hsv(0.02, 1.0, 1.0), Color.from_hsv(0.98, 1.0, 1.0)))
+		. is_false()
+	)
 
 
 func test_the_contrast_helper_reads_the_wcag_extremes() -> void:
