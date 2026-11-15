@@ -21,7 +21,7 @@ from isekai_oracle.models.mined_motif import MinedMotif, MinedMotifStatus
 from isekai_oracle.models.skill import GrantedSkill
 from isekai_oracle.models.skill_pair import SkillPairCount
 from isekai_oracle.tests.helpers.effects import make_skill
-from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, make_crossing
+from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, PARRY_THEN_STRIKE, make_crossing
 from isekai_oracle.tests.integration.support.bodies import LOCK_NOT_AVAILABLE
 
 PROMPT_HASH = "sha256:0000000000000000"
@@ -312,7 +312,7 @@ async def seed_held_pair(
     await grant_skill(
         actor,
         id="skill:b-younger",
-        motif_id="parry_then_strike",
+        motif_id=PARRY_THEN_STRIKE,
         granted_at=PAIR_EPOCH.replace(minute=1),
         proficiency=proficiency,
     )

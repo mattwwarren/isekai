@@ -1,11 +1,12 @@
-"""The bravest's banked rite: generated at bestow time, carried by the next offer (RFC 0017 A5, #1065).
+"""The bravest's banked rite: generated at bestow time, shown by the next offer (RFC 0017 A5, #1065).
 
 A player who bests floor five's bravest (D-BRAVEST, talked down or killed) is no longer granted the
 rite on the spot. ``teaching_service`` enqueues the same taught job with an ``offer_id`` from
-``bank_id_for``, so ``invention.service._work`` holds it at ``offered`` like any offer candidate, and
-the actor's next offer carries it as a guaranteed card. Everything that decides what happens to that
-row lives here; ``offer_service`` only wires it in.
+``bank_id_for``, so ``invention.service._work`` holds it at ``offered`` like any offer candidate.
+Everything that decides what happens to that row lives here; ``offer_service`` only wires it in.
 
+- **The bank row is the rite's only owner, and it never moves.** Its ``offer_id`` is the bank
+  marker for life, consumed or not. No offer adopts, re-homes, releases or quarantines it.
 - **The marker.** ``bank_offer_id`` is ``bravest_rite:<uuid4 hex>``. ``offer_id`` is any non-empty
   client string on the wire, so the suffix is random: a guessable marker would let another actor's
   ``offer_request`` or ``offer_choice`` name the banked row. Nothing in SQL matches on the prefix; a
@@ -13,38 +14,40 @@ row lives here; ``offer_service`` only wires it in.
 - **A rite row** is a taught job with no parents and an ``offer_id`` (``is_rite``): only
   ``enqueue_taught`` sets ``teacher_persona_id``, and a persona's teaching carries no ``offer_id``.
 - **Who banks.** ``bank_id_for`` gives a marker only to an actor that may ask for an offer
-  (``social.offer_withheld_kind``, the gate ``offer_service`` enforces). The boss and the ``player:``
-  id with an empty peer keep the grant on the spot: a rite banked for them could never be asked for.
+  (``social.offer_withheld_kind``). The boss and the ``player:`` id with an empty peer keep the
+  grant on the spot: a rite banked for them could never be asked for.
 - **Body scope.** A rite belongs to the actor's open body iff the row was created at or after that
   body's ``started_at``. A keep-nothing death opens a later body, so the old body's rite is never
-  adopted again (dropped with the body, D-KEEP and D-BRAVEST).
-- **Adoption** (``adopt_for_offer``, the build path): one ``UPDATE`` rewrites a live rite's
-  ``offer_id`` to the new offer, in any retirable status (a rite still generating is waited on). A
-  rite inside another offer's running collection (``busy``) is left alone; one under an offer that is
-  delivered but never answered is re-homed.
-- **Top-up** (``top_up``, the re-ask of an offer persisted before the bestow): the same adoption,
-  then the offer is trimmed back to ``MAX_OFFER_CANDIDATES``. A deliverable new-skill card of the
-  rite's motif goes first, then ``lowest_ranked`` picks the rest from stored data. Victims are
-  declined as superseded, so the offer stays open.
-- **Release** (``release``): a compare-and-swap that moves a rite out from under an offer to a fresh
-  marker. ``offer_service`` calls it at the offer deadline for a rite still generating and, before a
-  pick, for a rite the player was never shown (``undelivered``), so neither is consumed.
+  shown again, and a pick after the body ended grants nothing (``in_open_body``, D-KEEP).
+- **Delivery** (``frame``): every offer frame is recomposed from its own ``offered`` rows plus the
+  body's unconsumed, ``offered`` rite. An own card of the rite's motif is left out first; past
+  ``MAX_OFFER_CANDIDATES`` the lowest-ranked cards are left out (``lowest_ranked``). Nothing is
+  written: a left-out row stays ``offered`` until the resolution declines it. Two offers may show
+  the same rite.
+- **Consumption** (``consume``): only at resolution, as one guarded ``UPDATE ... WHERE id = :rite
+  AND consumed_at IS NULL`` that records ``consumed_by_offer``, ``consumed_at`` and
+  ``consumed_reason``. Those columns are the audit. A pick grants only if that update moved the row
+  (``pick``); any other resolution of an offer that showed the rite consumes it as declined
+  (``pass_on``). An abandoned offer consumes nothing.
 
-Deliberately accepted (oracle/CLAUDE.md, "The bravest's rite"): the marker overloads ``offer_id``
-(a column or a status would need a migration); a banked job takes offer slot priority and feeds the
-offer latency window; the export and evaluation tooling see an unadopted rite as a one-row offer.
+Deliberately accepted (oracle/CLAUDE.md, "The bravest's rite"): the marker overloads ``offer_id``;
+a banked job takes offer slot priority and feeds the offer latency window; the export and
+evaluation tooling see a rite as a permanent one-row offer.
 
-Imported by ``offer_service`` and ``teaching_service`` only, so there is no cycle.
+Imported by ``offer_service`` and ``teaching_service`` only. ``link_service`` (which imports
+``teaching_service``) is imported for its ``IssuedRite`` annotation only, so there is no cycle.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Sequence
-from typing import NamedTuple
+from enum import StrEnum
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, or_, select, update
+import sqlalchemy as sa
+from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -53,33 +56,44 @@ from isekai_oracle.core.logging import get_logging_context
 from isekai_oracle.domain import social
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.body import Body
-from isekai_oracle.models.invention_job import RETIRABLE_STATUSES, UNFINISHED_STATUSES, InventionJob, JobStatus
+from isekai_oracle.models.invention_job import RETIRABLE_STATUSES, InventionJob, JobStatus
 from isekai_oracle.services import offer_upgrade_service
 from isekai_oracle.services.crossing_bank_service import BankedMotif
 from isekai_oracle.services.offer_upgrade_service import UpgradeKey
+
+if TYPE_CHECKING:
+    # Annotation only: ``link_service`` imports ``teaching_service``, which imports this module.
+    from isekai_oracle.services.link_service import IssuedRite
 
 LOGGER = logging.getLogger(__name__)
 
 BANK_PREFIX = "bravest_rite:"
 """The prefix of a banked rite's ``offer_id``. A label for people reading rows; no query matches on it."""
 
-RITE_RELEASE_PENDING = "_rite_release_pending"
-"""The crossing-json key used to durably quarantine a failed release."""
+
+class Consumed(StrEnum):
+    """Why a rite was consumed: the values ``invention_job.consumed_reason`` holds."""
+
+    PICKED = "picked"
+    DECLINED = "declined"
+    BODY_ENDED = "body_ended"
 
 
-class RiteCard(NamedTuple):
-    """One rite an offer carries: its job and its motif (the motif is kept off the offer's other cards)."""
+class PickResult(StrEnum):
+    """What a pick of a shown rite did. Only ``GRANTED`` grants."""
 
-    job_id: UUID
-    motif_id: str
+    GRANTED = "granted"
+    ALREADY_CONSUMED = "already_consumed"
+    BODY_ENDED = "body_ended"
+    UNGRANTABLE = "ungrantable"
 
 
-class TopUp(NamedTuple):
-    """What a re-ask's top-up did: the offer's live ids now, the rites it adopted and the cards it replaced."""
+class Frame(NamedTuple):
+    """One offer frame: the own rows it shows, the rite it shows (or ``None``) and the own rows it left out."""
 
-    job_ids: list[UUID]
-    rites: list[RiteCard]
-    replaced: list[UUID]
+    own: list[InventionJob]
+    rite: InventionJob | None
+    dropped: list[UUID]
 
 
 def bank_offer_id() -> str:
@@ -93,87 +107,47 @@ def bank_id_for(actor: str) -> str | None:
 
 
 def is_rite(job: InventionJob) -> bool:
-    """Whether ``job`` is a bravest's rite: taught, parentless, and under an offer id or a bank marker."""
+    """Whether ``job`` is a bravest's rite: taught, parentless, and under a bank marker."""
     return (
         job.teacher_persona_id is not None and not offer_upgrade_service.job_parents(job) and job.offer_id is not None
     )
 
 
-def carries_rite(rows: Iterable[InventionJob]) -> bool:
-    """Whether any of an offer's rows is a rite, in any status."""
-    return any(is_rite(job) for job in rows)
-
-
-def rite_ids(rows: Iterable[InventionJob]) -> set[UUID]:
-    """The ids of the rites among ``rows`` that are still generating (queued or running)."""
-    return {job.id for job in rows if is_rite(job) and job.status in UNFINISHED_STATUSES}
-
-
-def undelivered(rows: Iterable[InventionJob], in_flight_ids: Iterable[UUID]) -> list[UUID]:
-    """The rites among an offer's ``rows`` the player has not been shown.
-
-    Only an ``offered`` row ever enters a frame, so a queued or running rite is undelivered in any
-    process. An ``offered`` rite still listed by the offer's registered collection (``in_flight_ids``)
-    has not been marked ready yet: the collection pops its flight and marks the frame with no await
-    between, so "in flight" and "in a marked frame" never overlap.
-    """
-    flying = set(in_flight_ids)
-    return [
-        job.id
-        for job in rows
-        if is_rite(job)
-        and job.status in RETIRABLE_STATUSES
-        and (
-            job.status in UNFINISHED_STATUSES
-            or (job.status is JobStatus.OFFERED and job.id in flying)
-            or (job.crossing_json or {}).get(RITE_RELEASE_PENDING) == job.offer_id
-        )
-    ]
-
-
-def deliverable(rows: Iterable[InventionJob]) -> list[InventionJob]:
-    """The rows that can still reach a frame: queued, running or offered."""
-    return [job for job in rows if job.status in RETIRABLE_STATUSES]
-
-
 def same_motif(rows: Iterable[InventionJob], motif_id: str) -> list[UUID]:
-    """The deliverable new-skill cards of ``motif_id``: what a rite of that motif would duplicate.
+    """The ``offered`` new-skill cards of ``motif_id``: what a rite of that motif would duplicate.
 
     An upgrade card of the same motif is kept, as the build path keeps it (``excluding`` filters bank
     news only).
     """
     return [
         job.id
-        for job in deliverable(rows)
-        if not offer_upgrade_service.job_parents(job) and not is_rite(job) and job.motif_id == motif_id
+        for job in rows
+        if job.status is JobStatus.OFFERED
+        and not offer_upgrade_service.job_parents(job)
+        and not is_rite(job)
+        and job.motif_id == motif_id
     ]
 
 
-def without_rites(rows: Iterable[InventionJob]) -> list[UUID]:
-    """The ids of every row that is not a rite, in order: what an R7 supersede may retire."""
-    return [job.id for job in rows if not is_rite(job)]
-
-
-def excluding(banked: Sequence[BankedMotif], rites: Sequence[RiteCard]) -> list[BankedMotif]:
-    """``banked`` less any motif a rite already carries, so an offer never shows two cards of one motif."""
-    taken = {rite.motif_id for rite in rites}
-    return [row for row in banked if row.motif_id not in taken]
+def excluding(banked: Sequence[BankedMotif], motif_id: str | None) -> list[BankedMotif]:
+    """``banked`` less the rite's motif, so an offer never shows two cards of one motif."""
+    return [row for row in banked if row.motif_id != motif_id]
 
 
 def lowest_ranked(rows: Iterable[InventionJob], upgrade_order: Sequence[UpgradeKey], count: int) -> list[UUID]:
-    """The ``count`` worst-ranked deliverable cards of a persisted offer, worst first.
+    """The ``count`` worst-ranked of an offer's ``offered`` cards, worst first.
 
     The rank is recomputed from what is stored. A new-skill card ranks by the offer's own order,
     ``(-score, motif_id)`` (``motifs.selection``), its score read back from ``crossing_json``: the
     lowest score is worst, and on a tie the greater motif id. An upgrade card ranks by its position in
     ``upgrade_order`` (the rotation, ``offer_upgrade_service.rank``): the last is worst, and a key no
     longer listed ranks after every listed one. Every new-skill card goes before any upgrade, so the
-    offer keeps an upgrade while it has a new-skill card to give up. A terminal row is never returned.
-    The final tie-break is the greater ``(motif_id, parents, id)``, so the choice is deterministic.
+    offer keeps an upgrade while it has a new-skill card to give up. The final tie-break is the greater
+    ``(motif_id, parents, id)``, so the choice is deterministic.
     """
     if count <= 0:
         return []
-    cards = deliverable(rows)
+    cards = list(rows)
     position = {key: index for index, key in enumerate(upgrade_order)}
     news = [job for job in cards if not offer_upgrade_service.job_parents(job)]
     upgrades = [job for job in cards if offer_upgrade_service.job_parents(job)]
@@ -197,144 +171,89 @@ def _upgrade_key(job: InventionJob) -> UpgradeKey:
     return (job.parent_skill_id or "", job.second_parent_skill_id)
 
 
-async def adopt_for_offer(session: AsyncSession, actor: str, offer_id: str, *, busy: frozenset[str]) -> list[RiteCard]:
-    """Move the actor's live rite under ``offer_id``, the build path's adoption, and commit.
+def _shown(rite: InventionJob | None) -> InventionJob | None:
+    """``rite`` if it can be shown: only an ``offered`` row ever enters a frame."""
+    return rite if rite is not None and rite.status is JobStatus.OFFERED else None
 
-    ``busy`` is the set of offers with a collection in flight; a rite under one of them, other than
-    ``offer_id`` itself, is not taken. At most one rite exists per body, so at most one row moves.
+
+def _overflow(
+    offered: Sequence[InventionJob], rite: InventionJob | None
+) -> tuple[list[UUID], list[InventionJob], int]:
+    """``(same-motif ids, the rest, how many of the rest must go)`` for a frame showing ``rite``."""
+    if rite is None:
+        return [], list(offered), 0
+    dupes = same_motif(offered, rite.motif_id)
+    rest = [job for job in offered if job.id not in dupes]
+    return dupes, rest, len(rest) + 1 - MAX_OFFER_CANDIDATES
+
+
+def compose(offered: Sequence[InventionJob], rite: InventionJob | None, upgrade_order: Sequence[UpgradeKey]) -> Frame:
+    """The pure half of ``frame``: the offer's ``offered`` own rows recomposed around the banked rite.
+
+    With no rite, or one not ``offered`` yet, the rows are the frame unchanged. Otherwise the rite
+    takes one of ``MAX_OFFER_CANDIDATES`` cards: an own card of its motif is left out first, then the
+    lowest-ranked of the rest (``lowest_ranked``) until the frame fits.
     """
-    rites = await _adopt(session, actor, offer_id, busy)
-    await session.commit()
-    for rite in rites:
-        _log_carried(actor, offer_id, rite, via="build", replaced=[])
-    return rites
+    shown = _shown(rite)
+    dupes, rest, count = _overflow(offered, shown)
+    dropped = [*dupes, *lowest_ranked(rest, upgrade_order, count)]
+    return Frame(own=[job for job in offered if job.id not in dropped], rite=shown, dropped=dropped)
 
 
-async def top_up(
-    session: AsyncSession, actor: str, offer_id: str, live: Sequence[InventionJob], busy: frozenset[str]
-) -> TopUp | None:
-    """Add the actor's live rite to an already-persisted offer, replacing cards past the cap; ``None`` if none.
-
-    ``live`` is the offer's rows as read under its advisory lock (superseded rows left out). The
-    adoption, the retire of the replaced cards and their commit land as one transaction:
-    ``decline_offer_candidates`` commits it, or a plain commit does when nothing is replaced. Only
-    deliverable rows count toward the cap or are replaced: a rejected or failed card can never be
-    delivered, and declining one would replace nothing.
-    """
-    rites = await _adopt(session, actor, offer_id, busy)
-    if not rites:
-        return None
-    adopted = {rite.job_id for rite in rites}
-    others = [job for job in live if job.id not in adopted]
-    dupes = [job_id for rite in rites for job_id in same_motif(others, rite.motif_id)]
-    rest = [job for job in deliverable(others) if job.id not in dupes]
-    free = len(rest) + len(rites) - MAX_OFFER_CANDIDATES
-    news = sum(1 for job in rest if not offer_upgrade_service.job_parents(job))
-    order = await _upgrade_order(session, actor, offer_id) if free > news else []
-    victims = [*dupes, *lowest_ranked(rest, order, free)]
-    if victims:
-        await invention_service.decline_offer_candidates(session, victims, superseded=True, offer_id=offer_id)
-    else:
-        await session.commit()
-    for rite in rites:
-        _log_carried(actor, offer_id, rite, via="top_up", replaced=victims)
-    kept = [job.id for job in others if job.id not in victims]
-    return TopUp(job_ids=[*kept, *adopted], rites=rites, replaced=victims)
-
-
-async def release(session: AsyncSession, offer_id: str, job_ids: Iterable[UUID], *, commit: bool = True) -> int:
-    """Move each rite in ``job_ids`` out from under ``offer_id`` to a fresh bank marker. Returns how many moved.
-
-    A compare-and-swap on the offer id and a retirable status, so a row something else already moved
-    is left alone, and a rite that lands ``offered`` between the caller's read and this statement is
-    still moved. Logs nothing: it has no actor, and an uncommitted release (``commit=False``, the pick
-    path) may still be rolled back; the callers log.
-    """
-    moved = 0
-    for job_id in job_ids:
-        result = await session.execute(
-            update(InventionJob)
-            .where(
-                col(InventionJob.id) == job_id,
-                col(InventionJob.offer_id) == offer_id,
-                col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)),
-            )
-            .values(
-                offer_id=bank_offer_id(),
-                crossing_json=col(InventionJob.crossing_json).op("-")(RITE_RELEASE_PENDING),
-            )
-        )
-        moved += int(result.rowcount)
-    if commit:
-        await session.commit()
-    return moved
-
-
-async def mark_release_pending(session: AsyncSession, offer_id: str, job_ids: Iterable[UUID]) -> int:
-    """Durably quarantine rites whose release could not be committed.
-
-    The marker survives a later ``running -> offered`` transition because that transition does not rewrite
-    ``crossing_json``. A later pick therefore still treats the row as undelivered and retries the release.
-    """
-    result = await session.execute(
-        select(InventionJob).where(
-            col(InventionJob.id).in_(list(job_ids)),
-            col(InventionJob.offer_id) == offer_id,
-            col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)),
-        )
-    )
-    rows = list(result.scalars().all())
-    for job in rows:
-        crossing = dict(job.crossing_json)
-        crossing[RITE_RELEASE_PENDING] = offer_id
-        job.crossing_json = crossing
-    await session.commit()
-    return len(rows)
-
-
-async def has_adoptable(session: AsyncSession, actor: str, offer_id: str, *, busy: frozenset[str]) -> bool:
-    """Whether ``actor`` has a rite ``_adopt`` would take for ``offer_id``: one plain, non-locking read.
-
-    The re-ask's probe: a re-ask with nothing to top up must take no lock and write nothing, as a re-ask
-    did before A5. A rite banked between this read and the next ask rides that next ask.
-    """
-    result = await session.execute(select(col(InventionJob.id)).where(*_adoptable(actor, offer_id, busy)).limit(1))
-    return result.first() is not None
-
-
-async def _adopt(session: AsyncSession, actor: str, offer_id: str, busy: frozenset[str]) -> list[RiteCard]:
-    """The adoption ``UPDATE``, uncommitted: every live rite ``_adoptable`` names moves under ``offer_id``."""
-    result = await session.execute(
-        update(InventionJob)
-        .where(*_adoptable(actor, offer_id, busy))
-        .values(offer_id=offer_id)
-        .returning(col(InventionJob.id), col(InventionJob.motif_id))
-    )
-    return [RiteCard(job_id=job_id, motif_id=motif_id) for job_id, motif_id in result.all()]
-
-
-def _adoptable(actor: str, offer_id: str, busy: frozenset[str]) -> list[ColumnElement[bool]]:
-    """Every live rite of ``actor``'s open body that no other live offer holds.
-
-    The ``offer_id = :offer`` arm makes adoption idempotent, so a rebuild of the same offer (R7)
-    re-adopts its own rite. With no open body row the body predicate is NULL and nothing matches.
-    """
+def _banked_clauses(actor: str) -> list[ColumnElement[bool]]:
+    """The actor's unconsumed, retirable rite of its open body. No open body row matches nothing."""
     body_started = (
         select(col(Body.started_at)).where(col(Body.actor) == actor, col(Body.ended_at).is_(None)).scalar_subquery()
     )
-    clauses = [
+    return [
         col(InventionJob.actor) == actor,
         col(InventionJob.teacher_persona_id).is_not(None),
         col(InventionJob.parent_skill_id).is_(None),
         col(InventionJob.second_parent_skill_id).is_(None),
         col(InventionJob.offer_id).is_not(None),
+        col(InventionJob.consumed_at).is_(None),
         col(InventionJob.status).in_(sorted(RETIRABLE_STATUSES)),
         col(InventionJob.created_at) >= body_started,
     ]
-    held_elsewhere = sorted(busy - {offer_id})
-    if held_elsewhere:
-        clauses.append(or_(col(InventionJob.offer_id) == offer_id, col(InventionJob.offer_id).not_in(held_elsewhere)))
-    return clauses
+
+
+async def banked_rite(session: AsyncSession, actor: str) -> InventionJob | None:
+    """The actor's banked rite (at most one per body), refreshed past the identity map, or ``None``."""
+    result = await session.execute(
+        select(InventionJob)
+        .where(*_banked_clauses(actor))
+        .order_by(col(InventionJob.created_at).desc())
+        .limit(1)
+        .execution_options(populate_existing=True)
+    )
+    rite: InventionJob | None = result.scalars().first()
+    return rite
+
+
+async def banked_rite_id(session: AsyncSession, actor: str) -> UUID | None:
+    """The id of ``banked_rite``, read alone: what an offer's collection waits on."""
+    result = await session.execute(
+        select(col(InventionJob.id))
+        .where(*_banked_clauses(actor))
+        .order_by(col(InventionJob.created_at).desc())
+        .limit(1)
+    )
+    rite_id: UUID | None = result.scalars().first()
+    return rite_id
+
+
+async def in_open_body(session: AsyncSession, rite: InventionJob) -> bool:
+    """Whether ``rite`` belongs to its actor's open body: created at or after that body's ``started_at``.
+
+    A plain statement-level read with no ``body`` lock (``db/LOCK_ORDER.md``): a death committing in
+    the same instant is the accepted residual.
+    """
+    result = await session.execute(
+        select(sa.literal(True)).where(
+            col(Body.actor) == rite.actor, col(Body.ended_at).is_(None), col(Body.started_at) <= rite.created_at
+        )
+    )
+    return result.first() is not None
 
 
 async def _upgrade_order(session: AsyncSession, actor: str, offer_id: str) -> list[UpgradeKey]:
@@ -346,16 +265,121 @@ async def _upgrade_order(session: AsyncSession, actor: str, offer_id: str) -> li
     return [option.key for option in options]
 
 
-def _log_carried(actor: str, offer_id: str, rite: RiteCard, *, via: str, replaced: Sequence[UUID]) -> None:
+async def frame(session: AsyncSession, actor: str, offer_id: str, offered: Sequence[InventionJob]) -> Frame:
+    """The frame ``offer_id`` delivers: its ``offered`` own rows plus the actor's banked rite (``compose``).
+
+    Plain reads only, no write and no lock, so a re-ask recomposes the same frame. The two upgrade
+    queries run only when the overflow cannot be met from new-skill cards. Logs ``offer_rite_shown``
+    when the rite is in the frame.
+    """
+    rite = await banked_rite(session, actor)
+    _, rest, count = _overflow(offered, _shown(rite))
+    news = sum(1 for job in rest if not offer_upgrade_service.job_parents(job))
+    order = await _upgrade_order(session, actor, offer_id) if count > news else []
+    composed = compose(offered, rite, order)
+    if composed.rite is not None:
+        LOGGER.info(
+            "offer_rite_shown",
+            extra={
+                **get_logging_context(),
+                "actor": actor,
+                "offer_id": offer_id,
+                "job_id": str(composed.rite.id),
+                "motif_id": composed.rite.motif_id,
+                "dropped": [str(job_id) for job_id in composed.dropped],
+            },
+        )
+    return composed
+
+
+async def consume(session: AsyncSession, rite_id: UUID, offer_id: str, reason: Consumed) -> bool:
+    """The one guarded consume, uncommitted: whether this call moved the row (``rowcount == 1``).
+
+    ``UPDATE invention_job SET consumed_by_offer, consumed_at, consumed_reason WHERE id = :rite AND
+    consumed_at IS NULL``. A decline and an ended body also set ``status`` to ``declined``; a pick's
+    status is set by the grant. Two offers that showed the same rite race here, and only the first
+    moves a row.
+    """
+    values: dict[str, object] = {
+        "consumed_by_offer": offer_id,
+        "consumed_at": sa.func.now(),
+        "consumed_reason": reason.value,
+    }
+    if reason is not Consumed.PICKED:
+        values["status"] = JobStatus.DECLINED
+    result = await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id) == rite_id, col(InventionJob.consumed_at).is_(None))
+        .values(**values)
+    )
+    return int(result.rowcount) == 1
+
+
+async def pick(session: AsyncSession, shown: IssuedRite, offer_id: str) -> PickResult:
+    """Consume the shown rite as picked and grant it, if this offer is the one that consumes it.
+
+    A rite whose body has ended is consumed as ``body_ended`` and grants nothing. A consume that
+    moves no row (another offer consumed it) grants nothing. Otherwise the grant commits the consume
+    with it; a grant that fails rolls the consume back, so the rite stays banked.
+    """
+    rite = await session.get(InventionJob, shown.job_id, populate_existing=True)
+    if rite is None:
+        return _not_granted(shown, offer_id, PickResult.ALREADY_CONSUMED)
+    if not await in_open_body(session, rite):
+        moved = await consume(session, shown.job_id, offer_id, Consumed.BODY_ENDED)
+        await session.commit()
+        return _not_granted(shown, offer_id, PickResult.BODY_ENDED if moved else PickResult.ALREADY_CONSUMED)
+    if not await consume(session, shown.job_id, offer_id, Consumed.PICKED):
+        await session.commit()
+        return _not_granted(shown, offer_id, PickResult.ALREADY_CONSUMED)
+    if not await invention_service.grant_offer_candidate(session, rite):
+        await session.rollback()
+        return _not_granted(shown, offer_id, PickResult.UNGRANTABLE)
+    _log_consumed(shown, offer_id, Consumed.PICKED)
+    return PickResult.GRANTED
+
+
+async def pass_on(session: AsyncSession, shown: IssuedRite, offer_id: str) -> Consumed | None:
+    """Consume the shown rite as declined (``body_ended`` once its body has ended), and commit.
+
+    For every resolution of an offer that showed the rite other than a rite pick. ``None`` when
+    another offer had already consumed it.
+    """
+    rite = await session.get(InventionJob, shown.job_id, populate_existing=True)
+    if rite is None:
+        return None
+    reason = Consumed.DECLINED if await in_open_body(session, rite) else Consumed.BODY_ENDED
+    moved = await consume(session, shown.job_id, offer_id, reason)
+    await session.commit()
+    if not moved:
+        _not_granted(shown, offer_id, PickResult.ALREADY_CONSUMED)
+        return None
+    _log_consumed(shown, offer_id, reason)
+    return reason
+
+
+def _log_consumed(shown: IssuedRite, offer_id: str, reason: Consumed) -> None:
     LOGGER.info(
-        "offer_rite_carried",
+        "offer_rite_consumed",
         extra={
             **get_logging_context(),
-            "actor": actor,
+            "actor": shown.actor,
             "offer_id": offer_id,
-            "job_id": str(rite.job_id),
-            "motif_id": rite.motif_id,
-            "via": via,
-            "replaced": [str(job_id) for job_id in replaced],
+            "job_id": str(shown.job_id),
+            "reason": reason.value,
         },
     )
+
+
+def _not_granted(shown: IssuedRite, offer_id: str, result: PickResult) -> PickResult:
+    LOGGER.warning(
+        "offer_rite_not_granted",
+        extra={
+            **get_logging_context(),
+            "actor": shown.actor,
+            "offer_id": offer_id,
+            "job_id": str(shown.job_id),
+            "reason": result.value,
+        },
+    )
+    return result

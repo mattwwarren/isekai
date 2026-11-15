@@ -1,4 +1,4 @@
-"""The bravest's banked rite (RFC 0017 A5): the marker, the recipient rule and the pure row predicates.
+"""The bravest's banked rite (RFC 0017 A5): the marker, the recipient rule, the row predicates and ``compose``.
 
 Pure: every row is an unsaved ``InventionJob``, so no database is touched (``tests/unit/conftest``).
 """
@@ -13,7 +13,7 @@ import pytest
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.services import rite_bank_service
 from isekai_oracle.services.crossing_bank_service import BankedMotif
-from isekai_oracle.services.rite_bank_service import BANK_PREFIX, RiteCard
+from isekai_oracle.services.rite_bank_service import BANK_PREFIX
 from isekai_oracle.tests.helpers.invention_actors import OFFER_ADMITTED_ACTORS, OFFER_REFUSED_ACTORS
 
 ACTOR = "player:1"
@@ -77,7 +77,7 @@ class TestWhoBanks:
 
 
 class TestWhatIsARite:
-    def test_a_taught_parentless_row_under_an_offer_id_is_a_rite(self) -> None:
+    def test_a_taught_parentless_row_under_a_marker_is_a_rite(self) -> None:
         assert rite_bank_service.is_rite(_rite())
 
     def test_a_persona_taught_row_an_upgrade_and_a_plain_candidate_are_not(self) -> None:
@@ -86,59 +86,75 @@ class TestWhatIsARite:
         assert not rite_bank_service.is_rite(_job(teacher=BRAVEST, parents=("skill:a",)))
         assert not rite_bank_service.is_rite(_job())
 
-    def test_carries_rite_sees_a_rite_in_any_status(self) -> None:
-        assert rite_bank_service.carries_rite([_job(), _rite(JobStatus.REJECTED)])
-        assert not rite_bank_service.carries_rite([_job(), _job(parents=("skill:a",))])
-
-    def test_rite_ids_names_only_unfinished_rites(self) -> None:
-        queued, running, offered = _rite(JobStatus.QUEUED), _rite(JobStatus.RUNNING), _rite()
-        plain = _job(JobStatus.RUNNING)
-        assert rite_bank_service.rite_ids([queued, running, offered, plain]) == {queued.id, running.id}
-
-    def test_without_rites_keeps_every_other_row_in_order(self) -> None:
-        first, rite, last = _job(), _rite(), _job(JobStatus.RUNNING)
-        assert rite_bank_service.without_rites([first, rite, last]) == [first.id, last.id]
+    def test_a_client_offer_id_with_the_bank_prefix_and_no_teacher_is_not_a_rite(self) -> None:
+        assert not rite_bank_service.is_rite(_job(offer_id=f"{BANK_PREFIX}client"))
 
     def test_excluding_drops_the_rite_motif_from_bank_news(self) -> None:
         banked = [
             BankedMotif(motif_id="dodge_then_strike", score=9.0, difficulty_tier=1, event_ids=()),
             BankedMotif(motif_id="sneak_observe", score=8.0, difficulty_tier=1, event_ids=()),
         ]
-        rites = [RiteCard(job_id=uuid4(), motif_id="dodge_then_strike")]
-        assert rite_bank_service.excluding(banked, rites) == [banked[1]]
-        assert rite_bank_service.excluding(banked, []) == banked
+        assert rite_bank_service.excluding(banked, "dodge_then_strike") == [banked[1]]
+        assert rite_bank_service.excluding(banked, None) == banked
 
-
-class TestDeliverableCards:
-    def test_deliverable_keeps_only_the_retirable_statuses(self) -> None:
-        kept = [_job(JobStatus.QUEUED), _job(JobStatus.RUNNING), _job(JobStatus.OFFERED)]
-        dropped = [
-            _job(status) for status in (JobStatus.REJECTED, JobStatus.FAILED, JobStatus.DECLINED, JobStatus.GRANTED)
-        ]
-        assert rite_bank_service.deliverable([*kept, *dropped]) == kept
-
-    def test_same_motif_names_only_deliverable_new_skill_cards_of_that_motif(self) -> None:
+    def test_same_motif_names_only_offered_new_skill_cards_of_that_motif(self) -> None:
         news = _job(motif_id="dodge_then_strike")
         upgrade = _job(motif_id="dodge_then_strike", parents=("skill:a",))
-        rejected = _job(JobStatus.REJECTED, motif_id="dodge_then_strike")
+        running = _job(JobStatus.RUNNING, motif_id="dodge_then_strike")
         other = _job(motif_id="sneak_observe")
-        rows = [news, upgrade, rejected, other]
+        rite = _rite()
+        rows = [news, upgrade, running, other, rite]
         assert rite_bank_service.same_motif(rows, "dodge_then_strike") == [news.id]
 
 
-class TestUndelivered:
-    def test_a_queued_or_running_rite_is_undelivered_with_no_flight(self) -> None:
-        queued, running = _rite(JobStatus.QUEUED), _rite(JobStatus.RUNNING)
-        assert rite_bank_service.undelivered([queued, running], ()) == [queued.id, running.id]
+class TestCompose:
+    def test_no_rite_leaves_the_offered_rows_unchanged(self) -> None:
+        rows = [_scored("a", 3.0), _scored("b", 2.0), _scored("c", 1.0)]
+        framed = rite_bank_service.compose(rows, None, [])
+        assert framed == rite_bank_service.Frame(own=rows, rite=None, dropped=[])
 
-    def test_an_offered_rite_is_undelivered_only_while_its_flight_lists_it(self) -> None:
-        offered = _rite()
-        assert rite_bank_service.undelivered([offered], (offered.id,)) == [offered.id]
-        assert rite_bank_service.undelivered([offered], ()) == []
+    def test_a_rite_not_offered_yet_is_not_shown_and_drops_nothing(self) -> None:
+        rows = [_scored("a", 3.0), _scored("b", 2.0), _scored("c", 1.0)]
+        framed = rite_bank_service.compose(rows, _rite(JobStatus.RUNNING), [])
+        assert framed.rite is None
+        assert framed.own == rows
+        assert framed.dropped == []
 
-    def test_a_plain_running_row_and_a_rejected_rite_are_never_returned(self) -> None:
-        plain, rejected = _job(JobStatus.RUNNING), _rite(JobStatus.REJECTED)
-        assert rite_bank_service.undelivered([plain, rejected], (plain.id, rejected.id)) == []
+    def test_a_full_offer_leaves_out_its_lowest_ranked_new_skill_card(self) -> None:
+        rows = [_scored("a", 3.0), _scored("b", 2.0), _scored("c", 1.0)]
+        rite = _rite()
+        framed = rite_bank_service.compose(rows, rite, [])
+        assert framed.rite is rite
+        assert framed.own == rows[:2]
+        assert framed.dropped == [rows[2].id]
+        assert len(framed.own) + 1 == 3
+
+    def test_the_rites_same_motif_card_is_left_out_first(self) -> None:
+        dupe = _scored("dodge_then_strike", 9.0)
+        rows = [dupe, _scored("b", 2.0), _scored("c", 1.0)]
+        framed = rite_bank_service.compose(rows, _rite(), [])
+        assert framed.dropped == [dupe.id]
+        assert framed.own == rows[1:]
+
+    def test_an_all_upgrade_offer_leaves_out_the_last_in_rotation(self) -> None:
+        first, second, last = (_job(parents=(f"skill:{key}",)) for key in "abc")
+        order = [("skill:a", None), ("skill:b", None), ("skill:c", None)]
+        framed = rite_bank_service.compose([first, second, last], _rite(), order)
+        assert framed.dropped == [last.id]
+
+    def test_a_mixed_offer_leaves_out_the_new_skill_card_and_keeps_the_upgrades(self) -> None:
+        upgrades = [_job(parents=("skill:a",)), _job(parents=("skill:b",))]
+        news = _scored("n", 9.0)
+        framed = rite_bank_service.compose([*upgrades, news], _rite(), [])
+        assert framed.dropped == [news.id]
+        assert framed.own == upgrades
+
+    def test_fewer_than_three_cards_drop_nothing(self) -> None:
+        rows = [_scored("a", 3.0), _scored("b", 2.0)]
+        framed = rite_bank_service.compose(rows, _rite(), [])
+        assert framed.own == rows
+        assert framed.dropped == []
+        assert framed.rite is not None
 
 
 class TestLowestRanked:
@@ -178,15 +194,9 @@ class TestLowestRanked:
         assert rite_bank_service.lowest_ranked(rows, [], 0) == []
 
     def test_a_negative_count_takes_none(self) -> None:
-        """``top_up`` passes ``free`` straight through, negative for an offer short of three cards."""
+        """``compose`` passes its overflow straight through, negative for an offer short of three cards."""
         rows = [_scored("a", 2.0), _scored("b", 1.0), _scored("c", 0.5)]
         assert rite_bank_service.lowest_ranked(rows, [], -1) == []
-
-    def test_a_terminal_row_is_never_returned_even_with_the_worst_score(self) -> None:
-        rejected = _scored("a", 0.0, JobStatus.REJECTED)
-        failed = _scored("b", 0.0, JobStatus.FAILED)
-        kept = _scored("c", 9.0)
-        assert rite_bank_service.lowest_ranked([rejected, failed, kept], [], 3) == [kept.id]
 
     def test_a_row_with_no_stored_score_ranks_as_zero(self) -> None:
         unscored = _job(motif_id="a")

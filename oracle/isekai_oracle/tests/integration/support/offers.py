@@ -114,10 +114,9 @@ async def _seed_rite(
     actor: str,
     *,
     status: JobStatus = JobStatus.OFFERED,
-    offer_id: str | None = None,
     teacher: str = BRAVEST_EVENT_ID,
 ) -> InventionJob:
-    """A banked bravest's rite (RFC 0017 A5): a taught, parentless row under a bank marker, or under ``offer_id``.
+    """A banked bravest's rite (RFC 0017 A5): a taught, parentless row under a fresh bank marker.
 
     The open body is read (and lazily created) first, so its ``started_at`` precedes the row and the rite
     is the body's. Its motif is the shipped bravest's, ``dodge_then_strike``. ``status=RUNNING`` seeds a
@@ -126,7 +125,7 @@ async def _seed_rite(
     its enqueue, so a pick can grant it.
     """
     await body_service.current_body(session, actor)
-    marker = offer_id or rite_bank_service.bank_offer_id()
+    marker = rite_bank_service.bank_offer_id()
     motif_id = DODGE_THEN_STRIKE
     row = await _seed_candidate(session, actor, marker, motif_id, status)
     row.teacher_persona_id = teacher
@@ -169,7 +168,7 @@ async def _seed_scored_candidate(
 async def _land_job(session: AsyncSession, job_id: UUID, *, teacher: str = BRAVEST_EVENT_ID) -> None:
     """Flip one ``running`` rite to ``offered`` by id, as its finishing job would.
 
-    By id, not by offer and motif like ``_land_after``: a released rite no longer shares its offer's id.
+    By id, not by offer and motif like ``_land_after``: a rite is under its bank marker, not an offer.
     A compare-and-swap on ``running``, committed at once.
     """
     await session.execute(

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
 from isekai_oracle.models.crossing_bank import CrossingBank
+from isekai_oracle.tests.helpers.invention import DODGE_BURST, SNEAK_OBSERVE
 
 
 async def bank_rows(session: AsyncSession, actor: str) -> list[CrossingBank]:
@@ -41,7 +42,9 @@ async def seed_bank_row(
     return row
 
 
-async def seed_bank_two(session: AsyncSession, actor: str) -> None:
+async def seed_bank_two(
+    session: AsyncSession, actor: str, first: str = SNEAK_OBSERVE, second: str = DODGE_BURST
+) -> None:
     """Two banked motifs of distinct primary verbs that no seeded skill holds: two new-skill options."""
-    await seed_bank_row(session, actor, "sneak_observe", score=9.0)
-    await seed_bank_row(session, actor, "dodge_burst", score=8.0)
+    await seed_bank_row(session, actor, first, score=9.0)
+    await seed_bank_row(session, actor, second, score=8.0)

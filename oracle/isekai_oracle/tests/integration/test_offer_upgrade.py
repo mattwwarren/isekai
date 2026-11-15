@@ -22,7 +22,14 @@ from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.services import link_service, offer_service, offer_upgrade_service
-from isekai_oracle.tests.helpers.invention import StubClient, _serve, valid_response
+from isekai_oracle.tests.helpers.invention import (
+    DODGE_THEN_STRIKE,
+    PARRY_THEN_STRIKE,
+    SNEAK_OBSERVE,
+    StubClient,
+    _serve,
+    valid_response,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_list, logged_named, logged_text
 from isekai_oracle.tests.integration.support.captures import pin_world_flavor
 from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row, seed_bank_two
@@ -45,9 +52,6 @@ from isekai_oracle.tests.integration.support.skills import (
 
 pytestmark = pytest.mark.asyncio
 
-DODGE_THEN_STRIKE = "dodge_then_strike"
-PARRY_THEN_STRIKE = "parry_then_strike"
-SNEAK_OBSERVE = "sneak_observe"
 TRAINED = 30.0
 """Above ``EVOLVE_USAGE_GATE`` (25.0): the skill may be offered for evolution."""
 
