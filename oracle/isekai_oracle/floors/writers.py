@@ -2,7 +2,7 @@
 
 A stored document is immutable except where a writer here says otherwise, and
 each moves only what it names: ``apply_backfill`` moves ``personas`` and
-``spawns`` after a death, ``apply_persona_text`` (RFC 0010 S3) rewrites one
+``spawns`` after a death (never a wanderer's, RFC 0019 A3), ``apply_persona_text`` (RFC 0010 S3) rewrites one
 persona's ``text`` and sets its ``source`` to ``model``, and
 ``apply_floor_name`` (RFC 0010 A3) sets the document's ``name`` once. Each
 takes its row lock through ``floors.store.read_record_for_update``. The jobs
@@ -91,6 +91,11 @@ async def apply_backfill(
     The row is the dead persona's own rotation, read off its id: a persona id
     always carries the rotation of the document it stands on, so this is the
     row the backfill job read, even after the wheel has turned past it.
+
+    A wanderer is never retired (RFC 0019 A3, D-WANDER as proposed): a persona
+    carrying a ``kind`` raises ``ValueError`` before anything is written.
+    ``kind`` is immutable under D-FLOOR, so the backfill job's own gate makes
+    this unreachable in practice; it locks the invariant at the write point.
     """
     record = await read_record_for_update(session, world, floor, personas_module.persona_rotation(dead_persona_id))
     if record is None:
@@ -100,6 +105,11 @@ async def apply_backfill(
     document: dict[str, Any] = dict(record.document)
     document, _, _ = fill_missing_fields(document, record.seed, floor)
     personas: list[dict[str, Any]] = [dict(entry) for entry in document["personas"]]
+    for entry in personas:
+        if entry["id"] == dead_persona_id and personas_module.is_wanderer(Persona.model_validate(entry)):
+            msg = f"persona {dead_persona_id} on floor {floor} is a wanderer and is not backfilled"
+            raise ValueError(msg)
+
     if any(entry["id"] == replacement.id for entry in personas):
         return Floor.model_validate(document)
 

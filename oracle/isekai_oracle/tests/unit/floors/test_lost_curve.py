@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from isekai_oracle.floors import curves, rumors
+from isekai_oracle.floors import curves
 
 
 @pytest.mark.parametrize(
@@ -32,6 +32,5 @@ def test_lost_fact_count_stays_inside_the_clamp() -> None:
     )
 
 
-def test_the_clamp_cannot_exceed_what_a_pool_can_hold() -> None:
-    assert curves.LOST_FACTS_MAX <= curves.RUMOR_COUNT_MAX - rumors.MIN_BASE_RUMORS
+def test_the_lost_tuning_is_pinned() -> None:
     assert (curves.LOST_FACTS_MIN, curves.LOST_FACTS_MAX, curves.LOST_FLOORS_PER_FACT) == (1, 4, 5)

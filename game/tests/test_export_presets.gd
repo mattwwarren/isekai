@@ -7,6 +7,7 @@ const RUNTIME_CONTRACT_FILES := [
 	"motifs/shipped.json",
 	"origins/shipped.json",
 	"personas/shipped.json",
+	"marks/shipped.json",
 	"fixtures/backlash/valid/01_panel_shuffle.json",
 	"fixtures/backlash/valid/02_verb_substitute.json",
 	"fixtures/backlash/valid/03_aim_drift.json",

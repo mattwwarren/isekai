@@ -29,6 +29,7 @@ from isekai_oracle.contract import validate
 from isekai_oracle.core.config import settings
 from isekai_oracle.domain.skill_xp import skill_xp_required
 from isekai_oracle.floors.service import seed_for_world
+from isekai_oracle.models.invention_job import JobStatus
 from isekai_oracle.models.run import Run
 from isekai_oracle.services import run_service, skill_xp_service
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_named, logged_text
@@ -42,6 +43,7 @@ from isekai_oracle.tests.integration.support.link_frames import (
     withheld,
 )
 from isekai_oracle.tests.integration.support.link_socket import LinkSocket
+from isekai_oracle.tests.integration.support.offers import _seed_candidate
 from isekai_oracle.tests.integration.support.runs import seed_run
 
 RUN = "run:skill-xp-refresh"
@@ -191,6 +193,30 @@ class TestADeclaredGame:
         assert unreadable
         assert logged_text(unreadable[0], "run") == RUN
         assert unreadable[0].levelno == logging.WARNING
+
+
+class TestAResolvedOffer:
+    async def test_a_declined_offer_choice_is_answered_with_the_consumed_and_advanced_skill_xp(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, actor: str
+    ) -> None:
+        """RFC 0017 A4, #1140: the resolution spends ``required`` as it opened, and the reply carries the result."""
+        opened = {"offer_id": "offer:wire:xp", "required": _required(3)}
+        state = {**_state(7), "offer": opened}
+        await seed_run(session, RUN, [actor], deepest_floor=3, skill_xp={actor: state})
+        await _seed_candidate(session, actor, "offer:wire:xp", "dodge_then_strike", JobStatus.OFFERED)
+        decline = {"type": "offer_choice", "seq": 3, "payload": {"offer_id": "offer:wire:xp", "declined": True}}
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await _hello(socket, [actor], DECLARED)
+            frames = await reply_to(socket, decline, 4)
+
+        refreshes = _with_skill_xp(frames)
+        assert refreshes, "the choice's reply must carry the new skill XP"
+        assert refreshes[-1]["actor"] == actor
+        assert refreshes[-1][SKILL_XP] == {"earned": 7 - _required(3), "required": _required(3, ordinal=2)}
+        refresh = next(frame for frame in frames if frame["type"] == "refresh" and SKILL_XP in frame["payload"])
+        assert validate.round_trip("link_message", refresh) == refresh
 
 
 class TestTheGate:

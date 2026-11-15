@@ -49,6 +49,7 @@ from isekai_oracle.invention import service
 from isekai_oracle.invention.client import ModelClient
 from isekai_oracle.invention.offer_progress import QUEUED, THINKING, VALIDATING, GenerationProgress
 from isekai_oracle.models.backfill_job import BackfillJob
+from isekai_oracle.models.floor import FloorRecord
 from isekai_oracle.models.ingested_event import IngestedEvent
 from isekai_oracle.models.invention_job import InventionJob
 from isekai_oracle.models.run import Run, RunReason, RunTransition
@@ -675,6 +676,42 @@ class TestDeathFrame:
             select(func.count()).select_from(BackfillJob).where(col(BackfillJob.dead_persona_id) == dead.id)
         )
         assert int(result.scalar_one()) == 1
+
+    async def test_a_wanderers_death_frame_leaves_no_backfill_job(
+        self, open_link: Callable[..., LinkSocket], session: AsyncSession, death_spies: dict[str, list[str]]
+    ) -> None:
+        """RFC 0019 A3: the real ``schedule_backfill`` runs, and a persona carrying a ``kind`` is not replaced."""
+        world = settings.world_id
+        floor = await generate_floor(session, world, 2, seed_for_world(world))
+        dead = floor.personas[0]
+        result = await session.execute(
+            select(FloorRecord).where(
+                col(FloorRecord.world) == world, col(FloorRecord.rotation) == 0, col(FloorRecord.floor) == 2
+            )
+        )
+        record = result.scalars().one()
+        record.document = {
+            **record.document,
+            "personas": [
+                {**persona, "kind": "adventurer"} if persona["id"] == dead.id else persona
+                for persona in record.document["personas"]
+            ],
+        }
+        session.add(record)
+        await session.commit()
+
+        async with open_link() as socket:
+            assert await socket.accepted()
+            await socket.send(self._death_frame(1, f"npc:{dead.id}"))
+            assert (await socket.receive_json())["type"] == "ack"
+        await backfill_service.drain_jobs()
+
+        session.expire_all()
+        result = await session.execute(
+            select(func.count()).select_from(BackfillJob).where(col(BackfillJob.dead_persona_id) == dead.id)
+        )
+        assert death_spies["schedule_backfill"] == [f"npc:{dead.id}"]
+        assert int(result.scalar_one()) == 0
 
     async def test_a_death_frame_missing_its_killer_closes_the_socket(
         self, open_link: Callable[..., LinkSocket]

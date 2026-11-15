@@ -1,0 +1,52 @@
+{
+  "_reason": "the document has no fallback mark, and the fallback is required",
+  "verbs": {
+    "dodge": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "strike": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "block": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "parry": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "sprint": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "jump": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "crouch": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "sneak": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "observe": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "persuade": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "intimidate": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "deceive": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "soothe": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ]
+  },
+  "modifiers": {
+    "count": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ],
+    "condition": [
+      {"kind": "dot", "center": [0.5, 0.5], "radius": 0.1}
+    ]
+  }
+}

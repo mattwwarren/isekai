@@ -176,6 +176,8 @@ func validate(doc_type: String, doc: Variant) -> Array:
 			ContractBacklashChecks._validate_backlash(
 				clean, "backlash", errors, _backlash_ops, _verbs
 			)
+		"marks":
+			ContractMarksChecks._validate_marks(clean, "marks", errors, _verbs)
 		"rotation":
 			ContractRotationChecks._validate_rotation(
 				clean, "rotation", errors, _damage_types, _verbs

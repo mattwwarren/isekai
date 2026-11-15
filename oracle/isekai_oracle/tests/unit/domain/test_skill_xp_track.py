@@ -14,12 +14,25 @@ import pytest
 
 from isekai_oracle.domain import skill_xp_track
 from isekai_oracle.domain.skill_xp import MAX_INPUT, skill_xp_earned
-from isekai_oracle.domain.skill_xp_track import Accrual, SkillXpState, Skip, accrue, empty, load, load_for
+from isekai_oracle.domain.skill_xp_track import (
+    Accrual,
+    Consumed,
+    SkillXpState,
+    Skip,
+    accrue,
+    consume,
+    dump,
+    empty,
+    load,
+    load_for,
+    open_offer,
+)
 
 STREAK = "streak"
 FEINT = "feint"
 THIRD = "third"
 ACTOR = "player:1"
+OFFER = "offer-1"
 
 
 def _state(earned: int = 0, ordinal: int = 1, banked: dict[str, float] | None = None) -> SkillXpState:
@@ -179,8 +192,158 @@ def test_bad_input_earns_nothing_and_leaves_the_state(score: float, floor: int) 
     assert state == _state(earned=1, banked={FEINT: 1.0})
 
 
-def test_the_ordinal_is_only_read() -> None:
+def test_accrue_only_reads_the_ordinal() -> None:
     state = _state(ordinal=3)
     accrue(state, STREAK, 1.0, 1)
 
     assert state["ordinal"] == 3
+
+
+def test_accrue_leaves_an_open_offer_alone() -> None:
+    state = _state(ordinal=2)
+    open_offer(state, OFFER, 5)
+
+    accrue(state, STREAK, 1.0, 1)
+
+    assert state["offer"] == {"offer_id": OFFER, "required": 5}
+
+
+def _with_offer(earned: int = 0, ordinal: int = 1, offer_id: str = OFFER, required: int = 5) -> SkillXpState:
+    state = _state(earned=earned, ordinal=ordinal)
+    state["offer"] = {"offer_id": offer_id, "required": required}
+    return state
+
+
+def test_a_well_formed_open_offer_is_read() -> None:
+    raw: dict[str, object] = {
+        "earned": 7,
+        "ordinal": 2,
+        "banked": {STREAK: 1.0},
+        "offer": {"offer_id": OFFER, "required": 5},
+    }
+
+    assert load(raw) == {
+        "earned": 7,
+        "ordinal": 2,
+        "banked": {STREAK: 1.0},
+        "offer": {"offer_id": OFFER, "required": 5},
+    }
+
+
+def test_a_loaded_open_offer_is_a_copy() -> None:
+    offer: dict[str, object] = {"offer_id": OFFER, "required": 5}
+    loaded = load({"earned": 7, "ordinal": 2, "banked": {}, "offer": offer})
+
+    assert loaded is not None
+    loaded["offer"]["required"] = 9
+    assert offer["required"] == 5
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        None,
+        "offer-1",
+        [],
+        {},
+        {"offer_id": "", "required": 5},
+        {"offer_id": 7, "required": 5},
+        {"offer_id": OFFER, "required": True},
+        {"offer_id": OFFER, "required": 0},
+        {"offer_id": OFFER, "required": 5.0},
+        {"offer_id": OFFER},
+        {"required": 5},
+        {"offer_id": OFFER, "required": 5, "extra": 1},
+    ],
+)
+def test_a_malformed_open_offer_makes_the_state_unreadable(offer: object) -> None:
+    assert load({"earned": 0, "ordinal": 1, "banked": {}, "offer": offer}) is None
+
+
+def test_dump_round_trips_through_load() -> None:
+    state = _with_offer(earned=4, ordinal=3)
+    state["banked"][STREAK] = 1.5
+
+    assert load(dump(state)) == state
+
+
+def test_dump_leaves_the_offer_key_out_when_none_is_open() -> None:
+    assert dump(_state(earned=4, banked={STREAK: 1.5})) == {"earned": 4, "ordinal": 1, "banked": {STREAK: 1.5}}
+
+
+def test_dump_is_a_copy() -> None:
+    state = _with_offer()
+    dumped = dump(state)
+
+    state["banked"][STREAK] = 1.0
+    state["earned"] = 99
+    assert dumped["banked"] == {}
+    assert dumped["earned"] == 0
+
+
+def test_the_first_open_stamps_the_record_and_reports_a_change() -> None:
+    state = _state()
+
+    assert open_offer(state, OFFER, 5) is True
+    assert state["offer"] == {"offer_id": OFFER, "required": 5}
+
+
+def test_a_repeat_open_of_the_same_offer_does_not_restamp() -> None:
+    state = _with_offer(required=5)
+
+    assert open_offer(state, OFFER, 9) is False
+    assert state["offer"] == {"offer_id": OFFER, "required": 5}
+
+
+def test_a_different_offer_replaces_the_record() -> None:
+    state = _with_offer(offer_id="old", required=5)
+
+    assert open_offer(state, OFFER, 9) is True
+    assert state["offer"] == {"offer_id": OFFER, "required": 9}
+
+
+def test_a_matching_offer_consumes_required_advances_the_ordinal_and_clears_the_record() -> None:
+    state = _with_offer(earned=7, ordinal=1, required=5)
+
+    assert consume(state, OFFER) == Consumed(taken=5, required=5)
+    assert state == {"earned": 2, "ordinal": 2, "banked": {}}
+
+
+def test_consuming_more_than_earned_clamps_at_zero_and_still_advances() -> None:
+    state = _with_offer(earned=3, ordinal=1, required=5)
+
+    assert consume(state, OFFER) == Consumed(taken=3, required=5)
+    assert state["earned"] == 0
+    assert state["ordinal"] == 2
+    assert "offer" not in state
+
+
+def test_a_mismatched_offer_consumes_nothing_and_leaves_the_state() -> None:
+    state = _with_offer(earned=7, offer_id="other")
+    before = dump(state)
+
+    assert consume(state, OFFER) is None
+    assert dump(state) == before
+
+
+def test_no_open_offer_consumes_nothing() -> None:
+    state = _state(earned=7)
+
+    assert consume(state, OFFER) is None
+    assert state == _state(earned=7)
+
+
+def test_a_second_consume_of_the_same_offer_does_nothing() -> None:
+    state = _with_offer(earned=9, required=5)
+    consume(state, OFFER)
+    after = dump(state)
+
+    assert consume(state, OFFER) is None
+    assert dump(state) == after
+
+
+def test_the_ordinal_saturates_at_the_input_ceiling() -> None:
+    state = _with_offer(ordinal=MAX_INPUT)
+
+    assert consume(state, OFFER) is not None
+    assert state["ordinal"] == MAX_INPUT

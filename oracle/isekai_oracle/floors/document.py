@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TypedDict, overload
 
 from isekai_oracle.contract.common import FloorEventKind
-from isekai_oracle.contract.floor import Ambient, Boss, Floor, PoolOnDefeat
+from isekai_oracle.contract.floor import Ambient, Boss, Floor, PoolOnDefeat, Rumor
 from isekai_oracle.domain.run_record import PreviousRun
 from isekai_oracle.floors import curves, events, layout, personas, roster, rumors
 from isekai_oracle.floors.persona_source import PersonaSource
@@ -156,9 +156,13 @@ def build_remembered_floor_document(
 
     The rumor pool is built before the personas because a persona holds rumor
     ids drawn from its own floor's pool -- there is nothing else for it to hold.
-    The record's rumors join the pool before the personas too, so a persona
-    may hold one; the bravest's rewrite of the first floor rumor comes after,
-    and touches no record rumor.
+    Rumors follow their carriers (RFC 0019 A3, D-RUMORCARRY as proposed): a
+    floor with no adventurer or kin (``personas.adventurer_count``) generates
+    none, and otherwise the pool is ``curves.rumor_count``'s, unchanged. The
+    record's rumors are minted only when ``context.lost`` stands on the floor,
+    ``lost.facts`` of them at most, after the base pool, and only she holds
+    them; the bravest's rewrite of the first floor rumor comes after, and
+    touches no record rumor. A floor with no carrier has no rumors at all.
     """
     floor, seed, rotation = context.floor, context.seed, context.rotation
     graph = layout.generate_layout(floor, seed)
@@ -176,17 +180,15 @@ def build_remembered_floor_document(
     if boss is None and below_floor is not None:
         name, _ = roster.boss_identity(seed, below_floor)
         boss_below = rumors.BossBelow(floor=below_floor, name=name)
-    pool = rumors.generate_rumor_pool(
-        floor, seed, boss.archetype if boss is not None else None, graph.rooms, boss_below=boss_below
-    )
-    pool = rumors.mint_record_rumors(pool, floor, seed, previous)
-    people, persona_spawns = personas.generate_personas(
-        context,
-        graph.rooms,
-        persona_source,
-        pool,
-        personas.PersonaDraw(admitted=personas.admits(previous), lineages=moves.lineages),
-    )
+    draw = personas.PersonaDraw(admitted=personas.admits(previous), lineages=moves.lineages)
+    pool: list[Rumor] = []
+    if personas.adventurer_count(context, draw) > 0:
+        pool = rumors.generate_rumor_pool(
+            floor, seed, boss.archetype if boss is not None else None, graph.rooms, boss_below=boss_below
+        )
+    if context.lost is not None:
+        pool = rumors.mint_record_rumors(pool, floor, seed, previous, context.lost.facts)
+    people, persona_spawns = personas.generate_personas(context, graph.rooms, persona_source, pool, draw)
     floor_events = events.name_the_bravest(seed, floor, floor_events, people)
     bravest_names = [event.name for event in floor_events if event.name is not None]
     if bravest_names:

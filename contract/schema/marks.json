@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://isekai.invalid/contract/marks.json",
+  "title": "Verb marks",
+  "description": "The mark drawn for each of the thirteen verbs, the two modifier marks and a fallback (RFC 0018 S1, proposal D-MARKS, not yet in ARCHITECTURE.md). A mark is a list of strokes in a unit box, x right and y down, painted in order. Every client draws a mark from this data; a mark is never an image.",
+  "type": "object",
+  "properties": {
+    "verbs": {
+      "description": "One mark for each fixed verb (D-VERBS); the keys are common.json#/$defs/verb, listed out because JSON Schema cannot key an object by an enum.",
+      "type": "object",
+      "properties": {
+        "dodge": { "$ref": "#/$defs/mark" },
+        "strike": { "$ref": "#/$defs/mark" },
+        "block": { "$ref": "#/$defs/mark" },
+        "parry": { "$ref": "#/$defs/mark" },
+        "sprint": { "$ref": "#/$defs/mark" },
+        "jump": { "$ref": "#/$defs/mark" },
+        "crouch": { "$ref": "#/$defs/mark" },
+        "sneak": { "$ref": "#/$defs/mark" },
+        "observe": { "$ref": "#/$defs/mark" },
+        "persuade": { "$ref": "#/$defs/mark" },
+        "intimidate": { "$ref": "#/$defs/mark" },
+        "deceive": { "$ref": "#/$defs/mark" },
+        "soothe": { "$ref": "#/$defs/mark" }
+      },
+      "required": [
+        "dodge",
+        "strike",
+        "block",
+        "parry",
+        "sprint",
+        "jump",
+        "crouch",
+        "sneak",
+        "observe",
+        "persuade",
+        "intimidate",
+        "deceive",
+        "soothe"
+      ],
+      "additionalProperties": false
+    },
+    "modifiers": {
+      "description": "The two marks that qualify a verb mark: how many times, and under what condition.",
+      "type": "object",
+      "properties": {
+        "count": { "$ref": "#/$defs/mark" },
+        "condition": { "$ref": "#/$defs/mark" }
+      },
+      "required": ["count", "condition"],
+      "additionalProperties": false
+    },
+    "fallback": {
+      "description": "Drawn for a verb a client cannot place. It is not a fourteenth verb mark.",
+      "$ref": "#/$defs/mark"
+    }
+  },
+  "required": ["verbs", "modifiers", "fallback"],
+  "additionalProperties": false,
+  "$defs": {
+    "mark": {
+      "description": "Strokes in paint order; at least one.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/stroke" },
+      "minItems": 1
+    },
+    "stroke": {
+      "description": "A closed set of three kinds. Width and ink belong to the renderer, so a stroke carries neither.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "line" },
+            "points": {
+              "description": "A polyline.",
+              "type": "array",
+              "items": { "$ref": "#/$defs/point" },
+              "minItems": 2
+            }
+          },
+          "required": ["kind", "points"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "arc" },
+            "center": { "$ref": "#/$defs/point" },
+            "radius": { "$ref": "#/$defs/radius" },
+            "from": { "$ref": "#/$defs/angle" },
+            "to": { "$ref": "#/$defs/angle" }
+          },
+          "required": ["kind", "center", "radius", "from", "to"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": { "const": "dot" },
+            "center": { "$ref": "#/$defs/point" },
+            "radius": { "$ref": "#/$defs/radius" }
+          },
+          "required": ["kind", "center", "radius"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "point": {
+      "description": "[x, y] in the unit box.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/coord" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "coord": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "radius": {
+      "description": "In unit-box lengths. That a circle's whole extent (centre plus or minus radius) stays in the box is a cross-field rule JSON Schema cannot state; a test over the shipped document holds it (contract/README.md, Verb marks).",
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 0.5
+    },
+    "angle": {
+      "description": "Degrees from +x with y pointing down, as Godot's draw_arc reads them. An arc sweeps linearly from `from` to `to`, so from 90 to -90 draws the right-hand half.",
+      "type": "number",
+      "minimum": -360,
+      "maximum": 360
+    }
+  }
+}

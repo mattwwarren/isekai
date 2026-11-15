@@ -285,11 +285,10 @@ var _downed_ceiling_spent := 0.0
 var _pending_death_was_let_go := false
 var _will_bar_fill: StyleBoxFlat = null
 var _mana_bar_fill: StyleBoxFlat = null
-## The theme's own mana fill, captured once so the flash has something to
-## revert to. Read off the theme rather than declared as a constant here: this
-## bar never had a colour of its own specified for it, and inventing one now
-## would change how it draws outside the flash.
-var _mana_bar_base_fill_color := Color.WHITE
+## The mana pool's own hue (`UITokens.POOL_MANA`, RFC 0018 S2), set once so the
+## flash has something to revert to. It used to be read off the theme's
+## `ProgressBar` fill, which the project theme would have silently recoloured.
+var _mana_bar_base_fill_color := UITokens.POOL_MANA
 ## Where each half of the HP display was when the current hit landed, what it is
 ## heading for, and when it started. Two `from`s rather than one because the
 ## fill and the ghost run the same interpolation over different spans, and a
@@ -829,18 +828,12 @@ func _style_bars() -> void:
 	_will_bar_fill = _flat_box(WILL_BAR_FILL_COLOR)
 	_will_bar.add_theme_stylebox_override("fill", _will_bar_fill)
 	_will_bar.add_theme_stylebox_override("background", _outlined_box(WILL_BAR_TRACK_COLOR))
-	# Mana keeps the theme's own track: this bar owes the same outline as its
-	# neighbours, not a colour nothing ever specified for it.
-	var mana_track := _mana_bar.get_theme_stylebox("background") as StyleBoxFlat
-	if mana_track == null:
-		mana_track = StyleBoxFlat.new()
-	_mana_bar.add_theme_stylebox_override("background", _outlined(mana_track.duplicate()))
-	# Its fill keeps the theme's colour too, but now through an override this
-	# class owns, so the per-frame recompute has somewhere to write. Captured
-	# first: the flash has to have a base to revert to, and reading it back off
-	# the override afterwards would read whatever the flash last left there.
-	var mana_fill := _mana_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	_mana_bar_base_fill_color = Color.WHITE if mana_fill == null else mana_fill.bg_color
+	# Mana draws its pool tokens, with the same outline as its neighbours. The
+	# fill goes through an override this class owns, so the per-frame recompute
+	# has somewhere to write; the base is the token, never read back off the
+	# override, which holds whatever the flash last left there.
+	_mana_bar.add_theme_stylebox_override("background", _outlined_box(UITokens.POOL_MANA_TRACK))
+	_mana_bar_base_fill_color = UITokens.POOL_MANA
 	_mana_bar_fill = _flat_box(_mana_bar_base_fill_color)
 	_mana_bar.add_theme_stylebox_override("fill", _mana_bar_fill)
 
@@ -862,7 +855,7 @@ func _will_bar_fill_color() -> Color:
 ## The same flash-outranks-base precedence `_will_bar_fill_color()` uses, on the
 ## bar that refuses a verb rather than the bar a verb empties. There is no
 ## reading underneath it to preserve the way disposition tints the will bar —
-## the pool's own colour is whatever the theme says — so the base is a captured
+## the pool's own colour is the `UITokens.POOL_MANA` token — so the base is a
 ## constant rather than a second computed reading.
 func _mana_bar_fill_color() -> Color:
 	if hit_feedback_component.is_mana_bar_flashing():
