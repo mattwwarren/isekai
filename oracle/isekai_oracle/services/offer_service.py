@@ -770,8 +770,8 @@ async def _resolve_evolve_pick(
             "parent_skill_id": row.id,
         },
     )
-    await session.commit()
     link_service.discard_issued_rite(offer_id)
+    await session.commit()
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
@@ -873,8 +873,8 @@ async def _resolve_fuse_pick(
             "younger_id": younger.id,
         },
     )
-    await session.commit()
     link_service.discard_issued_rite(offer_id)
+    await session.commit()
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
