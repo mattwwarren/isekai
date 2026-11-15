@@ -21,21 +21,14 @@ const LEGACY_LITERAL_LINES := {
 	"res://ui/account_screen.gd": 3,
 	"res://ui/battle_action_menu.gd": 2,
 	"res://ui/bottom_screen.gd": 4,
-	"res://ui/break_status.gd": 1,
-	"res://ui/build_screen.gd": 2,
 	"res://ui/conversation_screen.gd": 5,
-	"res://ui/death_overlay.gd": 1,
-	"res://ui/downed_panel.gd": 2,
 	"res://ui/game_over_screen.gd": 4,
 	"res://ui/intro_sequence.gd": 3,
 	"res://ui/level_up_screen.gd": 3,
 	"res://ui/origin_screen.gd": 4,
 	"res://ui/run_event_screen.gd": 2,
-	"res://ui/teach_prompt.gd": 1,
-	"res://ui/touch_controls.gd": 10,
-	"res://ui/turn_strip.gd": 3,
 }
-const LEGACY_TOTAL := 50
+const LEGACY_TOTAL := 30
 
 var _color_literal := RegEx.create_from_string(COLOR_LITERAL_PATTERN)
 

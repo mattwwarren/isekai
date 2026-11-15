@@ -352,3 +352,76 @@ func test_pool_panel_tokens_fit_a_corner_hud() -> void:
 	assert_float(UITokens.PANEL_POOLS.x).is_less_equal(224.0)
 	assert_float(UITokens.POOL_BAR_HEIGHT).is_greater(0.0)
 	assert_float(UITokens.POOL_BAR_HEIGHT).is_greater_equal(8.0)
+
+
+# RFC 0018 A2 (#1079): the bespoke surfaces draw from the tokens below.
+
+
+func test_caution_keeps_the_break_orange_and_clears_the_text_floor() -> void:
+	# The orange the break line and the infusion hint have always drawn. It is
+	# not `ALARM`, which reads under the text floor on the grounds a button uses.
+	assert_bool(UITokens.CAUTION.is_equal_approx(Color(0.95, 0.62, 0.32, 1.0))).is_true()
+	assert_float(contrast(UITokens.CAUTION, UITokens.GROUND_RAISED)).is_greater_equal(
+		WCAG_TEXT_CONTRAST
+	)
+	assert_float(contrast(UITokens.CAUTION, UITokens.GROUND_HOVER)).is_greater_equal(
+		WCAG_TEXT_CONTRAST
+	)
+	assert_bool(BreakStatus.STATUS_COLOR.is_equal_approx(UITokens.CAUTION)).is_true()
+	assert_bool(BattleInfusionButtons.HINT_COLOR.is_equal_approx(UITokens.CAUTION)).is_true()
+
+
+func test_the_downed_ground_is_its_own_and_carries_ink_and_alarm() -> void:
+	assert_bool(UITokens.GROUND_DOWNED.is_equal_approx(UITokens.GROUND_PANEL)).is_false()
+	assert_float(contrast(UITokens.INK, UITokens.GROUND_DOWNED)).is_greater_equal(
+		WCAG_TEXT_CONTRAST
+	)
+	assert_float(contrast(UITokens.ALARM, UITokens.GROUND_DOWNED)).is_greater_equal(
+		WCAG_TEXT_CONTRAST
+	)
+
+
+func test_the_four_sign_accents_are_distinct_and_read_on_the_plate() -> void:
+	var signs := [
+		UITokens.SIGN_STAIRS_DOWN,
+		UITokens.SIGN_STAIRS_UP,
+		UITokens.SIGN_CLEARED,
+		UITokens.SIGN_CHECKPOINT,
+	]
+	for index: int in signs.size():
+		assert_float(contrast(signs[index], UITokens.GROUND_DEEP)).is_greater_equal(
+			WCAG_TEXT_CONTRAST
+		)
+		for other: int in range(index + 1, signs.size()):
+			assert_bool(signs[index].is_equal_approx(signs[other])).is_false()
+
+
+func test_the_touch_overlay_and_the_overlay_ground_are_translucent() -> void:
+	for color: Color in [
+		UITokens.GROUND_OVERLAY,
+		UITokens.TOUCH_PAD,
+		UITokens.TOUCH_STICK_BASE,
+		UITokens.TOUCH_RING,
+		UITokens.TOUCH_BUTTON,
+		UITokens.TOUCH_BUTTON_ACTIVE,
+		UITokens.TOUCH_TEXT,
+		UITokens.TOUCH_TEXT_SHADOW,
+	]:
+		assert_float(color.a).is_less(1.0)
+
+
+func test_the_menu_panel_variation_is_a_panel_container_on_the_panel_ground() -> void:
+	var theme := _theme()
+	assert_str(theme.get_type_variation_base("MenuPanel")).is_equal("PanelContainer")
+	_assert_ground(theme, "MenuPanel", "panel", UITokens.GROUND_PANEL)
+	var style := theme.get_stylebox("panel", "MenuPanel") as StyleBoxFlat
+	assert_object(style).is_not_null()
+	if style != null:
+		assert_bool(style.border_color.is_equal_approx(UITokens.BORDER)).is_true()
+		for margin: float in [
+			style.content_margin_left,
+			style.content_margin_top,
+			style.content_margin_right,
+			style.content_margin_bottom,
+		]:
+			assert_float(margin).is_equal(float(UITokens.SPACE_3))
