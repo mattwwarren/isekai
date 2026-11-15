@@ -226,6 +226,23 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     await ask_offer(session, OfferAsk(actor=actor, level=level, offer_id=offer_id, prefetch=prefetch))
 
 
+async def _check_issued_rite_reask(session: AsyncSession, ask: OfferAsk) -> tuple[bool, bool]:
+    """Return ``(stop, stale)`` for an anchor-less re-ask with an issued rite."""
+    issued_rite = link_service.issued_rite(ask.offer_id)
+    if issued_rite is None:
+        return False, False
+    pending_actor = link_service.pending_offer_actor(ask.offer_id)
+    if pending_actor is not None and pending_actor != ask.actor:
+        return True, False
+    if issued_rite.actor != ask.actor:
+        return False, False
+    rite = await session.get(InventionJob, issued_rite.job_id, populate_existing=True)
+    if rite is not None and rite.consumed_at is None and await rite_bank_service.in_open_body(session, rite):
+        return True, False
+    link_service.discard_issued_rite(ask.offer_id, expected=issued_rite)
+    return False, True
+
+
 async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     """Invent up to ``TOP_K_MOTIFS`` candidates for ``ask.offer_id``, then collect them in the background.
 
@@ -264,14 +281,9 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     job_ids: list[UUID] = [job.id for job in live]
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
-        stale_issued_rite = False
-        issued_rite = link_service.issued_rite(ask.offer_id)
-        if issued_rite is not None:
-            rite = await session.get(InventionJob, issued_rite.job_id, populate_existing=True)
-            if rite is not None and rite.consumed_at is None and await rite_bank_service.in_open_body(session, rite):
-                return
-            link_service.discard_issued_rite(ask.offer_id, expected=issued_rite)
-            stale_issued_rite = True
+        stop, stale_issued_rite = await _check_issued_rite_reask(session, ask)
+        if stop:
+            return
         if ask.offer_id in _COLLECTING:
             return
         if not stale_issued_rite and await _rite_offer_resolved(session, ask.actor, ask.offer_id):

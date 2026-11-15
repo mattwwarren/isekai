@@ -738,6 +738,12 @@ def issued_rite(offer_id: str) -> IssuedRite | None:
     return _STATE.issued_rites.get(offer_id)
 
 
+def pending_offer_actor(offer_id: str) -> str | None:
+    """The actor whose ready frame still owns ``offer_id``, or ``None``."""
+    ready = _STATE.pending_offers.get(offer_id)
+    return None if ready is None else ready.actor
+
+
 def discard_issued_rite(offer_id: str, expected: IssuedRite | None = None) -> None:
     """Forget the rite ``offer_id`` showed, if it is still ``expected``.
 

@@ -822,6 +822,58 @@ class TestConsumption:
         row = await _reload(session, rite.id)
         assert row.consumed_by_offer == ("offer:race:a" if results[0] else "offer:race:b")
 
+    async def test_a_stale_rite_cannot_replace_another_actors_pending_frame(
+        self,
+        session: AsyncSession,
+        actor: str,
+        actor_factory: Callable[[], str],
+        model: StubClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        other = actor_factory()
+        rite = _snap(await _seed_rite(session, actor))
+        offer_id = "offer:pending:owner"
+
+        await _ask(session, actor, offer_id, upgrades=True)
+        await offer_service.drain_offers()
+        issued = link_service.issued_rite(offer_id)
+        assert issued is not None
+        assert issued.actor == actor
+        assert link_service.pending_offer_actor(offer_id) == actor
+
+        assert await rite_bank_service.consume(session, rite.id, "offer:other:pick", rite_bank_service.Consumed.PICKED)
+        await session.commit()
+
+        async def enqueue(*_args: object, **_kwargs: object) -> tuple[list[UUID], dict[str, object]]:
+            raise AssertionError
+
+        monkeypatch.setattr(offer_service, "_enqueue_offer_jobs", enqueue)
+        await _ask(session, other, offer_id, upgrades=True)
+
+        assert link_service.pending_offer_actor(offer_id) == actor
+        assert link_service.issued_rite(offer_id) == issued
+        assert model.calls == 0
+
+    async def test_another_actor_can_reuse_an_issued_rite_offer_id(
+        self, session: AsyncSession, actor_factory: Callable[[], str]
+    ) -> None:
+        first, second = actor_factory(), actor_factory()
+        offer_id = "offer:issued:reuse"
+        first_rite = _snap(await _seed_rite(session, first))
+        second_rite = _snap(await _seed_rite(session, second))
+
+        ready = await _request(session, first, offer_id, reads_upgrades=True)
+        assert _ids(ready) == [first_rite.skill_id]
+        issued = link_service.issued_rite(offer_id)
+        assert issued is not None
+        assert issued.actor == first
+
+        ready = await _request(session, second, offer_id, reads_upgrades=True)
+        assert _ids(ready) == [second_rite.skill_id]
+        issued = link_service.issued_rite(offer_id)
+        assert issued is not None
+        assert issued.actor == second
+
     async def test_another_actors_consume_under_the_same_offer_id_does_not_close_this_actors_offer(
         self,
         session: AsyncSession,
