@@ -7,10 +7,16 @@ body has banked for the motif in this run. An equal or lower score earns
 nothing, so a repeat cannot farm XP, and the difficulty tier is ignored. Every
 number is a starting value, tuning.
 
-The state is ``{earned, ordinal, banked}``: ``earned`` the whole XP accrued,
-saturating at ``MAX_INPUT``; ``ordinal`` the body's next offer number, which A2
-only reads (default 1) and A4 advances; ``banked`` the best score per motif,
-never lowered. It lives in the run row's ``skill_xp`` column keyed by actor
+The state is ``{earned, ordinal, banked}`` and, while an offer is open, ``offer``:
+``earned`` the whole XP accrued, saturating at ``MAX_INPUT``; ``ordinal`` the
+body's next offer number (default 1), which accrual only reads and a resolved
+offer advances by one; ``banked`` the best score per motif, never lowered;
+``offer`` the open offer's ``{offer_id, required}``, stamped when the offer's
+rows are first made (``open_offer``) so the cost in force then is the one a
+resolution consumes however the deepest floor has moved since, and cleared by
+the resolution (``consume``), which is also what keeps a replay from consuming
+twice. A resolved offer, picked or declined, subtracts that ``required`` from
+``earned`` (clamped at 0) and advances the ordinal. It lives in the run row's ``skill_xp`` column keyed by actor
 (``models/run.py``), never in the run's ``record``, whose size cap and game
 mirror it must not touch, so it resets with the run.
 
@@ -32,7 +38,7 @@ from __future__ import annotations
 
 import enum
 import math
-from typing import Final, NamedTuple, TypedDict
+from typing import Final, NamedTuple, NotRequired, TypedDict
 
 from isekai_oracle.domain.skill_xp import MAX_INPUT, skill_xp_earned
 
@@ -40,17 +46,30 @@ MAX_BANKED_MOTIFS: Final[int] = 256
 """The most motifs one body's state remembers in one run. Starting value, tuning."""
 
 FIRST_ORDINAL: Final[int] = 1
-"""The ordinal a body's first offer carries; A2 never advances it (A4 does)."""
+"""The ordinal a body's first offer carries; a resolved offer advances it."""
 
 _KEYS: Final[frozenset[str]] = frozenset({"earned", "ordinal", "banked"})
+"""The keys a stored state must carry; ``offer`` is the one optional key beside them."""
+_OFFER_KEYS: Final[frozenset[str]] = frozenset({"offer_id", "required"})
+
+
+class OpenOffer(TypedDict):
+    """The offer a body has open: its id, and the XP it costs, fixed when it opened."""
+
+    offer_id: str
+    required: int
 
 
 class SkillXpState(TypedDict):
-    """One body's skill XP in its open run: what it earned, its next offer's number, its best score per motif."""
+    """One body's skill XP in its open run: what it earned, its next offer's number, its best score per motif.
+
+    ``offer`` is present only while an offer is open.
+    """
 
     earned: int
     ordinal: int
     banked: dict[str, float]
+    offer: NotRequired[OpenOffer]
 
 
 class Skip(enum.StrEnum):
@@ -67,6 +86,13 @@ class Accrual(NamedTuple):
     skip: Skip | None
 
 
+class Consumed(NamedTuple):
+    """What a resolved offer took: the XP subtracted (``earned`` may have been short), and its ``required``."""
+
+    taken: int
+    required: int
+
+
 def empty() -> SkillXpState:
     """The state of a body that has banked nothing in this run."""
     return {"earned": 0, "ordinal": FIRST_ORDINAL, "banked": {}}
@@ -76,19 +102,55 @@ def load(raw: object) -> SkillXpState | None:
     """``raw`` as a state, a fresh copy; ``None`` or ``{}`` is the empty state, anything unreadable is ``None``."""
     if raw is None or raw == {}:
         return empty()
-    if not isinstance(raw, dict) or set(raw) != _KEYS:
+    if not isinstance(raw, dict) or set(raw) - {"offer"} != _KEYS:
         return None
     earned, ordinal, banked = raw["earned"], raw["ordinal"], raw["banked"]
     if not _whole(earned, 0) or not _whole(ordinal, FIRST_ORDINAL):
         return None
-    if not isinstance(banked, dict) or len(banked) > MAX_BANKED_MOTIFS:
+    best = _load_banked(banked)
+    if best is None:
+        return None
+    state: SkillXpState = {"earned": earned, "ordinal": ordinal, "banked": best}
+    if "offer" in raw:
+        offer = _load_offer(raw["offer"])
+        if offer is None:
+            return None
+        state["offer"] = offer
+    return state
+
+
+def _load_banked(raw: object) -> dict[str, float] | None:
+    """``raw`` as the best score per motif, a fresh copy, or ``None`` when it is oversized or ill-typed."""
+    if not isinstance(raw, dict) or len(raw) > MAX_BANKED_MOTIFS:
         return None
     best: dict[str, float] = {}
-    for motif_id, score in banked.items():
+    for motif_id, score in raw.items():
         if not isinstance(motif_id, str) or not _finite(score):
             return None
         best[motif_id] = float(score)
-    return {"earned": earned, "ordinal": ordinal, "banked": best}
+    return best
+
+
+def _load_offer(raw: object) -> OpenOffer | None:
+    """``raw`` as an open offer, a fresh copy, or ``None`` when it is not exactly ``{offer_id, required}``."""
+    if not isinstance(raw, dict) or set(raw) != _OFFER_KEYS:
+        return None
+    offer_id, required = raw["offer_id"], raw["required"]
+    if not isinstance(offer_id, str) or not offer_id or not _whole(required, 1):
+        return None
+    return {"offer_id": offer_id, "required": required}
+
+
+def dump(state: SkillXpState) -> dict[str, object]:
+    """``state`` as the value stored under its actor, a copy with ``offer`` left out when none is open."""
+    stored: dict[str, object] = {
+        "earned": state["earned"],
+        "ordinal": state["ordinal"],
+        "banked": dict(state["banked"]),
+    }
+    if "offer" in state:
+        stored["offer"] = dict(state["offer"])
+    return stored
 
 
 def load_for(run_value: object, actor: str) -> SkillXpState | None:
@@ -119,6 +181,38 @@ def accrue(state: SkillXpState, motif_id: str, score: float, floor: int) -> Accr
     state["earned"] = min(MAX_INPUT, before + skill_xp_earned(floor))
     state["banked"][motif_id] = float(score)
     return Accrual(state["earned"] - before, None)
+
+
+def open_offer(state: SkillXpState, offer_id: str, required: int) -> bool:
+    """Stamp ``offer_id`` as the open offer at ``required`` in place; ``True`` when that changed the state.
+
+    A repeat of the open offer does not restamp: its ``required`` is the one in
+    force when it opened. A different ``offer_id`` replaces the record, so an
+    offer abandoned without a resolution is overwritten by the next one.
+    """
+    current = state.get("offer")
+    if current is not None and current["offer_id"] == offer_id:
+        return False
+    state["offer"] = {"offer_id": offer_id, "required": required}
+    return True
+
+
+def consume(state: SkillXpState, offer_id: str) -> Consumed | None:
+    """Take the open offer's ``required`` from ``earned`` and advance the ordinal, in place; ``None`` if not open.
+
+    Only the open offer consumes: a replay (its record already cleared), an
+    offer abandoned and overwritten, or one never stamped finds no match and
+    leaves the state untouched. ``earned`` clamps at 0, so a body that resolves
+    short still advances. The ordinal saturates at ``MAX_INPUT``.
+    """
+    offer = state.get("offer")
+    if offer is None or offer["offer_id"] != offer_id:
+        return None
+    taken = min(state["earned"], offer["required"])
+    state["earned"] -= taken
+    state["ordinal"] = min(MAX_INPUT, state["ordinal"] + 1)
+    del state["offer"]
+    return Consumed(taken, offer["required"])
 
 
 def _whole(value: object, minimum: int) -> bool:
