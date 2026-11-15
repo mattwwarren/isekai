@@ -18,11 +18,17 @@ caller that acquires the lock next always finds the resolved state and
 returns before reaching its own batch. Nothing else on this table may batch on
 that reasoning -- only a call guarded by that same resolved-state check is
 covered.
+
+A bravest's banked rite (RFC 0017 A5) adds one more single-row touch: the
+guarded consume (``services.rite_bank_service.consume``), an ``UPDATE`` by
+primary key with ``consumed_at IS NULL`` in its ``WHERE``. It is never part of a
+batch, so the exemption above still holds.
 """
 
 from __future__ import annotations
 
 import enum
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -134,6 +140,16 @@ class InventionJobBase(SQLModel):
     the kind is still derived from ``parent_skill_id`` and ``_job_kind`` is
     unchanged. The fused skill's lineage is the elder's, then both ids.
     """
+    consumed_by_offer: str | None = Field(default=None, nullable=True)
+    """The offer whose resolution consumed this bravest's rite (RFC 0017 A5), or ``None``.
+
+    Set only by ``rite_bank_service.consume``, with ``consumed_at`` and ``consumed_reason``, in
+    one guarded ``UPDATE``; ``NULL`` on every other row. The three columns are the rite's audit."""
+    consumed_at: datetime | None = Field(default=None, sa_type=sa.DateTime(timezone=True), nullable=True)
+    """When the rite was consumed; ``NULL`` means never. Set only by ``rite_bank_service.consume``."""
+    consumed_reason: str | None = Field(default=None, nullable=True)
+    """Why the rite was consumed: ``picked``, ``declined`` or ``body_ended``
+    (``rite_bank_service.Consumed``). Set only by ``rite_bank_service.consume``."""
 
 
 class InventionJob(TimestampedTable, InventionJobBase, table=True):
@@ -142,4 +158,5 @@ class InventionJob(TimestampedTable, InventionJobBase, table=True):
     __table_args__ = (
         sa.Index("ix_invention_job_status", "status"),
         sa.Index("ix_invention_job_actor", "actor"),
+        sa.Index("ix_invention_job_actor_consumed_by_offer", "actor", "consumed_by_offer"),
     )

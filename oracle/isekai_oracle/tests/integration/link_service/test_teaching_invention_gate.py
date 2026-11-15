@@ -29,7 +29,7 @@ from isekai_oracle.core.config import settings
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
 from isekai_oracle.motifs.engine import MotifEngine
-from isekai_oracle.services import invention_gate, link_service, teaching_service
+from isekai_oracle.services import invention_gate, link_service, rite_bank_service, teaching_service
 from isekai_oracle.tests.helpers.events import make_ctx, make_event
 from isekai_oracle.tests.helpers.invention_actors import (
     ADMITTED_ACTORS,
@@ -131,8 +131,14 @@ class TestTheBravestPath:
         job_id = await teaching_service.maybe_enqueue_teaching(session, _bravest_break(actor, SocialBreakState.YIELD))
 
         assert job_id is not None
-        assert len(await _taught_jobs(session, actor)) == 1
+        [job] = await _taught_jobs(session, actor)
         assert await committed_claim(session_maker, _bested_key(actor)) is True
+        # RFC 0017 A5: a player's rite is banked for its next offer; the boss, which never asks for one, is not.
+        if actor == "enemy:boss":
+            assert job.offer_id is None
+        else:
+            assert job.offer_id is not None
+            assert job.offer_id.startswith(rite_bank_service.BANK_PREFIX)
 
     @pytest.mark.parametrize("actor", REFUSED_IDS)
     async def test_a_refused_grantee_takes_no_claim_and_is_not_taught(
@@ -275,7 +281,20 @@ class TestTheChorusGuardIsUnchanged:
         job_id = await teaching_service.maybe_enqueue_chorus_reward(session, settings.world_id, death)
 
         assert job_id is not None
-        assert len(await _taught_jobs(session, "player:1")) == 1
+        [job] = await _taught_jobs(session, "player:1")
+        assert job.offer_id is not None
+        assert job.offer_id.startswith(rite_bank_service.BANK_PREFIX)
+
+    async def test_a_killer_with_an_empty_peer_is_taught_on_the_spot_not_banked(self, session: AsyncSession) -> None:
+        """``player:`` passes ``has_body`` but not the offer gate, so a banked rite could never be asked for."""
+        await floor_with_bravest(session, settings.world_id)
+        death = DeathPayload(actor=BRAVEST_ACTOR, floor=BRAVEST_FLOOR, killer=CHORUS_DIVERGENT_KILLER, t_ms=1)
+
+        job_id = await teaching_service.maybe_enqueue_chorus_reward(session, settings.world_id, death)
+
+        assert job_id is not None
+        [job] = await _taught_jobs(session, CHORUS_DIVERGENT_KILLER)
+        assert job.offer_id is None
 
 
 class TestEndToEnd:

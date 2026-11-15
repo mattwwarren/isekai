@@ -15,6 +15,13 @@ refresh does. What becomes of a candidate the answer did not wait for is the
 offer deadline's (``settings.oracle_offer_deadline_s``) late-candidate rule,
 in ``_collect``: retired after an ``exhausted`` answer, demoted after a partial
 one, never re-marked ready.
+
+A bravest's banked rite (RFC 0017 A5) rides the next offer as a guaranteed card.
+Its rules live in ``rite_bank_service``; this module only wires them in: a build
+leaves the rite one slot, every frame is recomposed around it at delivery
+(``rite_bank_service.frame``), and the resolution of an offer that showed it
+consumes it (``_resolve_rite_pick``, ``_pass_on_rite``). The rite's bank row is
+its only owner and never moves.
 """
 
 from __future__ import annotations
@@ -51,6 +58,7 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.service import SUPERSEDED_ERROR, FusionParentGoneError
+from isekai_oracle.models.body import Body
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     TERMINAL_STATUSES,
@@ -68,6 +76,7 @@ from isekai_oracle.services import (
     invention_gate,
     link_service,
     offer_upgrade_service,
+    rite_bank_service,
     run_service,
     skill_pair_service,
     skill_service,
@@ -88,6 +97,9 @@ terminal status from tasks of their own, so there is nothing to await -- only a
 row to watch."""
 
 _COLLECTING: dict[str, asyncio.Task[None]] = {}
+
+RITE_MIX_FIELD = "rite"
+"""The ``offer_requested`` mix field for an RFC 0017 A5 rite."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -137,6 +149,14 @@ class EntryPick:
     fuse_ids: tuple[str, ...] | None = None
     reads_offer_entries: bool = True
     reads_upgrades: bool = True
+
+
+@dataclasses.dataclass(frozen=True)
+class _EntryResolution:
+    """The entry pick and the exact rite record observed for its offer resolution."""
+
+    entry: EntryPick
+    shown_rite: link_service.IssuedRite | None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -207,6 +227,25 @@ async def request_offer(session: AsyncSession, *, actor: str, level: int, offer_
     await ask_offer(session, OfferAsk(actor=actor, level=level, offer_id=offer_id, prefetch=prefetch))
 
 
+async def _check_issued_rite_reask(session: AsyncSession, ask: OfferAsk) -> tuple[bool, bool]:
+    """Return ``(stop, stale)`` for an anchor-less re-ask with an issued rite."""
+    issued_rite = link_service.issued_rite(ask.offer_id)
+    if issued_rite is None:
+        return False, False
+    pending_actor = link_service.pending_offer_actor(ask.offer_id)
+    if pending_actor is not None and pending_actor != ask.actor:
+        return True, False
+    if issued_rite.actor != ask.actor:
+        return False, False
+    rite = await session.get(InventionJob, issued_rite.job_id, populate_existing=True)
+    if rite is not None and rite.consumed_at is None and await rite_bank_service.in_open_body(session, rite):
+        return True, False
+    # Keep the stale record as the repeatable closed marker for this offer.  In
+    # particular, do not let a later body turn this old rite-only offer into a
+    # new collection.
+    return False, True
+
+
 async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     """Invent up to ``TOP_K_MOTIFS`` candidates for ``ask.offer_id``, then collect them in the background.
 
@@ -245,10 +284,22 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     job_ids: list[UUID] = [job.id for job in live]
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
+        stop, stale = await _check_issued_rite_reask(session, ask)
+        if stop:
+            return
+        if stale:
+            link_service.mark_offer_ready(ask.offer_id, [], actor=ask.actor, exhausted=True)
+            return
+        if await _rite_offer_resolved(session, ask.actor, ask.offer_id):
+            _start_collection(ask.offer_id, ask.actor, [], ask.level, bare_entries=not ask.reads_upgrades)
+            return
+        if ask.offer_id in _COLLECTING:
+            return
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
-        if job_ids:
+        if job_ids or mix[RITE_MIX_FIELD]:
             # The offer opens when its rows are first made (a prefetch included): the XP it will cost is
             # fixed here. An exhausted offer has no rows, so no record, and a re-ask finds the rows above.
+            # An offer that is the banked rite alone (RFC 0017 A5) has no rows but is not exhausted.
             await skill_xp_service.open_offer(session, ask.actor, ask.offer_id)
     elif (
         # R7 (RFC 0017 A4): a legacy-mode build's rows cannot meet D-HELDCAP, so an upgrade-capable
@@ -287,8 +338,11 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     _start_collection(ask.offer_id, ask.actor, job_ids, ask.level, bare_entries=not ask.reads_upgrades)
 
 
-_MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share")
-"""The ``offer_requested`` fields the held-cap mix fills; ``None`` for a re-ask or a legacy socket's offer."""
+_MIX_FIELDS = ("upgrades", "new", "held", "held_cap", "upgrade_share", RITE_MIX_FIELD)
+"""The ``offer_requested`` fields the held-cap mix fills; ``None`` for a re-ask or a legacy socket's offer.
+
+``rite`` is whether a build left a slot for the banked rite (RFC 0017 A5), 0 or 1: ``None`` on a re-ask.
+"""
 
 
 async def _enqueue_offer_jobs(session: AsyncSession, ask: OfferAsk) -> tuple[list[UUID], dict[str, object]]:
@@ -297,17 +351,28 @@ async def _enqueue_offer_jobs(session: AsyncSession, ask: OfferAsk) -> tuple[lis
     A socket that does not read upgrades gets the pre-A4 shape: new skills from the bank
     (``_select_candidates``, its verb fallback included), no held-cap logic and no upgrade job.
     One that does gets ``_enqueue_upgrade_offer``.
+
+    Both first read the actor's banked rite (RFC 0017 A5, ``rite_bank_service.banked_rite``), which
+    the frame will show beside the offer's own cards whatever the held-cap mix: the own cards are
+    built in the remaining room, without the rite's motif and without the verb fallback. The rite is
+    not one of the returned ids; it is never under this offer.
     """
     client = invention_service.default_model_client(request_options=SKILL_MODEL_OPTIONS)
+    rite = await rite_bank_service.banked_rite(session, ask.actor)
+    room = TOP_K_MOTIFS - (rite is not None)
+    rite_motif = None if rite is None else rite.motif_id
     if not ask.reads_upgrades:
-        picked = await _select_candidates(session, ask.actor)
-        new_ids = await _enqueue_new_skills(session, ask, picked, client)
-        return new_ids, {**dict.fromkeys(_MIX_FIELDS), "new": len(new_ids)}
-    return await _enqueue_upgrade_offer(session, ask, client)
+        picked = await _select_candidates(session, ask.actor, fallback=rite is None)
+        new_ids = await _enqueue_new_skills(
+            session, ask, rite_bank_service.excluding(picked, rite_motif)[:room], client
+        )
+        return new_ids, {**dict.fromkeys(_MIX_FIELDS), "new": len(new_ids), RITE_MIX_FIELD: int(rite is not None)}
+    job_ids, mix = await _enqueue_upgrade_offer(session, ask, client, rite_motif)
+    return job_ids, {**mix, RITE_MIX_FIELD: int(rite is not None)}
 
 
 async def _enqueue_upgrade_offer(
-    session: AsyncSession, ask: OfferAsk, client: ModelClient
+    session: AsyncSession, ask: OfferAsk, client: ModelClient, rite_motif: str | None
 ) -> tuple[list[UUID], dict[str, object]]:
     """The A4 offer (proposals D-HELDCAP and D-OFFERGEN, not yet in ARCHITECTURE.md).
 
@@ -317,21 +382,28 @@ async def _enqueue_upgrade_offer(
     fallback runs only when the offer would otherwise be empty and the body is below its cap. At or
     over the cap no new skill is offered, and with no upgrade either the offer answers exhausted at
     once, with no model call.
+
+    ``rite_motif`` is the banked rite's motif (RFC 0017 A5), or ``None`` with no rite. A rite holds
+    one slot even at or over the cap (R1): the mix is planned over the remaining room, the rite's
+    motif is left out of the bank's new skills, and no verb fallback runs beside it. At the cap with
+    no upgrade the offer is the rite alone.
     """
     actor, offer_id = ask.actor, ask.offer_id
+    has_rite = rite_motif is not None
+    room = TOP_K_MOTIFS - has_rite
     held = await skill_service.held_skill_count(session, actor)
     cap = held_cap(await run_service.deepest_floor_for_actor(session, settings.world_id, actor))
     options = offer_upgrade_service.rank(
         await offer_upgrade_service.list_upgrades(session, actor),
         await offer_upgrade_service.passed_on(session, actor, offer_id),
     )
-    banked = await _select_candidates(session, actor, fallback=False)
-    mix = plan_mix(held, cap, limit=TOP_K_MOTIFS, upgrades_available=len(options), news_available=len(banked))
+    banked = rite_bank_service.excluding(await _select_candidates(session, actor, fallback=False), rite_motif)
+    mix = plan_mix(held, cap, limit=room, upgrades_available=len(options), news_available=len(banked))
     upgrade_ids = await offer_upgrade_service.enqueue_upgrades(
         session, offer_upgrade_service.UpgradeSlots(actor, offer_id, options, mix.upgrades), client
     )
-    news = [] if held >= cap else banked[: TOP_K_MOTIFS - len(upgrade_ids)]
-    if not upgrade_ids and not news and held < cap:
+    news = [] if held >= cap else banked[: room - len(upgrade_ids)]
+    if not upgrade_ids and not news and held < cap and not has_rite:
         news = await _fallback_candidates(session, actor)
     new_ids = await _enqueue_new_skills(session, ask, news, client)
     return [*upgrade_ids, *new_ids], {
@@ -402,11 +474,17 @@ async def resolve_offer_choice(
     connection and block every later resolution on that socket. There were four
     such paths and one of them leaked; guarding the structure once is what stops
     the fifth from being written.
+
+    A bravest's rite the offer's frame showed (RFC 0017 A5, ``link_service.issued_rite``) is never one
+    of the offer's rows. A pick of it is ``_resolve_rite_pick``; every other non-stale resolution
+    of a ``skill_id`` pick or a decline consumes it as declined (``_pass_on_rite``). An evolve or a
+    fuse pick consumes nothing, and neither does an offer that never showed it.
     """
     await _lock_offer(session, offer_id)
     try:
         candidates = await _candidate_jobs(session, offer_id)
-        actor = candidates[0].actor if candidates else None
+        shown = link_service.issued_rite(offer_id)
+        actor = candidates[0].actor if candidates else (None if shown is None else shown.actor)
         pick_fields = _pick_fields(entry)
 
         if _offer_closed(candidates):
@@ -422,8 +500,11 @@ async def resolve_offer_choice(
             )
             return
 
+        if shown is not None and not declined and skill_id == shown.skill_id:
+            await _resolve_rite_pick(session, offer_id, candidates, shown, entry)
+            return
         if entry is not None and (entry.evolve_id is not None or entry.fuse_ids is not None):
-            await _resolve_entry_pick(session, offer_id, candidates, entry)
+            await _resolve_entry_pick(session, offer_id, candidates, entry, shown)
             return
 
         offered = [job for job in candidates if job.status is JobStatus.OFFERED]
@@ -446,6 +527,7 @@ async def resolve_offer_choice(
         granted_skill_id, stale = await _grant_chosen(session, offer_id, candidates, chosen)
         if stale:
             return
+        await _pass_on_rite(session, offer_id, shown, entry)
         link_service.discard_issued_entries(offer_id)
         consumption = None
         if chosen is None or granted_skill_id is not None:
@@ -468,6 +550,67 @@ async def resolve_offer_choice(
     finally:
         if session.in_transaction():
             await session.rollback()
+
+
+async def _resolve_rite_pick(
+    session: AsyncSession,
+    offer_id: str,
+    candidates: Sequence[InventionJob],
+    shown: link_service.IssuedRite,
+    entry: EntryPick | None,
+) -> None:
+    """Act on a pick of the bravest's rite the offer showed (RFC 0017 A5).
+
+    Inside ``resolve_offer_choice``'s ``try``. A socket that does not host the rite's actor is
+    refused before any write. Otherwise the offer's own retirable rows are declined first, and
+    committed, so a crash after it leaves the rite unconsumed rather than granted twice; then
+    ``rite_bank_service.pick`` consumes and grants the rite in one transaction, granting nothing when
+    another offer consumed it first or the body has ended. Skill XP is consumed only for a grant.
+    """
+    if entry is not None and shown.actor not in entry.hosted_actors:
+        LOGGER.info(
+            "offer_choice_unknown_skill",
+            extra={
+                **get_logging_context(),
+                "offer_id": offer_id,
+                "skill_id": shown.skill_id,
+                "actor": shown.actor,
+                **_pick_fields(entry),
+                "reason": "not_hosted",
+            },
+        )
+        return
+    await _grant_chosen(session, offer_id, candidates, None)
+    granted = await rite_bank_service.pick(session, shown, offer_id) is rite_bank_service.PickResult.GRANTED
+    link_service.discard_issued_entries(offer_id)
+    consumption = await _consume_skill_xp(session, shown.actor, offer_id) if granted else None
+    LOGGER.info(
+        "offer_resolved",
+        extra={
+            **get_logging_context(),
+            "actor": shown.actor,
+            "offer_id": offer_id,
+            "skill_id": shown.skill_id if granted else None,
+            "declined": False,
+            **_pick_fields(entry),
+        },
+    )
+    await session.commit()
+    if consumption is not None:
+        skill_xp_service.log_consumed(consumption)
+
+
+async def _pass_on_rite(
+    session: AsyncSession, offer_id: str, shown: link_service.IssuedRite | None, entry: EntryPick | None
+) -> None:
+    """Consume the rite an offer showed as declined, for a resolution that did not pick it (RFC 0017 A5).
+
+    Nothing when the offer showed no rite, or when the socket does not host the rite's actor.
+    ``rite_bank_service.pass_on`` commits its one guarded update.
+    """
+    if shown is None or (entry is not None and shown.actor not in entry.hosted_actors):
+        return
+    await rite_bank_service.pass_on(session, shown, offer_id)
 
 
 async def _consume_skill_xp(
@@ -553,7 +696,11 @@ def _pick_fields(entry: EntryPick | None) -> dict[str, object]:
 
 
 async def _resolve_entry_pick(
-    session: AsyncSession, offer_id: str, candidates: Sequence[InventionJob], entry: EntryPick
+    session: AsyncSession,
+    offer_id: str,
+    candidates: Sequence[InventionJob],
+    entry: EntryPick,
+    shown: link_service.IssuedRite | None,
 ) -> None:
     """Dispatch an entry pick: an ``evolve_id`` or a ``fuse_ids``.
 
@@ -561,9 +708,13 @@ async def _resolve_entry_pick(
     (``contract/link_offer.py``), so the two arms never both apply.
     """
     if entry.evolve_id is not None:
-        await _resolve_evolve_pick(session, offer_id, candidates, entry.evolve_id, entry.hosted_actors)
+        await _resolve_evolve_pick(
+            session, offer_id, candidates, entry.evolve_id, _EntryResolution(entry=entry, shown_rite=shown)
+        )
     elif entry.fuse_ids is not None:
-        await _resolve_fuse_pick(session, offer_id, candidates, entry.fuse_ids, entry)
+        await _resolve_fuse_pick(
+            session, offer_id, candidates, entry.fuse_ids, _EntryResolution(entry=entry, shown_rite=shown)
+        )
 
 
 async def _vet_evolve_pick(
@@ -594,7 +745,7 @@ async def _resolve_evolve_pick(
     offer_id: str,
     candidates: Sequence[InventionJob],
     evolve_id: str,
-    hosted_actors: frozenset[str],
+    resolution: _EntryResolution,
 ) -> None:
     """Act on an ``evolve_id`` pick: retire the menu's candidates and queue the picked skill's successor (RFC 0015 A4).
 
@@ -606,7 +757,7 @@ async def _resolve_evolve_pick(
     parent is kept and stamped ``evolved_at``, as the pre-A4 passive route did; this legacy path
     keeps its parent until B1 and the removal ticket (RFC 0017 A4, R4).
     """
-    row, reason = await _vet_evolve_pick(session, evolve_id, hosted_actors)
+    row, reason = await _vet_evolve_pick(session, evolve_id, resolution.entry.hosted_actors)
     if row is not None and reason is None:
         issued = link_service.claim_issued_entry(
             offer_id, actor=row.actor, kind=link_service.EntryKind.EVOLVE, entry=row.id
@@ -661,6 +812,8 @@ async def _resolve_evolve_pick(
         },
     )
     await session.commit()
+    if resolution.shown_rite is not None:
+        link_service.discard_issued_rite(offer_id, expected=resolution.shown_rite)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
@@ -700,7 +853,7 @@ async def _resolve_fuse_pick(
     offer_id: str,
     candidates: Sequence[InventionJob],
     fuse_ids: tuple[str, ...],
-    entry: EntryPick,
+    resolution: _EntryResolution,
 ) -> None:
     """Act on a ``fuse_ids`` pick: retire the menu's candidates and queue the fusion of the pair (RFC 0015 A5).
 
@@ -710,7 +863,7 @@ async def _resolve_fuse_pick(
     and the candidates untouched. The fused skill is granted when its job lands and both parents are
     deleted in that same grant; until then, and if the job fails or is rejected, both stay held.
     """
-    owner, pair, reason = await _vet_fuse_pick(session, fuse_ids, entry)
+    owner, pair, reason = await _vet_fuse_pick(session, fuse_ids, resolution.entry)
     if pair is not None and reason is None:
         issued = link_service.claim_issued_entry(
             offer_id, actor=pair[0].actor, kind=link_service.EntryKind.FUSE, entry=(pair[0].id, pair[1].id)
@@ -763,6 +916,8 @@ async def _resolve_fuse_pick(
         },
     )
     await session.commit()
+    if resolution.shown_rite is not None:
+        link_service.discard_issued_rite(offer_id, expected=resolution.shown_rite)
     if consumption is not None:
         skill_xp_service.log_consumed(consumption)
 
@@ -925,6 +1080,8 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
       retired, and stay reachable only as rows. Retiring one would make the player's pick of a delivered
       candidate read as already resolved. A demoted one that finishes lands
       ``offered``, unread, and the player's choice retires it.
+    - A banked rite (RFC 0017 A5) is neither: it is not one of the offer's rows, so the rule never
+      touches it. One still generating at the deadline is simply not shown and rides the next offer.
 
     An ``exhausted`` frame lost before the game reads it -- the socket dropping
     at the send, or ``link_service.mark_offer_ready`` evicting it over
@@ -956,14 +1113,21 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
     lists the pre-A4 ``evolve`` and ``fuse`` entries, for a socket that does not
     read upgrades; an upgrade-capable offer carries none. ``offer_collected``
     counts the delivered upgrades in ``upgrades``.
+
+    RFC 0017 A5: the actor's banked rite is read once at the start and waited on like a candidate;
+    the frame is the offer's own ``offered`` rows recomposed around it (``rite_bank_service.frame``),
+    with nothing written. The rite shown is recorded right after ``mark_offer_ready``
+    (``link_service.record_issued_rite``), so the resolution can consume it. ``offer_collected``
+    carries ``rite``.
     """
     started = time.monotonic()
     # D-WALL: the cap bounds a wait on downstream model calls, so it is measured on the wall clock.
     deadline = started + settings.oracle_offer_deadline_s
     deadline_hit = False
-    while job_ids:
+    watched = await _watched_ids(actor, job_ids)
+    while watched:
         async with db_session.async_session_maker() as session:
-            statuses = await _candidate_statuses(session, job_ids)
+            statuses = await _candidate_statuses(session, watched)
         if all(status in TERMINAL_STATUSES for status in statuses):
             break
         if time.monotonic() >= deadline:
@@ -976,15 +1140,18 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
         offered = await offer_upgrade_service.still_deliverable(
             session, [job for job in rows if job.status is JobStatus.OFFERED]
         )
-    candidates = [offer_upgrade_service.candidate_from_job(job) for job in offered]
-    unfinished_ids = [job.id for job in rows if job.status not in TERMINAL_STATUSES]
-    deadline_hit = deadline_hit and bool(unfinished_ids)
+        framed = await rite_bank_service.frame(session, actor, offer_id, offered)
+    shown_rows = [*([] if framed.rite is None else [framed.rite]), *framed.own]
+    candidates = [offer_upgrade_service.candidate_from_job(job) for job in shown_rows]
+    unfinished = [job for job in rows if job.status not in TERMINAL_STATUSES]
+    deadline_hit = deadline_hit and bool(unfinished)
     # An upgrade-capable collection never runs the legacy bare-entry queries (not "call and discard", R5).
     if bare_entries:
         all_evolve, all_fuse = await _bare_entries(offer_id, actor)
     else:
         all_evolve, all_fuse = [], []
     evolve, fuse = all_evolve, all_fuse
+    unfinished_ids = [job.id for job in unfinished]
     retired = (
         await _close_unfinished(offer_id, actor, unfinished_ids, delivered=bool(candidates or evolve or fuse))
         if deadline_hit
@@ -1001,8 +1168,9 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
             "waited_s": round(time.monotonic() - started, 3),
             "candidate_jobs": len(rows),
             "ready": len(candidates),
-            "unfinished": len(unfinished_ids),
+            "unfinished": len(unfinished),
             "retired": retired,
+            "rite": framed.rite is not None,
             "deadline_hit": deadline_hit,
             "upgrades": sum(1 for candidate in candidates if candidate.upgrade is not None),
             "evolve": len(evolve),
@@ -1030,7 +1198,22 @@ async def _collect(offer_id: str, actor: str, job_ids: Sequence[UUID], level: in
         exhausted=exhausted,
         entries=link_service.OfferEntries(evolve=tuple(all_evolve), fuse=tuple(all_fuse)),
     )
-    await _price_stacks(actor, level, offered)
+    link_service.record_issued_rite(offer_id, actor, _shown_rite(framed.rite))
+    await _price_stacks(actor, level, shown_rows)
+
+
+async def _watched_ids(actor: str, job_ids: Sequence[UUID]) -> list[UUID]:
+    """The ids a collection polls: the offer's own, plus the actor's banked rite, read once (RFC 0017 A5)."""
+    async with db_session.async_session_maker() as session:
+        rite_id = await rite_bank_service.banked_rite_id(session, actor)
+    return [*job_ids, *([] if rite_id is None else [rite_id])]
+
+
+def _shown_rite(rite: InventionJob | None) -> link_service.ShownRite | None:
+    """The record of the rite a frame showed, or ``None`` when it showed none."""
+    if rite is None or rite.skill_id is None:
+        return None
+    return link_service.ShownRite(job_id=rite.id, skill_id=rite.skill_id)
 
 
 async def _price_stacks(actor: str, level: int, rows: Sequence[InventionJob]) -> None:
@@ -1123,6 +1306,28 @@ async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[Inventio
         select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
     )
     return list(result.scalars().all())
+
+
+async def _rite_offer_resolved(session: AsyncSession, actor: str, offer_id: str) -> bool:
+    """Whether this body's rite was already consumed while resolving this anchor-less offer.
+
+    Scoped to the actor: a taken offer's id is free for any actor (``link_service.mark_offer_ready``),
+    so another actor's consume under the same id says nothing about this one. The open-body scope
+    also prevents a consumed rite from an earlier body, or before a process restart, from closing a
+    new offer. Served by ``ix_invention_job_actor_consumed_by_offer``.
+    """
+    result = await session.execute(
+        select(col(InventionJob.id))
+        .join(Body, col(Body.actor) == col(InventionJob.actor))
+        .where(
+            col(InventionJob.actor) == actor,
+            col(InventionJob.consumed_by_offer) == offer_id,
+            col(Body.ended_at).is_(None),
+            col(InventionJob.created_at) >= col(Body.started_at),
+        )
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 async def _candidate_statuses(session: AsyncSession, job_ids: Sequence[UUID]) -> list[JobStatus]:

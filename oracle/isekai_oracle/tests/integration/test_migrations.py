@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, ClassVar
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -198,9 +198,12 @@ The placed layer's parent."""
 PLACED_ATTRIBUTE_REVISION = "d7a2f5c1e946"
 """The ``placed_attribute`` table (RFC 0017 A3), the lost column's parent."""
 WORLD_LOST_REVISION = "e9c4a7b2d815"
-"""The head: ``world_record.lost``, the lost persona's descriptor (RFC 0019 A2)."""
+"""``world_record.lost``, the lost persona's descriptor (RFC 0019 A2), the consumed columns' parent."""
 WORLD_LOST_PREDECESSOR = PLACED_ATTRIBUTE_REVISION
 """Its ``down_revision``: the last schema with no lost descriptor."""
+RITE_CONSUMED_REVISION = "c5e7a1d93b40"
+"""The head: ``invention_job.consumed_by_offer``, ``consumed_at`` and ``consumed_reason`` (RFC 0017 A5)."""
+RITE_CONSUMED_COLUMNS = {"consumed_by_offer", "consumed_at", "consumed_reason"}
 PLACED_ATTRIBUTE_TABLE = "placed_attribute"
 PLACED_ATTRIBUTE_CHECKS = {
     "ck_placed_attribute_body_ordinal_non_negative",
@@ -1197,7 +1200,7 @@ def test_the_run_table_downgrade_drops_it(alembic_runner: MigrationContext, alem
 
 def test_there_is_exactly_one_head(alembic_runner: MigrationContext) -> None:
     assert len(alembic_runner.heads) == 1
-    assert alembic_runner.heads == [WORLD_LOST_REVISION]
+    assert alembic_runner.heads == [RITE_CONSUMED_REVISION]
 
 
 def test_the_skill_xp_migration_adds_the_column_and_downgrade_drops_it(
@@ -2005,6 +2008,74 @@ class TestWorldLostMigration:
             assert (row.rotation, row.moves, row.lost) == (2, moves, None)
         finally:
             _delete_world_record(alembic_engine, world)
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+
+def _invention_job_columns(alembic_engine: Engine) -> dict[str, ReflectedColumn]:
+    return {column["name"]: column for column in sa.inspect(alembic_engine).get_columns("invention_job")}
+
+
+def _delete_invention_job(alembic_engine: Engine, job_id: UUID) -> None:
+    with alembic_engine.begin() as connection:
+        connection.execute(sa.text("DELETE FROM invention_job WHERE id = :id"), {"id": job_id})
+
+
+class TestInventionJobConsumedMigration:
+    """``c5e7a1d93b40``: three nullable consumed columns on ``invention_job``, and no data step (RFC 0017 A5)."""
+
+    def test_upgrade_adds_three_nullable_columns_and_downgrade_drops_them(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        try:
+            alembic_runner.migrate_down_to(WORLD_LOST_REVISION)
+            assert not RITE_CONSUMED_COLUMNS & set(_invention_job_columns(alembic_engine))
+
+            alembic_runner.migrate_up_to(RITE_CONSUMED_REVISION)
+
+            columns = _invention_job_columns(alembic_engine)
+            assert set(columns) >= RITE_CONSUMED_COLUMNS
+            assert all(columns[name]["nullable"] is True for name in RITE_CONSUMED_COLUMNS)
+            assert isinstance(columns["consumed_by_offer"]["type"], sa.String)
+            assert isinstance(columns["consumed_reason"]["type"], sa.String)
+            consumed_at = columns["consumed_at"]["type"]
+            assert isinstance(consumed_at, sa.DateTime)
+            assert consumed_at.timezone is True
+
+            alembic_runner.migrate_down_to(WORLD_LOST_REVISION)
+            assert not RITE_CONSUMED_COLUMNS & set(_invention_job_columns(alembic_engine))
+        finally:
+            for head in alembic_runner.heads:
+                alembic_runner.migrate_up_to(head)
+
+    def test_a_populated_database_upgrades_with_no_data_step(
+        self, alembic_runner: MigrationContext, alembic_engine: Engine
+    ) -> None:
+        job_id = uuid4()
+        try:
+            alembic_runner.migrate_down_to(WORLD_LOST_REVISION)
+            with alembic_engine.begin() as connection:
+                connection.execute(
+                    sa.text(
+                        "INSERT INTO invention_job (id, actor, motif_id, crossing_json, status, attempts, offer_id)"
+                        " VALUES (:id, 'player:1', 'dodge_then_strike', '{}', 'offered', 1, 'bravest_rite:x')"
+                    ),
+                    {"id": job_id},
+                )
+
+            alembic_runner.migrate_up_to(RITE_CONSUMED_REVISION)
+
+            with alembic_engine.connect() as connection:
+                row = connection.execute(
+                    sa.text(
+                        "SELECT status, offer_id, consumed_by_offer, consumed_at, consumed_reason"
+                        " FROM invention_job WHERE id = :id"
+                    ),
+                    {"id": job_id},
+                ).one()
+            assert tuple(row) == ("offered", "bravest_rite:x", None, None, None)
+        finally:
+            _delete_invention_job(alembic_engine, job_id)
             for head in alembic_runner.heads:
                 alembic_runner.migrate_up_to(head)
 

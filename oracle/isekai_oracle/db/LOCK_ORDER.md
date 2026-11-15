@@ -193,6 +193,18 @@ check; any other batch touch of `invention_job` still needs a rank in the
 list above (or the same treatment, argued fresh for whatever new caller wants
 it).
 
+The bravest's banked rite (RFC 0017 A5, `services/rite_bank_service.py`) adds one writer, argued fresh
+here: `consume`, a single-row `UPDATE ... WHERE id = :rite AND consumed_at IS NULL` by primary key, the
+same shape as the single-touch exemption above, never part of a batch. The rite's `offer_id` is a bank
+marker that never changes, so no offer-level batch (`decline_offer_candidates`) ever contains the rite
+row. In a rite pick the resolution commits its own rows' decline first, then takes the rite row with the
+consume and, in the same transaction, `_grant`'s own `UPDATE` of that row and the `skills` insert: the
+existing job-row-then-`skills` direction, so no new edge and no cycle. A decline's consume is committed
+alone. Two offers that showed the same rite contend on that one row and serialize there; the second
+re-evaluates the `WHERE` after the first commits and moves nothing. The body check before the consume is
+a plain statement-level read with no `body` lock: taking `body` (rank 9) before `skills` (rank 6) is
+forbidden, so a rite granted in the instant a keep-nothing death commits is an accepted residual.
+
 `run` and its append-only `run_transition` audit rows (RFC 0010 D-RUN) are ranked after every
 per-actor table except `body` (rank 9, below), so that only `world_record` (rank 8, below) is ever taken
 after them; `body` ranks higher still, but no transaction holds it with `run`. Three writers hold them on the host

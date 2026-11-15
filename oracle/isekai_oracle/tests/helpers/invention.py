@@ -66,6 +66,9 @@ from isekai_oracle.tests.helpers.effects import make_skill_doc
 from isekai_oracle.tests.helpers.mining import mining_events, mining_response
 
 DODGE_THEN_STRIKE = "dodge_then_strike"
+PARRY_THEN_STRIKE = "parry_then_strike"
+SNEAK_OBSERVE = "sneak_observe"
+DODGE_BURST = "dodge_burst"
 
 WORLD_FLAVOR = str(Settings.model_fields["world_flavor"].default)
 """The shipped default, pinned so a developer's ``.env`` cannot restate every recorded capture."""

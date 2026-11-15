@@ -717,6 +717,13 @@ class Teaching:
     teacher_text: str | None
     motif_id: str | None = None
     """A motif the floor document already names (D-BRAVEST); ``None`` means look one up among crossings."""
+    offer_id: str | None = None
+    """The bank marker a bravest's rite is held under (RFC 0017 A5, ``rite_bank_service.bank_offer_id``).
+
+    Set only for a recipient that can ask for an offer: ``_work`` then holds the job at ``offered``, as
+    it holds any job with an ``offer_id``, and the actor's next offer carries it. ``None`` grants on the
+    spot, as every persona's teaching and the boss's rite still do.
+    """
 
 
 async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | None:
@@ -741,6 +748,10 @@ async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | No
 
     A non-player learner's job is admitted (#860) once the job is built, and a
     shed returns ``None`` too, after its audit row is committed on ``session``.
+
+    ``teaching.offer_id`` (RFC 0017 A5) is copied onto the job: a bravest's rite for a player is
+    banked under its marker and stops at ``offered`` instead of being granted. The prompt, the
+    capture hash and ``taught_by`` are unchanged (``_job_kind`` still reads it as a teaching).
     """
     if teaching.motif_id is not None:
         picked: tuple[str, float] | None = (teaching.motif_id, DOCUMENT_MOTIF_SCORE)
@@ -776,6 +787,7 @@ async def enqueue_taught(session: AsyncSession, teaching: Teaching) -> UUID | No
         status=JobStatus.QUEUED,
         teacher_persona_id=teaching.teacher_persona_id,
         teacher_text=teaching.teacher_text,
+        offer_id=teaching.offer_id,
     )
     try:
         reservation = await _admit(

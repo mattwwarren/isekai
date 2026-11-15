@@ -46,6 +46,7 @@ from isekai_oracle.models.vital_credit import VitalKind
 from isekai_oracle.services import (
     body_service,
     ingested_event_service,
+    rite_bank_service,
     run_service,
     skill_service,
     teaching_service,
@@ -75,7 +76,7 @@ from isekai_oracle.tests.integration.support.floors import (
     BRAVEST_FLOOR,
     floor_with_bravest,
 )
-from isekai_oracle.tests.integration.support.invention import _job_count
+from isekai_oracle.tests.integration.support.invention import _job_count, _taught_jobs
 from isekai_oracle.tests.integration.support.runs import T_MS, death, run_ended_payload, seed_run
 from isekai_oracle.tests.integration.support.skills import GrantSkillFactory
 from isekai_oracle.tests.integration.support.statements import _capture_statements
@@ -1004,3 +1005,51 @@ class TestWhatLeavesTheBodyAlone:
             session, WORLD, run_ended_payload("run:body-returned-close", reason="returned", actors=[actor])
         )
         assert _snapshot(await body_rows(session_maker, actor)) == before
+
+
+class TestTheChorusRiteIsBanked:
+    """RFC 0017 A5: the Chorus's rite is banked for the killer body's next offer, once per body."""
+
+    async def test_a_chorus_kill_banks_one_job_under_a_bank_marker(
+        self, session: AsyncSession, actor_factory: ActorFactory
+    ) -> None:
+        killer = actor_factory()
+        await floor_with_bravest(session, WORLD)
+
+        assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer)) is not None
+
+        [job] = await _taught_jobs(session, killer)
+        assert job.teacher_persona_id is not None
+        assert job.teacher_persona_id.startswith(teaching_service.CHORUS_TEACHER_PREFIX)
+        assert job.offer_id is not None
+        assert job.offer_id.startswith(rite_bank_service.BANK_PREFIX)
+
+    async def test_a_body_talked_down_then_killed_banks_one_job(
+        self, session: AsyncSession, actor_factory: ActorFactory
+    ) -> None:
+        killer = actor_factory()
+        await floor_with_bravest(session, WORLD)
+
+        assert await teaching_service.maybe_enqueue_teaching(session, _talked_down(killer)) is not None
+        assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer)) is None
+
+        assert len(await _taught_jobs(session, killer)) == 1
+
+    async def test_a_new_body_banks_a_second_rite_under_a_different_marker(
+        self, session: AsyncSession, actor_factory: ActorFactory
+    ) -> None:
+        killer = actor_factory()
+        await floor_with_bravest(session, WORLD)
+        assert await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer)) is not None
+
+        await body_service.end_current_body(session, killer)
+        await session.commit()
+        assert (
+            await teaching_service.maybe_enqueue_chorus_reward(session, WORLD, _bravest_death(killer, T_MS + 1))
+            is not None
+        )
+
+        markers = [job.offer_id for job in await _taught_jobs(session, killer)]
+        assert len(markers) == 2
+        assert len(set(markers)) == 2
+        assert all(marker is not None and marker.startswith(rite_bank_service.BANK_PREFIX) for marker in markers)

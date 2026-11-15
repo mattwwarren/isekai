@@ -22,10 +22,17 @@ from isekai_oracle.domain.skill_progress import FUSE_PAIR_COUNT
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.services import link_service, offer_service, offer_upgrade_service
-from isekai_oracle.tests.helpers.invention import StubClient, _serve, valid_response
+from isekai_oracle.tests.helpers.invention import (
+    DODGE_THEN_STRIKE,
+    PARRY_THEN_STRIKE,
+    SNEAK_OBSERVE,
+    StubClient,
+    _serve,
+    valid_response,
+)
 from isekai_oracle.tests.helpers.logs import capture_logs, logged_list, logged_named, logged_text
 from isekai_oracle.tests.integration.support.captures import pin_world_flavor
-from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row
+from isekai_oracle.tests.integration.support.crossing_bank import seed_bank_row, seed_bank_two
 from isekai_oracle.tests.integration.support.invention import audit_rows, patch_accepting_balance
 from isekai_oracle.tests.integration.support.offers import (
     _delivered,
@@ -36,19 +43,15 @@ from isekai_oracle.tests.integration.support.offers import (
 )
 from isekai_oracle.tests.integration.support.runs import seed_run
 from isekai_oracle.tests.integration.support.skills import (
-    PAIR_EPOCH,
     GrantSkillFactory,
     _evolved_at,
     _held_ids,
     pair_counts,
-    seed_pair_count,
+    seed_held_pair,
 )
 
 pytestmark = pytest.mark.asyncio
 
-DODGE_THEN_STRIKE = "dodge_then_strike"
-PARRY_THEN_STRIKE = "parry_then_strike"
-SNEAK_OBSERVE = "sneak_observe"
 TRAINED = 30.0
 """Above ``EVOLVE_USAGE_GATE`` (25.0): the skill may be offered for evolution."""
 
@@ -79,30 +82,6 @@ def _news(candidates: tuple[Skill, ...]) -> list[Skill]:
 
 async def _new_skill_jobs(session: AsyncSession, offer_id: str) -> list[InventionJob]:
     return [job for job in await _offer_rows(session, offer_id) if job.parent_skill_id is None]
-
-
-async def _pair(
-    grant_skill: GrantSkillFactory, session: AsyncSession, actor: str, count: int, proficiency: float = 0.0
-) -> tuple[str, str]:
-    """Two runnable skills (shipped triggers, elder first) and their pair count; untrained unless told."""
-    await grant_skill(
-        actor, id="skill:a-elder", motif_id=DODGE_THEN_STRIKE, granted_at=PAIR_EPOCH, proficiency=proficiency
-    )
-    await grant_skill(
-        actor,
-        id="skill:b-younger",
-        motif_id=PARRY_THEN_STRIKE,
-        granted_at=PAIR_EPOCH.replace(minute=1),
-        proficiency=proficiency,
-    )
-    await seed_pair_count(session, actor, "skill:a-elder", "skill:b-younger", count)
-    return "skill:a-elder", "skill:b-younger"
-
-
-async def _bank_two(session: AsyncSession, actor: str) -> None:
-    """Two banked motifs of distinct primary verbs that no seeded skill holds: two new-skill options."""
-    await seed_bank_row(session, actor, SNEAK_OBSERVE, score=9.0)
-    await seed_bank_row(session, actor, "dodge_burst", score=8.0)
 
 
 async def _decline(session: AsyncSession, offer_id: str) -> None:
@@ -142,7 +121,7 @@ class TestUpgradeCandidates:
     async def test_a_ready_fusion_is_offered_elder_first(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, model: StubClient
     ) -> None:
-        elder, younger = await _pair(grant_skill, session, actor, FUSE_PAIR_COUNT)
+        elder, younger = await seed_held_pair(grant_skill, session, actor, FUSE_PAIR_COUNT)
 
         ready = await _request(session, actor, "offer:up:3", reads_upgrades=True)
 
@@ -154,7 +133,7 @@ class TestUpgradeCandidates:
     async def test_a_pair_below_the_count_is_not_offered(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, model: StubClient
     ) -> None:
-        await _pair(grant_skill, session, actor, FUSE_PAIR_COUNT - 1)
+        await seed_held_pair(grant_skill, session, actor, FUSE_PAIR_COUNT - 1)
 
         ready = await _request(session, actor, "offer:up:4", reads_upgrades=True)
 
@@ -195,8 +174,8 @@ class TestTheShare:
     ) -> None:
         """Floor 25 gives cap 5: held 2 of 5 is 1.2 cards, so one upgrade of three options and two new skills."""
         await seed_run(session, "run:deep", [actor], deepest_floor=25)
-        await _pair(grant_skill, session, actor, FUSE_PAIR_COUNT, proficiency=TRAINED)
-        await _bank_two(session, actor)
+        await seed_held_pair(grant_skill, session, actor, FUSE_PAIR_COUNT, proficiency=TRAINED)
+        await seed_bank_two(session, actor)
 
         ready = await _request(session, actor, "offer:share:deep", reads_upgrades=True)
 
@@ -222,7 +201,7 @@ class TestTheShare:
     ) -> None:
         await grant_skill(actor, id="skill:trained", proficiency=TRAINED)
         await grant_skill(actor, id="skill:untrained", proficiency=0.0, motif_id=PARRY_THEN_STRIKE)
-        await _bank_two(session, actor)
+        await seed_bank_two(session, actor)
 
         ready = await _request(session, actor, "offer:share:fill", reads_upgrades=True)
 
@@ -250,8 +229,8 @@ class TestRotation:
     ) -> None:
         """Floor 25, held 2, one upgrade slot, three options: each decline hands the slot to the next."""
         await seed_run(session, "run:rotate", [actor], deepest_floor=25)
-        elder, younger = await _pair(grant_skill, session, actor, FUSE_PAIR_COUNT, proficiency=TRAINED)
-        await _bank_two(session, actor)
+        elder, younger = await seed_held_pair(grant_skill, session, actor, FUSE_PAIR_COUNT, proficiency=TRAINED)
+        await seed_bank_two(session, actor)
 
         shown: list[list[str]] = []
         for turn in range(4):
@@ -295,7 +274,7 @@ class TestAnUnpickedFusionLeavesBothParents:
     async def _offer_a_fusion(
         self, session: AsyncSession, actor: str, grant_skill: GrantSkillFactory, offer_id: str
     ) -> link_service.OfferReady:
-        await _pair(grant_skill, session, actor, FUSE_PAIR_COUNT)
+        await seed_held_pair(grant_skill, session, actor, FUSE_PAIR_COUNT)
         await seed_bank_row(session, actor, SNEAK_OBSERVE, score=9.0)
         ready = await _request(session, actor, offer_id, reads_upgrades=True)
         assert len(_upgrades(ready.candidates)) == 1

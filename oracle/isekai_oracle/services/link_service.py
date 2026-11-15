@@ -51,10 +51,11 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -270,6 +271,27 @@ class IssuedEntries:
     entries: OfferEntries
 
 
+class ShownRite(NamedTuple):
+    """The bravest's rite one offer's frame showed as a card (RFC 0017 A5): its job and its skill."""
+
+    job_id: UUID
+    skill_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedRite:
+    """The rite an offer showed, and the actor it was shown to (RFC 0017 A5).
+
+    A record, not ownership: the bank row stays the rite's only owner, and two offers may each
+    hold one naming the same rite. A later pick or pass-on of ``offer_id`` is attributed only
+    through this record, so a rite that landed after the frame is never consumed by it.
+    """
+
+    actor: str
+    job_id: UUID
+    skill_id: str
+
+
 @dataclass(frozen=True, slots=True)
 class OfferReady:
     """One level-up offer the oracle has finished collecting and nothing has carried yet.
@@ -311,6 +333,15 @@ class _LinkState:
     ``pending_offers`` because that clears on read and a pick comes later. Only an offer
     with entries has one. Bounded by ``MAX_ISSUED_OFFERS``, and lost to a restart like every
     other in-process offer record: a pick after one takes the game's canned fallback.
+    """
+    issued_rites: dict[str, IssuedRite] = field(default_factory=dict)
+    """The bravest's rite each offer's frame showed (RFC 0017 A5), by ``offer_id`` and oldest
+    first: ``offer_service._collect`` records it right after ``mark_offer_ready``. A
+    rite-consuming resolution retains it as the terminal marker for a stale re-ask; the deprecated
+    evolve and fuse arms discard it. A sibling of ``issued_entries`` with the same bound
+    (``MAX_ISSUED_OFFERS``), the same ``reset()`` and the same restart behaviour: lost to a restart,
+    after which a pick of the rite reads as unknown and nothing is consumed, so the rite rides the
+    next offer.
     """
     offer_skip_kinds_logged: set[str] = field(default_factory=set)
     """The sender kinds (``social.ACTOR_KIND_*``, ``player`` included) whose
@@ -368,6 +399,7 @@ def reset() -> None:
     _STATE.pending_refresh.clear()
     _STATE.pending_offers.clear()
     _STATE.issued_entries.clear()
+    _STATE.issued_rites.clear()
     _STATE.offer_skip_kinds_logged.clear()
     _STATE.pending_actor_growth.clear()
     _STATE.pending_actor_taunts.clear()
@@ -588,6 +620,7 @@ def mark_offer_ready(
         evicted = _STATE.pending_offers.pop(next(iter(_STATE.pending_offers)))
         # An offer the game was never sent has nothing to pick.
         _STATE.issued_entries.pop(evicted.offer_id, None)
+        _STATE.issued_rites.pop(evicted.offer_id, None)
         LOGGER.warning(
             "link_offer_dropped",
             extra={
@@ -602,22 +635,39 @@ def mark_offer_ready(
 
 def _record_issued(offer_id: str, actor: str, entries: OfferEntries) -> None:
     """Hold ``entries`` for ``offer_id`` until a pick claims them, replacing any earlier record."""
-    _STATE.issued_entries.pop(offer_id, None)
-    if entries == NO_OFFER_ENTRIES:
+    record = None if entries == NO_OFFER_ENTRIES else IssuedEntries(actor=actor, entries=entries)
+    _record_bounded(
+        _STATE.issued_entries,
+        offer_id,
+        record,
+        event="link_offer_entries_dropped",
+        fields=lambda dropped_id, dropped: {
+            "actor": dropped.actor,
+            "offer_id": dropped_id,
+            "reason": "capacity",
+        },
+    )
+
+
+def _record_bounded[T](
+    records: dict[str, T],
+    offer_id: str,
+    record: T | None,
+    *,
+    event: str,
+    fields: Callable[[str, T], Mapping[str, object]],
+) -> None:
+    """Replace a bounded issued record and evict the oldest record when necessary."""
+    records.pop(offer_id, None)
+    if record is None:
         return
-    _STATE.issued_entries[offer_id] = IssuedEntries(actor=actor, entries=entries)
-    while len(_STATE.issued_entries) > MAX_ISSUED_OFFERS:
-        dropped_id = next(iter(_STATE.issued_entries))
-        dropped = _STATE.issued_entries.pop(dropped_id)
+    records[offer_id] = record
+    while len(records) > MAX_ISSUED_OFFERS:
+        dropped_id = next(iter(records))
+        dropped = records.pop(dropped_id)
         LOGGER.warning(
-            "link_offer_entries_dropped",
-            extra={
-                **get_logging_context(),
-                "actor": dropped.actor,
-                "offer_id": dropped_id,
-                "reason": "capacity",
-                "held": len(_STATE.issued_entries),
-            },
+            event,
+            extra={**get_logging_context(), **fields(dropped_id, dropped), "held": len(records)},
         )
 
 
@@ -655,6 +705,56 @@ def issued_entry_actor(offer_id: str) -> str | None:
 def discard_issued_entries(offer_id: str) -> None:
     """Forget ``offer_id``'s issued entries: the offer was resolved by something other than an entry pick."""
     _STATE.issued_entries.pop(offer_id, None)
+
+
+def record_issued_rite(offer_id: str, actor: str, rite: ShownRite | None) -> None:
+    """Record the rite ``offer_id``'s frame showed ``actor`` (RFC 0017 A5), replacing any earlier record.
+
+    Called right after ``mark_offer_ready``, with no ``await`` between. ``rite`` ``None`` (a frame
+    without the rite) clears the record. When the offer is held by another actor (the mark was
+    skipped, #883) the call changes nothing: the owner's record stays. Over ``MAX_ISSUED_OFFERS``
+    the oldest record is dropped and logged ``link_offer_rite_dropped``; its rite stays unconsumed
+    and rides the next offer.
+    """
+    held = _STATE.pending_offers.get(offer_id)
+    if held is not None and held.actor != actor:
+        return
+    record = None if rite is None else IssuedRite(actor=actor, job_id=rite.job_id, skill_id=rite.skill_id)
+    _record_bounded(
+        _STATE.issued_rites,
+        offer_id,
+        record,
+        event="link_offer_rite_dropped",
+        fields=lambda dropped_id, dropped: {
+            "actor": dropped.actor,
+            "offer_id": dropped_id,
+            "job_id": str(dropped.job_id),
+            "reason": "capacity",
+        },
+    )
+
+
+def issued_rite(offer_id: str) -> IssuedRite | None:
+    """The rite ``offer_id``'s frame showed, or ``None``. Consumes nothing."""
+    return _STATE.issued_rites.get(offer_id)
+
+
+def pending_offer_actor(offer_id: str) -> str | None:
+    """The actor whose ready frame still owns ``offer_id``, or ``None``."""
+    ready = _STATE.pending_offers.get(offer_id)
+    return None if ready is None else ready.actor
+
+
+def discard_issued_rite(offer_id: str, expected: IssuedRite | None = None) -> None:
+    """Forget the rite ``offer_id`` showed, if it is still ``expected``.
+
+    With no expected record this keeps the original unconditional cleanup behavior. Callers
+    resolving an offer pass the record they observed so a later collection that reused the same
+    ``offer_id`` cannot have its newer record erased.
+    """
+    current = _STATE.issued_rites.get(offer_id)
+    if current is not None and (expected is None or current == expected):
+        _STATE.issued_rites.pop(offer_id, None)
 
 
 def take_ready_offers(actors: Iterable[str]) -> list[OfferReady]:

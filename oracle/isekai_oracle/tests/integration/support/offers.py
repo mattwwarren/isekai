@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from typing import Any
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select, update
@@ -14,10 +15,11 @@ from isekai_oracle.db import session as db_session
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.models.invention_job import InventionJob, JobStatus
 from isekai_oracle.motifs.tracker import MotifCrossing
-from isekai_oracle.services import link_service, offer_service
+from isekai_oracle.services import body_service, link_service, offer_service, rite_bank_service
 from isekai_oracle.tests.helpers.effects import make_skill
 from isekai_oracle.tests.helpers.invention import DODGE_THEN_STRIKE, StubClient, _serve, make_crossing, valid_response
 from isekai_oracle.tests.helpers.logs import logged_named
+from isekai_oracle.tests.integration.support.floors import BRAVEST_EVENT_ID
 
 
 @pytest.fixture
@@ -105,6 +107,76 @@ async def _seed_upgrade_candidate(
     await session.commit()
     await session.refresh(row)
     return row
+
+
+async def _seed_rite(
+    session: AsyncSession,
+    actor: str,
+    *,
+    status: JobStatus = JobStatus.OFFERED,
+    teacher: str = BRAVEST_EVENT_ID,
+) -> InventionJob:
+    """A banked bravest's rite (RFC 0017 A5): a taught, parentless row under a fresh bank marker.
+
+    The open body is read (and lazily created) first, so its ``started_at`` precedes the row and the rite
+    is the body's. Its motif is the shipped bravest's, ``dodge_then_strike``. ``status=RUNNING`` seeds a
+    rite still generating (``_land_job`` finishes it); ``OFFERED`` carries a validated skill whose
+    provenance names ``teacher``. Either way the row carries a crossing, as a real taught job does from
+    its enqueue, so a pick can grant it.
+    """
+    await body_service.current_body(session, actor)
+    marker = rite_bank_service.bank_offer_id()
+    motif_id = DODGE_THEN_STRIKE
+    row = await _seed_candidate(session, actor, marker, motif_id, status)
+    row.teacher_persona_id = teacher
+    row.teacher_text = "The bravest yields."
+    row.crossing_json = _offered_row(actor, marker, motif_id)["crossing_json"]
+    if status is JobStatus.OFFERED:
+        fields = _rite_fields(f"skill:rite:{row.id}", teacher)
+        row.response_json = fields["response_json"]
+        row.skill_id = fields["skill_id"]
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+def _rite_fields(skill_id: str, teacher: str) -> dict[str, Any]:
+    """``_offered_fields`` whose skill names its teacher (``provenance.taught_by``), as a rite's does."""
+    fields = _offered_fields(skill_id)
+    skill = fields["response_json"]["skill"]
+    skill["provenance"] = {**skill["provenance"], "taught_by": teacher}
+    return fields
+
+
+async def _seed_scored_candidate(
+    session: AsyncSession, actor: str, offer_id: str, motif_id: str, score: float
+) -> InventionJob:
+    """An ``offered`` new-skill candidate whose stored crossing carries ``score``, for the ranking cases.
+
+    Its skill id is its own (``skill:<offer>:<motif>``), so a pick can name it.
+    """
+    row = await _seed_candidate(session, actor, offer_id, motif_id, JobStatus.OFFERED)
+    fields = _offered_fields(f"skill:{offer_id}:{motif_id}")
+    row.response_json = fields["response_json"]
+    row.skill_id = fields["skill_id"]
+    row.crossing_json = {**(row.crossing_json or {}), "score": score}
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def _land_job(session: AsyncSession, job_id: UUID, *, teacher: str = BRAVEST_EVENT_ID) -> None:
+    """Flip one ``running`` rite to ``offered`` by id, as its finishing job would.
+
+    By id, not by offer and motif like ``_land_after``: a rite is under its bank marker, not an offer.
+    A compare-and-swap on ``running``, committed at once.
+    """
+    await session.execute(
+        update(InventionJob)
+        .where(col(InventionJob.id) == job_id, col(InventionJob.status) == JobStatus.RUNNING)
+        .values(status=JobStatus.OFFERED, **_rite_fields(f"skill:landed:{job_id}", teacher))
+    )
+    await session.commit()
 
 
 def _offered_row(actor: str, offer_id: str, motif_id: str, skill_id: str | None = None) -> dict[str, Any]:
