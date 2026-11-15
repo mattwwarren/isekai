@@ -177,6 +177,11 @@ class TestLowestRanked:
         assert rite_bank_service.lowest_ranked(rows, [], 5) == [rows[1].id, rows[0].id]
         assert rite_bank_service.lowest_ranked(rows, [], 0) == []
 
+    def test_a_negative_count_takes_none(self) -> None:
+        """``top_up`` passes ``free`` straight through, negative for an offer short of three cards."""
+        rows = [_scored("a", 2.0), _scored("b", 1.0), _scored("c", 0.5)]
+        assert rite_bank_service.lowest_ranked(rows, [], -1) == []
+
     def test_a_terminal_row_is_never_returned_even_with_the_worst_score(self) -> None:
         rejected = _scored("a", 0.0, JobStatus.REJECTED)
         failed = _scored("b", 0.0, JobStatus.FAILED)
