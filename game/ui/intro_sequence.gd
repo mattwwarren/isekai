@@ -34,6 +34,7 @@ const CARD_S := IRIS_IN_S + HOLD_S + IRIS_OUT_S
 ## never a full rectangle of light.
 const IRIS_OPEN := 0.78
 const IRIS_SHUT := 0.02
+const CARD_VARIATION := &"CardLabel"
 const GROUND := Color(0.02, 0.02, 0.025, 1.0)
 const INK := Color(0.9, 0.88, 0.82, 1.0)
 const LINE_SPACING := 14
@@ -234,9 +235,9 @@ func _rebuild() -> void:
 	# The serif and its size come from the theme's card variation, so the size is
 	# not repeated here. Tracking is a `FontVariation` over that variation's font,
 	# the only Godot 4.7 route to letter spacing.
-	_text.theme_type_variation = &"CardLabel"
+	_text.theme_type_variation = CARD_VARIATION
 	var tracked := FontVariation.new()
-	tracked.base_font = ThemeDB.get_project_theme().get_font(&"font", &"CardLabel")
+	tracked.base_font = ThemeDB.get_project_theme().get_font(&"font", CARD_VARIATION)
 	tracked.spacing_glyph = UITokens.CARD_TRACKING_PX
 	_text.add_theme_font_override("font", tracked)
 	_fit_text()
