@@ -45,6 +45,10 @@ propose the entry — never mint it on the way past.
   `README.md` there is the rubric every claim about generated output is
   reported against: schema-valid is not engine-valid, engine-valid is not
   balanced, and balanced is not implemented or reachable.
+- `docs/glossary.md` — the plain word for each concept and the words retired
+  from screens (D-PLAIN, RFC 0018); not lore. Its data is
+  `game/tests/fixtures/plain_words.json` and its sweep is
+  `game/tests/test_plain_words.gd`.
 
 Each subdir keeps its own tooling; nothing at the repo root but docs and
 cross-cutting config.
