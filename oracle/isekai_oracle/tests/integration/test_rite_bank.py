@@ -807,6 +807,51 @@ class TestConsumption:
 
 
 class TestSkillXp:
+    async def test_a_rite_only_offer_is_idempotent_before_and_after_resolution(
+        self,
+        session: AsyncSession,
+        actor: str,
+        grant_skill: GrantSkillFactory,
+        model: StubClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        opened: list[str] = []
+        consumed: list[str] = []
+
+        async def open_offer(_session: AsyncSession, _actor: str, offer_id: str) -> None:
+            opened.append(offer_id)
+
+        async def consume_offer(_session: AsyncSession, _actor: str, offer_id: str) -> None:
+            consumed.append(offer_id)
+
+        monkeypatch.setattr(skill_xp_service, "open_offer", open_offer)
+        monkeypatch.setattr(skill_xp_service, "consume_offer", consume_offer)
+        for index in range(3):
+            await grant_skill(actor, id=f"skill:idempotent:{index}", proficiency=0.0)
+        rite = _snap(await _seed_rite(session, actor))
+        offer_id = "offer:xp:idempotent"
+
+        ready = await _request(session, actor, offer_id, reads_upgrades=True)
+        assert [candidate.id for candidate in ready.candidates] == [rite.skill_id]
+        assert model.calls == 0
+        assert opened == [offer_id]
+
+        await _ask(session, actor, offer_id)
+        await offer_service.drain_offers()
+        assert _delivered(actor) == []
+        assert model.calls == 0
+        assert opened == [offer_id]
+
+        await _pick(session, offer_id, rite.skill_id)
+        assert consumed == [offer_id]
+        await _ask(session, actor, offer_id)
+        await offer_service.drain_offers()
+
+        assert _delivered(actor) == []
+        assert model.calls == 0
+        assert opened == [offer_id]
+        assert consumed == [offer_id]
+
     async def test_a_rite_alone_offer_opens_its_skill_xp_and_only_a_granted_rite_pick_consumes_it(
         self,
         session: AsyncSession,

@@ -256,6 +256,10 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     job_ids: list[UUID] = [job.id for job in live]
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
+        if ask.offer_id in _COLLECTING or link_service.issued_rite(ask.offer_id) is not None:
+            return
+        if await _rite_offer_resolved(session, ask.offer_id):
+            return
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
         if job_ids or mix[RITE_MIX_FIELD]:
             # The offer opens when its rows are first made (a prefetch included): the XP it will cost is
@@ -1257,6 +1261,14 @@ async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[Inventio
         select(InventionJob).where(col(InventionJob.offer_id) == offer_id).order_by(col(InventionJob.motif_id))
     )
     return list(result.scalars().all())
+
+
+async def _rite_offer_resolved(session: AsyncSession, offer_id: str) -> bool:
+    """Whether a banked rite was already consumed while resolving this anchor-less offer."""
+    result = await session.execute(
+        select(col(InventionJob.id)).where(col(InventionJob.consumed_by_offer) == offer_id).limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 async def _candidate_statuses(session: AsyncSession, job_ids: Sequence[UUID]) -> list[JobStatus]:
