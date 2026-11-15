@@ -13,6 +13,10 @@ extends Control
 ## Tree order runs this `_process` before the actor's, so a pool that changed in
 ## a physics tick or by replication shows on that same frame.
 ##
+## The status strip (RFC 0018 H2, #1085) is the panel's last row: one entry per
+## state the body is in, hidden and adding no height when there is none. The fit
+## height counts the strip at its tallest, so the box never leaves the screen.
+##
 ## This Control is the positioned and scaled box itself. Its `scale` is the
 ## `UIScale` factor and its `position` clears the touch safe area. Built in code,
 ## copies the shape of `BreakStatus` and `TurnStrip`.
@@ -25,6 +29,7 @@ var player: PlayerActor = null
 
 var _ui_scale := 1.0
 var _panel: PanelContainer = null
+var _strip: StatusStrip = null
 ## pool id -> { "label": Label, "bar": ProgressBar, "number": Label, "red": Label }
 var _rows: Dictionary = {}
 
@@ -80,6 +85,7 @@ func refresh() -> void:
 		if red.visible != was_shown:
 			_panel.reset_size()
 	_refresh_flash()
+	_strip.refresh(player, Time.get_ticks_msec())  # wall-clock: presentation
 
 
 ## The refusal flash on the local body (RFC 0018 H4): its over-body bars are hidden, so the row
@@ -108,8 +114,13 @@ func _fit_viewport() -> void:
 ## headless viewport is 64x64.
 func _fit_to(viewport_size: Vector2) -> void:
 	size = viewport_size
+	# The strip at its tallest, and the SPACE_4 top offset `fit_to_height` does not take off.
+	var tallest := Vector2(
+		UITokens.PANEL_POOLS.x,
+		UITokens.PANEL_POOLS.y + UITokens.STATUS_STRIP_MAX_HEIGHT + UITokens.SPACE_4
+	)
 	_ui_scale = UIScale.fit_to_height(
-		viewport_size, UITokens.PANEL_POOLS, UIScale.factor_for_viewport(viewport_size)
+		viewport_size, tallest, UIScale.factor_for_viewport(viewport_size)
 	)
 	_place()
 
@@ -136,6 +147,10 @@ func _touch_safe_inset() -> Vector4:
 ## reports its own.
 func panel_rect() -> Rect2:
 	return Rect2(position, _panel.get_combined_minimum_size() * scale.x)
+
+
+func status_strip() -> StatusStrip:
+	return _strip
 
 
 func row_label(id: StringName) -> String:
@@ -188,6 +203,10 @@ func _build() -> void:
 
 	for id: StringName in PoolReadout.POOLS:
 		stack.add_child(_build_row(id))
+	_strip = StatusStrip.new()
+	_strip.name = "StatusStrip"
+	_strip.layout_changed.connect(_panel.reset_size)
+	stack.add_child(_strip)
 	_panel.reset_size()
 
 

@@ -1,0 +1,289 @@
+class_name StatusReadout
+extends RefCounted
+
+## The entries and copy behind the status strip (RFC 0018 H2, #1085): one named
+## entry per state the local body is in, its remaining turns where it has them,
+## a "what it does and what caused it" line, and the begin and reset callouts.
+## Static and pure, shaped like `PoolReadout`, so the suite pins it without a
+## scene. The strip reads the actor and the `StatusFeed` view each refresh and
+## draws what this returns.
+##
+## It reads only replicated fields plus the owner-only view, so a guest's strip
+## and the host's agree (D-AUTH). Exhaustion shows only the checkpoint's name,
+## never a number (D-NUMERIC). Every word here is a row of the glossary's "The
+## status strip" table (D-PLAIN), which the suite reads back against `NAMES`.
+## Aura and convert act at fire time or inside one resolution, so they have no
+## entry: there is no standing state with turns left to show.
+
+## Key -> {name, begin, detail}. `%s` slots are filled at read time: a verb for
+## the streak, a chain, a wrong-verb backlash and a will break, an attribute name
+## for a rider. `%d%%` is the streak's discount.
+const NAMES := {
+	"will_break":
+	{
+		"name": "Will broken",
+		"begin": "Your will broke",
+		"detail": "%s, %s.",
+	},
+	"backlash:panel_shuffle":
+	{
+		"name": "Scrambled panel",
+		"begin": "Backlash: scrambled panel",
+		"detail": "Backlash: the verbs on your panel are shuffled.",
+	},
+	"backlash:verb_substitute":
+	{
+		"name": "Wrong verb",
+		"begin": "Backlash: wrong verb",
+		"detail": "Backlash: %s comes out as %s.",
+	},
+	"backlash:aim_drift":
+	{
+		"name": "Wide aim",
+		"begin": "Backlash: wide aim",
+		"detail": "Backlash: your aim drifts off target.",
+	},
+	"bodily_harm":
+	{
+		"name": "Bodily harm",
+		"begin": "Exhaustion: bodily harm",
+		"detail": "Exhausted: a failed red roll can hurt you.",
+	},
+	"dark_energy":
+	{
+		"name": "Dark energy",
+		"begin": "Exhaustion: dark energy",
+		"detail": "Exhausted: a red verb can backfire.",
+	},
+	"steeper_odds":
+	{
+		"name": "Steeper odds",
+		"begin": "Exhaustion: steeper odds",
+		"detail": "Exhausted: red rolls are harder to pass.",
+	},
+	"woozy":
+	{
+		"name": "Woozy",
+		"begin": "Exhaustion: woozy",
+		"detail": "Exhausted: cooldowns can run longer.",
+	},
+	"rider:heat":
+	{
+		"name": "Heat",
+		"begin": "Heat: %s lowered",
+		"detail": "A heat blow lowered your %s.",
+	},
+	"rider:chill":
+	{
+		"name": "Chill",
+		"begin": "Chill: %s lowered",
+		"detail": "A chill blow lowered your %s.",
+	},
+	"rider:shock":
+	{
+		"name": "Shock",
+		"begin": "Shock: slowed",
+		"detail": "A shock blow slowed you.",
+	},
+	"streak":
+	{
+		"name": "Streak",
+		"begin": "Streak: %s",
+		"detail": "Each repeat of %s costs %d%% less.",
+	},
+	"chain":
+	{
+		"name": "Chain open",
+		"begin": "Chain open: %s",
+		"detail": "%s after %s costs less.",
+	},
+	"regen:hp":
+	{
+		"name": "HP regeneration",
+		"begin": "HP regeneration begins",
+		"detail": "Restores HP on each turn you take.",
+	},
+	"regen:will":
+	{
+		"name": "will regeneration",
+		"begin": "will regeneration begins",
+		"detail": "Restores will on each turn you take.",
+	},
+	"scar":
+	{
+		"name": "Scarred",
+		"begin": "Scarred: max HP lowered",
+		"detail": "Your scars cut max HP for this run.",
+	},
+}
+## The exhaustion checkpoints with an entry, deepest first, and the
+## `ExhaustionParams` field each is reached at. Catastrophe rolls as bodily harm.
+const CHECKPOINTS := [
+	["bodily_harm", "bodily_harm_at"],
+	["dark_energy", "dark_energy_at"],
+	["steeper_odds", "steeper_odds_at"],
+	["woozy", "woozy_at"],
+]
+const TURN_LEFT := "1 turn left"
+const TURNS_LEFT := "%d turns left"
+const MORE := "+%d more"
+const STREAK_TAIL := "%s ×%d"
+const STREAK_ENDED := "Streak ended: %s"
+const STREAK_KEY := "streak"
+
+
+## Every entry, in strip order: break, backlash, exhaustion (deepest first),
+## riders, streak, chain, regen, scar. Each is `{key, id, name, tail, detail,
+## begin, hue}`; `id` is what the callout diff compares.
+static func entries(actor: Actor, view: Dictionary) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var turns_taken := int(view.get("turns_taken", 0))
+	if actor.is_will_broken():
+		rows.append(_will_break(actor))
+	_append_backlash(rows, actor, turns_taken)
+	_append_exhaustion(rows, actor)
+	_append_riders(rows, actor, turns_taken)
+	var verb := str(view.get("streak_verb", ""))
+	var streak := int(view.get("streak", 0))
+	if not verb.is_empty() and streak >= 1:
+		var percent := roundi(VerbMomentumComponent.discount_for(streak) * 100.0)
+		rows.append(
+			_row(
+				STREAK_KEY,
+				STREAK_KEY + ":" + verb,
+				STREAK_TAIL % [verb, streak],
+				[verb, percent],
+				[verb]
+			)
+		)
+	for chain: Dictionary in view.get("chains", []):
+		var left := int(chain.get("turns_left", 0))
+		var to := str(chain.get("to", ""))
+		if left > 0:
+			var tail := turns_left_text(left)
+			rows.append(_row("chain", "chain:" + to, tail, [to, str(chain.get("from", ""))], [to]))
+	for regen: Dictionary in view.get("regens", []):
+		var pool := str(regen.get("pool", ""))
+		var key := "regen:" + pool
+		var left := int(regen.get("turns_left", 0))
+		if NAMES.has(key) and left > 0:
+			var row := _row(key, key, turns_left_text(left))
+			row["hue"] = PoolReadout.hue(StringName(pool))
+			rows.append(row)
+	var arena := Arena.containing(actor)
+	if arena != null and arena.run_state != null and arena.run_state.scars > 0:
+		rows.append(_row("scar", "scar", ""))
+	return rows
+
+
+## The entries the strip has rows for.
+static func shown(all: Array[Dictionary]) -> Array[Dictionary]:
+	return all.slice(0, UITokens.STATUS_MAX_ENTRIES)
+
+
+## "+N more" for `hidden` entries past the cap, or "" for none.
+static func more_text(hidden: int) -> String:
+	return "" if hidden <= 0 else MORE % hidden
+
+
+## A row's one line: its name, then its tail after a comma when it has one.
+static func row_text(entry: Dictionary) -> String:
+	var tail := str(entry.get("tail", ""))
+	return str(entry["name"]) if tail.is_empty() else "%s, %s" % [entry["name"], tail]
+
+
+## The callout lines for going from `prev_ids` to `now`: a begin line per new id,
+## and a reset line for a streak that ended or changed verb. `prev_ids` null is
+## the silent baseline (the first refresh after attach).
+static func callouts(prev_ids: Variant, now: Array) -> Array[String]:
+	var lines: Array[String] = []
+	if prev_ids == null:
+		return lines
+	var before: Array = prev_ids
+	var ids: Array = []
+	for entry: Dictionary in now:
+		ids.append(entry["id"])
+	for id: Variant in before:
+		var text := str(id)
+		if text.begins_with(STREAK_KEY + ":") and not ids.has(text):
+			lines.append(STREAK_ENDED % text.substr(STREAK_KEY.length() + 1))
+	for entry: Dictionary in now:
+		if not before.has(entry["id"]):
+			lines.append(str(entry["begin"]))
+	return lines
+
+
+## The one "N turns left" formatter; `BreakStatus` shares it.
+static func turns_left_text(turns: int) -> String:
+	return TURN_LEFT if turns == 1 else TURNS_LEFT % turns
+
+
+static func _will_break(actor: Actor) -> Dictionary:
+	var turns := SocialParams.turns_left(
+		actor.will_break_until_ms, Arena.now_tick_of(actor), TimelineClock.interval(actor)
+	)
+	var cause := SocialParams.cause_phrase(actor.will_break_cause, actor.last_social_verb)
+	var state := SocialParams.state_phrase(actor.will_break_state)
+	return _row("will_break", "will_break", turns_left_text(turns), [cause, state])
+
+
+static func _append_backlash(rows: Array[Dictionary], actor: Actor, turns_taken: int) -> void:
+	var key := "backlash:" + actor.active_backlash_op
+	var left := actor.active_backlash_until_turn - turns_taken
+	if actor.active_backlash_op.is_empty() or not NAMES.has(key) or left <= 0:
+		return
+	var slots: Array = []
+	if actor.active_backlash_op == ContractBacklashChecks.OP_VERB_SUBSTITUTE:
+		var data := actor.active_backlash_data
+		slots = [str(data.get("from", "")), str(data.get("to", ""))]
+	rows.append(_row(key, key, turns_left_text(left), slots))
+
+
+static func _append_exhaustion(rows: Array[Dictionary], actor: Actor) -> void:
+	var component := actor.exhaustion_component
+	if component == null:
+		return
+	for checkpoint: Array in CHECKPOINTS:
+		if component.current >= float(component.exhaustion_params.get(checkpoint[1])):
+			rows.append(_row(checkpoint[0], checkpoint[0], ""))
+
+
+static func _append_riders(rows: Array[Dictionary], actor: Actor, turns_taken: int) -> void:
+	var seen := {}
+	for entry: Variant in actor.stat_modifiers:
+		var type := RiderMark.type_of(entry)
+		var key := "rider:" + type
+		if type.is_empty() or not NAMES.has(key) or seen.has(type):
+			continue
+		seen[type] = true
+		var modifier: Dictionary = entry
+		var until := int(modifier.get(StatModifiers.ENTRY_UNTIL_TURN_KEY, 0))
+		var target := str(modifier.get(StatModifiers.ENTRY_TARGET_KEY, ""))
+		var attribute := EffectsSummary.name_for(target)
+		var slots: Array = [attribute] if not attribute.is_empty() else []
+		rows.append(_row(key, key, turns_left_text(maxi(1, until - turns_taken)), slots, slots))
+
+
+## One entry for `key`, with its `detail` and `begin` filled from the slots.
+static func _row(
+	key: String, id: String, tail: String, detail_slots: Array = [], begin_slots: Array = []
+) -> Dictionary:
+	var names: Dictionary = NAMES[key]
+	return {
+		"key": key,
+		"id": id,
+		"name": str(names["name"]),
+		"tail": tail,
+		"detail": _fill(str(names["detail"]), detail_slots),
+		"begin": _fill(str(names["begin"]), begin_slots),
+		"hue": UITokens.INK,
+	}
+
+
+## `template` with its slots filled, or as written when it has none to fill.
+static func _fill(template: String, slots: Array) -> String:
+	if not template.contains("%"):
+		return template
+	if slots.is_empty():
+		return template.replace("%s", "").replace("%d%%", "").strip_edges()
+	return template % slots

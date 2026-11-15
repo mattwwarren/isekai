@@ -335,8 +335,9 @@ No abbreviations on any screen.
 | last_damage_type | the type of the last hit | none |
 | opponents_in_reach | the number of enemies in reach | none |
 
-The `exhaustion` leaf shows no number (D-NUMERIC, RFC 0018): the game names no
-exhaustion stage, so it reads through the Words table below.
+The `exhaustion` leaf shows no number (D-NUMERIC, RFC 0018), so it reads through
+the Words table below. An exhaustion stage is named only by its checkpoint, on the
+status strip (see "The status strip" below), and never with a number.
 
 ### Comparisons
 
@@ -410,3 +411,47 @@ bar adds `ROUND n` and the target; the touch line does not, for phone width.
 | your turn | YOUR TURN  •  choose an action |
 | round | ROUND %d |
 | separator | • |
+
+## The status strip
+
+> **PROPOSED**, with the rest of this file: the operator approves these words on
+> the pull request.
+
+RFC 0018 H2 (#1085). The status strip is the last row of the pool panel, on the
+local player's own screen only (D-SELF). It has one entry per state the player's
+character is in. An entry shows its name, then its turns left where it has them
+(`2 turns left`, `1 turn left`), and opens to its effect line on hover, on the
+`V` key, or on a tap. At most four entries show; the rest read `+N more`. A short
+callout under the rows shows the begins line of a state that just started, and
+`Streak ended: <verb>` when a streak ends.
+
+Every literal lives in this table and in one code table, `ui/status_readout.gd`
+(`NAMES`); `game/tests/test_status_readout.gd` reads this table back against it,
+row for row. In the Begins and Effect columns `%s` is a verb or an attribute name
+and `%d%%` is the streak's discount, both filled in when the line is shown. An
+exhaustion checkpoint shows its name and nothing else: no stage number and no
+percent (D-NUMERIC). A streak reads `Streak, <verb> ×<n>`, the plain repeat
+count. The regeneration names are the words the Names table above already fixes.
+
+| Key | Say | Begins | Effect |
+| --- | --- | --- | --- |
+| `will_break` | Will broken | Your will broke | %s, %s. |
+| `backlash:panel_shuffle` | Scrambled panel | Backlash: scrambled panel | Backlash: the verbs on your panel are shuffled. |
+| `backlash:verb_substitute` | Wrong verb | Backlash: wrong verb | Backlash: %s comes out as %s. |
+| `backlash:aim_drift` | Wide aim | Backlash: wide aim | Backlash: your aim drifts off target. |
+| `bodily_harm` | Bodily harm | Exhaustion: bodily harm | Exhausted: a failed red roll can hurt you. |
+| `dark_energy` | Dark energy | Exhaustion: dark energy | Exhausted: a red verb can backfire. |
+| `steeper_odds` | Steeper odds | Exhaustion: steeper odds | Exhausted: red rolls are harder to pass. |
+| `woozy` | Woozy | Exhaustion: woozy | Exhausted: cooldowns can run longer. |
+| `rider:heat` | Heat | Heat: %s lowered | A heat blow lowered your %s. |
+| `rider:chill` | Chill | Chill: %s lowered | A chill blow lowered your %s. |
+| `rider:shock` | Shock | Shock: slowed | A shock blow slowed you. |
+| `streak` | Streak | Streak: %s | Each repeat of %s costs %d%% less. |
+| `chain` | Chain open | Chain open: %s | %s after %s costs less. |
+| `regen:hp` | HP regeneration | HP regeneration begins | Restores HP on each turn you take. |
+| `regen:will` | will regeneration | will regeneration begins | Restores will on each turn you take. |
+| `scar` | Scarred | Scarred: max HP lowered | Your scars cut max HP for this run. |
+
+Aura and convert have no entry. Both act at the moment a skill fires or inside
+one resolution, so there is no standing state with turns left to show. An open
+chain and a running regeneration last across turns, so each has one.

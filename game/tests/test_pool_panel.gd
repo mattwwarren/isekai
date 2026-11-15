@@ -211,7 +211,8 @@ func test_the_over_body_bars_are_hidden_on_the_local_body_only() -> void:
 func test_the_panel_ignores_the_mouse_and_touch() -> void:
 	var panel := _panel()
 	assert_int(panel.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
-	var rows: Array = panel.status_strip()._rows
+	var rows: Array = []
+	rows.assign(panel.status_strip()._rows)
 	assert_int(rows.size()).is_equal(UITokens.STATUS_MAX_ENTRIES)
 	for child: Node in panel.find_children("*", "Control", true, false):
 		var expected := (

@@ -124,3 +124,18 @@ const BUTTON_HEIGHT_COMPACT := 30.0
 const BUTTON_HEIGHT := 38.0
 const BUTTON_HEIGHT_TOUCH := 44.0
 const BUTTON_MIN_WIDTH := 110.0
+
+## The status strip under the pool rows (RFC 0018 H2, #1085). At most four entries
+## show, the rest read "+N more". A row is compact on purpose: it is a full-width
+## disclosure with no game effect on a miss, and 44 px rows would not fit 844x390
+## at scale 1.0.
+const STATUS_MAX_ENTRIES := 4
+const STATUS_ROW_HEIGHT := BUTTON_HEIGHT_COMPACT
+## One 12 px caption line, with slack.
+const STATUS_CAPTION_LINE_PX := 16.0
+const STATUS_DETAIL_LINES := 2
+## How long a begin or a reset callout shows, in presentation wall-clock ms.
+const CALLOUT_MS := 3000
+## The worst state: a lead gap, four rows and their gaps (132), "+N more" (20), a
+## two-line callout (36) and a two-line detail (36), 228, plus 4 px of slack.
+const STATUS_STRIP_MAX_HEIGHT := 232.0

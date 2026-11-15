@@ -98,8 +98,14 @@ func _send_drag(index: int, at: Vector2) -> void:
 
 
 ## Clears the viewport's handled flag the way the engine does: one inert event.
+## The touch layer, if any, is hidden for it: under a modal it takes every event.
 func _clear_flag() -> void:
+	var was_visible := _controls != null and is_instance_valid(_controls) and _controls.visible
+	if was_visible:
+		_controls.visible = false
 	get_viewport().push_input(InputEventAction.new())
+	if was_visible:
+		_controls.visible = true
 
 
 func _four_states() -> void:
@@ -459,11 +465,30 @@ func test_a_new_state_calls_out_and_clears_after_the_callout_time() -> void:
 	assert_str(strip.callout_text()).is_empty()
 
 
+## A strip's first refresh is its baseline: states already there are not news.
 func test_the_first_refresh_is_a_silent_baseline() -> void:
-	_panel().set_process(false)
 	_four_states()
-	_strip().refresh(_player, 1000)
-	assert_str(_strip().callout_text()).is_empty()
+	var strip: StatusStrip = auto_free(StatusStrip.new())
+	add_child(strip)
+	strip.refresh(_player, 1000)
+	assert_array(strip.entry_keys()).has_size(4)
+	assert_str(strip.callout_text()).is_empty()
+
+
+## An open entry's detail takes the callout's place; closing it brings the callout
+## back while its time lasts.
+func test_an_open_entry_hides_the_callout_until_it_closes() -> void:
+	_panel().set_process(false)
+	var strip := _strip()
+	strip.refresh(_player, 1000)
+	_four_states()
+	strip.refresh(_player, 1100)
+	assert_str(strip.callout_text()).is_not_empty()
+	strip.toggle(0)
+	assert_str(strip.callout_text()).is_empty()
+	assert_str(strip.detail_text(0)).is_not_empty()
+	strip.toggle(0)
+	assert_str(strip.callout_text()).is_not_empty()
 
 
 func test_a_streak_reset_calls_out_its_verb() -> void:
@@ -489,13 +514,30 @@ func test_the_worst_state_fits_at_four_viewports() -> void:
 	_many_states()
 	strip.refresh(_player, 1100)
 	assert_str(strip.more_text()).is_not_empty()
-	strip.toggle(_longest_detail_index())
-	for viewport: Vector2 in [DESKTOP, WIDE, PHONE, SMALL]:
+	var longest := _longest_detail_index()
+	# Both worst states: the callout showing, and the longest detail open in its place.
+	for case: Array in [
+		[DESKTOP, false],
+		[DESKTOP, true],
+		[WIDE, false],
+		[WIDE, true],
+		[PHONE, false],
+		[PHONE, true],
+		[SMALL, false],
+		[SMALL, true],
+	]:
+		var viewport: Vector2 = case[0]
+		var expanded: bool = case[1]
+		if (strip.pinned_key() != "") != expanded:
+			strip.toggle(longest)
 		panel._fit_to(viewport)
 		strip.refresh(_player, 1200)
 		await _settle()
 		strip.refresh(_player, 1200)
-		assert_str(strip.callout_text()).is_not_empty()
+		if expanded:
+			assert_str(strip.detail_text(longest)).is_not_empty()
+		else:
+			assert_str(strip.callout_text()).is_not_empty()
 		(
 			assert_bool(Rect2(Vector2.ZERO, viewport).encloses(panel.panel_rect()))
 			. override_failure_message("panel leaves viewport at %s" % viewport)
@@ -574,7 +616,8 @@ func test_only_the_entry_rows_take_the_mouse_and_they_draw_no_ground() -> void:
 	_four_states()
 	_refresh()
 	var panel := _panel()
-	var rows := _strip()._rows
+	var rows: Array = []
+	rows.assign(_strip()._rows)
 	for child: Node in panel.find_children("*", "Control", true, false):
 		var control := child as Control
 		if rows.has(control):
