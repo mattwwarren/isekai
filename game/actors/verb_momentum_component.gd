@@ -11,7 +11,9 @@ extends Node
 ## Authority only (D-AUTH): this node has no RPC, is in no synchronizer config and
 ## is written only from `VerbController._resolve` (reached through `request_verb`
 ## behind `SenderGuard`) and `Actor.take_damage`. A client-supplied `aim.streak` is
-## never read. No peer renders the streak, so nothing replicates it (C3). The run
+## never read. Nothing replicates the streak here: this body's own surfaces
+## (`VerbCostReadout`) read `streak_for` and `preview_cost`, and only on the authority (solo play
+## and the listen-server host). RFC 0018 H2 (#1085) replicates it to its owner. The run
 ## is a pure function of the decision sequence (D-WALL): no clock, no rng, no ticks.
 ##
 ## Composition order of the effective spec, with the step this component adds:
@@ -67,6 +69,15 @@ func streak_for(verb: String) -> int:
 	return _run if verb == _last_verb else 0
 
 
+## The cost `verb` would be charged for at the current streak, given its pre-discount `cost`.
+## Pure: it writes no meta and no epoch, so a chip can ask on every frame. `discount` takes its
+## figure from here, so the shown cost and the charged one are one formula.
+func preview_cost(verb: String, cost: float) -> float:
+	if not TurnBasedCombat.TURN_ACTIONS.has(verb):
+		return cost
+	return cost * (1.0 - discount_for(streak_for(verb)))
+
+
 ## Hook 1, from `EffectInterpreter.effective_spec`: discounts `spec.cost` for a
 ## decision verb, after recording the pre-discount cost in the spec meta. A
 ## non-decision verb's spec is left untouched and carries no meta.
@@ -76,7 +87,7 @@ func discount(spec: VerbSpec, verb: String) -> void:
 	_begun_streak = streak_for(verb)
 	_begun_epoch = _epoch
 	spec.set_meta(UNDISCOUNTED_COST_META, spec.cost)
-	spec.cost *= 1.0 - discount_for(_begun_streak)
+	spec.cost = preview_cost(verb, spec.cost)
 
 
 ## Hook 2, from `VerbController._resolve` once its Event is built: stamps the

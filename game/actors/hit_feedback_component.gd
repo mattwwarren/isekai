@@ -67,7 +67,7 @@ var _will_flash_color := Actor.WILL_BAR_FILL_COLOR
 ## the verb went nowhere — so `VerbController` leaves a breadcrumb on the actor
 ## and this component diffs that instead, exactly as it does for a parry.
 var _mana_flash_until_ms := 0
-var _mana_flash_color := Color.WHITE
+var _mana_flash_pool := ""
 var _camera_shake_until_ms := 0
 var _camera_shake_px := 0.0
 
@@ -98,7 +98,7 @@ func _process(_delta: float) -> void:
 		HitStop.trigger(feedback_params.parry_hit_stop_ms)
 	if _actor.last_mana_gate_fail_at_ms != _prev_mana_gate_fail_at_ms:
 		_prev_mana_gate_fail_at_ms = _actor.last_mana_gate_fail_at_ms
-		flash_mana_bar(feedback_params.social_color(_actor.last_mana_gate_fail_verb))
+		flash_mana_bar(_actor.last_mana_gate_fail_pool)
 	if _actor.death_words_stamp_at_ms != _prev_death_words_stamp_at_ms:
 		_prev_death_words_stamp_at_ms = _actor.death_words_stamp_at_ms
 		_say_last_words()
@@ -139,22 +139,34 @@ func will_bar_flash_color() -> Color:
 	return _will_flash_color
 
 
-## Armed off `Actor.last_mana_gate_fail_at_ms` above when a social verb's red
-## roll fails, in that verb's own social colour — so the bar that could not pay
-## for the press is the thing that answers for it. Public because the plumbing
-## case drives it directly rather than through a failed roll.
-func flash_mana_bar(color: Color) -> void:
-	_mana_flash_color = color
+## Armed off `Actor.last_mana_gate_fail_at_ms` above when a social verb's red roll fails, with
+## the name of the pool that was short ("body" or "mana", RFC 0018 H4). The bar that could not
+## pay for the press answers for it, in that pool's hue. Public because the plumbing case drives
+## it directly rather than through a failed roll. This component is the one flash clock: the
+## other bodies' bars, the body bar and the local pool panel's rows all read it.
+func flash_mana_bar(pool: String) -> void:
+	_mana_flash_pool = pool
 	# wall-clock: presentation
 	_mana_flash_until_ms = Time.get_ticks_msec() + feedback_params.mana_gate_flash_ms
 
 
+## Whether any refusal flash is running, whichever pool was short.
 func is_mana_bar_flashing() -> bool:
 	return Time.get_ticks_msec() < _mana_flash_until_ms  # wall-clock: presentation
 
 
+## The pool that was short in the flash now running or last run, "" before the first.
+func mana_bar_flash_pool() -> String:
+	return _mana_flash_pool
+
+
+## Whether the flash is running and `pool` is the one that was short.
+func is_pool_flashing(pool: String) -> bool:
+	return is_mana_bar_flashing() and pool == _mana_flash_pool
+
+
 func mana_bar_flash_color() -> Color:
-	return _mana_flash_color
+	return PoolReadout.hue(StringName(_mana_flash_pool))
 
 
 func is_camera_shaking() -> bool:
@@ -247,7 +259,7 @@ func _on_struck(amount: float) -> void:
 	# other's state.
 	_play_knockback(profile)
 	_shake_camera(feedback_params.camera_shake_hp_px, profile.hit_stop_ms)
-	DamageNumbers.request(_actor, amount, "hp", profile.number_color)
+	DamageNumbers.request(_actor, amount, "hp")
 
 
 func _on_will_hit(amount: float) -> void:
@@ -259,7 +271,7 @@ func _on_will_hit(amount: float) -> void:
 		return
 	_play_shiver(profile)
 	_shake_camera(feedback_params.camera_shake_will_px, profile.hit_stop_ms)
-	DamageNumbers.request(_actor, amount, "will", profile.number_color)
+	DamageNumbers.request(_actor, amount, "will")
 
 
 ## Out fast and back slow, along the line the blow came down: the lurch is the

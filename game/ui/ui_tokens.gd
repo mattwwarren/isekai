@@ -38,16 +38,18 @@ const INK_SELECTION := Color(0.9098, 0.8863, 0.8235, 0.3)
 ## apart from `POOL_BODY` by saturation, not hue (D-POOLHUE).
 const ACCENT := Color("d6c99e")
 
-## A pool hue drawn on the panel must read at least this well (H4 puts the hues
-## on text).
+## A pool hue drawn on the panel must read at least this well (H4, #1086, puts the hues
+## on cost chips and damage numbers).
 const MIN_POOL_CONTRAST := 4.5
 ## 4.87:1. The HP bar itself still draws `Actor.HP_BAR_FILL_COLOR` until H1.
 const POOL_HP := Color("e8604f")
 const POOL_HP_TRACK := Color("3d1c18")
-## 5.63:1. The will bar itself still draws `Actor.WILL_BAR_FILL_COLOR` until H4.
+## 5.63:1. The will bar itself still draws `Actor.WILL_BAR_FILL_COLOR`, tinted by disposition.
+## H4 (#1086) leaves it, because D-POOLHUE says bodies keep their colours until the second block.
 const POOL_WILL := Color("4f9be8")
 const POOL_WILL_TRACK := Color("182a3d")
-## 8.99:1. Cyan, clear of the four social verb colours the mana-gate flash uses.
+## 8.99:1. Cyan. The mana-gate flash lights the mana bar's track in this hue when mana was the
+## short pool.
 const POOL_MANA := Color("5fd0d6")
 const POOL_MANA_TRACK := Color("183739")
 ## 8.73:1.

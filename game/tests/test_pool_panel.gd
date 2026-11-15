@@ -332,6 +332,81 @@ func test_the_panel_is_clear_of_the_docked_battle_bar() -> void:
 		)
 
 
+# --- The refusal flash (RFC 0018 H4) ------------------------------------------
+
+
+## A refused social verb flashes the row of the pool that was short, in that
+## pool's hue, and no other row. The local body's over-body bars are hidden, so
+## this row is the only place its own refusal can show.
+func test_a_mana_short_refusal_lights_only_the_mana_row() -> void:
+	var fight := TestSupport.make_combat_arena(_arena, _player)
+	auto_free(fight["enemy"])
+	_arena.turn_controller.enabled = true
+	_arena.turn_controller.begin_battle(_player)
+	TestSupport.grant_to(_player, [TestSupport.make_shape_effect()])
+	(
+		assert_bool(TestSupport.pin_failed_red_roll(_arena, _player, 5000, ManaComponent.POOL))
+		. is_true()
+	)
+	_player.body_component.current = 150.0
+	var event: Dictionary = _player.verb_controller.resolve(
+		"persuade", {"target": fight["enemy"], "infusion": "heat"}
+	)
+	assert_str(event["outcome"]).is_equal("fail")
+	await _settle()
+
+	var panel := _panel()
+	assert_bool(_player.hit_feedback_component.is_pool_flashing("mana")).is_true()
+	TestSupport.assert_color(
+		self, panel.bar_track_color(&"mana"), UITokens.POOL_MANA, "the short mana row lights"
+	)
+	for id: StringName in [&"hp", &"will", &"body"]:
+		TestSupport.assert_color(
+			self, panel.bar_track_color(id), PoolReadout.track(id), "%s does not flash" % id
+		)
+
+	_player.hit_feedback_component._mana_flash_until_ms = Time.get_ticks_msec() - 1
+	await _settle()
+	for id: StringName in PoolReadout.POOLS:
+		TestSupport.assert_color(
+			self, panel.bar_track_color(id), PoolReadout.track(id), "%s is back to its track" % id
+		)
+
+
+func test_a_body_short_refusal_lights_only_the_body_row() -> void:
+	var fight := TestSupport.make_combat_arena(_arena, _player)
+	auto_free(fight["enemy"])
+	_arena.turn_controller.enabled = true
+	_arena.turn_controller.begin_battle(_player)
+	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
+	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": fight["enemy"]})
+	assert_str(event["outcome"]).is_equal("fail")
+	await _settle()
+
+	var panel := _panel()
+	assert_bool(_player.hit_feedback_component.is_pool_flashing("body")).is_true()
+	TestSupport.assert_color(
+		self, panel.bar_track_color(&"body"), UITokens.POOL_BODY, "the short body row lights"
+	)
+	for id: StringName in [&"hp", &"will", &"mana"]:
+		TestSupport.assert_color(
+			self, panel.bar_track_color(id), PoolReadout.track(id), "%s does not flash" % id
+		)
+
+	_player.hit_feedback_component._mana_flash_until_ms = Time.get_ticks_msec() - 1
+	await _settle()
+	for id: StringName in PoolReadout.POOLS:
+		TestSupport.assert_color(
+			self, panel.bar_track_color(id), PoolReadout.track(id), "%s is back to its track" % id
+		)
+
+
+func _settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
 # --- Helpers ------------------------------------------------------------------
 
 

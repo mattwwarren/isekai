@@ -907,6 +907,7 @@ func _draw() -> void:
 		TouchVerbMarks.draw_button(
 			self, font, button, action, String(BUTTON_LABELS[action]), armed, _draw_label
 		)
+		TouchVerbCost.draw(self, font, button, player, action, combat, armed)
 	if _social_menu_open:
 		for action: String in SOCIAL_ACTIONS:
 			var button := social_button_center(action)
@@ -920,6 +921,7 @@ func _draw() -> void:
 			TouchVerbMarks.draw_button(
 				self, font, button, action, action.capitalize(), armed, _draw_label
 			)
+			TouchVerbCost.draw(self, font, button, player, action, combat, armed)
 	var chosen := _downed_source_entry()
 	for entry: Dictionary in _downed_source_actions():
 		var button := downed_source_button_center(entry)

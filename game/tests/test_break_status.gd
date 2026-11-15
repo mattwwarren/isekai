@@ -162,10 +162,7 @@ func test_a_verb_break_on_a_player_names_the_verb_and_keeps_that_verbs_colour() 
 	if marker == null:
 		return
 	TestSupport.assert_color(
-		self,
-		marker.color,
-		_player.feedback_params.social_color("soothe"),
-		"a soothe break on a player keeps soothe's own colour"
+		self, marker.color, UITokens.POOL_WILL, "a soothe break on a player reads in the will hue"
 	)
 
 
@@ -276,12 +273,11 @@ func test_the_hijack_badge_is_the_defined_hijack_colour_not_white() -> void:
 		self, marker.color, params.hijack_color, "a hijack's badge reads in the hijack colour"
 	)
 	assert_bool(marker.color.is_equal_approx(Color.WHITE)).is_false()
-	for verb: String in ["persuade", "intimidate", "deceive", "soothe"]:
-		(
-			assert_bool(marker.color.is_equal_approx(params.social_color(verb)))
-			. override_failure_message("the hijack colour is %s's colour" % verb)
-			. is_false()
-		)
+	(
+		assert_bool(marker.color.is_equal_approx(UITokens.POOL_WILL))
+		. override_failure_message("the hijack colour is the will hue")
+		. is_false()
+	)
 
 
 func test_the_hijack_banner_does_not_call_the_player_an_npc() -> void:
@@ -328,22 +324,20 @@ func test_cause_is_set_by_a_hijack_and_cleared_when_the_break_ends() -> void:
 	)
 
 
-func test_break_color_is_the_verbs_colour_unless_the_cause_is_a_hijack() -> void:
+func test_break_color_is_the_will_hue_unless_the_cause_is_a_hijack() -> void:
 	var params := _player.feedback_params
 	TestSupport.assert_color(
+		self, params.break_color(""), UITokens.POOL_WILL, "a verb break reads in the will hue"
+	)
+	TestSupport.assert_color(
 		self,
-		params.break_color("", "persuade"),
-		params.social_color("persuade"),
-		"a verb break reads in the verb's own colour"
+		params.break_color(SocialParams.CAUSE_HIJACK),
+		params.hijack_color,
+		"a hijack keeps its own colour"
 	)
 	(
-		assert_bool(params.break_color(SocialParams.CAUSE_HIJACK, "").is_equal_approx(Color.WHITE))
+		assert_bool(params.break_color(SocialParams.CAUSE_HIJACK).is_equal_approx(Color.WHITE))
 		. is_false()
-	)
-	(
-		assert_bool(params.social_color("").is_equal_approx(Color.WHITE))
-		. override_failure_message("social_color's no-verb fallback stays white")
-		. is_true()
 	)
 
 

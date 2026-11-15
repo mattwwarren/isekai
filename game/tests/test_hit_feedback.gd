@@ -106,8 +106,9 @@ func test_a_landed_strike_flashes_knocks_back_and_spawns_one_number() -> void:
 	var label := DamageNumbers.live_labels()[0]
 	assert_str(label.text).is_equal("%d" % roundi(dealt))
 	TestSupport.assert_color(
-		self, _label_color(label), params.strike.number_color, "an hp number reads red"
+		self, _label_color(label), UITokens.POOL_HP, "an hp number reads in the HP pool hue"
 	)
+	assert_str(str(label.get_meta("pool"))).is_equal("hp")
 
 
 func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
@@ -155,8 +156,9 @@ func test_a_landed_will_hit_shivers_in_place_and_spawns_a_blue_number() -> void:
 	var label := DamageNumbers.live_labels()[0]
 	assert_str(label.text).is_equal("%d" % roundi(dealt))
 	TestSupport.assert_color(
-		self, _label_color(label), params.will.number_color, "a will number reads blue"
+		self, _label_color(label), UITokens.POOL_WILL, "a will number reads in the will pool hue"
 	)
+	assert_str(str(label.get_meta("pool"))).is_equal("will")
 
 	# The waveform's whole point is that it ends where it started: a square that
 	# was talked at should not have drifted across the floor by the end of it.
@@ -237,12 +239,12 @@ func test_hit_stop_never_arms_when_game_bootstrap_reports_headless_server() -> v
 func test_damage_number_pool_caps_at_eight_live_and_recycles_the_oldest() -> void:
 	var cap := _feedback_params().pool_cap
 	for i in cap:
-		DamageNumbers.request(_player, float(i + 1), "hp", Color.RED)
+		DamageNumbers.request(_player, float(i + 1), "hp")
 	assert_int(DamageNumbers.live_count()).is_equal(cap)
 
 	var oldest := DamageNumbers.live_labels()[0]
 	var before_ids := _live_label_ids()
-	DamageNumbers.request(_player, 99.0, "hp", Color.RED)
+	DamageNumbers.request(_player, 99.0, "hp")
 
 	(
 		assert_int(DamageNumbers.live_count())
@@ -300,7 +302,7 @@ func test_a_spawned_number_draws_above_the_body_it_reports_on() -> void:
 func test_a_spawned_number_carries_a_readable_size_and_clears_the_body() -> void:
 	# Read without awaiting a frame: the drift tween starts moving the label the
 	# moment it is live, so a settled label no longer sits where it spawned.
-	DamageNumbers.request(_player, 7.0, "hp", Color.RED)
+	DamageNumbers.request(_player, 7.0, "hp")
 
 	var label := DamageNumbers.live_labels()[0]
 	assert_int(label.get_theme_font_size("font_size")).is_equal(DamageNumbers.NUMBER_FONT_SIZE)

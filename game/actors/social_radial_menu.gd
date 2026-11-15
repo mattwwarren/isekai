@@ -2,7 +2,7 @@ class_name SocialRadialMenu
 extends Node2D
 
 ## The social radial's face. While `social_menu` is held, four labelled wedges
-## sit around the player in their P2 colours and the aimed one draws opaque
+## sit around the player in the will hue and the aimed one draws opaque
 ## against the rest — so which verb a release will spend is readable off the
 ## screen rather than off a key you have to remember.
 ##
@@ -55,12 +55,19 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	for verb: String in PlayerSocialAim.WEDGE_ANGLES:
 		var angle: float = PlayerSocialAim.WEDGE_ANGLES[verb]
-		var color := params.social_color(verb)
-		# The gap between opaque and dimmed *is* the selection reading, so it is
-		# the alpha that carries it rather than a second highlight colour.
-		color.a = 1.0 if verb == aimed else params.social_wedge_dim_alpha
+		var color := wedge_color(verb == aimed)
 		_draw_wedge(center, angle, params.social_wedge_radius_px, color)
 		_draw_label(font, center, angle, params.social_wedge_radius_px, verb, color)
+
+
+## The colour a wedge draws in: the will hue, opaque while aimed and dimmed otherwise (RFC 0018
+## H4). The gap between opaque and dimmed *is* the selection reading, so it is the alpha that
+## carries it rather than a second highlight colour. The four wedges are told apart by position
+## and by the verb label `_draw_label` writes.
+func wedge_color(aimed: bool) -> Color:
+	var color := UITokens.POOL_WILL
+	color.a = 1.0 if aimed else owner_player.feedback_params.social_wedge_dim_alpha
+	return color
 
 
 func _draw_wedge(center: Vector2, angle: float, radius: float, color: Color) -> void:

@@ -185,23 +185,13 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## took `window_ms` off `VerbSpec`, where this number used to be read from.
 @export var strike_arc_duration_ms: int = 120
 
-## One colour per social verb, so which of the four was pressed is legible from
-## the shape alone. Hex spelled out for the same reason the profiles above are:
-## a resource that reaches into a node class for a default buys an untested
-## load-order dependency to save one literal.
-##
-## Named for the verb rather than for either shape that draws it: the ring, the
-## radial wedge and the mana-gate flash are three readings of the same press,
-## and a player who has learned that purple means deceive has learned it once.
-## They landed as two identical sets — `*_ring_color` from the ring pass and
-## `social_wedge_*_color` from the wedge pass — which is one retune away from a
-## ring and a wedge disagreeing about what deceive looks like.
-@export var social_persuade_color: Color = Color("2e86de")
-@export var social_intimidate_color: Color = Color("c0392b")
-@export var social_deceive_color: Color = Color("8e44ad")
-@export var social_soothe_color: Color = Color("27ae60")
-## How long each verb's ring stays drawn, per verb for the same legibility the
-## colours buy. Presentation only: these were the verbs' `window_ms` until
+## The four social verbs have no colour of their own (RFC 0018 H4): the ring, the radial wedge,
+## the break banner and badge all draw in the will hue (`UITokens.POOL_WILL`), because a social
+## verb spends will. Which of the four was pressed is told by the verb's mark inside the ring and
+## by the wedge's label, not by a hue.
+
+## How long each verb's ring stays drawn, per verb so the four stay told apart by their span as
+## well as by their mark. Presentation only: these were the verbs' `window_ms` until
 ## D-WINDOW removed that column, and they keep its values.
 @export var social_persuade_ring_ms: int = 500
 @export var social_intimidate_ring_ms: int = 400
@@ -217,10 +207,9 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## learned it once.
 @export var break_banner_fade_ms: int = 2000
 @export var break_marker_radius_px: float = 5.0
-## The one break with no verb to borrow a colour from: the downing-cost hijack
-## (D-RATCHET, #863). An orange apart from the four verb colours, white and the
-## body, so a hijacked body's badge and banner read as neither a verb nor the
-## fallback.
+## The one break that is not the will hue: the downing-cost hijack (D-RATCHET, #863). An orange
+## apart from the will hue, white and the body, so a hijacked body's badge and banner read as
+## neither an ordinary break nor the fallback.
 @export var hijack_color: Color = Color("e67e22")
 
 ## Observe's acknowledgement, deliberately far shorter than the 20s reveal it
@@ -235,8 +224,7 @@ var will: WillProfile = WillProfile.make(30, 60, Color("2e86de"), Color("2e86de"
 ## four flashes rather than one continuous glow.
 @export var mana_gate_flash_ms: int = 100
 
-## The social radial's four wedges. Geometry only — the wedge draws its verb in
-## the shared `social_*_color` above rather than in a set of its own.
+## The social radial's four wedges. Geometry only — every wedge draws the will hue.
 ## Close enough to the body that the menu reads as belonging to it rather than
 ## as an overlay parked on the floor.
 @export var social_wedge_radius_px: float = 40.0
@@ -264,38 +252,16 @@ func ensure_profiles() -> void:
 		will = default_will_profile()
 
 
-## The colour for one of the four social verbs, so every shape that draws one —
-## the ring, the radial wedge, the mana-gate flash — asks for a verb rather
-## than carrying its own map from verb name to field. Matched against
-## `SocialVerbs` rather than re-spelled here — see that file for why.
-##
-## White for anything else, which no caller should reach: all three ask only for
-## the four verbs in `VerbController.SOCIAL_VERBS`. Not for a hijack: a break
-## with no verb asks `break_color`, which has a colour of its own for it.
-func social_color(verb: String) -> Color:
-	match verb:
-		SocialVerbs.PERSUADE:
-			return social_persuade_color
-		SocialVerbs.INTIMIDATE:
-			return social_intimidate_color
-		SocialVerbs.DECEIVE:
-			return social_deceive_color
-		SocialVerbs.SOOTHE:
-			return social_soothe_color
-		_:
-			return Color.WHITE
-
-
 ## The colour a break draws its banner and badge in: the hijack's own for
-## `SocialParams.CAUSE_HIJACK`, otherwise the breaking verb's `social_color`.
-func break_color(cause: String, verb: String) -> Color:
+## `SocialParams.CAUSE_HIJACK`, otherwise the will hue (RFC 0018 H4).
+func break_color(cause: String) -> Color:
 	if cause == SocialParams.CAUSE_HIJACK:
 		return hijack_color
-	return social_color(verb)
+	return UITokens.POOL_WILL
 
 
-## The ring span for one of the four social verbs, matched the same way
-## `social_color` is. Zero for anything else, which draws no ring at all.
+## The ring span for one of the four social verbs, matched against `SocialVerbs`. Zero for
+## anything else, which draws no ring at all.
 func social_ring_duration_ms(verb: String) -> int:
 	match verb:
 		SocialVerbs.PERSUADE:

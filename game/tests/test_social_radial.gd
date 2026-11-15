@@ -132,21 +132,27 @@ func test_every_wedge_names_a_real_social_verb() -> void:
 		)
 
 
-## Every wedge the radial draws has to carry its own P2 colour — the default
-## branch of `social_color()` swallows an unmatched verb by drawing it
-## white, so a typo or rename anywhere in the trio (`WEDGE_ANGLES`,
-## `wedge_for_input()`, `social_color()`) would otherwise compile clean
-## and read as a silent white wedge instead of a failing test.
-func test_every_wedge_verb_has_its_own_colour() -> void:
+## Every wedge draws the will hue (RFC 0018 H4): at full alpha while aimed and at the dim alpha
+## otherwise. The four are told apart by position and by the verb label `_draw_label` writes, so
+## each wedge verb has to be a real, distinctly named verb rather than a colour.
+func test_each_wedge_draws_the_will_hue_and_carries_a_distinct_verb_name() -> void:
+	var menu := auto_free(SocialRadialMenu.new()) as SocialRadialMenu
+	menu.owner_player = _player
 	var params := _player.feedback_params
+	var names: Array = []
 	for verb: String in PlayerSocialAim.WEDGE_ANGLES:
-		(
-			assert_that(params.social_color(verb))
-			. override_failure_message(
-				"%s has no P2 colour of its own — it would draw white" % verb
-			)
-			. is_not_equal(Color.WHITE)
-		)
+		assert_bool(verb in VerbParams.VERB_IDS).is_true()
+		assert_bool(names.has(verb)).is_false()
+		names.append(verb)
+	assert_int(names.size()).is_equal(4)
+	TestSupport.assert_color(
+		self, menu.wedge_color(true), UITokens.POOL_WILL, "an aimed wedge is the will hue"
+	)
+	assert_float(menu.wedge_color(true).a).is_equal_approx(1.0, 0.001)
+	TestSupport.assert_color(
+		self, menu.wedge_color(false), UITokens.POOL_WILL, "an unaimed wedge is the will hue"
+	)
+	assert_float(menu.wedge_color(false).a).is_equal_approx(params.social_wedge_dim_alpha, 0.001)
 
 
 func test_social_menu_open_and_aimed_wedge_are_readable_headless() -> void:

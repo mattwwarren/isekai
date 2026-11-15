@@ -198,7 +198,7 @@ func _spawn_social_ring() -> void:
 		_social_ring.queue_free()
 	var ring := SocialRing.new()
 	ring.verb = _actor.last_social_verb
-	ring.color = params.social_color(ring.verb)
+	ring.color = PoolReadout.hue(&"will")
 	ring.collapsing = _actor.last_social_outcome == "success"
 	ring.from = _actor.last_social_from_position
 	ring.owner_actor = _actor
@@ -221,8 +221,8 @@ func _spawn_eye_ring() -> void:
 
 
 ## What a break looks like: one line naming who stopped fighting and what they
-## did about it, in the colour of the verb that turned them (a hijack, which has
-## no verb, in its own: `FeedbackParams.break_color`), plus a standing
+## did about it, in the will hue (a hijack in its own colour:
+## `FeedbackParams.break_color`), plus a standing
 ## badge for the two states that are a status rather than an exit.
 ##
 ## The line is floated through `DamageNumbers.request_text` rather than through a
@@ -234,16 +234,15 @@ func _announce_break() -> void:
 	DamageNumbers.request_text(
 		_actor,
 		_break_text(),
-		params.break_color(_actor.will_break_cause, _actor.last_social_verb),
+		params.break_color(_actor.will_break_cause),
 		params.break_banner_fade_ms
 	)
 	if SocialParams.is_standing_break_state(_actor.will_break_state):
 		_spawn_break_marker()
 
 
-## A private match rather than a verb/state-to-text map beside
-## `FeedbackParams.social_color()`: four templates that no other caller wants are
-## a match, not an abstraction.
+## A private match rather than a verb/state-to-text map on the feedback params: four templates
+## that no other caller wants are a match, not an abstraction.
 ##
 ## Extract reuses flee's wording because extract *is* flee — a square that had
 ## something to give up on the way out — and the rumor it gave up is what
@@ -302,7 +301,7 @@ func _spawn_break_marker() -> void:
 	var marker := BreakMarker.new()
 	marker.owner_actor = _actor
 	marker.radius_px = params.break_marker_radius_px
-	marker.color = params.break_color(_actor.will_break_cause, _actor.last_social_verb)
+	marker.color = params.break_color(_actor.will_break_cause)
 	add_child(marker)
 	_break_marker = marker
 

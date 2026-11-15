@@ -18,8 +18,10 @@ const INFUSED_ROW_HEIGHT_PX := (
 ## The hold row sits under the infused region (RFC 0016 B3): the toggle and its fire preview.
 const HOLD_ROW_Y := INFUSED_ROW_Y + INFUSED_ROW_HEIGHT_PX + 4.0
 const HOLD_ROW_HEIGHT_PX := UITokens.BUTTON_HEIGHT
-## Wide enough for the main row plus the Answer button when a call-out is open.
-const PANEL_SIZE := Vector2(880.0, HOLD_ROW_Y + HOLD_ROW_HEIGHT_PX + 8.0)
+## Wide enough for the main row, with a cost chip on each verb, plus the Answer button when a
+## call-out is open (RFC 0018 H4): the seven buttons come to about 1021 px of the 1044 px line.
+## The infused region keeps its own 844 px line (`BattleInfusionButtons.LINE_WIDTH_PX`).
+const PANEL_SIZE := Vector2(1080.0, HOLD_ROW_Y + HOLD_ROW_HEIGHT_PX + 8.0)
 const PANEL_MARGIN_PX := 20.0
 const BUTTON_WIDTH_PX := UITokens.BUTTON_MIN_WIDTH
 const BUTTON_HEIGHT_PX := UITokens.BUTTON_HEIGHT
@@ -127,6 +129,7 @@ func refresh() -> void:
 	)
 	_infused.sync(held, _social_open)
 	_infused.refresh_hints(player)
+	_refresh_cost_chips()
 	for button: Button in _buttons.values():
 		button.disabled = not enabled
 	var answer := _buttons.get(ANSWER_ACTION) as Button
@@ -142,6 +145,16 @@ func answer_target() -> PlayerActor:
 	if arena == null or player == null:
 		return null
 	return arena.turn_controller.call_out_awaiting_answer(player)
+
+
+## Writes each verb button's cost chips from `VerbCostReadout`. The bar exists only in combat,
+## where the cost is charged. Answer, Talk and Back carry no chips, so `refresh` skips them.
+func _refresh_cost_chips() -> void:
+	for verb: String in MAIN_ACTIONS + SOCIAL_ACTIONS:
+		var button := _buttons.get(verb) as Button
+		if button != null:
+			VerbCostChip.refresh(button, VerbCostReadout.read(player, verb))
+	_infused.refresh_chips(player)
 
 
 ## A strike's progress is legible off the HP bar it is emptying; a social verb's
@@ -278,7 +291,7 @@ func _build() -> void:
 	var infused_flow := HFlowContainer.new()
 	infused_flow.name = "InfusedActions"
 	infused_flow.position = Vector2(18.0, INFUSED_ROW_Y)
-	infused_flow.size = Vector2(PANEL_SIZE.x - 36.0, INFUSED_ROW_HEIGHT_PX)
+	infused_flow.size = Vector2(BattleInfusionButtons.LINE_WIDTH_PX, INFUSED_ROW_HEIGHT_PX)
 	infused_flow.add_theme_constant_override("h_separation", 8)
 	infused_flow.add_theme_constant_override("v_separation", 4)
 	_panel.add_child(infused_flow)
@@ -302,9 +315,11 @@ func _add_button(row: HBoxContainer, text: String, verb: String) -> Button:
 		button.pressed.connect(_choose.bind(verb))
 		_buttons[verb] = button
 	row.add_child(button)
-	# A verb row carries its verb's mark beside the word. Answer, Talk and Back have no mark of
-	# their own, so `attach` leaves them bare.
+	# A verb row carries its verb's mark beside the word and its cost chips after it. Answer, Talk
+	# and Back have neither, so `attach` leaves them bare. The chips go on after the mark, which
+	# has already widened the left margin.
 	VerbMarkButton.attach(button, verb)
+	VerbCostChip.attach(button, verb)
 	return button
 
 

@@ -406,10 +406,13 @@ func _resolve(verb: String, aim: Dictionary) -> Dictionary:
 
 ## A refused social verb is the one refusal a player cannot see: no body moves,
 ## no bar drops, and the press reads as a dropped input rather than as an empty
-## pool. So the bar that refused it says so, in the colour of the verb that was
-## refused. Scoped to the four social verbs on purpose (R7) — a refused dodge or
-## strike already reads as a body that did not move, and flashing for those too
-## would bury the one case that needs the explanation.
+## pool. So the bar that refused it says so, in the hue of the pool that was short
+## (RFC 0018 H4). The route here is never NORMAL or FALLBACK, because `_lacks_mana`
+## is `not _can_start`, so `ShortPool.of` always names "body" or "mana".
+##
+## Scoped to the four social verbs on purpose (R7) — a refused dodge or strike
+## already reads as a body that did not move, and flashing for those too would
+## bury the one case that needs the explanation.
 ##
 ## Only `"mana"` arms it. A staggered or out-of-range refusal has its own
 ## reading already on screen, and a cooldown is a rhythm the player is meant to
@@ -429,7 +432,7 @@ func _stamp_mana_gate_fail(verb: String, spec: VerbSpec, target: Actor) -> void:
 	if _gate_fail_reason(verb, spec, target) != MANA_GATE_REASON:
 		return
 	_actor.last_mana_gate_fail_at_ms = Time.get_ticks_msec()  # wall-clock: presentation
-	_actor.last_mana_gate_fail_verb = verb
+	_actor.last_mana_gate_fail_pool = ShortPool.of(_actor, spec).pool_name
 
 
 ## The whole of one attempt past empty mana: the checkpoint onsets that scope to

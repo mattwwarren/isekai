@@ -2,8 +2,8 @@ extends GdUnitTestSuite
 
 # A social verb spends the same attention a strike does and, until this ticket,
 # looked like nothing at all. The ring is that spend made visible: it runs from
-# where the caster stood to the body it was aimed at, in the verb's own colour,
-# for exactly that verb's ring duration in `FeedbackParams`.
+# where the caster stood to the body it was aimed at, in the will hue (RFC 0018 H4) with the
+# verb's own mark inside it, for exactly that verb's ring duration in `FeedbackParams`.
 #
 # The ring belongs to the *target*, like every other receiving-end channel — the
 # breadcrumb `VerbController._stamp_social()` writes lands on the body that was
@@ -14,13 +14,6 @@ extends GdUnitTestSuite
 # `resolve()` never reaches on a gate failure, so "no ring on a gate failure"
 # holds by construction rather than by a conditional somebody has to remember.
 
-## The operator's resolution comment's literal hex, kept apart from
-## `FeedbackParams`' own fields so a typo in the resource fails this suite
-## instead of grading itself against its own mistake.
-const _PERSUADE_RING_COLOR := Color("2e86de")
-const _INTIMIDATE_RING_COLOR := Color("c0392b")
-const _DECEIVE_RING_COLOR := Color("8e44ad")
-const _SOOTHE_RING_COLOR := Color("27ae60")
 const _SOCIAL_VERBS := ["persuade", "intimidate", "deceive", "soothe"]
 const _SLACK_MS := 80
 
@@ -47,13 +40,8 @@ func after_test() -> void:
 	TestSupport.assert_input_flag_clear(self)
 
 
-func test_persuade_intimidate_deceive_soothe_each_draw_their_own_ring_color() -> void:
-	var expected := {
-		"persuade": _PERSUADE_RING_COLOR,
-		"intimidate": _INTIMIDATE_RING_COLOR,
-		"deceive": _DECEIVE_RING_COLOR,
-		"soothe": _SOOTHE_RING_COLOR,
-	}
+func test_every_social_ring_is_the_will_hue_and_carries_its_verbs_mark() -> void:
+	var plans: Array = []
 	for verb: String in _SOCIAL_VERBS:
 		_reset_caster()
 		_reset_target()
@@ -68,7 +56,61 @@ func test_persuade_intimidate_deceive_soothe_each_draw_their_own_ring_color() ->
 			. is_not_null()
 		)
 		assert_str(ring.verb).is_equal(verb)
-		TestSupport.assert_color(self, ring.color, expected[verb], "%s draws its own colour" % verb)
+		TestSupport.assert_color(
+			self, ring.color, UITokens.POOL_WILL, "%s rings in the will hue" % verb
+		)
+		assert_bool(VerbMark.can_draw(verb)).is_true()
+		# No owner, so the centre is `from` whatever the clock reads and the plan can be compared.
+		ring.owner_actor = null
+		var ops := ring.mark_ops()
+		assert_bool(ops.is_empty()).is_false()
+		var origin: Vector2 = ring.from - Vector2.ONE * SocialRing.MARK_PX * 0.5
+		assert_array(ops).is_equal(
+			VerbMark.plan(MarkCatalog.strokes_for(verb), origin, float(SocialRing.MARK_PX))
+		)
+		plans.append(str(ops))
+		ring.queue_free()
+	for i in plans.size():
+		for j in range(i + 1, plans.size()):
+			assert_str(plans[i]).is_not_equal(plans[j])
+
+
+## The collapsing ring closes from 28 px to 1 px at full alpha. The mark rides the ring while the
+## ring can hold it, and is hidden once the ring is too small.
+func test_the_collapsing_rings_mark_hides_once_the_ring_is_too_small() -> void:
+	_player.verb_controller.resolve("persuade", {"target": _enemy})
+	await _settle()
+	var ring := _telegraph().active_social_ring()
+	assert_object(ring).is_not_null()
+	assert_bool(ring.collapsing).is_true()
+
+	ring.spawned_at_ms = Time.get_ticks_msec() - int(float(ring.duration_ms) * 0.2)
+	assert_float(ring.ring_state()["radius"]).is_greater_equal(SocialRing.MARK_FIT_RADIUS_PX)
+	assert_bool(ring.mark_ops().is_empty()).is_false()
+
+	ring.spawned_at_ms = Time.get_ticks_msec() - int(float(ring.duration_ms) * 0.8)
+	assert_float(ring.ring_state()["radius"]).is_less(SocialRing.MARK_FIT_RADIUS_PX)
+	assert_bool(ring.mark_ops().is_empty()).is_true()
+
+
+## The dissipating ring never drops below 28 px, so its mark is drawn throughout, in the same
+## faded colour as the arc.
+func test_the_dissipating_rings_mark_is_drawn_throughout_in_the_faded_colour() -> void:
+	var ring: SocialRing = auto_free(SocialRing.new())
+	ring.verb = "persuade"
+	ring.color = UITokens.POOL_WILL
+	ring.collapsing = false
+	ring.duration_ms = 1000
+	add_child(ring)
+	ring.spawned_at_ms = Time.get_ticks_msec() - 900
+
+	assert_bool(ring.mark_ops().is_empty()).is_false()
+	var state := ring.ring_state()
+	assert_float(state["radius"]).is_greater_equal(SocialRing.START_RADIUS_PX)
+	var faded: Color = state["color"]
+	assert_float(faded.a).is_equal_approx(ring.color.a * (1.0 - ring.progress()), 0.001)
+	assert_float(faded.a).is_less(1.0)
+	TestSupport.assert_color(self, faded, UITokens.POOL_WILL, "the fade keeps the will hue")
 
 
 func test_a_successful_social_verb_collapses_the_ring_onto_the_target() -> void:
@@ -269,3 +311,13 @@ func _settle() -> void:
 
 func _wait_ms(milliseconds: int) -> void:
 	await get_tree().create_timer(milliseconds / 1000.0).timeout
+
+
+## A ring for a verb with no mark of its own draws the ring alone, never a fallback mark.
+func test_a_ring_with_no_verb_has_no_mark() -> void:
+	var ring: SocialRing = auto_free(SocialRing.new())
+	ring.verb = ""
+	ring.collapsing = false
+	ring.duration_ms = 1000
+	add_child(ring)
+	assert_bool(ring.mark_ops().is_empty()).is_true()

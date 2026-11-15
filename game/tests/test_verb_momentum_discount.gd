@@ -183,3 +183,53 @@ func test_effective_spec_on_a_non_decision_verb_is_undiscounted_and_carries_no_m
 		var folded: VerbSpec = interpreted["spec"]
 		assert_float(folded.cost).is_equal_approx(spec.cost, 0.001)
 		assert_bool(folded.has_meta(VerbMomentumComponent.UNDISCOUNTED_COST_META)).is_false()
+
+
+## RFC 0018 H4: `preview_cost` is the pure twin of the discount the next press will take, so a chip
+## can read it without touching the run. Same table as the charges above.
+func test_preview_cost_equals_the_cost_the_next_decision_is_charged() -> void:
+	var expected := [15.0, 13.5, 12.0, 10.5, 9.0]
+	var momentum := _player.verb_momentum_component
+	for index in expected.size():
+		(
+			assert_float(momentum.preview_cost(VerbParams.STRIKE, STRIKE_COST))
+			. override_failure_message("preview at streak %d" % index)
+			. is_equal_approx(expected[index], 0.001)
+		)
+		_strike()
+	assert_int(momentum.streak_for(VerbParams.STRIKE)).is_equal(5)
+
+
+func test_preview_cost_matches_effective_spec_at_each_streak() -> void:
+	for streak in range(1, 5):
+		_strike()
+		var previewed := _player.verb_momentum_component.preview_cost(
+			VerbParams.STRIKE, STRIKE_COST
+		)
+		var spec := _player.verb_controller.verb_params.get_spec(VerbParams.STRIKE).duplicate()
+		_player.verb_momentum_component.discount(spec, VerbParams.STRIKE)
+		assert_float(previewed).override_failure_message("streak %d" % streak).is_equal_approx(
+			spec.cost, 0.0001
+		)
+
+
+func test_preview_cost_writes_no_meta_and_leaves_the_epoch_alone() -> void:
+	_build_run(2)
+	var momentum := _player.verb_momentum_component
+	var epoch_before: int = momentum._begun_epoch
+	var streak_before: int = momentum._begun_streak
+	momentum.preview_cost(VerbParams.STRIKE, STRIKE_COST)
+	assert_int(momentum._begun_epoch).is_equal(epoch_before)
+	assert_int(momentum._begun_streak).is_equal(streak_before)
+	var spec := _player.verb_controller.verb_params.get_spec(VerbParams.STRIKE)
+	assert_bool(spec.has_meta(VerbMomentumComponent.UNDISCOUNTED_COST_META)).is_false()
+
+
+func test_preview_cost_leaves_a_non_decision_verb_unchanged() -> void:
+	# A run recorded against sprint (never reached through `settle`, which skips it) would
+	# discount it if the guard were missing.
+	var momentum := _player.verb_momentum_component
+	momentum._last_verb = VerbParams.SPRINT
+	momentum._run = 3
+	assert_int(momentum.streak_for(VerbParams.SPRINT)).is_equal(3)
+	assert_float(momentum.preview_cost(VerbParams.SPRINT, 7.0)).is_equal(7.0)

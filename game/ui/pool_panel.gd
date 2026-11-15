@@ -79,6 +79,24 @@ func refresh() -> void:
 			red.text = PoolReadout.red_line(entry["label"], deficit)
 		if red.visible != was_shown:
 			_panel.reset_size()
+	_refresh_flash()
+
+
+## The refusal flash on the local body (RFC 0018 H4): its over-body bars are hidden, so the row
+## of the pool that was short lights its track in that pool's hue instead. The deadline is the
+## one `HitFeedbackComponent` keeps for the bars, so there is no second timer; hp and will never
+## flash. Written only on a change, so the theme is not re-notified every frame.
+func _refresh_flash() -> void:
+	var component := player.hit_feedback_component
+	for id: StringName in PoolReadout.POOLS:
+		var box := (
+			(_rows[id]["bar"] as ProgressBar).get_theme_stylebox("background") as StyleBoxFlat
+		)
+		var wanted := (
+			PoolReadout.hue(id) if component.is_pool_flashing(String(id)) else PoolReadout.track(id)
+		)
+		if box.bg_color != wanted:
+			box.bg_color = wanted
 
 
 ## Fits the panel to the viewport. Sets `_ui_scale` and places the box.

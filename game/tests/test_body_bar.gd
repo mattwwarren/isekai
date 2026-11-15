@@ -84,3 +84,54 @@ func test_the_fill_is_its_named_colour_and_differs_from_every_other_bar() -> voi
 	assert_bool(fill.is_equal_approx(will)).is_false()
 	assert_bool(fill.is_equal_approx(Actor.WILL_BAR_FRIENDLY_COLOR)).is_false()
 	assert_bool(fill.is_equal_approx(Actor.WILL_BAR_HOSTILE_COLOR)).is_false()
+
+
+## RFC 0018 H4: the refusal flash lights the body bar's track in the body hue, only while body is
+## the pool that was short. A mana-short flash leaves it alone, and the fill never flashes.
+func test_the_refusal_flash_lights_the_body_track_only_for_a_body_short_flash() -> void:
+	var player: PlayerActor = auto_free(TestSupport.make_player())
+	add_child(player)
+	var bar := _bar_of(player)
+	bar._process(0.0)
+	TestSupport.assert_color(
+		self,
+		TestSupport.track_color(player, "BodyBar"),
+		BodyBar.TRACK_COLOR,
+		"the track is its own colour at rest"
+	)
+
+	player.hit_feedback_component.flash_mana_bar("mana")
+	bar._process(0.0)
+	TestSupport.assert_color(
+		self,
+		TestSupport.track_color(player, "BodyBar"),
+		BodyBar.TRACK_COLOR,
+		"a mana-short flash does not light the body track"
+	)
+
+	player.hit_feedback_component.flash_mana_bar("body")
+	bar._process(0.0)
+	TestSupport.assert_color(
+		self,
+		TestSupport.track_color(player, "BodyBar"),
+		PoolReadout.hue(&"body"),
+		"a body-short flash lights the body track in the body hue"
+	)
+	TestSupport.assert_color(
+		self,
+		TestSupport.fill_color(player, "BodyBar"),
+		BodyBar.FILL_COLOR,
+		"the fill never flashes"
+	)
+
+	player.hit_feedback_component._mana_flash_until_ms = Time.get_ticks_msec() - 1
+	bar._process(0.0)
+	TestSupport.assert_color(
+		self,
+		TestSupport.track_color(player, "BodyBar"),
+		BodyBar.TRACK_COLOR,
+		"the track goes back once the flash deadline passes"
+	)
+	TestSupport.assert_color(
+		self, TestSupport.fill_color(player, "BodyBar"), BodyBar.FILL_COLOR, "fill is unchanged"
+	)
