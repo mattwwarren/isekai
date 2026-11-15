@@ -51,6 +51,11 @@ const COST_TEXT := "Costs %s mana"
 const NO_COST_TEXT := "No mana cost"
 ## Floated when a newly arrived skill is not in a body's armed list (RFC 0016 B2).
 const UNARMED_NOTICE := "%s is held unarmed. Arm it on the Armed screen."
+## The order a skill's fields read in on a build row and on a level-up card (RFC 0018 B2): the
+## sigil, the name, the mana cost, then the mana-free effect line. Both surfaces read `listing`.
+const LISTING_ORDER := ["sigil", "name", "cost", "effects"]
+## The cost field's text: the mana as `EffectsSummary._number` formats it, then the word.
+const MANA_TEXT := "%s mana"
 
 
 ## The displayed percent: `roundi`, half away from zero, the #784 rule on both
@@ -69,11 +74,12 @@ static func effects_text(skill: Dictionary) -> String:
 	return NO_EFFECTS if summary.is_empty() else summary
 
 
-## One `{id, name, percent_text, effects_text}` per skill `actor_id` holds, in
-## ledger order: what a Build row shows.
+## One `{id, name, percent_text, effects_text, sigil, cost, effects_line}` per skill `actor_id`
+## holds, in ledger order: what a Build row shows. The first four keys are as they always were.
 static func rows_for(actor_id: String) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	for skill: Dictionary in SkillLedger.skills_for(actor_id):
+		var listed := listing(skill)
 		(
 			rows
 			. append(
@@ -82,10 +88,32 @@ static func rows_for(actor_id: String) -> Array[Dictionary]:
 					"name": str(skill["name"]),
 					"percent_text": percent_text(skill),
 					"effects_text": effects_text(skill),
+					"sigil": listed["sigil"],
+					"cost": listed["cost"],
+					"effects_line": listed["effects"],
 				}
 			)
 		)
 	return rows
+
+
+## A skill's fields in `LISTING_ORDER`: `{sigil, name, cost, effects}`. `cost` is `"12 mana"`, or
+## `""` for a free skill. `effects` is the effect line without the mana, or `""` when there is none.
+static func listing(skill: Dictionary) -> Dictionary:
+	var effects: Variant = skill.get("effects", [])
+	var line := EffectsSummary.summarize(effects as Array) if effects is Array else ""
+	return {
+		"sigil": SkillSigil.compose(skill),
+		"name": str(skill.get("name", "")),
+		"cost": mana_text(skill),
+		"effects": line,
+	}
+
+
+## The skill's mana cost as `MANA_TEXT`, or `""` when it costs nothing.
+static func mana_text(skill: Dictionary) -> String:
+	var mana := EffectInterpreter._mana_cost(skill)
+	return MANA_TEXT % EffectsSummary._number(mana) if mana > 0.0 else ""
 
 
 ## The skill's trigger in plain words, read off its motif document: sequence and

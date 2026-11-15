@@ -71,6 +71,22 @@ static func grant_skill(
 	suite.assert_bool(SkillLedger.apply_grant(actor_id, skill)).is_true()
 
 
+## The Build screen opened for `player`, with two frames flushed so its rows exist (hoisted from
+## `test_build_screen_skills.gd` for RFC 0018 B2). Callers `await` it.
+static func open_build_screen(suite: GdUnitTestSuite, player: PlayerActor) -> BuildScreen:
+	var screen := player.screens.build_screen()
+	screen.open()
+	await suite.get_tree().process_frame
+	await suite.get_tree().process_frame
+	return screen
+
+
+## The text of the label at `path` under a build row, or a marker when it is missing.
+static func row_text(row: Control, path: String) -> String:
+	var label := row.get_node_or_null(path) as Label
+	return "<missing %s>" % path if label == null else label.text
+
+
 ## A fused child of `elder_id` then `younger_id` (RFC 0015 B6). Its lineage is
 ## the elder's own lineage (`elder_lineage`, empty for a root elder) followed by
 ## both parents, elder second-to-last, which is the contract rule
