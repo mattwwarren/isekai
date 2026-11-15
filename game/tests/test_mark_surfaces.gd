@@ -300,6 +300,21 @@ func test_touch_marks_follow_the_verb_buttons() -> void:
 	assert_int(marked).is_greater_equal(BattleActionMenu.MAIN_ACTIONS.size())
 
 
+func test_a_touch_circle_paints_its_verbs_mark_and_nothing_for_a_non_verb() -> void:
+	var verb: String = ContractLoader.verbs()[0]
+	assert_array(TouchVerbMarks.mark_strokes(verb, verb)).is_equal(MarkCatalog.strokes_for(verb))
+	assert_array(TouchVerbMarks.mark_strokes(verb, "")).is_empty()
+	assert_array(TouchVerbMarks.mark_strokes("talk", "talk")).is_empty()
+
+
+## Both circle loops draw through the mark helper. Headless Godot cannot read pixels, so the
+## wiring is pinned at the source: a call back to the bare label helper would drop the marks.
+func test_touch_controls_draws_every_circle_through_the_mark_helper() -> void:
+	var text := FileAccess.get_file_as_string("res://ui/touch_controls.gd")
+	assert_int(text.count("TouchVerbMarks.draw_button(")).is_equal(2)
+	assert_int(text.count("TouchInfusion.draw_label(")).is_equal(0)
+
+
 func test_the_touch_mark_sits_inside_its_circle_and_above_the_word() -> void:
 	var center := Vector2(300.0, 200.0)
 	var rect := TouchVerbMarks.mark_rect(center)

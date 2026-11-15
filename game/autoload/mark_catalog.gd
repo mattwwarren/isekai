@@ -78,6 +78,17 @@ func adopt_document(document: Variant) -> bool:
 	return true
 
 
+## Reads the marks document at `path` and adopts it when it validates. False, with nothing
+## kept, when the file cannot be read or the document is refused.
+func adopt_path(path: String) -> bool:
+	var parsed: Variant = ContractLoader.read_json(path)
+	if parsed == null:
+		_loaded = true
+		push_error("mark_catalog: cannot read %s" % path)
+		return false
+	return adopt_document(parsed)
+
+
 func _ready() -> void:
 	_ensure_loaded()
 
@@ -88,9 +99,4 @@ func _ensure_loaded() -> void:
 	# Set before the read, as the sibling catalogs do: a document that cannot be read is a
 	# permanent condition, and retrying it on every draw would put file I/O on a frame path.
 	_loaded = true
-	var path := "%s/%s" % [ContractLoader.contract_dir(), RELATIVE_PATH]
-	var parsed: Variant = ContractLoader.read_json(path)
-	if parsed == null:
-		push_error("mark_catalog: cannot read %s" % path)
-		return
-	adopt_document(parsed)
+	adopt_path("%s/%s" % [ContractLoader.contract_dir(), RELATIVE_PATH])

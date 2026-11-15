@@ -21,6 +21,12 @@ static func mark_key(action: String, label: String) -> String:
 	return action
 
 
+## The strokes to paint on `action`'s circle: its mark, or none when `mark_key` gives none.
+static func mark_strokes(action: String, label: String) -> Array:
+	var key := mark_key(action, label)
+	return [] if key.is_empty() else MarkCatalog.strokes_for(key)
+
+
 ## The square the mark fills: centred on `center` horizontally, above the word.
 static func mark_rect(center: Vector2) -> Rect2:
 	var side := float(MARK_PX)
@@ -38,9 +44,7 @@ static func draw_button(
 	armed_type: String,
 	draw_line: Callable
 ) -> void:
-	var key := mark_key(action, label)
-	if not key.is_empty():
-		VerbMark.paint(
-			canvas, MarkCatalog.strokes_for(key), mark_rect(center).position, MARK_PX, UITokens.INK
-		)
+	VerbMark.paint(
+		canvas, mark_strokes(action, label), mark_rect(center).position, MARK_PX, UITokens.INK
+	)
 	TouchInfusion.draw_label(font, center, label, TouchInfusion.tag(armed_type, action), draw_line)

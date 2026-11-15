@@ -64,6 +64,17 @@ func test_a_verb_with_no_mark_is_reported_not_papered_over() -> void:
 	assert_bool(adopted[0]).is_false()
 	assert_array(catalog.undrawn_verbs(verbs)).is_equal(verbs)
 	assert_bool(catalog.has_mark(verbs[0])).is_false()
+	# A path that cannot be read is reported by name, and nothing is loaded from it.
+	var missing := "res://contract/marks/absent.json"
+	var read := [true]
+	(
+		assert_error(func() -> void: read[0] = catalog.adopt_path(missing))
+		. is_push_error("mark_catalog: cannot read %s" % missing)
+	)
+	assert_bool(read[0]).is_false()
+	var shipped_path := "%s/marks/shipped.json" % ContractLoader.contract_dir()
+	assert_bool(catalog.adopt_path(shipped_path)).is_true()
+	assert_array(catalog.undrawn_verbs(verbs)).is_empty()
 
 
 func test_both_modifier_marks_and_the_fallback_draw() -> void:
@@ -123,6 +134,10 @@ func test_plan_has_one_primitive_per_stroke_and_the_p1_parameters() -> void:
 			assert_int(plan.size()).is_equal(strokes.size())
 			for i: int in strokes.size():
 				_assert_primitive(strokes[i], plan[i], origin, float(px))
+	# A dot never drops under the smallest radius, however small the mark is drawn.
+	var tiny := {"kind": ContractMarksChecks.KIND_DOT, "center": [0.5, 0.5], "radius": 0.02}
+	var dot := VerbMark.plan([tiny], Vector2.ZERO, 16.0)[0]
+	assert_float(dot["radius"]).is_equal_approx(1.2, TOLERANCE)
 	# The draw origin is rounded to whole pixels, as P1's cells were.
 	var rounded := VerbMark.plan(MarkCatalog.strokes_for("strike"), Vector2(3.4, 5.6), 16.0)
 	var first: PackedVector2Array = rounded[0]["points"]
@@ -287,6 +302,7 @@ func test_a_disabled_parent_dims_the_mark() -> void:
 	mark.dim_with_parent = true
 	button.add_child(mark)
 	add_child(button)
+	assert_bool(mark.is_processing()).is_true()
 	mark._process(0.0)
 	assert_object(mark.ink).is_equal(UITokens.INK)
 	button.disabled = true
@@ -295,3 +311,19 @@ func test_a_disabled_parent_dims_the_mark() -> void:
 	button.disabled = false
 	mark._process(0.0)
 	assert_object(mark.ink).is_equal(UITokens.INK)
+
+
+func test_a_mark_that_does_not_follow_its_parent_keeps_its_ink() -> void:
+	var button: Button = auto_free(Button.new())
+	var plain := VerbMark.new()
+	button.add_child(plain)
+	add_child(button)
+	button.disabled = true
+	plain._process(0.0)
+	assert_bool(plain.is_processing()).is_false()
+	assert_object(plain.ink).is_equal(UITokens.INK)
+	# With no button above it there is nothing to follow, and nothing to fail on.
+	var loose: VerbMark = auto_free(VerbMark.new())
+	loose.dim_with_parent = true
+	loose._process(0.0)
+	assert_object(loose.ink).is_equal(UITokens.INK)
