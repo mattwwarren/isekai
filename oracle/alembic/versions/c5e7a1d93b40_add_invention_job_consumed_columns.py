@@ -24,7 +24,7 @@ Create Date: 2026-11-15
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-import sqlmodel
+import sqlmodel.sql.sqltypes
 from alembic import op
 
 revision = "c5e7a1d93b40"
