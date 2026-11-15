@@ -318,6 +318,9 @@ func _add_button(row: HBoxContainer, text: String, verb: String) -> Button:
 		button.pressed.connect(_choose.bind(verb))
 		_buttons[verb] = button
 	row.add_child(button)
+	# A verb row carries its verb's mark beside the word; Answer, Talk and Back are not verbs.
+	if not verb.is_empty():
+		VerbMarkButton.attach(button, verb)
 	return button
 
 

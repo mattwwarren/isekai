@@ -81,6 +81,9 @@ func _add(verb: String, damage_type: String) -> void:
 	_owned[key] = button
 	_rows[key] = [verb, damage_type]
 	_flow.add_child(button)
+	# An infused row is still its verb, so it carries the verb's mark, not a type's: the damage
+	# type is stroke texture, which RFC 0018 places in its second block.
+	VerbMarkButton.attach(button, verb)
 
 
 ## Applies the mana hint to every owned row. Runs on every panel refresh, since mana
