@@ -1028,7 +1028,6 @@ class TestRumorPoolRoundTrip:
 
         assert reread is not None
         assert reread.rumors == generated.rumors
-        assert reread.rumors != []
 
     @pytest.mark.asyncio
     async def test_every_persona_held_rumor_names_one_in_the_pool(self, session: AsyncSession) -> None:

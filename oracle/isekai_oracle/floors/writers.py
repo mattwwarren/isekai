@@ -105,15 +105,17 @@ async def apply_backfill(
     document: dict[str, Any] = dict(record.document)
     document, _, _ = fill_missing_fields(document, record.seed, floor)
     personas: list[dict[str, Any]] = [dict(entry) for entry in document["personas"]]
+    for entry in personas:
+        if entry["id"] == dead_persona_id and personas_module.is_wanderer(Persona.model_validate(entry)):
+            msg = f"persona {dead_persona_id} on floor {floor} is a wanderer and is not backfilled"
+            raise ValueError(msg)
+
     if any(entry["id"] == replacement.id for entry in personas):
         return Floor.model_validate(document)
 
     retired_any = False
     for entry in personas:
         if entry["id"] == dead_persona_id:
-            if personas_module.is_wanderer(Persona.model_validate(entry)):
-                msg = f"persona {dead_persona_id} on floor {floor} is a wanderer and is not backfilled"
-                raise ValueError(msg)
             entry["retired"] = True
             retired_any = True
     if not retired_any:
