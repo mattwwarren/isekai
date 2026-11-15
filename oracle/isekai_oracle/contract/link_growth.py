@@ -220,20 +220,21 @@ class SkillXp(ContractModel):
     """A body's skill XP toward its next offer (RFC 0017 A2, proposal D-SKILLXP, not yet in ARCHITECTURE.md).
 
     ``earned`` is the skill XP the body has accrued in its open run, whole and at
-    least 0. It is not capped at ``required`` and can exceed it while no offer has
-    consumed it; the oracle never resets it (the offer, A4, does), and the contract
+    least 0. It is not capped at ``required`` and can exceed it while no resolved
+    offer has consumed it; the oracle never resets it (a resolved offer, picked or
+    declined, consumes the ``required`` in force when it opened), and the contract
     states no maximum. ``required`` is what the body's next offer costs, whole and
-    at least 1: ``skill_xp_required`` at the body's stored offer ordinal (the
-    oracle holds it at 1 until A4 advances it), the run's deepest floor and the
+    at least 1: ``skill_xp_required`` at the body's stored offer ordinal (a resolved
+    offer advances it by one), the run's deepest floor and the
     world seed, so it can differ between two frames of one run. A game opens an
     offer when ``earned`` is at least ``required`` (B1). Both keys are required and
     no other key is legal.
     """
 
     earned: Annotated[int, Field(ge=0)]
-    """The skill XP accrued in the open run, never capped at ``required`` and never reset by the oracle."""
+    """The skill XP accrued in the open run, never capped at ``required``; a resolved offer takes ``required``."""
     required: Annotated[int, Field(ge=1)]
-    """What the next offer costs, from the stored ordinal, the run's deepest floor and the world seed."""
+    """What the next offer costs, from the stored ordinal (a resolved offer advances it), the floor and seed."""
 
 
 class RefreshPayload(ContractModel):

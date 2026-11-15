@@ -30,7 +30,7 @@ no float RNG, ``random`` or ``hash()`` is used: the hash is portable to GDScript
 Both sides assert the vectors, and a retune edits the vectors and both twins in
 one change. The oracle consumes it from A2 (``services/skill_xp_service.py``,
 the accrual's log and the refresh report); the game twin has no caller until B1,
-and A4 advances the ordinal.
+and a resolved offer advances the ordinal (RFC 0017 A4, ``services/skill_xp_service.py``).
 The word "slot" stays D-KEEP's.
 
 Pure, no I/O. Imported directly from this module, not re-exported.

@@ -244,7 +244,9 @@ PersonaKind = Literal["adventurer", "lost"]
 """Who a persona is (RFC 0019 S1).
 
 Absent means written before the field; the oracle generates ``lost`` (RFC 0019
-A2) and the game's wanderer roster reads ``kind`` (RFC 0019 B2).
+A2) and ``adventurer`` (RFC 0019 A3, on base adventurers and kin), and the
+game's wanderer roster reads ``kind`` (RFC 0019 B2). A persona that carries a
+``kind`` is a wanderer: the oracle never backfills it.
 """
 
 
@@ -273,8 +275,9 @@ class Persona(ContractModel):
     treated as ``recorded``."""
     kind: PersonaKind | None = None
     """Who this persona is (RFC 0019 S1): ``adventurer`` or ``lost``. Absent means written before
-    the field. A ``lost`` persona's record facts ride its existing ``rumors``; the oracle generates
-    ``lost`` for the run that turned the wheel (RFC 0019 A2)."""
+    the field, a static persona the oracle still backfills. A ``lost`` persona's record facts ride its
+    existing ``rumors``; the oracle generates ``lost`` for the run that turned the wheel (RFC 0019 A2)
+    and stamps ``adventurer`` on every base adventurer and kin persona it generates (RFC 0019 A3)."""
     attributes: AttributeBlock | None = None
     """The six attributes this persona carries (RFC 0012 S2). Her neutral spawn may
     carry its own; which governs is A2/B3's call, not the contract's."""

@@ -1,8 +1,8 @@
 # Contract
 
 JSON Schema and golden fixtures for Event, Motif, Effect, Skill, Floor,
-LinkMessage and Rotation — the one source of truth both `oracle/` and `game/`
-validate against.
+LinkMessage, Rotation and the verb marks — the one source of truth both
+`oracle/` and `game/` validate against.
 
 `link_message.json` is the C1 WebSocket envelope (RFC 0001 D-LINK): `{type,
 seq, payload}`, where `type` is one of `hello`, `event`, `ack`, `grant`,
@@ -813,6 +813,12 @@ The first writer of `kind` is RFC 0019 A2 (#1095), the lost return: a `death` cl
 - Rollback: once a floor carrying her is stored, rolling the oracle below this build is unsafe (stored floors are never edited).
 - A mixed-version replica set is forbidden, as for the moves and the lean: an older replica's `reset_world` would not clear `world_record.lost`, so a stale descriptor could place a ghost lost on a re-turned rotation.
 
+RFC 0019 A3 (#1096, D-RUMORCARRY and D-WANDER as proposed, not yet in ARCHITECTURE.md) is the second writer of `kind`: every base adventurer and kin persona the oracle generates carries `kind: "adventurer"`. A persona that carries a `kind` is a wanderer (the game's `WandererRoster.is_wanderer`), and the oracle backfills a persona iff the game does not wander it, so a wanderer is never replaced. A persona without `kind` (stored before A3, or a backfill replacement) is static, and D-NPC still backfills it.
+
+- The gate. Every installed game build carries S1 (#1093), B1 (#1097) AND B2 (#1098) before this writer deploys, and every oracle instance carries S1. A build with B1 but without B2 accepts `kind` and stands the adventurer as a static NPC, while the oracle now never backfills it, which breaks the invariant above. It is a play-time writer with the same deploy gate as A2: it stamps `kind: "adventurer"` on every floor generated after the deploy that holds an adventurer, so a play event and not a deploy event. There is no instance setting (A2's precedent); S1, B1 and B2 are on main.
+- Rollback: rolling the oracle below S1 is unsafe once a floor carrying `kind` is stored (a refusal, as above). Rolling to the A2 build is readable, since `PersonaKind` already has `adventurer`, but it re-enables the backfill of a stamped adventurer, replacing it with a kind-less static persona: a behavior regression, not a refusal. Stored floors are never edited, so a stamped `kind` stays.
+- Empty `rumors`. Rumors follow their carriers: a floor with no adventurer or kin generates none, so a floor's `rumors` may be `[]` (the schema requires the key, not an item), and every rotation-zero floor holds none. Record rumors (`about: player`) are minted only on the floor that carries the lost, and only she holds them. A stored floor keeps the rumors it was built with.
+
 ## Time in effects (RFC 0012 A6, D-TICKS)
 
 D-TICKS (ARCHITECTURE.md): an effect's time is
@@ -1125,15 +1131,15 @@ required and no other key is legal; it carries no `ordinal` and no
 `deepest_floor`.
 
 - `earned` is the skill XP the body has accrued in its open run, a whole number
-  of at least 0. It is not capped at `required` and can exceed it while no offer
-  has consumed it (`192_refresh_skill_xp_earned_over_required.json`). The oracle
-  never resets it (the offer, A4, consumes it), and the contract states no
-  maximum. A crossing earns only when it banks (RFC 0017 A1) and its motif is
+  of at least 0. It is not capped at `required` and can exceed it while no
+  resolved offer has consumed it (`192_refresh_skill_xp_earned_over_required.json`).
+  The oracle never resets it (a resolved offer, picked or declined, consumes the
+  `required` in force when it opened), and the contract states no maximum. A crossing earns only when it banks (RFC 0017 A1) and its motif is
   new to the body in this run or its score is strictly greater than the body's
   best for that motif in this run; a repeat earns nothing.
 - `required` is the skill XP the body's next offer costs, a whole number of at
   least 1: `skill_xp_required` (`fixtures/skill_xp/`) at the body's stored offer
-  ordinal (held at 1 until A4 advances it), the run's deepest floor and the
+  ordinal (a resolved offer advances it by one), the run's deepest floor and the
   world seed. It moves with the run's deepest floor, so it can differ between
   two frames of one run, and the game reads the latest one.
 - Absolute and never a delta. Absent means the body has no open run, not zero.
@@ -1142,6 +1148,17 @@ required and no other key is legal; it carries no `ordinal` and no
 - A game opens an offer when `earned` is at least `required` (B1, #1066).
 - Sent only to a game that listed `skill_xp`; see "Capabilities on hello" above
   for the gate, the deploy order and the rollback rule.
+- A resolved offer, picked or declined, consumes `earned` (RFC 0017 A4, #1140): the
+  oracle stamps `{offer_id, required}` in the body's stored state when an offer's
+  rows are first made, and the resolution subtracts that `required` (clamped at 0),
+  advances the ordinal and clears the record, so the next frame carries the new
+  `earned` and the `required` at the advanced ordinal. A replay, an abandoned or
+  superseded offer, a refusal and an offer with no candidates consume nothing. The
+  wire shape is unchanged. Deploy order: an oracle that predates this build reads a
+  state carrying the stored offer as unreadable and freezes that body's skill XP
+  for the rest of the run, so once an `offer` record has been written, rolling the
+  oracle back below this build, or running a mixed-version replica set, is
+  forbidden.
 
 ### What an ack covers (#786)
 
@@ -1580,16 +1597,71 @@ be built out of sequence. A flag would only guard a sender that cannot be sequen
 ## Shipped data
 
 Two directories beside the schema hold data both processes read rather than
-documents they exchange. `motifs/shipped.json` is exported from the oracle's
+documents they exchange (`marks/` is a third, below). `motifs/shipped.json` is exported from the oracle's
 motif YAML and drift-tested there (D-MOTIF). `origins/shipped.json` is the First
 Loan's offer (RFC 0003 D-LOAN): six leanings, plus six borrowed rites that are
 whole Skill documents and are validated as such by both sides. Neither is a
 fixture, so neither is judged by the matrix below on its own —
 `fixtures/skill/valid/05_lent.json` is one lent rite copied in so the authored
-shape is judged by both validators.
+shape is judged by both validators. `marks/shipped.json` is the verb marks (see
+"Verb marks" below), and `fixtures/marks/valid/01_shipped.json` is a byte copy
+of it for the same reason.
 
 `game/contract/` is the bundled runtime mirror of the payload an exported game
 needs. Keep it synchronized with `scripts/sync-game-contract.sh`; CI diffs it.
+
+## Verb marks (RFC 0018 S1, proposal D-MARKS, not yet in ARCHITECTURE.md)
+
+`marks/shipped.json` holds the mark drawn for each of the thirteen verbs, the
+two modifier marks and a fallback, as data; `schema/marks.json` is its schema.
+**A mark is drawn from this data by every client and is never an image.** The
+document is `{verbs, modifiers, fallback}`:
+
+- `verbs` holds exactly one mark for each key of `common.json#/$defs/verb`, and
+  no other key. JSON Schema cannot key an object by an enum, so the schema lists
+  the thirteen out and a test in each suite pins them to `common.json`.
+- `modifiers` holds exactly `count` and `condition`, the two marks that qualify
+  a verb mark. The set is closed.
+- `fallback` is the mark drawn for a verb a client cannot place. It is not a
+  fourteenth verb mark and none of the other fifteen marks is it. P1 drew no
+  fallback; the question-mark figure here is S1's, one array to redraw (the
+  document, its fixture copy and the bundled mirror).
+
+A mark is an array of at least one stroke, painted in order. A stroke is one of
+three kinds, a closed set, each object closed to its own keys:
+
+- `line`: `{kind, points}`, a polyline of at least two `[x, y]` points.
+- `arc`: `{kind, center, radius, from, to}`, swept linearly from `from` to `to`.
+- `dot`: `{kind, center, radius}`, a filled dot.
+
+Units: the unit box, x right and y down, so a mark scales to any size. Angles
+are degrees measured from +x with y pointing down, as Godot's `draw_arc` reads
+them, in [-360, 360]; an arc from 90 to -90 passes through 0, the right-hand
+half. A stroke carries no width and no ink: those belong to the renderer, so a
+`width` key is refused. The computed marks (jump, soothe) are baked as polylines
+sampled to four decimals, so no client re-derives a curve.
+
+The unit-square rule has two parts and each is enforced in a different place.
+Every defining number is in [0, 1] (a radius is above 0 and at most 0.5), and the
+schema, the oracle's model and the game's validator each refuse a number outside
+it, a boolean or a string. The stricter part, that a circle's whole extent
+(`center ± radius`) stays inside the box, compares two fields, which JSON Schema
+cannot, and enforcing it in only the two hand-written validators would let the
+schema and the model disagree on a fixture. So it is held by a test over
+`marks/shipped.json` on each side (`test_marks.py`, `test_contract_marks.gd`),
+and no fixture violates it.
+
+`fixtures/marks/` is judged by the existing matrix like any document type, so
+the `contract` job needs no new step. `valid/01_shipped.json` is a byte copy of
+`marks/shipped.json` (the precedent is `fixtures/skill/valid/05_lent.json`), a
+test on each side asserts the two are identical, and so the matrix judging the
+fixture judges the document. `_`-prefixed keys are annotations and are stripped
+before validating, as everywhere. `marks/shipped.json` is also in the bundled
+runtime mirror, so an exported client reads it without a checkout. S1 adds no
+reader: the renderer is a later ticket (B1), and the marks are read-only data
+until it lands. Nothing is on the link, so there is no capability member and no
+deploy order beyond the usual one: the document is new, no stored document
+carries it and no older build reads it.
 
 ## The death-to-refresh pair (#587)
 

@@ -10,6 +10,7 @@ from isekai_oracle.contract import floor as floor_module
 from isekai_oracle.contract.common import RumorAbout
 from isekai_oracle.contract.rumor import Rumor
 from isekai_oracle.floors import curves, layout, rumors
+from isekai_oracle.tests.helpers.run_records import make_previous_run, rich_facts
 
 SEED = 20260905
 BOSS_ARCHETYPE = "the-warden"
@@ -188,6 +189,44 @@ class TestAssignPersonaRumors:
         assignments = rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, [])
 
         assert all(held == [] for held in assignments.values())
+
+
+def _with_player_rumors(pool: list[Rumor]) -> list[Rumor]:
+    return rumors.mint_record_rumors(pool, 4, SEED, make_previous_run(rich_facts(4), deepest_floor=4), 3)
+
+
+class TestAdventurersTellNoPlayerRumor:
+    """RFC 0019 A3, D-RUMORCARRY as proposed: only the lost carries a rumor about the player."""
+
+    PERSONA_IDS: ClassVar[list[str]] = ["persona:4:0", "persona:4:1", "persona:4:2"]
+
+    def test_adventurer_rumors_is_the_pool_less_its_player_rumors(self) -> None:
+        pool = _with_player_rumors(_pool(4))
+
+        assert rumors.adventurer_rumors(pool) == _pool(4)
+        assert rumors.adventurer_rumors(_pool(4)) == _pool(4)
+        assert rumors.adventurer_rumors([]) == []
+
+    def test_assignment_never_hands_out_a_player_rumor(self) -> None:
+        pool = _with_player_rumors(_pool(4))
+        player = {rumor.id for rumor in pool if rumor.about is RumorAbout.PLAYER}
+
+        for seed in range(SEED, SEED + 20):
+            for held in rumors.assign_persona_rumors(seed, self.PERSONA_IDS, pool).values():
+                assert not player & set(held)
+
+    def test_on_a_base_only_pool_the_draw_is_the_one_it_always_was(self) -> None:
+        pool = _pool(4)
+
+        assert rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, _with_player_rumors(pool)) == (
+            rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, pool)
+        )
+
+    def test_a_pool_of_only_player_rumors_leaves_every_persona_empty_handed(self) -> None:
+        pool = _with_player_rumors([])
+
+        assert pool
+        assert all(held == [] for held in rumors.assign_persona_rumors(SEED, self.PERSONA_IDS, pool).values())
 
 
 class TestRumorIsItsOwnContractDocument:

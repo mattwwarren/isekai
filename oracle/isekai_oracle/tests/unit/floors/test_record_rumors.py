@@ -24,7 +24,9 @@ from isekai_oracle.contract.rumor import Rumor
 from isekai_oracle.domain import run_record
 from isekai_oracle.domain.run_record import Fact, RunRecord, VerbUsed
 from isekai_oracle.floors import curves, layout, rumors
+from isekai_oracle.floors.lost import StoredLost
 from isekai_oracle.floors.persona_source import RecordedPersonaSource
+from isekai_oracle.tests.helpers.persona_allotment import fixed_persona_count
 from isekai_oracle.tests.helpers.run_records import (
     BRAVEST_FLOOR,
     DEATH_FLOOR,
@@ -51,8 +53,12 @@ def _base(floor: int, seed: int = SEED) -> list[Rumor]:
     return rumors.generate_rumor_pool(floor, seed, None, layout.generate_layout(floor, seed).rooms)
 
 
-def _mint(floor: int, previous: run_record.PreviousRun | None, seed: int = SEED) -> list[Rumor]:
-    return rumors.mint_record_rumors(_base(floor, seed), floor, seed, previous)
+ALL = 99
+"""A ``count`` larger than any record has candidates: every candidate is minted."""
+
+
+def _mint(floor: int, previous: run_record.PreviousRun | None, seed: int = SEED, count: int = ALL) -> list[Rumor]:
+    return rumors.mint_record_rumors(_base(floor, seed), floor, seed, previous, count)
 
 
 def _player(pool: Sequence[Rumor]) -> list[Rumor]:
@@ -243,34 +249,25 @@ class TestTheBravest:
 
 
 class TestPoolSize:
-    @pytest.mark.parametrize("floor", FLOORS)
-    def test_pool_is_never_larger_than_the_cap(self, floor: int) -> None:
-        assert len(_mint(floor, _full(floor))) <= curves.RUMOR_COUNT_MAX
+    """RFC 0019 A3: the base pool is kept whole and ``count`` bounds the record rumors, never ``RUMOR_COUNT_MAX``."""
 
     @pytest.mark.parametrize("floor", FLOORS)
     @pytest.mark.parametrize(("build", "candidates"), [("rite-and-depth", 2), ("full", FULL_CANDIDATES)])
-    def test_the_pool_grows_by_the_record_rumors_up_to_the_cap(self, floor: int, build: str, candidates: int) -> None:
+    def test_the_pool_grows_by_every_record_rumor_uncapped(self, floor: int, build: str, candidates: int) -> None:
         previous = _reached_four_with_a_rite() if build == "rite-and-depth" else _full(floor)
 
         pool = _mint(floor, previous)
 
-        assert len(pool) == min(curves.rumor_count(floor) + candidates, curves.RUMOR_COUNT_MAX)
+        assert len(pool) == curves.rumor_count(floor) + candidates
 
     @pytest.mark.parametrize("floor", FLOORS)
-    def test_the_base_prefix_is_the_rotation_zero_pool_prefix(self, floor: int) -> None:
+    def test_the_base_pool_is_kept_whole_and_the_record_rumors_follow(self, floor: int) -> None:
         pool = _mint(floor, _full(floor))
         kept = len(pool) - len(_player(pool))
 
-        assert pool[:kept] == _base(floor)[:kept]
+        assert pool[:kept] == _base(floor)
         assert all(rumor.about is not RumorAbout.PLAYER for rumor in pool[:kept])
-
-    @pytest.mark.parametrize("floor", [0, 12, 20, 30])
-    def test_at_the_cap_the_base_keeps_a_floor_rumor_and_a_persona_rumor(self, floor: int) -> None:
-        pool = _mint(floor, _full(floor))
-
-        assert len(pool) == curves.RUMOR_COUNT_MAX
-        assert [rumor.about for rumor in pool[:2]] == [RumorAbout.FLOOR, RumorAbout.PERSONA]
-        assert len(_player(pool)) == curves.RUMOR_COUNT_MAX - 2
+        assert all(rumor.about is RumorAbout.PLAYER for rumor in pool[kept:])
 
     @pytest.mark.parametrize("floor", FLOORS)
     def test_ids_are_unique_and_consecutive(self, floor: int) -> None:
@@ -278,18 +275,43 @@ class TestPoolSize:
 
         assert [rumor.id for rumor in pool] == [f"rumor:{floor}:{index}" for index in range(len(pool))]
 
-    def test_a_third_death_is_dropped_before_the_rite_and_the_depth(self) -> None:
+    def test_the_count_truncates_from_the_end_of_the_priority_order(self) -> None:
         facts: list[Fact] = [*reached(4), rite()]
         for index, victim in enumerate(("Ash", "Bryn", "Cole")):
             facts += death(victim, "enemy", floor=0, persona_id=f"persona:0:{index}")
 
-        texts = _texts(_mint(0, make_previous_run(facts, deepest_floor=4)))
+        texts = _texts(_mint(0, make_previous_run(facts, deepest_floor=4), count=4))
 
         assert texts == [
             "Ash died on floor 0",
             "The ones below named the last descender Answering Step",
             "The last descender got as far as floor 4",
             "Bryn died on floor 0",
+        ]
+
+    @pytest.mark.parametrize("floor", [0, 12])
+    def test_a_count_of_zero_returns_the_pool_unchanged(self, floor: int) -> None:
+        assert _mint(floor, _full(floor), count=0) == _base(floor)
+
+    @pytest.mark.parametrize("floor", [0, 12])
+    def test_a_count_above_the_candidates_mints_only_the_candidates(self, floor: int) -> None:
+        assert len(_player(_mint(floor, _full(floor), count=FULL_CANDIDATES + 5))) == FULL_CANDIDATES
+        assert len(_player(_mint(floor, _full(floor), count=2))) == 2
+
+    @pytest.mark.parametrize("floor", [0, 12])
+    def test_an_empty_pool_takes_the_record_rumors_from_id_zero(self, floor: int) -> None:
+        pool = rumors.mint_record_rumors([], floor, SEED, _full(floor), 3)
+
+        assert [rumor.id for rumor in pool] == [f"rumor:{floor}:{index}" for index in range(3)]
+        assert all(rumor.about is RumorAbout.PLAYER for rumor in pool)
+
+    @pytest.mark.parametrize("floor", [0, 12])
+    def test_the_record_rumors_start_at_the_pools_own_length(self, floor: int) -> None:
+        pool = _mint(floor, _full(floor), count=2)
+
+        assert [rumor.id for rumor in _player(pool)] == [
+            f"rumor:{floor}:{len(_base(floor))}",
+            f"rumor:{floor}:{len(_base(floor)) + 1}",
         ]
 
 
@@ -345,17 +367,27 @@ class TestTheDocument:
 
     @pytest.mark.parametrize("floor", [0, 4, 5, 12])
     @pytest.mark.usefixtures("two_personas_per_floor")
-    def test_personas_hold_only_ids_from_the_extended_pool(self, source: RecordedPersonaSource, floor: int) -> None:
-        document = _build_remembered(floor, source, _full(floor))
+    def test_personas_hold_only_ids_from_the_pool_and_only_the_lost_holds_a_record_rumor(
+        self, source: RecordedPersonaSource, floor: int
+    ) -> None:
+        stored = StoredLost(rotation=1, floor=floor, name="Vess, who reached floor 12", facts=2)
+        document = _build_remembered(floor, source, _full(floor), lost=stored)
         pool_ids = {rumor.id for rumor in document.rumors}
+        player_ids = {rumor.id for rumor in _player(document.rumors)}
 
-        assert _player(document.rumors)
+        assert len(player_ids) == 2
         for persona in document.personas:
             assert set(persona.rumors) <= pool_ids
+            assert bool(player_ids & set(persona.rumors)) == (persona.kind == "lost")
+
+    @pytest.mark.parametrize("floor", [0, 4, 5, 12])
+    @pytest.mark.usefixtures("two_personas_per_floor")
+    def test_a_record_with_no_lost_mints_no_record_rumor(self, source: RecordedPersonaSource, floor: int) -> None:
+        assert not _player(_build_remembered(floor, source, _full(floor)).rumors)
 
     def test_name_the_bravest_rewrites_the_first_floor_rumor_and_leaves_player_rumors(self) -> None:
         pool = rumors.mint_record_rumors(
-            _base(BRAVEST_FLOOR), BRAVEST_FLOOR, SEED, make_previous_run([bravest("yield")])
+            _base(BRAVEST_FLOOR), BRAVEST_FLOOR, SEED, make_previous_run([bravest("yield")]), ALL
         )
 
         rewritten = rumors.name_the_bravest_rumor(pool, BRAVEST_FLOOR, "Hesk")
@@ -365,11 +397,13 @@ class TestTheDocument:
         assert "Bram, the bravest on floor 5, was bested" in _texts(rewritten)
 
     def test_name_the_bravest_still_rewrites_the_first_floor_rumor_and_leaves_player_rumors(
-        self, source: RecordedPersonaSource
+        self, source: RecordedPersonaSource, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        fixed_persona_count(monkeypatch, 1)
         previous = make_previous_run([*reached(4), rite(), bravest("follow", floor=BESTED_FLOOR)], deepest_floor=4)
 
-        document = _build_remembered(BESTED_FLOOR, source, previous, seed=BESTED_SEED)
+        stored = StoredLost(rotation=1, floor=BESTED_FLOOR, name="Vess, who reached floor 25", facts=4)
+        document = _build_remembered(BESTED_FLOOR, source, previous, seed=BESTED_SEED, lost=stored)
 
         [name, *_] = [event.name for event in document.events if event.name is not None]
         floor_rumors = [rumor for rumor in document.rumors if rumor.about is RumorAbout.FLOOR]

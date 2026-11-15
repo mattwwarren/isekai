@@ -74,6 +74,7 @@ from isekai_oracle.contract.event import (
     EventCtx,
 )
 from isekai_oracle.contract.floor import Boss, Floor, Persona, Room, Rumor, Spawn
+from isekai_oracle.contract.marks import ArcStroke, DotStroke, LineStroke, Marks, Modifiers, Stroke
 from isekai_oracle.contract.motif import ContextMotif, FrequencyMotif, Motif, SequenceMotif, SocialMotif
 from isekai_oracle.contract.skill import Costs, Provenance, Skill
 
@@ -114,6 +115,7 @@ __all__ = [
     "WORLD_CONDITION_FIELDS",
     "ActorKind",
     "AimDriftBacklash",
+    "ArcStroke",
     "AuraEffect",
     "Backlash",
     "BacklashOp",
@@ -126,6 +128,7 @@ __all__ = [
     "Costs",
     "DamageType",
     "DecayClass",
+    "DotStroke",
     "Effect",
     "EffectForm",
     "EffectOp",
@@ -133,6 +136,9 @@ __all__ = [
     "EventCtx",
     "Floor",
     "FrequencyMotif",
+    "LineStroke",
+    "Marks",
+    "Modifiers",
     "Motif",
     "MotifKind",
     "Outcome",
@@ -150,6 +156,7 @@ __all__ = [
     "Skill",
     "SocialMotif",
     "Spawn",
+    "Stroke",
     "TargetKind",
     "Verb",
     "VerbSubstituteBacklash",

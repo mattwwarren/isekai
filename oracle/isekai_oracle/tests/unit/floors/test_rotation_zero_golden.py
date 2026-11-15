@@ -18,6 +18,12 @@ Recaptured by #1094 (RFC 0019 A1, D-UNLOCK): rotation zero holds no wanderers. O
 floors only floor 7 held a persona, so only its two digests moved; the recapture diff
 removed its one persona and her neutral spawn, and its rooms, edges, events, hostiles and
 rumors are byte-equal to the #1045 build.
+
+Recaptured by #1096 (RFC 0019 A3, D-RUMORCARRY as proposed): rumors follow their carriers, and
+rotation zero holds no adventurer, so every floor's ``rumors`` is now ``[]``. Every digest moved
+for that one reason: a structural diff of each floor's document before and after this change
+shows ``rumors`` as the only key that moved, and its personas, spawns, events, rooms, edges,
+boss and every other field byte-equal.
 """
 
 from __future__ import annotations
@@ -46,15 +52,15 @@ from isekai_oracle.tests.helpers.stat_blocks import (
 from isekai_oracle.tests.unit.floors.conftest import SEED, WORLD
 
 GOLDEN_BUILD_DIGESTS = {
-    0: "e75cf59932131864fd906e542e3203fbbd0476e50f462941649ad6616be675d3",
-    1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
-    4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
-    5: "7df64bcbf4d01c210144ffa396308a0fd89df0282add7412b54e0d22a9c0af07",
-    7: "150ab5c33224beefaee9a36807b37f485efd77284318506a0da28e350256e75b",
-    10: "b8aa72b8730306dba1d23cd7db64b6d9e4659d46bbdd4bee2197f14af4682f70",
-    15: "a60db8125d752df6386f1c32e1dafac59aac0d300f3fd230bf6739eb575b43d4",
-    22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
-    30: "f1f21677fa21184bde768fc415a1b09153971fb1474e51b3e785e05b73a1ebc7",
+    0: "221778b3c9d0aa70991af224de0e1bc335f41f69412668096c9b03d6218e5f83",
+    1: "6dbafad573b7816d03cf34bd74e0bb0fa620b4a52dd5b33f50f9775304cd0a71",
+    4: "bc7d31d6cb951fe1e115b552b6e0656bbd92fd0ea4709f609c53a2b640477d91",
+    5: "ffeaebe79ce73bdbe4c02ac4d6ef9c563aba4f03bb551b7e118780c1b62566d6",
+    7: "14ad0ab549c811570a9999975d13e72e1319e1e0c2ccc6068447cbf602c0b63b",
+    10: "afd69a5650b0a7793de590995897163cd73d57706d0cfb85c47d3bce076f2d1f",
+    15: "7cd8e9a212484002b9463b0b26cf557765a516f6f6449d72f0235ab7b0ba2792",
+    22: "3a84f2111c4b19c8aea1e236281d639030500a0fce347f3be64fe7e6992a29b4",
+    30: "5b9946a27b06fa0f91c99e44fb2a3f7c16f3fdeafec30c04d07a43d39f3443f3",
 }
 """Recaptured by #1045 for the decade persona allotment (``curves.persona_floors``), on top of #1043.
 
@@ -76,15 +82,15 @@ their ``GOLDEN_BUILD_DIGESTS`` did not move.
 """
 
 PRE_1043_BUILD_DIGESTS = {
-    0: "e75cf59932131864fd906e542e3203fbbd0476e50f462941649ad6616be675d3",
-    1: "01916b52bb79b6eece51d60da52c994c4d35f9140a3603233274c86f821f48dc",
-    4: "bd604f976549bbad8fa8fa98d7168137133d7565963ac0db53bf765353e7d44a",
-    5: "7df64bcbf4d01c210144ffa396308a0fd89df0282add7412b54e0d22a9c0af07",
-    7: "150ab5c33224beefaee9a36807b37f485efd77284318506a0da28e350256e75b",
-    10: "28203df660e6c23240eea0b9dcac450e0f003ca5b4fcfde2c7d98ba74c72cf1b",
-    15: "a60db8125d752df6386f1c32e1dafac59aac0d300f3fd230bf6739eb575b43d4",
-    22: "9271798a50ca0fa5aef59ae3f553db791cf84232fbf9955fc8c4196fbd9f38c5",
-    30: "6ecadea1c4bf0e0702fc7c7b18a13e1b0aa831cef3c2f2f4b62ba25483912c51",
+    0: "221778b3c9d0aa70991af224de0e1bc335f41f69412668096c9b03d6218e5f83",
+    1: "6dbafad573b7816d03cf34bd74e0bb0fa620b4a52dd5b33f50f9775304cd0a71",
+    4: "bc7d31d6cb951fe1e115b552b6e0656bbd92fd0ea4709f609c53a2b640477d91",
+    5: "ffeaebe79ce73bdbe4c02ac4d6ef9c563aba4f03bb551b7e118780c1b62566d6",
+    7: "14ad0ab549c811570a9999975d13e72e1319e1e0c2ccc6068447cbf602c0b63b",
+    10: "c15fd061457c2318ae44c6dd284c95b9452b15ec265453910779ba9cace07ead",
+    15: "7cd8e9a212484002b9463b0b26cf557765a516f6f6449d72f0235ab7b0ba2792",
+    22: "3a84f2111c4b19c8aea1e236281d639030500a0fce347f3be64fe7e6992a29b4",
+    30: "7a23ce25ac7f8f14ff30be99ccd494865ba4370e6396792ab4d651453f602b8f",
 }
 """Every ``GOLDEN_BUILD_DIGESTS`` value as it stood before #1043, recaptured by #1045 on the decade allotment.
 
@@ -95,6 +101,9 @@ these are the pre-#1043 roster put back (``with_pre_1043_hostiles``) on the post
 
 Recaptured by #1094 (RFC 0019 A1, D-UNLOCK): rotation zero holds no wanderers, so floor 7
 lost its one persona and her spawn here too, and nothing else moved.
+
+Recaptured by #1096 (RFC 0019 A3): rotation zero's ``rumors`` is ``[]`` on every floor, so every
+digest moved, and ``rumors`` is the one key that did.
 """
 
 

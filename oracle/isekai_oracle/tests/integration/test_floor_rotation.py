@@ -43,15 +43,15 @@ from isekai_oracle.tests.integration.support.wheel import turn_and_commit
 GOLDEN_WORLD = "golden-world"
 
 GOLDEN_STORED_DIGESTS = {
-    0: "cdb527d2a9be744308336f88e61a81eb30dd5dc40cb886a104d28ecfbe8bbf44",
-    1: "74cc6d18bbdadf0b8e4052ba541697e764b169b836c058dde1621cf2d18afd64",
-    4: "8fe8ed6e5b3754aea95cbd05e2665b16aee14be6c7b29bd24f56e88442b1c6cf",
-    5: "ab55b17d41cad35667a213ef262ecb93fdfca2826d3915d34a6fbd2cd5649390",
-    7: "4aa2dba02894ce65c643b5193f322ba2e5d05b67fbc3e4d62e20222dc87f4964",
-    10: "c507eb70c15bfbbc51ee2a78f750df0218ed4f5f21bba34cea6e41fd8391318c",
-    15: "0061f1d7577f0c89d93e605f3b45f4c9abdf0587e20a4d5e7e308d7200a44253",
-    22: "50e7293616749bb69506e6f646f3df51dbee993ce66feb7b90699184a4dd4ff4",
-    30: "06479ba07707c6dfbdfb955c71cb68cafa96661f108a1e1a83db24151f835682",
+    0: "4e53fd04c80adb6a8ab4a5d2285bcfe26b1122ee52adbcc1b6981fee3b469503",
+    1: "1f9ffc5e75838c47c6be3f4b9fac05a77dffaec597b0810516964dde4e79f813",
+    4: "d66e0ed6bc4f606a381af84873b484f0d72b53c3def20d746d5c9d58a0fdedc9",
+    5: "31f81ff5bca7d241da8203b63d1ca6f21a9f95000e559c5c9e84fd5b39194184",
+    7: "617749b08ea8a2fb19c6c12375dcff434470691a92acb7d75b8a137b5bcfa61f",
+    10: "4f1048570fef5d532d54cf3f6a6b2645ebc66e2b7636d9e12cc32b5d8774b43d",
+    15: "1c97814b2b0b44720b948ceb0c5f518f4f21ca0ad893b0e1bd400a6d59658614",
+    22: "1257cd8703cdcc8444efbf2fa1fa703d04622a66c373485388e27c5c85fcafb0",
+    30: "d6a4a6844a95a16d1b0436eaac6f8c49cbe12a37667f77643edd5dd9c49dfe98",
 }
 """Recaptured by #1045 for the decade persona allotment (the stored counterpart of the unit golden).
 
@@ -75,11 +75,17 @@ digests, so only the head-count moved.
 Recaptured by #1094 (RFC 0019 A1, D-UNLOCK): rotation zero holds no wanderers. Floor 1 was the one
 stored floor here holding a persona (``persona:1:0``), so only its digest moved: the persona and her
 neutral spawn are gone, and every other byte is the #1045 document. ``PRE_1043_STORED_DIGESTS``' floors
-10 and 30 held none, so they did not move."""
+10 and 30 held none, so they did not move.
+
+Recaptured by #1096 (RFC 0019 A3, D-RUMORCARRY as proposed): rumors follow their carriers, and rotation
+zero holds no adventurer, so every stored floor's ``rumors`` is ``[]`` and every digest moved, here
+and in ``PRE_1043_STORED_DIGESTS``. ``rumors`` is the one key that moved: the unit golden's structural
+diff (``test_rotation_zero_golden.py``) of each floor's document before and after shows personas,
+spawns, events and rooms byte-equal."""
 
 PRE_1043_STORED_DIGESTS = {
-    10: "ad96cd13a7d73c06b1146041471dc1ccd727c0e460ddade60b4f9d5c847aa225",
-    30: "9c21a4bd7a930e6679a8b81204bc3f22f78edfb034a391867cdd11ddafd7a340",
+    10: "f905b8133f7c16b6959af305704ada42e12dfa7431e98c1bc4a4db45236d26d8",
+    30: "4ba1cf71dea46d0266661e8323fe8198fdeda286547c9e40a70b01e93b59b169",
 }
 """``GOLDEN_STORED_DIGESTS``' floors 10 and 30 as they stood before #1043, recaptured by #1045."""
 

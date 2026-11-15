@@ -20,7 +20,9 @@ holds a skill document, an effect, a proficiency or a player's actor id.
 ``skill_xp`` is each body's skill XP in this run (RFC 0017 A2, proposal
 D-SKILLXP, not yet in ARCHITECTURE.md), keyed by actor and shaped and read by
 ``domain/skill_xp_track.py``: what the body earned, its next offer's ordinal,
-and the best score it has banked per motif. It is run-owned and per body, so a
+the best score it has banked per motif, and, while an offer is open, that offer's
+``{offer_id, required}`` (RFC 0017 A4, #1140: stamped when the offer's rows are
+first made, cleared by its resolution, which is what a replay finds gone). It is run-owned and per body, so a
 new run starts empty (the insert leaves it to the server default) and the
 state resets with the run. It is deliberately not in ``record``, whose size cap
 and game mirror (``game/run/local_record.gd``) it must not touch. Only
