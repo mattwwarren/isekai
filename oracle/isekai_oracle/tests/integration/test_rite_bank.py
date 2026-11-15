@@ -940,7 +940,10 @@ class TestSkillXp:
         await _ask(session, actor, offer_id)
         await offer_service.drain_offers()
 
-        assert _delivered(actor) == []
+        # A re-ask of a resolved rite offer is answered, not silent (06b1db2f): one exhausted
+        # frame for the same offer, no candidates, no model call, no second open or consume.
+        delivered = _delivered(actor)
+        assert [(ready.offer_id, ready.candidates, ready.exhausted) for ready in delivered] == [(offer_id, (), True)]
         assert model.calls == 0
         assert opened == [offer_id]
         assert consumed == [offer_id]
