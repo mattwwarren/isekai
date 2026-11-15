@@ -42,3 +42,73 @@ static func split_comment(line: String) -> Array[String]:
 			return [line.substr(0, index), line.substr(index)]
 		index += 1
 	return [line, ""]
+
+
+## `code` with the contents of every `"..."` or `'...'` literal replaced by
+## spaces. The quotes stay and the length is kept, so a column still points at
+## the same character; a backslash escape is skipped the way `split_comment`
+## skips it.
+static func blank_strings(code: String) -> String:
+	var out := ""
+	var quote := ""
+	var index := 0
+	while index < code.length():
+		var character := code[index]
+		if not quote.is_empty():
+			if character == "\\" and index + 1 < code.length():
+				out += "  "
+				index += 2
+				continue
+			if character == quote:
+				quote = ""
+				out += character
+			else:
+				out += " "
+		else:
+			if character == '"' or character == "'":
+				quote = character
+			out += character
+		index += 1
+	return out
+
+
+## Every call to `callee` in `text`, as `{"line": int, "args": Array[String]}`
+## with a one-based line and the trimmed top-level arguments. Comments are cut
+## and string contents blanked first, so neither is ever read as code or as an
+## argument. A match is `callee(` not preceded by a word character, so `_label`
+## never matches inside `_title_label(`; a method call such as
+## `button.add_theme_font_size_override(` still matches. The walk
+## counts `(`, `[` and `{` to the balancing `)`, so a call may span lines and a
+## nested call stays inside one argument.
+static func calls(text: String, callee: String) -> Array[Dictionary]:
+	var code_lines: Array[String] = []
+	for line: String in text.split("\n"):
+		code_lines.append(blank_strings(split_comment(line)[0]))
+	var code := "\n".join(code_lines)
+	var pattern := RegEx.create_from_string("(?<!\\w)" + callee + "\\(")
+	var found: Array[Dictionary] = []
+	for hit: RegExMatch in pattern.search_all(code):
+		var args: Array[String] = []
+		var depth := 0
+		var start := hit.get_end()
+		var index := start
+		while index < code.length():
+			var character := code[index]
+			if character in ["(", "[", "{"]:
+				depth += 1
+			elif character in [")", "]", "}"]:
+				if depth == 0:
+					break
+				depth -= 1
+			elif character == "," and depth == 0:
+				args.append(code.substr(start, index - start).strip_edges())
+				start = index + 1
+			index += 1
+		var last := code.substr(start, index - start).strip_edges()
+		if not last.is_empty() or not args.is_empty():
+			args.append(last)
+		if not args.is_empty() and args[-1].is_empty():
+			args.pop_back()
+		var line := code.substr(0, hit.get_start()).count("\n") + 1
+		found.append({"line": line, "args": args})
+	return found

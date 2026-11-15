@@ -6,10 +6,6 @@ extends ModalFrame
 ## the player staring at an empty decay decision or a frozen corpse.
 
 const PANEL_SIZE := Vector2(720.0, 390.0)
-const BACKDROP := Color(0.015, 0.01, 0.02, 0.9)
-const PANEL_COLOR := Color(0.14, 0.1, 0.13, 0.99)
-const ACCENT := Color(0.95, 0.43, 0.4, 1.0)
-const MUTED := Color(0.72, 0.7, 0.76, 1.0)
 ## The longest `restart()` waits for the oracle to acknowledge a terminal frame
 ## before it reloads (D-AUTH: a screen blocking on a downstream round trip states
 ## its maximum wait and its fallback; D-WALL). The fallback on timeout is to
@@ -102,38 +98,35 @@ func _clamps_to_viewport_height() -> bool:
 	return true
 
 
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
+## The one screen with a panel ground of its own; the backdrop is the shared one.
 func _panel_color() -> Color:
-	return PANEL_COLOR
+	return UITokens.GROUND_GAME_OVER
 
 
 func _rebuild() -> void:
 	var panel := _rebuild_frame()
 
-	var title := _label("Game over", 34, ACCENT)
+	var title := _title_label("Game over")
 	title.position = Vector2(32.0, 26.0)
 	title.size = Vector2(PANEL_SIZE.x - 64.0, 50.0)
 	panel.add_child(title)
 
-	var subtitle := _label("This run has ended.", 18, Color.WHITE)
+	var subtitle := _label("This run has ended.", UITokens.FONT_LABEL, UITokens.INK)
 	subtitle.position = Vector2(32.0, 86.0)
 	subtitle.size = Vector2(PANEL_SIZE.x - 64.0, 30.0)
 	panel.add_child(subtitle)
 
 	var reason := _label(
 		_reason if not _reason.is_empty() else "There is nothing left to sacrifice.",
-		20,
-		Color.WHITE
+		UITokens.FONT_HEADING,
+		UITokens.INK
 	)
 	reason.position = Vector2(32.0, 128.0)
 	reason.size = Vector2(PANEL_SIZE.x - 64.0, 56.0)
 	reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(reason)
 
-	var status := _label(_status_text(), 14, MUTED)
+	var status := _label(_status_text(), UITokens.FONT_BODY, UITokens.INK_MUTED)
 	status.position = Vector2(32.0, 204.0)
 	status.size = Vector2(PANEL_SIZE.x - 64.0, 28.0)
 	panel.add_child(status)
@@ -142,12 +135,14 @@ func _rebuild() -> void:
 	restart_button.name = "RestartButton"
 	restart_button.text = "Start a new run"
 	restart_button.position = Vector2(32.0, 252.0)
-	restart_button.size = Vector2(PANEL_SIZE.x - 64.0, 52.0)
-	restart_button.add_theme_font_size_override("font_size", 18)
+	restart_button.size = Vector2(PANEL_SIZE.x - 64.0, UITokens.BUTTON_HEIGHT_TOUCH)
+	restart_button.add_theme_font_size_override("font_size", UITokens.FONT_LABEL)
 	restart_button.pressed.connect(restart)
 	panel.add_child(restart_button)
 
-	var hint := _label("Press R or click to return to the entry room.", 13, MUTED)
+	var hint := _label(
+		"Press R or click to return to the entry room.", UITokens.FONT_CAPTION, UITokens.INK_MUTED
+	)
 	hint.position = Vector2(32.0, PANEL_SIZE.y - 42.0)
 	hint.size = Vector2(PANEL_SIZE.x - 64.0, 24.0)
 	panel.add_child(hint)

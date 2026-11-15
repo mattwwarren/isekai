@@ -15,10 +15,10 @@ extends ModalFrame
 
 signal chosen(args: PackedStringArray)
 
-const PANEL_SIZE := Vector2(560.0, 300.0)
+const PANEL_SIZE := UITokens.PANEL_SM
 ## The keypad is two rows of seven keys between the entry and Join.
 const KEYPAD_COLUMNS := 7
-const KEYPAD_KEY_HEIGHT_PX := 44.0
+const KEYPAD_KEY_HEIGHT_PX := UITokens.BUTTON_HEIGHT_TOUCH
 const KEYPAD_GAP_PX := 6.0
 const KEYPAD_BLOCK_PX := 104.0
 const KEYPAD_PANEL_SIZE := Vector2(PANEL_SIZE.x, PANEL_SIZE.y + KEYPAD_BLOCK_PX)
@@ -193,9 +193,7 @@ func _rebuild() -> void:
 	var block := KEYPAD_BLOCK_PX if keypad else 0.0
 	var panel := _rebuild_frame()
 
-	var title := Label.new()
-	title.text = TITLE
-	title.add_theme_font_size_override("font_size", 30)
+	var title := _title_label(TITLE)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
 	panel.add_child(title)
@@ -204,7 +202,7 @@ func _rebuild() -> void:
 	play.name = "PlayHere"
 	play.text = PLAY_HERE_TEXT
 	play.position = Vector2(28.0, 76.0)
-	play.size = Vector2(PANEL_SIZE.x - 56.0, 44.0)
+	play.size = Vector2(PANEL_SIZE.x - 56.0, UITokens.BUTTON_HEIGHT_TOUCH)
 	play.pressed.connect(play_here)
 	panel.add_child(play)
 
@@ -213,7 +211,7 @@ func _rebuild() -> void:
 	_entry.placeholder_text = HOST_PLACEHOLDER
 	_entry.text = remembered_host(remember_path)
 	_entry.position = Vector2(28.0, 140.0)
-	_entry.size = Vector2(PANEL_SIZE.x - 56.0, 40.0)
+	_entry.size = Vector2(PANEL_SIZE.x - 56.0, UITokens.BUTTON_HEIGHT)
 	_entry.text_submitted.connect(join)
 	panel.add_child(_entry)
 
@@ -224,7 +222,7 @@ func _rebuild() -> void:
 	join_button.name = "Join"
 	join_button.text = JOIN_TEXT
 	join_button.position = Vector2(28.0, 192.0 + block)
-	join_button.size = Vector2(PANEL_SIZE.x - 56.0, 44.0)
+	join_button.size = Vector2(PANEL_SIZE.x - 56.0, UITokens.BUTTON_HEIGHT_TOUCH)
 	join_button.pressed.connect(func() -> void: join(_entry.text))
 	panel.add_child(join_button)
 
