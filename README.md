@@ -194,11 +194,16 @@ escalating hostile roster. Deeper floors can also contain a shop, firepit,
 social room, or miniboss. Walk into an event room and choose with `1`–`3` (or
 click): event choices buy run upgrades with points and embers, while the `B`
 panel shows those upgrades alongside skills invented by the oracle. Defeating
-hostiles and clearing floors also award XP; when the meter fills, each player
-owes their own level-up choice (three seeded upgrade options) that only that
-player's turn waits on. The choice has no clock: it stays open until that player
-picks (#672, PR #716), and only the wait for the model is bounded (see the
-level-up wait paragraph under "Run the demo"). A cleared floor pays
+hostiles and clearing floors also award XP; when the meter fills, each live
+player is awarded attribute points of their own (a level-up opens no menu).
+A skill offer is a separate moment: when the oracle reports that a player's skill
+XP has reached what the next offer costs, the offer opens for that player once
+they are out of combat, never mid-fight, and it holds only that player's turn. Its
+candidates can be new skills or an evolution or fusion of skills they already
+hold, and those cards name the skills they replace. A skill offer has no clock:
+it stays open until that player picks (#672, PR #716), and only the wait for the
+model is bounded (see the level-up wait paragraph under "Run the demo"). An
+offline run has no oracle to report skill XP, so it gets no skill offer. A cleared floor pays
 more resources, so a build can specialize in dodge, sneak, speed, strength,
 social power, or survival rather than taking every bonus.
 
@@ -346,7 +351,18 @@ the full six minutes before the menu falls back to the recorded choices. Prefetc
 the level-up screen opens, so the generated offer appears without a visible
 wait when the model is healthy. That 60 seconds is the wait for the model
 only: once candidates are on screen they stay until you pick one, and a
-level-up menu never times out on the player.
+skill-offer menu never times out on the player. The request goes out at three
+quarters of the way to a due offer (`earned` over `required` in the oracle's
+skill XP), and the menu opens only after combat.
+
+When the oracle cannot deliver an owed offer (the 60 seconds pass, the offer
+comes back empty, or its grant never lands), the recorded choices show once and
+the offer stays owed, because picking one of them spends no skill XP. The game
+then asks the oracle again quietly after each later fight, at most one request
+per player per fight and no menu until an answer has arrived, until the oracle
+delivers or the skill XP is consumed. A request still waiting on its answer
+holds that player's one offer slot, so a new one goes out only after it resolves
+or its six-minute bound passes.
 
 The 60 seconds is the default. The host sets it with
 `--level-up-wait-s=<seconds>` (30 to 600; a joining client's flag is ignored),

@@ -74,7 +74,12 @@ func test_combat_xp_levels_once_and_presents_sampled_upgrade_choices() -> void:
 
 	_arena.run_state.record_defeat("enemy:two", 0)
 	assert_int(_arena.run_state.level).is_equal(2)
-	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(1)
+	# A level-up awards points, not a pick; the pick it once raised is owed by hand.
+	assert_int(_arena.run_level_up.pending_for(player.actor_id)).is_equal(0)
+	assert_dict(_arena.run_state.attribute_points[player.actor_id]).is_equal(
+		{"ordinal": 1, "unspent": 3}
+	)
+	TestSupport.owe_level_up(_arena, player)
 	assert_int(RunUpgrades.level_up_choices(_arena.run_state).size()).is_equal(3)
 
 	var choice: Dictionary = RunUpgrades.level_up_choices(_arena.run_state)[0]
