@@ -58,6 +58,7 @@ from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.admission import JobShedError
 from isekai_oracle.invention.client import SKILL_MODEL_OPTIONS, ModelClient
 from isekai_oracle.invention.service import SUPERSEDED_ERROR, FusionParentGoneError
+from isekai_oracle.models.body import Body
 from isekai_oracle.models.invention_job import (
     RETIRABLE_STATUSES,
     TERMINAL_STATUSES,
@@ -281,12 +282,13 @@ async def ask_offer(session: AsyncSession, ask: OfferAsk) -> None:
     job_ids: list[UUID] = [job.id for job in live]
     mix: dict[str, object] = dict.fromkeys(_MIX_FIELDS)
     if not existing:
-        stop, stale_issued_rite = await _check_issued_rite_reask(session, ask)
+        stop, _ = await _check_issued_rite_reask(session, ask)
         if stop:
             return
-        if ask.offer_id in _COLLECTING:
+        if await _rite_offer_resolved(session, ask.actor, ask.offer_id):
+            _start_collection(ask.offer_id, ask.actor, [], ask.level, bare_entries=not ask.reads_upgrades)
             return
-        if not stale_issued_rite and await _rite_offer_resolved(session, ask.actor, ask.offer_id):
+        if ask.offer_id in _COLLECTING:
             return
         job_ids, mix = await _enqueue_offer_jobs(session, ask)
         if job_ids or mix[RITE_MIX_FIELD]:
@@ -1305,15 +1307,22 @@ async def _candidate_jobs(session: AsyncSession, offer_id: str) -> list[Inventio
 
 
 async def _rite_offer_resolved(session: AsyncSession, actor: str, offer_id: str) -> bool:
-    """Whether ``actor``'s banked rite was already consumed while resolving this anchor-less offer.
+    """Whether this body's rite was already consumed while resolving this anchor-less offer.
 
     Scoped to the actor: a taken offer's id is free for any actor (``link_service.mark_offer_ready``),
-    so another actor's consume under the same id says nothing about this one. Served by
-    ``ix_invention_job_actor_consumed_by_offer``.
+    so another actor's consume under the same id says nothing about this one. The open-body scope
+    also prevents a consumed rite from an earlier body, or before a process restart, from closing a
+    new offer. Served by ``ix_invention_job_actor_consumed_by_offer``.
     """
     result = await session.execute(
         select(col(InventionJob.id))
-        .where(col(InventionJob.actor) == actor, col(InventionJob.consumed_by_offer) == offer_id)
+        .join(Body, col(Body.actor) == col(InventionJob.actor))
+        .where(
+            col(InventionJob.actor) == actor,
+            col(InventionJob.consumed_by_offer) == offer_id,
+            col(Body.ended_at).is_(None),
+            col(InventionJob.created_at) >= col(Body.started_at),
+        )
         .limit(1)
     )
     return result.scalar_one_or_none() is not None
