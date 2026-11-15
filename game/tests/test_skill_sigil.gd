@@ -131,6 +131,26 @@ func test_an_unresolvable_trigger_shows_the_fallback_and_never_an_empty_frame() 
 	assert_str(aura["frame"]).is_equal("aura")
 
 
+func test_a_registered_mined_motif_that_cannot_be_drawn_falls_back_too() -> void:
+	# Each mined document is registered, so it resolves through MotifCatalog and only the composer
+	# can refuse it. Registration checks the id prefix alone, so kind and steps are not screened.
+	var frequency: Dictionary = MotifCatalog.document_for("dodge_burst").duplicate(true)
+	frequency["id"] = "mined:unknown-verb"
+	frequency["pattern"]["verb"] = "not_a_verb"
+	var unknown_kind: Dictionary = MotifCatalog.document_for("dodge_burst").duplicate(true)
+	unknown_kind["id"] = "mined:unknown-kind"
+	unknown_kind["kind"] = "rhythm"
+	var empty_steps: Dictionary = MotifCatalog.document_for("dodge_then_strike").duplicate(true)
+	empty_steps["id"] = "mined:no-steps"
+	empty_steps["pattern"]["steps"] = []
+	for doc: Dictionary in [frequency, unknown_kind, empty_steps]:
+		assert_bool(MotifCatalog.register_mined(doc)).is_true()
+		var sigil := _compose_trigger(str(doc["id"]), [_form_effect("convert")])
+		assert_bool(sigil["fallback"]).is_true()
+		assert_array(sigil["marks"]).is_equal([SkillSigil.FALLBACK])
+		assert_str(sigil["frame"]).is_equal("convert")
+
+
 func test_a_malformed_or_missing_effects_array_defaults_to_the_simple_frame() -> void:
 	var skill := TestSupport.make_skill({"trigger": "dodge_burst"})
 	skill.erase("effects")

@@ -8,6 +8,12 @@ extends GdUnitTestSuite
 # `test_build_screen_skills.gd`. Fixtures only, no model, no network (D-LLM).
 
 const ACTOR := "player:sigil"
+# Contract fixture 172's evolve and fuse candidates, and the parents they name in the ledger.
+const OFFER_FIXTURE := "172_offer_with_evolve_and_fuse_upgrades.json"
+const HELD_LOOK := "skill:held-look"
+const TIDE := "skill:tide-step"
+const ANSWER := "skill:answering-cut"
+const HELD_GAZE := "skill:held-gaze"
 
 var _peer: LinkSupport.StubPeer
 var _arena: Arena
@@ -163,3 +169,79 @@ func test_a_sigil_dims_with_a_disabled_button() -> void:
 	view._follow_parent()
 	assert_bool(view.ink == UITokens.INK_DISABLED).is_true()
 	assert_bool(view.frame_ink == UITokens.INK_DISABLED).is_true()
+
+
+func test_an_upgrade_card_carries_its_cost_and_a_sigil() -> void:
+	LedgerSupport.grant_skill(self, ACTOR, HELD_LOOK, 40.0, "Held Look")
+	LedgerSupport.grant_skill(self, ACTOR, TIDE, 40.0, "Tide Step")
+	LedgerSupport.grant_skill(self, ACTOR, ANSWER, 40.0, "Answering Cut")
+	var frame := ContractFixtures.link_message_fixture(self, "valid", OFFER_FIXTURE)
+	var candidates: Array = frame["payload"]["candidates"]
+	for candidate: Dictionary in candidates:
+		if candidate["id"] == HELD_GAZE:
+			candidate["costs"] = {"mana": 12}
+	var screen := await _present_fixture_offer(candidates)
+
+	var button := screen._buttons[HELD_GAZE] as Button
+	assert_str(button.text.split("\n")[0]).is_equal(
+		"Evolve Held Look into Held Gaze" + EffectsSummary.MANA_SEPARATOR + "12 mana"
+	)
+	assert_str(button.text).ends_with("Replaces Held Look")
+	var views := button.find_children("*", "SigilView", false, false)
+	assert_int(views.size()).is_equal(1)
+	assert_dict((views[0] as SigilView).sigil).is_equal(
+		SkillSigil.compose(_candidate_named(candidates, HELD_GAZE))
+	)
+	screen.queue_free()
+
+
+func test_canned_entry_and_second_pick_buttons_carry_no_sigil() -> void:
+	LedgerSupport.grant_skill(self, ACTOR, HELD_LOOK, 40.0, "Held Look")
+	LedgerSupport.grant_skill(self, ACTOR, TIDE, 40.0, "Tide Step")
+	LedgerSupport.grant_skill(self, ACTOR, ANSWER, 40.0, "Answering Cut")
+	var frame := ContractFixtures.link_message_fixture(self, "valid", OFFER_FIXTURE)
+	var screen := await _present_fixture_offer(frame["payload"]["candidates"])
+
+	# The second pick an evolve entry opens: its options are ids and names, so it draws no sigil.
+	var entry := {"entry": LevelUpEntries.KIND_EVOLVE, "skill_ids": [HELD_LOOK]}
+	assert_bool(LevelUpEntries.is_entry(entry)).is_true()
+	screen._open_second_pick(entry)
+	assert_int(screen.find_children("*", "SigilView", true, false).size()).is_equal(0)
+	screen._leave_second_pick()
+
+	# Canned upgrades: reached through a grant that never arrives, as the upgrade-pick suite does.
+	screen.choose(HELD_GAZE)
+	TestSupport.back_date_grant(_arena, ACTOR)
+	await TestSupport.advance_one_physics_frame(self)
+	var canned := TestSupport.canned_ids(_arena)
+	assert_array(screen._buttons.keys()).contains(canned)
+	for id: String in canned:
+		var canned_button := screen._buttons[id] as Button
+		assert_int(canned_button.find_children("*", "SigilView", false, false).size()).is_equal(0)
+	screen.queue_free()
+
+
+func _candidate_named(candidates: Array, id: String) -> Dictionary:
+	for candidate: Dictionary in candidates:
+		if candidate["id"] == id:
+			return candidate
+	return {}
+
+
+## Opens the menu on a due offer whose candidates are `candidates`, as the upgrade-pick suite does.
+func _present_fixture_offer(candidates: Array) -> LevelUpScreen:
+	# An upgrade offer is due on a skill-XP refresh, then answered against its live id, as the
+	# upgrade-pick suite does: the refresh first, then the candidates.
+	# `before_test` already put this actor in the arena, so the refresh reaches that player.
+	LinkSupport.connect_oracle_link()
+	var player := _player
+	LinkSupport.deliver_skill_xp_refresh(_peer, ACTOR, 5, 5)
+	await TestSupport.advance_one_physics_frame(self)
+	var offer_id := TestSupport.live_offer_id(_arena.run_level_up, ACTOR)
+	assert_str(offer_id).is_not_empty()
+	LinkSupport.deliver_offer(
+		_peer, {"offer_id": offer_id, "candidates": candidates, "exhausted": false}
+	)
+	var screen := player._level_up_screen()
+	assert_bool(screen.is_open()).is_true()
+	return screen
