@@ -20,6 +20,12 @@ against: the claim is keyed on the body's ordinal, a won claim marks the body's
 Who may be taught is asked before any of that: the actor allowlist
 (``social.invention_withheld_kind``, #869) sits before the claim, so a body that
 may not call the model never consumes it.
+
+The bravest's rite is banked, not granted (RFC 0017 A5): for an actor that may ask
+for a level-up offer (``rite_bank_service.bank_id_for``) the taught job carries a
+bank marker as its ``offer_id``, so it is generated now and held at ``offered``
+until the actor's next offer carries it. The boss, which never asks for an offer,
+keeps the grant on the spot, as every persona's teaching does.
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ from isekai_oracle.floors import curves, personas
 from isekai_oracle.floors import fill as floor_fill
 from isekai_oracle.invention import service as invention_service
 from isekai_oracle.invention.service import Teaching
-from isekai_oracle.services import body_service, ingested_event_service, invention_gate
+from isekai_oracle.services import body_service, ingested_event_service, invention_gate, rite_bank_service
 
 LOGGER = logging.getLogger(__name__)
 
@@ -140,6 +146,10 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
     the floor's (``curves.telegraph_tier``), the same base every hostile's tier
     builds on. The teacher is the Chorus, named for the bravest it speaks for,
     and it brings no text: the bravest is dead and says nothing.
+
+    A player killer's rite is banked for its next offer (RFC 0017 A5,
+    ``rite_bank_service.bank_id_for``); a killer that can never ask for an offer
+    (the ``player:`` id with an empty peer) is granted it on the spot.
     """
     event_id = social.miniboss_event_id_from_actor(death.actor)
     if event_id is None or death.floor != BRAVEST_FLOOR:
@@ -157,6 +167,7 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
         return None
 
     teacher = f"{CHORUS_TEACHER_PREFIX}{_slug(bravest.name)}"
+    bank_id = rite_bank_service.bank_id_for(death.killer)
     job_id = await invention_service.enqueue_taught(
         session,
         Teaching(
@@ -167,6 +178,7 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
             teacher_persona_id=teacher,
             teacher_text=None,
             motif_id=bravest.motif_id,
+            offer_id=bank_id,
         ),
     )
     if job_id is None:
@@ -174,14 +186,19 @@ async def maybe_enqueue_chorus_reward(session: AsyncSession, world: str, death: 
         # body mark (rank 9) must not stay pending past this call.
         await session.commit()
         return None
-    _log_enqueued(job_id, actor=death.killer, teacher=teacher, break_state=DEATH_BREAK_STATE)
+    _log_enqueued(
+        job_id, actor=death.killer, teacher=teacher, break_state=DEATH_BREAK_STATE, banked=bank_id is not None
+    )
     return job_id
 
 
 async def _enqueue_bravest_teaching(
     session: AsyncSession, event: Event, break_state: SocialBreakState, event_id: str
 ) -> UUID | None:
-    """The bravest talked down teaches in its own name: ``taught_by`` is its floor event's id."""
+    """The bravest talked down teaches in its own name: ``taught_by`` is its floor event's id.
+
+    For a player the rite is banked for the next offer (RFC 0017 A5); the boss is granted it on the spot.
+    """
     bravest = await _bravest(session, settings.world_id, event.ctx.floor, event_id)
     if bravest is None or bravest.motif_id is None:
         return None
@@ -189,6 +206,7 @@ async def _enqueue_bravest_teaching(
         _log_skipped(actor=event.actor, event_id=event_id, break_state=break_state.value, reason=SKIP_ALREADY_BESTED)
         return None
 
+    bank_id = rite_bank_service.bank_id_for(event.actor)
     job_id = await invention_service.enqueue_taught(
         session,
         Teaching(
@@ -199,6 +217,7 @@ async def _enqueue_bravest_teaching(
             teacher_persona_id=event_id,
             teacher_text=bravest.text,
             motif_id=bravest.motif_id,
+            offer_id=bank_id,
         ),
     )
     if job_id is None:
@@ -207,7 +226,9 @@ async def _enqueue_bravest_teaching(
         # (rank 9) carried into it would invert db/LOCK_ORDER.md.
         await session.commit()
         return None
-    _log_enqueued(job_id, actor=event.actor, teacher=event_id, break_state=break_state.value)
+    _log_enqueued(
+        job_id, actor=event.actor, teacher=event_id, break_state=break_state.value, banked=bank_id is not None
+    )
     return job_id
 
 
@@ -304,7 +325,8 @@ def _slug(name: str) -> str:
     return _NON_SLUG_RUN.sub("-", name.lower()).strip("-")
 
 
-def _log_enqueued(job_id: UUID, *, actor: str, teacher: str, break_state: str) -> None:
+def _log_enqueued(job_id: UUID, *, actor: str, teacher: str, break_state: str, banked: bool = False) -> None:
+    """``banked`` is whether the taught job waits for the next offer (a bravest's rite, RFC 0017 A5)."""
     LOGGER.info(
         "teaching_enqueued",
         extra={
@@ -313,6 +335,7 @@ def _log_enqueued(job_id: UUID, *, actor: str, teacher: str, break_state: str) -
             "actor": actor,
             "teacher": teacher,
             "break_state": break_state,
+            "banked": banked,
         },
     )
 
