@@ -111,6 +111,19 @@ func _reset_state() -> void:
 	pass
 
 
+## A title label: named "Title", at `UITokens.FONT_TITLE` in `UITokens.ACCENT`,
+## centred vertically. The one place a title gets its size and accent. The
+## caller sets its position and size and adds it to the panel.
+func _title_label(text: String) -> Label:
+	var label := Label.new()
+	label.name = "Title"
+	label.text = text
+	label.add_theme_font_size_override("font_size", UITokens.FONT_TITLE)
+	label.add_theme_color_override("font_color", UITokens.ACCENT)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return label
+
+
 ## Sizes, scales and places the panel, capping the scale to the viewport height
 ## when `_clamps_to_viewport_height` is on. A subclass overrides this when its
 ## panel is placed by its own rule (level-up clamps only a grown panel).
