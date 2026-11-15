@@ -13,14 +13,11 @@ enum Mode { CANNED, ORACLE, LISTENING }
 const PANEL_SIZE := Vector2(760.0, 350.0)
 ## An oracle candidate's button is sized to its text rather than fixed; a
 ## canned upgrade stays at `CHOICE_MIN_HEIGHT` (#660).
-const CHOICE_MIN_HEIGHT := 44.0
+const CHOICE_MIN_HEIGHT := UITokens.BUTTON_HEIGHT_TOUCH
 const CHOICE_GAP := 6.0
 const CHOICE_LINE_HEIGHT := 22.0
 const CHOICE_VERTICAL_PADDING := 14.0
 const CHOICE_CHARS_PER_LINE := 72
-const BACKDROP := Color(0.02, 0.02, 0.04, 0.82)
-const PANEL_COLOR := Color(0.11, 0.12, 0.17, 0.99)
-const ACCENT := Color(0.84, 0.67, 0.3, 1.0)
 ## The line a LISTENING panel shows for where its offer stands (RFC 0012 A10,
 ## D-WALL). Plain register (D-CARD): how the wait is going, never what is behind it.
 ## The status a candidate pick shows while its grant is awaited. An evolve or fuse
@@ -119,14 +116,6 @@ func _reset_state() -> void:
 
 func _panel_size() -> Vector2:
 	return Vector2(PANEL_SIZE.x, _panel_height)
-
-
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
-func _panel_color() -> Color:
-	return PANEL_COLOR
 
 
 func choices() -> Array:
@@ -317,18 +306,17 @@ func _rebuild() -> void:
 	_panel_height = PANEL_SIZE.y
 	_rebuild_frame()
 
-	var title := _label(SkillOfferCards.HEADER, 30)
+	var title := _title_label(SkillOfferCards.HEADER)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
-	title.add_theme_color_override("font_color", ACCENT)
 	_panel.add_child(title)
 
-	var explanation := _label(_explanation_text(), 16)
+	var explanation := _label(_explanation_text(), UITokens.FONT_LABEL)
 	explanation.position = Vector2(28.0, 62.0)
 	explanation.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
 	_panel.add_child(explanation)
 
-	_status_label = _label(_status_text(), 13)
+	_status_label = _label(_status_text(), UITokens.FONT_CAPTION)
 	_status_label.position = Vector2(28.0, 96.0)
 	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
 	_panel.add_child(_status_label)
@@ -340,7 +328,7 @@ func _rebuild() -> void:
 	if _mode == Mode.LISTENING:
 		var wait_text := wait_state_text(_wait_state)
 		if not wait_text.is_empty():
-			var wait_label := _label(wait_text, 16)
+			var wait_label := _label(wait_text, UITokens.FONT_LABEL)
 			wait_label.name = "WaitState"
 			wait_label.position = Vector2(28.0, 132.0)
 			wait_label.size = Vector2(PANEL_SIZE.x - 56.0, 24.0)
@@ -375,7 +363,7 @@ func _rebuild() -> void:
 		y += CHOICE_MIN_HEIGHT + CHOICE_GAP
 
 	var hint_y := maxf(PANEL_SIZE.y - 34.0, y + CHOICE_GAP)
-	var hint := _label("Press 1–%d or click." % max(1, _buttons.size()), 13)
+	var hint := _label("Press 1–%d or click." % max(1, _buttons.size()), UITokens.FONT_CAPTION)
 	hint.name = "Hint"
 	hint.position = Vector2(28.0, hint_y)
 	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)

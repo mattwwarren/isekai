@@ -27,14 +27,9 @@ const HINT_TEXT := "Press any key, or click, to close."
 const CLOSE_TEXT := "Close"
 const NO_REPLY_TEXT := "The host has not answered. Press again."
 const OFFLINE_TEXT := "The multiplayer connection is not active."
-## The run-event screen's look, referenced rather than copied so the two cannot
-## drift apart.
+## The run-event screen's panel size, referenced rather than copied so the two
+## cannot drift apart. Its colours are the `ModalFrame` token defaults.
 const PANEL_SIZE := RunEventScreen.PANEL_SIZE
-const BACKDROP := RunEventScreen.BACKDROP
-const PANEL_COLOR := RunEventScreen.PANEL_COLOR
-const ACCENT := Color(0.84, 0.79, 0.62, 1.0)
-const MUTED := Color(0.7, 0.69, 0.72, 1.0)
-const TEXT_COLOR := Color(0.9, 0.89, 0.86, 1.0)
 ## D-AUTH's stated maximum wait for a remote dismissal, in this screen's own
 ## physics ticks (D-SIM). The false bottom's bound, aliased: retuning one retunes
 ## both, which is the intent — it is tuning, not contract.
@@ -129,14 +124,6 @@ func _panel_size() -> Vector2:
 	return PANEL_SIZE
 
 
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
-func _panel_color() -> Color:
-	return PANEL_COLOR
-
-
 ## The notice under the title: no reply from the host, or nothing.
 func status_text() -> String:
 	return _status
@@ -218,13 +205,12 @@ func _rebuild() -> void:
 	_backdrop.gui_input.connect(_on_backdrop_input)
 	panel.gui_input.connect(_on_backdrop_input)
 
-	var title := _label(TITLE, 28, ACCENT)
-	title.name = "Title"
+	var title := _title_label(TITLE)
 	title.position = Vector2(28.0, 18.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 40.0)
 	panel.add_child(title)
 
-	var status := _label(_status, 13, MUTED)
+	var status := _label(_status, UITokens.FONT_CAPTION, UITokens.INK_MUTED)
 	status.name = "Status"
 	status.position = Vector2(28.0, 62.0)
 	status.size = Vector2(PANEL_SIZE.x - 56.0, 20.0)
@@ -232,7 +218,7 @@ func _rebuild() -> void:
 
 	# Room for the contract's longest paragraph (600 characters) at this size.
 	var text := String(arena.run_account.entry_for(player).get("text", ""))
-	var paragraph := _label(text, 16, TEXT_COLOR)
+	var paragraph := _label(text, UITokens.FONT_LABEL, UITokens.INK)
 	paragraph.name = "Paragraph"
 	paragraph.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	paragraph.vertical_alignment = VERTICAL_ALIGNMENT_TOP
@@ -244,11 +230,11 @@ func _rebuild() -> void:
 	button.name = "Choice_%s" % DISMISS
 	button.text = CLOSE_TEXT
 	button.position = Vector2(PANEL_SIZE.x - 148.0, PANEL_SIZE.y - 72.0)
-	button.size = Vector2(120.0, 32.0)
+	button.size = Vector2(120.0, UITokens.BUTTON_HEIGHT)
 	button.pressed.connect(choose.bind(DISMISS))
 	panel.add_child(button)
 
-	var hint := _label(HINT_TEXT, 13, MUTED)
+	var hint := _label(HINT_TEXT, UITokens.FONT_CAPTION, UITokens.INK_MUTED)
 	hint.name = "Hint"
 	hint.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)

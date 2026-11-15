@@ -5,9 +5,7 @@ extends ModalFrame
 ## warp and decay screens: a solo build choice should never pause somebody
 ## else's simulation.
 
-const PANEL_SIZE := Vector2(700.0, 360.0)
-const BACKDROP := Color(0.02, 0.02, 0.04, 0.78)
-const PANEL_COLOR := Color(0.12, 0.13, 0.17, 0.98)
+const PANEL_SIZE := UITokens.PANEL_MD
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -114,30 +112,22 @@ func _clamps_to_viewport_height() -> bool:
 	return true
 
 
-func _backdrop_color() -> Color:
-	return BACKDROP
-
-
-func _panel_color() -> Color:
-	return PANEL_COLOR
-
-
 func _rebuild(choices: Array) -> void:
 	_buttons.clear()
 	_panel = _rebuild_frame()
 
-	var title := _label(String(_event.get("title", "A strange room")), 28)
+	var title := _title_label(String(_event.get("title", "A strange room")))
 	title.position = Vector2(28.0, 20.0)
 	title.size = Vector2(PANEL_SIZE.x - 56.0, 40.0)
 	_panel.add_child(title)
 
-	var text := _label(String(_event.get("text", "The room waits.")), 16)
+	var text := _label(String(_event.get("text", "The room waits.")), UITokens.FONT_LABEL)
 	text.position = Vector2(28.0, 66.0)
 	text.size = Vector2(PANEL_SIZE.x - 56.0, 52.0)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_panel.add_child(text)
 
-	_status_label = _label(_status_text(), 14)
+	_status_label = _label(_status_text(), UITokens.FONT_BODY)
 	_status_label.position = Vector2(28.0, 122.0)
 	_status_label.size = Vector2(PANEL_SIZE.x - 56.0, 28.0)
 	_panel.add_child(_status_label)
@@ -149,13 +139,15 @@ func _rebuild(choices: Array) -> void:
 		button.name = "Choice_%s" % id
 		button.text = "%s  —  %s" % [choice.get("name", id), choice.get("description", "")]
 		button.position = Vector2(28.0, y)
-		button.size = Vector2(PANEL_SIZE.x - 56.0, 42.0)
+		button.size = Vector2(PANEL_SIZE.x - 56.0, UITokens.BUTTON_HEIGHT_TOUCH)
 		button.pressed.connect(choose.bind(id))
 		_panel.add_child(button)
 		_buttons[id] = button
 		y += 48.0
 
-	var hint := _label("Press 1–%d or click. B opens your build." % max(1, choices.size()), 13)
+	var hint := _label(
+		"Press 1–%d or click. B opens your build." % max(1, choices.size()), UITokens.FONT_CAPTION
+	)
 	hint.position = Vector2(28.0, PANEL_SIZE.y - 34.0)
 	hint.size = Vector2(PANEL_SIZE.x - 56.0, 22.0)
 	_panel.add_child(hint)
