@@ -758,19 +758,19 @@ func test_the_worst_state_fits_at_four_viewports() -> void:
 func test_the_panel_clears_the_docked_battle_bar_with_entries_in_a_fight() -> void:
 	var panel := _panel()
 	await _fit(DESKTOP)
+	var strip := _strip()
+	strip.refresh(_player, 1000)
+	StatusSupport.many_states(self, _player)
+	# The states first: a fight's turns can end a streak.
 	var menu := StatusSupport.enter_fight(self, _arena, _player)
 	for viewport: Vector2 in [DESKTOP, WIDE]:
 		menu._fit_to(viewport)
 		panel._fit_to(viewport)
-		var strip := _strip()
-		_player.stat_modifiers = []
-		_arena.run_state.scars = 0
-		strip.refresh(_player, 1000)
-		StatusSupport.many_states(self, _player)
 		strip.refresh(_player, 1100)
 		panel._apply_room()
 		await StatusSupport.settle(self)
 		var bar_top := (menu.get_node("Panel") as Control).get_global_rect().position.y
+		assert_bool(menu.visible).is_true()
 		assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
 		strip.activate(StatusStrip.TARGET_MORE)
 		await StatusSupport.settle(self)
@@ -780,9 +780,6 @@ func test_the_panel_clears_the_docked_battle_bar_with_entries_in_a_fight() -> vo
 		strip.activate(StatusStrip.TARGET_MORE)
 		strip.refresh(_player, 1200)
 		assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
-		_player.stat_modifiers = []
-		_arena.run_state.scars = 0
-		_player.exhaustion_component.current = 0.0
 
 
 func test_row_text_joins_name_and_tail_and_the_worst_rows_fit_unclipped() -> void:
