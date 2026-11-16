@@ -46,6 +46,8 @@ func _record() -> void:
 
 func _strip(client_actor: Actor) -> StatusStrip:
 	var panel := client_actor.get_node(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+	# A headless viewport is 64x64, which leaves the strip no room: fit the full form first.
+	panel._fit_to(StatusSupport.DESKTOP)
 	return panel.status_strip()
 
 
