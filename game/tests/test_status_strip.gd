@@ -1,21 +1,24 @@
 extends GdUnitTestSuite
 
 # RFC 0018 H2 (#1085): the status strip, a row of the H1 pool panel on the local
-# body only (D-SELF). Entries, expansion by hover, key and tap, the callout, the
-# fit at four viewports, and the touch yield that keeps the stick, the D-pad and
-# the action buttons live where the panel overlaps them at 844x390 (operator
-# resolution R3). Setup follows test_pool_panel.gd. No test hits a model (D-LLM).
+# body only (D-SELF). Entries, expansion by hover and key, "+N more" and the summary
+# line, the callout, and the strip's three forms against the room the panel measures
+# (R-FIT, R7, R9): the panel never scales to fit, and the strip compacts instead.
+# The touch cases are in test_status_touch.gd and the open list's are in
+# test_status_list.gd. Setup follows test_pool_panel.gd. No test hits a model (D-LLM).
 
-const DESKTOP := Vector2(1152.0, 648.0)
-const WIDE := Vector2(2640.0, 1080.0)
-const PHONE := Vector2(844.0, 390.0)
-const SMALL := Vector2(640.0, 360.0)
+const DESKTOP := StatusSupport.DESKTOP
+const WIDE := StatusSupport.WIDE
+const PHONE := StatusSupport.PHONE
+const SMALL := StatusSupport.SMALL
+## The pool block's measured height with no red line (4 rows x 18 + 3 x 4 + 16), read off the
+## live rows by the Room case. A font change that moves it fails there first.
+const POOL_BLOCK_NO_RED := 100.0
 const STYLEBOXES := ["normal", "hover", "pressed", "focus", "disabled"]
 
 var _arena: Arena
 var _player: PlayerActor
 var _net: NetLoopback
-var _controls: TouchControls = null
 var _digit := RegEx.create_from_string("\\d")
 
 
@@ -30,13 +33,13 @@ func before_test() -> void:
 	_arena.actors.add_child(_player, true)
 	_player.global_position = Vector2.ZERO
 	_net = NetLoopback.new(get_tree())
-	_controls = null
+	# A headless viewport is 64x64, so the full form is set explicitly, and the suite steps
+	# the strip's clock itself.
+	_panel().set_process(false)
+	_panel()._fit_to(DESKTOP)
 
 
 func after_test() -> void:
-	if _controls != null and is_instance_valid(_controls):
-		_controls.reset_inputs()
-	Input.action_release("move_up")
 	_net.teardown()
 	EventSink.clear()
 	SkillLedger.clear()
@@ -51,91 +54,39 @@ func _strip() -> StatusStrip:
 	return _panel().status_strip()
 
 
-func _settle() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
-
-
-## Refreshes the strip now, at `at` (the panel's own `_process` does the same).
-func _refresh(now_ms := 1000) -> void:
+## Refreshes the strip at `now_ms`, then lets the panel hand it the room (the panel's own
+## `_process` does both every frame).
+func _sync(now_ms := 1000) -> void:
 	_strip().refresh(_player, now_ms)
+	_panel()._apply_room()
 
 
-## The touch layer and the strip's tap node, the pair `PlayerLocalSurfaces`
-## attaches on a touch device, sized to `viewport` with the panel fitted to it.
-func _touch_rig(viewport: Vector2) -> TouchStatusTap:
-	var layer := CanvasLayer.new()
-	layer.name = "TouchControlsLayer"
-	_controls = TouchControls.new()
-	_controls.name = "TouchControls"
-	_controls.player = _player
-	layer.add_child(_controls)
-	_player.add_child(layer)
-	_controls.size = viewport
-	var tap_layer := TouchStatusTap.attach(_player, _strip())
+## Runs a refresh past the callout's time, so a case that is not about the callout sees the
+## rows (a compact strip's callout takes their place) and the plain summary text.
+func _quiet() -> void:
+	_sync(1000)
+	_sync(1000 + UITokens.CALLOUT_MS + 1)
+
+
+## Fits the panel to `viewport` with H3's three-skill row granted, and settles.
+func _fit(viewport: Vector2) -> void:
+	_grant_three()
 	_panel()._fit_to(viewport)
-	return tap_layer.get_node("TouchStatusTap") as TouchStatusTap
+	_sync()
+	await StatusSupport.settle(self)
+	_sync()
 
 
-func _touch(index: int, at: Vector2, pressed: bool) -> InputEventScreenTouch:
-	var event := InputEventScreenTouch.new()
-	event.index = index
-	event.position = at
-	event.pressed = pressed
-	return event
-
-
-func _send_touch(index: int, at: Vector2, pressed: bool) -> void:
-	get_viewport().push_input(_touch(index, at, pressed))
-
-
-func _send_drag(index: int, at: Vector2) -> void:
-	var event := InputEventScreenDrag.new()
-	event.index = index
-	event.position = at
-	get_viewport().push_input(event)
-
-
-## Clears the viewport's handled flag the way the engine does: one inert event.
-## The touch layer, if any, is hidden for it: under a modal it takes every event.
-func _clear_flag() -> void:
-	var was_visible := _controls != null and is_instance_valid(_controls) and _controls.visible
-	if was_visible:
-		_controls.visible = false
-	get_viewport().push_input(InputEventAction.new())
-	if was_visible:
-		_controls.visible = true
+func _grant_three() -> void:
+	if SkillLedger.skills_for(_player.actor_id).size() >= 3:
+		return
+	LedgerSupport.grant_many(self, _player.actor_id, 3)
+	var fireable := ArmedHand.fireable(_player, SkillLedger.skills_for(_player.actor_id))
+	assert_int(fireable.size()).is_equal(3)
 
 
 func _four_states() -> void:
 	_player.exhaustion_component.current = 85.0
-
-
-## Ten live states: a break, a backlash, four checkpoints, a rider, a streak, a regen
-## and a scar.
-func _many_states() -> void:
-	_player.last_social_verb = VerbParams.INTIMIDATE
-	_player.enter_break_state(SocialParams.BETRAY_STATE, TimelineClock.BASE_INTERVAL_TICKS * 3)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	BacklashRemap.apply(
-		_player,
-		{
-			"id": "backlash:sub",
-			"op": "verb_substitute",
-			"from": "intimidate",
-			"to": "persuade",
-			"duration_turns": 3
-		},
-		rng
-	)
-	_player.exhaustion_component.current = 85.0
-	StatModifiers.set_timed(_player, "rider:heat", 0, "attr.con", -3.0, 3)
-	var enemy := MomentumSupport.opponent_beside(self, _arena, _player)
-	MomentumSupport.press(_player, VerbParams.STRIKE, {"target": enemy})
-	EffectSupport.apply_effects(_player, "skill:regen", [EffectSupport.regen("hp", 5.0, 3)])
-	_arena.run_state.scars = 1
 
 
 # --- Presence -----------------------------------------------------------------
@@ -159,20 +110,17 @@ func test_the_strip_lives_in_the_local_panel_only() -> void:
 
 
 func test_with_no_state_the_strip_is_hidden_and_adds_no_height() -> void:
+	await _fit(DESKTOP)
 	var panel := _panel()
-	panel._fit_to(DESKTOP)
-	panel.set_process(false)
-	_refresh()
-	await _settle()
 	var base := panel.panel_rect().size.y
 	assert_bool(_strip().visible).is_false()
 	_four_states()
-	_refresh(1100)
-	await _settle()
+	_sync(1100)
+	await StatusSupport.settle(self)
 	assert_float(panel.panel_rect().size.y).is_greater(base)
 	_player.exhaustion_component.current = 0.0
-	_refresh(9000)
-	await _settle()
+	_sync(9000)
+	await StatusSupport.settle(self)
 	assert_bool(_strip().visible).is_false()
 	assert_float(panel.panel_rect().size.y).is_equal_approx(base, 0.5)
 
@@ -180,11 +128,32 @@ func test_with_no_state_the_strip_is_hidden_and_adds_no_height() -> void:
 func test_entries_show_their_row_text_and_no_detail_until_expanded() -> void:
 	_player.stat_modifiers = []
 	StatModifiers.set_timed(_player, "rider:heat", 0, "attr.con", -3.0, 2)
-	_refresh()
+	_sync()
 	var strip := _strip()
 	assert_array(strip.entry_keys()).is_equal(["rider:heat"])
 	assert_str(strip.entry_text(0)).is_equal("Heat, 2 turns left")
 	assert_str(strip.detail_text(0)).is_empty()
+
+
+func test_the_strip_is_visible_whenever_a_state_is_active_in_every_form() -> void:
+	for viewport: Vector2 in [DESKTOP, WIDE, PHONE, SMALL]:
+		await _fit(viewport)
+		for count: int in [1, 4, 10]:
+			_player.stat_modifiers = []
+			_player.exhaustion_component.current = 0.0
+			_arena.run_state.scars = 0
+			if count == 1:
+				_arena.run_state.scars = 1
+			elif count == 4:
+				_four_states()
+			else:
+				StatusSupport.many_states(self, _player)
+			_sync()
+			(
+				assert_bool(_strip().visible)
+				. override_failure_message("hidden with %d states at %s" % [count, viewport])
+				. is_true()
+			)
 
 
 # --- Expansion ----------------------------------------------------------------
@@ -192,7 +161,7 @@ func test_entries_show_their_row_text_and_no_detail_until_expanded() -> void:
 
 func test_hover_shows_and_hides_an_entrys_detail() -> void:
 	_four_states()
-	_refresh()
+	_sync()
 	var strip := _strip()
 	strip._rows[1].mouse_entered.emit()
 	assert_str(strip.detail_text(1)).is_not_empty()
@@ -203,12 +172,12 @@ func test_hover_shows_and_hides_an_entrys_detail() -> void:
 
 func test_the_status_key_cycles_the_open_entry_then_collapses() -> void:
 	var strip := _strip()
-	_refresh()
+	_sync()
 	TestSupport.press(self, KEY_V)
 	TestSupport.release(self, KEY_V)
 	assert_str(strip.pinned_key()).is_empty()
 	_four_states()
-	_refresh()
+	_sync()
 	var keys := strip.entry_keys()
 	for index: int in keys.size():
 		TestSupport.press(self, KEY_V)
@@ -220,37 +189,25 @@ func test_the_status_key_cycles_the_open_entry_then_collapses() -> void:
 	assert_str(strip.pinned_key()).is_empty()
 
 
-func test_a_tap_on_an_entry_toggles_it_and_a_miss_is_not_taken() -> void:
-	var tap := _touch_rig(DESKTOP)
-	_four_states()
-	_refresh()
-	await _settle()
+func test_after_the_last_shown_entry_the_key_opens_the_list_then_collapses() -> void:
+	StatusSupport.many_states(self, _player)
+	_sync()
 	var strip := _strip()
-	var centre := strip.entry_rect(2).get_center()
-	_clear_flag()
-	tap._input(_touch(3, centre, true))
-	assert_bool(get_viewport().is_input_handled()).is_true()
-	assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[2])
-	_clear_flag()
-	tap._input(_touch(3, centre, false))
-	assert_bool(get_viewport().is_input_handled()).override_failure_message("release").is_true()
-	_clear_flag()
-	tap._input(_touch(4, Vector2(700.0, 40.0), true))
-	assert_bool(get_viewport().is_input_handled()).is_false()
-	tap._input(_touch(4, Vector2(700.0, 40.0), false))
-	assert_bool(get_viewport().is_input_handled()).is_false()
-	tap._input(_touch(5, strip.entry_rect(0).get_center(), true))
-	assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[0])
-	assert_str(strip.detail_text(2)).is_empty()
-	tap._input(_touch(5, strip.entry_rect(0).get_center(), false))
-	tap._input(_touch(6, strip.entry_rect(0).get_center(), true))
+	assert_str(strip.more_text()).is_equal("+6 more")
+	for index: int in strip.entry_keys().size():
+		strip.cycle()
+		assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[index])
+	strip.cycle()
+	assert_str(strip.pinned_key()).is_equal(StatusStrip.MORE_KEY)
+	assert_bool(strip.list().is_open()).is_true()
+	strip.cycle()
 	assert_str(strip.pinned_key()).is_empty()
-	tap._input(_touch(6, strip.entry_rect(0).get_center(), false))
+	assert_bool(strip.list().is_open()).is_false()
 
 
 func test_only_one_entry_is_open_at_a_time() -> void:
 	_four_states()
-	_refresh()
+	_sync()
 	var strip := _strip()
 	strip.toggle(0)
 	strip._rows[2].mouse_entered.emit()
@@ -261,198 +218,397 @@ func test_only_one_entry_is_open_at_a_time() -> void:
 	assert_int(open).is_equal(1)
 
 
-# --- Touch precedence ---------------------------------------------------------
-
-
-func test_the_tap_node_runs_before_the_touch_controls() -> void:
-	_touch_rig(DESKTOP)
-	var names: Array[String] = []
-	for child: Node in _player.get_children():
-		names.append(child.name)
-	var controls_at := names.find("TouchControlsLayer")
-	var tap_at := names.find(TouchStatusTap.LAYER_NAME)
-	assert_int(controls_at).is_greater_equal(0)
-	assert_int(tap_at).is_greater(controls_at)
-	assert_object(_player.get_node_or_null("TouchStatusTapLayer/TouchStatusTap")).is_not_null()
-
-
-func test_a_tap_on_an_entry_is_taken_by_the_strip_and_never_reaches_the_controls() -> void:
-	_touch_rig(DESKTOP)
-	_four_states()
-	_refresh()
-	await _settle()
+func test_the_list_counts_as_the_open_thing() -> void:
+	StatusSupport.many_states(self, _player)
+	_sync()
 	var strip := _strip()
-	var centre := strip.entry_rect(1).get_center()
-	assert_bool(TouchStatusTap.claimed(_controls, centre)).is_false()
-	_send_touch(2, centre, true)
-	assert_bool(get_viewport().is_input_handled()).is_true()
-	assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[1])
-	assert_int(_controls._stick_index).is_equal(-1)
-	assert_dict(_controls._turn_move_touches).is_empty()
-	assert_dict(_controls._button_touches).is_empty()
-	assert_bool(_controls.has_active_pointer()).is_false()
-	_send_touch(2, centre, false)
-	assert_bool(_controls.has_active_pointer()).is_false()
-
-
-func test_a_tap_under_a_modal_is_ignored() -> void:
-	var tap := _touch_rig(DESKTOP)
-	_four_states()
-	_refresh()
-	await _settle()
-	var modal := _player.get_node_or_null("WarpMenu") as Control
-	assert_object(modal).is_not_null()
-	modal.visible = true
-	assert_object(_player.screens.active_touch_surface()).is_not_null()
-	_clear_flag()
-	tap._input(_touch(1, _strip().entry_rect(0).get_center(), true))
-	assert_bool(get_viewport().is_input_handled()).is_false()
-	assert_str(_strip().pinned_key()).is_empty()
-	modal.visible = false
-
-
-func test_the_tap_rect_follows_the_panel_scale() -> void:
-	var tap := _touch_rig(WIDE)
-	_four_states()
-	_refresh()
-	await _settle()
-	assert_float(_panel().scale.x).is_greater(1.0)
-	var strip := _strip()
-	var rect := strip.entry_rect(0)
-	tap._input(_touch(1, rect.end - Vector2(2.0, 2.0), true))
-	assert_str(strip.pinned_key()).is_equal(strip.entry_keys()[0])
-	tap._input(_touch(1, rect.end - Vector2(2.0, 2.0), false))
 	strip.toggle(0)
-	_clear_flag()
-	tap._input(_touch(2, rect.end + Vector2(2.0, 2.0), true))
-	assert_str(strip.pinned_key()).is_empty()
-	assert_bool(get_viewport().is_input_handled()).is_false()
+	assert_str(strip.detail_text(0)).is_not_empty()
+	strip.activate(StatusStrip.TARGET_MORE)
+	assert_bool(strip.list().is_open()).is_true()
+	assert_str(strip.detail_text(0)).is_empty()
+	strip.toggle(1)
+	assert_bool(strip.list().is_open()).is_false()
+	assert_str(strip.detail_text(1)).is_not_empty()
 
 
-# --- Stick geometry at 844x390 (R3) ---------------------------------------------
+func test_more_and_the_summary_line_are_the_click_targets_and_a_second_press_closes() -> void:
+	StatusSupport.many_states(self, _player)
+	_sync()
+	var strip := _strip()
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_FULL)
+	strip._more.pressed.emit()
+	assert_bool(strip.list().is_open()).is_true()
+	strip._more.pressed.emit()
+	assert_bool(strip.list().is_open()).is_false()
+	strip.activate(StatusStrip.TARGET_MORE)
+	assert_bool(strip.list().is_open()).is_true()
+	strip.activate(StatusStrip.TARGET_MORE)
+	assert_bool(strip.list().is_open()).is_false()
+	# The summary form's one line is the same control.
+	await _fit(PHONE)
+	strip.set_room(30.0)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+	strip._summary.pressed.emit()
+	assert_bool(strip.list().is_open()).is_true()
+	strip._summary.pressed.emit()
+	assert_bool(strip.list().is_open()).is_false()
 
 
-func test_the_stick_centre_and_the_area_around_it_keep_their_input_at_phone_size() -> void:
-	_touch_rig(PHONE)
+func test_swallows_press_covers_the_more_line_the_summary_line_and_the_list() -> void:
+	StatusSupport.many_states(self, _player)
+	_sync()
+	var strip := _strip()
+	var row := _panel().skill_row()
+	# A keyboard-bound strike is never swallowed, and nothing is held yet.
+	Input.action_press("strike")
+	assert_bool(StatusStrip.swallows_press(&"strike", strip._more)).is_false()
+	Input.action_release("strike")
+	assert_bool(StatusStrip.swallows_press(&"strike", strip._more)).is_false()
+	# A headless run has no pointer: the held half is a parsed press of the bound button.
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.pressed = true
+	Input.parse_input_event(button)
+	Input.flush_buffered_events()
+	assert_bool(StatusStrip.swallows_press(&"strike", strip._more)).is_true()
+	assert_bool(StatusStrip.swallows_press(&"strike", strip._summary)).is_true()
+	assert_bool(StatusStrip.swallows_press(&"strike", strip.list())).is_true()
+	assert_bool(StatusStrip.swallows_press(&"strike", strip._rows[0])).is_false()
+	assert_bool(StatusStrip.swallows_press(&"strike", row)).is_false()
+	assert_bool(StatusStrip.swallows_press(&"strike", null)).is_false()
+	button.pressed = false
+	Input.parse_input_event(button)
+	Input.flush_buffered_events()
+	assert_bool(StatusStrip.swallows_press(&"strike", strip._more)).is_false()
+
+
+# --- Room (R-FIT, R9) -----------------------------------------------------------
+
+
+func _live_block() -> float:
+	var total := UITokens.SPACE_2 * 2.0 + UITokens.SPACE_1 * (PoolReadout.POOLS.size() - 1)
+	for id: StringName in PoolReadout.POOLS:
+		total += (_panel()._rows[id]["column"] as Control).get_combined_minimum_size().y
+	return total
+
+
+func test_the_pool_block_is_measured_from_the_live_rows() -> void:
+	await _fit(DESKTOP)
+	var panel := _panel()
+	assert_float(panel.pool_block_height()).is_equal_approx(POOL_BLOCK_NO_RED, 1.0)
+	assert_float(panel.pool_block_height()).is_equal_approx(_live_block(), 2.0)
+	# The skill row's real top: the bottom margin sits after the whole stack, not above the row.
+	var top := (panel.skill_row().get_global_rect().position.y - panel.position.y) / panel.scale.x
+	assert_float(PoolPanel.lower_top(panel.pool_block_height())).is_equal_approx(top, 1.0)
+	var gap := panel.pool_block_height() - PoolPanel.lower_top(panel.pool_block_height())
+	assert_float(gap).is_equal_approx(UITokens.SPACE_2 - UITokens.SPACE_1, 0.001)
+
+
+func test_the_room_numbers_come_from_the_live_block_at_four_viewports() -> void:
+	var cases := {
+		DESKTOP: [1.0, 376.0, 536.0],
+		WIDE: [2.0, 268.0, 428.0],
+		PHONE: [1.0, 118.0, 278.0],
+		SMALL: [1.0, 88.0, 248.0]
+	}
+	for viewport: Vector2 in cases:
+		await _fit(viewport)
+		var panel := _panel()
+		var block := panel.pool_block_height()
+		var scale: float = cases[viewport][0]
+		var room := PoolPanel.strip_room(viewport, block)
+		assert_float(panel.scale.x).is_equal_approx(scale, 0.001)
+		assert_float(room).override_failure_message(str(viewport)).is_equal_approx(
+			cases[viewport][1], 1.0
+		)
+		assert_float(PoolPanel.list_room(viewport, block)).is_equal_approx(cases[viewport][2], 1.0)
+		var expected := (
+			(viewport.y - UITokens.SPACE_4 * scale) / scale
+			- block
+			- UITokens.SPACE_1
+			- SkillRow.design_height()
+		)
+		assert_float(room).is_equal_approx(expected, 0.001)
+		assert_float(room).is_equal_approx(
+			PoolPanel.list_room(viewport, block) - UITokens.SPACE_2 - SkillRow.design_height(),
+			0.001
+		)
+		assert_float(_strip()._room).is_equal_approx(room, 0.001)
+
+
+func test_the_safe_inset_is_in_the_room() -> void:
+	var touch: TouchControls = auto_free(TouchControls.new())
+	touch.name = "TouchControls"
+	var layer := CanvasLayer.new()
+	layer.name = "TouchControlsLayer"
+	_player.add_child(layer)
+	layer.add_child(touch)
+	touch.player = _player
+	touch._safe_insets = Vector4(40.0, 24.0, 0.0, 34.0)
+	await _fit(PHONE)
+	var panel := _panel()
+	var block := panel.pool_block_height()
+	var inset := Vector4(40.0, 24.0, 0.0, 34.0)
+	var open := PoolPanel.strip_room(PHONE, block)
+	assert_float(PoolPanel.strip_room(PHONE, block, inset)).is_equal_approx(
+		open - 24.0 - 34.0, 0.001
+	)
+	assert_float(_strip()._room).is_equal_approx(open - 24.0 - 34.0, 0.001)
+	assert_float(panel.panel_rect().end.y).is_less_equal(PHONE.y - 34.0)
+
+
+func test_a_fight_with_the_bar_docked_bounds_the_room_by_the_bars_top() -> void:
+	var panel := _panel()
+	await _fit(DESKTOP)
+	var menu := StatusSupport.enter_fight(self, _arena, _player)
+	for viewport: Vector2 in [DESKTOP, WIDE]:
+		menu._fit_to(viewport)
+		panel._fit_to(viewport)
+		await StatusSupport.settle(self)
+		var live := (menu.get_node("Panel") as Control).get_global_rect().position.y
+		assert_bool(menu.visible).is_true()
+		assert_float(PoolPanel.bar_top(viewport)).is_equal_approx(live, 0.5)
+		var room := PoolPanel.strip_room(viewport, panel.pool_block_height(), Vector4.ZERO, live)
+		assert_float(_strip()._room).is_equal_approx(room, 0.5)
+	menu._fit_to(DESKTOP)
+	panel._fit_to(DESKTOP)
+	await StatusSupport.settle(self)
+	assert_float(_strip()._room).is_equal_approx(54.0, 1.0)
+	menu._fit_to(WIDE)
+	panel._fit_to(WIDE)
+	await StatusSupport.settle(self)
+	assert_float(_strip()._room).is_equal_approx(107.0, 1.0)
+	# Touch controls hide the bar, so it bounds nothing there.
+	menu.touch_controls_active = true
+	menu._process(0.0)
+	assert_bool(menu.visible).is_false()
+	panel._fit_to(DESKTOP)
+	assert_float(_strip()._room).is_equal_approx(376.0, 1.0)
+
+
+# --- Forms (R-FIT, R7, R9) ------------------------------------------------------
+
+
+func test_the_full_form_shows_four_rows_at_1152x648_and_2640x1080() -> void:
+	for viewport: Vector2 in [DESKTOP, WIDE]:
+		await _fit(viewport)
+		StatusSupport.many_states(self, _player)
+		_sync()
+		await StatusSupport.settle(self)
+		var panel := _panel()
+		var strip := _strip()
+		assert_float(panel.scale.x).is_equal_approx(2.0 if viewport == WIDE else 1.0, 0.001)
+		assert_int(strip.form()).is_equal(StatusStrip.FORM_FULL)
+		assert_int(strip.entry_keys().size()).is_equal(4)
+		assert_str(strip.more_text()).is_equal("+6 more")
+		for index: int in 4:
+			assert_float(strip.entry_rect(index).size.y).is_equal_approx(
+				UITokens.STATUS_ROW_HEIGHT * panel.scale.x, 0.5
+			)
+		assert_float(strip.get_combined_minimum_size().y).is_less_equal(
+			UITokens.STATUS_STRIP_MAX_HEIGHT
+		)
+		_player.stat_modifiers = []
+		_arena.run_state.scars = 0
+		_player.exhaustion_component.current = 0.0
+
+
+func test_the_compact_form_at_844x390_shows_single_line_entries_and_a_more_line() -> void:
+	await _fit(PHONE)
+	StatusSupport.six_states(_player)
+	_quiet()
+	await StatusSupport.settle(self)
+	var panel := _panel()
+	var strip := _strip()
+	var shown: int = StatusReadout.fit(6, strip._room)["shown"]
+	assert_float(panel.scale.x).is_equal_approx(1.0, 0.001)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
+	assert_int(strip.entry_keys().size()).is_equal(shown)
+	assert_int(shown).is_equal(3)
+	for index: int in shown:
+		assert_str(strip.entry_text(index)).not_contains("\n")
+		assert_float(strip.entry_rect(index).size.y).is_equal_approx(
+			UITokens.STATUS_COMPACT_ROW_HEIGHT, 0.5
+		)
+	assert_str(strip.more_text()).is_equal("+%d more" % (6 - shown))
+	assert_str(strip.more_text()).is_equal("+3 more")
+	(
+		assert_bool(Rect2(Vector2.ZERO, PHONE).encloses(panel.panel_rect()))
+		. override_failure_message("panel leaves the viewport: %s" % panel.panel_rect())
+		. is_true()
+	)
+	assert_float(strip.get_combined_minimum_size().y).is_less_equal(strip._room)
+
+
+func test_the_compact_form_at_640x360_shows_two_entries() -> void:
+	await _fit(SMALL)
+	StatusSupport.six_states(_player)
+	_quiet()
+	await StatusSupport.settle(self)
+	var strip := _strip()
+	assert_float(_panel().scale.x).is_equal_approx(1.0, 0.001)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
+	assert_int(strip.entry_keys().size()).is_equal(2)
+	assert_str(strip.more_text()).is_equal("+4 more")
+	assert_bool(Rect2(Vector2.ZERO, SMALL).encloses(_panel().panel_rect())).is_true()
+
+
+func test_a_room_that_holds_every_entry_shows_no_more_line() -> void:
+	await _fit(PHONE)
 	_four_states()
-	_refresh()
-	await _settle()
+	_quiet()
+	await StatusSupport.settle(self)
 	var strip := _strip()
 	assert_int(strip.entry_keys().size()).is_equal(4)
-	var centre := _controls.stick_center()
-	var probes: Array[Vector2] = [centre]
-	for radius: float in [TouchControls.STICK_DEAD_ZONE_PX, TouchStatusTap.STICK_CLEAR_PX - 1.0]:
-		for step: int in 8:
-			probes.append(centre + Vector2.from_angle(TAU * float(step) / 8.0) * radius)
-	for index: int in strip.entry_keys().size():
-		var row := strip.entry_rect(index)
-		probes.append(Vector2(clampf(centre.x, row.position.x, row.end.x), row.get_center().y))
-	var overlapped := false
-	for probe: Vector2 in probes:
-		if strip.entry_at(probe) >= 0 and TouchStatusTap.claimed(_controls, probe):
-			overlapped = true
-	(
-		assert_bool(overlapped)
-		. override_failure_message(
-			"the strip no longer overlaps the stick region at 844x390; re-read the geometry"
-		)
-		. is_true()
-	)
-	var touch_index := 10
-	for probe: Vector2 in probes:
-		if not TouchStatusTap.claimed(_controls, probe):
-			continue
-		touch_index += 1
-		_send_touch(touch_index, probe, true)
-		assert_str(strip.pinned_key()).override_failure_message(str(probe)).is_empty()
-		assert_bool(get_viewport().is_input_handled()).is_true()
-		if not _controls._turn_move_at(probe).is_empty():
-			assert_bool(_controls._turn_move_touches.has(touch_index)).is_true()
-			assert_int(_controls._stick_index).is_equal(-1)
-		else:
-			assert_int(_controls._stick_index).override_failure_message(str(probe)).is_equal(
-				touch_index
-			)
-			assert_bool(_controls._turn_move_touches.has(touch_index)).is_false()
-		_send_touch(touch_index, probe, false)
-		_controls.reset_inputs()
+	assert_str(strip.more_text()).is_empty()
+	await _fit(SMALL)
+	_player.exhaustion_component.current = 45.0
+	_quiet()
+	await StatusSupport.settle(self)
+	assert_int(strip.entry_keys().size()).is_equal(2)
+	_player.exhaustion_component.current = 65.0
+	_quiet()
+	await StatusSupport.settle(self)
+	assert_int(strip.entry_keys().size()).is_equal(3)
+	assert_str(strip.more_text()).is_empty()
 
 
-func test_the_exact_stick_centre_starts_the_stick_at_phone_size() -> void:
-	_touch_rig(PHONE)
-	_four_states()
-	_refresh()
-	await _settle()
-	var centre := _controls.stick_center()
-	assert_str(_controls._turn_move_at(centre)).is_empty()
-	_send_touch(1, centre, true)
-	assert_int(_controls._stick_index).is_equal(1)
-	_send_drag(1, centre + Vector2(0.0, -48.0))
-	assert_bool(Input.is_action_pressed("move_up")).is_true()
-	_send_touch(1, centre + Vector2(0.0, -48.0), false)
-	assert_str(_strip().pinned_key()).is_empty()
-
-
-func test_the_d_pad_and_the_buttons_keep_their_input_at_phone_size() -> void:
-	_touch_rig(PHONE)
-	_four_states()
-	_refresh()
-	await _settle()
+func test_the_fight_at_1152x648_shows_one_summary_line_clear_of_the_bar() -> void:
+	var panel := _panel()
+	await _fit(DESKTOP)
+	var menu := StatusSupport.enter_fight(self, _arena, _player)
+	menu._fit_to(DESKTOP)
+	panel._fit_to(DESKTOP)
+	StatusSupport.six_states(_player)
+	_quiet()
+	await StatusSupport.settle(self)
 	var strip := _strip()
-	var index := 20
-	for action: String in _controls.turn_move_actions():
-		index += 1
-		var at := _controls.turn_move_button_center(action)
-		assert_str(_controls._turn_move_at(at)).is_equal(action)
-		_send_touch(index, at, true)
-		assert_str(strip.pinned_key()).is_empty()
-		assert_bool(_controls._turn_move_touches.has(index)).is_true()
-		_send_touch(index, at, false)
-		_controls.reset_inputs()
-	var reached_a_button := false
-	for action: String in _controls.visible_button_actions():
-		if action in TouchControls.LOCAL_MENU_ACTIONS:
-			continue
-		index += 1
-		var at := _controls.button_center(action)
-		_send_touch(index, at, true)
-		assert_str(strip.pinned_key()).override_failure_message(action).is_empty()
-		assert_bool(get_viewport().is_input_handled()).override_failure_message(action).is_true()
-		if action in TouchControls.TOGGLE_ACTIONS:
-			pass
-		elif not _controls._turn_move_at(at).is_empty():
-			(
-				assert_bool(_controls._turn_move_touches.has(index))
-				. override_failure_message(action)
-				. is_true()
-			)
-		elif (
-			at.distance_to(_controls.stick_center())
-			<= TouchControls.STICK_RADIUS_PX + TouchControls.BUTTON_HIT_MARGIN_PX
-		):
-			assert_int(_controls._stick_index).override_failure_message(action).is_equal(index)
-		else:
-			(
-				assert_bool(_controls._button_touches.has(index))
-				. override_failure_message(action)
-				. is_true()
-			)
-			reached_a_button = true
-		_send_touch(index, at, false)
-		_controls.reset_inputs()
-	(
-		assert_bool(reached_a_button)
-		. override_failure_message("no held button took its press at 844x390; re-read the geometry")
-		. is_true()
+	var bar_top := (menu.get_node("Panel") as Control).get_global_rect().position.y
+	assert_float(strip._room).is_less(
+		StatusReadout.COMPACT_MIN_LINES * UITokens.STATUS_COMPACT_UNIT_PX
 	)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+	assert_bool(strip._summary.visible).is_true()
+	assert_str(strip._summary.text).is_equal("Heat, +5 more")
+	for row: Button in strip._rows:
+		assert_bool(row.visible).is_false()
+	assert_bool(strip._more.visible).is_false()
+	assert_float(strip._summary.size.y).is_between(
+		UITokens.STATUS_CAPTION_LINE_PX, UITokens.STATUS_COMPACT_ROW_HEIGHT
+	)
+	assert_float(strip.get_combined_minimum_size().y).is_less_equal(strip._room)
+	assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
+	# One entry only fits as a compact entry, not a summary.
+	_player.exhaustion_component.current = 0.0
+	_player.stat_modifiers = []
+	_quiet()
+	await StatusSupport.settle(self)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
+	assert_int(strip.entry_keys().size()).is_equal(1)
+
+
+func test_the_summary_line_sizes_to_the_room() -> void:
+	_four_states()
+	_sync()
+	var strip := _strip()
+	for room: float in [20.0, 24.0, 40.0, 50.0]:
+		strip.set_room(room)
+		assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+		var expected := clampf(
+			room - UITokens.SPACE_1,
+			UITokens.STATUS_CAPTION_LINE_PX,
+			UITokens.STATUS_COMPACT_ROW_HEIGHT
+		)
+		assert_float(strip._summary.custom_minimum_size.y).is_equal_approx(expected, 0.001)
+		assert_int(strip._summary.get_theme_font_size("font_size")).is_equal(UITokens.FONT_CAPTION)
+	strip.set_room(UITokens.STATUS_SUMMARY_MIN_ROOM_PX - 8.0)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+	assert_float(strip._summary.custom_minimum_size.y).is_equal(UITokens.STATUS_CAPTION_LINE_PX)
+
+
+func test_a_mana_deficit_shrinks_the_room_and_the_panel_stays_in_the_viewport() -> void:
+	await _fit(PHONE)
+	StatusSupport.six_states(_player)
+	_quiet()
+	await StatusSupport.settle(self)
+	var panel := _panel()
+	var strip := _strip()
+	var base_block := panel.pool_block_height()
+	var base_room := strip._room
+	assert_int(strip.entry_keys().size()).is_equal(3)
+	# `refresh` runs the pools and the strip on the wall clock: nothing new begins, so no callout.
+	_player.mana_component.spend(130.0)
+	panel.refresh()
+	await StatusSupport.settle(self)
+	panel.refresh()
+	await StatusSupport.settle(self)
+	assert_bool(panel.red_line_visible(&"mana")).is_true()
+	assert_float(panel.pool_block_height()).is_greater(base_block + 12.0)
+	assert_float(strip._room).is_less(base_room - 12.0)
+	assert_float(strip._room).is_equal_approx(
+		base_room - (panel.pool_block_height() - base_block), 1.0
+	)
+	assert_bool(strip.form() != StatusStrip.FORM_FULL).is_true()
+	assert_bool(strip.visible).is_true()
+	assert_bool(strip.entry_keys().size() >= 1 or strip._summary.visible).is_true()
+	assert_bool(Rect2(Vector2.ZERO, PHONE).encloses(panel.panel_rect())).is_true()
+	# A body deficit as well degrades the strip to the summary line, still inside the viewport.
+	_player.body_component.spend(_player.body_component.body_params.max_body + 25.0)
+	panel.refresh()
+	await StatusSupport.settle(self)
+	panel.refresh()
+	await StatusSupport.settle(self)
+	assert_bool(panel.red_line_visible(&"body")).is_true()
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+	assert_bool(strip.visible).is_true()
+	assert_bool(Rect2(Vector2.ZERO, PHONE).encloses(panel.panel_rect())).is_true()
+	# Clearing both restores the room and the three-entry form (one frame of lag, so it settles).
+	_player.mana_component.current = 50.0
+	_player.body_component.current = 50.0
+	panel.refresh()
+	await StatusSupport.settle(self)
+	panel.refresh()
+	await StatusSupport.settle(self)
+	assert_float(strip._room).is_equal_approx(base_room, 1.0)
+	assert_int(strip.entry_keys().size()).is_equal(3)
+
+
+func test_the_panel_never_scales_to_fit_the_strip() -> void:
+	for viewport: Vector2 in [DESKTOP, WIDE, PHONE, SMALL]:
+		await _fit(viewport)
+		_player.stat_modifiers = []
+		_arena.run_state.scars = 0
+		_player.exhaustion_component.current = 0.0
+		_sync()
+		var bare := _panel().scale.x
+		StatusSupport.many_states(self, _player)
+		_sync()
+		await StatusSupport.settle(self)
+		assert_float(_panel().scale.x).is_equal_approx(bare, 0.0001)
+		assert_float(_panel().scale.x).is_greater_equal(1.0)
+		_player.stat_modifiers = []
+		_arena.run_state.scars = 0
+		_player.exhaustion_component.current = 0.0
+
+
+func test_in_the_compact_form_a_tap_opens_the_list_and_a_hover_opens_nothing() -> void:
+	await _fit(PHONE)
+	StatusSupport.six_states(_player)
+	_quiet()
+	await StatusSupport.settle(self)
+	var strip := _strip()
+	strip._rows[0].mouse_entered.emit()
+	assert_str(strip.detail_text(0)).is_empty()
+	assert_bool(strip.list().is_open()).is_false()
+	strip.activate(0)
+	assert_bool(strip.list().is_open()).is_true()
 
 
 # --- Callout ------------------------------------------------------------------
 
 
 func test_a_new_state_calls_out_and_clears_after_the_callout_time() -> void:
-	var panel := _panel()
-	panel.set_process(false)
 	var strip := _strip()
 	strip.refresh(_player, 1000)
 	assert_str(strip.callout_text()).is_empty()
@@ -478,7 +634,6 @@ func test_the_first_refresh_is_a_silent_baseline() -> void:
 ## An open entry's detail takes the callout's place; closing it brings the callout
 ## back while its time lasts.
 func test_an_open_entry_hides_the_callout_until_it_closes() -> void:
-	_panel().set_process(false)
 	var strip := _strip()
 	strip.refresh(_player, 1000)
 	_four_states()
@@ -491,8 +646,19 @@ func test_an_open_entry_hides_the_callout_until_it_closes() -> void:
 	assert_str(strip.callout_text()).is_not_empty()
 
 
+func test_an_open_list_hides_the_callout_until_it_closes() -> void:
+	var strip := _strip()
+	strip.refresh(_player, 1000)
+	StatusSupport.many_states(self, _player)
+	strip.refresh(_player, 1100)
+	assert_str(strip.callout_text()).is_not_empty()
+	strip.activate(StatusStrip.TARGET_MORE)
+	assert_str(strip.callout_text()).is_empty()
+	strip.activate(StatusStrip.TARGET_MORE)
+	assert_str(strip.callout_text()).is_not_empty()
+
+
 func test_a_streak_reset_calls_out_its_verb() -> void:
-	_panel().set_process(false)
 	var strip := _strip()
 	var enemy := MomentumSupport.opponent_beside(self, _arena, _player)
 	strip.refresh(_player, 1000)
@@ -503,82 +669,125 @@ func test_a_streak_reset_calls_out_its_verb() -> void:
 	assert_str(strip.callout_text()).contains("Streak ended: strike")
 
 
+func test_the_compact_callout_takes_the_rows_place_and_the_more_line_stays() -> void:
+	await _fit(PHONE)
+	var strip := _strip()
+	StatusSupport.six_states(_player)
+	_sync(1100)
+	await StatusSupport.settle(self)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
+	assert_str(strip.callout_text()).is_not_empty()
+	for row: Button in strip._rows:
+		assert_bool(row.visible).is_false()
+	assert_bool(strip._more.visible).is_true()
+	assert_int(strip._callout.max_lines_visible).is_less_equal(
+		mini(UITokens.STATUS_DETAIL_LINES, StatusReadout.slot_lines(strip._room - 28.0))
+	)
+	assert_float(strip.get_combined_minimum_size().y).is_less_equal(strip._room)
+	_sync(1100 + UITokens.CALLOUT_MS)
+	assert_bool(strip._rows[0].visible).is_true()
+	assert_str(strip.callout_text()).is_empty()
+
+
+func test_in_the_summary_form_the_callout_text_replaces_the_summary_text_on_its_line() -> void:
+	await _fit(PHONE)
+	var strip := _strip()
+	_sync(1000)
+	StatusSupport.six_states(_player)
+	strip.set_room(30.0)
+	strip.refresh(_player, 1100)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+	assert_bool(strip._summary.visible).is_true()
+	assert_str(strip._summary.text).contains("Exhaustion")
+	assert_str(strip.callout_text()).is_not_empty()
+	strip.refresh(_player, 1100 + UITokens.CALLOUT_MS)
+	assert_str(strip._summary.text).is_equal(StatusReadout.summary_text(strip._urgent(), 6))
+	assert_bool(strip._summary.visible).is_true()
+
+
 # --- No overflow --------------------------------------------------------------
 
 
 func test_the_worst_state_fits_at_four_viewports() -> void:
+	for viewport: Vector2 in [DESKTOP, WIDE, PHONE, SMALL]:
+		await _fit(viewport)
+		var strip := _strip()
+		var panel := _panel()
+		_player.stat_modifiers = []
+		_arena.run_state.scars = 0
+		_player.exhaustion_component.current = 0.0
+		strip.refresh(_player, 1000)
+		StatusSupport.many_states(self, _player)
+		for expanded: bool in [false, true]:
+			strip.refresh(_player, 1100)
+			panel._apply_room()
+			await StatusSupport.settle(self)
+			strip.refresh(_player, 1100)
+			if strip.form() == StatusStrip.FORM_FULL:
+				if expanded:
+					strip.toggle(_longest_detail_index())
+					await StatusSupport.settle(self)
+					assert_str(strip.detail_text(_longest_detail_index())).is_not_empty()
+				else:
+					assert_str(strip.callout_text()).is_not_empty()
+			else:
+				assert_str(strip.callout_text()).is_not_empty()
+			(
+				assert_bool(Rect2(Vector2.ZERO, viewport).encloses(panel.panel_rect()))
+				. override_failure_message("panel leaves viewport at %s" % viewport)
+				. is_true()
+			)
+			var ceiling := (
+				UITokens.STATUS_STRIP_MAX_HEIGHT
+				if strip.form() == StatusStrip.FORM_FULL
+				else strip._room
+			)
+			(
+				assert_float(strip.get_combined_minimum_size().y)
+				. override_failure_message("strip is taller than its room at %s" % viewport)
+				. is_less_equal(ceiling)
+			)
+			assert_int(strip.entry_keys().size()).is_less_equal(UITokens.STATUS_MAX_ENTRIES)
+			for detail: Label in strip._details:
+				if detail.visible:
+					assert_int(detail.get_line_count()).is_less_equal(UITokens.STATUS_DETAIL_LINES)
+			if strip.pinned_key() != "":
+				strip.toggle(_longest_detail_index())
+
+
+func test_the_panel_clears_the_docked_battle_bar_with_entries_in_a_fight() -> void:
 	var panel := _panel()
-	panel.set_process(false)
-	var strip := _strip()
-	strip.refresh(_player, 1000)
-	_many_states()
-	strip.refresh(_player, 1100)
-	assert_str(strip.more_text()).is_not_empty()
-	var longest := _longest_detail_index()
-	# Both worst states: the callout showing, and the longest detail open in its place.
-	for case: Array in [
-		[DESKTOP, false],
-		[DESKTOP, true],
-		[WIDE, false],
-		[WIDE, true],
-		[PHONE, false],
-		[PHONE, true],
-		[SMALL, false],
-		[SMALL, true],
-	]:
-		var viewport: Vector2 = case[0]
-		var expanded: bool = case[1]
-		if (strip.pinned_key() != "") != expanded:
-			strip.toggle(longest)
+	await _fit(DESKTOP)
+	var menu := StatusSupport.enter_fight(self, _arena, _player)
+	for viewport: Vector2 in [DESKTOP, WIDE]:
+		menu._fit_to(viewport)
 		panel._fit_to(viewport)
+		var strip := _strip()
+		_player.stat_modifiers = []
+		_arena.run_state.scars = 0
+		strip.refresh(_player, 1000)
+		StatusSupport.many_states(self, _player)
+		strip.refresh(_player, 1100)
+		panel._apply_room()
+		await StatusSupport.settle(self)
+		var bar_top := (menu.get_node("Panel") as Control).get_global_rect().position.y
+		assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
+		strip.activate(StatusStrip.TARGET_MORE)
+		await StatusSupport.settle(self)
+		assert_bool(strip.list().is_open()).is_true()
+		assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
+		assert_float(strip.list().list_rect().end.y).is_less_equal(bar_top + 0.5)
+		strip.activate(StatusStrip.TARGET_MORE)
 		strip.refresh(_player, 1200)
-		await _settle()
-		strip.refresh(_player, 1200)
-		if expanded:
-			assert_str(strip.detail_text(longest)).is_not_empty()
-		else:
-			assert_str(strip.callout_text()).is_not_empty()
-		(
-			assert_bool(Rect2(Vector2.ZERO, viewport).encloses(panel.panel_rect()))
-			. override_failure_message("panel leaves viewport at %s" % viewport)
-			. is_true()
-		)
-		(
-			assert_float(strip.get_combined_minimum_size().y)
-			. override_failure_message("strip is taller than its token")
-			. is_less_equal(UITokens.STATUS_STRIP_MAX_HEIGHT)
-		)
-		assert_int(strip.entry_keys().size()).is_less_equal(UITokens.STATUS_MAX_ENTRIES)
-		for detail: Label in strip._details:
-			if detail.visible:
-				assert_int(detail.get_line_count()).is_less_equal(UITokens.STATUS_DETAIL_LINES)
-	panel._fit_to(PHONE)
-	assert_float(panel.scale.x).is_equal_approx(1.0, 0.001)
-
-
-func test_the_panel_clears_the_docked_battle_bar_expanded_and_collapsed() -> void:
-	var menu: BattleActionMenu = auto_free(TestSupport.make_battle_menu(_arena, _player))
-	add_child(menu)
-	var panel := _panel()
-	panel.set_process(false)
-	var strip := _strip()
-	strip.refresh(_player, 1000)
-	_many_states()
-	strip.refresh(_player, 1100)
-	menu._fit_to(DESKTOP)
-	panel._fit_to(DESKTOP)
-	await _settle()
-	var bar_top := (menu.get_node("Panel") as Control).get_global_rect().position.y
-	assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
-	strip.toggle(_longest_detail_index())
-	strip.refresh(_player, 1200)
-	await _settle()
-	assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
+		assert_float(panel.panel_rect().end.y).is_less_equal(bar_top)
+		_player.stat_modifiers = []
+		_arena.run_state.scars = 0
+		_player.exhaustion_component.current = 0.0
 
 
 func test_row_text_joins_name_and_tail_and_the_worst_rows_fit_unclipped() -> void:
-	_many_states()
-	_refresh()
+	StatusSupport.many_states(self, _player)
+	_sync()
 	var strip := _strip()
 	var entries := StatusReadout.entries(_player, StatusFeed.view_for(_player))
 	for index: int in strip.entry_keys().size():
@@ -602,6 +811,7 @@ func test_row_text_joins_name_and_tail_and_the_worst_rows_fit_unclipped() -> voi
 	]
 	for key: String in StatusReadout.NAMES:
 		worst.append("%s, %s" % [StatusReadout.NAMES[key]["name"], "3 turns left"])
+		worst.append("%s, +9 more" % StatusReadout.NAMES[key]["name"])
 	for text: String in worst:
 		var measured := (
 			font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, UITokens.FONT_CAPTION).x
@@ -612,15 +822,20 @@ func test_row_text_joins_name_and_tail_and_the_worst_rows_fit_unclipped() -> voi
 # --- Mouse filters and look ---------------------------------------------------
 
 
-func test_only_the_entry_rows_take_the_mouse_and_they_draw_no_ground() -> void:
+func test_only_the_entry_rows_and_the_two_lines_take_the_mouse_and_draw_no_ground() -> void:
 	_four_states()
-	_refresh()
+	_sync()
 	var panel := _panel()
-	var rows: Array = []
-	rows.assign(_strip()._rows)
+	var strip := _strip()
+	var passes: Array = []
+	passes.assign(strip._rows)
+	passes.append(strip._more)
+	passes.append(strip._summary)
 	for child: Node in panel.find_children("*", "Control", true, false):
 		var control := child as Control
-		if rows.has(control):
+		if control == panel.skill_row() or control.is_ancestor_of(panel.skill_row()):
+			continue
+		if passes.has(control):
 			assert_int(control.mouse_filter).is_equal(Control.MOUSE_FILTER_PASS)
 			assert_int(control.focus_mode).is_equal(Control.FOCUS_NONE)
 			for style: String in STYLEBOXES:
@@ -629,7 +844,11 @@ func test_only_the_entry_rows_take_the_mouse_and_they_draw_no_ground() -> void:
 					. override_failure_message(style)
 					. is_true()
 				)
-		else:
+		elif control == strip.list():
+			assert_int(control.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+		elif strip.list().is_ancestor_of(control) or control == _panel().skill_row():
+			assert_int(control.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+		elif not _panel().skill_row().is_ancestor_of(control):
 			assert_int(control.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
 
 
@@ -637,7 +856,7 @@ func test_a_regen_row_draws_in_its_pool_hue_and_other_rows_in_ink() -> void:
 	EffectSupport.apply_effects(_player, "skill:hp", [EffectSupport.regen("hp", 5.0, 3)])
 	EffectSupport.apply_effects(_player, "skill:will", [EffectSupport.regen("will", 5.0, 3)])
 	_arena.run_state.scars = 1
-	_refresh()
+	_sync()
 	var strip := _strip()
 	var keys := strip.entry_keys()
 	TestSupport.assert_color(self, strip.entry_color(keys.find("regen:hp")), UITokens.POOL_HP, "hp")
@@ -649,12 +868,13 @@ func test_a_regen_row_draws_in_its_pool_hue_and_other_rows_in_ink() -> void:
 
 func test_exhaustion_rows_show_no_number() -> void:
 	_four_states()
-	_refresh()
+	_sync()
 	var strip := _strip()
 	for index: int in strip.entry_keys().size():
 		assert_object(_digit.search(strip.entry_text(index))).is_null()
 		strip.toggle(index)
 		assert_object(_digit.search(strip.detail_text(index))).is_null()
+		strip.toggle(index)
 
 
 # --- Helpers ------------------------------------------------------------------

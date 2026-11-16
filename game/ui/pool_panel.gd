@@ -13,9 +13,11 @@ extends Control
 ## Tree order runs this `_process` before the actor's, so a pool that changed in
 ## a physics tick or by replication shows on that same frame.
 ##
-## The status strip (RFC 0018 H2, #1085) is the panel's last row: one entry per
-## state the body is in, hidden and adding no height when there is none. The fit
-## height counts the strip at its tallest, so the box never leaves the screen.
+## The status strip (RFC 0018 H2, #1085) is the panel's last row, under H3's skill row: one
+## entry per state the body is in, hidden and adding no height when there is none. The
+## strip takes the room left under the skill row, measured from the pools as drawn, and
+## compacts when that is short (R-FIT), so the panel's scale never moves for it. A
+## `StatusList` overlay, a child of this box, lists every entry when the strip opens it.
 ##
 ## This Control is the positioned and scaled box itself. Its `scale` is the
 ## `UIScale` factor and its `position` clears the touch safe area. Built in code,
@@ -30,7 +32,11 @@ var player: PlayerActor = null
 var _ui_scale := 1.0
 var _panel: PanelContainer = null
 var _strip: StatusStrip = null
-## pool id -> { "label": Label, "bar": ProgressBar, "number": Label, "red": Label }
+var _list: StatusList = null
+## The viewport the last `_fit_to` fitted, so the per-frame room uses it and not a test's 64x64.
+var _fit_size := Vector2.ZERO
+## pool id -> { "label": Label, "bar": ProgressBar, "number": Label, "red": Label,
+## "column": Control }
 var _rows: Dictionary = {}
 ## The skill row under the pool rows (RFC 0018 H3, #1087). Local body only, as the panel is.
 var _skill_row: SkillRow = null
@@ -91,6 +97,7 @@ func refresh() -> void:
 			_panel.reset_size()
 	_refresh_flash()
 	_strip.refresh(player, Time.get_ticks_msec())  # wall-clock: presentation
+	_apply_room()
 
 
 ## The refusal flash on the local body (RFC 0018 H4): its over-body bars are hidden, so the row
@@ -119,13 +126,85 @@ func _fit_viewport() -> void:
 ## headless viewport is 64x64.
 func _fit_to(viewport_size: Vector2) -> void:
 	size = viewport_size
+	_fit_size = viewport_size
 	# The fit reserves the skill row's fixed design height, so the scale never moves as skills
-	# come and go (RFC 0018 H3).
-	var design := Vector2(UITokens.PANEL_POOLS.x, UITokens.PANEL_POOLS.y + SkillRow.design_height())
-	_ui_scale = UIScale.fit_to_height(
-		viewport_size, design, UIScale.factor_for_viewport(viewport_size)
-	)
+	# come and go (RFC 0018 H3). The strip is not in it (R-FIT): it takes the room left.
+	_ui_scale = _scale_for(viewport_size)
+	_apply_room()
 	_place()
+
+
+## The scale `_fit_to` gives `viewport_size`: H3's design fit, the pools and the skill row.
+static func _scale_for(viewport_size: Vector2) -> float:
+	var design := Vector2(UITokens.PANEL_POOLS.x, UITokens.PANEL_POOLS.y + SkillRow.design_height())
+	return UIScale.fit_to_height(viewport_size, design, UIScale.factor_for_viewport(viewport_size))
+
+
+## The pool rows as drawn, in panel units, with both `SPACE_2` content margins: the four
+## columns' live minimum sizes (a red line grows one) and the three separators. The bottom
+## margin sits after the whole stack, so the skill row's top is `lower_top` of this, not this.
+## Container minimum sizes update deferred, so a red line shows here one frame late.
+func pool_block_height() -> float:
+	var total := UITokens.SPACE_2 * 2.0 + UITokens.SPACE_1 * (PoolReadout.POOLS.size() - 1)
+	for id: StringName in PoolReadout.POOLS:
+		total += (_rows[id]["column"] as Control).get_combined_minimum_size().y
+	return total
+
+
+## The panel-local y of the skill row's top edge: the top margin, the four columns and their
+## separators (`pool_block - 2 * SPACE_2`), then one more separator.
+static func lower_top(pool_block: float) -> float:
+	return pool_block - UITokens.SPACE_2 + UITokens.SPACE_1
+
+
+## The room the open list has, from the skill row's top to the lower of the viewport bottom
+## (less the bottom safe inset) and the battle bar's top, in panel units.
+static func list_room(
+	viewport_size: Vector2, pool_block: float, inset := Vector4.ZERO, bar := INF
+) -> float:
+	var scale := _scale_for(viewport_size)
+	var bottom := minf(viewport_size.y - maxf(0.0, inset.w), bar)
+	var top := UITokens.SPACE_4 * scale + maxf(0.0, inset.y)
+	return (bottom - top) / scale - lower_top(pool_block)
+
+
+## The room the strip has under the skill row, in panel units: the list's room less the
+## bottom margin (which stays below the strip) and the skill row's fixed design height.
+static func strip_room(
+	viewport_size: Vector2, pool_block: float, inset := Vector4.ZERO, bar := INF
+) -> float:
+	return (
+		list_room(viewport_size, pool_block, inset, bar)
+		- UITokens.SPACE_2
+		- SkillRow.design_height()
+	)
+
+
+## The docked battle bar's top, in viewport pixels: the bar does not scale and sits at the
+## bottom edge of the viewport, as `ModalFrame` docks it.
+static func bar_top(viewport_size: Vector2) -> float:
+	return maxf(
+		BattleActionMenu.PANEL_MARGIN_PX,
+		viewport_size.y - BattleActionMenu.PANEL_SIZE.y - BattleActionMenu.PANEL_MARGIN_PX
+	)
+
+
+## Hands the strip and the list their room. Run every refresh; both no-op on an equal input.
+func _apply_room() -> void:
+	if _strip == null or _list == null or _fit_size.y <= 0.0:
+		return
+	var block := pool_block_height()
+	var inset := _touch_safe_inset()
+	var bar := INF
+	if player != null and player.screens != null:
+		var menu := player.screens.battle_action_menu()
+		if menu != null and menu.visible:
+			bar = bar_top(_fit_size)
+	_strip.set_room(strip_room(_fit_size, block, inset, bar))
+	var top := lower_top(block)
+	_list.set_extent(
+		top, list_room(_fit_size, block, inset, bar), _panel.get_combined_minimum_size().y - top
+	)
 
 
 ## The scaled box at SPACE_4 from the top-left, clear of the touch safe area.
@@ -214,6 +293,11 @@ func _build() -> void:
 	_strip.layout_changed.connect(_panel.reset_size)
 	stack.add_child(_strip)
 	_panel.reset_size()
+	# The open list overlays the panel, so it sits beside the box and never in its stack.
+	_list = StatusList.new()
+	_list.name = "StatusList"
+	add_child(_list)
+	_strip.attach_list(_list)
 
 
 ## The skill row (RFC 0018 H3), or null before the panel is built.
@@ -258,7 +342,7 @@ func _build_row(id: StringName) -> Control:
 	red.visible = false
 	column.add_child(red)
 
-	_rows[id] = {"label": label, "bar": bar, "number": number, "red": red}
+	_rows[id] = {"label": label, "bar": bar, "number": number, "red": red, "column": column}
 	return column
 
 

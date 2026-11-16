@@ -45,7 +45,7 @@ if [ "$#" -eq 0 ]; then
   while read -r suite; do
     set -- "$@" -a "${suite}"
   done < <(
-    git -C "${REPO_ROOT}" ls-files -- 'game/tests/*.gd' ':!game/tests/test_support.gd' ':!game/tests/paced_event.gd' ':!game/tests/node_loopback.gd' ':!game/tests/net_loopback.gd' ':!game/tests/link_support.gd' ':!game/tests/stalled_server.gd' ':!game/tests/contract_fixtures.gd' ':!game/tests/floor_fixtures.gd' ':!game/tests/source_sweep.gd' ':!game/tests/ledger_support.gd' ':!game/tests/effect_support.gd' ':!game/tests/refund_support.gd' ':!game/tests/momentum_support.gd' |
+    git -C "${REPO_ROOT}" ls-files -- 'game/tests/*.gd' ':!game/tests/test_support.gd' ':!game/tests/paced_event.gd' ':!game/tests/node_loopback.gd' ':!game/tests/net_loopback.gd' ':!game/tests/link_support.gd' ':!game/tests/stalled_server.gd' ':!game/tests/contract_fixtures.gd' ':!game/tests/floor_fixtures.gd' ':!game/tests/source_sweep.gd' ':!game/tests/ledger_support.gd' ':!game/tests/effect_support.gd' ':!game/tests/refund_support.gd' ':!game/tests/momentum_support.gd' ':!game/tests/status_support.gd' |
       sed 's#^game/##' |
       if [ "${REVERSE}" -eq 1 ]; then tac; else cat; fi
   )
