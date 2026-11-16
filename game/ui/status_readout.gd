@@ -131,11 +131,18 @@ const STREAK_TAIL := "%s ×%d"
 const STREAK_ENDED := "Streak ended: %s"
 const STREAK_KEY := "streak"
 const STREAK_DISPLAY_MAX := 999
+const STATES := "%d states"
+const STATE := "1 state"
+const SUMMARY := "%s, +%d more"
+## The lines an entry and its "+N more" need: the one constant behind the summary threshold
+## (2 x `STATUS_COMPACT_UNIT_PX` = 56 px). 1 would show a lone entry with no cue for the rest.
+const COMPACT_MIN_LINES := 2
 
 
 ## Every entry, in strip order: break, backlash, exhaustion (deepest first),
 ## riders, streak, chain, regen, scar. Each is `{key, id, name, tail, detail,
-## begin, hue}`; `id` is what the callout diff compares.
+## begin, hue, turns}`; `id` is what the callout diff compares and `turns` is the
+## remaining turns of a timed entry (0 for a state with none).
 static func entries(actor: Actor, view: Dictionary) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var turns_taken := int(view.get("turns_taken", 0))
@@ -163,7 +170,9 @@ static func entries(actor: Actor, view: Dictionary) -> Array[Dictionary]:
 		var to := str(chain.get("to", ""))
 		if left > 0:
 			var tail := turns_left_text(left)
-			rows.append(_row("chain", "chain:" + to, tail, [to, str(chain.get("from", ""))], [to]))
+			var row := _row("chain", "chain:" + to, tail, [to, str(chain.get("from", ""))], [to])
+			row["turns"] = left
+			rows.append(row)
 	for regen: Dictionary in view.get("regens", []):
 		var pool := str(regen.get("pool", ""))
 		var key := "regen:" + pool
@@ -171,6 +180,7 @@ static func entries(actor: Actor, view: Dictionary) -> Array[Dictionary]:
 		if NAMES.has(key) and left > 0:
 			var row := _row(key, key, turns_left_text(left))
 			row["hue"] = PoolReadout.hue(StringName(pool))
+			row["turns"] = left
 			rows.append(row)
 	var arena := Arena.containing(actor)
 	if arena != null and arena.run_state != null and arena.run_state.scars > 0:
@@ -192,6 +202,72 @@ static func more_text(hidden: int) -> String:
 static func row_text(entry: Dictionary) -> String:
 	var tail := str(entry.get("tail", ""))
 	return str(entry["name"]) if tail.is_empty() else "%s, %s" % [entry["name"], tail]
+
+
+## How the strip lays out `count` entries in `room` px, in the operator's order of
+## preference (R-FIT, R7). Pure: the caller measures the room. Returns `{compact,
+## summary, shown, hidden}`. At `STATUS_STRIP_MAX_HEIGHT` or more it is the full form
+## (up to `STATUS_MAX_ENTRIES` rows). Below that it is compact: one 28 px line per entry,
+## all of them when they fit, else as many as leave a line for "+N more". When the room
+## cannot hold an entry and that line it is the one summary line, so the strip never
+## disappears while a state is active.
+static func fit(count: int, room: float) -> Dictionary:
+	if count <= 0:
+		return {"compact": false, "summary": false, "shown": 0, "hidden": 0}
+	if room >= UITokens.STATUS_STRIP_MAX_HEIGHT:
+		var full := mini(count, UITokens.STATUS_MAX_ENTRIES)
+		return {"compact": false, "summary": false, "shown": full, "hidden": count - full}
+	var lines := floori(room / UITokens.STATUS_COMPACT_UNIT_PX)
+	if count <= mini(lines, UITokens.STATUS_MAX_ENTRIES):
+		return {"compact": true, "summary": false, "shown": count, "hidden": 0}
+	if lines >= COMPACT_MIN_LINES:
+		var shown := mini(lines - 1, UITokens.STATUS_MAX_ENTRIES)
+		return {"compact": true, "summary": false, "shown": shown, "hidden": count - shown}
+	return {"compact": true, "summary": true, "shown": 0, "hidden": count}
+
+
+## The caption lines the compact callout slot may show in `room` px.
+static func slot_lines(room: float) -> int:
+	return maxi(1, floori((room - UITokens.SPACE_1) / UITokens.STATUS_CAPTION_LINE_PX))
+
+
+## `entries` most urgent first: timed entries by fewest turns left, ties newest first by
+## the `seen` counter (id -> counter when the strip first saw it; a missing id is oldest),
+## then entries with no turns, newest first. The input is not mutated.
+static func urgent(entries: Array, seen: Dictionary) -> Array[Dictionary]:
+	var ordered: Array[Dictionary] = []
+	for entry: Dictionary in entries:
+		ordered.append(entry)
+	ordered.sort_custom(
+		func(a: Dictionary, b: Dictionary) -> bool:
+			var turns_a := int(a.get("turns", 0))
+			var turns_b := int(b.get("turns", 0))
+			if (turns_a > 0) != (turns_b > 0):
+				return turns_a > 0
+			if turns_a != turns_b:
+				return turns_a < turns_b
+			return int(seen.get(a["id"], -1)) > int(seen.get(b["id"], -1))
+	)
+	return ordered
+
+
+## The summary line: the most urgent name and how many more, or "N states" when that
+## would pass `STATUS_SUMMARY_MAX_CHARS`. `ordered` is `urgent`'s output.
+static func summary_text(ordered: Array, count: int) -> String:
+	if ordered.is_empty() or count <= 0:
+		return ""
+	var top := str((ordered[0] as Dictionary)["name"])
+	var text := top if count == 1 else SUMMARY % [top, count - 1]
+	return text if text.length() <= UITokens.STATUS_SUMMARY_MAX_CHARS else states_text(count)
+
+
+## "N states" ("1 state" at one), the summary's fallback and the list's header.
+static func states_text(count: int) -> String:
+	return STATE if count == 1 else STATES % count
+
+
+static func list_header(count: int) -> String:
+	return states_text(count)
 
 
 ## The callout lines for going from `prev_ids` to `now`: a begin line per new id,
@@ -226,7 +302,9 @@ static func _will_break(actor: Actor) -> Dictionary:
 	)
 	var cause := SocialParams.cause_phrase(actor.will_break_cause, actor.last_social_verb)
 	var state := SocialParams.state_phrase(actor.will_break_state)
-	return _row("will_break", "will_break", turns_left_text(turns), [cause, state])
+	var row := _row("will_break", "will_break", turns_left_text(turns), [cause, state])
+	row["turns"] = turns
+	return row
 
 
 static func _append_backlash(rows: Array[Dictionary], actor: Actor, turns_taken: int) -> void:
@@ -238,7 +316,9 @@ static func _append_backlash(rows: Array[Dictionary], actor: Actor, turns_taken:
 	if actor.active_backlash_op == ContractBacklashChecks.OP_VERB_SUBSTITUTE:
 		var data := actor.active_backlash_data
 		slots = [str(data.get("from", "")), str(data.get("to", ""))]
-	rows.append(_row(key, key, turns_left_text(left), slots))
+	var row := _row(key, key, turns_left_text(left), slots)
+	row["turns"] = left
+	rows.append(row)
 
 
 static func _append_exhaustion(rows: Array[Dictionary], actor: Actor) -> void:
@@ -263,7 +343,10 @@ static func _append_riders(rows: Array[Dictionary], actor: Actor, turns_taken: i
 		var target := str(modifier.get(StatModifiers.ENTRY_TARGET_KEY, ""))
 		var attribute := EffectsSummary.name_for(target)
 		var slots: Array = [attribute] if not attribute.is_empty() else []
-		rows.append(_row(key, key, turns_left_text(maxi(1, until - turns_taken)), slots, slots))
+		var left := maxi(1, until - turns_taken)
+		var row := _row(key, key, turns_left_text(left), slots, slots)
+		row["turns"] = left
+		rows.append(row)
 
 
 ## One entry for `key`, with its `detail` and `begin` filled from the slots.
@@ -279,6 +362,7 @@ static func _row(
 		"detail": _fill(str(names["detail"]), detail_slots),
 		"begin": _fill(str(names["begin"]), begin_slots),
 		"hue": UITokens.INK,
+		"turns": 0,
 	}
 
 

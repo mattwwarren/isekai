@@ -281,7 +281,7 @@ func test_a_streak_names_its_verb_and_count_and_the_discount() -> void:
 		assert_str(entry["tail"]).is_equal("strike ×%d" % n)
 		var percent := roundi(VerbMomentumComponent.discount_for(n) * 100.0)
 		assert_str(entry["detail"]).contains("%d%%" % percent)
-		assert_bool(entry.has("turns")).is_false()
+		assert_int(entry["turns"]).is_equal(0)
 	var capped := _entry("streak", {"streak_verb": "strike", "streak": 9})
 	assert_str(capped["detail"]).contains("%d%%" % roundi(VerbMomentumComponent.CAP * 100.0))
 
@@ -369,6 +369,111 @@ func test_entries_are_ordered_and_capped_with_more() -> void:
 	)
 	assert_int(StatusReadout.shown(entries.slice(0, 3)).size()).is_equal(3)
 	assert_str(StatusReadout.more_text(0)).is_empty()
+
+
+# --- Turns, urgent order, fit and the summary (R-FIT, R7, R8) -----------------
+
+
+func test_a_timed_entry_carries_its_turns_and_an_open_ended_one_carries_none() -> void:
+	_player.enter_break_state(SocialParams.FLEE_STATE, TimelineClock.BASE_INTERVAL_TICKS * 3)
+	_player.stat_modifiers = [_rider("heat", 5)]
+	_player.exhaustion_component.current = 20.0
+	var view := {
+		"turns_taken": 2,
+		"streak_verb": "strike",
+		"streak": 2,
+		"chains": [{"from": "dodge", "to": "strike", "turns_left": 3}],
+		"regens": [{"pool": "will", "turns_left": 4}],
+	}
+	assert_int(_entry("rider:heat", view)["turns"]).is_equal(3)
+	assert_int(_entry("chain", view)["turns"]).is_equal(3)
+	assert_int(_entry("regen:will", view)["turns"]).is_equal(4)
+	assert_int(_entry("will_break", view)["turns"]).is_greater(0)
+	assert_int(_entry("streak", view)["turns"]).is_equal(0)
+	assert_int(_entry("woozy", view)["turns"]).is_equal(0)
+
+
+func _fake(id: String, turns: int) -> Dictionary:
+	return {"id": id, "name": id, "turns": turns}
+
+
+func test_urgent_puts_the_fewest_turns_first_then_the_newest() -> void:
+	var entries: Array = [
+		_fake("streak", 0),
+		_fake("woozy", 0),
+		_fake("chain", 3),
+		_fake("heat", 1),
+	]
+	var seen := {"streak": 1, "woozy": 2, "chain": 3, "heat": 4}
+	var before := entries.duplicate()
+	var ids: Array = []
+	for entry: Dictionary in StatusReadout.urgent(entries, seen):
+		ids.append(entry["id"])
+	assert_array(ids).is_equal(["heat", "chain", "woozy", "streak"])
+	assert_array(entries).is_equal(before)
+	# Timed ties go to the newest, and an id the strip never saw counts as oldest.
+	var ties: Array = [_fake("a", 2), _fake("b", 2), _fake("unseen", 2)]
+	var tie_ids: Array = []
+	for entry: Dictionary in StatusReadout.urgent(ties, {"a": 5, "b": 9}):
+		tie_ids.append(entry["id"])
+	assert_array(tie_ids).is_equal(["b", "a", "unseen"])
+
+
+func test_fit_is_full_at_the_token_and_compact_below_it() -> void:
+	var cases := [
+		# count, room, compact, summary, shown, hidden
+		[0, 372.0, false, false, 0, 0],
+		[10, 372.0, false, false, 4, 6],
+		[10, 264.0, false, false, 4, 6],
+		[3, 372.0, false, false, 3, 0],
+		[6, 114.0, true, false, 3, 3],
+		[4, 114.0, true, false, 4, 0],
+		[3, 114.0, true, false, 3, 0],
+		[6, 84.0, true, false, 2, 4],
+		[3, 84.0, true, false, 3, 0],
+		[4, 84.0, true, false, 2, 2],
+		[6, 56.0, true, false, 1, 5],
+		[2, 56.0, true, false, 2, 0],
+		[6, 55.9, true, true, 0, 6],
+		[6, 50.0, true, true, 0, 6],
+		[2, 27.9, true, true, 0, 2],
+		[1, 50.0, true, false, 1, 0],
+		[1, 27.9, true, true, 0, 1],
+		[6, 82.0, true, false, 1, 5],
+		[6, UITokens.STATUS_STRIP_MAX_HEIGHT, false, false, 4, 2],
+		[6, UITokens.STATUS_STRIP_MAX_HEIGHT - 0.1, true, false, 4, 2],
+	]
+	for case: Array in cases:
+		var result := StatusReadout.fit(case[0], case[1])
+		var label := "fit(%d, %s)" % [case[0], case[1]]
+		assert_bool(result["compact"]).override_failure_message(label).is_equal(case[2])
+		assert_bool(result["summary"]).override_failure_message(label).is_equal(case[3])
+		assert_int(result["shown"]).override_failure_message(label).is_equal(case[4])
+		assert_int(result["hidden"]).override_failure_message(label).is_equal(case[5])
+		assert_int(result["shown"]).is_less_equal(UITokens.STATUS_MAX_ENTRIES)
+
+
+func test_slot_lines_is_the_caption_lines_the_room_holds() -> void:
+	assert_int(StatusReadout.slot_lines(56.0)).is_equal(3)
+	assert_int(StatusReadout.slot_lines(84.0)).is_equal(5)
+	assert_int(StatusReadout.slot_lines(0.0)).is_equal(1)
+
+
+func test_the_summary_reads_the_top_name_and_falls_back_to_a_count() -> void:
+	var ordered: Array = [{"name": "Heat"}, {"name": "Woozy"}]
+	assert_str(StatusReadout.summary_text(ordered, 6)).is_equal("Heat, +5 more")
+	assert_str(StatusReadout.summary_text([ordered[0]], 1)).is_equal("Heat")
+	var long: Array = [{"name": "x".repeat(40)}]
+	assert_str(StatusReadout.summary_text(long, 6)).is_equal("6 states")
+	assert_str(StatusReadout.states_text(1)).is_equal("1 state")
+	assert_str(StatusReadout.list_header(7)).is_equal("7 states")
+	# Every real name, with the longest verb, fits the summary budget.
+	var worst := "%s, +9 more"
+	for key: String in StatusReadout.NAMES:
+		var text := worst % StatusReadout.NAMES[key]["name"]
+		assert_int(text.length()).override_failure_message(text).is_less_equal(
+			UITokens.STATUS_SUMMARY_MAX_CHARS
+		)
 
 
 # --- Callout diff -------------------------------------------------------------

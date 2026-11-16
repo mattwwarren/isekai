@@ -146,6 +146,17 @@ const STATUS_CAPTION_LINE_PX := 16.0
 const STATUS_DETAIL_LINES := 2
 ## How long a begin or a reset callout shows, in presentation wall-clock ms.
 const CALLOUT_MS := 3000
-## The worst state: a lead gap, four rows and their gaps (132), "+N more" (20), a
-## two-line callout (36) and a two-line detail (36), 228, plus 4 px of slack.
+## The room at which the strip shows its full form (the operator's figure). The strip's own worst
+## state is 192: a lead gap (4), four rows and their gaps (132), "+N more" (20) and one of a
+## two-line callout or a two-line detail (36). The strip is no longer part of the panel's fit
+## height (R-FIT): it takes the room left under the skill row, and compacts when that is short.
 const STATUS_STRIP_MAX_HEIGHT := 232.0
+## The compact form (RFC 0018 H2, R-FIT). A single-line entry, the compact "+N more" line, a
+## summary line at full height and a list line are this tall; it matches the skill row's line.
+const STATUS_COMPACT_ROW_HEIGHT := 24.0
+## One compact line and the gap above it: the strip's lead gap is the first line's gap.
+const STATUS_COMPACT_UNIT_PX := STATUS_COMPACT_ROW_HEIGHT + SPACE_1
+## The smallest room a summary line honours: one caption line and its gap.
+const STATUS_SUMMARY_MIN_ROOM_PX := STATUS_CAPTION_LINE_PX + SPACE_1
+## The longest summary text before it reads "N states".
+const STATUS_SUMMARY_MAX_CHARS := 26
