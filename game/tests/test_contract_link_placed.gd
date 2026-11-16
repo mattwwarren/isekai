@@ -2,9 +2,10 @@ extends GdUnitTestSuite
 
 ## The placed attribute layer and the `placement` frame (RFC 0017 S3, D-PLACED)
 ## on the game's side of the contract. `refresh.placed` is oracle to game and is
-## accepted here, applied by nothing yet (B2). `placement` is game to oracle and
-## is refused as a direction the oracle does not send until the oracle applies
-## it (A3). The ceiling of 20 is an E1 placeholder (#989), held to the schema.
+## accepted here and read by `OracleLink` (B2). `placement` is game to oracle and
+## is refused as a direction the oracle does not send; `ContractLoader.validate`
+## has its own `placement` document type, which `OracleLink.send_placement`
+## checks before it enqueues. The ceiling of 20 is an E1 placeholder (#989), held to the schema.
 ## The game never ships `link_message.json`, so the schema is read from the repo.
 
 const VALID_FRAMES := [
@@ -31,6 +32,23 @@ const INVALID_FRAMES := [
 	"187_refresh_placed_without_actor.json",
 	"188_refresh_placed_negative.json",
 	"189_refresh_placed_fractional.json",
+	"199_placement_epoch_null.json",
+	"200_placement_epoch_empty_string.json",
+]
+
+## The placement fixtures, by file name: the bare numbers collide with other fixtures.
+const PLACEMENT_VALID := [
+	"170_placement.json", "171_placement_at_ceiling.json", "195_placement_with_epoch.json"
+]
+const PLACEMENT_INVALID := [
+	"175_placement_over_ceiling.json",
+	"176_placement_unknown_attribute.json",
+	"177_placement_points_zero.json",
+	"178_placement_points_fractional.json",
+	"179_placement_level_up_ordinal_zero.json",
+	"180_placement_actor_missing.json",
+	"181_placement_points_missing.json",
+	"182_placement_unknown_key.json",
 	"199_placement_epoch_null.json",
 	"200_placement_epoch_empty_string.json",
 ]
@@ -171,3 +189,18 @@ func test_a_refresh_carrying_placed_is_accepted_and_requests_the_floor() -> void
 	OracleLink.receive_frame(frame)
 
 	assert_array(floors).is_equal([3])
+
+
+func test_the_placement_document_type_accepts_each_valid_payload() -> void:
+	for name: String in PLACEMENT_VALID:
+		var frame := ContractFixtures.link_message_fixture(self, "valid", name)
+		assert_array(ContractLoader.validate("placement", frame["payload"])).is_empty()
+
+
+func test_the_placement_document_type_refuses_each_invalid_payload() -> void:
+	for name: String in PLACEMENT_INVALID:
+		var frame := ContractFixtures.link_message_fixture(self, "invalid", name)
+		var errors := ContractLoader.validate("placement", frame["payload"])
+		assert_bool(errors.is_empty()).is_false()
+		for message: String in errors:
+			assert_bool(message.contains("unknown document type")).is_false()
