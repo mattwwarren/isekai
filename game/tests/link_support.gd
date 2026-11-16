@@ -99,6 +99,27 @@ static func make_skill_xp_refresh_frame(
 	return {"type": "refresh", "seq": seq, "payload": payload}
 
 
+## A refresh carrying `placed` (RFC 0017 B2), shaped like
+## `173_refresh_with_attributes_and_placed.json`: `actor_id`, the six `attributes` and
+## the `placed` layer (a key `placed` omits reads 0, since the schema wants all six). An empty `placed` builds a frame with `attributes` and no `placed`
+## key, which is what `test_oracle_link_refresh.gd`'s private `_attributes_refresh_frame`
+## builds for an attributes-only push; that helper and `test_actor_attributes.gd`'s
+## `_refresh_frame` are left in place, as neither suite carries `placed`.
+static func make_placed_refresh_frame(
+	seq: int, floor: int, actor_id: String, placed: Dictionary, attributes := {}
+) -> Dictionary:
+	var shown := attributes
+	if shown.is_empty():
+		shown = {"dex": 50.0, "str": 50.0, "wis": 50.0, "cha": 50.0, "con": 50.0, "lck": 50.0}
+	var payload := {"floor": floor, "actor": actor_id, "attributes": shown}
+	if not placed.is_empty():
+		var layer := {}
+		for key: String in ActorAttributes.ATTRIBUTE_KEYS:
+			layer[key] = int(placed.get(key, 0))
+		payload["placed"] = layer
+	return {"type": "refresh", "seq": seq, "payload": payload}
+
+
 ## A `vitals` object built from the three required pool bonuses. `calm` and `body`
 ## trail them and default to `null`, which means *omit the key* — never `0.0`.
 ## The two mean the same bonus but are not the same frame, so a test about an
@@ -240,6 +261,19 @@ static func deliver_skill_xp_refresh(
 			peer.sent.size() + 1, 1, actor_id, {"earned": earned, "required": required}
 		)
 	)
+	OracleLink.poll(TestSupport.LINK_TICK)
+
+
+## Feeds `peer` a refresh carrying `placed` for `actor_id` (see
+## `make_placed_refresh_frame`) and polls so the link reads it. `cover` first delivers
+## `cover_run_start`, "an ack covers everything written so far"; pass false to read the
+## refresh before the covering ack.
+static func deliver_placed_refresh(
+	peer: StubPeer, actor_id: String, placed: Dictionary, cover := true, attributes := {}
+) -> void:
+	if cover:
+		cover_run_start(peer)
+	peer.deliver(make_placed_refresh_frame(peer.sent.size() + 1, 1, actor_id, placed, attributes))
 	OracleLink.poll(TestSupport.LINK_TICK)
 
 
