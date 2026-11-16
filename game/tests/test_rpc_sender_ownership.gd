@@ -21,6 +21,7 @@ func before_test() -> void:
 
 func after_test() -> void:
 	_net.teardown()
+	TestSupport.reset_oracle_link()
 	EventSink.clear()
 	SkillLedger.clear()
 	TestSupport.assert_input_flag_clear(self)
@@ -287,6 +288,57 @@ func test_a_remote_armed_request_naming_the_hosts_body_is_refused() -> void:
 		. is_equal(host_before)
 	)
 	assert_int(recorder.replies).is_equal(1)
+
+
+## The sender's own body holds points and a stored baseline, with the link up, so a lost
+## compare would write a `dex` frame for it. The forged request names the host's body
+## and `dex`; the owner's own request, the ordering sentinel, names `str`. Exactly one
+## frame goes out, and it is the sentinel's.
+func test_a_remote_placement_request_naming_the_hosts_body_is_refused() -> void:
+	var bodies := await _bodies(true)
+	if bodies.is_empty():
+		return
+	var server_host: PlayerActor = bodies["server_host"]
+	var server_remote: PlayerActor = bodies["server_remote"]
+	var peer := LinkSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return peer
+	LinkSupport.connect_oracle_link()
+	LedgerSupport.award_and_store_baseline(_net.server_arena, server_remote.actor_id)
+	var points_before := AttributePoints.unspent_for(
+		_net.server_arena.run_state.attribute_points, server_remote.actor_id
+	)
+	var client_run := _net.client_arena.run_placement
+
+	client_run._request_placement.rpc_id(1, server_host.actor_id, "dex")
+	client_run._request_placement.rpc_id(1, server_remote.actor_id, "str")
+	await _net.pump_until(
+		func() -> bool:
+			OracleLink.poll(TestSupport.LINK_TICK)
+			return not LinkSupport.sent_of_type(peer, ContractLinkChecks.TYPE_PLACEMENT).is_empty()
+	)
+
+	var frames := LinkSupport.sent_of_type(peer, ContractLinkChecks.TYPE_PLACEMENT)
+	assert_array(frames).has_size(1)
+	assert_str(str(frames[0]["payload"]["attribute"])).is_equal("str")
+	assert_str(str(frames[0]["payload"]["actor"])).is_equal(server_remote.actor_id)
+	var run := _net.server_arena.run_placement
+	assert_bool(run.is_pending(server_host.actor_id)).is_false()
+	(
+		assert_int(
+			AttributePoints.unspent_for(
+				_net.server_arena.run_state.attribute_points, server_host.actor_id
+			)
+		)
+		. is_equal(0)
+	)
+	(
+		assert_int(
+			AttributePoints.unspent_for(
+				_net.server_arena.run_state.attribute_points, server_remote.actor_id
+			)
+		)
+		. is_equal(points_before)
+	)
 
 
 ## The authority answers any request that reaches `begin_conversation` with a

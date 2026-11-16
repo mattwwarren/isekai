@@ -68,6 +68,14 @@ signal skill_xp_received(actor_id: String, skill_xp: Dictionary)
 ## this node owns the socket, not what is standing on a floor.
 signal attributes_received(actor_id: String, attributes: Dictionary)
 
+## One body's placed attribute layer (RFC 0017 B2, #1067): `placed` as the oracle last
+## counted it, or `{}` for a refresh that carried `attributes` and no `placed`, which
+## is the oracle saying nothing has been placed. Emitted rather than stored here for
+## `vitals_received`'s reason: this node owns the socket, not the run. Not emitted
+## for a refresh with neither, and not while the body's death is unacked (the fence).
+## The subscriber is `RunPlacement`.
+signal placed_received(actor_id: String, placed: Dictionary)
+
 ## The boss below has a line for one body (D-TAUNT, RFC 0008): once per taunt on
 ## a `refresh` (the live push) or a `hello` (the reconnect resend of every taunt
 ## still armed). Relayed unconditionally, with no dedup: whether the line should
@@ -142,6 +150,13 @@ var _unknown_offers_dropped := 0
 # like `_offer_actors`, since the replay is expected to answer it; cleared on
 # `shutdown`.
 var _bought_keeps: Dictionary = {}
+
+# `actor -> seq` of the death frame last reported for it (RFC 0017 B2): a placed
+# layer read for that actor while `acked_through()` is below the seq is ignored,
+# because the oracle acks the death only after applying it, so a layer read
+# before the ack may be the dead body's. Kept across a dropped socket, since the
+# replay is expected to lift it; cleared on `shutdown`.
+var _death_fences: Dictionary = {}
 
 # The bodies this client plays, which is what scopes the oracle's resend of
 # durable growth on hello (RFC 0004 A2). Game state rather than link state: a
@@ -253,6 +268,7 @@ func shutdown() -> void:
 	_offer_states.clear()
 	_unknown_offers_dropped = 0
 	_bought_keeps.clear()
+	_death_fences.clear()
 	_hosted_actors.clear()
 	_run_id = ""
 	_next_offer_seq = 0
@@ -277,6 +293,23 @@ func terminal_frames_unacked() -> bool:
 	if _buffer == null or _peer == null:
 		return false
 	return _buffer.has_pending_of_type(TERMINAL_FRAME_TYPES)
+
+
+## Sends one `placement` (RFC 0017 B2): `payload` is `{actor, attribute, points,
+## level_up_ordinal}`, stamped here with this link's `epoch` so a resend is the
+## identical frame. Returns the frame's seq, which `acked_through()` reaches once the
+## oracle has read it, or 0 when nothing was sent: no link, or a payload the contract
+## refuses. Validated before it is enqueued, as `_report_grant` does: an off-contract
+## frame closes the socket with 1008 and, replayed by the buffer, close-loops the link.
+func send_placement(payload: Dictionary) -> int:
+	if _buffer == null:
+		return 0
+	var stamped := _with_epoch(payload)
+	var errors: Array = ContractLoader.validate(ContractLinkChecks.TYPE_PLACEMENT, stamped)
+	if not errors.is_empty():
+		push_error("link: placement rejected: %s" % str(errors))
+		return 0
+	return int(_buffer.enqueue(ContractLinkChecks.TYPE_PLACEMENT, stamped)["seq"])
 
 
 ## Asks the oracle what `actor_id` has earned at `level`, and returns the
@@ -415,6 +448,7 @@ func name_run(seed: int) -> String:
 ## pruned list.
 func remove_hosted_actor(actor_id: String) -> void:
 	_hosted_actors.erase(actor_id)
+	_drop_placements(actor_id, "left")
 
 
 func _process(delta: float) -> void:
@@ -540,6 +574,13 @@ func receive_frame(frame: Variant) -> void:
 				attributes_received.emit(
 					str(payload["actor"]), payload[ContractLinkChecks.ATTRIBUTES_FIELD]
 				)
+			if (
+				payload.has(ContractLinkChecks.ATTRIBUTES_FIELD)
+				or payload.has(ContractAttributeChecks.PLACED_FIELD)
+			):
+				_emit_placed(
+					str(payload["actor"]), payload.get(ContractAttributeChecks.PLACED_FIELD, {})
+				)
 			if payload.has(ContractLinkChecks.SLOTS_FIELD):
 				var slots: Dictionary = payload[ContractLinkChecks.SLOTS_FIELD]
 				# Reconciled first, so every subscriber reads the settled ledger.
@@ -587,6 +628,40 @@ func _report_grant(frame: Variant, reason: String) -> void:
 		push_error("link: grant report rejected: %s" % str(errors))
 		return
 	_buffer.enqueue(ContractLinkChecks.TYPE_GRANT_REPORT, payload)
+
+
+## Emits one body's placed layer unless its death is still unacked, which lifts the
+## fence once an ack or a hello's `last_ack` covers the death frame.
+func _emit_placed(actor: String, placed: Dictionary) -> void:
+	if _death_fences.has(actor):
+		var fence := int(_death_fences[actor])
+		if _buffer.acked_through() < fence:
+			print(fenced_log_line(actor, fence))
+			return
+		_death_fences.erase(actor)
+	placed_received.emit(actor, placed)
+
+
+static func fenced_log_line(actor: String, fence: int) -> String:
+	return (
+		"link: ignored a placed layer for %s: its death frame (seq %d) is not acked yet"
+		% [actor, fence]
+	)
+
+
+## Drops `actor`'s buffered placements that no ack has covered: the body is gone
+## (`reason` is `death` or `left`), and a placement for it would be applied to nothing
+## or, worse, to a reborn body. Silent when there was nothing to drop.
+func _drop_placements(actor: String, reason: String) -> void:
+	if _buffer == null:
+		return
+	var dropped := _buffer.drop_pending(ContractLinkChecks.TYPE_PLACEMENT, actor)
+	if dropped > 0:
+		print(placements_dropped_log_line(dropped, actor, reason))
+
+
+static func placements_dropped_log_line(count: int, actor: String, reason: String) -> String:
+	return "link: dropped %d unacked placement frame(s) for %s (%s)" % [count, actor, reason]
 
 
 ## Each taunt names its own body, so neither frame that carries them has an
@@ -803,8 +878,12 @@ func _on_event_submitted(event: Dictionary) -> void:
 func _on_death_submitted(payload: Dictionary) -> void:
 	if _buffer == null:
 		return
+	var actor := str(payload.get("actor", ""))
+	_drop_placements(actor, "death")
 	var envelope := _buffer.enqueue(ContractLinkChecks.TYPE_DEATH, _with_epoch(payload))
-	_note_bought_keep(str(payload.get("actor", "")), int(envelope["seq"]), payload)
+	# The fence covers the whole gap to the death's ack (RFC 0017 B2).
+	_death_fences[actor] = int(envelope["seq"])
+	_note_bought_keep(actor, int(envelope["seq"]), payload)
 
 
 ## Buffered like the death it may precede, so the pair keeps its stream order

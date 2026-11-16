@@ -5,9 +5,10 @@ extends RefCounted
 ## entry per body on `RunState.attribute_points`: `actor_id -> {ordinal, unspent}`.
 ## `ordinal` is the body's own count of level-ups since its own last death, from 1,
 ## and `unspent` the points not yet placed. B2 sends the ordinal as
-## `placement.level_up_ordinal` and spends `unspent`; spending is deliberately
-## absent here. Stateless and static, like `ArmedHand`: the ledger is the
-## authority's, replicated through the run snapshot (D-JOIN).
+## `placement.level_up_ordinal`, and `spend` lowers `unspent`. Spending is
+## `RunPlacement`'s, by observed growth of the oracle's layer, never at send time.
+## Stateless and static, like `ArmedHand`: the ledger is the authority's,
+## replicated through the run snapshot (D-JOIN).
 ##
 ## One body's entry clears in exactly three places: its death settle
 ## (`GameOverFlow._settle_one_death`, `REASON_DEATH`), its leaving
@@ -35,6 +36,18 @@ static func award(ledger: Dictionary, actor_id: String) -> Dictionary:
 	}
 	ledger[actor_id] = entry
 	return entry
+
+
+## Lowers `actor_id`'s unspent points by `points`, clamped to what is there, and
+## returns what it took: 0 for an amount of 0 or less or an unknown body. The
+## ordinal never moves.
+static func spend(ledger: Dictionary, actor_id: String, points: int) -> int:
+	if points <= 0 or not ledger.has(actor_id):
+		return 0
+	var entry: Dictionary = ledger[actor_id]
+	var taken := mini(points, int(entry.get(UNSPENT_KEY, 0)))
+	entry[UNSPENT_KEY] = int(entry.get(UNSPENT_KEY, 0)) - taken
+	return taken
 
 
 ## Erases `actor_id`'s entry and returns it, or `{}` when there was none.
@@ -70,3 +83,13 @@ static func forgotten_log_line(actor_id: String, entry: Dictionary, reason: Stri
 
 static func dropped_log_line(count: int) -> String:
 	return "progress: run start drops attribute points for %d body(ies)" % count
+
+
+## One spend that observed growth paid for. `unspent` is what is left.
+static func spend_log_line(actor_id: String, taken: int, unspent: int) -> String:
+	return "progress: %s places %d attribute point(s), %d unspent" % [actor_id, taken, unspent]
+
+
+## Growth the ledger could not pay for: the layer grew by more than `unspent` held.
+static func overgrowth_log_line(actor_id: String, growth: int, unspent: int) -> String:
+	return "progress: %s layer grew by %d, ledger held %d unspent" % [actor_id, growth, unspent]

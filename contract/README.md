@@ -1576,20 +1576,40 @@ precondition for any game build that sends `placement`.
   `hello.capabilities` member and no gate, for the reason given below for the
   frame itself. Rollback: do not roll the oracle below this build once a game
   build that stamps `epoch` is installed.
-- Note for B2 (#1067): B2 stamps `epoch` on every `placement`, the game
-  process's own link epoch and the same value on every resend, as `death`
-  does, so a restarted game whose `seq` restarts at 1 does not alias an
-  earlier placement. The game's run-wide `level` resets only with the run (a solo
-  death ends it); in co-op it continues when one body dies and is reborn in place.
+- B2 (#1067) places the points on the build screen, outside a fight; with no
+  oracle the screen shows the numbers and says placing needs the game server,
+  and nothing is applied locally. It does the three things this frame asked of
+  it:
+  - `epoch` is stamped on every `placement`, the game process's own link epoch
+    and the same value on every resend, as `death` does, so a restarted game
+    whose `seq` restarts at 1 does not alias an earlier placement.
+  - Buffered `placement` frames and the in-flight record for a body are dropped
+    when the body dies or leaves, and a layer read before the death is acked is
+    ignored (the oracle acks the death only after applying it), so a frame
+    resent after a rebirth in the same game process cannot be applied to the new
+    life: the epoch names a process, not a life.
+  - A reborn body is a fresh layer: its layer is cleared at the death settle,
+    and the first layer it reports afterwards is adopted as its baseline with no
+    spend.
+
   `level_up_ordinal` is each body's own count of level-ups since its own last
   death, kept per body on the authority (`RunState.attribute_points`,
-  `{ordinal, unspent}`), and the game clears that body's entry in the per-body
-  death settle (`GameOverFlow._settle_one_death`) and when the body leaves. B2
-  must still drop any buffered
-  `placement` frames when the body dies: a buffered frame resent after the
-  death or a rebirth in the same game process carries the same epoch, so the
-  oracle applies it to the new life (the epoch names a process, not a life).
-  B2 must also treat a reborn body as a fresh layer.
+  `{ordinal, unspent}`); the game clears that entry in the per-body death settle
+  (`GameOverFlow._settle_one_death`) and when the body leaves. The game's
+  run-wide `level` resets only with the run (a solo death ends it); in co-op it
+  continues when one body dies and is reborn in place.
+
+  The game sends one point per `placement` and moves its own ledger only by
+  observed growth of the `placed` layer a refresh reports, never at send time:
+  a refusal is silent on the wire, so the game cannot tell it from a lost
+  answer, and a point cannot be refunded. A second `placement` for a body is
+  therefore refused until the outcome of the earlier one is seen: while the
+  frame is unacked, and after an ack until the answering refresh arrives or a
+  short bound ends. The oracle leg has a wall-clock bound before the ack (10 s)
+  and a shorter one after it (1 s), and a refresh that arrives later still
+  reconciles by growth since the stored layer.
+- Rollout: the A3 oracle must be on every instance before this game build,
+  which is the first to send `placement`.
 - Rollback: do not roll the oracle below S3 once a game build that sends
   `placement` is installed. Do not roll a game build below S3 once an oracle
   that sets `placed` is live.

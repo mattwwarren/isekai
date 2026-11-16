@@ -81,6 +81,18 @@ static func open_build_screen(suite: GdUnitTestSuite, player: PlayerActor) -> Bu
 	return screen
 
 
+## The set-up three placement suites repeat (RFC 0017 B2): `level_ups` awards on
+## `arena`'s ledger for `actor_id`, then `layer` stored as the body's reported layer
+## (`{}` stores the zero baseline). Connecting the link is the caller's own
+## `LinkSupport.connect_oracle_link()`.
+static func award_and_store_baseline(
+	arena: Arena, actor_id: String, level_ups := 1, layer := {}
+) -> void:
+	for _i in level_ups:
+		AttributePoints.award(arena.run_state.attribute_points, actor_id)
+	PlacedLayer.store(arena.run_state.placed_layers, actor_id, layer)
+
+
 ## The text of the label at `path` under a build row, or a marker when it is missing.
 static func row_text(row: Control, path: String) -> String:
 	var label := row.get_node_or_null(path) as Label
