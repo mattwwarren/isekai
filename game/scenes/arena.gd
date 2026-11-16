@@ -51,6 +51,7 @@ var _pending_run_events: Dictionary = {}
 @onready var run_bottom: RunBottom = $RunBottom
 @onready var run_account: RunAccount = $RunAccount
 @onready var run_armed: RunArmed = $RunArmed
+@onready var run_placement: RunPlacement = $RunPlacement
 @onready var status_feed: StatusFeed = $StatusFeed
 @onready var turn_controller: TurnBasedCombat = $TurnBasedCombat
 @onready var conversation_client: ConversationClient = $ConversationClient

@@ -188,3 +188,59 @@ func test_a_fresh_buffer_starts_unacked_under_a_new_epoch() -> void:
 
 	assert_int(fresh.acked_through()).is_equal(0)
 	assert_str(fresh.epoch()).is_not_equal(_buffer.epoch())
+
+
+func test_drop_pending_removes_one_actors_frames_of_one_type_and_returns_the_count() -> void:
+	_buffer.enqueue("placement", {"actor": "player:a", "attribute": "str"})
+	_buffer.enqueue("event", TestSupport.make_event())
+	_buffer.enqueue("placement", {"actor": "player:b", "attribute": "dex"})
+	_buffer.enqueue("placement", {"actor": "player:a", "attribute": "wis"})
+
+	var dropped := _buffer.drop_pending("placement", "player:a")
+
+	assert_int(dropped).is_equal(2)
+	var kept: Array = []
+	for envelope: Dictionary in _buffer.pending():
+		kept.append(envelope["seq"])
+	assert_array(kept).is_equal([2, 3])
+
+
+func test_drop_pending_never_moves_the_seq_and_a_later_ack_still_prunes() -> void:
+	_buffer.enqueue("placement", {"actor": "player:a"})
+	_buffer.enqueue("event", TestSupport.make_event())
+	assert_int(_buffer.last_seq()).is_equal(2)
+
+	assert_int(_buffer.drop_pending("placement", "player:a")).is_equal(1)
+
+	assert_int(_buffer.last_seq()).is_equal(2)
+	assert_int(_buffer.enqueue("event", TestSupport.make_event())["seq"]).is_equal(3)
+	_buffer.ack(2)
+	assert_array(_buffer.pending().map(func(e: Dictionary) -> int: return e["seq"])).is_equal([3])
+
+
+func test_drop_pending_with_nothing_to_drop_returns_zero() -> void:
+	_buffer.enqueue("placement", {"actor": "player:b"})
+
+	assert_int(_buffer.drop_pending("placement", "player:a")).is_equal(0)
+	assert_int(_buffer.pending().size()).is_equal(1)
+
+
+func test_has_pending_for_names_the_type_and_the_actor() -> void:
+	_buffer.enqueue("placement", {"actor": "player:a"})
+
+	assert_bool(_buffer.has_pending_for("placement", "player:a")).is_true()
+	assert_bool(_buffer.has_pending_for("placement", "player:b")).is_false()
+	assert_bool(_buffer.has_pending_for("death", "player:a")).is_false()
+
+
+func test_has_pending_for_is_false_after_an_ack_or_a_drop_and_true_across_a_disconnect() -> void:
+	_buffer.enqueue("placement", {"actor": "player:a"})
+	_buffer.on_disconnected()
+	assert_bool(_buffer.has_pending_for("placement", "player:a")).is_true()
+
+	_buffer.ack(1)
+	assert_bool(_buffer.has_pending_for("placement", "player:a")).is_false()
+
+	_buffer.enqueue("placement", {"actor": "player:a"})
+	_buffer.drop_pending("placement", "player:a")
+	assert_bool(_buffer.has_pending_for("placement", "player:a")).is_false()

@@ -37,6 +37,8 @@ the rows follow from the source.
 | a hostile actor | enemy | An enemy is near. |
 | a non-hostile actor | NPC (already on screen, `actors/verb_telegraph_component.gd:285`, `ui/conversation_screen.gd:188`) | The NPC is listening. |
 | the four pools | HP, will, mana, body (bare, as the pool's name; `actors/body_component.gd:15`) | Body 12/12 |
+| the points a level-up gives to place on the six attributes | attribute point | Attribute points to place: 3 |
+| an attribute's two parts | from play, placed | Strength: 57 (from play 52, placed 5) |
 
 ## Retired from screens
 
@@ -282,9 +284,9 @@ RFC 0018 A3 (#1080). Every literal an effect line, a stat name or a status state
 prints lives in this section and in one code table each: `ui/condition_text.gd`
 (the condition words), `ui/effects_summary.gd` (`NAMES`) and `ui/turn_status.gd`
 (the states). A wording change edits the row here, its one code entry and the
-pinned test literal, and nothing structural. RFC 0017 B2's stat screen (#1067)
-reads its names from the Names table, so two screens never name one concept
-differently.
+pinned test literal, and nothing structural. The attributes section of the build
+screen (RFC 0017 B2, #1067) reads its names from the Names table, so two screens
+never name one concept differently.
 
 ### Names
 
