@@ -209,16 +209,38 @@ func test_the_over_body_bars_are_hidden_on_the_local_body_only() -> void:
 ## The status strip's entry rows (RFC 0018 H2) pass the mouse so a hover can open
 ## one; every other control under the panel still ignores the mouse and touch.
 func test_the_panel_ignores_the_mouse_and_touch() -> void:
+	# The skill row (RFC 0018 H3) is the one mouse-taking node: it stops the pointer, and its own
+	# children still ignore it, so the row's hit test is the only one.
 	var panel := _panel()
 	assert_int(panel.mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
-	var rows: Array = []
-	rows.assign(panel.status_strip()._rows)
-	assert_int(rows.size()).is_equal(UITokens.STATUS_MAX_ENTRIES)
+	var row := panel.skill_row()
+	assert_object(row).is_not_null()
+	assert_int(row.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	var strip := panel.status_strip()
+	var passes: Array = []
+	passes.assign(strip._rows)
+	assert_int(passes.size()).is_equal(UITokens.STATUS_MAX_ENTRIES)
 	for child: Node in panel.find_children("*", "Control", true, false):
+		if child == row:
+			continue
 		var expected := (
-			Control.MOUSE_FILTER_PASS if rows.has(child) else Control.MOUSE_FILTER_IGNORE
+			Control.MOUSE_FILTER_PASS if passes.has(child) else Control.MOUSE_FILTER_IGNORE
 		)
 		assert_int((child as Control).mouse_filter).is_equal(expected)
+
+
+func test_the_panel_fits_against_the_skill_row_design_height() -> void:
+	# The fit reserves the row's fixed height, so the scale holds as skills come and go.
+	var panel := _panel()
+	panel._fit_to(Vector2(1152.0, 648.0))
+	var at_reference := panel.scale.x
+	panel._fit_to(Vector2(2640.0, 1080.0))
+	assert_float(panel.scale.x).is_equal_approx(2.0, 0.001)
+	panel._fit_to(Vector2(1152.0, 648.0))
+	assert_float(panel.scale.x).is_equal_approx(at_reference, 0.001)
+	assert_float(panel.skill_row().custom_minimum_size.y).is_equal_approx(
+		SkillRow.design_height(), 0.001
+	)
 
 
 func test_the_panel_scales_with_the_viewport_through_ui_scale() -> void:

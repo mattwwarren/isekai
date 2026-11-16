@@ -32,6 +32,8 @@ var _panel: PanelContainer = null
 var _strip: StatusStrip = null
 ## pool id -> { "label": Label, "bar": ProgressBar, "number": Label, "red": Label }
 var _rows: Dictionary = {}
+## The skill row under the pool rows (RFC 0018 H3, #1087). Local body only, as the panel is.
+var _skill_row: SkillRow = null
 
 
 func _ready() -> void:
@@ -61,6 +63,9 @@ static func hide_own_bars(actor: Actor) -> void:
 func refresh() -> void:
 	if player == null or _panel == null:
 		return
+	if _skill_row != null:
+		_skill_row.player = player
+		_skill_row.refresh()
 	var by_id := {}
 	for entry: Dictionary in PoolReadout.entries(player):
 		by_id[entry["id"]] = entry
@@ -114,13 +119,11 @@ func _fit_viewport() -> void:
 ## headless viewport is 64x64.
 func _fit_to(viewport_size: Vector2) -> void:
 	size = viewport_size
-	# The strip at its tallest, and the SPACE_4 top offset `fit_to_height` does not take off.
-	var tallest := Vector2(
-		UITokens.PANEL_POOLS.x,
-		UITokens.PANEL_POOLS.y + UITokens.STATUS_STRIP_MAX_HEIGHT + UITokens.SPACE_4
-	)
+	# The fit reserves the skill row's fixed design height, so the scale never moves as skills
+	# come and go (RFC 0018 H3).
+	var design := Vector2(UITokens.PANEL_POOLS.x, UITokens.PANEL_POOLS.y + SkillRow.design_height())
 	_ui_scale = UIScale.fit_to_height(
-		viewport_size, tallest, UIScale.factor_for_viewport(viewport_size)
+		viewport_size, design, UIScale.factor_for_viewport(viewport_size)
 	)
 	_place()
 
@@ -203,11 +206,19 @@ func _build() -> void:
 
 	for id: StringName in PoolReadout.POOLS:
 		stack.add_child(_build_row(id))
+	_skill_row = SkillRow.new()
+	_skill_row.name = SkillRow.NODE_NAME
+	stack.add_child(_skill_row)
 	_strip = StatusStrip.new()
 	_strip.name = "StatusStrip"
 	_strip.layout_changed.connect(_panel.reset_size)
 	stack.add_child(_strip)
 	_panel.reset_size()
+
+
+## The skill row (RFC 0018 H3), or null before the panel is built.
+func skill_row() -> SkillRow:
+	return _skill_row
 
 
 func _build_row(id: StringName) -> Control:

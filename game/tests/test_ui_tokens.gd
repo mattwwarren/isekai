@@ -433,6 +433,19 @@ func test_pool_panel_tokens_fit_a_corner_hud() -> void:
 	assert_float(UITokens.POOL_BAR_HEIGHT).is_greater_equal(8.0)
 
 
+func test_skill_row_tokens_fit_under_the_pool_rows() -> void:
+	# RFC 0018 H3 (#1087): the row sits under the pool rows at the panel's inner width, and
+	# its line cap covers the held cap at floor 10, so a full held set shows with no "+N".
+	assert_float(UITokens.SKILL_ROW_WIDTH).is_less_equal(
+		UITokens.PANEL_POOLS.x - UITokens.SPACE_2 * 2.0
+	)
+	assert_float(UITokens.SKILL_ROW_HEADER_HEIGHT).is_greater(0.0)
+	assert_float(UITokens.SKILL_ROW_LINE_HEIGHT).is_greater(0.0)
+	assert_float(UITokens.SKILL_ROW_REASON_HEIGHT).is_greater(0.0)
+	assert_float(UITokens.SKILL_ROW_ARMED_WIDTH).is_greater(0.0)
+	assert_int(UITokens.SKILL_ROW_MAX_SHOWN).is_greater_equal(HeldCap.for_floor(10))
+
+
 # RFC 0018 A2 (#1079): the bespoke surfaces draw from the tokens below.
 
 
