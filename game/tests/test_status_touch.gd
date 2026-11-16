@@ -116,7 +116,8 @@ func _close_build() -> void:
 
 
 func test_a_tap_on_an_entry_toggles_it_and_a_miss_is_not_taken() -> void:
-	await _rig(DESKTOP, false, "four")
+	# Tall, so the touch cluster (R2′) leaves the strip its full form at scale 1.0.
+	await _rig(StatusSupport.TALL, false, "four")
 	var tap := _tap()
 	var strip := _strip()
 	assert_int(strip.form()).is_equal(StatusStrip.FORM_FULL)
@@ -143,7 +144,8 @@ func test_a_tap_on_an_entry_toggles_it_and_a_miss_is_not_taken() -> void:
 
 
 func test_a_tap_on_a_compact_entry_and_on_more_opens_the_list() -> void:
-	await _rig(PHONE)
+	# The phone geometry (rig B): the headless one's pad makes the strip its summary line (R2′).
+	await _rig(PHONE, true)
 	var tap := _tap()
 	var strip := _strip()
 	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
@@ -173,7 +175,8 @@ func test_the_tap_node_runs_before_the_touch_controls() -> void:
 
 
 func test_a_tap_on_an_entry_is_taken_by_the_strip_and_never_reaches_the_controls() -> void:
-	await _rig(DESKTOP, false, "four")
+	await _rig(StatusSupport.TALL, false, "four")
+	assert_int(_strip().form()).is_equal(StatusStrip.FORM_FULL)
 	var strip := _strip()
 	var point := _edge(strip.entry_rect(1))
 	assert_bool(TouchStatusTap.claimed(_controls, point)).is_false()
@@ -189,7 +192,7 @@ func test_a_tap_on_an_entry_is_taken_by_the_strip_and_never_reaches_the_controls
 
 
 func test_a_tap_under_a_modal_is_ignored() -> void:
-	await _rig(DESKTOP, false, "four")
+	await _rig(StatusSupport.TALL, false, "four")
 	var modal := _player.get_node_or_null("WarpMenu") as Control
 	assert_object(modal).is_not_null()
 	modal.visible = true
@@ -202,7 +205,7 @@ func test_a_tap_under_a_modal_is_ignored() -> void:
 
 
 func test_a_press_on_the_skill_row_is_not_a_strip_target() -> void:
-	await _rig(DESKTOP, false, "four")
+	await _rig(StatusSupport.TALL, false, "four")
 	var strip := _strip()
 	var on_row := _skill_rect().get_center()
 	assert_int(strip.target_at(on_row)).is_equal(StatusStrip.TARGET_NONE)
@@ -214,7 +217,8 @@ func test_a_press_on_the_skill_row_is_not_a_strip_target() -> void:
 
 
 func test_the_tap_rect_follows_the_panel_scale() -> void:
-	await _rig(WIDE, false, "four")
+	await _rig(StatusSupport.TALL_WIDE, false, "four")
+	assert_int(_strip().form()).is_equal(StatusStrip.FORM_FULL)
 	assert_float(_panel().scale.x).is_greater(1.0)
 	var strip := _strip()
 	var rect := strip.entry_rect(0)
@@ -511,69 +515,70 @@ func test_rig_b_every_strip_row_and_the_more_line_are_tappable_on_a_phone() -> v
 	StatusSupport.send_touch(self, 6, _edge(more), false)
 
 
-# --- The open list yields to the controls (R8 vs R3) ------------------------------
+# --- The open list leaves the controls alone (R8 vs R3, round 3) -------------------
 
 
 func _open_list_with_rig(phone: bool) -> void:
 	await _rig(PHONE, phone)
 	_strip().activate(StatusStrip.TARGET_MORE)
-	_strip().activate(0)
 	await StatusSupport.settle(self)
 
 
-func _check_list_yield(phone: bool) -> void:
+## Round 3: the open list never draws over the stick, the D-pad or the action buttons, so no
+## point of it is a control's, and a press on it is the list's alone.
+func _check_list_clear(phone: bool) -> void:
 	await _open_list_with_rig(phone)
 	var strip := _strip()
 	var list := strip.list()
+	var panel := _panel()
 	assert_bool(list.is_open()).is_true()
-	var open_entry := strip.pinned_key()
 	var bounds := list.list_rect()
-	var points: Array[Vector2] = [_controls.stick_center()]
-	for action: String in _controls.turn_move_actions():
-		points.append(_controls.turn_move_button_center(action))
-	for action: String in _controls.visible_button_actions():
-		points.append(_controls.button_center(action))
-	var claimed_in_list := 0
-	var index := 100
-	for point: Vector2 in points:
-		if not bounds.has_point(point) or not TouchStatusTap.claimed(_controls, point):
-			continue
-		claimed_in_list += 1
-		index += 1
-		_clear_flag()
-		var path := _path_of(point)
-		StatusSupport.send_touch(self, index, point, true)
-		assert_bool(list.is_open()).override_failure_message(str(point)).is_true()
-		assert_str(strip.pinned_key()).override_failure_message(str(point)).is_equal(open_entry)
-		if path == "row":
-			_close_build()
-		StatusSupport.send_touch(self, index, point, false)
-		_controls.reset_inputs()
-	(
-		assert_int(claimed_in_list)
-		. override_failure_message("the list no longer reaches a control; re-read the geometry")
-		. is_greater(0)
+	var column_top := (
+		panel.position.y + PoolPanel.lower_top(panel.pool_block_height()) * panel.scale.x
 	)
-	# An unclaimed point inside the list is the list's.
+	(
+		assert_bool(absf(bounds.position.y - column_top) > 1.0)
+		. override_failure_message("the list is in the column; this case tests the placed overlay")
+		. is_true()
+	)
+	assert_array(StatusSupport.discs_touching(_controls, bounds)).is_empty()
+	var claimed := 0
+	var x := bounds.position.x
+	while x <= bounds.end.x:
+		var y := bounds.position.y
+		while y <= bounds.end.y:
+			if TouchStatusTap.claimed(_controls, Vector2(x, y)):
+				claimed += 1
+			y += 8.0
+		x += 8.0
+	assert_int(claimed).override_failure_message("a control claims a point of the list").is_equal(0)
 	var free := Vector2(bounds.position.x + 6.0, bounds.end.y - 6.0)
-	if not TouchStatusTap.claimed(_controls, free) and not _skill_rect().has_point(free):
-		_clear_flag()
-		StatusSupport.send_touch(self, 150, free, true)
-		assert_bool(get_viewport().is_input_handled()).is_true()
-		StatusSupport.send_touch(self, 150, free, false)
+	_clear_flag()
+	StatusSupport.send_touch(self, 150, free, true)
+	assert_bool(get_viewport().is_input_handled()).is_true()
+	assert_int(_controls._stick_index).is_equal(-1)
+	assert_dict(_controls._turn_move_touches).is_empty()
+	assert_dict(_controls._button_touches).is_empty()
+	_clear_flag()
+	StatusSupport.send_touch(self, 150, free, false)
+	assert_bool(get_viewport().is_input_handled()).override_failure_message("release").is_true()
+	assert_int(_controls._stick_index).is_equal(-1)
 
 
-func test_the_open_list_yields_to_the_stick_the_d_pad_and_the_buttons_headless() -> void:
-	await _check_list_yield(false)
+func test_the_open_list_draws_over_no_stick_d_pad_or_button_headless() -> void:
+	await _check_list_clear(false)
 
 
-func test_the_open_list_yields_to_the_stick_the_d_pad_and_the_buttons_on_a_phone() -> void:
-	await _check_list_yield(true)
+func test_the_open_list_draws_over_no_stick_d_pad_or_button_on_a_phone() -> void:
+	await _check_list_clear(true)
 
 
 func test_a_downed_bodys_keep_circles_keep_their_input_under_the_open_list() -> void:
 	_arena.run_state.start_run(20261007)
-	await _rig(PHONE, false)
+	# A phone-wide, tall frame: the keep circles wrap to two rows as at 844x390, and the column
+	# has room above the pad, so the list stays in it (round 3 moves it off the column at
+	# 844x390, where it would sit far below the keep circles).
+	await _rig(Vector2(PHONE.x, StatusSupport.TALL.y), false)
 	# Three skills in two slots, so the downed body names which two to keep.
 	RunSlots.store(
 		_arena.run_state.body_slots,
@@ -591,6 +596,10 @@ func test_a_downed_bodys_keep_circles_keep_their_input_under_the_open_list() -> 
 	strip.activate(StatusStrip.TARGET_MORE)
 	await StatusSupport.settle(self)
 	var bounds := strip.list().list_rect()
+	var panel := _panel()
+	assert_float(bounds.position.y).is_equal_approx(
+		panel.position.y + PoolPanel.lower_top(panel.pool_block_height()) * panel.scale.x, 1.0
+	)
 	var reaches := false
 	for entry: Dictionary in keep:
 		var centre := _controls.downed_keep_button_center(entry)

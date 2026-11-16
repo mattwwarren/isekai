@@ -630,7 +630,12 @@ func _placed(viewport: Vector2, phone: bool, fight := false) -> void:
 	await _build(viewport, "six")
 	_controls = StatusSupport.touch_rig(_player, _panel(), viewport, phone)
 	if fight:
-		StatusSupport.enter_fight(self, _arena, _player)
+		# A touch player hides the docked bar (`PlayerLocalSurfaces` sets the flag), so the
+		# fight's six buttons, not the bar, bound the list.
+		var menu := StatusSupport.enter_fight(self, _arena, _player)
+		menu.touch_controls_active = true
+		menu._process(0.0)
+		assert_bool(menu.visible).is_false()
 	_quiet()
 	await StatusSupport.settle(self)
 	_quiet()

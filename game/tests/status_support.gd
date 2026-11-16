@@ -15,6 +15,9 @@ const SMALL := Vector2(640.0, 360.0)
 ## full form (R2′): 1152 wide at scale 1.0, and 2640 wide at scale 2.0.
 const TALL := Vector2(1152.0, 960.0)
 const TALL_WIDE := Vector2(2640.0, 1600.0)
+## How far a rect may reach into a control circle's edge and still count as clear of it: a
+## list that ends exactly at the pad's top touches it at one point and draws over nothing.
+const TANGENT_PX := 0.5
 
 
 ## Three frames: container layout and the panel's per-frame room are deferred, so a case
@@ -103,17 +106,18 @@ static func circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> b
 
 ## The names ("pad", or a button's action) of every touch control circle that meets `rect`,
 ## each tested as the circle it is drawn as. Reads `TouchControls` directly, not
-## `TouchCluster`, so the check does not depend on the code under test.
+## `TouchCluster`, so the check does not depend on the code under test. A rect that only
+## touches a circle's edge (within `TANGENT_PX`) does not meet it: nothing is drawn over.
 static func discs_touching(controls: TouchControls, rect: Rect2) -> Array[String]:
 	var hits: Array[String] = []
 	var pad_radius := (
 		TouchControls.TURN_MOVE_BUTTON_OFFSET_PX + TouchControls.TURN_MOVE_BUTTON_RADIUS_PX + 12.0
 	)
-	if not circle_misses_rect(controls.stick_center(), pad_radius, rect):
+	if not circle_misses_rect(controls.stick_center(), pad_radius - TANGENT_PX, rect):
 		hits.append("pad")
 	for action: String in controls.visible_button_actions():
 		var centre := controls.button_center(action)
-		if not circle_misses_rect(centre, TouchControls.BUTTON_RADIUS_PX, rect):
+		if not circle_misses_rect(centre, TouchControls.BUTTON_RADIUS_PX - TANGENT_PX, rect):
 			hits.append(action)
 	return hits
 
