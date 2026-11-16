@@ -414,3 +414,12 @@ func test_toggle_and_open_recompute_the_shift_from_the_live_touch_inset() -> voi
 	rig._safe_insets = Vector4(60.0, 0.0, 0.0, 0.0)
 	screen.open()
 	assert_float(_panel_of(screen).position.x).is_equal_approx(316.0, 0.5)
+
+
+func test_a_bare_screen_with_no_player_stays_centred() -> void:
+	var bare: BuildScreen = auto_free(BuildScreen.new())
+	add_child(bare)
+	bare._fit_to(Vector2(1152.0, 648.0))
+
+	assert_object(bare.player).is_null()
+	assert_float(_panel_of(bare).position.x).is_equal_approx(186.0, 0.001)
