@@ -455,3 +455,13 @@ count. The regeneration names are the words the Names table above already fixes.
 Aura and convert have no entry. Both act at the moment a skill fires or inside
 one resolution, so there is no standing state with turns left to show. An open
 chain and a running regeneration last across turns, so each has one.
+
+On a short screen, or in a fight with the battle bar docked, the strip has less
+room, so it shows the same names in a smaller form and never rescales the panel.
+Each state takes one line, as many as fit, and a last line reads `+N more`. When
+not even one state and that line fit, the strip is one summary line: the most
+urgent name and `+N more`, or `N states` (`1 state`) when that would run long.
+Tapping or clicking `+N more`, the summary line or a compact state opens a list of
+every state, one per line, most urgent first, with `N states` as its header. The
+words are unchanged: the list shows each name with its turns left, and the open
+state adds its effect line under itself.
