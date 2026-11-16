@@ -703,6 +703,15 @@ func test_a_forged_actor_id_is_logged_and_silent() -> void:
 	assert_array(_client_stages).is_empty()
 
 
+func test_the_forged_request_log_line_names_the_site() -> void:
+	(
+		assert_str(SenderGuard.refusal_line("_request_placement", 5, "player:x", 7))
+		. is_equal(
+			"authority: refused _request_placement: peer 5 named player:x, resolved body is owned by peer 7"
+		)
+	)
+
+
 func test_the_request_on_a_non_authority_arena_does_nothing() -> void:
 	_ready_body()
 	_arena.set_multiplayer_authority(2)
