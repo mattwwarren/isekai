@@ -5,7 +5,10 @@ extends Panel
 ## state the body is in, one per line, most urgent first, "name, turns left" each,
 ## the opened entry adding its "what it does and what caused it" line under itself.
 ## An overlay inside the pool panel's own column, drawn over the skill row and the
-## strip's rows while open, never past the docked battle bar or the viewport.
+## strip's rows while open, never past the docked battle bar or the viewport. With touch
+## controls shown and no room above them in the column, `PoolPanel.list_slot` moves it to
+## the free middle or a control-free run of the column (round 3), so it never draws over
+## the stick, the D-pad or an action button.
 ##
 ## A view over data the strip pushes, not a scene: `StatusStrip` hands it the
 ## ordered entries and `PoolPanel` hands it its extent. It is its own clip and its own
@@ -34,6 +37,8 @@ var _detail: Label = null
 var _thumb: ColorRect = null
 var _inner: Control = null
 var _entries: Array = []
+## Whether the panel last handed the list a placement it fits in (round 3).
+var _has_slot := true
 
 
 func _init() -> void:
@@ -41,7 +46,8 @@ func _init() -> void:
 	clip_contents = true
 	visible = false
 	var ground := StyleBoxFlat.new()
-	ground.bg_color = UITokens.GROUND_PANEL
+	# Opaque (R2′): nothing under the open list, a summary line included, shows through.
+	ground.bg_color = UITokens.GROUND_PANEL_SOLID
 	ground.set_border_width_all(1)
 	ground.border_color = UITokens.INK_MUTED
 	add_theme_stylebox_override("panel", ground)
@@ -102,22 +108,30 @@ func set_entries(ordered: Array, open_id: String) -> void:
 	_layout()
 
 
-## Places the list: its top at `top_px` in the panel's own units (the skill row's top), its
-## height the content, but at least `cover_px` (the panel's lower region, so no row peeks out
-## beneath a short list) and at most `room_px`.
-func set_extent(top_px: float, room_px: float, cover_px: float) -> void:
-	position = Vector2(0.0, top_px)
+## Places the list, in the panel's own units: its corner at (`left_px`, `top_px`), its height
+## the content, but at least `cover_px` (in the column, the panel's lower region, so no row
+## peeks out beneath a short list; 0 for an overlay placement) and at most `room_px`. A room
+## under one list line is no placement (round 3): an open list closes, and `open` refuses.
+func set_extent(top_px: float, room_px: float, cover_px: float, left_px := 0.0) -> void:
+	position = Vector2(left_px, top_px)
+	_has_slot = room_px >= UITokens.STATUS_COMPACT_UNIT_PX
 	var wanted := maxf(0.0, minf(room_px, maxf(_content_height, cover_px)))
 	if not is_equal_approx(size.y, wanted):
 		size = Vector2(UITokens.PANEL_POOLS.x, wanted)
 	_layout()
+	if visible and not _has_slot:
+		selected.emit(BLANK)
 
 
-func open() -> void:
+## Shows the list, or returns false and does nothing while it has no placement.
+func open() -> bool:
+	if not _has_slot:
+		return false
 	if not visible:
 		_scroll = 0.0
 	visible = true
 	_layout()
+	return true
 
 
 func close() -> void:

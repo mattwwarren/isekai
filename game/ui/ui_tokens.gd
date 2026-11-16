@@ -15,6 +15,9 @@ extends RefCounted
 const BACKDROP := Color(0.02, 0.02, 0.04, 0.8)
 ## A panel's ground (#1c1f2b), the colour `ModalFrame` always drew.
 const GROUND_PANEL := Color(0.11, 0.12, 0.17, 0.98)
+## `GROUND_PANEL` at alpha 1.0, for an overlay that must hide what lies under it: the status
+## strip's open list (RFC 0018 H2, R2′), so a summary line never shows through its text.
+const GROUND_PANEL_SOLID := Color(0.11, 0.12, 0.17, 1.0)
 ## Under a panel: text fields, pressed buttons, bar tracks.
 const GROUND_DEEP := Color("12141c")
 ## The game-over panel's ground (#241a21), the one panel ground of its own.
@@ -160,3 +163,6 @@ const STATUS_COMPACT_UNIT_PX := STATUS_COMPACT_ROW_HEIGHT + SPACE_1
 const STATUS_SUMMARY_MIN_ROOM_PX := STATUS_CAPTION_LINE_PX + SPACE_1
 ## The longest summary text before it reads "N states".
 const STATUS_SUMMARY_MAX_CHARS := 26
+## The fewest list lines the panel's column must offer before the status strip's open list
+## stays in it (RFC 0018 H2, round 3); below that it moves clear of the touch controls.
+const STATUS_LIST_MIN_LINES := 3

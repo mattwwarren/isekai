@@ -354,13 +354,14 @@ func _shown_ids() -> Array:
 
 
 func _open_list(entry_id: String, by_pointer: bool) -> void:
+	# No placement clear of the touch controls (round 3): the list stays shut, the strip as is.
+	if _list != null and not _list.open():
+		return
 	_pinned = ""
 	_hover = ""
 	_list_open = true
 	_list_entry = entry_id
 	_list_by_pointer = by_pointer
-	if _list != null:
-		_list.open()
 	_layout_forms()
 	if _list != null:
 		_list.reveal(_urgent_ids().find(entry_id))

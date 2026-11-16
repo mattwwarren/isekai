@@ -200,10 +200,83 @@ func _apply_room() -> void:
 		var menu := player.screens.battle_action_menu()
 		if menu != null and menu.visible:
 			bar = bar_top(_fit_size)
-	_strip.set_room(strip_room(_fit_size, block, inset, bar))
-	var top := lower_top(block)
-	_list.set_extent(
-		top, list_room(_fit_size, block, inset, bar), _panel.get_combined_minimum_size().y - top
+	var touch := _touch_controls()
+	var scale_now := _scale_for(_fit_size)
+	_strip.set_room(
+		strip_room(_fit_size, block, inset, minf(bar, _strip_bound(block, inset, scale_now, touch)))
+	)
+	var slot := list_slot(_fit_size, block, inset, bar, touch)
+	var kind: StringName = slot["kind"]
+	var rect: Rect2 = slot["rect"]
+	if kind == &"column":
+		var top := lower_top(block)
+		_list.set_extent(top, rect.size.y / scale_now, _panel.get_combined_minimum_size().y - top)
+	elif kind == &"none":
+		_list.set_extent(0.0, 0.0, 0.0)
+	else:
+		var origin := _origin(scale_now, inset)
+		_list.set_extent(
+			(rect.position.y - origin.y) / scale_now,
+			rect.size.y / scale_now,
+			0.0,
+			(rect.position.x - origin.x) / scale_now
+		)
+
+
+## Where the strip must end, in viewport pixels, so it stays above the touch controls on the
+## panel's side (R2′): its start plus the clear run below it. `INF` with no touch controls.
+func _strip_bound(block: float, inset: Vector4, scale_now: float, touch: TouchControls) -> float:
+	if touch == null:
+		return INF
+	var origin := _origin(scale_now, inset)
+	var right := origin.x + UITokens.PANEL_POOLS.x * scale_now
+	var start := origin.y + (lower_top(block) + SkillRow.design_height()) * scale_now
+	return start + TouchCluster.clear_below(touch, origin.x, right, start)
+
+
+## Where the open list goes (round 3), `{"kind", "rect"}` with `rect` in viewport pixels:
+## `&"column"` in the panel's own column when it holds `STATUS_LIST_MIN_LINES` lines above the
+## touch controls (always, with no touch controls); else `&"middle"`, centred in the free span
+## between the stick cluster and the action-button grid; else `&"gap"`, the tallest
+## control-free run of the column; else `&"none"`. No placement ever meets a control's circle.
+static func list_slot(
+	viewport_size: Vector2, pool_block: float, inset: Vector4, bar: float, controls: TouchControls
+) -> Dictionary:
+	var scale_now := _scale_for(viewport_size)
+	var origin := _origin(scale_now, inset)
+	var width := UITokens.PANEL_POOLS.x * scale_now
+	var bottom := minf(viewport_size.y - maxf(0.0, inset.w), bar)
+	var y_list := origin.y + lower_top(pool_block) * scale_now
+	var room := (
+		minf(
+			bottom, y_list + TouchCluster.clear_below(controls, origin.x, origin.x + width, y_list)
+		)
+		- y_list
+	)
+	var lines := UITokens.STATUS_LIST_MIN_LINES * UITokens.STATUS_COMPACT_UNIT_PX * scale_now
+	if controls == null or room >= lines:
+		return {"kind": &"column", "rect": Rect2(origin.x, y_list, width, room)}
+	var safe_top := maxf(0.0, inset.y)
+	var span := TouchCluster.middle_span(controls, UITokens.SPACE_3)
+	if span.y - span.x >= width:
+		var left := (span.x + span.y - width) / 2.0
+		return {"kind": &"middle", "rect": Rect2(left, safe_top, width, bottom - safe_top)}
+	var tallest := Vector2.ZERO
+	for gap: Vector2 in TouchCluster.free_gaps(
+		controls, origin.x, origin.x + width, safe_top, bottom, UITokens.SPACE_3
+	):
+		if gap.y - gap.x > tallest.y - tallest.x:
+			tallest = gap
+	if tallest.y - tallest.x >= UITokens.STATUS_COMPACT_UNIT_PX * scale_now:
+		return {"kind": &"gap", "rect": Rect2(origin.x, tallest.x, width, tallest.y - tallest.x)}
+	return {"kind": &"none", "rect": Rect2()}
+
+
+## The box's top-left in viewport pixels, as `_place` puts it.
+static func _origin(scale_now: float, inset: Vector4) -> Vector2:
+	return (
+		Vector2(UITokens.SPACE_4, UITokens.SPACE_4) * scale_now
+		+ Vector2(maxf(0.0, inset.x), maxf(0.0, inset.y))
 	)
 
 
@@ -219,10 +292,15 @@ func _place() -> void:
 
 
 func _touch_safe_inset() -> Vector4:
-	if player == null:
-		return Vector4.ZERO
-	var touch := player.get_node_or_null("TouchControlsLayer/TouchControls") as TouchControls
+	var touch := _touch_controls()
 	return Vector4.ZERO if touch == null else touch.safe_insets()
+
+
+## The local body's touch controls, or null when it has none (a desktop, a bare fixture).
+func _touch_controls() -> TouchControls:
+	if player == null:
+		return null
+	return player.get_node_or_null("TouchControlsLayer/TouchControls") as TouchControls
 
 
 ## The panel's rect in viewport coordinates, the way `TurnStrip.panel_bottom_px`
