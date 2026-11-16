@@ -89,8 +89,6 @@ static func free_gaps(
 			if end > cursor:
 				gaps.append(Vector2(cursor, end))
 		cursor = maxf(cursor, chord.y)
-		if cursor >= bottom_px:
-			return gaps
 	if bottom_px > cursor:
 		gaps.append(Vector2(cursor, bottom_px))
 	return gaps
