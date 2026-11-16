@@ -6,7 +6,7 @@ extends RefCounted
 ## `actor_id -> {dex, str, wis, cha, con, lck}` in whole points. The oracle owns
 ## the layer; the authority stores what a refresh's `placed` says and the run
 ## snapshot replicates it, so a joining peer reads it from the same sync as every
-## other per-body run dictionary (D-JOIN). Static, like `RunSlots`: every entry
+## other per-body run dictionary. Static, like `RunSlots`: every entry
 ## point takes the dictionary it reads or writes.
 ##
 ## Absent means not reported yet, which is not the same as a layer of zeros:

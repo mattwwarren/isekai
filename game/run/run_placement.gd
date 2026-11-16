@@ -13,7 +13,7 @@ extends Node
 ## A flat sibling of `RunState`, `RunAccount` and `RunArmed` under `arena.tscn`,
 ## reached as `arena.run_placement`, shaped like `RunArmed`: this node holds the
 ## request, its reply and one in-flight record per body. The layer itself lives on
-## `RunState.placed_layers`, which owns the run snapshot (D-JOIN).
+## `RunState.placed_layers`, which owns the run snapshot.
 ##
 ## Which refresh answers. The oracle sends its `ack` and then the growth refresh as
 ## two frames on one socket, so a refresh handled while `acked_through()` covers the

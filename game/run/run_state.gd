@@ -126,7 +126,7 @@ var armed_hands: Dictionary = {}
 var attribute_points: Dictionary = {}
 ## The placed attribute layer each body last reported (RFC 0017 B2, #1067):
 ## `actor_id -> {dex, str, wis, cha, con, lck}`, written only on the authority from
-## a refresh's `placed` and replicated here (D-JOIN). Clears with a body's points
+## a refresh's `placed` and replicated here. Clears with a body's points
 ## and on `start_run()`. The rules are `PlacedLayer`'s.
 var placed_layers: Dictionary = {}
 var active := false
