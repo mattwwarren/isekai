@@ -1,0 +1,365 @@
+extends GdUnitTestSuite
+
+# RFC 0018 H2 (#1085, operator resolution R2′, round 3): `TouchCluster`, the pure reader of
+# the touch controls' circles that bounds the status strip and places the open list. Every
+# control is the circle it is drawn as, never its bounding box, so a disc that clips the
+# panel's column by a few pixels bounds only the rows it truly covers. The strip-side cases
+# live here, not in test_status_strip.gd, which sits near the 1000-line lint ceiling.
+# No test hits a model (D-LLM).
+
+const DESKTOP := StatusSupport.DESKTOP
+const WIDE := StatusSupport.WIDE
+const PHONE := StatusSupport.PHONE
+
+var _arena: Arena
+var _player: PlayerActor
+var _controls: TouchControls = null
+
+
+func before_test() -> void:
+	EventSink.clear()
+	SkillLedger.clear()
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_arena._floor_loaded = true
+	TestSupport.set_tick(_arena, 0)
+	_player = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(_player, true)
+	_player.global_position = Vector2.ZERO
+	_controls = null
+	_panel().set_process(false)
+	_panel()._fit_to(DESKTOP)
+
+
+func after_test() -> void:
+	if _controls != null and is_instance_valid(_controls):
+		_controls.reset_inputs()
+	EventSink.clear()
+	SkillLedger.clear()
+	TestSupport.assert_input_flag_clear(self)
+
+
+func _panel() -> PoolPanel:
+	return _player.get_node_or_null(PlayerLocalSurfaces.POOL_PANEL_PATH) as PoolPanel
+
+
+func _strip() -> StatusStrip:
+	return _panel().status_strip()
+
+
+## Refreshes the strip at `now_ms`, then lets the panel hand it the room.
+func _sync(now_ms := 1000) -> void:
+	_strip().refresh(_player, now_ms)
+	_panel()._apply_room()
+
+
+## A refresh past the callout's time, so the rows (not the callout) are what is measured.
+func _quiet() -> void:
+	_sync(1000)
+	_sync(1000 + UITokens.CALLOUT_MS + 1)
+
+
+## Fits the panel to `viewport` with H3's three-skill row granted, and settles.
+func _fit(viewport: Vector2) -> void:
+	_grant_three()
+	_panel()._fit_to(viewport)
+	_sync()
+	await StatusSupport.settle(self)
+	_sync()
+
+
+func _grant_three() -> void:
+	if SkillLedger.skills_for(_player.actor_id).size() >= 3:
+		return
+	LedgerSupport.grant_many(self, _player.actor_id, 3)
+	var fireable := ArmedHand.fireable(_player, SkillLedger.skills_for(_player.actor_id))
+	assert_int(fireable.size()).is_equal(3)
+
+
+## The rig at `viewport` with three skills and six states, settled and quiet.
+func _rig(viewport: Vector2, phone := false) -> void:
+	_grant_three()
+	StatusSupport.six_states(_player)
+	_controls = StatusSupport.touch_rig(_player, _panel(), viewport, phone)
+	_sync()
+	await StatusSupport.settle(self)
+	_quiet()
+
+
+## A bare `TouchControls` of `viewport` for the unit cases, no states.
+func _controls_at(viewport: Vector2, phone := false) -> TouchControls:
+	_controls = StatusSupport.touch_rig(_player, _panel(), viewport, phone)
+	return _controls
+
+
+func _pad_top() -> float:
+	return _controls.stick_center().y - TouchCluster.PAD_DRAWN_RADIUS_PX
+
+
+## The strip's room as `_apply_room` hands it, in panel units.
+func _room() -> float:
+	return _strip()._room
+
+
+func _assert_rows_above_pad(label: String) -> void:
+	var strip := _strip()
+	var rects: Array[Rect2] = []
+	for index: int in strip.entry_keys().size():
+		rects.append(strip.entry_rect(index))
+	if strip.more_text() != "" or strip.form() == StatusStrip.FORM_SUMMARY:
+		rects.append(strip.more_rect())
+	assert_int(rects.size()).is_greater(0)
+	for rect: Rect2 in rects:
+		(
+			assert_float(rect.end.y)
+			. override_failure_message("%s: a strip row ends at %s, below the pad" % [label, rect])
+			. is_less_equal(_pad_top() + 0.5)
+		)
+		assert_array(StatusSupport.discs_touching(_controls, rect)).is_empty()
+
+
+# --- The helper ---------------------------------------------------------------
+
+
+func test_no_controls_and_detached_controls_bound_nothing() -> void:
+	assert_float(TouchCluster.clear_below(null, 0.0, 240.0, 100.0)).is_equal(INF)
+	var controls := _controls_at(PHONE)
+	controls.get_parent().remove_child(controls)
+	auto_free(controls)
+	assert_float(TouchCluster.clear_below(controls, 0.0, 240.0, 100.0)).is_equal(INF)
+	assert_array(TouchCluster.discs(controls)).is_empty()
+	_controls = null
+
+
+func test_the_pad_is_a_circle_in_the_headless_geometry() -> void:
+	var controls := _controls_at(PHONE)
+	var centre := controls.stick_center()
+	assert_vector(centre).is_equal(Vector2(200.0, 190.0))
+	var top := centre.y - TouchCluster.PAD_DRAWN_RADIUS_PX
+	assert_float(TouchCluster.clear_below(controls, 16.0, 200.0, 22.0)).is_equal_approx(
+		top - 22.0, 0.5
+	)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 200.0, top)).is_equal(0.0)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 200.0, 190.0)).is_equal(0.0)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 200.0, 338.0)).is_equal(INF)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 200.0, 390.0)).is_equal(INF)
+
+
+func test_an_action_button_bounds_a_column_by_its_chord_not_its_box() -> void:
+	var controls := _controls_at(PHONE)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 264.0)).is_equal(0.0)
+	# The row-0 button (292, 290) reaches only y 320 at x 240, though its box reaches y 350.
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 340.0)).is_equal(INF)
+	# Off the pad's centre: the pad's chord is y 142..238, the buttons' 110..182 and 254..326.
+	assert_float(TouchCluster.clear_below(controls, 340.0, 350.0, 100.0)).is_equal_approx(10.0, 0.5)
+	assert_float(TouchCluster.clear_below(controls, 340.0, 350.0, 240.0)).is_equal_approx(14.0, 0.5)
+
+
+func test_a_column_right_of_the_pad_drops_it_and_keeps_the_buttons() -> void:
+	var controls := _controls_at(PHONE)
+	assert_float(controls.stick_center().x + TouchCluster.PAD_DRAWN_RADIUS_PX).is_less(400.0)
+	assert_float(TouchCluster.clear_below(controls, 400.0, 480.0, 22.0)).is_equal(0.0)
+	assert_float(TouchCluster.clear_below(controls, 400.0, 480.0, 62.0)).is_equal_approx(24.0, 0.5)
+	assert_float(TouchCluster.clear_below(controls, 400.0, 480.0, 206.0)).is_equal_approx(24.0, 0.5)
+
+
+func test_a_phone_puts_the_strips_start_below_the_pad_and_clear_of_the_corner_button() -> void:
+	var controls := _controls_at(PHONE, true)
+	assert_vector(controls.stick_center()).is_equal(Vector2(200.0, 106.0))
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 264.0)).is_equal(INF)
+	# A box around the corner button (292, 206) would end at y 266; its chord at x 240 ends at 236.
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 256.0)).is_equal(INF)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 200.0)).is_equal(0.0)
+	assert_float(TouchCluster.clear_below(controls, 16.0, 240.0, 112.0)).is_equal(0.0)
+
+
+func test_the_free_gaps_and_the_middle_span_come_from_the_real_circles() -> void:
+	var margin := UITokens.SPACE_3
+	var rig_a := _controls_at(PHONE)
+	var gaps_a := TouchCluster.free_gaps(rig_a, 16.0, 240.0, 0.0, 390.0, margin)
+	assert_int(gaps_a.size()).is_greater(0)
+	assert_vector(gaps_a[gaps_a.size() - 1]).is_equal_approx(
+		Vector2(350.0, 390.0), Vector2(0.5, 0.5)
+	)
+	for gap: Vector2 in gaps_a:
+		assert_float(gap.y - gap.x).is_less_equal(40.5)
+	var span_a := TouchCluster.middle_span(rig_a, margin)
+	assert_vector(span_a).is_equal_approx(Vector2(360.0, 220.0), Vector2(0.5, 0.5))
+	assert_float(span_a.y - span_a.x).is_less(UITokens.PANEL_POOLS.x)
+	rig_a.get_parent().queue_free()
+	await StatusSupport.settle(self)
+
+	var rig_b := _controls_at(PHONE, true)
+	var gaps_b := TouchCluster.free_gaps(rig_b, 16.0, 240.0, 0.0, 390.0, margin)
+	assert_int(gaps_b.size()).is_equal(1)
+	assert_vector(gaps_b[0]).is_equal_approx(Vector2(266.0, 390.0), Vector2(0.5, 0.5))
+	var span_b := TouchCluster.middle_span(rig_b, margin)
+	assert_vector(span_b).is_equal_approx(Vector2(360.0, 220.0), Vector2(0.5, 0.5))
+	assert_float(span_b.y - span_b.x).is_less(UITokens.PANEL_POOLS.x)
+
+
+func test_the_middle_span_is_wide_at_2640x1080_and_empty_with_no_controls() -> void:
+	var controls := _controls_at(WIDE)
+	var span := TouchCluster.middle_span(controls, UITokens.SPACE_3)
+	assert_vector(span).is_equal_approx(Vector2(360.0, 2016.0), Vector2(0.5, 0.5))
+	assert_vector(TouchCluster.middle_span(null, UITokens.SPACE_3)).is_equal(Vector2(-INF, INF))
+	var whole := TouchCluster.free_gaps(null, 16.0, 240.0, 0.0, 390.0, UITokens.SPACE_3)
+	assert_array(whole).is_equal([Vector2(0.0, 390.0)])
+
+
+func test_at_2640x1080_only_the_pad_reaches_the_panels_column() -> void:
+	var controls := _controls_at(WIDE)
+	var pad_top := controls.stick_center().y - TouchCluster.PAD_DRAWN_RADIUS_PX
+	assert_float(TouchCluster.clear_below(controls, 32.0, 480.0, 528.0)).is_equal_approx(
+		pad_top - 528.0, 0.5
+	)
+	assert_float(TouchCluster.clear_below(controls, 32.0, 480.0, 528.0)).is_equal_approx(204.0, 0.5)
+	assert_float(TouchCluster.clear_below(controls, 32.0, 480.0, 224.0)).is_equal_approx(508.0, 0.5)
+	controls.get_parent().queue_free()
+	await StatusSupport.settle(self)
+	var phone := _controls_at(WIDE, true)
+	assert_float(TouchCluster.clear_below(phone, 32.0, 480.0, 528.0)).is_equal_approx(120.0, 0.5)
+	assert_float(TouchCluster.clear_below(phone, 32.0, 480.0, 224.0)).is_equal_approx(424.0, 0.5)
+
+
+func test_the_mirrored_pad_radius_matches_the_drawn_one() -> void:
+	assert_float(TouchCluster.PAD_DRAWN_RADIUS_PX).is_equal(
+		TouchControls.TURN_MOVE_BUTTON_OFFSET_PX + TouchControls.TURN_MOVE_BUTTON_RADIUS_PX + 12.0
+	)
+	var source := FileAccess.get_file_as_string("res://ui/touch_controls.gd")
+	var start := source.find("func _draw_turn_move_pad")
+	assert_int(start).is_greater_equal(0)
+	var end := source.find("\nfunc ", start + 1)
+	var body := source.substr(start, end - start if end > start else -1)
+	(
+		assert_bool(body.contains("TURN_MOVE_BUTTON_OFFSET_PX + TURN_MOVE_BUTTON_RADIUS_PX + 12.0"))
+		. override_failure_message(
+			(
+				"the pad's drawn radius moved; update TouchCluster.PAD_DRAWN_RADIUS_PX"
+				+ " and the strip's cluster cases"
+			)
+		)
+		. is_true()
+	)
+
+
+func test_the_helper_reads_and_writes_nothing() -> void:
+	var controls := _controls_at(PHONE)
+	var size_before := controls.size
+	var stick_before := controls.stick_center()
+	var buttons_before: Array[Vector2] = []
+	for action: String in controls.visible_button_actions():
+		buttons_before.append(controls.button_center(action))
+	TouchCluster.clear_below(controls, 16.0, 240.0, 100.0)
+	TouchCluster.free_gaps(controls, 16.0, 240.0, 0.0, 390.0, UITokens.SPACE_3)
+	TouchCluster.middle_span(controls, UITokens.SPACE_3)
+	TouchCluster.discs(controls)
+	assert_vector(controls.size).is_equal(size_before)
+	assert_vector(controls.stick_center()).is_equal(stick_before)
+	var after: Array[Vector2] = []
+	for action: String in controls.visible_button_actions():
+		after.append(controls.button_center(action))
+	assert_array(after).is_equal(buttons_before)
+
+
+# --- The strip under the cluster -----------------------------------------------
+
+
+func test_at_2640x1080_with_touch_the_strip_compacts_above_the_pad() -> void:
+	await _rig(WIDE)
+	var strip := _strip()
+	assert_float(_pad_top()).is_equal_approx(732.0, 0.5)
+	assert_float(_room()).is_equal_approx(94.0, 1.0)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
+	assert_int(strip.entry_keys().size()).is_equal(2)
+	assert_str(strip.more_text()).is_equal("+4 more")
+	_assert_rows_above_pad("2640x1080 no guard")
+
+
+func test_at_2640x1080_on_a_phone_the_strip_is_its_summary_line_above_the_pad() -> void:
+	await _rig(WIDE, true)
+	var strip := _strip()
+	assert_float(_pad_top()).is_equal_approx(648.0, 0.5)
+	assert_float(_room()).is_equal_approx(52.0, 1.0)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_SUMMARY)
+	_assert_rows_above_pad("2640x1080 phone")
+
+
+func test_at_844x390_headless_the_pad_covers_the_strips_start_so_it_is_the_summary_line() -> void:
+	await _rig(PHONE)
+	var strip := _strip()
+	assert_float(_room()).is_less_equal(0.0)
+	(
+		assert_int(strip.form())
+		. override_failure_message("pools or skill row reach the cluster; follow-up for H1/H3")
+		. is_equal(StatusStrip.FORM_SUMMARY)
+	)
+	var row := strip.more_rect()
+	var p := Vector2(
+		clampf(_controls.stick_center().x, row.position.x, row.end.x), row.get_center().y
+	)
+	(
+		assert_bool(TouchStatusTap.claimed(_controls, p))
+		. override_failure_message(
+			"the summary line no longer overlaps the stick column at 844x390; re-read the geometry"
+		)
+		. is_true()
+	)
+
+
+func test_at_844x390_on_a_phone_the_strip_is_unchanged_by_the_circle_model() -> void:
+	await _rig(PHONE, true)
+	var strip := _strip()
+	assert_float(_room()).is_equal_approx(118.0, 1.0)
+	assert_int(strip.form()).is_equal(StatusStrip.FORM_COMPACT)
+	assert_int(strip.entry_keys().size()).is_equal(3)
+	assert_str(strip.more_text()).is_equal("+3 more")
+	for index: int in strip.entry_keys().size():
+		assert_array(StatusSupport.discs_touching(_controls, strip.entry_rect(index))).is_empty()
+	assert_array(StatusSupport.discs_touching(_controls, strip.more_rect())).is_empty()
+
+
+func test_the_bound_is_measured_from_the_strips_own_start() -> void:
+	await _rig(WIDE)
+	var room_before := _room()
+	var block_before := _panel().pool_block_height()
+	_player.mana_component.current = -5.0
+	_panel().refresh()
+	await StatusSupport.settle(self)
+	_quiet()
+	await StatusSupport.settle(self)
+	_quiet()
+	assert_bool(_panel().red_line_visible(&"mana")).is_true()
+	var grown := _panel().pool_block_height() - block_before
+	assert_float(grown).is_greater(12.0)
+	assert_float(_room()).is_equal_approx(room_before - grown, 1.0)
+	_assert_rows_above_pad("2640x1080 with a red line")
+
+
+func test_no_touch_controls_add_no_bound() -> void:
+	await _fit(DESKTOP)
+	assert_float(_room()).is_equal_approx(376.0, 1.0)
+	await _fit(WIDE)
+	assert_float(_room()).is_equal_approx(268.0, 1.0)
+	await _rig(WIDE)
+	assert_float(_room()).is_less(268.0)
+	_controls.get_parent().queue_free()
+	_controls = null
+	await StatusSupport.settle(self)
+	assert_object(_player.get_node_or_null("TouchControlsLayer/TouchControls")).is_null()
+	_panel()._apply_room()
+	assert_float(_room()).is_equal_approx(268.0, 1.0)
+
+
+func test_the_bound_follows_the_controls_into_a_fight_and_out() -> void:
+	await _rig(WIDE)
+	StatusSupport.enter_fight(self, _arena, _player)
+	_quiet()
+	await StatusSupport.settle(self)
+	_quiet()
+	_assert_rows_above_pad("2640x1080 in a fight")
+	_controls.get_parent().queue_free()
+	_controls = null
+	await StatusSupport.settle(self)
+	_quiet()
+	assert_float(_room()).is_equal_approx(107.0, 1.0)

@@ -291,7 +291,7 @@ func test_the_panel_is_clear_of_the_touch_surface_and_the_battle_bar() -> void:
 			+ 12.0
 		)
 		(
-			assert_bool(_circle_misses_rect(stick, stick_r, rect))
+			assert_bool(StatusSupport.circle_misses_rect(stick, stick_r, rect))
 			. override_failure_message("stick overlaps panel at %s" % viewport)
 			. is_true()
 		)
@@ -299,7 +299,7 @@ func test_the_panel_is_clear_of_the_touch_surface_and_the_battle_bar() -> void:
 		for action: String in touch.visible_button_actions():
 			(
 				assert_bool(
-					_circle_misses_rect(
+					StatusSupport.circle_misses_rect(
 						touch.button_center(action), TouchControls.BUTTON_RADIUS_PX, rect
 					)
 				)
@@ -436,14 +436,3 @@ func test_a_body_short_refusal_lights_only_the_body_row() -> void:
 		TestSupport.assert_color(
 			self, panel.bar_track_color(id), PoolReadout.track(id), "%s is back to its track" % id
 		)
-
-
-# --- Helpers ------------------------------------------------------------------
-
-
-## True when the circle at `centre` with `radius` does not touch `rect`.
-func _circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> bool:
-	var nearest := Vector2(
-		clampf(centre.x, rect.position.x, rect.end.x), clampf(centre.y, rect.position.y, rect.end.y)
-	)
-	return nearest.distance_to(centre) > radius

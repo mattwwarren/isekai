@@ -600,3 +600,200 @@ func test_a_press_outside_the_list_and_every_target_is_not_taken() -> void:
 	tap._input(_touch(4, Vector2(700.0, 40.0), true))
 	assert_bool(get_viewport().is_input_handled()).is_false()
 	tap._input(_touch(4, Vector2(700.0, 40.0), false))
+
+
+# --- The list's ground and its placement under the touch cluster (R2′, round 3) --------
+
+
+func test_the_lists_ground_is_solid_over_the_summary_line() -> void:
+	await _build(DESKTOP, "many")
+	var menu := StatusSupport.enter_fight(self, _arena, _player)
+	menu._fit_to(DESKTOP)
+	_panel()._fit_to(DESKTOP)
+	_quiet()
+	await StatusSupport.settle(self)
+	_quiet()
+	assert_int(_strip().form()).is_equal(StatusStrip.FORM_SUMMARY)
+	var summary := _strip().more_rect()
+	_strip().activate(StatusStrip.TARGET_MORE)
+	await StatusSupport.settle(self)
+	assert_bool(_list().list_rect().grow(1.0).encloses(summary)).is_true()
+	var ground := _list().get_theme_stylebox("panel") as StyleBoxFlat
+	assert_object(ground).is_not_null()
+	TestSupport.assert_color(self, ground.bg_color, UITokens.GROUND_PANEL_SOLID, "list ground")
+	assert_float(ground.bg_color.a).is_equal(1.0)
+	_strip().activate(StatusStrip.TARGET_MORE)
+
+
+## The touch rig at `viewport` with six states and the list opened by "+N more".
+func _placed(viewport: Vector2, phone: bool, fight := false) -> void:
+	await _build(viewport, "six")
+	_controls = StatusSupport.touch_rig(_player, _panel(), viewport, phone)
+	if fight:
+		StatusSupport.enter_fight(self, _arena, _player)
+	_quiet()
+	await StatusSupport.settle(self)
+	_quiet()
+	_strip().activate(StatusStrip.TARGET_MORE)
+	await StatusSupport.settle(self)
+	assert_bool(_list().is_open()).is_true()
+
+
+## The list's rect meets no control circle, lies in the viewport, and every entry's line is
+## reachable by scrolling and reads that entry.
+func _assert_clear_and_reachable(viewport: Vector2, label: String) -> void:
+	var list := _list()
+	var rect := list.list_rect()
+	(
+		assert_array(StatusSupport.discs_touching(_controls, rect))
+		. override_failure_message("%s: the open list meets a control at %s" % [label, rect])
+		. is_empty()
+	)
+	assert_bool(Rect2(Vector2.ZERO, viewport).grow(0.5).encloses(rect)).is_true()
+	var ordered := _ordered()
+	assert_int(list.line_ids().size()).is_equal(ordered.size())
+	for index: int in ordered.size():
+		list.reveal(index)
+		(
+			assert_bool(rect.grow(1.0).encloses(list.line_rect(index)))
+			. override_failure_message("%s: line %d is not reachable" % [label, index])
+			. is_true()
+		)
+		assert_str(list._lines[index].text).is_equal(StatusReadout.row_text(ordered[index]))
+
+
+func _column_top() -> float:
+	var panel := _panel()
+	return panel.position.y + PoolPanel.lower_top(panel.pool_block_height()) * panel.scale.x
+
+
+func _pad_top() -> float:
+	return _controls.stick_center().y - TouchCluster.PAD_DRAWN_RADIUS_PX
+
+
+func test_at_844x390_headless_the_list_takes_the_disc_free_gap_and_scrolls() -> void:
+	for fight: bool in [false, true]:
+		await _placed(PHONE, false, fight)
+		var rect := _list().list_rect()
+		var label := "rig A fight=%s" % fight
+		assert_float(rect.position.x).override_failure_message(label).is_equal_approx(16.0, 1.0)
+		assert_float(rect.end.x).is_equal_approx(240.0, 1.0)
+		assert_float(rect.position.y).override_failure_message(label).is_equal_approx(350.0, 1.0)
+		assert_float(rect.end.y).is_equal_approx(390.0, 1.0)
+		assert_float(_list().scroll_max()).is_greater(0.0)
+		_assert_clear_and_reachable(PHONE, label)
+		_strip().activate(StatusStrip.TARGET_MORE)
+		_controls.get_parent().queue_free()
+		_controls = null
+		await StatusSupport.settle(self)
+
+
+func test_at_844x390_on_a_phone_the_list_is_a_window_at_the_bottom() -> void:
+	await _placed(PHONE, true)
+	var list := _list()
+	var rect := list.list_rect()
+	assert_float(rect.position.x).is_equal_approx(16.0, 1.0)
+	assert_float(rect.position.y).is_equal_approx(266.0, 1.0)
+	assert_float(rect.end.y).is_equal_approx(390.0, 1.0)
+	var ids := list.line_ids()
+	assert_array(list.visible_line_ids()).is_equal(ids.slice(0, 3))
+	assert_float(list.scroll_max()).is_greater(0.0)
+	_assert_clear_and_reachable(PHONE, "rig B")
+
+
+func test_at_640x360_the_list_meets_no_disc_in_either_rig() -> void:
+	for phone: bool in [false, true]:
+		await _placed(SMALL, phone)
+		var rect := _list().list_rect()
+		var label := "640x360 phone=%s" % phone
+		var top := 248.0 if phone else 332.0
+		assert_float(rect.position.y).override_failure_message(label).is_equal_approx(top, 1.0)
+		assert_float(rect.end.y).is_equal_approx(360.0, 1.0)
+		_assert_clear_and_reachable(SMALL, label)
+		_strip().activate(StatusStrip.TARGET_MORE)
+		_controls.get_parent().queue_free()
+		_controls = null
+		await StatusSupport.settle(self)
+
+
+func test_at_2640x1080_with_touch_the_list_stays_in_the_column_above_the_cluster() -> void:
+	for phone: bool in [false, true]:
+		await _placed(WIDE, phone)
+		var rect := _list().list_rect()
+		var label := "2640x1080 phone=%s" % phone
+		assert_float(rect.position.x).override_failure_message(label).is_equal_approx(32.0, 1.0)
+		assert_float(rect.position.y).override_failure_message(label).is_equal_approx(
+			_column_top(), 1.0
+		)
+		assert_float(_pad_top()).is_equal_approx(648.0 if phone else 732.0, 0.5)
+		assert_float(rect.end.y).override_failure_message(label).is_less_equal(_pad_top() + 0.5)
+		assert_float(_list().scroll_max()).is_equal(0.0)
+		_assert_clear_and_reachable(WIDE, label)
+		_strip().activate(StatusStrip.TARGET_MORE)
+		_controls.get_parent().queue_free()
+		_controls = null
+		await StatusSupport.settle(self)
+
+
+func test_at_1152x648_with_touch_the_list_stays_in_the_column_and_scrolls() -> void:
+	await _placed(DESKTOP, false)
+	var rect := _list().list_rect()
+	assert_float(rect.position.y).is_equal_approx(_column_top(), 1.0)
+	assert_float(rect.end.y).is_less_equal(300.5)
+	assert_float(_list().scroll_max()).is_greater(0.0)
+	_assert_clear_and_reachable(DESKTOP, "1152x648 touch")
+
+
+func test_the_list_sits_in_the_free_middle_where_one_exists() -> void:
+	var viewport := Vector2(1600.0, 400.0)
+	await _placed(viewport, false)
+	var panel := _panel()
+	var slot := PoolPanel.list_slot(
+		viewport, panel.pool_block_height(), Vector4.ZERO, INF, _controls
+	)
+	assert_str(String(slot["kind"])).is_equal("middle")
+	var span := TouchCluster.middle_span(_controls, UITokens.SPACE_3)
+	var rect := _list().list_rect()
+	assert_float(span.y - span.x).is_greater_equal(UITokens.PANEL_POOLS.x * panel.scale.x)
+	assert_float(rect.position.x).is_greater_equal(span.x - 0.5)
+	assert_float(rect.end.x).is_less_equal(span.y + 0.5)
+	assert_float(rect.get_center().x).is_equal_approx((span.x + span.y) / 2.0, 1.0)
+	assert_float(rect.position.y).is_equal_approx(0.0, 0.5)
+	_assert_clear_and_reachable(viewport, "free middle")
+
+
+func test_the_placement_ladder() -> void:
+	await _build(PHONE, "six")
+	var block := _panel().pool_block_height()
+	var bare := PoolPanel.list_slot(PHONE, block, Vector4.ZERO, INF, null)
+	assert_str(String(bare["kind"])).is_equal("column")
+	assert_float((bare["rect"] as Rect2).size.y).is_equal_approx(
+		PoolPanel.list_room(PHONE, block), 0.5
+	)
+	var in_fight := PoolPanel.list_slot(DESKTOP, block, Vector4.ZERO, 326.0, null)
+	assert_str(String(in_fight["kind"])).is_equal("column")
+	_controls = StatusSupport.touch_rig(_player, _panel(), PHONE, false)
+	var gap := PoolPanel.list_slot(PHONE, block, Vector4.ZERO, INF, _controls)
+	assert_str(String(gap["kind"])).is_equal("gap")
+	# A bar at y 360 leaves the gap at the bottom 10 px, under one list line: no placement.
+	var none := PoolPanel.list_slot(PHONE, block, Vector4.ZERO, 360.0, _controls)
+	assert_str(String(none["kind"])).is_equal("none")
+	_controls.size = Vector2(PHONE.x, PHONE.y + 30.0)
+	_quiet()
+	_strip().activate(StatusStrip.TARGET_MORE)
+	assert_bool(_list().is_open()).override_failure_message("no slot, so no list").is_false()
+	_controls.size = PHONE
+	_quiet()
+	_strip().activate(StatusStrip.TARGET_MORE)
+	assert_bool(_list().is_open()).is_true()
+	assert_str(String(_slot_kind())).is_equal("gap")
+	_strip().activate(StatusStrip.TARGET_MORE)
+
+
+## The kind of slot the panel computes for its own fitted viewport and controls.
+func _slot_kind() -> StringName:
+	var panel := _panel()
+	return (
+		PoolPanel
+		. list_slot(panel._fit_size, panel.pool_block_height(), Vector4.ZERO, INF, _controls)["kind"]
+	)

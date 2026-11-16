@@ -377,6 +377,22 @@ func test_status_strip_tokens_fit_a_phone_hud() -> void:
 	assert_bool((UITokens as Script).get_script_constant_map().has("STATUS_LIST_LINES")).is_false()
 
 
+## RFC 0018 H2 (#1085, R2′, round 3): the open list's opaque ground and the fewest lines the
+## panel's column must offer before the list stays in it.
+func test_the_status_lists_ground_is_opaque_and_its_column_minimum_is_small() -> void:
+	var solid := UITokens.GROUND_PANEL_SOLID
+	var panel := UITokens.GROUND_PANEL
+	assert_float(solid.r).is_equal(panel.r)
+	assert_float(solid.g).is_equal(panel.g)
+	assert_float(solid.b).is_equal(panel.b)
+	assert_float(solid.a).is_equal(1.0)
+	assert_float(panel.a).is_equal_approx(0.98, 0.0001)
+	assert_int(UITokens.STATUS_LIST_MIN_LINES).is_greater_equal(1)
+	assert_float(UITokens.STATUS_LIST_MIN_LINES * UITokens.STATUS_COMPACT_UNIT_PX).is_less(
+		SkillRow.design_height()
+	)
+
+
 ## WCAG 2.x contrast ratio of two opaque colours.
 func contrast(a: Color, b: Color) -> float:
 	var la := _luminance(a)

@@ -11,6 +11,10 @@ const DESKTOP := Vector2(1152.0, 648.0)
 const WIDE := Vector2(2640.0, 1080.0)
 const PHONE := Vector2(844.0, 390.0)
 const SMALL := Vector2(640.0, 360.0)
+## Tall enough that a touch rig's pad (its top 300 px above the bottom) leaves the strip its
+## full form (R2′): 1152 wide at scale 1.0, and 2640 wide at scale 2.0.
+const TALL := Vector2(1152.0, 960.0)
+const TALL_WIDE := Vector2(2640.0, 1600.0)
 
 
 ## Three frames: container layout and the panel's per-frame room are deferred, so a case
@@ -87,6 +91,31 @@ static func touch_rig(
 	TouchStatusTap.attach(player, panel.status_strip())
 	panel._fit_to(viewport)
 	return controls
+
+
+## True when the circle at `centre` with `radius` does not touch `rect`.
+static func circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> bool:
+	var nearest := Vector2(
+		clampf(centre.x, rect.position.x, rect.end.x), clampf(centre.y, rect.position.y, rect.end.y)
+	)
+	return nearest.distance_to(centre) > radius
+
+
+## The names ("pad", or a button's action) of every touch control circle that meets `rect`,
+## each tested as the circle it is drawn as. Reads `TouchControls` directly, not
+## `TouchCluster`, so the check does not depend on the code under test.
+static func discs_touching(controls: TouchControls, rect: Rect2) -> Array[String]:
+	var hits: Array[String] = []
+	var pad_radius := (
+		TouchControls.TURN_MOVE_BUTTON_OFFSET_PX + TouchControls.TURN_MOVE_BUTTON_RADIUS_PX + 12.0
+	)
+	if not circle_misses_rect(controls.stick_center(), pad_radius, rect):
+		hits.append("pad")
+	for action: String in controls.visible_button_actions():
+		var centre := controls.button_center(action)
+		if not circle_misses_rect(centre, TouchControls.BUTTON_RADIUS_PX, rect):
+			hits.append(action)
+	return hits
 
 
 ## Pushes a touch press or release through `suite`'s viewport, the path real input takes.
