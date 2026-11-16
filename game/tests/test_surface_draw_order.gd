@@ -53,26 +53,26 @@ func _assert_below(lower: String, upper: String) -> void:
 
 
 func test_the_build_screen_draws_over_the_battle_bar_and_the_pool_panel_under_both() -> void:
-	_assert_below("BattleActionLayer", "BuildLayer")
-	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, "BattleActionLayer")
-	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, "BuildLayer")
+	_assert_below(PlayerLocalSurfaces.BATTLE_ACTION_LAYER, PlayerLocalSurfaces.BUILD_LAYER)
+	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, PlayerLocalSurfaces.BATTLE_ACTION_LAYER)
+	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, PlayerLocalSurfaces.BUILD_LAYER)
 
 
 func test_the_pairs_the_reorder_leaves_alone_keep_their_order() -> void:
-	_assert_below("DeathLayer", "RunEventLayer")
-	_assert_below("RunEventLayer", "BuildLayer")
-	_assert_below("BuildLayer", "LevelUpLayer")
-	_assert_below("DeathLayer", "BattleActionLayer")
-	_assert_below("RunEventLayer", "BattleActionLayer")
-	_assert_below("BattleActionLayer", "TurnStripLayer")
-	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, "DeathLayer")
-	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, "RunEventLayer")
+	_assert_below(PlayerLocalSurfaces.DEATH_LAYER, PlayerLocalSurfaces.RUN_EVENT_LAYER)
+	_assert_below(PlayerLocalSurfaces.RUN_EVENT_LAYER, PlayerLocalSurfaces.BUILD_LAYER)
+	_assert_below(PlayerLocalSurfaces.BUILD_LAYER, PlayerLocalSurfaces.LEVEL_UP_LAYER)
+	_assert_below(PlayerLocalSurfaces.DEATH_LAYER, PlayerLocalSurfaces.BATTLE_ACTION_LAYER)
+	_assert_below(PlayerLocalSurfaces.RUN_EVENT_LAYER, PlayerLocalSurfaces.BATTLE_ACTION_LAYER)
+	_assert_below(PlayerLocalSurfaces.BATTLE_ACTION_LAYER, PlayerLocalSurfaces.TURN_STRIP_LAYER)
+	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, PlayerLocalSurfaces.DEATH_LAYER)
+	_assert_below(PlayerLocalSurfaces.POOL_PANEL_LAYER, PlayerLocalSurfaces.RUN_EVENT_LAYER)
 
 
 ## The bar goes under the level-up screen because the build screen is over the bar and under
 ## the level-up screen, and draw order is a total order. The two are never visible together.
 func test_the_bar_is_under_the_level_up_screen_and_hides_while_one_is_pending() -> void:
-	_assert_below("BattleActionLayer", "LevelUpLayer")
+	_assert_below(PlayerLocalSurfaces.BATTLE_ACTION_LAYER, PlayerLocalSurfaces.LEVEL_UP_LAYER)
 	var menu := StatusSupport.enter_fight(self, _arena, _player)
 	assert_bool(menu.visible).is_true()
 
@@ -87,10 +87,10 @@ func test_the_bar_is_under_the_level_up_screen_and_hides_while_one_is_pending() 
 
 func test_the_touch_registry_returns_the_later_attached_of_any_two_visible_modals() -> void:
 	var paths := [
-		"LevelUpLayer/LevelUpScreen",
-		"BuildLayer/BuildScreen",
-		"RunEventLayer/RunEventScreen",
-		"DeathLayer/DeathOverlay",
+		PlayerLocalSurfaces.LEVEL_UP_SCREEN_PATH,
+		PlayerLocalSurfaces.BUILD_SCREEN_PATH,
+		PlayerLocalSurfaces.RUN_EVENT_SCREEN_PATH,
+		PlayerLocalSurfaces.DEATH_OVERLAY_PATH,
 	]
 	for first: String in paths:
 		for second: String in paths:

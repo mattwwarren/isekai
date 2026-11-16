@@ -34,6 +34,17 @@ const ORIGIN_SCREEN_PATH := ORIGIN_LAYER + "/OriginScreen"
 ## The persistent pool panel (RFC 0018 H1, #1082) and the lookup its tests use.
 const POOL_PANEL_LAYER := "PoolPanelLayer"
 const POOL_PANEL_PATH := POOL_PANEL_LAYER + "/PoolPanel"
+const DEATH_LAYER := "DeathLayer"
+const DEATH_OVERLAY_PATH := DEATH_LAYER + "/DeathOverlay"
+const RUN_EVENT_LAYER := "RunEventLayer"
+const RUN_EVENT_SCREEN_PATH := RUN_EVENT_LAYER + "/RunEventScreen"
+const BUILD_LAYER := "BuildLayer"
+const BUILD_SCREEN_PATH := BUILD_LAYER + "/BuildScreen"
+const LEVEL_UP_LAYER := "LevelUpLayer"
+const LEVEL_UP_SCREEN_PATH := LEVEL_UP_LAYER + "/LevelUpScreen"
+const BATTLE_ACTION_LAYER := "BattleActionLayer"
+const BATTLE_ACTION_MENU_PATH := BATTLE_ACTION_LAYER + "/BattleActionMenu"
+const TURN_STRIP_LAYER := "TurnStripLayer"
 
 @onready var _player := get_parent() as PlayerActor
 
@@ -140,7 +151,7 @@ func _attach_warp_menu() -> void:
 ## scaled with the square would not cover the screen at all.
 func _attach_death_overlay() -> void:
 	var layer := CanvasLayer.new()
-	layer.name = "DeathLayer"
+	layer.name = DEATH_LAYER
 	var overlay := DeathOverlay.new()
 	overlay.name = "DeathOverlay"
 	layer.add_child(overlay)
@@ -285,7 +296,7 @@ func watch_origin_abandoned() -> void:
 
 func _attach_run_event_screen() -> void:
 	var layer := CanvasLayer.new()
-	layer.name = "RunEventLayer"
+	layer.name = RUN_EVENT_LAYER
 	var screen := RunEventScreen.new()
 	screen.name = "RunEventScreen"
 	screen.arena = Arena.containing(_player)
@@ -295,7 +306,7 @@ func _attach_run_event_screen() -> void:
 
 func _attach_build_screen() -> void:
 	var layer := CanvasLayer.new()
-	layer.name = "BuildLayer"
+	layer.name = BUILD_LAYER
 	var screen := BuildScreen.new()
 	screen.name = "BuildScreen"
 	screen.arena = Arena.containing(_player)
@@ -306,7 +317,7 @@ func _attach_build_screen() -> void:
 
 func _attach_level_up_screen() -> void:
 	var layer := CanvasLayer.new()
-	layer.name = "LevelUpLayer"
+	layer.name = LEVEL_UP_LAYER
 	var screen := LevelUpScreen.new()
 	screen.name = "LevelUpScreen"
 	screen.arena = Arena.containing(_player)
@@ -321,7 +332,7 @@ func _attach_level_up_screen() -> void:
 ## copies.
 func _attach_battle_action_menu() -> void:
 	var layer := CanvasLayer.new()
-	layer.name = "BattleActionLayer"
+	layer.name = BATTLE_ACTION_LAYER
 	var menu := BattleActionMenu.new()
 	menu.name = "BattleActionMenu"
 	menu.arena = Arena.containing(_player)
@@ -349,7 +360,7 @@ func _attach_pool_panel() -> void:
 ## ignores the mouse, so drawing over the panel never takes a click from it.
 func _attach_turn_strip() -> void:
 	var layer := CanvasLayer.new()
-	layer.name = "TurnStripLayer"
+	layer.name = TURN_STRIP_LAYER
 	var strip := TurnStrip.new()
 	strip.name = "TurnStrip"
 	strip.arena = Arena.containing(_player)
@@ -368,7 +379,7 @@ func _attach_break_status() -> void:
 	var status := BreakStatus.new()
 	status.name = "BreakStatus"
 	status.player = _player
-	status.turn_strip = _player.get_node_or_null("TurnStripLayer/TurnStrip") as TurnStrip
+	status.turn_strip = _player.get_node_or_null(TURN_STRIP_LAYER + "/TurnStrip") as TurnStrip
 	layer.add_child(status)
 	_player.add_child(layer)
 
