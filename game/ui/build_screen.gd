@@ -9,8 +9,24 @@ extends Control
 ## label) and then one row per held skill (#782): its sigil, name, mana cost,
 ## displayed proficiency and its mana-free effects line, from `SkillReadout.rows_for`
 ## (RFC 0018 B2). It scrolls, so a body holding dozens of skills can still read every one.
+##
+## Beside the scroll area sits the attributes section (RFC 0017 B2, #1067), a fixed
+## column OUTSIDE the scroll because a finger cannot scroll this screen: the touch
+## layer consumes drags while it is up. Under both are the status line, the hint and
+## Close. The panel is `panel_size_for(viewport)`: always 780 wide, and as tall as the
+## viewport allows between 374 and 470, so a body's controls keep their full finger
+## size at 844x390 and any smaller or unpinned viewport gets that same layout.
 
-const PANEL_SIZE := Vector2(560.0, 430.0)
+const PANEL_MIN_HEIGHT := 374.0
+const VIEWPORT_MARGIN := 16.0
+const SCROLL_AT := Vector2(28.0, 16.0)
+## The section's left edge is this far from the panel's right edge.
+const SECTION_INSET := 328.0
+## The scroll area gives up this much width and height to the section and the bottom bar.
+const SCROLL_TRIM := Vector2(372.0, 74.0)
+const BAR_HEIGHT := 18.0
+const BAR_TEXT_TRIM := 180.0
+const CLOSE_SIZE := Vector2(112.0, 34.0)
 
 var arena: Arena = null
 var player: PlayerActor = null
@@ -18,6 +34,10 @@ var _content: Label = null
 var _panel: ColorRect = null
 var _scroll: ScrollContainer = null
 var _rows: VBoxContainer = null
+var _attributes: AttributeSection = null
+var _status: Label = null
+var _hint: Label = null
+var _close: Button = null
 
 
 func _ready() -> void:
@@ -47,15 +67,20 @@ func refresh() -> void:
 		"BUILD",
 		"",
 		(
-			"%s   •   Level %d   •   %d/%d XP   •   %d upgrade point(s)   •   %d ember(s)"
-			% [
-				floor,
-				arena.run_state.level,
-				arena.run_state.experience,
-				arena.run_level_up.xp_to_next_level(),
-				arena.run_state.upgrade_points,
-				arena.run_state.embers,
-			]
+			(
+				"%s   •   Level %d   •   %d/%d XP   •   %d upgrade point(s)   •   %d ember(s)"
+				% [
+					floor,
+					arena.run_state.level,
+					arena.run_state.experience,
+					arena.run_level_up.xp_to_next_level(),
+					arena.run_state.upgrade_points,
+					arena.run_state.embers,
+				]
+			)
+			+ AttributeReadout.header_suffix(
+				AttributePoints.unspent_for(arena.run_state.attribute_points, player.actor_id)
+			)
 		),
 		"",
 	]
@@ -69,6 +94,8 @@ func refresh() -> void:
 		lines.append_array(slot_lines)
 	_content.text = "\n".join(lines)
 	_rebuild_rows()
+	_attributes.setup(arena, player, _status)
+	_attributes.sync()
 
 
 ## The skill rows, in ledger order.
@@ -83,6 +110,26 @@ func skill_rows() -> Array[Control]:
 
 func skill_scroll() -> ScrollContainer:
 	return _scroll
+
+
+## The attributes column beside the scroll area (RFC 0017 B2).
+func attribute_section() -> AttributeSection:
+	return _attributes
+
+
+## The stage the host reached for this body's last Place, for the section to show.
+func resolve_placement(stage: String, reason: String) -> void:
+	if _attributes != null:
+		_attributes.resolve(stage, reason)
+
+
+## The panel for a viewport: 780 wide always, and tall as the viewport allows between
+## 374 and 470. Clamped by size rather than scaled, so a 44 px Place button never
+## shrinks below finger size, and floored, so any viewport at or below 796x390 (the
+## headless default included) gets the 844x390 layout.
+static func panel_size_for(viewport: Vector2) -> Vector2:
+	var largest := UITokens.PANEL_LG
+	return Vector2(largest.x, clampf(viewport.y - VIEWPORT_MARGIN, PANEL_MIN_HEIGHT, largest.y))
 
 
 ## Old rows are freed now rather than queued: a run-state sync refreshes this
@@ -135,6 +182,13 @@ func _label(node_name: String, text: String, font_size: int) -> Label:
 	return label
 
 
+func _bar_label(node_name: String, text: String) -> Label:
+	var label := _label(node_name, text, UITokens.FONT_CAPTION)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.clip_text = true
+	return label
+
+
 ## Keyboard scrolling needs focus; wheel and drag work without it.
 func _focus_scroll() -> void:
 	if _scroll != null and _scroll.is_inside_tree():
@@ -148,28 +202,55 @@ func _unhandled_input(input: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+func _process(_delta: float) -> void:
+	# A pushed `attributes`, a fight starting or a link change repaints the section
+	# without a `refresh()`.
+	if visible and _attributes != null:
+		_attributes.sync()
+
+
 func _fit_viewport() -> void:
+	_fit_to(get_viewport_rect().size)
+
+
+## The fit, with the viewport size as an argument so a test can pin it.
+func _fit_to(viewport_size: Vector2) -> void:
 	position = Vector2.ZERO
-	size = get_viewport_rect().size
+	size = viewport_size
+	_layout()
+
+
+## Places the panel and everything on it from the panel size. The panel stays centred,
+## so it sits partly off screen below 796x390, as the old one did below its own width.
+func _layout() -> void:
 	# Before `_build` on the first call, from `_ready`.
-	if _panel != null:
-		_panel.position = (size - PANEL_SIZE) * 0.5
+	if _panel == null:
+		return
+	var panel_size := panel_size_for(size)
+	_panel.size = panel_size
+	_panel.position = (size - panel_size) * 0.5
+	_scroll.position = SCROLL_AT
+	_scroll.size = panel_size - SCROLL_TRIM
+	_attributes.position = Vector2(panel_size.x - SECTION_INSET, SCROLL_AT.y)
+	var bar_width := panel_size.x - BAR_TEXT_TRIM
+	_status.position = Vector2(SCROLL_AT.x, panel_size.y - 50.0)
+	_status.size = Vector2(bar_width, BAR_HEIGHT)
+	_hint.position = Vector2(SCROLL_AT.x, panel_size.y - 30.0)
+	_hint.size = Vector2(bar_width, BAR_HEIGHT)
+	_close.position = Vector2(panel_size.x - 140.0, panel_size.y - 48.0)
+	_close.size = CLOSE_SIZE
 
 
 func _build() -> void:
 	var panel := ColorRect.new()
 	panel.name = "Panel"
 	panel.color = UITokens.GROUND_PANEL
-	panel.size = PANEL_SIZE
-	panel.position = (size - PANEL_SIZE) * 0.5
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
 	_panel = panel
 	# In `ConversationScreen`'s transcript shape: vertical only, one VBox inside.
 	_scroll = ScrollContainer.new()
 	_scroll.name = "SkillScroll"
-	_scroll.position = Vector2(28.0, 24.0)
-	_scroll.size = PANEL_SIZE - Vector2(56.0, 100.0)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.focus_mode = Control.FOCUS_ALL
 	panel.add_child(_scroll)
@@ -189,19 +270,18 @@ func _build() -> void:
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows.add_theme_constant_override("separation", 8)
 	body.add_child(_rows)
-	var hint := Label.new()
-	hint.text = "B or Close to return"
-	hint.position = Vector2(28.0, PANEL_SIZE.y - 40.0)
-	hint.size = Vector2(PANEL_SIZE.x - 210.0, 24.0)
-	hint.add_theme_font_size_override("font_size", UITokens.FONT_CAPTION)
-	panel.add_child(hint)
-	var close := Button.new()
-	close.name = "CloseButton"
-	close.text = "Close"
-	close.position = Vector2(PANEL_SIZE.x - 140.0, PANEL_SIZE.y - 52.0)
-	close.size = Vector2(112.0, 34.0)
-	close.pressed.connect(toggle)
-	panel.add_child(close)
+	_attributes = AttributeSection.new()
+	panel.add_child(_attributes)
+	_status = _bar_label("Status", "")
+	panel.add_child(_status)
+	_hint = _bar_label("Hint", "B or Close to return")
+	panel.add_child(_hint)
+	_close = Button.new()
+	_close.name = "CloseButton"
+	_close.text = "Close"
+	_close.pressed.connect(toggle)
+	panel.add_child(_close)
+	_layout()
 
 
 func open() -> void:

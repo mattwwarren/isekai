@@ -1,0 +1,289 @@
+extends GdUnitTestSuite
+
+## Where the build screen puts things (RFC 0017 B2, #1067), point-sampled on real
+## nodes at 1152x648, 844x390 and 2640x1080, in the style of #1082's pool panel
+## geometry. Every check is written on its own, not by reading back the constants the
+## layout used. A finger reaches a button only on a touch PRESS, through
+## `TouchControls._touch_target`, and the touch layer consumes every drag while the
+## screen is up (`touch_controls.gd`, the modal branch of `_input`), so nothing
+## inside the scroll area is reachable by finger: every Place button must sit outside it.
+
+const SEED := 20261115
+const VIEWPORTS: Array[Vector2] = [
+	Vector2(1152.0, 648.0), Vector2(844.0, 390.0), Vector2(2640.0, 1080.0)
+]
+const DEFAULT_PANEL := Vector2(780.0, 374.0)
+const INSET := 2.0
+
+var _arena: Arena
+var _player: PlayerActor
+var _touch: TouchControls
+var _peer: LinkSupport.StubPeer
+
+
+func before_test() -> void:
+	SkillLedger.clear()
+	EventSink.clear()
+	_peer = LinkSupport.StubPeer.new()
+	OracleLink.peer_factory = func() -> Variant: return _peer
+	_arena = auto_free(TestSupport.make_arena())
+	add_child(_arena)
+	_arena._floor_loaded = true
+	_arena.run_state.start_run(SEED)
+	_player = auto_free(TestSupport.make_player())
+	_arena.actors.add_child(_player, true)
+	_touch = auto_free(TouchControls.new())
+	add_child(_touch)
+	_touch.player = _player
+
+
+func after_test() -> void:
+	# With the screen up the touch layer takes every event, so the teardown's inert
+	# event would leave the viewport's handled flag set.
+	_player.screens.build_screen().visible = false
+	await get_tree().process_frame
+	TestSupport.reset_oracle_link()
+	EventSink.clear()
+	SkillLedger.clear()
+	TestSupport.assert_oracle_link_idle(self)
+	TestSupport.assert_input_flag_clear(self)
+
+
+## The screen opened and fitted to `viewport`, with two frames flushed.
+func _fitted(viewport: Vector2) -> BuildScreen:
+	var screen := _player.screens.build_screen()
+	_touch.size = viewport
+	screen.open()
+	screen._fit_to(viewport)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	return screen
+
+
+func _places(screen: BuildScreen) -> Array[Button]:
+	var found: Array[Button] = []
+	for key: String in AttributeReadout.keys():
+		found.append(screen.attribute_section().button_for(key))
+	return found
+
+
+func _panel_of(screen: BuildScreen) -> Control:
+	return screen.get_node("Panel") as Control
+
+
+func _bar_controls(screen: BuildScreen) -> Array[Control]:
+	var panel := _panel_of(screen)
+	return [
+		panel.get_node("Status") as Control,
+		panel.get_node("Hint") as Control,
+		panel.get_node("CloseButton") as Control,
+	]
+
+
+func _enclosed(inner: Rect2, viewport: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, viewport).encloses(inner)
+
+
+func test_every_control_is_fully_on_screen() -> void:
+	for viewport in VIEWPORTS:
+		var screen := await _fitted(viewport)
+		var controls: Array[Control] = [_panel_of(screen)]
+		controls.append_array(_places(screen))
+		controls.append_array(_bar_controls(screen))
+		for control in controls:
+			(
+				assert_bool(_enclosed(control.get_global_rect(), viewport))
+				. override_failure_message(
+					"%s leaves %s: %s" % [control.name, viewport, control.get_global_rect()]
+				)
+				. is_true()
+			)
+
+
+func test_a_place_button_is_finger_sized_and_nothing_overlaps() -> void:
+	for viewport in VIEWPORTS:
+		var screen := await _fitted(viewport)
+		var places := _places(screen)
+		var others: Array[Control] = [screen.skill_scroll()]
+		others.append_array(_bar_controls(screen))
+		for index in places.size():
+			var rect := places[index].get_global_rect()
+			assert_float(rect.size.y).is_greater_equal(UITokens.BUTTON_HEIGHT_TOUCH)
+			assert_float(rect.size.x).is_greater_equal(UITokens.BUTTON_MIN_WIDTH)
+			for other in range(index + 1, places.size()):
+				assert_bool(rect.intersects(places[other].get_global_rect())).is_false()
+			for control in others:
+				(
+					assert_bool(rect.intersects(control.get_global_rect()))
+					. override_failure_message(
+						(
+							"%s overlaps %s at %s"
+							% [places[index].get_parent().name, control.name, viewport]
+						)
+					)
+					. is_false()
+				)
+
+
+func test_no_place_button_is_inside_the_scroll_area() -> void:
+	# Drags are consumed while the screen is up, so a button inside the scroll is
+	# unreachable by finger.
+	var screen := await _fitted(Vector2(844.0, 390.0))
+
+	for button in _places(screen):
+		assert_bool(screen.skill_scroll().is_ancestor_of(button)).is_false()
+	assert_float(screen.skill_scroll().size.y).is_greater_equal(240.0)
+
+
+func test_a_tap_at_a_place_buttons_centre_and_corners_reaches_that_button() -> void:
+	for viewport in VIEWPORTS:
+		var screen := await _fitted(viewport)
+		for button in _places(screen):
+			var rect := button.get_global_rect()
+			var points := [
+				rect.get_center(),
+				rect.position + Vector2(INSET, INSET),
+				rect.position + Vector2(rect.size.x - INSET, INSET),
+				rect.position + Vector2(INSET, rect.size.y - INSET),
+				rect.end - Vector2(INSET, INSET),
+			]
+			for point: Vector2 in points:
+				assert_object(_touch._touch_target(screen, point)).is_same(button)
+
+
+func test_the_modal_touch_presses_an_enabled_button_once_and_a_disabled_one_never() -> void:
+	LedgerSupport.award_and_store_baseline(_arena, _player.actor_id)
+	LinkSupport.connect_oracle_link()
+	var screen := await _fitted(Vector2(844.0, 390.0))
+	var button := screen.attribute_section().button_for("str")
+	var presses := [0]
+	button.pressed.connect(func() -> void: presses[0] += 1)
+
+	assert_bool(_touch._handle_modal_touch(screen, button.get_global_rect().get_center())).is_true()
+	assert_int(presses[0]).is_equal(1)
+
+	button.disabled = true
+	(
+		assert_bool(_touch._handle_modal_touch(screen, button.get_global_rect().get_center()))
+		. is_false()
+	)
+	assert_int(presses[0]).is_equal(1)
+
+
+func test_a_real_touch_press_at_a_place_button_requests_the_placement() -> void:
+	LedgerSupport.award_and_store_baseline(_arena, _player.actor_id)
+	LinkSupport.connect_oracle_link()
+	for viewport in VIEWPORTS:
+		var screen := await _fitted(viewport)
+		var button := screen.attribute_section().button_for("wis")
+		var before := LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_PLACEMENT).size()
+		# Reset the section's hold from the previous viewport's press.
+		_arena.run_placement.forget(_player.actor_id, AttributePoints.REASON_LEFT)
+		LedgerSupport.award_and_store_baseline(_arena, _player.actor_id, 0)
+		screen.refresh()
+
+		var event := InputEventScreenTouch.new()
+		event.index = 0
+		event.position = button.get_global_rect().get_center()
+		event.pressed = true
+		get_viewport().push_input(event)
+		OracleLink.poll(TestSupport.LINK_TICK)
+
+		(
+			assert_int(LinkSupport.sent_of_type(_peer, ContractLinkChecks.TYPE_PLACEMENT).size())
+			. is_equal(before + 1)
+		)
+		var release := InputEventScreenTouch.new()
+		release.index = 0
+		release.position = event.position
+		get_viewport().push_input(release)
+		# Everything acked, so the next viewport's press is not held behind this one.
+		LinkSupport.cover_run_start(_peer)
+		_arena.run_placement.forget(_player.actor_id, AttributePoints.REASON_LEFT)
+
+
+func test_every_place_button_is_above_the_gesture_guard_and_close_is_reachable() -> void:
+	for viewport in VIEWPORTS:
+		var screen := await _fitted(viewport)
+		for button in _places(screen):
+			(
+				assert_float(button.get_global_rect().get_center().y)
+				. override_failure_message("%s: %s" % [viewport, button.get_global_rect()])
+				. is_less(viewport.y - TouchControls.GESTURE_GUARD_PX)
+			)
+		var close := _panel_of(screen).get_node("CloseButton") as Button
+		assert_object(_touch._touch_target(screen, close.get_global_rect().get_center())).is_same(
+			close
+		)
+
+
+func test_the_panel_size_is_clamped_by_height_and_floored() -> void:
+	assert_vector(BuildScreen.panel_size_for(Vector2(64.0, 64.0))).is_equal(DEFAULT_PANEL)
+	assert_vector(BuildScreen.panel_size_for(Vector2(844.0, 390.0))).is_equal(DEFAULT_PANEL)
+	assert_vector(BuildScreen.panel_size_for(Vector2(1152.0, 648.0))).is_equal(
+		Vector2(780.0, 470.0)
+	)
+	assert_vector(BuildScreen.panel_size_for(Vector2(2640.0, 1080.0))).is_equal(
+		Vector2(780.0, 470.0)
+	)
+	assert_vector(BuildScreen.panel_size_for(Vector2(1000.0, 400.0))).is_equal(
+		Vector2(780.0, 384.0)
+	)
+
+
+func test_with_no_fit_at_all_the_panel_is_the_default_size() -> void:
+	var screen := _player.screens.build_screen()
+	screen.open()
+	await get_tree().process_frame
+
+	assert_vector(_panel_of(screen).size).is_equal(DEFAULT_PANEL)
+
+
+func test_a_pinned_tiny_viewport_gets_the_844x390_layout_node_for_node() -> void:
+	var screen := await _fitted(Vector2(844.0, 390.0))
+	var reference := _local_layout(screen)
+
+	screen._fit_to(Vector2(64.0, 64.0))
+	await get_tree().process_frame
+
+	assert_vector(_panel_of(screen).size).is_equal(DEFAULT_PANEL)
+	var tiny := _local_layout(screen)
+	assert_dict(tiny).is_equal(reference)
+	assert_vector(Vector2(tiny["Scroll"].size)).is_equal(Vector2(408.0, 300.0))
+	# Inside the panel, in panel-local space, with none overlapping.
+	var inside := Rect2(Vector2.ZERO, DEFAULT_PANEL)
+	var names := tiny.keys()
+	for name: String in names:
+		assert_bool(inside.encloses(tiny[name])).override_failure_message(name).is_true()
+	for first in names.size():
+		for second in range(first + 1, names.size()):
+			(
+				assert_bool((tiny[names[first]] as Rect2).intersects(tiny[names[second]]))
+				. override_failure_message("%s overlaps %s" % [names[first], names[second]])
+				. is_false()
+			)
+
+
+func test_with_thirty_four_skills_the_scroll_bar_still_overflows_at_that_size() -> void:
+	LedgerSupport.grant_many(self, _player.actor_id, 34)
+	var screen := await _fitted(Vector2(64.0, 64.0))
+
+	var bar := screen.skill_scroll().get_v_scroll_bar()
+
+	assert_float(bar.max_value).is_greater(bar.page)
+
+
+## Each node's rect in panel-local space, so a change of viewport cannot move it.
+func _local_layout(screen: BuildScreen) -> Dictionary:
+	var panel := _panel_of(screen)
+	var layout := {"Scroll": Rect2(screen.skill_scroll().position, screen.skill_scroll().size)}
+	var section := screen.attribute_section()
+	for index in AttributeReadout.keys().size():
+		var button := section.button_for(AttributeReadout.keys()[index])
+		layout["Place_%d" % index] = Rect2(
+			section.position + button.get_parent().position + button.position, button.size
+		)
+	for control in _bar_controls(screen):
+		layout[control.name] = Rect2(control.position, control.size)
+	assert_object(panel).is_not_null()
+	return layout

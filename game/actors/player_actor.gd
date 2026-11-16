@@ -167,6 +167,7 @@ func _physics_process(_delta: float) -> void:
 		or screens.is_armed_screen_open()
 		or _is_origin_open()
 		or _is_taunt_card_open()
+		or (arena != null and _build_screen_holds_body(arena))
 		or (arena != null and not arena.is_floor_loaded())
 	):
 		movement_component.input_direction = Vector2.ZERO
@@ -474,6 +475,15 @@ func _is_origin_open() -> bool:
 func _is_level_up_screen_open() -> bool:
 	var screen := _level_up_screen()
 	return screen != null and screen.is_open()
+
+
+## The build screen is open outside a fight (RFC 0017 B2). Its Place buttons are
+## clickable, and a left click is `strike` and Space is `jump`, so a click on Place would
+## also swing and Enter on a focused button would also jump. In a fight Place is shut and
+## nothing changes. B still closes the screen: that is the screen's own input, not the body's.
+func _build_screen_holds_body(arena: Arena) -> bool:
+	var screen := screens.build_screen()
+	return screen != null and screen.visible and not arena.turn_controller.is_combat_for(self)
 
 
 func _is_taunt_card_open() -> bool:
