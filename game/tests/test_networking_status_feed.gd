@@ -137,6 +137,7 @@ func test_the_feed_sends_only_on_change_and_once_per_change() -> void:
 		)
 		. is_true()
 	)
+	server_actor.verb_controller.resolve(VerbParams.STRIKE, {"target": opponent})
 	await _net.advance_frames(self, SETTLE_FRAMES)
 	_sent.clear()
 
@@ -159,6 +160,23 @@ func test_the_feed_sends_only_on_change_and_once_per_change() -> void:
 	assert_int(_sent.size()).override_failure_message("one regen change").is_equal(1)
 	assert_array(_sent[0][1]["regens"]).is_equal([{"pool": "hp", "turns_left": 3}])
 	assert_object(opponent).is_not_null()
+
+
+func test_a_raw_streak_count_above_display_width_changes_the_sent_view() -> void:
+	_record()
+	var joined := await _settled()
+	var server_actor := joined[0] as PlayerActor
+	server_actor.verb_momentum_component._last_verb = "strike"
+	server_actor.verb_momentum_component._run = 999
+	var first := await _received_when(func(v: Dictionary) -> bool: return v["streak"] == 999)
+	assert_int(first["streak"]).is_equal(999)
+	_sent.clear()
+	server_actor.verb_momentum_component._run = 1000
+	await _net.pump_until(func() -> bool: return _sent.size() > 0)
+	assert_int(_sent.size()).is_equal(1)
+	assert_int(_sent[0][1]["streak"]).is_equal(1000)
+	var second := await _received_when(func(v: Dictionary) -> bool: return v["streak"] == 1000)
+	assert_int(second["streak"]).is_equal(1000)
 
 
 func test_both_living_forms_go_to_the_owner_only_and_the_host_body_sends_nothing() -> void:

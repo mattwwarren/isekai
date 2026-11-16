@@ -130,6 +130,7 @@ const MORE := "+%d more"
 const STREAK_TAIL := "%s ×%d"
 const STREAK_ENDED := "Streak ended: %s"
 const STREAK_KEY := "streak"
+const STREAK_DISPLAY_MAX := 999
 
 
 ## Every entry, in strip order: break, backlash, exhaustion (deepest first),
@@ -147,11 +148,12 @@ static func entries(actor: Actor, view: Dictionary) -> Array[Dictionary]:
 	var streak := int(view.get("streak", 0))
 	if not verb.is_empty() and streak >= 1:
 		var percent := roundi(VerbMomentumComponent.discount_for(streak) * 100.0)
+		var displayed_streak := mini(streak, STREAK_DISPLAY_MAX)
 		rows.append(
 			_row(
 				STREAK_KEY,
 				STREAK_KEY + ":" + verb,
-				STREAK_TAIL % [verb, streak],
+				STREAK_TAIL % [verb, displayed_streak],
 				[verb, percent],
 				[verb]
 			)

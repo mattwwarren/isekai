@@ -22,8 +22,6 @@ extends Node
 ## `sanitise` bounds every field by constants both peers share, never by client
 ## state.
 
-## Bounds the streak count's string width; the discount cap is the component's.
-const STREAK_DISPLAY_MAX := 999
 const POOLS := [LiveForms.POOL_HP, LiveForms.POOL_WILL]
 
 ## The send, as a seam: a suite records `(peer_id, view)` and forwards. Unset, a
@@ -50,7 +48,7 @@ static func view_of(actor: Actor) -> Dictionary:
 	var momentum := actor.verb_momentum_component
 	if momentum != null and not momentum.run_verb().is_empty() and momentum.run_length() > 0:
 		view["streak_verb"] = momentum.run_verb()
-		view["streak"] = mini(momentum.run_length(), STREAK_DISPLAY_MAX)
+		view["streak"] = momentum.run_length()
 	view["turns_taken"] = actor.turns_taken
 	view["chains"] = LiveForms.open_chains(actor)
 	view["regens"] = LiveForms.running_regens(actor)
@@ -69,7 +67,7 @@ static func view_for(player: Actor) -> Dictionary:
 
 
 ## Bounds a received view. A non-Dictionary is `{}`, which the receiver ignores.
-## Any Dictionary gives exactly the five keys, well-typed: an out-of-range count is
+## Any Dictionary gives exactly the five keys, well-typed: a negative count is
 ## clamped, an unknown verb or pool or a wrong-typed field is dropped to its empty
 ## value, a bad list element is removed, and a list is truncated to its closed
 ## set. Pure and idempotent.
@@ -79,7 +77,7 @@ static func sanitise(view: Variant) -> Dictionary:
 	var source: Dictionary = view
 	var out := empty_view()
 	var verb: Variant = source.get("streak_verb", "")
-	var streak := clampi(_int_or(source.get("streak", 0), 0), 0, STREAK_DISPLAY_MAX)
+	var streak := maxi(0, _int_or(source.get("streak", 0), 0))
 	if typeof(verb) == TYPE_STRING and VerbParams.VERB_IDS.has(verb) and streak > 0:
 		out["streak_verb"] = verb
 		out["streak"] = streak
@@ -150,7 +148,7 @@ func _receive_status(target_peer_id: int, view: Variant) -> void:
 ## authority's next packet, never the predecessor's streak or regen.
 func _track_local_body(arena: Arena) -> void:
 	var body_id := _local_body_id(arena)
-	if _received_body_id != 0 and body_id != _received_body_id:
+	if body_id != _received_body_id:
 		_received = empty_view()
 	_received_body_id = body_id
 

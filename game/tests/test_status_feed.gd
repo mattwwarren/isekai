@@ -239,7 +239,21 @@ func test_sanitise_clamps_negative_counts() -> void:
 	assert_int(out["streak"]).is_equal(0)
 	assert_int(out["turns_taken"]).is_equal(0)
 	var big := StatusFeed.sanitise({"streak_verb": "strike", "streak": 5000})
-	assert_int(big["streak"]).is_equal(StatusFeed.STREAK_DISPLAY_MAX)
+	assert_int(big["streak"]).is_equal(5000)
+
+
+func test_the_raw_streak_count_changes_the_view_hash_past_display_width() -> void:
+	var body := _bare_body()
+	body.verb_momentum_component._last_verb = "strike"
+	body.verb_momentum_component._run = 999
+	var at_limit := StatusFeed.view_of(body)
+	body.verb_momentum_component._run = 1000
+	var past_limit := StatusFeed.view_of(body)
+	assert_int(at_limit["streak"]).is_equal(999)
+	assert_int(past_limit["streak"]).is_equal(1000)
+	assert_int(past_limit.hash()).is_not_equal(at_limit.hash())
+	var entry: Dictionary = StatusReadout.entries(body, past_limit)[0]
+	assert_str(entry["tail"]).is_equal("strike ×999")
 
 
 func test_sanitise_keeps_long_chains_and_clamps_long_regens() -> void:
