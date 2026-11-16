@@ -59,6 +59,29 @@ func has_pending_of_type(types: Array) -> bool:
 	return false
 
 
+## Whether a buffered frame of `type` names `actor` in its payload. Like
+## `has_pending_of_type`, a frame still present is one nothing has acked, and a
+## dead socket leaves it present.
+func has_pending_for(type: String, actor: String) -> bool:
+	for envelope: Dictionary in _outbound:
+		if _is_for(envelope, type, actor):
+			return true
+	return false
+
+
+## Removes every buffered frame of `type` that names `actor` and returns how many
+## went. The outbound seq does not move: the peer takes `max` of what it reads, so
+## a gap is harmless, and renumbering would break a resend's replay key.
+func drop_pending(type: String, actor: String) -> int:
+	var kept: Array = []
+	for envelope: Dictionary in _outbound:
+		if not _is_for(envelope, type, actor):
+			kept.append(envelope)
+	var dropped := _outbound.size() - kept.size()
+	_outbound = kept
+	return dropped
+
+
 ## The frames this connection has not written yet — what a flush sends.
 func untransmitted() -> Array:
 	var out: Array = []
@@ -121,3 +144,10 @@ func on_disconnected() -> void:
 static func _mint_epoch() -> String:
 	# wall-clock: identity, not timing
 	return "%d:%d:%d" % [OS.get_process_id(), Time.get_ticks_usec(), randi()]
+
+
+static func _is_for(envelope: Dictionary, type: String, actor: String) -> bool:
+	if envelope["type"] != type:
+		return false
+	var payload: Variant = envelope["payload"]
+	return payload is Dictionary and str((payload as Dictionary).get("actor", "")) == actor

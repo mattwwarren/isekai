@@ -172,3 +172,50 @@ func test_the_log_lines_are_pinned() -> void:
 	assert_str(AttributePoints.dropped_log_line(2)).is_equal(
 		"progress: run start drops attribute points for 2 body(ies)"
 	)
+
+
+func test_spend_lowers_unspent_keeps_the_ordinal_and_returns_what_it_took() -> void:
+	var ledger := {}
+	AttributePoints.award(ledger, "player:a")
+	AttributePoints.award(ledger, "player:a")
+
+	var taken := AttributePoints.spend(ledger, "player:a", 2)
+
+	assert_int(taken).is_equal(2)
+	assert_int(AttributePoints.unspent_for(ledger, "player:a")).is_equal(4)
+	assert_int(AttributePoints.ordinal_for(ledger, "player:a")).is_equal(2)
+
+
+func test_spend_clamps_at_what_is_unspent() -> void:
+	var ledger := {}
+	AttributePoints.award(ledger, "player:a")
+
+	assert_int(AttributePoints.spend(ledger, "player:a", 5)).is_equal(3)
+	assert_int(AttributePoints.unspent_for(ledger, "player:a")).is_equal(0)
+	assert_int(AttributePoints.spend(ledger, "player:a", 1)).is_equal(0)
+	assert_int(AttributePoints.unspent_for(ledger, "player:a")).is_equal(0)
+
+
+func test_spend_of_nothing_or_less_takes_nothing() -> void:
+	var ledger := {}
+	AttributePoints.award(ledger, "player:a")
+
+	assert_int(AttributePoints.spend(ledger, "player:a", 0)).is_equal(0)
+	assert_int(AttributePoints.spend(ledger, "player:a", -2)).is_equal(0)
+	assert_int(AttributePoints.unspent_for(ledger, "player:a")).is_equal(3)
+
+
+func test_spend_for_an_unknown_body_does_nothing() -> void:
+	var ledger := {}
+
+	assert_int(AttributePoints.spend(ledger, "player:nobody", 1)).is_equal(0)
+	assert_bool(ledger.is_empty()).is_true()
+
+
+func test_the_spend_log_lines_are_pinned_and_hold_no_retired_pattern() -> void:
+	var spent := AttributePoints.spend_log_line("player:a", 1, 2)
+	var over := AttributePoints.overgrowth_log_line("player:a", 5, 3)
+
+	assert_str(spent).is_equal("progress: player:a places 1 attribute point(s), 2 unspent")
+	assert_str(over).is_equal("progress: player:a layer grew by 5, ledger held 3 unspent")
+	assert_bool(spent.contains("%d point") or over.contains("1 point")).is_false()
