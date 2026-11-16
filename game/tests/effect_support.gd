@@ -87,3 +87,15 @@ static func prime_and_grant(actor: Actor, effects: Array, overrides := {}) -> bo
 	return SkillLedger.apply_grant(
 		actor.actor_id, TestSupport.make_effect_skill(effects, overrides)
 	)
+
+
+## Applies `effects` to `actor` as `skill_id` at `scale`, the way `VerbController`
+## does on a fire: `StatModifiers.prepare` per effect (no ctx, no world), then
+## `apply`. Promoted from `test_live_forms_regen.gd` (RFC 0018 H2).
+static func apply_effects(actor: Actor, skill_id: String, effects: Array, scale := 1.0) -> void:
+	var prepared: Array = []
+	for index: int in effects.size():
+		var entry := StatModifiers.prepare(skill_id, index, effects[index], scale, {}, {})
+		if not entry.is_empty():
+			prepared.append(entry)
+	StatModifiers.apply(actor, prepared)

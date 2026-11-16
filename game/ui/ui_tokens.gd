@@ -15,6 +15,9 @@ extends RefCounted
 const BACKDROP := Color(0.02, 0.02, 0.04, 0.8)
 ## A panel's ground (#1c1f2b), the colour `ModalFrame` always drew.
 const GROUND_PANEL := Color(0.11, 0.12, 0.17, 0.98)
+## `GROUND_PANEL` at alpha 1.0, for an overlay that must hide what lies under it: the status
+## strip's open list (RFC 0018 H2, R2′), so a summary line never shows through its text.
+const GROUND_PANEL_SOLID := Color(0.11, 0.12, 0.17, 1.0)
 ## Under a panel: text fields, pressed buttons, bar tracks.
 const GROUND_DEEP := Color("12141c")
 ## The game-over panel's ground (#241a21), the one panel ground of its own.
@@ -134,3 +137,32 @@ const BUTTON_HEIGHT_COMPACT := 30.0
 const BUTTON_HEIGHT := 38.0
 const BUTTON_HEIGHT_TOUCH := 44.0
 const BUTTON_MIN_WIDTH := 110.0
+
+## The status strip under the pool rows (RFC 0018 H2, #1085). At most four entries
+## show, the rest read "+N more". A row is compact on purpose: it is a full-width
+## disclosure with no game effect on a miss, and 44 px rows would not fit 844x390
+## at scale 1.0.
+const STATUS_MAX_ENTRIES := 4
+const STATUS_ROW_HEIGHT := BUTTON_HEIGHT_COMPACT
+## One 12 px caption line, with slack.
+const STATUS_CAPTION_LINE_PX := 16.0
+const STATUS_DETAIL_LINES := 2
+## How long a begin or a reset callout shows, in presentation wall-clock ms.
+const CALLOUT_MS := 3000
+## The room at which the strip shows its full form (the operator's figure). The strip's own worst
+## state is 192: a lead gap (4), four rows and their gaps (132), "+N more" (20) and one of a
+## two-line callout or a two-line detail (36). The strip is no longer part of the panel's fit
+## height (R-FIT): it takes the room left under the skill row, and compacts when that is short.
+const STATUS_STRIP_MAX_HEIGHT := 232.0
+## The compact form (RFC 0018 H2, R-FIT). A single-line entry, the compact "+N more" line, a
+## summary line at full height and a list line are this tall; it matches the skill row's line.
+const STATUS_COMPACT_ROW_HEIGHT := 24.0
+## One compact line and the gap above it: the strip's lead gap is the first line's gap.
+const STATUS_COMPACT_UNIT_PX := STATUS_COMPACT_ROW_HEIGHT + SPACE_1
+## The smallest room a summary line honours: one caption line and its gap.
+const STATUS_SUMMARY_MIN_ROOM_PX := STATUS_CAPTION_LINE_PX + SPACE_1
+## The longest summary text before it reads "N states".
+const STATUS_SUMMARY_MAX_CHARS := 26
+## The fewest list lines the panel's column must offer before the status strip's open list
+## stays in it (RFC 0018 H2, round 3); below that it moves clear of the touch controls.
+const STATUS_LIST_MIN_LINES := 3

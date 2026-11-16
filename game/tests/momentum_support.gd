@@ -57,3 +57,31 @@ static func run_script(actor: Actor, steps: Array) -> Array:
 static func toughen(enemy: EnemySquare) -> void:
 	enemy.hp_max = TOUGH_HP
 	enemy.hp = TOUGH_HP
+
+
+## An opponent beside `actor` in `arena`, toughened so a run of strikes into it stays
+## a `success`. Takes the calling suite for `auto_free`, as `TestSupport.assert_color`
+## takes it for its assertions. Promoted from `test_networking_momentum.gd`.
+static func opponent_beside(suite: GdUnitTestSuite, arena: Arena, actor: Actor) -> EnemySquare:
+	var opponent: EnemySquare = TestSupport.make_combat_arena(arena, actor)["enemy"]
+	suite.auto_free(opponent)
+	toughen(opponent)
+	return opponent
+
+
+## Fails `suite` when any property `synchronizer` on `body` replicates has a path
+## containing one of `banned`. Promoted from `test_verb_momentum_authority.gd`;
+## `scene` names the scene in the failure message.
+static func assert_not_replicated(
+	suite: GdUnitTestSuite, body: Actor, synchronizer: String, scene: String, banned: Array
+) -> void:
+	var config := (body.get_node(synchronizer) as MultiplayerSynchronizer).replication_config
+	suite.assert_int(config.get_properties().size()).is_greater(0)
+	for path: NodePath in config.get_properties():
+		for word: String in banned:
+			(
+				suite
+				. assert_bool(str(path).contains(word))
+				. override_failure_message("%s replicates %s" % [scene, path])
+				. is_false()
+			)

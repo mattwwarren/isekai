@@ -68,7 +68,7 @@ static func status_text(actor: Actor) -> String:
 		% [
 			SocialParams.cause_phrase(actor.will_break_cause, actor.last_social_verb),
 			SocialParams.state_phrase(actor.will_break_state),
-			"1 turn left" if turns == 1 else "%d turns left" % turns,
+			StatusReadout.turns_left_text(turns),
 		]
 	)
 

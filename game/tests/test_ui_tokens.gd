@@ -341,6 +341,58 @@ func scanned_glyphs() -> Dictionary:
 	return found
 
 
+## RFC 0018 H2 (#1085): the status strip fits a phone HUD at scale 1.0. Its rows
+## are compact on purpose (a disclosure, not an action), and the height token is at
+## least the worst state built from the other tokens: four rows, "+N more" and one
+## two-line callout or detail, each behind a `SPACE_1` gap. The compact tokens keep
+## their own relations.
+func test_status_strip_tokens_fit_a_phone_hud() -> void:
+	assert_int(UITokens.STATUS_MAX_ENTRIES).is_less_equal(4)
+	assert_float(UITokens.STATUS_ROW_HEIGHT).is_greater_equal(UITokens.BUTTON_HEIGHT_COMPACT)
+	assert_float(UITokens.STATUS_ROW_HEIGHT).is_less(UITokens.BUTTON_HEIGHT_TOUCH)
+	var line := UITokens.STATUS_CAPTION_LINE_PX
+	var rows := UITokens.STATUS_MAX_ENTRIES
+	# The in-strip worst: a lead gap, four rows and gaps, "+N more", and ONE of a two-line callout
+	# or detail (they are mutually exclusive, and the list is an overlay, not in the strip).
+	var budget := (
+		UITokens.SPACE_1
+		+ rows * UITokens.STATUS_ROW_HEIGHT
+		+ (rows - 1) * UITokens.SPACE_1
+		+ (UITokens.SPACE_1 + line)
+		+ (UITokens.SPACE_1 + UITokens.STATUS_DETAIL_LINES * line)
+	)
+	assert_float(budget).is_equal_approx(192.0, 0.001)
+	assert_float(UITokens.STATUS_STRIP_MAX_HEIGHT).is_greater_equal(budget)
+	assert_float(UITokens.STATUS_CAPTION_LINE_PX).is_less(UITokens.STATUS_COMPACT_ROW_HEIGHT)
+	assert_float(UITokens.STATUS_COMPACT_ROW_HEIGHT).is_less(UITokens.STATUS_ROW_HEIGHT)
+	assert_float(UITokens.STATUS_COMPACT_UNIT_PX).is_equal(
+		UITokens.STATUS_COMPACT_ROW_HEIGHT + UITokens.SPACE_1
+	)
+	assert_float(UITokens.STATUS_SUMMARY_MIN_ROOM_PX).is_equal(
+		UITokens.STATUS_CAPTION_LINE_PX + UITokens.SPACE_1
+	)
+	assert_float(UITokens.STATUS_SUMMARY_MIN_ROOM_PX).is_less(UITokens.STATUS_COMPACT_UNIT_PX)
+	assert_int(UITokens.STATUS_SUMMARY_MAX_CHARS).is_greater(0)
+	# The list is an overlay, not an in-strip block, so it has no line-count token.
+	assert_bool((UITokens as Script).get_script_constant_map().has("STATUS_LIST_LINES")).is_false()
+
+
+## RFC 0018 H2 (#1085, R2′, round 3): the open list's opaque ground and the fewest lines the
+## panel's column must offer before the list stays in it.
+func test_the_status_lists_ground_is_opaque_and_its_column_minimum_is_small() -> void:
+	var solid := UITokens.GROUND_PANEL_SOLID
+	var panel := UITokens.GROUND_PANEL
+	assert_float(solid.r).is_equal(panel.r)
+	assert_float(solid.g).is_equal(panel.g)
+	assert_float(solid.b).is_equal(panel.b)
+	assert_float(solid.a).is_equal(1.0)
+	assert_float(panel.a).is_equal_approx(0.98, 0.0001)
+	assert_int(UITokens.STATUS_LIST_MIN_LINES).is_greater_equal(1)
+	assert_float(UITokens.STATUS_LIST_MIN_LINES * UITokens.STATUS_COMPACT_UNIT_PX).is_less(
+		SkillRow.design_height()
+	)
+
+
 ## WCAG 2.x contrast ratio of two opaque colours.
 func contrast(a: Color, b: Color) -> float:
 	var la := _luminance(a)

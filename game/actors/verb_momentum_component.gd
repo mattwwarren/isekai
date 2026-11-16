@@ -11,9 +11,11 @@ extends Node
 ## Authority only (D-AUTH): this node has no RPC, is in no synchronizer config and
 ## is written only from `VerbController._resolve` (reached through `request_verb`
 ## behind `SenderGuard`) and `Actor.take_damage`. A client-supplied `aim.streak` is
-## never read. Nothing replicates the streak here: this body's own surfaces
-## (`VerbCostReadout`) read `streak_for` and `preview_cost`, and only on the authority (solo play
-## and the listen-server host). RFC 0018 H2 (#1085) replicates it to its owner. The run
+## never read. This body's own surfaces read the streak on the authority (solo play
+## and the listen-server host): `VerbCostReadout` through `streak_for` and
+## `preview_cost`, the status strip through `run_verb` and `run_length`. The owning
+## peer's panel reads it from `StatusFeed`'s owner-only RPC (RFC 0018 H2, #1085);
+## this node itself still has no RPC and is in no synchronizer config. The run
 ## is a pure function of the decision sequence (D-WALL): no clock, no rng, no ticks.
 ##
 ## Composition order of the effective spec, with the step this component adds:
@@ -67,6 +69,16 @@ static func discount_for(streak: int) -> float:
 
 func streak_for(verb: String) -> int:
 	return _run if verb == _last_verb else 0
+
+
+## The verb of the current run, or "" with none. A read, for the status strip.
+func run_verb() -> String:
+	return _last_verb
+
+
+## The raw run length, uncapped (`CAP` is on the discount, not the run).
+func run_length() -> int:
+	return _run
 
 
 ## The cost `verb` would be charged for at the current streak, given its pre-discount `cost`.

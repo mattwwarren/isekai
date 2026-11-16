@@ -206,6 +206,9 @@ func test_the_over_body_bars_are_hidden_on_the_local_body_only() -> void:
 # --- Input and placement ------------------------------------------------------
 
 
+## The status strip's entry rows, "+N more" and summary lines (RFC 0018 H2) pass the mouse so a
+## hover or a click can open something, and its list stops it; every other control under the
+## panel still ignores the mouse and touch.
 func test_the_panel_ignores_the_mouse_and_touch() -> void:
 	# The skill row (RFC 0018 H3) is the one mouse-taking node: it stops the pointer, and its own
 	# children still ignore it, so the row's hit test is the only one.
@@ -214,10 +217,23 @@ func test_the_panel_ignores_the_mouse_and_touch() -> void:
 	var row := panel.skill_row()
 	assert_object(row).is_not_null()
 	assert_int(row.mouse_filter).is_equal(Control.MOUSE_FILTER_STOP)
+	var strip := panel.status_strip()
+	var passes: Array = []
+	passes.assign(strip._rows)
+	passes.append(strip._more)
+	passes.append(strip._summary)
+	assert_int(strip._rows.size()).is_equal(UITokens.STATUS_MAX_ENTRIES)
+	var list := strip.list()
+	assert_object(list).is_not_null()
 	for child: Node in panel.find_children("*", "Control", true, false):
 		if child == row:
 			continue
-		assert_int((child as Control).mouse_filter).is_equal(Control.MOUSE_FILTER_IGNORE)
+		var expected := Control.MOUSE_FILTER_IGNORE
+		if passes.has(child):
+			expected = Control.MOUSE_FILTER_PASS
+		elif child == list:
+			expected = Control.MOUSE_FILTER_STOP
+		assert_int((child as Control).mouse_filter).is_equal(expected)
 
 
 func test_the_panel_fits_against_the_skill_row_design_height() -> void:
@@ -275,7 +291,7 @@ func test_the_panel_is_clear_of_the_touch_surface_and_the_battle_bar() -> void:
 			+ 12.0
 		)
 		(
-			assert_bool(_circle_misses_rect(stick, stick_r, rect))
+			assert_bool(StatusSupport.circle_misses_rect(stick, stick_r, rect))
 			. override_failure_message("stick overlaps panel at %s" % viewport)
 			. is_true()
 		)
@@ -283,7 +299,7 @@ func test_the_panel_is_clear_of_the_touch_surface_and_the_battle_bar() -> void:
 		for action: String in touch.visible_button_actions():
 			(
 				assert_bool(
-					_circle_misses_rect(
+					StatusSupport.circle_misses_rect(
 						touch.button_center(action), TouchControls.BUTTON_RADIUS_PX, rect
 					)
 				)
@@ -374,7 +390,7 @@ func test_a_mana_short_refusal_lights_only_the_mana_row() -> void:
 		"persuade", {"target": fight["enemy"], "infusion": "heat"}
 	)
 	assert_str(event["outcome"]).is_equal("fail")
-	await _settle()
+	await StatusSupport.settle(self)
 
 	var panel := _panel()
 	assert_bool(_player.hit_feedback_component.is_pool_flashing("mana")).is_true()
@@ -387,7 +403,7 @@ func test_a_mana_short_refusal_lights_only_the_mana_row() -> void:
 		)
 
 	_player.hit_feedback_component._mana_flash_until_ms = Time.get_ticks_msec() - 1
-	await _settle()
+	await StatusSupport.settle(self)
 	for id: StringName in PoolReadout.POOLS:
 		TestSupport.assert_color(
 			self, panel.bar_track_color(id), PoolReadout.track(id), "%s is back to its track" % id
@@ -402,7 +418,7 @@ func test_a_body_short_refusal_lights_only_the_body_row() -> void:
 	assert_bool(TestSupport.pin_failed_red_roll(_arena, _player)).is_true()
 	var event: Dictionary = _player.verb_controller.resolve("persuade", {"target": fight["enemy"]})
 	assert_str(event["outcome"]).is_equal("fail")
-	await _settle()
+	await StatusSupport.settle(self)
 
 	var panel := _panel()
 	assert_bool(_player.hit_feedback_component.is_pool_flashing("body")).is_true()
@@ -415,25 +431,8 @@ func test_a_body_short_refusal_lights_only_the_body_row() -> void:
 		)
 
 	_player.hit_feedback_component._mana_flash_until_ms = Time.get_ticks_msec() - 1
-	await _settle()
+	await StatusSupport.settle(self)
 	for id: StringName in PoolReadout.POOLS:
 		TestSupport.assert_color(
 			self, panel.bar_track_color(id), PoolReadout.track(id), "%s is back to its track" % id
 		)
-
-
-func _settle() -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
-
-
-# --- Helpers ------------------------------------------------------------------
-
-
-## True when the circle at `centre` with `radius` does not touch `rect`.
-func _circle_misses_rect(centre: Vector2, radius: float, rect: Rect2) -> bool:
-	var nearest := Vector2(
-		clampf(centre.x, rect.position.x, rect.end.x), clampf(centre.y, rect.position.y, rect.end.y)
-	)
-	return nearest.distance_to(centre) > radius

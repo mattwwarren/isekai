@@ -33,12 +33,58 @@ func after_test() -> void:
 
 ## Applies `effects` at `scale` the way `VerbController` would on a fire.
 func _apply_effects(effects: Array, scale := 1.0) -> void:
-	var prepared: Array = []
-	for index: int in effects.size():
-		var entry := StatModifiers.prepare(SKILL_ID, index, effects[index], scale, {}, {})
-		if not entry.is_empty():
-			prepared.append(entry)
-	StatModifiers.apply(_body, prepared)
+	EffectSupport.apply_effects(_body, SKILL_ID, effects, scale)
+
+
+# --- running_regens (RFC 0018 H2, #1085) ----------------------------------------
+
+
+func test_running_regens_is_empty_with_no_regen_entry() -> void:
+	assert_array(LiveForms.running_regens(_body)).is_empty()
+
+
+func test_running_regens_counts_the_restores_left_then_drops_at_expiry() -> void:
+	_apply_effects([EffectSupport.regen("hp", 5.0, 3)])
+	assert_array(LiveForms.running_regens(_body)).is_equal([{"pool": "hp", "turns_left": 3}])
+	_clock.advance(_body)
+	assert_array(LiveForms.running_regens(_body)).is_equal([{"pool": "hp", "turns_left": 2}])
+	_clock.advance(_body)
+	assert_array(LiveForms.running_regens(_body)).is_equal([{"pool": "hp", "turns_left": 1}])
+	_clock.advance(_body)
+	assert_array(LiveForms.running_regens(_body)).is_empty()
+
+
+func test_running_regens_names_the_will_pool() -> void:
+	_apply_effects([EffectSupport.regen("will", 5.0, 2)])
+	assert_array(LiveForms.running_regens(_body)).is_equal([{"pool": "will", "turns_left": 2}])
+
+
+func test_two_regens_on_one_pool_give_one_row_with_the_larger_remaining() -> void:
+	EffectSupport.apply_effects(_body, "skill:a", [EffectSupport.regen("hp", 5.0, 2)])
+	EffectSupport.apply_effects(_body, "skill:b", [EffectSupport.regen("hp", 5.0, 5)])
+	assert_array(LiveForms.running_regens(_body)).is_equal([{"pool": "hp", "turns_left": 5}])
+
+
+func test_running_regens_never_returns_an_attribute_or_a_rider_entry() -> void:
+	_apply_effects([EffectSupport.timed("attr.str", "add", 2.0, 3)])
+	StatModifiers.set_timed(_body, "rider:heat", 0, "attr.con", -3.0, 3)
+	assert_int(_body.stat_modifiers.size()).is_equal(2)
+	assert_array(LiveForms.running_regens(_body)).is_empty()
+
+
+## Built by hand: no clock advanced this body, so a live entry is always ahead of it.
+func test_running_regens_skips_an_entry_at_or_below_the_turn_count() -> void:
+	_body.turns_taken = 4
+	_body.stat_modifiers = [
+		{
+			StatModifiers.ENTRY_SKILL_KEY: SKILL_ID,
+			StatModifiers.ENTRY_EFFECT_KEY: 0,
+			StatModifiers.ENTRY_TARGET_KEY: StatModifiers.HP_REGEN_TARGET,
+			StatModifiers.ENTRY_DELTA_KEY: 5.0,
+			StatModifiers.ENTRY_UNTIL_TURN_KEY: 4,
+		}
+	]
+	assert_array(LiveForms.running_regens(_body)).is_empty()
 
 
 func test_hp_regen_five_for_three_turns_restores_fifteen_over_three_own_turns() -> void:

@@ -466,3 +466,9 @@ func _attach_touch_controls() -> void:
 	var teach_prompt := _player.screens.teach_prompt()
 	if teach_prompt != null:
 		teach_prompt.touch_controls_active = true
+	# Order is load-bearing: the status strip's tap layer goes after the touch layer,
+	# so its `_input` runs first and a tap on an entry is not taken by the controls
+	# (RFC 0018 H2). No panel, no tap layer.
+	var panel := _player.get_node_or_null(POOL_PANEL_PATH) as PoolPanel
+	if panel != null and panel.status_strip() != null:
+		TouchStatusTap.attach(_player, panel.status_strip())
