@@ -423,6 +423,7 @@ func test_fit_is_full_at_the_token_and_compact_below_it() -> void:
 	var cases := [
 		# count, room, compact, summary, shown, hidden
 		[0, 372.0, false, false, 0, 0],
+		[0, 10.0, false, false, 0, 0],
 		[10, 372.0, false, false, 4, 6],
 		[10, 264.0, false, false, 4, 6],
 		[3, 372.0, false, false, 3, 0],
