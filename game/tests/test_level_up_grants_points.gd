@@ -172,16 +172,15 @@ func test_a_departing_body_takes_its_points_and_picks_with_it_and_a_new_body_sta
 	assert_dict(_points()[_host.actor_id]).is_equal({"ordinal": 2, "unspent": 6})
 
 
-func test_the_summary_names_the_points_to_place_for_that_body_only() -> void:
+func test_the_summary_no_longer_lists_the_points_for_any_body() -> void:
+	# The count is the build screen's section heading and header line now
+	# (`test_build_screen_attributes.gd`), so the summary bullet is gone for everyone.
 	_arena.run_state.add_experience(100)
 	var late := TestSupport.add_player_to_arena(self, _arena, "player:late")
 
-	assert_array(_arena.run_state.build_summary(_host)).contains(["Attribute points to place: 3"])
-	assert_array(_arena.run_state.build_summary(late)).not_contains(
-		["Attribute points to place: 3"]
-	)
-	for line: String in _arena.run_state.build_summary(late):
-		assert_str(line).not_contains("Attribute points")
+	for body: PlayerActor in [_host, late]:
+		for line: String in _arena.run_state.build_summary(body):
+			assert_str(line).not_contains("Attribute points")
 
 
 func test_the_award_line_is_logged_once_per_awarded_body() -> void:

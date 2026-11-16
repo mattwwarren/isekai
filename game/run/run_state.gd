@@ -20,6 +20,11 @@ signal experience_changed(level: int, percent: float)
 ## this build tracks no roster of individually named dead, so `payer` is
 ## always `EMBER_PAYER` until one exists.
 signal ember_spent(actor_id: String, floor: int, payer: String)
+## One body's attribute points and placed layer were dropped (RFC 0017 B2): its
+## death settle (`AttributePoints.REASON_DEATH`) or its leaving (`REASON_LEFT`).
+## Emitted for a body with no entry too. `RunPlacement` listens, so a reborn body
+## never keeps an in-flight placement.
+signal attribute_points_cleared(actor_id: String, reason: String)
 
 const MAX_UPGRADE_LEVEL := 5
 const SILVER_TONGUE_UPGRADE_ID := "silver_tongue"
@@ -45,6 +50,7 @@ const ORIGIN_PENDING_PLAYERS_KEY := "origin_pending_players"
 const BODY_SLOTS_KEY := "body_slots"
 const ARMED_HANDS_KEY := "armed_hands"
 const ATTRIBUTE_POINTS_KEY := "attribute_points"
+const PLACED_LAYERS_KEY := "placed_layers"
 const LEVEL_UPS_PENDING_KEY := "level_ups_pending"
 
 var run_seed := 0
@@ -118,6 +124,11 @@ var armed_hands: Dictionary = {}
 ## `clear_attribute_points` when that body dies or leaves. Not on `end_run()`: the
 ## final snapshot serves the game-over screen. The rules are `AttributePoints`'.
 var attribute_points: Dictionary = {}
+## The placed attribute layer each body last reported (RFC 0017 B2, #1067):
+## `actor_id -> {dex, str, wis, cha, con, lck}`, written only on the authority from
+## a refresh's `placed` and replicated here (D-JOIN). Clears with a body's points
+## and on `start_run()`. The rules are `PlacedLayer`'s.
+var placed_layers: Dictionary = {}
 var active := false
 ## A run snapshot can outrun the MultiplayerSpawner's player packet by one
 ## frame. Keep it until that player's local body exists instead of silently
@@ -178,6 +189,7 @@ func start_run(seed: int = 0, with_origin: bool = false, allow_joiners: bool = f
 	if not attribute_points.is_empty():
 		print(AttributePoints.dropped_log_line(attribute_points.size()))
 	attribute_points = {}
+	placed_layers = {}
 	_pending_player_snapshots = {}
 	changed.emit()
 
@@ -280,11 +292,14 @@ func clear_downing_count(actor_id: String) -> void:
 
 ## One body's attribute points go with the body: its death (`REASON_DEATH`, solo
 ## and co-op alike, D-DEATH) or its leaving (`REASON_LEFT`). The run's other
-## bodies keep theirs. Logs only when an entry was there.
+## bodies keep theirs. The body's placed layer goes with its points, and
+## `attribute_points_cleared` is emitted either way. Logs only when an entry was there.
 func clear_attribute_points(actor_id: String, reason: String) -> void:
 	var dropped := AttributePoints.forget(attribute_points, actor_id)
+	PlacedLayer.clear(placed_layers, actor_id)
 	if not dropped.is_empty():
 		print(AttributePoints.forgotten_log_line(actor_id, dropped, reason))
+	attribute_points_cleared.emit(actor_id, reason)
 
 
 func _mark_taunt_shown(actor_id: String) -> void:
@@ -643,6 +658,7 @@ func snapshot() -> Dictionary:
 		BODY_SLOTS_KEY: body_slots.duplicate(true),
 		ARMED_HANDS_KEY: armed_hands.duplicate(true),
 		ATTRIBUTE_POINTS_KEY: attribute_points.duplicate(true),
+		PLACED_LAYERS_KEY: placed_layers.duplicate(true),
 		"active": active,
 	}
 
@@ -678,6 +694,7 @@ func apply_snapshot(state: Dictionary) -> void:
 	body_slots = _adopt_dictionary(state, BODY_SLOTS_KEY, body_slots)
 	armed_hands = _adopt_dictionary(state, ARMED_HANDS_KEY, armed_hands)
 	attribute_points = _adopt_dictionary(state, ATTRIBUTE_POINTS_KEY, attribute_points)
+	placed_layers = _adopt_dictionary(state, PLACED_LAYERS_KEY, placed_layers)
 	active = bool(state.get("active", active))
 	changed.emit()
 	build_changed.emit()
@@ -893,9 +910,6 @@ func build_summary(player: PlayerActor) -> Array[String]:
 		summary.append(OriginCatalog.summary_line(origin_leaning, origin_rite))
 	if player != null and level_ups_pending.has(player.actor_id):
 		summary.append("Choose %d skill offer(s)" % int(level_ups_pending[player.actor_id]))
-	if player != null and attribute_points.has(player.actor_id):
-		var unspent := AttributePoints.unspent_for(attribute_points, player.actor_id)
-		summary.append("Attribute points to place: %d" % unspent)
 	for definition: Dictionary in RunUpgrades.UPGRADE_DEFS:
 		var level := int(upgrade_levels.get(String(definition["id"]), 0))
 		if level > 0:
