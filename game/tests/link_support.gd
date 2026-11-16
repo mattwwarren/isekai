@@ -101,9 +101,10 @@ static func make_skill_xp_refresh_frame(
 
 ## A refresh carrying `placed` (RFC 0017 B2), shaped like
 ## `173_refresh_with_attributes_and_placed.json`: `actor_id`, the six `attributes` and
-## the `placed` layer (a key `placed` omits reads 0, since the schema wants all six). An empty `placed` builds a frame with `attributes` and no `placed`
-## key, which is what `test_oracle_link_refresh.gd`'s private `_attributes_refresh_frame`
-## builds for an attributes-only push; that helper and `test_actor_attributes.gd`'s
+## the `placed` layer (a key `placed` omits reads 0, since the schema wants all six).
+## An empty `placed` builds a frame with `attributes` and no `placed` key, which is
+## what `test_oracle_link_refresh.gd`'s private `_attributes_refresh_frame` builds for
+## an attributes-only push; that helper and `test_actor_attributes.gd`'s
 ## `_refresh_frame` are left in place, as neither suite carries `placed`.
 static func make_placed_refresh_frame(
 	seq: int, floor: int, actor_id: String, placed: Dictionary, attributes := {}

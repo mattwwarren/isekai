@@ -406,7 +406,7 @@ func _on_placed_received(actor_id: String, placed: Dictionary) -> void:
 	var after := PlacedLayer.total_for(run.placed_layers, actor_id)
 	if had_baseline and after > before:
 		_spend(run, actor_id, after - before)
-	if _concludes(actor_id, before, after):
+	if _concludes(actor_id, after):
 		return
 	if moved:
 		_sync_to(arena, actor_id)
@@ -427,7 +427,7 @@ func _spend(run: RunState, actor_id: String, growth: int) -> void:
 
 ## Concludes `actor_id`'s record when an ack covers its frame, and tells the screen.
 ## Returns whether it did.
-func _concludes(actor_id: String, before: int, after: int) -> bool:
+func _concludes(actor_id: String, after: int) -> bool:
 	if not _records.has(actor_id):
 		return false
 	var record: Dictionary = _records[actor_id]
