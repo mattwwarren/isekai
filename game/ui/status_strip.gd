@@ -526,7 +526,7 @@ func _layout_key() -> Array:
 
 
 func _on_hover(index: int, entered: bool) -> void:
-	if index >= _shown.size() or _form != FORM_FULL or _list_open:
+	if index >= _shown.size() or _list_open:
 		return
 	var id := str(_shown[index]["id"])
 	if entered:

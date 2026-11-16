@@ -230,10 +230,13 @@ func test_the_list_counts_as_the_open_thing() -> void:
 	strip.toggle(1)
 	assert_bool(strip.list().is_open()).is_false()
 	assert_str(strip.detail_text(1)).is_not_empty()
-	# Opening the list drops the inline detail for good: closing it brings nothing back.
+	# Opening the list drops the inline detail for good: closing it brings nothing back, and a
+	# hover that lands on a row under the open list is not remembered either.
 	strip.activate(StatusStrip.TARGET_MORE)
+	strip._rows[2].mouse_entered.emit()
 	strip.activate(StatusStrip.TARGET_MORE)
 	assert_str(strip.detail_text(1)).is_empty()
+	assert_str(strip.detail_text(2)).is_empty()
 	assert_str(strip.pinned_key()).is_empty()
 
 
