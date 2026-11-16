@@ -320,6 +320,22 @@ func test_the_list_scrolls_when_the_entries_exceed_the_room() -> void:
 	assert_float(list._scroll).is_greater(0.0)
 
 
+func test_reopening_the_list_starts_at_the_top() -> void:
+	await _build(DESKTOP, "many")
+	var menu := StatusSupport.enter_fight(self, _arena, _player)
+	menu._fit_to(DESKTOP)
+	_panel()._fit_to(DESKTOP)
+	_quiet()
+	_strip().activate(StatusStrip.TARGET_MORE)
+	_list().scroll_by(1.0e6)
+	assert_float(_list()._scroll).is_greater(0.0)
+	_list().close()
+	assert_float(_list()._scroll).is_equal(0.0)
+	_list()._scroll = 20.0
+	_list().open()
+	assert_float(_list()._scroll).is_equal(0.0)
+
+
 func test_a_list_that_fits_shows_no_scroll_thumb() -> void:
 	await _build(DESKTOP, "six")
 	_strip().activate(StatusStrip.TARGET_MORE)
@@ -395,6 +411,11 @@ func test_escape_closes_the_open_list_and_is_left_alone_when_it_is_closed() -> v
 	strip._unhandled_input(TestSupport.key_event(KEY_ESCAPE, true))
 	assert_bool(get_viewport().is_input_handled()).is_false()
 	strip.activate(StatusStrip.TARGET_MORE)
+	# Another key, or an Esc release, leaves it be.
+	strip._unhandled_input(TestSupport.key_event(KEY_A, true))
+	strip._unhandled_input(TestSupport.key_event(KEY_ESCAPE, false))
+	assert_bool(_list().is_open()).is_true()
+	assert_bool(get_viewport().is_input_handled()).is_false()
 	strip._unhandled_input(TestSupport.key_event(KEY_ESCAPE, true))
 	assert_bool(_list().is_open()).is_false()
 	assert_bool(get_viewport().is_input_handled()).is_true()

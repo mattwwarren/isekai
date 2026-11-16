@@ -230,6 +230,11 @@ func test_the_list_counts_as_the_open_thing() -> void:
 	strip.toggle(1)
 	assert_bool(strip.list().is_open()).is_false()
 	assert_str(strip.detail_text(1)).is_not_empty()
+	# Opening the list drops the inline detail for good: closing it brings nothing back.
+	strip.activate(StatusStrip.TARGET_MORE)
+	strip.activate(StatusStrip.TARGET_MORE)
+	assert_str(strip.detail_text(1)).is_empty()
+	assert_str(strip.pinned_key()).is_empty()
 
 
 func test_more_and_the_summary_line_are_the_click_targets_and_a_second_press_closes() -> void:
@@ -335,6 +340,57 @@ func test_the_room_numbers_come_from_the_live_block_at_four_viewports() -> void:
 			0.001
 		)
 		assert_float(_strip()._room).is_equal_approx(room, 0.001)
+
+
+func test_a_negative_inset_never_widens_the_room() -> void:
+	await _fit(PHONE)
+	var block := _panel().pool_block_height()
+	var bare := PoolPanel.strip_room(PHONE, block)
+	var negative := Vector4(-30.0, -30.0, -30.0, -30.0)
+	assert_float(PoolPanel.strip_room(PHONE, block, negative)).is_equal_approx(bare, 0.001)
+	assert_float(PoolPanel.list_room(PHONE, block, negative)).is_equal_approx(
+		PoolPanel.list_room(PHONE, block), 0.001
+	)
+
+
+func test_the_room_waits_for_a_fit_and_an_equal_room_does_not_relayout() -> void:
+	await _fit(PHONE)
+	StatusSupport.six_states(_player)
+	_quiet()
+	var panel := _panel()
+	var strip := _strip()
+	var room := strip._room
+	panel._fit_size = Vector2.ZERO
+	panel._apply_room()
+	assert_float(strip._room).is_equal(room)
+	panel._fit_size = PHONE
+	# An equal room is a no-op: a poked layout is left as it was, not rebuilt.
+	strip._shown = []
+	strip.set_room(strip._room)
+	assert_array(strip._shown).is_empty()
+	strip.set_room(strip._room + 30.0)
+	assert_array(strip._shown).is_not_empty()
+
+
+func test_an_entry_that_vanishes_is_newest_when_it_returns() -> void:
+	_arena.run_state.scars = 1
+	_sync(1000)
+	var enemy := MomentumSupport.opponent_beside(self, _arena, _player)
+	MomentumSupport.press(_player, VerbParams.STRIKE, {"target": enemy})
+	_sync(1100)
+	var strip := _strip()
+	var ids := StatusReadout.urgent(strip._all, strip._seen).map(
+		func(e: Dictionary) -> Variant: return e["id"]
+	)
+	assert_array(ids).is_equal(["streak:strike", "scar"])
+	_arena.run_state.scars = 0
+	_sync(1200)
+	_arena.run_state.scars = 1
+	_sync(1300)
+	ids = StatusReadout.urgent(strip._all, strip._seen).map(
+		func(e: Dictionary) -> Variant: return e["id"]
+	)
+	assert_array(ids).is_equal(["scar", "streak:strike"])
 
 
 func test_the_safe_inset_is_in_the_room() -> void:
